@@ -4339,6 +4339,48 @@ Live, on the testing gateway (not yet executed):
    throughout the update and after the rollback, `adminView.revision` stays at its value before
    the update and `/app.js` serves the old bytes.
 
+### Versioned dashboard release store (`/ui/<revision>/`)
+
+Engine-independent: the release is read, validated and served before any engine runs and is the
+same on Slack, Microsoft Teams and Google Chat.
+
+Automated: `node scripts/run-tests.mjs test/ui-assets.test.ts test/ui-route.test.ts
+test/dashboard-update.test.ts test/update-runner.test.js test/update-runner-builtins.test.ts`,
+then `npm run test:browser -- test/dashboard-live-turn.test.ts`. Pass: every file passes.
+Covered: the revision is the same for the same files in any order and changes with any byte; a
+non-literal or template `import()`, an absolute, schemed, data or bare specifier, an import
+outside the release or of a missing module, a missing entry or style, a reserved view or path, an
+unknown feature gate, a duplicate path, a closing script or style tag, invalid UTF-8, a release
+over 4 MiB, an unlisted file, a wrong hash and a missing manifest are each refused; the import
+reader agrees with a real parser on every module in the repository; a raised security epoch drops
+older revisions; released revisions are answered by a new store rebuilt from
+`dashboard-anchors.json`; a symlink under `public/ui` refuses the release; `/ui` serves exact
+types with immutable, same-origin, no-sniff headers and no `X-CG-*` header, and answers 404 with
+no redirect for an unknown revision, a trailing slash, dot segments, a missing revision or a
+POST; anonymous health omits `uiView`; a commit with a page module and its source, the page
+declaration, the manifest, a stylesheet, a browser test and `FEATURES.md` ships on the dashboard
+path, while an unpaired module, a `src/` edit, an unrelated test, records alone and a deleted
+page still named by the manifest take the full path; a refused release, a missing `uiView` and a
+lower epoch take the full path without an error; a served file that differs from the release
+rolls the update back; `scripts/check-ui-only.mjs` reports yes with the surfaces, or no with the
+first offending path; a full update whose candidate changes the release and fails its tests keeps
+serving the boot release; the runner still loads with no `node_modules`; a running Slack turn
+keeps going while a release is published, rolled back and published again on the same instance.
+
+Live, on the testing gateway (not yet executed):
+
+1. On a commit that adds a minimal release under `public/ui` (from the test fixture), restart the
+   gateway and read `/api/health` with the internal secret. Pass: `uiView.revision` is a 64-hex
+   value and `/ui/<revision>/release.json` answers 200 with `Cache-Control: public,
+   max-age=31536000, immutable`; `/ui/<revision>/` and `/ui/kit/dom.js` answer 404 with no
+   `Location`.
+2. Land a commit that changes only a stylesheet of that release, its `release.json` and
+   `FEATURES.md`, then run `node scripts/check-ui-only.mjs HEAD~1` and the updater. Pass: the
+   script prints `ui-only: yes (ui)`; the update takes the dashboard path, `instanceId` is
+   unchanged, `uiView.revision` is the new value and the previous revision still answers 200.
+3. Land a release whose `release.json` lowers `securityEpoch`, then run the updater. Pass: the
+   update state records `dashboardSkipReason` naming the security epoch and the full path runs.
+
 ## Running Slack thread reaction
 
 - Automated coverage in `test/thread-running-reaction.test.ts` checks the root target, overlap and terminal cleanup, delayed requests, transient errors and restart reconciliation.

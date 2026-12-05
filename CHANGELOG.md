@@ -35,6 +35,14 @@
   gains `dashboard` (`session`, `anchor`, and `refused`/`error` for a refused pin), open tabs
   keep their module versions for the last four served commits across a restart, and
   `public/admin-teams-doctor.js` now ships on the dashboard path.
+- Added: the versioned dashboard release store. A commit's `public/ui` folder is validated as one
+  release (manifest, file hashes, imports that stay inside the release, reserved names, known
+  feature gates, UTF-8, 4 MiB) and served at `/ui/<revision>/` with immutable headers, no
+  redirect and a 404 for anything else. Authenticated health gains `uiView` (`revision`, `api`,
+  `epoch`, or `refused`/`error`). The dashboard-only updater ships release files, their typed
+  sources, page declarations and their browser tests, refuses a lower security epoch, and
+  verifies every published file by fetching it back; `scripts/check-ui-only.mjs <base>` tells
+  whether a commit qualifies. No pages ship yet.
 - Changed: a conversation keeps one list of selected catalog connections ("Cloud MCP") for every
   harness, instead of one for Claude Code and another for Codex. A record that still has both
   lists reads as their union and is stored as one list on its next write, whichever writer it

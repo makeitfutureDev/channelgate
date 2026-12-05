@@ -3084,6 +3084,23 @@ current. Open tabs keep importing the versions of the last four served commits, 
 restart. This is the same on Slack, Microsoft Teams and Google Chat and does not depend on the
 engine.
 
+The versioned dashboard release lives in `public/ui` of the same commit and is served at
+`/ui/<revision>/<path>`, where the revision is a hash of the release's files. It is accepted only
+whole: `release.json` lists every page (view, label, order, paths, required feature gates, entry
+module, stylesheets) and every file's hash, every module import is a relative literal that stays
+inside the release, no file contains a closing script or style tag or invalid UTF-8, the release
+stays under 4 MiB, and no page claims a name or path the server keeps for itself or a feature gate
+it does not know. A release that fails is refused and reported under `uiView` in authenticated
+health; the other dashboards are unaffected. `/ui/` needs no session (it serves committed public
+files only), answers with immutable, same-origin, no-sniff headers, never redirects, and answers
+404 for anything else. Open tabs keep the release revisions of the last four served commits
+across a restart, except that a release raising its security epoch drops every older revision.
+The updater ships a change of release files, their typed sources, page declarations, stylesheets
+and the browser tests that come with them on the dashboard-only path, refuses a release that
+would lower the security epoch, and after publishing fetches every file back from the gateway
+and rolls back unless their revision matches. `node scripts/check-ui-only.mjs <base>` tells
+whether a commit qualifies. No pages ship yet; Activity and the admin dashboard are unchanged.
+
 ## Running Slack threads
 
 Slack shows the agent’s ▶️ reaction on the thread root while it processes a turn. It removes its reaction when the last active turn finishes, fails or stops. The marker also follows visible API turns and agent-mail hops in real Slack threads. A lost connection or daemon restart queues unfinished reaction cleanup for retry.

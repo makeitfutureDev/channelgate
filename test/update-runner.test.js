@@ -29,6 +29,7 @@ import {
   installUpdateDependencies,
   applyPendingServiceReload,
   serviceReloadMarkerFile,
+  fetchUiAsset,
 } from "../scripts/update-runner.mjs";
 
 test("updates explicitly install dev tools despite production omit configuration", async () => {
@@ -397,6 +398,74 @@ test("a full update whose candidate changes the admin dashboard and then fails i
     restoreSource();
     rmSync(root, { recursive: true, force: true });
     rmSync(repo, { recursive: true, force: true });
+  }
+});
+
+test("a full update whose candidate changes the dashboard release and then fails its tests never serves it", async () => {
+  const { execFileSync } = await import("node:child_process");
+  const { useDashboardSource } = await import("../src/web/dashboard-release.ts");
+  const { anchoredUiSource, createUiAssets } = await import("../src/web/ui-assets.ts");
+  const { uiReleaseFiles, fixtureModules } = await import("./ui-release-fixture.ts");
+  const root = tempRoot();
+  const repo = tempDir("cg-update-runner-ui-release-");
+  const git = (...args) => execFileSync("git", args, { cwd: repo, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
+  const release = (files) => {
+    for (const [name, bytes] of Object.entries(files)) {
+      mkdirSync(path.dirname(path.join(repo, "public/ui", name)), { recursive: true });
+      writeFileSync(path.join(repo, "public/ui", name), bytes);
+    }
+  };
+  git("init", "-q"); git("config", "user.name", "Fixture"); git("config", "user.email", "fixture@example.invalid");
+  release(uiReleaseFiles());
+  git("add", "-A"); git("commit", "-qm", "boot");
+  const boot = git("rev-parse", "HEAD");
+  release(uiReleaseFiles({ files: { ...fixtureModules, "activity/x.css": ".x{color:red}" } }));
+  writeFileSync(path.join(repo, "server.js"), "// backend change");
+  git("add", "-A"); git("commit", "-qm", "candidate");
+  const candidate = git("rev-parse", "HEAD");
+  git("reset", "-q", "--hard", boot);
+  const restoreSource = useDashboardSource({ repo, boot });
+  const ui = createUiAssets({ anchorSource: anchoredUiSource(root, "boot") });
+  const bootRevision = ui.current().revision;
+  const seen = [];
+  const observe = (step) => seen.push({ step, revision: ui.current().revision });
+  try {
+    const reserved = reserve(root);
+    const state = await executeUpdateTransaction({ root, owner: reserved.owner, ops: {
+      ...repairOps({ oldRevision: boot, targetRevision: candidate, previousInstanceId: "instance-old", requireTransports: [], service: { kind: "systemd" } }),
+      claim: async () => {},
+      checkout: async () => { git("merge", "-q", "--ff-only", candidate); observe("checkout"); },
+      test: async () => { observe("test"); throw new Error("npm test failed"); },
+      restore: async () => { git("reset", "-q", "--hard", boot); observe("restore"); },
+    } });
+    assert.equal(state.result, "rolled_back");
+    assert.deepEqual(seen.map((entry) => entry.step), ["checkout", "test", "restore"]);
+    for (const entry of seen) assert.equal(entry.revision, bootRevision, entry.step);
+  } finally {
+    restoreSource();
+    rmSync(root, { recursive: true, force: true });
+    rmSync(repo, { recursive: true, force: true });
+  }
+});
+
+test("a release file is fetched back over loopback as bytes, never through a redirect", async () => {
+  const { createServer } = await import("node:http");
+  const rev = "a".repeat(64);
+  const server = createServer((req, res) => {
+    if (req.url === `/ui/${rev}/kit/dom.js`) { res.end(Buffer.from([0xef, 0xbb, 0xbf, 0x41])); return; }
+    if (req.url === `/ui/${rev}/kit/moved.js`) { res.writeHead(302, { Location: `/ui/${rev}/kit/dom.js` }).end(); return; }
+    res.writeHead(404).end();
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  try {
+    const auth = { port: server.address().port, secret: "unused" };
+    assert.deepEqual([...await fetchUiAsset(auth, rev, "kit/dom.js")], [0xef, 0xbb, 0xbf, 0x41]);
+    await assert.rejects(fetchUiAsset(auth, rev, "kit/moved.js"), /HTTP 302/);
+    await assert.rejects(fetchUiAsset(auth, rev, "kit/none.js"), /HTTP 404/);
+    await assert.rejects(fetchUiAsset(auth, rev, "../config/settings.json"), /not a release file/);
+    await assert.rejects(fetchUiAsset(auth, "HEAD", "kit/dom.js"), /not a release file/);
+  } finally {
+    server.close();
   }
 });
 
