@@ -6,6 +6,7 @@ import { platformSupports } from "../platforms/registry.js";
 import { logEvent } from "../util/logger.js";
 import { PERSONAL_COMMAND } from "./personal-commands.ts";
 import type { PrivateReply } from "../platforms/private-reply.ts";
+import { requireForegroundOrigin } from "./origins.ts";
 
 type ChatFeatureRequest = { channelId: string; slug: string; actor: string } & (
   | { kind: "harnesses"; arg: string; meta: Record<string, unknown>; isAdmin: boolean; source: "slack-command" | "chat-command" }
@@ -22,7 +23,7 @@ async function featureReply(request: ChatFeatureRequest): Promise<string | null>
   const { channelId, slug, actor, threadKey, platform } = request;
   try {
     const sent = await mail.send({ channelId, slug, createdBy: actor, threadKey, to: ask.to,
-      message: ask.message, origin: `${platform}_foreground` });
+      message: ask.message, origin: requireForegroundOrigin(platform) });
     const target = sent.to?.name ? (request.formatName?.(sent.to.name) ?? sent.to.name) : sent.to?.slug || ask.to;
     return `💬 Asked the ${target} agent — its replies land here.`;
   } catch (error) {

@@ -2,7 +2,9 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
 import { getDb } from "../db/index.js";
 
-type Inbox = { namespace: string; eventId: string; owner: string };
+// `rerun`: this is the event's one re-run after a restart. `trackTurn`: its inbox re-runs
+// interrupted turns, so the row records when its engine turn starts.
+type Inbox = { namespace: string; eventId: string; owner: string; rerun?: boolean; trackTurn?: boolean };
 const inbound = new AsyncLocalStorage<Inbox>();
 export function withInboundAnswerScope<T>(scope: Inbox, handle: () => T): T { return inbound.run(scope, handle); }
 
@@ -12,6 +14,17 @@ export function inboundRequestId(namespace: string, eventId: string) {
 export function currentInboundRequestId() {
   const scope = inbound.getStore();
   return scope && inboundRequestId(scope.namespace, scope.eventId);
+}
+export function currentInboundRerun() {
+  return inbound.getStore()?.rerun === true;
+}
+// From here on a restart finds a TURN on this row, not a command or intake still deciding what the
+// message is: only such a row is re-run (src/platforms/durable-inbox.js).
+export function markInboundTurnStarted() {
+  const scope = inbound.getStore();
+  if (!scope?.trackTurn) return;
+  getDb().prepare("UPDATE inbound_events SET data=json_set(data,'$.inboxTurn',1) WHERE namespace=? AND event_id=? AND owner=? AND status='running'")
+    .run(scope.namespace, scope.eventId, scope.owner);
 }
 type Posted = { messageId: string; conversationId?: string; threadKey?: string };
 export type SavedAnswer = {

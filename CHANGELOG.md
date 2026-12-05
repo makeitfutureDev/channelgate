@@ -2,6 +2,13 @@
 
 ## 0.7.1 — in development
 
+- Restarts: a request that was being worked on when the gateway restarted is now picked up again
+  on Microsoft Teams and Google Chat, as it already was on Slack. The thread says "I was
+  interrupted by a gateway restart… picking it back up now" and the answer follows in the same
+  session. This happens once per request: if a restart interrupts it again, the thread is told and
+  nothing more runs on its own (Teams still offers Run again). A request you stopped is never
+  picked up again.
+
 - Audit: refused Run API starts now appear in Activity with their status and a redacted reason,
   including keyed triggers refused while chat is disconnected. Slack admin disconnect/reconnect
   actions now record the same platform connection events as the other chat systems.
@@ -47,6 +54,27 @@
   automatically, as do turns nobody typed. A thread pinned to a harness is never switched.
   The message runs again as it was delivered, files included, and survives a gateway restart
   like any turn (the usual "interrupted" notice); `/stop` drops a waiting card.
+- Internal (a move, no behavior change): three modules the gateway core shares left the Slack
+  folder. `deliverResult` and `postNoticeWithMenu` are in `src/platforms/deliver.ts` (Slack's own
+  rendering stays in `src/slack/deliver.js`, reached through the Slack adapter), the session-key
+  rule `isSlackTs`/`slackThreadFor` is `src/platforms/thread-keys.ts`, and the composed-reply
+  tool names and section model are `src/platforms/reply-blocks.ts` (the Block Kit renderer stays
+  in `src/slack/reply-blocks.js`). The recorded imports of a chat system from outside it drop
+  from 103 to 83.
+- Internal (types and derivation only, no behavior change): every fact the gateway decides from
+  a run's origin is declared in one typed table, `src/gateway/origins.ts`, and the run origins,
+  principal kinds and the interactive, escalatable, automated and delegated lists are views of
+  it; a chat system's foreground origin is read from the table instead of built from its name.
+  `src/gateway/principal.ts` adds a `Principal` that carries identity only and reads the current
+  role from the store at every call. The product license's exemption list is unchanged.
+- Internal (no behavior change): which built-in MCP servers a run receives (the gateway control
+  server, the two Composio identities, the Make toolbox, custom MCP connections) and whether the
+  daemon relays each is now decided once, in `src/gateway/mcp-plan.ts`; the JSON written for
+  Claude Code and the `-c` overrides passed to Codex both encode that plan, and
+  `test/mcp-server-set-parity.test.js` holds the two to the same server names and transports.
+  Both outputs are unchanged for stored configuration. One correction for direct callers: a custom
+  MCP record that fails the store's validation is no longer named in Codex's arguments (the daemon
+  had never registered it, so it could only fail to start).
 - Microsoft Teams and Google Chat: answers there are now followed by the same background memory
   review Slack has. After a delivered answer the reviewer may save what the conversation taught
   and posts "🧠 Memory updated — …" in the thread the answer landed in (Settings → memory review

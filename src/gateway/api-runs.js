@@ -57,7 +57,7 @@ import { logEvent } from "../util/logger.js";
 import { getDb, toJson, fromJson } from "../db/index.js";
 import { getDirectory } from "../slack/directory.js";
 import { mdToMrkdwn } from "../slack/format.js";
-import { deliverResult, postNoticeWithMenu } from "../slack/deliver.js";
+import { deliverResult, postNoticeWithMenu } from "../platforms/deliver.ts";
 import { startProgress } from "../slack/progress.js";
 import { PROFILE_FLAGS, API_PRINCIPAL, isAuthorized } from "./modes.js";
 import { isAdmin, isApproved } from "../config/store.js";

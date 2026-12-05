@@ -41,7 +41,7 @@ import { forbiddenWorkDirReason } from "../../gateway/workdir-boundary.js";
 import { EXTRA_FOLDER_MODES, MAX_EXTRA_FOLDERS, normalizeExtraFolders, validateExtraFolder } from "../../gateway/extra-folders.js";
 import { formatUpdateResult, startUpdate } from "../../gateway/updater.js";
 import { updateGatewayGuide, resetGatewayGuide, readGatewayGuide } from "../../gateway/guide.js";
-import { slackThreadFor } from "../../slack/thread-keys.js";
+import { slackThreadFor } from "../../platforms/thread-keys.ts";
 import { listCustomMcps } from "../../gateway/custom-mcps.js";
 
 export function register(server, ctx) {

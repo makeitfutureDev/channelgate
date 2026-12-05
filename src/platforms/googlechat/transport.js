@@ -172,11 +172,16 @@ export async function startGoogleChat({
       else if (payload.event.fork) await onMessage(inboundFor(payload), { fork: payload.event.fork });
       else await onMessage(inboundFor(payload), harnessTurn(payload));
     },
-    interrupted: async payload => {
+    // A turn a restart interrupted is re-run once by the intake itself (durable-inbox.js). This
+    // notice is for what is not: a failed handler, a command, a fork's opening request, a button
+    // click, and a turn interrupted again during its one re-run.
+    interrupted: async (payload, { rerunAttempted = false } = {}) => {
       // A reaction control interrupted by a restart is not re-announced: the reactor can react again.
-      if (payload.event.type === 'reaction') return;
+      // Its turn, once re-run and interrupted again, is reported like a typed message's.
+      const reaction = payload.event.type === 'reaction';
+      if (reaction && !rerunAttempted) return;
       const card = payload.event.type === 'card';
-      const message = card ? normalizeCardEvent(payload.event) : inboundFor(payload);
+      const message = card ? normalizeCardEvent(payload.event) : reaction ? await resolvedReaction(payload, { quiet: true }) : inboundFor(payload);
       if (!message) return;
       // A button click concerns only its clicker; never announce it to the whole space.
       const viewer = card ? message.userResourceName : '';
@@ -184,6 +189,8 @@ export async function startGoogleChat({
         ...(card && /^users\/[A-Za-z0-9_-]+$/.test(viewer) ? { ephemeralTo: viewer } : {}),
         text: card
           ? "Your button action was interrupted by a gateway restart before its outcome could be confirmed. Reopen the controls to check the current state before trying again."
+          // Slack's wording for a turn interrupted again during its re-run (gateway/active-runs.js).
+          : rerunAttempted ? "⚠️ I was interrupted repeatedly while working on your last message and have stopped retrying — please resend it (or `continue`) when you're ready."
           : "This request was interrupted before its outcome could be confirmed. External actions may already have happened. Inspect the task before retrying; it was not run again automatically." });
     },
     log,
@@ -211,11 +218,13 @@ export async function startGoogleChat({
     ...inboxOptions, namespace,
     queuedNamespace: payload => isControl(payload.event) ? controlNamespace : null,
     isReady: sessionHolds.isReady,
+    // A person's message or reaction whose turn was running; never a fork's opening request.
+    rerunInterrupted: payload => payload.event.type !== 'card' && !payload.event.fork,
   });
   connector.holdSession = sessionHolds.acquire;
   // A fork's opening request, authored by its requester in the fork's new thread, enters the same
-  // durable intake as a typed message: the same session queue, run slots and restart handling (an
-  // interrupted one is announced, never replayed). Only daemon code reaches this; a Chat event can
+  // durable intake as a typed message: the same session queue and run slots (an interrupted one is
+  // announced, never replayed). Only daemon code reaches this; a Chat event can
   // never carry `fork`, because parseChatEvent builds every event from named fields.
   connector.startForkTurn = ({ space, spaceName = '', threadKey, messageId, sender = {}, text, fork }) => {
     if (!isSpaceName(space) || !isThreadName(threadKey) || !threadKey.startsWith(`${space}/threads/`)

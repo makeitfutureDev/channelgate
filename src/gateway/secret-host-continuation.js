@@ -5,7 +5,7 @@ import { getChannelEntry, getChannelMeta, isAdminPrincipal, isApproved } from ".
 import { isAuthorized } from "./modes.js";
 import { runMessage } from "./run.js";
 import { runQueue } from "./thread-turn-owner.ts";
-import { deliverResult } from "../slack/deliver.js";
+import { deliverResult } from "../platforms/deliver.ts";
 import { createUsageBank } from "./usage.js";
 import { platformOfConversation } from "../platforms/ids.js";
 

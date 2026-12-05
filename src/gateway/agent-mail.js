@@ -46,12 +46,12 @@ import { createConversationProgress } from "../platforms/conversation-progress.j
 import { deliverConversationAnswer } from "../platforms/answer-delivery.js";
 import { footerText } from "./reply-stats.js";
 import { runMessage } from "./run.js";
-import { deliverResult } from "../slack/deliver.js";
+import { deliverResult } from "../platforms/deliver.ts";
 import { startProgress, setAssistantStatus } from "../slack/progress.js";
 import { getDirectory } from "../slack/directory.js";
 import { getProgressView } from "../config/settings.js";
 import { runQueue } from "./thread-turn-owner.ts";
-import { slackThreadFor } from "../slack/thread-keys.js";
+import { slackThreadFor } from "../platforms/thread-keys.ts";
 import { defangControlSeqs, mdToMrkdwn } from "../slack/format.js";
 import { postNotice, automationTarget } from "../platforms/notify.js";
 import { threadPermalink } from "./api-conversations.js";

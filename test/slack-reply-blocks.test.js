@@ -7,7 +7,8 @@ import { ensureTestEnv } from "./helpers.js";
 
 ensureTestEnv();
 
-const { buildReplyBlocks, normalizeReplyBlocks, isReplyBlocksTool, describeReplyBlocks, MAX_REPLY_BLOCKS } = await import("../src/slack/reply-blocks.js");
+const { buildReplyBlocks, normalizeReplyBlocks } = await import("../src/slack/reply-blocks.js");
+const { isReplyBlocksTool, describeReplyBlocks, MAX_REPLY_BLOCKS } = await import("../src/platforms/reply-blocks.ts");
 const { progressFromCodexEvent } = await import("../src/engines/codex.js");
 const { startProgress } = await import("../src/slack/progress.js");
 

@@ -633,3 +633,80 @@ test("one token serves many activities, and a verbatim replay within the token's
   await current.handler({ body: activity(appId, { serviceUrl: undefined, text: "forged" }), headers: { authorization: shared } }, forged);
   assert.equal(forged.code, 401);
 });
+
+test("a Teams turn interrupted by a restart is re-run once in its own session, and reported the second time", async t => {
+  const appId = randomUUID(), body = activity(appId, { text: "deploy the site", conversation: { id: `19:${randomUUID()}@thread.v2`, conversationType: "personal" } });
+  const seen = [];
+  const run = async args => { seen.push(args); return { content: `answer ${seen.length}`, engine: "claude" }; };
+  const first = await integratedTransport(appId, run);
+  await first.current.handler(request(appId, body), response());
+  await until(() => row(appId, body)?.status === "done");
+  await first.current.stop();
+  assert.equal(seen.length, 1);
+
+  // What a killed daemon leaves behind: the row still running with its turn started, the turn's
+  // receipt never retired, and no saved answer.
+  const namespace = `msteams-bot:${appId}`, eventId = activityFingerprint(body), requestId = JSON.stringify(["inbox", namespace, eventId]);
+  const db = getDb();
+  const killed = extra => db.prepare("UPDATE inbound_events SET status = 'running', owner = 'previous-process', data = ? WHERE namespace = ? AND event_id = ?")
+    .run(toJson({ activity: body, serviceUrl: SERVICE, inboxTurn: 1, ...extra }), namespace, eventId);
+  killed({ working: { conversationId: body.conversation.id, messageId: "old-working" } });
+  assert.equal(db.prepare("UPDATE thread_turn_receipts SET state = 'interrupted' WHERE request_id = ?").run(requestId).changes, 1);
+  db.prepare("DELETE FROM turn_answers WHERE id = ?").run(requestId);
+
+  const second = await integratedTransport(appId, run);
+  await until(() => row(appId, body)?.status === "done");
+  await second.current.stop();
+  assert.equal(seen.length, 2, "the interrupted turn runs again");
+  assert.equal(seen[1].threadKey, seen[0].threadKey, "in the same session, so the engine resumes it");
+  assert.equal(seen[1].text, seen[0].text);
+  // The working message the dead process left behind becomes the notice; a new one follows it.
+  assert.equal(second.edited[0].messageId, "old-working");
+  assert.match(second.edited[0].text, /interrupted by a gateway restart while working on your last message — picking it back up now/);
+  assert.ok(second.posted.every(payload => !/picking it back up/.test(payload.text)), "no second notice beside it");
+  assert.ok([...second.posted, ...second.edited].some(payload => /answer 2/.test(payload.text)), "its answer is delivered");
+
+  // The daemon dies again during the re-run: the row is running with its one re-run spent.
+  killed({ inboxRerun: "used" });
+  const third = await integratedTransport(appId, run);
+  t.after(() => third.current.stop());
+  await until(() => row(appId, body)?.status === "done");
+  assert.equal(seen.length, 2, "never a second automatic re-run");
+  assert.equal(third.posted.length, 1);
+  assert.match(third.posted[0].text, /interrupted repeatedly while working on your last message and have stopped retrying/);
+});
+
+test("a Teams edit or reaction turn interrupted by a restart is re-run once, and reported the second time", async t => {
+  const appId = randomUUID(), nativeId = `19:${randomUUID()}`, seen = [];
+  const run = async args => { seen.push(args); return { content: `answer ${seen.length}`, engine: "claude" }; };
+  const subscription = { conversationId: `teams:${nativeId}`, startedAt: "fixture-start",
+    context: { conversation: { id: nativeId, conversationType: "channel" }, serviceUrl: SERVICE } };
+  const graph = { start() {}, async stop() {}, async refresh(row) { return row; }, async ensure() {}, handle() {} };
+  const start = () => integratedTransport(appId, run, { allMessageEvents: true, tenantId: "fixture-tenant", publicUrl: "https://gateway.example",
+    deps: { graphAuth: { token: async () => "test-graph-token" }, eventStore: { list: () => [subscription] }, createGraphEvents: () => graph } });
+  const namespace = `msteams-graph-dispatch:${appId}`;
+  const seedRunning = (id, extra) => {
+    const inbound = normalizeActivity(mentioned(appId, nativeId, "edited-root", "summarize after my edit"), { botId: `28:${appId}` });
+    inbound.raw.eventId = id;
+    getDb().prepare("INSERT INTO inbound_events(namespace,event_id,conversation_id,status,created_ms,owner,data) VALUES(?,?,?,'running',?,'previous-process',?)")
+      .run(namespace, id, id, Date.now(), toJson({ inbound, serviceUrl: SERVICE, subscription, ...extra }));
+  };
+  const status = id => getDb().prepare("SELECT status FROM inbound_events WHERE namespace = ? AND event_id = ?").get(namespace, id)?.status;
+
+  seedRunning("graph:started", { inboxTurn: 1 });
+  const first = await start();
+  await until(() => status("graph:started") === "done");
+  await first.current.stop();
+  assert.equal(seen.length, 1, "the interrupted turn runs again");
+  assert.equal(seen[0].threadKey, "edited-root");
+  assert.match(first.posted[0].text, /interrupted by a gateway restart while working on your last message — picking it back up now/);
+  assert.ok([...first.posted, ...first.edited].some(payload => /answer 1/.test(payload.text)));
+
+  seedRunning("graph:spent", { inboxTurn: 1, inboxRerun: "used" });
+  seedRunning("graph:no-turn", {});
+  const second = await start();
+  t.after(() => second.current.stop());
+  await until(() => status("graph:spent") === "done" && status("graph:no-turn") === "done");
+  assert.equal(seen.length, 1, "neither is run again");
+  assert.deepEqual(second.posted.map(payload => /stopped retrying/.test(payload.text) ? "gave-up" : /edit or reaction request was interrupted/.test(payload.text) ? "reported" : payload.text).sort(), ["gave-up", "reported"]);
+});

@@ -16,14 +16,14 @@ import { createScheduleRun, getScheduleRun, updateScheduleRun, appendScheduleRun
 import { recordTaskOutcome, recordRunEvent, alertFailureStreak } from "./automation-run-recorder.js";
 import { redactLogValue } from "../util/redact.js";
 import { normalizeUsage, createUsageBank } from "./usage.js";
-import { deliverResult, postNoticeWithMenu } from "../slack/deliver.js";
+import { deliverResult, postNoticeWithMenu } from "../platforms/deliver.ts";
 import { runQueue } from "./thread-turn-owner.ts";
 import { asConnector, postNotice, postDirectMessage, automationTarget } from "../platforms/notify.js";
 import { enterConversationLane } from "../platforms/session-controls.ts";
 import { platformSupports } from "../platforms/registry.js";
 import { platformOfConversation } from "../platforms/ids.js";
 import { nameConversationMentions } from "../platforms/automation-mentions.ts";
-import { isSlackTs } from "../slack/thread-keys.js";
+import { isSlackTs } from "../platforms/thread-keys.ts";
 import { ackByCheckmark, newAckId, reminderAckButtons, reminderAckCard, reminderAckChatCard } from "./reminder-acks.ts";
 import { notifyMention, noticeWithMention, plainSlackControls, slackNotifyMarkup } from "../platforms/notify-mentions.ts";
 import { rememberOwnPost } from "../platforms/own-posts.ts";
@@ -242,7 +242,7 @@ export async function taskDeliveryThread(client, sched, title, now = new Date(),
 // The session key for ONE fire of a schedule. Two properties, both deliberate:
 //
 //  1. It is SYNTHETIC — never a Slack thread_ts, so it can never collide with a human thread's
-//     session (slack/thread-keys.js resolves it to "there is no thread; post top-level").
+//     session (platforms/thread-keys.ts resolves it to "there is no thread; post top-level").
 //  2. It is unique per FIRE, because a scheduled run is contractually a fresh, context-less
 //     session every time (gateway-usage/references/reminders.md, and the `create_schedule` tool
 //     description say so in as many words).

@@ -27,7 +27,6 @@
 // on every dial, so removing an approval stops the connection at its next request.
 import { customMcpAuthentication, normalizeCustomMcpAuthType } from "./custom-mcp-auth.js";
 export { normalizeCustomMcpAuthType } from "./custom-mcp-auth.js";
-import { resolveCustomMcpUrl } from "../mcp/public-fetch.js";
 
 export const CUSTOM_MCP_LIMIT = 5;
 export const CUSTOM_MCP_SCOPES = Object.freeze({ channel: "custom-", user: "my-" });
@@ -86,6 +85,10 @@ export function normalizeCustomMcpUrl(value) {
  */
 export async function assertPublicCustomMcpUrl(value, { lookup, privateHosts = [] } = {}) {
   const href = normalizeCustomMcpUrl(value);
+  // Imported here, not at the top: the dial policy reads the operator's settings, and this module
+  // is also what the run's MCP plan (mcp-plan.ts) materializes custom remotes with, inside the
+  // engine runners that config/settings.js itself loads. A static import would close that cycle.
+  const { resolveCustomMcpUrl } = await import("../mcp/public-fetch.js");
   try {
     await resolveCustomMcpUrl(href, { privateHosts, ...(lookup ? { lookup } : {}) });
   } catch (error) {

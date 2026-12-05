@@ -4,7 +4,7 @@
 // explicit completion/outcome facts.
 import { activeNativeTurns, inactiveActivityRecord, onVisibleTurnStarted } from "./thread-turn-view.ts";
 import { getDb, fromJson } from "../db/index.js";
-import { slackThreadFor, isSlackTs } from "../slack/thread-keys.js";
+import { slackThreadFor, isSlackTs } from "../platforms/thread-keys.ts";
 import { messageHasCompletionReaction } from "./completion-reactions.js";
 import { notifyThreadChanged } from "./thread-changes.js";
 import { isOwnSlackPost } from "./slack-own-posts.ts";

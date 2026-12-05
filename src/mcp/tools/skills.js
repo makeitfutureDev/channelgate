@@ -13,7 +13,8 @@
 // (org grants, governance, sources, proposal decisions) keep their control-plane card.
 import { z } from "zod";
 import { readFileSync } from "node:fs";
-import { getUser, isAdminPrincipal, isApproved, getChannelMeta, getChannelEntry } from "../../config/store.js";
+import { getUser, isApproved, getChannelMeta, getChannelEntry } from "../../config/store.js";
+import { isAdminAuthorNow } from "../../gateway/principal.ts";
 import { getOrgAccessGrants, getSkillsContextWarnTokens, getSkillsPublish, getEngine, getPublicUrl } from "../../config/settings.js";
 import { createUserAccessToken, listUserAccessTokens, revokeUserAccessToken } from "../../gateway/skills/tokens.js";
 import { announceCredential, credentialOriginRefusal, CREDENTIAL_NOTICE_MISSING } from "../../gateway/credential-tools.ts";
@@ -199,7 +200,7 @@ export function register(server, ctx) {
 
   // The HTTP run API principal ranks as an admin (its key is an admin credential), but it is not a
   // person: it has no personal grants and cannot own a personal skill.
-  const isAdminUser = async () => Boolean(createdBy) && (await isAdminPrincipal(createdBy));
+  const isAdminUser = async () => Boolean(createdBy) && (await isAdminAuthorNow(createdBy));
   const approvedAuthor = async () => Boolean(createdBy) && ((await isAdminUser()) || (await isApproved(createdBy)));
   const personalAuthor = async () => !ctx.apiPrincipal && (await approvedAuthor());
   const activeSkillSlugs = async () => {

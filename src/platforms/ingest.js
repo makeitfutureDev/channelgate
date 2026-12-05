@@ -6,6 +6,7 @@ import { describeSelectionText } from "../gateway/license-pool.js";
 import { isStopActiveCommand } from "./stop-active-command.ts";
 import { stopActiveTurn } from "../gateway/stop-active-turn.ts";
 import { conversationTurn } from "./conversation-turn.ts";
+import { AUTOMATED_ORIGINS as AUTOMATED_ORIGIN_LIST } from "../gateway/origins.ts";
 import { eligiblePendingMessage } from "./pending-activity.ts";
 import { dispatchIncomingMessage } from "../gateway/message-flow.ts";
 import { accessRequestReply, authorizationDenialReason } from "../gateway/modes.js";
@@ -39,7 +40,7 @@ export { createConversationProgress } from "./conversation-progress.js";
 // Turns the daemon starts on a person's behalf from a provider event (no typed message): the
 // origin each may carry. Such a turn never runs commands or directives from its text, never
 // registers or auto-approves its author, and runs as an untrusted principal.
-const AUTOMATED_ORIGINS = new Set(["msteams_meeting_transcript"]);
+export const AUTOMATED_ORIGINS = new Set(AUTOMATED_ORIGIN_LIST); // a view of gateway/origins.ts
 
 // Store visibility controls where a conversation name may be shown. Map platform kinds explicitly.
 const STORE_TYPE = { dm: "im", group: "mpim", channel: "channel" };
@@ -117,7 +118,7 @@ export function createIngest({ connector, log = console, run = runMessage, onCom
   // `replay` is the transport's own JSON description of this message (the payload of its durable
   // inbox row). A waiting harness-switch card keeps it, and an accepted click hands it back to the
   // transport's `connector.rerunTurn`; a message that arrived without one is never asked about.
-  return async function ingest(message, { serviceUrl = '', queuedNoticeOnly = false, position = 0, isQueued = null, queuedEvent = null, onWorking = null, fork = null, automation = null, harnessChoice = null, replay = null } = {}) {
+  return async function ingest(message, { serviceUrl = '', queuedNoticeOnly = false, position = 0, isQueued = null, queuedEvent = null, onWorking = null, interruptedWorking = null, fork = null, automation = null, harnessChoice = null, replay = null } = {}) {
     if (message.platform !== adapter.id) throw new Error(`${adapter.id} ingest received a ${message.platform} message`);
     if (automation && !AUTOMATED_ORIGINS.has(automation.origin)) throw new Error(`${adapter.id} ingest received an unknown automated origin`);
     const automated = Boolean(automation);
@@ -348,7 +349,7 @@ export function createIngest({ connector, log = console, run = runMessage, onCom
       const askHarnessSwitch = !fork && !automated && replay && getEngineFallbackMode() === "ask" && harnessSwitch?.available?.() === true
         ? harnessSwitch.notice : null;
       return processTurn(conversationTurn({
-        connector, adapter, message, entry, meta, sessionKey, controls, log, run, voice, fork, automation, onWorking,
+        connector, adapter, message, entry, meta, sessionKey, controls, log, run, voice, fork, automation, onWorking, interruptedWorking,
         rememberReply, replyMenu, reply, queueMemoryReview, askHarnessSwitch, harnessReplay: replay,
       }));
     }

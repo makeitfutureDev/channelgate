@@ -1,5 +1,6 @@
 import { renderInboundMentions, type MentionDirectory } from "./inbound-mentions.ts";
-import { currentInboundRequestId, deliverTurnAnswer } from "../gateway/turn-answer.ts";
+import { currentInboundRequestId, currentInboundRerun, deliverTurnAnswer, markInboundTurnStarted } from "../gateway/turn-answer.ts";
+import { isForceStopping } from "../gateway/shutdown.js";
 import { turnReplyCallbacks } from "../gateway/turn-replies.ts";
 import { runAdmissionRefusalKind } from "../gateway/run-admission-result.js";
 import { recordPlatformThreadMessage, recordPlatformThreadOutcome } from "../gateway/platform-threads.js";
@@ -26,6 +27,7 @@ import { logRunDone, logRunError, logRunStart, queueTurnMemoryReview } from "../
 import { isMemorySaveTool } from "../gateway/channel-memory.js";
 import { isCodeChannelMeta } from "../gateway/code-channels.js";
 import { getThreadClean } from "../gateway/thread-engine.js";
+import { requireForegroundOrigin } from "../gateway/origins.ts";
 import { harnessSwitchAsk, offerHarnessSwitch, type HarnessSwitchAsk } from "./harness-switch-choice.ts";
 
 type Message = ReturnType<typeof makeInbound>;
@@ -38,6 +40,7 @@ type Lane = { signal: AbortSignal; progress: ReturnType<typeof createConversatio
 type Turn = MessageTurn<undefined, Lane, Prepared, Answer, Outcome>;
 type Connector = {
   post: (payload: { conversationId: string; threadKey: string; text: string; signal: AbortSignal }) => Promise<Posted>;
+  edit?: (payload: { conversationId: string; messageId: string; text: string }) => Promise<unknown>;
   directory?: (conversationId: string) => Promise<MentionDirectory>;
   remove?: (payload: { conversationId: string; messageId: string }) => Promise<unknown>;
   workingText?: string;
@@ -62,6 +65,8 @@ type TurnOptions = {
   // A turn the daemon started for a known person from a provider event (ingest.js validates the origin).
   automation?: { origin: string } | null;
   onWorking?: (posted: Posted) => void;
+  // The working message of the run a restart interrupted, where the transport remembered it.
+  interruptedWorking?: { messageId?: string; conversationId?: string } | null;
   rememberReply: (posted: Posted) => void;
   replyMenu: (result?: Answer) => object | null;
   reply: (text: string) => Promise<unknown>;
@@ -75,6 +80,8 @@ type TurnOptions = {
   harnessReplay?: unknown;
 };
 const earlierMessages = threadExcerpt as (options: { connector: Connector; message: Message; log: Console }) => Promise<string>;
+// Slack's wording for the same moment (gateway/active-runs.js).
+const RERUN_TEXT = "🔁 I was interrupted by a gateway restart while working on your last message — picking it back up now…";
 const STEERED_TEXT = "↪️ Interrupted to answer your newer message, which runs next in this session.";
 const detail = (error: unknown) => String(error && typeof error === "object" && "message" in error ? error.message || error : error);
 
@@ -91,10 +98,10 @@ export function turnTaskKind(automation: { origin: string } | null | undefined, 
 // Teams and Google Chat share queue controls, attachment preparation and editable final replies.
 export function conversationTurn({
   connector, adapter, message, entry, meta, sessionKey, controls, log, run, voice, fork, automation = null,
-  onWorking, rememberReply, replyMenu, reply, queueMemoryReview, askHarnessSwitch = null, harnessReplay = null,
+  onWorking, interruptedWorking = null, rememberReply, replyMenu, reply, queueMemoryReview, askHarnessSwitch = null, harnessReplay = null,
 }: TurnOptions): Turn {
   const bankUsage = createUsageBank();
-  const origin = automation ? automation.origin : `${adapter.id}_foreground`;
+  const origin = automation ? automation.origin : requireForegroundOrigin(adapter.id);
   // What the run audit events of this turn are filed under (gateway/turn-hooks.ts).
   const identity = { channelId: message.conversationId, authorId: message.userId, slug: entry.slug };
   function noteWorking(placeholder: Posted) {
@@ -141,7 +148,25 @@ export function conversationTurn({
   }
   return {
     withQueue(_before, start) {
-      return controls.execute({ message, sessionKey, requestId: currentInboundRequestId(), origin, queued: reply, work: async (signal: AbortSignal) => {
+      // The one re-run of a turn a restart interrupted (durable-inbox.js) says so in the thread,
+      // above a new working message: the old one was left behind by the process that died, and
+      // becomes the notice where the transport remembered it instead of spinning forever.
+      const rerun = currentInboundRerun();
+      markInboundTurnStarted();
+      return controls.execute({ message, sessionKey, requestId: currentInboundRequestId(), origin, queued: reply, recovery: rerun, work: async (signal: AbortSignal) => {
+        if (rerun) {
+          let told = false;
+          if (interruptedWorking?.messageId && connector.edit) {
+            try {
+              await connector.edit({ conversationId: interruptedWorking.conversationId || message.rawConversationId, messageId: interruptedWorking.messageId, text: RERUN_TEXT });
+              told = true;
+            } catch { /* the old working message may be gone: post the notice instead */ }
+          }
+          if (!told) {
+            try { await connector.post({ conversationId: message.rawConversationId, threadKey: message.threadKey, text: RERUN_TEXT, signal }); }
+            catch (err) { log.warn?.(`[${adapter.id}] restart notice failed: ${detail(err)}`); }
+          }
+        }
         // Remember the editable working message so the final answer or restart recovery can replace it.
         let placeholder = null;
         try {
@@ -258,6 +283,9 @@ export function conversationTurn({
     },
 
     async onRunError(err, { signal, progress, placeholder }) {
+      // The final sweep of a daemon exit ended this turn. Its durable row decides what the next
+      // start does with it; a transient shutdown error is not an answer.
+      if (isForceStopping() && !signal.aborted) { await progress.stop(); throw err; }
       try { recordPlatformThreadOutcome(message.conversationId, sessionKey, { status: signal.aborted ? "idle" : "error" }); } catch { /* Activity cannot replace the answer */ }
       log.error?.(`[${adapter.id}] run failed in ${entry.slug}: ${detail(err)}`);
       await progress.stop();

@@ -7,7 +7,8 @@
 import { randomUUID } from "node:crypto";
 
 import { logEvent } from "../util/logger.js";
-import { getChannelMeta, patchChannelMeta, isAdmin, isAdminPrincipal, isApproved } from "../config/store.js";
+import { getChannelMeta, patchChannelMeta, isAdmin, isApproved } from "../config/store.js";
+import { isAdminAuthorNow } from "../gateway/principal.ts";
 import { effectiveMeta } from "../gateway/run.js";
 import { postureAutoApproves, postureAllowsRememberedApproval } from "../gateway/approval-posture.ts";
 import { canManage, isApiPrincipal, isAgentPrincipal, agentPrincipalSlug, isAuthorized, isIndividuallyAuthorized } from "../gateway/modes.js";
@@ -281,7 +282,7 @@ export async function requestApproval(slack, { channelId, slug, authorId, thread
     let reuseRemembered = runPosture === undefined || runPosture === null;
     try {
       const meta = effectiveMeta((await getChannelMeta(slug)) || {});
-      const adminAuthor = async () => Boolean(authorId) && (await isAdminPrincipal(authorId));
+      const adminAuthor = async () => Boolean(authorId) && (await isAdminAuthorNow(authorId));
       // Admin outranks auto (run.js adminUnattendedTier): the admin's own runs in an adminMode
       // channel behave at least like auto mode, so their unattended turns don't stall on a click
       // nobody sees. Non-admin authors in the same channel still get buttons.

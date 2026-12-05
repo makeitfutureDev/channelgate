@@ -111,8 +111,11 @@ post/edit the reply in the thread (degraded to the surface's capabilities) → u
   `reset_gateway_guide` / `get_gateway_guide`, stored per file under
   `~/.channelgate/config/gateway-usage/` (override wins per file, so a `git pull` still surfaces
   new default files).
-- `src/gateway/mcp.js` + `run-engine-mcp.js` + `mcp-catalog.js` + `mcp-discovery.js` +
-  `mcp-capability.js` — the per-run MCP payload: the `gateway` control server (always; over the
+- `src/gateway/mcp-plan.ts` + `mcp.js` + `run-engine-mcp.js` + `mcp-catalog.js` + `mcp-discovery.js` +
+  `mcp-capability.js` — the per-run MCP payload. `mcp-plan.ts` decides ONCE which built-in servers
+  a run receives and whether the daemon relays each; `mcp.js` (JSON for Claude Code and Qwen) and
+  `src/engines/codex.js` (`-c` overrides) only encode that plan — add a built-in server there, never
+  in one serializer. The servers: the `gateway` control server (always; over the
   read-only socket bridge in containers, carrying only a signed HMAC run capability with a toolset
   and TTL), `composio-user` (the author's personal token only), `composio-agent` (the channel's
   own token only — no organization default; suppressed in DMs), the Make toolbox server when a token resolves, then
@@ -365,8 +368,8 @@ post/edit the reply in the thread (degraded to the surface's capabilities) → u
   `message-pipeline.js` (Slack intake, in-thread commands, durable queue, attachment
   preparation and native delivery for the shared turn lifecycle) with `message-normalize.js`, `download.js` (`uploads/<thread>/…`),
   `util.js` (dedupe, the per-thread run queue) and `members.js`; `progress.js` (assistant status,
-  the timeline card, the heartbeat, the streamed answer), `deliver.js` (the one unattended
-  delivery path), `footer.js` (stats + Resume / Files / Secrets / Settings / file buttons),
+  the timeline card, the heartbeat, the streamed answer), `deliver.js` (Slack's rendering for
+  the unattended delivery path in `src/platforms/deliver.ts`), `footer.js` (stats + Resume / Files / Secrets / Settings / file buttons),
   `format.js` (mrkdwn), `manager.js` (live connect); the native bot-token artifacts `charts.js`,
   `tables.js`, `lists.js`, `upload.js`, `read.js`; the modals `channel-settings.js` (runtime, MCP,
   skills, secrets, access tabs), `secret-explorer.js` (list and write, never read),
