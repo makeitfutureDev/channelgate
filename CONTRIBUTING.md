@@ -131,7 +131,9 @@ Open a pull request directly for:
   the key verification, the usage limits, or the usage reporting a licence violation. We are happy
   to take bug reports and security findings about it; we cannot take patches to it without a prior
   discussion and a signed CLA covering that directory. The same applies to the enforcement call
-  site in `src/gateway/run.js` (`licenseAdmission()`) and to the `license_usage` schema;
+  site (`licenseAdmission()`: the `admitProductLicense` stage in
+  `src/gateway/run-stages/product-license.ts` and its place in the ordered list in
+  `src/gateway/run.js`) and to the `license_usage` schema;
 - licensing, CLA, or trademark text (`LICENSE.md`, `CLA.md`, `TRADEMARK.md`, `docs/LICENSING-*`);
 - new runtime dependencies — the project is deliberately close to dependency-free outside the
   Slack, MCP, and Composio SDKs;

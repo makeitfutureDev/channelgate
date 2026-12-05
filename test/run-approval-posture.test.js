@@ -10,6 +10,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { ensureTestEnv } from "./helpers.js";
+import { orchestratorSource } from "./run-source.ts";
 
 ensureTestEnv();
 
@@ -183,8 +184,14 @@ test("run.js signs the RESOLVED posture into both the primary and the fallback M
   const mints = source.split("\n").filter((line) => line.includes("buildEngineMcpRuntime({ ...mcpRuntimeInput"));
   assert.equal(mints.length, 2, "the primary mint and the cross-harness fallback mint");
   for (const call of mints) assert.match(call, /approvalPosture: approvalPostureFor\(meta\)/);
-  // Minted lazily, after the admin unattended tier set autoMode on the run's meta.
-  assert.ok(source.indexOf("if (adminUnattended) meta = { ...meta, autoMode: true };") < source.indexOf("await mintGatewayMcpRuntime();"));
+  // Minted lazily, after the admin unattended tier set autoMode on the run's meta. That line is in
+  // the posture stage, so the position is read in the turn's execution order.
+  const turn = orchestratorSource();
+  const tier = turn.indexOf("if (adminUnattended) meta = { ...meta, autoMode: true };");
+  const mint = turn.indexOf("await mintGatewayMcpRuntime();");
+  assert.ok(tier > 0, "the admin unattended tier still sets autoMode on the run's meta");
+  assert.ok(mint > 0, "the gateway MCP capability is still minted lazily");
+  assert.ok(tier < mint);
 });
 
 test("remembered grants compare effective capabilities and fail closed for malformed postures", async () => {

@@ -95,6 +95,12 @@ post/edit the reply in the thread (degraded to the surface's capabilities) → u
   override → thread pin → channel → gateway default), Claude↔Codex failover, warm-vs-cold, session
   recovery, license admission, MCP assembly, and the per-attempt preambles (runtime identity,
   container access facts, channel credential names, the memory catalog). The heart of a turn.
+  Everything it decides BEFORE the first attempt is the ordered stages of
+  `src/gateway/run-stages/` (TypeScript; each takes the typed context so far and returns the
+  facts it adds, or ends the turn): the one list `PRE_ATTEMPT_STAGES` in `run.js` is the order of
+  a turn's checks. Product license admission is its own stage, `admitProductLicense`
+  (`run-stages/product-license.ts`, the only caller of `licenseAdmission()`), whose result every
+  later stage requires. The run slot, the attempt, recovery and failover are still in `run.js`.
 - `src/gateway/folders.js` + `library-skills.js` — channel folder provisioning: the generated
   `.claude/settings.json` (curated `permissions.allow`/`ask`/`deny`, `allowedMcpServers`,
   `autoMemoryEnabled:false`, `autoDreamEnabled:false`, the Stop hook — no `sandbox` block, no host
@@ -745,8 +751,9 @@ Config that stays as **files** (read wholesale / bootstrap, hand-editable):
 - **`src/ee/` is proprietary and the enforcement is not optional.** The directory is
   source-visible under its own `LICENSE-EE.md`, not the root Sustainable Use License. Removing,
   disabling or circumventing the key verification, the usage limits or the usage reporting —
-  including the `licenseAdmission()` call site in `src/gateway/run.js` and the `license_usage`
-  schema — is a license violation and is sent back in review. Patches to that directory, new
+  including the `licenseAdmission()` call site (the `admitProductLicense` stage in
+  `src/gateway/run-stages/product-license.ts` and its place in `PRE_ATTEMPT_STAGES` in
+  `src/gateway/run.js`) and the `license_usage` schema — is a license violation and is sent back in review. Patches to that directory, new
   tiers or limits, and any licensing/CLA/trademark text change need a prior discussion.
 - **One worktree per task; never edit a shared checkout's working tree.** Several threads,
   schedules and background jobs run in the same folder, and two of them editing one working

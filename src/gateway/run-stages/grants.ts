@@ -1,0 +1,78 @@
+// Stages 22 and 23 of a turn: the run's own grant artifacts (its skills, its private settings
+// copy) and the preambles a fresh session's first prompt leads with.
+import path from "node:path";
+import { fallbackTargets, engineSupports } from "../../engines/registry.js";
+import { isEngineEnabled } from "../../config/settings.js";
+import { isChannelEngineApproved } from "../channel-engines.js";
+import { createRunGrantArtifacts } from "../run-grant-artifacts.js";
+import { skippedSkillGrantsWarning } from "../access-grants.js";
+import { memorySnapshotPrefix } from "../channel-memory.js";
+import { linkedWorkspaceGuidePreamble } from "../guide.js";
+import type { AfterGrants, AfterPosture, GrantsFacts, PreambleFacts, Untyped } from "./types.ts";
+
+export async function prepareGrantArtifacts(ctx: AfterPosture): Promise<GrantsFacts> {
+  const { authorId, entry, meta, channelMeta, runGrants, engine, target, cwd, clean, userSkills, customMcps, dangerouslySkip, homeGuarded, sharedRunSettingsFile, licenseWarning } = ctx;
+  // Every Claude run gets a private settings copy because its explicit skill plugin lives under
+  // the otherwise read-denied runtime root and needs one narrow read allowance.
+  //
+  // Provisioned for the whole FAILOVER ROUTE rather than just the primary engine, for the same
+  // reason as the MCP config above: the fallback harness is chosen long after this point, and
+  // Codex declares no settings file at all — so a Codex-primary turn that fell over to Claude used
+  // to spawn with no --settings, losing the channel lockdown and the plugin read allowance. The
+  // file is content-addressed and shared, so provisioning one this turn never uses costs nothing.
+  const needsClaudeSettings = [engine, ...fallbackTargets(engine).filter((id: string) => isEngineEnabled(id) && isChannelEngineApproved(channelMeta, id))]
+    .some((id: string) => engineSupports(id, "settingsFile"));
+  const grantArtifacts: Record<string, any> = await (createRunGrantArtifacts as Untyped)({
+    slug: entry.slug,
+    meta,
+    userSkills,
+    sharedSkills: clean ? [] : runGrants.shared.skills,
+    // Gateway-generated operating skills remain part of every Slack turn, including clean mode;
+    // clean only removes org/channel/user/library grants and MCPs. The artifact copier imports
+    // fixed gateway-usage/channel-memory names from this directory, never arbitrary project skills.
+    workspaceSkillsDir: path.join(cwd, ".claude", "skills"),
+    // Channel-owned custom agents. `--setting-sources ""` hides `.claude/agents` from the CLI, so
+    // the plugin is the only delivery path that keeps them working (see materializePlugin).
+    workspaceAgentsDir: path.join(cwd, ".claude", "agents"),
+    needsClaudeSettings,
+    // This run's custom MCP connections must be on the Claude lockdown's server allowlist, or the
+    // CLI drops them before connecting (src/gateway/custom-mcps.js). Per run: the personal ones
+    // belong to this author only. Every custom server uses a relay bridge matched by name,
+    // including host turns; query credentials must never reach a settings artifact.
+    customMcpServers: Object.keys(customMcps).map((name) => ({ name })),
+    allowBypass: dangerouslySkip,
+    homeGuard: homeGuarded,
+    // Decides both WHERE the artifacts land and WHICH of them exist: an isolated runtime gets no
+    // host plumbing of any kind — everything lands under the channel's mounted artifact dir.
+    target,
+  });
+  // The channel folder's shared file is NOT guarded, so a guarded run may never fall back to it.
+  if (homeGuarded && needsClaudeSettings && !grantArtifacts.settingsFile) throw new Error("this channel mounts the operator home but no home-guard settings were generated; refusing to run a non-admin turn unguarded");
+  const runSettingsFile = grantArtifacts.settingsFile || sharedRunSettingsFile;
+  const skillWarning = grantArtifacts.missingSkills.length
+    ? `⚠️ Some granted skills could not be loaded: ${grantArtifacts.missingSkills.map((name: string) => grantArtifacts.invalidSkillFolders.includes(name) ? `${name} (skill folder has no regular SKILL.md)` : name).join(", ")}. Continuing with the available skills.\n\n`
+    : "";
+  // A stored personal grant naming someone else's personal skill is skipped, not fatal
+  // (access-grants.js); the person is told which one so an admin can clean it up.
+  const skippedGrantWarning = clean ? "" : skippedSkillGrantsWarning(runGrants.skippedSkills);
+  if (runGrants.skippedSkills.length) console.warn(`[gateway] skipped personal skill grants for ${authorId || "(no author)"}: ${runGrants.skippedSkills.map((entry: { name: string; tier: string }) => `${entry.name} (${entry.tier})`).join(", ")}`);
+  // The orchestrator appends what bringing the runtime up had to do about a full container
+  // (process-limit.js).
+  const runWarning = licenseWarning + skippedGrantWarning + skillWarning;
+  const grantFingerprint = JSON.stringify({
+    allowedMcps: clean ? [] : runGrants.effective.allowedMcps,
+    userSkills,
+  });
+  return { needsClaudeSettings, grantArtifacts, runSettingsFile, skillWarning, skippedGrantWarning, runWarning, grantFingerprint };
+}
+
+export async function resolvePreambles(ctx: AfterGrants): Promise<PreambleFacts> {
+  const { meta, target, cwd } = ctx;
+  // Recall at session start (Hermes' frozen-snapshot pattern): a FRESH session — first turn of a
+  // thread, a heal, a cross-engine fallback — gets the channel's memory index in front of its
+  // first message; a resumed session already carries it in its history. Empty when memory is off
+  // for this run (clean mode included) or the channel has saved nothing yet.
+  const memoryPrefix = await memorySnapshotPrefix(cwd, meta);
+  const linkedGuidePrefix = await linkedWorkspaceGuidePreamble(meta, target);
+  return { memoryPrefix, linkedGuidePrefix };
+}
