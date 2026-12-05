@@ -7,6 +7,7 @@ import { assertEngineSelectable } from "../../engines/selection.js";
 // `<scope>_also`, and exists only while the harness has several licenses usable here. What is
 // stored is unchanged: the first license as `engine`, the rest as `licensePool` beside it.
 import { getEngine, getEnginePool, getDefaultModel } from '../../config/settings.js';
+import { manageAccessOf } from '../../config/channel-settings.ts';
 import { engineLabel, harnessOf, isEngineId, modelBelongsToEngine, effortBelongsToModel, modelsForEngine, effortsForModel } from '../../engines/registry.js';
 import { harnessLabel, isHarnessId, storeLicensePool } from '../../engines/license-state.js';
 import { isChannelEngineApproved } from '../../gateway/channel-engines.js';
@@ -189,7 +190,7 @@ function accessValueOf(meta, field, members = null) {
   }
   if (field === 'mode') return channelMode(effective);
   if (field === 'access') return effective.access || 'approved';
-  if (field === 'manageAccess') return effective.manageAccess || 'admins';
+  if (field === 'manageAccess') return manageAccessOf(effective);
   return effective[field] ? 'on' : 'off';
 }
 function readAccessInput(field, raw) {
@@ -338,7 +339,7 @@ export async function renderGeneral(ctx, ui, { part = '', batch = false } = {}) 
     const fields = (ctx.meta.isDM ? ['mode', ...flagFields.filter(field => field !== 'allowNetwork')] : [...Object.keys(accessChoices), ...flagFields])
       .filter(field => policy.includes(field) ? access : agent);
     for (const field of fields) {
-      const value = field === 'mode' ? channelMode(meta) : field === 'access' ? meta.access || 'approved' : field === 'manageAccess' ? meta.manageAccess || 'admins' : meta[field] ? 'on' : 'off';
+      const value = field === 'mode' ? channelMode(meta) : field === 'access' ? meta.access || 'approved' : field === 'manageAccess' ? manageAccessOf(meta) : meta[field] ? 'on' : 'off';
       const choices = accessChoices[field] || [{ label: 'On', value: 'on' }, { label: 'Off', value: 'off' }];
       if (batch) {
         ctx.state.accessBaseline[field] = value;

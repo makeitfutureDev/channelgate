@@ -8,7 +8,7 @@ import { z } from "zod";
 import { getChannelVpnStatus, setChannelVpnEnabled } from "../../gateway/channel-vpn-control.js";
 import { statSync } from "node:fs";
 import path from "node:path";
-import { getChannelMeta, patchChannelMeta } from "../../config/store.js";
+import { getChannelMeta } from "../../config/store.js";
 import { effectiveWorkDir, updateChannelInstructions } from "../../gateway/folders.js";
 import { authorModeMeta } from "../../gateway/modes.js";
 import { memoryEnabled, applyMemoryOperations, MEMORY_SECTIONS } from "../../gateway/channel-memory.js";
@@ -16,7 +16,7 @@ import { searchChannelMemory, readChannelMemorySource } from "../../gateway/memo
 import { logEvent } from "../../util/logger.js";
 // Every switch below rewrites the channel's security posture, so every successful one leaves an
 // audit row naming the chat author who flipped it (config/channel-audit.js).
-import { logChannelPolicyChange } from "../../config/channel-audit.js";
+import { changeChannelSettings } from "../../config/channel-settings-service.ts";
 import { persistedSelectionForEngine, selectionFieldForEngine } from "../../gateway/mcp-discovery.js";
 import { engineLabel, requireAdapter } from "../../engines/registry.js";
 import { describeChannelApprovedHarnesses, setChannelApprovedHarnesses } from "../../gateway/approved-harnesses.js";
@@ -53,17 +53,9 @@ export function register(server, ctx) {
   // Returns exactly what patchChannelMeta returns (null = channel not set up yet → nothing written,
   // and nothing audited). Every set_channel_* tool goes through here; a bare patchChannelMeta in
   // this file would be a posture change with no trail.
+  // The write itself is the shared audited one (config/channel-settings-service.ts).
   async function patchAuditedMeta(patch) {
-    let replaced = null;
-    const next = await patchChannelMeta(slug, (meta) => {
-      if (!meta) return null; // channel isn't set up yet — nothing written, nothing audited
-      const partial = typeof patch === "function" ? patch(meta) : patch;
-      if (partial == null) return null;
-      replaced = meta;
-      return partial;
-    });
-    if (next) await logChannelPolicyChange({ channelId, slug, actor: createdBy, before: replaced, after: next, source: "mcp" });
-    return next;
+    return changeChannelSettings({ channelId, slug, actor: createdBy, source: "mcp", patch });
   }
 
   server.registerTool(

@@ -80,7 +80,12 @@ post/edit the reply in the thread (degraded to the surface's capabilities) → u
   password), `channel-env.js` (per-channel environment secrets: write-only, provider-shaped,
   reserved-name validation, `safeSpawnEnv`), `cli-catalog.js` (the deploy CLIs the image ships
   and the env names each reads), `channel-audit.js` (`channel_meta_changed` events carrying only
-  the changed keys), `dead-fields.js` (retired fields stripped on every write).
+  the changed keys), `dead-fields.js` (retired fields stripped on every write),
+  `channel-settings.ts` (the channel record's field table: type, default, audited, listing mask —
+  a new channel setting is declared there first; undeclared stored fields still round-trip) and
+  `channel-settings-service.ts` (`changeChannelSettings`: the audited write the settings doors —
+  Slack, the Teams / Google Chat / browser engine, admin REST, the agent's channel tools — call
+  after their own authority check).
 - `src/db/` — `index.js` (the one lazy `node:sqlite` connection: WAL, `busy_timeout`,
   `foreign_keys`, migrations on open, the one-time legacy JSON import behind `_meta` flags),
   `migrations.js` (versioned on `PRAGMA user_version`, currently 69 — append, never edit),

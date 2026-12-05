@@ -79,7 +79,9 @@ import { engineLabel, modelBelongsToEngine } from "../../engines/registry.js";
 import { listChannelEnv, normalizeEnvName, parseExposureChange, patchChannelEnv, patchEnvEntry, swapRuleFieldsFrom } from "../../config/channel-env.js";
 // Per-channel POLICY changes (Allow-network, Full access, work folder, access lists, engine…) are
 // audited by diffing the record that was replaced against the one now stored — see config/channel-audit.js.
-import { ADMIN_UI_ACTOR, logChannelPolicyChange } from "../../config/channel-audit.js";
+import { ADMIN_UI_ACTOR } from "../../config/channel-audit.js";
+import { CHANNEL_SETTINGS_FIELDS, LEGACY_MANAGE_ACCESS, maskedSecretFields, omittedListingFields, projectedListingFields } from "../../config/channel-settings.ts";
+import { commitChannelSettingsChange } from "../../config/channel-settings-service.ts";
 // Retired integrations' fields (config/dead-fields.js). Nothing reads them, so nothing masks them
 // — which is precisely why they must not ride out on a spread of the whole record.
 import { stripDeadFields } from "../../config/dead-fields.js";
@@ -124,27 +126,23 @@ export function emailAccountBody(req) {
   return out;
 }
 
-export function maskChannelMeta(meta = {}) {
-  const mask = (v) => ({ has: Boolean(v), last4: v ? String(v).slice(-4) : "" });
-  const tok = mask(meta.composioToken);
-  const mk = mask(meta.makeToolboxKey);
+// WHAT is blanked is the field table's `listing` flag (config/channel-settings.ts), not a list
+// kept here: a field flagged "masked" there gets has*/last4 with no edit to this file, and one
+// flagged "projected" with no projection below is blanked rather than spread.
+export function maskChannelMeta(meta = {}, fields = CHANNEL_SETTINGS_FIELDS) {
   return {
     ...stripDeadFields(meta),
-    nudges: undefined,
     // `...meta` would otherwise spread the env bag — VALUES included — into every save response.
-    env: undefined,
+    ...omittedListingFields(fields),
     envVars: listChannelEnv(meta),
     codexAuthHome: channelCodexHome(meta.channelId),
-    composioToken: undefined,
-    hasComposioToken: tok.has,
-    composioTokenLast4: tok.last4,
-    makeToolboxKey: undefined,
-    hasMakeToolboxKey: mk.has,
-    makeToolboxKeyLast4: mk.last4,
-    // Name, server name, URL and last4 only — the token is write-only (gateway/custom-mcps.js).
-    customMcps: listCustomMcps(meta.customMcps, "channel"),
-    // Servers, users and "has password" only — passwords are write-only (gateway/email-accounts.js).
-    emailAccounts: listEmailAccounts(meta.emailAccounts, "channel"),
+    ...maskedSecretFields(meta, fields),
+    ...projectedListingFields(meta, {
+      // Name, server name, URL and last4 only — the token is write-only (gateway/custom-mcps.js).
+      customMcps: (value) => listCustomMcps(value, "channel"),
+      // Servers, users and "has password" only — passwords are write-only (gateway/email-accounts.js).
+      emailAccounts: (value) => listEmailAccounts(value, "channel"),
+    }, fields),
   };
 }
 
@@ -330,15 +328,20 @@ export function createChannelsRouter({
       if (Object.hasOwn(body, "approvedEngines") || Object.hasOwn(body, "engine") || Object.hasOwn(body, "codexAuthSource")) {
         assertChannelEngineApproved(next_, effectiveMeta(next_).engine || getEngine());
       }
-      let replaced = current;
-      next_ = await patchChannelMeta(entry.slug, (live) => {
-        replaced = live || current;
-        return { ...next_, monthlySpendingLimitUSD: Object.hasOwn(body, "monthlySpendingLimitUSD") ? body.monthlySpendingLimitUSD : live?.monthlySpendingLimitUSD ?? null };
+      // The audited write (config/channel-settings-service.ts). The record it replaces is the one
+      // stored at the write, or the one read above when the conversation has none yet.
+      let live = null;
+      const prepared = next_;
+      const committed = await commitChannelSettingsChange({
+        channelId: req.params.channelId, slug: entry.slug, actor: ADMIN_UI_ACTOR,
+        admit: (stored) => { live = stored; return stored || current; },
+        patch: () => ({ ...prepared, monthlySpendingLimitUSD: Object.hasOwn(body, "monthlySpendingLimitUSD") ? body.monthlySpendingLimitUSD : live?.monthlySpendingLimitUSD ?? null }),
       });
+      next_ = committed.settings;
       await ensureChannelFolder(entry.slug, effectiveMeta(next_)); // re-provision with effective config
       // Same posture change, same audit row as a channel: a DM's template/admin-mode/network flags
       // decide what its runs can reach. Nothing is written when only unaudited fields moved.
-      await logChannelPolicyChange({ channelId: req.params.channelId, slug: entry.slug, actor: ADMIN_UI_ACTOR, before: replaced, after: next_ });
+      await committed.audit();
       res.json({ ok: true });
     } catch (e) {
       if (e.statusCode) return res.status(e.statusCode).json({ error: e.message });
@@ -504,9 +507,9 @@ export function createChannelsRouter({
       // Atomic read-modify-write: the merge callback runs inside the store's BEGIN IMMEDIATE
       // transaction, so a concurrent writer (Slack /mode, an MCP channel-admin tool) can't be
       // clobbered by this save reading stale meta.
-      // The record this save replaces, captured INSIDE the store transaction (below) so the audit
-      // diff compares against what was actually overwritten, not against a stale pre-lock read.
-      let replaced = null;
+      // The record this save replaces is captured INSIDE the store transaction by the audited
+      // write (config/channel-settings-service.ts), so the audit diff compares against what was
+      // actually overwritten, not against a stale pre-lock read.
       const commitMeta = async () => {
         let allowedUsersPatch;
         if (Array.isArray(body.allowedUsers)) {
@@ -516,9 +519,8 @@ export function createChannelsRouter({
         // evicts the approved members seeded into allowedUsers under "approved", exactly as the
         // Slack Access control does (src/slack/access-settings.js restrictedAccessAllowedUsers).
         const users = CHANNEL_ACCESS_MODES.includes(body.access) && body.access !== "approved" ? await getUsers() : null;
-        return patchChannelMeta(entry.slug, (existing) => {
-          const current = existing ?? defaultChannelMeta({ channelId, name: entry.name, type: entry.type, isDM: entry.isDM });
-          replaced = current;
+        const admit = (existing) => existing ?? defaultChannelMeta({ channelId, name: entry.name, type: entry.type, isDM: entry.isDM });
+        return commitChannelSettingsChange({ channelId, slug: entry.slug, actor: ADMIN_UI_ACTOR, admit, patch: (current) => {
           const spendingPatch = Object.hasOwn(body, "monthlySpendingLimitUSD")
             ? { monthlySpendingLimitUSD: assertSpendingLimitUpdate(current, body.monthlySpendingLimitUSD) } : {};
           const out = {
@@ -526,7 +528,7 @@ export function createChannelsRouter({
             ...spendingPatch,
             // Access model: who can USE (access) and who can MANAGE (manageAccess + managers[]).
             access: CHANNEL_ACCESS_MODES.includes(body.access) ? body.access : current.access ?? "approved",
-            manageAccess: ["admins", "members", "custom"].includes(body.manageAccess) ? body.manageAccess : current.manageAccess ?? "admins",
+            manageAccess: ["admins", "members", "custom"].includes(body.manageAccess) ? body.manageAccess : current.manageAccess ?? LEGACY_MANAGE_ACCESS,
             managers: Array.isArray(body.managers) ? body.managers.map(String) : current.managers ?? [],
             allowedUsers: allowedUsersPatch ?? current.allowedUsers,
             allowedMcps: Array.isArray(body.allowedMcps) ? sanitizeMcps(body.allowedMcps) : current.allowedMcps,
@@ -597,16 +599,17 @@ export function createChannelsRouter({
             if (narrowed) out.allowedUsers = narrowed.allowedUsers;
           }
           return out;
-        });
+        } });
       };
-      const next_ = Array.isArray(body.allowedUsers)
+      const committed = Array.isArray(body.allowedUsers)
         ? await withChannelMembershipLock(channelId, commitMeta)
         : await commitMeta();
+      const next_ = committed.settings;
       const workspaceSync = await syncWorkspaceSkillsOrThrow({ channelSlugs: [entry.slug] });
       // One row per save, listing ONLY the policy keys that moved (and never a token or an env
       // value — see the allowlist in config/channel-audit.js). A save that changes nothing on that
       // list — a memory toggle, a token rotation, a re-submitted form — writes no event at all.
-      await logChannelPolicyChange({ channelId, slug: entry.slug, actor: ADMIN_UI_ACTOR, before: replaced, after: next_ });
+      await committed.audit();
       res.json({ ok: true, meta: maskChannelMeta(next_), workspaceSync });
     } catch (e) {
       if (e?.code === "workspace_sync_failed") return res.status(503).json({ error: e.message, code: e.code, saved: true, workspaceSync: e.workspaceSync });

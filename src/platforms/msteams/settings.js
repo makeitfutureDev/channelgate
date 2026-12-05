@@ -7,9 +7,9 @@
 // compact full-width layout (settings-layout.js). Without it (Google Chat's public cards) every
 // control saves as it always did.
 import { randomUUID } from 'node:crypto';
-import { getChannelMeta, patchChannelMeta, isAdmin, isApproved } from '../../config/store.js';
+import { getChannelMeta, isAdmin, isApproved } from '../../config/store.js';
 import { isAuthorized } from '../../gateway/modes.js';
-import { logChannelPolicyChange } from '../../config/channel-audit.js';
+import { changeChannelSettings } from '../../config/channel-settings-service.ts';
 import { listForChannel, countEnabledForChannel, updateSchedule, deleteSchedule } from '../../config/schedules.js';
 import { getScheduleMaxPerChannel } from '../../config/settings.js';
 import { logEvent } from '../../util/logger.js';
@@ -82,16 +82,17 @@ export function createTeamsSettingsContext(state, { connector, authorize, source
   };
   context.patch = async updater => {
     const fresh = await context.authorize();
-    let before;
-    const after = await patchChannelMeta(state.entry.slug, current => {
-      if (!current || !isAuthorized(current, context.ownerId, Boolean(current.isDM), {
-        isAdminUser: fresh.userIsAdmin, isApprovedUser: fresh.userIsApproved,
-      })) throw new Error('Your access to these settings has changed.');
-      before = current;
-      return typeof updater === 'function' ? updater(current, fresh) : updater;
-    });
-    await logChannelPolicyChange({ channelId: context.channelId, slug: state.entry.slug,
-      actor: context.ownerId, before, after, source: context.source });
+    // The audited write is the shared one (config/channel-settings-service.ts). `admit` runs inside
+    // its write transaction: the person is authorized again against the record stored right then.
+    const after = await changeChannelSettings({ channelId: context.channelId, slug: state.entry.slug,
+      actor: context.ownerId, source: context.source,
+      admit: current => {
+        if (!current || !isAuthorized(current, context.ownerId, Boolean(current.isDM), {
+          isAdminUser: fresh.userIsAdmin, isApprovedUser: fresh.userIsApproved,
+        })) throw new Error('Your access to these settings has changed.');
+        return current;
+      },
+      patch: current => typeof updater === 'function' ? updater(current, fresh) : updater });
     context.meta = after; state.meta = after;
     return after;
   };

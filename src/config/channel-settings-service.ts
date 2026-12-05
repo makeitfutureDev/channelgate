@@ -1,0 +1,90 @@
+// The audited write for a conversation's settings — one home for "patch the record, then write
+// down what changed".
+//
+// Every door (the Slack settings views, the Teams / Google Chat / browser settings engine, the
+// admin REST handlers, the agent's channel tools) used to carry its own copy of the same three
+// steps: capture the record being replaced INSIDE the store's write transaction, patch through the
+// store gate (./store.js patchChannelMeta, which validates policy on every write and stays the
+// backstop), then emit one `channel_meta_changed` event listing only the policy keys that moved
+// (./channel-audit.js). They are one function now.
+//
+// What does NOT live here, on purpose: authority. Each door decides who may make the change, where
+// it always did, before it calls this — and a door that re-checks inside the write transaction
+// passes that check as `admit`. This function trusts its caller and adds no rule of its own.
+import { patchChannelMeta } from "./store.js";
+import { logChannelPolicyChange } from "./channel-audit.js";
+import type { ChannelSettings } from "./channel-settings.ts";
+
+type Patch = Partial<ChannelSettings> | null | undefined;
+
+export interface ChannelSettingsChange {
+  /** The conversation id, for the audit row. */
+  channelId: string;
+  /** The record's key in the store. */
+  slug: string;
+  /** Who made the change: a chat user id, or ADMIN_UI_ACTOR for the shared-password admin UI. */
+  actor: string;
+  /** The door, as the audit row names it ("slack-settings", "mcp", "teams_settings"…). */
+  source?: string;
+  /**
+   * The keys to change, or a SYNCHRONOUS function of the record being replaced that returns them.
+   * Returning null changes nothing: no write, no audit row.
+   */
+  patch: Patch | ((current: ChannelSettings) => Patch);
+  /**
+   * Runs first, inside the write transaction, with the stored record (null when the conversation
+   * has none). It returns the record the patch applies to and the audit compares against, so it is
+   * where a door (a) re-checks its own authority against what is stored at this instant — throwing
+   * refuses the write — or (b) supplies the starting record for a conversation that has none yet.
+   * Default: the stored record; a conversation without one is left alone.
+   */
+  admit?: (stored: ChannelSettings | null) => ChannelSettings | null;
+}
+
+export interface CommittedChannelSettingsChange {
+  /** The record now stored, as the store returns it (projected like every read). */
+  settings: ChannelSettings;
+  /** The record this write replaced. */
+  before: ChannelSettings;
+  /** Writes the audit row (nothing when no policy key moved). Call exactly once. */
+  audit: () => Promise<unknown>;
+}
+
+/**
+ * The write, with its audit row still owed. Only for a door whose own follow-up has always run
+ * between the commit and the audit row (the admin REST handlers re-provision the folder and sync
+ * workspace skills there); everything else calls `changeChannelSettings`.
+ * Returns null when nothing was written.
+ */
+export async function commitChannelSettingsChange(change: ChannelSettingsChange): Promise<CommittedChannelSettingsChange | null> {
+  const { channelId, slug, actor, source = "", patch, admit } = change;
+  // Captured inside the store's write transaction, so the audit diff is against what this write
+  // really replaced even when another writer lands between a door's read and the commit.
+  const replaced: { record: ChannelSettings | null } = { record: null };
+  const settings: ChannelSettings | null = await patchChannelMeta(slug, (stored: ChannelSettings | null) => {
+    const current = admit ? admit(stored) : stored;
+    if (!current) return null; // no record to change — nothing written, nothing audited
+    const partial = typeof patch === "function" ? patch(current) : patch;
+    if (partial == null) return null;
+    replaced.record = current;
+    return partial;
+  });
+  const before = replaced.record;
+  if (!settings || !before) return null;
+  return {
+    settings,
+    before,
+    audit: () => logChannelPolicyChange({ channelId, slug, actor, before, after: settings, source }),
+  };
+}
+
+/**
+ * Change a conversation's settings and audit it. Returns the stored record, or null when nothing
+ * was written (no record and no `admit` supplying one, or a patch that returned null).
+ */
+export async function changeChannelSettings(change: ChannelSettingsChange): Promise<ChannelSettings | null> {
+  const committed = await commitChannelSettingsChange(change);
+  if (!committed) return null;
+  await committed.audit();
+  return committed.settings;
+}

@@ -57,7 +57,8 @@ import { channelCodexLoginStatus } from "../gateway/channel-codex-login.js";
 import { resolveMakeToolboxUpdate } from "../gateway/make-toolbox.js";
 import { assertCanManageChannelConnections, canManageChannelConnections } from "../gateway/channel-connections.ts";
 import { channelVpnConfigured, getChannelVpnStatus, setChannelVpnEnabled, unconfiguredChannelVpnStatus } from "../gateway/channel-vpn-control.js";
-import { logChannelPolicyChange } from "../config/channel-audit.js";
+import { changeChannelSettings } from "../config/channel-settings-service.ts";
+import { manageAccessOf } from "../config/channel-settings.ts";
 import { settingsComposioCache } from "./composio-inventory-cache.js";
 import { COMPOSIO_INVENTORY_ACTION_ID } from "./composio-inventory-view.js";
 
@@ -1644,22 +1645,11 @@ async function cloudManagerItems(meta, engine) {
 // Rows are computed on the EFFECTIVE record: a template-managed DM loads its template's skills.
 const skillManagerItems = (meta, opts) => channelSkillRows(meta ? effectiveMeta(meta) : meta, opts);
 
+// The audited write is the shared one (config/channel-settings-service.ts); this door adds its own
+// expired-view message and the folder re-provisioning.
 async function patchAuditedChannelSettings(entry, actor, patch) {
-  let before = null;
-  const after = await patchChannelMeta(entry.slug, (current) => {
-    if (!current) return null;
-    before = current;
-    return typeof patch === "function" ? patch(current) : patch;
-  });
+  const after = await changeChannelSettings({ channelId: entry.channelId, slug: entry.slug, actor, source: "slack-settings", patch });
   if (!after) throw new Error("This channel settings view expired. Open it again from a recent reply.");
-  await logChannelPolicyChange({
-    channelId: entry.channelId,
-    slug: entry.slug,
-    actor,
-    before,
-    after,
-    source: "slack-settings",
-  });
   await ensureChannelFolder(entry.slug, effectiveMeta(after));
   return after;
 }
@@ -2471,7 +2461,7 @@ async function connectAndWire(app) {
         if (!/^[UW][A-Z0-9]+$/.test(memberId)) throw new Error("This member row expired. Open Settings again.");
         const picked = new Set((action?.selected_options || []).map((entry) => entry.value));
         const [memberIsAdmin, memberIsApproved] = await Promise.all([isAdmin(memberId), isApproved(memberId)]);
-        const named = (meta.manageAccess || "admins") === "custom";
+        const named = manageAccessOf(meta) === "custom";
         const form = memberAccessForm(meta, memberId, { use: picked.has("use"), ...(named ? { manage: picked.has("manage") } : {}) }, { isAdminUser: memberIsAdmin, isApprovedUser: memberIsApproved });
         const saved = await saveAccessSettings(client, state, clicker, form);
         await updateCurrent(await settingsRootView(saved.entry, saved.saved, { ...state, tab: "access" }, saved.userIsAdmin, {
