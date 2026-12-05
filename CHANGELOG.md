@@ -19,13 +19,13 @@
 
 - Changed: a conversation keeps one list of selected catalog connections ("Cloud MCP") for every
   harness, instead of one for Claude Code and another for Codex. A record that still has both
-  lists reads as their union and is stored as one list on its next save; the audit row of that
-  save names both old lists. When the harness answering a thread cannot open one of the selected
-  connections, the thread is told once, by name, and again only when that set changes (a
-  failover or a harness switch); `/status` shows the same. Every settings door (Slack, Teams,
-  Google Chat, the admin dashboard and the gateway tools) shows and edits the one list with a
-  note beside an entry a harness cannot open. A Codex license signed in as the channel's own
-  account keeps its own list.
+  lists reads as their union and is stored as one list on its next write, whichever writer it
+  is; an audit row names both old lists. When the harness that answered a thread cannot open one
+  of the selected connections, the thread is told once, by name, and again only when that set
+  changes (a failover or a harness switch); `/status` shows the same. Every settings door (Slack,
+  Teams, Google Chat, the admin dashboard and the gateway tools) shows and edits the one list
+  with a note beside an entry a harness cannot open. A Codex license signed in as the channel's
+  own account keeps its own list and names the one list's connections it does not hold.
 - Deprecated: `allowedCodexMcps` in an admin API save. It is still accepted for this release and
   read as part of `allowedMcps`.
 - Fixed: the update checks every chat transport, not only Slack. Preflight records which of

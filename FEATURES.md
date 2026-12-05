@@ -13,12 +13,17 @@ connections than the one the person had chosen.
   (`app:<id>` for a Codex app family, `server:<name>` for a server) and carries the descriptor of
   each harness catalog it was picked from (Claude Code's pinned match, Codex's runtime identity).
   A license that signs in as the channel's OWN Codex account keeps its own list
-  (`allowedChannelCodexMcps`), because that catalog is that account's.
+  (`allowedChannelCodexMcps`), because that catalog is that account's; it still reads the one
+  list and reports every entry its own list does not hold ("is not in the list of connections the
+  channel's own Codex account keeps"), so a thread moved onto it is told what it does not have.
 - **Records in the old shape.** `allowedCodexMcps` is retired (`src/config/dead-fields.js`). A
   record that still stores it reads as the union of the two lists, in a stable order (the old
   `allowedMcps` first, then what only the Codex list had); the same server in both lists is one
   entry carrying both descriptors. Nothing is migrated in place: the next write stores one list,
-  and the audit row of that write (`channel_meta_changed`) names both old lists. Templates,
+  and that write is audited (`channel_meta_changed`) naming both old lists, whichever writer it
+  was: a settings save names them in its own row; any other write (a rename, a membership sync, a
+  registration) writes a row of its own by `system`, source `connection-list-fold`, naming only
+  the two lists. Templates,
   organization defaults, personal grants, workspace-linked conversations and thread additions
   read the same way.
 - **What each harness opens.** Every engine adapter's resolver reports, beside what it serves and
@@ -29,21 +34,28 @@ connections than the one the person had chosen.
   family, and does not open a Codex pick of a server until it is selected again from the
   connection settings (there is no recorded transport to check). The run builds its connections
   from the one list and that report (`src/gateway/run-engine-mcp.js`).
-- **The thread is told.** When the harness about to answer cannot open some of the selected
+- **The thread is told.** When the harness that answers a turn cannot open some of the selected
   connections, the thread gets one neutral notice through the conversation's own connector
   (`postNotice`): which connections, by name, and why, and that they stay selected. It is posted
-  once per thread, and again only when the set changes (a failover, a harness switch, a pinned
-  thread); nothing is posted when everything opens, and a thread that moves to a harness that
-  opens everything hears it again if it moves back. A thread with no native thread (a schedule's
-  or an API job's session) gets no notice. `/status` shows the same facts: the typed command on
-  every chat system for the session's harness, and Slack's `/status` for the channel's default
-  harness. Lean mode builds no connections and so reports nothing.
+  once the turn has answered, for the harness that answered it (a failed turn posts none), once
+  per thread, and again only when the set changes (a failover, a harness switch, a pinned
+  thread). A harness that is retried after its cooldown, fails again and is taken over again
+  adds no notice. Nothing is posted when everything opens, and a thread that moves to a harness
+  that opens everything hears it again if it moves back. A thread with no native thread (a
+  schedule's or an API job's session) gets no notice. `/status` shows the same facts: the typed
+  command on every chat system for the session's harness, counting the thread's own additions
+  and the asking person's own grants as a turn of theirs would; Slack's native `/status` for the
+  channel's default harness, covering the channel's and the organization's selections only. Lean
+  mode (the conversation's or a thread's) builds no connections and so reports nothing.
 - **Every door shows and edits the one list**, with the per-harness availability as a note beside
   each entry: the Slack settings window's MCP page, the Teams and Google Chat settings pages, the
   admin dashboard's conversation, template, organization and person editors (one "Connections"
   section; "Codex (channel account)" only where that account is signed in) and the gateway
   tools. A door may add an entry only when at least one harness opens it; entries already stored
-  stay removable and are left alone by unrelated saves.
+  stay removable and are left alone by unrelated saves. An entry picked from one harness's
+  catalog before the other harness listed it is told "select it again (remove it, then add it)";
+  the gateway tool `add_channel_mcps` does that in one step: naming a stored entry adds the
+  descriptor of every harness that opens it now, in place.
 - **Kept working for one release.** The gateway tools `list_available_mcps`, `list_channel_mcps`,
   `add_channel_mcps` and `remove_channel_mcps` keep their parameters (`names`) and act on the one
   list. The admin API still accepts `allowedCodexMcps` beside `allowedMcps` in a channel, direct
