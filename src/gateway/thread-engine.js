@@ -215,7 +215,11 @@ export function threadRuntimeRowsAfter(before, write) {
 // what the caller planned on or was shown (`expected`: engine, model and effort always, the
 // license pool only when it names one), hand them to the synchronous `plan`, and write exactly the
 // kinds it returns — a plan that returns only `effort` touches no other row. `plan` runs before
-// any row is written: throwing from it refuses the change. Returns the rows before and after.
+// any row is written: throwing from it refuses the change. An engine row is written through
+// setOverride above, so a license the conversation's approved harnesses leave out is refused
+// here too, on the conversation's record as stored at that instant, and the whole transaction is
+// rolled back (the settings layer and its doors make the same check earlier, in their own words).
+// Returns the rows before and after.
 /**
  * @param {string} slug
  * @param {string} threadKey

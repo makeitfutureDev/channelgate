@@ -14,7 +14,9 @@ npm run check:static
   open at conversation scope with authority `participant`, the tool door shut there); the four
   `channel:runtime.*` views and their choices on the Activity mount; a door that is still
   excluded answers 403 "door".
-- [x] `settings-runtime`: a change stored while the session works carries `working` and the
+- [x] `settings-runtime`: the store refuses a license the conversation's approved harnesses
+  leave out inside `changeThreadRuntime`'s own transaction (nothing of the write stays); a
+  change stored while the session works carries `working` and the
   layer's sentence, on every door, and no door asks the lane to refuse; the rule functions
   (`keepWhatStillFits`: an effort while it fits the model that will run, a model while it
   belongs to the license that will run; a new model by belongs-and-(shape-or-listed) on every

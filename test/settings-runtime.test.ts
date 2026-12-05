@@ -168,6 +168,24 @@ test("changeThreadRuntime ends a recorded license move with the pin it was recor
 // ── While the session works ───────────────────────────────────────────────────────────────────
 const WHILE_WORKING = "This session is working: the request that is running finishes on what it started with. Requests already queued here, and every later message, use the new setting.";
 
+test("changeThreadRuntime refuses a license the conversation's approved harnesses leave out, inside its transaction", async () => {
+  reset();
+  // The store is safe on its own: every engine row it writes goes through the same check as the
+  // older single-row writers, on the conversation's record as it is stored at that instant.
+  const at = await fx.channel({ engine: "claude", approvedEngines: ["claude"] });
+  seed(at.slug, "root", { engine: "claude", model: "opus", effort: "high" });
+  getDb().prepare("INSERT INTO thread_overrides(slug, thread_key, kind, value) VALUES(?, 'root', 'selection_move', 'kept')").run(at.slug);
+  assert.throws(() => change(at.slug, "root", () => ({ engine: "codex", model: "gpt-6-sol", effort: "" })), /approved|not approved|Approved/i);
+  // Nothing of the refused write stays: not the rows it names, and not the move it would have ended.
+  assert.deepEqual(threadRows(at.slug, "root"), { engine: "claude", model: "opus", effort: "high", selection_move: "kept" });
+  // A write that names no license, and one that clears the pin, are not the lock's to refuse.
+  assert.deepEqual(change(at.slug, "root", () => ({ effort: "low" })).after, { engine: "claude", licensePool: "", model: "opus", effort: "low" });
+  assert.deepEqual(change(at.slug, "root", () => ({ engine: "" })).after, { engine: "", licensePool: "", model: "opus", effort: "low" });
+  // A conversation that approves it stores it.
+  const open = await fx.channel({ engine: "claude" });
+  assert.equal(change(open.slug, "root", () => ({ engine: "codex" })).after.engine, "codex");
+});
+
 test("a change is accepted while the session works, on every door, and the answer says when it applies", async () => {
   reset();
   const high = [{ key: RUNTIME_EFFORT, value: "high" }];

@@ -154,8 +154,15 @@ const resolvedModel = (candidates: unknown[], engine: string): string => str(can
  *     was since switched off or removed, a session whose live session another license started.
  *     Such a door also makes its own check that the named license can run, in its own place and
  *     words (the approved-harness lock first, then the sign-in), so the layer makes no second one;
- *   - an EFFORT the door named. Whether an effort is judged against the model or against the
- *     harness's list is not decided (owner decision 11), so each door's own judgement is stored.
+ *   - an EFFORT the door named. The menus that hand one over offer effort lists of their own
+ *     and judge the pick on the model their own form resolves, which is not always the model
+ *     this writer resolves for a typed, Activity, voice or admin-page change: the picker's
+ *     effort step for a session with no model of its own offers the harness's whole list, a
+ *     settings page judges on the scope's own model, a card also on the model a direct message
+ *     takes from its template. Judging the handed-over effort here would refuse what such a
+ *     menu had just offered, so it is stored as the door judged it until those menus read their
+ *     choices from the layer (settingOptions). This is the one rule about a NEW value that
+ *     still differs by door; FEATURES.md records it as open.
  * Everything else about such a change is the layer's and the same on every door: admission,
  * authority, the comparison with what was stored, the one write and its audit row, and the rules
  * of owner decision 15 — a named model must be one the license that will run can serve

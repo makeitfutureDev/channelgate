@@ -180,7 +180,16 @@ post/edit the reply in the thread (degraded to the surface's capabilities) → u
   of a known shape or one the license lists, the model list is refreshed before it is offered,
   "Any license" keeps the stored first license of the same harness, and a conversation default
   changed from inside a session (`target.sessionKey` at conversation scope) resets that session
-  in the same admitted change (`sessionFollowsDefault`; the result's `session` says how).
+  in the same admitted change (`sessionFollowsDefault`; the result's `session` says how, a
+  prepared change's `session` and read-back say it beforehand, and effects that fail after the
+  write leave the answer a stored change with a sentence in `notes`). The rule covers what a
+  level KEEPS and a NEW model. A new effort is judged here for the doors that submit one as
+  typed (commands, Activity, voice, the admin page); the chat menus still hand over an effort
+  they judged on their own list (`resolvedByDoor`, the one hand-over, also used for a selection
+  a door resolved), which stays until those menus read their choices from the layer. A surface
+  with a deadline of its own (Slack's Settings modal inside a trigger_id's three seconds, a
+  Teams or Google Chat card) refreshes its model lists through
+  `src/engines/model-refresh.ts`: a small shared budget, then the list the registry holds.
   `session-busy.ts`, `audit.ts` (`thread_setting_changed`), `wording.ts` and `refusal.ts` are
   its parts;
   `thread-engine.js` `changeThreadRuntime` is the one transaction a session's rows are written

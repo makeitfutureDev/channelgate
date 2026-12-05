@@ -91,6 +91,18 @@ Code and with Codex (no harness starts for a settings change).
     selected Codex model`) instead of being stored and ignored, and the layer's effort choices
     answer for a draft that clears the model. A model only another license lists is refused.
   - Slack's model shortcut keeps setting its own effort: that is its input.
+  - **Not yet one rule: a NEW effort picked in a chat menu.** The rules above cover what a
+    level keeps and which new model is accepted. A new effort is judged against the model that
+    will run when it is typed (`/effort`), chosen on the Activity page, said in a call or
+    saved on the admin page. Slack's wizard and Settings page and the Teams and Google Chat
+    card still offer effort lists of their own and judge the pick on the model their own form
+    resolves (the wizard's effort step, for a thread with no model of its own, offers the
+    harness's whole list), and the layer stores what they hand over. Where a model takes fewer
+    efforts than its harness lists, such a menu can therefore store an effort that `/effort`
+    typed in the same thread refuses; a stored effort the model does not take is left out when
+    the thread runs. Closing it means these menus read their effort choices from the layer;
+    until then judging the handed-over effort in the layer would refuse what a menu had just
+    offered (an open item for the owner).
 - **"Any license" keeps the license it had first.** A thread or a conversation that stores a
   license and is changed to *Any license* of the same harness keeps that license as the first
   one to try (`/license any` on a thread pinned to *Work* stores *Work*, then any). Before, the
