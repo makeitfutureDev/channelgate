@@ -538,26 +538,53 @@ thread change writes one `thread_setting_changed` audit event. Automated:
   refusal. The switch card's pin and the directive on Slack's intake and on the shared one, and
   `pinHarnessChoice` / `applyEngineDirective` themselves (what survives, a directive naming the
   harness already pinned, a refused pick, a card retry). `/resume` in a child process
-  (`test/fixtures/slack-resume-pins.mjs`). The fixture's diff for this change: the added
-  `thread_setting_changed` rows; `licensePool: ""` where a conversation's record had no such
-  key (the layer writes the four runtime fields together; an absent pool and an empty one mean
-  the same); and the conversation's id in the `channel` column of the Settings page's
-  `channel_meta_changed` rows, which was empty. An edit to an expected value in that fixture is
-  a behaviour change.
-- [x] `test/slack-runtime-doors.test.ts`: a resolved selection is handed over as the harness
-  and license changes that store exactly it; someone who left the channel, or is no longer
-  approved, after the Settings page opened is refused at the write on all three runtime
-  controls with the page's own words, and nothing is stored or audited; the wizard's door asks
-  again at the write; a pick the approved-harness lock stopped admitting after the page was
-  painted is refused at the write with the lock's own message (Settings, switch pin,
-  directive); the switch pin and the directive each write one row naming the person, door and
-  source, and none for a pin already there, a refused pick or a card retry.
+  (`test/fixtures/slack-resume-pins.mjs`). What a door meets after an administrator changed what
+  can run, each recorded before the change as well: a conversation default and a thread pin
+  whose harness was switched off since (Use defaults, model, effort and Harness → Default on
+  every door); Any license beside a license that is not the harness's own sign-in, and Any
+  license where the harness has one license; a pool that names a license switched off since; a
+  default and a pin naming a license removed since; a thread with no pin whose live session is
+  on the other harness; a direct message that follows the organization's template; `/resume`
+  into a thread pinned to an added license with Any license, with a pool, and with a pool whose
+  license is switched off. The fixture's whole diff for this change: the added
+  `thread_setting_changed` rows, and the conversation's id in the `channel` column of the
+  Settings page's `channel_meta_changed` rows, which was empty. An edit to an expected value in
+  that fixture is a behaviour change.
+- [x] `test/slack-runtime-doors.test.ts`: what a door resolved is handed over whole, as values
+  only code can make; Any license and a pool are stored as resolved (wizard, Settings, shortcut,
+  switch pin, `/resume`), not read again against what can run now; a model or an effort picked
+  on a thread whose pin was switched off since is stored, and so is "Use defaults" on such a
+  conversation; a door a click opens (wizard, Settings) throws without its own admission, and
+  the Settings writes only the handler makes refuse to run without one; a Settings click lists
+  the conversation's members once more, right before the write, and two picks in quick
+  succession are both taken; someone who left the channel, or is no longer approved, after the
+  Settings page opened is refused at the write on all three runtime controls with the page's
+  own words, and nothing is stored or audited; the wizard's own admission refuses the second
+  write of a click whose member lost approval after its first (driven through the handler); a
+  pick the approved-harness lock stopped admitting after the page was painted is refused at the
+  write with the lock's own message (Settings, switch pin, directive); the switch pin and the
+  directive each write one row naming the person, door and source, and none for a pin already
+  there, a refused pick or a card retry.
+- [x] `test/settings-runtime.test.ts`: clearing a conversation's default is checked against the
+  license it falls back to, not the one it leaves (every door of the layer); a value a door
+  resolved is stored as it is at thread and conversation scope, writes only what it names, is
+  still subject to the door's admission and to the layer's check of a named license when the
+  door did not make one, and the same shape arriving as JSON is read like any other value.
 - [x] Unedited and passing: `channel-settings-modal`, `engine-licenses-slack`,
   `model-wizard-buttons`, `model-wizard-channel-scope-thread`, `model-shortcut-pipeline`,
   `engine-switch-choice`, `slack-resume`, `engine-directive-files`, `harness-switch-choice`,
   `harness-switch-transport`, `channel-engines`, `channel-engines-web`. Edited:
   `settings-runtime-policy` (its source-shape check follows the Settings page's channel
   control into `applyChannelRuntimeSelection`).
+
+Left for the rules slice (kept as before, on purpose): these doors still build their own option
+lists and the wizard still refreshes the model list itself (nothing in `src/slack/` asks the
+layer for options yet); a model shortcut still reads the thread's pin itself to decide whether
+the thread is replayed, because a move between two licenses of one harness under Any license is
+not visible in the layer's outcome; `applyThreadRuntimeSelection` still accepts a direct caller
+without an admission (its existing tests call it so; the Settings handler always hands its
+check over). A Settings runtime click lists the conversation's members twice: once for the
+click and once right before the write.
 
 Live regression (not yet executed). Run each once with the conversation on Claude Code and once
 on Codex; an administrator B keeps the admin dashboard open on Audit. Existing cases to re-run,
@@ -599,8 +626,16 @@ test channel and the Google Chat test space for cases 4 and 5):
 11. B removes A from the Slack channel while A's Settings page is open; A picks another harness
     for the thread. Pass: the page says A is no longer a member, the thread's pins are
     unchanged and Audit shows no new event.
+12. The conversation's default and one thread's pin are the harness under test; B switches that
+    harness off in Settings. A picks a model for the pinned thread on the Settings page, then
+    runs the wizard for "This channel" and clicks Use defaults. Pass: both are taken as before
+    (the model is stored on the thread; the conversation follows the gateway default again),
+    neither answers that the harness is disabled. B switches the harness on again.
+13. With a second license of the harness added, A sets the thread to that license with "also
+    use" Any license, then picks a model with the wizard and an effort on the Settings page.
+    Pass: the thread still names the second license with Any license after each pick.
 
-QA registry (owed, not yet done): cases 7 to 11 exist only here. Before this slice is called
+QA registry (owed, not yet done): cases 7 to 13 exist only here. Before this slice is called
 complete, whoever lands the wave adds them to the QA registry (the Testing ChannelGate app,
 never the archived Airtable base) for Claude Code and for Codex with the fixtures above, and
 points the existing registry cases behind items 1 to 6 at this entry for the re-run.

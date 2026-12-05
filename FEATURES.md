@@ -63,7 +63,12 @@ commands start no harness):
   writes, so a Settings page or a wizard card left open by someone who has since lost access
   changes nothing. The differences these doors keep from before the layer (a change applies
   from the next turn even while the session works; which effort survives a switch; how a model
-  name is checked) are named `DoorPreserve` facts until their owner decisions.
+  name is checked) are named `DoorPreserve` facts until their owner decisions. Which license a
+  pick means, and which model and effort a door offers, is still each door's own rule: the door
+  hands over what it resolved and the layer stores exactly that, so a selection keeps its
+  license beside Any license, a pool keeps a license that is switched off right now (a turn
+  skips it), a pick that names no license is not held against a pin or a default whose license
+  was switched off or removed since, and "Use defaults" always leads away from one.
 - **Slack, typed in a thread.** `@agent /model codex gpt-5.5`, `@agent /license any` and
   `@agent /effort high` (no mention needed in a direct message) are served by the same registry
   commands and write the same `thread_setting_changed` row; a typed `/license` used to reach the

@@ -191,8 +191,10 @@ post/edit the reply in the thread (degraded to the surface's capabilities) → u
   and so do Slack's `/model` wizard, Settings runtime controls, model and effort shortcuts and
   `/resume` (`src/slack/runtime-door.ts` builds each one's `DoorContext`) and, on every chat
   system, the `claude` / `codex` directive (`engine-directive.ts`) and the harness-switch
-  card's pin (`src/platforms/harness-switch-choice.ts`); a door that resolves its own license
-  selection hands it over with `src/gateway/runtime-pick.ts` (`selectionChanges`);
+  card's pin (`src/platforms/harness-switch-choice.ts`); these doors resolve and check what
+  they store by their own rules until the rules slice, and hand the result over to be stored as
+  it is (`src/gateway/runtime-pick.ts` `resolvedChanges`, the layer's `resolvedByDoor` — a value
+  only code can make, never a form or a tool call);
   every other door still writes through its own code until its slice re-points it. The layer never calls `isAuthorized` and imports no chat
   system, nothing from `src/web/` and nothing from `src/mcp/`. A new setting is a definition and
   its writer's plan; a new door is a `DoorContext`, never a second copy of a rule.
