@@ -44,7 +44,7 @@ import { platformOr } from "../../platforms/registry.js";
 import { egressActive as hookEgressActive, egressModeOf, setEgressProvider } from "../../runtimes/container/egress-hook.js";
 import { loadOrCreateEgressCa } from "./ca.js";
 import { createEgressProxy } from "./proxy.js";
-import { resolveEgressGrant, revokeMissing } from "./grants.js";
+import { engineApiKeyRelayEnv, resolveEgressGrant, revokeMissing } from "./grants.js";
 import { approvalTurnIn, foreignWorkIn, isChannelLive, isOwnerLive, isThreadLive, otherSshOpen, otherThreadActive } from "./liveness.js";
 import { activeEditorLeases } from "../../runtimes/container/editor-lease.js";
 import { containerName } from "../../runtimes/container/names.js";
@@ -321,7 +321,22 @@ function registerProvider() {
     close: (target) => closeChannelEgress(target),
     error: (target) => egressError(target),
     settings: () => getContainerRuntime(),
+    engineKeyEnv: (target) => engineKeyEnvFor(target),
   });
+}
+
+// What an engine in this target's container holds in place of the daemon's own Anthropic API key
+// (runtimes/container/engine-key-env.ts): the channel's relay placeholders. They are bound to the
+// channel id this target's LISTENER answers for — the meta's, or for a legacy meta without one
+// the id the listener resolved when it was bound (ensureChannelEgress runs before any spawn) — so
+// the placeholder a process holds is always one the proxy will accept from that socket.
+export function engineKeyEnvFor(target, { env = process.env } = {}) {
+  let channelId = String(target?.meta?.channelId || "");
+  if (!channelId && state?.servers && target?.slug) {
+    const bound = state.servers.get(channelEgressHash({ slug: String(target.slug), platform: platformOr(target?.platform).id }));
+    channelId = String(bound?.ctx?.channelId || "");
+  }
+  return engineApiKeyRelayEnv({ target, channelId, env });
 }
 
 export async function startEgressService({

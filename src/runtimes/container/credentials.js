@@ -38,6 +38,7 @@ import { gatewayClaudeCredentialsFile, hasClaudeApiKey, resolveClaudeLogin } fro
 import { CONTAINER_CLAUDE_CONFIG_DIR, CONTAINER_CODEX_AUTH_FILE, CONTAINER_CODEX_HOME, CONTAINER_HOME } from "./image-paths.js";
 import { egressEnv } from "./egress-env.js";
 import { egressActive, egressErrorFor } from "./egress-hook.js";
+import { engineKeyRelayApplies, isCanonicalAnthropicEndpoint } from "./engine-key-env.ts";
 import { codexLoginCandidatesFor } from "../../gateway/channel-codex-auth.js";
 import { codexEuLoginHome, codexEuLoginHint } from "../../gateway/channel-codex-paths.js";
 import { licenseKindOfId, licenseLoginCommand, licenseLoginHome, licenseRecord } from "../../engines/license-state.js";
@@ -57,11 +58,16 @@ export const CLAUDE_MISSING_MESSAGE =
   + "refresh token and logs the gateway out — that happened live on 2026-09-02.)";
 export const CLAUDE_API_KEY_NOTE =
   "authenticating Claude with the gateway's own API key (ANTHROPIC_API_KEY / ANTHROPIC_AUTH_TOKEN in the daemon's environment)";
+export const CLAUDE_API_KEY_RELAY_NOTE =
+  `${CLAUDE_API_KEY_NOTE}: the container holds a placeholder the egress proxy swaps on api.anthropic.com, never the key`;
 
 // The third way a containerized Claude can authenticate: the daemon's OWN API key. A Linux service
 // install has no login at all — docs/OPERATIONS.md tells the operator to fill ANTHROPIC_API_KEY
-// into service.env — and that key already crosses into every engine child through the reviewed
-// passthrough list in src/engines/child-env.js, containers included. Precedence: a setup-token,
+// into service.env — and that name already crosses into every engine child through the reviewed
+// passthrough list in src/engines/child-env.js. Where the egress proxy is the container's only way
+// out it receives the channel's relay PLACEHOLDER under that name, not the key
+// (engine-key-env.ts); the legacy bridge mode, a raw-network channel and a key for a custom
+// ANTHROPIC_BASE_URL still hand it the key itself. Precedence: a setup-token,
 // then a relay of a real login, then the key; the key is what stops "no login" from meaning "no
 // Claude in containers" on an install that never had one. Re-exported from the login resolver so
 // the precedence lives in exactly one file.
@@ -200,8 +206,9 @@ export function credentialError(target, engineId, env = process.env) {
     if (modes.claude === "token") return null;
     if (modes.claude === "relay" && resolveClaudeCredentialSource(env)) return null;
     // An API key is checked from the live environment, not the settled mode: it is what the
-    // container will actually receive at spawn (child-env.js passthrough), and a key that appeared
-    // after the target was settled must count just like a login that appeared would.
+    // container's Claude will authenticate with at spawn (as the key itself, or as its relay
+    // placeholder where the proxy is the only way out), and a key that appeared after the target
+    // was settled must count just like a login that appeared would.
     if (hasClaudeApiKey(env)) return null;
     return new Error(CLAUDE_MISSING_MESSAGE);
   }
@@ -236,11 +243,11 @@ export function credentialError(target, engineId, env = process.env) {
   return null;
 }
 
-export function credentialNotes(target) {
+export function credentialNotes(target, env = process.env) {
   const modes = target?.container?.credentialMode || {};
   const notes = [];
   if (modes.claude === "relay") notes.push(CLAUDE_RELAY_NOTE);
-  if (modes.claude === "api-key") notes.push(CLAUDE_API_KEY_NOTE);
+  if (modes.claude === "api-key") notes.push(engineKeyRelayApplies(target) && isCanonicalAnthropicEndpoint(env?.ANTHROPIC_BASE_URL) ? CLAUDE_API_KEY_RELAY_NOTE : CLAUDE_API_KEY_NOTE);
   if (modes.claude === "missing") notes.push(CLAUDE_MISSING_MESSAGE);
   if (modes.codex === "relay") notes.push(CODEX_RELAY_NOTE);
   if (modes.codex === "shared-file") notes.push(CODEX_SHARED_NOTE);

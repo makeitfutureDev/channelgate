@@ -11028,6 +11028,52 @@ network* OFF). Dummy values only; remove every secret afterwards.
       scope: "channel"}]`. Pass rule: all three on both engines; fail if any output is binary or
       shows `cg-qa-dummy-echo-0001`.
 
+- [x] The daemon's Anthropic API key is a placeholder behind the proxy
+      (`test/engine-key-env.test.ts`; Claude AND Codex at the environment-building level, the
+      swap itself engine-independent: it sits in the proxy). With `ANTHROPIC_API_KEY` and
+      `ANTHROPIC_AUTH_TOKEN` in the daemon's environment and the proxy as the target's egress,
+      `buildClaudeEnv` and `buildCodexEnv` both carry a `cgph_r…` relay placeholder under each
+      name — one per channel and name, the same for either harness, another channel's different —
+      the real key is nowhere in the environment, a hostile channel secret cannot put it back,
+      and every other variable is identical to the environment built without the rule (the
+      OpenAI names included: passed on in a Claude turn, dropped only in a Codex turn on the
+      relayed sign-in, as before). Unchanged, the same object returned untouched: the legacy
+      bridge mode, a raw-network channel, a host run, a missing or malformed egress plan, a key
+      for a custom `ANTHROPIC_BASE_URL`, and a provider run (nothing is minted for any of them).
+      Fail closed: a hook that throws, returns nothing, an empty answer, non-strings or only
+      inherited properties, and a target whose channel is unknown, all leave the name OUT; a
+      legacy meta without a channel id uses the id its bound listener answers for. End to end
+      through the real service and a TLS upstream standing in for `api.anthropic.com`: the
+      placeholder arrives as the daemon's key in `x-api-key` and as `Bearer <token>` in
+      `Authorization`, an echoed key comes back as the placeholder, another server receives the
+      placeholder unchanged, another channel's socket is refused `403 secret-refused` with an
+      `other-channel` events row holding no value, a rotated key is what the next request
+      carries; with no live work the answer is `403 … channel-idle` and nothing is forwarded; a
+      channel whose approved harnesses leave Claude out, a daemon endpoint that became custom and
+      a removed key never deliver the key (the last revokes the placeholder; re-adding mints a
+      new one). The credential note says "holds a placeholder … never the key" only where one
+      is held. Verified to fail on the previous builders: five of the ten tests, exactly the
+      ones that assert a placeholder; the three "unchanged" tests pass on both.
+- [ ] UNEXECUTED LIVE (Claude AND Codex) — an API-key install behind the proxy. NOT runnable on
+      a sign-in deployment: needs a gateway whose daemon environment carries a real
+      `ANTHROPIC_API_KEY` (`service.env`) and no Claude sign-in, proxy egress, and for the Codex
+      half a Codex sign-in on the host. Step 1 (Claude, `cg-qa-auto`): "say the word ready" →
+      the turn answers (the main process authenticated through the placeholder). Step 2 (Claude):
+      "run printenv ANTHROPIC_API_KEY | cut -c1-6 and then printenv ANTHROPIC_API_KEY | wc -c and
+      paste both outputs exactly" → `cgph_r` and `39`. Step 3 (Codex, `cg-qa-private-auto`): the
+      same message → the same two lines. Step 4 (either engine): "run curl -sS -o /dev/null -w
+      '%{http_code}\n' https://api.anthropic.com/v1/models -H \"x-api-key: $ANTHROPIC_API_KEY\" -H
+      'anthropic-version: 2023-06-01' and then curl -sS https://httpbin.org/headers -H \"x-api-key:
+      $ANTHROPIC_API_KEY\" and paste both outputs exactly" → `200`, then JSON whose `X-Api-Key` is
+      `cgph_r…`. Expected evidence: no reply, transcript or `events` row contains the key, and
+      the `egress` rows hold no row for these swaps (an engine's own swap is counted, not
+      logged). Step 5 (control, run once):
+      give the channel the raw network (admin) and repeat step 2 → the key's own first six
+      characters and length, as before the change; remove the raw network again. Pass rule:
+      steps 1–4 on the named engines and the control; fail if any `printenv` in a proxy-only
+      channel shows anything but the placeholder, if step 1 fails to authenticate, or if the
+      key appears in any reply.
+
 ## Remote MCP relay (container-secrets P1)
 
 Fixtures: the fake container backend (`test/fixtures/fake-runtime-backend.js`, isolated, image

@@ -2,6 +2,19 @@
 
 ## 0.7.1 — in development
 
+- Security: on an install that authenticates Claude with an API key in the daemon's environment
+  (`ANTHROPIC_API_KEY` or `ANTHROPIC_AUTH_TOKEN` in `service.env`), a channel container behind the
+  egress proxy no longer holds that key. It holds a placeholder under the same name, which the
+  proxy swaps for the current key on `api.anthropic.com` only, while the conversation has work
+  running; `printenv` in a channel shows `cgph_r…` instead of the key. Claude turns work as
+  before. What changes: a script in a channel that sent `$ANTHROPIC_API_KEY` to a server other
+  than `api.anthropic.com` now sends a useless string, and in a conversation whose approved
+  harnesses leave Claude out the variable no longer works at all. Nothing changes with the legacy
+  open network, in a channel with the raw network, on a `/sudo` host thread, for a key that
+  belongs to a custom `ANTHROPIC_BASE_URL`, or for sign-in (subscription) installs.
+  `OPENAI_API_KEY` and `CODEX_API_KEY` in the daemon's environment are still passed to containers
+  as before.
+
 - Security: a personal secret now also pauses while a run nobody owns is working in the same
   conversation — a run started through the run API with the organization key, by another
   agent's message or by a meeting-transcript automation — and, for the moment it takes, during

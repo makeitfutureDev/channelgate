@@ -9427,7 +9427,9 @@ are retired, bullet by bullet; everything else stands.
   (`src/gateway/claude-login.js`), injected as `CLAUDE_CODE_OAUTH_TOKEN` at exec. No credential mount
   at all, and no forked refresh chain: an access token cannot rotate anything, whereas a copy that
   refreshes would log the gateway out (it did, live, on 2026-09-02). The daemon's own
-  `ANTHROPIC_API_KEY` is the third mode, for service installs with no login. With none of them the
+  `ANTHROPIC_API_KEY` is the third mode, for service installs with no login; behind the egress
+  proxy the container holds a placeholder for it, never the key (see the container-secrets entry
+  below). With none of them the
   mode is **missing** and a Claude turn fails closed. Codex rewrites `auth.json` IN PLACE, so a copy
   would fork the refresh chain and one side would eventually lose the race; behind the egress proxy
   it is therefore RELAYED like Claude (an access-only file with a placeholder token, written by the
@@ -9760,9 +9762,23 @@ are retired, bullet by bullet; everything else stands.
   personal secrets are paused. The Composio script relay pauses personal identities by the same
   rule. Removing a secret revokes its placeholder (the config-change listener, every run's own
   reconcile — keyed by the STORED names, so a secret that briefly resolves empty keeps its
-  placeholder — and the resolver itself); re-adding mints a new one. Limits: a Qwen provider key and
-  a daemon `CODEX_API_KEY` still reach a proxy-mode container raw (Codex's own sign-in is the shared
-  `auth.json`, a later phase), a self-hosted Qwen endpoint on a private address is refused by the
+  placeholder — and the resolver itself); re-adding mints a new one. **The daemon's own Anthropic
+  API key is a placeholder too** (security review 2026-12-05, recommendation 4;
+  `src/runtimes/container/engine-key-env.ts`): on an install that authenticates Claude with
+  `ANTHROPIC_API_KEY` or `ANTHROPIC_AUTH_TOKEN` in the daemon's environment, a container whose only
+  way out is the proxy receives the channel's relay placeholder under that name — in a Claude
+  turn, where it is what the main process authenticates with, and in a Codex turn, where the name
+  only rides along — and the proxy swaps it for the daemon's current key on `api.anthropic.com`
+  only, in `x-api-key` or `Authorization`, while the channel has live work and approves the
+  gateway's Claude. A rotated key is used from the next request; a removed key revokes the
+  placeholder; when no placeholder can be issued the name is left out rather than filled with the
+  key. Unchanged, on purpose: the legacy bridge mode, a channel with the admin-set raw network,
+  a `/sudo` host thread, a key that belongs to a custom `ANTHROPIC_BASE_URL` (it is never sent to
+  Anthropic) and a run on a provider's own credential. Limits: a Qwen provider key and
+  the daemon's `OPENAI_API_KEY` / `CODEX_API_KEY` still reach a proxy-mode container raw — the
+  proxy has no relay for a key held under those names in the daemon's environment (Codex's own
+  container sign-in is the relayed `auth.json`, and a Codex turn on that sign-in already drops
+  both names) — a self-hosted Qwen endpoint on a private address is refused by the
   proxy, and an admin should never declare a multi-tenant suffix such as `*.vercel.app` as "Used
   on hosts" (the editor and `set_secret` say so). The relayed Claude login becomes the channel's relay placeholder in
   the `sk-ant-oat01-` shape (`containerClaudeCredential`), swapped on `api.anthropic.com` only.

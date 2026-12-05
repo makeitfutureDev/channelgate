@@ -1059,8 +1059,11 @@ async function runMessageImpl({ channelId, authorId, workspaceId = "", text, thr
   // The engine's own credential inside an isolated runtime: the container has no access to the
   // daemon's Claude state dir, so a setup-token — or a relay of the resolved login's current access
   // token, refreshed first — is what authenticates it (src/gateway/claude-token-relay.js).
-  // A third outcome carries no token at all: the daemon authenticates with its own ANTHROPIC_API_KEY,
-  // which already rides into the child through child-env.js's passthrough list.
+  // A third outcome carries no token at all: the daemon authenticates with its own ANTHROPIC_API_KEY.
+  // That name reaches the child through child-env.js's passthrough list — as the key itself where
+  // the proxy is not the container's only way out (the legacy bridge mode, a raw-network channel);
+  // otherwise buildClaudeEnv replaces it with the channel's relay placeholder
+  // (runtimes/container/engine-key-env.ts), swapped on api.anthropic.com like a relayed login.
   //
   // Resolved once per turn and memoized, because a cross-engine failover TO Claude needs the same
   // token and must not pay for (or race) a second refresh.

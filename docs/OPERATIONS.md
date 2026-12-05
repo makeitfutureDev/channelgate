@@ -170,8 +170,18 @@ directories into the unit's `PATH` — prefer system-wide CLI installs (e.g. npm
 Without keys the daemon starts and serves the admin UI, but every engine turn fails
 authentication — this file is the fix, not `claude login`. The containers honor the same key:
 with no gateway login to relay, `ANTHROPIC_API_KEY` in the daemon's environment authenticates
-Claude inside every container (it crosses through the reviewed passthrough list in
-`src/engines/child-env.js`), so a keyed install never sees "no Claude login to relay".
+Claude inside every container, so a keyed install never sees "no Claude login to relay". Behind
+the egress proxy the container does not hold the key itself: under `ANTHROPIC_API_KEY` (and
+`ANTHROPIC_AUTH_TOKEN`) it holds a placeholder that the proxy swaps for the daemon's current key
+on `api.anthropic.com` only, while the channel has work running — so `printenv` in a channel
+shows `cgph_r…`, a rotated key in `service.env` is picked up after the restart with nothing to
+redo in the channels, and a script that sends that variable to any other server sends a useless
+string. The key itself still reaches the container in three cases: the legacy open network
+(*Settings → Container runtime*), a channel an admin gave the raw network, and a key that belongs
+to your own Anthropic-compatible endpoint (`ANTHROPIC_BASE_URL` set). `OPENAI_API_KEY` and
+`CODEX_API_KEY` in `service.env` are still passed to containers as they are (a Codex turn on the
+gateway's Codex sign-in drops them): keep a key that agents should use only on its own servers as
+a conversation secret with *Used on hosts* instead.
 
 ## Reverse proxies and tunnels
 
