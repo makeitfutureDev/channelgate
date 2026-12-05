@@ -23,6 +23,7 @@ import { parseConversationId, platformOfConversation } from "./ids.js";
 import { liveConnector } from "./live.js";
 import { formatOutboundFor, platformLabel, platformOr } from "./registry.js";
 import { rememberReplySession } from "./reply-sessions.js";
+import type { TurnEvent } from "../engines/events.ts";
 
 /** The chat system's own "is this account a member of this conversation right now" check. Throws when it is not. */
 export type WorkspaceCheck = (grant: { channelId: string; ownerId: string; slug: string }, options: { connector: unknown }) => Promise<{ userIsAdmin?: boolean }>;
@@ -201,7 +202,7 @@ export function createThreadConversationSurface({ platform, workspaceContext, co
     return {
       ownsFinal: true, placeholder,
       onDelta: () => view.activity(),
-      onEvent: (event: any) => {
+      onEvent: (event: TurnEvent) => {
         if (event?.kind === "answer_note" && event.scope === "gateway") { prefix = String(event.text || ""); return; }
         view.event(event);
       },

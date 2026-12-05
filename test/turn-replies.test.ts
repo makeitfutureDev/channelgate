@@ -12,7 +12,7 @@ test("a single turn forwards live reply callbacks until stopped and preserves ab
   sink.onRuntimeResolved?.({ model: "example" });
   controller.abort();
   sink.onDelta?.("late");
-  sink.onEvent?.({ kind: "notice" });
+  sink.onEvent?.({ kind: "notice", text: "late" });
   sink.onRuntimeResolved?.({ model: "late" });
   assert.deepEqual(seen, ["answer", { kind: "notice", text: "working" }, { model: "example" }]);
   assert.equal(turnReplyCallbacks(controller.signal, null).onDelta, undefined);

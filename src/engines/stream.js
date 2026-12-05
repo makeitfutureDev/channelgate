@@ -171,7 +171,7 @@ export function thinkingSummary(buf) {
 // assistant text (exposed via .text) and fires onDelta/onEvent. The caller still handles the
 // terminal `type === "result"` line itself.
 /**
- * @param {{ onDelta?: ((text: string) => void) | null, onEvent?: ((event: {kind: string, [key: string]: unknown}) => void) | null }} [callbacks]
+ * @param {{ onDelta?: ((text: string) => void) | null, onEvent?: ((event: import("./events.ts").TurnEvent) => void) | null }} [callbacks]
  */
 export function createStreamConsumer({ onDelta = null, onEvent = null } = {}) {
   const toolBlocks = new Map(); // content-block index → { id, name, json }

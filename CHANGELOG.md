@@ -133,6 +133,15 @@
   handlers and the agent's channel tools each wrote out is one function, `changeChannelSettings`
   in `src/config/channel-settings-service.ts`; every door keeps its own authority check where it
   was, and the store's write gate is unchanged.
+- Internal (types and one shared mapping, no behavior change): the events a run reports while it
+  works (a tool starting or ending, thinking, a subagent, the run queue, a quiet harness, notices)
+  are now one typed model, `src/engines/events.ts`, with the fields the runners already write.
+  What such an event means for the status a person sees is decided once, in
+  `src/gateway/turn-status.ts`, instead of three times; Slack's status line, Slack's task card and
+  the Microsoft Teams / Google Chat heartbeat each keep their own wording and rendering on top of
+  it. Every status text reads exactly as before: the texts all three produce for a recorded Claude
+  Code turn and a recorded Codex turn are pinned byte for byte in
+  `test/turn-status-surfaces.test.js`.
 - Microsoft Teams and Google Chat: answers there are now followed by the same background memory
   review Slack has. After a delivered answer the reviewer may save what the conversation taught
   and posts "🧠 Memory updated — …" in the thread the answer landed in (Settings → memory review

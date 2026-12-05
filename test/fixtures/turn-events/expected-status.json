@@ -1,0 +1,2601 @@
+{
+ "claude": {
+  "slack": [
+   {
+    "input": "runtime",
+    "status": [
+     {
+      "native": "Opus 4.8 (high)"
+     },
+     {
+      "status": "is gathering information… · Opus 4.8 (high)",
+      "loading": "Opus 4.8 (high) · Gathering information…"
+     },
+     {
+      "status": "is gathering information… · Opus 4.8 (high)",
+      "loading": "Opus 4.8 (high) · Gathering information…"
+     },
+     {
+      "status": "is gathering information… · Opus 4.8 (high)",
+      "loading": "Opus 4.8 (high) · Gathering information…"
+     }
+    ],
+    "rows": [
+     {
+      "id": "heartbeat-0",
+      "title": "⏳ Working — 20s · starting",
+      "status": "complete"
+     }
+    ]
+   },
+   {
+    "input": "event:run_queued",
+    "status": [
+     {
+      "native": "Opus 4.8 (high) · Queued"
+     },
+     {
+      "status": "is queued — 3 runs ahead… · Opus 4.8 (high)",
+      "loading": "Opus 4.8 (high) · Queued — 3 runs ahead…"
+     },
+     {
+      "status": "is queued — 3 runs ahead… · Opus 4.8 (high)",
+      "loading": "Opus 4.8 (high) · Queued — 3 runs ahead…"
+     },
+     {
+      "status": "is queued — 3 runs ahead… · Opus 4.8 (high) · 40s",
+      "loading": "Opus 4.8 (high) · Queued — 3 runs ahead…"
+     },
+     {
+      "status": "is queued — 3 runs ahead… · Opus 4.8 (high) · 40s",
+      "loading": "Opus 4.8 (high) · Queued — 3 runs ahead…"
+     }
+    ],
+    "rows": [
+     {
+      "id": "heartbeat-0",
+      "title": "⏳ Working — 20s · waiting for a free run slot — 3 ahead of this one",
+      "status": "complete"
+     },
+     {
+      "id": "heartbeat-0",
+      "title": "⏳ Working — 40s · waiting for a free run slot — 3 ahead of this one",
+      "status": "complete"
+     }
+    ]
+   },
+   {
+    "input": "event:run_queued",
+    "status": [
+     {
+      "status": "is queued — every run slot is busy… · Opus 4.8 (high) · 40s",
+      "loading": "Opus 4.8 (high) · Queued — every run slot is busy…"
+     },
+     {
+      "status": "is queued — every run slot is busy… · Opus 4.8 (high) · 40s",
+      "loading": "Opus 4.8 (high) · Queued — every run slot is busy…"
+     },
+     {
+      "status": "is queued — every run slot is busy… · Opus 4.8 (high) · 1m00s",
+      "loading": "Opus 4.8 (high) · Queued — every run slot is busy…"
+     },
+     {
+      "status": "is queued — every run slot is busy… · Opus 4.8 (high) · 1m00s",
+      "loading": "Opus 4.8 (high) · Queued — every run slot is busy…"
+     }
+    ],
+    "rows": [
+     {
+      "id": "heartbeat-0",
+      "title": "⏳ Working — 40s · waiting for a free run slot",
+      "status": "complete"
+     },
+     {
+      "id": "heartbeat-0",
+      "title": "⏳ Working — 1m00s · waiting for a free run slot",
+      "status": "complete"
+     }
+    ]
+   },
+   {
+    "input": "event:runtime_model",
+    "status": [
+     {
+      "status": "is queued — every run slot is busy… · Opus 4.8 (high) · 1m20s",
+      "loading": "Opus 4.8 (high) · Queued — every run slot is busy…"
+     },
+     {
+      "status": "is queued — every run slot is busy… · Opus 4.8 (high) · 1m20s",
+      "loading": "Opus 4.8 (high) · Queued — every run slot is busy…"
+     }
+    ],
+    "rows": [
+     {
+      "id": "heartbeat-0",
+      "title": "⏳ Working — 1m20s · waiting for a free run slot",
+      "status": "complete"
+     }
+    ]
+   },
+   {
+    "input": "event:thinking",
+    "status": [
+     {
+      "native": "Opus 4.8 (high) · Thinking"
+     },
+     {
+      "status": "is thinking… · Opus 4.8 (high) · 1m20s",
+      "loading": "Opus 4.8 (high) · Thinking…"
+     },
+     {
+      "status": "is thinking… · Opus 4.8 (high) · 1m40s",
+      "loading": "Opus 4.8 (high) · Thinking…"
+     },
+     {
+      "status": "is thinking… · Opus 4.8 (high) · 1m40s",
+      "loading": "Opus 4.8 (high) · Thinking…"
+     }
+    ],
+    "rows": [
+     {
+      "id": "heartbeat-0",
+      "title": "⏳ Working — 1m40s · thinking",
+      "status": "complete"
+     }
+    ]
+   },
+   {
+    "input": "event:thinking",
+    "status": [
+     {
+      "status": "is thinking — The suite fails in the parser module, so start by running it. · Opus 4.8 (high) · 1m40s",
+      "loading": "Opus 4.8 (high) · Thinking — The suite fails in t…"
+     },
+     {
+      "status": "is thinking — The suite fails in the parser module, so start by running it. · Opus 4.8 (high) · 2m00s",
+      "loading": "Opus 4.8 (high) · Thinking — The suite fails in t…"
+     },
+     {
+      "status": "is thinking — The suite fails in the parser module, so start by running it. · Opus 4.8 (high) · 2m00s",
+      "loading": "Opus 4.8 (high) · Thinking — The suite fails in t…"
+     }
+    ],
+    "rows": [
+     {
+      "id": "heartbeat-0",
+      "title": "⏳ Working — 2m00s · thinking — The suite fails in the parser module, so start by running it.",
+      "status": "complete"
+     }
+    ]
+   },
+   {
+    "input": "event:thinking",
+    "status": [
+     {
+      "status": "is thinking… · Opus 4.8 (high) · 2m00s",
+      "loading": "Opus 4.8 (high) · Thinking…"
+     },
+     {
+      "status": "is thinking… · Opus 4.8 (high) · 2m20s",
+      "loading": "Opus 4.8 (high) · Thinking…"
+     },
+     {
+      "status": "is thinking… · Opus 4.8 (high) · 2m20s",
+      "loading": "Opus 4.8 (high) · Thinking…"
+     }
+    ],
+    "rows": [
+     {
+      "id": "heartbeat-0",
+      "title": "⏳ Working — 2m20s · thinking",
+      "status": "complete"
+     }
+    ]
+   },
+   {
+    "input": "event:tool_use",
+    "status": [
+     {
+      "native": "Opus 4.8 (high) · Using tools"
+     },
+     {
+      "status": "is using Bash(npm test)… · Opus 4.8 (high) · 2m20s",
+      "loading": "Opus 4.8 (high) · Using Bash(npm test)…"
+     },
+     {
+      "status": "is using Bash(npm test)… · Opus 4.8 (high) · 2m20s",
+      "loading": "Opus 4.8 (high) · Using Bash(npm test)…"
+     },
+     {
+      "status": "is using Bash(npm test)… · Opus 4.8 (high) · 2m40s",
+      "loading": "Opus 4.8 (high) · Using Bash(npm test)…"
+     },
+     {
+      "status": "is using Bash(npm test)… · Opus 4.8 (high) · 2m40s",
+      "loading": "Opus 4.8 (high) · Using Bash(npm test)…"
+     }
+    ],
+    "rows": [
+     {
+      "id": "tool-1",
+      "title": "Bash(npm test)",
+      "status": "in_progress"
+     },
+     {
+      "id": "heartbeat-0",
+      "title": "⏳ Working — 2m40s · Bash(npm test)",
+      "status": "complete"
+     }
+    ]
+   },
+   {
+    "input": "event:tool_result",
+    "status": [
+     {
+      "native": "Opus 4.8 (high) · Working"
+     },
+     {
+      "status": "finished Bash(npm test)… · Opus 4.8 (high) · 2m40s",
+      "loading": "Opus 4.8 (high) · Finished Bash(npm test)…"
+     },
+     {
+      "status": "finished Bash(npm test)… · Opus 4.8 (high) · 2m40s",
+      "loading": "Opus 4.8 (high) · Finished Bash(npm test)…"
+     },
+     {
+      "status": "finished Bash(npm test)… · Opus 4.8 (high) · 3m00s",
+      "loading": "Opus 4.8 (high) · Finished Bash(npm test)…"
+     },
+     {
+      "status": "finished Bash(npm test)… · Opus 4.8 (high) · 3m00s",
+      "loading": "Opus 4.8 (high) · Finished Bash(npm test)…"
+     }
+    ],
+    "rows": [
+     {
+      "id": "tool-1",
+      "title": "Bash(npm test)",
+      "status": "complete"
+     },
+     {
+      "id": "heartbeat-0",
+      "title": "⏳ Working — 3m00s · finished Bash(npm test)",
+      "status": "complete"
+     }
+    ]
+   },
+   {
+    "input": "event:quiet",
+    "status": [
+     {
+      "native": "Opus 4.8 (high) · Waiting"
+     },
+     {
+      "status": "is waiting — quiet for 10m… · Opus 4.8 (high) · 3m00s",
+      "loading": "Opus 4.8 (high) · Waiting — quiet for 10m…"
+     },
+     {
+      "status": "is waiting — quiet for 10m… · Opus 4.8 (high) · 3m00s",
+      "loading": "Opus 4.8 (high) · Waiting — quiet for 10m…"
+     },
+     {
+      "status": "is waiting — quiet for 10m… · Opus 4.8 (high) · 3m20s",
+      "loading": "Opus 4.8 (high) · Waiting — quiet for 10m…"
+     },
+     {
+      "status": "is waiting — quiet for 10m… · Opus 4.8 (high) · 3m20s",
+      "loading": "Opus 4.8 (high) · Waiting — quiet for 10m…"
+     }
+    ],
+    "rows": [
+     {
+      "id": "heartbeat-0",
+      "title": "⏳ Working — 3m00s · no output for 10m — still connected",
+      "status": "complete"
+     },
+     {
+      "id": "heartbeat-0",
+      "title": "⏳ Working — 3m20s · no output for 10m — still connected",
+      "status": "complete"
+     }
+    ]
+   },
+   {
+    "input": "event:quiet",
+    "status": [
+     {
+      "status": "is waiting — the harness has been logging without progress for 20m… · Opus 4.8 (high) · 3m20s",
+      "loading": "Opus 4.8 (high) · Waiting — the harness has been …"
+     },
+     {
+      "status": "is waiting — the harness has been logging without progress for 20m… · Opus 4.8 (high) · 3m20s",
+      "loading": "Opus 4.8 (high) · Waiting — the harness has been …"
+     },
+     {
+      "status": "is waiting — the harness has been logging without progress for 20m… · Opus 4.8 (high) · 3m40s",
+      "loading": "Opus 4.8 (high) · Waiting — the harness has been …"
+     },
+     {
+      "status": "is waiting — the harness has been logging without progress for 20m… · Opus 4.8 (high) · 3m40s",
+      "loading": "Opus 4.8 (high) · Waiting — the harness has been …"
+     }
+    ],
+    "rows": [
+     {
+      "id": "heartbeat-0",
+      "title": "⏳ Working — 3m20s · no output for 20m — the harness is still logging",
+      "status": "complete"
+     },
+     {
+      "id": "heartbeat-0",
+      "title": "⏳ Working — 3m40s · no output for 20m — the harness is still logging",
+      "status": "complete"
+     }
+    ]
+   },
+   {
+    "input": "event:tool_use",
+    "status": [
+     {
+      "native": "Opus 4.8 (high) · Using tools"
+     },
+     {
+      "status": "is using Read(parser.ts)… · Opus 4.8 (high) · 3m40s",
+      "loading": "Opus 4.8 (high) · Using Read(parser.ts)…"
+     },
+     {
+      "status": "is using Read(parser.ts)… · Opus 4.8 (high) · 3m40s",
+      "loading": "Opus 4.8 (high) · Using Read(parser.ts)…"
+     },
+     {
+      "status": "is using Read(parser.ts)… · Opus 4.8 (high) · 4m00s",
+      "loading": "Opus 4.8 (high) · Using Read(parser.ts)…"
+     },
+     {
+      "status": "is using Read(parser.ts)… · Opus 4.8 (high) · 4m00s",
+      "loading": "Opus 4.8 (high) · Using Read(parser.ts)…"
+     }
+    ],
+    "rows": [
+     {
+      "id": "tool-2",
+      "title": "Read(parser.ts)",
+      "status": "in_progress"
+     },
+     {
+      "id": "heartbeat-1",
+      "title": "⏳ Working — 4m00s · Read(parser.ts)",
+      "status": "complete"
+     }
+    ]
+   },
+   {
+    "input": "event:tool_result",
+    "status": [
+     {
+      "native": "Opus 4.8 (high) · Working"
+     },
+     {
+      "status": "hit an error in Read(parser.ts)… · Opus 4.8 (high) · 4m00s",
+      "loading": "Opus 4.8 (high) · Hit an error in Read(parser.ts)…"
+     },
+     {
+      "status": "hit an error in Read(parser.ts)… · Opus 4.8 (high) · 4m00s",
+      "loading": "Opus 4.8 (high) · Hit an error in Read(parser.ts)…"
+     },
+     {
+      "status": "hit an error in Read(parser.ts)… · Opus 4.8 (high) · 4m20s",
+      "loading": "Opus 4.8 (high) · Hit an error in Read(parser.ts)…"
+     },
+     {
+      "status": "hit an error in Read(parser.ts)… · Opus 4.8 (high) · 4m20s",
+      "loading": "Opus 4.8 (high) · Hit an error in Read(parser.ts)…"
+     }
+    ],
+    "rows": [
+     {
+      "id": "tool-2",
+      "title": "⚠️ Read(parser.ts) · failed",
+      "status": "complete"
+     },
+     {
+      "id": "heartbeat-1",
+      "title": "⏳ Working — 4m20s · Read(parser.ts) failed",
+      "status": "complete"
+     }
+    ]
+   },
+   {
+    "input": "event:tool_use",
+    "status": [
+     {
+      "native": "Opus 4.8 (high) · Using tools"
+     },
+     {
+      "status": "is using gateway · search_channel_memory(deploy steps)… · Opus 4.8 (high) · 4m20s",
+      "loading": "Opus 4.8 (high) · Using gateway · search_channel_…"
+     },
+     {
+      "status": "is using gateway · search_channel_memory(deploy steps)… · Opus 4.8 (high) · 4m20s",
+      "loading": "Opus 4.8 (high) · Using gateway · search_channel_…"
+     },
+     {
+      "status": "is using gateway · search_channel_memory(deploy steps)… · Opus 4.8 (high) · 4m40s",
+      "loading": "Opus 4.8 (high) · Using gateway · search_channel_…"
+     },
+     {
+      "status": "is using gateway · search_channel_memory(deploy steps)… · Opus 4.8 (high) · 4m40s",
+      "loading": "Opus 4.8 (high) · Using gateway · search_channel_…"
+     }
+    ],
+    "rows": [
+     {
+      "id": "tool-3",
+      "title": "gateway · search_channel_memory(deploy steps)",
+      "status": "in_progress"
+     },
+     {
+      "id": "heartbeat-1",
+      "title": "⏳ Working — 4m40s · gateway · search_channel_memory(deploy steps)",
+      "status": "complete"
+     }
+    ]
+   },
+   {
+    "input": "event:tool_result",
+    "status": [
+     {
+      "native": "Opus 4.8 (high) · Working"
+     },
+     {
+      "status": "finished gateway · search_channel_memory(deploy steps)… · Opus 4.8 (high) · 4m40s",
+      "loading": "Opus 4.8 (high) · Finished gateway · search_chann…"
+     },
+     {
+      "status": "finished gateway · search_channel_memory(deploy steps)… · Opus 4.8 (high) · 4m40s",
+      "loading": "Opus 4.8 (high) · Finished gateway · search_chann…"
+     },
+     {
+      "status": "finished gateway · search_channel_memory(deploy steps)… · Opus 4.8 (high) · 5m00s",
+      "loading": "Opus 4.8 (high) · Finished gateway · search_chann…"
+     },
+     {
+      "status": "finished gateway · search_channel_memory(deploy steps)… · Opus 4.8 (high) · 5m00s",
+      "loading": "Opus 4.8 (high) · Finished gateway · search_chann…"
+     },
+     {
+      "status": "finished gateway · search_channel_memory(deploy steps)… · Opus 4.8 (high) · 5m00s",
+      "loading": "Opus 4.8 (high) · Finished gateway · search_chann…"
+     }
+    ],
+    "rows": [
+     {
+      "id": "tool-3",
+      "title": "gateway · search_channel_memory(deploy steps)",
+      "status": "complete"
+     },
+     {
+      "id": "heartbeat-0",
+      "title": "⏳ Working — 3m40s · no output for 20m — the harness is still logging",
+      "status": "complete"
+     },
+     {
+      "id": "tool-1",
+      "title": "Bash(npm test)",
+      "status": "complete"
+     },
+     {
+      "id": "tool-2",
+      "title": "⚠️ Read(parser.ts) · failed",
+      "status": "complete"
+     },
+     {
+      "id": "heartbeat-1",
+      "title": "⏳ Working — 5m00s · finished gateway · search_channel_memory(deploy steps)",
+      "status": "complete"
+     },
+     {
+      "id": "tool-3",
+      "title": "gateway · search_channel_memory(deploy steps)",
+      "status": "complete"
+     },
+     {
+      "id": "heartbeat-1",
+      "title": "⏳ Working — 5m00s · finished gateway · search_channel_memory(deploy steps)",
+      "status": "complete"
+     }
+    ]
+   },
+   {
+    "input": "event:todos",
+    "status": [
+     {
+      "status": "finished gateway · search_channel_memory(deploy steps)… · Opus 4.8 (high) · 5m00s",
+      "loading": "Opus 4.8 (high) · Finished gateway · search_chann…"
+     },
+     {
+      "status": "finished gateway · search_channel_memory(deploy steps)… · Opus 4.8 (high) · 5m20s",
+      "loading": "Opus 4.8 (high) · Finished gateway · search_chann…"
+     },
+     {
+      "status": "finished gateway · search_channel_memory(deploy steps)… · Opus 4.8 (high) · 5m20s",
+      "loading": "Opus 4.8 (high) · Finished gateway · search_chann…"
+     }
+    ],
+    "rows": [
+     {
+      "id": "plan-4",
+      "title": "Fix the parser",
+      "status": "in_progress"
+     },
+     {
+      "id": "plan-5",
+      "title": "Run the suite again",
+      "status": "pending"
+     },
+     {
+      "id": "heartbeat-1",
+      "title": "⏳ Working — 5m20s · finished gateway · search_channel_memory(deploy steps)",
+      "status": "complete"
+     }
+    ]
+   },
+   {
+    "input": "event:tool_use",
+    "status": [
+     {
+      "native": "Opus 4.8 (high) · Using tools"
+     },
+     {
+      "status": "is using TodoWrite… · Opus 4.8 (high) · 5m20s",
+      "loading": "Opus 4.8 (high) · Using TodoWrite…"
+     },
+     {
+      "status": "is using TodoWrite… · Opus 4.8 (high) · 5m20s",
+      "loading": "Opus 4.8 (high) · Using TodoWrite…"
+     },
+     {
+      "status": "is using TodoWrite… · Opus 4.8 (high) · 5m40s",
+      "loading": "Opus 4.8 (high) · Using TodoWrite…"
+     },
+     {
+      "status": "is using TodoWrite… · Opus 4.8 (high) · 5m40s",
+      "loading": "Opus 4.8 (high) · Using TodoWrite…"
+     }
+    ],
+    "rows": [
+     {
+      "id": "tool-6",
+      "title": "TodoWrite",
+      "status": "in_progress"
+     },
+     {
+      "id": "heartbeat-1",
+      "title": "⏳ Working — 5m40s · TodoWrite",
+      "status": "complete"
+     }
+    ]
+   },
+   {
+    "input": "event:tool_result",
+    "status": [
+     {
+      "native": "Opus 4.8 (high) · Working"
+     },
+     {
+      "status": "finished TodoWrite… · Opus 4.8 (high) · 5m40s",
+      "loading": "Opus 4.8 (high) · Finished TodoWrite…"
+     },
+     {
+      "status": "finished TodoWrite… · Opus 4.8 (high) · 5m40s",
+      "loading": "Opus 4.8 (high) · Finished TodoWrite…"
+     },
+     {
+      "status": "finished TodoWrite… · Opus 4.8 (high) · 6m00s",
+      "loading": "Opus 4.8 (high) · Finished TodoWrite…"
+     },
+     {
+      "status": "finished TodoWrite… · Opus 4.8 (high) · 6m00s",
+      "loading": "Opus 4.8 (high) · Finished TodoWrite…"
+     }
+    ],
+    "rows": [
+     {
+      "id": "tool-6",
+      "title": "TodoWrite",
+      "status": "complete"
+     },
+     {
+      "id": "heartbeat-1",
+      "title": "⏳ Working — 6m00s · finished TodoWrite",
+      "status": "complete"
+     }
+    ]
+   },
+   {
+    "input": "event:report_progress",
+    "status": [
+     {
+      "status": "finished TodoWrite… · Opus 4.8 (high) · 6m00s",
+      "loading": "Opus 4.8 (high) · Finished TodoWrite…"
+     },
+     {
+      "status": "finished TodoWrite… · Opus 4.8 (high) · 6m20s",
+      "loading": "Opus 4.8 (high) · Finished TodoWrite…"
+     },
+     {
+      "status": "finished TodoWrite… · Opus 4.8 (high) · 6m20s",
+      "loading": "Opus 4.8 (high) · Finished TodoWrite…"
+     }
+    ],
+    "rows": [
+     {
+      "id": "report-find",
+      "title": "Find the failing case",
+      "status": "complete"
+     },
+     {
+      "id": "report-fix",
+      "title": "Fix it",
+      "status": "in_progress"
+     },
+     {
+      "id": "heartbeat-1",
+      "title": "⏳ Working — 6m20s · finished TodoWrite",
+      "status": "complete"
+     }
+    ]
+   },
+   {
+    "input": "event:agent_activity",
+    "status": [
+     {
+      "native": "Opus 4.8 (high) · Coordinating agents"
+     },
+     {
+      "status": "is coordinating 1 agent… · Opus 4.8 (high) · 6m20s",
+      "loading": "Opus 4.8 (high) · Coordinating 1 agent…"
+     },
+     {
+      "status": "is coordinating 1 agent… · Opus 4.8 (high) · 6m20s",
+      "loading": "Opus 4.8 (high) · Coordinating 1 agent…"
+     },
+     {
+      "status": "is coordinating 1 agent… · Opus 4.8 (high) · 6m40s",
+      "loading": "Opus 4.8 (high) · Coordinating 1 agent…"
+     },
+     {
+      "status": "is coordinating 1 agent… · Opus 4.8 (high) · 6m40s",
+      "loading": "Opus 4.8 (high) · Coordinating 1 agent…"
+     }
+    ],
+    "rows": [
+     {
+      "id": "agent-7",
+      "title": "🤖 audit tests · audit tests",
+      "status": "in_progress"
+     },
+     {
+      "id": "heartbeat-1",
+      "title": "⏳ Working — 6m40s · 1 subagent running · launched audit tests",
+      "status": "complete"
+     }
+    ]
+   },
+   {
+    "input": "event:agent_activity",
+    "status": [
+     {
+      "status": "is coordinating 2 agents… · Opus 4.8 (high) · 6m40s",
+      "loading": "Opus 4.8 (high) · Coordinating 2 agents…"
+     },
+     {
+      "status": "is coordinating 2 agents… · Opus 4.8 (high) · 6m40s",
+      "loading": "Opus 4.8 (high) · Coordinating 2 agents…"
+     },
+     {
+      "status": "is coordinating 2 agents… · Opus 4.8 (high) · 7m00s",
+      "loading": "Opus 4.8 (high) · Coordinating 2 agents…"
+     },
+     {
+      "status": "is coordinating 2 agents… · Opus 4.8 (high) · 7m00s",
+      "loading": "Opus 4.8 (high) · Coordinating 2 agents…"
+     }
+    ],
+    "rows": [
+     {
+      "id": "agent-8",
+      "title": "🤖 check docs · check docs",
+      "status": "in_progress"
+     },
+     {
+      "id": "heartbeat-1",
+      "title": "⏳ Working — 7m00s · 2 subagents running · launched check docs",
+      "status": "complete"
+     }
+    ]
+   },
+   {
+    "input": "event:agent_activity",
+    "status": [
+     {
+      "status": "is coordinating 2 agents… · Opus 4.8 (high) · 7m20s",
+      "loading": "Opus 4.8 (high) · Coordinating 2 agents…"
+     },
+     {
+      "status": "is coordinating 2 agents… · Opus 4.8 (high) · 7m20s",
+      "loading": "Opus 4.8 (high) · Coordinating 2 agents…"
+     }
+    ],
+    "rows": [
+     {
+      "id": "heartbeat-1",
+      "title": "⏳ Working — 7m20s · 2 subagents running · launched audit tests",
+      "status": "complete"
+     }
+    ]
+   },
+   {
+    "input": "event:agent_activity",
+    "status": [
+     {
+      "status": "is coordinating 2 agents… · Opus 4.8 (high) · 7m40s",
+      "loading": "Opus 4.8 (high) · Coordinating 2 agents…"
+     },
+     {
+      "status": "is coordinating 2 agents… · Opus 4.8 (high) · 7m40s",
+      "loading": "Opus 4.8 (high) · Coordinating 2 agents…"
+     }
+    ],
+    "rows": [
+     {
+      "id": "heartbeat-1",
+      "title": "⏳ Working — 7m40s · 2 subagents running · launched check docs",
+      "status": "complete"
+     }
+    ]
+   },
+   {
+    "input": "event:agent_activity",
+    "status": [
+     {
+      "status": "is coordinating 2 agents… · Opus 4.8 (high) · 7m40s",
+      "loading": "Opus 4.8 (high) · Coordinating 2 agents…"
+     },
+     {
+      "status": "is coordinating 2 agents… · Opus 4.8 (high) · 8m00s",
+      "loading": "Opus 4.8 (high) · Coordinating 2 agents…"
+     },
+     {
+      "status": "is coordinating 2 agents… · Opus 4.8 (high) · 8m00s",
+      "loading": "Opus 4.8 (high) · Coordinating 2 agents…"
+     }
+    ],
+    "rows": [
+     {
+      "id": "agent-7",
+      "title": "🤖 audit tests · reading parser.test.ts · 20s · 4.2k tokens · 3 tools · last: Read",
+      "status": "in_progress"
+     },
+     {
+      "id": "heartbeat-2",
+      "title": "⏳ Working — 8m00s · 2 subagents running · launched audit tests",
+      "status": "complete"
+     }
+    ]
+   },
+   {
+    "input": "event:agent_activity",
+    "status": [
+     {
+      "status": "is coordinating 1 agent… · Opus 4.8 (high) · 8m00s",
+      "loading": "Opus 4.8 (high) · Coordinating 1 agent…"
+     },
+     {
+      "status": "is coordinating 1 agent… · Opus 4.8 (high) · 8m00s",
+      "loading": "Opus 4.8 (high) · Coordinating 1 agent…"
+     },
+     {
+      "status": "is coordinating 1 agent… · Opus 4.8 (high) · 8m20s",
+      "loading": "Opus 4.8 (high) · Coordinating 1 agent…"
+     },
+     {
+      "status": "is coordinating 1 agent… · Opus 4.8 (high) · 8m20s",
+      "loading": "Opus 4.8 (high) · Coordinating 1 agent…"
+     }
+    ],
+    "rows": [
+     {
+      "id": "agent-7",
+      "title": "🤖 audit tests · Two tests cover the failing case. · 31s · 6.1k tokens · 5 tools · last: Read",
+      "status": "complete"
+     },
+     {
+      "id": "heartbeat-2",
+      "title": "⏳ Working — 8m20s · 1 subagent running · subagent completed",
+      "status": "complete"
+     }
+    ]
+   },
+   {
+    "input": "event:agent_activity",
+    "status": [
+     {
+      "native": "Opus 4.8 (high) · Working"
+     },
+     {
+      "status": "is gathering information… · Opus 4.8 (high) · 8m20s",
+      "loading": "Opus 4.8 (high) · Gathering information…"
+     },
+     {
+      "status": "is gathering information… · Opus 4.8 (high) · 8m20s",
+      "loading": "Opus 4.8 (high) · Gathering information…"
+     },
+     {
+      "status": "is gathering information… · Opus 4.8 (high) · 8m40s",
+      "loading": "Opus 4.8 (high) · Gathering information…"
+     },
+     {
+      "status": "is gathering information… · Opus 4.8 (high) · 8m40s",
+      "loading": "Opus 4.8 (high) · Gathering information…"
+     }
+    ],
+    "rows": [
+     {
+      "id": "agent-8",
+      "title": "⚠️ 🤖 check docs · The docs folder is missing. · failed",
+      "status": "complete"
+     },
+     {
+      "id": "heartbeat-2",
+      "title": "⏳ Working — 8m40s · subagent failed",
+      "status": "complete"
+     }
+    ]
+   },
+   {
+    "input": "event:engine_note",
+    "status": [
+     {
+      "native": "Opus 4.8 (high) · Waiting"
+     },
+     {
+      "status": "is waiting — waiting to resume after gateway restart · Opus 4.8 (high) · 8m40s",
+      "loading": "Opus 4.8 (high) · Waiting — waiting to resume aft…"
+     },
+     {
+      "status": "is waiting — waiting to resume after gateway restart · Opus 4.8 (high) · 8m40s",
+      "loading": "Opus 4.8 (high) · Waiting — waiting to resume aft…"
+     },
+     {
+      "status": "is waiting — waiting to resume after gateway restart · Opus 4.8 (high) · 9m00s",
+      "loading": "Opus 4.8 (high) · Waiting — waiting to resume aft…"
+     },
+     {
+      "status": "is waiting — waiting to resume after gateway restart · Opus 4.8 (high) · 9m00s",
+      "loading": "Opus 4.8 (high) · Waiting — waiting to resume aft…"
+     }
+    ],
+    "rows": [
+     {
+      "id": "heartbeat-2",
+      "title": "⏳ Working — 8m40s · waiting to resume after gateway restart",
+      "status": "complete"
+     },
+     {
+      "id": "heartbeat-2",
+      "title": "⏳ Working — 9m00s · waiting to resume after gateway restart",
+      "status": "complete"
+     }
+    ]
+   },
+   {
+    "input": "event:notice",
+    "status": [
+     {
+      "native": "Opus 4.8 (high) · Working"
+     },
+     {
+      "status": "⚠️ Background subagent work was abandoned after the wait limit. · Opus 4.8 (high) · 9m00s",
+      "loading": "Opus 4.8 (high) · ⚠️ Background subagent work was…"
+     },
+     {
+      "status": "⚠️ Background subagent work was abandoned after the wait limit. · Opus 4.8 (high) · 9m00s",
+      "loading": "Opus 4.8 (high) · ⚠️ Background subagent work was…"
+     },
+     {
+      "status": "⚠️ Background subagent work was abandoned after the wait limit. · Opus 4.8 (high) · 9m20s",
+      "loading": "Opus 4.8 (high) · ⚠️ Background subagent work was…"
+     },
+     {
+      "status": "⚠️ Background subagent work was abandoned after the wait limit. · Opus 4.8 (high) · 9m20s",
+      "loading": "Opus 4.8 (high) · ⚠️ Background subagent work was…"
+     }
+    ],
+    "rows": [
+     {
+      "id": "notice-9",
+      "title": "⚠️ Background subagent work was abandoned after the wait limit.",
+      "status": "complete"
+     },
+     {
+      "id": "heartbeat-2",
+      "title": "⏳ Working — 9m20s · Background subagent work was abandoned after the wait limit.",
+      "status": "complete"
+     }
+    ]
+   },
+   {
+    "input": "event:compaction",
+    "status": [
+     {
+      "status": "⚠️ Background subagent work was abandoned after the wait limit. · Opus 4.8 (high) · 9m40s",
+      "loading": "Opus 4.8 (high) · ⚠️ Background subagent work was…"
+     },
+     {
+      "status": "⚠️ Background subagent work was abandoned after the wait limit. · Opus 4.8 (high) · 9m40s",
+      "loading": "Opus 4.8 (high) · ⚠️ Background subagent work was…"
+     },
+     {
+      "status": "⚠️ Background subagent work was abandoned after the wait limit. · Opus 4.8 (high) · 9m40s",
+      "loading": "Opus 4.8 (high) · ⚠️ Background subagent work was…"
+     }
+    ],
+    "rows": [
+     {
+      "id": "heartbeat-0",
+      "title": "⏳ Working — 3m40s · no output for 20m — the harness is still logging",
+      "status": "complete"
+     },
+     {
+      "id": "tool-1",
+      "title": "Bash(npm test)",
+      "status": "complete"
+     },
+     {
+      "id": "tool-2",
+      "title": "⚠️ Read(parser.ts) · failed",
+      "status": "complete"
+     },
+     {
+      "id": "heartbeat-1",
+      "title": "⏳ Working — 7m40s · 2 subagents running · launched check docs",
+      "status": "complete"
+     },
+     {
+      "id": "tool-3",
+      "title": "gateway · search_channel_memory(deploy steps)",
+      "status": "complete"
+     },
+     {
+      "id": "plan-4",
+      "title": "Fix the parser",
+      "status": "in_progress"
+     },
+     {
+      "id": "plan-5",
+      "title": "Run the suite again",
+      "status": "pending"
+     },
+     {
+      "id": "tool-6",
+      "title": "TodoWrite",
+      "status": "complete"
+     },
+     {
+      "id": "report-find",
+      "title": "Find the failing case",
+      "status": "complete"
+     },
+     {
+      "id": "report-fix",
+      "title": "Fix it",
+      "status": "in_progress"
+     },
+     {
+      "id": "agent-7",
+      "title": "🤖 audit tests · Two tests cover the failing case. · 31s · 6.1k tokens · 5 tools · last: Read",
+      "status": "complete"
+     },
+     {
+      "id": "agent-8",
+      "title": "⚠️ 🤖 check docs · The docs folder is missing. · failed",
+      "status": "complete"
+     },
+     {
+      "id": "heartbeat-2",
+      "title": "⏳ Working — 9m40s · Background subagent work was abandoned after the wait limit.",
+      "status": "complete"
+     },
+     {
+      "id": "notice-9",
+      "title": "⚠️ Background subagent work was abandoned after the wait limit.",
+      "status": "complete"
+     },
+     {
+      "id": "heartbeat-2",
+      "title": "⏳ Working — 9m40s · Background subagent work was abandoned after the wait limit.",
+      "status": "complete"
+     }
+    ]
+   },
+   {
+    "input": "event:notice",
+    "status": [
+     {
+      "status": "⚠️ Claude hit a temporary provider error — retrying in 5s (1/3) · Opus 4.8 (high) · 9m40s",
+      "loading": "Opus 4.8 (high) · ⚠️ Claude hit a temporary provi…"
+     },
+     {
+      "status": "⚠️ Claude hit a temporary provider error — retrying in 5s (1/3) · Opus 4.8 (high) · 9m40s",
+      "loading": "Opus 4.8 (high) · ⚠️ Claude hit a temporary provi…"
+     },
+     {
+      "status": "⚠️ Claude hit a temporary provider error — retrying in 5s (1/3) · Opus 4.8 (high) · 10m00s",
+      "loading": "Opus 4.8 (high) · ⚠️ Claude hit a temporary provi…"
+     },
+     {
+      "status": "⚠️ Claude hit a temporary provider error — retrying in 5s (1/3) · Opus 4.8 (high) · 10m00s",
+      "loading": "Opus 4.8 (high) · ⚠️ Claude hit a temporary provi…"
+     }
+    ],
+    "rows": [
+     {
+      "id": "notice-10",
+      "title": "⚠️ Claude hit a temporary provider error — retrying in 5s (1/3)",
+      "status": "complete"
+     },
+     {
+      "id": "heartbeat-2",
+      "title": "⏳ Working — 10m00s · Claude hit a temporary provider error — retrying in 5s (1/3)",
+      "status": "complete"
+     }
+    ]
+   },
+   {
+    "input": "event:answer_note",
+    "status": [
+     {
+      "status": "⚠️ Claude hit a temporary provider error — retrying in 5s (1/3) · Opus 4.8 (high) · 10m20s",
+      "loading": "Opus 4.8 (high) · ⚠️ Claude hit a temporary provi…"
+     },
+     {
+      "status": "⚠️ Claude hit a temporary provider error — retrying in 5s (1/3) · Opus 4.8 (high) · 10m20s",
+      "loading": "Opus 4.8 (high) · ⚠️ Claude hit a temporary provi…"
+     }
+    ],
+    "rows": [
+     {
+      "id": "heartbeat-2",
+      "title": "⏳ Working — 10m20s · Claude hit a temporary provider error — retrying in 5s (1/3)",
+      "status": "complete"
+     }
+    ]
+   },
+   {
+    "input": "event:reply_blocks",
+    "status": [
+     {
+      "status": "⚠️ Claude hit a temporary provider error — retrying in 5s (1/3) · Opus 4.8 (high) · 10m40s",
+      "loading": "Opus 4.8 (high) · ⚠️ Claude hit a temporary provi…"
+     },
+     {
+      "status": "⚠️ Claude hit a temporary provider error — retrying in 5s (1/3) · Opus 4.8 (high) · 10m40s",
+      "loading": "Opus 4.8 (high) · ⚠️ Claude hit a temporary provi…"
+     }
+    ],
+    "rows": [
+     {
+      "id": "heartbeat-2",
+      "title": "⏳ Working — 10m40s · composed the reply (1 text, 1 divider)",
+      "status": "complete"
+     }
+    ]
+   },
+   {
+    "input": "delta",
+    "status": [
+     {
+      "native": "Opus 4.8 (high) · Writing"
+     },
+     {
+      "status": "is putting it all together… · Opus 4.8 (high) · 10m40s",
+      "loading": "Opus 4.8 (high) · Putting it all together…"
+     },
+     {
+      "status": "is putting it all together… · Opus 4.8 (high) · 11m00s",
+      "loading": "Opus 4.8 (high) · Putting it all together…"
+     },
+     {
+      "status": "is putting it all together… · Opus 4.8 (high) · 11m00s",
+      "loading": "Opus 4.8 (high) · Putting it all together…"
+     }
+    ],
+    "rows": [
+     {
+      "id": "heartbeat-2",
+      "title": "⏳ Working — 11m00s · composed the reply (1 text, 1 divider)",
+      "status": "complete"
+     }
+    ]
+   },
+   {
+    "input": "delta",
+    "status": [
+     {
+      "status": "is putting it all together… · Opus 4.8 (high) · 11m20s",
+      "loading": "Opus 4.8 (high) · Putting it all together…"
+     },
+     {
+      "status": "is putting it all together… · Opus 4.8 (high) · 11m20s",
+      "loading": "Opus 4.8 (high) · Putting it all together…"
+     }
+    ],
+    "rows": [
+     {
+      "id": "heartbeat-2",
+      "title": "⏳ Working — 11m20s · composed the reply (1 text, 1 divider)",
+      "status": "complete"
+     }
+    ]
+   },
+   {
+    "input": "event:answer_note",
+    "status": [
+     {
+      "status": "is putting it all together… · Opus 4.8 (high) · 11m20s",
+      "loading": "Opus 4.8 (high) · Putting it all together…"
+     },
+     {
+      "status": "is putting it all together… · Opus 4.8 (high) · 11m40s",
+      "loading": "Opus 4.8 (high) · Putting it all together…"
+     },
+     {
+      "status": "is putting it all together… · Opus 4.8 (high) · 11m40s",
+      "loading": "Opus 4.8 (high) · Putting it all together…"
+     }
+    ],
+    "rows": [
+     {
+      "id": "notice-11",
+      "title": "⚠️ Saved one fact to memory.",
+      "status": "complete"
+     },
+     {
+      "id": "heartbeat-2",
+      "title": "⏳ Working — 11m40s · Saved one fact to memory.",
+      "status": "complete"
+     }
+    ]
+   }
+  ],
+  "conversationWorking": [
+   {
+    "input": "runtime",
+    "text": [
+     "⏳ Agent is working — Working · Opus 4.8 (high) · 5s elapsed · last activity 5s ago. Still connected."
+    ]
+   },
+   {
+    "input": "event:run_queued",
+    "text": [
+     "⏳ Agent is working — Waiting for a gateway run slot (position 3) · Opus 4.8 (high) · 10s elapsed · last activity 0s ago. Still connected."
+    ]
+   },
+   {
+    "input": "event:run_queued",
+    "text": [
+     "⏳ Agent is working — Waiting for a gateway run slot (position 1) · Opus 4.8 (high) · 15s elapsed · last activity 0s ago. Still connected."
+    ]
+   },
+   {
+    "input": "event:runtime_model",
+    "text": []
+   },
+   {
+    "input": "event:thinking",
+    "text": [
+     "⏳ Agent is working — Thinking · Opus 4.8 (high) · 25s elapsed · last activity 0s ago. Still connected."
+    ]
+   },
+   {
+    "input": "event:thinking",
+    "text": [
+     "⏳ Agent is working — Thinking · Opus 4.8 (high) · 30s elapsed · last activity 5s ago. Still connected."
+    ]
+   },
+   {
+    "input": "event:thinking",
+    "text": []
+   },
+   {
+    "input": "event:tool_use",
+    "text": [
+     "⏳ Agent is working — Using Bash · Opus 4.8 (high) · 40s elapsed · last activity 0s ago. Still connected."
+    ]
+   },
+   {
+    "input": "event:tool_result",
+    "text": [
+     "⏳ Agent is working — Finished Bash · Opus 4.8 (high) · 45s elapsed · last activity 0s ago. Still connected."
+    ]
+   },
+   {
+    "input": "event:quiet",
+    "text": [
+     "⏳ Agent is working — Working; waiting for the engine · Opus 4.8 (high) · 50s elapsed · last activity 0s ago. Still connected."
+    ]
+   },
+   {
+    "input": "event:quiet",
+    "text": []
+   },
+   {
+    "input": "event:tool_use",
+    "text": [
+     "⏳ Agent is working — Working; waiting for the engine · Opus 4.8 (high) · 60s elapsed · last activity 5s ago. Still connected."
+    ]
+   },
+   {
+    "input": "event:tool_result",
+    "text": [
+     "⏳ Agent is working — Using Read · Opus 4.8 (high) · 65s elapsed · last activity 5s ago. Still connected."
+    ]
+   },
+   {
+    "input": "event:tool_use",
+    "text": [
+     "⏳ Agent is working — Error in Read · Opus 4.8 (high) · 70s elapsed · last activity 5s ago. Still connected."
+    ]
+   },
+   {
+    "input": "event:tool_result",
+    "text": [
+     "⏳ Agent is working — Using gateway · search_channel_memory · Opus 4.8 (high) · 75s elapsed · last activity 5s ago. Still connected."
+    ]
+   },
+   {
+    "input": "event:todos",
+    "text": [
+     "⏳ Agent is working — Finished gateway · search_channel_memory · Opus 4.8 (high) · 80s elapsed · last activity 5s ago. Still connected."
+    ]
+   },
+   {
+    "input": "event:tool_use",
+    "text": [
+     "⏳ Agent is working — Using TodoWrite · Opus 4.8 (high) · 85s elapsed · last activity 0s ago. Still connected."
+    ]
+   },
+   {
+    "input": "event:tool_result",
+    "text": [
+     "⏳ Agent is working — Using TodoWrite · Opus 4.8 (high) · 90s elapsed · last activity 5s ago. Still connected."
+    ]
+   },
+   {
+    "input": "event:report_progress",
+    "text": [
+     "⏳ Agent is working — Finished TodoWrite · Opus 4.8 (high) · 95s elapsed · last activity 5s ago. Still connected."
+    ]
+   },
+   {
+    "input": "event:agent_activity",
+    "text": [
+     "⏳ Agent is working — Working · Opus 4.8 (high) · 100s elapsed · last activity 0s ago · 1 subagent(s) running. Still connected."
+    ]
+   },
+   {
+    "input": "event:agent_activity",
+    "text": [
+     "⏳ Agent is working — Working · Opus 4.8 (high) · 105s elapsed · last activity 5s ago · 1 subagent(s) running. Still connected."
+    ]
+   },
+   {
+    "input": "event:agent_activity",
+    "text": [
+     "⏳ Agent is working — Working · Opus 4.8 (high) · 110s elapsed · last activity 5s ago · 2 subagent(s) running. Still connected."
+    ]
+   },
+   {
+    "input": "event:agent_activity",
+    "text": [
+     "⏳ Agent is working — Working · Opus 4.8 (high) · 115s elapsed · last activity 5s ago · 2 subagent(s) running. Still connected."
+    ]
+   },
+   {
+    "input": "event:agent_activity",
+    "text": [
+     "⏳ Agent is working — Working · Opus 4.8 (high) · 120s elapsed · last activity 5s ago · 2 subagent(s) running. Still connected."
+    ]
+   },
+   {
+    "input": "event:agent_activity",
+    "text": [
+     "⏳ Agent is working — Working · Opus 4.8 (high) · 125s elapsed · last activity 5s ago · 2 subagent(s) running. Still connected."
+    ]
+   },
+   {
+    "input": "event:agent_activity",
+    "text": [
+     "⏳ Agent is working — Working · Opus 4.8 (high) · 130s elapsed · last activity 5s ago · 1 subagent(s) running. Still connected."
+    ]
+   },
+   {
+    "input": "event:engine_note",
+    "text": [
+     "⏳ Agent is working — Working · Opus 4.8 (high) · 135s elapsed · last activity 5s ago. Still connected."
+    ]
+   },
+   {
+    "input": "event:notice",
+    "text": [
+     "⏳ Agent is working — Working; waiting for the engine · Opus 4.8 (high) · 140s elapsed · last activity 5s ago. Still connected."
+    ]
+   },
+   {
+    "input": "event:compaction",
+    "text": []
+   },
+   {
+    "input": "event:notice",
+    "text": [
+     "⏳ Agent is working — Working; waiting for the engine · Opus 4.8 (high) · 150s elapsed · last activity 5s ago. Still connected."
+    ]
+   },
+   {
+    "input": "event:answer_note",
+    "text": []
+   },
+   {
+    "input": "event:reply_blocks",
+    "text": []
+   },
+   {
+    "input": "delta",
+    "text": [
+     "⏳ Agent is working — Working · Opus 4.8 (high) · 165s elapsed · last activity 0s ago. Still connected."
+    ]
+   },
+   {
+    "input": "delta",
+    "text": []
+   },
+   {
+    "input": "event:answer_note",
+    "text": []
+   }
+  ],
+  "conversationPlain": [
+   {
+    "input": "runtime",
+    "text": [
+     "Opus 4.8 (high) · Working — 5s elapsed; last activity 5s ago; 0 subagent(s) running. Still connected."
+    ]
+   },
+   {
+    "input": "event:run_queued",
+    "text": [
+     "Opus 4.8 (high) · Waiting for a gateway run slot (position 3) — 10s elapsed; last activity 0s ago; 0 subagent(s) running. Still connected."
+    ]
+   },
+   {
+    "input": "event:run_queued",
+    "text": [
+     "Opus 4.8 (high) · Waiting for a gateway run slot (position 1) — 15s elapsed; last activity 0s ago; 0 subagent(s) running. Still connected."
+    ]
+   },
+   {
+    "input": "event:runtime_model",
+    "text": []
+   },
+   {
+    "input": "event:thinking",
+    "text": [
+     "Opus 4.8 (high) · Thinking — 25s elapsed; last activity 0s ago; 0 subagent(s) running. Still connected."
+    ]
+   },
+   {
+    "input": "event:thinking",
+    "text": [
+     "Opus 4.8 (high) · Thinking — 30s elapsed; last activity 5s ago; 0 subagent(s) running. Still connected."
+    ]
+   },
+   {
+    "input": "event:thinking",
+    "text": []
+   },
+   {
+    "input": "event:tool_use",
+    "text": [
+     "Opus 4.8 (high) · Using Bash — 40s elapsed; last activity 0s ago; 0 subagent(s) running. Still connected."
+    ]
+   },
+   {
+    "input": "event:tool_result",
+    "text": [
+     "Opus 4.8 (high) · Finished Bash — 45s elapsed; last activity 0s ago; 0 subagent(s) running. Still connected."
+    ]
+   },
+   {
+    "input": "event:quiet",
+    "text": [
+     "Opus 4.8 (high) · Working; waiting for the engine — 50s elapsed; last activity 0s ago; 0 subagent(s) running. Still connected."
+    ]
+   },
+   {
+    "input": "event:quiet",
+    "text": []
+   },
+   {
+    "input": "event:tool_use",
+    "text": [
+     "Opus 4.8 (high) · Working; waiting for the engine — 60s elapsed; last activity 5s ago; 0 subagent(s) running. Still connected."
+    ]
+   },
+   {
+    "input": "event:tool_result",
+    "text": [
+     "Opus 4.8 (high) · Using Read — 65s elapsed; last activity 5s ago; 0 subagent(s) running. Still connected."
+    ]
+   },
+   {
+    "input": "event:tool_use",
+    "text": [
+     "Opus 4.8 (high) · Error in Read — 70s elapsed; last activity 5s ago; 0 subagent(s) running. Still connected."
+    ]
+   },
+   {
+    "input": "event:tool_result",
+    "text": [
+     "Opus 4.8 (high) · Using gateway · search_channel_memory — 75s elapsed; last activity 5s ago; 0 subagent(s) running. Still connected."
+    ]
+   },
+   {
+    "input": "event:todos",
+    "text": [
+     "Opus 4.8 (high) · Finished gateway · search_channel_memory — 80s elapsed; last activity 5s ago; 0 subagent(s) running. Still connected."
+    ]
+   },
+   {
+    "input": "event:tool_use",
+    "text": [
+     "Opus 4.8 (high) · Using TodoWrite — 85s elapsed; last activity 0s ago; 0 subagent(s) running. Still connected."
+    ]
+   },
+   {
+    "input": "event:tool_result",
+    "text": [
+     "Opus 4.8 (high) · Using TodoWrite — 90s elapsed; last activity 5s ago; 0 subagent(s) running. Still connected."
+    ]
+   },
+   {
+    "input": "event:report_progress",
+    "text": [
+     "Opus 4.8 (high) · Finished TodoWrite — 95s elapsed; last activity 5s ago; 0 subagent(s) running. Still connected."
+    ]
+   },
+   {
+    "input": "event:agent_activity",
+    "text": [
+     "Opus 4.8 (high) · Working — 100s elapsed; last activity 0s ago; 1 subagent(s) running. Still connected."
+    ]
+   },
+   {
+    "input": "event:agent_activity",
+    "text": [
+     "Opus 4.8 (high) · Working — 105s elapsed; last activity 5s ago; 1 subagent(s) running. Still connected."
+    ]
+   },
+   {
+    "input": "event:agent_activity",
+    "text": [
+     "Opus 4.8 (high) · Working — 110s elapsed; last activity 5s ago; 2 subagent(s) running. Still connected."
+    ]
+   },
+   {
+    "input": "event:agent_activity",
+    "text": [
+     "Opus 4.8 (high) · Working — 115s elapsed; last activity 5s ago; 2 subagent(s) running. Still connected."
+    ]
+   },
+   {
+    "input": "event:agent_activity",
+    "text": [
+     "Opus 4.8 (high) · Working — 120s elapsed; last activity 5s ago; 2 subagent(s) running. Still connected."
+    ]
+   },
+   {
+    "input": "event:agent_activity",
+    "text": [
+     "Opus 4.8 (high) · Working — 125s elapsed; last activity 5s ago; 2 subagent(s) running. Still connected."
+    ]
+   },
+   {
+    "input": "event:agent_activity",
+    "text": [
+     "Opus 4.8 (high) · Working — 130s elapsed; last activity 5s ago; 1 subagent(s) running. Still connected."
+    ]
+   },
+   {
+    "input": "event:engine_note",
+    "text": [
+     "Opus 4.8 (high) · Working — 135s elapsed; last activity 5s ago; 0 subagent(s) running. Still connected."
+    ]
+   },
+   {
+    "input": "event:notice",
+    "text": [
+     "Opus 4.8 (high) · Working; waiting for the engine — 140s elapsed; last activity 5s ago; 0 subagent(s) running. Still connected."
+    ]
+   },
+   {
+    "input": "event:compaction",
+    "text": []
+   },
+   {
+    "input": "event:notice",
+    "text": [
+     "Opus 4.8 (high) · Working; waiting for the engine — 150s elapsed; last activity 5s ago; 0 subagent(s) running. Still connected."
+    ]
+   },
+   {
+    "input": "event:answer_note",
+    "text": []
+   },
+   {
+    "input": "event:reply_blocks",
+    "text": []
+   },
+   {
+    "input": "delta",
+    "text": [
+     "Opus 4.8 (high) · Working — 165s elapsed; last activity 0s ago; 0 subagent(s) running. Still connected."
+    ]
+   },
+   {
+    "input": "delta",
+    "text": []
+   },
+   {
+    "input": "event:answer_note",
+    "text": []
+   }
+  ]
+ },
+ "codex": {
+  "slack": [
+   {
+    "input": "runtime",
+    "status": [
+     {
+      "native": "GPT-5.5 (medium)"
+     },
+     {
+      "status": "is gathering information… · gpt-5.5 (medium)",
+      "loading": "gpt-5.5 (medium) · Gathering information…"
+     },
+     {
+      "status": "is gathering information… · gpt-5.5 (medium)",
+      "loading": "gpt-5.5 (medium) · Gathering information…"
+     },
+     {
+      "status": "is gathering information… · gpt-5.5 (medium)",
+      "loading": "gpt-5.5 (medium) · Gathering information…"
+     }
+    ],
+    "rows": [
+     {
+      "id": "heartbeat-0",
+      "title": "⏳ Working — 20s · starting",
+      "status": "complete"
+     }
+    ]
+   },
+   {
+    "input": "event:run_queued",
+    "status": [
+     {
+      "native": "GPT-5.5 (medium) · Queued"
+     },
+     {
+      "status": "is queued — 2 runs ahead… · gpt-5.5 (medium)",
+      "loading": "gpt-5.5 (medium) · Queued — 2 runs ahead…"
+     },
+     {
+      "status": "is queued — 2 runs ahead… · gpt-5.5 (medium)",
+      "loading": "gpt-5.5 (medium) · Queued — 2 runs ahead…"
+     },
+     {
+      "status": "is queued — 2 runs ahead… · gpt-5.5 (medium) · 40s",
+      "loading": "gpt-5.5 (medium) · Queued — 2 runs ahead…"
+     },
+     {
+      "status": "is queued — 2 runs ahead… · gpt-5.5 (medium) · 40s",
+      "loading": "gpt-5.5 (medium) · Queued — 2 runs ahead…"
+     }
+    ],
+    "rows": [
+     {
+      "id": "heartbeat-0",
+      "title": "⏳ Working — 20s · waiting for a free run slot — 2 ahead of this one",
+      "status": "complete"
+     },
+     {
+      "id": "heartbeat-0",
+      "title": "⏳ Working — 40s · waiting for a free run slot — 2 ahead of this one",
+      "status": "complete"
+     }
+    ]
+   },
+   {
+    "input": "event:thinking",
+    "status": [
+     {
+      "native": "GPT-5.5 (medium) · Thinking"
+     },
+     {
+      "status": "is thinking… · gpt-5.5 (medium) · 40s",
+      "loading": "gpt-5.5 (medium) · Thinking…"
+     },
+     {
+      "status": "is thinking… · gpt-5.5 (medium) · 1m00s",
+      "loading": "gpt-5.5 (medium) · Thinking…"
+     },
+     {
+      "status": "is thinking… · gpt-5.5 (medium) · 1m00s",
+      "loading": "gpt-5.5 (medium) · Thinking…"
+     }
+    ],
+    "rows": [
+     {
+      "id": "heartbeat-0",
+      "title": "⏳ Working — 1m00s · thinking",
+      "status": "complete"
+     }
+    ]
+   },
+   {
+    "input": "event:thinking",
+    "status": [
+     {
+      "status": "is thinking — The failing case is in the tokenizer. · gpt-5.5 (medium) · 1m00s",
+      "loading": "gpt-5.5 (medium) · Thinking — The failing case is…"
+     },
+     {
+      "status": "is thinking — The failing case is in the tokenizer. · gpt-5.5 (medium) · 1m20s",
+      "loading": "gpt-5.5 (medium) · Thinking — The failing case is…"
+     },
+     {
+      "status": "is thinking — The failing case is in the tokenizer. · gpt-5.5 (medium) · 1m20s",
+      "loading": "gpt-5.5 (medium) · Thinking — The failing case is…"
+     }
+    ],
+    "rows": [
+     {
+      "id": "heartbeat-0",
+      "title": "⏳ Working — 1m20s · thinking — The failing case is in the tokenizer.",
+      "status": "complete"
+     }
+    ]
+   },
+   {
+    "input": "event:tool_use",
+    "status": [
+     {
+      "native": "GPT-5.5 (medium) · Using tools"
+     },
+     {
+      "status": "is using /bin/bash -lc 'npm test'… · gpt-5.5 (medium) · 1m20s",
+      "loading": "gpt-5.5 (medium) · Using /bin/bash -lc 'npm test'…"
+     },
+     {
+      "status": "is using /bin/bash -lc 'npm test'… · gpt-5.5 (medium) · 1m20s",
+      "loading": "gpt-5.5 (medium) · Using /bin/bash -lc 'npm test'…"
+     },
+     {
+      "status": "is using /bin/bash -lc 'npm test'… · gpt-5.5 (medium) · 1m40s",
+      "loading": "gpt-5.5 (medium) · Using /bin/bash -lc 'npm test'…"
+     },
+     {
+      "status": "is using /bin/bash -lc 'npm test'… · gpt-5.5 (medium) · 1m40s",
+      "loading": "gpt-5.5 (medium) · Using /bin/bash -lc 'npm test'…"
+     }
+    ],
+    "rows": [
+     {
+      "id": "tool-1",
+      "title": "/bin/bash -lc 'npm test'",
+      "status": "in_progress"
+     },
+     {
+      "id": "heartbeat-0",
+      "title": "⏳ Working — 1m40s · /bin/bash -lc 'npm test'",
+      "status": "complete"
+     }
+    ]
+   },
+   {
+    "input": "event:tool_result",
+    "status": [
+     {
+      "native": "GPT-5.5 (medium) · Working"
+     },
+     {
+      "status": "finished /bin/bash -lc 'npm test'… · gpt-5.5 (medium) · 1m40s",
+      "loading": "gpt-5.5 (medium) · Finished /bin/bash -lc 'npm te…"
+     },
+     {
+      "status": "finished /bin/bash -lc 'npm test'… · gpt-5.5 (medium) · 1m40s",
+      "loading": "gpt-5.5 (medium) · Finished /bin/bash -lc 'npm te…"
+     },
+     {
+      "status": "finished /bin/bash -lc 'npm test'… · gpt-5.5 (medium) · 2m00s",
+      "loading": "gpt-5.5 (medium) · Finished /bin/bash -lc 'npm te…"
+     },
+     {
+      "status": "finished /bin/bash -lc 'npm test'… · gpt-5.5 (medium) · 2m00s",
+      "loading": "gpt-5.5 (medium) · Finished /bin/bash -lc 'npm te…"
+     }
+    ],
+    "rows": [
+     {
+      "id": "tool-1",
+      "title": "/bin/bash -lc 'npm test'",
+      "status": "complete"
+     },
+     {
+      "id": "heartbeat-0",
+      "title": "⏳ Working — 2m00s · finished /bin/bash -lc 'npm test'",
+      "status": "complete"
+     }
+    ]
+   },
+   {
+    "input": "event:engine_note",
+    "status": [
+     {
+      "native": "GPT-5.5 (medium) · Waiting"
+     },
+     {
+      "status": "is waiting — stream error: reconnecting (attempt 2 of 5) · gpt-5.5 (medium) · 2m00s",
+      "loading": "gpt-5.5 (medium) · Waiting — stream error: reconn…"
+     },
+     {
+      "status": "is waiting — stream error: reconnecting (attempt 2 of 5) · gpt-5.5 (medium) · 2m00s",
+      "loading": "gpt-5.5 (medium) · Waiting — stream error: reconn…"
+     },
+     {
+      "status": "is waiting — stream error: reconnecting (attempt 2 of 5) · gpt-5.5 (medium) · 2m20s",
+      "loading": "gpt-5.5 (medium) · Waiting — stream error: reconn…"
+     },
+     {
+      "status": "is waiting — stream error: reconnecting (attempt 2 of 5) · gpt-5.5 (medium) · 2m20s",
+      "loading": "gpt-5.5 (medium) · Waiting — stream error: reconn…"
+     }
+    ],
+    "rows": [
+     {
+      "id": "heartbeat-0",
+      "title": "⏳ Working — 2m00s · stream error: reconnecting (attempt 2 of 5)",
+      "status": "complete"
+     },
+     {
+      "id": "heartbeat-0",
+      "title": "⏳ Working — 2m20s · stream error: reconnecting (attempt 2 of 5)",
+      "status": "complete"
+     }
+    ]
+   },
+   {
+    "input": "event:quiet",
+    "status": [
+     {
+      "status": "is waiting — quiet for 15m… · gpt-5.5 (medium) · 2m20s",
+      "loading": "gpt-5.5 (medium) · Waiting — quiet for 15m…"
+     },
+     {
+      "status": "is waiting — quiet for 15m… · gpt-5.5 (medium) · 2m20s",
+      "loading": "gpt-5.5 (medium) · Waiting — quiet for 15m…"
+     },
+     {
+      "status": "is waiting — quiet for 15m… · gpt-5.5 (medium) · 2m40s",
+      "loading": "gpt-5.5 (medium) · Waiting — quiet for 15m…"
+     },
+     {
+      "status": "is waiting — quiet for 15m… · gpt-5.5 (medium) · 2m40s",
+      "loading": "gpt-5.5 (medium) · Waiting — quiet for 15m…"
+     }
+    ],
+    "rows": [
+     {
+      "id": "heartbeat-0",
+      "title": "⏳ Working — 2m20s · no output for 15m — still connected",
+      "status": "complete"
+     },
+     {
+      "id": "heartbeat-0",
+      "title": "⏳ Working — 2m40s · no output for 15m — still connected",
+      "status": "complete"
+     }
+    ]
+   },
+   {
+    "input": "event:tool_use",
+    "status": [
+     {
+      "native": "GPT-5.5 (medium) · Using tools"
+     },
+     {
+      "status": "is using /bin/bash -lc 'cat missing.txt'… · gpt-5.5 (medium) · 2m40s",
+      "loading": "gpt-5.5 (medium) · Using /bin/bash -lc 'cat missi…"
+     },
+     {
+      "status": "is using /bin/bash -lc 'cat missing.txt'… · gpt-5.5 (medium) · 2m40s",
+      "loading": "gpt-5.5 (medium) · Using /bin/bash -lc 'cat missi…"
+     },
+     {
+      "status": "is using /bin/bash -lc 'cat missing.txt'… · gpt-5.5 (medium) · 3m00s",
+      "loading": "gpt-5.5 (medium) · Using /bin/bash -lc 'cat missi…"
+     },
+     {
+      "status": "is using /bin/bash -lc 'cat missing.txt'… · gpt-5.5 (medium) · 3m00s",
+      "loading": "gpt-5.5 (medium) · Using /bin/bash -lc 'cat missi…"
+     }
+    ],
+    "rows": [
+     {
+      "id": "tool-2",
+      "title": "/bin/bash -lc 'cat missing.txt'",
+      "status": "in_progress"
+     },
+     {
+      "id": "heartbeat-0",
+      "title": "⏳ Working — 3m00s · /bin/bash -lc 'cat missing.txt'",
+      "status": "complete"
+     }
+    ]
+   },
+   {
+    "input": "event:tool_result",
+    "status": [
+     {
+      "native": "GPT-5.5 (medium) · Working"
+     },
+     {
+      "status": "hit an error in /bin/bash -lc 'cat missing.txt'… · gpt-5.5 (medium) · 3m00s",
+      "loading": "gpt-5.5 (medium) · Hit an error in /bin/bash -lc …"
+     },
+     {
+      "status": "hit an error in /bin/bash -lc 'cat missing.txt'… · gpt-5.5 (medium) · 3m00s",
+      "loading": "gpt-5.5 (medium) · Hit an error in /bin/bash -lc …"
+     },
+     {
+      "status": "hit an error in /bin/bash -lc 'cat missing.txt'… · gpt-5.5 (medium) · 3m20s",
+      "loading": "gpt-5.5 (medium) · Hit an error in /bin/bash -lc …"
+     },
+     {
+      "status": "hit an error in /bin/bash -lc 'cat missing.txt'… · gpt-5.5 (medium) · 3m20s",
+      "loading": "gpt-5.5 (medium) · Hit an error in /bin/bash -lc …"
+     }
+    ],
+    "rows": [
+     {
+      "id": "tool-2",
+      "title": "⚠️ /bin/bash -lc 'cat missing.txt' · failed",
+      "status": "complete"
+     },
+     {
+      "id": "heartbeat-0",
+      "title": "⏳ Working — 3m20s · /bin/bash -lc 'cat missing.txt' failed",
+      "status": "complete"
+     }
+    ]
+   },
+   {
+    "input": "event:tool_use",
+    "status": [
+     {
+      "native": "GPT-5.5 (medium) · Using tools"
+     },
+     {
+      "status": "is using gateway · search_channel_memory… · gpt-5.5 (medium) · 3m20s",
+      "loading": "gpt-5.5 (medium) · Using gateway · search_channel…"
+     },
+     {
+      "status": "is using gateway · search_channel_memory… · gpt-5.5 (medium) · 3m20s",
+      "loading": "gpt-5.5 (medium) · Using gateway · search_channel…"
+     },
+     {
+      "status": "is using gateway · search_channel_memory… · gpt-5.5 (medium) · 3m40s",
+      "loading": "gpt-5.5 (medium) · Using gateway · search_channel…"
+     },
+     {
+      "status": "is using gateway · search_channel_memory… · gpt-5.5 (medium) · 3m40s",
+      "loading": "gpt-5.5 (medium) · Using gateway · search_channel…"
+     }
+    ],
+    "rows": [
+     {
+      "id": "tool-3",
+      "title": "gateway · search_channel_memory",
+      "status": "in_progress"
+     },
+     {
+      "id": "heartbeat-0",
+      "title": "⏳ Working — 3m40s · gateway · search_channel_memory",
+      "status": "complete"
+     }
+    ]
+   },
+   {
+    "input": "event:tool_result",
+    "status": [
+     {
+      "native": "GPT-5.5 (medium) · Working"
+     },
+     {
+      "status": "finished gateway · search_channel_memory… · gpt-5.5 (medium) · 3m40s",
+      "loading": "gpt-5.5 (medium) · Finished gateway · search_chan…"
+     },
+     {
+      "status": "finished gateway · search_channel_memory… · gpt-5.5 (medium) · 3m40s",
+      "loading": "gpt-5.5 (medium) · Finished gateway · search_chan…"
+     },
+     {
+      "status": "finished gateway · search_channel_memory… · gpt-5.5 (medium) · 4m00s",
+      "loading": "gpt-5.5 (medium) · Finished gateway · search_chan…"
+     },
+     {
+      "status": "finished gateway · search_channel_memory… · gpt-5.5 (medium) · 4m00s",
+      "loading": "gpt-5.5 (medium) · Finished gateway · search_chan…"
+     }
+    ],
+    "rows": [
+     {
+      "id": "tool-3",
+      "title": "gateway · search_channel_memory",
+      "status": "complete"
+     },
+     {
+      "id": "heartbeat-1",
+      "title": "⏳ Working — 4m00s · finished gateway · search_channel_memory",
+      "status": "complete"
+     }
+    ]
+   },
+   {
+    "input": "event:report_progress",
+    "status": [
+     {
+      "status": "finished gateway · search_channel_memory… · gpt-5.5 (medium) · 4m00s",
+      "loading": "gpt-5.5 (medium) · Finished gateway · search_chan…"
+     },
+     {
+      "status": "finished gateway · search_channel_memory… · gpt-5.5 (medium) · 4m20s",
+      "loading": "gpt-5.5 (medium) · Finished gateway · search_chan…"
+     },
+     {
+      "status": "finished gateway · search_channel_memory… · gpt-5.5 (medium) · 4m20s",
+      "loading": "gpt-5.5 (medium) · Finished gateway · search_chan…"
+     }
+    ],
+    "rows": [
+     {
+      "id": "report-fix",
+      "title": "Fix it",
+      "status": "in_progress"
+     },
+     {
+      "id": "heartbeat-1",
+      "title": "⏳ Working — 4m20s · finished gateway · search_channel_memory",
+      "status": "complete"
+     }
+    ]
+   },
+   {
+    "input": "event:agent_activity",
+    "status": [
+     {
+      "native": "GPT-5.5 (medium) · Coordinating agents"
+     },
+     {
+      "status": "is coordinating 1 agent… · gpt-5.5 (medium) · 4m20s",
+      "loading": "gpt-5.5 (medium) · Coordinating 1 agent…"
+     },
+     {
+      "status": "is coordinating 1 agent… · gpt-5.5 (medium) · 4m20s",
+      "loading": "gpt-5.5 (medium) · Coordinating 1 agent…"
+     },
+     {
+      "status": "is coordinating 1 agent… · gpt-5.5 (medium) · 4m40s",
+      "loading": "gpt-5.5 (medium) · Coordinating 1 agent…"
+     },
+     {
+      "status": "is coordinating 1 agent… · gpt-5.5 (medium) · 4m40s",
+      "loading": "gpt-5.5 (medium) · Coordinating 1 agent…"
+     }
+    ],
+    "rows": [
+     {
+      "id": "agent-4",
+      "title": "🤖 test_auditor · Audit the parser tests",
+      "status": "in_progress"
+     },
+     {
+      "id": "heartbeat-1",
+      "title": "⏳ Working — 4m40s · 1 subagent running · launched test_auditor",
+      "status": "complete"
+     }
+    ]
+   },
+   {
+    "input": "event:agent_activity",
+    "status": [
+     {
+      "status": "is coordinating 1 agent… · gpt-5.5 (medium) · 5m00s",
+      "loading": "gpt-5.5 (medium) · Coordinating 1 agent…"
+     },
+     {
+      "status": "is coordinating 1 agent… · gpt-5.5 (medium) · 5m00s",
+      "loading": "gpt-5.5 (medium) · Coordinating 1 agent…"
+     },
+     {
+      "status": "is coordinating 1 agent… · gpt-5.5 (medium) · 5m00s",
+      "loading": "gpt-5.5 (medium) · Coordinating 1 agent…"
+     }
+    ],
+    "rows": [
+     {
+      "id": "heartbeat-0",
+      "title": "⏳ Working — 3m40s · gateway · search_channel_memory",
+      "status": "complete"
+     },
+     {
+      "id": "tool-1",
+      "title": "/bin/bash -lc 'npm test'",
+      "status": "complete"
+     },
+     {
+      "id": "tool-2",
+      "title": "⚠️ /bin/bash -lc 'cat missing.txt' · failed",
+      "status": "complete"
+     },
+     {
+      "id": "tool-3",
+      "title": "gateway · search_channel_memory",
+      "status": "complete"
+     },
+     {
+      "id": "heartbeat-1",
+      "title": "⏳ Working — 5m00s · 1 subagent running · launched test_auditor",
+      "status": "complete"
+     },
+     {
+      "id": "report-fix",
+      "title": "Fix it",
+      "status": "in_progress"
+     },
+     {
+      "id": "agent-4",
+      "title": "🤖 test_auditor · Audit the parser tests",
+      "status": "in_progress"
+     },
+     {
+      "id": "heartbeat-1",
+      "title": "⏳ Working — 5m00s · 1 subagent running · launched test_auditor",
+      "status": "complete"
+     }
+    ]
+   },
+   {
+    "input": "event:tool_use",
+    "status": [
+     {
+      "native": "GPT-5.5 (medium) · Using tools"
+     },
+     {
+      "status": "is using wait_agent… · gpt-5.5 (medium) · 5m00s",
+      "loading": "gpt-5.5 (medium) · Using wait_agent…"
+     },
+     {
+      "status": "is using wait_agent… · gpt-5.5 (medium) · 5m00s",
+      "loading": "gpt-5.5 (medium) · Using wait_agent…"
+     },
+     {
+      "status": "is using wait_agent… · gpt-5.5 (medium) · 5m20s",
+      "loading": "gpt-5.5 (medium) · Using wait_agent…"
+     },
+     {
+      "status": "is using wait_agent… · gpt-5.5 (medium) · 5m20s",
+      "loading": "gpt-5.5 (medium) · Using wait_agent…"
+     }
+    ],
+    "rows": [
+     {
+      "id": "tool-5",
+      "title": "wait_agent",
+      "status": "in_progress"
+     },
+     {
+      "id": "heartbeat-1",
+      "title": "⏳ Working — 5m20s · 1 subagent running · wait_agent",
+      "status": "complete"
+     }
+    ]
+   },
+   {
+    "input": "event:agent_activity",
+    "status": [
+     {
+      "native": "GPT-5.5 (medium) · Coordinating agents"
+     },
+     {
+      "status": "is coordinating 1 agent… · gpt-5.5 (medium) · 5m20s",
+      "loading": "gpt-5.5 (medium) · Coordinating 1 agent…"
+     },
+     {
+      "status": "is coordinating 1 agent… · gpt-5.5 (medium) · 5m40s",
+      "loading": "gpt-5.5 (medium) · Coordinating 1 agent…"
+     },
+     {
+      "status": "is coordinating 1 agent… · gpt-5.5 (medium) · 5m40s",
+      "loading": "gpt-5.5 (medium) · Coordinating 1 agent…"
+     }
+    ],
+    "rows": [
+     {
+      "id": "heartbeat-1",
+      "title": "⏳ Working — 5m40s · 1 subagent running · launched test_auditor",
+      "status": "complete"
+     }
+    ]
+   },
+   {
+    "input": "event:agent_activity",
+    "status": [
+     {
+      "native": "GPT-5.5 (medium) · Working"
+     },
+     {
+      "status": "is gathering information… · gpt-5.5 (medium) · 5m40s",
+      "loading": "gpt-5.5 (medium) · Gathering information…"
+     },
+     {
+      "status": "is gathering information… · gpt-5.5 (medium) · 5m40s",
+      "loading": "gpt-5.5 (medium) · Gathering information…"
+     },
+     {
+      "status": "is gathering information… · gpt-5.5 (medium) · 6m00s",
+      "loading": "gpt-5.5 (medium) · Gathering information…"
+     },
+     {
+      "status": "is gathering information… · gpt-5.5 (medium) · 6m00s",
+      "loading": "gpt-5.5 (medium) · Gathering information…"
+     }
+    ],
+    "rows": [
+     {
+      "id": "agent-4",
+      "title": "🤖 test_auditor · Audit the parser tests",
+      "status": "complete"
+     },
+     {
+      "id": "heartbeat-1",
+      "title": "⏳ Working — 6m00s · subagent completed",
+      "status": "complete"
+     }
+    ]
+   },
+   {
+    "input": "event:agent_activity",
+    "status": [
+     {
+      "status": "is gathering information… · gpt-5.5 (medium) · 6m00s",
+      "loading": "gpt-5.5 (medium) · Gathering information…"
+     },
+     {
+      "status": "is gathering information… · gpt-5.5 (medium) · 6m20s",
+      "loading": "gpt-5.5 (medium) · Gathering information…"
+     },
+     {
+      "status": "is gathering information… · gpt-5.5 (medium) · 6m20s",
+      "loading": "gpt-5.5 (medium) · Gathering information…"
+     }
+    ],
+    "rows": [
+     {
+      "id": "agent-4",
+      "title": "🤖 test_auditor · Audit the parser tests · 42s · 5.1k tokens",
+      "status": "complete"
+     },
+     {
+      "id": "heartbeat-1",
+      "title": "⏳ Working — 6m20s · test_auditor completed",
+      "status": "complete"
+     }
+    ]
+   },
+   {
+    "input": "event:notice",
+    "status": [
+     {
+      "status": "⚠️ Codex model at capacity — continuing the existing session in 30s · gpt-5.5 (medium) · 6m20s",
+      "loading": "gpt-5.5 (medium) · ⚠️ Codex model at capacity — c…"
+     },
+     {
+      "status": "⚠️ Codex model at capacity — continuing the existing session in 30s · gpt-5.5 (medium) · 6m20s",
+      "loading": "gpt-5.5 (medium) · ⚠️ Codex model at capacity — c…"
+     },
+     {
+      "status": "⚠️ Codex model at capacity — continuing the existing session in 30s · gpt-5.5 (medium) · 6m40s",
+      "loading": "gpt-5.5 (medium) · ⚠️ Codex model at capacity — c…"
+     },
+     {
+      "status": "⚠️ Codex model at capacity — continuing the existing session in 30s · gpt-5.5 (medium) · 6m40s",
+      "loading": "gpt-5.5 (medium) · ⚠️ Codex model at capacity — c…"
+     }
+    ],
+    "rows": [
+     {
+      "id": "notice-6",
+      "title": "⚠️ Codex model at capacity — continuing the existing session in 30s",
+      "status": "complete"
+     },
+     {
+      "id": "heartbeat-1",
+      "title": "⏳ Working — 6m40s · Codex model at capacity — continuing the existing session in 30s",
+      "status": "complete"
+     }
+    ]
+   },
+   {
+    "input": "delta",
+    "status": [
+     {
+      "native": "GPT-5.5 (medium) · Writing"
+     },
+     {
+      "status": "is putting it all together… · gpt-5.5 (medium) · 6m40s",
+      "loading": "gpt-5.5 (medium) · Putting it all together…"
+     },
+     {
+      "status": "is putting it all together… · gpt-5.5 (medium) · 6m40s",
+      "loading": "gpt-5.5 (medium) · Putting it all together…"
+     },
+     {
+      "status": "is putting it all together… · gpt-5.5 (medium) · 7m00s",
+      "loading": "gpt-5.5 (medium) · Putting it all together…"
+     },
+     {
+      "status": "is putting it all together… · gpt-5.5 (medium) · 7m00s",
+      "loading": "gpt-5.5 (medium) · Putting it all together…"
+     }
+    ],
+    "rows": [
+     {
+      "id": "tool-5",
+      "title": "wait_agent",
+      "status": "complete"
+     },
+     {
+      "id": "heartbeat-1",
+      "title": "⏳ Working — 7m00s · Codex model at capacity — continuing the existing session in 30s",
+      "status": "complete"
+     }
+    ]
+   },
+   {
+    "input": "event:reply_blocks",
+    "status": [
+     {
+      "status": "is putting it all together… · gpt-5.5 (medium) · 7m20s",
+      "loading": "gpt-5.5 (medium) · Putting it all together…"
+     },
+     {
+      "status": "is putting it all together… · gpt-5.5 (medium) · 7m20s",
+      "loading": "gpt-5.5 (medium) · Putting it all together…"
+     }
+    ],
+    "rows": [
+     {
+      "id": "heartbeat-1",
+      "title": "⏳ Working — 7m20s · composed the reply (1 text)",
+      "status": "complete"
+     }
+    ]
+   },
+   {
+    "input": "delta",
+    "status": [
+     {
+      "status": "is putting it all together… · gpt-5.5 (medium) · 7m40s",
+      "loading": "gpt-5.5 (medium) · Putting it all together…"
+     },
+     {
+      "status": "is putting it all together… · gpt-5.5 (medium) · 7m40s",
+      "loading": "gpt-5.5 (medium) · Putting it all together…"
+     }
+    ],
+    "rows": [
+     {
+      "id": "heartbeat-1",
+      "title": "⏳ Working — 7m40s · composed the reply (1 text)",
+      "status": "complete"
+     }
+    ]
+   }
+  ],
+  "conversationWorking": [
+   {
+    "input": "runtime",
+    "text": [
+     "⏳ Agent is working — Working · gpt-5.5 (medium) · 5s elapsed · last activity 5s ago. Still connected."
+    ]
+   },
+   {
+    "input": "event:run_queued",
+    "text": [
+     "⏳ Agent is working — Waiting for a gateway run slot (position 2) · gpt-5.5 (medium) · 10s elapsed · last activity 0s ago. Still connected."
+    ]
+   },
+   {
+    "input": "event:thinking",
+    "text": [
+     "⏳ Agent is working — Thinking · gpt-5.5 (medium) · 15s elapsed · last activity 0s ago. Still connected."
+    ]
+   },
+   {
+    "input": "event:thinking",
+    "text": []
+   },
+   {
+    "input": "event:tool_use",
+    "text": [
+     "⏳ Agent is working — Using binbash -lc npm test · gpt-5.5 (medium) · 25s elapsed · last activity 0s ago. Still connected."
+    ]
+   },
+   {
+    "input": "event:tool_result",
+    "text": [
+     "⏳ Agent is working — Using binbash -lc npm test · gpt-5.5 (medium) · 30s elapsed · last activity 5s ago. Still connected."
+    ]
+   },
+   {
+    "input": "event:engine_note",
+    "text": [
+     "⏳ Agent is working — Finished binbash -lc npm test · gpt-5.5 (medium) · 35s elapsed · last activity 5s ago. Still connected."
+    ]
+   },
+   {
+    "input": "event:quiet",
+    "text": [
+     "⏳ Agent is working — Working; waiting for the engine · gpt-5.5 (medium) · 40s elapsed · last activity 5s ago. Still connected."
+    ]
+   },
+   {
+    "input": "event:tool_use",
+    "text": [
+     "⏳ Agent is working — Using binbash -lc cat missing.txt · gpt-5.5 (medium) · 45s elapsed · last activity 0s ago. Still connected."
+    ]
+   },
+   {
+    "input": "event:tool_result",
+    "text": [
+     "⏳ Agent is working — Error in binbash -lc cat missing.txt · gpt-5.5 (medium) · 50s elapsed · last activity 0s ago. Still connected."
+    ]
+   },
+   {
+    "input": "event:tool_use",
+    "text": [
+     "⏳ Agent is working — Using gateway · search_channel_memory · gpt-5.5 (medium) · 55s elapsed · last activity 0s ago. Still connected."
+    ]
+   },
+   {
+    "input": "event:tool_result",
+    "text": [
+     "⏳ Agent is working — Using gateway · search_channel_memory · gpt-5.5 (medium) · 60s elapsed · last activity 5s ago. Still connected."
+    ]
+   },
+   {
+    "input": "event:report_progress",
+    "text": [
+     "⏳ Agent is working — Finished gateway · search_channel_memory · gpt-5.5 (medium) · 65s elapsed · last activity 5s ago. Still connected."
+    ]
+   },
+   {
+    "input": "event:agent_activity",
+    "text": [
+     "⏳ Agent is working — Working · gpt-5.5 (medium) · 70s elapsed · last activity 0s ago · 1 subagent(s) running. Still connected."
+    ]
+   },
+   {
+    "input": "event:agent_activity",
+    "text": [
+     "⏳ Agent is working — Working · gpt-5.5 (medium) · 75s elapsed · last activity 5s ago · 1 subagent(s) running. Still connected."
+    ]
+   },
+   {
+    "input": "event:tool_use",
+    "text": [
+     "⏳ Agent is working — Working · gpt-5.5 (medium) · 80s elapsed · last activity 5s ago · 1 subagent(s) running. Still connected."
+    ]
+   },
+   {
+    "input": "event:agent_activity",
+    "text": [
+     "⏳ Agent is working — Using wait_agent · gpt-5.5 (medium) · 85s elapsed · last activity 5s ago · 1 subagent(s) running. Still connected."
+    ]
+   },
+   {
+    "input": "event:agent_activity",
+    "text": [
+     "⏳ Agent is working — Working · gpt-5.5 (medium) · 90s elapsed · last activity 5s ago · 1 subagent(s) running. Still connected."
+    ]
+   },
+   {
+    "input": "event:agent_activity",
+    "text": [
+     "⏳ Agent is working — Working · gpt-5.5 (medium) · 95s elapsed · last activity 5s ago. Still connected."
+    ]
+   },
+   {
+    "input": "event:notice",
+    "text": [
+     "⏳ Agent is working — Working · gpt-5.5 (medium) · 100s elapsed · last activity 5s ago. Still connected."
+    ]
+   },
+   {
+    "input": "delta",
+    "text": [
+     "⏳ Agent is working — Working; waiting for the engine · gpt-5.5 (medium) · 105s elapsed · last activity 5s ago. Still connected."
+    ]
+   },
+   {
+    "input": "event:reply_blocks",
+    "text": [
+     "⏳ Agent is working — Working · gpt-5.5 (medium) · 110s elapsed · last activity 5s ago. Still connected."
+    ]
+   },
+   {
+    "input": "delta",
+    "text": []
+   }
+  ],
+  "conversationPlain": [
+   {
+    "input": "runtime",
+    "text": [
+     "gpt-5.5 (medium) · Working — 5s elapsed; last activity 5s ago; 0 subagent(s) running. Still connected."
+    ]
+   },
+   {
+    "input": "event:run_queued",
+    "text": [
+     "gpt-5.5 (medium) · Waiting for a gateway run slot (position 2) — 10s elapsed; last activity 0s ago; 0 subagent(s) running. Still connected."
+    ]
+   },
+   {
+    "input": "event:thinking",
+    "text": [
+     "gpt-5.5 (medium) · Thinking — 15s elapsed; last activity 0s ago; 0 subagent(s) running. Still connected."
+    ]
+   },
+   {
+    "input": "event:thinking",
+    "text": []
+   },
+   {
+    "input": "event:tool_use",
+    "text": [
+     "gpt-5.5 (medium) · Using binbash -lc npm test — 25s elapsed; last activity 0s ago; 0 subagent(s) running. Still connected."
+    ]
+   },
+   {
+    "input": "event:tool_result",
+    "text": [
+     "gpt-5.5 (medium) · Using binbash -lc npm test — 30s elapsed; last activity 5s ago; 0 subagent(s) running. Still connected."
+    ]
+   },
+   {
+    "input": "event:engine_note",
+    "text": [
+     "gpt-5.5 (medium) · Finished binbash -lc npm test — 35s elapsed; last activity 5s ago; 0 subagent(s) running. Still connected."
+    ]
+   },
+   {
+    "input": "event:quiet",
+    "text": [
+     "gpt-5.5 (medium) · Working; waiting for the engine — 40s elapsed; last activity 5s ago; 0 subagent(s) running. Still connected."
+    ]
+   },
+   {
+    "input": "event:tool_use",
+    "text": [
+     "gpt-5.5 (medium) · Using binbash -lc cat missing.txt — 45s elapsed; last activity 0s ago; 0 subagent(s) running. Still connected."
+    ]
+   },
+   {
+    "input": "event:tool_result",
+    "text": [
+     "gpt-5.5 (medium) · Error in binbash -lc cat missing.txt — 50s elapsed; last activity 0s ago; 0 subagent(s) running. Still connected."
+    ]
+   },
+   {
+    "input": "event:tool_use",
+    "text": [
+     "gpt-5.5 (medium) · Using gateway · search_channel_memory — 55s elapsed; last activity 0s ago; 0 subagent(s) running. Still connected."
+    ]
+   },
+   {
+    "input": "event:tool_result",
+    "text": [
+     "gpt-5.5 (medium) · Using gateway · search_channel_memory — 60s elapsed; last activity 5s ago; 0 subagent(s) running. Still connected."
+    ]
+   },
+   {
+    "input": "event:report_progress",
+    "text": [
+     "gpt-5.5 (medium) · Finished gateway · search_channel_memory — 65s elapsed; last activity 5s ago; 0 subagent(s) running. Still connected."
+    ]
+   },
+   {
+    "input": "event:agent_activity",
+    "text": [
+     "gpt-5.5 (medium) · Working — 70s elapsed; last activity 0s ago; 1 subagent(s) running. Still connected."
+    ]
+   },
+   {
+    "input": "event:agent_activity",
+    "text": [
+     "gpt-5.5 (medium) · Working — 75s elapsed; last activity 5s ago; 1 subagent(s) running. Still connected."
+    ]
+   },
+   {
+    "input": "event:tool_use",
+    "text": [
+     "gpt-5.5 (medium) · Working — 80s elapsed; last activity 5s ago; 1 subagent(s) running. Still connected."
+    ]
+   },
+   {
+    "input": "event:agent_activity",
+    "text": [
+     "gpt-5.5 (medium) · Using wait_agent — 85s elapsed; last activity 5s ago; 1 subagent(s) running. Still connected."
+    ]
+   },
+   {
+    "input": "event:agent_activity",
+    "text": [
+     "gpt-5.5 (medium) · Working — 90s elapsed; last activity 5s ago; 1 subagent(s) running. Still connected."
+    ]
+   },
+   {
+    "input": "event:agent_activity",
+    "text": [
+     "gpt-5.5 (medium) · Working — 95s elapsed; last activity 5s ago; 0 subagent(s) running. Still connected."
+    ]
+   },
+   {
+    "input": "event:notice",
+    "text": [
+     "gpt-5.5 (medium) · Working — 100s elapsed; last activity 5s ago; 0 subagent(s) running. Still connected."
+    ]
+   },
+   {
+    "input": "delta",
+    "text": [
+     "gpt-5.5 (medium) · Working; waiting for the engine — 105s elapsed; last activity 5s ago; 0 subagent(s) running. Still connected."
+    ]
+   },
+   {
+    "input": "event:reply_blocks",
+    "text": [
+     "gpt-5.5 (medium) · Working — 110s elapsed; last activity 5s ago; 0 subagent(s) running. Still connected."
+    ]
+   },
+   {
+    "input": "delta",
+    "text": []
+   }
+  ]
+ }
+}

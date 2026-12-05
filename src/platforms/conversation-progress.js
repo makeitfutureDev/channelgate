@@ -1,5 +1,5 @@
 import { runtimeStatusLabel } from "../gateway/model-info.js";
-import { createRunningSubagents } from "./running-subagents.ts";
+import { INITIAL_TURN_STATUS, statusFor } from "../gateway/turn-status.ts";
 
 // Show identifiers only: tool arguments, results and reasoning payloads never belong in status.
 function identifier(value) {
@@ -11,6 +11,22 @@ function toolName(name) {
   if (!value.startsWith("mcp__")) return value;
   const [server, ...tool] = value.slice(5).split("__");
   return [server, tool.join("__")].filter(Boolean).join(" · ");
+}
+
+// This surface's wording for the shared status (gateway/turn-status.ts): a compact phase, never a
+// tool's target or a reasoning summary. Null where it has no words (the answer being composed).
+function phaseLabel(status) {
+  switch (status.kind) {
+    case "tool":
+      return `${status.phase === "running" ? "Using" : status.phase === "failed" ? "Error in" : "Finished"} ${toolName(status.name)}`;
+    case "thinking": return "Thinking";
+    case "queued": return `Waiting for a gateway run slot (position ${Number(status.position) || 1})`;
+    case "notice":
+    case "quiet":
+    case "engine_note": return "Working; waiting for the engine";
+    case "subagents": return "Working";
+    default: return null;
+  }
 }
 
 // One write in flight and one coalesced latest status. Heartbeats continue every 30 seconds;
@@ -67,7 +83,7 @@ export function createConversationProgress({ connector, message, placeholder, ad
   let stopped = false;
   let dirty = false;
   let scheduled = null;
-  const agents = createRunningSubagents();
+  let statusState = INITIAL_TURN_STATUS;
 
   const update = () => {
     if (stopped) return;
@@ -82,6 +98,7 @@ export function createConversationProgress({ connector, message, placeholder, ad
       return;
     }
     const elapsed = Math.floor((now() - started) / 1000), quiet = Math.floor((now() - lastActivity) / 1000);
+    const agents = statusState.subagents;
     const text = working
       ? `⏳ Agent is working — ${state}${runtime ? ` · ${runtime}` : ""} · ${elapsed}s elapsed · last activity ${quiet}s ago${agents.size ? ` · ${agents.size} subagent(s) running` : ""}. Still connected.`
       : `${runtime ? `${runtime} · ` : ""}${state} — ${elapsed}s elapsed; last activity ${quiet}s ago; ${agents.size} subagent(s) running. Still connected.`;
@@ -115,19 +132,20 @@ export function createConversationProgress({ connector, message, placeholder, ad
     },
     event(event) {
       if (stopped) return;
-      if (event?.kind === "agent_activity") agents.apply(event);
+      const step = statusFor(event, statusState);
+      statusState = step.state;
       // The CLI reported the model it actually runs; it fills in only what nothing configured.
       if (event?.kind === "runtime_model" && event.model && runtimeFacts && !runtimeFacts.model) {
         runtimeFacts = { ...runtimeFacts, model: event.model };
         runtime = identifier(runtimeStatusLabel(runtimeFacts));
       }
-      if (event?.kind === "tool_use") phase(`Using ${toolName(event.name)}`);
-      else if (event?.kind === "tool_result") phase(`${event.status === "failed" ? "Error in" : "Finished"} ${toolName(event.name)}`);
-      else if (event?.kind === "thinking") phase("Thinking");
-      else if (event?.kind === "run_queued") phase(`Waiting for a gateway run slot (position ${Number(event.position) || 1})`);
-      else if (["notice", "quiet", "engine_note"].includes(event?.kind)) phase("Working; waiting for the engine");
-      else if (event?.kind === "agent_activity") { phase("Working"); update(); }
-      else lastActivity = now();
+      const label = step.status ? phaseLabel(step.status) : null;
+      if (!label) lastActivity = now();
+      else {
+        phase(label);
+        // The subagent count is part of the heartbeat line even when the phase did not change.
+        if (step.status.kind === "subagents") update();
+      }
     },
     async stop() {
       stopped = true;

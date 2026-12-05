@@ -35,6 +35,7 @@ import { isForceStopping } from "./shutdown.js";
 import { runQueue } from "./thread-turn-owner.ts";
 import { deliverTurnAnswer } from "./turn-answer.ts";
 import { turnReplyCallbacks } from "./turn-replies.ts";
+import type { TurnEvent } from "../engines/events.ts";
 import { recordUsage } from "./usage.js";
 
 export const INITIAL_CONVERSATIONS = 8;
@@ -78,7 +79,7 @@ export type RequestHooks = {
   /** True when a shutdown must leave this request for recovery. */
   preserved?: () => boolean;
   onRunning?: () => void;
-  onEvent?: (event: { kind: string; [field: string]: unknown }) => void;
+  onEvent?: (event: TurnEvent) => void;
   /** The engine finished or failed; the answer has not been delivered yet. */
   onSettled?: () => void;
 };

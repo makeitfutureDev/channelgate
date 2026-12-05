@@ -10,7 +10,7 @@ import { answerImageBlocks, shareAnswerImageFiles } from "./images.js";
 import { setAgentSessionStatus, nativeSessionStatus, SESSION_STATUS } from "./agent-sessions.js";
 import { runtimeStatusLabel } from "../gateway/model-info.js";
 import { describeSilence } from "../engines/watchdog.js";
-import { createRunningSubagents } from "../platforms/running-subagents.ts";
+import { INITIAL_TURN_STATUS, statusFor } from "../gateway/turn-status.ts";
 
 // Live feedback: while Claude runs, edit the placeholder every ~1.5s (Slack's chat.update rate
 // limit) with the streamed text + a cursor, falling back to an activity line before any text.
@@ -184,7 +184,7 @@ function startStatusAnimation(client, channel, threadTs, { channelSession = fals
   let terminalClear = null;
   let reassertTimer = null;
   let lastStatusQueuedAt = 0;
-  const activeAgents = createRunningSubagents();
+  let statusState = INITIAL_TURN_STATUS;
   // Liveness heartbeat. Every other status update is EVENT-driven, so a turn that goes quiet —
   // a long reasoning block, a subagent working, the API backing off under a usage limit — leaves
   // the last status frozen on screen with no way to tell "still working" from "died". Elapsed
@@ -293,38 +293,23 @@ function startStatusAnimation(client, channel, threadTs, { channelSession = fals
     nativeName = runtimeStatusLabel(facts, { display: true }) || "AI agent";
     render();
   };
+  // What the event means is decided once, for every chat system (gateway/turn-status.ts); the
+  // phrase is this surface's own (statusLinePhrase).
+  const applyStatus = (input) => {
+    const step = statusFor(input, statusState);
+    statusState = step.state;
+    const phrase = step.status ? statusLinePhrase(step.status) : null;
+    if (phrase) setActivity(phrase);
+  };
   return {
-    onDelta: (t) => {
-      if (t.trim()) setActivity("is putting it all together…");
-    },
+    onDelta: (t) => applyStatus({ kind: "delta", text: t }),
     onEvent: (e) => {
       // The CLI reported the model it actually runs: it replaces "unknown", never a configured pick.
       if (e.kind === "runtime_model") {
         if (e.model && runtimeFacts && !runtimeFacts.model) applyRuntime({ ...runtimeFacts, model: e.model });
         return;
       }
-      if (e.kind === "tool_use") setActivity(`is using ${toolLabel(e.name, e.target)}…`);
-      else if (e.kind === "tool_result") {
-        const label = toolLabel(e.name, e.target);
-        setActivity(e.status === "failed" ? `hit an error in ${label}…` : `finished ${label}…`);
-      }
-      else if (e.kind === "thinking") setActivity(e.summary ? `is thinking — ${e.summary}` : "is thinking…");
-      else if (e.kind === "quiet") setActivity(`is waiting — ${quietDetail(e)}…`);
-      // What the harness itself is complaining about (retry, backoff, sign-in). Without it a turn
-      // that stalls before its first token can only say "starting".
-      else if (e.kind === "engine_note" && e.text) setActivity(`is waiting — ${e.text}`);
-      // A harness-level notice written for the reader (currently the stop hook's safety valve).
-      else if (e.kind === "notice" && e.text) setActivity(`⚠️ ${e.text}`);
-      else if (e.kind === "run_queued")
-        setActivity(e.position > 1 ? `is queued — ${e.position} runs ahead…` : "is queued — every run slot is busy…");
-      else if (e.kind === "agent_activity") {
-        activeAgents.apply(e);
-        if (activeAgents.size) {
-          setActivity(`is coordinating ${activeAgents.size} ${activeAgents.size === 1 ? "agent" : "agents"}…`);
-        } else {
-          setActivity("is gathering information…");
-        }
-      }
+      applyStatus(e);
     },
     onRuntimeResolved: ({ engine = "", model = "", effort = "" } = {}) => {
       if (!engine && !model) return;
@@ -1043,7 +1028,7 @@ function startStreamingProgress(client, { channel, threadTs, reactionThreadTs = 
   // a child works. Track which are still running so the row reports THAT rather than whatever
   // event happened to be last before the silence began. Alias-aware, like the rows: a child that
   // finishes under its thread id stops counting even though its row opened under the spawn call's.
-  const runningAgents = createRunningSubagents();
+  let statusState = INITIAL_TURN_STATUS;
   // Set once the run reports where it resolved to (onRuntimeResolved). A turn behind an OS
   // boundary the daemon owns starts slower and stops differently, so the liveness row says so —
   // the elapsed seconds mean something different when the engine is not a process on this host.
@@ -1052,8 +1037,9 @@ function startStreamingProgress(client, { channel, threadTs, reactionThreadTs = 
   const heartbeatLabel = () => {
     const secs = Math.round((Date.now() - runStartedAt) / 1000);
     const elapsed = secs < 60 ? `${secs}s` : `${Math.floor(secs / 60)}m${String(secs % 60).padStart(2, "0")}s`;
-    const detail = runningAgents.size
-      ? `${runningAgents.size} ${runningAgents.size === 1 ? "subagent" : "subagents"} running · ${lastActivity}`
+    const running = statusState.subagents.size;
+    const detail = running
+      ? `${running} ${running === 1 ? "subagent" : "subagents"} running · ${lastActivity}`
       : lastActivity;
     return `⏳ Working — ${elapsed}${runtimeSuffix} · ${detail}`;
   };
@@ -1191,26 +1177,23 @@ function startStreamingProgress(client, { channel, threadTs, reactionThreadTs = 
     onEvent: (e) => {
       if (stopped) return;
       shimmer.onEvent?.(e);
+      // The liveness row's "last thing we saw": the shared reducer says what the event means,
+      // cardActivity words it. The branches below only drive the card's rows and the answer.
+      const step = statusFor(e, statusState);
+      statusState = step.state;
+      if (step.status) lastActivity = cardActivity(step.status, lastActivity);
       if (e.kind === "tool_use") {
-        lastActivity = toolLabel(e.name, e.target);
         // The sentence written before a tool call is complete: deliver it now rather than letting
         // it sit in the buffer for the whole tool run, which is exactly the "stopped mid-word" the
         // idle flush exists for. Queued BEFORE the tool row so the text lands first.
         if (pendingBuffered && !failed) enqueue(flushBufferedText);
         timeline.tool(e.name, e.target, e.id);
       } else if (e.kind === "tool_result") {
-        const label = toolLabel(e.name, e.target);
-        lastActivity = e.status === "failed" ? `${label} failed` : `finished ${label}`;
         timeline.toolResult(e.id, e.status);
       } else if (e.kind === "todos") timeline.todos(e.items);
       else if (e.kind === "agent_activity") {
-        runningAgents.apply(e);
-        lastActivity = e.status === "running"
-          ? `launched ${e.name || "subagent"}`
-          : `${e.name || "subagent"} ${e.status || "finished"}`;
         timeline.agent(e);
       } else if (e.kind === "thinking") {
-        lastActivity = e.summary ? `thinking — ${e.summary}` : "thinking";
         timeline.flushActive();
       } else if (e.kind === "answer_reset" || (e.kind === "answer_note" && e.text)) {
         // The gateway's own line about this turn (see run.js announceAnswerNote). It belongs in the
@@ -1264,25 +1247,20 @@ function startStreamingProgress(client, { channel, threadTs, reactionThreadTs = 
       } else if (e.kind === "notice") {
         // Durable row, not just a status blip: the stop-hook safety valve says work is being
         // abandoned, and that has to still be readable once the turn has finished.
-        lastActivity = e.text;
         timeline.notice(e.text);
       } else if (e.kind === "run_queued") {
         // Position, not just "queued": the number falling is what tells a waiting user the queue
         // is actually moving rather than stuck.
-        const place = e.position > 1 ? ` — ${e.position} ahead of this one` : "";
-        lastActivity = `waiting for a free run slot${place}`;
         beat();
       } else if (e.kind === "quiet") {
         // The engine has gone silent but is still alive (model thinking, subagent working, or
         // provider backoff). Say so explicitly rather than letting the card look abandoned.
-        lastActivity = `no output for ${describeSilence(e.silentMs)} — ${stillLogging(e) ? "the harness is still logging" : "still connected"}`;
         beat();
       } else if (e.kind === "engine_note" && e.text) {
         // The harness's own diagnostic (retry, backoff, sign-in trouble), already redacted and
         // capped by the runner. A turn that stalls before its first token would otherwise sit on
         // "starting" for as long as the user's patience lasts — which is how a dead credential
         // came to look exactly like a slow model.
-        lastActivity = e.text;
         beat();
       }
       else if (e.kind === "report_progress") timeline.report(e);
@@ -1292,7 +1270,6 @@ function startStreamingProgress(client, { channel, threadTs, reactionThreadTs = 
         // No heartbeat pulse here: a quick text answer must not grow a card just because it
         // carries a chart. The next liveness tick names the activity if the turn runs on.
         replyBlocks = e.blocks;
-        lastActivity = `composed the reply (${e.summary || `${e.blocks.length} blocks`})`;
       }
     },
     // Finish the stream as the final message: flush any buffered text, append the full answer if
@@ -1559,13 +1536,61 @@ function startStreamingProgress(client, { channel, threadTs, reactionThreadTs = 
 // A quiet stretch has two flavours worth distinguishing: nothing at all (the model is thinking
 // server-side) versus the harness still logging to stderr without making progress — a retry or
 // backoff loop. Saying which one it is turns "still connected" into something actionable.
-function stillLogging(event) {
-  return typeof event?.livenessMs === "number" && event.livenessMs < event.silentMs;
+function quietDetail(status) {
+  return status.stillLogging
+    ? `the harness has been logging without progress for ${describeSilence(status.silentMs)}`
+    : `quiet for ${describeSilence(status.silentMs)}`;
 }
-function quietDetail(event) {
-  return stillLogging(event)
-    ? `the harness has been logging without progress for ${describeSilence(event.silentMs)}`
-    : `quiet for ${describeSilence(event.silentMs)}`;
+
+// Slack's wording for the assistant status line ("<bot> is using Read(app.js)…"). Null leaves the
+// line as it is: an empty note, a whitespace-only piece of the answer, and the composed-reply
+// status, which only the task card names.
+function statusLinePhrase(status) {
+  switch (status.kind) {
+    case "tool": {
+      const label = toolLabel(status.name, status.target);
+      return status.phase === "running" ? `is using ${label}…`
+        : status.phase === "failed" ? `hit an error in ${label}…` : `finished ${label}…`;
+    }
+    case "thinking": return status.summary ? `is thinking — ${status.summary}` : "is thinking…";
+    case "quiet": return `is waiting — ${quietDetail(status)}…`;
+    // What the harness itself is complaining about (retry, backoff, sign-in). Without it a turn
+    // that stalls before its first token can only say "starting".
+    case "engine_note": return status.text ? `is waiting — ${status.text}` : null;
+    // A harness-level notice written for the reader (currently the stop hook's safety valve).
+    case "notice": return status.text ? `⚠️ ${status.text}` : null;
+    case "queued": return status.position > 1 ? `is queued — ${status.position} runs ahead…` : "is queued — every run slot is busy…";
+    case "subagents":
+      return status.running
+        ? `is coordinating ${status.running} ${status.running === 1 ? "agent" : "agents"}…`
+        : "is gathering information…";
+    case "composing": return status.blank ? null : "is putting it all together…";
+    default: return null;
+  }
+}
+
+// Slack's wording for the task card's liveness row ("⏳ Working — 40s · finished Bash(npm test)"):
+// the last thing the turn was seen doing. `previous` is kept where this surface has no words.
+function cardActivity(status, previous) {
+  switch (status.kind) {
+    case "tool": {
+      const label = toolLabel(status.name, status.target);
+      return status.phase === "running" ? label : status.phase === "failed" ? `${label} failed` : `finished ${label}`;
+    }
+    case "subagents":
+      return status.status === "running"
+        ? `launched ${status.name || "subagent"}`
+        : `${status.name || "subagent"} ${status.status || "finished"}`;
+    case "thinking": return status.summary ? `thinking — ${status.summary}` : "thinking";
+    case "notice": return status.text;
+    // Position, not just "queued": the number falling is what tells a waiting user the queue is
+    // actually moving rather than stuck.
+    case "queued": return `waiting for a free run slot${status.position > 1 ? ` — ${status.position} ahead of this one` : ""}`;
+    case "quiet": return `no output for ${describeSilence(status.silentMs)} — ${status.stillLogging ? "the harness is still logging" : "still connected"}`;
+    case "engine_note": return status.text ? status.text : previous;
+    case "reply_composed": return `composed the reply (${status.summary || `${status.blocks} blocks`})`;
+    default: return previous;
+  }
 }
 
 // Native streaming writes the answer plus the persistent tool/plan toolbox and owns the final

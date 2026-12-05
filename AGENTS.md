@@ -306,7 +306,8 @@ post/edit the reply in the thread (degraded to the surface's capabilities) → u
   pinned thread because the harness does not change. The approved-harness lock
   (`src/gateway/channel-engines.js`) takes license ids and `harness:<cli>` entries. This is NOT
   the product license in `src/ee/`; new code says `engine-licenses` / `licensePool`.
-  Shared: `stream.js` (NDJSON → deltas/events), `watchdog.js` (the ONE stall watchdog),
+  Shared: `stream.js` (NDJSON → deltas/events), `events.ts` (the typed `TurnEvent` union of
+  every event a run hands to `onEvent`: add a kind there first), `watchdog.js` (the ONE stall watchdog),
   `child-env.js` (the child env and passthrough list; `buildClaudeEnv`/`buildCodexEnv`
   live in their runners), `network-policy.js` (the switch checked against the
   engine's declared `networkModes`, and `networkEnforcedFor(target)` — enforced by the egress proxy,
@@ -369,7 +370,9 @@ post/edit the reply in the thread (degraded to the surface's capabilities) → u
   intake paths that serve it, a handler that returns its answer as data each surface words;
   today `/clear`, `/stop`, `/context`, `/status`) with the one control-command list every
   transport's routing pattern is derived from (`command-names.ts`), and the shared engine reply
-  callbacks for Slack, Teams, Google Chat and voice (`src/gateway/turn-replies.ts`).
+  callbacks for Slack, Teams, Google Chat and voice (`src/gateway/turn-replies.ts`), and the
+  one event-to-status reducer (`src/gateway/turn-status.ts`: what an engine event means for the
+  status a person sees is decided there once; each surface only words the neutral status).
   Fork settings and the per-child execution journal live in `src/gateway/fork-settings.ts`
   and `fork-batch.ts`; Google Chat and Teams supply native thread operations to
   `src/platforms/channel-forks.ts`. Platform connection state comes from `live.js` (which
