@@ -100,6 +100,7 @@ const mode: SettingDefinition<string> = {
   read: async (ctx) => readPosture(ctx, modeOf),
   options: async () => [{ value: "read", label: "Read-only" }, { value: "worker", label: "Worker" }, { value: "admin", label: "Admin" }],
   parse: parseMode,
+  command: { name: "mode", usage: "/mode [read|worker|admin]" },
 };
 
 const auto: SettingDefinition<boolean> = {
@@ -112,6 +113,7 @@ const auto: SettingDefinition<boolean> = {
   doors: everyDoor({}),
   read: async (ctx) => readPosture(ctx, flag("autoMode")),
   parse: parseSwitch,
+  command: { name: "auto", usage: "/auto [on|off]" },
 };
 
 const lean: SettingDefinition<boolean> = {
@@ -124,6 +126,7 @@ const lean: SettingDefinition<boolean> = {
   doors: everyDoor({ tool: { excluded: LEAN_BY_AGENT } }),
   read: async (ctx) => readPosture(ctx, flag("cleanMode")),
   parse: parseSwitch,
+  command: { name: "lean", usage: "/lean [on|off]" },
 };
 
 const network: SettingDefinition<boolean> = {
@@ -137,6 +140,7 @@ const network: SettingDefinition<boolean> = {
   doors: everyDoor({ tool: { stricter: "admin", why: "Through the agent only an organization admin changes the network switch." } }),
   read: async (ctx) => readPosture(ctx, flag("allowNetwork")),
   parse: parseSwitch,
+  command: { name: "network", usage: "/network [on|off]" },
 };
 
 const skillSwap: SettingDefinition<boolean> = {

@@ -33,6 +33,7 @@ const ALL_TOPICS = [
     '`/model [channel] [harness] [model|default]` — Change the runtime directly, subject to policy: this session’s, or with `channel` first the conversation’s default.',
     '`/license [channel] [any|name[, name…]|default]` — Where a harness has several licenses: show them, or choose the one this session (with `channel` first: the conversation) runs on and the ones to move to when it fails.',
     '`/harnesses [all|entry[, entry…]]` — Show which harnesses and licenses this conversation may run on. An organization admin sets the list (Enterprise); it must keep the license the conversation runs on.',
+    '`/mode [read|worker|admin]`, `/auto [on|off]`, `/lean [on|off]`, `/network [on|off]` — Show the conversation’s mode and options, or change them: an organization admin changes a space’s, the owner of a direct message their own.',
     '`/effort [channel] [level|default]` — Show or change reasoning effort: this session’s, or with `channel` first the conversation’s default.',
     '`/tasks` — See this session’s running and queued requests and its loop.',
     '`/context` — See how much of the context window the last turn used.',
@@ -113,7 +114,7 @@ function topics() {
 
 const ICONS = {
   '/help': 'help', '/settings': 'settings', '/secrets': 'key', '/files': 'folder_open', '/sendfile': 'download',
-  '/status': 'monitoring', '/jobs': 'pending_actions', '/fork': 'call_split', '/model': 'tune', '/license': 'badge', '/harnesses': 'verified_user', '/effort': 'speed', '/stop': 'stop_circle', '/clear': 'restart_alt',
+  '/status': 'monitoring', '/jobs': 'pending_actions', '/fork': 'call_split', '/model': 'tune', '/license': 'badge', '/harnesses': 'verified_user', '/mode': 'shield', '/auto': 'bolt', '/lean': 'compress', '/network': 'public', '/effort': 'speed', '/stop': 'stop_circle', '/clear': 'restart_alt',
   '/tasks': 'checklist', '/context': 'data_usage', '/compact': 'compress', '/loop': 'repeat',
 };
 const QUICK_ICONS = ['person', 'groups', 'forum'];

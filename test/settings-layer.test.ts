@@ -301,7 +301,7 @@ test("the registry fails closed", () => {
     "access.who", "access.managePolicy", "access.managers", "access.namedUsers", "access.excluded", "policy.approvedHarnesses"]);
   assert.deepEqual(SETTINGS.inGroup("runtime").length, 4);
   // The runtime commands stay declared in the command registry (src/gateway/commands.ts).
-  assert.deepEqual(SETTINGS.commands(), []);
+  assert.deepEqual(SETTINGS.commands().map((command) => [command.name, command.setting]), [["mode", "posture.mode"], ["auto", "posture.auto"], ["lean", "posture.lean"], ["network", "posture.network"]]);
   assert.deepEqual(layer.registry.commands(), [{ name: "memory", aliases: ["mem"], usage: "/memory on|off", setting: MEMORY }]);
   assert.deepEqual([...SETTING_DOORS], ["command", "menu", "activity", "admin", "voice", "tool"]);
 });

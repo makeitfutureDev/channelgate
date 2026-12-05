@@ -193,3 +193,34 @@ test("the approved harnesses: an organization admin's setting, never leaving out
   okOf(await change(at, [{ key: "policy.approvedHarnesses", value: "all" }], doorOf("menu", person(PEOPLE.admin))));
   assert.equal((await metaOf(at.slug)).approvedEngines ?? null, null);
 });
+
+// ── The generated commands: /mode, /auto, /lean, /network on every chat system ────────────────
+test("the settings' typed commands show and change the posture through the layer, on both intakes", async () => {
+  const { COMMANDS } = await import("../src/gateway/commands.ts");
+  const { parseSettingCommand } = await import("../src/gateway/settings/setting-commands.ts");
+  assert.deepEqual(parseSettingCommand("channel  on"), { channel: true, value: "on" });
+  assert.deepEqual(parseSettingCommand(""), { channel: false, value: "" });
+  for (const intake of ["slack-pipeline", "platform-ingest"] as const) {
+    const at = await fx.channel({ adminMode: false, allowBash: true, autoMode: false, cleanMode: false });
+    const say = async (actor: string, name: string, arg: string) => {
+      const said: string[] = [];
+      const meta = await metaOf(at.slug);
+      const handled = await COMMANDS.dispatch({ name, arg }, { intake, channelId: at.channelId, slug: at.slug, sessionKey: "1.0", actor, isAdmin: actor === PEOPLE.admin, meta },
+        async (reply) => { said.push((reply as { text?: string }).text || ""); });
+      assert.equal(handled, true, `/${name} ${arg} on ${intake}`);
+      return said.join("\n");
+    };
+    assert.match(await say(PEOPLE.member, "mode", ""), /^Mode: Worker\. Change it with \/mode/);
+    assert.match(await say(PEOPLE.manager, "auto", "on"), /^Nothing was changed: Only an organization admin/);
+    assert.equal((await metaOf(at.slug)).autoMode, false);
+    assert.match(await say(PEOPLE.manager, "mode", "admin"), /^Nothing was changed: Only organization admins/);
+    assert.match(await say(PEOPLE.admin, "auto", "channel on"), /^✅ Auto is now on for this conversation/);
+    assert.equal((await metaOf(at.slug)).autoMode, true);
+    assert.match(await say(PEOPLE.admin, "auto", "on"), /^Auto is already on\./);
+    assert.match(await say(PEOPLE.admin, "lean", "default"), /has no default to follow/);
+    assert.match(await say(PEOPLE.admin, "network", "maybe"), /^Nothing was changed: Use on or off\./);
+    assert.match(await say(PEOPLE.admin, "mode", "read"), /^✅ Mode is now Read-only/);
+    const stored = await metaOf(at.slug);
+    assert.deepEqual([stored.allowBash, stored.autoMode], [false, false], "the one mode function: Read-only clears Auto");
+  }
+});

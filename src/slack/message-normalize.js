@@ -10,7 +10,7 @@ const PENDING_WORDS = new Set(["pending", "my followups", "my follow-ups", "foll
 // `files` are retired names kept so their text answers with a pointer instead of reaching the
 // model as a prompt. The commands of the registry (gateway/commands.ts) are never typed out here:
 // they come from the one list the registry is checked against when it loads.
-const SLACK_OWN_COMMANDS = ["menu", "fork", "engine", "update", "mode", "sudo", "pending", "followups", "resume", "delete", "files"];
+const SLACK_OWN_COMMANDS = ["menu", "fork", "engine", "update", "sudo", "pending", "followups", "resume", "delete", "files"];
 const SLASH_COMMANDS = new Set([...SLACK_PIPELINE_COMMAND_NAMES, ...SLACK_OWN_COMMANDS]);
 
 function normalizedControlText(text, punctuation = /[!.…]+$/) {

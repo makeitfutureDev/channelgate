@@ -32,7 +32,7 @@ import { plainFailureText } from "../util/process-outcome.js";
 import { ensureChannelFolder, effectiveWorkDir } from "../gateway/folders.js";
 import { adoptConversationName } from "../gateway/conversation-name.ts";
 import { runMessage, isEmptyResult, effectiveMeta } from "../gateway/run.js";
-import { modeLabel, modeNetworkGuidance, MODES, isAuthorized, authorizationDenialReason, accessRequestReply } from "../gateway/modes.js";
+import { isAuthorized, authorizationDenialReason, accessRequestReply } from "../gateway/modes.js";
 import { requestAccessOnRefusal } from "../gateway/access-requests.ts";
 
 import { postModelWizard } from "./model-wizard.js";
@@ -48,9 +48,6 @@ import { pinHarnessChoice } from "../platforms/harness-switch-choice.ts";
 import { abortPooled, pooledBusy, interruptPooled } from "../engines/session-pool.js";
 import { logEvent } from "../util/logger.js";
 import { removeRegularFileWithin } from "../gateway/safe-fs.js";
-// A typed `/mode` is a channel POLICY change like any admin-UI save — audited the same way.
-import { changeSettings } from "../gateway/settings/service.ts";
-import { POSTURE_MODE } from "../gateway/settings/posture.ts";
 import { channelAccessOf } from "../config/channel-settings.ts";
 import { forgetSessionContext } from "../gateway/session-context.ts";
 import { COMMANDS } from "../gateway/commands.ts";
@@ -1290,40 +1287,6 @@ const slackMessages = {
         }
         await reply(
           `🚀 Update transaction \`${started.transaction.id}\` started. I’ll run preflight, snapshot, dependency audit/tests, restart, Slack + isolated Claude health checks, and automatic rollback if needed. I’ll report the final result here. Details: \`~/.channelgate/logs/update.log\`.`,
-        );
-      } else if (sc.cmd === "mode") {
-        const rawMode = (sc.arg || "").trim().toLowerCase();
-        const arg = rawMode === "bash" ? "worker" : rawMode;
-        if (!arg) {
-          await reply(
-            `Current mode: *${modeLabel(meta, { detail: true })}*.\n` +
-              "Set with `/mode read|worker|admin` (admin):\n" +
-              "• *read* — read-only; other tools ask for approval\n" +
-              "• *worker* — commands and file writes inside the channel container\n" +
-              "Auto and Lean are separate options in Settings.\n" +
-              "• *admin* — full tools for admins; Worker plus selected options for other members\n" +
-              `_${modeNetworkGuidance(meta)}_`
-          );
-          return;
-        }
-        if (!MODES.includes(arg)) {
-          await reply("Mode must be one of: `read`, `worker`, `admin`. Set Auto and Lean in Settings.");
-          return;
-        }
-        // Through the settings layer (src/gateway/settings/posture.ts): the one mode function,
-        // the audited write naming the author, the folder provisioned again, and the rule of who
-        // may change it — the same on every door.
-        const result = await changeSettings({ target: { channelId: event.channel, slug: entry.slug }, scope: "channel", changes: [{ key: POSTURE_MODE, value: arg }] },
-          { door: "command", source: "slack-command", surface: "shared", actor: { accountId: event.user, principal: "person", trusted: true }, admission: async () => {} });
-        if (!result.ok) {
-          await reply(result.refusal.code !== "authority" ? result.refusal.text
-            : result.refusal.needs === "admin" ? "Only admins can switch this channel to *admin* mode (full access)." : result.refusal.text);
-          return;
-        }
-        Object.assign(meta, (await getChannelMeta(entry.slug)) || {});
-        await reply(
-          `✅ Mode set to *${arg}* (${modeLabel(meta)}) for this channel — applies to new turns.` +
-            (arg === "admin" ? "\nAdmins get full tools; other members get Worker with the selected Auto and Lean options. The channel container remains the boundary." : "")
         );
       }
       return;

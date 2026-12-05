@@ -20,7 +20,7 @@ const GUIDE =
   "• *Long-running work:* ask me to run it in the background. When this channel’s mode permits it, the gateway keeps the job alive after the current turn and reports back in this thread when it finishes. Container shell jobs start directly in Auto mode; host shell jobs require an admin’s exact-command approval.\n" +
   "• *SSH access:* when the host is configured for SSH, give me your `.pub` key, then say `enable SSH access for me` and `show my SSH connection instructions`. A manager or admin gets their own access at once; a request from anyone else waits for an approval card that a manager approves, and everyone can remove their own. Granting another person access needs a manager; containers with the operator home mounted cannot be opened through SSH.\n" +
   "• *Direct host work:* an organization admin can enable `/sudo` for one thread. Its admin messages run directly as the gateway daemon OS user, outside the channel container; non-admin messages to that thread are rejected. Use `/sudo off` to restore the normal container.\n" +
-  "• *Useful checks:* `/status` shows active runs, background jobs, and schedules; `/pending` shows threads waiting on your decision; `/home` privately lists your conversations, open work and an Activity link; `/model` chooses an enabled engine (including opt-in Qwen providers), model, and effort; `@agent :shortcut [:effort] task` picks a configured model for this thread, and `@agent :low|:mid|:high task` changes only the effort (the selectors may follow the mention anywhere in your message); `/mode` shows the channel's tool-access mode.\n\n";
+  "• *Useful checks:* `/status` shows active runs, background jobs, and schedules; `/pending` shows threads waiting on your decision; `/home` privately lists your conversations, open work and an Activity link; `/model` chooses an enabled engine (including opt-in Qwen providers), model, and effort; `@agent :shortcut [:effort] task` picks a configured model for this thread, and `@agent :low|:mid|:high task` changes only the effort (the selectors may follow the mention anywhere in your message); `/mode`, `/auto`, `/lean` and `/network` show the conversation's mode and options (an organization admin changes a channel's; a direct message's owner changes their own).\n\n";
 
 // The command list, in the order the guide shows it. A `{ command }` slot is a command of the
 // registry (gateway/commands.ts): its line is the one its declaration gives Slack, it is left out
@@ -46,7 +46,10 @@ const COMMAND_LIST = [
   { command: "compact" },
   { command: "tasks" },
   { command: "loop" },
-  "• `/mode [read|worker|admin]` — show or set this channel's base mode; `bash` is an alias for Worker. Managers may change Read-only/Worker; Admin requires an organization admin. Set Auto and Lean separately in Settings",
+  { command: "mode" },
+  { command: "auto" },
+  { command: "lean" },
+  { command: "network" },
   "• `/sudo [on|off|status]` or `/sudo <message>` — organization-admin-only direct host execution; `@agent /sudo <message>` enables the thread and runs the request immediately; `/sudo` means on",
   "• `/next <message>` — queue after the current run; waiting requests have Steer and Cancel controls",
   "• `/status` (or `/status-cg` where an app registers it under that name) — show active work and schedules in this conversation (top-level Slack command)",
