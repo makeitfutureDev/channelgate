@@ -2,6 +2,29 @@
 
 ## 0.7.1 — in development
 
+- Security (product license, owner-approved change in `src/ee/`): the license state can no
+  longer be talked back into a tier it does not hold. What operators will notice:
+  - A key the platform answered **revoked** (403) or **invalid** (401) stays that way. Before, the
+    next check that could not reach the platform (an outage, a firewall, or a platform URL pointed
+    at nowhere followed by *Verify now*) brought the last verified tier back for up to 14 days and
+    the rest of that month. The cached license is now deleted with the refusal, and only a new
+    valid signed answer or a different key ends it.
+  - The cached license is checked against the license public key every time it is read. A cache
+    row that was edited or written by hand grants nothing: the no-key limits apply, the License
+    card shows an error banner ("The cached license … failed its signature check") and the log has
+    one line about it.
+  - The **platform URL** must be `https://` (plain `http://` only to `localhost`, `127.0.0.1` or
+    `[::1]`), with no user name, password, query or fragment, because the license key is sent to
+    it. Saving another one is refused with that sentence; one that arrives through
+    `CHANNELGATE_PLATFORM_URL` is refused at use: no request is made, the check is recorded as
+    unreachable ("platform URL refused: …") and the usage report is not sent. An existing
+    `http://` staging address must be changed to `https://`.
+  - License dates (expiry, the 14-day grace window, the month fallback) are judged against the
+    later of the system clock and the latest time the gateway has seen (kept in the database, and
+    raised by the platform's signed `issuedAt`). Setting the clock back no longer keeps an expired
+    license valid; a clock more than a day behind is logged.
+- Contributors: `npm run test:security-coverage` has a `license-state` area over
+  `src/ee/license.js`, `tiers.js`, `license-diagnostics.ts` and `license-public-key.js`.
 - Changed: one rule on every door for what a conversation or a thread runs on (harness,
   license, model, effort), on Slack, Microsoft Teams and Google Chat, with Claude Code and with
   Codex. What changes for people:
