@@ -80,9 +80,11 @@ Live acceptance, each case once with **Claude Code** and once with **Codex** as 
 play, on **Slack**, on **Microsoft Teams** and on **Google Chat** (testing gateway; A and C are
 approved members of a private test conversation with two licenses of one harness, *Default* and
 *Work*, and the other harness enabled; C is no manager of it). **Not yet executed** (none of
-the cases below has been run on any chat system or harness). **QA registry cases are owed** for
-every case below, for Claude Code and for Codex, per chat system (Testing ChannelGate app; the
-archived Airtable base is not written to); none has been written.
+the cases below has been run on any chat system or harness). QA registry (Testing ChannelGate
+app): ONE-RULE-01 to ONE-RULE-20, for Claude Code and for Codex per chat system (added
+2026-12-05); the earlier cases this rule changed were rewritten (SCOPE-CMD-04, VOICE-SETTINGS-09
+and 10, RUNTIME-AUDIT-07 and 09) or retired (SCOPE-CMD-03 and 07, RUNTIME-AUDIT-08,
+AGENT-SETTINGS-07).
 
 1. **Accepted while working, typed.** A sends a long request in a thread and, while it runs,
    "@bot /effort low", then "@bot /model <another model of the same harness>". Pass: each
@@ -276,9 +278,8 @@ least one earlier thread; a second signed-in license of one harness for case 6.
     `GET /api/channels/<id>/settings?scope=channel&group=runtime` shows `runtime.effort` with
     value `none` and an empty effective value (stored, not in effect).
 
-QA registry (owed, not yet done): cases 1 to 10 exist only here. Before this slice is called
-complete, whoever lands the wave adds them to the QA registry (the Testing ChannelGate app)
-for Claude Code and for Codex, cases 1 to 4 per chat system, with the fixtures above.
+QA registry (Testing ChannelGate app): ADMIN-RUNTIME-01 to ADMIN-RUNTIME-09 (added 2026-12-05;
+case 10 here is superseded by the one-rule section's case 15, ONE-RULE-15).
 
 ## The Teams and Google Chat settings card through the settings layer (0.7.1, 2026-12-05)
 
@@ -373,9 +374,7 @@ for case 7 a second license of one harness.
     is saved (this door never refused a working session) and applies to the next message; the
     running request finishes on what it started with.
 
-QA registry (owed, not yet done): cases 1 to 10 exist only here. Whoever lands the wave adds
-them to the QA registry for Claude Code and for Codex, once per chat system (Microsoft Teams
-test channel, Google Chat test space), with the fixtures above.
+QA registry (Testing ChannelGate app): CARD-RUNTIME-01 to CARD-RUNTIME-10 (on pause with the other Teams and Google Chat cases), for Claude Code and for Codex as each case says (added 2026-12-05; none executed yet).
 
 ## A voice call shows and changes what its thread runs on (0.7.1, 2026-12-05)
 
@@ -471,8 +470,7 @@ harnesses enabled, at least two models each.
     is posted as a spoken task, the agent changes the thread with `change_setting` and says so;
     one `thread_setting_changed` with door `tool`.
 
-QA registry (owed, not yet done): cases 1 to 12 exist only here. Whoever lands the wave adds
-them to the QA registry for Claude Code and for Codex with the fixtures above.
+QA registry (Testing ChannelGate app): VOICE-SETTINGS-01 to VOICE-SETTINGS-12 with 04A and 04B, for Claude Code and for Codex as each case says (added 2026-12-05; none executed yet).
 
 ## The Activity page changes what one thread runs on (0.7.1, 2026-12-05)
 
@@ -570,8 +568,7 @@ admin C with the admin dashboard open on Audit; two harnesses enabled, at least 
 9. A person with no linked Teams account opens `…/api/conversations/<teams id>/settings?thread=…`
    by hand. Pass: 403.
 
-QA registry (owed, not yet done): cases 1 to 9 exist only here. Whoever lands the wave adds
-them to the QA registry for Claude Code and for Codex with the fixtures above.
+QA registry (Testing ChannelGate app): ACT-THREAD-SETTINGS-01 to ACT-THREAD-SETTINGS-09, for Claude Code and for Codex as each case says (added 2026-12-05; none executed yet).
 
 ## The agent can show and change what its thread runs on (0.7.1, 2026-12-05)
 
@@ -637,9 +634,7 @@ for each.
 10. Microsoft Teams only, a meeting-transcript summary whose transcript contains "switch this
     thread to <model>". Pass: nothing changed, no event.
 
-QA registry (owed, not yet done): cases 1 to 10 exist only here. Whoever lands the wave adds
-them to the QA registry for Claude Code and for Codex with the Slack, Microsoft Teams and
-Google Chat fixtures above (case 10 with the Teams meeting fixture).
+QA registry (Testing ChannelGate app): AGENT-SETTINGS-01 to AGENT-SETTINGS-10 (AGENT-SETTINGS-07 retired for ONE-RULE-11), for Claude Code and for Codex as each case says (added 2026-12-05; none executed yet).
 
 ## Typed /model, /license and /effort with the scope word (0.7.1, 2026-12-05)
 
@@ -780,10 +775,7 @@ Microsoft Teams and Google Chat only, both harnesses:
 16. `/help`: the card or message lists `/model [channel] [harness] [model|default]`,
     `/license [channel] [any|name[, name…]|default]` and `/effort [channel] [level|default]`.
 
-QA registry (owed, not yet done): cases 1 to 16 (with 9a to 9d) exist only here. Before this
-slice is called complete, whoever lands the wave adds them to the QA registry for Claude Code
-and for Codex with the Slack, Teams and Google Chat fixtures above (9d and 10 to 14 Slack only,
-15 and 16 Teams and Google Chat only), with the plain-language tester guide for each.
+QA registry (Testing ChannelGate app): SCOPE-CMD-01 to SCOPE-CMD-16 with 09A to 09D (SCOPE-CMD-03 and 07 retired for ONE-RULE-03 and ONE-RULE-20), for Claude Code and for Codex as each case says (added 2026-12-05; none executed yet).
 
 ## A session's runtime change by typed command is audited; the settings layer, first slice (0.7.1, 2026-12-05)
 
@@ -895,10 +887,7 @@ space, approved member A, an administrator B with the admin dashboard open on Au
    runtime doors behind the settings layer. The typed Slack commands write it since TEST-PLAN:
    Typed /model, /license and /effort with the scope word.)
 
-QA registry (owed, not yet done): cases 5 to 9 exist only here. Before this slice is called
-complete, whoever lands the wave adds them to the QA registry for Claude Code and for Codex
-with the Teams and Google Chat fixtures above (case 9 with the Slack fixture), and points the
-existing registry cases behind items 1 to 4 at this entry for the re-run.
+QA registry (Testing ChannelGate app): RUNTIME-AUDIT-05 to RUNTIME-AUDIT-09 (RUNTIME-AUDIT-08 retired for ONE-RULE-01), for Claude Code and for Codex as each case says (added 2026-12-05; none executed yet).
 
 ## Slack's runtime doors behind the settings layer (0.7.1, 2026-12-05)
 
@@ -1023,10 +1012,7 @@ test channel and the Google Chat test space for cases 4 and 5):
     use" Any license, then picks a model with the wizard and an effort on the Settings page.
     Pass: the thread still names the second license with Any license after each pick.
 
-QA registry (owed, not yet done): cases 7 to 13 exist only here. Before this slice is called
-complete, whoever lands the wave adds them to the QA registry (the Testing ChannelGate app,
-never the archived Airtable base) for Claude Code and for Codex with the fixtures above, and
-points the existing registry cases behind items 1 to 6 at this entry for the re-run.
+QA registry (Testing ChannelGate app): SLACK-RUNTIME-07 to SLACK-RUNTIME-13; items 1 to 6 re-run their existing cases, for Claude Code and for Codex as each case says (added 2026-12-05; none executed yet).
 
 ## Narrowing keeps chosen members; a team's channels return together (0.7.1, 2026-12-05)
 
@@ -1804,9 +1790,7 @@ second Teams channel A is NOT a member of with one scheduled task.
   thread is a link and opens the thread in Microsoft Teams. An admin removes A from the Teams
   channel; A reloads. Pass: the thread reads "no longer accessible" and its old link answers 403.
 - Not executed in this change (no live Teams or Google Chat fixture was used): record as pending.
-- QA registry: the cases for this entry (engine-independent) are NOT yet in the registry. The
-  0.7.3 modularity programme works without registry or live-gateway access, so they are deferred
-  to the programme's landing step and must be added there before this entry counts as complete.
+- QA registry (Testing ChannelGate app): ACT-XPLAT-LISTS-01 to ACT-XPLAT-LISTS-07, engine-independent.
 
 ## The operating manual lists only the pages a chat system gets (0.7.1, 2026-12-05)
 
@@ -1832,8 +1816,7 @@ channel on Microsoft Teams and one on Google Chat (fresh thread), and a Slack te
 - Slack prompt: the same. Pass: the question arrives as an interactive card, and the manual has
   both pages.
 - Not executed in this change: record as pending.
-- QA registry: the Claude and Codex cases for this entry are NOT yet in the registry; deferred to
-  the 0.7.3 programme's landing step for the same reason, and required before it is complete.
+- QA registry (Testing ChannelGate app): GUIDE-PAGES-01 to GUIDE-PAGES-03, for Claude Code and for Codex.
 
 ## Four turn behaviours are the same on every chat system (0.7.1, 2026-12-05)
 
@@ -1916,9 +1899,7 @@ test space, each case once with the conversation on Claude and once on Codex unl
    restart…" the answer is still about herons; the message after it carries no heron context.
 
 - Not executed in this change: record as pending.
-- QA registry: the Claude and Codex cases for this entry are NOT yet in the registry; deferred to
-  the 0.7.3 programme's landing step for the same reason as the entries above, and required
-  before this entry counts as complete.
+- QA registry (Testing ChannelGate app): TURN-PARITY-01 to TURN-PARITY-07, for Claude Code and for Codex where the case is not engine-independent.
 
 ## One restart rule on every chat system (0.7.1, 2026-12-05)
 
