@@ -10,7 +10,6 @@ import { activityCallPath, createActivityGrantUrl } from "../web/activity.js";
 export const REPLY_CALL_ACTION_ID = "cg_reply_call";
 const OPEN_ACTION_ID = "cg_reply_call_open";
 const UNAVAILABLE = "Voice calls are not enabled on this gateway. Ask an administrator to turn them on under Settings → Voice calls.";
-const DENIED = LAUNCH_CALL_DENIED;
 const PLATFORM = "slack";
 const NO_URL = "Voice calls need a Public URL. Ask an administrator to configure it.";
 const STALE = "This Call button is unavailable. Use the one on a newer reply.";
@@ -41,7 +40,7 @@ export async function handleReplyCallAction({ ack, body, action, client }, { tea
     });
   } catch (error) {
     // Never echo API errors: a successful payload carries a private launch credential.
-    const text = [STALE, UNAVAILABLE, DENIED, LAUNCH_CALL_UNSURE, NO_URL].includes(error.message) ? error.message : "Couldn't open the call page. Try again from a newer reply.";
+    const text = [STALE, UNAVAILABLE, LAUNCH_CALL_DENIED, LAUNCH_CALL_UNSURE, NO_URL].includes(error.message) ? error.message : "Couldn't open the call page. Try again from a newer reply.";
     await client.chat.postEphemeral({ channel, user: userId, text });
   }
 }
