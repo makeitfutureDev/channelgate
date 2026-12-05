@@ -26,6 +26,10 @@
   session. This happens once per request: if a restart interrupts it again, the thread is told and
   nothing more runs on its own (Teams still offers Run again). A request you stopped is never
   picked up again.
+- Attachments: an attached video now tells the agent to use the built-in video analyzer (frames
+  plus a timestamped transcript) instead of installing its own tools, on Slack, Microsoft Teams,
+  Google Chat and the HTTP run API. Files attached in Microsoft Teams and Google Chat are now
+  named in the agent's prompt the same way as in Slack.
 
 - Audit: refused Run API starts now appear in Activity with their status and a redacted reason,
   including keyed triggers refused while chat is disconnected. Slack admin disconnect/reconnect

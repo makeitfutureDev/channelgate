@@ -61,6 +61,7 @@ import { clearStoppedTurn, formatStoppedTurnContext, saveStoppedTurn, takeStoppe
 import { isMemorySaveTool } from "../gateway/channel-memory.js";
 import { diagnoseTurnRunError, logRunDone, logRunError, logRunStart, logUnauthorizedMessage, queueTurnMemoryReview } from "../gateway/turn-hooks.ts";
 import { composeVoicePrompt, isAudioFile, resolveAudioTranscripts } from "../gateway/transcribe.js";
+import { attachmentNote } from "../gateway/attachment-note.ts";
 import { postVoiceTranscripts } from "./voice-transcripts.js";
 import { formatUpdateResult, startUpdate } from "../gateway/updater.js";
 import { isForceStopping } from "../gateway/shutdown.js";
@@ -1664,10 +1665,9 @@ const slackMessages = {
         }
         promptForClaude = composeVoicePrompt({ text: namedPrompt, ...voice }) || promptForClaude;
       }
-      if (ordinary.length) {
-        const list = ordinary.map((s) => `- ${s.path}${s.mimetype ? ` (${s.mimetype})` : ""}`).join("\n");
-        note += `\n\n[The user attached ${ordinary.length} file(s), saved locally. Use your Read tool to view them — images render visually:\n${list}\n]`;
-      }
+      // The shared note (src/gateway/attachment-note.ts) — the same wording, and the same video
+      // hint, every surface and harness receives.
+      note += attachmentNote(ordinary);
       if (failed.length) {
         const reasons = failed.map((s) => `- ${s.name || "file"}: ${s.skipped}`).join("\n");
         note += `\n\n[${failed.length} attachment(s) could NOT be downloaded — do NOT pretend to see them; tell the user the reason verbatim:\n${reasons}\n]`;
