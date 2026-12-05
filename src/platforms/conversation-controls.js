@@ -14,6 +14,7 @@ import { sessionCommandReplyText } from './command-replies.ts';
 import { stopSessionLoops } from './session-controls.ts';
 import { harnessSwitchChoices } from './harness-switch-choice.ts';
 import { cancelPendingQuestions } from '../gateway/questions.js';
+import { forgetStoppedTurn, rememberStoppedWork } from '../gateway/stopped-turn-context.ts';
 
 // How a saved /model reply starts. The native pickers that drive /model and then /effort read it
 // to tell a saved selection from a refusal, so the wording lives in one place.
@@ -56,6 +57,9 @@ export function createConversationControls() {
       stopLoops: () => stopSessionLoops(message.conversationId, sessionKey),
       abort() {
         const stopped = runQueue.abort(key);
+        // What the stopped turn was asked is carried into the session's next message, as on
+        // Slack (gateway/stopped-turn-context.ts). Saved before the engine is interrupted.
+        rememberStoppedWork(stopped?.active, { channelId: message.conversationId, slug, sessionKey, stoppedBy: message.userId });
         stopped?.active.controller?.abort();
         // An unanswered question form of this session is cancelled with its work, here and only
         // here, as Slack's lane does at the same step: from now on its card answers "already
@@ -70,6 +74,8 @@ export function createConversationControls() {
         await clearSession(slug, sessionKey);
         await runQueue.waitForIdle(key);
         await clearSession(slug, sessionKey);
+        // A cleared session starts fresh: the request its stop interrupted is not replayed.
+        forgetStoppedTurn(slug, sessionKey);
       },
     };
   };
@@ -217,14 +223,16 @@ export function createConversationControls() {
       }
     },
     // `kind` labels the work ('turn' for a person's request, 'loop' for a scheduled loop tick).
-    async execute({ message, sessionKey, queued, work, requestId = "", origin = "", durable = Boolean(requestId), kind = 'turn', recovery = false }) {
+    // `stoppable`: what a stop of this work saves for the session's next message (the fields of
+    // gateway/stopped-turn-context.ts StoppableWork). `work` may refine it once it knows more.
+    async execute({ message, sessionKey, queued, work, requestId = "", origin = "", durable = Boolean(requestId), kind = 'turn', recovery = false, stoppable = /** @type {object | null} */ (null) }) {
       const key = keyFor(message, sessionKey);
       if (runQueue.isClearing(key)) { await queued('This session is being cleared; send the message again after it finishes.'); return { skipped: 'clearing' }; }
       const controller = new AbortController();
       // `recovery`: the one re-run of a request a restart interrupted. It reclaims its own
       // receipt instead of being refused as a duplicate; a receipt the person stopped still refuses.
       const handle = { authorId: message.userId, controller, runId: requestId, durable, origin, kind, recovery,
-        channelId: message.conversationId, threadKey: message.threadKey || sessionKey, aborted: false };
+        channelId: message.conversationId, threadKey: message.threadKey || sessionKey, aborted: false, ...(stoppable || {}) };
       const position = runQueue.count(key);
       const acquired = runQueue.acquire(key, handle).then(() => null, error => error);
       try {
@@ -234,7 +242,7 @@ export function createConversationControls() {
         if (error?.name === 'RunQueueFull') { await queued(error.message); return { skipped: 'queue-full' }; }
         if (error) throw error;
         if (handle.aborted || controller.signal.aborted) { await queued('Cancelled before starting.'); return { skipped: 'cancelled' }; }
-        return await work(controller.signal);
+        return await work(controller.signal, fields => { Object.assign(handle, fields); });
       } finally { runQueue.release(key, handle); }
     },
   };

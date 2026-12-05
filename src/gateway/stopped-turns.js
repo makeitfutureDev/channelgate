@@ -1,8 +1,10 @@
 // One-shot context for user-stopped interactive turns.
 //
 // A Codex turn killed before completion may not record the user's latest request inside Codex's
-// resumable thread, while request 2+ in a Slack thread still has the previous Codex thread_id. Keep
-// just the stopped user request, then prepend it once to the next message in that same Slack thread.
+// resumable thread, while request 2+ in a thread still has the previous Codex thread_id. Keep
+// just the stopped user request, then prepend it once to the next message in that same thread.
+// This is the store; what a stop saves and what the next message replays, on every chat system,
+// is gateway/stopped-turn-context.ts.
 import { getDb, toJson, fromJson } from "../db/index.js";
 
 const MAX_STOPPED_PROMPT_CHARS = 20_000;
@@ -17,11 +19,12 @@ function truncatePrompt(text) {
   return `${s.slice(0, MAX_STOPPED_PROMPT_CHARS)}\n...(truncated)`;
 }
 
-export function formatStoppedTurnContext(rec) {
+// `label` names the chat system the thread is in, as its adapter does (default: Slack's).
+export function formatStoppedTurnContext(rec, { label = "Slack" } = {}) {
   const text = truncatePrompt(rec?.text);
   if (!text) return "";
   return (
-    "[Stopped previous turn context — the previous user request in this Slack thread was stopped before completion. " +
+    `[Stopped previous turn context — the previous user request in this ${label} thread was stopped before completion. ` +
     "Treat it as context for what the user may be continuing or revising; the current user message below is authoritative.]\n" +
     "<previous_stopped_request>\n" +
     text +

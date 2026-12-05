@@ -674,7 +674,9 @@ test("Teams: a turn that ends on a question form is not a failed turn; a failed 
   assert.ok(failed.error);
   assert.equal(getQuestion(first.id).status, "cancelled");
   assert.equal(getQuestion(first.id).answeredInThread, true);
-  assert.match(h.seen.at(-1).text, REPLY_CONTEXT);
+  // The crash is a process death: resumed once (gateway/turn-resume.ts), and the second death fails the turn.
+  assert.match(h.seen.at(-2).text, REPLY_CONTEXT);
+  assert.match(h.seen.at(-1).text, /this resume is automatic/);
   assert.equal(diagnosed.length, 1);
   const firstError: Error | undefined = diagnosed[0].err;
   assert.partialDeepStrictEqual(diagnosed[0], { channelId: h.channelId, slug: h.entry.slug, threadKey: h.channelId, authorId: AUTHOR });
@@ -689,7 +691,9 @@ test("Teams: a turn that ends on a question form is not a failed turn; a failed 
   const result = await h.controls.onInvoke({ type: "invoke", name: "adaptiveCard/action", id: randomUUID(), replyToId: second.messageTs, from: { id: AUTHOR }, recipient: { id: h.connector.botId },
     conversation: { id: h.native, conversationType: "personal" }, serviceUrl: SERVICE, value: { action: { type: "Action.Execute", verb: QUESTION_SUBMIT_ACTION, data: submit(second, { c0: "1", t2: "go" }) } } });
   assert.match(JSON.stringify(result.body), /Answers submitted/);
-  await until(() => h.seen.length === turns + 1, "the continuation turn");
+  // Run, then the one automatic resume of its process death; both carry the submission.
+  await until(() => h.seen.length === turns + 2, "the continuation turn and its one resume");
+  assert.equal(h.seen.at(-2).questionSubmissionId, second.id);
   await until(() => diagnosed.length === 2, "the continuation's diagnosis");
   assert.equal(h.seen.at(-1).questionSubmissionId, second.id);
   assert.equal(getQuestion(second.id).status, "submitted");

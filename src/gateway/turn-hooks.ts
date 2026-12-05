@@ -1,6 +1,6 @@
 // What every foreground chat turn records and starts around its run, written ONCE for every chat
 // system: the run audit events the admin Audit feed reads (`run_start`, `run_done`, `run_error`,
-// `run_ask_switch`), the `unauthorized_message` event of a refused message, the background memory
+// `run_auto_resume`, `run_ask_switch`), the `unauthorized_message` event of a refused message, the background memory
 // review a delivered answer may queue, and the self-diagnosis a failed run may open. The shared
 // turn lifecycle (gateway/turn-lifecycle.ts) calls in here for every chat system, so a surface
 // cannot drift from the others by forgetting one of them.
@@ -39,6 +39,13 @@ export function logRunDone(turn: TurnIdentity, result: { costUSD?: unknown; dura
 export function logRunError(turn: TurnIdentity, error: unknown, log: EventLog = logEvent) {
   const message = error && typeof error === "object" && "message" in error ? error.message : undefined;
   return log("run_error", { ...where(turn), error: message, ...runFailureDiagnostics(error) });
+}
+
+// The harness process died recoverably and the turn is resumed once, automatically
+// (gateway/turn-resume.ts). `mode`: "continue" where it left off, or "retry" the same message.
+export function logRunAutoResume(turn: TurnIdentity, error: unknown, mode: string, log: EventLog = logEvent) {
+  const message = error && typeof error === "object" && "message" in error ? error.message : undefined;
+  return log("run_auto_resume", { ...where(turn), error: message, ...runFailureDiagnostics(error), mode });
 }
 
 // The run failed on something a person must decide: the "ask before switching harness" card is

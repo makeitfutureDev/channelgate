@@ -72,6 +72,75 @@ channel does not get is now removed with it (`pruneGuideIndex` in `src/gateway/g
 manual is unchanged.
 → TEST-PLAN: The operating manual lists only the pages a chat system gets.
 
+## Four turn behaviours are the same on every chat system (0.7.1, 2026-12-05)
+
+Four things a turn does differed between Slack and Microsoft Teams / Google Chat. Each is now
+built once in the shared turn lifecycle (`src/gateway/turn-lifecycle.ts`, driven by
+`processTurn` in `src/gateway/message-flow.ts`) and reached by every chat system through ports.
+
+- **The request a person stopped is carried into their next message.** A turn killed before it
+  ended may never have recorded the request in the harness's own session. Slack saved the
+  stopped request and put it once, framed as context, ahead of the next message in that thread;
+  Teams and Google Chat did not. Now the work in a session's queue lane carries what a stop
+  would leave behind, the stop path of every chat system hands it to one function
+  (`rememberStoppedWork`, `src/gateway/stopped-turn-context.ts`) at the moment it aborts the
+  run, and the next message takes it once (`stoppedTurnContext`). Same rules everywhere: only
+  the running turn (never a queued one), only when the session already existed when the message
+  was accepted, at most 20,000 characters, one request per session, taken exactly once, and
+  forgotten by `/clear`. Never for a turn the daemon started for someone (a meeting-transcript
+  summary). The frame names the chat system from its adapter ("in this Google Chat thread").
+  The store is unchanged (`src/gateway/stopped-turns.js`). Recorded difference: Slack's separate
+  "stop active" command (`src/gateway/stop-active-turn.ts`) saves nothing on any chat system,
+  as before.
+- **One automatic resume after a harness process death.** A recoverable death (the stall
+  watchdog's budget, a crashed or exited Claude Code process, a message that raced into a dying
+  warm process) was resumed once on Slack and reported as an error on Teams and Google Chat.
+  The resume now lives in the shared run step (`runWithAutoResume`, `src/gateway/turn-resume.ts`):
+  the same eligibility (`runDeathRecovery`, now `src/engines/process-death.ts`: never after a
+  stop, a provider error, an incomplete turn or a hard kill), the same bound of one, the notice
+  in the thread ("⚠️ _… — resuming automatically where it left off…_" or "… retrying
+  automatically…") and the `run_auto_resume` audit event. "Continue" resumes the session with the
+  continue prompt and no attachments; "retry" sends the same request again. A second death is the
+  ordinary error. Slack's behaviour, wording and bound are unchanged. On Teams and Google Chat
+  the notice is a new message above the working line, and a notice that cannot be posted does
+  not cost the resume.
+- **An empty result is a failed run.** A turn that ends with no output and zero tokens did no
+  work. Slack reported it as an error; Teams and Google Chat delivered "(no output)" and ran the
+  post-delivery hooks. Slack's rule now applies everywhere (`refuseEmptyResult`): usage is
+  banked, the person is told "Claude returned an empty result — 0 tokens, no output; the
+  thread's session may be in a bad state. Try again, or `/clear` to start fresh." (`/clear` is
+  served on every chat system), `run_error` is written, the self-diagnosis may open, and no
+  memory review, nudge or loop follows. A turn that produced no text but did spend tokens is
+  still delivered as before.
+- **A final answer that could not be posted is not a failed run.** On Teams and Google Chat the
+  durable outbox (`src/gateway/turn-answer.ts`) retried the send and nothing told the person the
+  run failed. Slack retried a failed post the same way, but a failure around the send (closing
+  the progress surface, a step after the answer was out) was reported as "Something went wrong"
+  beside an answer that then arrived, or had already arrived. The Teams and Google Chat rule
+  now applies everywhere, and the named fact `deliveryFailureIsRunFailure` is gone: once an
+  answer is saved the outbox owns it, no failed-run notice and no `run_error` is written for it,
+  and the retry posts it (marked "Recovered reply (an earlier copy may already be visible)" when
+  an earlier attempt may have got through). Only an answer that could not even be saved cannot
+  arrive later; that one is reported as the failure it is. A send that fails is audited each
+  time (`answer_delivery_retry`), and an answer the gateway gives up on is audited once
+  (`answer_delivery_abandoned`, with `reason`: `attempts` after three failed sends, `refused`
+  when the conversation is gone or disabled or the requester may no longer be answered there,
+  `expired` when it could not be routed for seven days), so a delivery that can never succeed
+  is visible to an owner in the Audit feed. A recovered answer starts no post-delivery hooks, as
+  before.
+
+Two orders are now identical on all three chat systems: `run_error` is written before the error
+reply is posted (Teams and Google Chat did this before the lifecycles were merged; Slack wrote it
+after), so the Audit feed has the failure even when the notice cannot be posted; and a memory
+review that cannot be queued is logged through the chat system's own logger under its name
+("[msteams] memory review not queued: …").
+
+Cross-harness: the stopped request, the empty-result rule and the delivery rule do not depend on
+the harness. Which failures the automatic resume covers is the harness layer's classification,
+unchanged: a Claude Code process death and a message that never reached a dying session are
+resumed; a Codex turn that ends incomplete is not resumed automatically on any chat system. → TEST-PLAN: Four turn behaviours are the same on
+every chat system.
+
 ## One restart rule: an interrupted turn is re-run on every chat system (0.7.1, 2026-12-05)
 
 Slack re-ran a turn a gateway restart interrupted; Microsoft Teams and Google Chat reported it

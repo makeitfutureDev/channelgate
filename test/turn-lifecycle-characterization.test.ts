@@ -26,7 +26,7 @@ process.env.PATH = `${path.join(projectRoot, "test", "fixtures")}${path.delimite
 process.env.SESSION_KEEPALIVE = "0";
 process.env.PROGRESS_VIEW = "shimmer";
 
-const { setUser } = await import("../src/config/store.js");
+const { setUser, getChannelEntry } = await import("../src/config/store.js");
 const { saveSettings } = await import("../src/config/settings.js");
 const { getDb } = await import("../src/db/index.js");
 const { listActiveRuns } = await import("../src/gateway/active-runs.js");
@@ -40,6 +40,10 @@ const { createGoogleChatControls } = await import("../src/platforms/googlechat/c
 const { googleChatAdapter } = await import("../src/platforms/googlechat.js");
 const ingestModule = await import("../src/platforms/ingest.js");
 const inboundModule = await import("../src/platforms/inbound.js");
+const { recoverConnectedTurnAnswers } = await import("../src/gateway/turn-answer-recovery.ts");
+const { registerTransport, unregisterTransport } = await import("../src/platforms/live.js");
+const { saveSession } = await import("../src/gateway/sessions.js");
+const { CONTINUE_PROMPT } = await import("../src/gateway/turn-resume.ts");
 
 type Row = Record<string, any>;
 const processMessageEvent = slackPipeline.processMessageEvent as (event: Row, client: Row, options: Row) => Promise<unknown>;
@@ -72,7 +76,7 @@ function plain(value: unknown): string {
     .replace(/\b\d+(?:\.\d+)?\s?(?:ms|s)\b/g, "<time>")
     .replace(/\$\d+(?:\.\d+)?/g, "$<cost>");
 }
-const EVENT_FACTS = ["files", "carried", "error", "mode", "engine", "to", "kind", "bothFailed", "reasons", "platform", "threadKey"];
+const EVENT_FACTS = ["files", "carried", "error", "mode", "engine", "to", "kind", "bothFailed", "reasons", "platform", "threadKey", "reason", "attempts"];
 // ONE ordered list per turn: what the chat system was asked to do (posts, edits, cards, the test's
 // hook stand-ins) and the Audit feed's events, in the order they happened. Every recorded call
 // remembers the newest audit event that existed when it was made, so an event written before a
@@ -104,6 +108,10 @@ function timelineOf(channel: string, calls: Row[]) {
   return list;
 }
 const usageOf = (channel: string) => getDb().prepare("SELECT engine, task_kind, author_id FROM usage WHERE channel_id = ? ORDER BY id").all(channel);
+// The durable outbox's rows for one conversation: the state of each saved answer and how often it was tried.
+const answersOf = (conversation: string) => (getDb().prepare("SELECT state, attempts FROM turn_answers WHERE instr(id, ?) ORDER BY rowid").all(conversation) as Row[]).map(row => `${row.state}:${row.attempts}`);
+const stoppedOf = (slug: string) => (getDb().prepare("SELECT thread_key, data FROM stopped_turns WHERE slug = ? ORDER BY thread_key").all(slug) as Row[])
+  .map(row => ({ thread: plain(row.thread_key), text: plain(JSON.parse(row.data).text) }));
 const followupsOf = (needle: string) => (getDb().prepare("SELECT thread_key FROM followup_threads ORDER BY thread_key").all() as Row[])
   .map(row => String(row.thread_key)).filter(key => key.includes(needle));
 async function until(predicate: () => unknown, what: string, tries = 1500) {
@@ -130,7 +138,11 @@ function fakeSlack(user: string) {
   const client: Row = {
     trace,
     chat: {
-      postMessage: async (message: Row) => { note("post", message); return { ok: true, ts: `bot.${++seq}` }; },
+      postMessage: async (message: Row) => {
+        if (client.refuse?.(message)) { note("post (refused)", message); throw Object.assign(new Error("An API error occurred: channel_not_found"), { data: { error: "channel_not_found" } }); }
+        note("post", message);
+        return { ok: true, ts: `bot.${++seq}` };
+      },
       update: async (message: Row) => { note("update", message); return { ok: true }; },
       delete: async (message: Row) => { note("delete", message); return { ok: true }; },
       postEphemeral: async (message: Row) => { note("ephemeral", message); return { ok: true }; },
@@ -155,7 +167,11 @@ function fakeSlack(user: string) {
       let streamed = "";
       return { ts: `stream.${++seq}`,
         append: async ({ markdown_text = "" }: Row) => { streamed += markdown_text; },
-        stop: async ({ markdown_text = "" }: Row = {}) => { note("stream.stop", { thread_ts, text: streamed + markdown_text }); return { ok: true }; } };
+        stop: async ({ markdown_text = "" }: Row = {}) => {
+          if (client.refuse?.({ text: streamed + markdown_text })) { note("stream.stop (refused)", { thread_ts, text: streamed + markdown_text }); throw Object.assign(new Error("An API error occurred: channel_not_found"), { data: { error: "channel_not_found" } }); }
+          note("stream.stop", { thread_ts, text: streamed + markdown_text });
+          return { ok: true };
+        } };
     },
   };
   return client;
@@ -177,7 +193,9 @@ async function slackScene(name: string, settings: Row = {}) {
     followups: followupsOf(channel).length,
     queue: runQueue.count(`${slug}::${thread}`),
   });
-  return { user, channel, slug, client, options, event, send, result };
+  // The saved-answer recovery tick, as the daemon runs it while Slack is connected, `afterMs` from now.
+  const recover = (afterMs: number) => recoverConnectedTurnAnswers({ snapshot: () => ({ connected: true, teamId: options.teamId, botUserId: options.botUserId }), getClient: () => client }, Date.now() + afterMs);
+  return { user, channel, slug, client, options, event, send, result, recover };
 }
 
 test("Slack: a delivered answer", async () => {
@@ -241,6 +259,53 @@ test("Slack: an attachment that cannot be downloaded", async () => {
   check("slack/attachment-failure", s.result("100.1"));
 });
 
+test("Slack: an empty result is a failed run with the hint, not an answer", async () => {
+  const s = await slackScene("EMPTY");
+  await s.send("100.1", "CLAUDE_STUB_EMPTY_RESULT");
+  check("slack/empty-result", s.result("100.1"));
+});
+
+const isAnswer = (message: Row) => /Stub engine reply/.test(String(message.text || ""));
+test("Slack: a final answer that could not be posted is retried by the outbox, never reported as a failed run", async () => {
+  const s = await slackScene("RETRY");
+  // The native stream's final write, then the plain post Slack's progress falls back to.
+  let refusals = 2;
+  s.client.refuse = (message: Row) => isAnswer(message) && refusals-- > 0;
+  await s.send("100.1", "Run the lifecycle smoke");
+  const afterTurn = answersOf(`${s.slug}::`);
+  await s.recover(31_000);
+  check("slack/delivery-failure-retried", { ...s.result("100.1"), answers: { afterTurn, afterRecovery: answersOf(`${s.slug}::`) } });
+});
+
+test("Slack: an answer that can never be posted is given up on once, in the Audit feed, and the person is never told the run failed", async () => {
+  const s = await slackScene("GONE");
+  s.client.refuse = isAnswer;
+  await s.send("100.1", "Run the lifecycle smoke");
+  await s.recover(31_000);
+  await s.recover(120_000);
+  await s.recover(600_000);
+  check("slack/delivery-failure-abandoned", { ...s.result("100.1"), answers: answersOf(`${s.slug}::`) });
+});
+
+test("Slack: the request a person stopped is carried into the thread's next message, once", async () => {
+  const s = await slackScene("CARRY");
+  await s.send("100.1", "Start the thread");
+  const second = s.send("100.2", "CLAUDE_STUB_WAIT_FOR_CANCEL draft the migration plan", { thread_ts: "100.1" });
+  await until(() => (listActiveRuns() as Row[]).some(run => run.channelId === s.channel && /draft the migration plan/.test(run.text || "")), "the second run");
+  await delay(150);
+  await stopRunsInChannel(s.client, s.channel, s.slug, s.user, "100.1");
+  await second;
+  const saved = stoppedOf(s.slug);
+  const third = s.send("100.3", "CLAUDE_STUB_WAIT_FOR_CANCEL make it shorter", { thread_ts: "100.1" });
+  await until(() => (listActiveRuns() as Row[]).some(run => run.channelId === s.channel && /make it shorter/.test(run.text || "")), "the third run");
+  const prompt = plain((listActiveRuns() as Row[]).find(run => run.channelId === s.channel)?.text);
+  const afterNextMessage = stoppedOf(s.slug);
+  await delay(150);
+  await stopRunsInChannel(s.client, s.channel, s.slug, s.user, "100.1");
+  await third;
+  check("slack/stopped-turn-context", { saved, prompt, afterNextMessage });
+});
+
 // ── Google Chat ───────────────────────────────────────────────────────────────
 const BOT = { name: "users/bot", type: "BOT" };
 const ana = { email: "tlc-ana@example.com", name: "users/9101" };
@@ -260,9 +325,10 @@ function heldRuns() {
       if (args.signal.aborted) { reject(new Error("stopped")); return; }
       args.signal.addEventListener("abort", () => reject(new Error("stopped")), { once: true });
     });
-    return { content: `answer to ${args.text}`, engine: "claude", costUSD: 0.01, durationMs: 5 };
+    return answers.get(args.text) || { content: `answer to ${args.text}`, engine: "claude", costUSD: 0.01, durationMs: 5 };
   };
-  return { seen, run, release: (text: string) => settle.get(text)?.done(), fail: (text: string, error: unknown) => settle.get(text)?.fail(error),
+  const answers = new Map<string, Row>();
+  return { seen, run, answerWith: (text: string, answer: Row) => answers.set(text, answer), release: (text: string) => settle.get(text)?.done(), fail: (text: string, error: unknown) => settle.get(text)?.fail(error),
     releaseAll: () => { for (const { done } of settle.values()) done(); } };
 }
 function chatConnector(space: string) {
@@ -271,11 +337,16 @@ function chatConnector(space: string) {
   let sent = 0;
   const say = (op: string, payload: Row) => trace.push({ op, ...(payload.messageId ? { messageId: payload.messageId } : {}),
     ...("text" in payload ? { text: plain(payload.text) } : {}), ...(payload.card ? { card: plain(payload.card?.header?.title || "card") } : {}) });
+  const refused = (op: string, payload: Row) => {
+    if (!connector.refuse?.(payload)) return;
+    say(`${op} (refused)`, payload);
+    throw new Error("Google Chat API 404: space not found");
+  };
   const connector: Row = { platform: "googlechat", capabilities: googleChatAdapter.capabilities, botUserId: BOT.name, api: {}, trace, cards,
-    async post(payload: Row) { say("post", { ...payload, messageId: "" }); return { conversationId: space, messageId: `${space}/messages/post-${++sent}`, threadKey: payload.threadKey || "" }; },
+    async post(payload: Row) { refused("post", { ...payload, messageId: "" }); say("post", { ...payload, messageId: "" }); return { conversationId: space, messageId: `${space}/messages/post-${++sent}`, threadKey: payload.threadKey || "" }; },
     async postCard(payload: Row) { cards.push(payload); say("card", { ...payload, messageId: "" }); return { conversationId: space, messageId: `${space}/messages/card-${cards.length}`, threadKey: payload.threadKey || "" }; },
     async updateCard(payload: Row) { say("card.update", payload); },
-    async edit(payload: Row) { say("edit", payload); },
+    async edit(payload: Row) { refused("edit", payload); say("edit", payload); },
     async remove(payload: Row) { say("remove", payload); },
     async directory() { return { map: new Map(), maxWords: 1 }; },
   };
@@ -292,7 +363,7 @@ async function chatScene(t: { after: (fn: () => unknown) => void }, name: string
   const subscription = `projects/cg-test/subscriptions/tlc-${name.toLowerCase()}`;
   const transport = await (startGoogleChat as (options: Row) => Promise<Row>)({ subscription, capabilities: googleChatAdapter.capabilities,
     onMessage: (message: Row, context: Row) => ingest(message, context), onCard: controls.onCard, log: quiet,
-    deps: { auth: { token: async () => "t" }, api: {}, connector, puller: { start() {}, async stop() {} } } });
+    deps: { auth: { token: async () => "t", clientEmail: "chat-app@cg-test.example" }, api: {}, connector, puller: { start() {}, async stop() {} } } });
   t.after(async () => { held.releaseAll(); await transport.stop(); });
   let count = 0;
   const send = async (text: string) => {
@@ -308,10 +379,18 @@ async function chatScene(t: { after: (fn: () => unknown) => void }, name: string
   };
   const rows = () => (getDb().prepare("SELECT event_id, status FROM inbound_events WHERE namespace = ? ORDER BY rowid").all(`googlechat:${subscription}`) as Row[])
     .filter(row => String(row.event_id).includes("/messages/in-")).map(row => `${String(row.event_id).split("/").pop()}:${row.status}`);
-  const said = (pattern: RegExp) => connector.trace.some((call: Row) => pattern.test(String(call.text || "")));
+  const said = (pattern: RegExp) => connector.trace.some((call: Row) => !String(call.op).endsWith("(refused)") && pattern.test(String(call.text || "")));
+  // The saved-answer recovery tick with this connector live, `afterMs` from now.
+  const recover = async (afterMs: number) => {
+    registerTransport("googlechat", { getConnector: () => connector });
+    try { await recoverConnectedTurnAnswers({ snapshot: () => ({ connected: false }), getClient: () => null }, Date.now() + afterMs); }
+    finally { unregisterTransport("googlechat"); }
+  };
+  const slug = async () => String((await (getChannelEntry as (id: string) => Promise<Row | null>)(channel))?.slug || "");
+  const prompts = () => held.seen.map((args: Row) => plain(args.text));
   const result = () => ({ timeline: timelineOf(channel, connector.trace), usage: usageOf(channel), inbox: rows(),
     context: Boolean(readSessionContext(channel, thread)), followups: followupsOf(space).length, runs: held.seen.length });
-  return { space, thread, channel, held, connector, send, click, rows, said, result };
+  return { space, thread, channel, held, connector, send, click, rows, said, result, recover, slug, prompts };
 }
 const settled = (scene: { rows: () => string[] }) => until(() => scene.rows().every(row => row.endsWith(":done")), "every inbox row done");
 
@@ -374,6 +453,85 @@ test("Google Chat: ask before switching harness", async t => {
   await settled(c);
   await delay(50);
   check("googlechat/ask-switch", c.result());
+});
+
+test("Google Chat: a process death is resumed once, automatically", async t => {
+  const c = await chatScene(t, "DEATH");
+  await c.send("first");
+  await until(() => c.held.seen.length === 1, "the run");
+  c.held.fail("first", Object.assign(new Error("Claude session ended"), { details: { engine: "claude", processEnded: true } }));
+  await until(() => c.held.seen.length === 2, "the resumed run");
+  assert.equal(c.held.seen[1].text, CONTINUE_PROMPT);
+  assert.deepEqual(c.held.seen[1].attachments, []);
+  c.held.release(CONTINUE_PROMPT);
+  await until(() => c.connector.trace.some((call: Row) => call.op === "hook:memory-review"), "the post-delivery hooks");
+  await settled(c);
+  check("googlechat/process-death-auto-resume", c.result());
+});
+
+test("Google Chat: an empty result is a failed run with the hint, not an answer", async t => {
+  const c = await chatScene(t, "EMPTY");
+  c.held.answerWith("first", { content: "", engine: "claude", usage: { input_tokens: 0, output_tokens: 0 } });
+  await c.send("first");
+  await until(() => c.held.seen.length === 1, "the run");
+  c.held.release("first");
+  await until(() => c.connector.trace.some((call: Row) => call.op === "hook:diagnose"), "the failure hooks");
+  await settled(c);
+  check("googlechat/empty-result", c.result());
+});
+
+const isChatAnswer = (payload: Row) => /answer to first/.test(String(payload.text || ""));
+test("Google Chat: a final answer that could not be posted is retried by the outbox, never reported as a failed run", async t => {
+  const c = await chatScene(t, "RETRY");
+  // The edit of the working line and the fresh post that replaces a failed edit.
+  let refusals = 2;
+  c.connector.refuse = (payload: Row) => isChatAnswer(payload) && refusals-- > 0;
+  await c.send("first");
+  await until(() => c.held.seen.length === 1, "the run");
+  c.held.release("first");
+  await until(() => answersOf("spaces/TLC_RETRY").some(row => row.startsWith("uncertain")), "the failed send");
+  await settled(c);
+  const afterTurn = answersOf("spaces/TLC_RETRY");
+  await c.recover(31_000);
+  check("googlechat/delivery-failure-retried", { ...c.result(), answers: { afterTurn, afterRecovery: answersOf("spaces/TLC_RETRY") } });
+});
+
+test("Google Chat: an answer that can never be posted is given up on once, in the Audit feed, and the person is never told the run failed", async t => {
+  const c = await chatScene(t, "GONE");
+  c.connector.refuse = isChatAnswer;
+  await c.send("first");
+  await until(() => c.held.seen.length === 1, "the run");
+  c.held.release("first");
+  await until(() => answersOf("spaces/TLC_GONE").some(row => row.startsWith("uncertain")), "the failed send");
+  await settled(c);
+  await c.recover(31_000);
+  await c.recover(120_000);
+  await c.recover(600_000);
+  check("googlechat/delivery-failure-abandoned", { ...c.result(), answers: answersOf("spaces/TLC_GONE") });
+});
+
+test("Google Chat: the request a person stopped is carried into the session's next message, once", async t => {
+  const c = await chatScene(t, "CARRY");
+  // The session already exists: the thread has been answered before.
+  await c.send("hello");
+  await until(() => c.held.seen.length === 1, "the first run");
+  c.held.release("hello");
+  await settled(c);
+  const slug = await c.slug();
+  await saveSession(slug, c.thread, "11111111-2222-3333-4444-555555555555", "claude");
+  await c.send("draft the migration plan");
+  await until(() => c.held.seen.length === 2, "the second run");
+  await c.send("/stop");
+  await until(() => c.said(/^Stopped\.$/), "the stopped answer");
+  await settled(c);
+  const saved = stoppedOf(slug);
+  await c.send("make it shorter");
+  await until(() => c.held.seen.length === 3, "the third run");
+  c.held.release(c.held.seen[2].text);
+  await until(() => c.said(/answer to /), "the third answer");
+  await settled(c);
+  await delay(50);
+  check("googlechat/stopped-turn-context", { saved, prompts: c.prompts(), afterNextMessage: stoppedOf(slug) });
 });
 
 test("Google Chat: an attachment the bot cannot read", async () => {

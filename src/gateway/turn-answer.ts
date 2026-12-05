@@ -1,6 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
 import { getDb } from "../db/index.js";
+import { logEvent } from "../util/logger.js";
 
 // `rerun`: this is the event's one re-run after a restart. `trackTurn`: its inbox re-runs
 // interrupted turns, so the row records when its engine turn starts.
@@ -73,6 +74,22 @@ type Row = { id: string; platform: string; attempts: number; payload: string };
 function terminal(id: string, state: "delivered" | "cancelled" | "abandoned") {
   getDb().prepare("UPDATE turn_answers SET state=?, payload='{}' WHERE id=?").run(state, id);
 }
+// A saved answer that did not go out is never silent: every failed send, and the one moment an
+// answer is given up on, is an Audit feed event an owner can see. The person in the thread is not
+// told "failed" for an answer that can still arrive. Facts only: where, whose, why — never text.
+function auditDelivery(event: "answer_delivery_retry" | "answer_delivery_abandoned", payload: string | Partial<SavedAnswer> | undefined, facts: Record<string, unknown>) {
+  let saved: Partial<SavedAnswer> = {};
+  try { saved = typeof payload === "string" ? JSON.parse(payload) : payload || {}; } catch { /* a wiped payload names nobody */ }
+  void logEvent(event, { channel: saved.channelId, author: saved.authorId, slug: saved.slug, platform: saved.platform,
+    threadKey: saved.sessionKey, ...facts });
+}
+const failureName = (error: unknown) => String(error && typeof error === "object" && "message" in error ? error.message : error).slice(0, 300);
+const payloadOf = (id: string) => (getDb().prepare("SELECT payload FROM turn_answers WHERE id=?").get(id) as { payload?: string } | undefined)?.payload;
+// An error thrown after the answer was saved: the outbox still owns that answer and will retry it.
+const savedBefore = new WeakSet<object>();
+export function answerSavedBefore(error: unknown) {
+  return typeof error === "object" && error !== null && savedBefore.has(error);
+}
 export function hasSavedTurnAnswer(id: string) {
   return Boolean(getDb().prepare("SELECT 1 FROM turn_answers WHERE id=?").get(id));
 }
@@ -104,11 +121,14 @@ async function attempt(id: string, previous: number, send: Sender, propagateErro
     }
   } catch (error) {
     if (db.prepare("SELECT 1 FROM turn_answers WHERE id=? AND state='cancelled'").get(id)) return "cancelled";
+    const saved = payloadOf(id);
     if (previous + 1 >= maxAttempts) {
       terminal(id, "abandoned");
       console.warn(`[reply] delivery exhausted after ${maxAttempts} attempts for ${id}`);
+      auditDelivery("answer_delivery_abandoned", saved, { reason: "attempts", attempts: previous + 1, error: failureName(error) });
     } else {
       db.prepare("UPDATE turn_answers SET state='uncertain', due_ms=? WHERE id=?").run(Date.now() + 30_000 * (previous + 1), id);
+      auditDelivery("answer_delivery_retry", saved, { attempts: previous + 1, error: failureName(error) });
     }
     if (propagateError) throw error;
     return "pending";
@@ -136,10 +156,21 @@ export async function deliverTurnAnswer(payload: SavedAnswer, runId: string | un
   };
   options.signal?.addEventListener("abort", cancelIfStopped, { once: true });
   try {
-    const action = await prepare();
+    let action: Action;
+    try { action = await prepare(); }
+    catch (error) {
+      // Nothing was sent. An answer that is still saved and unsent is delivered by recovery.
+      if (getDb().prepare("SELECT 1 FROM turn_answers WHERE id=? AND state='pending'").get(id)) {
+        auditDelivery("answer_delivery_retry", payload, { attempts: 0, error: failureName(error) });
+      }
+      throw error;
+    }
     if (cancelled || action === "cancel") { terminal(id, "cancelled"); return "cancelled"; }
     if (action === "defer") return "pending";
     return await attempt(id, 0, send, options.propagateError);
+  } catch (error) {
+    if (typeof error === "object" && error !== null) savedBefore.add(error);
+    throw error;
   } finally {
     options.signal?.removeEventListener("abort", cancelIfStopped);
     held.delete(id);
@@ -149,6 +180,10 @@ export async function deliverTurnAnswer(payload: SavedAnswer, runId: string | un
 type Route = false | "cancel" | Sender;
 export async function recoverTurnAnswers(route: (saved: SavedAnswer, ambiguous: boolean) => Promise<Route>, now = Date.now()) {
   const db = getDb();
+  // An answer nobody could be handed for the whole retention window is given up on, once, aloud.
+  for (const row of db.prepare("SELECT payload FROM turn_answers WHERE created_ms < ? AND state IN ('pending','attempting','uncertain')").all(now - retention) as { payload: string }[]) {
+    auditDelivery("answer_delivery_abandoned", row.payload, { reason: "expired" });
+  }
   db.prepare("DELETE FROM turn_answers WHERE created_ms < ?").run(now - retention);
   const rows = db.prepare("SELECT id, platform, attempts, payload FROM turn_answers WHERE state IN ('pending','attempting','uncertain') AND due_ms <= ? ORDER BY due_ms,rowid LIMIT 50").all(now) as Row[];
   for (const row of rows) {
@@ -157,9 +192,18 @@ export async function recoverTurnAnswers(route: (saved: SavedAnswer, ambiguous: 
     try {
       // Revisit unavailable routes later so they cannot starve connected conversations.
       db.prepare("UPDATE turn_answers SET due_ms=? WHERE id=?").run(now + 60_000, row.id);
-      if (row.attempts >= maxAttempts) { terminal(row.id, "abandoned"); continue; }
+      if (row.attempts >= maxAttempts) {
+        terminal(row.id, "abandoned");
+        auditDelivery("answer_delivery_abandoned", row.payload, { reason: "attempts", attempts: row.attempts });
+        continue;
+      }
       const send = await route(JSON.parse(row.payload) as SavedAnswer, row.attempts > 0);
-      if (send === "cancel") terminal(row.id, "cancelled");
+      // The conversation is gone or disabled, or its requester may no longer be answered there:
+      // this answer can never be delivered.
+      if (send === "cancel") {
+        terminal(row.id, "cancelled");
+        auditDelivery("answer_delivery_abandoned", row.payload, { reason: "refused", attempts: row.attempts });
+      }
       else if (send) await attempt(row.id, row.attempts, send);
     } catch (error) { console.warn(`[reply] recovery check failed for ${row.id}`, (error as Error).name); }
     finally { held.delete(row.id); }

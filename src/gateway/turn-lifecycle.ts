@@ -1,9 +1,11 @@
 // The lifecycle of one foreground chat turn around its run, written ONCE for every chat system and
 // driven by `processTurn` (gateway/message-flow.ts): when the run audit events are written, what a
 // failed run becomes (a steer, a stop, the daemon's forced exit, a refusal in words, a held
-// message, the "ask before switching harness" card, or an error the person is told about), usage banking, the durable
-// delivery of the answer, and what a delivered answer starts (session context, the quiet-thread
-// nudge, the follow-up digest, the background memory review, loop arming).
+// message, the "ask before switching harness" card, or an error the person is told about), the
+// one automatic resume after a harness process death, the empty-result rule, usage banking, the
+// durable delivery of the answer (a failed send is retried by the outbox, never reported as a
+// failed run), and what a delivered answer starts (session context, the quiet-thread nudge, the
+// follow-up digest, the background memory review, loop arming).
 //
 // A chat system supplies PORTS, never the sequence: its progress surface, its durable record of
 // the accepted message (`active_runs` on Slack, the durable inbox elsewhere), how it posts a
@@ -12,13 +14,15 @@
 // nobody ported it. Nothing here imports a chat system.
 import type { HarnessSwitchAsk } from "../platforms/harness-switch-choice.ts";
 import { harnessSwitchAsk } from "../platforms/harness-switch-choice.ts";
-import { deliverTurnAnswer, type SavedAnswer } from "./turn-answer.ts";
+import { answerSavedBefore, deliverTurnAnswer, type SavedAnswer } from "./turn-answer.ts";
 import { diagnoseTurnRunError, logRunAskSwitch, logRunDone, logRunError, logRunStart, queueTurnMemoryReview, type TurnIdentity, type TurnMemoryReview } from "./turn-hooks.ts";
 import { recordSessionContext } from "./session-context.ts";
 import { isForceStopping } from "./shutdown.js";
 import { TurnRefusal } from "./turn-refusal.ts";
 import { noteBotReply } from "./nudges.js";
 import { createUsageBank } from "./usage.js";
+import { isEmptyResult } from "./run.js";
+import type { TurnResume } from "./turn-resume.ts";
 import type { Handled } from "./message-flow.ts";
 
 type Awaitable<T> = T | Promise<T>;
@@ -133,9 +137,11 @@ export interface TurnSurface<Prepared, Answer extends TurnAnswer, Result> {
   reportFailure: (error: unknown) => Awaitable<unknown>;
   // What the turn returns after the last step of one of those ends.
   end: (end: TurnEnd, error: unknown) => Awaitable<Result>;
-  // A failure while sending the final answer. Slack reports it like a failed run; the other
-  // surfaces let it reach the queue owner, whose durable outbox retries the send.
-  deliveryFailureIsRunFailure?: boolean;
+  // The one automatic resume after a harness process death (gateway/turn-resume.ts): whether
+  // this turn may be resumed, and how the notice reaches the thread. Absent: never resumed.
+  resume?: TurnResume;
+  // The surface's own log line for something the lifecycle could not do (its logger, its name).
+  warn?: (what: string, error: unknown) => void;
   // The answer's delivery, or a handled result when this surface has nothing to send.
   answer: (answer: Answer, prepared: Prepared, bankUsage: TurnUsageBank<Answer>) => Awaitable<TurnDelivery<Result> | Handled<Result>>;
   // Tests replace the background memory review's queue and the self-diagnosis.
@@ -180,11 +186,12 @@ export async function settleRunError<Prepared, Answer extends TurnAnswer, Result
     await logRunAskSwitch(facts, { threadKey: facts.sessionKey, platform: surface.auditPlatform, ask, error });
     return surface.end("asked", error);
   }
-  // Only an error the person was shown is audited as one, and only such a failure may open a
+  // A failure is audited, then said, in that order on every chat system: the Audit feed has the
+  // error even when the notice itself cannot be posted. Only a reported failure may open a
   // root-cause thread (gateway/diagnosis.js): fire-and-forget, never for a turn nobody typed.
+  await logRunError(facts, error);
   await surface.reportFailure(error);
   surface.record.settle("failed");
-  await logRunError(facts, error);
   if (!facts.automated) {
     diagnoseTurnRunError({ ...identityOf(facts), client: surface.client, err: error, threadKey: facts.sessionKey }, surface.diagnoseRunError);
   }
@@ -193,19 +200,47 @@ export async function settleRunError<Prepared, Answer extends TurnAnswer, Result
 
 const identityOf = ({ channelId, authorId, slug }: TurnFacts): TurnIdentity => ({ channelId, authorId, slug });
 
+// A turn that ended with no output and zero tokens did no work: the harness exited cleanly on a
+// broken session, or swallowed an API error into an empty result. On every chat system it is a
+// failed run the person is told about, with what to do next, never an answer reading "(no
+// output)" followed by the post-delivery hooks. `/clear` is a command every chat system serves
+// (gateway/commands.ts). Usage is banked first: an empty result may still carry a cost.
+export const EMPTY_RESULT_TEXT = "Claude returned an empty result — 0 tokens, no output; the thread's session may be in a bad state. Try again, or `/clear` to start fresh.";
+const emptyResult = isEmptyResult as (answer: unknown) => boolean;
+export async function refuseEmptyResult<Answer extends TurnAnswer>(answer: Answer, bankUsage: TurnUsageBank<Answer>): Promise<void> {
+  if (!emptyResult(answer)) return;
+  await bankUsage(answer);
+  throw new Error(EMPTY_RESULT_TEXT);
+}
+
 // Save the answer, bank the run's usage, send, then start what a delivered answer starts.
+//
+// A failure while sending is NOT a failed run, on any chat system: once the answer is saved the
+// durable outbox owns it and retries the send (gateway/turn-answer.ts), so no "failed run" notice
+// is posted for an answer that can still arrive, and none is audited. The failure reaches the
+// queue owner where the surface asked for that (`options.propagateError`); otherwise the turn
+// ends quietly as undelivered. Only an answer that could not even be saved cannot arrive later:
+// that one is reported as the failure it is. The outbox audits every failed send and the one it
+// gives up on (`answer_delivery_retry`, `answer_delivery_abandoned`).
 export async function deliverTurn<Prepared, Answer extends TurnAnswer, Result>(
   answer: Answer, delivery: TurnDelivery<Result>, facts: TurnFacts,
   surface: TurnSurface<Prepared, Answer, Result>, bankUsage: TurnUsageBank<Answer>,
 ): Promise<Result> {
-  const outcome = await deliverTurnAnswer(delivery.saved, delivery.requestId, async () => {
-    await bankUsage(answer);
-    await delivery.closeProgress();
-    return delivery.cancelled() ? "cancel" : "send";
-  }, async () => {
-    if (delivery.cancelled()) return false;
-    await delivery.send();
-  }, delivery.options);
+  let outcome: DeliveryOutcome;
+  try {
+    outcome = await deliverTurnAnswer(delivery.saved, delivery.requestId, async () => {
+      await bankUsage(answer);
+      await delivery.closeProgress();
+      return delivery.cancelled() ? "cancel" : "send";
+    }, async () => {
+      if (delivery.cancelled()) return false;
+      await delivery.send();
+    }, delivery.options);
+  } catch (error) {
+    if (!answerSavedBefore(error)) return settleRunError(error, facts, surface);
+    if (delivery.options?.propagateError) throw error;
+    outcome = "pending";
+  }
   if (outcome !== "delivered") {
     surface.record.settle("undelivered");
     return delivery.undelivered(outcome);
@@ -236,7 +271,8 @@ async function afterDelivered<Prepared, Answer extends TurnAnswer, Result>(
       const review = await delivery.memoryReview();
       if (review) queueTurnMemoryReview({ ...identityOf(facts), client: surface.client, threadKey: facts.sessionKey, ...review }, surface.queueMemoryReview);
     } catch (error) {
-      console.warn("[memory-review] not queued:", error && typeof error === "object" && "message" in error ? error.message : error);
+      if (surface.warn) surface.warn("memory review not queued", error);
+      else console.warn("[memory-review] not queued:", error && typeof error === "object" && "message" in error ? error.message : error);
     }
   }
   // Native `/loop`: the harness paced itself with ScheduleWakeup/CronCreate, whose timers died
