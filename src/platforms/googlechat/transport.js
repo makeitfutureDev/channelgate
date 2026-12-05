@@ -199,8 +199,9 @@ export async function startGoogleChat({
   // Every message turn carries its own durable payload as `replay`. A waiting card keeps it, and
   // an accepted click re-accepts it here as a NEW durable event (`harness:<choice id>`) with the
   // chosen harness beside it — so the re-run rebuilds the message (and its attachment downloads)
-  // from the original event, takes its place in the session queue, and is announced as interrupted
-  // like any turn if the daemon restarts under it. Only daemon code writes `harnessRun`: it sits
+  // from the original event, takes its place in the session queue, and follows the restart rule
+  // like any turn: `harnessRun` stays on the event's own row, so the intake's one re-run after a
+  // restart keeps the chosen harness. Only daemon code writes `harnessRun`: it sits
   // beside the event, which parseChatEvent builds from named fields. A reaction-triggered turn
   // carries no replay, so it is never asked about and fails over on its own.
   const harnessTurn = ({ harnessRun = null, ...payload }) =>

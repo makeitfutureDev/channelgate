@@ -22,7 +22,13 @@
 // the durable-inbox row the message arrived on). An accepted click hands that back to the
 // transport (`connector.rerunTurn`), which accepts it into its durable inbox as a new event — so
 // the re-run rebuilds its attachment downloads the way the first delivery did, waits its turn in
-// the session queue, and gets the same interrupted notice as any turn if the daemon restarts.
+// the session queue, and follows the restart rule of any turn (durable-inbox.js): interrupted by a
+// restart it is re-run once, still with the chosen harness, and reported the second time.
+//
+// A turn that ended on the card is finished, not interrupted: its durable row is closed when the
+// card is up (conversation-turn.ts), so a restart re-runs nothing and the card keeps working. Only
+// a daemon killed while the card was being posted leaves the row running; its one re-run then
+// drops the record it may have left (`discardRequest`), so that card cannot run the message again.
 import { randomUUID } from "node:crypto";
 import { getChannelEntry, getChannelMeta, isAdmin } from "../config/store.js";
 import { isAuthorized } from "../gateway/modes.js";
@@ -32,6 +38,7 @@ import { impliedLicensePool } from "../gateway/license-pool.js";
 import { effortBelongsToEngine, engineLabel, modelBelongsToEngine } from "../engines/registry.js";
 import { plainFailureText } from "../util/process-outcome.js";
 import { logEvent } from "../util/logger.js";
+import { currentInboundRequestId } from "../gateway/turn-answer.ts";
 
 export const HARNESS_SWITCH_ACTION = "harness.switch";
 export const HARNESS_RETRY_ACTION = "harness.retry";
@@ -59,6 +66,8 @@ export interface HarnessSwitchRecord {
   channelId: string;
   threadKey: string;
   authorId: string;
+  // The durable intake request the card was asked for ("" outside an inbox).
+  requestId: string;
   // The transport's JSON description of the message, opaque here (ingest.js `replay`).
   replay: unknown;
   ask: HarnessSwitchAsk;
@@ -130,13 +139,13 @@ export function createHarnessSwitchChoices({ ttlMs = 15 * 60 * 1000, maxEntries 
     for (const record of mine()) if (!((record.choiceCreatedAt || 0) > cutoff)) clearPendingRunChoice(record.id);
   };
   return {
-    create({ platform, message, sessionKey, ask, replay }: { platform: string; message: Message; sessionKey: string; ask: HarnessSwitchAsk; replay: unknown }): string {
+    create({ platform, message, sessionKey, ask, replay, requestId = "" }: { platform: string; message: Message; sessionKey: string; ask: HarnessSwitchAsk; replay: unknown; requestId?: string }): string {
       sweep();
       const pending = mine();
       for (let index = 0; index <= pending.length - Math.max(1, maxEntries); index++) clearPendingRunChoice(pending[index].id);
       const id = randomUUID();
       const saved = { kind: HARNESS_SWITCH_CHOICE_KIND, platform, channelId: message.conversationId, threadKey: sessionKey,
-        authorId: message.userId, replay, ask, choiceCreatedAt: now(), expiresAt: now() + ttlMs };
+        authorId: message.userId, requestId, replay, ask, choiceCreatedAt: now(), expiresAt: now() + ttlMs };
       if (!recordPendingRunChoice(id, saved)) throw new Error("Could not save the harness choice.");
       // An unanswered card's record (and the replay it holds) goes when it expires, not at the
       // next ask anywhere on the gateway.
@@ -162,6 +171,12 @@ export function createHarnessSwitchChoices({ ttlMs = 15 * 60 * 1000, maxEntries 
       for (const record of mine()) if (record.channelId === channelId && record.threadKey === threadKey) dropped += Number(clearPendingRunChoice(record.id));
       return dropped;
     },
+    // The restart re-run of an intake request drops the card that request may have left waiting.
+    discardRequest(requestId: string | undefined): number {
+      let dropped = 0;
+      if (requestId) for (const record of mine()) if (record.requestId === requestId) dropped += Number(clearPendingRunChoice(record.id));
+      return dropped;
+    },
     // Called at transport start: records that expired while the daemon was down.
     sweep,
     size: () => { sweep(); return mine().length; },
@@ -177,7 +192,7 @@ type Notice = (card: { choiceId: string; ask: HarnessSwitchAsk; text: string; bu
 export async function offerHarnessSwitch({ platform, message, sessionKey, slug, ask, replay, error, notice, choices = harnessSwitchChoices }: {
   platform: string; message: Message; sessionKey: string; slug: string; ask: HarnessSwitchAsk; replay: unknown; error?: unknown; notice: Notice; choices?: HarnessSwitchChoices;
 }): Promise<boolean> {
-  const choiceId = choices.create({ platform, message, sessionKey, ask, replay });
+  const choiceId = choices.create({ platform, message, sessionKey, ask, replay, requestId: currentInboundRequestId() || "" });
   try {
     await notice({ choiceId, ask, text: harnessSwitchText(ask), buttons: harnessSwitchButtons(ask) });
   } catch (failure) {

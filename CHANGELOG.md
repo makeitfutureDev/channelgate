@@ -52,8 +52,10 @@
   harness. Expect these cards if you had set Ask; set it to Auto to keep the old behaviour.
   Google Chat connected over Pub/Sub cannot receive button presses, so it keeps switching
   automatically, as do turns nobody typed. A thread pinned to a harness is never switched.
-  The message runs again as it was delivered, files included, and survives a gateway restart
-  like any turn (the usual "interrupted" notice); `/stop` drops a waiting card.
+  The message runs again as it was delivered, files included; `/stop` drops a waiting card. A
+  gateway restart leaves a waiting card as it is (nothing runs until it is pressed), and a
+  chosen run the restart interrupts is picked up again once on the harness you chose, like any
+  request; interrupted a second time, the thread is told (Teams still offers Run again).
 - Internal (a move, no behavior change): three modules the gateway core shares left the Slack
   folder. `deliverResult` and `postNoticeWithMenu` are in `src/platforms/deliver.ts` (Slack's own
   rendering stays in `src/slack/deliver.js`, reached through the Slack adapter), the session-key

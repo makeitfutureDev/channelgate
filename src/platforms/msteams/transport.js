@@ -186,8 +186,10 @@ export async function startTeams({
   // Every turn a person sent carries its own durable payload as `replay`. A waiting card keeps it,
   // and an accepted click re-accepts it here as a NEW durable event (`harness:<choice id>`) with
   // the chosen harness beside it — so the re-run rebuilds its attachment downloads from the
-  // original activity, takes its place in the session queue, and is announced as interrupted (with
-  // Run again) like any turn if the daemon restarts under it. Only daemon code writes `harnessRun`.
+  // original activity, takes its place in the session queue, and follows the restart rule like any
+  // turn: the event keeps `harnessRun` on its own row, so the intake's one re-run after a restart
+  // (durable-inbox.js) carries the chosen harness, and so does Run again once that is spent. Only
+  // daemon code writes `harnessRun`.
   const harnessTurn = (lane, { working: _working, retryId: _retryId, harnessRun = null, ...payload }) =>
     ({ replay: { lane, payload }, ...(harnessRun?.choice ? { harnessChoice: harnessRun.choice } : {}) });
   connector.rerunTurn = ({ choiceId, replay, choice }) => {

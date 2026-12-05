@@ -26,6 +26,15 @@ export function markInboundTurnStarted() {
   getDb().prepare("UPDATE inbound_events SET data=json_set(data,'$.inboxTurn',1) WHERE namespace=? AND event_id=? AND owner=? AND status='running'")
     .run(scope.namespace, scope.eventId, scope.owner);
 }
+// The turn ended on something a restart must not undo and that is not a saved answer: a card that
+// waits on a person's click (platforms/harness-switch-choice.ts). Its row closes now, as a saved
+// answer's does in `checkpoint`, so no later start reads it as a turn a restart interrupted.
+export function settleInboundTurn() {
+  const scope = inbound.getStore();
+  if (!scope) return;
+  getDb().prepare("UPDATE inbound_events SET status='done', data='{}' WHERE namespace=? AND event_id=? AND owner=? AND status='running'")
+    .run(scope.namespace, scope.eventId, scope.owner);
+}
 type Posted = { messageId: string; conversationId?: string; threadKey?: string };
 export type SavedAnswer = {
   platform: string; channelId: string; rawChannelId: string; threadKey: string; sessionKey: string;

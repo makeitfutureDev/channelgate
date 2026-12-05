@@ -7,7 +7,8 @@ Automated:
 ```sh
 node scripts/run-tests.mjs test/durable-inbox-restart-rerun.test.ts test/conversation-turn-forced-exit.test.ts \
   test/googlechat-restart-rerun.test.ts test/teams-durable-intake.test.js \
-  test/teams-restart-recovery.test.js test/active-runs.test.js test/recovery-queue.test.js
+  test/teams-restart-recovery.test.js test/active-runs.test.js test/recovery-queue.test.js \
+  test/harness-switch-transport.test.js
 ```
 
 - Intake: a turn running at a (simulated) forced exit keeps its row `running`, is re-run exactly
@@ -21925,11 +21926,23 @@ orchestrator against the stub CLIs: with `ask`, an unpinned personal-chat messag
 attachment gets the card, *Switch* re-accepts the original activity as the durable event
 `harness:<choice id>`, the file is downloaded again and handed to the run, the other harness
 answers and the thread stays on it; a thread pinned by hand passes the policy, gets no card and
-shows its own failure; a re-run row left running by a previous process becomes the interrupted
-notice, and *Run again* delivers it with the chosen harness and its replay; on Google Chat *Try
-again* re-accepts the original event (not a stored message), a row left running is announced as
-interrupted and not run again, a choice is accepted once, and a reaction or fork payload is
-refused. The first file also asserts that a choice is consumed only after the transport's intake
+shows its own failure; a re-run row left running by a previous process before its turn started
+becomes the interrupted notice, and *Run again* delivers it with the chosen harness and its
+replay; on Google Chat *Try again* re-accepts the original event (not a stored message), a
+choice is accepted once, and a reaction or fork payload is refused. With the one restart rule
+(real transport and ingest, scripted engine): a `harness:<choice id>` row whose turn was running
+is re-run once by the next start, with the original text (not read as a directive), on the
+chosen harness, the old working message edited into the "picking it back up" notice; the same
+row with its re-run spent runs nothing and gets "interrupted repeatedly" (Teams: the card whose
+*Run again* switches the thread to the chosen harness again); the one re-run does not switch a
+thread someone moved back since; on Google Chat the same once-then-reported sequence, and a
+re-run that fails on the provider again posts a new card and runs nothing more; a turn that
+ended on the card has its row `done` and empty before the working line is cleared, a restart
+then runs nothing and posts nothing, and the old card's *Switch* is answered by the new process;
+a row left running with a card on record (a daemon killed while posting it) is re-run once and
+the old card answers "already used". `test/conversation-turn-forced-exit.test.ts`: with the
+daemon up a failure left to the person posts the card; in the exit's final sweep the same
+failure rethrows with no card, no waiting record and no error line. The first file also asserts that a choice is consumed only after the transport's intake
 accepted it (a refused intake keeps the card, a used id answers "already used"), that a message
 without a transport replay is never asked about, and that `/stop` drops the session's waiting
 card while Activity stops counting an expired one. The first file's regression asserts
@@ -21985,16 +21998,25 @@ with Codex (the card offers Claude).
   Press *Switch to <Other>*. Pass: the answer quotes the file's first line and carries no
   "Couldn't read 1 attachment(s)" note. Repeat with *Try <Harness> again* once the limit lifted.
 - [ ] HSA-TEAMS-07 (Claude and Codex). New thread, same failure, a request that takes a minute
-  on the other harness. Press *Switch to <Other>* and restart the gateway while it runs. Pass:
-  after the restart the thread shows the "interrupted before its outcome could be confirmed"
-  notice with *Run again* (not a card left on "Switching…"); *Run again* answers on <Other>.
+  on the other harness. Press *Switch to <Other>* and restart the gateway while it runs (short
+  drain, `CG_SHUTDOWN_DRAIN_MS=1000`). Pass: after the restart the working message reads "🔁 I
+  was interrupted by a gateway restart… picking it back up now…" and the answer follows on
+  <Other> without anyone pressing anything; no new choice card and no shutdown error. Restart
+  again while that re-run works. Pass: nothing runs; the thread shows "⚠️ I was interrupted
+  repeatedly…" with *Run again*, and *Run again* answers on <Other>.
+- [ ] HSA-TEAMS-09 (Claude and Codex). New thread, same failure. With the card waiting and
+  unanswered, restart the gateway twice. Pass: after each restart nothing runs and no "picking
+  it back up" or "interrupted" notice appears; pressing *Try <Harness> again* within 15 minutes
+  of the card still works.
 - [ ] HSA-TEAMS-08 (Claude and Codex). New thread, same failure; while the card waits send
   `/stop` in the thread. Pass: "Stop requested…"; Activity no longer shows the thread waiting;
   pressing the card answers that the choice was already used, stopped, or expired. Separately,
   leave a card unanswered for 16 minutes. Pass: Activity no longer shows that thread waiting.
 - [ ] HSA-GCHAT-03 (Claude and Codex). In the HTTP-endpoint Google Chat space repeat
-  HSA-TEAMS-06 (file attached in a direct message) and HSA-TEAMS-07. Pass: the file is read on
-  the re-run; after a restart the thread gets the plain "interrupted" notice.
+  HSA-TEAMS-06 (file attached in a direct message), HSA-TEAMS-07 and HSA-TEAMS-09. Pass: the
+  file is read on the re-run; after the first restart the thread gets the "picking it back up"
+  notice and the answer on the chosen harness, after the second the plain "interrupted
+  repeatedly" notice; a waiting card survives restarts untouched.
 - [ ] HSA-GCHAT-01 (Claude and Codex). Fixture: the Google Chat test space connected over the
   HTTP endpoint. Repeat HSA-TEAMS-01, -02 and -04. Pass: the same, with a Cards v2 card; a
   settled card becomes its outcome line; a refusal is a private message to the clicker.

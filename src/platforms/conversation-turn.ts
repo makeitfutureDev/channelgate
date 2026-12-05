@@ -1,5 +1,5 @@
 import { renderInboundMentions, type MentionDirectory } from "./inbound-mentions.ts";
-import { currentInboundRequestId, currentInboundRerun, deliverTurnAnswer, markInboundTurnStarted } from "../gateway/turn-answer.ts";
+import { currentInboundRequestId, currentInboundRerun, deliverTurnAnswer, markInboundTurnStarted, settleInboundTurn } from "../gateway/turn-answer.ts";
 import { isForceStopping } from "../gateway/shutdown.js";
 import { turnReplyCallbacks } from "../gateway/turn-replies.ts";
 import { runAdmissionRefusalKind } from "../gateway/run-admission-result.js";
@@ -28,7 +28,7 @@ import { isMemorySaveTool } from "../gateway/channel-memory.js";
 import { isCodeChannelMeta } from "../gateway/code-channels.js";
 import { getThreadClean } from "../gateway/thread-engine.js";
 import { requireForegroundOrigin } from "../gateway/origins.ts";
-import { harnessSwitchAsk, offerHarnessSwitch, type HarnessSwitchAsk } from "./harness-switch-choice.ts";
+import { harnessSwitchAsk, harnessSwitchChoices, offerHarnessSwitch, type HarnessSwitchAsk } from "./harness-switch-choice.ts";
 
 type Message = ReturnType<typeof makeInbound>;
 type Posted = { messageId: string; threadKey?: string; conversationId?: string };
@@ -152,6 +152,9 @@ export function conversationTurn({
       // above a new working message: the old one was left behind by the process that died, and
       // becomes the notice where the transport remembered it instead of spinning forever.
       const rerun = currentInboundRerun();
+      // A daemon killed while this request's harness-switch card was being posted left the row
+      // running, so it is re-run here; a card that did get out must not run it a second time.
+      if (rerun) harnessSwitchChoices.discardRequest(currentInboundRequestId());
       markInboundTurnStarted();
       return controls.execute({ message, sessionKey, requestId: currentInboundRequestId(), origin, queued: reply, recovery: rerun, work: async (signal: AbortSignal) => {
         if (rerun) {
@@ -284,7 +287,8 @@ export function conversationTurn({
 
     async onRunError(err, { signal, progress, placeholder }) {
       // The final sweep of a daemon exit ended this turn. Its durable row decides what the next
-      // start does with it; a transient shutdown error is not an answer.
+      // start does with it; a transient shutdown error is not an answer, and neither is a
+      // harness-switch card for a failure the exit caused: this branch comes before the ask.
       if (isForceStopping() && !signal.aborted) { await progress.stop(); throw err; }
       try { recordPlatformThreadOutcome(message.conversationId, sessionKey, { status: signal.aborted ? "idle" : "error" }); } catch { /* Activity cannot replace the answer */ }
       log.error?.(`[${adapter.id}] run failed in ${entry.slug}: ${detail(err)}`);
@@ -295,7 +299,9 @@ export function conversationTurn({
       if (ask && askHarnessSwitch) {
         try {
           await offerHarnessSwitch({ platform: adapter.id, message, sessionKey, slug: entry.slug, ask, replay: harnessReplay, error: err,
-            notice: card => askHarnessSwitch({ message, ...card }) });
+            // A turn that ends on the card is finished, not interrupted: its durable row closes
+            // the moment the card is up, so a restart leaves the card waiting and re-runs nothing.
+            notice: async card => { const posted = await askHarnessSwitch({ message, ...card }); settleInboundTurn(); return posted; } });
           // The card is the answer now; the working line must not sit beside it.
           if (placeholder?.messageId) {
             const cleared = await connector.remove?.({ conversationId: placeholder.conversationId || message.rawConversationId, messageId: placeholder.messageId })

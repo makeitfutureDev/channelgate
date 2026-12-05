@@ -1,9 +1,11 @@
 // "Ask before switching harness" through the REAL transports: the durable inbox each message
 // arrives on, the shared ingest and the surface's controls. What this file proves is what the card
 // re-runs and how: an accepted click re-accepts the transport's own payload as a new durable event,
-// so the re-run downloads its attachments again, and a restart under it is announced like any
-// interrupted turn. The Teams cases drive the real orchestrator (run.js) against the stub CLIs, so
-// the policy the turn passes is checked beside an unpinned and a pinned thread.
+// so the re-run downloads its attachments again, and a restart under it follows the restart rule
+// of any turn (re-run once with the chosen harness, reported the second time). A turn that ended
+// on the card is finished: a restart re-runs nothing and the card still answers. The first Teams
+// cases drive the real orchestrator (run.js) against the stub CLIs, so the policy the turn passes
+// is checked beside an unpinned and a pinned thread.
 import path from "node:path";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -152,10 +154,160 @@ test("Teams: a thread pinned by hand is not asked about — its own failure is s
   assert.equal(await getThreadEngine(entry.slug, `teams:${native}`), "claude");
 });
 
-test("Teams: a restart under the re-run is announced, and Run again keeps the chosen harness", async t => {
+// The real transport over the real ingest with a scripted engine; restartable under one app id.
+const limitReached = () => Object.assign(new Error("Claude usage limit reached"), {
+  details: { engine: "claude", providerError: true, providerKind: "usage_limit", replaySafe: true, toolUseCount: 0, askFallback: { to: "codex", kind: "usage_limit" } } });
+async function teamsOverIngest(appId, surface, run) {
+  surface.connector.botId = `28:${appId}`;
+  const controls = createTeamsControls({ connector: surface.connector, authorize: async () => assert.fail("no workspace access"), log });
+  const ingest = createIngest({ connector: surface.connector, log, run, queueMemoryReview: () => {}, onCommand: controls.onCommand,
+    controls: controls.conversation, queueNotice: controls.queueNotice, harnessSwitch: controls.harnessSwitch });
+  const transport = await startTeams({ appId, onMessage: (message, context) => ingest(message, context), onInvoke: controls.onInvoke, log,
+    deps: { auth: { token: async () => "test-token" }, api: {}, jwks: { get: async () => ({}) }, connector: surface.connector } });
+  return { controls, transport };
+}
+const seedTeams = (appId, native, eventId, status, data) => getDb().prepare("INSERT INTO inbound_events(namespace, event_id, conversation_id, status, created_ms, owner, data) VALUES (?, ?, ?, ?, ?, ?, ?)")
+  .run(`msteams-bot:${appId}`, eventId, JSON.stringify([`teams:${native}`, `teams:${native}`]), status, Date.now(), status === "running" ? "previous-process" : "", toJson(data));
+const RERUN_NOTICE = /interrupted by a gateway restart while working on your last message — picking it back up now/;
+const GAVE_UP_NOTICE = /interrupted repeatedly while working on your last message and have stopped retrying/;
+
+test("Teams: a restart under a running harness-choice re-run re-runs it once on the chosen harness, then reports it with Run again", async t => {
+  ask();
+  const appId = randomUUID(), { native, entry } = await teamsChat(), choiceId = randomUUID(), key = `teams:${native}`;
+  const body = teamsActivity(appId, native, "claude rebuild the report");
+  const seen = [];
+  const run = async args => { seen.push({ ...args, harness: harnessOf(await getThreadEngine(entry.slug, key)) }); return { content: `answer ${seen.length}`, engine: "codex" }; };
+  // What a killed daemon left: the accepted Switch's own event, its turn started (the interrupted
+  // run had already moved the thread to the chosen harness), its working message on the row.
+  await setThreadEngine(entry.slug, key, "codex");
+  const harnessRun = { id: choiceId, choice: { engine: "codex", switch: true } };
+  const killed = extra => ({ activity: body, serviceUrl: SERVICE, harnessRun, inboxTurn: 1, ...extra });
+  seedTeams(appId, native, `harness:${choiceId}`, "running", killed({ working: { conversationId: native, messageId: "working-1" } }));
+  const row = () => rows(`msteams-bot:${appId}`).find(item => item.event_id === `harness:${choiceId}`);
+
+  const first = teamsSurface();
+  const one = await teamsOverIngest(appId, first, run);
+  await until(() => row().status === "done", "the one re-run to finish");
+  await one.transport.stop();
+  assert.equal(seen.length, 1, "the interrupted re-run runs again by itself, once");
+  assert.equal(seen[0].text, "claude rebuild the report", "the message that failed, never read as a `claude` directive");
+  assert.equal(seen[0].authorId, "29:hs-author");
+  assert.equal(seen[0].harness, "codex", "on the harness the person chose");
+  assert.equal(first.edited[0].messageId, "working-1", "the working message the dead process left becomes the notice");
+  assert.match(first.edited[0].text, RERUN_NOTICE);
+  assert.equal(first.cards.length, 0, "no Run again card and no new choice card");
+  assert.ok(first.texts().some(text => /answer 1/.test(text)), "its answer is delivered");
+
+  // The daemon dies again during that re-run: the bound is spent, so nothing runs by itself.
+  getDb().prepare("UPDATE inbound_events SET status = 'running', owner = 'previous-process', data = ? WHERE namespace = ? AND event_id = ?")
+    .run(toJson(killed({ inboxRerun: "used" })), `msteams-bot:${appId}`, `harness:${choiceId}`);
+  const second = teamsSurface();
+  const two = await teamsOverIngest(appId, second, run);
+  t.after(() => two.transport.stop());
+  await until(() => second.cards.length === 1, "the 'interrupted repeatedly' notice");
+  assert.equal(seen.length, 1, "never a second automatic re-run");
+  assert.match(second.cards[0].text, GAVE_UP_NOTICE);
+  const retry = second.cards[0].card.actions[0];
+  assert.equal(retry.data.cgAction, RECOVERY_RETRY_ACTION);
+  // Run again is the person's own choice, and still carries the harness they picked on the card.
+  await setThreadEngine(entry.slug, key, "claude");
+  assert.match(cardText(await two.controls.onInvoke(teamsClick(appId, native, retry.data))), /Running the interrupted request again/);
+  await until(() => seen.length === 2 && rows(`msteams-bot:${appId}`).every(item => item.status === "done"), "the person's Run again");
+  assert.equal(seen[1].text, "claude rebuild the report");
+  assert.equal(seen[1].harness, "codex", "Run again switches the thread to the chosen harness as the first click did");
+});
+
+test("Teams: the one re-run after a restart keeps a harness selection made since the switch", async t => {
+  ask();
+  const appId = randomUUID(), { native, entry } = await teamsChat(), choiceId = randomUUID(), key = `teams:${native}`;
+  const seen = [];
+  const run = async args => { seen.push(harnessOf(await getThreadEngine(entry.slug, key))); return { content: "answer", engine: "claude" }; };
+  // The interrupted run switched the thread to Codex; the person then put it back on Claude.
+  await setThreadEngine(entry.slug, key, "claude");
+  seedTeams(appId, native, `harness:${choiceId}`, "running", { activity: teamsActivity(appId, native, "rebuild the report"), serviceUrl: SERVICE,
+    harnessRun: { id: choiceId, choice: { engine: "codex", switch: true } }, inboxTurn: 1 });
+  const surface = teamsSurface();
+  const { transport } = await teamsOverIngest(appId, surface, run);
+  t.after(() => transport.stop());
+  await until(() => rows(`msteams-bot:${appId}`)[0].status === "done", "the re-run to finish");
+  assert.deepEqual(seen, ["claude"], "the re-run does not switch the thread a second time");
+  assert.ok(surface.posted.some(payload => RERUN_NOTICE.test(payload.text || "")), "with no remembered working message the notice is posted");
+});
+
+test("Teams: a turn that ended on the choice card is finished — a restart re-runs nothing and the card still answers", async t => {
+  ask();
+  const appId = randomUUID(), { native, entry } = await teamsChat(), key = `teams:${native}`;
+  const body = teamsActivity(appId, native, "summarise the plan"), eventId = activityFingerprint(body);
+  const seen = [];
+  let limited = true;
+  const run = async args => { seen.push(args); if (limited) throw limitReached(); return { content: `answer ${seen.length}`, engine: "codex" }; };
+  const row = () => rows(`msteams-bot:${appId}`).find(item => item.event_id === eventId);
+  const first = teamsSurface();
+  // The working message is cleared only after the card is up: the row is already closed by then.
+  let statusWhenCleared = "";
+  first.connector.remove = async () => { statusWhenCleared = row().status; };
+  seedTeams(appId, native, eventId, "queued", { activity: body, serviceUrl: SERVICE });
+  const one = await teamsOverIngest(appId, first, run);
+  await until(() => first.cards.length === 1 && statusWhenCleared, "the choice card");
+  assert.equal(statusWhenCleared, "done", "the asked turn's durable row closes the moment the card is posted");
+  await one.transport.stop();
+  assert.equal(row().status, "done");
+  assert.equal(row().data, "{}", "it keeps no turn mark a later start could read as an interrupted turn");
+
+  // The gateway restarts while the card waits.
+  const second = teamsSurface();
+  const two = await teamsOverIngest(appId, second, run);
+  t.after(() => two.transport.stop());
+  await new Promise(resolve => setTimeout(resolve, 100));
+  assert.equal(seen.length, 1, "the original message is not re-run");
+  assert.deepEqual(second.texts(), [], "no restart notice and no interruption notice");
+  assert.equal(second.cards.length, 0);
+  // The waiting card is answered by the new process.
+  limited = false;
+  const data = first.cards[0].card.actions.find(action => action.verb === HARNESS_SWITCH_ACTION).data;
+  assert.match(cardText(await two.controls.onInvoke(teamsClick(appId, native, data))), /Switching this thread to Codex/);
+  await until(() => seen.length === 2 && rows(`msteams-bot:${appId}`).every(item => item.status === "done"), "the chosen re-run");
+  assert.equal(seen[1].text, "summarise the plan");
+  assert.equal(harnessOf(await getThreadEngine(entry.slug, key)), "codex");
+  assert.equal(rows(`msteams-bot:${appId}`).length, 2, "one message, one chosen re-run");
+});
+
+test("Teams: a daemon killed while the choice card was being posted re-runs the message once and retires that card", async t => {
+  ask();
+  const appId = randomUUID(), { native } = await teamsChat();
+  const body = teamsActivity(appId, native, "summarise the plan"), eventId = activityFingerprint(body), namespace = `msteams-bot:${appId}`;
+  const seen = [];
+  let limited = true;
+  const run = async args => { seen.push(args); if (limited) throw limitReached(); return { content: `answer ${seen.length}`, engine: "claude" }; };
+  const first = teamsSurface();
+  seedTeams(appId, native, eventId, "queued", { activity: body, serviceUrl: SERVICE });
+  const one = await teamsOverIngest(appId, first, run);
+  await until(() => first.cards.length === 1 && rows(namespace)[0].status === "done", "the choice card");
+  await one.transport.stop();
+  // The process died between the card reaching Teams and its row closing: the row is still a
+  // running turn, and the card's record is on disk.
+  getDb().prepare("UPDATE inbound_events SET status = 'running', owner = 'previous-process', data = ? WHERE namespace = ? AND event_id = ?")
+    .run(toJson({ activity: body, serviceUrl: SERVICE, inboxTurn: 1 }), namespace, eventId);
+  getDb().prepare("UPDATE thread_turn_receipts SET state = 'interrupted' WHERE request_id = ?").run(JSON.stringify(["inbox", namespace, eventId]));
+
+  limited = false;
+  const second = teamsSurface();
+  const two = await teamsOverIngest(appId, second, run);
+  t.after(() => two.transport.stop());
+  await until(() => seen.length === 2 && rows(namespace)[0].status === "done", "the restart re-run");
+  assert.ok(second.posted.some(payload => RERUN_NOTICE.test(payload.text || "")));
+  const data = first.cards[0].card.actions.find(action => action.verb === HARNESS_SWITCH_ACTION).data;
+  assert.match(cardText(await two.controls.onInvoke(teamsClick(appId, native, data))), /already been used, stopped, or expired/);
+  await new Promise(resolve => setTimeout(resolve, 50));
+  assert.equal(seen.length, 2, "the stale card cannot run the message a second time");
+  assert.equal(rows(namespace).length, 1);
+});
+
+test("Teams: a harness-choice re-run cut short before its turn started is announced, and Run again keeps the chosen harness", async t => {
   const appId = randomUUID(), native = `19:hs${randomUUID().replace(/-/g, "")}@unq.gbl.spaces`, choiceId = randomUUID();
   const body = teamsActivity(appId, native, "rebuild the report");
-  // What the previous process left: the accepted choice's own event, running.
+  // What the previous process left: the accepted choice's own event, running, with no turn mark
+  // (it died in intake). Such a row is reported, not re-run, like any event that reached no turn.
   getDb().prepare("INSERT INTO inbound_events(namespace, event_id, conversation_id, status, created_ms, owner, data) VALUES (?, ?, ?, 'running', ?, 'previous-process', ?)")
     .run(`msteams-bot:${appId}`, `harness:${choiceId}`, JSON.stringify([`teams:${native}`, `teams:${native}`]), Date.now(),
       toJson({ activity: body, serviceUrl: SERVICE, harnessRun: { id: choiceId, choice: { engine: "codex", switch: true } }, working: { conversationId: native, messageId: "working-1" } }));
@@ -184,7 +336,7 @@ const ana = { email: "ana@hs-transport.example", name: "users/7101" };
 await setUser(ana.email, { name: "Ana", approved: true, googleChatUserName: ana.name });
 const buttonsOf = card => card.sections.flatMap(section => section.widgets).flatMap(widget => widget.buttonList?.buttons || []);
 
-test("Google Chat: Try again re-accepts the original event, and a restart under it is announced", async t => {
+test("Google Chat: Try again re-accepts the original event, and a restart under it re-runs it once, then reports it", async t => {
   ask();
   const space = `spaces/HT${randomUUID().replace(/-/g, "").slice(0, 12)}`, thread = `${space}/threads/work`;
   const SPACE = { name: space, displayName: "Harness transport", spaceType: "SPACE" };
@@ -197,12 +349,13 @@ test("Google Chat: Try again re-accepts the original event, and a restart under 
     async remove() {},
     async directory() { return { map: new Map(), maxWords: 1 }; },
   };
-  let limited = true, release = null;
+  let limited = true, release = null, failing = false;
   const run = async args => {
     seen.push(args);
     if (limited) throw Object.assign(new Error("Claude usage limit reached"), {
       details: { engine: "claude", providerError: true, providerKind: "usage_limit", replaySafe: true, toolUseCount: 0, askFallback: { to: "codex", kind: "usage_limit" } } });
     if (seen.length === 2) await new Promise(resolve => { release = resolve; });
+    if (failing) throw limitReached();
     return { content: `answer to ${args.text}`, engine: "claude" };
   };
   const controls = createGoogleChatControls({ connector, authorize: async () => assert.fail("no workspace access"), log });
@@ -238,16 +391,47 @@ test("Google Chat: Try again re-accepts the original event, and a restart under 
   await until(() => rows(namespace()).every(row => row.status === "done"), "the re-run to finish");
   assert.ok(edited.some(payload => /answer to summarise the plan/.test(payload.text || "")));
 
-  // The daemon restarts while such a re-run is in flight: the next process finds its row running
-  // under an owner that is gone, and says so in the thread instead of leaving "Trying again…".
+  // The daemon restarts while such a re-run is in flight: the next process finds its row running,
+  // its turn started, under an owner that is gone — and re-runs it once, like any turn.
   await transport.stop();
+  const left = JSON.parse(rerun.data);
+  assert.equal(left.inboxTurn, 1, "the running re-run is marked as a turn");
+  const interrupted = `harness:${randomUUID()}`, ns = namespace();
   getDb().prepare("INSERT INTO inbound_events(namespace, event_id, conversation_id, status, created_ms, owner, data) VALUES (?, ?, ?, 'running', ?, 'previous-process', ?)")
-    .run(namespace(), `harness:${randomUUID()}`, JSON.stringify([`gchat:${space}`, thread]), Date.now(), rerun.data);
-  const before = posted.length;
+    .run(ns, interrupted, JSON.stringify([`gchat:${space}`, thread]), Date.now(), toJson(left));
+  const status = () => rows(ns).find(row => row.event_id === interrupted).status;
+  let before = posted.length;
   transport = await start();
-  await until(() => posted.slice(before).some(payload => /interrupted before its outcome could be confirmed/.test(payload.text || "")), "the interruption notice");
+  await until(() => status() === "done", "the one re-run");
+  assert.equal(seen.length, 3, "the interrupted re-run runs again by itself");
+  assert.equal(seen[2].text, "summarise the plan");
+  assert.equal(seen[2].authorId, ana.email);
+  assert.ok(posted.slice(before).some(payload => RERUN_NOTICE.test(payload.text || "") && payload.threadKey === thread), "the thread is told it is being picked up");
+  assert.ok(edited.some(payload => /answer to summarise the plan/.test(payload.text || "")));
+  assert.equal(cards.length, 1, "no new choice card");
+
+  // A second restart during that re-run: the bound is spent, so it is reported and nothing runs.
+  await transport.stop();
+  getDb().prepare("UPDATE inbound_events SET status = 'running', owner = 'previous-process', data = ? WHERE namespace = ? AND event_id = ?")
+    .run(toJson({ ...left, inboxRerun: "used" }), ns, interrupted);
+  before = posted.length;
+  transport = await start();
+  await until(() => posted.slice(before).some(payload => GAVE_UP_NOTICE.test(payload.text || "")), "the 'interrupted repeatedly' notice");
   assert.equal(posted.at(-1).threadKey, thread);
-  assert.equal(seen.length, 2, "it is not run again automatically");
+  assert.equal(seen.length, 3, "never a second automatic re-run");
+
+  // A re-run that fails on the provider again asks again: the new card carries the original
+  // event, and the thread waits on a click instead of looping.
+  await transport.stop();
+  const again = `harness:${randomUUID()}`;
+  getDb().prepare("INSERT INTO inbound_events(namespace, event_id, conversation_id, status, created_ms, owner, data) VALUES (?, ?, ?, 'running', ?, 'previous-process', ?)")
+    .run(ns, again, JSON.stringify([`gchat:${space}`, thread]), Date.now(), toJson(left));
+  failing = true;
+  transport = await start();
+  await until(() => cards.length === 2 && rows(ns).find(row => row.event_id === again).status === "done", "the second choice card");
+  assert.equal(seen.length, 4);
+  await new Promise(resolve => setTimeout(resolve, 50));
+  assert.equal(seen.length, 4, "nothing runs until someone clicks");
 });
 
 test("Google Chat: the answered choice is accepted once, and never from a reaction or a fork", async t => {

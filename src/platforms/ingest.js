@@ -35,6 +35,7 @@ import { PERSONAL_COMMAND } from "../gateway/personal-commands.ts";
 import { prepareVoiceAttachments } from "./voice.js";
 import { createConversationControls } from "./conversation-controls.js";
 import { pinHarnessChoice } from "./harness-switch-choice.ts";
+import { currentInboundRerun } from "../gateway/turn-answer.ts";
 export { createConversationProgress } from "./conversation-progress.js";
 
 // Turns the daemon starts on a person's behalf from a provider event (no typed message): the
@@ -282,7 +283,10 @@ export function createIngest({ connector, log = console, run = runMessage, onCom
       const typed = !fork && !automated && !harnessChoice;
       // "Switch" on the harness-switch card: the thread continues on the chosen harness, under the
       // same checks a typed `claude` / `codex` directive passes. "Try again" changes nothing.
-      if (harnessChoice?.switch) {
+      // The one re-run of such a turn after a restart (durable-inbox.js) does not pin again: the
+      // interrupted run already made the switch, the thread is still on the chosen harness, and a
+      // selection someone made since is theirs to keep.
+      if (harnessChoice?.switch && !currentInboundRerun()) {
         try {
           await assertEngineSelectable(harnessChoice.engine, { meta });
           const refusal = channelEngineRefusal(meta, harnessChoice.engine);
