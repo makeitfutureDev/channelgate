@@ -29,7 +29,6 @@ process.env.PROGRESS_VIEW = "shimmer";
 const { setUser } = await import("../src/config/store.js");
 const { saveSettings } = await import("../src/config/settings.js");
 const { getDb } = await import("../src/db/index.js");
-const { readEvents } = await import("../src/util/logger.js");
 const { listActiveRuns } = await import("../src/gateway/active-runs.js");
 const { readSessionContext } = await import("../src/gateway/session-context.ts");
 const { resetEngineCooldowns } = await import("../src/gateway/run.js");
@@ -74,9 +73,35 @@ function plain(value: unknown): string {
     .replace(/\$\d+(?:\.\d+)?/g, "$<cost>");
 }
 const EVENT_FACTS = ["files", "carried", "error", "mode", "engine", "to", "kind", "bothFailed", "reasons", "platform", "threadKey"];
-function eventsOf(channel: string) {
-  return (readEvents({ limit: 5000 }) as Row[]).filter(row => row.channel === channel).reverse()
-    .map(row => [row.event, row.author, Object.fromEntries(EVENT_FACTS.filter(key => key in row).map(key => [key, plain(row[key])]))]);
+// ONE ordered list per turn: what the chat system was asked to do (posts, edits, cards, the test's
+// hook stand-ins) and the Audit feed's events, in the order they happened. Every recorded call
+// remembers the newest audit event that existed when it was made, so an event written before a
+// post sits before it in the list and one written after it sits after.
+const lastEventId = () => Number((getDb().prepare("SELECT max(id) AS id FROM events").get() as Row).id || 0);
+const eventMark = new WeakMap<object, number>();
+function recorder(): Row[] {
+  const list: Row[] = [];
+  const push = list.push.bind(list);
+  list.push = (...entries: Row[]) => {
+    for (const entry of entries) eventMark.set(entry, lastEventId());
+    return push(...entries);
+  };
+  return list;
+}
+function timelineOf(channel: string, calls: Row[]) {
+  const events = getDb().prepare("SELECT id, event, author, data FROM events WHERE channel = ? ORDER BY id").all(channel) as Row[];
+  const audit = (row: Row) => {
+    const facts = row.data ? JSON.parse(row.data) : {};
+    return { audit: row.event, ...(row.author ? { author: row.author } : {}), ...Object.fromEntries(EVENT_FACTS.filter(key => key in facts).map(key => [key, plain(facts[key])])) };
+  };
+  const list: Row[] = [];
+  let next = 0;
+  for (const call of calls) {
+    for (; next < events.length && events[next].id <= (eventMark.get(call) ?? Infinity); next++) list.push(audit(events[next]));
+    list.push(call);
+  }
+  for (; next < events.length; next++) list.push(audit(events[next]));
+  return list;
 }
 const usageOf = (channel: string) => getDb().prepare("SELECT engine, task_kind, author_id FROM usage WHERE channel_id = ? ORDER BY id").all(channel);
 const followupsOf = (needle: string) => (getDb().prepare("SELECT thread_key FROM followup_threads ORDER BY thread_key").all() as Row[])
@@ -96,7 +121,7 @@ function blocksOf(blocks: unknown) {
     : block.type === "section" ? `section:${plain(block.text?.text)}` : String(block.type));
 }
 function fakeSlack(user: string) {
-  const trace: Row[] = [];
+  const trace = recorder();
   let seq = 0;
   const note = (op: string, message: Row) => trace.push({ op, ...(message.thread_ts ? { thread: message.thread_ts } : {}), ...(message.ts ? { ts: message.ts } : {}),
     ...("text" in message ? { text: plain(message.text) } : {}), ...(message.blocks ? { blocks: blocksOf(message.blocks) } : {}),
@@ -145,8 +170,7 @@ async function slackScene(name: string, settings: Row = {}) {
   const event = (ts: string, text: string, more: Row = {}) => ({ type: "message", channel, channel_type: "im", user, text, ts, ...more });
   const send = (ts: string, text: string, more: Row = {}) => processMessageEvent(event(ts, text, more), client, options);
   const result = (thread: string) => ({
-    calls: client.trace,
-    events: eventsOf(channel),
+    timeline: timelineOf(channel, client.trace),
     usage: usageOf(channel),
     activeRuns: (listActiveRuns() as Row[]).filter(run => run.channelId === channel).length,
     context: Boolean(readSessionContext(channel, thread)),
@@ -242,7 +266,7 @@ function heldRuns() {
     releaseAll: () => { for (const { done } of settle.values()) done(); } };
 }
 function chatConnector(space: string) {
-  const trace: Row[] = [];
+  const trace = recorder();
   const cards: Row[] = [];
   let sent = 0;
   const say = (op: string, payload: Row) => trace.push({ op, ...(payload.messageId ? { messageId: payload.messageId } : {}),
@@ -285,7 +309,7 @@ async function chatScene(t: { after: (fn: () => unknown) => void }, name: string
   const rows = () => (getDb().prepare("SELECT event_id, status FROM inbound_events WHERE namespace = ? ORDER BY rowid").all(`googlechat:${subscription}`) as Row[])
     .filter(row => String(row.event_id).includes("/messages/in-")).map(row => `${String(row.event_id).split("/").pop()}:${row.status}`);
   const said = (pattern: RegExp) => connector.trace.some((call: Row) => pattern.test(String(call.text || "")));
-  const result = () => ({ calls: connector.trace, events: eventsOf(channel), usage: usageOf(channel), inbox: rows(),
+  const result = () => ({ timeline: timelineOf(channel, connector.trace), usage: usageOf(channel), inbox: rows(),
     context: Boolean(readSessionContext(channel, thread)), followups: followupsOf(space).length, runs: held.seen.length });
   return { space, thread, channel, held, connector, send, click, rows, said, result };
 }
@@ -360,7 +384,7 @@ test("Google Chat: an attachment the bot cannot read", async () => {
   await until(() => held.seen.length === 1, "the run");
   held.release(held.seen[0].text);
   const outcome = await turn;
-  check("googlechat/attachment-failure", { calls: connector.trace, events: eventsOf(`gchat:${space}`), usage: usageOf(`gchat:${space}`),
+  check("googlechat/attachment-failure", { timeline: timelineOf(`gchat:${space}`, connector.trace), usage: usageOf(`gchat:${space}`),
     prompt: plain(held.seen[0].text), attachments: held.seen[0].attachments, answered: plain(outcome.result?.content) });
 });
 
