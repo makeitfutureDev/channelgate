@@ -30,7 +30,9 @@ npm run check:types   # includes node scripts/build-admin.ts --check
   conversation; a direct message's id answers; a Microsoft Teams and a Google Chat
   conversation's id (with `:` `/` `@`, sent as one encoded path segment) is read, offered its
   choices, followed by the browser module and saved exactly as a Slack one, and answers 404
-  when it names no conversation; the layer's change route is not mounted
+  when it names no conversation; the recorded limit of the effort rule (no model chosen: an
+  effort the running model does not take is stored, the layer's read shows it not in effect,
+  the same pairing with the model chosen is refused); the layer's change route is not mounted
   (404, nothing stored, no audit row); a setting's choices follow the license of the draft. The
   generated browser module against the real routes: the model and effort choices reload for
   another license, an answer that arrives after the picker moved on is dropped, answers are
@@ -40,7 +42,10 @@ npm run check:types   # includes node scripts/build-admin.ts --check
   `engine_default_changed` (from, to, threads moving, author `admin-ui`) and marks the unpinned
   thread of a following conversation, not a pinned thread or a conversation with its own
   license; a license switched on and made the default in one save; an unchanged default and a
-  refused or stale save move nothing and log nothing.
+  refused or stale save move nothing and log nothing; the move is made before the save's Slack
+  reconnect and the answer carries `defaultLicense`; a default somebody changed again during
+  that reconnect stands (the form's request writes nothing after its own save); a move asked
+  for a default that is no longer the stored one writes, moves and logs nothing.
 - [x] Unedited and passing: `channel-runtime-reset`, `engine-licenses-web`,
   `channel-engines-web`, `default-license`, `engine-enable-api`.
 - [x] Chromium (2026-12-05, headless, `CG_BROWSER_MODULE=<playwright-core index.mjs>`):
@@ -57,7 +62,7 @@ the refusals differ per harness). Chat systems: the page talks only to the gatew
 it does depends on the chat system, yet a Microsoft Teams and a Google Chat conversation's id
 is a different shape in the address; run cases 1 to 4 once on a Slack, once on a Microsoft
 Teams and once on a Google Chat conversation (each with Claude Code and with Codex), and cases
-5 to 9 on any one of them. Fixture: the test gateway's admin dashboard, signed in as an
+5 to 10 on any one of them. Fixture: the test gateway's admin dashboard, signed in as an
 administrator; one private test channel per chat system and one direct message, each with at
 least one earlier thread; a second signed-in license of one harness for case 6.
 
@@ -82,11 +87,17 @@ least one earlier thread; a second signed-in license of one harness for case 6.
    Pass: saved; Audit shows `engine_default_changed` with the old and the new default and one
    thread moving; the thread's next message runs on the new default; a pinned thread and a
    conversation with its own license stay where they were. Save the form again unchanged: no
-   further event.
+   further event. Not asked before the save: the form shows no confirmation (owner decision
+   owed, see FEATURES).
 9. Regression: **Reset runtime** for all conversations, a conversation template's editor and
    the Settings form's per-harness default model and effort behave as before.
+10. Recorded limit, expected to PASS as a limit until the runtime-rules slice closes it: with a
+    Settings default Codex model that does not take `none`, choose harness Codex, model
+    *gateway default (Settings)* and effort `none`, **Save**. Today: saved, and
+    `GET /api/channels/<id>/settings?scope=channel&group=runtime` shows `runtime.effort` with
+    value `none` and an empty effective value (stored, not in effect).
 
-QA registry (owed, not yet done): cases 1 to 9 exist only here. Before this slice is called
+QA registry (owed, not yet done): cases 1 to 10 exist only here. Before this slice is called
 complete, whoever lands the wave adds them to the QA registry (the Testing ChannelGate app)
 for Claude Code and for Codex, cases 1 to 4 per chat system, with the fixtures above.
 

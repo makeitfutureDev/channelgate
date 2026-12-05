@@ -26,23 +26,39 @@ and starts no harness.
   mounted for this door, because the editor saves everything with the one request above.
 - **An effort is checked against the chosen model (owner decision 11).** A save that pairs an
   effort with a model that does not take it is refused: `effort "none" is not supported by the
-  selected Codex model` (400, nothing stored). With no model chosen the effort must be one of
-  the harness's list. Before, any word of one fixed list was stored and ignored when the
-  conversation ran. The editor's effort control already offers only the levels of the chosen
-  model, so this is seen by a script or a stale page. A pairing that was stored before this rule
-  stays on a save that changes neither the model nor the effort.
+  selected Codex model` (400, nothing stored). Before, any word of one fixed list was stored
+  and ignored when the conversation ran. With a model chosen, the editor's effort control
+  already offers only that model's levels, so there the refusal is seen by a script or a stale
+  page. A pairing that was stored before this rule stays on a save that changes neither the
+  model nor the effort. **Not covered:** with no model chosen (*gateway default (Settings)*,
+  the editor's usual state) the effort must only be one of the harness's list; see Recorded
+  limits.
 - **A new default on the Settings form moves what follows it (owner decision 11).** Saving
   another *Default license* on the gateway Settings form now does what **Make default** does
   (`makeDefaultLicense`): every unpinned thread of a conversation without a license of its own
   moves on its next message, and `engine_default_changed` is logged with the default it replaced,
   the new one, the number of threads moving and the author `admin-ui`. The form still stores the
   default, its further licenses and the rest of its fields in one save. Before, such a save
-  moved only new threads, and wrote no such event. The form asks no extra confirmation.
+  moved only new threads, and wrote no such event. The move is made right after the form's own
+  write, before the Slack reconnect a save makes, and writes no setting: when somebody changed
+  the default again in between, theirs stands, nothing moves and nothing is logged. The answer
+  carries `defaultLicense` (`previous`, `threadsMoving`, and `notMoved` with the reason when the
+  threads did not move); a move that cannot be made never fails the stored save or skips the
+  rest of it. **Owner decision owed:** the form asks no confirmation and shows no hint, although
+  a plain Save now restarts every unpinned thread that follows the default on the other license;
+  **Make default** asks first and says exactly that.
 - **Recorded limits.** The harness and license controls and every stored value are still drawn
   from the page's own data: the picker offers what the approved-harness lock *on the card*
   admits, saved or not, and the layer reads the stored record only. With no model chosen the
-  effort control shows the harness's whole list from the page's data (the layer answers for the
-  model that would run). A template and the gateway Settings form have no conversation to ask
+  effort control shows the harness's whole list from the page's data, and the save judges the
+  effort against that list too, not against the model that will run (the stored or template
+  model, else the Settings default), which is the layer's rule on every other door. So the
+  failure decision 11 was to end is still reachable there through the normal editor: with a
+  Settings default Codex model that takes no `none`, harness Codex, no model and effort `none`
+  saves, and the layer's own read then shows the effort as stored and not in effect. Closing it
+  needs the layer's effort choices to answer for a draft that clears the model (a draft model of
+  "" falls back to the stored one), a layer change this door's slice may not make; it is the
+  runtime-rules slice's. A template and the gateway Settings form have no conversation to ask
   about and keep the page's lists. The rules of this door that differ from the other doors
   (a stored license that was since switched off can be saved again; a stored model its license
   cannot serve stays on an unrelated save; the licenses to move to are stored as sent) are kept

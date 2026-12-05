@@ -28,7 +28,12 @@
 //   - an effort is one of the fixed list (invalidModelOrEffort again) AND one the chosen model
 //     takes (owner decision 11: the rule the gateway Settings form already had for its default
 //     model and effort). A NEW pairing of model and effort is refused; a pairing that was already
-//     stored stays on a save that changes neither, as a stored model does.
+//     stored stays on a save that changes neither, as a stored model does. RECORDED LIMIT: with
+//     no model chosen the effort is judged against the harness's whole list, not against the
+//     model that will run (the layer's rule, runtime.ts planLevel), so one the running model
+//     does not take is still stored and ignored. The editor offers that list there, and the
+//     layer's effort choices cannot answer for a draft that clears the model, so closing it is
+//     the runtime-rules slice's (test/admin-runtime-reads.test.ts records it).
 // Everything else a refusal says, and whether it answers 400 or 403, is unchanged.
 import type { NextFunction, Request, RequestHandler, Response } from "express";
 import type { ChannelSettings } from "../config/channel-settings.ts";

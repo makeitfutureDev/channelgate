@@ -98,22 +98,27 @@ export async function licenseDefaultFacts(): Promise<{ engine: string; licenses:
 // Make `engine` the gateway default and move every conversation that follows the default onto it.
 // `replaced`: for a caller that stored the new default itself, in a save of its own (the Settings
 // form writes it with the rest of its form in one compare-and-swap) — the default that save
-// replaced. Nothing is written to the settings then; the conversations move and the event names
-// the default they moved from.
+// replaced. This function then NEVER writes the settings: the conversations move and the event
+// names the default they moved from. When the stored default is no longer `engine` by the time
+// this runs, a later change has won (another administrator's Make default, say): nothing moves,
+// nothing is logged, and the answer says `superseded`.
 export async function makeDefaultLicense(engine: string, { author = "admin-ui", replaced }: { author?: string; replaced?: string } = {}) {
+  const superseded = () => replaced !== undefined && getEngine() !== engine;
+  const lost = () => ({ engine: getEngine(), previous: String(replaced), threadsMoving: 0, fromVersion: getSettingsVersion(), settingsVersion: getSettingsVersion(), superseded: true as const });
+  if (superseded()) return lost();
   const why = defaultRefusal(engine);
   if (why) throw new DefaultLicenseError(why);
   try { await assertEngineSelectable(engine); }
   catch (error) { throw new DefaultLicenseError(error instanceof Error ? error.message : "That license cannot be selected."); }
-  const current = getEngine();
-  const previous = replaced ?? current;
+  if (superseded()) return lost();
+  const previous = replaced ?? getEngine();
   const fromVersion = getSettingsVersion();
-  if (current !== engine) {
+  if (previous !== engine && replaced === undefined) {
     // The default's further licenses belong to its harness: kept (minus this one) when the harness
     // stays, dropped when it changes — exactly what the Settings form stores for the same pick.
     const stored = getEnginePool();
     let pool: unknown = "";
-    if (harnessOf(current) === harnessOf(engine) && stored) {
+    if (harnessOf(previous) === harnessOf(engine) && stored) {
       try { pool = normalizeLicensePool(readLicensePool(stored), engine); } catch { pool = ""; }
       if (Array.isArray(pool)) pool = pool.filter((id) => isGatewayWideLicense(id));
       if (Array.isArray(pool) && !pool.length) pool = "";

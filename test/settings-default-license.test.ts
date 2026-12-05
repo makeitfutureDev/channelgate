@@ -15,7 +15,7 @@ const { saveSettings, getEngine, getEnginePool, getSettingsVersion, isEngineEnab
 const { upsertChannelEntry, saveChannelMeta } = await import("../src/config/store.js");
 const { saveSession } = await import("../src/gateway/sessions.js");
 const { setThreadEngine } = await import("../src/gateway/thread-engine.js");
-const { takeFollowDefault } = await import("../src/gateway/default-license.ts");
+const { takeFollowDefault, makeDefaultLicense } = await import("../src/gateway/default-license.ts");
 const { readEvents } = await import("../src/util/logger.js");
 
 type Json = Record<string, any>;
@@ -25,10 +25,11 @@ app.use("/api", (createSettingsRouter as (options: Json) => express.Router)({}))
 app.use((error: { statusCode?: number; status?: number; message: string }, _req: express.Request, res: express.Response, _next: express.NextFunction) => { res.status(error.statusCode || error.status || 500).json({ error: error.message }); });
 const server = await new Promise<Server>((resolve) => { const started = app.listen(0, "127.0.0.1", () => resolve(started)); });
 after(() => { server.closeAllConnections(); server.close(); });
-const put = async (body: Json) => {
-  const response = await fetch(`http://127.0.0.1:${(server.address() as AddressInfo).port}/api/settings`, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ connectSlack: false, ...body }) });
+const putTo = async (to: Server, body: Json) => {
+  const response = await fetch(`http://127.0.0.1:${(to.address() as AddressInfo).port}/api/settings`, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ connectSlack: false, ...body }) });
   return { status: response.status, body: await response.json().catch(() => ({})) as Json };
 };
+const put = (body: Json) => putTo(server, body);
 const moves = (): Json[] => (readEvents as (query: Json) => Json[])({ limit: 200 }).filter((event) => event.event === "engine_default_changed");
 const taken = (slug: string, thread: string): string => (takeFollowDefault as (slug: string, thread: string) => string)(slug, thread);
 
@@ -102,4 +103,57 @@ test("a refused save moves nothing", async () => {
   assert.equal(getEngine(), "claude");
   assert.equal(moves().length, before);
   assert.equal(taken(slug, "5003.001"), "");
+});
+
+test("the move follows the form's own write at once, and never writes the default a second time", async (t) => {
+  saveSettings({ engine: "claude", enginePool: "", engineEnabled: { claude: true, codex: true }, slackBotToken: "fixture-bot-token", slackAppToken: "fixture-app-token", slackSigningSecret: "fixture-signing-secret" });
+  t.after(() => saveSettings({ slackBotToken: "", slackAppToken: "", slackSigningSecret: "" }));
+  const slug = await conversation("C_SET_DEFAULT_ORDER");
+  await session(slug, "5004.001", "claude");
+  const before = moves().length;
+  // The Slack reconnect every save makes takes seconds. Somebody else makes another license the
+  // default while it runs.
+  const seen: Json = {};
+  const slack = {
+    snapshot: () => ({ status: "connected", connected: true }),
+    connect: async () => {
+      seen.default = getEngine();
+      seen.logged = moves().length - before;
+      seen.marked = taken(slug, "5004.001");
+      await (makeDefaultLicense as (engine: string, options?: Json) => Promise<Json>)("claude", { author: "somebody-else" });
+      return { status: "connected", connected: true };
+    },
+  };
+  const reconnecting = express();
+  reconnecting.use(express.json());
+  reconnecting.use("/api", (createSettingsRouter as (options: Json) => express.Router)({ slack }));
+  const other = await new Promise<Server>((resolve) => { const started = reconnecting.listen(0, "127.0.0.1", () => resolve(started)); });
+  t.after(() => { other.closeAllConnections(); other.close(); });
+
+  const saved = await putTo(other, { engine: "codex", enginePool: "", connectSlack: true, settingsVersion: getSettingsVersion() });
+  assert.equal(saved.status, 200);
+  // Before the reconnect began the form's default was stored, logged and its thread marked.
+  assert.deepEqual(seen, { default: "codex", logged: 1, marked: "codex" });
+  // (Threads of the conversations above follow the default too: at least this one moved.)
+  assert.equal(saved.body.defaultLicense.previous, "claude");
+  assert.ok(saved.body.defaultLicense.threadsMoving >= 1);
+  assert.equal(saved.body.defaultLicense.notMoved, undefined);
+  // The later change stands: the form's request wrote nothing after it.
+  assert.equal(getEngine(), "claude");
+  assert.deepEqual(moves().slice(0, moves().length - before).map((event) => `${event.from}>${event.to}:${event.author}`).sort(), ["claude>codex:admin-ui", "codex>claude:somebody-else"]);
+});
+
+test("a default that was changed again before the move is left alone: nothing written, moved or logged", async () => {
+  saveSettings({ engine: "claude", enginePool: "", engineEnabled: { claude: true, codex: true } });
+  const slug = await conversation("C_SET_DEFAULT_SUPERSEDED");
+  await session(slug, "5005.001", "claude");
+  const before = moves().length, version = getSettingsVersion();
+  // The caller says its save replaced claude with codex, yet the stored default is claude again.
+  const result = await (makeDefaultLicense as (engine: string, options?: Json) => Promise<Json>)("codex", { author: "admin-ui", replaced: "claude" });
+  assert.equal(result.superseded, true);
+  assert.equal(result.threadsMoving, 0);
+  assert.equal(getEngine(), "claude");
+  assert.equal(getSettingsVersion(), version);
+  assert.equal(moves().length, before);
+  assert.equal(taken(slug, "5005.001"), "");
 });

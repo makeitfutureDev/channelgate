@@ -87,7 +87,7 @@ import { invalidateAllSessions, authEnabled, adminSession, requireRecentAdminAut
 import { readSecret } from "../secrets.js";
 // The shared admin principal — one password, no personal identity behind an admin-UI action.
 import { ADMIN_UI_ACTOR } from "../../config/channel-audit.js";
-import { makeDefaultLicense } from "../../gateway/default-license.ts";
+import { DefaultLicenseError, makeDefaultLicense } from "../../gateway/default-license.ts";
 import { invalidModelOrEffort, cleanConversationTemplate, cleanDmTemplate, cleanAccessGrants } from "./helpers.js";
 import { engineLabel, engineUiManifest, isGatewayWideLicense, isRemovedLicense, refreshEngineModels } from "../../engines/registry.js";
 // The Anthropic-compatible provider table — one settings card, one credential pair, per entry.
@@ -884,6 +884,23 @@ export function createSettingsRouter({
         return res.status(409).json(staleSettingsResponse());
       }
       applySettingsToEnv();
+      // A new gateway default moves everything that follows it, as "Make default" does
+      // (gateway/default-license.ts): every unpinned thread of a conversation without a license
+      // of its own moves on its next turn, and the change is logged. The default itself was
+      // stored above, with the rest of this form, so this runs at once after that write — before
+      // the Slack reconnect below, which takes seconds — and writes no setting: a default somebody
+      // else changed in between is left as they set it. The save is stored either way, so a move
+      // that cannot be made is reported in the answer and never fails the save or skips the rest.
+      let defaultLicense;
+      if (patch.engine && patch.engine !== defaultBefore) {
+        try {
+          const moved = await makeDefaultLicense(patch.engine, { author: ADMIN_UI_ACTOR, replaced: defaultBefore });
+          defaultLicense = { previous: defaultBefore, threadsMoving: moved.threadsMoving, ...(moved.superseded ? { notMoved: "The default license was changed again before this save finished." } : {}) };
+        } catch (error) {
+          if (!(error instanceof DefaultLicenseError)) console.warn(`[settings] threads not moved to the new default license: ${error?.message || error}`);
+          defaultLicense = { previous: defaultBefore, threadsMoving: 0, notMoved: error instanceof DefaultLicenseError ? error.message : "The threads that follow the default could not be moved." };
+        }
+      }
       if (patch.maxConcurrentRuns !== undefined || patch.reservedInteractiveRuns !== undefined) {
         const { refreshRunSlots } = await import("../../gateway/run.js");
         refreshRunSlots();
@@ -901,16 +918,10 @@ export function createSettingsRouter({
         slackSnap = await slack.connect(resolveSlackConfig());
       }
 
-      // A new gateway default moves everything that follows it, as "Make default" does
-      // (gateway/default-license.ts): every unpinned thread of a conversation without a license
-      // of its own moves on its next turn, and the change is logged. The default itself was
-      // stored above, with the rest of this form.
-      if (patch.engine && patch.engine !== defaultBefore) await makeDefaultLicense(patch.engine, { author: ADMIN_UI_ACTOR, replaced: defaultBefore });
-
       const workspaceSync = patch.accessGrants
         ? await syncWorkspaceSkillsOrThrow()
         : undefined;
-      res.json({ ok: true, ...settingsPayload(slackSnap), ...(workspaceSync ? { workspaceSync } : {}) });
+      res.json({ ok: true, ...settingsPayload(slackSnap), ...(workspaceSync ? { workspaceSync } : {}), ...(defaultLicense ? { defaultLicense } : {}) });
     } catch (e) {
       if (e?.code === "workspace_sync_failed") return res.status(503).json({ error: e.message, code: e.code, saved: true, workspaceSync: e.workspaceSync });
       next(e);

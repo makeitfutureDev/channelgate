@@ -121,6 +121,39 @@ test("the reads answer for a Microsoft Teams and a Google Chat conversation's id
   }
 });
 
+// RECORDED LIMIT of owner decision 11 on this door, for 073-settings-runtime-rules. The save
+// judges an effort against the model CHOSEN in the same record. With none chosen (the editor's
+// "gateway default (Settings)") it is judged against the harness's whole list, as it always was,
+// not against the model that will run, which is the layer's own rule on every other door. So an
+// effort the running model does not take is still stored there and ignored at run time, and the
+// layer's read of the same conversation says so. Closing it needs the layer's effort choices to
+// answer for a draft that CLEARS the model (a draft model of "" falls back to the stored one),
+// which this door's slice may not change. When this test fails the limit was closed: turn it
+// into the refusal's test.
+test("recorded limit: with no model chosen, an effort the running model does not take is still stored", async (t) => {
+  const { request, cookie } = await served(t);
+  saveSettings({ defaultCodexModel: "gpt-6.2-astra" });
+  t.after(() => saveSettings({ defaultCodexModel: "" }));
+  assert.ok(!efforts("codex", "gpt-6.2-astra").includes("none"), "the fixture: the default model takes no `none`");
+  const channel = await conversation("C_ADM_READS_BLANK_MODEL");
+  const saved = await request(`/api/channels/${channel.id}/meta`, { Cookie: cookie }, { method: "PUT", body: JSON.stringify({ engine: "codex", model: "", effort: "none" }) });
+  assert.equal(saved.status, 200);
+  assert.equal(((await getChannelMeta(channel.slug)) as Json).effort, "none");
+  const shown = await request(`/api/channels/${channel.id}/settings?scope=channel&group=runtime`, { Cookie: cookie });
+  const views = Object.fromEntries((shown.body.settings as Json[]).map((view) => [view.key, view]));
+  assert.equal(views["runtime.model"].effective, "gpt-6.2-astra");
+  assert.deepEqual([views["runtime.effort"].value, views["runtime.effort"].effective], ["none", ""]);
+  // The same effort beside that model, chosen, is refused: the rule decision 11 did bring.
+  const refused = await request(`/api/channels/${channel.id}/meta`, { Cookie: cookie }, { method: "PUT", body: JSON.stringify({ engine: "codex", model: "gpt-6.2-astra", effort: "none" }) });
+  assert.equal(refused.status, 400);
+  assert.match(refused.body.error, /effort "none" is not supported by the selected Codex model/);
+  // And the editor still offers the harness's whole list for "no model of its own": nothing is asked.
+  const { follow, painted, asked } = await editor(t, channel.id, { engine: "codex", model: "" });
+  await follow.reload();
+  assert.deepEqual(painted.efforts, []);
+  assert.equal(asked.filter((url) => url.includes("key=runtime.effort")).length, 0);
+});
+
 test("the door is read-only: the service's change route is not mounted", async (t) => {
   const { request, cookie } = await served(t);
   const channel = await conversation("C_ADM_READS_POST", { engine: "claude" });
