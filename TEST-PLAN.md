@@ -1067,6 +1067,24 @@ with the app, both engines configured; the gateway Public URL set.
   `recipient_user_id` error and no `chat.startStream` rate-limit retry for the first run; the second
   run's answer streams live.
 
+## PL-05-SLACK audit trail (0.7.1, 2026-12-05)
+
+- [x] `test/api-refusal-audit.test.ts`: real Run API router with a disconnected Slack target and
+  `conversationKey` returns 503, creates no job and writes exactly one `api_run_refused` event.
+  The event includes registered channel/slug, status, redacted reason, authenticated principal
+  (never body attribution) and key presence only; no message, file or key value is stored.
+  Early validation, principal/engine/model policy and channel-membership refusals also audit once.
+  Real settings routes audit Slack disconnect/reconnect as `platform_disconnect` / `platform_connect`
+  with platform and resulting status, matching the generic platform routes. Activity's default
+  admin event filter includes the refusal and connection events.
+- [ ] PL-05-SLACK exact live retest, engine-independent because refusal precedes engine admission:
+  in the coordinator's approved drained 01:00–06:00 EET window, run the prepared keyed trigger
+  connected / disconnected / reconnected; always reconnect in cleanup. Connected legs deliver
+  once; disconnected leg returns 503, has one visible redacted refusal in Activity/audit and never
+  posts later. Both connection actions appear in audit. PID/boot remain unchanged.
+  Evidence: automated regression failed before repair and passes after; live acceptance awaits
+  the next authorized deployment and coordinator retest. No live pass claimed.
+
 ## Run API refusals while Slack membership is re-verified (0.7.1, 2026-12-04)
 
 - [x] `test/api-run-membership-refusal.test.ts` (real route + the web error handler, no engine): with
