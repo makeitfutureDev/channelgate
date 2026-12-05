@@ -3,7 +3,7 @@
 // Until this existed, an approval card could ONLY be answered by clicking it in a real Slack
 // client — which blocks every automation and every QA pass that has to get past a permission
 // prompt, a control-plane sign-off or a durable background-shell request. These routes resolve the
-// SAME request through the SAME code (slack/approvals.applyApprovalDecision, and for busy-thread
+// SAME request through the SAME code (gateway/approvals.applyApprovalDecision, and for busy-thread
 // cards slack/busy-thread-choice.applyBusyThreadChoice), so scope semantics (once / thread /
 // forever / deny), the durable state machine, the requester binding, the awaiting MCP call, the
 // card update and the expiry all behave exactly as a click does. Nothing here re-implements a
@@ -19,7 +19,7 @@
 // an `approval_resolved_by_admin` audit event naming the principal and the decision — never a
 // value, a command or a token.
 import { Router } from "express";
-import { applyApprovalDecision, approvalScopesFor, APPROVAL_SCOPES, listPendingApprovals, lookupApproval } from "../../slack/approvals.js";
+import { applyApprovalDecision, approvalScopesFor, APPROVAL_SCOPES, listPendingApprovals, lookupApproval } from "../../gateway/approvals.ts";
 import { applyBusyThreadChoice, busyThreadChoices, BUSY_THREAD_CHOICE_KIND, BUSY_THREAD_CHOICES } from "../../slack/busy-thread-choice.js";
 import { processMessageEvent } from "../../slack/message-pipeline.js";
 import { getChannelsIndex, getUsers } from "../../config/store.js";

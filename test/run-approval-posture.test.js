@@ -14,7 +14,8 @@ import { ensureTestEnv } from "./helpers.js";
 ensureTestEnv();
 
 const { setUser, upsertChannelEntry, saveChannelMeta, getChannelMeta } = await import("../src/config/store.js");
-const { requestApproval, setApprovalClient } = await import("../src/slack/approvals.js");
+const { requestApproval } = await import("../src/gateway/approvals.ts");
+const { setApprovalClient } = await import("../src/slack/approvals.js");
 const { mintGatewayCapability, verifyGatewayCapability } = await import("../src/gateway/mcp-capability.js");
 const { ctxFromClaims, createDirectDaemonIpc } = await import("../src/mcp/gateway-server.js");
 const { buildEngineMcpRuntime } = await import("../src/gateway/run-engine-mcp.js");

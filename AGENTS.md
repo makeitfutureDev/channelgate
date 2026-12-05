@@ -210,8 +210,10 @@ post/edit the reply in the thread (degraded to the surface's capabilities) → u
   caller's DM folder. The browser side is an overlay on the Activity dashboard
   (`src/web/activity.js` routes: SSE down, octet-stream POSTs up; no WebSocket server); the
   Gemini key is a write-only setting (`getVoiceCallConfig`).
-- `src/gateway/{approval-requests,instruction-approvals,approval-link-tokens}.js` +
-  `src/slack/approvals.js` + `src/web/approval-links.js` + `src/platforms/approval-delivery.js` —
+- `src/gateway/approvals.ts` (the decision engine) +
+  `src/gateway/{approval-requests,instruction-approvals,approval-link-tokens}.js` +
+  `src/slack/approvals.js` (Slack's cards and handlers) + `src/web/approval-links.js` +
+  `src/platforms/approval-delivery.js` —
   approvals: one decision path with scopes once / thread / forever ("forever" is admin-only), the
   `permission_prompt` and `request_approval` cards, durable approvals (`background_shell`,
   `channel_instructions`) that never expire and re-post after a restart, and signed single-use
@@ -355,7 +357,11 @@ post/edit the reply in the thread (degraded to the surface's capabilities) → u
   the shared thread owner and Activity projection (`src/gateway/thread-turn-owner.ts` and
   `thread-turn-view.ts`), saved final replies (`src/gateway/turn-answer.ts`),
   the shared admission and turn lifecycle (`src/gateway/message-flow.ts`),
-  the admitted command dispatcher (`src/gateway/chat-feature.ts`), and the shared engine reply
+  the admitted command dispatcher (`src/gateway/chat-feature.ts`), the command registry
+  (`src/gateway/commands.ts`: a typed command declared once — names, parser, who may run it, the
+  intake paths that serve it, a handler that returns its answer as data each surface words;
+  today `/clear`, `/stop`, `/context`, `/status`) with the one control-command list every
+  transport's routing pattern is derived from (`command-names.ts`), and the shared engine reply
   callbacks for Slack, Teams, Google Chat and voice (`src/gateway/turn-replies.ts`).
   Fork settings and the per-child execution journal live in `src/gateway/fork-settings.ts`
   and `fork-batch.ts`; Google Chat and Teams supply native thread operations to

@@ -11,7 +11,7 @@ const { createGatewayMcpServer, ctxFromClaims, createDirectDaemonIpc } = await i
 const { registerTransport, unregisterTransport } = await import('../src/platforms/live.js');
 const { setUser, upsertChannelEntry, saveChannelMeta } = await import('../src/config/store.js');
 const { GATEWAY_TOOL_NAMES } = await import('../src/gateway/mcp-catalog.js');
-const { requestApproval, lookupApproval, handlePlatformApproval } = await import('../src/slack/approvals.js');
+const { requestApproval, lookupApproval, handlePlatformApproval } = await import('../src/gateway/approvals.ts');
 const { saveSettings } = await import('../src/config/settings.js');
 const { listPublicFileLinks } = await import('../src/gateway/public-file-links.js');
 

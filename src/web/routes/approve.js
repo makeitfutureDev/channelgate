@@ -20,7 +20,7 @@
 import { randomBytes } from "node:crypto";
 import { Router } from "express";
 
-import { applyApprovalDecision, canResolveApproval, lookupApproval } from "../../slack/approvals.js";
+import { applyApprovalDecision, canResolveApproval, lookupApproval } from "../../gateway/approvals.ts";
 import { applyBusyThreadChoice, busyThreadChoices, BUSY_THREAD_CHOICE_KIND, BUSY_THREAD_CHOICES } from "../../slack/busy-thread-choice.js";
 import { processMessageEvent } from "../../slack/message-pipeline.js";
 import { consumeApprovalLinkToken, inspectApprovalLinkToken, retireApprovalLinkTokens } from "../../gateway/approval-link-tokens.js";

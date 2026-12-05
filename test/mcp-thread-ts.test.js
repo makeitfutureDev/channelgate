@@ -16,7 +16,6 @@ import { ensureTestEnv } from "./helpers.js";
 ensureTestEnv();
 
 const { isSlackTs, slackThreadFor } = await import("../src/platforms/thread-keys.ts");
-const approvals = await import("../src/slack/approvals.js");
 
 const src = (rel) => path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "src", rel);
 
@@ -36,9 +35,12 @@ test("the resolver maps every session-key shape the gateway actually builds", ()
   assert.equal(isSlackTs("sched-9f2c1a7b-1700000000.000100"), false);
 });
 
-test("approvals re-exports the shared resolver, so both surfaces cannot drift apart", () => {
-  assert.equal(approvals.slackThreadFor, slackThreadFor);
-  assert.equal(approvals.isSlackTs, isSlackTs);
+test("the approval engine and the Slack card use the shared resolver, so both surfaces cannot drift apart", async () => {
+  for (const rel of ["gateway/approvals.ts", "slack/approvals.js"]) {
+    const code = await readFile(src(rel), "utf8");
+    assert.match(code, /from "\.\.\/platforms\/thread-keys\.ts"/, `${rel} should import the shared resolver`);
+    assert.equal(/function (?:isSlackTs|slackThreadFor)\b/.test(code), false, `${rel} must not keep its own copy`);
+  }
 });
 
 // The MCP tool servers run as separate child processes and import the resolver directly. Guard the

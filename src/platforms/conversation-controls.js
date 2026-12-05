@@ -1,15 +1,17 @@
 import { assertEngineSelectable } from "../engines/selection.js";
 import { runQueue, sessionOwnerKey } from '../gateway/thread-turn-owner.ts';
 import { clearSession, getSessionEngine } from '../gateway/sessions.js';
-import { resolveThreadEngine, getThreadEngine, getThreadModel, getThreadEffort, getThreadLicensePool, setThreadRuntimeOverrides, setThreadEffort } from '../gateway/thread-engine.js';
+import { setThreadRuntimeOverrides, setThreadEffort } from '../gateway/thread-engine.js';
 import { harnessOf, isEngineId, modelBelongsToEngine, effortBelongsToModel, effortsForModel, modelsForEngine } from '../engines/registry.js';
 import { harnessLabel, isHarnessId } from '../engines/license-state.js';
-import { getDefaultModel, getEngine, getEnginePool } from '../config/settings.js';
-import { describeLicenseSelection, describeSelectionText, harnessSelection, licensePicker, resolveLicensePick, selectableHarnesses, selectableLicenses } from '../gateway/license-pool.js';
+import { getDefaultModel, getEngine } from '../config/settings.js';
+import { describeLicenseSelection, harnessSelection, licensePicker, resolveLicensePick, selectableHarnesses, selectableLicenses } from '../gateway/license-pool.js';
 import { licenseListText, readLicenseChoice } from './license-choice.js';
 import { dispatchChatFeature } from '../gateway/chat-feature.ts';
-import { loopStopNotice } from '../gateway/loops.js';
-import { forgetSessionContext, sessionLoopRows, stopSessionLoops } from './session-controls.ts';
+import { COMMANDS } from '../gateway/commands.ts';
+import { sessionSelection } from '../gateway/session-selection.ts';
+import { sessionCommandReplyText } from './command-replies.ts';
+import { stopSessionLoops } from './session-controls.ts';
 import { harnessSwitchChoices } from './harness-switch-choice.ts';
 import { cancelPendingQuestions } from '../gateway/questions.js';
 
@@ -32,6 +34,42 @@ export function createConversationControls() {
     const handles = runQueue.handles(key);
     if (!handles.length) return 'idle';
     return handles.every(handle => handle.authorId === authorId) ? 'own' : 'other-author';
+  };
+  // One session's work as the registry's commands (gateway/commands.ts) reach it. Slack's rule
+  // (stopRunsInChannel): any participant the conversation admits — the `isAuthorized()` gate
+  // ingest ran before any command — may stop or clear the session's running and queued work.
+  const sessionLane = ({ message, sessionKey, slug, pendingForSession, cancelPendingForSession, settleQuestions }) => {
+    const key = keyFor(message, sessionKey);
+    const scope = { conversationId: message.conversationId, sessionKey };
+    return {
+      async workCount() { return runQueue.count(key) + ((await pendingForSession?.(scope))?.count || 0); },
+      isClearing: () => runQueue.isClearing(key),
+      beginClear: () => runQueue.beginClear(key),
+      endClear: () => runQueue.endClear(key),
+      async cancelWaiting() {
+        const cancelled = await cancelPendingForSession?.(scope);
+        // A message waiting on its harness-switch card is this session's work too: its card
+        // answers "already used, stopped, or expired" from here on.
+        // So is an unanswered question form: its card answers "already submitted or cancelled".
+        // The cancel is durable first; replacing each card with "Questions cancelled" is best effort.
+        const questions = cancelPendingQuestions({ channelId: message.conversationId, threadKey: sessionKey });
+        if (questions.length) void Promise.resolve().then(() => settleQuestions?.(questions)).catch(() => {});
+        const waiting = harnessSwitchChoices.discardSession(message.conversationId, sessionKey) + questions.length;
+        return Boolean(cancelled?.cancelled || waiting);
+      },
+      stopLoops: () => stopSessionLoops(message.conversationId, sessionKey),
+      abort() {
+        const stopped = runQueue.abort(key);
+        stopped?.active.controller?.abort();
+        return { work: Boolean(stopped), questions: false };
+      },
+      async reset() {
+        // Bump before waiting as well as after: a late engine result must not resurrect it.
+        await clearSession(slug, sessionKey);
+        await runQueue.waitForIdle(key);
+        await clearSession(slug, sessionKey);
+      },
+    };
   };
   const controls = {
     // Synchronous on purpose: a caller checks, reorders its durable queue and steers with no await
@@ -67,7 +105,16 @@ export function createConversationControls() {
       // Reaction target text is content, never a second user's administrative command.
       const reactionStop = message.trigger === 'reaction' && message.reactionAction === 'stop';
       if (message.trigger === 'reaction' && !reactionStop) return false;
-      const match = reactionStop ? ['', 'stop', ''] : /^\/(help|status|clear|stop|cancel|model|license|effort|harnesses)(?:\s+(.*))?$/is.exec(message.text.trim());
+      // The commands declared once in the registry (gateway/commands.ts): /stop, /cancel, /clear,
+      // /status and /context. This path hands over the session's lane and words the answers.
+      const invocation = reactionStop ? { name: 'stop', arg: '' } : COMMANDS.parse(message.text, 'platform-ingest');
+      if (invocation) {
+        return COMMANDS.dispatch(invocation, { intake: 'platform-ingest', channelId: message.conversationId, slug, sessionKey,
+          actor: message.userId, isAdmin: Boolean(authorIsAdmin), meta,
+          lane: sessionLane({ message, sessionKey, slug, pendingForSession, cancelPendingForSession, settleQuestions }) },
+        async (described) => { const text = sessionCommandReplyText(described); if (text) await reply(text); });
+      }
+      const match = /^\/(help|model|license|effort|harnesses)(?:\s+(.*))?$/is.exec(message.text.trim());
       if (!match) return false;
       const [, name, raw = ''] = match;
       const command = name.toLowerCase();
@@ -81,58 +128,12 @@ export function createConversationControls() {
       const respond = async (text) => { await reply(text); return true; };
       {
         if (command === 'help') return await respond('Commands: /help, /home, /pending, /status, /tasks, /context, /compact, /loop [stop], /stop (or /cancel), /clear, /model [harness] [model|default], /license [any|name[, name…]|default], /effort [level|default], /harnesses [all|entry[, entry…]] (what this conversation may run on; admins change it). In a group chat, quote the message or bot reply to control its session and include the bot mention. A new unquoted group message starts a new session.');
-        if (['stop', 'cancel', 'clear'].includes(command)) {
-          // Slack's rule (stopRunsInChannel): any participant the conversation admits — the
-          // `isAuthorized()` gate ingest ran before this command — may stop or clear the session's
-          // running and queued work, whoever asked for it, and its loop with it. Admission is the
-          // whole check; an unapproved person or a guest without a grant never reaches here.
-          const loops = sessionLoopRows(message.conversationId, sessionKey);
-          if (runQueue.isClearing(key)) return await respond('This session is already being cleared.');
-          const cancelled = await cancelPendingForSession?.({ conversationId: message.conversationId, sessionKey });
-          // A message waiting on its harness-switch card is this session's work too: its card
-          // answers "already used, stopped, or expired" from here on.
-          // So is an unanswered question form: its card answers "already submitted or cancelled".
-          // The cancel is durable first; replacing each card with "Questions cancelled" is best effort.
-          const questions = cancelPendingQuestions({ channelId: message.conversationId, threadKey: sessionKey });
-          if (questions.length) void Promise.resolve().then(() => settleQuestions?.(questions)).catch(() => {});
-          const waiting = harnessSwitchChoices.discardSession(message.conversationId, sessionKey) + questions.length;
-          if (command === 'clear' && !runQueue.beginClear(key)) return await respond('This session is already being cleared.');
-          // Durable first (as Slack's stop does): a tick waiting for the session finds its row gone.
-          const droppedLoops = loops.length ? stopSessionLoops(message.conversationId, sessionKey) : 0;
-          const loopNote = droppedLoops ? ` ${loopStopNotice(droppedLoops)}` : '';
-          const stopped = runQueue.abort(key);
-          stopped?.active.controller?.abort();
-          if (command !== 'clear') return await respond(stopped || cancelled?.cancelled || waiting ? `Stop requested for this session’s active and queued work.${loopNote}` : droppedLoops ? loopStopNotice(droppedLoops) : 'No active work in this session.');
-          try {
-            await reply('Clearing this session; waiting for its active work to stop…');
-            // Bump before waiting as well as after: a late engine result must not resurrect it.
-            await clearSession(slug, sessionKey);
-            await runQueue.waitForIdle(key);
-            await clearSession(slug, sessionKey);
-            forgetSessionContext(message.conversationId, sessionKey);
-            // A loop resumes this session on every tick; clearing the session ends it (as on Slack).
-            return await respond(`Session cleared. Your next message in this session starts fresh.${droppedLoops ? ' Its loop was stopped too.' : ''}`);
-          } finally { runQueue.endClear(key); }
-        }
-        const [rawEngine, rawModel, rawEffort, rawPool] = await Promise.all([
-          getThreadEngine(slug, sessionKey), getThreadModel(slug, sessionKey), getThreadEffort(slug, sessionKey), getThreadLicensePool(slug, sessionKey),
-        ]);
+        const { rawEngine, rawModel, rawEffort, rawPool, engine, inheritedPool, pool, model, effort, compatibleModel, described } = await sessionSelection(slug, sessionKey, meta);
         const expected = { engine: rawEngine, model: rawModel, effort: rawEffort };
-        const engine = await resolveThreadEngine(slug, sessionKey, meta);
-        // A selection is a license plus the licenses to move to when it fails, read from the level
-        // that named it — the session's pin, else the conversation, else the gateway — in the
-        // order a turn reads them (src/gateway/run.js).
-        const inheritedPool = isEngineId(meta.engine) ? meta.licensePool : getEnginePool();
-        const pool = rawEngine ? rawPool : inheritedPool;
         const harness = harnessOf(engine);
-        const described = (selectedEngine = engine, selectedPool = pool) => describeSelectionText({ engine: selectedEngine, pool: selectedPool, meta }) || selectedEngine;
         const admit = async (selectedEngine) => assertEngineSelectable(selectedEngine, { channelId: meta.channelId || message.conversationId, meta });
         const busy = 'Wait for this session’s work to finish, or stop it, before changing its runtime.';
-        const compatibleModel = (candidates, selectedEngine) => candidates.find(value => value && modelBelongsToEngine(value, selectedEngine)) || '';
-        const model = compatibleModel([rawModel, meta.model, getDefaultModel(engine)], engine);
-        const effort = [rawEffort, meta.effort].find(value => value && effortBelongsToModel(value, engine, model)) || '';
         const jobCount = runQueue.count(key) + pending.count;
-        if (command === 'status') return await respond(`Harness: ${described()}; model: ${model || 'engine default'}; effort: ${effort || 'engine default'}. ${jobCount ? `${jobCount} active/queued request(s).` : 'Idle.'}`);
         // The license step exists only when this harness has several licenses usable here.
         const picker = licensePicker({ harness, meta, engine, pool });
         const nothingToChoose = `${harnessLabel(harness)} has a single license here, so there is nothing to choose.`;

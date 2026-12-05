@@ -12,6 +12,13 @@
   asking in plain text), an admin cannot answer for someone else there, and scheduled tasks ask
   with a form only on Slack. Slack's cards and forms are unchanged.
 
+- Self-diagnosis: with a diagnosis channel set in Settings, a failed request on Microsoft Teams
+  or Google Chat now opens the same 🩺 root-cause thread there as a failed Slack request does,
+  under the same rules (one per half hour, never for a usage limit, a sign-in problem, an outage
+  or a request you stopped, and it proposes a fix without applying one). The card names the chat
+  system and the conversation; for now it links the failed thread on Slack only. The diagnosis
+  channel may be on any connected chat system. Slack is unchanged.
+
 - Restarts: a request that was being worked on when the gateway restarted is now picked up again
   on Microsoft Teams and Google Chat, as it already was on Slack. The thread says "I was
   interrupted by a gateway restart… picking it back up now" and the answer follows in the same
@@ -73,6 +80,13 @@
   tool names and section model are `src/platforms/reply-blocks.ts` (the Block Kit renderer stays
   in `src/slack/reply-blocks.js`). The recorded imports of a chat system from outside it drop
   from 103 to 83.
+- Internal (a move, no behavior change): the approval decision engine left the Slack folder for
+  `src/gateway/approvals.ts` (`requestApproval`, `applyApprovalDecision`, `canResolveApproval`,
+  `lookupApproval`, `listPendingApprovals`, `handlePlatformApproval`, the durable executor).
+  `src/slack/approvals.js` keeps the Block Kit cards, the Slack API calls and the Bolt handlers,
+  and registers as the engine's card renderer; Teams, Google Chat, the admin API and the
+  approval links import the engine. The shim `src/slack/thread-keys.js` is gone. The recorded
+  imports of a chat system from outside it drop from 83 to 79.
 - Internal (types and derivation only, no behavior change): every fact the gateway decides from
   a run's origin is declared in one typed table, `src/gateway/origins.ts`, and the run origins,
   principal kinds and the interactive, escalatable, automated and delegated lists are views of
@@ -87,6 +101,17 @@
   Both outputs are unchanged for stored configuration. One correction for direct callers: a custom
   MCP record that fails the store's validation is no longer named in Codex's arguments (the daemon
   had never registered it, so it could only fail to start).
+- Internal (no behavior change): the first typed commands are declared once in a command
+  registry, `src/gateway/commands.ts` — names and aliases, a pure parser, who may run the command,
+  which intake paths serve it, whether it is a control, and a handler that returns its answer as
+  data. `/clear`, `/stop` (and `/cancel`), `/context` and `/status` moved there; Slack's message
+  pipeline and the ingest Microsoft Teams and Google Chat share both call it and only word the
+  answer, so every reply reads as before and no command became available anywhere new. The
+  control commands a transport routes past a busy queue are one list,
+  `src/gateway/command-names.ts`, and the routing patterns of both transports, the quoted-control
+  lookup and the personal commands are derived from it instead of typed out by hand. The context
+  figure `/context` reports is kept in one store for every chat system
+  (`src/gateway/session-context.ts`, the 2,000 most recent sessions).
 - Microsoft Teams and Google Chat: answers there are now followed by the same background memory
   review Slack has. After a delivered answer the reviewer may save what the conversation taught
   and posts "🧠 Memory updated — …" in the thread the answer landed in (Settings → memory review

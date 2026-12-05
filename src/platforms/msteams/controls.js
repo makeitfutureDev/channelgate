@@ -19,7 +19,7 @@ import { docxText, DOCX_MAX_FILE_BYTES } from '../../util/docx-text.js';
 import { createFileUploadGrantUrl } from '../../web/file-upload.js';
 import { createTeamsFileConsent } from './file-consent.js';
 import { createTeamsInteractionHandler, teamsCardErrorResponse, normalizeTeamsInteraction } from './interactions.js';
-import { handlePlatformApproval } from '../../slack/approvals.js';
+import { handlePlatformApproval } from '../../gateway/approvals.ts';
 import { acquireKeyedLock } from '../../util/keyed-lock.js';
 import { buildTeamsSettings, createTeamsSettingsContext, handleTeamsSettings, teamsSettingsUi } from './settings.js';
 import { generalRuntimeScopes, hasLicenseStep, licenseStepRows, loadLabel, staleLicenseStep } from './settings-general.js';

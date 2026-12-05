@@ -426,7 +426,7 @@ export async function runSchedule(sched, { runner: runMessage = defaultRunMessag
     // The session key is deliberately synthetic and per-FIRE (scheduleSessionKey) — it is NOT a
     // Slack thread_ts, and it is NOT derived from the delivery thread. Anything that needs to POST
     // into the run's thread (approval cards) takes the announcement's real ts from
-    // slack/approvals.js instead.
+    // gateway/approvals.ts instead.
     // The ONE exception is a loop tick, which is defined by continuing a human thread: it uses that
     // thread's real key on purpose, and therefore has to take the per-thread queue below.
     const bankUsage = createUsageBank();

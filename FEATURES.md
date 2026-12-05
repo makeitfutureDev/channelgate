@@ -8535,7 +8535,26 @@ A categorized catalog of what's shipped. Cross-linked to `TEST-PLAN.md` checks.
   source defect — usage/spend limit, expired or missing sign-in, billing, a rejected model, a
   provider outage, a dropped connection, plus a user's own stop/abort — are skipped entirely, so a
   hit quota neither notifies the dev channel nor spends the cooldown a real crash may need.
-  → TEST-PLAN: Engines.
+  It works the same on Slack, Microsoft Teams and Google Chat: `src/gateway/diagnosis.js` knows no
+  chat system and is started by the shared run-error hook (`diagnoseTurnRunError` in
+  `src/gateway/turn-hooks.ts`) from Slack's pipeline and from the Teams and Google Chat turn, for
+  a failure the person was shown — never a stopped or steered turn, a turn the daemon's exit
+  ended, a turn that ended on the "ask before switching harness" card, or a turn the daemon
+  started for someone (a Teams meeting transcript). The destination stays the one admin setting:
+  the 🩺 card and the findings are posted in that channel through ITS chat system (the failed
+  turn's connection when both are on the same one, otherwise that system's live connection; when
+  it is not connected nothing is posted and the cooldown is not spent), and the run is authored
+  by the failing turn's author there, as before. The card names the failed conversation — a
+  Slack channel reference on Slack, otherwise the chat system and the conversation's name
+  (people choose that name, so it is cut to 80 characters and reduced to plain words: no Slack
+  control sequence, link, mention or emphasis survives, and the prompt calls it untrusted) — and
+  links the failed thread only where the chat system has permanent thread links (a connector's
+  optional `threadLink()`, today Slack's); Teams and Google Chat cards carry no link. The prompt
+  names the conversation's chat system. Replies in the diagnosis thread continue its session, on
+  Teams and Google Chat without a mention (the card is one of the bot's own posts). In a
+  conversation without real threads a reply that quotes the card continues the session only for
+  the person the diagnosis ran as; anyone else's starts a fresh one.
+  → TEST-PLAN: Engines; Self-diagnosis on every chat system.
 
 ## Environment secrets: three scopes
 - **Organization, person, channel.** The same write-only secret store answers three questions, and
@@ -8880,8 +8899,8 @@ A categorized catalog of what's shipped. Cross-linked to `TEST-PLAN.md` checks.
   in the Audit feed. On Teams and Google Chat the reviewer reads the thread's earlier messages
   where the connector can (the same bounded excerpt a fresh session gets) plus the exchange just
   delivered, and its notice is posted through the connector into the thread the answer landed in.
-  Not yet shared: the self-diagnosis thread a failed live run opens is still Slack-only
-  (`src/gateway/diagnosis.js` posts and links through Slack's client). Memory saves never
+  The self-diagnosis thread a failed live run opens goes through the same module (see
+  Self-diagnosis on run errors). Memory saves never
   require an approval card, including when the channel uses a custom project working folder; signed
   capability/trusted-principal, allowed-root, action/path, and enablement checks still apply.
   The daemon injects its resolved filesystem + workspace roots into both Claude and Codex gateway

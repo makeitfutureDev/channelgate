@@ -1,0 +1,796 @@
+// The approval DECISION engine for every chat system (moved out of src/slack/approvals.js without
+// a logic change). A non-admin run can hit a tool that needs permission. Claude's
+// --permission-prompt-tool then calls our MCP `permission_prompt` tool, which POSTs to
+// /internal/approval → requestApproval() here: we post Approve/Deny buttons in the thread and
+// resolve the awaiting MCP call (→ Claude) when an authorized person clicks. "Approve for this
+// thread" remembers the tool so a multi-step task isn't re-prompted for the same kind of action.
+//
+// What lives here is platform-neutral: the pending state, the decision with its scopes (once /
+// thread / forever), who may decide, the durable kinds and their executor, the expiry and the
+// re-post after a restart. A chat system is reached only through its approval delivery
+// (src/platforms/approval-delivery.js) or, for the Block Kit surface, through the card renderer
+// that surface registers below (src/slack/approvals.js: the card wording, the Slack API calls and
+// the Bolt handlers stay there).
+import { randomUUID } from "node:crypto";
+
+import { getChannelMeta, patchChannelMeta, isAdmin, isApproved } from "../config/store.js";
+import { isAdminAuthorNow } from "./principal.ts";
+import { effectiveMeta } from "./run.js";
+import { postureAutoApproves, postureAllowsRememberedApproval } from "./approval-posture.ts";
+import { canManage, isApiPrincipal, isAgentPrincipal, isAuthorized, isIndividuallyAuthorized } from "./modes.js";
+import { CONTROL_PLANE_ACTION, splitControlPlaneSecrets, stashControlPlaneSecrets } from "./control-plane-approvals.js";
+import { toolTarget } from "../engines/stream.js";
+import {
+  approvalActionKey,
+  createApprovalRequest,
+  deleteApprovalRequest,
+  findPendingApproval,
+  getApprovalRequest,
+  listPendingApprovalRequests,
+  patchPendingApproval,
+  transitionApprovalRequest,
+} from "./approval-requests.js";
+import { retireApprovalLinkTokens } from "./approval-link-tokens.js";
+import { approvalLinkBase, approvalLinksMessage, buildApprovalLinks } from "../web/approval-links.js";
+import { slackAdapter } from "../platforms/slack.js";
+import { approvalDeliveryFor } from "../platforms/approval-delivery.js";
+import { platformOfConversation } from "../platforms/ids.js";
+import { platformOr } from "../platforms/registry.js";
+import { postPrivately } from "../platforms/notify.js";
+import { slackThreadFor } from "../platforms/thread-keys.ts";
+import { INSTRUCTION_ACTION } from "./instruction-approvals.js";
+import { CHANNEL_ACCESS_ACTION } from "./channel-access-approvals.js";
+import { isChannelWorker } from "./egress-hosts.js";
+import { SECRET_HOST_ACTION } from "./secret-host-approvals.js";
+
+// What the daemon's `approval` handler answers the waiting tool call with.
+export interface ApprovalAnswer {
+  allow: boolean;
+  reason: string;
+  pending?: boolean;
+  approvalId?: string;
+  decidedBy?: string;
+  comment?: string;
+}
+
+// The exact narrow action a durable approval row carries; each kind's own module owns its fields.
+export interface DurableApprovalAction {
+  kind?: string;
+  threadKey?: string;
+  label?: string;
+  [field: string]: unknown;
+}
+
+// One request awaiting a decision: an in-memory long-poll entry (`finish` set) or a durable
+// `approval_requests` row (`status`, `action` set).
+export interface ApprovalEntry {
+  channelId?: string;
+  slug?: string;
+  authorId?: string;
+  toolName?: string;
+  approvalType?: string;
+  requiredTier?: string;
+  msgTs?: string | null;
+  runKey?: string;
+  threadKey?: string;
+  target?: string;
+  createdAt?: number;
+  expiresAt?: number | null;
+  finish?: (decision: ApprovalAnswer) => void;
+  deciding?: boolean;
+  id?: string;
+  status?: string;
+  action?: DurableApprovalAction;
+  approveText?: string;
+  denyText?: string;
+}
+
+export interface ApprovalRequestInput {
+  channelId?: string;
+  slug?: string;
+  authorId?: string;
+  threadKey?: string;
+  toolName?: string;
+  toolInput?: Record<string, unknown> | null;
+  approvalType?: string;
+  approveText?: string;
+  denyText?: string;
+  requiredTier?: string;
+  durableAction?: DurableApprovalAction | null;
+  runPosture?: unknown;
+}
+
+export interface ApprovalDecisionInput {
+  id?: string;
+  entry?: ApprovalEntry | null;
+  durable?: boolean;
+  decision?: string;
+  scope?: string;
+  actorId?: string;
+  actorLabel?: string;
+  comment?: string;
+  client?: unknown;
+  messageTs?: string;
+}
+
+export interface ApprovalDecisionResult {
+  ok: boolean;
+  code?: number;
+  error?: string;
+  decision?: string;
+  scope?: string;
+  outcome?: string;
+  started?: boolean;
+  jobId?: string;
+  jobLabel?: string;
+}
+
+// What a decided card says, as facts; the Block Kit surface turns them into its own blocks.
+export type ApprovalCardOutcome =
+  | { kind: "comment"; toolName?: string; who: string; comment: string }
+  | { kind: "denied"; toolName?: string; reason: string }
+  | { kind: "consumed"; toolName?: string; who: string; reason: string; completed?: unknown; message?: string; label?: string; jobId?: string }
+  | { kind: "failed"; toolName?: string; who: string; error?: unknown }
+  | { kind: "resolved"; toolName?: string; reason: string; approve: boolean; scope: string };
+
+export interface ApprovalCardOptions {
+  approvalType?: string;
+  approveText?: string;
+  denyText?: string;
+  durable?: boolean;
+  requiredTier?: string;
+}
+
+// The Block Kit surface's half of a card: its own client, its blocks and its API calls. Registered
+// by src/slack/approvals.js when that module loads; the engine never imports a chat system.
+export interface ApprovalCardRenderer {
+  client(): unknown;
+  requestBlocks(id: string, toolName: string | undefined, target: string | undefined, authorId: string | undefined, options?: ApprovalCardOptions): unknown[];
+  post(client: unknown, card: { channelId?: string; threadTs: string | null | undefined; text: string; blocks: unknown; context?: Record<string, unknown> }): Promise<string>;
+  expire(client: unknown, card: { channelId?: string; msgTs: string | null; toolName?: string; minutes: number }): Promise<unknown>;
+  decisionBlocks(outcome: ApprovalCardOutcome): unknown[];
+  // The update in flight, or null when this client cannot edit a message.
+  update(client: unknown, card: { channelId?: string; cardTs: string; text: string; blocks: unknown }): Promise<unknown> | null;
+}
+
+let cardRenderer: ApprovalCardRenderer | null = null;
+export function setApprovalCardRenderer(renderer: ApprovalCardRenderer | null) {
+  cardRenderer = renderer || null;
+}
+function nativeRenderer(): ApprovalCardRenderer {
+  if (!cardRenderer) throw new Error("no approval card renderer is registered for this chat system");
+  return cardRenderer;
+}
+// Built for every request as before the move, whichever surface then shows the card.
+const requestBlocks = (id: string, toolName: string | undefined, target: string | undefined, authorId: string | undefined, options?: ApprovalCardOptions) =>
+  cardRenderer ? cardRenderer.requestBlocks(id, toolName, target, authorId, options) : undefined;
+const decisionBlocks = (outcome: ApprovalCardOutcome) => (cardRenderer ? cardRenderer.decisionBlocks(outcome) : undefined);
+
+// The stored channel facts a permission prompt reads.
+interface ApprovalChannelMeta {
+  autoMode?: boolean;
+  adminMode?: boolean;
+  approvedTools?: unknown[];
+}
+
+// One decision a link may carry, and the minted link for it.
+interface ApprovalLinkChoice {
+  action: string;
+  scope: string;
+  label: string;
+}
+interface ApprovalLink extends ApprovalLinkChoice {
+  url: string;
+  expiresAt: number;
+}
+// These JavaScript helpers take untyped option objects (their `= []` defaults infer as empty
+// lists); the shapes the engine hands them are named here.
+const buildLinks = buildApprovalLinks as unknown as (options: { baseUrl: string; id?: string; kind: string; requester: string; choices: ApprovalLinkChoice[] }) => ApprovalLink[];
+const linksMessage = approvalLinksMessage as unknown as (options: { toolName: string; links: ApprovalLink[]; expiresAt: number }) => string;
+const privately = postPrivately as unknown as (target: unknown, message: { conversationId?: string; threadKey: string; userId?: string; text: string }) => Promise<unknown>;
+
+type ApprovalDelivery = NonNullable<ReturnType<typeof approvalDeliveryFor>>;
+// What a card is posted with: another surface's approval delivery, or the Block Kit surface's own
+// client (opaque here; only its renderer uses it).
+type CardClient = { approvalDelivery?: ApprovalDelivery };
+
+// Registered by server.js after BackgroundJobs is constructed. Durable approval rows contain
+// only the exact narrow action; the executor re-validates live channel mode/identity before spawn.
+type DurableApprovalExecutor = (record: any) => any;
+let durableApprovalExecutor: DurableApprovalExecutor | null = null;
+export function setDurableApprovalExecutor(executor: DurableApprovalExecutor | null) {
+  durableApprovalExecutor = typeof executor === "function" ? executor : null;
+}
+
+// ── Permission approvals (interactive buttons) ──────────────────────────────────
+// A non-admin run can hit a tool that needs permission. Claude's --permission-prompt-tool then
+// calls our MCP `permission_prompt` tool, which POSTs to /internal/approval → requestApproval()
+// here: we post Approve/Deny buttons in the thread and resolve the awaiting MCP call (→ Claude)
+// when an authorized person clicks. "Approve for this thread" remembers the tool so a multi-step
+// task isn't re-prompted for the same kind of action.
+const pendingApprovals = new Map<string, ApprovalEntry>(); // id -> { finish, channelId, msgTs, runKey, toolName, authorId, approvalType }
+const threadAllow = new Map<string, Set<string | undefined>>(); // runKey -> Set(toolName) pre-approved for the rest of the thread
+const APPROVAL_TIMEOUT_MS = 4 * 60 * 1000;
+
+// How far an "approve" reaches. A Slack button carries it in its action_id; the admin HTTP API
+// carries it in the request body. Both hand the same value to applyApprovalDecision().
+export const APPROVAL_SCOPES = ["once", "thread", "forever"];
+// Remembered grants apply only to native tool permissions. Plans and durable actions
+// require a decision about this exact request, even when their titles match an earlier one.
+export function approvalScopesFor({ approvalType, durable = false }: { approvalType?: string; durable?: boolean } = {}) {
+  return approvalType === "permission" && !durable ? [...APPROVAL_SCOPES] : ["once"];
+}
+
+// A bounded memory of the approvals this process has already decided. The volatile map deletes an
+// entry the moment it resolves, so without this an id that was just approved is indistinguishable
+// from one that never existed — and the HTTP API has to answer 409 (already resolved) rather than
+// 404 (unknown). Never consulted for authorization; it holds no request detail.
+const RESOLVED_MEMORY = 500;
+const resolvedApprovals = new Map<string, { at: number; decision?: string; scope?: string }>(); // id -> { at, decision, scope }
+function rememberResolved(id: string | undefined, info: { decision?: string; scope?: string } = {}) {
+  if (!id) return;
+  const key = String(id);
+  resolvedApprovals.delete(key);
+  resolvedApprovals.set(key, { at: Date.now(), ...info });
+  while (resolvedApprovals.size > RESOLVED_MEMORY) resolvedApprovals.delete(resolvedApprovals.keys().next().value!);
+  // The card is answered, so every UNUSED approval link for it dies with it — whichever surface
+  // answered it. A live "Deny" URL sitting in someone's ephemeral after the request was approved
+  // is the link equivalent of a dead button that still fires.
+  try {
+    retireApprovalLinkTokens(key);
+  } catch {
+    /* best-effort: a decision must never fail because the link ledger is unavailable */
+  }
+}
+
+// Post one approval card and return the message ts the decision is anchored to. `threadTs` null
+// posts TOP-LEVEL, which is what turns a synthetic session key into a real, replyable thread.
+// Fails loudly when Slack answers without a usable ts: an un-updatable card is a request nobody
+// can ever resolve or expire, and swallowing that is how scheduled approvals went missing.
+// Not an async function itself: each branch is one, so the card's entry is registered as soon
+// after the post as it was before the move (a click can follow the card at once).
+function postApprovalCard(
+  client: CardClient,
+  { channelId, threadTs, text, blocks, approval, context = {} }: { channelId?: string; threadTs: string | null | undefined; text: string; blocks: unknown; approval: Record<string, unknown>; context?: Record<string, unknown> },
+): Promise<string> {
+  if (client?.approvalDelivery) return postThroughDelivery(client.approvalDelivery, { threadKey: threadTs, ...approval });
+  if (!cardRenderer) return Promise.reject(new Error("no approval card renderer is registered for this chat system"));
+  return cardRenderer.post(client, { channelId, threadTs, text, blocks, context });
+}
+async function postThroughDelivery(delivery: ApprovalDelivery, approval: Record<string, unknown>): Promise<string> {
+  const posted = await delivery.post(approval as Parameters<ApprovalDelivery["post"]>[0]);
+  if (!posted?.messageId) throw new Error("Approval delivery returned no message identity");
+  return posted.messageId;
+}
+
+// ── The same card, as links ─────────────────────────────────────────────────────
+// Signed, single-use URLs are the platform-neutral form of this card: they work on a surface whose
+// buttons the gateway does not drive (Teams, Google Chat), and they let automation and QA get past
+// a permission prompt that otherwise needs a human in a Slack client. On Slack they are strictly
+// ADDITIONAL — the Block Kit buttons are unchanged and remain the primary control.
+//
+// A link is a bearer credential, so the set of links is exactly the set of decisions the RECIPIENT
+// could make by clicking: `canResolveApproval` is the same authority function the button handler
+// runs, and it is run again on every POST. Nothing is minted that the requester could not click,
+// which is why an admin-tier control-plane sign-off gets a Deny link and no Approve link at all.
+// "Comment" has no link: it needs free text, and a one-button confirmation page cannot carry it.
+async function approvalLinkChoices(entry: ApprovalEntry, { durable = false, approveText = "Approve", denyText = "Deny" }: { durable?: boolean; approveText?: string; denyText?: string } = {}) {
+  const requester = entry.authorId || "";
+  if (!requester) return [];
+  let authority;
+  try {
+    authority = await canResolveApproval(entry, requester);
+  } catch {
+    return [];
+  }
+  if (!authority.allowed) return [];
+  const choices: ApprovalLinkChoice[] = [];
+  if (authority.meetsTier) {
+    if (entry.approvalType === "permission" && !durable) {
+      choices.push({ action: "approve", scope: "once", label: "Approve once" });
+      choices.push({ action: "approve", scope: "thread", label: "Approve for this thread" });
+      // Persisting a forever-approval changes the channel's security posture — admins only, on a
+      // link exactly as on the button.
+      if (authority.canApproveForever) choices.push({ action: "approve", scope: "forever", label: "Approve forever (this channel)" });
+    } else {
+      choices.push({ action: "approve", scope: "once", label: approveText || "Approve" });
+    }
+  }
+  choices.push({ action: "deny", scope: "", label: denyText || "Deny" });
+  return choices;
+}
+
+// Mint the links for one card and hand them to the requester privately (Slack ephemeral in the
+// same thread; a DM on a surface with no ephemeral). Best-effort by design: a card that posted is
+// answerable by its buttons, so a failure here must never fail the approval.
+async function deliverApprovalLinks(
+  client: CardClient,
+  entry: ApprovalEntry,
+  { id, threadKey, durable = false, approveText, denyText }: { id?: string; threadKey?: string; durable?: boolean; approveText?: string; denyText?: string } = {},
+) {
+  // Teams cards are resolved by verified in-thread invokes. Supplemental bearer links must not
+  // move that interaction into a personal chat, even when approval links are enabled globally.
+  if (client?.approvalDelivery?.supportsPrivateLinks === false) return [];
+  // A link is minted FOR a person and decides as them; the HTTP run API principal is no person to
+  // deliver one to (and could never pass canResolveApproval as a requester). Its card's buttons stay.
+  if (isApiPrincipal(entry.authorId) || isAgentPrincipal(entry.authorId)) return [];
+  try {
+    const baseUrl = approvalLinkBase({ capabilities: client?.approvalDelivery?.capabilities || slackAdapter.capabilities, requester: entry.authorId });
+    if (!baseUrl || !client) return [];
+    const choices = await approvalLinkChoices(entry, { durable, approveText, denyText });
+    if (!choices.length) return [];
+    const links = buildLinks({ baseUrl, id, kind: "approval", requester: entry.authorId || "", choices });
+    if (!links.length) return [];
+    const text = linksMessage({ toolName: entry.toolName || "", links, expiresAt: links[0].expiresAt });
+    const sent = client?.approvalDelivery
+      ? await client.approvalDelivery.privately({ threadKey, userId: entry.authorId, text })
+      : await privately(client, {
+      conversationId: entry.channelId,
+      threadKey: slackThreadFor(threadKey) || "",
+      userId: entry.authorId,
+      text,
+    });
+    if (!sent) return [];
+    return links;
+  } catch {
+    return []; // the buttons still work; a link is an addition, never a precondition
+  }
+}
+
+// Called by the daemon's /internal/approval route. Posts buttons, returns { allow, reason } once
+// resolved (click or timeout). Pre-approves via the per-thread cache without re-asking.
+// `slack` is the Block Kit surface's connection manager (its live client), as before the move.
+export async function requestApproval(
+  slack: { getClient?: () => unknown } | null | undefined,
+  { channelId, slug, authorId, threadKey, toolName, toolInput, approvalType = "permission", approveText = "Approve", denyText = "Deny", requiredTier = "", durableAction = null, runPosture = undefined }: ApprovalRequestInput = {},
+): Promise<ApprovalAnswer> {
+  const adapter = platformOr(platformOfConversation(channelId));
+  const delivery = approvalDeliveryFor(channelId);
+  const client: CardClient | null = delivery ? { approvalDelivery: delivery } : adapter.capabilities.richCards === "block-kit" ? ((slack?.getClient?.() || cardRenderer?.client()) as CardClient | null) : null;
+  const cardThread = (key: string | undefined) => delivery ? key : slackThreadFor(key);
+  const durable = (["background_shell", INSTRUCTION_ACTION, SECRET_HOST_ACTION, CONTROL_PLANE_ACTION, "thread_forks", CHANNEL_ACCESS_ACTION] as unknown[]).includes(durableAction?.kind);
+  if (durableAction && !durable) return { allow: false, reason: "unsupported durable approval action" };
+  // A saved control-plane call never persists an argument that is a secret (a peer gateway's
+  // token): it is held in daemon memory under the approval id until the click.
+  let heldSecrets = null;
+  if (durableAction?.kind === CONTROL_PLANE_ACTION) {
+    const split = splitControlPlaneSecrets(durableAction);
+    durableAction = split.action;
+    heldSecrets = split.secrets;
+  }
+  if (!channelId || !threadKey) return { allow: false, reason: `gateway can't reach ${adapter.label} to ask for approval` };
+  const runKey = `${slug}::${threadKey}`;
+  // Auto mode → approve without asking; tools "approved forever" here → likewise. Still sandboxed.
+  if (approvalType === "permission") {
+    let reuseRemembered = runPosture === undefined || runPosture === null;
+    try {
+      const meta: ApprovalChannelMeta = effectiveMeta((await getChannelMeta(slug)) || {});
+      const adminAuthor = async () => Boolean(authorId) && (await isAdminAuthorNow(authorId));
+      // Admin outranks auto (run.js adminUnattendedTier): the admin's own runs in an adminMode
+      // channel behave at least like auto mode, so their unattended turns don't stall on a click
+      // nobody sees. Non-admin authors in the same channel still get buttons.
+      // The AUTHOR's rank: the HTTP run API principal is an admin key (config/api-principal.js).
+      const channelReason = meta.autoMode ? "auto mode (auto-approved)"
+        : meta.adminMode && (await adminAuthor()) ? "admin mode (auto-approved for the admin author)" : "";
+      // `runPosture` is the run's own Auto/Admin posture from its daemon-signed capability (the
+      // gateway MCP server sets it from the verified claim; a tool argument cannot). A run narrowed
+      // below the channel — the run API's `mode: "read"` on an Auto channel — must not have its
+      // prompts answered by the stored channel's Auto or Admin mode. Both halves must agree, so the
+      // run's posture only ever narrows (src/gateway/approval-posture.ts).
+      if (channelReason && (await postureAutoApproves(runPosture, adminAuthor))) return { allow: true, reason: channelReason };
+      // Forever and thread grants cannot restore capabilities this run removed either.
+      reuseRemembered = await postureAllowsRememberedApproval(runPosture, meta, adminAuthor);
+      if (reuseRemembered && (meta.approvedTools || []).includes(toolName)) return { allow: true, reason: "approved forever for this channel" };
+    } catch {
+      /* fall through to buttons */
+    }
+    if (reuseRemembered && threadAllow.get(runKey)?.has(toolName)) return { allow: true, reason: "pre-approved for this thread" };
+  }
+
+  let target = "";
+  try {
+    // Agent approvals carry the full plan/action text in `details` — show it (the card slices to
+    // 2800). toolTarget()'s 60-char preview is for short tool-call previews, not sign-off context.
+    target = approvalType === "agent" ? String(toolInput?.details || "") : toolTarget(toolName, toolInput) || "";
+  } catch {
+    /* best-effort preview */
+  }
+  // Durable shell approvals do not hold the engine/MCP HTTP request open. Persist the exact
+  // authority-bearing action, post one reusable card, and return immediately. A click — including
+  // after a daemon restart — loads the row and invokes the daemon executor directly.
+  if (durable) {
+    const actionKey = approvalActionKey(durableAction!);
+    const existing = findPendingApproval(actionKey);
+    if (existing) {
+      stashControlPlaneSecrets(existing.id, heldSecrets); // a repeat after a restart re-arms the held argument
+      // A crash between INSERT and postMessage can leave a valid row without a visible card.
+      // Re-post the same id on the next identical request. A crash after Slack accepted the post
+      // but before msgTs was patched may create two cards; the SQLite CAS still lets only one win.
+      if (!existing.msgTs && client) {
+        try {
+          const ts = await postApprovalCard(client, {
+            channelId: existing.channelId,
+            threadTs: cardThread(existing.action?.threadKey || threadKey),
+            approval: { id: existing.id, title: existing.toolName, target: existing.target, authorId: existing.authorId, approvalType: existing.approvalType, scopes: approvalScopesFor({ approvalType: existing.approvalType, durable: true }), approveText: existing.approveText || "", denyText: existing.denyText || "" },
+            text: `Approval requested: ${existing.toolName}`,
+            blocks: requestBlocks(existing.id, existing.toolName, existing.target, existing.authorId, {
+              approvalType: existing.approvalType,
+              approveText: existing.approveText,
+              denyText: existing.denyText,
+              durable: true,
+              requiredTier: existing.requiredTier || "",
+            }),
+            context: { approvalId: existing.id, toolName: existing.toolName },
+          });
+          patchPendingApproval(existing.id, { msgTs: ts });
+        } catch {
+          return { allow: false, pending: true, approvalId: existing.id, reason: "approval is saved but its conversation card could not be restored yet" };
+        }
+      }
+      return {
+        allow: false,
+        pending: true,
+        approvalId: existing.id,
+        reason: "approval is still pending; the existing approval button remains active",
+      };
+    }
+    if (!client) return { allow: false, reason: `gateway can't reach ${adapter.label} to ask for approval` };
+    const id = randomUUID();
+    try {
+      createApprovalRequest({
+        id,
+        actionKey,
+        status: "pending",
+        channelId,
+        msgTs: "",
+        runKey,
+        slug,
+        toolName,
+        authorId,
+        approvalType,
+        requiredTier,
+        target,
+        approveText,
+        denyText,
+        action: durableAction,
+      });
+    } catch (error) {
+      // A concurrent duplicate insert loses the partial-unique-index race; reuse the winner.
+      const winner = findPendingApproval(actionKey);
+      if (winner) return { allow: false, pending: true, approvalId: winner.id, reason: "approval is already pending" };
+      return { allow: false, reason: `couldn't persist the approval request: ${(error as Error).message}` };
+    }
+    try {
+      const ts = await postApprovalCard(client, {
+        channelId,
+        threadTs: cardThread(threadKey),
+        approval: { id, title: toolName, target, authorId, approvalType, scopes: approvalScopesFor({ approvalType, durable }), approveText, denyText },
+        text: `Approval requested: ${toolName}`,
+        blocks: requestBlocks(id, toolName, target, authorId, { approvalType, approveText, denyText, durable: true, requiredTier }),
+        context: { approvalId: id, toolName, slug },
+      });
+      patchPendingApproval(id, { msgTs: ts });
+      stashControlPlaneSecrets(id, heldSecrets);
+    } catch (error) {
+      deleteApprovalRequest(id);
+      return { allow: false, reason: `couldn't post the approval prompt: ${(error as Error).message}` };
+    }
+    const deliveredLinks = await deliverApprovalLinks(client, { channelId, slug, authorId, toolName, approvalType, requiredTier }, {
+      id,
+      threadKey,
+      durable: true,
+      approveText,
+      denyText,
+    });
+    if (delivery?.requiresLinks && !deliveredLinks.length) {
+      deleteApprovalRequest(id);
+      rememberResolved(id, { decision: "deny", scope: "" });
+      return { allow: false, reason: "Approval refused: private decision links could not be delivered." };
+    }
+    return {
+      allow: false,
+      pending: true,
+      approvalId: id,
+      reason: "approval saved; decide now or after a gateway restart",
+    };
+  }
+
+  if (!client) return { allow: false, reason: `gateway can't reach ${adapter.label} to ask for approval` };
+  const id = randomUUID();
+  let msgTs: string | null = null;
+  try {
+    msgTs = await postApprovalCard(client, {
+      channelId,
+      threadTs: cardThread(threadKey),
+        approval: { id, title: toolName, target, authorId, approvalType, scopes: approvalScopesFor({ approvalType, durable }) },
+      text: approvalType === "agent" ? `Approval requested: ${toolName}` : `🔒 Permission needed: ${toolName}`,
+      blocks: requestBlocks(id, toolName, target, authorId, { approvalType, approveText, denyText, requiredTier }),
+      context: { approvalId: id, toolName, slug },
+    });
+  } catch (error) {
+    return { allow: false, reason: `couldn't post the approval prompt: ${(error as Error).message}` };
+  }
+  const createdAt = Date.now();
+  return new Promise((resolve) => {
+    const finish = (decision: ApprovalAnswer) => {
+      if (!pendingApprovals.has(id)) return;
+      clearTimeout(timer);
+      pendingApprovals.delete(id);
+      resolve(decision);
+    };
+    const timer = setTimeout(() => {
+      finish({ allow: false, reason: "approval timed out (no one clicked)" });
+      // Best-effort: flip the card so dead buttons can't be mistaken for a live request. The
+      // deny itself already surfaced in-thread via the tool's refusal reply.
+      (delivery ? delivery.update({ messageId: msgTs, title: "Approval expired", text: "No decision arrived before the request expired." })
+        : nativeRenderer().expire(client, { channelId, msgTs, toolName, minutes: Math.round(APPROVAL_TIMEOUT_MS / 60000) }))
+        .catch(() => {});
+    }, APPROVAL_TIMEOUT_MS);
+    timer.unref?.();
+    pendingApprovals.set(id, {
+      finish,
+      channelId,
+      msgTs,
+      runKey,
+      slug,
+      threadKey,
+      toolName,
+      target,
+      authorId,
+      approvalType,
+      requiredTier,
+      createdAt,
+      expiresAt: createdAt + APPROVAL_TIMEOUT_MS,
+    });
+    // Deliberately NOT awaited, and deliberately after pendingApprovals.set: the entry has to
+    // exist the instant the card does, or a click landing in the gap between the two would find
+    // no request and answer "already handled" while the run waits forever. The links are an
+    // addition to a card that already works.
+    void deliverApprovalLinks(client, { channelId, slug, authorId, toolName, approvalType, requiredTier }, { id, threadKey, approveText, denyText }).then((links) => {
+      if (delivery?.requiresLinks && !links.length) {
+        finish({ allow: false, reason: "Approval refused: private decision links could not be delivered." });
+        rememberResolved(id, { decision: "deny", scope: "" });
+        void delivery.update({ messageId: msgTs, title: "Approval unavailable", text: "The request was refused because private decision links could not be delivered." }).catch(() => {});
+      }
+    });
+  });
+}
+
+// ── One lookup, two homes ───────────────────────────────────────────────────────
+// An approval lives either in the in-memory long-poll map (a permission or control-plane card
+// whose MCP call is still open) or in the durable `approval_requests` row (a background-shell
+// action that outlives the process). `entry` is set only while the request is still decidable;
+// `resolved` separates "already decided" from "never existed" so the HTTP API can answer 409 vs
+// 404 — and so the Slack card can say which happened.
+export function lookupApproval(id: unknown): { entry: ApprovalEntry | null; record: ApprovalEntry | null; durable: boolean; resolved: boolean } {
+  const key = String(id ?? "");
+  const volatileEntry = pendingApprovals.get(key);
+  const persisted = volatileEntry ? null : getApprovalRequest(key);
+  const durable = Boolean(persisted);
+  const record = volatileEntry || persisted || null;
+  const live = Boolean(record) && (!durable || record.status === "pending");
+  return {
+    entry: live ? record : null,
+    record,
+    durable,
+    resolved: Boolean((record && !live) || resolvedApprovals.has(key)),
+  };
+}
+
+const summarize = (text: unknown, max = 400) => {
+  const value = String(text ?? "");
+  return { summary: value.slice(0, max), summaryTruncated: value.length > max };
+};
+
+// Everything still awaiting a decision, newest first, in one secret-free shape. Deliberately built
+// field by field: the volatile entry holds the `finish` continuation and the durable row holds the
+// full authority-bearing action (command, workDir, caps) — neither may leak into an HTTP response.
+// The command/plan PREVIEW is the same text the Slack card already shows in the thread.
+export function listPendingApprovals() {
+  const rows = [];
+  for (const [id, entry] of pendingApprovals) {
+    rows.push({
+      id,
+      durable: false,
+      kind: entry.approvalType === "permission" ? "permission" : "agent",
+      approvalType: entry.approvalType || "permission",
+      channelId: entry.channelId || "",
+      slug: entry.slug || "",
+      threadKey: entry.threadKey || "",
+      messageTs: entry.msgTs || "",
+      requesterId: entry.authorId || "",
+      tool: entry.toolName || "",
+      label: "",
+      requiredTier: entry.requiredTier || "",
+      createdAt: entry.createdAt || 0,
+      expiresAt: entry.expiresAt || null,
+      ...summarize(entry.target),
+    });
+  }
+  for (const row of listPendingApprovalRequests()) {
+    rows.push({
+      id: row.id,
+      durable: true,
+      kind: row.action?.kind || "background_shell",
+      approvalType: row.approvalType || "agent",
+      channelId: row.channelId || "",
+      slug: row.slug || "",
+      threadKey: row.action?.threadKey || "",
+      messageTs: row.msgTs || "",
+      requesterId: row.authorId || "",
+      tool: row.toolName || "",
+      label: row.action?.label || "",
+      requiredTier: row.requiredTier || "",
+      createdAt: row.createdAt || 0,
+      // Durable approvals deliberately never expire: the whole point is that the button still
+      // works after a restart.
+      expiresAt: null,
+      ...summarize(row.target),
+    });
+  }
+  return rows.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+}
+
+// ── The decision itself ─────────────────────────────────────────────────────────
+// Shared by the Slack button handler and the admin HTTP API. Everything AFTER "who may decide
+// this" happens here exactly once — scope semantics (once / thread / forever), the durable
+// executor and its state machine, releasing the waiting MCP call, and the card update — so
+// resolving from the admin UI is the same event as a click, with a different principal on the
+// card and in the audit trail. Callers own their own refusal surface (an ephemeral vs an HTTP
+// status), which is why this returns a code instead of posting one.
+export async function applyApprovalDecision({
+  id,
+  entry,
+  durable = false,
+  decision,
+  scope = "once",
+  actorId = "",
+  actorLabel = "",
+  comment = "",
+  client = null,
+  messageTs = "",
+}: ApprovalDecisionInput = {}): Promise<ApprovalDecisionResult> {
+  if (!entry) return { ok: false, code: 404, error: "no such approval" };
+  // A comment is a request for CHANGES: it never approves, whichever button carried it.
+  const approve = decision === "approve" && !comment;
+  if (approve && !approvalScopesFor({ approvalType: entry.approvalType, durable }).includes(scope)) {
+    return { ok: false, code: 400, error: "Approval scope is not supported for this request." };
+  }
+  const who = actorLabel || (actorId ? `<@${actorId}>` : "the admin UI");
+  const cardTs = entry.msgTs || messageTs;
+  const reason = comment ? `Changes requested by ${who}` : approve ? `Approved by ${who}` : `Denied by ${who}`;
+  const updateCard = async (text: string, blocks: unknown) => {
+    const delivery = approvalDeliveryFor(entry.channelId);
+    if (delivery && cardTs) {
+      await delivery.update({ messageId: cardTs, title: text, text: `${entry.toolName}: ${text}. ${reason}${comment ? `: ${comment}` : ""}` }).catch(() => {});
+      return;
+    }
+    if (!cardRenderer || !entry.channelId || !cardTs) return;
+    try {
+      const updating = cardRenderer.update(client, { channelId: entry.channelId, cardTs, text, blocks });
+      if (!updating) return;
+      await updating;
+    } catch {
+      /* message gone */
+    }
+  };
+  const commentBlocks = () => decisionBlocks({ kind: "comment", toolName: entry.toolName, who, comment });
+
+  if (durable) {
+    if (!approve) {
+      const denied = transitionApprovalRequest(id, "pending", "denied", { decidedBy: actorId, reason, ...(comment ? { comment } : {}) });
+      if (!denied) return { ok: false, code: 409, error: "this approval was already handled" };
+      rememberResolved(id, { decision: "deny", scope: "" });
+      if (comment) await updateCard("Resolved", commentBlocks());
+      else await updateCard("Denied", decisionBlocks({ kind: "denied", toolName: entry.toolName, reason }));
+      return { ok: true, decision: "deny", scope: "", outcome: reason };
+    }
+    if (typeof durableApprovalExecutor !== "function") {
+      return { ok: false, code: 503, error: "The gateway cannot start durable approvals right now. This request remains pending; try again after a restart." };
+    }
+    const claimed = transitionApprovalRequest(id, "pending", "executing", { decidedBy: actorId, reason });
+    if (!claimed) return { ok: false, code: 409, error: "this approval was already handled" };
+    let result;
+    try {
+      result = await durableApprovalExecutor(claimed);
+    } catch (error) {
+      result = { ok: false, error: (error as Error).message };
+    }
+    if (result?.ok) {
+      transitionApprovalRequest(id, "executing", "consumed", {
+        jobId: result.id || "",
+        jobLabel: result.label || claimed.action?.label || "background job",
+        ...(result.completed ? { result: result.message || "Action completed." } : {}),
+      });
+      rememberResolved(id, { decision: "approve", scope: "once" });
+      const blocks = decisionBlocks({ kind: "consumed", toolName: entry.toolName, who, reason, completed: result.completed, message: result.message, label: result.label, jobId: result.id });
+      await updateCard(result.completed ? "Approved and applied" : "Approved and started", blocks);
+      return { ok: true, decision: "approve", scope: "once", outcome: reason, jobId: result.id || "", jobLabel: result.label || claimed.action?.label || "" };
+    }
+    transitionApprovalRequest(id, "executing", "failed", { error: String(result?.error || "the job could not be started").slice(0, 500) });
+    rememberResolved(id, { decision: "approve", scope: "once" });
+    await updateCard("Approved action could not start", decisionBlocks({ kind: "failed", toolName: entry.toolName, who, error: result?.error }));
+    return { ok: false, code: 502, decision: "approve", started: false, error: String(result?.error || "the approved job could not start") };
+  }
+
+  // Volatile claims must be atomic too: two callbacks may race during a persisted scope write.
+  if (entry.deciding || pendingApprovals.get(String(id)) !== entry) return { ok: false, code: 409, error: "this approval was already handled" };
+  entry.deciding = true;
+  // Volatile (long-poll) approval: apply the scope, then release the waiting MCP call.
+  if (approve && scope === "thread") {
+    if (!threadAllow.has(entry.runKey!)) threadAllow.set(entry.runKey!, new Set());
+    threadAllow.get(entry.runKey!)!.add(entry.toolName);
+  } else if (approve && scope === "forever") {
+    // Persist: this tool is approved forever in this channel (auto-approved on future prompts).
+    try {
+      await patchChannelMeta(entry.slug, (meta: { approvedTools?: unknown[] } | null) => ({
+        approvedTools: [...new Set([...(meta?.approvedTools || []), entry.toolName])],
+      }));
+    } catch {
+      /* persist failed — still approve this one */
+    }
+  }
+  entry.finish!(
+    approve
+      ? { allow: true, reason, decidedBy: actorId }
+      : { allow: false, reason, decidedBy: actorId, ...(comment ? { comment } : {}) },
+  );
+  rememberResolved(id, { decision: approve ? "approve" : "deny", scope: approve ? scope : "" });
+  if (comment) {
+    await updateCard("Resolved", commentBlocks());
+  } else {
+    await updateCard("Resolved", decisionBlocks({ kind: "resolved", toolName: entry.toolName, reason, approve, scope }));
+  }
+  return { ok: true, decision: approve ? "approve" : "deny", scope: approve ? scope : "", outcome: reason };
+}
+
+// Who may decide THIS request, and how far. Exported because it is the one authority rule for an
+// approval: the button handler runs it on a click, the link router runs it again on every POST
+// (and once more at mint time, so a link that could not be honoured is never handed out).
+export async function canResolveApproval(entry: ApprovalEntry, clicker: string | undefined) {
+  const clickerIsAdmin = await isAdmin(clicker);
+  const clickerIsApproved = await isApproved(clicker);
+  const m = await getChannelMeta(entry.slug).catch(() => null);
+  const roles = { isAdminUser: clickerIsAdmin, isApprovedUser: clickerIsApproved };
+  // Someone admitted only because the channel is open to everyone may answer their OWN untiered
+  // request (the tool prompt of the run they started), never decide for anyone else.
+  const openOnly = Boolean(m) && isAuthorized(m, clicker, Boolean(m.isDM), roles) && !isIndividuallyAuthorized(m, clicker, Boolean(m.isDM), roles);
+  const allowed =
+    clickerIsAdmin ||
+    (m ? isIndividuallyAuthorized(m, clicker, Boolean(m.isDM), roles) : false) ||
+    (openOnly && !entry.requiredTier && Boolean(clicker) && clicker === entry.authorId);
+  // The gated action's authority tier. Being eligible to click is NOT the same as being allowed
+  // to APPROVE: an admin-tier control-plane change (or an unsandboxed shell job) must get its
+  // human factor from someone who could have authorized the action themselves — never from a
+  // bystander member or per-channel guest, and never via the author's own click.
+  const tier = entry.requiredTier || "";
+  const clickerCanManage = clickerIsAdmin || canManage(m || {}, { authorId: clicker, isAdminUser: clickerIsAdmin, isApprovedUser: clickerIsApproved });
+  const meetsTier =
+    tier === "worker"
+      ? await isChannelWorker(entry.channelId, entry.slug, clicker)
+      : tier === "admin"
+      ? clickerIsAdmin
+      : tier === "manage"
+        ? clickerCanManage
+        : tier === "owner"
+          ? clickerIsAdmin || (Boolean(clicker) && clicker === entry.authorId)
+          : true;
+  // Persisting a forever-approval changes the channel's posture: a channel manager's call (or an
+  // admin's), never a bystander member's — operator decision 2026-10-07.
+  return { allowed, clickerIsAdmin, clickerCanManage, canApproveForever: clickerCanManage, meetsTier, tier };
+}
+
+// Only verified platform invoke handlers may supply these transport-derived identity fields.
+export async function handlePlatformApproval({ id, conversationId, messageId, actorId, decision, scope = "once", comment = "" }: { id?: string; conversationId?: string; messageId?: string; actorId?: string; decision?: string; scope?: string; comment?: string } = {}): Promise<ApprovalDecisionResult> {
+  if (!["approve", "deny"].includes(decision as string) || typeof comment !== "string" || comment.length > 4000) return { ok: false, code: 400, error: "Invalid approval decision" };
+  const { entry, durable, resolved } = lookupApproval(id);
+  if (!entry) return { ok: false, code: resolved ? 409 : 404, error: "Approval expired or already handled" };
+  if (!actorId || !messageId || entry.channelId !== conversationId || entry.msgTs !== messageId) return { ok: false, code: 403, error: "Approval does not belong to this message" };
+  const meta = await getChannelMeta(entry.slug).catch(() => null);
+  const admin = await isAdmin(actorId);
+  const approved = await isApproved(actorId);
+  if (!meta || !isAuthorized(meta, actorId, Boolean(meta.isDM), { isAdminUser: admin, isApprovedUser: approved })) return { ok: false, code: 403, error: "You are not authorized for this conversation" };
+  const authority = await canResolveApproval(entry, actorId);
+  if (!authority.allowed || (decision === "approve" && !comment && (!authority.meetsTier || (scope === "forever" && !authority.canApproveForever)))) return { ok: false, code: 403, error: "You cannot approve this action at the requested scope" };
+  return applyApprovalDecision({ id, entry, durable, decision, scope, comment, actorId, actorLabel: actorId });
+}

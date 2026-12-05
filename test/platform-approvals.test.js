@@ -4,7 +4,7 @@ import { ensureTestEnv } from "./helpers.js";
 ensureTestEnv();
 const { setUser, saveChannelMeta } = await import("../src/config/store.js");
 const { registerTransport, unregisterTransport } = await import("../src/platforms/live.js");
-const { requestApproval, lookupApproval, handlePlatformApproval, setDurableApprovalExecutor } = await import("../src/slack/approvals.js");
+const { requestApproval, lookupApproval, handlePlatformApproval, setDurableApprovalExecutor } = await import("../src/gateway/approvals.ts");
 const CHANNEL = "teams:19:approval@thread.v2", SLUG = "teams-approval-test", AUTHOR = "29:author", ADMIN = "29:admin";
 await setUser(AUTHOR, { approved: true });
 await setUser(ADMIN, { approved: true, isAdmin: true });
@@ -40,7 +40,7 @@ test("revoked requester cannot resolve and native admin tier is enforced", async
   const request = await begin({ requiredTier: "admin" });
   assert.equal((await handlePlatformApproval(request)).code, 403);
   await setUser(AUTHOR, { approved: false });
-  const { canResolveApproval } = await import("../src/slack/approvals.js");
+  const { canResolveApproval } = await import("../src/gateway/approvals.ts");
   assert.equal((await canResolveApproval(lookupApproval(request.id).entry, AUTHOR)).allowed, false);
   assert.equal((await handlePlatformApproval({ ...request, decision: "deny" })).code, 403);
   assert.equal((await handlePlatformApproval({ ...request, actorId: ADMIN, decision: "deny", comment: "Revise it" })).ok, true);
