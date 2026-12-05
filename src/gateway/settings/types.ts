@@ -1,0 +1,254 @@
+// The settings layer's vocabulary (types only; nothing here runs).
+//
+// One set of functions changes every setting, whoever asks: a typed command in any chat, a chat
+// menu, the Activity dashboard, the admin dashboard, the voice agent, a gateway tool. Each of
+// those is a DOOR. A door supplies three facts and nothing else: who is acting (a verified
+// account, its principal kind and, for a run, its signed origin), its own proof that the account
+// is in the conversation right now (`admission`), and whether its surface is private or shared.
+// Authority lives in the layer (./authority.ts), never in a door.
+import type { ChannelSettings } from "../../config/channel-settings.ts";
+import type { Origin } from "../origins.ts";
+
+export type SettingScope = "thread" | "channel" | "person" | "gateway";
+export type SettingDoor = "command" | "menu" | "activity" | "admin" | "voice" | "tool";
+/**
+ * Who may make a change:
+ *   participant      — anyone the door admitted (the door's `admission` is the whole check);
+ *   owner-or-manager — in a direct message its owner, elsewhere whoever may manage the conversation;
+ *   manager          — not a direct message, and whoever may manage the conversation;
+ *   admin            — a live organization admin;
+ *   self             — the person the setting belongs to;
+ *   operator         — the admin console only.
+ */
+export type AuthorityRule = "participant" | "owner-or-manager" | "manager" | "admin" | "self" | "operator";
+
+export type PlainValue = string | boolean | string[];
+/** All that ever leaves the layer of a secret: whether one is stored. */
+export type SecretState = { configured: boolean };
+export type SettingValue = PlainValue | SecretState;
+
+export interface SettingActor {
+  /** The verified account: a chat user id, ADMIN_UI_ACTOR, the run API's principal, an agent's. */
+  accountId: string;
+  principal: "person" | "admin-console" | "api" | "agent";
+  /** False: the account was named by something the gateway did not authenticate. */
+  trusted: boolean;
+  /** The signed origin of the run the actor acts from (required on the tool door). */
+  origin?: Origin;
+}
+
+export interface SettingTarget {
+  channelId?: string;
+  slug?: string;
+  /** The thread or session key the conversation's turns run under (thread scope). */
+  sessionKey?: string;
+  /** The person a person-scope setting belongs to. */
+  userId?: string;
+  /**
+   * The conversation's record as the door's intake already resolved it for this message. Used to
+   * READ what the conversation runs on, exactly as the turn would; absent, the layer reads the
+   * stored record. Authority never reads it: standing is always judged on the stored record.
+   */
+  meta?: ChannelSettings | null;
+}
+
+/** One session's work, as far as a settings change needs it (commands.ts SessionLane fits). */
+export interface SettingLane {
+  /** What holds the lane right now, read synchronously. */
+  work(): { active: { author: string; kind: string }[]; clearing: boolean };
+  /** Requests accepted for this session that wait outside `work()`. */
+  waiting(): Promise<{ count: number; authors: string[] }>;
+  /** Drop the engine session for good. */
+  reset(): Promise<void>;
+}
+
+/**
+ * The one visible list of differences between doors kept from before the layer. Each field names
+ * the owner decision that deletes it. It never carries authority.
+ */
+export interface DoorPreserve {
+  /** Deleted by owner decision 2. "refuse": a session with work refuses the change. */
+  whenBusy?: "refuse" | "next-turn";
+  /** Deleted by owner decision 15. What a session's effort is kept against when its selection changes. */
+  effortKeep?: "engine" | "model" | "model-if-same-licence" | "replace";
+  /** Deleted by owner decision 15. How this door checks a model name. */
+  modelCheck?: "belongs" | "offered-and-shape" | "shape-any-licence";
+  /** Deleted by owner decision 11. Whether an effort is checked per model or against the harness's list. */
+  effortCheck?: "per-model" | "listed";
+  /** No owner decision: "door" means the surface's own check ran (directive, switch card, shortcut). */
+  engineCheck?: "layer" | "door";
+  /** Deleted by owner decision 15. This door lists models without refreshing them. */
+  staleModelList?: boolean;
+}
+
+export interface DoorContext {
+  door: SettingDoor;
+  /** The audit label, exactly the string today's rows carry. */
+  source: string;
+  actor: SettingActor;
+  surface: "private" | "shared";
+  /**
+   * Required. The door's own proof the account is in the conversation NOW; throws its own
+   * refusal. Nothing stored is read for the actor before it passes.
+   */
+  admission: () => Promise<void>;
+  lane?: SettingLane | null;
+  /** Post one line in the thread or conversation after a change. */
+  announce?: boolean;
+  /** Set only by the saved-approval executor after a human click. */
+  cardApproved?: boolean;
+  preserve?: DoorPreserve;
+}
+
+/**
+ * What a door does with one setting: `open` (the setting's own authority applies), a stricter
+ * authority, an approval card first, or not offered at all.
+ */
+export type DoorRule =
+  | "open"
+  | { stricter: AuthorityRule; why: string }
+  | { card: "admin" | "manage"; needs: AuthorityRule; why: string }
+  | { excluded: string };
+export type DoorEntry = DoorRule | ((at: { scope: SettingScope; from: SettingValue; to: SettingValue }) => DoorRule);
+
+export interface SettingOption { value: string; label: string; note?: string }
+
+export interface SettingView {
+  key: string;
+  scope: SettingScope;
+  group: string;
+  label: string;
+  description: string;
+  kind: "choice" | "multi-choice" | "toggle" | "text" | "secret";
+  /** What is stored at this scope. */
+  value: SettingValue;
+  /** The last four characters of a stored secret, on a private menu, Activity and the admin page only. */
+  last4?: string;
+  /** What applies after inheritance. */
+  effective: SettingValue;
+  inheritedFrom: "channel" | "template" | "gateway" | null;
+  options: SettingOption[] | null;
+  dependsOn: string[];
+  editable: boolean;
+  /** Why it is not editable, in words; "" when it is. */
+  reason: string;
+  said: string;
+}
+
+export interface SettingChange { key: string; value: unknown }
+
+export interface SettingsChangeRequest {
+  target: SettingTarget;
+  scope: SettingScope;
+  changes: SettingChange[];
+  /**
+   * What the door showed before the person chose, keyed by stored field (for the runtime
+   * settings: engine, model, effort and optionally licensePool). A write that finds something
+   * else stored is refused as stale. Without it the write compares what the change was planned
+   * on (PreparedChange.expected), so a plan a door holds before it commits never overwrites what
+   * somebody else stored in between.
+   */
+  expected?: Record<string, SettingValue>;
+}
+
+export interface SettingOutcome {
+  key: string;
+  scope: SettingScope;
+  label: string;
+  from: SettingValue;
+  to: SettingValue;
+  effective: SettingValue;
+  said: string;
+}
+
+/** A license a person may choose between, as every picker lists it. */
+export type LicenseOption = { id: string; label: string };
+
+/** What exactly was refused, for a door that words refusals by a table. */
+export type RefusalDetail =
+  | { kind: "busy" }
+  | { kind: "stale" }
+  | { kind: "model-usage" }
+  | { kind: "harness-unlicensed"; harness: string }
+  | { kind: "license-single"; harness: string }
+  | { kind: "license-unknown"; problem: string; harness: string; licenses: LicenseOption[] }
+  | { kind: "effort-unknown"; available: string[] }
+  | { kind: "worded"; text: string };
+
+export interface SettingRefusal {
+  code: "unknown" | "door" | "card" | "authority" | "not-applicable" | "invalid" | "busy" | "stale" | "unavailable";
+  key: string;
+  needs?: AuthorityRule;
+  text: string;
+  options?: SettingOption[];
+  detail?: RefusalDetail;
+}
+
+export type SettingsChangeResult =
+  | { ok: true; changed: SettingOutcome[]; notes: string[] }
+  | { ok: false; refusal: SettingRefusal };
+
+export interface PreparedChange {
+  /** What the change would do, as planned on what was stored at prepare time. */
+  outcomes: SettingOutcome[];
+  /** One sentence a door reads back before it commits. */
+  readBack: string;
+  /**
+   * What was stored at prepare time, keyed by stored field. A secret appears as { configured }.
+   * The plan holds only on these: see SettingsChangeRequest.expected.
+   */
+  expected: Record<string, SettingValue>;
+  /**
+   * For a door that folds these changes into a larger write of its own: the keys to change, for
+   * the record being replaced. Synchronous, for use inside the store's write transaction. It
+   * checks the actor's authority on `current` itself, for the direction each setting really has
+   * on that record, and throws when it fails or when `current` is not what the change was made on.
+   */
+  channelPatch(current: ChannelSettings): Partial<ChannelSettings> | null;
+  /** After such a write: the declared side effects and the notice line. */
+  settled(after: ChannelSettings): Promise<void>;
+  commit(): Promise<SettingsChangeResult>;
+}
+
+/** What a definition is handed to read, list options or parse. */
+export interface ReadContext {
+  scope: SettingScope;
+  /** `slug` resolved; at person scope `userId` is the account the layer decided on. */
+  target: SettingTarget;
+  door: DoorContext;
+  /** The conversation's record (see SettingTarget.meta); null where there is no conversation. */
+  meta: ChannelSettings | null;
+  /** Shared by the definitions of one call, so four settings of one session read it once. */
+  cache: Map<string, unknown>;
+}
+
+export interface SettingDefinition<V = SettingValue> {
+  key: string;
+  group: "runtime" | "posture" | "access" | "policy" | "personal";
+  scopes: readonly SettingScope[];
+  label: string;
+  description: string;
+  kind: SettingView["kind"];
+  /** Which writer plans and stores it (./service.ts). */
+  writer: "runtime" | "posture" | "access" | "policy" | "person";
+  authority(scope: SettingScope, change: { from: V; to: V }): AuthorityRule;
+  /**
+   * Who may read it. Default: its change authority. Somebody who may not read it is never told
+   * that a submitted value equals the stored one. A definition whose authority or door rule
+   * depends on the direction of a change should declare this: the rule a refusal names says
+   * which side of that direction the stored value is on.
+   */
+  readable?(scope: SettingScope): AuthorityRule;
+  /** Who may list its options, when stricter than reading it. */
+  optionsReadable?: AuthorityRule;
+  /** Every door is named: a definition that leaves one out is refused at registration. */
+  doors: Record<SettingDoor, DoorEntry>;
+  /** Why the setting does not exist for this target, or null. */
+  appliesTo?(target: SettingTarget, meta: ChannelSettings | null): string | null;
+  read(ctx: ReadContext): Promise<{ value: V; effective: V; inheritedFrom: SettingView["inheritedFrom"] }>;
+  options?(ctx: ReadContext, draft: Record<string, SettingValue>): Promise<SettingOption[]>;
+  /** A submitted value, as stored. Throws (./refusal.ts SettingProblem) on one it cannot read. */
+  parse(raw: unknown, ctx: ReadContext): V;
+  dependsOn?: readonly string[];
+  command?: { name: string; aliases?: readonly string[]; usage: string };
+}

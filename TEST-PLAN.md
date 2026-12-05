@@ -1,5 +1,116 @@
 # ChannelGate — Test Plan
 
+## A session's runtime change by typed command is audited; the settings layer, first slice (0.7.1, 2026-12-05)
+
+Automated:
+
+```sh
+node scripts/run-tests.mjs test/settings-runtime-characterization.test.ts test/settings-layer.test.ts test/settings-runtime.test.ts test/settings-api.test.ts test/shared-commands.test.ts test/engine-licenses-platforms.test.js test/engine-directive-files.test.ts test/harness-switch-choice.test.js test/harness-switch-transport.test.js test/teams-settings-general.test.js test/channel-settings-modal.test.js test/command-text-identity.test.ts test/teams-model-command.test.js
+```
+
+- [x] `settings-runtime-characterization` (written and passing BEFORE the move, unedited after
+  it): for `/model`, `/license` and `/effort` through both intakes of the command registry, the
+  exact reply descriptions, the worded text and the exact `thread_overrides` rows: a harness
+  with one license and with none, `default`, a license id typed as the harness word, a picker's
+  license step, a model that does not belong, a busy session (also with an invalid value: the
+  answer is "busy"), rows that changed between the read and the save (the store's own text), an
+  account with no user record on a conversation that is never stored, a session pinned to a
+  license that was since removed (`/model` and `/license` answer with the stale text, `/effort`
+  works), and what survives a switch (`/model` on the same license keeps an effort that fits and
+  drops it on another license even when it would fit; `/license` keeps it when it fits the
+  resolved model). An edit to an expected value in that file is a behaviour change.
+- [x] `settings-runtime`: one `thread_setting_changed` row per typed change naming door
+  `command`, source `chat-command`, the account and each setting that moved; none for a read, a
+  refusal or a change of nothing. `changeThreadRuntime` writes only the kinds its plan returns,
+  compares the license pool only when `expected` names it, throws `StaleThreadSettings` with the
+  store's text and rolls back a failed plan. A door that refuses while busy answers busy before
+  an invalid value and checks again directly before the write (a request queued, or a turn
+  started, in between is seen); one that does not never asks the lane; refusing without the lane
+  is a programming error. `resolveSelection` (a harness word keeps a usable pin, a license step,
+  an engine id with and without the implied pool, no pin) and `keepWhatStillFits` (the four
+  effort rules). The four settings read at session and conversation scope with where each value
+  comes from, their options under a draft, a conversation's default through a menu and the admin
+  page (the audited write's own `channel_meta_changed` row), and the doors that are excluded.
+  The moved form helpers and `isValidModel` are the same functions from their old modules.
+  `threadRuntimeRowsAfter` names exactly the rows `changeThreadRuntime` stores for a write. A
+  plan held while the session's rows (the license pool included) or the conversation's default
+  changed is refused as stale and overwrites nothing, while an effort alone is still one row
+  written beside whatever the others hold. A license step's pick is a list of ids: `default` in
+  it is refused as a license nobody has (also through the typed command with a picker's step),
+  while the typed word still means "no pin".
+- [x] `settings-layer`: the authority matrix (every rule against an organization admin, an
+  approved member who manages, one who does not, a direct-message owner, an admin in another
+  person's direct message, the run API, an agent, an untrusted person, the admin console); the
+  tool door refuses every origin that is not interactive and throws without an origin; a
+  delegated origin gets the stricter of the tool and voice entries; the registry's refusals
+  (duplicate key, duplicate command name or alias, a missing or unknown door, a bad key, no
+  scope) and the exact door rule of each runtime setting per door and scope; a door rule that
+  depends on the direction of the change and a card rule without an approved card; a value
+  equal to the stored one is no change; a secret's value in no outcome, `expected`, read-back,
+  refusal or audit row, a secret outcome that cannot hold a string (checked by
+  `npm run check:types`), refused and unlisted on a shared surface, last four characters only on
+  a private menu, Activity and the admin page; the read rules (excluded door, options behind
+  `optionsReadable`, a person-scope read is the actor's own account); the checks repeated at the
+  write (admission lost at session scope, a manager's grant removed and an admin demoted at
+  conversation scope, also through `channelPatch`; a stale form); exactly one audit row per
+  session change; the notice line only when the door asks. An untrusted person and an agent
+  change nothing by submitting what is already stored (no row, no write), and a writer is
+  handed an unchanged value only from somebody who could have changed it through that door. A
+  refusal never says whether a guess was right: an equal value is "no change" only for somebody
+  who may read the setting, and a secret is never compared. Nothing stored is looked at before
+  the door's admission (a direction-dependent card rule, `doorRuleFor` included, tells a
+  stranger nothing). A rule that depends on the direction is judged at the write on the record
+  or rows being replaced (conversation scope, `channelPatch`, and inside the session's
+  transaction before a row is written); a setting a plan moves along with the submitted one
+  needs its own authority and door rule; a held conversation-scope plan whose values changed is
+  stale. A card beside a stricter authority keeps the card and takes the stricter authority
+  (unit and through a delegated tool call). A read the door's admission refuses throws
+  `SettingsReadRefused` with the refusal a change would get.
+- [x] `settings-api`: the three routes answer what the service shows the door the page
+  resolved, each refusal code has its status (400, 403, 409), nothing in a request names the
+  target or the actor, a secret's value is in no answer, and no page mounts the routes. A page
+  whose admission refuses answers 403 with `{ ok: false, refusal }` on both GET routes and on
+  POST, in the page's own words.
+- [x] Unedited and passing: `shared-commands`, `engine-licenses-platforms`,
+  `engine-directive-files`, `harness-switch-choice`, `harness-switch-transport`,
+  `teams-settings-general`, `channel-settings-modal`, `command-text-identity`.
+
+Live regression (not yet executed). The change is in the gateway and no harness runs for a
+control command, but the answers name the session's harness, licenses, models and efforts, so
+run each case once on Claude Code and once on Codex. Existing cases to re-run, unchanged:
+
+1. `LICENSE-08` (TEST-PLAN: Engine licenses), Microsoft Teams and Google Chat, per harness:
+   `/license`, `/license any`, `/license <second name>, <first name>`, `/license default`, and
+   `/license` with one usable license.
+2. TEST-PLAN: Typed commands declared once, step 8: `/model`, `/license` and `/effort high` on
+   Microsoft Teams and Google Chat answer as before, on both harnesses.
+3. TEST-PLAN: Teams text runtime and transport reliability acceptance, "Text controls" and
+   "Concurrent text selection": `/model <harness> <model>`, `/model ... default`, `/effort`, the
+   refusal on a disabled harness, and a command typed while another turn or save is admitted.
+4. TEST-PLAN: Teams and Google Chat in-session loops and controls, step 7 fixture, plus the
+   Teams Model card: open `/model`, choose a harness, a model and an effort, **Apply**.
+
+New evidence for this slice, in the same fixtures (Teams test channel and Google Chat test
+space, approved member A, an administrator B with the admin dashboard open on Audit):
+
+5. A, in a thread with no running turn: "@bot /effort high". Pass: the answer as before, and
+   Audit shows one `thread_setting_changed` event for that conversation with author A, door
+   `command`, source `chat-command` and `runtime.effort` from empty to `high`.
+6. A: "@bot /effort high" again, "@bot /effort", "@bot /effort no-such-level". Pass: the same
+   answers as before and no further `thread_setting_changed` event.
+7. A: "@bot /model <the other harness>" then "@bot /license default". Pass: one event each,
+   naming `runtime.harness` and `runtime.license` (and the model and effort that were dropped).
+8. A sends a long request and, while it runs, "@bot /effort low". Pass: the busy answer as
+   before, no event, and `/status` still shows the previous effort.
+9. Slack, both harnesses (regression only): the `/model` wizard pins a thread and changes a
+   channel default as before and still writes its `thread_runtime_updated` /
+   `channel_meta_changed` rows; no `thread_setting_changed` row is expected from Slack yet.
+
+QA registry (owed, not yet done): cases 5 to 9 exist only here. Before this slice is called
+complete, whoever lands the wave adds them to the QA registry for Claude Code and for Codex
+with the Teams and Google Chat fixtures above (case 9 with the Slack fixture), and points the
+existing registry cases behind items 1 to 4 at this entry for the re-run.
+
 ## One kind of user (0.7.1, 2026-12-05)
 
 Automated:

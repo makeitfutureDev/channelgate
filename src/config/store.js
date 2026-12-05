@@ -162,6 +162,15 @@ export function adminUserIdsAmong(ids = []) {
   return ids.filter((id) => Boolean(fromJson(read.get(String(id))?.data, null)?.isAdmin));
 }
 
+// The same two answers read synchronously, for a caller that must judge an account's standing on
+// what is stored at that instant — inside a write transaction, or directly before one with no
+// await in between (gateway/settings/authority.ts).
+export function userRolesNow(userId) {
+  const row = getDb().prepare("SELECT data FROM users WHERE user_id = ?").get(userId);
+  const user = row ? fromJson(row.data, null) : null;
+  return { isAdmin: Boolean(user?.isAdmin), isApproved: Boolean(user?.approved || user?.isAdmin) };
+}
+
 export async function getComposioToken(userId) {
   return (await getUser(userId))?.composioToken || "";
 }

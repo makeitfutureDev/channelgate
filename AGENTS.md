@@ -155,6 +155,34 @@ post/edit the reply in the thread (degraded to the surface's capabilities) → u
   keeps full context), the orthogonal network switch (enforced by the egress proxy), plus `isAuthorized()` (who may
   talk) and `canManage()` (who may change a channel's access settings). A mode is a TOOL preset;
   what the container mounts is decided by the runtime backend alone.
+- `src/gateway/settings/` — the **settings layer**: one set of functions that shows and changes
+  a setting, whoever asks. A typed command, a chat menu, the Activity page, the admin page, the
+  voice agent and a gateway tool are DOORS (`types.ts`). A door supplies three facts and nothing
+  else: who is acting (a verified account, its principal kind and, for a run, its signed origin),
+  its own proof that the account is in the conversation right now (`admission`), and whether its
+  surface is private or shared. Authority is the layer's: `authority.ts` judges the rules
+  (`participant`, `owner-or-manager`, `manager`, `admin`, `self`, `operator`) on the account's
+  LIVE user record and the conversation's STORED record, refuses the tool door for every origin
+  that is not a turn a person is watching, and gives a delegated origin the stricter of the tool
+  and the voice entry. `registry.ts` holds the definitions: a setting exists for a door only when
+  it has one, and a definition that does not say what each of the six doors does with it is
+  refused. `service.ts` is the five functions a door calls (`describeSettings`,
+  `settingOptions`, `doorRuleFor`, `prepareSettingsChange`, `changeSettings`) with ONE order of
+  checks, made again at the write (admission, the actor's roles, a busy session, and inside the
+  write's transaction what was planned on and the rule each moved setting's direction has
+  then), and the rule that only `{ configured }` ever leaves it of a secret. `runtime.ts` declares harness, license,
+  model and effort for a session and for a conversation, with their writer (`resolveSelection`,
+  `keepWhatStillFits`, and the form helpers that were `runtime-settings.js`); where the doors
+  differed before the layer the difference is a named `DoorPreserve` field with the owner
+  decision that deletes it, never a branch on the door. `session-busy.ts`, `audit.ts`
+  (`thread_setting_changed`), `wording.ts` and `refusal.ts` are its parts;
+  `thread-engine.js` `changeThreadRuntime` is the one transaction a session's rows are written
+  in; `src/web/settings-api.ts` is the same service as JSON routes for a page to mount (no page
+  mounts it yet). Today only the typed `/model`, `/license` and `/effort`
+  (`runtime-commands.ts`) go through the layer; every other door still writes through its own
+  code until its slice re-points it. The layer never calls `isAuthorized` and imports no chat
+  system, nothing from `src/web/` and nothing from `src/mcp/`. A new setting is a definition and
+  its writer's plan; a new door is a `DoorContext`, never a second copy of a rule.
 - `src/gateway/skills/` + `access-grants.js` + `plugin-runtime.js` + `run-grant-artifacts.js` —
   the **skills platform** (`docs/SKILLS.md`): a SQLite catalog of immutable content-hashed
   revisions holding the exact bytes of every file; owners `bundled` / `folder` (the operator's
