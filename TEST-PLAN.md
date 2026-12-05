@@ -15,10 +15,15 @@ Automated:
     conversation, another chat system's conversation, a member without a grant and an unknown
     person are refused in words without a link; an unreadable roster says so; `/dashboard` with
     no private path or a failed private post puts no link in the conversation; a link minted for
-    a stranger signs nobody in;
+    a stranger signs nobody in; a named guest with no account on record is told to write first
+    (reply button access, the launch and a typed request), no account is created by the click
+    and a link minted anyway is refused, and after the first message the same click works;
   - the session lists only the granted conversation; with a second grant both and nothing else;
     a grant revoked mid-session and a conversation left are gone from the next request; with
-    nothing left the session is refused; an unreadable roster shows nothing; an approved
+    nothing left the session is refused; an unreadable roster shows nothing and answers 503
+    (thread list, settings, a pin that is not saved), and the same session works again
+    afterwards; one request (thread list, automations, a pin) reads each named conversation's
+    roster at most once and never a conversation that does not name the guest; an approved
     person's session is unchanged;
   - every refused route answers "not found" (calls, call history, devices, skills, API tokens,
     ROI, subscriptions and its admin action, passkeys, history scan, "Close all"); another
@@ -27,8 +32,13 @@ Automated:
     delete are refused; the guest's own automation is listed, edited and deleted; settings read
     and change the guest's own record whatever the request names, and SSH, skills and voice
     changes are refused; connections are asked for the session's account only.
-- [x] Same file: the live feed of a guest carries only granted conversations and closes when
-  the last grant is withdrawn; a guest's session has no passkey routes.
+- [x] Same file: the live feed of a guest carries only granted conversations, stays open while
+  the roster cannot be read and closes when the last grant is withdrawn; a guest's session has
+  no passkey routes. One pass (`guestScope`) reads a roster once for the standing and every
+  view, refuses a grant withdrawn mid-pass without another read, and is never used for another
+  account.
+- [x] `test/activity-page.test.js`: a guest's page hides "Close all", "Mark All Done" and
+  "Load older threads"; anyone else's page shows them.
 - [x] `test/dashboard-everywhere.test.ts`, `test/activity.test.js`, `test/voice-calls.test.js`,
   `test/activity-automations.test.js`, `test/activity-passkeys.test.js`: approved users' and
   administrators' Activity, calls and automations pass unchanged.
@@ -43,6 +53,10 @@ second conversation `guest-activity-2`; an administrator at the admin dashboard.
   and no other conversation; the menu shows Activity, Automations and Settings only.
 - [ ] GUEST-ACTIVITY-02: G presses **📊 Dashboard** under M's reply in `guest-activity`. Pass: a
   private link for G's own account. G presses **📞 Call**. Pass: a private refusal, no link.
+- [ ] GUEST-ACTIVITY-07 (Slack, Teams, Google Chat): add a member H who has never messaged the
+  agent to `guest-activity`'s guest list; H presses **📊 Dashboard** under M's reply. Pass: H
+  alone is told to mention the agent in a message there first, with no link. H mentions the
+  agent, then presses the button again. Pass: a private link that opens H's Activity.
 - [ ] GUEST-ACTIVITY-03: add G to `guest-activity-2` as well and let G start a thread there.
   Pass: after a reload both conversations are listed and nothing else.
 - [ ] GUEST-ACTIVITY-04: with G's Activity open, the administrator removes G from

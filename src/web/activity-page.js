@@ -87,6 +87,10 @@ function activityBrowser(config, browser, subscriptionUi, callUi) {
   let completedGroupBy = "none";
   const allDoneButton = el("mark-all-done"), allDoneDialog = el("all-done-dialog");
   const historyButton = el("load-history");
+  // A guest's Activity has no bulk close and no older-history scan (their routes are closed to a
+  // guest): the controls are not offered.
+  const guestView = config.guest === true;
+  if (guestView) { allDoneButton.hidden = true; historyButton.hidden = true; }
   let loadingHistory = false, moreHistory = true;
   let completingAll = false;
   // One channel card's "Close all": the channel, the server's count of threads it would close
@@ -837,7 +841,7 @@ function activityBrowser(config, browser, subscriptionUi, callUi) {
       entry.groupOpen.textContent = channelName(row);
       channelLink(entry.groupOpen, row.channelId);
       entry.groupOpen.hidden = !(currentGrouping === "channel" && entry.tr.dataset.group !== undefined && entry.groupOpen.dataset.web);
-      entry.groupClose.hidden = !(currentGrouping === "channel" && entry.tr.dataset.group !== undefined && !saved && closable.has(row.channelId));
+      entry.groupClose.hidden = guestView || !(currentGrouping === "channel" && entry.tr.dataset.group !== undefined && !saved && closable.has(row.channelId));
       entry.groupClose.disabled = ended || !loaded || bulkBusy() || pending.size > 0;
       entry.groupClose.dataset.closeChannel = row.channelId; entry.groupClose.dataset.closeName = channelName(row);
       entry.groupClose.title = "Mark every open, unpinned thread you started in " + channelName(row) + " done";

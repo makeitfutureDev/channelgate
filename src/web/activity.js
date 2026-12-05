@@ -52,7 +52,7 @@ import { conversationViewers } from "../gateway/dashboard-viewers.ts";
 import { apiTokenChannels, apiTokenChannelView, createDashboardApiToken, revokeDashboardApiToken } from "../gateway/api-tokens-view.js";
 import { ApiTokenError } from "../gateway/api-tokens.js";
 import { voiceCallsAvailable } from "../config/settings.js";
-import { activityStanding, guestScopeOf, guestScopedAccess, guestSettingsView, isMemberAccount, GUEST_SETTINGS_ACTIONS, GUEST_SETTING_REFUSED } from "../gateway/activity-guests.ts";
+import { activityStanding, guestScope, guestScopeOf, guestScopedAccess, guestSettingsView, isMemberAccount, GUEST_SETTINGS_ACTIONS, GUEST_SETTING_REFUSED } from "../gateway/activity-guests.ts";
 
 import { platformOfConversation } from '../platforms/ids.js';
 import { DEFAULT_PLATFORM, isPlatformId, platformLabel } from '../platforms/registry.js';
@@ -65,7 +65,8 @@ import { listPlatformThreadsForUser, isPlatformThreadParticipant, setPlatformThr
 // direct-message conversation tools use (src/gateway/conversations.ts): one registered surface.
 // Resolved per call: this module is loaded while the surface registry is still being built.
 // For a guest it is narrowed to the conversations where the guest rule holds (activity-guests.ts).
-const accessContext = async (client, userId) => guestScopedAccess(await conversationSurface("slack").access(client, userId), userId);
+// `pass`: the request's own guest pass (below), so one request reads a conversation's roster once.
+const accessContext = async (client, userId, pass = null) => guestScopedAccess(await conversationSurface("slack").access(client, userId), userId, {}, pass);
 const activityThreadSnapshot = (...args) => conversationSurface("slack").snapshot(...args);
 
 export const ACTIVITY_GRANT_TTL_MS = 10 * 60_000;
@@ -330,9 +331,16 @@ export function createActivityRouter({
   const smallJson = express.json({ limit: "8kb" }), settingsJson = express.json({ limit: "48kb" }), offerJson = express.json({ limit: "96kb" });
   router.use((req, res, next) => (req.method === "POST" && /^\/[^/]+\/api\/(?:settings|automations\/[^/]+\/[^/]+\/update)$/.test(req.path) ? settingsJson
     : req.method === "POST" && /^\/[^/]+\/call\/[^/]+\/offer$/.test(req.path) ? offerJson : smallJson)(req, res, next));
+  // One guest pass per request: `context` may be asked several times while a request is answered
+  // (before the work, and again after it awaited), and the views it serves ask about the same
+  // conversations. They share one pass, so a request reads each conversation's roster once; the
+  // grant is still read on every ask. Nothing outlives the request: the next one reads again.
+  const passes = new WeakMap();
+  const passOf = (req) => passes.get(req) ?? undefined;
   // `membersOnly`: sign-in paths a guest never has (a passkey, the administrator hand-off).
   // `poll`: the live feed's own checks, which may reuse a guest's last membership answer briefly.
-  const admitSession = async (session, { membersOnly = false, poll = false } = {}) => {
+  // `pass`: makes (or returns) the request's guest pass; without one the roster is read here.
+  const admitSession = async (session, { membersOnly = false, poll = false, pass = null } = {}) => {
     if (!session || session.expiresAt <= now() || session.origin !== baseFor(getBaseUrl())?.origin) throw Object.assign(new Error("Activity expired"), { status: 401 });
     const user = await getUser(session.ownerId);
     // The account must still belong to the chat system the session names; a session of the
@@ -359,9 +367,15 @@ export function createActivityRouter({
     if (!live(platform)) throw Object.assign(new Error(`${platformLabel(platform)} disconnected`), { status: 403 });
     // A guest's session lasts while one conversation still names the account and lists it as a
     // member. A grant withdrawn, or the last such conversation left, ends it here.
-    if (guest && (await activityStanding(platform, session.ownerId, {}, { remembered: poll })).standing !== "guest") throw Object.assign(new Error("Activity access ended"), { status: 403 });
+    // A roster that could not be read decides nothing: the request fails for now (503) and the
+    // session stays, as an approved person's does through the same outage.
+    const scope = guest ? (pass ? pass(session.ownerId) : guestScope(session.ownerId)) : null;
+    if (guest) {
+      const { standing, unavailable: unread } = await activityStanding(platform, session.ownerId, {}, { remembered: poll, scope: poll ? null : scope });
+      if (standing !== "guest") throw unread ? Object.assign(new Error("Activity access could not be checked"), { status: 503 }) : Object.assign(new Error("Activity access ended"), { status: 403 });
+    }
     // The default chat system's client, for the thread index it serves: null while it is down.
-    return { client: getClient() || null, guest };
+    return { client: getClient() || null, guest, scope };
   };
   const authorize = async (session) => (await admitSession(session)).client;
   const authorizeMember = async (session) => (await admitSession(session, { membersOnly: true })).client;
@@ -369,8 +383,8 @@ export function createActivityRouter({
   const homeOf = (session) => live(sessionPlatform(session));
   const personOf = (session) => { const home = homeOf(session); return { client: home?.client || null, userId: session.ownerId, workspaceId: session.teamId, botUserId: home?.botUserId || "" }; };
   // The Activity access rule of the session account on its own chat system.
-  const homeAccess = async (session, client) => isNative(session) ? accessContext(client, session.ownerId)
-    : guestScopedAccess(await conversationSurface(sessionPlatform(session)).access(homeOf(session)?.client ?? null, session.ownerId), session.ownerId);
+  const homeAccess = async (session, client, pass = null) => isNative(session) ? accessContext(client, session.ownerId, pass)
+    : guestScopedAccess(await conversationSurface(sessionPlatform(session)).access(homeOf(session)?.client ?? null, session.ownerId), session.ownerId, {}, pass);
   // The person's account on the default chat system (the one whose threads slack-threads.js
   // indexes), with its live client: the session's own account, or — signed in from another chat
   // system — the account an administrator linked. Null when the person has none; `client` is
@@ -394,10 +408,13 @@ export function createActivityRouter({
   const context = async (req, { poll = false } = {}) => {
     const session = sessionFor(req);
     if (!session || sessions.get(req.params.id) !== session) throw Object.assign(new Error("Activity session missing"), { status: 401 });
-    const { client, guest } = await admitSession(session, { poll });
+    // The live feed outlives its request: each of its checks is its own pass.
+    const pass = poll ? null : (userId) => { let made = passes.get(req); if (made?.userId !== userId) passes.set(req, made = guestScope(userId)); return made; };
+    const { client, guest, scope } = await admitSession(session, { poll, pass });
+    if (!guest) passes.delete(req);
     // Answered as "not found", never as an ended session: the guest's own pages keep working.
     if (guest && !GUEST_ROUTES.has(`${req.method} ${req.route?.path}`)) throw Object.assign(new Error("Not part of a guest's Activity"), { status: 404, guestRefused: true });
-    return { session, client, guest };
+    return { session, client, guest, scope };
   };
   const issueSession = (res, identity, { redirect = false } = {}) => {
     const id = token(12), secret = token(); prune(now());
@@ -440,9 +457,9 @@ export function createActivityRouter({
     } catch (error) { return unavailable(res, error.status || 403); }
   });
   installActivityPasskeys(router, { context, authorize: authorizeMember, issueSession, sendPage, getTeamId, bindingOf, version: () => configVersion, now });
-  const participatingThread = async (client, session, channelId, threadTs) => {
+  const participatingThread = async (client, session, channelId, threadTs, pass = undefined) => {
     // A guest's thread is one in a conversation where the guest rule holds right now.
-    const scope = await guestScopeOf(session.ownerId);
+    const scope = pass === undefined ? await guestScopeOf(session.ownerId) : pass;
     if (scope && !await scope.allows(channelId)) throw denied();
     if (platformOfConversation(channelId) !== 'slack') {
       const row = await platformActivityThread(session.ownerId, channelId, threadTs);
@@ -453,27 +470,27 @@ export function createActivityRouter({
     const own = await nativeSide(session, client);
     if (!own?.client || !row || !isSlackThreadParticipant(channelId, threadTs, own.userId) || !isSlackThreadEligible(row)) throw denied();
     const entry = await getChannelEntry(channelId);
-    const access = await accessContext(own.client, own.userId);
+    const access = await accessContext(own.client, own.userId, scope);
     if (!await access.allows(entry && { ...entry, channelId }, threadTs)) throw denied();
     return row;
   };
   const recheckParticipant = async (req, client, session, channelId, threadTs) => {
     const version = configVersion;
-    const row = await participatingThread(client, session, channelId, threadTs);
+    const row = await participatingThread(client, session, channelId, threadTs, passOf(req));
     await context(req);
     if (version !== configVersion) throw Object.assign(new Error("Thread access changed"), { status: 403 });
     return row;
   };
-  const browserSnapshot = async (client, session, id) => {
+  const browserSnapshot = async (client, session, id, pass = undefined) => {
     const user = await getUser(session.ownerId);
     const pins = new Set(Array.isArray(user?.activityPinnedThreads) ? user.activityPinnedThreads : []);
     const channelPins = new Set(Array.isArray(user?.activityPinnedChannels) ? user.activityPinnedChannels : []);
     const comments = activityComments(user?.activityComments);
     const own = await nativeSide(session, client);
-    const access = own?.client ? await accessContext(own.client, own.userId) : null;
     // A guest's list is cut to the conversations where the guest rule holds right now, whatever
     // the lists below returned; null for an approved account or an administrator.
-    const scope = await guestScopeOf(session.ownerId);
+    const scope = pass === undefined ? await guestScopeOf(session.ownerId) : pass;
+    const access = own?.client ? await accessContext(own.client, own.userId, scope) : null;
     const scoped = async (rows) => { if (!scope) return rows; const kept = []; for (const row of rows) if (await scope.allows(row.channel_id)) kept.push(row); return kept; };
     const pinnedChannels = [];
     for (const channelId of channelPins) {
@@ -817,7 +834,7 @@ export function createActivityRouter({
   router.get("/:id/api/skills", async (req, res) => {
     try {
       const { session, client } = await context(req);
-      const channels = await skillChannels(await homeAccess(session, client), session.ownerId);
+      const channels = await skillChannels(await homeAccess(session, client, passOf(req)), session.ownerId);
       await context(req);
       return res.json({ channels });
     } catch (error) { return unavailable(res, error.status || 503); }
@@ -825,7 +842,7 @@ export function createActivityRouter({
   router.get("/:id/api/skills/:channelId", async (req, res) => {
     try {
       const { session, client } = await context(req);
-      const access = await homeAccess(session, client);
+      const access = await homeAccess(session, client, passOf(req));
       // A conversation is read as the account that opened it (the viewer's own on another chat system).
       const opened = req.params.channelId === PERSONAL_SKILLS_ID ? null : await checkedConversation(access, session.ownerId, req.params.channelId);
       const data = opened ? await channelSkillsView(opened.access, opened.userId, opened.entry)
@@ -841,7 +858,7 @@ export function createActivityRouter({
       if (!csrfOk(req, session)) return unavailable(res, 403);
     } catch (error) { return unavailable(res, error.status || 403); }
     try {
-      const access = await homeAccess(session, client);
+      const access = await homeAccess(session, client, passOf(req));
       const result = await saveSkillSelection(access, session.ownerId, req.params.channelId, req.body?.selected, {
         authorize: async () => { const current = await context(req); if (current.session !== session) throw Object.assign(new Error("Activity session changed"), { status: 401 }); },
       });
@@ -858,7 +875,7 @@ export function createActivityRouter({
     try {
       const { session, client } = await context(req);
       const started = performance.now();
-      const data = await automationChannels(await homeAccess(session, client), session.ownerId);
+      const data = await automationChannels(await homeAccess(session, client, passOf(req)), session.ownerId);
       await context(req);
       timed(res, "automations", started, data.length);
       return res.json({ channels: data });
@@ -868,7 +885,7 @@ export function createActivityRouter({
   router.get("/:id/api/automations/board", async (req, res) => {
     try {
       const { session, client } = await context(req);
-      const access = await homeAccess(session, client);
+      const access = await homeAccess(session, client, passOf(req));
       const board = await automationBoard(access, session.ownerId, { days: Number(req.query.days) || 7, botName: await agentName(client).catch(() => ""), teamId: nativeTeam(session) });
       await context(req);
       return res.json(board);
@@ -878,7 +895,7 @@ export function createActivityRouter({
   router.get("/:id/api/automations/roi", async (req, res) => {
     try {
       const { session, client } = await context(req);
-      const access = await homeAccess(session, client);
+      const access = await homeAccess(session, client, passOf(req));
       const overview = await roiOverview(access, session.ownerId, { days: Number(req.query.days) || 30 });
       await context(req);
       return res.json(overview);
@@ -890,7 +907,7 @@ export function createActivityRouter({
       try {
         const { session, client } = await context(req);
         if (!csrfOk(req, session)) return unavailable(res, 403);
-        const access = await homeAccess(session, client);
+        const access = await homeAccess(session, client, passOf(req));
         await context(req);
         return res.json(await handler(access, session.ownerId, req.body || {}));
       } catch (error) {
@@ -902,7 +919,7 @@ export function createActivityRouter({
   router.get("/:id/api/automations/:channelId", async (req, res) => {
     try {
       const { session, client } = await context(req);
-      const access = await homeAccess(session, client);
+      const access = await homeAccess(session, client, passOf(req));
       const opened = await checkedConversation(access, session.ownerId, req.params.channelId);
       const automations = channelAutomations(opened.access, opened.userId, opened.entry);
       await context(req);
@@ -912,7 +929,7 @@ export function createActivityRouter({
   router.get("/:id/api/automations/:channelId/:scheduleId/runs", async (req, res) => {
     try {
       const { session, client } = await context(req);
-      const access = await homeAccess(session, client);
+      const access = await homeAccess(session, client, passOf(req));
       const opened = await checkedConversation(access, session.ownerId, req.params.channelId);
       const runs = automationRuns(opened.access, opened.entry, String(req.params.scheduleId).slice(0, 64), opened.userId);
       await context(req);
@@ -931,7 +948,7 @@ export function createActivityRouter({
       try {
         const { session, client } = await context(req);
         if (!csrfOk(req, session)) return unavailable(res, 403);
-        const access = await homeAccess(session, client);
+        const access = await homeAccess(session, client, passOf(req));
         const opened = await checkedConversation(access, session.ownerId, req.params.channelId);
         await context(req);
         return res.json(await handler(opened.access, opened.userId, opened.entry, String(req.params.scheduleId).slice(0, 64), req));
@@ -945,7 +962,7 @@ export function createActivityRouter({
     try {
       const { session, client } = await context(req);
       if (!csrfOk(req, session)) return unavailable(res, 403);
-      const access = await homeAccess(session, client);
+      const access = await homeAccess(session, client, passOf(req));
       const opened = await checkedConversation(access, session.ownerId, req.params.channelId);
       await context(req);
       return res.json({ ok: deleteAutomation(opened.access, opened.userId, opened.entry, String(req.params.scheduleId).slice(0, 64)) });
@@ -957,7 +974,7 @@ export function createActivityRouter({
   router.get("/:id/api/api-tokens", async (req, res) => {
     try {
       const { session, client } = await context(req);
-      const channels = await apiTokenChannels(await homeAccess(session, client), session.ownerId);
+      const channels = await apiTokenChannels(await homeAccess(session, client, passOf(req)), session.ownerId);
       await context(req);
       return res.json({ channels });
     } catch (error) { return unavailable(res, error.status || 503); }
@@ -965,7 +982,7 @@ export function createActivityRouter({
   router.get("/:id/api/api-tokens/:channelId", async (req, res) => {
     try {
       const { session, client } = await context(req);
-      const data = await apiTokenChannelView(await homeAccess(session, client), session.ownerId, req.params.channelId);
+      const data = await apiTokenChannelView(await homeAccess(session, client, passOf(req)), session.ownerId, req.params.channelId);
       await context(req);
       return res.json(data);
     } catch (error) { return unavailable(res, error.status || 503); }
@@ -977,7 +994,7 @@ export function createActivityRouter({
       if (!csrfOk(req, session)) return unavailable(res, 403);
     } catch (error) { return unavailable(res, error.status || 403); }
     try {
-      const minted = await createDashboardApiToken(await homeAccess(session, client), session.ownerId, req.params.channelId, req.body?.name, {
+      const minted = await createDashboardApiToken(await homeAccess(session, client, passOf(req)), session.ownerId, req.params.channelId, req.body?.name, {
         authorize: async () => { const current = await context(req); if (current.session !== session) throw Object.assign(new Error("Activity session changed"), { status: 401 }); },
       });
       res.set("Cache-Control", "no-store");
@@ -994,7 +1011,7 @@ export function createActivityRouter({
       if (!csrfOk(req, session)) return unavailable(res, 403);
     } catch (error) { return unavailable(res, error.status || 403); }
     try {
-      const token = await revokeDashboardApiToken(await homeAccess(session, client), session.ownerId, req.params.channelId, req.params.tokenId, {
+      const token = await revokeDashboardApiToken(await homeAccess(session, client, passOf(req)), session.ownerId, req.params.channelId, req.params.tokenId, {
         authorize: async () => { const current = await context(req); if (current.session !== session) throw Object.assign(new Error("Activity session changed"), { status: 401 }); },
       });
       return res.json({ token });
@@ -1145,7 +1162,7 @@ export function createActivityRouter({
     try {
       const { session, client } = await context(req);
       const version = configVersion, started = performance.now();
-      const data = await browserSnapshot(client, session, req.params.id);
+      const data = await browserSnapshot(client, session, req.params.id, passOf(req));
       await context(req); // A disable/expiry while the snapshot awaited membership cannot publish it.
       if (version !== configVersion) return unavailable(res, 503);
       timed(res, "threads", started, data.rows?.length);
@@ -1161,7 +1178,7 @@ export function createActivityRouter({
       const current = session.feedLimits?.[group] || ACTIVITY_PAGE_SIZE;
       session.feedLimits = { ...session.feedLimits, [group]: Math.min(current + ACTIVITY_PAGE_SIZE, 5000) };
       const version = configVersion;
-      const data = await browserSnapshot(client, session, req.params.id);
+      const data = await browserSnapshot(client, session, req.params.id, passOf(req));
       await context(req);
       if (version !== configVersion) return unavailable(res, 503);
       for (const stream of streams) if (stream.id === req.params.id) stream.changed(); // keep live pushes on the new window
@@ -1180,7 +1197,7 @@ export function createActivityRouter({
       }) : { scanned: 0, moreHistory: false, incomplete: Boolean(own) };
       await context(req);
       const version = configVersion;
-      const data = await browserSnapshot(client, session, req.params.id);
+      const data = await browserSnapshot(client, session, req.params.id, passOf(req));
       await context(req);
       if (version !== configVersion) return unavailable(res, 503);
       return res.json({ ...data, history: { scanned: history.scanned, moreHistory: history.moreHistory, unavailable: history.incomplete } });
@@ -1189,7 +1206,7 @@ export function createActivityRouter({
   router.get("/:id/open/:channelId/:threadTs", async (req, res) => {
     try {
       const { session, client } = await context(req);
-      const row = await participatingThread(client, session, req.params.channelId, req.params.threadTs);
+      const row = await participatingThread(client, session, req.params.channelId, req.params.threadTs, passOf(req));
       if (platformOfConversation(req.params.channelId) !== 'slack') {
         const target = platformThreadUrl(row);
         if (!target) return unavailable(res, 404);
@@ -1285,8 +1302,8 @@ export function createActivityRouter({
       const version = configVersion;
       const entry = await getChannelEntry(channelId);
       const own = await nativeSide(session, client);
-      const access = own?.client ? await accessContext(own.client, own.userId) : null;
-      const scope = await guestScopeOf(session.ownerId);
+      const scope = passOf(req) === undefined ? await guestScopeOf(session.ownerId) : passOf(req);
+      const access = own?.client ? await accessContext(own.client, own.userId, scope) : null;
       if (scope && !await scope.allows(channelId)) return unavailable(res, 403);
       if (!(platformOfConversation(channelId) === 'slack' ? Boolean(access && await access.allows(entry && { ...entry, channelId })) : await platformActivityAccess(session.ownerId, channelId))) return unavailable(res, 403);
       await context(req);
@@ -1424,7 +1441,7 @@ export function createActivityRouter({
       const { channelId, threadTs } = req.body || {};
       const value = req.body?.[operation === "later" ? "later" : "done"];
       if (typeof channelId !== "string" || typeof threadTs !== "string" || typeof value !== "boolean") return unavailable(res, 400);
-      const row = await participatingThread(client, session, channelId, threadTs);
+      const row = await participatingThread(client, session, channelId, threadTs, passOf(req));
       // A running thread cannot be done; the person marks it done after the work stops.
       if (operation === "completion" && value && (platformOfConversation(channelId) === "slack" ? slackThreadIsLive(channelId, threadTs) : platformThreadIsLive(channelId, threadTs))) {
         return res.status(409).json({ error: "still running", running: true });
@@ -1504,7 +1521,7 @@ export function createActivityRouter({
         while (dirty && !closed) {
           dirty = false;
           const current = await context(req, { poll: true }), version = configVersion, key = combinedRefreshKey(initial.session.ownerId);
-          const data = await browserSnapshot(current.client, current.session, req.params.id);
+          const data = await browserSnapshot(current.client, current.session, req.params.id, current.scope);
           await context(req, { poll: true });
           if (closed) break;
           if (version !== configVersion) { dirty = true; continue; }
@@ -1531,7 +1548,11 @@ export function createActivityRouter({
         await context(req, { poll: true });
         if (combinedRefreshKey(initial.session.ownerId) !== lastKey || now() - lastAccess >= accessRefreshMs) await send();
         else if (!closed) res.write(": keepalive\n\n");
-      } catch { endAccess(); }
+      } catch (error) {
+        // Access that could not be checked right now is not access ended: the feed stays.
+        if (error?.status === 503) { if (!closed) res.write('event: threads-unavailable\ndata: {}\n\n'); }
+        else endAccess();
+      }
       finally { checking = false; }
     }, pollMs);
     timer.unref?.();

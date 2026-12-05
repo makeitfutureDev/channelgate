@@ -118,7 +118,11 @@ export async function guestMayOpen(userId: string, channelId: string, overrides:
   return { ok: true, unavailable: false };
 }
 
-/** One pass over a guest's conversations: each is decided once (one roster read) per pass. */
+/**
+ * One pass over a guest's conversations (one request, one snapshot of the live feed): each
+ * conversation's roster is read once per pass and that answer is shared by everything the pass
+ * asks. The grant is the gateway's own record and is read again on every ask.
+ */
 export interface GuestScope {
   readonly userId: string;
   /** True once a conversation in this pass could not be checked. */
@@ -127,6 +131,7 @@ export interface GuestScope {
 }
 
 export function guestScope(userId: string, overrides: Partial<GuestDeps> = {}): GuestScope {
+  const deps = resolve(overrides);
   const decided = new Map<string, Promise<boolean>>();
   let unavailable = false;
   return {
@@ -136,7 +141,7 @@ export function guestScope(userId: string, overrides: Partial<GuestDeps> = {}): 
       const id = typeof channelId === "string" ? channelId : "";
       if (!id) return Promise.resolve(false);
       if (!decided.has(id)) decided.set(id, guestMayOpen(userId, id, overrides).then((check) => { unavailable ||= check.unavailable; return check.ok; }, () => { unavailable = true; return false; }));
-      return decided.get(id)!;
+      return decided.get(id)!.then(async (ok) => ok && await grantIn(deps, userId, id).catch(() => { unavailable = true; return false; }));
     },
   };
 }
@@ -153,9 +158,10 @@ export type ActivityStanding = "member" | "guest" | "none";
  * What an account of `platform` is to the Activity dashboard right now. "none" refuses: no
  * record, or no conversation of that chat system where the guest rule holds. A roster that could
  * not be read never makes a guest; `unavailable` says a refusal may not be final. `remembered`
- * as for guestMayOpen.
+ * as for guestMayOpen. `scope`: the pass this is asked in, when it is that account's, so the
+ * roster read that decides the standing is the one the pass's views use too.
  */
-export async function activityStanding(platform: string, userId: string, overrides: Partial<GuestDeps> = {}, { remembered: reuse = false }: { remembered?: boolean } = {}): Promise<{ standing: ActivityStanding; unavailable: boolean }> {
+export async function activityStanding(platform: string, userId: string, overrides: Partial<GuestDeps> = {}, { remembered: reuse = false, scope = null }: { remembered?: boolean; scope?: GuestScope | null } = {}): Promise<{ standing: ActivityStanding; unavailable: boolean }> {
   const deps = resolve(overrides);
   const user = userId ? await deps.loadUser(userId).catch(() => null) : null;
   if (!user) return { standing: "none", unavailable: false };
@@ -167,9 +173,10 @@ export async function activityStanding(platform: string, userId: string, overrid
     if (!entry?.channelId || (platformOfConversation as (id: string) => string)(entry.channelId) !== platform) continue;
     // The listed record already says whether it names the account; the check reads it again.
     if (entry.meta && !(Array.isArray(entry.meta.allowedUsers) && entry.meta.allowedUsers.includes(userId))) continue;
-    const check = await guestMayOpen(userId, entry.channelId, overrides, { remembered: reuse });
+    const pass = scope && scope.userId === userId ? scope : null;
+    const check = pass ? { ok: await pass.allows(entry.channelId), unavailable: false } : await guestMayOpen(userId, entry.channelId, overrides, { remembered: reuse });
     if (check.ok) return { standing: "guest", unavailable: false };
-    unavailable ||= check.unavailable;
+    unavailable ||= check.unavailable || Boolean(pass?.unavailable);
   }
   return { standing: "none", unavailable };
 }
@@ -180,11 +187,12 @@ export type GuestAccess = PersonAccess & { guest?: true; ownedBy?: string };
 /**
  * The Activity access rule of one account, narrowed for a guest: a conversation is allowed only
  * while the guest rule holds there AND the chat system's own rule (`access.allows`) admits the
- * account. An approved account's or an administrator's access is returned as it is.
+ * account. An approved account's or an administrator's access is returned as it is. `pass`: the
+ * pass this is asked in; used when it is that account's, otherwise the access keeps its own.
  */
-export function guestScopedAccess<T extends PersonAccess>(access: T, userId: string, overrides: Partial<GuestDeps> = {}): T | GuestAccess {
+export function guestScopedAccess<T extends PersonAccess>(access: T, userId: string, overrides: Partial<GuestDeps> = {}, pass: GuestScope | null = null): T | GuestAccess {
   if (isMemberAccount(access?.user)) return access;
-  const scope = guestScope(userId, overrides);
+  const scope = pass && pass.userId === userId ? pass : guestScope(userId, overrides);
   return {
     user: access.user, guest: true, ownedBy: userId,
     get unavailable() { return Boolean(access.unavailable) || scope.unavailable; },

@@ -19,9 +19,16 @@ there, or the **📊 Dashboard** button under a reply there. The link is bound t
 and delivered exactly as for anyone else (only where they alone read it; with no private path
 the conversation gets one sentence and no link). Asked anywhere else, or by a person no
 conversation names, the answer is the refusal as before. A guest signs in by chat link only: no
-passkey and no administrator hand-off.
+passkey and no administrator hand-off. A named guest who has never messaged the agent has no
+account on record yet (a click never creates one): their Dashboard click is answered privately
+with "mention me in a message in this conversation first, then ask again", and works after that
+first message.
 
 **What a guest's session shows.** Everything is decided again on every request and fails closed.
+One request reads each named conversation's roster once and every check of that request shares
+the answer (the guest list itself is read on every check). A roster that cannot be read shows
+nothing and answers "try again" (503), like any temporary fault: the session and an open live
+feed stay, and work again once the roster answers; only a decided "no" ends a session.
 
 | Activity route | A guest gets |
 | --- | --- |
@@ -34,7 +41,7 @@ passkey and no administrator hand-off.
 | Automations (conversations, list, board, runs, edit, pause, run now, acknowledge, time saved, delete) | Only automations they created, only in such a conversation |
 | Voice calls, call history, devices, incoming calls | Refused |
 | Skills, API tokens, ROI, Subscriptions (read and "make default"), passkeys | Refused |
-| History scan, "Close all" (everywhere or one conversation) | Refused |
+| History scan, "Close all" (everywhere or one conversation) | Refused; the page does not offer "Load older threads", "Mark All Done" or a card's "Close all" |
 
 A refused route answers "not found", so the guest's own page keeps working; the pages for
 refused views lead back to Activity, and the menu does not offer them. Every admin-only and

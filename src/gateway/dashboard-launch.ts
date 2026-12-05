@@ -9,7 +9,8 @@
 //   - that account must be an approved user (or an administrator) of the chat system it was asked
 //     from, or a GUEST asking from a conversation that names it and whose roster lists it right
 //     now (./activity-guests.ts); createAccountActivityUrl re-reads the record and the exchange
-//     re-checks it. A guest's link opens a session that shows only such conversations;
+//     re-checks it. A guest's link opens a session that shows only such conversations. A named
+//     guest who has never messaged the agent has no record yet and is told to write first;
 //   - a call link is issued only for a conversation that account itself may open right now,
 //     decided by the conversation service (approval, the channel's access policy, live
 //     membership); the call is admitted again when it starts. Voice calls are not open to
@@ -59,6 +60,7 @@ export type LaunchDeps = {
 };
 
 export const LAUNCH_NOT_APPROVED = "The Activity dashboard is for approved users, and for a conversation's named guests when they ask from that conversation. An administrator can approve you.";
+export const LAUNCH_GUEST_UNKNOWN = "I don't know you yet. Mention me in a message in this conversation first, then ask for your Activity again.";
 export const LAUNCH_CALL_GUEST = "Voice calls are for approved users. An administrator can approve you.";
 export const LAUNCH_NO_ACTIVITY = "The Activity dashboard is not available on this gateway right now. An administrator can check its Public URL and this chat system's connection.";
 export const LAUNCH_NO_CALLS = "Voice calls are not enabled on this gateway. Ask an administrator to turn them on under Settings → Voice calls.";
@@ -102,13 +104,16 @@ export async function activityLaunch(request: LaunchRequest, overrides: Partial<
   const deps = { ...defaultDeps(), ...overrides };
   const { kind, platform, userId } = request;
   const refuse = (text: string): Launch => ({ ok: false, kind, text });
-  const user = (await deps.loadUser(userId)) || {};
+  const user = await deps.loadUser(userId);
   if (!isMemberAccount(user)) {
     // Not approved: a guest asking from a conversation that names them, or nobody.
     let guest: "yes" | "no" | "unsure" = "no";
     try { guest = await guestAdmitted(deps, request); } catch { guest = "unsure"; }
     if (guest === "unsure") return refuse(LAUNCH_CALL_UNSURE);
     if (guest !== "yes") return refuse(LAUNCH_NOT_APPROVED);
+    // Named here but never seen: a sign-in link is minted for an account on record, and the
+    // record is made by the person's first message, not by a click.
+    if (!user) return refuse(LAUNCH_GUEST_UNKNOWN);
     if (kind === "call") return refuse(LAUNCH_CALL_GUEST);
   }
   let next = "";
@@ -170,8 +175,11 @@ export async function replyButtonAccess(click: ReplyButtonClick, overrides: Part
     // open their own Activity from it; a call stays with approved accounts.
     if (click.kind !== "dashboard") return denied;
     try {
-      if (isMemberAccount(await deps.loadUser(userId))) return denied;
+      const user = await deps.loadUser(userId);
+      if (isMemberAccount(user)) return denied;
       const guest = await guestAdmitted(deps, click);
+      // A named guest the gateway has no record of yet cannot be signed in: say what to do.
+      if (guest === "yes" && !user) return { ok: false, text: LAUNCH_GUEST_UNKNOWN };
       return guest === "yes" ? { ok: true } : guest === "unsure" ? { ok: false, text: LAUNCH_CALL_UNSURE } : denied;
     } catch { return denied; }
   }

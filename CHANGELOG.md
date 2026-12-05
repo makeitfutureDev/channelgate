@@ -9,7 +9,9 @@
   (their own threads there), their own settings and personal connections, and the automations
   they created there; everything else, voice calls included, stays with approved users.
   Removing them from the guest list, or their leaving the conversation, takes it away on the
-  next request. Nothing changes for approved users, and who may talk is unchanged.
+  next request. Nothing changes for approved users, and who may talk is unchanged. A named
+  guest who has never messaged the agent is told to write a message first; a member list that
+  cannot be read for a moment shows nothing and does not end the guest's session.
 - Internal: the guest rule is one module (`src/gateway/activity-guests.ts`); a guest's session
   reaches only the routes on an explicit list in `src/web/activity.js`.
 - **📊 Dashboard** and **📞 Call** under an agent reply now work for anyone who has access to

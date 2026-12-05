@@ -18,8 +18,8 @@ const { registerTransport, resetTransports } = await load("../src/platforms/live
 const { forgetListMemberships } = await import("../src/gateway/dashboard-viewers.ts");
 const { createActivityRouter, createActivityGrantUrl, createAccountActivityUrl, resetActivityStateForTests } = await load("../src/web/activity.js");
 const { accountBinding } = await import("../src/web/activity-launch.ts");
-const { activityLaunch, replyButtonAccess, replyButtonLaunch, LAUNCH_CALL_DENIED, LAUNCH_CALL_GUEST, LAUNCH_CALL_UNSURE, LAUNCH_DASHBOARD_DENIED, LAUNCH_NOT_APPROVED } = await import("../src/gateway/dashboard-launch.ts");
-const { activityStanding, forgetGuestMemberships, guestMayOpen, guestScopedAccess, holdsGuestGrant, GUEST_SETTING_REFUSED } = await import("../src/gateway/activity-guests.ts");
+const { activityLaunch, replyButtonAccess, replyButtonLaunch, LAUNCH_CALL_DENIED, LAUNCH_CALL_GUEST, LAUNCH_CALL_UNSURE, LAUNCH_DASHBOARD_DENIED, LAUNCH_GUEST_UNKNOWN, LAUNCH_NOT_APPROVED } = await import("../src/gateway/dashboard-launch.ts");
+const { activityStanding, forgetGuestMemberships, guestMayOpen, guestScope, guestScopedAccess, holdsGuestGrant, GUEST_SETTING_REFUSED } = await import("../src/gateway/activity-guests.ts");
 const { dispatchPersonalCommand } = await import("../src/gateway/chat-home.ts");
 const { recordPlatformThreadRequest } = await load("../src/gateway/platform-threads.js");
 const { addSchedule, getSchedules } = await load("../src/config/schedules.js");
@@ -33,13 +33,16 @@ const SYSTEMS: System[] = [
 const GRANT = /\/activity\/open#/;
 
 // Who each chat system's roster lists, per conversation; `down` makes every roster read fail.
-let roster = new Map<string, string[]>(), down = false;
-const members = (channelId: string) => { if (down) throw Object.assign(new Error("roster unavailable"), { status: 500 }); return roster.get(channelId) || []; };
+// `reads` counts the reads of each conversation through the member-roster port, which is what the
+// guest rule asks. (Teams' and Google Chat's own access rule lists members through `api`, for a
+// guest exactly as for an approved person; that is not counted.)
+let roster = new Map<string, string[]>(), down = false, reads = new Map<string, number>();
+const members = (channelId: string, port = true) => { if (port) reads.set(channelId, (reads.get(channelId) || 0) + 1); if (down) throw Object.assign(new Error("roster unavailable"), { status: 500 }); return roster.get(channelId) || []; };
 const rawOf = (channelId: string) => channelId.replace(/^(teams|gchat):/, "");
 const qualified = (platform: string, raw: string) => platform === "msteams" ? `teams:${raw}` : platform === "googlechat" ? `gchat:${raw}` : raw;
 function connector(platform: string) {
   return { platform, ready: () => true, post: async () => ({ messageId: "1" }),
-    api: { listMembers: async (raw: string) => members(qualified(platform, raw)).map((id) => ({ id })) },
+    api: { listMembers: async (raw: string) => members(qualified(platform, raw), false).map((id) => ({ id })) },
     memberRoster: { list: async (channelId: string) => ({ members: members(channelId).map((id) => ({ id, name: id })), complete: true }) } };
 }
 const connectors = new Map<string, any>();
@@ -67,7 +70,7 @@ async function world(s: System, { granted = [s.a] }: { granted?: string[] } = {}
 beforeEach(() => {
   for (const table of ["channels", "channel_meta", "users", "schedules", "schedule_runs", "platform_thread_messages", "platform_thread_participants", "platform_threads", "slack_threads", "activity_sessions"]) getDb().exec(`DELETE FROM ${table}`);
   resetTransports(); forgetListMemberships(); forgetGuestMemberships(); resetActivityStateForTests();
-  roster = new Map(); down = false; slugs.clear(); connectors.clear();
+  roster = new Map(); down = false; reads = new Map(); slugs.clear(); connectors.clear();
 });
 
 // One Activity router over HTTP. The default chat system's thread list is scripted: it returns a
@@ -150,6 +153,27 @@ test("the guest rule itself: a named, current member of a conversation that is i
   const narrowed = guestScopedAccess({ user: {}, allows: async () => true }, "U1", deps) as any;
   assert.deepEqual([narrowed.guest, narrowed.ownedBy, await narrowed.allows({ channelId: "C1" }), await narrowed.allows(null)], [true, "U1", true, false]);
   assert.equal(await (guestScopedAccess({ user: {}, allows: async () => false }, "U1", deps) as any).allows({ channelId: "C1" }), false, "the chat system's own rule still decides");
+
+  // One pass reads a conversation's roster once, for the standing and for every view that asks;
+  // the grant is read on every ask, so one withdrawn mid-pass is refused without another read.
+  let rosterReads = 0, live: any = meta;
+  const counted = { ...deps, loadMeta: async () => live, loadUser: async (id: string) => users[id] || null, channels: async () => [{ ...entry, meta: live }], isMember: async () => { rosterReads++; return true; } };
+  const pass = guestScope("U1", counted);
+  assert.equal((await activityStanding("slack", "U1", counted, { scope: pass })).standing, "guest");
+  assert.equal(await pass.allows("C1"), true);
+  assert.equal(await (guestScopedAccess({ user: {}, allows: async () => true }, "U1", counted, pass) as any).allows({ channelId: "C1" }), true);
+  assert.equal((await activityStanding("slack", "U1", counted, { scope: pass })).standing, "guest");
+  assert.equal(rosterReads, 1);
+  live = { ...meta, allowedUsers: [] };
+  assert.deepEqual([await pass.allows("C1"), await activityStanding("slack", "U1", counted, { scope: pass }), rosterReads], [false, { standing: "none", unavailable: false }, 1]);
+  // Another account's pass is never used for this one.
+  live = meta;
+  const foreign = guestScope("U2", { ...counted, isMember: async () => { throw new Error("not asked"); } });
+  assert.equal((await activityStanding("slack", "U1", counted, { scope: foreign })).standing, "guest");
+  assert.equal(await (guestScopedAccess({ user: {}, allows: async () => true }, "U1", counted, foreign) as any).allows({ channelId: "C1" }), true);
+  // A pass whose roster read failed says so, and the standing is "could not be checked".
+  const failed = guestScope("U1", { ...counted, ...failing });
+  assert.deepEqual(await activityStanding("slack", "U1", { ...counted, ...failing }, { scope: failed }), { standing: "none", unavailable: true });
 });
 
 for (const s of SYSTEMS) {
@@ -197,6 +221,27 @@ for (const s of SYSTEMS) {
     assert.deepEqual(await replyButtonAccess(click("dashboard", s.guest, s.b)), { ok: false, text: LAUNCH_DASHBOARD_DENIED });
     assert.deepEqual(await replyButtonAccess(click("dashboard", s.other, s.a)), { ok: false, text: LAUNCH_DASHBOARD_DENIED });
     assert.match(((await replyButtonLaunch(click("dashboard", s.guest, s.a), { grantUrl })) as any).url, GRANT);
+
+    // A named guest the gateway has never heard from has no record: the click is answered with
+    // what to do, on every path, and a link minted anyway signs nobody in. Once their first
+    // message has made the record (as the message intake does), the same click works.
+    const unseen = s.platform === "googlechat" ? "unseen@example.com" : s.platform === "msteams" ? "29:unseen" : "U_UNSEEN";
+    await grant(s.a, [s.guest, unseen]);
+    roster.set(s.a, [s.guest, s.member, unseen]);
+    assert.equal(await getUser(unseen), null);
+    assert.deepEqual(await replyButtonAccess(click("dashboard", unseen, s.a)), { ok: false, text: LAUNCH_GUEST_UNKNOWN });
+    assert.deepEqual(await replyButtonLaunch(click("dashboard", unseen, s.a), { grantUrl }), { ok: false, kind: "dashboard", text: LAUNCH_GUEST_UNKNOWN });
+    assert.deepEqual(await ask({ kind: "dashboard", userId: unseen, conversationId: s.a }), { ok: false, kind: "dashboard", text: LAUNCH_GUEST_UNKNOWN });
+    assert.deepEqual(await replyButtonAccess(click("dashboard", unseen, s.b)), { ok: false, text: LAUNCH_DASHBOARD_DENIED }, "not named there: nothing about a record");
+    assert.equal(await w.link(s.platform, unseen), "");
+    assert.equal((await w.exchange(createActivityGrantUrl({ baseUrl: w.base, ownerId: unseen, teamId: w.binding(s.platform) }))).status, 403);
+    assert.equal(await getUser(unseen), null, "a click creates no account");
+    await setUser(unseen, { name: "Una Unseen", ...(s.platform === "slack" ? {} : { platform: s.platform }) });
+    assert.deepEqual(await replyButtonAccess(click("dashboard", unseen, s.a)), { ok: true });
+    const first = await replyButtonLaunch(click("dashboard", unseen, s.a), { grantUrl }) as any;
+    assert.match(first.url, GRANT);
+    assert.equal((await w.exchange(first.url.replace(/^https:/, "http:"))).status, 200);
+    await grant(s.a, [s.guest]);
 
     // Typed `/dashboard`: the link goes only where the guest alone reads it; with no private
     // path, or a private post that failed, the conversation hears words and no link.
@@ -269,10 +314,24 @@ for (const s of SYSTEMS) {
     assert.deepEqual(await shown(session), [s.a, s.b].sort());
     roster.set(s.a, [s.member]);
     assert.deepEqual(await shown(session), [s.b]);
+    // Nothing is shown, and it is "try again", not an ended session: the same session works
+    // again once the roster answers, as an approved person's does through the same outage.
     down = true;
-    assert.equal(await shown(session), 403, "fails closed");
+    assert.equal(await shown(session), 503, "fails closed, for now");
+    assert.equal((await session.get("/api/settings")).status, 503);
+    assert.equal((await session.post("/api/channel-pin", { channelId: s.b, pinned: true })).status, 503);
+    assert.deepEqual((await getUser(s.guest)).activityPinnedChannels ?? [], []);
     down = false;
     assert.deepEqual(await shown(session), [s.b]);
+    // One request reads each conversation's roster once, however many checks it makes.
+    await grant(s.a, [s.guest]); // named again in A, which they left: asked, refused, asked once
+    for (const request of [() => session.get("/api/threads"), () => session.get("/api/automations"), () => session.post("/api/channel-pin", { channelId: s.b, pinned: true })]) {
+      reads = new Map();
+      assert.equal((await request()).status, 200);
+      for (const channelId of [s.a, s.b]) assert.ok((reads.get(channelId) || 0) <= 1, `${channelId} read ${reads.get(channelId)} times`);
+      assert.equal(reads.get(s.b), 1);
+      for (const channelId of [s.open, s.closed]) assert.equal(reads.get(channelId) || 0, 0, `${channelId} names nobody`);
+    }
   });
 
   test(`${s.platform}: every route outside a guest's Activity is refused, and so is another conversation, another person's automation and an admin action`, async (t) => {
@@ -369,6 +428,11 @@ test("a guest signs in by chat link only: no administrator hand-off and no passk
   const until = async (pattern: RegExp) => { while (!pattern.test(seen)) { const { value, done } = await reader.read(); if (done) break; seen += decoder.decode(value); } return pattern.test(seen); };
   assert.ok(await until(/event: threads\ndata: .*CGUESTA/));
   assert.doesNotMatch(seen, /COPEN1|CCLOSED1|CGUESTB/);
+  // A roster that cannot be read does not end the feed; a withdrawn grant does.
+  forgetGuestMemberships(); down = true;
+  assert.ok(await until(/event: threads-unavailable/));
+  assert.doesNotMatch(seen, /access-ended/);
+  down = false;
   await grant(s.a, []);
   assert.ok(await until(/event: access-ended/));
   await reader.cancel().catch(() => {});
