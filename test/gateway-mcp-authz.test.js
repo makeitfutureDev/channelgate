@@ -250,3 +250,27 @@ test("untrusted API authors and agent principals cannot change personal reply me
   assert.equal((await getUser("U_MCP_OTHER")).replyMentions, false);
   assert.equal(await getUser("agent:source-channel"), null);
 });
+
+// Security review 2026-12-05 (recommendation 16). Only Claude Code's harness calls permission_prompt
+// on its own; a run the daemon signed as another CLI can only reach it through the model, which
+// writes any tool name it likes. The tool says so, and the daemon then never remembers the answer.
+test("permission_prompt tells the daemon when only the model can have called it", async () => {
+  const mint = (engine) => mintGatewayCapability({ secret: "authz-test-secret", channelId: "C_MCP_CURRENT", slug: "mcp-authz-test", authorId: "U_MCP_CALLER", threadKey: "1.000", origin: "slack_foreground", engine });
+  const ask = async (engine) => {
+    ipcCalls.length = 0;
+    await withGateway({ capability: mint(engine) }, async (client) => {
+      await client.callTool({ name: "permission_prompt", arguments: { tool_name: "Bash", input: { command: "true" } } });
+    });
+    return ipcCalls.find((call) => call.path === "/internal/approval")?.body;
+  };
+  // Claude Code and every license of it: the harness may be the caller, so the tool claims nothing.
+  for (const engine of ["claude", "claude-lic-0a1b2c3d", "claude-api-0a1b2c3d"]) {
+    const body = await ask(engine);
+    assert.equal(body.toolName, "Bash");
+    assert.equal("modelRequested" in body, false, `${engine}: left to the daemon's reading of the stream`);
+  }
+  // Codex and every license of it: no harness call exists, so the request is the model's own.
+  for (const engine of ["codex", "codex-lic-0a1b2c3d", "codex-api-0a1b2c3d"]) {
+    assert.equal((await ask(engine)).modelRequested, true, engine);
+  }
+});

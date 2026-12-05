@@ -25,6 +25,7 @@ import { isMessageUpdateEventType, parseMessageUpdateEvent, editIsFresh, mention
 import { isMessageCreatedEventType, isWorkspaceEventsPayload, parseMessageCreatedEvent, createdIsFresh, parseTextTriggers, defaultTextTriggers, matchTextTrigger, stripTextTriggers } from "./text-triggers.js";
 import { createGoogleJwks, verifyGoogleChatRequest, GOOGLE_OIDC_CERTS_URL, CHAT_SYSTEM_JWKS_URL } from "./verify.js";
 import { createGoogleChatWebhook } from "./webhook.js";
+import { createGoogleChatSenderPin, googleChatSharedSenderNote } from "./sender-pin.ts";
 import { closeDialogResponse } from "./dialogs.ts";
 import { googleChatConnection, googleChatConnectionSummary } from "./connection.ts";
 
@@ -690,9 +691,22 @@ export async function startGoogleChat({
   const endpoint = String(endpointUrl || "").replace(/\/$/, "");
   const oidcKeys = deps.oidcKeys || createGoogleJwks({ url: GOOGLE_OIDC_CERTS_URL, fetchImpl: deps.fetchImpl });
   const chatKeys = deps.chatKeys || createGoogleJwks({ url: CHAT_SYSTEM_JWKS_URL, fetchImpl: deps.fetchImpl });
+  // The shared-account URL form is what ANY standalone Chat app pointed at this URL produces; it is
+  // accepted only until this deployment's app has been seen signing as itself (sender-pin.ts).
+  const senderPin = deps.senderPin || createGoogleChatSenderPin({ key: `googlechat_endpoint_sender:${laneKey}`, projectNumber, appServiceAccount, load: metaGet, save: metaSet, log });
+  const sharedSenderNote = googleChatSharedSenderNote({ connection: mode, endpointUrl: endpoint, projectNumber, appServiceAccount });
+  if (sharedSenderNote) log.warn?.(`[googlechat] ${sharedSenderNote} (docs/PLATFORMS.md, Google Chat step 9).`);
+  let sharedFormReported = false;
   const handler = createGoogleChatWebhook({
     enabled: () => (endpoint || projectNumber) ? true : "Google Chat endpoint is not enabled: set the gateway Public URL and reconnect Google Chat",
-    verify: authorization => verifyGoogleChatRequest({ authorization, endpointUrl: endpoint, projectNumber, appServiceAccount, oidcKeys, chatKeys }),
+    verify: async authorization => {
+      const result = await verifyGoogleChatRequest({ authorization, endpointUrl: endpoint, projectNumber, appServiceAccount, oidcKeys, chatKeys, senderPin });
+      if (result.ok && result.form === "shared" && !sharedFormReported && !sharedSenderNote) {
+        sharedFormReported = true;
+        log.warn?.("[googlechat] accepted an endpoint request signed only by Google's shared Chat account for this URL; it is refused once this app has signed a request as itself (project number or add-on account).");
+      }
+      return result;
+    },
     onEvent, log,
   });
 
@@ -732,6 +746,7 @@ export async function startGoogleChat({
     connection: mode,
     get detail() {
       const parts = [googleChatConnectionSummary({ connection: mode, subscription, endpointUrl: endpoint, projectNumber })];
+      if (sharedSenderNote) parts.push(sharedSenderNote);
       if (subscriptions) {
         const s = subscriptions.status;
         parts.push(`reactions ${s.error ? `${s.state}: ${s.error}` : s.state === 'starting' ? 'starting' : `${s.active}/${s.spaces} spaces`}`);

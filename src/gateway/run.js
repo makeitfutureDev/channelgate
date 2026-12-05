@@ -17,6 +17,7 @@ import { createSkillUsageRecorder } from "./skills/usage.js";
 import { resetSession, getSession, saveSession, promoteFallbackSession, discardFallbackSessions, sessionGeneration } from "./sessions.js";
 import { buildEngineMcpRuntime } from "./run-engine-mcp.js";
 import { approvalPostureFor } from "./approval-posture.ts";
+import { noteDirectPermissionRequest } from "./direct-permission-requests.ts";
 import { releaseRemoteMcps } from "../mcp/remote-mcp-registry.js";
 import { platformOfConversation } from "../platforms/ids.js";
 import { platformLabel } from "../platforms/registry.js";
@@ -756,8 +757,11 @@ export const PRE_ATTEMPT_STAGES = Object.freeze([
 // The engine's own credential inside an isolated runtime: the container has no access to the
 // daemon's Claude state dir, so a setup-token — or a relay of the resolved login's current access
 // token, refreshed first — is what authenticates it (src/gateway/claude-token-relay.js).
-// A third outcome carries no token at all: the daemon authenticates with its own ANTHROPIC_API_KEY,
-// which already rides into the child through child-env.js's passthrough list.
+// A third outcome carries no token at all: the daemon authenticates with its own ANTHROPIC_API_KEY.
+// That name reaches the child through child-env.js's passthrough list — as the key itself where
+// the proxy is not the container's only way out (the legacy bridge mode, a raw-network channel);
+// otherwise buildClaudeEnv replaces it with the channel's relay placeholder
+// (runtimes/container/engine-key-env.ts), swapped on api.anthropic.com like a relayed login.
 //
 // Resolved once per turn and memoized, because a cross-engine failover TO Claude needs the same
 // token and must not pay for (or race) a second refresh. Built by the runtime stage
@@ -857,6 +861,13 @@ async function runMessageImpl({ channelId, authorId, workspaceId = "", text, thr
     if (nativeCompact && event?.kind === "compaction" && event.trigger === "manual") nativeCompacted = true;
     if (event?.kind === "loop_wakeup") {
       loopWakeup = redactSecretFields(event, outputSecrets);
+      return undefined;
+    }
+    // The model called the permission tool itself, naming a tool: recorded under the SAME channel
+    // and thread its capability carries, so the approval that call raises can be approved once
+    // and is never remembered (gateway/direct-permission-requests.ts). Daemon control data.
+    if (event?.kind === "permission_prompt_direct") {
+      noteDirectPermissionRequest({ slug: entry.slug, threadKey, toolName: event.toolName });
       return undefined;
     }
     try {

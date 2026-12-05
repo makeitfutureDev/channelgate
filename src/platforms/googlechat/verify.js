@@ -17,6 +17,11 @@
 //   • anything else, and anything expired, answers 401
 // The sender list is exact: a token Google minted for ANOTHER customer's add-on pointed at our URL
 // verifies cryptographically, so the email is what separates our app from a stranger's.
+//
+// That separation does not exist for a STANDALONE app using the URL audience: every such app
+// signs as the same shared `chat@system` account, so any of them pointed at our URL passes. The
+// project-number audience is the form that names this deployment, and `senderPin`
+// (sender-pin.ts) refuses the shared form once the app has been seen signing as itself.
 import { createPublicKey, createVerify, timingSafeEqual } from "node:crypto";
 
 export const GOOGLE_OIDC_CERTS_URL = "https://www.googleapis.com/oauth2/v3/certs";
@@ -83,9 +88,10 @@ export function googleChatSenders(appServiceAccount = "") {
   return set;
 }
 
-// Returns { ok: true, claims, sender } or { ok: false, reason }. The reason is for the log, never
-// for the HTTP response body — telling a prober which check failed is free reconnaissance.
-export async function verifyGoogleChatRequest({ authorization, endpointUrl = "", projectNumber = "", appServiceAccount = "", oidcKeys, chatKeys, now = Date.now } = {}) {
+// Returns { ok: true, claims, sender, form } or { ok: false, reason }. The reason is for the log,
+// never for the HTTP response body — telling a prober which check failed is free reconnaissance.
+// `form` is which of the three documented token shapes verified (sender-pin.ts).
+export async function verifyGoogleChatRequest({ authorization, endpointUrl = "", projectNumber = "", appServiceAccount = "", oidcKeys, chatKeys, senderPin = null, now = Date.now } = {}) {
   const match = /^Bearer\s+(\S+)$/i.exec(String(authorization || "").trim());
   if (!match) return { ok: false, reason: "missing bearer token" };
   const parts = match[1].split(".");
@@ -100,17 +106,20 @@ export async function verifyGoogleChatRequest({ authorization, endpointUrl = "",
   const expectedUrl = String(endpointUrl || "").replace(/\/$/, "");
   let keys;
   let sender;
+  let form;
   if (OIDC_ISSUERS.has(issuer)) {
     // Add-on apps and URL-audience standalone apps: an ID token for OUR endpoint, from OUR sender.
     if (!expectedUrl || !sameString(expectedUrl, String(audience || "").replace(/\/$/, ""))) return { ok: false, reason: "audience is not this endpoint" };
     if (claims?.email_verified !== true) return { ok: false, reason: "sender email not verified" };
     sender = String(claims?.email || "").toLowerCase();
     if (!googleChatSenders(appServiceAccount).has(sender)) return { ok: false, reason: "sender is not this Chat app" };
+    form = sender === CHAT_SYSTEM_ACCOUNT ? "shared" : "addon";
     keys = oidcKeys;
   } else if (issuer === CHAT_SYSTEM_ACCOUNT) {
     // Standalone app with the "project number" audience: a JWT issued by Google's Chat account.
     if (!projectNumber || !sameString(projectNumber, audience)) return { ok: false, reason: "audience is not this project" };
     sender = CHAT_SYSTEM_ACCOUNT;
+    form = "project";
     keys = chatKeys;
   } else return { ok: false, reason: "unexpected issuer" };
 
@@ -129,5 +138,9 @@ export async function verifyGoogleChatRequest({ authorization, endpointUrl = "",
     verified = verifier.verify(publicKey, Buffer.from(parts[2], "base64url"));
   } catch { return { ok: false, reason: "signature check threw" }; }
   if (!verified) return { ok: false, reason: "bad signature" };
-  return { ok: true, claims, sender };
+  // Decided only now, on a token Google really signed: the app has proved its own identity before,
+  // so a request carrying nothing but the shared account and our URL comes from another Chat app.
+  if (form === "shared" && senderPin && !senderPin.sharedAllowed()) return { ok: false, reason: "shared Chat account refused: this app signs as itself" };
+  senderPin?.note(form);
+  return { ok: true, claims, sender, form };
 }

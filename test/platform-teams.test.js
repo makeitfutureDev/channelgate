@@ -103,7 +103,8 @@ test("a 429 is retried and a 403 is not", async () => {
 // ── inbound authentication ────────────────────────────────────────────────────
 
 const { privateKey, publicKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
-const JWK = { ...publicKey.export({ format: "jwk" }), kid: "test-kid", kty: "RSA" };
+// Microsoft publishes the channels each signing key is endorsed for; Teams traffic needs `msteams`.
+const JWK = { ...publicKey.export({ format: "jwk" }), kid: "test-kid", kty: "RSA", endorsements: ["msteams", "skype"] };
 
 function mintToken(claims = {}, { kid = "test-kid", key = privateKey } = {}) {
   const header = Buffer.from(JSON.stringify({ alg: "RS256", typ: "JWT", kid })).toString("base64url");
@@ -289,6 +290,77 @@ test("an authenticated activity is acked immediately and dispatched once", async
   await handler(req, second);
   assert.equal(second.statusCode, 200);
   assert.equal(seen.length, 1, "a redelivery must not run the turn again");
+});
+
+// Security review 2026-12-05 (recommendation 11). Microsoft publishes, on every Bot Framework
+// signing key, the channels that key is endorsed for, and several published keys do not list
+// Teams. The bearer check accepted any published key.
+test("a token signed by a key Microsoft does not endorse for Teams is refused", async () => {
+  const args = { authorization: `Bearer ${mintToken()}`, appId: APP_ID, serviceUrl: DEFAULT_SERVICE_URL };
+  assert.equal((await verifyTeamsRequest({ ...args, jwks: fakeJwks() })).ok, true);
+  for (const endorsements of [["skype", "webchat"], [], undefined, "msteams"]) {
+    const verdict = await verifyTeamsRequest({ ...args, jwks: fakeJwks({ keys: [{ ...JWK, endorsements }] }) });
+    assert.equal(verdict.ok, false, JSON.stringify(endorsements));
+    assert.equal(verdict.reason, "signing key is not endorsed for Teams");
+  }
+});
+
+// The token proves Azure Bot Service sent the request for THIS bot; it does not say which
+// organization installed it. A bot's app id is public, so an installation in any other tenant
+// delivers here with a valid token unless the deployment's tenant is enforced.
+test("with a tenant configured, an activity from another organization is refused before anything runs", async () => {
+  const seen = [];
+  const accepted = [];
+  const activities = [];
+  const warnings = [];
+  const make = (tenantId) => createTeamsWebhook({
+    appId: APP_ID, botId: BOT_ID, tenantId, jwks: fakeJwks(), onMessage: (m) => { seen.push(m); },
+    onActivity: async (a) => { activities.push(a.type); },
+    log: { warn: (m) => warnings.push(m), error: () => {} },
+  });
+  const auth = `Bearer ${mintToken()}`;
+  const post = async (handler, body) => {
+    const res = fakeRes();
+    await handler({ body, headers: { authorization: auth }, get: () => auth }, res);
+    return res;
+  };
+  const foreign = { ...ACTIVITY, id: "foreign-1", channelData: { tenant: { id: "tenant-OTHER" } }, conversation: { ...ACTIVITY.conversation, tenantId: "tenant-OTHER" } };
+  const unnamed = { ...ACTIVITY, id: "unnamed-1", channelData: {}, conversation: { id: ACTIVITY.conversation.id, conversationType: "channel" } };
+  const install = { ...foreign, id: "install-1", type: "installationUpdate", action: "add" };
+
+  const bound = make("TENANT-1 ");
+  for (const body of [foreign, unnamed, install]) {
+    const res = await post(bound, body);
+    assert.equal(res.statusCode, 403, body.id);
+    assert.deepEqual(res.body, { error: "forbidden" });
+  }
+  assert.equal(seen.length, 0, "no turn runs");
+  assert.deepEqual(activities, [], "and no membership, welcome or subscription handling sees it");
+  assert.equal(warnings.filter((m) => /not from the configured tenant/.test(m)).length, 3);
+  // The configured tenant's own activity is served; ids compare without regard to case.
+  assert.equal((await post(bound, { ...ACTIVITY, id: "own-1" })).statusCode, 200);
+  assert.equal(seen.length, 1);
+  // The channel data is what Teams fills in; it wins over the conversation's copy.
+  assert.equal((await post(bound, { ...ACTIVITY, id: "own-2", channelData: { tenant: { id: "tenant-1" } }, conversation: { ...ACTIVITY.conversation, tenantId: undefined } })).statusCode, 200);
+  // A token check still comes first: a foreign-tenant body without a valid token is a plain 401.
+  const anonymous = fakeRes();
+  await bound({ body: foreign, headers: {}, get: () => "" }, anonymous);
+  assert.equal(anonymous.statusCode, 401);
+
+  // No tenant configured (a multi-tenant bot): today's behaviour, every tenant is accepted.
+  const open = make("");
+  assert.equal((await post(open, { ...foreign, id: "foreign-2" })).statusCode, 200);
+  assert.equal((await post(open, { ...unnamed, id: "unnamed-2" })).statusCode, 200);
+
+  // A durable-intake webhook refuses before it persists anything.
+  const durable = createTeamsWebhook({ appId: APP_ID, botId: BOT_ID, tenantId: "tenant-1", jwks: fakeJwks(), onMessage() {}, acceptActivity: (a) => { accepted.push(a); }, log: { warn() {}, error() {} } });
+  assert.equal((await post(durable, foreign)).statusCode, 403);
+  assert.equal(accepted.length, 0);
+  // …and so does a card click from another tenant.
+  const invoked = [];
+  const cards = createTeamsWebhook({ appId: APP_ID, botId: BOT_ID, tenantId: "tenant-1", jwks: fakeJwks(), onMessage() {}, onInvoke: async (a) => { invoked.push(a); return { status: 200, body: {} }; }, log: { warn() {}, error() {} } });
+  assert.equal((await post(cards, { ...foreign, id: "invoke-1", type: "invoke", name: "adaptiveCard/action", value: { action: { type: "Action.Execute", verb: "x", data: {} } }, from: { id: "29:x" } })).statusCode, 403);
+  assert.equal(invoked.length, 0);
 });
 
 test("an activity naming a non-Bot-Framework serviceUrl is refused", async () => {

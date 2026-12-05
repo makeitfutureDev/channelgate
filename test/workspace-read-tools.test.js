@@ -36,7 +36,9 @@ async function withGateway(engine, fn, { toolset = "full" } = {}) {
       CG_TEST_SCRATCH: scratch,
       CHANNELGATE_DIR: scratch,
       CHANNELGATE_DB: path.join(scratch, "gateway.db"),
-      CG_GATEWAY_CAPABILITY: mintGatewayCapability({ secret, channelId, slug, authorId: "U_WORKSPACE_READ", threadKey: `${engine}.1`, origin: "slack_foreground", engine }),
+      // The daemon signs the toolset into the grant and sets the same value in the environment
+      // (src/gateway/mcp.js); the signed claim is the one that decides.
+      CG_GATEWAY_CAPABILITY: mintGatewayCapability({ secret, channelId, slug, authorId: "U_WORKSPACE_READ", threadKey: `${engine}.1`, origin: "slack_foreground", engine, toolset: toolset === "full" ? "" : toolset }),
       CG_APPROVAL_SECRET: secret,
       CG_PORT: String(daemonStub.port),
       CG_FS_ROOT: workspaceRoot,

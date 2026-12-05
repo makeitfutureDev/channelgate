@@ -18,12 +18,16 @@
 // `privateDestinations` ({host, port, address}: admin-approved, see private-hosts.js) are the one
 // exception to the public-only rule: an exact host:port match may reach its PINNED private or
 // loopback address as a raw tunnel, only while every DNS answer still equals that pin.
+// `self` (self-destination.ts) names the gateway's OWN web surface: a destination that is the
+// gateway comes back with `self: { pathPrefix }`, which makes the proxy check every request's
+// path (only a public file link passes), and a raw tunnel to it is refused (`gateway-self`).
 // Unknown modes fail closed.
 import dns from "node:dns";
 import { isIP } from "node:net";
 import { classifyAddress } from "../../web/ip-policy.js";
 import { hostMatches, normalizeHost } from "./rules.js";
 import { LOOPBACK_ALIAS, privateAddressProblem } from "./private-hosts.js";
+import { SELF_CATEGORY, selfByAddress, selfByName, selfTunnelRefusal } from "./self-destination.ts";
 
 const DNS_LABEL = /^(?!-)[a-z0-9-]{1,63}(?<!-)$/;
 
@@ -76,10 +80,10 @@ async function resolveAll(hostname, lookup, timeoutMs = DNS_LOOKUP_TIMEOUT_MS) {
   return list.map((entry) => (typeof entry === "string" ? { address: entry, family: isIP(entry) } : entry));
 }
 
-// → { ok, category?, reason?, address, family?, tunnel }.
+// → { ok, category?, reason?, address, family?, tunnel, self? }.
 // `allowLoopbackHosts` is TEST-ONLY: names listed there may resolve to loopback (the end-to-end
 // suite points a fake hostname at a 127.0.0.1 upstream). Production callers never pass it.
-export async function checkDestination({ hostname, port, mode, allowHosts = null, rawPassthrough = [], privateDestinations = [], engineHosts = [], lookup, allowLoopbackHosts = [], lookupTimeoutMs = DNS_LOOKUP_TIMEOUT_MS }) {
+export async function checkDestination({ hostname, port, mode, allowHosts = null, rawPassthrough = [], privateDestinations = [], engineHosts = [], self = null, lookup, allowLoopbackHosts = [], lookupTimeoutMs = DNS_LOOKUP_TIMEOUT_MS }) {
   const host = normalizeHost(hostname);
   const portNumber = Number(port);
   if (!isValidDestinationHost(host) || !Number.isInteger(portNumber) || portNumber < 1 || portNumber > 65535) {
@@ -98,10 +102,34 @@ export async function checkDestination({ hostname, port, mode, allowHosts = null
     return refuse("policy", "No network policy is configured for this channel.");
   }
 
+  // The gateway itself, by name. A raw tunnel carries bytes the proxy never reads, so no path can
+  // be checked in it: refused, whether it is declared pass-through or an approved private host.
+  const selfNamed = selfByName(self, host, portNumber);
+  // The gateway itself, by address: its own port on this machine, or on an address one of its
+  // names resolves to. Those names are looked up only for a destination on that port.
+  const selfAddressed = async (candidates) => {
+    if (!self?.ownPorts?.includes(portNumber)) return null;
+    const local = candidates.map((address) => selfByAddress(self, address, portNumber)).find(Boolean);
+    if (local) return local;
+    const named = [];
+    for (const name of self.hosts || []) {
+      if (isIP(name)) { named.push(name); continue; }
+      try {
+        for (const entry of await resolveAll(name, lookup, lookupTimeoutMs)) named.push(entry.address);
+      } catch { /* a name that does not resolve adds no address */ }
+    }
+    return candidates.map((address) => selfByAddress(self, address, portNumber, named)).find(Boolean) || null;
+  };
+  const selfRefusal = () => refuse(SELF_CATEGORY, selfTunnelRefusal(host, portNumber));
+
   const pinned = mode === "on" && Array.isArray(privateDestinations)
     ? privateDestinations.find((rule) => normalizeHost(rule?.host) === host && Number(rule?.port) === portNumber)
     : null;
-  if (pinned) return checkPinned(host, portNumber, pinned, lookup, lookupTimeoutMs);
+  if (selfNamed && (tunnel || pinned)) return selfRefusal();
+  if (pinned) {
+    if (await selfAddressed([pinned.address])) return selfRefusal();
+    return checkPinned(host, portNumber, pinned, lookup, lookupTimeoutMs);
+  }
   if (host === LOOPBACK_ALIAS) {
     return refuse("not-approved", `${host}:${portNumber} is not an approved private destination for this channel; ask an admin with allow_channel_private_host.`);
   }
@@ -124,8 +152,10 @@ export async function checkDestination({ hostname, port, mode, allowHosts = null
       : "";
     return refuse("blocked-address", `${host} resolves to ${label}, which channels may not reach.${hint}`);
   }
+  const selfTarget = (await selfAddressed(addresses.map((entry) => entry.address))) || selfNamed;
+  if (selfTarget && tunnel) return selfRefusal();
   const first = addresses[0];
-  return { ok: true, address: first.address, family: first.family || isIP(first.address), tunnel };
+  return { ok: true, address: first.address, family: first.family || isIP(first.address), tunnel, ...(selfTarget ? { self: selfTarget } : {}) };
 }
 
 // An approved private destination: the pinned address, only while DNS still agrees with it.

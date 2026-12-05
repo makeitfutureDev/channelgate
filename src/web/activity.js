@@ -464,8 +464,12 @@ export function createActivityRouter({
     if ((channelId && !/^[A-Z0-9_]{1,32}$/.test(channelId)) || (threadTs && (!channelId || !isSlackTs(threadTs)))) return null;
     return { channelId, threadTs };
   };
+  // The token is read from the X-CG-CSRF header and nowhere else. A query string lands in access
+  // logs, browser history and Referer headers, and a header is also something a cross-site form
+  // or link can never set. The call panel's page-hide notice — once a sendBeacon, which cannot
+  // carry a header — is a keepalive fetch for that reason (src/web/call-overlay.js).
   const csrfOk = (req, session) => req.headers.origin === req.activityOrigin
-    && timingSafeEqualStr(String(req.headers["x-cg-csrf"] || req.query?.csrf || ""), session.csrf);
+    && timingSafeEqualStr(String(req.headers["x-cg-csrf"] || ""), session.csrf);
   registerActivityConnectionRoutes(router, { context, csrfOk, services: connectionServices });
   // Older links to the standalone call page land on the dashboard with the overlay instead.
   router.get("/:id/call", async (req, res) => {

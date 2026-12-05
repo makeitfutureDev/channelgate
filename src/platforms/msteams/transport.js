@@ -47,6 +47,10 @@ import { isAuthorized } from "../../gateway/modes.js";
 // marker. Mention entities and the bot half of a new 1:1 conversation both use this form.
 export const botIdFor = (appId) => (appId ? `28:${appId}` : "");
 
+// What a Teams connection without a tenant ID accepts, in the words the status line and the
+// connect log both use. With a tenant ID saved the webhook refuses every other organization.
+export const TEAMS_ANY_TENANT_NOTE = "activities are accepted from any Microsoft 365 organization, because no tenant ID is saved — save the tenant ID to accept only your own";
+
 export async function startTeams({
   appId,
   appPassword,
@@ -505,7 +509,8 @@ export async function startTeams({
     // A queue notice has no engine effects; if interrupted, omit an obsolete position report.
     log,
   });
-  const handler = createTeamsWebhook({ appId, botId, onMessage, onInvoke, resolveFile, onActivity, graphEventsEnabled, jwks, log, getActivationReactions,
+  if (!tenantId) log.warn?.(`[msteams] ${TEAMS_ANY_TENANT_NOTE} (docs/PLATFORMS.md, Microsoft Teams → Notes and limits).`);
+  const handler = createTeamsWebhook({ appId, botId, tenantId, onMessage, onInvoke, resolveFile, onActivity, graphEventsEnabled, jwks, log, getActivationReactions,
     acceptActivity: ({ activity, serviceUrl: sourceUrl }) => {
       const inbound = normalizeActivity(activity, { botId, activationReactions: getActivationReactions() });
       const isControl = inbound && (inbound.trigger === "reaction" ? ["stop", "ack", "reopen"].includes(inbound.reactionAction)
@@ -639,7 +644,9 @@ export async function startTeams({
     graphEventsEnabled,
     onActivity,
     botId,
-    detail: `bot ${appId}`,
+    // Without a saved tenant ID the endpoint answers every Microsoft 365 organization the app is
+    // installed in (a multi-tenant registration); the status says so, like the log line at connect.
+    detail: tenantId ? `bot ${appId}` : `bot ${appId} — ${TEAMS_ANY_TENANT_NOTE}`,
     // Graph subscription status and on-demand reconcile, for the admin Teams doctor.
     graphSubscriptions: graph ? { status: graph.status, reconcile: graph.reconcile } : null,
     async stop() { onStop?.(); botInbox.stop(); controlInbox.stop(); noticeInbox.stop(); notificationInbox?.stop(); inbox?.stop(); dispatchInbox?.stop(); graphControlInbox?.stop(); await graph?.stop(); await meetings?.stop(); },

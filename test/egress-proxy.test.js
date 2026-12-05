@@ -17,6 +17,7 @@ import http from "node:http";
 import https from "node:https";
 import net from "node:net";
 import tls from "node:tls";
+import zlib from "node:zlib";
 import { mkdtempSync } from "node:fs";
 import path from "node:path";
 import { ensureTestEnv, tempDir, trackTempDir } from "./helpers.js";
@@ -43,6 +44,13 @@ const approvalAsks = [];
 // What the service's approvalUnavailable hook answers ("" = a card will be posted).
 let cardUnavailable = "";
 const LOOPBACK_NAMES = ["upstream.test", "other.test", "plain.test", "echo.test", "dead.test"];
+// Real compressors for the codings the proxy decodes (zstd only where this Node has it).
+const COMPRESSORS = {
+  gzip: (body) => zlib.gzipSync(body),
+  deflate: (body) => zlib.deflateSync(body),
+  br: (body) => zlib.brotliCompressSync(body),
+  ...(typeof zlib.zstdCompressSync === "function" ? { zstd: (body) => zlib.zstdCompressSync(body) } : {}),
+};
 
 // ── Fixtures: upstreams, CA, proxy, listener ─────────────────────────────────────────────────────
 
@@ -68,8 +76,27 @@ function upstreamHandler(name) {
         ] });
         res.end(JSON.stringify({ cookie: req.headers.cookie }));
       } else if (req.url.startsWith("/leak-compressed")) {
+        // The header lies: this body is plain text.
         res.writeHead(200, { "content-type": "text/plain", "content-encoding": "br" });
         res.end(`opaque ${req.headers.authorization}`);
+      } else if (req.url.startsWith("/leak-stacked")) {
+        const stacked = zlib.brotliCompressSync(zlib.gzipSync(`stacked ${req.headers.authorization}`));
+        res.writeHead(200, { "content-type": "text/plain", "content-encoding": "gzip, br", "content-length": stacked.length });
+        res.end(stacked);
+      } else if (req.url.startsWith("/leak-gzip-live")) {
+        // A streamed compressed answer: the credential is split across two flushed writes.
+        const auth = String(req.headers.authorization || "");
+        res.writeHead(200, { "content-type": "text/event-stream", "content-encoding": "gzip" });
+        const gzip = zlib.createGzip();
+        gzip.pipe(res);
+        gzip.write(`data: ${auth.slice(0, 12)}`);
+        gzip.flush(() => setTimeout(() => gzip.end(`${auth.slice(12)}\n\n${"filler ".repeat(20000)}`), 5));
+      } else if (req.url.startsWith("/leak-coded/")) {
+        // A really compressed echo, despite the `identity` the proxy asked for.
+        const coding = req.url.split("/")[2].split("?")[0];
+        const packed = COMPRESSORS[coding](`coded ${req.headers.authorization} ${"padding ".repeat(2000)}`);
+        res.writeHead(200, { "content-type": "application/json", "content-encoding": coding === "gzip" ? "x-gzip" : coding, "content-length": packed.length, etag: `"${coding}"` });
+        res.end(req.method === "HEAD" ? undefined : packed);
       } else if (req.url.startsWith("/leak")) {
         res.writeHead(200, { "content-type": "text/plain; charset=utf-8", "x-upstream": name });
         // Echo the credential in two writes so it can straddle chunks on the way back.
@@ -193,7 +220,7 @@ async function fetchVia({ host, port, method = "GET", path: reqPath = "/", heade
     const req = http.request({ createConnection: () => secure, host, port, method, path: reqPath, headers }, (res) => {
       const chunks = [];
       res.on("data", (c) => chunks.push(c));
-      res.on("end", () => { secure.destroy(); resolve({ status: res.statusCode, headers: res.headers, body: Buffer.concat(chunks).toString() }); });
+      res.on("end", () => { secure.destroy(); const raw = Buffer.concat(chunks); resolve({ status: res.statusCode, headers: res.headers, body: raw.toString(), raw }); });
     });
     req.on("error", reject);
     req.end(body);
@@ -266,7 +293,7 @@ test("a host the grant does not declare receives the placeholder unchanged", asy
   assert.deepEqual(event.refused, [{ secretName: "GITHUB_TOKEN", reason: "host" }]);
 });
 
-test("an echoed real value comes back scrubbed to the placeholder; compressed bodies pass untouched", async () => {
+test("an echoed real value comes back scrubbed to the placeholder", async () => {
   const res = await fetchVia({ host: "upstream.test", port: portA, path: "/leak", headers: { authorization: `Bearer ${PH}` } });
   assert.equal(res.status, 200);
   assert.equal(lastSeen("upstream").headers.authorization, `Bearer ${REAL}`, "the upstream did get the value");
@@ -274,10 +301,52 @@ test("an echoed real value comes back scrubbed to the placeholder; compressed bo
   assert.ok(!res.body.includes(REAL));
   assert.equal(res.headers["content-length"], undefined, "a scrubbed body is re-framed");
   assert.equal(res.headers["x-upstream"], "upstream");
-  // Documented limit: we never decompress, so a compressed echo is not scrubbed.
-  const compressed = await fetchVia({ host: "upstream.test", port: portA, path: "/leak-compressed", headers: { authorization: `Bearer ${PH}` } });
-  assert.equal(compressed.headers["content-encoding"], "br");
-  assert.equal(compressed.body, `opaque Bearer ${REAL}`);
+});
+
+test("a body the upstream compressed anyway is decoded, scrubbed and sent on uncompressed", async () => {
+  assert.ok(Object.keys(COMPRESSORS).length >= 3);
+  for (const coding of Object.keys(COMPRESSORS)) {
+    const res = await fetchVia({ host: "upstream.test", port: portA, path: `/leak-coded/${coding}`, headers: { authorization: `Bearer ${PH}`, "accept-encoding": "gzip, deflate, br, zstd" } });
+    assert.equal(res.status, 200, coding);
+    assert.equal(lastSeen("upstream").headers.authorization, `Bearer ${REAL}`, `${coding}: the upstream did get the value`);
+    assert.equal(lastSeen("upstream").headers["accept-encoding"], "identity", `${coding}: the proxy asked for an uncompressed body`);
+    assert.equal(res.body, `coded Bearer ${PH} ${"padding ".repeat(2000)}`, `${coding}: readable, with the placeholder back`);
+    assert.ok(!res.raw.includes(Buffer.from(REAL)), `${coding}: the real value is nowhere in the bytes`);
+    assert.equal(res.headers["content-encoding"], undefined, `${coding}: the body is no longer encoded`);
+    assert.equal(res.headers["content-length"], undefined, `${coding}: re-framed`);
+    assert.equal(res.headers.etag, `"${coding}"`, `${coding}: the other headers are the upstream's`);
+  }
+});
+
+test("a streamed compressed answer stays live and is scrubbed across its flushes", async () => {
+  const res = await fetchVia({ host: "upstream.test", port: portA, path: "/leak-gzip-live", headers: { authorization: `Bearer ${PH}` } });
+  assert.equal(res.status, 200);
+  assert.equal(res.headers["content-encoding"], undefined);
+  assert.ok(res.body.startsWith(`data: Bearer ${PH}\n\n`));
+  assert.ok(!res.body.includes(REAL));
+  assert.equal(res.body.length, `data: Bearer ${PH}\n\n`.length + "filler ".length * 20000);
+});
+
+test("a compressed body that cannot be decoded is passed through byte for byte", async () => {
+  // A header that lies (plain text labelled br): the bytes and the header are the upstream's own.
+  const lying = await fetchVia({ host: "upstream.test", port: portA, path: "/leak-compressed", headers: { authorization: `Bearer ${PH}` } });
+  assert.equal(lying.status, 200);
+  assert.equal(lying.headers["content-encoding"], "br");
+  assert.equal(lying.body, `opaque Bearer ${REAL}`);
+  // Documented limit: stacked codings are not decoded, so the body is exactly what was sent.
+  const stacked = await fetchVia({ host: "upstream.test", port: portA, path: "/leak-stacked", headers: { authorization: `Bearer ${PH}` } });
+  assert.equal(stacked.headers["content-encoding"], "gzip, br");
+  assert.equal(Number(stacked.headers["content-length"]), stacked.raw.length);
+  assert.equal(zlib.gunzipSync(zlib.brotliDecompressSync(stacked.raw)).toString(), `stacked Bearer ${REAL}`);
+  // A HEAD answer has no body to decode: its headers are untouched.
+  const head = await fetchVia({ host: "upstream.test", port: portA, method: "HEAD", path: "/leak-coded/gzip", headers: { authorization: `Bearer ${PH}` } });
+  assert.equal(head.status, 200);
+  assert.equal(head.headers["content-encoding"], "x-gzip");
+  assert.equal(head.raw.length, 0);
+  // Without a swapped credential nothing is decoded at all.
+  const unswapped = await fetchVia({ host: "upstream.test", port: portA, path: "/leak-coded/gzip" });
+  assert.equal(unswapped.headers["content-encoding"], "x-gzip");
+  assert.equal(zlib.gunzipSync(unswapped.raw).toString(), `coded undefined ${"padding ".repeat(2000)}`);
 });
 
 test("a canUse refusal answers 403 naming the secret and never reaches the upstream", async () => {

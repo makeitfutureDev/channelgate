@@ -7,6 +7,9 @@
 //
 // The rules are Microsoft's documented ones for the Bot Framework channel:
 //   • RS256, signed by a key currently published in the Bot Framework JWKS
+//   • that key is ENDORSED for Teams: Microsoft publishes, on every signing key, the channels it
+//     signs for (`endorsements`), and several published keys do not list `msteams`. A token signed
+//     by one of those was not minted for Teams traffic; Microsoft's SDK refuses it the same way
 //   • issuer is api.botframework.com
 //   • audience is OUR app id (a token minted for another bot must not work here)
 //   • not expired / not used before nbf, with a small clock-skew allowance
@@ -37,6 +40,8 @@ const OPENID_CONFIG = "https://login.botframework.com/v1/.well-known/openidconfi
 const ISSUERS = new Set(["https://api.botframework.com"]);
 const CLOCK_SKEW_SEC = 300;
 const JWKS_TTL_MS = 24 * 60 * 60 * 1000;
+// The Bot Framework channel id of Microsoft Teams, as it appears in a key's `endorsements`.
+export const TEAMS_CHANNEL_ID = "msteams";
 
 function decodeSegment(segment) {
   return JSON.parse(Buffer.from(segment, "base64url").toString("utf8"));
@@ -131,6 +136,8 @@ export async function verifyTeamsRequest({ authorization, appId, serviceUrl = ""
 
   const jwk = await jwks.get(head.kid).catch(() => null);
   if (!jwk) return { ok: false, reason: "unknown signing key" };
+  // Fails closed on a key with no endorsement list: every key Microsoft publishes carries one.
+  if (!Array.isArray(jwk.endorsements) || !jwk.endorsements.includes(TEAMS_CHANNEL_ID)) return { ok: false, reason: "signing key is not endorsed for Teams" };
   let verified = false;
   try {
     const publicKey = createPublicKey({ key: jwk, format: "jwk" });
@@ -142,6 +149,25 @@ export async function verifyTeamsRequest({ authorization, appId, serviceUrl = ""
   }
   if (!verified) return { ok: false, reason: "bad signature" };
   return { ok: true, claims };
+}
+
+// The Microsoft Entra tenant an activity says it comes from. Teams puts it in the channel data of
+// every activity and repeats it on the conversation; "" when the activity names none (another
+// Bot Framework channel, or not something Teams sent).
+export function activityTenantId(activity) {
+  return String(activity?.channelData?.tenant?.id || activity?.conversation?.tenantId || "").trim().toLowerCase();
+}
+
+// Is this verified activity from the tenant the deployment is configured for? A bot's app id is
+// public (it is in the app package), and Azure Bot Service signs for whichever tenant the app is
+// installed in — so without this, an installation in ANY other tenant delivers its activities
+// here with a perfectly valid token. No configured tenant = no binding (a multi-tenant bot).
+export function activityFromConfiguredTenant(activity, tenantId = "") {
+  const configured = String(tenantId || "").trim().toLowerCase();
+  if (!configured) return true;
+  const expected = Buffer.from(configured);
+  const actual = Buffer.from(activityTenantId(activity));
+  return expected.length === actual.length && timingSafeEqual(expected, actual);
 }
 
 // Bot Framework retries an activity it did not get a 2xx for, and Teams itself can deliver the same

@@ -58,9 +58,12 @@ const client = {
   chat: {
     postMessage: async (payload) => {
       // A DM opened through conversations.open posts here too; keep the two apart by channel id.
-      if (payload.channel === "D_AL_DM") dms.push(payload);
-      else posted.push(payload);
-      return { ts: `1800.${posted.length}` };
+      // The record carries the ts Slack answered with, so a click can name the card it is on.
+      const record = { ...payload };
+      if (payload.channel === "D_AL_DM") dms.push(record);
+      else posted.push(record);
+      record.ts = `1800.${posted.length}`;
+      return { ts: record.ts };
     },
     postEphemeral: async (payload) => {
       ephemerals.push(payload);

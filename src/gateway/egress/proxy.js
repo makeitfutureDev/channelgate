@@ -15,12 +15,15 @@
 //                    request inside is parsed by an internal http.Server and forwarded over
 //                    https to the pinned address with `servername` = the CONNECT host, headers
 //                    swapped (rules.js), body streamed unbuffered, and — when a grant was swapped
-//                    and the response is uncompressed text — the response scrubbed (scrub.js).
+//                    and the response is text — the response scrubbed (scrub.js), decoded first
+//                    when the upstream compressed it anyway (decode.ts).
 //                    WebSocket upgrades are swapped, then tunnelled byte-for-byte.
 //   GET http://host/… (absolute-form) → policy, then plain-http forwarding; a grant swaps over
 //                    plain http only when it sets `plainHttp: true`.
 // A swap `canUse` refuses (owner not live, revoked) answers 403 naming the secret and the reason;
 // a placeholder on a host, header or position its grant does not declare is forwarded UNCHANGED.
+// A destination that is the gateway ITSELF (its Public URL, self-destination.ts) is path-checked
+// per request: only a public file link passes, everything else is 403 `gateway-self`.
 //
 // Pinning (review fixes): inside a tunnel the request target must be origin-form (an absolute-form
 // line is 400 `absolute-form-in-tunnel`); a Host header naming another host than the CONNECT (or
@@ -35,8 +38,10 @@
 //
 // Audit: one event per request or tunnel with names, counts and reasons — never a header value,
 // a body, a placeholder or a real value. Limits (deliberate): HTTP/1.1 only (ALPN offers only
-// http/1.1), a body the upstream compresses despite `identity` is passed through unscrubbed, as is
-// a declared binary type; request bodies are never swapped; trailers are dropped.
+// http/1.1); a body the upstream compresses despite `identity` is decoded and scrubbed for gzip,
+// deflate, br and zstd, and passed through unscrubbed only when it is stacked, in another coding,
+// or not what its header says (decode.ts); a declared binary type passes through; request bodies
+// are never swapped; trailers are dropped.
 import http from "node:http";
 import https from "node:https";
 import net from "node:net";
@@ -45,6 +50,8 @@ import { readFileSync } from "node:fs";
 import { checkDestination, DNS_LOOKUP_TIMEOUT_MS } from "./policy.js";
 import { grantAllowsHost, hostHeaderName, normalizeHost, placeholdersInRequest, swapRequest } from "./rules.js";
 import { createScrubber, scrubText, shouldScrubContentType } from "./scrub.js";
+import { decodableCoding, openDecodedBody } from "./decode.ts";
+import { SELF_CATEGORY, selfRequestProblem } from "./self-destination.ts";
 
 const HEAD_LIMIT = 64 * 1024;
 const META = Symbol("cgEgressMeta");
@@ -64,6 +71,15 @@ export const RESPONSE_HEADER_TIMEOUT_MS = 60_000;
 export const TUNNEL_MODE_HEADER = "X-ChannelGate-Tunnel";
 // Refusals that are about load or time, not policy, get their own status codes.
 const REFUSAL_STATUS = { "too-many-lookups": 503, "dns-timeout": 504 };
+// Why a personal secret is paused, for the reasons the swap gate gives (service.js canUseGrant).
+// The container is shared, so a personal secret is used only while nobody else's work runs in it.
+const PAUSE_TAIL = "Nothing was sent. Do not substitute another credential.";
+const PAUSE_HINTS = Object.freeze({
+  "another-author-active": `A personal secret pauses while another person's turn or background job runs in this conversation's container; it works again when that ends. ${PAUSE_TAIL}`,
+  "another-person-ssh-session": `A personal secret pauses while another person has an SSH session open in this conversation's container; it works again when they disconnect. ${PAUSE_TAIL}`,
+  "unattended-run-active": `A personal secret pauses while a run nobody owns — started through the API, by another agent's message or by automation — is active in this conversation's container; it works again when that run ends. ${PAUSE_TAIL}`,
+  "memory-review-active": `A personal secret pauses for the moment: the short memory review that follows another person's reply is running in this conversation's container. Retry in a minute. ${PAUSE_TAIL}`,
+});
 const statusFor = (category) => REFUSAL_STATUS[category] || 403;
 
 // "host:port" / "[v6]:port" → { hostname, port } or null.
@@ -125,6 +141,31 @@ function stripRawHopByHop(rawHeaders, extra = []) {
 }
 
 const pathOnly = (p) => String(p ?? "").split("?")[0].split("#")[0] || "/";
+
+// The body a response is relayed with, and what was done to it: → ready({ stream, scrubbed,
+// decoded }). Scrubbed when a grant was swapped (`map`) and the body is readable: text types, and
+// a response that declares NO type (an omitted Content-Type must not be a way around the scrub).
+// Declared binary passes through. A body the upstream compressed despite `identity` is decoded
+// first (decode.ts) — `decoded` then tells the caller to drop `content-encoding` — and passes
+// through byte for byte when it cannot be decoded.
+// `ready` runs before this returns, except while a compressed body is probed; the listeners that
+// read the upstream are attached before this returns in both cases, so no chunk is missed.
+function relayedBody(upRes, { map, method, onError }, ready) {
+  const contentType = upRes.headers["content-type"];
+  const untouched = (stream) => ({ stream, scrubbed: false, decoded: false });
+  if (!map || !shouldScrubContentType(contentType)) return ready(untouched(upRes));
+  const type = contentType === undefined || contentType === "" ? undefined : contentType;
+  const scrubbed = (stream, decoded) => ({ stream: stream.pipe(createScrubber(map, type)), scrubbed: true, decoded });
+  const coding = decodableCoding(upRes.headers["content-encoding"]);
+  if (coding === "identity") return ready(scrubbed(upRes, false));
+  // A stacked or unknown coding stays unread; a response without a body has nothing to decode.
+  if (!coding || method === "HEAD" || upRes.statusCode === 204 || upRes.statusCode === 304) return ready(untouched(upRes));
+  openDecodedBody(upRes, coding).then((body) => {
+    // A failure after decoded bytes went out cannot be repaired: the response is dropped.
+    body.stream.on("error", onError);
+    ready(body.decoded ? scrubbed(body.stream, true) : untouched(body.stream));
+  });
+}
 
 export function createEgressProxy({
   ca,
@@ -340,7 +381,8 @@ export function createEgressProxy({
 
   // One sentence per refusal reason: a request can be refused for several (a hidden secret awaiting
   // approval for this server beside a personal one whose owner is not working here), and each
-  // needs its own remedy — only the approval one has a card.
+  // needs its own remedy — only the approval one has a card. A PAUSE says what it is waiting for:
+  // read bare, "may not be used right now" sends an agent hunting for another credential.
   function deniedDetail(refused, unavailable) {
     const denied = refused.filter((r) => r.denied);
     if (!denied.length) return null;
@@ -364,13 +406,16 @@ export function createEgressProxy({
       if (!byReason.has(r.reason)) byReason.set(r.reason, []);
       byReason.get(r.reason).push(r);
     }
-    for (const [reason, list] of byReason) sentences.push(`The credential ${namesOf(list)} may not be used right now (${reason}).`);
+    for (const [reason, list] of byReason) {
+      const hint = Object.hasOwn(PAUSE_HINTS, reason) ? PAUSE_HINTS[reason] : "";
+      sentences.push(`The credential ${namesOf(list)} may not be used right now (${reason}).${hint ? ` ${hint}` : ""}`);
+    }
     return sentences.join(" ");
   }
 
   // ── HTTP forwarding (inside a terminated TLS connection, or plain absolute-form http) ─────────
 
-  async function forward({ req, res, ctx, secure, hostname, port, address, path }) {
+  async function forward({ req, res, ctx, secure, hostname, port, address, path, self = null }) {
     const base = { ctx, hostname, port, method: req.method, path: pathOnly(path), started: Date.now() };
     let bytesUp = 0;
     let bytesDown = 0;
@@ -401,6 +446,9 @@ export function createEgressProxy({
     if (frontedHost(req.headers, hostname)) {
       return reject(403, "host-mismatch", "The Host header does not name the destination this connection was approved for.");
     }
+    // The gateway's own address: a channel may fetch a public file link there and nothing else.
+    const selfProblem = self ? selfRequestProblem({ method: req.method, path, pathPrefix: self.pathPrefix, host: hostname }) : "";
+    if (selfProblem) return reject(403, SELF_CATEGORY, selfProblem);
 
     const headers = stripHopByHop(req.headers);
     const prepared = await prepareSwap(ctx, headers, path, hostname);
@@ -444,25 +492,26 @@ export function createEgressProxy({
     });
     upReq.on("response", (upRes) => {
       status = upRes.statusCode;
-      const contentType = upRes.headers["content-type"];
-      // Scrubbed when a grant was swapped and the body is readable: text types, and a response that
-      // declares NO type (an omitted Content-Type must not be a way around the scrub). Declared
-      // binary passes through; so does a body the upstream compressed despite `identity`.
-      const scrubbing = swap.swapped.length > 0 && !upRes.headers["content-encoding"] && shouldScrubContentType(contentType);
-      // A scrubbed body can change length, so it goes out chunked instead.
-      const outRaw = scrubRawHeaders(stripRawHopByHop(upRes.rawHeaders, scrubbing ? ["content-length"] : []), swap.swapped.length ? swap.scrub : null, swap.protectedCookies);
+      const scrubMap = swap.swapped.length ? swap.scrub : null;
       upRes.on("data", (chunk) => { bytesDown += chunk.length; });
       upRes.on("error", () => res.destroy());
       upRes.on("close", () => { if (!upRes.complete) res.destroy(); });
-      try {
-        res.writeHead(status, upRes.statusMessage, outRaw);
-      } catch (err) {
-        log?.warn?.(`[egress] upstream response headers rejected: ${err?.message || err}`);
-        upRes.destroy();
-        res.destroy();
-        return;
-      }
-      (scrubbing ? upRes.pipe(createScrubber(swap.scrub, contentType === undefined || contentType === "" ? undefined : contentType)) : upRes).pipe(res);
+      relayedBody(upRes, { map: scrubMap, method: req.method, onError: () => res.destroy() }, ({ stream, scrubbed, decoded }) => {
+        if (res.destroyed) return; // the client left while a compressed body was probed
+        // A scrubbed body can change length, so it goes out chunked instead; a decoded one is no
+        // longer in the coding its header names.
+        const dropped = [...(scrubbed ? ["content-length"] : []), ...(decoded ? ["content-encoding"] : [])];
+        const outRaw = scrubRawHeaders(stripRawHopByHop(upRes.rawHeaders, dropped), scrubMap, swap.protectedCookies);
+        try {
+          res.writeHead(status, upRes.statusMessage, outRaw);
+        } catch (err) {
+          log?.warn?.(`[egress] upstream response headers rejected: ${err?.message || err}`);
+          upRes.destroy();
+          res.destroy();
+          return;
+        }
+        stream.pipe(res);
+      });
     });
     res.once("close", () => { if (!res.writableFinished) upReq.destroy(); });
     req.on("data", (chunk) => { bytesUp += chunk.length; });
@@ -475,7 +524,7 @@ export function createEgressProxy({
   // anything else as an ordinary response — which is scrubbed like any other when a grant was
   // swapped (an auth failure page echoing the credential is exactly the case the scrub exists for).
 
-  async function upgrade({ req, socket, head, ctx, secure, hostname, port, address, path }) {
+  async function upgrade({ req, socket, head, ctx, secure, hostname, port, address, path, self = null }) {
     const base = { ctx, hostname, port, method: req.method, path: pathOnly(path), started: Date.now() };
     let bytesUp = head.length;
     let bytesDown = 0;
@@ -491,6 +540,8 @@ export function createEgressProxy({
     if (frontedHost(req.headers, hostname)) {
       return refuse(403, "host-mismatch", "The Host header does not name the destination this connection was approved for.", { blocked: "host-mismatch" });
     }
+    const selfProblem = self ? selfRequestProblem({ method: req.method, path, pathPrefix: self.pathPrefix, host: hostname }) : "";
+    if (selfProblem) return refuse(403, SELF_CATEGORY, selfProblem, { blocked: SELF_CATEGORY });
     const headers = stripHopByHop(req.headers, { keepUpgrade: true });
     const prepared = await prepareSwap(ctx, headers, path, hostname);
     if (socket.destroyed) return;
@@ -557,16 +608,17 @@ export function createEgressProxy({
       // and scrubbed when a grant was swapped.
       responded = true;
       status = upRes.statusCode;
-      const contentType = upRes.headers["content-type"];
-      const scrubbing = Boolean(scrubMap) && !upRes.headers["content-encoding"] && shouldScrubContentType(contentType);
-      const raw = scrubRawHeaders(stripRawHopByHop(upRes.rawHeaders, ["content-length"]), scrubMap, swap.protectedCookies);
-      const lines = [`HTTP/1.1 ${status} ${upRes.statusMessage || http.STATUS_CODES[status] || ""}`];
-      for (let i = 0; i < raw.length; i += 2) lines.push(`${raw[i]}: ${raw[i + 1]}`);
-      lines.push("Connection: close");
-      socket.write(`${lines.join("\r\n")}\r\n\r\n`);
       upRes.on("data", (chunk) => { bytesDown += chunk.length; });
       upRes.on("error", () => socket.destroy());
-      (scrubbing ? upRes.pipe(createScrubber(scrubMap, contentType === undefined || contentType === "" ? undefined : contentType)) : upRes).pipe(socket);
+      relayedBody(upRes, { map: scrubMap, method: req.method, onError: () => socket.destroy() }, ({ stream, decoded }) => {
+        if (socket.destroyed) return; // the client left while a compressed body was probed
+        const raw = scrubRawHeaders(stripRawHopByHop(upRes.rawHeaders, ["content-length", ...(decoded ? ["content-encoding"] : [])]), scrubMap, swap.protectedCookies);
+        const lines = [`HTTP/1.1 ${status} ${upRes.statusMessage || http.STATUS_CODES[status] || ""}`];
+        for (let i = 0; i < raw.length; i += 2) lines.push(`${raw[i]}: ${raw[i + 1]}`);
+        lines.push("Connection: close");
+        socket.write(`${lines.join("\r\n")}\r\n\r\n`);
+        stream.pipe(socket);
+      });
       socket.once("close", finish);
     });
     socket.once("close", () => { if (!responded) finish(); });
@@ -583,19 +635,19 @@ export function createEgressProxy({
   inner.on("request", (req, res) => {
     const meta = req.socket[META];
     req.socket.setTimeout(0);
-    forward({ req, res, ctx: meta.ctx, secure: true, hostname: meta.hostname, port: meta.port, address: meta.address, path: req.url })
+    forward({ req, res, ctx: meta.ctx, secure: true, hostname: meta.hostname, port: meta.port, address: meta.address, path: req.url, self: meta.self })
       .catch((err) => { log?.warn?.(`[egress] forward failed: ${err?.message || err}`); res.destroy(); });
   });
   inner.on("upgrade", (req, socket, head) => {
     const meta = socket[META];
     socket.setTimeout(0);
-    upgrade({ req, socket, head, ctx: meta.ctx, secure: true, hostname: meta.hostname, port: meta.port, address: meta.address, path: req.url })
+    upgrade({ req, socket, head, ctx: meta.ctx, secure: true, hostname: meta.hostname, port: meta.port, address: meta.address, path: req.url, self: meta.self })
       .catch((err) => { log?.warn?.(`[egress] upgrade failed: ${err?.message || err}`); socket.destroy(); });
   });
   inner.on("connect", (_req, socket) => socket.end(rawResponse(405, "Method Not Allowed", "nested-connect", "CONNECT inside a tunnel is not supported.")));
   inner.on("clientError", (err, socket) => clientError(err, socket));
 
-  function terminate({ socket, head, ctx, hostname, port, address }) {
+  function terminate({ socket, head, ctx, hostname, port, address, self = null }) {
     let context;
     try {
       context = secureContextFor(hostname);
@@ -617,7 +669,7 @@ export function createEgressProxy({
       },
       ALPNProtocols: ["http/1.1"],
     }));
-    tlsSocket[META] = { ctx, hostname, port, address };
+    tlsSocket[META] = { ctx, hostname, port, address, self };
     tlsSocket.setTimeout(headTimeoutMs);
     tlsSocket.on("timeout", () => tlsSocket.destroy());
     tlsSocket.once("close", () => socket.destroy());
@@ -675,7 +727,7 @@ export function createEgressProxy({
     if (socket.destroyed) return undefined;
     if (!decision.ok) return deny(decision.category, decision.reason);
     if (decision.tunnel) return tunnel({ socket, head, base, address: decision.address, port: target.port });
-    return terminate({ socket, head, ctx, hostname: target.hostname, port: target.port, address: decision.address });
+    return terminate({ socket, head, ctx, hostname: target.hostname, port: target.port, address: decision.address, self: decision.self || null });
   }
 
   // ── The plain side (what the client socket speaks first) ──────────────────────────────────────
@@ -696,7 +748,7 @@ export function createEgressProxy({
     if (!url || url.protocol !== "http:") return reject(400, "not-a-proxy-request", "Send CONNECT for https, or an absolute http:// URL.");
     const decision = await decide(ctx, hostname, port);
     if (!decision.ok) return reject(statusFor(decision.category), decision.category, decision.reason);
-    return forward({ req, res, ctx, secure: false, hostname, port, address: decision.address, path: `${url.pathname}${url.search}` });
+    return forward({ req, res, ctx, secure: false, hostname, port, address: decision.address, path: `${url.pathname}${url.search}`, self: decision.self || null });
   }
 
   async function onPlainUpgrade(req, socket, head) {
@@ -716,7 +768,7 @@ export function createEgressProxy({
       auditEvent({ ctx, hostname, port, method: req.method, path: pathOnly(url.pathname), started: Date.now() }, { status: statusFor(decision.category), blocked: decision.category });
       return;
     }
-    await upgrade({ req, socket, head, ctx, secure: false, hostname, port, address: decision.address, path: `${url.pathname}${url.search}` });
+    await upgrade({ req, socket, head, ctx, secure: false, hostname, port, address: decision.address, path: `${url.pathname}${url.search}`, self: decision.self || null });
   }
 
   // A parse error gets a JSON 400/431; a transport error (reset, TLS alert) just closes.

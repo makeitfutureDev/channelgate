@@ -127,7 +127,7 @@ test("mode, entitlement and liveness are re-checked on every request", async () 
 test("a personal identity pauses while another person works here; the channel identity does not", async () => {
   const sdk = fakeSdk({ accounts: { [USER_ID]: [gmail("ca_1")], [AGENT_ID]: [gmail("ca_2")] } });
   const { handle } = handler({ sdk, other: true });
-  await assert.rejects(handle({ op: "execute", identity: "user", tool: "GMAIL_FETCH_EMAILS" }), /Another person is working/);
+  await assert.rejects(handle({ op: "execute", identity: "user", tool: "GMAIL_FETCH_EMAILS" }), /Someone else's work is running in this conversation right now/);
   assert.equal((await handle({ op: "execute", identity: "agent", tool: "GMAIL_FETCH_EMAILS" })).successful, true);
 });
 
@@ -138,7 +138,7 @@ test("any user id only for a current admin in an Admin-mode channel", async () =
   await assert.rejects(handler({ sdk, admin: true }).handle({ op: "execute", userId: OTHER, tool: "GMAIL_FETCH_EMAILS" }), /Admin mode on/);
   await assert.rejects(handler({ sdk, adminMode: true }).handle({ op: "execute", userId: OTHER, tool: "GMAIL_FETCH_EMAILS" }), /Admin mode on/);
   await assert.rejects(handler({ sdk, admin: true, adminMode: true, claimsOver: { principalTrusted: false } }).handle({ op: "execute", userId: OTHER, tool: "GMAIL_FETCH_EMAILS" }), /Admin mode on/);
-  await assert.rejects(handler({ sdk, admin: true, adminMode: true, other: true }).handle({ op: "execute", userId: OTHER, tool: "GMAIL_FETCH_EMAILS" }), /Another person is working/);
+  await assert.rejects(handler({ sdk, admin: true, adminMode: true, other: true }).handle({ op: "execute", userId: OTHER, tool: "GMAIL_FETCH_EMAILS" }), /Someone else's work is running in this conversation right now/);
   const { handle } = handler({ sdk, admin: true, adminMode: true });
   assert.equal((await handle({ op: "whoami" })).adminWide, true);
   const r = await handle({ op: "execute", userId: OTHER, tool: "GMAIL_FETCH_EMAILS" });

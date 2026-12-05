@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { ensureTestEnv } from "./helpers.js";
 
 ensureTestEnv();
-const { MODE_FLAGS, MODES, channelMode, modeLabel, modeNetworkGuidance, networkLabel, networkState, PROFILE_FLAGS, PROFILES, channelProfile, canManage, modeSettingsPatch, normalizeModeMeta, authorModeMeta, sudoModeMeta, API_PRINCIPAL, isApiPrincipal, isAuthorized } =
+const { MODE_FLAGS, MODES, channelMode, modeLabel, modeNetworkGuidance, networkLabel, networkState, PROFILE_FLAGS, PROFILES, channelProfile, canManage, modeSettingsPatch, normalizeModeMeta, authorModeMeta, sudoModeMeta, API_PRINCIPAL, isApiPrincipal, isAuthorized, ownsDirectMessage } =
   await import("../src/gateway/modes.js");
 const { NETWORK_ADVISORY_NOTE, NETWORK_POLICY_ENFORCED } = await import("../src/engines/network-policy.js");
 const { hasSudoRuntimeAuthority } = await import("../src/runtimes/sudo-authority.js");
@@ -181,6 +181,25 @@ test("canManage: admins always; default policy is admins-only", () => {
   assert.equal(canManage({}, { authorId: "U1" }), false);
   // an unknown manageAccess value must fail closed
   assert.equal(canManage({ manageAccess: "everyone" }, { isApprovedUser: true }), false);
+});
+
+// A direct message has no Access page: its stored owner decides there what a manager decides in a
+// channel (its shared connections, their own SSH access). The rule must not hold anywhere else.
+test("ownsDirectMessage: only the stored owner, and only in a direct message", () => {
+  assert.equal(ownsDirectMessage({ isDM: true, dmUserId: "U1" }, "U1"), true);
+  assert.equal(ownsDirectMessage({ type: "im", dmUserId: "U1" }, "U1"), true);
+  // another person, a missing author and a record without a stored owner own nothing
+  assert.equal(ownsDirectMessage({ isDM: true, dmUserId: "U1" }, "U2"), false);
+  assert.equal(ownsDirectMessage({ isDM: true, dmUserId: "U1" }, ""), false);
+  assert.equal(ownsDirectMessage({ isDM: true }, "U1"), false);
+  assert.equal(ownsDirectMessage({ isDM: true, dmUserId: "" }, ""), false);
+  // a peer id stored on a channel or a group means nothing: it is not a direct message
+  assert.equal(ownsDirectMessage({ dmUserId: "U1" }, "U1"), false);
+  assert.equal(ownsDirectMessage({ type: "channel", dmUserId: "U1" }, "U1"), false);
+  assert.equal(ownsDirectMessage({ isDM: "true", dmUserId: "U1" }, "U1"), false);
+  // no record at all
+  assert.equal(ownsDirectMessage(undefined, "U1"), false);
+  assert.equal(ownsDirectMessage(null, "U1"), false);
 });
 
 test("canManage: members policy requires an APPROVED author, not just any author", () => {

@@ -10,6 +10,7 @@ import express from "express";
 import { ensureTestEnv } from "./helpers.js";
 import { createGoogleJwks, verifyGoogleChatRequest, googleChatSenders, CHAT_SYSTEM_ACCOUNT, ADDON_SERVICE_ACCOUNT } from "../src/platforms/googlechat/verify.js";
 import { createGoogleChatWebhook, GOOGLE_CHAT_EVENTS_PATH } from "../src/platforms/googlechat/webhook.js";
+import { createGoogleChatSenderPin, googleChatSharedSenderNote } from "../src/platforms/googlechat/sender-pin.ts";
 import { parseChatEvent } from "../src/platforms/googlechat/events.js";
 import { startGoogleChat } from "../src/platforms/googlechat/transport.js";
 import { googleChatAdapter } from "../src/platforms/googlechat.js";
@@ -85,6 +86,75 @@ test("a standalone app's project-number JWT verifies against Google's Chat accou
   assert.equal((await verify(legacy({ aud: "999" }))).reason, "audience is not this project");
   assert.equal((await verify(legacy(), { projectNumber: "" })).reason, "audience is not this project");
   assert.equal((await verify(legacy({ pair: keyA, kid: "a" }))).reason, "unknown signing key", "the OIDC key set never signs a project-number token");
+});
+
+// Security review 2026-12-05 (recommendation 10). A standalone app using the URL audience signs as
+// Google's SHARED Chat account, so any Chat app pointed at this URL produces a token that verifies.
+// Once this deployment's app has signed a request as itself, that shared form is another app's.
+test("the shared-account URL form is refused once the app has signed a request as itself, and the proof survives a restart", async () => {
+  const store = new Map();
+  const logs = [];
+  const pinOf = (overrides = {}) => createGoogleChatSenderPin({
+    key: "pin", projectNumber: PROJECT, appServiceAccount: APP_SA,
+    load: key => store.get(key), save: (key, value) => store.set(key, value), log: { log: m => logs.push(m), warn: m => logs.push(m) }, ...overrides,
+  });
+  const shared = () => mint({ email: CHAT_SYSTEM_ACCOUNT });
+  const project = () => mint({ pair: keyB, kid: "b", iss: CHAT_SYSTEM_ACCOUNT, aud: PROJECT, email: undefined, email_verified: undefined });
+
+  let senderPin = pinOf();
+  const before = await verify(shared(), { senderPin });
+  assert.equal(before.ok, true, "a deployment that has never seen its own app keeps working");
+  assert.equal(before.form, "shared");
+  assert.equal(senderPin.identity, "");
+  // A forged project-number token proves nothing: only a verified signature pins.
+  assert.equal((await verify(mint({ pair: keyA, kid: "b", iss: CHAT_SYSTEM_ACCOUNT, aud: PROJECT }), { senderPin })).ok, false);
+  assert.equal(senderPin.sharedAllowed(), true);
+
+  const own = await verify(project(), { senderPin });
+  assert.equal(own.ok, true);
+  assert.equal(own.form, "project");
+  assert.equal(senderPin.identity, `project:${PROJECT}`);
+  assert.equal((await verify(shared(), { senderPin })).reason, "shared Chat account refused: this app signs as itself");
+  assert.equal((await verify(project(), { senderPin })).ok, true, "the app's own form keeps verifying");
+  assert.equal((await verify(mint(), { senderPin })).ok, true, "and so does the configured add-on account");
+  assert.equal(logs.filter(line => /endpoint sender pinned to project:/.test(line)).length, 1);
+
+  // After a restart the stored proof is honoured…
+  senderPin = pinOf();
+  assert.equal(senderPin.sharedAllowed(), false);
+  assert.equal((await verify(shared(), { senderPin })).ok, false);
+  // …but only while the identity that gave it is still what Settings holds: an operator who moves
+  // the app back to the URL audience clears the project number, and the shared form works again.
+  senderPin = pinOf({ projectNumber: "" });
+  assert.equal(senderPin.sharedAllowed(), true);
+  assert.equal((await verify(shared(), { senderPin, projectNumber: "" })).ok, true);
+  assert.equal(pinOf({ projectNumber: "999" }).sharedAllowed(), true, "a different project is a different app");
+
+  // The add-on's own account pins the same way.
+  store.clear();
+  senderPin = pinOf({ projectNumber: "" });
+  assert.equal((await verify(mint(), { senderPin })).form, "addon");
+  assert.equal(senderPin.identity, `addon:${APP_SA}`);
+  assert.equal((await verify(shared(), { senderPin })).ok, false);
+
+  // Unreadable stored state never blocks the endpoint, and a failed save keeps the pin in memory.
+  store.set("pin", "{not json");
+  assert.equal(pinOf().sharedAllowed(), true);
+  const unsaved = pinOf({ save: () => { throw new Error("db closed"); } });
+  unsaved.note("project");
+  assert.equal(unsaved.sharedAllowed(), false);
+  // Without a pin the verifier behaves exactly as before.
+  assert.equal((await verify(shared())).ok, true);
+});
+
+test("a connection that can only ever verify by URL audience says so", () => {
+  const note = googleChatSharedSenderNote({ connection: "http", endpointUrl: ENDPOINT });
+  assert.match(note, /any standalone Chat app pointed at this URL/);
+  assert.match(note, /project number/);
+  assert.equal(googleChatSharedSenderNote({ connection: "http", endpointUrl: ENDPOINT, projectNumber: PROJECT }), "");
+  assert.equal(googleChatSharedSenderNote({ connection: "http", endpointUrl: ENDPOINT, appServiceAccount: APP_SA }), "");
+  assert.equal(googleChatSharedSenderNote({ connection: "pubsub", endpointUrl: ENDPOINT }), "", "the Pub/Sub connection does not rely on the endpoint");
+  assert.equal(googleChatSharedSenderNote({ connection: "http", endpointUrl: "" }), "");
 });
 
 test("the key cache fetches Google once, refreshes for an unknown kid at most once a minute, and keeps old keys on failure", async () => {

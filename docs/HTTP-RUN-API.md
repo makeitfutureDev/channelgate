@@ -18,7 +18,13 @@ admins also see and revoke every token on the Admin UI → API page. A channel t
   (403 when they lost access), and their personal connections, secrets and skills apply exactly as
   in Slack. The body's `author` field is ignored; attribution is the creator;
 - is shown **once**, stored only as a hash, and stops working the moment it is revoked (401);
-- can read the status of, list, and stop only the runs of its own conversation.
+- can read the status of, list, and stop only the runs of its own conversation. `GET /api/runs`
+  with a channel token narrows to that conversation first and applies `status` and `limit` after,
+  so `?limit=10` is the conversation's ten newest runs however busy other conversations are;
+- has its **own `idempotencyKey` space**: a key is matched only against runs started with a token
+  of the same conversation. Another conversation's token that sends the same key starts its own
+  run and learns nothing about the first one. The organization-wide key below keeps one key space
+  of its own, separate from every channel token's.
 
 Asking the agent works only in a turn you started by writing in that conversation (since
 2026-12-05). A token outlives the run that made it and keeps acting as its owner, so
@@ -226,7 +232,9 @@ lane separation still apply; a conversation key does not grant access to another
 
 POST returns 202 for a new job, including events reusing an existing thread. A duplicate
 `idempotencyKey` within the existing 15-minute window returns 200 and the original job with
-`reused:true`. Use a unique event key across callers; assigning a previously used event key to
+`reused:true`. A key is compared only within the caller's own key space (one per conversation
+for channel tokens, one for the organization-wide key — see Authentication). Within a key space,
+use a unique event key across callers; assigning a previously used event key to
 another keyed conversation or channel returns 409. This deduplication window is separate from
 the persistent conversation mapping.
 

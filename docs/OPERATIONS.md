@@ -170,8 +170,18 @@ directories into the unit's `PATH` — prefer system-wide CLI installs (e.g. npm
 Without keys the daemon starts and serves the admin UI, but every engine turn fails
 authentication — this file is the fix, not `claude login`. The containers honor the same key:
 with no gateway login to relay, `ANTHROPIC_API_KEY` in the daemon's environment authenticates
-Claude inside every container (it crosses through the reviewed passthrough list in
-`src/engines/child-env.js`), so a keyed install never sees "no Claude login to relay".
+Claude inside every container, so a keyed install never sees "no Claude login to relay". Behind
+the egress proxy the container does not hold the key itself: under `ANTHROPIC_API_KEY` (and
+`ANTHROPIC_AUTH_TOKEN`) it holds a placeholder that the proxy swaps for the daemon's current key
+on `api.anthropic.com` only, while the channel has work running — so `printenv` in a channel
+shows `cgph_r…`, a rotated key in `service.env` is picked up after the restart with nothing to
+redo in the channels, and a script that sends that variable to any other server sends a useless
+string. The key itself still reaches the container in three cases: the legacy open network
+(*Settings → Container runtime*), a channel an admin gave the raw network, and a key that belongs
+to your own Anthropic-compatible endpoint (`ANTHROPIC_BASE_URL` set). `OPENAI_API_KEY` and
+`CODEX_API_KEY` in `service.env` are still passed to containers as they are (a Codex turn on the
+gateway's Codex sign-in drops them): keep a key that agents should use only on its own servers as
+a conversation secret with *Used on hosts* instead.
 
 ## Reverse proxies and tunnels
 
@@ -552,9 +562,17 @@ the real value only on that secret's declared hosts and headers — GitHub, Verc
 and Composio token names have built-in rules; any other secret is protected once an admin fills
 **Used on hosts** in the secrets editor (or passes `hosts` to `set_secret`) — and only while the
 channel has live work (a turn, a background job, a memory review or an SSH session); a personal
-secret additionally only while its owner is the one working there and NO other person has live
-work there — another author's turn, background job or SSH session pauses it (`403
-another-author-active` / `another-person-ssh-session`) until that work ends. Everything else about
+secret additionally only while its owner is the one working there and NO work that is not theirs
+is live there. Another author's turn, background job or SSH session pauses it (`403
+another-author-active` / `another-person-ssh-session`); so does a run nobody owns — a run started
+through the run API with the organization key, by another agent's message or by a
+meeting-transcript automation (`403 unattended-run-active`) — and, for the moment it takes, the
+memory review that follows another person's reply (`403 memory-review-active`). The review that
+follows the owner's own reply does not pause their secrets. The pause ends when that work ends,
+and each refusal says in a sentence what it is waiting for. If a channel receives long run API
+runs while people use personal secrets in it, expect those secrets to pause for the length of
+each run: give the automation its own channel, or store the credential as a channel secret.
+Everything else about
 a placeholder is forwarded unchanged: a placeholder sent to a host it was not declared for arrives
 as the useless string it is. When declaring **Used on hosts**, avoid multi-tenant suffixes such as
 `*.vercel.app`, `*.herokuapp.com` or `*.github.io`: a wildcard there covers every other customer's
@@ -589,14 +607,25 @@ overrides the decision either way.
 `SUPABASE_DB_PASSWORD` and other raw-protocol passwords can never be swapped: they stay raw
 (withheld under strict unless explicitly made readable).
 
+**A channel cannot call its own gateway.** The gateway's Public URL — and every other name the
+web server answers its API for, plus the gateway's own port on this machine's addresses — is
+recognized by the proxy. From inside a channel only a public file link (`GET`/`HEAD`
+`/f/<token>`) can be fetched there; the run API, the admin API, approval links, upload and editor
+pages and the skills endpoint answer `403 gateway-self`, and a raw tunnel to the gateway is
+refused. If a workflow of yours had a channel call `POST /api/runs` on its own gateway, start
+that run from outside the channel (a scheduler, a webhook, another host) or use the gateway's
+schedule and background tools instead. Other gateways' addresses are ordinary destinations.
+
 **What the proxy refuses on the way.** Inside a tunnel the request target must be a path (an
 absolute-form `GET https://other/…` line is `400 absolute-form-in-tunnel`); a `Host` header naming
 another host than the one the connection was approved for is `403 host-mismatch` (no domain
 fronting through an allowed CDN host); a request with no `Host` gets the approved host and no
 secret. A request that carried a swapped secret asks the upstream for an uncompressed answer, and
 the real value is scrubbed back to the placeholder in response headers and in any readable body
-(text, JSON, or no declared type) — a declared binary body, or one the upstream compresses anyway,
-passes through unscrubbed. Deadlines: DNS 5 s (`504 dns-timeout`), at most 16 destination lookups
+(text, JSON, or no declared type). A body the upstream compresses anyway is decoded first (gzip,
+deflate, br, zstd), scrubbed and delivered uncompressed, without its `Content-Encoding` header;
+a declared binary body, a stacked or unknown coding, and a body that does not decode as its header
+says pass through exactly as the upstream sent them, unscrubbed. Deadlines: DNS 5 s (`504 dns-timeout`), at most 16 destination lookups
 in flight per channel (`503 too-many-lookups`), 256 open connections per channel socket, connect
 15 s, response headers 60 s after the request was sent (`504 upstream-timeout`). Upstream TLS is
 always verified, against Node's bundled roots plus the host's `/etc/ssl/certs/ca-certificates.crt`.

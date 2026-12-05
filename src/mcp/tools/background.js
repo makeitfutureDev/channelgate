@@ -4,6 +4,7 @@
 // register(server, ctx); the tool contracts are unchanged.
 import { z } from "zod";
 import { progressReportInputSchema } from "../../engines/progress-report.js";
+import { requestedToolName } from "../../gateway/direct-permission-requests.ts";
 
 export function register(server, ctx) {
   const { channelId, slug, createdBy, threadKey, admissionThreadKey = threadKey, text, daemon } = ctx;
@@ -204,13 +205,17 @@ export function registerPermissionPrompt(server, ctx) {
       inputSchema: { tool_name: z.string().optional(), input: z.any().optional(), tool_input: z.any().optional(), tool_use_id: z.string().optional() },
     },
     async (args) => {
-      const toolName = args?.tool_name || "a tool";
+      const toolName = requestedToolName(args);
       const toolInput = args?.input ?? args?.tool_input ?? {};
       const decide = (allow, message) =>
         text(JSON.stringify(allow ? { behavior: "allow", updatedInput: toolInput } : { behavior: "deny", message: message || "Denied" }));
       if (!daemon.available("approval")) return decide(false, "Approvals are unavailable right now.");
       try {
-        const data = await daemon.call("approval", { channelId, slug, authorId: createdBy, threadKey, toolName, toolInput: maskSecrets(toolInput) }, { timeoutMs: 280_000 });
+        // Only Claude Code's harness calls this tool on its own. In a run whose signed engine is
+        // another CLI the caller can only be the model, so the daemon is told: such an approval is
+        // decided once and never remembered (gateway/direct-permission-requests.ts). A Claude run
+        // is told apart on the daemon's side, from the engine's own output stream.
+        const data = await daemon.call("approval", { channelId, slug, authorId: createdBy, threadKey, toolName, toolInput: maskSecrets(toolInput), ...(ctx.permissionPromptModelOnly === true ? { modelRequested: true } : {}) }, { timeoutMs: 280_000 });
         return decide(Boolean(data.allow), data.reason || "Denied in Slack");
       } catch (e) {
         return decide(false, `Approval request failed: ${e.message}`);

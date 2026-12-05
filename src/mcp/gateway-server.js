@@ -26,6 +26,8 @@ import { API_PRINCIPAL, canManage, isApiPrincipal, isAgentPrincipal, isAuthorize
 import { getEngine as getDefaultEngine } from "../config/settings.js";
 import { gatewayRoot } from "../config/paths.js";
 import { verifyGatewayCapability } from "../gateway/mcp-capability.js";
+import { permissionPromptIsModelOnly } from "../gateway/direct-permission-requests.ts";
+import { adapterFor, harnessOf } from "../engines/registry.js";
 import { register as registerSchedules } from "./tools/schedules.js";
 import { register as registerBackground, registerPermissionPrompt } from "./tools/background.js";
 import { register as registerChannelAdmin, registerMemoryTool, registerMemoryReadTools } from "./tools/channel-admin.js";
@@ -149,11 +151,17 @@ export const AGENT_MESSAGE_TOOLSET = "agent-message";
 export function normalizeToolset(value) {
   return String(value || "full");
 }
+// Which toolset a verified capability grants: its own `toolset` claim whenever it carries one
+// (any string, blank = full), the reader's hint only when it carries none.
+export function signedToolset(claims = {}, readerHint = "") {
+  return typeof claims?.toolset === "string" ? claims.toolset : String(readerHint || "");
+}
 
 /**
  * Build the shared tool ctx from VERIFIED capability claims.
  * `engine` / `toolset` / `progressReport` are the reader's own environment values; the signed
- * claim wins whenever it is present, so a bearer alone fixes the tool surface.
+ * claim wins whenever it is present, so a bearer alone fixes the tool surface. A present `toolset`
+ * claim is final even when blank (see `signedToolset`).
  */
 export function ctxFromClaims(claims = {}, { engine = "", toolset = "", progressReport = false, daemon = /** @type {ReturnType<typeof createDirectDaemonIpc> | ReturnType<typeof createHttpDaemonIpc> | null} */ (null), verifyCapability = null } = {}) {
   const channelId = claims.channelId || "";
@@ -175,6 +183,10 @@ export function ctxFromClaims(claims = {}, { engine = "", toolset = "", progress
   const createdBy = agentPrincipal ? claimedAuthor : apiPrincipal ? (claimedAuthor ? API_PRINCIPAL : "") : claimedAuthor;
   const claimedEngine = ENGINE_CLAIMS.includes(claims.engine) ? claims.engine : "";
   const activeEngine = claimedEngine || (ENGINE_CLAIMS.includes(engine) ? engine : getDefaultEngine());
+  // Which CLI the daemon SIGNED this run as (a harness id or one of its licenses; never the
+  // reader's hint, which a container writes). Only Claude Code calls permission_prompt on its own.
+  const signedEngine = typeof claims.engine === "string" ? claims.engine : "";
+  const permissionPromptModelOnly = permissionPromptIsModelOnly(harnessOf(signedEngine) || adapterFor(signedEngine)?.cli || "");
 
   const loadMeta = async () => (slug ? await getChannelMeta(slug) : null);
   // requireAdmin: gateway admins only — for the DANGEROUS escalations (admin mode, network,
@@ -225,13 +237,17 @@ export function ctxFromClaims(claims = {}, { engine = "", toolset = "", progress
     // naming an approver is not an approval.
     approvedBy: origin === "approval" ? String(claims.approvedBy || "") : "",
     activeEngine,
+    permissionPromptModelOnly,
     principalTrusted,
     apiPrincipal,
     agentPrincipal,
-    // A NON-EMPTY signed toolset wins (only the daemon can mint one, and every value but "full"
-    // reduces); a blank/absent one falls back to the reader's own environment, which is how the
-    // stdio entry has always learned it. Neither direction can widen: "full" IS the default.
-    toolset: normalizeToolset(claims.toolset || toolset),
+    // The SIGNED toolset fixes the tool surface, a blank one included (blank IS "full"). Every
+    // capability this build mints carries the claim, so the reader's own value — the control
+    // socket's hello frame, which a container writes, or CG_TOOLSET of the stdio entry — is read
+    // only for a token minted before the claim existed. It used to be read whenever the claim was
+    // blank: that let the caller trade the full surface for another toolset, harmless only while
+    // every other toolset is a strict subset of it.
+    toolset: normalizeToolset(signedToolset(claims, toolset)),
     // Either source may switch the ack-only report_progress tool ON — the claim (new tokens) or
     // CG_PROGRESS_REPORT (the Codex path, which sets it as an argv-visible `-c` override rather
     // than through the capability). It grants no authority: the handler acknowledges a snapshot

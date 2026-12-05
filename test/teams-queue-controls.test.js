@@ -18,7 +18,7 @@ const [{ startTeams }, { activityFingerprint }, { getDb }, { createIngest }, { s
 const SERVICE = "https://smba.trafficmanager.net/emea/";
 const log = { error() {}, warn() {}, info() {} };
 const { privateKey, publicKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
-const jwk = { ...publicKey.export({ format: "jwk" }), kid: "queue-key", alg: "RS256" };
+const jwk = { ...publicKey.export({ format: "jwk" }), kid: "queue-key", alg: "RS256", endorsements: ["msteams"] };
 function token(appId) {
   const head = Buffer.from(JSON.stringify({ alg: "RS256", kid: jwk.kid })).toString("base64url");
   const body = Buffer.from(JSON.stringify({ iss: "https://api.botframework.com", aud: appId,
