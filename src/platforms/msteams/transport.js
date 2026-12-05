@@ -176,8 +176,11 @@ export async function startTeams({
     data.working = { conversationId: String(placeholder.conversationId || ""), messageId: String(placeholder.messageId) };
     db.prepare("UPDATE inbound_events SET data = ? WHERE namespace = ? AND event_id = ? AND status = 'running'").run(toJson(data), namespace, eventId);
   };
-  const withWorking = (namespace, eventId) => (message, context = {}) =>
-    onMessage(message, { ...context, onWorking: placeholder => recordWorking(namespace, eventId, placeholder) });
+  // `interrupted`: the working message a restart left behind on this row, which the re-run's
+  // notice replaces (conversation-turn.ts).
+  const withWorking = (namespace, eventId, interrupted = null) => (message, context = {}) =>
+    onMessage(message, { ...context, onWorking: placeholder => recordWorking(namespace, eventId, placeholder),
+      ...(interrupted?.messageId ? { interruptedWorking: interrupted } : {}) });
   async function noticeInterrupted({ lane, payload, inbound, text }) {
     const { working = null, ...original } = payload || {};
     const sessionKey = sessionKeyForMessage(inbound);
@@ -242,7 +245,7 @@ export async function startTeams({
       current.conversationId === row.conversationId && current.startedAt === row.startedAt);
     const graphDispatchOptions = {
       conversationKey: ({ inbound }) => queueKey(inbound),
-      handle: async ({ inbound, serviceUrl: sourceUrl, subscription, retryId = "" }) => {
+      handle: async ({ inbound, serviceUrl: sourceUrl, subscription, retryId = "", working = null }) => {
         connector.queuedEventStarted?.({ kind: "graph", eventId: inbound?.raw?.eventId || "" });
         if (!await activeSubscription(subscription)) return;
         if (inbound.reactionAction === 'engage') {
@@ -255,7 +258,7 @@ export async function startTeams({
             || current?.activationReactionsStartedAt !== subscription.activationReactionsStartedAt) return;
         }
         if (resolveFile) inbound.attachments = (inbound.attachments || []).map(file => ({ ...file, download: file.reference ? resolveFile(file.reference) : null }));
-        await withWorking(graphNamespace, retryId ? `retry:${retryId}` : inbound?.raw?.eventId || "")(inbound, { serviceUrl: sourceUrl });
+        await withWorking(graphNamespace, retryId ? `retry:${retryId}` : inbound?.raw?.eventId || "", working)(inbound, { serviceUrl: sourceUrl });
       },
       interrupted: async (payload, { rerunAttempted = false } = {}) => {
         const { inbound, serviceUrl: sourceUrl } = payload;
@@ -429,8 +432,8 @@ export async function startTeams({
       connector.queuedEventStarted?.({ kind: "bot", eventId });
       // A message action's request (message-actions.ts) is accepted already normalized: its
       // verified invoke is not a message activity, and it never carries attachments.
-      if (payload.inbound) return withWorking(namespace, eventId)(payload.inbound, { serviceUrl: payload.serviceUrl });
-      return createTeamsActivityDispatcher({ botId, onMessage: withWorking(namespace, eventId), resolveFile, onActivity, graphEventsEnabled, getActivationReactions })(payload);
+      if (payload.inbound) return withWorking(namespace, eventId, payload.working)(payload.inbound, { serviceUrl: payload.serviceUrl });
+      return createTeamsActivityDispatcher({ botId, onMessage: withWorking(namespace, eventId, payload.working), resolveFile, onActivity, graphEventsEnabled, getActivationReactions })(payload);
     },
     interrupted: async (payload, { rerunAttempted = false } = {}) => {
       const message = payload.inbound || normalizeActivity(payload.activity, { botId, activationReactions: getActivationReactions() });

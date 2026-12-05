@@ -105,8 +105,11 @@ export function createDurableInbox({ namespace, handle, interrupted = async () =
           if (forceStopping()) return;
           // A handler may fail AFTER side effects. Keep an explicit interruption record, never
           // silently turn it back into queued execution. A failed notice waits for reconnect.
-          db.prepare("UPDATE inbound_events SET status = ? WHERE namespace = ? AND event_id = ? AND owner = ? AND status = 'running'")
-            .run(noticeOnly ? "notice_failed" : "interrupted", namespace, row.event_id, owner);
+          // The failed handler's row drops the inbox's marks in the same statement: it is owed a
+          // report, so a restart while that report is being posted must not find a turn to
+          // re-run, and a re-run that failed on its own was not "interrupted again".
+          db.prepare(`UPDATE inbound_events SET status = ?${noticeOnly ? "" : ", data = json_remove(data, '$.' || ?, '$.' || ?)"} WHERE namespace = ? AND event_id = ? AND owner = ? AND status = 'running'`)
+            .run(noticeOnly ? "notice_failed" : "interrupted", ...(noticeOnly ? [] : [TURN_KEY, RERUN_KEY]), namespace, row.event_id, owner);
           log.error?.(`[inbox] ${namespace} event interrupted: ${error?.message || error}`);
         })
         .finally(() => {
@@ -173,8 +176,9 @@ export function createDurableInbox({ namespace, handle, interrupted = async () =
           // its row), and neither does one whose answer was saved (delivery recovery owns it).
           const data = fromJson(row.data, {});
           const rerun = Boolean(rerunInterrupted && data[TURN_KEY] && data[RERUN_KEY] !== "used" && rerunInterrupted(payloadOf(data)));
-          db.prepare(`UPDATE inbound_events SET status = 'interrupted'${rerun ? ", data = json_set(data, '$.' || ?, 'pending')" : ""} WHERE namespace = ? AND event_id = ?`)
-            .run(...(rerun ? [RERUN_KEY] : []), namespace, row.event_id);
+          // A row that is only reported loses its turn mark, so no later start reads it as a turn.
+          db.prepare(`UPDATE inbound_events SET status = 'interrupted', data = ${rerun ? "json_set(data, '$.' || ?, 'pending')" : "json_remove(data, '$.' || ?)"} WHERE namespace = ? AND event_id = ?`)
+            .run(rerun ? RERUN_KEY : TURN_KEY, namespace, row.event_id);
         } else if (row.status === "notice_failed") {
           db.prepare("UPDATE inbound_events SET status = 'interrupted' WHERE namespace = ? AND event_id = ?").run(namespace, row.event_id);
         }

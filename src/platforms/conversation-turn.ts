@@ -38,6 +38,7 @@ type Lane = { signal: AbortSignal; progress: ReturnType<typeof createConversatio
 type Turn = MessageTurn<undefined, Lane, Prepared, Answer, Outcome>;
 type Connector = {
   post: (payload: { conversationId: string; threadKey: string; text: string; signal: AbortSignal }) => Promise<Posted>;
+  edit?: (payload: { conversationId: string; messageId: string; text: string }) => Promise<unknown>;
   directory?: (conversationId: string) => Promise<MentionDirectory>;
   workingText?: string;
   deliveryIdentity?: string;
@@ -61,6 +62,8 @@ type TurnOptions = {
   // A turn the daemon started for a known person from a provider event (ingest.js validates the origin).
   automation?: { origin: string } | null;
   onWorking?: (posted: Posted) => void;
+  // The working message of the run a restart interrupted, where the transport remembered it.
+  interruptedWorking?: { messageId?: string; conversationId?: string } | null;
   rememberReply: (posted: Posted) => void;
   replyMenu: (result?: Answer) => object | null;
   reply: (text: string) => Promise<unknown>;
@@ -86,7 +89,7 @@ export function turnTaskKind(automation: { origin: string } | null | undefined, 
 // Teams and Google Chat share queue controls, attachment preparation and editable final replies.
 export function conversationTurn({
   connector, adapter, message, entry, meta, sessionKey, controls, log, run, voice, fork, automation = null,
-  onWorking, rememberReply, replyMenu, reply, queueMemoryReview,
+  onWorking, interruptedWorking = null, rememberReply, replyMenu, reply, queueMemoryReview,
 }: TurnOptions): Turn {
   const bankUsage = createUsageBank();
   const origin = automation ? automation.origin : `${adapter.id}_foreground`;
@@ -137,13 +140,23 @@ export function conversationTurn({
   return {
     withQueue(_before, start) {
       // The one re-run of a turn a restart interrupted (durable-inbox.js) says so in the thread,
-      // above a new working message: the old one was left behind by the process that died.
+      // above a new working message: the old one was left behind by the process that died, and
+      // becomes the notice where the transport remembered it instead of spinning forever.
       const rerun = currentInboundRerun();
       markInboundTurnStarted();
       return controls.execute({ message, sessionKey, requestId: currentInboundRequestId(), origin, queued: reply, recovery: rerun, work: async (signal: AbortSignal) => {
         if (rerun) {
-          try { await connector.post({ conversationId: message.rawConversationId, threadKey: message.threadKey, text: RERUN_TEXT, signal }); }
-          catch (err) { log.warn?.(`[${adapter.id}] restart notice failed: ${detail(err)}`); }
+          let told = false;
+          if (interruptedWorking?.messageId && connector.edit) {
+            try {
+              await connector.edit({ conversationId: interruptedWorking.conversationId || message.rawConversationId, messageId: interruptedWorking.messageId, text: RERUN_TEXT });
+              told = true;
+            } catch { /* the old working message may be gone: post the notice instead */ }
+          }
+          if (!told) {
+            try { await connector.post({ conversationId: message.rawConversationId, threadKey: message.threadKey, text: RERUN_TEXT, signal }); }
+            catch (err) { log.warn?.(`[${adapter.id}] restart notice failed: ${detail(err)}`); }
+          }
         }
         // Remember the editable working message so the final answer or restart recovery can replace it.
         let placeholder = null;

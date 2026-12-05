@@ -11,12 +11,19 @@ everywhere: the turn is re-run.
   its session key, so the engine resumes its session; the thread is told in Slack's words ("🔁 I
   was interrupted by a gateway restart while working on your last message — picking it back up
   now…") above a new working message; every message gate (mention, authorization, admission)
-  runs again; queued messages of the same session wait behind it in their order.
+  runs again; queued messages of the same session wait behind it in their order. On Teams, which
+  remembers a turn's working message on its row, that old message itself becomes the notice
+  instead of staying beside it (posted instead when it can no longer be edited); on Google Chat
+  and Slack the old working message stays as it was.
 - Bounded to one automatic re-run per event. The bound is on the event's own durable row and is
   written before the re-run starts, so a turn that takes the daemon down with it cannot loop: a
   restart during the re-run is reported ("⚠️ I was interrupted repeatedly while working on your
   last message and have stopped retrying…", Slack's words; on Teams the card with **Run again**).
-  Slack keeps its own cap of two recovery attempts.
+  Slack keeps its own cap of two recovery attempts. A re-run that fails on its own while the
+  daemon stays up gets the ordinary interruption notice, not the "repeatedly" one.
+- A row that is only being reported never reads as a running turn again: the handler that failed
+  drops its turn mark in the statement that records the failure, so a restart while its notice is
+  being posted posts the notice again and runs nothing.
 - Never for a turn the person stopped (the stop closes the row and its turn receipt refuses a
   recovery claim), nor for one whose answer was already saved (delivery recovery sends it).
 - A row left running by the final sweep of a daemon exit stays `running` for the next start, and

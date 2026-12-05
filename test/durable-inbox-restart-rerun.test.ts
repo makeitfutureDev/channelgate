@@ -124,6 +124,58 @@ test("a handler that fails while the daemon stays up is reported, also after a l
   assert.deepEqual(notices, [{ rerunAttempted: false }]);
 });
 
+test("a restart while a failed handler's report is being posted never re-runs it", async () => {
+  const namespace = `rerun-${randomUUID()}`;
+  let runs = 0;
+  const notices: unknown[] = [];
+  const handle = async () => { runs += 1; markInboundTurnStarted(); throw new Error("tool failed"); };
+  // The daemon exits while the notice of the failed handler is in flight.
+  const first = daemon(namespace, { handle, interrupted: async () => { first.state.dying = true; throw new Error("connection closed by the exit"); } });
+  first.inbox.start();
+  first.inbox.accept({ id: "m1", conversationId: "A", payload: { text: "x" } });
+  await until(() => first.state.dying, "notice in flight");
+  await new Promise(resolve => setTimeout(resolve, 10));
+  first.inbox.stop();
+  assert.equal(row(namespace, "m1")?.status, "running", "the notice claim is still on disk");
+  assert.deepEqual(stored(namespace, "m1"), { text: "x" }, "and no longer reads as a running turn");
+
+  const second = daemon(namespace, { handle, interrupted: async (_payload: unknown, context: unknown) => { notices.push(context); } });
+  second.inbox.start();
+  await until(() => row(namespace, "m1")?.status === "done", "the report");
+  second.inbox.stop();
+  assert.equal(runs, 1, "a failed handler is reported, never repeated");
+  assert.deepEqual(notices, [{ rerunAttempted: false }]);
+});
+
+test("a row that was only reported keeps no turn mark for a later start", async () => {
+  // Excluded from the re-run by its payload, then the daemon exits during its notice.
+  const namespace = `rerun-${randomUUID()}`;
+  seed(namespace, "m1", "running", { text: "x", fork: { id: "f" }, inboxTurn: 1 });
+  const rerunInterrupted = (payload: { fork?: unknown }) => !payload.fork;
+  const first = daemon(namespace, { rerunInterrupted, handle: async () => assert.fail("never run"),
+    interrupted: async () => { first.state.dying = true; throw new Error("exit"); } });
+  first.inbox.start();
+  await until(() => first.state.dying, "notice in flight");
+  await new Promise(resolve => setTimeout(resolve, 10));
+  first.inbox.stop();
+  assert.deepEqual(stored(namespace, "m1"), { text: "x", fork: { id: "f" } });
+});
+
+test("a re-run whose handler fails on its own is reported as a failure, not as interrupted again", async () => {
+  const namespace = `rerun-${randomUUID()}`;
+  let runs = 0;
+  const notices: unknown[] = [];
+  seed(namespace, "m1", "running", { text: "x", inboxTurn: 1 });
+  const { inbox } = daemon(namespace, {
+    handle: async () => { runs += 1; assert.equal(currentInboundRerun(), true); markInboundTurnStarted(); throw new Error("answer could not be delivered"); },
+    interrupted: async (_payload: unknown, context: unknown) => { notices.push(context); } });
+  inbox.start();
+  await until(() => row(namespace, "m1")?.status === "done", "the report");
+  inbox.stop();
+  assert.equal(runs, 1);
+  assert.deepEqual(notices, [{ rerunAttempted: false }]);
+});
+
 test("a turn the person stopped is never re-run", async () => {
   const namespace = `rerun-${randomUUID()}`, key = `stopped::${randomUUID()}`;
   let runs = 0;
@@ -211,4 +263,33 @@ test("the re-run tells the thread in Slack's words and claims its turn as a reco
   await answers.withInboundAnswerScope(scope, () => turn.withQueue(undefined, async lane => { await lane.progress.stop(); return { skipped: "test" }; }));
   assert.equal(executed[1].recovery, false);
   assert.equal(posts.length, 1, "an ordinary turn posts only its working message");
+});
+
+test("the re-run's notice replaces the working message the interrupted run left behind", async () => {
+  const posts: Array<{ text: string }> = [], edits: Array<Record<string, unknown>> = [];
+  let editFails = false;
+  const connector = { platform: "googlechat", async post(payload: { text: string }) { posts.push(payload); return { messageId: `m${posts.length}` }; },
+    async edit(payload: Record<string, unknown>) { if (editFails) throw new Error("message is gone"); edits.push(payload); }, async remove() {} };
+  const message = { conversationId: "googlechat:spaces/B", rawConversationId: "spaces/B", threadKey: "spaces/B/threads/t", userId: "users/1", attachments: [], text: "deploy" };
+  const controls = { async execute(args: Record<string, unknown>) { return (args.work as (signal: AbortSignal) => Promise<unknown>)(new AbortController().signal); } };
+  const turn = conversationTurn({ connector, adapter: googleChatAdapter, message, entry: { slug: "space-b" }, meta: {}, sessionKey: "spaces/B/threads/t",
+    controls, log: quiet, run: async () => ({}), voice: async () => ({}), rememberReply() {}, replyMenu: () => null, reply: async () => {},
+    interruptedWorking: { conversationId: "spaces/B", messageId: "old-working" } } as never);
+  const scope = { namespace: "rerun-turn", eventId: "e2", owner: "o" };
+  const once = (rerun: boolean) => answers.withInboundAnswerScope({ ...scope, rerun }, () => turn.withQueue(undefined, async lane => { await lane.progress.stop(); return { skipped: "test" }; }));
+  await once(true);
+  assert.deepEqual(edits, [{ conversationId: "spaces/B", messageId: "old-working", text: "🔁 I was interrupted by a gateway restart while working on your last message — picking it back up now…" }]);
+  assert.equal(posts.length, 1, "only the new working message is posted");
+
+  // The old message cannot be edited any more: the notice is posted instead.
+  editFails = true; posts.length = 0;
+  await once(true);
+  assert.match(posts[0].text, /picking it back up now/);
+  assert.equal(posts.length, 2);
+
+  // An ordinary turn never touches a remembered working message.
+  editFails = false; edits.length = 0; posts.length = 0;
+  await once(false);
+  assert.equal(edits.length, 0);
+  assert.equal(posts.length, 1);
 });

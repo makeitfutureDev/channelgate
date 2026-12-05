@@ -107,7 +107,7 @@ export function createIngest({ connector, log = console, run = runMessage, onCom
   // request, never a command; the turn starts from a native copy of the source session, or from a
   // fresh session given the replayed source thread.
   // `automation` is set only by daemon-side producers (Teams meeting transcripts): { origin }.
-  return async function ingest(message, { serviceUrl = '', queuedNoticeOnly = false, position = 0, isQueued = null, queuedEvent = null, onWorking = null, fork = null, automation = null } = {}) {
+  return async function ingest(message, { serviceUrl = '', queuedNoticeOnly = false, position = 0, isQueued = null, queuedEvent = null, onWorking = null, interruptedWorking = null, fork = null, automation = null } = {}) {
     if (message.platform !== adapter.id) throw new Error(`${adapter.id} ingest received a ${message.platform} message`);
     if (automation && !AUTOMATED_ORIGINS.has(automation.origin)) throw new Error(`${adapter.id} ingest received an unknown automated origin`);
     const automated = Boolean(automation);
@@ -320,7 +320,7 @@ export function createIngest({ connector, log = console, run = runMessage, onCom
         }, reply, { connector, actorName: message.userName, privately: privateReplyFor(connector, message, { log }) })) return { command: true };
       }
       return processTurn(conversationTurn({
-        connector, adapter, message, entry, meta, sessionKey, controls, log, run, voice, fork, automation, onWorking,
+        connector, adapter, message, entry, meta, sessionKey, controls, log, run, voice, fork, automation, onWorking, interruptedWorking,
         rememberReply, replyMenu, reply, queueMemoryReview,
       }));
     }
