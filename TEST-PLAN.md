@@ -83,6 +83,59 @@ QA registry (owed, not yet done): cases 1 to 8 exist only here. Whoever lands th
 them to the QA registry for Claude Code and for Codex with the Slack, Microsoft Teams and
 Google Chat fixtures above (cases 5, 6 and 8 engine-independent).
 
+## The admin editor's posture keys through the settings layer, and the membership lock on every access write (0.7.3, 2026-12-06)
+
+Supersedes, for the admin dashboard, the "Not yet moved" note of the section below. Who may change
+what is unchanged: the admin dashboard is reachable only by an organization admin's session.
+
+Automated:
+
+```sh
+node scripts/run-tests.mjs test/admin-posture-characterization.test.ts test/admin-posture-door.test.ts test/admin-runtime-characterization.test.ts test/channel-policy-audit.test.js test/teams-settings-general.test.js test/teams-settings-batch.test.js test/googlechat-settings.test.js test/settings-api.test.ts test/activity-thread-settings.test.ts
+CG_BROWSER_MODULE=<playwright index.mjs> node scripts/run-tests.mjs test/admin-conversation-runtime-browser.test.ts test/channel-management-browser.test.js test/workspace-conflict-browser.test.js
+npm run check:types && npm run check:static
+```
+
+- [x] `admin-posture-characterization`: 37 editor saves on both routes (channel and direct
+  message), recorded before the move and again after it. The channel editor's own saves and every
+  approved-harness case answer, store and audit as before; the differences are the deliberate
+  ones listed in its header (coherent flags and the mode's name for flags sent without one; the
+  direct-message route honouring `profile` and the legacy presets).
+- [x] `admin-posture-door`: the mode by name, Auto in Read-only, Read-only clearing Auto, Lean, the
+  network switch, skill model swap and the harness lock each written through the layer on both
+  routes with one `channel_meta_changed` row (actor `admin-ui`, source `admin-ui`) naming exactly
+  the moved keys; a malformed lock refused 400 with nothing written; a signed-in admin's save named
+  `admin:<account>`; the same session after its person became a mere channel manager refused 403
+  on network, mode, Auto and the lock, nothing written or audited; the Teams card's one access
+  field, the Teams window's *Apply to channel* with an access change, the Google Chat card's
+  access field, the Activity settings POST of an access setting and the admin save of `access` each
+  wait for a held membership lock (and a posture-only change does not).
+- [x] `channel-policy-audit`: the admin save of `adminMode` now names `allowBash` and `profile`
+  too (Admin turns shell access on).
+- [ ] Live, engine-independent (no harness starts for a save; the admin dashboard is the same for
+  Claude Code and Codex conversations) — **not yet executed**:
+  1. ADMIN-POSTURE-01: on the testing gateway's admin dashboard, open a private test channel in
+     Read-only. Choose Worker, tick Auto, Save, reload. Expected: Worker with Auto; the Events page
+     shows one `channel_meta_changed` row naming `profile`, `allowBash` and `autoMode`, actor
+     `admin:<your account>`. Choose Read-only, Save. Pass: Auto is cleared, one row.
+  2. ADMIN-POSTURE-02: on a direct message of a test person with *Template: custom*, choose Admin,
+     tick Lean, Save, reload. Pass: Admin with Lean; the record's `profile` is `admin` and shell
+     access is on.
+  3. ADMIN-POSTURE-03: sign in as a second admin in another browser, open the same channel, then
+     in the first browser remove the second person's admin role on the Users page. In the second
+     browser switch Allow network and Save. Pass: the save is refused (the session ended) and the
+     network switch is unchanged on reload.
+  4. ADMIN-LOCK-01 (Teams and Google Chat): in the private Teams QA channel, as an admin, change
+     *Who can use it here* on the settings card while another admin saves the named members on the
+     admin dashboard. Pass: both saves land, in either order, and the named members shown are
+     current members; repeat in the Google Chat test space.
+  5. Then, with the channel in Worker + Auto, ask the agent in the test channel (once on Claude
+     Code, once on Codex) "what mode is this channel in?". Pass: it answers Worker with Auto,
+     matching the dashboard.
+- QA registry (owed, not yet done): cases ADMIN-POSTURE-01 to 03 and ADMIN-LOCK-01 exist only
+  here. Whoever lands the wave adds them to the QA registry (engine-independent, with case 5 for
+  Claude Code and for Codex).
+
 ## Mode, Auto, Lean, network, access and the approved-harness lock through the settings layer (0.7.3, 2026-12-05)
 
 Automated:
@@ -11559,6 +11612,7 @@ Validation (this worktree, 2026-10-21): `npm run test:coverage` **3,946 tests, 3
   `@app /settings network off`, `@app /settings auto on`, `@app /settings effort high`, then
   `@app /settings`. Pass: each reply names the saved change, the reopened card shows the new
   values, and a non-manager's `@app /settings network on` is refused with nothing changed.
+  (Superseded (2026-12-06) by "Mode, Auto, Lean, network, access and the approved-harness lock through the settings layer (0.7.3)": a shared conversation's mode, Auto, Lean and network switch are an organization admin's; a manager sees them read-only and keeps skill model swap and the access controls. The manager's `network off` and `auto on` above are now refused unless the manager is an organization admin.)
 - [ ] LIVE `GCHAT-CLICK-LOG-01` (engine-independent): click a tab on the `/settings` card, then
   `grep '\[googlechat\] \(card click\|event ignored\)' ~/.channelgate/logs/systemd.log`. Pass:
   either a `card click received via …` line (clicks do arrive: record the path) or none at all
@@ -16278,6 +16332,7 @@ unchecked live gates above.
   record), choose Read-only on Settings → Agent: the saved record must read `profile=read`,
   `allowBash=false`, `autoMode=false` with network unchanged, and the audit event must show Auto
   cleared — never Worker + Auto. Then tick Auto: Worker is selected. A member-manager sees all three modes and both options; ordinary members do not see Access.
+  (Superseded (2026-12-06) by "Mode, Auto, Lean, network, access and the approved-harness lock through the settings layer (0.7.3)": a shared conversation's mode, Auto, Lean and network switch are an organization admin's; a manager sees them read-only and keeps skill model swap and the access controls. The member-manager sentence above is kept as it was run then.)
   Forged legacy Runtime mode actions and revoked authorization/membership grants are rejected.
   DMs keep Runtime mode controls with Admin restricted to admin authors.
 - Runtime acceptance (Claude AND Codex): in an isolated fixture set Admin + Auto + Lean. As the
@@ -23204,6 +23259,7 @@ case. Also run a group with an external member to check tenant/channel delivery 
    while the roster/discovery request is held: require denial and no mutation. Large/over-budget
    rosters explicitly defer complete-list edits without dropping grants; former-member selections
    show a replacement warning before Apply.
+   (Superseded (2026-12-06) by "Mode, Auto, Lean, network, access and the approved-harness lock through the settings layer (0.7.3)": a shared conversation's mode, Auto, Lean and network switch are an organization admin's; a manager sees them read-only and keeps skill model swap and the access controls. "Manager can change mode/options" above is kept as it was run then.)
    (Variables, MCPs, Skills and Automations changes below are staged and saved with the section's
    Apply to channel; the batch and thread-scope cases are in "Teams batch settings and thread
    overrides".)
@@ -25667,6 +25723,7 @@ record which of the two the gateway had when a case is run.
 - [ ] TOOLLIST-MANAGER-01 (Claude and Codex): in a fixture whose managers are a named list that
   leaves the member out, as the member send "turn Auto on for this channel". Pass: the reply
   says one of the conversation's managers or an admin must ask; Auto stays off.
+  (Superseded (2026-12-06) by "Mode, Auto, Lean, network, access and the approved-harness lock through the settings layer (0.7.3)": a shared conversation's mode, Auto, Lean and network switch are an organization admin's; a manager sees them read-only and keeps skill model swap and the access controls. The refusal now says an organization admin must ask, for a manager as for the member.)
 - [ ] TOOLLIST-ADMIN-01 (Claude and Codex): as the admin, in the same thread, send "show the
   license status, then restart the gateway when idle". Pass: the status is shown and
   `restart_gateway` runs (the gateway reports the wait and restarts); nothing asks the admin for

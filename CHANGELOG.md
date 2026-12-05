@@ -141,6 +141,19 @@
   words. The agent's `set_channel_bash` and `set_channel_auto_mode` are admin tools now, and
   shell access off in an Admin-mode conversation posts the admin approval card instead of a
   refusal naming a card that never came.
+- Changed: the admin dashboard's conversation editor saves the mode, Auto, Lean, the network
+  switch, skill model swap and the approved harnesses through the same rule as every chat door.
+  The stored flags are always one coherent set (turning Admin on also turns shell access on; Auto
+  on in Read-only selects Worker) and the audit row names every flag the mode moved; a direct
+  message's mode is saved by name as a channel's is, and a legacy preset sent for a direct message
+  is no longer ignored. A save from a session whose person is no longer an organization admin is
+  refused ("Your admin session has ended …") and nothing is written.
+- Fixed: a change to who may use or manage a conversation from the Microsoft Teams or Google Chat
+  settings card, the Activity page's settings API or the admin editor now waits for any other
+  membership change of that conversation, as Slack's form did, so it is never checked against a
+  roster that changes under it.
+- Docs: `docs/OPERATIONS.md` now says that the upgrade to this version removes, once, the people
+  who are no ChannelGate user from named members and managers (it said the lists were not edited).
 - Added: `/mode`, `/auto`, `/lean channel` and `/network` typed commands on Slack, Microsoft Teams
   and Google Chat: show the setting, or change it (`/auto on`, `/lean channel on`). A bare `/mode`
   explains the modes and whether the network switch is enforced. Lean for one thread is not built
