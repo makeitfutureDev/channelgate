@@ -73,8 +73,8 @@ export type RecordEnd = "interrupted" | "refused" | TurnEnd | "undelivered" | "d
 
 // One usage row per turn, whichever branch banks it first.
 export type TurnUsageBank<Answer> = (answer: Answer) => Promise<unknown>;
-export function createTurnUsageBank<Answer extends TurnAnswer>(facts: TurnFacts): TurnUsageBank<Answer> {
-  const bank = createUsageBank() as (payload: Record<string, unknown>) => Promise<boolean>;
+export function createTurnUsageBank<Answer extends TurnAnswer>(facts: TurnFacts, recorder?: ((row: Record<string, unknown>) => unknown) | null): TurnUsageBank<Answer> {
+  const bank = (recorder ? (createUsageBank as (recorder: unknown) => unknown)(recorder) : createUsageBank()) as (payload: Record<string, unknown>) => Promise<boolean>;
   return answer => bank({ channelId: facts.channelId, slug: facts.slug, authorId: facts.authorId, engine: answer.engine, taskKind: facts.taskKind, result: answer });
 }
 
@@ -87,6 +87,10 @@ export interface TurnDelivery<Result> {
   options?: { signal?: AbortSignal; cancelled?: () => boolean; propagateError?: boolean };
   // A stop or a steer arrived while the answer was being prepared.
   cancelled: () => boolean;
+  // The daemon is in the final phase of its exit: leave the saved answer to the outbox of the
+  // next start instead of beginning a send the exit would cut short. Only a surface whose turn is
+  // itself a replay after a restart supplies it (Slack's restart recovery); absent: always send.
+  defer?: () => boolean;
   // Close the progress surface before the send (usage is banked first, by the lifecycle).
   closeProgress: () => Awaitable<unknown>;
   send: () => Awaitable<unknown>;
@@ -145,7 +149,8 @@ export interface TurnSurface<Prepared, Answer extends TurnAnswer, Result> {
   warn?: (what: string, error: unknown) => void;
   // The answer's delivery, or a handled result when this surface has nothing to send.
   answer: (answer: Answer, prepared: Prepared, bankUsage: TurnUsageBank<Answer>) => Awaitable<TurnDelivery<Result> | Handled<Result>>;
-  // Tests replace the background memory review's queue and the self-diagnosis.
+  // Tests replace the background memory review's queue, the self-diagnosis and the usage ledger's write.
+  recordUsage?: ((row: Record<string, unknown>) => unknown) | null;
   queueMemoryReview?: ((args: Record<string, unknown>) => unknown) | null;
   diagnoseRunError?: ((args: Record<string, unknown>) => unknown) | null;
 }
@@ -240,7 +245,7 @@ export async function deliverTurn<Prepared, Answer extends TurnAnswer, Result>(
     outcome = await deliverTurnAnswer(delivery.saved, delivery.requestId, async () => {
       await bankUsage(answer);
       await delivery.closeProgress();
-      return delivery.cancelled() ? "cancel" : "send";
+      return delivery.cancelled() ? "cancel" : delivery.defer?.() ? "defer" : "send";
     }, async () => {
       if (delivery.cancelled()) return false;
       await delivery.send();

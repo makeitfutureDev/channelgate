@@ -198,7 +198,7 @@ post/edit the reply in the thread (degraded to the surface's capabilities) → u
   reaches that chat system, so no operation assumes the caller's chat client.
   `delegated-turn.ts` is the durable admission of a request asked through an intermediary;
   `delegated-recovery.ts` resumes such a request after a restart when its conversation is not on
-  the default chat system (that one replays its own in `active-runs.js`). A new consumer calls
+  the default chat system (that one replays its own in `src/slack/run-recovery.ts`). A new consumer calls
   the service; it never re-implements the access rule, compares a platform id, or imports a chat
   system's folder.
 - `src/gateway/dm-conversations.ts` + `src/mcp/tools/my-conversations.ts` — the agent in a
@@ -275,7 +275,8 @@ post/edit the reply in the thread (degraded to the surface's capabilities) → u
   request a person stopped, carried once into their next message on every chat system),
   `turn-resume.ts` (the one automatic resume after a harness process death, classified by
   `src/engines/process-death.ts`), `active-runs.js`
-  (durable rows so interactive turns recover after a restart), `usage.js` + `usage-repair.js`,
+  (durable rows so interactive Slack turns recover after a restart; the replay itself is
+  `src/slack/run-recovery.ts`, through the shared turn lifecycle), `usage.js` + `usage-repair.js`,
   `model-info.js`, `runtime-identity.js` + `runtime-access.js` + `channel-credentials.js` (the
   per-attempt engine/model, mount and credential-name facts), `diagnosis.js` (a failed run opens
   a root-cause thread and proposes, never applies), `drivesync.js`, `transcribe.js` (local

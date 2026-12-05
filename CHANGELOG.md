@@ -2,6 +2,16 @@
 
 ## 0.7.1 — in development
 
+- Slack, after a gateway restart: a turn that is picked up again now behaves like any other turn.
+  If its harness process dies it is resumed once automatically instead of ending on "I tried to
+  resume … but it failed"; stopping it carries your request into your next message in the
+  thread; `/context` works after its answer; and a failed resume is in the Audit feed
+  (`run_error`) before the notice is posted. The restart notice, the retry limit and everything
+  about delivery are unchanged.
+  Internal: the replay moved from `src/gateway/active-runs.js` to `src/slack/run-recovery.ts`
+  and runs through the shared turn lifecycle (`resumeAdmittedTurn`); four layer crossings are
+  gone from the baseline; `test/slack-recovery-characterization.test.ts` records every replay
+  end before and after the move.
 - **📊 Dashboard** and **📞 Call** under an agent reply now work for anyone who has access to
   that conversation, on Slack, Microsoft Teams and Google Chat alike, not only for the person
   who asked (Teams and Google Chat used to refuse everyone else). Whoever presses the button

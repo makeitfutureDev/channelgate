@@ -1,5 +1,67 @@
 # ChannelGate — Test Plan
 
+## Slack's restart recovery runs through the shared turn lifecycle (0.7.1, 2026-12-05)
+
+Automated:
+- [x] `test/slack-recovery-characterization.test.ts` against
+  `test/fixtures/slack-recovery-traces.json`: the ordered posts, audit events, run calls, usage
+  rows, durable row and saved-answer state of a replay, run with the real recovery and the real
+  run on the stub CLIs, for a clean answer, a failed run, an empty result, a stopped turn, a
+  harness process death, a final answer that could not be posted (and its outbox delivery), a
+  failure notice that could not be posted, an author who lost approval, and a sudo thread with a
+  member and with an admin author. The traces were recorded on the recovery's own lifecycle
+  first; the move changed only: `run_done` after a delivered replay, `run_error` between
+  `run_recover_error` and the notice, the automatic resume in place of the failure after a
+  process death, and the stopped request saved for the next message.
+- [x] `test/slack-run-recovery.test.ts`: one automatic resume with the continue prompt and no
+  attachments, then delivery; a second death is the failed resume, audited
+  `run_auto_resume`, `run_recover_error`, `run_error` before the notice; a `/compact` row, a row
+  without `request` and a delegated request are not continued; the replay's queue handle carries
+  the request, its attachments and whether the session existed; an answer ready during the
+  daemon's exit stays `pending` in the outbox, unsent, with the row retired and no `run_done`; a
+  failure whose notice is refused keeps its row.
+- [x] The existing recovery suites pass unchanged apart from the import path
+  (`test/recovery-queue.test.js`, `durable-delivery`, `duplicate-delivery`, `runtime-lifecycle`,
+  `question-continuation`, `queued-fork-recovery`, `queued-fork-handoff`, `native-compact`,
+  `dm-request-recovery`, `thread-voice-handoff`), and so does
+  `test/turn-lifecycle-characterization.test.ts` (live Slack and Google Chat turns).
+
+Live acceptance (not yet executed). Testing gateway (`channelgate-testing`, port 4749), a private
+Slack test channel where the bot is a member, tester A an approved member. Run every case once
+with Claude and once with Codex as the channel's harness. "Restart mid-turn" means
+`systemctl --user restart channelgate.service` on the testing gateway while the turn's progress
+is visible.
+- [ ] **Replay delivers.** A: "@bot Run `sleep 60`, then reply RECOVERED-<engine>." Restart
+  mid-turn. Pass: after the restart the thread shows "🔁 I was interrupted by a gateway restart …
+  picking it back up now…", progress, then one answer containing `RECOVERED-<engine>`; the Audit
+  feed has `run_recover` then `run_done` for the channel and no `run_recover_error`; `/context`
+  in the thread reports a context size; the `active_runs` row is gone.
+- [ ] **Stop a replay, then continue.** In a thread that already has one answered message, A:
+  "@bot Run `sleep 300`, then summarize the file list of this folder." Restart mid-turn; when the
+  replay's progress appears, A sends `stop`; then A: "@bot make it one line." Pass: "🛑 Stopped.";
+  the last answer addresses the stopped request (the file list summary) in one line, showing the
+  stopped request reached the harness; no "failed" notice.
+- [ ] **Process death in a replay.** Same first message as "Replay delivers" with `sleep 120`.
+  Restart mid-turn; when the replay's progress appears, on the host kill the replay's harness
+  process with SIGTERM (`podman exec <channel container> pkill -TERM -f "claude -p"`, or
+  `-f "codex exec"`). Pass for Claude: the thread shows "⚠️ _… — resuming automatically where it
+  left off…_" once and then an answer; the Audit feed has `run_auto_resume` and `run_done`. Pass
+  for Codex: whichever of the two the death is classified as (`src/engines/process-death.ts`
+  resumes a Codex death only when its message says so): either that same resume line and an
+  answer, or "⚠️ I tried to resume your last message after a restart, but it failed: …" once,
+  with `run_recover_error` then `run_error` in the Audit feed; record which. Either way at most
+  one automatic resume, no second replay, and the row is gone.
+- [ ] **Failed replay.** Set the channel's model to a name the harness rejects (Channel settings
+  → Runtime), A sends "@bot hello", restart mid-turn (or, if the turn fails first, restore the
+  model, send a `sleep 60` task, set the bad model, restart). Pass: one "I tried to resume … but
+  it failed: … Send it again and I'll retry." notice with the reply menu; `run_recover_error`
+  then `run_error` in the Audit feed, both before the notice's timestamp; no answer; row gone.
+- [ ] **Sudo thread** (organization admin B; member A). B turns `/sudo` on in a thread and
+  sends a `sleep 60` task; restart mid-turn. Pass: the replay runs on the host and answers. Then
+  with a member's interrupted turn in a thread that B switched to sudo before the restart: the
+  replay answers "⛔ This is a sudo thread. Only organization admins can send messages or run
+  work here." and runs nothing (`sudo_thread_message_rejected` in the Audit feed).
+
 ## Reply buttons for anyone with access, the harness named in an empty result, and who answered a form (0.7.1, 2026-12-05)
 
 Automated:

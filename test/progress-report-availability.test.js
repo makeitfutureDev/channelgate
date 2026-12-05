@@ -76,7 +76,7 @@ test("run event boundary forwards progress reports for visible non-clean runs", 
 test("live foreground Slack and restart recovery keep the progress-report launch capability", async () => {
   const [slack, activeRuns, apiRuns] = await Promise.all([
     source("src/slack/message-pipeline.js"),
-    source("src/gateway/active-runs.js"),
+    source("src/slack/run-recovery.ts"),
     source("src/gateway/api-runs.js"),
   ]);
 

@@ -17,7 +17,8 @@ const { useFakeRuntime, createFakeRuntimeBackend } = await load("./runtime-fake.
 const { runQueue } = await import("../src/gateway/thread-turn-owner.ts");
 const { stopActiveTurn } = await import("../src/gateway/stop-active-turn.ts");
 const { saveVoiceRequest, beginVoiceExecution } = await import("../src/gateway/voice/turn-recovery.ts");
-const { recoverRuns, takeStaleRuns } = await load("../src/gateway/active-runs.js");
+const { takeStaleRuns } = await load("../src/gateway/active-runs.js");
+const { recoverRuns } = await load("../src/slack/run-recovery.ts");
 
 async function until(ready: () => boolean, label: string) {
   for (let i = 0; i < 500; i++) { if (ready()) return; await delay(10); }

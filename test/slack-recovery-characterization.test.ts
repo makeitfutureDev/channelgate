@@ -30,8 +30,9 @@ type Row = Record<string, any>;
 const { setUser } = await import("../src/config/store.js");
 const { saveSettings } = await import("../src/config/settings.js");
 const { getDb } = await import("../src/db/index.js");
-const { recordActiveRun, takeStaleRuns, recoverRuns } = await import("../src/gateway/active-runs.js") as unknown as {
-  recordActiveRun: (id: string, rec: Row) => void; takeStaleRuns: () => Row[]; recoverRuns: (stale: Row[], options: Row) => Promise<void> };
+const { recordActiveRun, takeStaleRuns } = await import("../src/gateway/active-runs.js") as unknown as {
+  recordActiveRun: (id: string, rec: Row) => void; takeStaleRuns: () => Row[] };
+const { recoverRuns } = await import("../src/slack/run-recovery.ts") as unknown as { recoverRuns: (stale: Row[], options: Row) => Promise<void> };
 const { hasCompletedSlackMessage } = await import("../src/slack/message-receipts.js");
 const { readSessionContext } = await import("../src/gateway/session-context.ts");
 const run = await import("../src/gateway/run.js");
@@ -193,7 +194,7 @@ async function scene(name: string, text: string, user: Row = {}) {
     queue: runQueue.count(`${slug}::${thread}`),
   });
   const deliverSaved = (afterMs: number) => recoverConnectedTurnAnswers(slack, Date.now() + afterMs);
-  return { author, channel, slug, thread, client, recover, result, deliverSaved };
+  return { author, channel, slug, thread, client, since, recover, result, deliverSaved };
 }
 
 test("recovery: a clean recovered answer", async () => {
@@ -217,7 +218,9 @@ test("recovery: an empty result", async () => {
 test("recovery: a stopped turn", async () => {
   const s = await scene("STOP", "CLAUDE_STUB_WAIT_FOR_CANCEL draft the migration plan");
   const replay = s.recover();
-  await until(() => s.client.trace.some((call: Row) => call.run), "the replayed run");
+  // Stop once the run is really under way: its configuration is audited and the running marker is up.
+  await until(() => s.client.trace.some((call: Row) => call.op === "reaction.add")
+    && getDb().prepare("SELECT 1 FROM events WHERE event = 'run_config' AND channel = ? AND id > ?").get(s.channel, s.since), "the replayed run");
   await delay(150);
   await stopRunsInChannel(s.client, s.channel, s.slug, s.author, s.thread);
   await replay;

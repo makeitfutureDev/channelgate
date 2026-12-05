@@ -16,15 +16,15 @@
         "threadKey": "100.1"
       },
       {
+        "op": "reaction.add",
+        "name": "arrow_forward",
+        "timestamp": "100.1"
+      },
+      {
         "run": "recovery",
         "author": "U_REC_OK",
         "text": "Run the lifecycle smoke",
         "attachments": 0
-      },
-      {
-        "op": "reaction.add",
-        "name": "arrow_forward",
-        "timestamp": "100.1"
       },
       {
         "audit": "run_config",
@@ -42,6 +42,10 @@
         "op": "stream.stop",
         "thread": "100.1",
         "text": ""
+      },
+      {
+        "audit": "run_done",
+        "author": "U_REC_OK"
       },
       {
         "op": "reaction.remove",
@@ -83,15 +87,15 @@
         "threadKey": "100.1"
       },
       {
+        "op": "reaction.add",
+        "name": "arrow_forward",
+        "timestamp": "100.1"
+      },
+      {
         "run": "recovery",
         "author": "U_REC_ERR",
         "text": "CLAUDE_STUB_TRANSIENT_ALWAYS",
         "attachments": 0
-      },
-      {
-        "op": "reaction.add",
-        "name": "arrow_forward",
-        "timestamp": "100.1"
       },
       {
         "audit": "run_config",
@@ -126,6 +130,12 @@
       {
         "audit": "run_recover_error",
         "error": "Claude provider is temporarily unavailable: API Error: 529 Overloaded — retried 2× (<time> apart) before giving up"
+      },
+      {
+        "audit": "run_error",
+        "author": "U_REC_ERR",
+        "error": "Claude provider is temporarily unavailable: API Error: 529 Overloaded — retried 2× (<time> apart) before giving up",
+        "engine": "claude"
       },
       {
         "op": "post",
@@ -165,15 +175,15 @@
         "threadKey": "100.1"
       },
       {
+        "op": "reaction.add",
+        "name": "arrow_forward",
+        "timestamp": "100.1"
+      },
+      {
         "run": "recovery",
         "author": "U_REC_EMPTY",
         "text": "CLAUDE_STUB_EMPTY_RESULT",
         "attachments": 0
-      },
-      {
-        "op": "reaction.add",
-        "name": "arrow_forward",
-        "timestamp": "100.1"
       },
       {
         "audit": "run_config",
@@ -190,6 +200,12 @@
       {
         "audit": "run_recover_error",
         "error": "Claude returned an empty result — 0 tokens, no output; the thread's session may be in a bad state. Try again, or `/clear` to start fresh."
+      },
+      {
+        "audit": "run_error",
+        "author": "U_REC_EMPTY",
+        "error": "Claude returned an empty result — 0 tokens, no output; the thread's session may be in a bad state. Try again, or `/clear` to start fresh.",
+        "engine": ""
       },
       {
         "op": "post",
@@ -235,15 +251,15 @@
         "threadKey": "100.1"
       },
       {
+        "op": "reaction.add",
+        "name": "arrow_forward",
+        "timestamp": "100.1"
+      },
+      {
         "run": "recovery",
         "author": "U_REC_STOP",
         "text": "CLAUDE_STUB_WAIT_FOR_CANCEL draft the migration plan",
         "attachments": 0
-      },
-      {
-        "op": "reaction.add",
-        "name": "arrow_forward",
-        "timestamp": "100.1"
       },
       {
         "audit": "run_config",
@@ -283,7 +299,9 @@
     "rows": 0,
     "completedMessage": true,
     "answers": [],
-    "stopped": [],
+    "stopped": [
+      "CLAUDE_STUB_WAIT_FOR_CANCEL draft the migration plan"
+    ],
     "context": false,
     "followups": 0,
     "queue": 0
@@ -305,15 +323,40 @@
         "threadKey": "100.1"
       },
       {
+        "op": "reaction.add",
+        "name": "arrow_forward",
+        "timestamp": "100.1"
+      },
+      {
         "run": "recovery",
         "author": "U_REC_DEATH",
         "text": "CLAUDE_STUB_FAIL_GENERIC",
         "attachments": 0
       },
       {
-        "op": "reaction.add",
-        "name": "arrow_forward",
-        "timestamp": "100.1"
+        "audit": "run_config",
+        "author": "U_REC_DEATH",
+        "engine": "claude",
+        "origin": "recovery",
+        "threadKey": "100.1"
+      },
+      {
+        "audit": "run_auto_resume",
+        "author": "U_REC_DEATH",
+        "error": "Claude failed because it reported a general error: stub failure detail",
+        "mode": "continue",
+        "engine": "claude"
+      },
+      {
+        "op": "post",
+        "thread": "100.1",
+        "text": "⚠️ _Claude failed because it reported a general error: stub failure detail — resuming automatically where it left off…_"
+      },
+      {
+        "run": "recovery",
+        "author": "U_REC_DEATH",
+        "text": "The previous turn was interrupted mid-work (the process died — this resume is automatic). Continue exactly where you left off. First check what was already completed (files on disk, your earlier progress) before redoing anything.",
+        "attachments": 0
       },
       {
         "audit": "run_config",
@@ -325,17 +368,16 @@
       {
         "op": "stream.stop",
         "thread": "100.1",
+        "text": "Stub engine reply (resume=yes; mcp=yes; settings=yes; permprompt=yes; oauth=yes; model=)"
+      },
+      {
+        "op": "stream.stop",
+        "thread": "100.1",
         "text": ""
       },
       {
-        "audit": "run_recover_error",
-        "error": "Claude failed because it reported a general error: stub failure detail"
-      },
-      {
-        "op": "post",
-        "thread": "100.1",
-        "text": "⚠️ I tried to resume your last message after a restart, but it failed: Claude failed because it reported a general error: stub failure detail. Send it again and I'll retry.",
-        "blocks": 2
+        "audit": "run_done",
+        "author": "U_REC_DEATH"
       },
       {
         "op": "reaction.remove",
@@ -343,10 +385,18 @@
         "timestamp": "100.1"
       }
     ],
-    "usage": [],
+    "usage": [
+      {
+        "engine": "claude",
+        "task_kind": "interactive",
+        "author_id": "U_REC_DEATH"
+      }
+    ],
     "rows": 0,
     "completedMessage": true,
-    "answers": [],
+    "answers": [
+      "delivered:1"
+    ],
     "stopped": [],
     "context": false,
     "followups": 0,
@@ -370,15 +420,15 @@
           "threadKey": "100.1"
         },
         {
+          "op": "reaction.add",
+          "name": "arrow_forward",
+          "timestamp": "100.1"
+        },
+        {
           "run": "recovery",
           "author": "U_REC_RETRY",
           "text": "Run the lifecycle smoke",
           "attachments": 0
-        },
-        {
-          "op": "reaction.add",
-          "name": "arrow_forward",
-          "timestamp": "100.1"
         },
         {
           "audit": "run_config",
@@ -453,15 +503,15 @@
           "threadKey": "100.1"
         },
         {
+          "op": "reaction.add",
+          "name": "arrow_forward",
+          "timestamp": "100.1"
+        },
+        {
           "run": "recovery",
           "author": "U_REC_RETRY",
           "text": "Run the lifecycle smoke",
           "attachments": 0
-        },
-        {
-          "op": "reaction.add",
-          "name": "arrow_forward",
-          "timestamp": "100.1"
         },
         {
           "audit": "run_config",
@@ -548,15 +598,15 @@
         "threadKey": "100.1"
       },
       {
+        "op": "reaction.add",
+        "name": "arrow_forward",
+        "timestamp": "100.1"
+      },
+      {
         "run": "recovery",
         "author": "U_REC_MUTE",
         "text": "CLAUDE_STUB_TRANSIENT_ALWAYS",
         "attachments": 0
-      },
-      {
-        "op": "reaction.add",
-        "name": "arrow_forward",
-        "timestamp": "100.1"
       },
       {
         "audit": "run_config",
@@ -591,6 +641,12 @@
       {
         "audit": "run_recover_error",
         "error": "Claude provider is temporarily unavailable: API Error: 529 Overloaded — retried 2× (<time> apart) before giving up"
+      },
+      {
+        "audit": "run_error",
+        "author": "U_REC_MUTE",
+        "error": "Claude provider is temporarily unavailable: API Error: 529 Overloaded — retried 2× (<time> apart) before giving up",
+        "engine": "claude"
       },
       {
         "op": "post (refused)",
@@ -630,15 +686,15 @@
         "threadKey": "100.1"
       },
       {
+        "op": "reaction.add",
+        "name": "arrow_forward",
+        "timestamp": "100.1"
+      },
+      {
         "run": "recovery",
         "author": "U_REC_GONE",
         "text": "Run the lifecycle smoke",
         "attachments": 0
-      },
-      {
-        "op": "reaction.add",
-        "name": "arrow_forward",
-        "timestamp": "100.1"
       },
       {
         "audit": "run_config",
@@ -656,6 +712,10 @@
         "op": "stream.stop",
         "thread": "100.1",
         "text": ""
+      },
+      {
+        "audit": "run_done",
+        "author": "U_REC_GONE"
       },
       {
         "op": "reaction.remove",
@@ -697,15 +757,15 @@
         "threadKey": "100.1"
       },
       {
+        "op": "reaction.add",
+        "name": "arrow_forward",
+        "timestamp": "100.1"
+      },
+      {
         "run": "recovery",
         "author": "U_REC_SUDO",
         "text": "Run the lifecycle smoke",
         "attachments": 0
-      },
-      {
-        "op": "reaction.add",
-        "name": "arrow_forward",
-        "timestamp": "100.1"
       },
       {
         "audit": "sudo_thread_message_rejected",
@@ -722,6 +782,10 @@
         "op": "stream.stop",
         "thread": "100.1",
         "text": ""
+      },
+      {
+        "audit": "run_done",
+        "author": "U_REC_SUDO"
       },
       {
         "op": "reaction.remove",
@@ -763,15 +827,15 @@
         "threadKey": "100.1"
       },
       {
+        "op": "reaction.add",
+        "name": "arrow_forward",
+        "timestamp": "100.1"
+      },
+      {
         "run": "recovery",
         "author": "U_REC_ROOT",
         "text": "Run the lifecycle smoke",
         "attachments": 0
-      },
-      {
-        "op": "reaction.add",
-        "name": "arrow_forward",
-        "timestamp": "100.1"
       },
       {
         "audit": "run_config",
@@ -788,6 +852,12 @@
       {
         "audit": "run_recover_error",
         "error": "a runtime target must carry an artifactDir — a containerized engine has nowhere else to read this run's files from"
+      },
+      {
+        "audit": "run_error",
+        "author": "U_REC_ROOT",
+        "error": "a runtime target must carry an artifactDir — a containerized engine has nowhere else to read this run's files from",
+        "engine": ""
       },
       {
         "op": "post",

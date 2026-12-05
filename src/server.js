@@ -51,7 +51,8 @@ import { pruneTerminalApprovalRequests, recoverInterruptedApprovalExecutions } f
 import { pruneApprovalLinkTokens } from "./gateway/approval-link-tokens.js";
 import { startTurnAnswerRecovery } from "./gateway/turn-answer-recovery.ts";
 import { reconcileTurnReceipts } from "./gateway/thread-turn-owner.ts";
-import { takeStaleRuns, createRunRecovery } from "./gateway/active-runs.js";
+import { takeStaleRuns } from "./gateway/active-runs.js";
+import { createRunRecovery } from "./slack/run-recovery.ts";
 import { createDelegatedRecovery, takeStaleDelegatedRuns } from "./gateway/delegated-recovery.ts";
 import { recoverApiRuns } from "./gateway/api-runs.js";
 import { startThreadMarkerSync } from "./slack/thread-done-marker.js";

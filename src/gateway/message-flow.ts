@@ -80,7 +80,7 @@ async function processTurn<Before = undefined, Lane = undefined, Prepared = unde
   await auditTurnStart(turn.facts, turn.start, "accepted", before as Before);
   return turn.withQueue(before as Before, async lane => {
     const surface = turn.surface(lane, before as Before);
-    const bankUsage = createTurnUsageBank<Answer>(turn.facts);
+    const bankUsage = createTurnUsageBank<Answer>(turn.facts, surface.recordUsage);
     let answer;
     let delivery;
     try {
@@ -100,6 +100,18 @@ async function processTurn<Before = undefined, Lane = undefined, Prepared = unde
     // arrives would be a second, misleading answer (deliverTurn).
     return deliverTurn(answer, delivery, turn.facts, surface, bankUsage);
   });
+}
+
+// A turn that was admitted BEFORE a gateway restart interrupted it, run again from its durable
+// record instead of a fresh event (Slack's restart recovery, slack/run-recovery.ts). It enters the
+// same lifecycle as a fresh message; only the admission gate above is not asked a second time by
+// this function. Whatever the replay must check again about the stored author, its caller checks
+// before or inside the turn and says so there: this is not a way around `dispatchIncomingMessage`
+// for a message that was never admitted.
+export function resumeAdmittedTurn<Before = undefined, Lane = undefined, Prepared = undefined, Answer extends TurnAnswer = TurnAnswer, Result = unknown>(
+  turn: MessageTurn<Before, Lane, Prepared, Answer, Result>,
+): Promise<Result> {
+  return processTurn(turn);
 }
 
 interface IncomingMessage<Result> extends MessageScope {

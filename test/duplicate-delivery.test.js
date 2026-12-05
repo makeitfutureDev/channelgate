@@ -25,7 +25,8 @@ await useFakeRuntime();
 const { setUser } = await import("../src/config/store.js");
 const { processMessageEvent, runQueue } = await import("../src/slack/message-pipeline.js");
 const { BUSY_THREAD_STEER_ACTION, BUSY_THREAD_QUEUE_ACTION, BUSY_THREAD_CANCEL_ACTION, busyThreadChoices } = await import("../src/slack/busy-thread-choice.js");
-const { listActiveRuns, recoverRuns } = await import("../src/gateway/active-runs.js");
+const { listActiveRuns } = await import("../src/gateway/active-runs.js");
+const { recoverRuns } = await import("../src/slack/run-recovery.ts");
 
 const USER = "U_DUP_DELIVERY";
 const CHANNEL = "D_DUP_DELIVERY";
