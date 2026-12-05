@@ -9,7 +9,9 @@
 // `resolve(req)` is the mounting page's whole contribution: the target (which conversation,
 // session or person) and the door (the verified account, the page's own admission, its surface).
 // Nothing in a request names either. A request says only WHICH settings, at which scope, and the
-// new values: every rule about who may see or change them is the service's.
+// new values: every rule about who may see or change them is the service's. A refusal answers
+// with its code's status and { ok: false, refusal }, for a read the page's own admission refused
+// as for a change.
 //
 // Nothing here reads a store, and a secret's value is never in an answer: a view carries
 // { configured } and, on a page that may show it, the last four characters.
@@ -34,6 +36,12 @@ const STATUS: Record<SettingRefusal["code"], number> = {
   unavailable: 501,
 };
 
+/** A read the door's admission refused answers like a refused change; anything else is the page's error. */
+function readRefused(error: unknown, res: Response): void {
+  if (!(error instanceof settings.SettingsReadRefused)) throw error;
+  res.status(STATUS[error.refusal.code]).json({ ok: false, refusal: error.refusal });
+}
+
 function plainObject(value: unknown): Record<string, unknown> | null {
   return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : null;
 }
@@ -48,7 +56,9 @@ export function settingsRoutes(resolve: SettingsResolver, service: SettingsApiSe
     if (group && !GROUPS.includes(group)) return void res.status(400).json({ error: "Unknown group." });
     const keys = text(req.query.keys).split(",").map((key) => key.trim()).filter(Boolean);
     const { target, door } = await resolve(req);
-    res.json({ settings: await service.describeSettings(target, door, { ...(scope ? { scope } : {}), ...(group ? { group } : {}), ...(keys.length ? { keys } : {}) }) });
+    try {
+      res.json({ settings: await service.describeSettings(target, door, { ...(scope ? { scope } : {}), ...(group ? { group } : {}), ...(keys.length ? { keys } : {}) }) });
+    } catch (error) { readRefused(error, res); }
   });
 
   router.get("/settings/options", async (req: Request, res: Response) => {
@@ -61,7 +71,9 @@ export function settingsRoutes(resolve: SettingsResolver, service: SettingsApiSe
       if (!draft) return void res.status(400).json({ error: "The draft is not a JSON object." });
     }
     const { target, door } = await resolve(req);
-    res.json({ options: await service.settingOptions(key, scope, target, door, draft as Record<string, SettingValue>) });
+    try {
+      res.json({ options: await service.settingOptions(key, scope, target, door, draft as Record<string, SettingValue>) });
+    } catch (error) { readRefused(error, res); }
   });
 
   router.post("/settings", express.json({ limit: "64kb" }), async (req: Request, res: Response) => {

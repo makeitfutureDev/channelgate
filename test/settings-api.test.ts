@@ -150,6 +150,27 @@ test("nothing in a request names who is asking or about what", async () => {
   });
 });
 
+test("a page whose admission refuses answers 403 on every route, with the page's own words", async () => {
+  const at = await fx.channel({ memory: false });
+  const target = { ...at, sessionKey: "root" };
+  const state = { member: false };
+  const admission = async () => { if (!state.member) throw new Error("You are no longer in this conversation."); };
+  const refusal = (key: string) => ({ ok: false, refusal: { code: "authority", key, text: "You are no longer in this conversation.", detail: { kind: "worded", text: "You are no longer in this conversation." } } });
+  await page(() => ({ target, door: activity(PEOPLE.manager, { admission }) }), async (call) => {
+    const listed = await call("GET", "/settings");
+    assert.deepEqual([listed.status, listed.body], [403, refusal("")]);
+    const options = await call("GET", `/settings/options?key=${RUNTIME_EFFORT}&scope=thread`);
+    assert.deepEqual([options.status, options.body], [403, refusal(RUNTIME_EFFORT)]);
+    const changed = await call("POST", "/settings", { scope: "thread", changes: [{ key: RUNTIME_EFFORT, value: "high" }] });
+    assert.deepEqual([changed.status, changed.body], [403, refusal(RUNTIME_EFFORT)]);
+    assert.deepEqual(fx.threadRows(at.slug, "root"), {});
+    // Admitted again, the same requests are answered.
+    state.member = true;
+    assert.equal((await call("GET", "/settings")).status, 200);
+    assert.equal((await call("GET", `/settings/options?key=${RUNTIME_EFFORT}&scope=thread`)).status, 200);
+  });
+});
+
 test("a secret's value is in no answer: not a view, an outcome or a refusal", async () => {
   const OLD = "old-toolbox-key-7Qm4", NEW = "new-toolbox-key-9Zx2";
   const at = await fx.channel({ makeToolboxKey: OLD });

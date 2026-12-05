@@ -183,18 +183,43 @@ export class StaleThreadSettings extends Error {
   }
 }
 
-// One change to what a session runs on, planned ON the rows it replaces (the settings layer's
-// thread write, src/gateway/settings/). In one immediate transaction: read the four raw rows,
-// compare them with what the caller was shown (`expected`: engine, model and effort always, the
-// license pool only when it names one), hand them to the synchronous `plan`, and write exactly the
-// kinds it returns — a plan that returns only `effort` touches no other row. The pool sits beside
-// the license it was chosen with, so a written engine rewrites it too: with the plan's pool, else
-// none. Returns the rows before and after.
 /**
  * @typedef {{engine: string, licensePool: string, model: string, effort: string}} ThreadRuntimeRows the stored values, "" when there is no row
+ * @typedef {{engine?: string, licensePool?: string | string[], model?: string, effort?: string}} ThreadRuntimeWrite the kinds to write; a kind left out is not touched
+ */
+
+// The rows a write leaves behind, without writing anything: what changeThreadRuntime stores for
+// it. The pool sits beside the license it was chosen with, so a written engine rewrites it too:
+// with the write's pool, else none. Pure, so a caller can judge a change inside the transaction
+// on what it will really do before a row is touched.
+/**
+ * @param {ThreadRuntimeRows} before
+ * @param {ThreadRuntimeWrite | null | undefined} write
+ * @returns {ThreadRuntimeRows}
+ */
+export function threadRuntimeRowsAfter(before, write) {
+  const writes = kind => write?.[kind] !== undefined;
+  const after = { ...before };
+  if (writes("engine") || writes("licensePool")) {
+    after.engine = writes("engine") ? String(write.engine || "") : before.engine;
+    after.licensePool = after.engine ? storeLicensePool(readLicensePool(writes("licensePool") ? write.licensePool : writes("engine") ? "" : before.licensePool)) : "";
+  }
+  for (const kind of ["model", "effort"]) {
+    if (writes(kind)) after[kind] = String(write[kind] || "").trim();
+  }
+  return after;
+}
+
+// One change to what a session runs on (the settings layer's thread write,
+// src/gateway/settings/). In one immediate transaction: read the four raw rows, compare them with
+// what the caller planned on or was shown (`expected`: engine, model and effort always, the
+// license pool only when it names one), hand them to the synchronous `plan`, and write exactly the
+// kinds it returns — a plan that returns only `effort` touches no other row. `plan` runs before
+// any row is written: throwing from it refuses the change. Returns the rows before and after.
+/**
  * @param {string} slug
  * @param {string} threadKey
- * @param {(rows: ThreadRuntimeRows) => ({engine?: string, licensePool?: string | string[], model?: string, effort?: string} | null | undefined)} plan
+ * @param {(rows: ThreadRuntimeRows) => (ThreadRuntimeWrite | null | undefined)} plan
  * @param {{expected?: {engine?: string, model?: string, effort?: string, licensePool?: string | string[]}}} [options]
  * @returns {{before: ThreadRuntimeRows, after: ThreadRuntimeRows}}
  */
@@ -205,26 +230,22 @@ export function changeThreadRuntime(slug, threadKey, plan, { expected } = {}) {
     const before = threadRuntimeRows(slug, threadKey);
     if (expected) {
       if (["engine", "model", "effort"].some(kind => before[kind] !== expected[kind])) throw new StaleThreadSettings();
-      if (Object.hasOwn(expected, "licensePool") && before.licensePool !== storeLicensePool(readLicensePool(expected.licensePool))) throw new StaleThreadSettings();
+      // The pool as it reads, whichever way either side spells it (a list, or its stored text).
+      if (Object.hasOwn(expected, "licensePool") && storeLicensePool(readLicensePool(before.licensePool)) !== storeLicensePool(readLicensePool(expected.licensePool))) throw new StaleThreadSettings();
     }
     const write = plan({ ...before }) || {};
     const writes = kind => write[kind] !== undefined;
-    const after = { ...before };
+    const after = threadRuntimeRowsAfter(before, write);
     if (writes("engine") || writes("licensePool")) {
-      const engine = writes("engine") ? String(write.engine || "") : before.engine;
-      if (writes("engine") && engine && !VALID.has(engine)) throw new Error("Unknown thread engine.");
-      const pool = engine ? storeLicensePool(readLicensePool(writes("licensePool") ? write.licensePool : writes("engine") ? "" : before.licensePool)) : "";
+      if (writes("engine") && after.engine && !VALID.has(after.engine)) throw new Error("Unknown thread engine.");
       // A license move recorded under the previous pin (selection-session.ts) ends with that pin; a
       // model or effort change that keeps the pin keeps it.
-      if (before.engine !== engine || before.licensePool !== pool) setOverride(slug, threadKey, "selection_move", "");
-      if (writes("engine")) setOverride(slug, threadKey, "engine", engine);
-      setOverride(slug, threadKey, "license_pool", pool);
-      Object.assign(after, { engine, licensePool: pool });
+      if (before.engine !== after.engine || before.licensePool !== after.licensePool) setOverride(slug, threadKey, "selection_move", "");
+      if (writes("engine")) setOverride(slug, threadKey, "engine", after.engine);
+      setOverride(slug, threadKey, "license_pool", after.licensePool);
     }
     for (const kind of ["model", "effort"]) {
-      if (!writes(kind)) continue;
-      after[kind] = String(write[kind] || "").trim();
-      setOverride(slug, threadKey, kind, after[kind]);
+      if (writes(kind)) setOverride(slug, threadKey, kind, after[kind]);
     }
     db.exec("COMMIT");
     return { before, after };

@@ -10,23 +10,34 @@
 // (./types.ts DoorContext), never an order of its own.
 //
 // Reading (describe and options): the door rule (a definition excluded on this door is not
-// returned) → the door's admission → the definition's `readable` rule (default: its change
-// authority) → `optionsReadable` for options. At person scope the target is the actor's own
-// account unless the actor is the admin console.
+// returned) → the door's admission (a read it refuses throws SettingsReadRefused) → the
+// definition's `readable` rule (default: its change authority) → `optionsReadable` for options.
+// At person scope the target is the actor's own account unless the actor is the admin console.
 //
 // Preparing: unknown key → the busy check, FIRST, on a door that refuses a change while the
-// session works → the door rule (excluded; a card rule without an approved card) → the door's
-// admission → authority, with the door's stricter rule when it has one → `appliesTo` → each raw
-// value parsed → each writer plans its changes → outcomes and the read-back sentence.
+// session works → the door rule as far as it is known without the stored values (the tool door's
+// origin, a definition this door never offers) → the door's admission → the door rule that
+// depends on the change (excluded; a card rule without an approved card) → authority, with the
+// door's stricter rule when it has one → `appliesTo` → each raw value parsed → each writer plans
+// its changes → every setting the plan would move judged like a submitted one → outcomes and the
+// read-back sentence. Nothing stored is looked at before the door's admission: from there on
+// what a refusal says can depend on the stored values.
 //
 // Committing, the same at every scope: the door's admission AGAIN → the actor's roles read again
 // and authority judged again → on a door that refuses while busy, the session's work read
 // directly before the write with no await in between → the write (thread: one transaction over
 // the session's rows; conversation: ONE audited write whose `admit` judges authority on the
 // stored record; person: the user store) → the audit row, the declared side effects, the notice.
+// Inside the write's transaction, on the rows or record being replaced: what is stored is
+// compared with what the door showed (the request's `expected`) or, when the request carried
+// none, with what the change was planned on, and a write that finds something else is refused as
+// stale; then every setting the write really moves is judged by the door rule and the authority
+// its direction has NOW, which need not be the direction it had when the change was prepared.
 //
 // A change whose new value equals the stored one is not a change: no card and no authority are
-// evaluated for it, and it is never written by a writer that stores one field per setting.
+// evaluated for it, and it is never written by a writer that stores one field per setting. That
+// holds only for an actor who may read the setting: for anybody else an equal value is judged
+// like any other, so a refusal never says whether a guess was right. A secret is never compared.
 //
 // Secrets are structural. Whatever a definition of kind "secret" reads or is handed, only
 // { configured } leaves this file: in a view, an outcome, `expected`, the read-back, a refusal
@@ -38,10 +49,10 @@ import { changeChannelSettings } from "../../config/channel-settings-service.ts"
 import { getChannelEntry, getChannelMeta, setUser } from "../../config/store.js";
 import { deliveryTargetFor, postNotice } from "../../platforms/notify.js";
 import { logEvent } from "../../util/logger.js";
-import { StaleThreadSettings, changeThreadRuntime } from "../thread-engine.js";
+import { StaleThreadSettings, changeThreadRuntime, threadRuntimeRowsAfter } from "../thread-engine.js";
 import { logThreadSettingChange } from "./audit.ts";
 import { authorityRefusal, doorRuleNeedsChange, doorRuleOf, liveRoles, mayChange, needsNoStanding, settingStanding, standingAt, toolDoorRefusal, type Standing } from "./authority.ts";
-import { SettingProblem, refusalOf } from "./refusal.ts";
+import { SettingProblem, SettingsReadRefused, refusalOf } from "./refusal.ts";
 import { SETTINGS, type SettingsRegistry } from "./registry.ts";
 import { runtimeWriter } from "./runtime.ts";
 import { laneHasWork, sessionBusy } from "./session-busy.ts";
@@ -74,9 +85,11 @@ export interface WriterInput {
   /** What to store: every one passed the door rule and authority. */
   changes: PlannedChange[];
   /**
-   * Submitted values that equal what is stored. Context only: no authority was evaluated for
-   * them, so a writer must not store one. (The runtime writer reads them to resolve a selection,
-   * which is safe only because its settings are open to every participant: see ./runtime.ts.)
+   * Submitted values that equal what is stored, as context for the plan (a harness word in a
+   * session already on that harness still says what the person asked for). Only the ones the
+   * actor could have changed through this door right now: the door rule and authority passed
+   * for each exactly as for a change, and are judged again at the write. An equal value from
+   * somebody who may not change the setting never reaches a writer.
    */
   unchanged: PlannedChange[];
 }
@@ -84,10 +97,27 @@ export interface WriterInput {
 export interface WriterPlan {
   /** What is stored now, by stored field, each with the setting it belongs to. Becomes `expected`. */
   stored: { field: string; setting: string; value: unknown }[];
+  /**
+   * A plan holds only on what it was decided on: a commit whose request carried no `expected` of
+   * its own is refused as stale when a field of `stored` no longer holds the value planned on.
+   * False for a plan that writes its own field beside whatever the others hold by then (a
+   * session's effort alone). At thread scope `stored` is the session's four rows (engine,
+   * licensePool, model, effort), which is what the store compares, or this is false.
+   */
+  comparesStored?: boolean;
+  /**
+   * The `stored` fields as this plan reads them from a record, where that is not the record's
+   * own field as it lies there (a license pool kept as text). What a commit compares.
+   */
+  storedIn?(current: Record<string, unknown>): Record<string, unknown>;
   /** What the change would do, on what is stored now. */
   preview: OutcomeDiff[];
   notes?: string[];
-  /** Synchronous, inside the write transaction, on the rows or record being replaced. */
+  /**
+   * Synchronous, inside the write transaction, on the rows or record being replaced. `outcomes`
+   * must name every setting the write moves: the service judges each of them, on its direction
+   * between `before` and `after`, before anything is written.
+   */
   thread?: { write(rows: ThreadRuntimeRows): ThreadRuntimeWrite | null; outcomes(before: ThreadRuntimeRows, after: ThreadRuntimeRows): OutcomeDiff[] };
   channel?: { patch(current: ChannelSettings): Partial<ChannelSettings> | null; outcomes(before: ChannelSettings, after: ChannelSettings): OutcomeDiff[] };
   person?: {
@@ -112,11 +142,13 @@ export interface SettingsServiceOptions {
   post?(notice: { channelId: string; sessionKey: string; text: string }): Promise<unknown>;
 }
 
+export { SettingsReadRefused };
+
 // ── Typed outcomes ────────────────────────────────────────────────────────────────────────────
 /** What an outcome of a setting of this kind may hold: for a secret, only whether one is stored. */
 export type OutcomeValue<K extends SettingView["kind"]> = K extends "secret" ? SecretState : PlainValue;
 
-/** One outcome, typed by the setting's kind: a secret's cannot hold a string. */
+/** One outcome, typed by the setting's kind: a secret's cannot hold a string. Every outcome the service returns is built here. */
 export function settingOutcome<K extends SettingView["kind"]>(
   setting: { key: string; label: string; kind: K }, scope: SettingScope,
   values: { from: OutcomeValue<K>; to: OutcomeValue<K>; effective?: OutcomeValue<K>; inheritedFrom?: SettingView["inheritedFrom"] },
@@ -187,6 +219,10 @@ export function createSettingsService(registry: SettingsRegistry = SETTINGS, opt
     };
   }
 
+  /** Who may read a setting. Default: its change authority, on a change of nothing. */
+  const readableRule = (definition: SettingDefinition, scope: SettingScope, stored: SettingValue): AuthorityRule =>
+    (definition.readable ? definition.readable(scope) : definition.authority(scope, { from: stored, to: stored }));
+
   /** The authority a change needs on this door: the setting's own, and the door's when it adds one. */
   function rulesFor(definition: SettingDefinition, scope: SettingScope, change: { from: SettingValue; to: SettingValue }, rule: DoorRule): AuthorityRule[] {
     const own = definition.authority(scope, change);
@@ -209,17 +245,23 @@ export function createSettingsService(registry: SettingsRegistry = SETTINGS, opt
     const value = shown(definition, current.value);
     const rule = doorRuleOf(definition, door, { scope, from: value, to: value });
     if (rule !== "open" && "excluded" in rule) return null;
-    const readable = definition.readable ? definition.readable(scope) : definition.authority(scope, { from: current.value, to: current.value });
-    if (await may([readable])) return null;
+    if (await may([readableRule(definition, scope, current.value)])) return null;
     return { definition, ctx, current, rule };
   }
 
-  /** True when a definition's rule on this door is known without its values and shuts the door. */
-  const excludedOutright = (definition: SettingDefinition, scope: SettingScope, door: DoorContext): boolean => {
-    if (doorRuleNeedsChange(definition, door)) return false;
-    const rule = doorRuleOf(definition, door, { scope, from: "", to: "" });
-    return rule !== "open" && "excluded" in rule;
+  /** A definition's rule on this door when it is known without its values, else null. */
+  const ruleWithoutValues = (definition: SettingDefinition, scope: SettingScope, door: DoorContext): DoorRule | null =>
+    (doorRuleNeedsChange(definition, door) ? null : doorRuleOf(definition, door, { scope, from: "", to: "" }));
+  /** Why this door never offers the definition, whatever its values; "" when it may. */
+  const excludedOutright = (definition: SettingDefinition, scope: SettingScope, door: DoorContext): string => {
+    const rule = ruleWithoutValues(definition, scope, door);
+    return rule && rule !== "open" && "excluded" in rule ? rule.excluded || "This setting is not offered here." : "";
   };
+  /** The door's own admission for a read. A list of views has no place for a refusal: it is thrown. */
+  async function admitReading(door: DoorContext, key: string): Promise<void> {
+    const refusal = await admitted(door, key);
+    if (refusal) throw new SettingsReadRefused(refusal);
+  }
 
   function scopesOf(target: SettingTarget, door: DoorContext, filter: SettingsFilter): SettingScope[] {
     if (filter.scope) return [filter.scope];
@@ -235,7 +277,7 @@ export function createSettingsService(registry: SettingsRegistry = SETTINGS, opt
     const wanted = registry.all().filter((definition) => (!filter.group || definition.group === filter.group) && (!filter.keys || filter.keys.includes(definition.key)));
     const pairs = scopesOf(target, door, filter).flatMap((scope) => wanted.filter((definition) => definition.scopes.includes(scope) && !excludedOutright(definition, scope, door)).map((definition) => ({ definition, scope })));
     if (!pairs.length) return [];
-    await door.admission();
+    await admitReading(door, "");
     const views: SettingView[] = [];
     const resolved = new Map<SettingScope, { at: Resolved; may: ReturnType<typeof authorityOf>; cache: Map<string, unknown> }>();
     for (const { definition, scope } of pairs) {
@@ -270,7 +312,7 @@ export function createSettingsService(registry: SettingsRegistry = SETTINGS, opt
   async function settingOptions(key: string, scope: SettingScope, target: SettingTarget, door: DoorContext, draft: Record<string, SettingValue> = {}): Promise<SettingOption[]> {
     const definition = registry.get(key);
     if (!definition?.options || toolDoorRefusal(door) || excludedOutright(definition, scope, door)) return [];
-    await door.admission();
+    await admitReading(door, definition.key);
     const at = await resolve(target, scope, door, true);
     const may = authorityOf(door, at);
     const admitted = await admitRead(definition, scope, at, door, may, new Map());
@@ -285,10 +327,14 @@ export function createSettingsService(registry: SettingsRegistry = SETTINGS, opt
     const shut = toolDoorRefusal(door);
     if (shut) return { excluded: shut };
     if (isSecret(definition) && door.surface === "shared") return { excluded: SHARED_SECRET };
-    if (!doorRuleNeedsChange(definition, door)) return doorRuleOf(definition, door, { scope, from: "", to: "" });
+    const known = ruleWithoutValues(definition, scope, door);
+    if (known) return known;
     const at = await resolve(target, scope, door, false);
     const problem = scopeProblem(definition, scope, at.target);
     if (problem) return { excluded: problem };
+    // The rule depends on what is stored: that is looked at only for somebody the door admits.
+    const admission = await admitted(door, definition.key);
+    if (admission) return { excluded: admission.text };
     const ctx = contextOf(scope, at, door);
     const current = await definition.read(ctx);
     let to: unknown = current.value;
@@ -328,12 +374,12 @@ export function createSettingsService(registry: SettingsRegistry = SETTINGS, opt
       if (await sessionBusy(str(request.target.channelId), str(request.target.sessionKey), door.lane)) return refuse(busy(firstKey));
     }
 
-    // The door rule.
+    // The door rule, as far as it is known without the stored values: the tool door's origin,
+    // the scope, a secret on a shared surface, a definition this door never offers.
     const shut = toolDoorRefusal(door);
     if (shut) return refuse({ code: "door", key: firstKey, text: shut });
     const at = await resolve(request.target, scope, door, false);
     const ctx = contextOf(scope, at, door);
-    const entries: Entry[] = [];
     for (const { definition, raw } of definitions) {
       const problem = scopeProblem(definition, scope, at.target);
       if (problem) return refuse({ code: "not-applicable", key: definition.key, text: problem });
@@ -341,6 +387,19 @@ export function createSettingsService(registry: SettingsRegistry = SETTINGS, opt
         if (typeof raw === "string" && raw) unsayable.add(raw);
         if (door.surface === "shared") return refuse({ code: "door", key: definition.key, text: SHARED_SECRET });
       }
+      const never = excludedOutright(definition, scope, door);
+      if (never) return refuse({ code: "door", key: definition.key, text: never });
+    }
+
+    // The door's own admission, before anything stored is looked at: every refusal from here on
+    // may depend on a stored value, and only somebody the door admits is told that much.
+    const admission = await admitted(door, firstKey);
+    if (admission) return refuse(admission);
+
+    // The door rule that depends on the change.
+    const may = authorityOf(door, at);
+    const entries: Entry[] = [];
+    for (const { definition, raw } of definitions) {
       // Read and parsed here only to know the direction of the change; a value that does not
       // parse is refused at its own step below.
       const current = await definition.read(ctx);
@@ -350,24 +409,30 @@ export function createSettingsService(registry: SettingsRegistry = SETTINGS, opt
       const direction = { from: shown(definition, current.value), to: shown(definition, value) };
       const rule = doorRuleOf(definition, door, { scope, ...direction });
       if (rule !== "open" && "excluded" in rule) return refuse({ code: "door", key: definition.key, text: rule.excluded });
-      entries.push({ definition, raw, value, from: current.value, rule, rules: rulesFor(definition, scope, { from: current.value, to: value }, rule), unchanged: !parseError && same(value, current.value), parseError });
+      // A value equal to the stored one is no change, for somebody who may read the setting.
+      // For anybody else it is judged like any other value, or the answer would say whether a
+      // guess was right; a secret is never compared at all.
+      const unchanged = !parseError && !isSecret(definition) && same(value, current.value) && !(await may([readableRule(definition, scope, current.value)]));
+      entries.push({ definition, raw, value, from: current.value, rule, rules: rulesFor(definition, scope, { from: current.value, to: value }, rule), unchanged, parseError });
     }
+    const needsCard = (entry: Entry): boolean => entry.rule !== "open" && "card" in entry.rule && !door.cardApproved;
     const changing = entries.filter((entry) => !entry.unchanged);
-    for (const entry of changing) {
-      const { rule } = entry;
-      if (rule !== "open" && "card" in rule && !door.cardApproved) return refuse({ code: "card", key: entry.definition.key, needs: rule.needs, text: rule.why });
+    for (const { definition, rule } of changing) {
+      if (rule !== "open" && "card" in rule && !door.cardApproved) return refuse({ code: "card", key: definition.key, needs: rule.needs, text: rule.why });
     }
-
-    // The door's own admission.
-    const admission = await admitted(door, firstKey);
-    if (admission) return refuse(admission);
 
     // Authority, with the door's stricter rule when it has one.
-    const may = authorityOf(door, at);
     for (const entry of changing) {
       const failing = await may(entry.rules);
       if (failing) return refuse({ code: "authority", key: entry.definition.key, needs: failing, text: authorityRefusal(failing) });
     }
+    // A writer is handed an unchanged value only from somebody who could have changed it here.
+    const context: Entry[] = [];
+    for (const entry of entries) {
+      if (entry.unchanged && !needsCard(entry) && !(await may(entry.rules))) context.push(entry);
+    }
+    // Everything a writer reads is judged again at the write.
+    const judged = [...changing, ...context];
 
     for (const entry of entries) {
       const reason = entry.definition.appliesTo?.(at.target, at.meta);
@@ -384,7 +449,7 @@ export function createSettingsService(registry: SettingsRegistry = SETTINGS, opt
       const writer = writers[name];
       if (!writer) return refuse({ code: "unavailable", key: mine[0].definition.key, text: `${mine[0].definition.label} cannot be changed here yet.` });
       try {
-        plans.push(await writer.plan({ scope, target: at.target, door, ctx, changes: mine.filter((entry) => !entry.unchanged), unchanged: mine.filter((entry) => entry.unchanged) }));
+        plans.push(await writer.plan({ scope, target: at.target, door, ctx, changes: mine.filter((entry) => changing.includes(entry)), unchanged: mine.filter((entry) => context.includes(entry)) }));
       } catch (error) {
         return refuse(refusalOf(error, mine[0].definition.key));
       }
@@ -392,57 +457,103 @@ export function createSettingsService(registry: SettingsRegistry = SETTINGS, opt
     if (plans.filter((plan) => plan.thread).length > 1) throw new TypeError("Only one writer may write a session's rows in one change.");
 
     // Outcomes and the read-back.
-    const outcomesOf = (diffs: OutcomeDiff[]): SettingOutcome[] => diffs.flatMap((diff) => {
+    type Moved = { definition: SettingDefinition; diff: OutcomeDiff };
+    /** The settings a writer reports as moved (a secret always: its values are never compared). */
+    const movedOf = (diffs: OutcomeDiff[]): Moved[] => diffs.flatMap((diff) => {
       const definition = registry.get(diff.key);
       if (!definition) throw new TypeError(`A settings writer reported an outcome for ${JSON.stringify(diff.key)}, which is not a setting.`);
-      const from = shown(definition, diff.from), to = shown(definition, diff.to);
-      return same(from, to) && !isSecret(definition) ? [] : [{ key: definition.key, scope, label: definition.label, from, to, effective: to, said: settingSaid({ label: definition.label, value: to, effective: to, inheritedFrom: null }) }];
+      return same(diff.from, diff.to) && !isSecret(definition) ? [] : [{ definition, diff }];
     });
+    /** One outcome. A secret's is built from { configured } alone: the type refuses anything else. */
+    const outcomeOf = ({ definition, diff }: Moved, now?: { effective: unknown; inheritedFrom: SettingView["inheritedFrom"] }): SettingOutcome => {
+      const { key, label } = definition, inheritedFrom = now?.inheritedFrom ?? null;
+      if (definition.kind === "secret") {
+        return settingOutcome({ key, label, kind: definition.kind }, scope, { from: secretState(diff.from), to: secretState(diff.to), ...(now ? { effective: secretState(now.effective) } : {}), inheritedFrom });
+      }
+      return settingOutcome({ key, label, kind: definition.kind }, scope, { from: diff.from as PlainValue, to: diff.to as PlainValue, ...(now ? { effective: now.effective as PlainValue } : {}), inheritedFrom });
+    };
+    const outcomesOf = (diffs: OutcomeDiff[]): SettingOutcome[] => movedOf(diffs).map((moved) => outcomeOf(moved));
+
+    /**
+     * Authority on one record, with the actor's roles read at this instant: synchronous, so it
+     * can run inside a write's transaction on the record being replaced.
+     */
+    const judgeOn = (current: ChannelSettings | null) => {
+      let standing: Standing | null = null;
+      const check = (rules: readonly AuthorityRule[], key: string): void => {
+        for (const rule of rules) {
+          if (!standing && !needsNoStanding(rule, door.actor)) standing = standingAt(liveRoles(door.actor), door.actor, current, at.target);
+          if (!mayChange(rule, standing, door.actor)) throw new SettingProblem({ code: "authority", key, needs: rule, text: authorityRefusal(rule) });
+        }
+      };
+      return {
+        /** Every submitted value a writer was handed, by the rules it passed when the change was prepared. */
+        entries(): void {
+          for (const entry of judged) check(entry.rules, entry.definition.key);
+        },
+        /**
+         * Every setting a write moves, submitted or moved along with one, by the door rule and
+         * the authority of the direction it has between these two values.
+         */
+        moves(diffs: OutcomeDiff[]): void {
+          for (const { definition, diff } of movedOf(diffs)) {
+            const rule = doorRuleOf(definition, door, { scope, from: shown(definition, diff.from), to: shown(definition, diff.to) });
+            if (rule !== "open" && "excluded" in rule) throw new SettingProblem({ code: "door", key: definition.key, text: rule.excluded });
+            if (rule !== "open" && "card" in rule && !door.cardApproved) throw new SettingProblem({ code: "card", key: definition.key, needs: rule.needs, text: rule.why });
+            check(rulesFor(definition, scope, { from: diff.from as SettingValue, to: diff.to as SettingValue }, rule), definition.key);
+          }
+        },
+      };
+    };
+    // What the plan would move, judged now as it will be at the write.
+    try { judgeOn(await at.stored()).moves(plans.flatMap((plan) => plan.preview)); } catch (error) { return refuse(refusalOf(error, firstKey)); }
+
     const outcomes = outcomesOf(plans.flatMap((plan) => plan.preview));
     const expected: Record<string, SettingValue> = {};
     const secretFields = new Set<string>();
-    for (const item of plans.flatMap((plan) => plan.stored)) {
-      const definition = registry.get(item.setting);
-      if (!definition) throw new TypeError(`A settings writer reported a stored field for ${JSON.stringify(item.setting)}, which is not a setting.`);
-      if (isSecret(definition)) secretFields.add(item.field);
-      expected[item.field] = shown(definition, item.value ?? "");
+    // What each plan was decided on: compared at the write when the request carried no `expected`.
+    const plannedOn: Record<string, SettingValue> = {};
+    for (const plan of plans) {
+      for (const item of plan.stored) {
+        const definition = registry.get(item.setting);
+        if (!definition) throw new TypeError(`A settings writer reported a stored field for ${JSON.stringify(item.setting)}, which is not a setting.`);
+        if (isSecret(definition)) secretFields.add(item.field);
+        expected[item.field] = shown(definition, item.value ?? "");
+        if (plan.comparesStored !== false) plannedOn[item.field] = expected[item.field];
+      }
     }
+    const compared = request.expected || plannedOn;
     const notes = plans.flatMap((plan) => plan.notes || []);
     const { slug, sessionKey, channelId, userId } = { slug: str(at.target.slug), sessionKey: str(at.target.sessionKey), channelId: str(at.target.channelId) || str(at.meta?.channelId), userId: str(at.target.userId) };
 
-    /** What is stored is no longer what the door showed. */
+    /** What is stored is no longer what the door showed, or what the change was planned on. */
     const assertExpected = (current: Record<string, unknown>): void => {
-      for (const [field, value] of Object.entries(request.expected || {})) {
-        const stored = secretFields.has(field) ? secretState(current[field]) : current[field];
+      const read: Record<string, unknown> = { ...current };
+      for (const plan of plans) Object.assign(read, plan.storedIn?.(current) || {});
+      for (const [field, value] of Object.entries(compared)) {
+        const stored = secretFields.has(field) ? secretState(read[field]) : read[field];
         if (!same(stored, value)) throw new SettingProblem({ code: "stale", text: staleText(scope), detail: { kind: "stale" } });
       }
     };
-    /** Authority judged on the record being replaced, with roles read at this instant. */
-    const assertAuthority = (current: ChannelSettings | null): void => {
-      const standing = standingAt(liveRoles(door.actor), door.actor, current, at.target);
-      for (const entry of changing) {
-        const failing = entry.rules.find((rule) => !mayChange(rule, standing, door.actor));
-        if (failing) throw new SettingProblem({ code: "authority", needs: failing, text: authorityRefusal(failing) });
-      }
-    };
+    const diffsOfChannel = (before: ChannelSettings, after: ChannelSettings): OutcomeDiff[] => plans.flatMap((plan) => plan.channel?.outcomes(before, after) || []);
+    /** The keys to write over `current`, once the write they make is one the actor may make on it. */
     const channelPatchOf = (current: ChannelSettings): Partial<ChannelSettings> | null => {
       assertExpected(current);
       const patch: Partial<ChannelSettings> = {};
       for (const plan of plans) Object.assign(patch, plan.channel?.patch(current) || {});
-      return Object.keys(patch).length ? patch : null;
+      if (!Object.keys(patch).length) return null;
+      judgeOn(current).moves(diffsOfChannel(current, { ...current, ...patch }));
+      return patch;
     };
 
     /** After a write: outcomes with what now applies, the side effects, the notice line. */
     const finish = async (diffs: OutcomeDiff[]): Promise<SettingOutcome[]> => {
-      const changed = outcomesOf(diffs);
       const fresh = contextOf(scope, at.meta && scope === "channel" ? { ...at, meta: (await getChannelMeta(slug) as ChannelSettings | null) ?? at.meta } : at, door);
-      for (const outcome of changed) {
-        const definition = registry.get(outcome.key)!;
-        try {
-          const now = await definition.read(fresh);
-          outcome.effective = shown(definition, now.effective);
-          outcome.said = settingSaid({ label: outcome.label, value: outcome.to, effective: outcome.effective, inheritedFrom: now.inheritedFrom });
-        } catch { /* the change is stored; an outcome without the inherited value is still true */ }
+      const changed: SettingOutcome[] = [];
+      for (const moved of movedOf(diffs)) {
+        let now: Awaited<ReturnType<SettingDefinition["read"]>> | undefined;
+        try { now = await moved.definition.read(fresh); } catch { /* the change is stored; an outcome without the inherited value is still true */ }
+        changed.push(outcomeOf(moved, now));
       }
       for (const plan of plans) await plan.effects?.();
       if (door.announce && changed.length && channelId) {
@@ -455,9 +566,8 @@ export function createSettingsService(registry: SettingsRegistry = SETTINGS, opt
     /** A refusal at commit time, as a change result. */
     const fail = (refusal: SettingRefusal): SettingsChangeResult => ({ ok: false, refusal: refuse(refusal).refusal });
     let replaced: ChannelSettings | null = null;
-    const diffsOfChannel = (before: ChannelSettings, after: ChannelSettings): OutcomeDiff[] => plans.flatMap((plan) => plan.channel?.outcomes(before, after) || []);
 
-    async function commitThread(): Promise<SettingsChangeResult> {
+    async function commitThread(record: ChannelSettings | null): Promise<SettingsChangeResult> {
       const plan = plans.find((candidate) => candidate.thread);
       if (!plan?.thread) return { ok: true, changed: [], notes };
       if (refusesWhenBusy) {
@@ -467,13 +577,27 @@ export function createSettingsService(registry: SettingsRegistry = SETTINGS, opt
         const waiting = await door.lane!.waiting();
         if (laneHasWork(door.lane!) || waiting.count) return fail(busy(firstKey));
       }
+      // Inside the transaction, on the rows being replaced and before any of them is written:
+      // what the write really moves is judged on the direction it has now, with the actor's
+      // roles read there. (A session's rows carry no record of who manages the conversation:
+      // that record is the one commit() read just before.)
+      const write = (rows: ThreadRuntimeRows): ThreadRuntimeWrite | null => {
+        const planned = plan.thread!.write(rows);
+        const on = judgeOn(record);
+        on.entries();
+        on.moves(plan.thread!.outcomes(rows, (threadRuntimeRowsAfter as (before: ThreadRuntimeRows, write: ThreadRuntimeWrite | null) => ThreadRuntimeRows)(rows, planned)));
+        return planned;
+      };
+      // What the door showed, when the request carried it; otherwise what the change was planned on.
+      const held = request.expected || (Object.keys(plannedOn).length ? plannedOn : null);
       let rows: { before: ThreadRuntimeRows; after: ThreadRuntimeRows };
       try {
         rows = (changeThreadRuntime as (slug: string, key: string, plan: (rows: ThreadRuntimeRows) => ThreadRuntimeWrite | null, options: { expected?: Record<string, unknown> }) => typeof rows)(
-          slug, sessionKey, plan.thread.write, request.expected ? { expected: request.expected } : {});
+          slug, sessionKey, write, held ? { expected: held } : {});
       } catch (error) {
-        // A stale write is answered with the store's own text.
-        if (error instanceof StaleThreadSettings) return fail({ code: "stale", key: firstKey, text: error.message, detail: { kind: "stale" } });
+        // A door that showed the rows is answered with the store's own text; a plan that was
+        // held while they changed, in the layer's words.
+        if (error instanceof StaleThreadSettings) return fail({ code: "stale", key: firstKey, text: request.expected ? error.message : staleText(scope), detail: { kind: "stale" } });
         return fail(refusalOf(error, firstKey));
       }
       const diffs = plan.thread.outcomes(rows.before, rows.after);
@@ -487,10 +611,10 @@ export function createSettingsService(registry: SettingsRegistry = SETTINGS, opt
       let after: ChannelSettings | null;
       let found = false;
       try {
-        // One audited write. `admit` runs inside the store's transaction on the stored record.
+        // One audited write. `admit` and `patch` run inside the store's transaction on the stored record.
         after = await changeChannelSettings({
           channelId, slug, actor: door.actor.accountId, source: door.source,
-          admit: (stored) => { found = Boolean(stored); if (stored) assertAuthority(stored); return stored; },
+          admit: (stored) => { found = Boolean(stored); if (stored) judgeOn(stored).entries(); return stored; },
           patch: (current) => { replaced = structuredClone(current); return channelPatchOf(current); },
         });
       } catch (error) {
@@ -511,9 +635,12 @@ export function createSettingsService(registry: SettingsRegistry = SETTINGS, opt
         after = await (setUser as (userId: string, patch: (existing: UserRecord | null) => UserRecord | null) => Promise<UserRecord | null>)(userId, (existing) => {
           // A settings change never creates an account.
           if (!existing) return null;
+          const on = judgeOn(null);
+          on.entries();
           assertExpected(existing);
           before = structuredClone(existing);
           const patch = plan.person!.patch(existing);
+          if (patch) on.moves(plan.person!.outcomes(existing, { ...existing, ...patch }));
           wrote = Boolean(patch);
           return patch;
         });
@@ -534,7 +661,7 @@ export function createSettingsService(registry: SettingsRegistry = SETTINGS, opt
       expected,
       channelPatch(current) {
         if (scope !== "channel") throw new TypeError("channelPatch folds a conversation's settings into a door's own write: this change is not at conversation scope.");
-        assertAuthority(current);
+        judgeOn(current).entries();
         replaced = structuredClone(current);
         return channelPatchOf(current);
       },
@@ -542,16 +669,13 @@ export function createSettingsService(registry: SettingsRegistry = SETTINGS, opt
         if (replaced) await finish(diffsOfChannel(replaced, after));
       },
       async commit() {
-        // The door's admission again, and the actor's standing again: both are read now, never
-        // taken from the prepare.
+        // The door's admission again, and the actor's standing again: the conversation's record
+        // and the actor's roles are read now, never taken from the prepare.
         const admission = await admitted(door, firstKey);
         if (admission) return fail(admission);
-        const now = authorityOf(door, at.target.slug ? { ...at, stored: () => getChannelMeta(slug) as Promise<ChannelSettings | null> } : at);
-        for (const entry of changing) {
-          const failing = await now(entry.rules);
-          if (failing) return fail({ code: "authority", key: entry.definition.key, needs: failing, text: authorityRefusal(failing) });
-        }
-        if (scope === "thread") return commitThread();
+        const record = slug ? await getChannelMeta(slug) as ChannelSettings | null : null;
+        try { judgeOn(record).entries(); } catch (error) { return fail(refusalOf(error, firstKey)); }
+        if (scope === "thread") return commitThread(record);
         if (scope === "channel") return commitChannel();
         if (scope === "person") return commitPerson();
         return fail({ code: "unavailable", key: firstKey, text: "Gateway-wide settings are changed in the admin dashboard." });

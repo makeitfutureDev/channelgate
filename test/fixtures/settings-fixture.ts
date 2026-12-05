@@ -76,7 +76,7 @@ const replyMentions = defineSetting<boolean>({
 export const TEST_SETTINGS: readonly SettingDefinition[] = [memory, toolboxKey, profile, replyMentions];
 
 /** Stores each changed setting in one field of the conversation's record. */
-const channelFields = (fields: Record<string, string>): SettingWriter => ({
+export const channelFields = (fields: Record<string, string>): SettingWriter => ({
   async plan({ changes, ctx }) {
     return {
       stored: Object.entries(fields).map(([setting, name]) => ({ field: name, setting, value: field(ctx.meta, name) })),

@@ -100,11 +100,24 @@ const AUTHORITY_RANK: Record<AuthorityRule, number> = { participant: 0, self: 1,
 export const stricterAuthority = (a: AuthorityRule, b: AuthorityRule): AuthorityRule => (AUTHORITY_RANK[b] > AUTHORITY_RANK[a] ? b : a);
 
 const doorRank = (rule: DoorRule): number => (rule === "open" ? 0 : "stricter" in rule ? 1 : "card" in rule ? 2 : 3);
-const doorNeeds = (rule: DoorRule): number => (rule === "open" || "excluded" in rule ? 0 : AUTHORITY_RANK["stricter" in rule ? rule.stricter : rule.needs]);
-/** The more demanding of two door rules: excluded over a card, a card over a stricter authority, that over open. */
+/**
+ * Both door rules at once: excluded over a card, a card over a stricter authority, that over
+ * open, and whichever kind remains demands the stricter authority of the two. A card one rule
+ * asks for never lowers the authority the other one names: a manager's card beside "only an
+ * organization admin" is a card only an organization admin's click satisfies.
+ */
 export function stricterDoorRule(a: DoorRule, b: DoorRule): DoorRule {
-  if (doorRank(a) !== doorRank(b)) return doorRank(b) > doorRank(a) ? b : a;
-  return doorNeeds(b) > doorNeeds(a) ? b : a;
+  // The lower kind first; of one kind `a` stays unless `b` demands more.
+  const [low, high] = doorRank(b) > doorRank(a) ? [a, b] : [b, a];
+  if (low === "open" || high === "open" || "excluded" in low || "excluded" in high) return high;
+  const lowNeeds = "stricter" in low ? low.stricter : low.needs, highNeeds = "stricter" in high ? high.stricter : high.needs;
+  const needs = stricterAuthority(highNeeds, lowNeeds);
+  if ("stricter" in high) return needs === highNeeds ? high : low;
+  // A card beside a stricter authority: the card, for whoever both rules accept.
+  if ("stricter" in low) return needs === highNeeds ? high : { ...high, needs };
+  // Two cards: the more demanding one, and an organization admin's card whenever either asks for one.
+  const chosen = needs === highNeeds ? high : low;
+  return chosen.card !== "admin" && (low.card === "admin" || high.card === "admin") ? { ...chosen, card: "admin" } : chosen;
 }
 
 const entryRule = (entry: DoorEntry, at: { scope: SettingScope; from: SettingValue; to: SettingValue }): DoorRule => (typeof entry === "function" ? entry(at) : entry);

@@ -257,13 +257,15 @@ const license: SettingDefinition<string | string[]> = {
     // The license step exists only when this harness has several licenses usable here.
     return picker.show ? [{ value: LICENSE_POOL_ANY, label: "Any license" }, ...picker.licenses.map((item) => ({ value: item.id, label: item.label }))] : [];
   },
-  // A list is a license step's pick: "any" or the license to run on, then the ones to move to.
-  // Text is what a person typed (names, numbers or ids of the list a surface printed): it is
-  // read against the harness's licenses when the change is planned. Nothing, or `default`: no pin.
+  // A list is a license step's pick: "any" or the license to run on, then the ones to move to;
+  // an empty list is no pin. Its items are ids, never typed words: `default` in a list is a
+  // license nobody has. Text is what a person typed (names, numbers or ids of the list a surface
+  // printed): it is read against the harness's licenses when the change is planned. No text, or
+  // the word `default`: no pin.
   parse(raw) {
     if (Array.isArray(raw)) {
       if (raw.some((item) => typeof item !== "string")) throw invalid("A license selection is a list of license ids.");
-      return raw.length === 1 && raw[0].toLowerCase() === "default" ? [] : [...raw];
+      return [...raw];
     }
     const text = typed(raw);
     return text && text.toLowerCase() !== "default" ? text : [];
@@ -319,10 +321,11 @@ type Given = { harness?: string; license?: string | string[]; model?: string; ef
 
 /**
  * Everything the door submitted about the runtime, changed or not. A submitted value that equals
- * the stored one is no change for the service (no authority is evaluated for it), yet it still
- * says what the person asked for: a harness word in a session already on that harness is how
- * today's `/model codex` re-resolves a pin that stopped being usable. Reading those here is safe
- * only while the runtime settings stay open to every participant at every scope.
+ * the stored one is no change for the service, yet it still says what the person asked for: a
+ * harness word in a session already on that harness is how today's `/model codex` re-resolves a
+ * pin that stopped being usable. The service hands over an unchanged value only from an actor
+ * who could have changed that setting through this door, and judges every setting the plan
+ * moves again at the write (./service.ts WriterInput.unchanged).
  */
 function given(input: WriterInput): Given {
   const values = new Map<string, SettingValue>([...input.unchanged, ...input.changes].map((change) => [change.definition.key, change.value]));
@@ -469,8 +472,10 @@ async function planThread(input: WriterInput): Promise<WriterPlan> {
     },
   });
   // The rows are decided here, on what the session held when the change was planned, and written
-  // as decided: a door that showed the person a selection passes `expected`, and the store
-  // refuses the write when those rows are no longer the stored ones.
+  // as decided. A selection therefore holds only on those rows: the store refuses the write when
+  // the rows the door showed (the request's `expected`) or, without one, the rows planned on are
+  // no longer the stored ones. An effort alone is one row written beside whatever the others
+  // hold by then, as `/effort` always was.
   const write: ThreadRuntimeWrite = planned;
   const rows = (threadRuntimeRows as (slug: string, key: string) => ThreadRuntimeRows)(slug, sessionKey);
   const asSelection = (stored: ThreadRuntimeRows) => ({ engine: stored.engine, licensePool: readPool(stored.licensePool), model: stored.model, effort: stored.effort });
@@ -481,6 +486,7 @@ async function planThread(input: WriterInput): Promise<WriterPlan> {
   return {
     stored: storedFields({ ...rows, licensePool: readPool(rows.licensePool) }),
     preview: outcomes(rows, after),
+    ...("engine" in planned ? {} : { comparesStored: false }),
     thread: { write: () => write, outcomes },
   };
 }
@@ -501,8 +507,11 @@ async function planChannel(input: WriterInput): Promise<WriterPlan> {
   const stored = { ...patch, licensePool: patch.engine ? next.licensePool : "" as Pool };
   const own = (record: ChannelSettings) => ({ engine: str(record.engine), licensePool: readPool(record.licensePool), model: str(record.model), effort: str(record.effort) });
   const outcomes = (before: ChannelSettings, after: ChannelSettings) => selectionDiff(own(before), own(after));
+  // Written as decided here: the service refuses the write as stale when the conversation's four
+  // fields are no longer what the door showed or, without that, what this plan was made on.
   return {
     stored: storedFields(own(meta)),
+    storedIn: (current) => own(current as ChannelSettings),
     preview: outcomes(meta, { ...meta, ...stored }),
     channel: { patch: () => stored, outcomes },
   };

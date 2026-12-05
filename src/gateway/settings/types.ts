@@ -87,7 +87,10 @@ export interface DoorContext {
   source: string;
   actor: SettingActor;
   surface: "private" | "shared";
-  /** Required. The door's own proof the account is in the conversation NOW; throws its own refusal. */
+  /**
+   * Required. The door's own proof the account is in the conversation NOW; throws its own
+   * refusal. Nothing stored is read for the actor before it passes.
+   */
   admission: () => Promise<void>;
   lane?: SettingLane | null;
   /** Post one line in the thread or conversation after a change. */
@@ -141,7 +144,9 @@ export interface SettingsChangeRequest {
   /**
    * What the door showed before the person chose, keyed by stored field (for the runtime
    * settings: engine, model, effort and optionally licensePool). A write that finds something
-   * else stored is refused as stale.
+   * else stored is refused as stale. Without it the write compares what the change was planned
+   * on (PreparedChange.expected), so a plan a door holds before it commits never overwrites what
+   * somebody else stored in between.
    */
   expected?: Record<string, SettingValue>;
 }
@@ -188,12 +193,16 @@ export interface PreparedChange {
   outcomes: SettingOutcome[];
   /** One sentence a door reads back before it commits. */
   readBack: string;
-  /** What was stored at prepare time, keyed by stored field. A secret appears as { configured }. */
+  /**
+   * What was stored at prepare time, keyed by stored field. A secret appears as { configured }.
+   * The plan holds only on these: see SettingsChangeRequest.expected.
+   */
   expected: Record<string, SettingValue>;
   /**
    * For a door that folds these changes into a larger write of its own: the keys to change, for
    * the record being replaced. Synchronous, for use inside the store's write transaction. It
-   * checks the actor's authority on `current` itself and throws when it fails.
+   * checks the actor's authority on `current` itself, for the direction each setting really has
+   * on that record, and throws when it fails or when `current` is not what the change was made on.
    */
   channelPatch(current: ChannelSettings): Partial<ChannelSettings> | null;
   /** After such a write: the declared side effects and the notice line. */
@@ -223,7 +232,12 @@ export interface SettingDefinition<V = SettingValue> {
   /** Which writer plans and stores it (./service.ts). */
   writer: "runtime" | "posture" | "access" | "policy" | "person";
   authority(scope: SettingScope, change: { from: V; to: V }): AuthorityRule;
-  /** Who may read it. Default: its change authority. */
+  /**
+   * Who may read it. Default: its change authority. Somebody who may not read it is never told
+   * that a submitted value equals the stored one. A definition whose authority or door rule
+   * depends on the direction of a change should declare this: the rule a refusal names says
+   * which side of that direction the stored value is on.
+   */
   readable?(scope: SettingScope): AuthorityRule;
   /** Who may list its options, when stricter than reading it. */
   optionsReadable?: AuthorityRule;

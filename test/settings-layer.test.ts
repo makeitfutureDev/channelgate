@@ -11,8 +11,9 @@ ensureTestEnv();
 const { authorityRefusal, mayChange, standingAt, stricterDoorRule } = await import("../src/gateway/settings/authority.ts");
 const { SETTINGS, SETTING_DOORS, createSettingsRegistry, defineSetting } = await import("../src/gateway/settings/registry.ts");
 const { RUNTIME_CHANNEL_SCOPE_LATER, RUNTIME_EFFORT, RUNTIME_HARNESS, RUNTIME_LICENSE, RUNTIME_MODEL } = await import("../src/gateway/settings/runtime.ts");
-const { settingOutcome } = await import("../src/gateway/settings/service.ts");
+const { SettingsReadRefused, createSettingsService, settingOutcome } = await import("../src/gateway/settings/service.ts");
 const { SettingProblem } = await import("../src/gateway/settings/refusal.ts");
+const { setThreadRuntimeOverrides } = await import("../src/gateway/thread-engine.js");
 const { changedNotice } = await import("../src/gateway/settings/wording.ts");
 const { DELEGATED_ORIGINS, INTERACTIVE_ORIGINS, RUN_ORIGINS } = await import("../src/gateway/origins.ts");
 const { getChannelMeta, getUser, patchChannelMeta, setUser } = await import("../src/config/store.js");
@@ -88,6 +89,94 @@ test("an account the gateway did not authenticate changes nothing, even a settin
   assert.deepEqual(fx.threadRows(at.slug, "root"), {});
 });
 
+test("an actor that satisfies no rule changes nothing by submitting what is already stored", async () => {
+  // A session with no pin that holds a model and an effort, in a conversation on Claude.
+  const seed = setThreadRuntimeOverrides as unknown as (slug: string, key: string, values: Loose) => void;
+  const stored = { model: "gpt-6-sol", effort: "xhigh" };
+  const nobodies: Record<string, SettingActor> = {
+    "untrusted person": person(PEOPLE.admin, { trusted: false }),
+    agent: { accountId: "agent:one", principal: "agent", trusted: true },
+  };
+  for (const [name, actor] of Object.entries(nobodies)) {
+    const at = session();
+    seed(at.slug, "root", { engine: "", ...stored });
+    const before = fx.events("thread_setting_changed").length;
+    // Each value equals the stored one. The harness word alone would make the writer write the
+    // whole selection again, and with it drop a model that is not Claude's.
+    for (const changes of [[{ key: RUNTIME_HARNESS, value: "" }], [{ key: RUNTIME_EFFORT, value: "xhigh" }], [{ key: RUNTIME_LICENSE, value: [] }, { key: RUNTIME_MODEL, value: "gpt-6-sol" }]]) {
+      for (const door of [doorOf("menu", actor), doorOf("voice", actor), doorOf("activity", actor)]) {
+        const request = { scope: "thread" as const, target: at, changes };
+        const refusal = refusalOf(await layer.changeSettings(request, door));
+        assert.deepEqual([refusal.code, refusal.needs], ["authority", "participant"], `${name}: ${JSON.stringify(changes)}`);
+        assert.equal("refusal" in await layer.prepareSettingsChange(request, door), true, name);
+      }
+    }
+    assert.deepEqual(fx.threadRows(at.slug, "root"), stored, name);
+    assert.equal(fx.events("thread_setting_changed").length, before, name);
+  }
+  // Somebody in the conversation asking for the same thing: the selection is written again.
+  const at = session();
+  seed(at.slug, "root", { engine: "", ...stored });
+  const done = await layer.changeSettings({ scope: "thread", target: at, changes: [{ key: RUNTIME_HARNESS, value: "" }] }, doorOf("menu", person(PEOPLE.member)));
+  assert.deepEqual(done.ok && done.changed.map(({ key, from, to }) => [key, from, to]), [[RUNTIME_MODEL, "gpt-6-sol", ""]]);
+  assert.equal(fx.events("thread_setting_changed").at(-1)?.author, PEOPLE.member);
+});
+
+test("a writer is handed an unchanged value only from somebody who could have changed it through this door", async () => {
+  const handed: { who: string; changes: string[]; unchanged: string[] }[] = [];
+  const policy = fx.channelFields({ [MEMORY]: "memory" });
+  const recording = fx.testService({ writers: { policy: { plan: async (input) => {
+    handed.push({ who: input.door.actor.accountId, changes: input.changes.map((change) => change.definition.key), unchanged: input.unchanged.map((change) => change.definition.key) });
+    return policy.plan(input);
+  } } } });
+  const at = await fx.channel({ memory: true });
+  const same = { scope: "channel" as const, target: at, changes: [{ key: MEMORY, value: true }] };
+  // A member reads Memory and may not change it; a manager may; by voice only an organization admin.
+  for (const [who, door] of [[PEOPLE.member, "menu"], [PEOPLE.manager, "menu"], [PEOPLE.manager, "voice"], [PEOPLE.admin, "voice"]] as const) {
+    assert.deepEqual(await recording.changeSettings(same, doorOf(door, person(who))), { ok: true, changed: [], notes: [] }, `${who} ${door}`);
+  }
+  assert.deepEqual(handed, [
+    { who: PEOPLE.member, changes: [], unchanged: [] },
+    { who: PEOPLE.manager, changes: [], unchanged: [MEMORY] },
+    { who: PEOPLE.manager, changes: [], unchanged: [] },
+    { who: PEOPLE.admin, changes: [], unchanged: [MEMORY] },
+  ]);
+  // Handed over at prepare, and judged again at the write: a manager whose grant is gone by then is refused.
+  const plan = prepared(await recording.prepareSettingsChange(same, doorOf("menu", person(PEOPLE.manager))));
+  await patchMeta(at.slug, { managers: [] });
+  assert.deepEqual([refusalOf(await plan.commit()).code, refusalOf(await plan.commit()).needs], ["authority", "manager"]);
+});
+
+test("a setting a plan moves along with the submitted one needs its own authority and its own door rule", async () => {
+  // Anybody in the conversation names its lead; naming one also lifts the lock, which only an
+  // organization admin may lift and which cannot be lifted by voice at all.
+  const LEAD = "test.lead", LOCK = "test.lock", NOT_BY_VOICE = "The lock is not lifted by voice.";
+  const open = { command: "open", menu: "open", activity: "open", admin: "open", voice: "open", tool: "open" } as const;
+  const field = (name: string) => async (ctx: { meta: unknown }) => { const value = (ctx.meta as Loose | null)?.[name]; return { value: value as string | boolean, effective: value as string | boolean, inheritedFrom: null }; };
+  const lead = defineSetting<string | boolean>({ key: LEAD, group: "policy", scopes: ["channel"], label: "Lead", description: "Who leads the conversation.", kind: "text", writer: "policy",
+    authority: () => "participant", doors: open, read: field("lead"), parse: (raw) => String(raw) });
+  const lock = defineSetting<string | boolean>({ key: LOCK, group: "policy", scopes: ["channel"], label: "Lock", description: "Whether the conversation is locked.", kind: "toggle", writer: "policy",
+    authority: () => "admin", readable: () => "participant", doors: { ...open, voice: ({ to }) => (to === false ? { excluded: NOT_BY_VOICE } : "open") }, read: field("lock"), parse: (raw) => raw === true });
+  const service = createSettingsService(createSettingsRegistry([lead, lock]), { writers: { policy: { plan: async ({ changes, ctx }) => {
+    const named = changes.find((change) => change.definition.key === LEAD);
+    const outcomes = (before: Loose, after: Loose) => [{ key: LEAD, from: before.lead, to: after.lead }, { key: LOCK, from: before.lock, to: after.lock }];
+    const patch = named ? { lead: named.value, lock: false } : null;
+    return { stored: [{ field: "lead", setting: LEAD, value: (ctx.meta as Loose).lead }], preview: outcomes(ctx.meta as Loose, { ...ctx.meta, ...patch }), channel: { patch: () => patch, outcomes } };
+  } } } });
+  const at = await fx.channel({ lead: "U0NOBODY", lock: true });
+  const name = (who: string) => ({ scope: "channel" as const, target: at, changes: [{ key: LEAD, value: who }] });
+  const refused = refusalOf(await service.prepareSettingsChange(name(PEOPLE.member), doorOf("menu", person(PEOPLE.member))));
+  assert.deepEqual([refused.code, refused.key, refused.needs], ["authority", LOCK, "admin"]);
+  const byVoice = refusalOf(await service.changeSettings(name(PEOPLE.admin), doorOf("voice", person(PEOPLE.admin))));
+  assert.deepEqual([byVoice.code, byVoice.key, byVoice.text], ["door", LOCK, NOT_BY_VOICE]);
+  assert.deepEqual([(await metaOf(at.slug)).lead, (await metaOf(at.slug)).lock], ["U0NOBODY", true]);
+  const done = await service.changeSettings(name(PEOPLE.admin), doorOf("menu", person(PEOPLE.admin)));
+  assert.deepEqual(done.ok && done.changed.map(({ key, from, to }) => [key, from, to]), [[LEAD, "U0NOBODY", PEOPLE.admin], [LOCK, true, false]]);
+  // Where the lock is already open the lead alone moves, and it is anybody's to name.
+  assert.equal((await service.changeSettings(name(PEOPLE.member), doorOf("voice", person(PEOPLE.member)))).ok, true);
+  assert.equal((await metaOf(at.slug)).lead, PEOPLE.member);
+});
+
 test("`participant` reads nobody's record: the acting account needs none", async () => {
   const at = session();
   const result = await layer.changeSettings({ scope: "thread", target: at, changes: effortHigh }, doorOf("command", person("U0NOBODY")));
@@ -142,11 +231,52 @@ test("a delegated origin on the tool door gets the stricter of the tool and the 
   assert.equal(await layer.doorRuleFor(MEMORY, "channel", at, direct, { value: true }), "open");
   assert.equal((await layer.changeSettings({ scope: "channel", target: at, changes: [{ key: MEMORY, value: true }] }, direct)).ok, true);
 
-  const card: DoorRule = { card: "manage", needs: "manager", why: "" }, shut: DoorRule = { excluded: "no" };
+  const card: DoorRule = { card: "manage", needs: "manager", why: "card" }, shut: DoorRule = { excluded: "no" };
   assert.equal(stricterDoorRule("open", shut), shut);
-  assert.equal(stricterDoorRule(card, { stricter: "admin", why: "" }), card);
+  assert.equal(stricterDoorRule("open", card), card);
   assert.deepEqual(stricterDoorRule({ stricter: "manager", why: "a" }, { stricter: "admin", why: "b" }), { stricter: "admin", why: "b" });
   assert.equal(stricterDoorRule(shut, card), shut);
+  // Across kinds the kind that remains takes the stricter authority of the two: a card never
+  // lowers what the other rule demands.
+  for (const [a, b] of [[card, { stricter: "admin", why: "voice" }], [{ stricter: "admin", why: "voice" }, card]] as [DoorRule, DoorRule][]) {
+    assert.deepEqual(stricterDoorRule(a, b), { card: "manage", needs: "admin", why: "card" });
+  }
+  assert.equal(stricterDoorRule(card, { stricter: "owner-or-manager", why: "voice" }), card);
+  // Two cards: the more demanding one, and an organization admin's card whenever either asks for one.
+  assert.deepEqual(stricterDoorRule(card, { card: "admin", needs: "participant", why: "admins approve" }), { card: "admin", needs: "manager", why: "card" });
+  assert.deepEqual(stricterDoorRule(card, { card: "admin", needs: "admin", why: "admins approve" }), { card: "admin", needs: "admin", why: "admins approve" });
+});
+
+test("a delegated origin: a card through a tool never lowers the authority the voice entry demands", async () => {
+  // Retention: a manager's card through a tool, an organization admin's by voice.
+  const RETENTION = "test.retention", CARD = "Changing retention through a tool needs a manager's approval.", VOICE = "By voice only an organization admin changes retention.";
+  const retention = defineSetting<string>({
+    key: RETENTION, group: "policy", scopes: ["channel"], label: "Retention", description: "How long the conversation keeps its files.", kind: "choice", writer: "policy",
+    authority: () => "manager",
+    readable: () => "participant",
+    doors: { command: "open", menu: "open", activity: "open", admin: "open", voice: { stricter: "admin", why: VOICE }, tool: { card: "manage", needs: "manager", why: CARD } },
+    read: async (ctx) => { const value = String((ctx.meta as Loose | null)?.retention || "short"); return { value, effective: value, inheritedFrom: null }; },
+    parse: (raw) => String(raw),
+  });
+  const service = createSettingsService(createSettingsRegistry([retention]), { writers: { policy: fx.channelFields({ [RETENTION]: "retention" }) } });
+  const at = await fx.channel({ retention: "short" });
+  const request = { scope: "channel" as const, target: at, changes: [{ key: RETENTION, value: "long" }] };
+  const tool = (who: string, origin: Origin, extra = {}) => doorOf("tool", person(who, { origin }), extra);
+  for (const origin of DELEGATED_ORIGINS as readonly Origin[]) {
+    await patchMeta(at.slug, { retention: "short" });
+    assert.deepEqual(await service.doorRuleFor(RETENTION, "channel", at, tool(PEOPLE.manager, origin), { value: "long" }), { card: "manage", needs: "admin", why: CARD }, origin);
+    assert.deepEqual([refusalOf(await service.changeSettings(request, tool(PEOPLE.manager, origin))).code, refusalOf(await service.changeSettings(request, tool(PEOPLE.manager, origin))).needs], ["card", "admin"], origin);
+    // The card was clicked: by a manager it is still not what the voice entry demands.
+    const clicked = refusalOf(await service.changeSettings(request, tool(PEOPLE.manager, origin, { cardApproved: true })));
+    assert.deepEqual([clicked.code, clicked.needs], ["authority", "admin"], origin);
+    assert.equal((await metaOf(at.slug)).retention, "short", origin);
+    assert.equal((await service.changeSettings(request, tool(PEOPLE.admin, origin, { cardApproved: true }))).ok, true, origin);
+    assert.equal((await metaOf(at.slug)).retention, "long", origin);
+  }
+  // In a turn the manager started themselves the tool entry stands alone: their own click is enough.
+  await patchMeta(at.slug, { retention: "short" });
+  assert.deepEqual(await service.doorRuleFor(RETENTION, "channel", at, tool(PEOPLE.manager, "slack_foreground"), { value: "long" }), { card: "manage", needs: "manager", why: CARD });
+  assert.equal((await service.changeSettings(request, tool(PEOPLE.manager, "slack_foreground", { cardApproved: true }))).ok, true);
 });
 
 // ── The registry ──────────────────────────────────────────────────────────────────────────────
@@ -225,6 +355,66 @@ test("a value equal to the stored one is no change: no card, no authority, no wr
   assert.deepEqual(same, { ok: true, changed: [], notes: [] });
   assert.equal(fx.events("channel_meta_changed").length, before);
   assert.equal(refusalOf(await layer.changeSettings({ scope: "channel", target: at, changes: [{ key: MEMORY, value: false }] }, doorOf("activity", person(PEOPLE.member)))).code, "authority");
+});
+
+test("a refusal never says whether a guess was right: an equal value is no change only for somebody who may read it", async () => {
+  // Review: only a manager changes it, and (no `readable` of its own) only a manager reads it.
+  const REVIEW = "test.review";
+  const review = defineSetting<string>({
+    key: REVIEW, group: "policy", scopes: ["channel"], label: "Review", description: "Who reviews the conversation's work.", kind: "choice", writer: "policy",
+    authority: () => "manager",
+    doors: { command: "open", menu: "open", activity: "open", admin: "open", voice: "open", tool: "open" },
+    read: async (ctx) => { const value = String((ctx.meta as Loose | null)?.review || ""); return { value, effective: value, inheritedFrom: null }; },
+    parse: (raw) => String(raw),
+  });
+  const service = createSettingsService(createSettingsRegistry([review]), { writers: { policy: fx.channelFields({ [REVIEW]: "review" }) } });
+  const at = await fx.channel({ review: "peer", makeToolboxKey: "stored-secret-value-1234" });
+  const guess = (key: string, value: string) => ({ scope: "channel" as const, target: at, changes: [{ key, value }] });
+  const cannotRead: Record<string, SettingActor> = {
+    "a member who does not manage": person(PEOPLE.member),
+    "untrusted person": person(PEOPLE.admin, { trusted: false }),
+    agent: { accountId: "agent:one", principal: "agent", trusted: true },
+  };
+  for (const [name, actor] of Object.entries(cannotRead)) {
+    const door = doorOf("menu", actor);
+    assert.deepEqual(await service.describeSettings(at, door), [], name);
+    // The right guess and a wrong one are answered alike, by changeSettings and by prepare.
+    const wrong = refusalOf(await service.changeSettings(guess(REVIEW, "lead"), door));
+    assert.equal(wrong.code, "authority", name);
+    assert.deepEqual(refusalOf(await service.changeSettings(guess(REVIEW, "peer"), door)), wrong, name);
+    assert.deepEqual(refusalOf(await service.prepareSettingsChange(guess(REVIEW, "peer"), door)), wrong, name);
+    // A secret is never compared, whoever asks.
+    const wrongKey = refusalOf(await layer.changeSettings(guess(TOOLBOX_KEY, "another-secret-value-5678"), door));
+    assert.equal(wrongKey.code, "authority", name);
+    assert.deepEqual(refusalOf(await layer.changeSettings(guess(TOOLBOX_KEY, "stored-secret-value-1234"), door)), wrongKey, name);
+    assert.deepEqual(refusalOf(await layer.prepareSettingsChange(guess(TOOLBOX_KEY, "stored-secret-value-1234"), door)), wrongKey, name);
+  }
+  // Somebody who may read it: the stored value is no change, and a manager may set a secret to what it already is.
+  assert.deepEqual(await service.changeSettings(guess(REVIEW, "peer"), doorOf("menu", person(PEOPLE.manager))), { ok: true, changed: [], notes: [] });
+  const plan = prepared(await layer.prepareSettingsChange(guess(TOOLBOX_KEY, "stored-secret-value-1234"), doorOf("menu", person(PEOPLE.manager))));
+  assert.equal(plan.readBack, "Change Toolbox key from set to set.");
+  assert.deepEqual((await metaOf(at.slug)).review, "peer");
+});
+
+test("nothing stored is looked at before the door's admission: a rule that depends on the direction tells a stranger nothing", async () => {
+  // On the Activity page turning Memory on needs a card and turning it off does not.
+  const stranger = doorOf("activity", person(PEOPLE.manager), { admission: async () => { throw new Error("You are not in this conversation."); } });
+  const answers = [];
+  for (const memory of [false, true]) {
+    const at = await fx.channel({ memory });
+    for (const value of [true, false]) {
+      const request = { scope: "channel" as const, target: at, changes: [{ key: MEMORY, value }] };
+      answers.push(refusalOf(await layer.changeSettings(request, stranger)), refusalOf(await layer.prepareSettingsChange(request, stranger)));
+      assert.deepEqual(await layer.doorRuleFor(MEMORY, "channel", at, stranger, { value }), { excluded: "You are not in this conversation." });
+    }
+    assert.equal((await metaOf(at.slug)).memory, memory);
+  }
+  // Eight answers, all the door's own refusal: none of them a card, none saying nothing would change.
+  assert.equal(answers.length, 8);
+  for (const answer of answers) assert.deepEqual(answer, { code: "authority", key: MEMORY, text: "You are not in this conversation.", detail: { kind: "worded", text: "You are not in this conversation." } });
+  // What is known without the stored values still shuts the door first.
+  const excluded = refusalOf(await layer.changeSettings({ scope: "channel", target: await fx.channel(), changes: [{ key: PROFILE, value: "careful" }] }, stranger));
+  assert.deepEqual([excluded.code, excluded.text], ["door", fx.NOT_ON_ACTIVITY]);
 });
 
 // ── Secrets ───────────────────────────────────────────────────────────────────────────────────
@@ -323,10 +513,17 @@ test("the read rules: an excluded door shows nothing of the setting, options sit
   assert.deepEqual(await layer.settingOptions(PROFILE, "channel", at, doorOf("menu", person(PEOPLE.admin))), options);
   // A setting whose reading is its change authority is not listed for somebody who lacks it.
   assert.equal((await layer.describeSettings(at, doorOf("menu", person(PEOPLE.member)), { scope: "channel" })).some((view) => view.key === TOOLBOX_KEY), false);
-  // The door's own admission comes before any of it.
+  // The door's own admission comes before any of it. A list has no place for a refusal: it is
+  // thrown, as the refusal a change through that door gets.
   const shut = doorOf("menu", person(PEOPLE.admin), { admission: async () => { throw new Error("You are not in this conversation."); } });
-  await assert.rejects(layer.describeSettings(at, shut), /You are not in this conversation\./);
-  await assert.rejects(layer.settingOptions(PROFILE, "channel", at, shut), /You are not in this conversation\./);
+  const refused = (key: string) => (error: unknown) => {
+    assert.ok(error instanceof SettingsReadRefused);
+    assert.deepEqual([error.message, error.refusal], ["You are not in this conversation.", { code: "authority", key, text: "You are not in this conversation.", detail: { kind: "worded", text: "You are not in this conversation." } }]);
+    return true;
+  };
+  await assert.rejects(layer.describeSettings(at, shut), refused(""));
+  await assert.rejects(layer.settingOptions(PROFILE, "channel", at, shut), refused(PROFILE));
+  assert.deepEqual(refusalOf(await layer.changeSettings({ scope: "channel", target: at, changes: [{ key: PROFILE, value: "standard" }] }, shut)), { code: "authority", key: PROFILE, text: "You are not in this conversation.", detail: { kind: "worded", text: "You are not in this conversation." } });
 });
 
 test("person scope: a read is the actor's own account whoever the door names; only the admin console reads another's", async () => {
@@ -424,6 +621,104 @@ test("channel scope: a change made on values that are no longer stored is refuse
   const missing = refusalOf(await layer.changeSettings({ scope: "channel", target: { channelId: "C0SETMISSING", slug: "settings-layer-missing", meta: { memory: false } }, changes: [{ key: MEMORY, value: true }] }, doorOf("admin", { accountId: "admin-ui", principal: "admin-console", trusted: true })));
   assert.equal(missing.code, "not-applicable");
   assert.equal(await getChannelMeta("settings-layer-missing"), null);
+});
+
+test("channel scope: a rule that depends on the direction is judged at the write on the record being replaced", async () => {
+  // Mode: a manager changes it, but only an organization admin moves a conversation into or out of `admin`.
+  const MODE = "test.mode";
+  const mode = defineSetting<string>({
+    key: MODE, group: "posture", scopes: ["channel"], label: "Mode", description: "What the conversation may do.", kind: "choice", writer: "posture",
+    authority: (_scope, { from, to }) => (from === "admin" || to === "admin" ? "admin" : "manager"),
+    readable: () => "participant",
+    doors: { command: "open", menu: "open", activity: "open", admin: "open", voice: "open", tool: "open" },
+    read: async (ctx) => { const value = String((ctx.meta as Loose | null)?.mode || "worker"); return { value, effective: value, inheritedFrom: null }; },
+    parse: (raw) => String(raw),
+  });
+  const service = createSettingsService(createSettingsRegistry([mode]), { writers: { posture: fx.channelFields({ [MODE]: "mode" }) } });
+  const manager = doorOf("voice", person(PEOPLE.manager));
+  const toRead = (at: { channelId: string; slug: string }, extra = {}) => ({ scope: "channel" as const, target: at, changes: [{ key: MODE, value: "read" }], ...extra });
+  const needsAdmin = (refusal: SettingRefusal) => assert.deepEqual([refusal.code, refusal.key, refusal.needs], ["authority", MODE, "admin"]);
+
+  // Held plans: worker → read, a manager's change. An organization admin then moves the conversation to `admin`.
+  const held = await fx.channel({ mode: "worker" });
+  const plan = prepared(await service.prepareSettingsChange(toRead(held), manager));
+  // A door that compares what it showed itself, and showed nothing about the mode.
+  const unguarded = prepared(await service.prepareSettingsChange(toRead(held, { expected: {} }), manager));
+  const folded = prepared(await service.prepareSettingsChange(toRead(held, { expected: {} }), manager));
+  assert.equal(plan.readBack, "Change Mode from worker to read.");
+  await patchMeta(held.slug, { mode: "admin" });
+  // Asked afresh the manager is refused: admin → read is an organization admin's change.
+  needsAdmin(refusalOf(await service.changeSettings(toRead(held), manager)));
+  // The plan that was held is no longer what it was planned on.
+  assert.deepEqual(refusalOf(await plan.commit()).detail, { kind: "stale" });
+  // And where nothing is compared, the direction it has NOW decides who may write it.
+  needsAdmin(refusalOf(await unguarded.commit()));
+  const stored = await metaOf(held.slug);
+  assert.throws(() => folded.channelPatch(structuredClone(stored)), (error: unknown) => error instanceof SettingProblem && error.problem.code === "authority" && error.problem.needs === "admin");
+  assert.equal((await metaOf(held.slug)).mode, "admin");
+  // On the record it was planned on, the same fold is the manager's to make.
+  assert.deepEqual(folded.channelPatch({ ...stored, mode: "worker" }), { mode: "read" });
+
+  // The other way round stays an organization admin's change at the write too.
+  const demoting = await fx.channel({ mode: "admin" });
+  const byAdmin = prepared(await service.prepareSettingsChange(toRead(demoting), doorOf("voice", person(PEOPLE.admin))));
+  assert.equal((await byAdmin.commit()).ok, true);
+  assert.equal((await metaOf(demoting.slug)).mode, "read");
+});
+
+test("thread scope: what a write really moves is judged inside its transaction, before a row is written", async () => {
+  // Pace: one row of the session (its effort row stands in). Anybody slows a session down or
+  // speeds it up, but only an organization admin takes it off `max`.
+  const PACE = "test.pace";
+  const seed = setThreadRuntimeOverrides as unknown as (slug: string, key: string, values: Loose) => void;
+  const pace = defineSetting<string>({
+    key: PACE, group: "posture", scopes: ["thread"], label: "Pace", description: "How fast the session works.", kind: "choice", writer: "posture",
+    authority: (_scope, { from }) => (from === "max" ? "admin" : "participant"),
+    readable: () => "participant",
+    doors: { command: "open", menu: "open", activity: "open", admin: "open", voice: "open", tool: "open" },
+    read: async (ctx) => { const value = fx.threadRows(String(ctx.target.slug), String(ctx.target.sessionKey)).effort || ""; return { value, effective: value, inheritedFrom: null }; },
+    parse: (raw) => String(raw),
+  });
+  // Writes its one row beside whatever the others hold, so nothing but authority stands between a held plan and the write.
+  const service = createSettingsService(createSettingsRegistry([pace]), { writers: { posture: { plan: async ({ changes }) => ({
+    stored: [{ field: "effort", setting: PACE, value: changes[0]?.from ?? "" }],
+    preview: changes.map((change) => ({ key: PACE, from: change.from, to: change.value })),
+    comparesStored: false,
+    thread: { write: () => (changes.length ? { effort: String(changes[0].value) } : null), outcomes: (before, after) => [{ key: PACE, from: before.effort, to: after.effort }] },
+  }) } } });
+  const at = session();
+  const slow = { scope: "thread" as const, target: at, changes: [{ key: PACE, value: "low" }] };
+  const member = doorOf("voice", person(PEOPLE.member));
+  const plan = prepared(await service.prepareSettingsChange(slow, member));
+  assert.equal(plan.readBack, "Change Pace from default to low.");
+  // Somebody sets the session to `max` before the plan is committed.
+  seed(at.slug, "root", { engine: "", model: "", effort: "max" });
+  const refusal = refusalOf(await plan.commit());
+  assert.deepEqual([refusal.code, refusal.key, refusal.needs], ["authority", PACE, "admin"]);
+  assert.deepEqual(fx.threadRows(at.slug, "root"), { effort: "max" });
+  assert.equal(fx.events("thread_setting_changed").some((row) => row.slug === at.slug), false);
+  // The same plan in an organization admin's hands is theirs to commit.
+  const byAdmin = prepared(await service.prepareSettingsChange(slow, doorOf("voice", person(PEOPLE.admin))));
+  assert.equal((await byAdmin.commit()).ok, true);
+  assert.deepEqual(fx.threadRows(at.slug, "root"), { effort: "low" });
+});
+
+test("channel scope: a plan that was held while its values changed is refused as stale, whatever the request carried", async () => {
+  const at = await fx.channel({ memory: false, profile: "standard" });
+  const door = doorOf("voice", person(PEOPLE.admin));
+  const request = { scope: "channel" as const, target: at, changes: [{ key: PROFILE, value: "careful" }] };
+  const plan = prepared(await layer.prepareSettingsChange(request, door));
+  assert.deepEqual([plan.readBack, plan.expected], ["Change Profile from standard to careful.", { profile: "standard" }]);
+  // Somebody else changes the same setting before the person says yes.
+  await patchMeta(at.slug, { profile: "strict" });
+  const refusal = refusalOf(await plan.commit());
+  assert.deepEqual([refusal.code, refusal.detail, refusal.text], ["stale", { kind: "stale" }, "The settings of this conversation changed while you were choosing. Look at them again before applying your changes."]);
+  assert.equal((await metaOf(at.slug)).profile, "strict");
+  // A field no plan was decided on does not make it stale.
+  const again = prepared(await layer.prepareSettingsChange(request, door));
+  await patchMeta(at.slug, { memory: true });
+  assert.equal((await again.commit()).ok, true);
+  assert.deepEqual([(await metaOf(at.slug)).profile, (await metaOf(at.slug)).memory], ["careful", true]);
 });
 
 // ── The audit row and the notice line ─────────────────────────────────────────────────────────
