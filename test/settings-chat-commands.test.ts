@@ -18,7 +18,7 @@ const { useFakeRuntime } = await import("./runtime-fake.js");
 const runtime = await useFakeRuntime();
 const { saveSettings } = await import("../src/config/settings.js");
 const { getChannelMeta, patchChannelMeta, setUser } = await import("../src/config/store.js");
-const { createLicense } = await import("../src/config/engine-licenses.js");
+const { createLicense, updateLicense } = await import("../src/config/engine-licenses.js");
 const { licenseLoginHome } = await import("../src/engines/license-state.js");
 const { effortsForModel } = await import("../src/engines/registry.js");
 const { COMMANDS } = await import("../src/gateway/commands.ts");
@@ -28,7 +28,7 @@ const { createConversationControls } = await import("../src/platforms/conversati
 const { sessionCommandReplyText } = await import("../src/platforms/command-replies.ts");
 const { GOOGLE_CHAT_HELP_TEXT } = await import("../src/platforms/googlechat/help.js");
 const { TEAMS_HELP_TEXT } = await import("../src/platforms/msteams/help.js");
-const { slackCommandReplyText } = await import("../src/slack/command-replies.ts");
+const { slackCommandReplyText, typedText } = await import("../src/slack/command-replies.ts");
 const { HELP_TEXT } = await import("../src/slack/help.js");
 const { processMessageEvent, runQueue } = await import("../src/slack/message-pipeline.js");
 const { RUNTIME_NOT_APPROVED, RUNTIME_SUDO_THREAD, answerRuntimeSlashCommand } = await import("../src/slack/runtime-slash.ts");
@@ -52,6 +52,12 @@ function signedInLicense(label: string): { id: string } {
 saveSettings({ engineLicenses: [], engine: "claude", enginePool: "", engineEnabled: { claude: true, codex: true }, engineFallback: true, defaultClaudeModel: "sonnet", defaultCodexModel: "gpt-6-sol" });
 const work = signedInLicense("Work"), labelledChannel = signedInLicense("channel");
 const CODEX_EFFORTS = effortsForModel("codex", "gpt-6-sol") as string[];
+/** One license under another label for the length of `during`. */
+async function relabelled<T>(license: { id: string }, label: string, was: string, during: () => Promise<T>): Promise<T> {
+  const rename = updateLicense as unknown as (id: string, input: { label: string }) => unknown;
+  rename(license.id, { label });
+  try { return await during(); } finally { rename(license.id, { label: was }); }
+}
 
 const stored = async (slug: string) => { const meta = (await getChannelMeta(slug)) as Loose; return { engine: meta.engine, licensePool: meta.licensePool, model: meta.model, effort: meta.effort }; };
 const defaultAudits = (slug: string) => fx.events("channel_meta_changed").filter((row) => row.slug === slug).map((row) => [row.author, row.data.source]);
@@ -154,7 +160,9 @@ for (const intake of ["platform-ingest", "slack-pipeline"] as const) {
     // A refusal is the same at either scope, and stores nothing.
     const before = defaultAudits(at.slug).length;
     assert.equal(await kind("/effort channel no-such-level", fresh), "effort-unknown");
-    assert.equal(await kind("/model channel codex sonnet", fresh), "model-usage");
+    // (The usage line names the form that was typed: following it must not change a session instead.)
+    assert.equal(await kind("/model channel codex sonnet", fresh), "model-default-usage");
+    assert.equal(await kind("/model codex sonnet", fresh), "model-usage");
     assert.equal(await kind("/license channel Nobody", fresh), "license-single", "the conversation is on Claude Code again, which has one license");
     assert.equal(defaultAudits(at.slug).length, before);
   });
@@ -213,6 +221,84 @@ test("while the session works: its own pin is refused before the value is looked
   assert.equal(await getChannelMeta("chat-commands-never-stored"), null);
   assert.equal(slackCommandReplyText({ kind: "runtime-busy" }), "Wait for this thread’s work to finish, or stop it, before changing its runtime.");
   assert.equal(sessionCommandReplyText({ kind: "runtime-busy" }), "Wait for this session’s work to finish, or stop it, before changing its runtime.");
+});
+
+test("a model alone leaves a conversation that follows the gateway where it is: no license of its own, and the gateway's licenses to move to still apply", async () => {
+  saveSettings({ engine: "codex", enginePool: "any" });
+  try {
+    const at = await fx.channel({ engine: "" });
+    const untouched = { engine: "", licensePool: "", model: "", effort: "" };
+    const changedKeys = () => fx.events("channel_meta_changed").filter((row) => row.slug === at.slug).map((row) => row.data.keys);
+    const shown = await type("platform-ingest", at, "/model channel");
+    assert.equal(shown?.kind === "model-default" && shown.selection, "Codex · any license");
+
+    // `default` on a conversation with no model of its own asks for what it already has: nothing is written.
+    assert.deepEqual(await type("platform-ingest", at, "/model channel default"), { kind: "model-default-saved", selection: "Codex · any license", model: "", keeps: [] });
+    assert.deepEqual([await stored(at.slug), changedKeys()], [untouched, []]);
+
+    // A model alone: only the model is stored. The conversation still names no license, so it
+    // keeps following the gateway's — with every license a turn there may move to.
+    assert.deepEqual(await type("platform-ingest", at, "/model channel gpt-6.2-sol"), { kind: "model-default-saved", selection: "Codex · any license", model: "gpt-6.2-sol", keeps: [] });
+    assert.deepEqual([await stored(at.slug), changedKeys()], [{ ...untouched, model: "gpt-6.2-sol" }, [["model"]]]);
+    // The model is judged against the license that runs, and an effort the conversation holds stays while it fits.
+    assert.equal((await type("platform-ingest", at, "/model channel sonnet"))?.kind, "model-default-usage");
+    assert.deepEqual(await type("platform-ingest", at, "/effort channel high"), { kind: "effort-default-saved", effort: "high", keeps: [] });
+    assert.deepEqual(await type("slack-pipeline", at, "/model channel gpt-6-sol"), { kind: "model-default-saved", selection: "Codex · any license", model: "gpt-6-sol", keeps: [] });
+    assert.deepEqual(await stored(at.slug), { ...untouched, model: "gpt-6-sol", effort: "high" });
+    assert.deepEqual(await type("platform-ingest", at, "/model channel default"), { kind: "model-default-saved", selection: "Codex · any license", model: "", keeps: [] });
+    assert.deepEqual(await stored(at.slug), { ...untouched, effort: "high" });
+    assert.deepEqual(changedKeys(), [["model"], ["effort"], ["model"], ["model"]]);
+
+    // The gateway's default moves: the conversation moves with it, because it never left.
+    saveSettings({ engine: "claude", enginePool: "" });
+    assert.equal(((await type("platform-ingest", at, "/model channel")) as { selection?: string }).selection, "Claude Code");
+    saveSettings({ engine: "codex", enginePool: "any" });
+
+    // A harness word is a pick: then the conversation has a selection of its own.
+    assert.deepEqual(await type("platform-ingest", at, "/model channel codex gpt-6.2-sol"), { kind: "model-default-saved", selection: "Codex · any license", model: "gpt-6.2-sol", keeps: [] });
+    assert.deepEqual(await stored(at.slug), { engine: "codex", licensePool: "any", model: "gpt-6.2-sol", effort: "high" });
+    // From there a model alone keeps that selection, as before.
+    assert.deepEqual(await type("platform-ingest", at, "/model channel gpt-6-sol"), { kind: "model-default-saved", selection: "Codex · any license", model: "gpt-6-sol", keeps: [] });
+    assert.deepEqual(await stored(at.slug), { engine: "codex", licensePool: "any", model: "gpt-6-sol", effort: "high" });
+
+    // A direct message that follows a template is the same: the model becomes its own, the
+    // license stays the template's.
+    saveSettings({ dmTemplates: { user: { engine: work.id } } });
+    const dm = await fx.directMessage();
+    await patchChannelMeta(dm.slug, () => ({ template: "user", engine: "" }));
+    assert.deepEqual(await type("platform-ingest", dm, "/model channel gpt-6.2-sol", { actor: PEOPLE.owner }), { kind: "model-default-saved", selection: "Codex · Work", model: "gpt-6.2-sol", keeps: [] });
+    assert.deepEqual(await stored(dm.slug), { ...untouched, model: "gpt-6.2-sol" });
+  } finally { saveSettings({ engine: "claude", enginePool: "", dmTemplates: {} }); }
+});
+
+test("a license whose whole name begins with the scope word is never guessed: nothing changes and the answer names it by its id", async () => {
+  const at = await fx.channel({ engine: "codex" });
+  await relabelled(labelledChannel, "Channel sales", "channel", async () => {
+    const asked = { kind: "license-scope-word", license: { id: labelledChannel.id, label: "Channel sales" } };
+    for (const intake of ["platform-ingest", "slack-pipeline"] as const) {
+      // The text a person types to pin their own session to that license: `channel` is the scope
+      // word and `sales` is a part of the same name, so it would become everybody's default.
+      assert.deepEqual(await type(intake, at, "/license Channel sales"), asked);
+      assert.deepEqual(await type(intake, at, "/license  channel   SALES "), asked);
+    }
+    assert.deepEqual([threadRows(at.slug, "root"), await stored(at.slug), defaultAudits(at.slug)], [{}, { engine: "codex", licensePool: "", model: "", effort: "" }, []]);
+    assert.equal(sessionCommandReplyText(asked as CommandReply), `“Channel sales” is the name of a license here, and the word \`channel\` first means the conversation’s default, so nothing was changed. `
+      + `Name that license by its id: /license ${labelledChannel.id} for this session, /license channel ${labelledChannel.id} for the conversation’s default.`);
+    assert.equal(slackCommandReplyText(asked as CommandReply), `“Channel sales” is the name of a license here, and the word \`channel\` first means the conversation’s default, so nothing was changed. `
+      + `Name that license by its id: /license ${labelledChannel.id} for one thread, /license channel ${labelledChannel.id} for the conversation’s default.`);
+    // By its id (or its number) it is chosen at either scope; any other text after the word is the value.
+    assert.deepEqual(await type("platform-ingest", at, `/license ${labelledChannel.id}`), { kind: "license-saved", selection: "Codex · Channel sales", inherited: false });
+    assert.deepEqual(await type("platform-ingest", at, "/license channel Work", { sessionKey: "another" }), { kind: "license-default-saved", selection: "Codex · Work", inherited: false, keeps: [] });
+    assert.deepEqual(await type("platform-ingest", at, "/license channel 3", { sessionKey: "another" }), { kind: "license-default-saved", selection: "Codex · Channel sales", inherited: false, keeps: [] });
+    assert.equal((await type("platform-ingest", at, "/license channel"))?.kind, "license-default");
+  });
+});
+
+test("a conversation-scope refusal names the conversation form of the command on every chat system", () => {
+  const usage = "Use /model channel [harness] [model|default] with a model belonging to that harness.";
+  assert.equal(sessionCommandReplyText({ kind: "model-default-usage" }), usage);
+  assert.equal(slackCommandReplyText({ kind: "model-default-usage" }), usage);
+  assert.equal(sessionCommandReplyText({ kind: "model-usage" }), "Use /model [harness] [model|default] with a model belonging to that harness.");
 });
 
 // ── Microsoft Teams and Google Chat: the shared ingest ────────────────────────────────────────
@@ -313,6 +399,30 @@ test("Slack `@agent /license any`, `/effort` and `/model` with text in a thread 
   } finally { runQueue.release(key, running); }
   assert.equal(threadRows(at.slug, thread).engine, "codex");
   assert.equal(runtime.calls.spawn.length, spawned, "no engine was started for any of them");
+});
+
+test("Slack delivers `&`, `<` and `>` as entities: a typed argument is read as the characters a person typed", async () => {
+  assert.equal(typedText("R&amp;D &lt;eu&gt; &amp;lt;"), "R&D <eu> &lt;");
+  const at = await fx.channel({ engine: "codex" });
+  const thread = nextTs();
+  await relabelled(work, "R&D", "Work", async () => {
+    // After a mention in a thread: found by its name, and the answer sends the label as text again.
+    assert.deepEqual(await slackSay(at, thread, "/license R&amp;D"), [{ text: "Thread license: Codex · R&amp;D.", thread, blocks: false }]);
+    assert.equal(threadRows(at.slug, thread).engine, work.id);
+    assert.deepEqual(await slackSay(at, thread, "/license channel R&amp;D, 1"), [{ text: "Conversation default license: Codex · R&amp;D, then Default sign-in. This thread still runs on harness Codex · R&amp;D (its own pin): "
+      + "send the command again without `channel` to change this thread too.", thread, blocks: false }]);
+    assert.deepEqual(await stored(at.slug), { engine: work.id, licensePool: ["codex"], model: "", effort: "" });
+    // A name nobody has is quoted once, not escaped twice.
+    assert.match((await slackSay(at, thread, "/license Q&amp;A"))[0].text, /^No license here is called “Q&amp;A”\. /);
+    // The registered slash command reads its text the same way.
+    const other = nextTs();
+    assert.deepEqual(await slash("license", at, "R&amp;D", { thread: other }), { blocks: null, text: "Thread license: Codex · R&amp;D." });
+    assert.equal(threadRows(at.slug, other).engine, work.id);
+  });
+  // On Microsoft Teams and Google Chat the text arrives as typed and was always matched.
+  await relabelled(work, "R&D", "Work", async () => {
+    assert.deepEqual(await type("platform-ingest", at, "/license R&D", { sessionKey: "ingest" }), { kind: "license-saved", selection: "Codex · R&D", inherited: false });
+  });
 });
 
 // ── Slack: the registered slash commands ──────────────────────────────────────────────────────

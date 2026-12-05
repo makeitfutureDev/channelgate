@@ -48,7 +48,7 @@ import { logChannelPolicyChange } from "../config/channel-audit.js";
 import { channelAccessOf } from "../config/channel-settings.ts";
 import { forgetSessionContext } from "../gateway/session-context.ts";
 import { COMMANDS } from "../gateway/commands.ts";
-import { slackCommandReplyText } from "./command-replies.ts";
+import { slackCommandReplyText, typedText } from "./command-replies.ts";
 
 import { recordActiveRun, acceptQuestionReply, updateActiveRunRuntime, clearActiveRun, finishActiveRun, clearActiveRunHandles, clearPendingRunChoices, shouldClearActiveRun } from "../gateway/active-runs.js";
 import { trackSlackThread, recordSlackThreadOutcome } from "../gateway/slack-threads.js";
@@ -1018,9 +1018,10 @@ const slackMessages = {
     // refusal. For a bare /model the registry says "this surface's own picker" and the wizard
     // below is that picker; `/model` with text after it, `/license` and `/effort` are the typed
     // grammar every chat system shares. This path hands over the thread's lane and words the
-    // answers (command-replies.ts).
+    // answers (command-replies.ts). The registry reads the argument as the characters a person
+    // typed, so Slack's entities for `&`, `<` and `>` are undone on the way in.
     const reply = (t) => client.chat.postMessage({ channel: event.channel, ...threadOpts, text: t });
-    if (sc && await COMMANDS.dispatch({ name: sc.cmd, arg: sc.arg }, { intake: "slack-pipeline", channelId: event.channel, slug: entry.slug,
+    if (sc && await COMMANDS.dispatch({ name: sc.cmd, arg: typedText(sc.arg) }, { intake: "slack-pipeline", channelId: event.channel, slug: entry.slug,
       sessionKey: threadKey, actor: event.user, isAdmin: authorIsAdmin, meta, nativeRuntimePicker: true,
       lane: threadLane(client, { channelId: event.channel, slug: entry.slug, threadKey, actor: event.user }) },
     async (described) => {

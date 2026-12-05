@@ -19,7 +19,7 @@ import { codeChannelReplyTarget, isCodeChannelMeta } from "../gateway/code-chann
 import { COMMANDS } from "../gateway/commands.ts";
 import { checkMessageAdmission } from "../gateway/message-flow.ts";
 import type { RuntimeCommand } from "../gateway/runtime-commands.ts";
-import { slackCommandReplyText } from "./command-replies.ts";
+import { slackCommandReplyText, typedText } from "./command-replies.ts";
 import { ensureRegistered, ensureUserKnown, threadLane } from "./message-pipeline.js";
 import { modelWizardScopeBlocks, modelWizardText } from "./model-wizard.js";
 
@@ -50,7 +50,7 @@ export async function answerRuntimeSlashCommand(name: RuntimeCommand, { command,
   let author: Awaited<ReturnType<typeof admit>>;
   try { author = await admit(meta); } catch (error) { await ephemeral(error instanceof Error ? error.message : String(error)); return; }
 
-  await COMMANDS.dispatch({ name, arg: String(command.text || "").trim() }, {
+  await COMMANDS.dispatch({ name, arg: typedText(String(command.text || "")).trim() }, {
     intake: "slack-pipeline", channelId, slug: entry.slug, sessionKey, actor: userId, isAdmin: author.authorIsAdmin, meta,
     nativeRuntimePicker: true,
     lane: sessionKey ? threadLane(client, { channelId, slug: entry.slug, threadKey: sessionKey, actor: userId }) : null,

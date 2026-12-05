@@ -80,6 +80,15 @@ export function conversationDefaultSavedText(reply: DefaultSaved, session = "ses
   return `Conversation default effort: ${reply.effort || "inherited default"}.${keeps}`;
 }
 
+/**
+ * The answer to `/license` followed by a license's whole name that begins with the scope word:
+ * nothing was changed, and the license is named by its id for either scope.
+ */
+export function licenseScopeWordText(license: { id: string; label: string }, session = "this session"): string {
+  return `“${license.label}” is the name of a license here, and the word \`channel\` first means the conversation’s default, so nothing was changed. `
+    + `Name that license by its id: /license ${license.id} for ${session}, /license channel ${license.id} for the conversation’s default.`;
+}
+
 const NO_LOOP = "No loop is running in this session. On Claude Code, ask for one in plain words (`keep checking the deploy every 5 minutes until it finishes`) or with `/loop 5m <task>`; each loop has a finite tick budget. Codex cannot pace a loop, so ask it for a schedule instead.";
 const whose = (mine: boolean): string => mine ? "yours" : "including another person’s";
 const requests = (count: number): string => `${count} request${count === 1 ? "" : "s"}`;
@@ -166,6 +175,10 @@ export function sessionCommandReplyText(reply: CommandReply): string | null {
         : `Conversation default license selection: ${reply.selection}. ${reply.harness} has a single license here, so there is nothing to choose.`;
     case "effort-default":
       return `Conversation default effort: ${reply.effort || "engine default"}. Available: ${reply.available.join(", ")}. Change it with ${DEFAULT_USAGE.effort}.`;
+    case "model-default-usage":
+      return `Use ${DEFAULT_USAGE.model} with a model belonging to that harness.`;
+    case "license-scope-word":
+      return licenseScopeWordText(reply.license);
     case "model-default-saved":
     case "license-default-saved":
     case "effort-default-saved":

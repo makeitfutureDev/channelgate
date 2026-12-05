@@ -3,13 +3,19 @@
 import { engineLabel } from "../engines/registry.js";
 import type { CommandReply } from "../gateway/commands.ts";
 import { loopStopNotice } from "../gateway/loops.js";
-import { conversationDefaultSavedText, loopLines, sessionCommandReplyText } from "../platforms/command-replies.ts";
+import { conversationDefaultSavedText, licenseScopeWordText, loopLines, sessionCommandReplyText } from "../platforms/command-replies.ts";
 import { slackHelpText } from "./help.js";
 
 // Slack reads `<…>` and `&` in a message as markup. The wording shared with the other chat
 // systems names placeholders in angle brackets ("/license <name, id or number>") and a license by
 // the label an administrator typed, so both are sent as the characters they are.
 const literal = (text: string | null): string | null => (text === null ? null : text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;"));
+/**
+ * The same three characters on the way in: Slack delivers what a person typed with `&`, `<` and
+ * `>` as entities. A command's argument is read as the characters that were typed, so a license
+ * an administrator labelled "R&D" is found by its name, as on every other chat system.
+ */
+export const typedText = (text: string): string => text.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
 
 const whose = (mine: boolean): string => mine ? "yours" : "including another person’s";
 const requests = (count: number): string => `${count} request${count === 1 ? "" : "s"}`;
@@ -67,6 +73,8 @@ export function slackCommandReplyText(reply: CommandReply): string | null {
     case "license-default-saved":
     case "effort-default-saved":
       return literal(conversationDefaultSavedText(reply, "thread"));
+    case "license-scope-word":
+      return literal(licenseScopeWordText(reply.license, "one thread"));
     // A native slash command typed at the top of a conversation has no thread to change.
     case "runtime-needs-session": {
       const form = { model: "[harness] [model|default]", license: "[any|name[, name…]|default]", effort: "[level|default]" }[reply.command];
@@ -82,6 +90,7 @@ export function slackCommandReplyText(reply: CommandReply): string | null {
     case "effort":
     case "effort-unknown":
     case "model-default":
+    case "model-default-usage":
     case "license-default":
     case "effort-default":
       return literal(sessionCommandReplyText(reply));

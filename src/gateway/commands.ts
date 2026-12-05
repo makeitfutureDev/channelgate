@@ -64,10 +64,13 @@ export type CommandReply =
   // The same three commands with the word `channel`: the conversation's default, shown and saved.
   // `keeps`: what the session it was asked in still runs on of its own (empty outside a session).
   | { kind: "model-default"; selection: string; model: string; harnesses: readonly { id: string; label: string }[]; models: readonly string[]; licenseStep: boolean }
+  | { kind: "model-default-usage" }
   | { kind: "model-default-saved"; selection: string; model: string; keeps: readonly SessionKeeps[] }
   | { kind: "license-default"; selection: string; harness: string; licenses: readonly LicenseOption[] | null }
   /** `inherited`: the conversation names no license of its own any more; `selection` is what it follows. */
   | { kind: "license-default-saved"; selection: string; inherited: boolean; keeps: readonly SessionKeeps[] }
+  /** The text after `/license`, scope word included, is the whole name of this license: nothing was changed. */
+  | { kind: "license-scope-word"; license: LicenseOption }
   | { kind: "effort-default"; effort: string; available: readonly string[] }
   | { kind: "effort-default-saved"; effort: string; keeps: readonly SessionKeeps[] }
   /** A value typed outside any session without the word `channel`: nothing was changed. */

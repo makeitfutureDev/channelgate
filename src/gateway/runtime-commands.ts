@@ -32,7 +32,8 @@ type Selection = ReturnType<typeof conversationSelection>;
 /**
  * The scope word. `channel` as the first word, in any letter case, is always the scope: what
  * follows it is about the conversation's default. Anything else is about the session. (A license
- * whose name is `channel` is therefore chosen by its number or its id.)
+ * whose name is `channel`, or begins with that word, is therefore chosen by its number or its
+ * id: see `licenseNamedWithScopeWord`.)
  */
 export function readRuntimeScope(arg: string): { scope: RuntimeScope; value: string } {
   const text = String(arg || "").trim();
@@ -78,11 +79,24 @@ function sessionKeeps(command: RuntimeCommand, session: Selection, unpinned: Sel
   return keeps;
 }
 
-function refused(refusal: SettingRefusal): CommandReply {
+/**
+ * The license whose whole name is what was typed after `/license`, scope word included
+ * ("Channel sales"). The word is the scope, so that text asks for the conversation's default —
+ * and what follows the word ("sales") would be read as a part of that same name. A person who
+ * typed a license's name to pin their own session must not change everybody's default by it.
+ */
+function licenseNamedWithScopeWord(text: string, meta: CommandContext["meta"]): LicenseOption | null {
+  const typedName = text.trim().replace(/\s+/g, " ").toLowerCase();
+  const usable = (selectableHarnesses(meta) as string[]).flatMap((harness) => (licensePicker as (input: Record<string, unknown>) => Picker)({ harness, meta }).licenses);
+  return usable.find((item) => String(item.label).trim().replace(/\s+/g, " ").toLowerCase() === typedName) || null;
+}
+
+function refused(refusal: SettingRefusal, scope: RuntimeScope): CommandReply {
   const detail = refusal.detail;
   switch (detail?.kind) {
     case "busy": return { kind: "runtime-busy" };
-    case "model-usage": return { kind: "model-usage" };
+    // The usage line names the form that was typed: with the scope word for the conversation's default.
+    case "model-usage": return { kind: scope === "channel" ? "model-default-usage" : "model-usage" };
     case "harness-unlicensed": return { kind: "harness-unlicensed", harness: detail.harness };
     case "license-single": return { kind: "license-single", harness: detail.harness };
     case "license-unknown": return { kind: "license-unknown", problem: detail.problem, harness: detail.harness, licenses: detail.licenses };
@@ -102,6 +116,10 @@ export async function runRuntimeCommand(command: RuntimeCommand, context: Comman
   const scope: RuntimeScope = sessionKey ? typed.scope : "channel";
   const inSession = scope === "thread";
   if (inSession && !lane) throw new Error("This command needs the session's lane.");
+  if (command === "license" && typed.scope === "channel" && typed.value) {
+    const named = licenseNamedWithScopeWord(arg, meta);
+    if (named) { await emit({ kind: "license-scope-word", license: named }); return; }
+  }
   arg = typed.value;
   const shown = inSession ? await sessionSelection(slug, sessionKey, meta) : conversationSelection(meta);
   if (!arg) {
@@ -146,6 +164,11 @@ export async function runRuntimeCommand(command: RuntimeCommand, context: Comman
       changes.push({ key: RUNTIME_HARNESS, value: parts.shift() });
       if (context.picked) changes.push({ key: RUNTIME_LICENSE, value: [context.picked.license, ...context.picked.also] });
     } else if (isEngineId(parts[0])) changes.push({ key: RUNTIME_HARNESS, value: parts.shift() });
+    // A conversation that names no license of its own follows the level above it (a template's
+    // selection, else the gateway's license and the licenses it moves to). A model alone must
+    // leave it there, so the request says so: without it the license that runs now would be
+    // stored as the conversation's own, and the default would stop following.
+    else if (!inSession && !isEngineId(meta.engine)) changes.push({ key: RUNTIME_HARNESS, value: "" });
     const model = parts.join(" ") === "default" ? "" : parts.join(" ");
     changes.push({ key: RUNTIME_MODEL, value: parts.join(" ") });
     saved = (after) => ({ kind: "model-saved", selection: after.described(), model });
@@ -164,7 +187,7 @@ export async function runRuntimeCommand(command: RuntimeCommand, context: Comman
     // write is the layer's one audited write, refused as stale when the default it was planned
     // on is no longer the stored one.
     const result = await changeSettings({ scope: "channel", target: { channelId: context.channelId, slug, meta }, changes }, door);
-    if (!result.ok) { await emit(refused(result.refusal)); return; }
+    if (!result.ok) { await emit(refused(result.refusal, scope)); return; }
     const stored = ((await getChannelMeta(slug)) as CommandContext["meta"] | null) || meta;
     const now = conversationSelection(stored);
     // Asked from inside a session, the answer names what that session keeps of its own: this
@@ -180,5 +203,5 @@ export async function runRuntimeCommand(command: RuntimeCommand, context: Comman
     // other rows is refused. /effort writes its one row whatever the others hold.
     ...(command === "effort" ? {} : { expected: { engine: shown.rawEngine, model: shown.rawModel, effort: shown.rawEffort } }),
   }, door);
-  await emit(result.ok ? saved(await sessionSelection(slug, sessionKey, meta)) : refused(result.refusal));
+  await emit(result.ok ? saved(await sessionSelection(slug, sessionKey, meta)) : refused(result.refusal, scope));
 }
