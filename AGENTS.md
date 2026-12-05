@@ -324,7 +324,8 @@ post/edit the reply in the thread (degraded to the surface's capabilities) → u
 - `src/gateway/ssh-access.js` + `ssh-broker.js` + `ssh-session.js` + `src/mcp/tools/ssh-access.js` — SSH access to
   channel containers (`docs/SSH-ACCESS.md`): the per-person key registry (`ssh_keys`), the
   per-channel `sshUsers` grant list, the host `authorized_keys` export (every line
-  `restrict,command=`), the in-container sshd files, the session records (`ssh_sessions`), and the
+  `restrict,command=`), the in-container sshd files, the session records (`ssh_sessions`; both
+  tables' statements are in `ssh-access-store.ts`), and the
   daemon's attach socket under `/var/lib/channelgate-ssh` (`CHANNELGATE_SSH_DIR`) — bound only
   once `scripts/install-ssh-access.sh` has set the host up. A session authorizes key → user →
   channel → grant → not operator-home-mounted, holds a container lease for its whole life, and
@@ -349,7 +350,8 @@ post/edit the reply in the thread (degraded to the surface's capabilities) → u
   `turn-resume.ts` (the one automatic resume after a harness process death, classified by
   `src/engines/process-death.ts`), `active-runs.js`
   (durable rows so interactive Slack turns recover after a restart; the replay itself is
-  `src/slack/run-recovery.ts`, through the shared turn lifecycle), `usage.js` + `usage-repair.js`,
+  `src/slack/run-recovery.ts`, through the shared turn lifecycle), `usage.js` + `usage-store.ts`
+  (the ledger's statements) + `usage-repair.js`,
   `model-info.js`, `runtime-identity.js` + `runtime-access.js` + `channel-credentials.js` (the
   per-attempt engine/model, mount and credential-name facts), `diagnosis.js` (a failed run opens
   a root-cause thread and proposes, never applies), `drivesync.js`, `transcribe.js` (local
@@ -369,6 +371,15 @@ post/edit the reply in the thread (degraded to the surface's capabilities) → u
   `teams-file-launcher-store.ts`, `slack-running-reaction-store.ts`, `activity-session-store.ts`
   and `admin-session-store.ts` (rows only; the token hashing, every validity check and the
   cache stay in `src/web/`).
+- Gateway modules that keep their logic and hold no SQL, each with its statements in a store
+  beside it (one typed function per statement or transaction; no SQL text and no statement
+  leaves a store, and the two that write inside a transaction their caller owns take the
+  connection it runs on): `usage.js` + `usage-store.ts` (recording a run, the spend readers, the
+  dashboard's statements and the SQL fragments they share), `external-usage.js` +
+  `external-usage-store.ts` (the outside-usage scan's rows and bookmarks), `ssh-access.js` +
+  `ssh-access-store.ts` (`ssh_keys`, `ssh_sessions`), `agent-mail.js` + `agent-mail-store.ts`
+  (`agent_messages`) and `voice/incoming.ts` + `voice/incoming-store.ts` (`user_devices`,
+  `incoming_calls`).
 - `src/engines/` — engines. `adapters.js` holds the validated manifests (`claude`, `codex`
   and their account variants, `qwen`); `registry.js` derives ids, the fallback graph (claude ↔ codex only) and the
   optional `credentialState()` fingerprint the orchestrator only ever COMPARES; `contract.js`

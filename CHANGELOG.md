@@ -28,6 +28,10 @@
   a save are unchanged apart from the effort rule above. `makeDefaultLicense` takes the default a
   caller's own save replaced and then writes no setting. `src/web/routes/helpers.js` and `settings.js` import the model-shape
   check from `src/engines/`, so the layer-import baseline shrinks by two.
+- Internal: the usage ledger, the outside-usage scan, the SSH key and session registry, agent mail
+  and the incoming-call intake hold no SQL any more; each module's statements moved unchanged
+  into a store beside it (`usage-store.ts`, `external-usage-store.ts`, `ssh-access-store.ts`,
+  `agent-mail-store.ts`, `voice/incoming-store.ts`), with nothing stored or returned differently.
 - Fixed: tightening a conversation's access no longer removes the members somebody chose, and
   never locks out the person doing it. Setting a conversation to *Admins only* or *Locked*
   used to keep only the organization admins and the people ticked in that same save. That is
