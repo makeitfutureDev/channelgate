@@ -6,7 +6,9 @@ import { conversationKindForChannel, conversationRouteForPath, pathForConversati
 import {
   accessGrantSkillOptions,
   accessGrantSkillSelection,
+  captureGrantMcpSelection,
   connectionEntryKey,
+  MCP_LIST_IDS,
   conversationChannelName,
   matchesConversationSource,
   changedSettingKeys,
@@ -1756,7 +1758,7 @@ function mcpEntryId(entry) {
 // (`connections`, src/config/connection-list.ts), and, in a conversation whose channel account
 // keeps its own, that account's list (`codex-channel`). A row of the one list is keyed by its
 // connection key, so an entry selected from either harness catalog is one row.
-const MCP_LISTS = ["connections", "codex-channel"];
+const MCP_LISTS = MCP_LIST_IDS;
 const mcpKeyFor = (list, entry) => (list === "connections" ? connectionEntryKey(entry) : mcpEntryId(entry));
 const mcpBoxLists = (box) => ["connections", ...(box.dataset.mcpChannelId ? ["codex-channel"] : [])];
 
@@ -1781,11 +1783,10 @@ function initializeMcpBox(box, { connections = [], "codex-channel": channelCodex
 }
 
 function captureMcpSelection(box) {
-  if (box.dataset.mcpLoading) return;
-  const state = mcpBoxState(box);
+  let state = mcpBoxState(box);
   for (const list of mcpBoxLists(box)) {
-    state[list] = [...box.querySelectorAll(`input[type="checkbox"][data-mcp-engine="${list}"]:checked`)]
-      .map((input) => input.value);
+    const visible = [...box.querySelectorAll(`input[type="checkbox"][data-mcp-engine="${list}"]:checked`)].map((input) => input.value);
+    state = captureGrantMcpSelection(state, list, visible, Boolean(box.dataset.mcpLoading));
   }
   box.dataset.mcpSelections = JSON.stringify(state);
 }

@@ -148,7 +148,7 @@ export function listAfterToggle(current: unknown, choice: ConnectionListChoice, 
 export async function selectionForKey(meta: Meta, choice: ConnectionListChoice, key: string, deps: CatalogDeps = {}): Promise<ConnectionEntry> {
   const rows = await connectionListRows(meta, choice, { catalog: true }, deps);
   const row = rows.find((item) => item.key === key);
-  if (!row?.selection) throw Object.assign(new Error(`${row?.name || "That connection"} can't be selected: ${row?.admissionReason || "it is no longer in the host catalog"}.`), { code: "mcp_selection_unavailable" });
+  if (!row?.selection) throw Object.assign(new Error(`${row?.name || "That connection"} is no longer available to select: ${row?.admissionReason || "it is not in the host catalog"}.`), { code: "mcp_selection_unavailable" });
   return row.selection;
 }
 
@@ -163,9 +163,18 @@ export function selectedNames(list: unknown): string[] {
  * destroys a stored selection. `harnesses` defaults to every harness; a channel-scoped list asks
  * only its own license, exactly as before.
  */
+// Every descriptor field an entry carries, in a fixed order (key order in a stored record is not
+// meaningful): an entry is "already stored" only when each of these is unchanged, so adding a
+// harness descriptor to a stored entry is a new selection and is checked like one.
+const storedShape = (entry: unknown): string => {
+  const value = (entry && typeof entry === "object" ? entry : {}) as Record<string, unknown>;
+  const match = (value.match && typeof value.match === "object" ? value.match : {}) as Record<string, unknown>;
+  return JSON.stringify([value.name, value.namespace, match.serverName, match.serverUrl, value.id, value.kind, value.serverName, value.toolPrefix]);
+};
+
 export async function assertNewConnectionSelections(choice: ConnectionListChoice, selections: unknown, previous: unknown = [], { channelId = "", harnesses }: { channelId?: string; harnesses?: readonly string[] } = {}): Promise<void> {
-  const before = new Set((Array.isArray(previous) ? previous : []).map((entry) => JSON.stringify(entry)));
-  const added = (Array.isArray(selections) ? selections : []).filter((entry) => !before.has(JSON.stringify(entry)));
+  const before = new Set((Array.isArray(previous) ? previous : []).map(storedShape));
+  const added = (Array.isArray(selections) ? selections : []).filter((entry) => !before.has(storedShape(entry)));
   if (!added.length) return;
   if (choice.engine) {
     const adapter = requireAdapter(choice.engine) as Adapter;

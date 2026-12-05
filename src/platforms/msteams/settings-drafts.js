@@ -342,9 +342,7 @@ function threadSecrets(current, ops, { channelEnv, ownerId }) {
 }
 
 async function cloudSelection(list, key, meta) {
-  const selection = await selectionForKey(meta, connectionListById(list), key).catch(() => null);
-  if (!selection) throw new Error('A selected MCP capability is no longer available.');
-  return selection;
+  return selectionForKey(meta, connectionListById(list), key);
 }
 
 // Discovery and admission are slow and asynchronous: resolve every activation BEFORE the write

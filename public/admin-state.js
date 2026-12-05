@@ -87,17 +87,15 @@ export function connectionEntryKey(entry) {
   return name ? `server:${name}` : "";
 }
 
-// MCP discovery is asynchronous. While an engine's catalog is loading the checklist DOM is
+// MCP discovery is asynchronous. While a list's catalog is loading the checklist DOM is
 // intentionally replaced by a loading message, so reading checked inputs at that moment would
 // produce [] and erase a saved selection on an unrelated Save. Keep the authoritative state until
 // real checkboxes are ready; once ready, adopt the visible selection (including an intentional []).
-export function captureGrantMcpSelection(current = {}, engine = "", visible = [], loading = false) {
-  const state = {
-    claude: Array.isArray(current.claude) ? [...new Set(current.claude.map(String))] : [],
-    codex: Array.isArray(current.codex) ? [...new Set(current.codex.map(String))] : [],
-  };
-  if (loading || !["claude", "codex"].includes(engine)) return state;
-  state[engine] = [...new Set((visible || []).map(String))];
+export const MCP_LIST_IDS = ["connections", "codex-channel"];
+export function captureGrantMcpSelection(current = {}, list = "", visible = [], loading = false) {
+  const state = Object.fromEntries(MCP_LIST_IDS.map((id) => [id, Array.isArray(current[id]) ? [...new Set(current[id].map(String))] : []]));
+  if (loading || !MCP_LIST_IDS.includes(list)) return state;
+  state[list] = [...new Set((visible || []).map(String))];
   return state;
 }
 

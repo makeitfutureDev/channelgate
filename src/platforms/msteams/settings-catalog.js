@@ -371,8 +371,8 @@ export async function handleCatalogAction(action, data, ctx, _ui) {
     let selection = null;
     if (data.activate) {
       // What selecting stores is re-read from the live catalog now, never from the card.
-      selection = await selectionForKey(current.meta, list, key).catch(() => null);
-      if (!selection) throw new Error('That MCP capability is no longer available.');
+      // Its refusal names the reason (a category such as host credentials, never a value).
+      selection = await selectionForKey(current.meta, list, key);
       await assertNewConnectionSelections(list, [selection], current.meta[field] || [], { channelId: list.engine ? current.channelId : '' });
     }
     // Discovery and admission are asynchronous; recheck roles before the write.
