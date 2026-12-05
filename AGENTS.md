@@ -178,8 +178,10 @@ post/edit the reply in the thread (degraded to the surface's capabilities) → u
   (`thread_setting_changed`), `wording.ts` and `refusal.ts` are its parts;
   `thread-engine.js` `changeThreadRuntime` is the one transaction a session's rows are written
   in; `src/web/settings-api.ts` is the same service as JSON routes for a page to mount (no page
-  mounts it yet). Today only the typed `/model`, `/license` and `/effort`
-  (`runtime-commands.ts`) go through the layer; every other door still writes through its own
+  mounts it yet). Today the typed `/model`, `/license` and `/effort`
+  (`runtime-commands.ts`) and the agent's `list_settings` / `change_setting`
+  (`src/mcp/tools/settings.ts`, the tool door: one thread's runtime, from the signed capability
+  alone) go through the layer; every other door still writes through its own
   code until its slice re-points it. The layer never calls `isAuthorized` and imports no chat
   system, nothing from `src/web/` and nothing from `src/mcp/`. A new setting is a definition and
   its writer's plan; a new door is a `DoorContext`, never a second copy of a rule.
@@ -402,7 +404,8 @@ post/edit the reply in the thread (degraded to the surface's capabilities) → u
   ProxyCommand helper — the set declared once in `src/runtimes/container/image-bundle.js` and
   digested into the `cg.image.bundle` label — never the checkout.
 - `src/mcp/` — `gateway-server.js` is a thin assembler over `tools/` (`background`,
-  `channel-admin`, `license`, `schedules`, `skills`, `slack-native`, `tokens`, `workspace-read`),
+  `channel-admin`, `license`, `schedules`, `settings`, `skills`, `slack-native`, `tokens`,
+  `workspace-read`),
   each registering its tools behind the verified capability. Every registration declares WHO the
   tool is listed for — `server.registerTool("name", audience("admin", {…}), handler)`
   (`tool-audience.ts`: `always`, `everyone`, `manager`, `admin`, `dm-owner`) — and the server

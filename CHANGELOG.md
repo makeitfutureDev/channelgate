@@ -2,6 +2,18 @@
 
 ## 0.7.1 — in development
 
+- The agent can show and change what its own thread runs on. Two new gateway tools,
+  `list_settings` and `change_setting`, let a person write "use Codex for this thread", "switch
+  this thread to the bigger model" or "lower the effort here" in a message, on Slack, Microsoft
+  Teams and Google Chat and with Claude Code and Codex. Anyone allowed to talk in the
+  conversation may ask. The change applies from the next message in that thread (the turn that
+  is running finishes on what it started with) and writes one `thread_setting_changed` audit
+  event naming the person. The tools reach only the thread the turn runs in, never another
+  thread or the conversation's default, and work only in a turn a person started and is
+  watching: a schedule, a background agent, a loop tick, an automation or a meeting-transcript
+  summary is refused in words and changes nothing. Operators with a live override of the
+  manual's `references/administration.md`: merge the new `list_settings` / `change_setting`
+  entry, or reset the file.
 - The agent is offered only the gateway tools the person it is working for can use, on Slack,
   Microsoft Teams and Google Chat and with Claude Code and Codex. The 27 tools only an
   organization admin can run (restart and update the gateway, the license key, the working

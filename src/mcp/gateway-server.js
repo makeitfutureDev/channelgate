@@ -31,6 +31,7 @@ import { adapterFor, harnessOf } from "../engines/registry.js";
 import { register as registerSchedules } from "./tools/schedules.js";
 import { register as registerBackground, registerPermissionPrompt } from "./tools/background.js";
 import { register as registerChannelAdmin, registerMemoryTool, registerMemoryReadTools } from "./tools/channel-admin.js";
+import { register as registerSettings } from "./tools/settings.ts";
 import { register as registerTokens } from "./tools/tokens.js";
 import { register as registerApiTokens } from "./tools/api-tokens.js";
 import { register as registerSlackNative } from "./tools/slack-native.js";
@@ -529,6 +530,10 @@ export function buildControlPlane({ loadMeta, createdBy, principalTrusted, chann
     // Connector identity and environment secrets: the caller's own accounts (or, for the
     // organization scope, an admin's). The value is in the caller's own message; a card would
     // only echo its name back. Never a value in a card or a listing.
+    // The settings layer's tool door (./tools/settings.ts): this thread's own harness, license,
+    // model and effort, for the person whose turn it is. Who may is the layer's decision, made on
+    // the capability's principal and origin; no setting that door offers needs a card.
+    ["change_setting", { authz: "any", details: AUTOMATIC }],
     ["set_my_reply_mentions", { authz: "any", details: AUTOMATIC }],
     ["set_my_voice_auto_start", { authz: "any", details: AUTOMATIC }],
     ["set_my_composio_token", { authz: "any", details: AUTOMATIC }],
@@ -886,6 +891,7 @@ export function createGatewayMcpServer(ctx) {
     registerSchedules(server, ctx);
     if (ctx.toolset === "full") { registerBackground(server, ctx); registerIncomingCallTool(server, ctx); }
     registerChannelAdmin(server, ctx);
+    registerSettings(server, ctx);
     registerEgressHosts(server, ctx);
     registerChannelDatabase(server, ctx);
     registerTokens(server, ctx);

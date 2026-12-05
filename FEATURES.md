@@ -1,5 +1,52 @@
 # ChannelGate — Features
 
+## The agent can show and change what its thread runs on: `list_settings` and `change_setting` (0.7.1, 2026-12-05)
+
+- **Two new gateway tools, for the thread the turn runs in.** `list_settings` prints what the
+  thread runs on (its harness, its license when the harness has several here, its model and its
+  effort) with each setting's key, its current value, where an inherited value comes from and
+  the choices. `change_setting` takes one `key` (`runtime.harness`, `runtime.license`,
+  `runtime.model`, `runtime.effort`) and one `value`; `default` removes the thread's own choice.
+  A person can now write "use Codex for this thread", "switch this thread to the bigger model" or
+  "lower the effort here" in a message and the agent does it, on Slack, Microsoft Teams and
+  Google Chat and with Claude Code and with Codex. Both tools are listed for everyone who may
+  talk in the conversation (every full-surface tool list grows by two); they are not offered to
+  an SSH session, a memory review or the other reduced tool sets, which have no thread a person
+  is watching.
+- **Who may, and from where, is the settings layer's decision.** The tools are a door of
+  `src/gateway/settings/` (`src/mcp/tools/settings.ts`) and decide nothing themselves. They hand
+  the layer the author of the signed run capability, the kind of principal it makes them, the
+  run's signed origin and the capability's own conversation-access check, which the layer runs
+  again directly before it writes. A change is accepted from a turn a person started and is
+  watching (a chat message on any of the three chat systems, a run-API turn, a task spoken in a
+  voice call, a request sent from a person's direct message) by anyone allowed to talk there. It
+  is refused in words, with nothing changed, from a schedule, a background agent, a loop tick, a
+  memory review, an automation, a meeting-transcript summary or any other run nobody is
+  watching ("Settings can be changed only from a turn a person started and is watching, not from
+  scheduled or background work."), from another conversation's agent, from a run whose named
+  person the gateway did not vouch for, and when the person lost access to the conversation
+  between the turn's start and the call.
+- **The change is accepted while the thread works.** The turn that calls the tool is itself
+  running, so the tool does not refuse a busy thread: the running turn finishes on what it
+  started with, and the next message in the thread uses the new setting. The tool's answer says
+  so, and says that a harness set this way is a pin (the thread is no longer answered by the
+  other harness when this one fails).
+- **Scope: one thread, and nothing a caller chose.** The conversation and the thread come from
+  the signed capability. No argument names a conversation, a thread or a scope, so text the turn
+  read cannot aim the tool at another thread or at the conversation's default. The conversation's
+  default stays where it was (`/model` in chat, the channel's Settings, the admin page); these
+  tools open it in a later slice. Mode, Auto and network are not settings of this door.
+- **Audit, and no notice line.** A change writes one `thread_setting_changed` event naming the
+  person as the author, door `tool`, source `mcp` and each setting that moved with its value
+  before and after. A read, a refusal and a change of nothing write none. No extra line is
+  posted in the thread: the agent's own reply says what it changed.
+- **Approval cards.** `change_setting` is in the control-plane gate as automatic: none of the
+  four settings needs a card. A setting whose rule for this door asks for a card is refused by
+  the layer in the rule's own words and nothing is posted, because a saved card cannot be
+  applied through this door yet (the click is applied by a run with no origin of its own, which
+  the door refuses). The slice that first declares such a setting builds that path.
+  → TEST-PLAN: The agent can show and change what its thread runs on.
+
 ## A session's runtime change by typed command is audited; the settings layer, first slice (0.7.1, 2026-12-05)
 
 - **New audit row: `thread_setting_changed`.** A typed `/model`, `/license` or `/effort` that
