@@ -32,6 +32,12 @@ node scripts/run-tests.mjs test/settings-runtime-characterization.test.ts test/s
   comes from, their options under a draft, a conversation's default through a menu and the admin
   page (the audited write's own `channel_meta_changed` row), and the doors that are excluded.
   The moved form helpers and `isValidModel` are the same functions from their old modules.
+  `threadRuntimeRowsAfter` names exactly the rows `changeThreadRuntime` stores for a write. A
+  plan held while the session's rows (the license pool included) or the conversation's default
+  changed is refused as stale and overwrites nothing, while an effort alone is still one row
+  written beside whatever the others hold. A license step's pick is a list of ids: `default` in
+  it is refused as a license nobody has (also through the typed command with a picker's step),
+  while the typed word still means "no pin".
 - [x] `settings-layer`: the authority matrix (every rule against an organization admin, an
   approved member who manages, one who does not, a direct-message owner, an admin in another
   person's direct message, the run API, an agent, an untrusted person, the admin console); the
@@ -47,10 +53,24 @@ node scripts/run-tests.mjs test/settings-runtime-characterization.test.ts test/s
   `optionsReadable`, a person-scope read is the actor's own account); the checks repeated at the
   write (admission lost at session scope, a manager's grant removed and an admin demoted at
   conversation scope, also through `channelPatch`; a stale form); exactly one audit row per
-  session change; the notice line only when the door asks.
+  session change; the notice line only when the door asks. An untrusted person and an agent
+  change nothing by submitting what is already stored (no row, no write), and a writer is
+  handed an unchanged value only from somebody who could have changed it through that door. A
+  refusal never says whether a guess was right: an equal value is "no change" only for somebody
+  who may read the setting, and a secret is never compared. Nothing stored is looked at before
+  the door's admission (a direction-dependent card rule, `doorRuleFor` included, tells a
+  stranger nothing). A rule that depends on the direction is judged at the write on the record
+  or rows being replaced (conversation scope, `channelPatch`, and inside the session's
+  transaction before a row is written); a setting a plan moves along with the submitted one
+  needs its own authority and door rule; a held conversation-scope plan whose values changed is
+  stale. A card beside a stricter authority keeps the card and takes the stricter authority
+  (unit and through a delegated tool call). A read the door's admission refuses throws
+  `SettingsReadRefused` with the refusal a change would get.
 - [x] `settings-api`: the three routes answer what the service shows the door the page
   resolved, each refusal code has its status (400, 403, 409), nothing in a request names the
-  target or the actor, a secret's value is in no answer, and no page mounts the routes.
+  target or the actor, a secret's value is in no answer, and no page mounts the routes. A page
+  whose admission refuses answers 403 with `{ ok: false, refusal }` on both GET routes and on
+  POST, in the page's own words.
 - [x] Unedited and passing: `shared-commands`, `engine-licenses-platforms`,
   `engine-directive-files`, `harness-switch-choice`, `harness-switch-transport`,
   `teams-settings-general`, `channel-settings-modal`, `command-text-identity`.
@@ -85,6 +105,11 @@ space, approved member A, an administrator B with the admin dashboard open on Au
 9. Slack, both harnesses (regression only): the `/model` wizard pins a thread and changes a
    channel default as before and still writes its `thread_runtime_updated` /
    `channel_meta_changed` rows; no `thread_setting_changed` row is expected from Slack yet.
+
+QA registry (owed, not yet done): cases 5 to 9 exist only here. Before this slice is called
+complete, whoever lands the wave adds them to the QA registry for Claude Code and for Codex
+with the Teams and Google Chat fixtures above (case 9 with the Slack fixture), and points the
+existing registry cases behind items 1 to 4 at this entry for the re-run.
 
 ## Activity for a conversation's guests (0.7.1, 2026-12-05)
 

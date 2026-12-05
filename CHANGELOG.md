@@ -7,14 +7,16 @@
   card's Apply; Claude Code and Codex alike): the session, who typed it, the door (`command`),
   the source (`chat-command`) and each setting that moved with its value before and after. A
   read, a refusal and a command that changes nothing write none. Their answers, refusals and
-  stored rows are unchanged. `/effort` now also checks for a just-started turn directly before
-  it saves, as `/model` and `/license` did.
+  stored rows are unchanged.
 - Internal: the settings layer (`src/gateway/settings/`), first slice. One service shows and
   changes settings for every door, with authority judged in the layer on live records and again
   at the write; a registry in which a setting exists only when declared for all six doors; the
   four runtime settings and their writer; `changeThreadRuntime` in `thread-engine.js`;
   `isValidModel` in `src/engines/model-shape.ts`; JSON routes in `src/web/settings-api.ts`
-  (mounted by no page yet). Only the typed runtime commands are re-pointed;
+  (mounted by no page yet; a read the page's admission refuses answers 403 like a refused
+  change). A prepared change that is held before it commits is refused as stale when what it
+  was planned on is no longer stored, and what a write really moves is judged inside its
+  transaction on the direction it has then. Only the typed runtime commands are re-pointed;
   `src/gateway/runtime-settings.js` re-exports its four names from the layer.
   `test/settings-runtime-characterization.test.ts` records every answer and stored row of the
   three commands before the move.

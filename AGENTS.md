@@ -168,8 +168,9 @@ post/edit the reply in the thread (degraded to the surface's capabilities) → u
   it has one, and a definition that does not say what each of the six doors does with it is
   refused. `service.ts` is the five functions a door calls (`describeSettings`,
   `settingOptions`, `doorRuleFor`, `prepareSettingsChange`, `changeSettings`) with ONE order of
-  checks, made again at the write (admission, the actor's roles, a busy session), and the rule
-  that only `{ configured }` ever leaves it of a secret. `runtime.ts` declares harness, license,
+  checks, made again at the write (admission, the actor's roles, a busy session, and inside the
+  write's transaction what was planned on and the rule each moved setting's direction has
+  then), and the rule that only `{ configured }` ever leaves it of a secret. `runtime.ts` declares harness, license,
   model and effort for a session and for a conversation, with their writer (`resolveSelection`,
   `keepWhatStillFits`, and the form helpers that were `runtime-settings.js`); where the doors
   differed before the layer the difference is a named `DoorPreserve` field with the owner

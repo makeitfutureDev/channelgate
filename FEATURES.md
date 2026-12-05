@@ -22,19 +22,33 @@
   recorded from the previous implementation before the move). That includes the known fault that
   on a session pinned to a license that was since removed `/model` and `/license` answer "Thread
   settings changed. Reopen General before applying your changes." while `/effort` works; it is
-  fixed in a later slice. One narrowing: `/effort` now reads the session's work a second time
-  directly before it saves, as `/model` and `/license` always did, so an effort typed in the
-  instant a turn starts is answered "busy" instead of being saved under that turn.
+  fixed in a later slice. `/effort` still reads the session's work directly before it saves, as
+  it always did: the layer's own checks between the command's arrival and the write are
+  asynchronous, so it reads the session's work when the command arrives (a busy session is
+  answered "busy" before an invalid value, as before) and once more at the write, the way
+  `/model` and `/license` always have. Without that second read an effort could be saved under
+  a turn that started during the layer's checks, which the previous code never allowed.
 - **The settings layer (`src/gateway/settings/`).** The three commands are the first door of one
   set of functions that will show and change every setting for every door (typed command, chat
   menu, Activity page, admin page, voice agent, gateway tool). A door supplies who is acting,
   its own proof that the account is in the conversation, and whether its surface is private or
   shared; the layer decides authority, on the account's live record and the conversation's
-  stored record, when a change is prepared and again at the write. A setting exists for a door
+  stored record, when a change is prepared and again at the write. At the write that means
+  inside the transaction, on the rows or record being replaced: a change that was prepared and
+  then held (the way the voice agent will hold one until the caller says yes) is refused as
+  stale when what it was planned on is no longer stored, and every setting the write really
+  moves, submitted or moved along with one, is judged by the rule its direction has at that
+  instant. Nothing stored is looked at before the door's own proof passes; a value equal to the
+  stored one counts as "no change" only for somebody who may read the setting (for anybody else,
+  and always for a secret, it is judged like any other value, so a refusal never says whether a
+  guess was right); and a writer is handed an unchanged value only from somebody who could have
+  changed it through that door. A setting exists for a door
   only when it is declared, and a declaration must say what each of the six doors does with it.
   A gateway tool may change a setting only from a turn a person started and is watching, and a
   request asked through an intermediary (a voice task, a direct-message request) gets the
-  stricter of the tool and the voice rule. A secret leaves the layer only as "set" or "not set"
+  stricter of the tool and the voice rule (an approval card one of them asks for never lowers
+  the authority the other demands: the card must then be clicked by somebody both accept). A
+  secret leaves the layer only as "set" or "not set"
   (plus its last four characters on a private menu, the Activity page and the admin page), and
   is neither listed nor changeable on a shared surface. In this slice only the four runtime
   settings are declared, the Activity page, the voice agent and a gateway tool are declared for
