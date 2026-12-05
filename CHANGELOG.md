@@ -223,6 +223,17 @@
   again in between, theirs stands and nothing moves. The answer carries `defaultLicense`
   (`previous`, `threadsMoving`, and `notMoved` with the reason when the threads did not move);
   a move that cannot be made never fails the stored save.
+- Fixed (Slack): `/help` names the slash commands the Slack app really registers. It called
+  `/status` a registered command (the manifest registers `/status-cg`) and left out `/home`;
+  the sentence is now built from one list that a test holds to `slack-app-manifest.json` and to
+  the handlers, in both directions. The guide also says what to do where the Slack app was not
+  updated: `/license` and `/effort` (in the manifest since the typed runtime grammar) answer
+  "not a valid command" there and work typed after a mention. **Slack operators:** update each
+  Slack app once: re-import the manifest or add the two commands by hand (`INSTALL.md`, section
+  4; the note also says how to keep the app's own name). The gateway cannot detect a Slack app
+  that lacks them. Microsoft Teams and Google Chat take the typed commands and need nothing.
+  Not yet updated: the `channelgate-slack-manifest` catalog skill still generates a manifest
+  without the two commands; copy them from `slack-app-manifest.json`.
 - Internal: the admin dashboard's conversation editor is a door of the settings layer. Its two
   saves hand `engine`, `licensePool`, `model` and `effort` to the layer and fold the prepared
   change into the write they already make (`src/web/admin-runtime-door.ts`); the admin router
@@ -316,6 +327,12 @@
   one line in the thread and writes `thread_setting_changed` with door `voice` and your
   account on that chat system. With the GPT-Live voice, which has no tools, the same request
   goes to the agent as a task and the agent changes the thread with its `change_setting` tool.
+- Voice calls (GPT-Live voice): a request to change harness, license, model or effort is said
+  back in one sentence first and sent to the agent only after your yes, ending with "The caller
+  confirmed this change."; the voice tells you the result afterwards. The agent is told to make
+  such a change only when the request says you confirmed it (or the spoken exchange shows the
+  read-back and your yes), and otherwise to ask. This is by instruction to the voice and the
+  agent, not enforced by the gateway; the Gemini voice keeps the gateway-side confirmation.
 - Activity: every thread row has a **Settings** action that shows and changes what that thread
   runs on (harness, license when there are several, model, effort), for threads on Slack,
   Microsoft Teams and Google Chat. A value the thread does not choose itself is shown with

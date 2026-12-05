@@ -546,6 +546,8 @@ post/edit the reply in the thread (degraded to the surface's capabilities) → u
   skills, secrets, access tabs), `secret-explorer.js` (list and write, never read),
   `file-explorer.js`, `model-wizard.js` (`/model`); and the cards `approvals.js`,
   `busy-thread-choice.js` (Steer / Queue / Cancel), `engine-switch-choice.js`.
+  `slash-commands.ts` is the one list of the registered slash commands: `/help` is built from
+  it and a test holds it to `slack-app-manifest.json` and to the handlers.
 - `src/web/` + `public/` — the admin API and the vanilla-JS admin UI. `app.js` mounts the public
   self-authenticating routes (Teams webhook, `/approve/<token>`, `/mcp/skills`, the GitHub webhook)
   ahead of the admin auth stack; `routes/admin.js` is an aggregator over `routes/{settings,

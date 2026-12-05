@@ -20,6 +20,7 @@ const { setUser, upsertChannelEntry, patchChannelMeta } = await import("../src/c
 const { processMessageEvent, runQueue } = await import("../src/slack/message-pipeline.js");
 const { parseSlashCommand } = await import("../src/slack/message-normalize.js");
 const { HELP_TEXT, slackHelpText } = await import("../src/slack/help.js");
+const { slackSlashCommandsGuide } = await import("../src/slack/slash-commands.ts");
 const { TEAMS_HELP_TEXT } = await import("../src/platforms/msteams/help.js");
 const { GOOGLE_CHAT_HELP_TEXT } = await import("../src/platforms/googlechat/help.js");
 const { createConversationControls } = await import("../src/platforms/conversation-controls.js");
@@ -109,7 +110,9 @@ const NEW_SLACK_LINES = [
 const REWORDED_SLACK_TEXT = [
   ["• `/model` — choose channel/thread scope, an enabled engine, model, and effort (access policy is set in Settings); `/model [channel] [harness] [model|default]` sets it by typing: this thread's pin, or with `channel` the conversation's default",
     "• `/model` — choose channel/thread scope, an enabled engine, model, and effort (access policy is set in Settings)"],
-  ["The registered `/menu`, `/secrets`, `/model`, `/license`, `/effort`, `/status`, and `/stop` Slack commands run at conversation top level without a mention; typed there, `/model`, `/license` and `/effort` are about the conversation's default.",
+  // The sentence naming the registered commands is built from Slack's one list of them
+  // (src/slack/slash-commands.ts; test/slack-slash-commands.test.ts holds it to the manifest).
+  [slackSlashCommandsGuide(),
     "The registered `/menu`, `/secrets`, `/model`, `/status`, and `/stop` Slack commands run at conversation top level without a mention."],
 ];
 

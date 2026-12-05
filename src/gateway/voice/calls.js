@@ -49,7 +49,7 @@ import { CHATGPT_VOICE_ENGINE, GEMINI_VOICE_ENGINE, VOICE_PROVIDER_LABELS, choos
 import { channelNameFrom, routeDelegation } from "./delegation-router.ts";
 import { checkSpokenRequest, isConfirmation } from "./request-check.ts";
 import { VOICE_SETTINGS_RULE, createVoiceSettings, voiceSettingsTools } from "./settings-tools.ts";
-import { VOICE_TASK_EFFORT, buildVoiceTaskText, describeActivity } from "./voice-task.ts";
+import { VOICE_SETTINGS_CONFIRMED_PHRASE, VOICE_TASK_EFFORT, buildVoiceTaskText, describeActivity } from "./voice-task.ts";
 import { callUsedMs, chatgptVoiceMeter, describeVoiceMeter, recordChatgptCallUsage, recordChatgptLimit, setLiveChatgptUsageSource } from "./voice-minutes.ts";
 import { saveCallHistory } from "./history.js";
 import { matchesPhrase, voicePhrases } from "./mute-words.ts";
@@ -105,6 +105,15 @@ export const CHATGPT_EXACT_REQUEST_RULE = `${EXACT_REQUEST_BASE} When the gatewa
 // "the last messages in this thread" was read (QA CONV-SERVICE-VOICE-01, Codex leg).
 export const NO_REFUSAL_RULE = "Never answer that you cannot help, that you are only a language model, or that you cannot see the caller's conversations: listing, searching and reading their conversations, switching the call, sending requests and marking Done are what your tools do. To read a conversation the caller names, call read_thread with its title (or its id from a list); you need not switch to it first. If a tool returns an error, say in a few words what the error says.";
 export const CHATGPT_NO_REFUSAL_RULE = "Never answer that you cannot help, that you are only a language model, or that you cannot see the caller's conversations: delegate the request instead — the gateway lists, reads and switches conversations and sends requests for you (\"read me the last messages of the Otter thread\" is a delegation).";
+
+// What a thread or a conversation runs on, on GPT-Live. This voice has no tools, so it has no
+// change_setting whose first call the gateway could hold until the caller's yes
+// (./settings-tools.ts, the Gemini voice): a spoken settings request is a delegation, and the
+// channel agent's own tool makes the change. The read-back and the yes are therefore asked of
+// the voice in words, and the request it then sends says so in a phrase the agent's voice note
+// names too (VOICE_TASK_SETTINGS_RULE in ./voice-task.ts). An instruction, not a check: the
+// gateway holds no plan and reads no yes here.
+export const CHATGPT_SETTINGS_CONFIRM_RULE = `Settings by voice. You have no tool that changes settings: a change of what the current thread or the whole conversation runs on (the harness, meaning Claude Code or Codex, the license, the model or the effort) is made by the agent, and only after the caller confirmed it. When the caller asks for such a change, do not delegate it yet: first say the change back in one sentence ("Change the effort of this thread to high?") and wait for their answer. Only after they said yes, delegate it as one request that names the setting and the new value and ends with the words "${VOICE_SETTINGS_CONFIRMED_PHRASE}" This is the one request you word yourself, and the one yes you never delegate on its own. If they answer anything other than a plain yes, delegate nothing and change nothing: ask again, or drop it if they changed their mind. Never add those words to a request the caller did not confirm. When the gateway's answer arrives, tell the caller in one sentence what was changed, or that nothing was changed and why; never say a setting changed before that answer. A question about what the thread or the conversation runs on changes nothing: delegate it as a question, without asking for a yes.`;
 
 // Rows of a list are separate conversations: a live voice merged rows that share a title ("Voice
 // call with Apps") under one row's channel and called a page of eight "eight open conversations"
@@ -282,6 +291,7 @@ export function buildChatgptInstruction({ callerName, channelName = "", title = 
     DISPATCH_REQUESTS_ONLY_RULE,
     CHATGPT_EXACT_REQUEST_RULE,
     CHATGPT_NO_REFUSAL_RULE,
+    CHATGPT_SETTINGS_CONFIRM_RULE,
     "Assume nothing. Never answer from your own knowledge, never guess a result while waiting, and never announce an outcome before the gateway's answer arrives: say in a few words that you are on it, then wait. Every work request is posted in the Slack conversation and run there by the agent; it may take minutes. Results arrive as messages starting with [gateway]: relay them in one or two spoken sentences without adding anything, mentioning anything the caller must decide. When a [gateway] message says an answer is waiting in a conversation the call has left, say so in one sentence and offer to switch back. Quiet context such as \"the agent is running tests\" is for answering \"how is it going\" — do not announce it unprompted.",
     "Never read conversation IDs, URLs or code aloud.",
     prefs.voiceCommands === false ? "" : VOICE_MUTE_RULE,

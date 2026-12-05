@@ -802,9 +802,57 @@ harnesses enabled, at least two models each.
     nothing changes; the voice says A no longer has access.
 12. GPT-Live voice selected: A says "set the effort of this thread to high". Pass: the request
     is posted as a spoken task, the agent changes the thread with `change_setting` and says so;
-    one `thread_setting_changed` with door `tool`.
+    one `thread_setting_changed` with door `tool`. (Since the GPT-Live section below the voice
+    first reads the change back and sends it only after A's yes.)
 
 QA registry (Testing ChannelGate app): VOICE-SETTINGS-01 to VOICE-SETTINGS-12 with 04A and 04B, for Claude Code and for Codex as each case says (added 2026-12-05; none executed yet).
+
+## The GPT-Live voice reads a settings change back and sends it after the yes (0.7.1, 2026-12-05)
+
+Automated:
+
+```sh
+node scripts/run-tests.mjs test/voice-chatgpt-settings-confirmation.test.ts test/voice-settings-tools.test.ts test/voice-calls.test.js test/voice-chatgpt-live.test.ts test/voice-delegation-router.test.ts
+```
+
+- [x] `voice-chatgpt-settings-confirmation`: the GPT-Live briefing carries the rule (say the
+  change back in one sentence, delegate only after a yes ending with "The caller confirmed this
+  change.", nothing on anything but a plain yes, the result told afterwards, a question needs no
+  yes), after the exact-request rule it is an exception to, and a long thread does not push it
+  out of the session's instructions; the voice note of a task a GPT-Live call dispatches carries
+  the agent's rule once, before the spoken exchange it points to, also with nothing spoken; the
+  operating manual says the same; a confirmed request routes as a task and is not held back.
+  Through the real call manager: the session is created with the rule, a confirmed request and
+  an unconfirmed one both reach the agent with the rule in the note, and the gateway itself
+  writes no setting (instruction only).
+- [x] Gemini unchanged: its briefing keeps `VOICE_SETTINGS_RULE` and not the GPT-Live rule, its
+  tools are still `read_settings` and `change_setting` with no "confirmed" argument, and its
+  task note has no settings line (byte-equal to the GPT-Live note without that line, apart from
+  the existing sentence on who wrote the request). `voice-settings-tools`, `voice-calls`,
+  `voice-chatgpt-live` and `voice-delegation-router` pass unedited.
+
+Live acceptance (not yet executed). GPT-Live voice selected on a ChatGPT sign-in. Run every case
+once with the thread on Claude Code and once on Codex, on each chat system (Slack test channel,
+Microsoft Teams test channel, Google Chat test space). Fixtures: person A approved with a thread
+they started in each conversation, two harnesses enabled with at least two models each, an
+organization admin with the admin dashboard open on Audit.
+
+1. A calls from the thread and says "set the effort of this thread to high". Pass: the voice
+   says the change back in one sentence and waits; nothing is posted in the thread. A says
+   "yes". Pass: one request is posted in the thread naming the effort and high and ending with
+   "The caller confirmed this change."; the agent changes the thread (`thread_setting_changed`,
+   door `tool`) and the voice then tells A the effort is high.
+2. A says "switch this thread to Codex" (on a Codex thread: "to Claude Code"), and answers the
+   read-back with "no, leave it". Pass: nothing is posted, nothing changes, no event.
+3. A says "which model is this thread on?". Pass: no read-back; the question is delegated and
+   answered; nothing changes.
+4. A says "use <another model> here" and answers the read-back with "yes, but use medium effort
+   too". Pass: either nothing is sent and the voice asks again, or the agent changes nothing and
+   its reply (read to A) is a question to confirm; the model and effort are unchanged until A
+   answers a read-back with a plain yes.
+
+QA registry: owed (cases 1 to 4, for Claude Code and for Codex on each chat system; the Gemini
+cases of the section above are unchanged).
 
 ## The Activity page changes what one thread runs on (0.7.1, 2026-12-05)
 
@@ -970,6 +1018,61 @@ for each.
 
 QA registry (Testing ChannelGate app): AGENT-SETTINGS-01 to AGENT-SETTINGS-10 (AGENT-SETTINGS-07 retired for ONE-RULE-11), for Claude Code and for Codex as each case says (added 2026-12-05; none executed yet).
 
+## Slack's registered slash commands and the guide (0.7.1, 2026-12-05)
+
+Automated:
+
+```sh
+node scripts/run-tests.mjs test/slack-slash-commands.test.ts test/slack-manifest.test.js test/command-text-identity.test.ts test/help-text.test.js
+```
+
+- [x] `slack-slash-commands`: every command `/help` calls a registered Slack command is in
+  `slack-app-manifest.json` and every manifest command is called registered (the test failed on
+  the previous guide: `/status` named, `/status-cg` and `/home` missing); the guide's list is
+  the manifest's in its order and every entry has an `app.command` handler, with `/status` and
+  `/engine` the only handlers outside the manifest; every entry follows the fields Slack's
+  import takes (name shape, no built-in name, description up to 100 characters, an explicit
+  boolean `should_escape`, an https `url`, no unknown field); `/license` and `/effort` have
+  `/model`'s fields in its order and a usage hint equal to the typed grammar the registry
+  declares; the guide names `/license` and `/effort` as newer than some installed apps with the
+  typed way round, and Slack's pipeline serves both typed; the shared ingest (Microsoft Teams
+  and Google Chat) serves the three typed commands; `INSTALL.md` section 4 names every
+  registered command and carries the upgrade note.
+- [x] `command-text-identity`: the rest of Slack's guide is unchanged (checked by hash once the
+  sentence about registered commands is taken out). Edited: its copy of that sentence is now
+  read from `src/slack/slash-commands.ts`.
+
+Live acceptance (not yet executed). `/help` and a slash command start no harness, but the
+runtime answers name the conversation's harness, so run cases 2 and 3 once with the
+conversation on Claude Code and once on Codex; cases 1 and 4 are engine-independent (Slack app
+configuration and a static guide). Fixtures: a disposable Slack app in the Slack test
+workspace connected to the testing gateway, the Slack test channel with the bot and an approved
+member A; for case 5 the Microsoft Teams test channel and the Google Chat test space.
+
+1. Import (engine-independent): create the disposable app from the shipped
+   `slack-app-manifest.json`. Pass: Slack accepts the file and **Slash Commands** lists
+   `/menu`, `/stop`, `/status-cg`, `/secrets`, `/model`, `/license`, `/effort` and `/home`,
+   the last three runtime commands with their usage hints.
+2. Slack, both harnesses, app on the shipped manifest: A types `/license` and `/effort` at the
+   top of the channel. Pass: the conversation's default, ephemeral (TEST-PLAN: Typed /model,
+   /license and /effort with the scope word, case 12, has the full set).
+3. Slack, both harnesses, an app WITHOUT the two commands (remove `/license` and `/effort`
+   under Slash Commands, or use an app created from the 0.7.0 manifest): A types `/effort` at
+   the top of the channel. Pass: Slack's own "not a valid command", nothing in the gateway's
+   Audit. A: "@bot /effort high" in a thread. Pass: "Thread effort: high." Then add the two
+   commands by hand as `INSTALL.md` section 4 says, without restarting the gateway. Pass:
+   `/effort` at the top of the channel now answers with the conversation's default.
+4. Slack (engine-independent): A: "@bot /help". Pass: the guide names exactly the eight
+   commands of case 1 as registered, says some apps list `/status-cg` as `/status`, and says
+   that `/license` and `/effort` are newer than some installed apps with "typed after a
+   mention, as in `@agent /effort high`".
+5. Microsoft Teams and Google Chat, both harnesses: A: "/effort" and "/license" (after the
+   mention in a channel or space). Pass: answered as before, with no app or manifest change on
+   either chat system.
+
+QA registry: owed (cases 1 to 5; whoever lands the wave adds them for Claude Code and for
+Codex where marked, with the fixtures above).
+
 ## Typed /model, /license and /effort with the scope word (0.7.1, 2026-12-05)
 
 Automated:
@@ -1021,6 +1124,12 @@ node scripts/run-tests.mjs test/settings-chat-commands.test.ts test/settings-run
   taken out.
 - [x] `slack-manifest`: the manifest lists `/license` and `/effort` and `app.js` registers a
   handler for each.
+- [ ] Owed, outside this repository: a new revision of the `channelgate-slack-manifest` catalog
+  skill whose template carries `/license` and `/effort` (and `/home`) with the repository
+  manifest's exact entries, whose instructions and validator list them, and whose regression
+  suite asserts they are present with `/model`'s shape instead of asserting `/effort` absent.
+  Pass: a manifest that skill generates for a named agent registers every command
+  `slack-app-manifest.json` registers.
 
 Live acceptance (not yet executed). No harness runs for these commands, but every answer names
 the conversation's harness, licenses, models and efforts and the next turn must run on what was

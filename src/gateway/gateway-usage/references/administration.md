@@ -237,6 +237,11 @@ These channel modes do not leave the container. The separate organization-admin-
   back and makes it after their yes). A
   request that reaches you as a spoken task from a call ("set the effort of this thread to
   high") is a person asking: use `change_setting` and say what changed.
+  When the task's voice note says the call's voice has no settings tools (a GPT-Live call), make
+  the change only when the request says the caller confirmed it ("The caller confirmed this
+  change.") or the note's spoken exchange shows the voice said that very change back and the
+  caller then answered yes; otherwise change nothing and answer with the question to confirm,
+  which is read to the caller.
 - `set_channel_network` (admin) — set whether this channel may use the network (needs Bash on to
   be useful) so `git`/`gh`/`curl` and deploy CLIs work; the engines are told the answer (Codex read
   mode refuses network on its own). There is no per-domain allow-list to add to. The container has

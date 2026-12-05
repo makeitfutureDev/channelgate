@@ -375,6 +375,45 @@ and starts no harness.
   there too or the door is moved onto that writer.
   → TEST-PLAN: The admin dashboard changes what a conversation runs on through the settings layer.
 
+## Slack's registered slash commands: one list for `/help`, the manifest and the handlers (0.7.1, 2026-12-05)
+
+- **Already shipped, verified here.** `/license` and `/effort` are in `slack-app-manifest.json`
+  beside `/model` since the typed runtime grammar (next section): same fields, a usage hint that
+  is the typed grammar, `should_escape: false`, and a handler each in `src/slack/app.js`. This
+  slice adds no manifest entry and changes none.
+- **Fixed: `/help` and the manifest disagreed.** Slack's guide called `/status` a registered
+  command, which the manifest registers as `/status-cg` (`/status` is Slack's own command), and
+  did not name `/home`, which the manifest registers. The sentence is now built from one list
+  (`src/slack/slash-commands.ts`): `/menu`, `/stop`, `/status-cg`, `/secrets`, `/model`,
+  `/license`, `/effort` and `/home`, with the note that some apps list `/status-cg` as
+  `/status`. A test holds `/help`, the manifest and the handlers to each other in both
+  directions, so a command added to one and forgotten in another fails the suite.
+- **`/help` is truthful on a Slack app that was not updated.** The gateway cannot see which
+  slash commands an installed app lists (Slack gives a bot no documented method for it), so the
+  guide says it in words: `/license` and `/effort` are newer than some installed apps; where
+  Slack answers "not a valid command" the app's operator re-imports the manifest once, and
+  until then both work typed after a mention (`@agent /effort high`).
+- **Each Slack app is updated once.** Re-import the manifest, or add the two commands by hand
+  under *Slash Commands* (`INSTALL.md`, section 4, upgrade note; `docs/OPERATIONS.md`, Upgrade
+  and rollback canary). Pasting the whole file replaces the app's name and bot name with the
+  file's, so the note says to put them back or to copy only the two entries.
+- **Nothing here is Slack-only behaviour.** The typed `/model`, `/license` and `/effort` are
+  one declaration in the command registry, served on Slack, Microsoft Teams and Google Chat,
+  with Claude Code and with Codex (they start no harness). Only the registration as a native
+  slash command is Slack's, because it is the Slack app's own configuration; Teams and Google
+  Chat need no app change.
+- **Owed: the Slack manifest skill's generator.** The file every install imports is this
+  repository's `slack-app-manifest.json`, and it carries the two commands. The
+  `channelgate-slack-manifest` catalog skill, which builds a manifest for a named Slack agent
+  and repairs import errors, is kept in the skill catalog, not in this repository, and is NOT
+  updated yet: its template registers only `/menu`, `/stop`, `/status-cg`, `/secrets` and
+  `/model`, its instructions call `/effort` retired, its validator requires those five and its
+  regression suite asserts that `/effort` is absent. Until a new revision is published, an app
+  built from that skill lacks `/license` and `/effort` (both still work typed after a
+  mention), and the skill may strip them from a manifest that has them: take the commands from
+  this repository's manifest instead.
+  → TEST-PLAN: Slack's registered slash commands and the guide.
+
 ## Typed `/model`, `/license` and `/effort` on every chat system, for a session and for the conversation's default (0.7.1, 2026-12-05)
 
 One grammar on Slack, Microsoft Teams and Google Chat, with Claude Code and with Codex (the
@@ -533,8 +572,37 @@ commands start no harness):
   its own and the gateway's phrase router gets no settings step. There the same request reaches
   the channel agent as a spoken task, and the agent changes the thread with its own
   `change_setting` tool (same four settings, same thread, a turn the caller started), so the
-  result is the same without the gateway-side spoken confirmation.
+  result is the same without the gateway-side spoken confirmation. The read-back and the yes
+  are asked there by instruction (next section).
   → TEST-PLAN: A voice call shows and changes what its thread runs on.
+
+## On the GPT-Live voice, a settings change is read back and confirmed by instruction (0.7.1, 2026-12-05)
+
+- **What the caller hears.** On a GPT-Live call, "set the effort of this thread to high",
+  "switch this thread to Codex", "use another license" or "use Opus here" is first said back in
+  one sentence ("Change the effort of this thread to high?"). Only after the caller's yes does
+  the voice send it to the conversation's agent, as one request naming the setting and the
+  value and ending with "The caller confirmed this change."; when the agent's answer arrives
+  the voice tells the caller what changed, or that nothing did and why. Anything but a plain
+  yes sends nothing. A question about what the thread runs on is sent at once.
+- **What the agent is told.** The voice note of every task a GPT-Live call dispatches carries
+  one more line (`VOICE_TASK_SETTINGS_RULE` in `src/gateway/voice/voice-task.ts`), and the
+  operating manual (`gateway-usage` → `references/administration.md`, `change_setting`) says
+  the same: change harness, license, model or effort only when the request says the caller
+  confirmed it, or when the spoken exchange in the note shows the voice said that very change
+  back and the caller then answered yes; otherwise change nothing and answer with the question
+  to confirm, which the voice reads to the caller.
+- **By instruction, not enforced by the gateway.** GPT-Live has no tools, so there is no call
+  the gateway could hold until it hears the yes: the rule lives in the voice's briefing
+  (`CHATGPT_SETTINGS_CONFIRM_RULE` in `src/gateway/voice/calls.js`) and in the agent's
+  instructions, and a voice or an agent that ignores it is not stopped. The change itself is
+  the agent's `change_setting` call with its own checks (a person's own watched turn, that one
+  thread, audited with door `tool`). The Gemini voice keeps the gateway-side confirmation of
+  the section above, unchanged; its tasks carry no such line.
+- **Every chat system, both harnesses.** The briefing and the note are the same for a call in a
+  Slack, Microsoft Teams or Google Chat conversation, and the agent's rule is the same for
+  Claude Code and Codex.
+  → TEST-PLAN: The GPT-Live voice reads a settings change back and sends it after the yes.
 
 ## The Activity page changes what one thread runs on: a Settings panel on every thread row (0.7.1, 2026-12-05)
 
