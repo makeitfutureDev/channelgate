@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Static guard rails: four measured problems that may shrink and may not grow.
+// Static guard rails: five measured problems that may shrink and may not grow.
 //
 // Why: the layering rule (scripts/static-layer-imports.mjs) stops a NEW import of a chat system
 // from outside it. The same drift has other shapes that an import check cannot see, and each one
@@ -15,6 +15,11 @@
 //   sqlPrepare        a `.prepare(` call in a chat folder, src/web/ or src/mcp/. Chat leaves and
 //                     front doors reach data through a store module.
 //   javascriptFiles   a JavaScript file under src/. New source is TypeScript.
+//   sqlCoreFiles      a file under src/ that prepares SQL and is not a store: not named
+//                     `*-store.ts` / `*-store.js`, not under src/db/, and not one of the
+//                     long-standing storage modules listed in STORAGE_MODULES below. Logic
+//                     reaches data through a store module next to it; a file leaves this list
+//                     when its last statement has moved into one.
 //
 // What is counted, per file under src/ (parsed, so comments and string contents never count):
 //   - a comparison is `===`, `!==`, `==` or `!=` with one of the names as a plain string on
@@ -24,12 +29,14 @@
 //   - a `.prepare(` call is any call of a member named `prepare`, optional chaining included.
 //
 // Today's sites are recorded in guard-rail-baseline.json: a count per file for the first three,
-// the list of files for the fourth. Each record only shrinks: more sites in a file than recorded
+// the list of files for the last two. Each record only shrinks: more sites in a file than recorded
 // (or a file that is not recorded) fails the check, and so does a record that is higher than what
 // the file holds now, until it is lowered with `node scripts/static-guard-rails.mjs --prune`.
 // Pruning never raises a count and never adds a file. Raising one is a hand edit to the JSON
 // file, visible in review, and needs a reason in the pull request. A count is per file: moving a
-// comparison inside a file is free, replacing one with another is not detected.
+// comparison inside a file is free, replacing one with another is not detected. The SQL file list
+// records files, not statements: a recorded file may gain or lose statements, and leaves the list
+// only when it holds none.
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -49,8 +56,25 @@ export const PLATFORM_DESCRIPTORS = Object.freeze(["slack", "msteams", "googlech
 /** Where a `.prepare(` call is counted: the chat leaves and the two front doors. */
 export const SQL_FREE_DIRS = Object.freeze([...CHAT_FOLDERS, "src/web/", "src/mcp/"]);
 
+/**
+ * The long-standing storage modules that are not named `*-store.*`: files whose whole job is the
+ * rows of their own tables. Each was read before it was listed; a module that also decides, posts,
+ * formats or runs something is NOT one and belongs on the recorded list until its statements
+ * move. Adding a file here is a reviewed decision with its reason on the line.
+ */
+export const STORAGE_MODULES = Object.freeze({
+  "src/config/store.js": "the config store: users, the channel index and per-channel meta rows (the header names it the single source of truth for them)",
+  "src/config/schedules.js": "the schedule store: one JSON record per schedule row, the scheduler cursor and the per-minute claim",
+  "src/config/acks.js": "the pending-acknowledgment store: add, read, update and delete one record per fired reminder",
+  "src/config/activity-passkeys.js": "the Activity accounts and their passkeys: row reads and writes only, admission is decided by its callers",
+  "src/gateway/approval-link-tokens.js": "the single-use ledger of approval-link nonces: record, read, spend, retire and prune rows",
+  "src/util/logger.js": "the `events` table: the one writer every module logs through and its two readers",
+});
+
 const inAny = (file, dirs) => dirs.some((dir) => file.startsWith(dir));
 const isJavaScript = (file) => /\.(?:js|mjs|cjs)$/.test(file);
+/** A file that may prepare SQL: a store by name, the database layer, or a listed storage module. */
+export const isSqlHome = (file) => /-store\.(?:ts|js)$/.test(file) || file.startsWith("src/db/") || Object.hasOwn(STORAGE_MODULES, file);
 
 function isPlatformDescriptor(file) {
   const match = /^src\/platforms\/([^/]+)\.(?:js|ts)$/.exec(file);
@@ -120,7 +144,7 @@ export const COUNT_CHECKS = Object.freeze([
     find: (source) => literalComparisons(source, PLATFORM_IDS),
     describe: (sites) => `compares a value with ${[...new Set(sites.map((site) => `"${site.name}"`))].join(", ")}`,
     remedy: "Declare the difference as a capability on the adapter in src/platforms/ and read it through platformSupports()/capabilitiesFor() "
-      + "(see \"Platform capabilities\" and \"Four more counts only shrink\" in AGENTS.md).",
+      + "(see \"Platform capabilities\" and \"Five more counts only shrink\" in AGENTS.md).",
   }),
   Object.freeze({
     key: "harnessLiterals",
@@ -130,7 +154,7 @@ export const COUNT_CHECKS = Object.freeze([
     find: (source) => literalComparisons(source, HARNESS_IDS),
     describe: (sites) => `compares a value with ${[...new Set(sites.map((site) => `"${site.name}"`))].join(", ")}`,
     remedy: "Put the difference on the engine adapter's manifest in src/engines/ and read the fact, instead of naming a harness "
-      + "(see \"Four more counts only shrink\" in AGENTS.md).",
+      + "(see \"Five more counts only shrink\" in AGENTS.md).",
   }),
   Object.freeze({
     key: "sqlPrepare",
@@ -140,15 +164,39 @@ export const COUNT_CHECKS = Object.freeze([
     find: (source) => prepareCalls(source),
     describe: () => "prepares a SQL statement",
     remedy: "A chat system and a front door reach data through a store module: move the statement into one and call it "
-      + "(see \"Four more counts only shrink\" in AGENTS.md).",
+      + "(see \"Five more counts only shrink\" in AGENTS.md).",
   }),
 ]);
 
-export const FILES_CHECK = Object.freeze({
-  key: "javascriptFiles",
-  label: "JavaScript file check",
-  what: "JavaScript files under src/",
-});
+/**
+ * The two file-list checks. `sites` returns what puts a file on the list (an empty list of sites
+ * for a check that is about the file itself), or null when the file is not on it; `added` and
+ * `gone` are the report lines for an unrecorded file and for a record with no file behind it.
+ */
+export const FILE_LIST_CHECKS = Object.freeze([
+  Object.freeze({
+    key: "javascriptFiles",
+    label: "JavaScript file check",
+    what: "JavaScript files under src/",
+    sites: (file) => (isJavaScript(file) ? [] : null),
+    added: (file) => `${file}: a new JavaScript file under src/. New source is TypeScript: write it as a .ts file (see "Five more counts only shrink" in AGENTS.md).`,
+    gone: (file) => `${file} is gone or converted. Remove the record (${PRUNE}).`,
+  }),
+  Object.freeze({
+    key: "sqlCoreFiles",
+    label: "Core SQL file check",
+    what: "files under src/ that prepare SQL outside a store module",
+    sites: (file, source) => {
+      if (isSqlHome(file)) return null;
+      const calls = prepareCalls(source);
+      return calls.length ? calls : null;
+    },
+    added: (file, sites) => `${file}:${sites[0].line}: prepares a SQL statement outside a store module ${plural(sites.length, "time", "times")} `
+      + `(lines ${sites.map((site) => site.line).join(", ")}); the file is not recorded. Put the statement in a store module next to it `
+      + `(\`<module>-store.ts\`) and call that (see "Five more counts only shrink" in AGENTS.md).`,
+    gone: (file) => `${file} prepares no SQL any more, or is gone. Remove the record (${PRUNE}).`,
+  }),
+]);
 
 /** What one file contributes: `{ [check key]: sites }` for the counted checks that cover it and found something. */
 export function findGuardRailSites(file, source) {
@@ -162,21 +210,25 @@ export function findGuardRailSites(file, source) {
   return out;
 }
 
-/** An empty scan result; `addFile` fills it one file at a time. */
+/** An empty scan result (a Map of file → sites per check); `addFile` fills it one file at a time. */
 export function emptyScan() {
-  const scan = { javascriptFiles: [] };
-  for (const check of COUNT_CHECKS) scan[check.key] = new Map();
+  /** @type {Record<string, Map<string, any[]>>} */
+  const scan = {};
+  for (const check of [...COUNT_CHECKS, ...FILE_LIST_CHECKS]) scan[check.key] = new Map();
   return scan;
 }
 
 /** Record one src/ file (its type-stripped source) in a scan. Throws when the source does not parse. */
 export function addFile(scan, file, source) {
   if (!file.startsWith("src/")) return;
-  if (isJavaScript(file)) scan.javascriptFiles.push(file);
   for (const [key, sites] of Object.entries(findGuardRailSites(file, source))) scan[key].set(file, sites);
+  for (const check of FILE_LIST_CHECKS) {
+    const sites = check.sites(file, source);
+    if (sites) scan[check.key].set(file, sites);
+  }
 }
 
-/** The baseline: a Map of file → count per counted check, a Set of files for the fourth. Throws on a shape it does not understand. */
+/** The baseline: a Map of file → count per counted check, a Set of files per file-list check. Throws on a shape it does not understand. */
 export function readBaseline(text) {
   const parsed = JSON.parse(text);
   if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("expected an object with one entry per check");
@@ -191,9 +243,11 @@ export function readBaseline(text) {
       out[key].set(file, count);
     }
   }
-  const files = parsed[FILES_CHECK.key];
-  if (!Array.isArray(files) || files.some((file) => typeof file !== "string")) throw new Error(`${FILES_CHECK.key}: expected a list of file paths`);
-  out[FILES_CHECK.key] = new Set(files);
+  for (const { key } of FILE_LIST_CHECKS) {
+    const files = parsed[key];
+    if (!Array.isArray(files) || files.some((file) => typeof file !== "string")) throw new Error(`${key}: expected a list of file paths`);
+    out[key] = new Set(files);
+  }
   return out;
 }
 
@@ -206,7 +260,7 @@ export function formatBaseline(records) {
   for (const { key } of COUNT_CHECKS) {
     out[key] = Object.fromEntries([...records[key]].sort(([a], [b]) => byName(a, b)));
   }
-  out[FILES_CHECK.key] = [...records[FILES_CHECK.key]].sort(byName);
+  for (const { key } of FILE_LIST_CHECKS) out[key] = [...records[key]].sort(byName);
   return `${JSON.stringify(out, null, 2)}\n`;
 }
 
@@ -215,11 +269,13 @@ export function recordsOf(scan) {
   /** @type {Record<string, any>} */
   const out = {};
   for (const { key } of COUNT_CHECKS) out[key] = new Map([...scan[key]].map(([file, sites]) => [file, sites.length]));
-  out[FILES_CHECK.key] = new Set(scan.javascriptFiles);
+  for (const { key } of FILE_LIST_CHECKS) out[key] = new Set(scan[key].keys());
   return out;
 }
 
-const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+function plural(n, one, many) {
+  return `${n} ${n === 1 ? one : many}`;
+}
 
 /** Growth and stale records, as the lines the static check prints. */
 export function compareWithBaseline(scan, baseline) {
@@ -241,13 +297,15 @@ export function compareWithBaseline(scan, baseline) {
       if (!found.has(file)) errors.push(`${BASELINE_FILE}: ${check.key}: ${file} now holds 0, ${allowed} recorded. Remove the record (${PRUNE}).`);
     }
   }
-  const files = new Set(scan.javascriptFiles);
-  const recordedFiles = baseline[FILES_CHECK.key];
-  for (const file of [...files].sort(byName)) {
-    if (!recordedFiles.has(file)) errors.push(`${file}: a new JavaScript file under src/. New source is TypeScript: write it as a .ts file (see \"Four more counts only shrink\" in AGENTS.md).`);
-  }
-  for (const file of [...recordedFiles].sort(byName)) {
-    if (!files.has(file)) errors.push(`${BASELINE_FILE}: ${FILES_CHECK.key}: ${file} is gone or converted. Remove the record (${PRUNE}).`);
+  for (const check of FILE_LIST_CHECKS) {
+    const found = scan[check.key];
+    const recorded = baseline[check.key];
+    for (const file of [...found.keys()].sort(byName)) {
+      if (!recorded.has(file)) errors.push(check.added(file, found.get(file)));
+    }
+    for (const file of [...recorded].sort(byName)) {
+      if (!found.has(file)) errors.push(`${BASELINE_FILE}: ${check.key}: ${check.gone(file)}`);
+    }
   }
   return errors;
 }
@@ -263,8 +321,7 @@ export function prunedRecords(scan, baseline) {
       if (now > 0) out[key].set(file, now);
     }
   }
-  const files = new Set(scan.javascriptFiles);
-  out[FILES_CHECK.key] = new Set([...baseline[FILES_CHECK.key]].filter((file) => files.has(file)));
+  for (const { key } of FILE_LIST_CHECKS) out[key] = new Set([...baseline[key]].filter((file) => scan[key].has(file)));
   return out;
 }
 
@@ -273,7 +330,7 @@ export function totalsOf(records) {
   /** @type {Record<string, any>} */
   const out = {};
   for (const { key } of COUNT_CHECKS) out[key] = { total: [...records[key].values()].reduce((sum, n) => sum + n, 0), files: records[key].size };
-  out[FILES_CHECK.key] = { total: records[FILES_CHECK.key].size, files: records[FILES_CHECK.key].size };
+  for (const { key } of FILE_LIST_CHECKS) out[key] = { total: records[key].size, files: records[key].size };
   return out;
 }
 
@@ -284,7 +341,7 @@ export function summaryLines(scan) {
     const { total, files } = totals[check.key];
     return `${check.label} passed: ${total} recorded ${check.what} in ${plural(files, "file", "files")}, none new.`;
   });
-  lines.push(`${FILES_CHECK.label} passed: ${totals[FILES_CHECK.key].total} recorded ${FILES_CHECK.what}, none new.`);
+  for (const check of FILE_LIST_CHECKS) lines.push(`${check.label} passed: ${totals[check.key].total} recorded ${check.what}, none new.`);
   return lines;
 }
 
@@ -321,7 +378,7 @@ export function runGuardRails(root, { prune = false } = {}) {
     writeFileSync(baselinePath, formatBaseline(kept));
     const before = totalsOf(baseline);
     const after = totalsOf(kept);
-    const lines = [...COUNT_CHECKS, FILES_CHECK].map(({ key }) => `${key}: pruned ${before[key].total - after[key].total}; ${after[key].total} remain.`);
+    const lines = [...COUNT_CHECKS, ...FILE_LIST_CHECKS].map(({ key }) => `${key}: pruned ${before[key].total - after[key].total}; ${after[key].total} remain.`);
     return { code: 0, out: lines, err: [] };
   }
   const errors = compareWithBaseline(scan, baseline);
