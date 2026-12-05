@@ -150,22 +150,16 @@ test("the background-job status button runs through the run-control gate and sta
   assert.match(read("src/gateway/background.js"), /return \{ id: j\.id, slug: j\.slug \|\| "", kind:/);
 });
 
-test("file explorer share, send-to-me, preview and edit re-prove the opened file under the channel root", () => {
+// That preview, edit and share refuse a file swapped for a symlink (or whose parent directory was)
+// between resolving and opening is proved by behaviour in test/file-explorer-swap-race.test.ts.
+// What that test cannot drive is Slack's own click handler: this holds that both of its upload
+// calls hand over the root the explorer resolved, which is what switches the re-proof on.
+test("the file explorer's share and send-to-me hand the resolved channel root to the upload", () => {
   const src = read("src/slack/app.js");
   const share = src.match(/command\.o === "share"\) \{[\s\S]*?await uploadLocalFile\(\{[\s\S]*?\}\);/)?.[0] || "";
   const sendDm = src.match(/command\.o === "send_dm"\) \{[\s\S]*?await uploadLocalFile\(\{[\s\S]*?\}\);/)?.[0] || "";
   assert.match(share, /rootPath: file\.rootReal/);
   assert.match(sendDm, /rootPath: file\.rootReal/);
-  const explorer = read("src/gateway/channel-files.ts");
-  const opener = explorer.match(/async function openVisibleFile\(file[^)]*\)[^{]*\{[\s\S]*?\n\}/)?.[0] || "";
-  assert.match(opener, /O_NOFOLLOW/);
-  assert.match(opener, /\/proc\/self\/fd\//);
-  assert.match(opener, /isWithin\(file\.rootReal, openedReal\)/);
-  const preview = explorer.match(/export async function readFilePreview\([\s\S]*?\n\}/)?.[0] || "";
-  const edit = explorer.match(/export async function readEditableFile\([\s\S]*?\n\}/)?.[0] || "";
-  assert.match(preview, /openVisibleFile\(file\)/);
-  assert.match(edit, /openVisibleFile\(file\)/);
-  assert.doesNotMatch(edit, /readFile\(file\.path\)/);
 });
 
 // ── Browser side and service unit ───────────────────────────────────────────────

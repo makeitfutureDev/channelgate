@@ -601,6 +601,73 @@ test("a Google Chat reply's Dashboard and Call click is for whoever clicked: the
   assert.ok(posts.every((post) => post.privateTo), "every card of this flow names its one viewer");
 });
 
+// The member list is how the gateway knows who may see a conversation. When the chat system does
+// not answer that read, the click handler cannot tell a member from a stranger: it says so (this
+// is not a refusal of the person), privately, and no sign-in link is made for anyone.
+const UNSURE = "Your access to this conversation could not be confirmed right now. Try again in a moment.";
+
+test("Slack: when the member list cannot be read, a Dashboard or Call click is told its access could not be confirmed, privately, and gets no link", async (t) => {
+  const { handleReplyDashboardAction } = await load("../src/slack/reply-dashboard.js");
+  const { handleReplyCallAction } = await load("../src/slack/call-button.js");
+  await people();
+  await setUser("U_MEMBER", { approved: true, isAdmin: false, name: "Member" });
+  await upsertChannelEntry("GPRIVATE2", { name: "private-two", type: "private" });
+  await saveChannelMeta((await getChannelEntry("GPRIVATE2")).slug, { access: "approved" });
+  const w = await web(t);
+  const sent: any[] = [];
+  let roster: () => Promise<{ members: string[] }> = async () => { throw Object.assign(new Error("An API error occurred: ratelimited"), { data: { ok: false, error: "ratelimited" } }); };
+  const client = { ...w.slack.client, conversations: { members: () => roster() },
+    chat: { postEphemeral: async (payload: any) => { sent.push(payload); }, postMessage: async () => assert.fail("nothing is posted into the conversation") } };
+  const click = (handler: any, user: string) => handler({ ack: async () => {}, client,
+    body: { user: { id: user }, channel: { id: "GPRIVATE2" }, team: { id: "T_WORK" } }, action: { value: JSON.stringify({ o: "open", c: "GPRIVATE2", t: "100.000001", u: SLACK }) } },
+    { teamId: "T_WORK", baseUrl: w.base, available: () => true });
+  for (const handler of [handleReplyDashboardAction, handleReplyCallAction]) {
+    for (const user of [SLACK, "U_MEMBER"]) {
+      const before = sent.length;
+      await click(handler, user);
+      assert.equal(sent.length, before + 1);
+      assert.deepEqual([sent.at(-1).user, sent.at(-1).text, sent.at(-1).blocks], [user, UNSURE, undefined]);
+      assert.doesNotMatch(JSON.stringify(sent.at(-1)), GRANT);
+    }
+  }
+  // The same clicks once the member list answers: the person was never refused.
+  roster = async () => ({ members: [SLACK, "U_MEMBER"] });
+  forgetListMemberships();
+  for (const handler of [handleReplyDashboardAction, handleReplyCallAction]) {
+    await click(handler, "U_MEMBER");
+    assert.match(JSON.stringify(sent.at(-1)), GRANT);
+  }
+});
+
+test("Google Chat: when the member list cannot be read, a Dashboard or Call click is told its access could not be confirmed, in a card only the clicker sees, and no link is minted", async () => {
+  const { createGoogleChatControls } = await load("../src/platforms/googlechat/controls.js");
+  await people();
+  let members: () => Promise<Array<{ id: string }>> = async () => { throw Object.assign(new Error("Google Chat 503"), { status: 503 }); };
+  const failing = { platform: "googlechat", botUserId: "users/bot", ready: () => true, capabilities: { buttons: true, modals: false }, api: { listMembers: () => members() },
+    post: async () => assert.fail("nothing is posted into the conversation"), postCard: async (payload: any) => { posts.push(payload); return { ...payload, messageId: "spaces/AAA/messages/p" }; }, updateCard: async () => {} };
+  registerTransport("googlechat", { getConnector: () => failing });
+  const posts: any[] = [], m = minting();
+  const controls = createGoogleChatControls({ connector: failing, log: { warn() {} }, authorize: async () => { throw new Error("no workspace is opened for a link"); }, launch: m.launch });
+  const menu = chatMenu.replyMenuCard({ menu: { conversationId: "spaces/AAA", sessionKey: SPACE_THREAD, authorId: GCHAT, dashboard: true, call: true }, capabilities: { buttons: true, modals: false } });
+  const button = (name: string) => menu.sections.flatMap((section: any) => section.widgets).flatMap((widget: any) => widget.buttonList?.buttons || []).find((item: any) => item.onClick?.action?.function === name);
+  const click = (name: string) => controls.onCard({ conversationId: SPACE, rawConversationId: "spaces/AAA", userId: GCHAT, threadKey: SPACE_THREAD,
+    raw: { senderName: GCHAT_NAME }, messageId: "spaces/AAA/messages/answer", action: button(name).onClick.action, formInputs: {} });
+  for (const kind of ["dashboard", "call"]) {
+    const before = posts.length;
+    await click(`menu.${kind}`);
+    assert.equal(posts.length, before + 1, kind);
+    assert.equal(posts.at(-1).privateTo, GCHAT_NAME, "a card only the clicker can see");
+    assert.ok(JSON.stringify(posts.at(-1).card).includes(UNSURE), JSON.stringify(posts.at(-1).card));
+    assert.doesNotMatch(JSON.stringify(posts.at(-1)), GRANT);
+  }
+  assert.deepEqual(m.minted, [], "no link was minted");
+  // The same clicks once the member list answers.
+  members = async () => [{ id: GCHAT_NAME }];
+  forgetListMemberships();
+  for (const kind of ["dashboard", "call"]) await click(`menu.${kind}`);
+  assert.equal(m.minted.length, 2);
+});
+
 // ── voice calls bound to another chat system's thread ────────────────────────────────────────
 class FakeSession extends EventEmitter {
   ready = false; texts: string[] = []; options: unknown;

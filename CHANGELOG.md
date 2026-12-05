@@ -10,6 +10,20 @@
   Activity test that expected a stored Done to hide running work (the rule changed on
   2026-11-28), and the API page test that rejected a sentence the protocol hardening added to
   the reference. `npm run test:live-container` now includes `test/session-carry.live.test.js`.
+- Internal (tests): the gaps the 2026-12-05 test audit named are closed with tests that run the
+  shipped code, each one checked to fail when the behaviour is broken. Authority first: every
+  control-plane tool that answers with an approval card is held, from the gate table itself, to
+  asking for that card with Auto on; the skill-source tools refuse a member and a manager by
+  name; the tool list over the real control socket; the user, channel and direct-message
+  listings with live tokens stored; the bot-token Slack tools pinned to the signed channel; a
+  person's own SSH access for a user named in an admins-only conversation. Three security
+  properties that were held by matching source text are now held by behaviour: a turn's liveness
+  window (`test/turn-liveness-window.test.ts`), a file swapped for a symlink between resolving
+  and opening (`test/file-explorer-swap-race.test.ts`) and the homes an engine process is
+  spawned with (`test/run-engine-homes.test.ts`). The rest covers Microsoft Teams and Google
+  Chat where only Slack was tested: the session audit row of a typed `/effort` and of the Teams
+  Model card, stored-author refusals of schedules and loops, a conversation archived by a
+  removal, reply buttons when the member list cannot be read, and the empty-result sentence.
 - Changed (admin dashboard): the conversation editor refuses an effort the chosen model does not
   take (`effort "none" is not supported by the selected Codex model`); such a pairing used to be
   stored and ignored when the conversation ran. With a model chosen the editor already offers
