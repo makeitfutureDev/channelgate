@@ -15,6 +15,7 @@ import { ApiTokenError, conversationTokensFor, createApiToken, curlExample, getA
 import { announceCredential, credentialOriginRefusal, CREDENTIAL_NOTICE_MISSING } from "../../gateway/credential-tools.ts";
 import { getSettings } from "../../config/settings.js";
 import { logEvent } from "../../util/logger.js";
+import { audience } from "../tool-audience.ts";
 
 function fmt(t) {
   const when = (v) => (v ? String(v).slice(0, 16).replace("T", " ") : "never");
@@ -33,7 +34,7 @@ export function register(server, ctx) {
 
   server.registerTool(
     "create_api_token",
-    {
+    audience("everyone", {
       description:
         "Create a personal HTTP run API token for THIS conversation. Runs started with it act as YOU " +
         "(your current role, your authorization here, your personal connections), are bound to this " +
@@ -41,7 +42,7 @@ export function register(server, ctx) {
         "Works only in a turn the person started by writing here (never from a schedule, a background agent, " +
         "a loop or an API run), and the gateway announces every new token in the thread.",
       inputSchema: { name: z.string().describe("A short label, e.g. 'Make.com invoice flow'") },
-    },
+    }),
     async ({ name }) => {
       const refusal = (await personOnly()) || credentialOriginRefusal(ctx);
       if (refusal) return text(refusal);
@@ -67,10 +68,10 @@ export function register(server, ctx) {
 
   server.registerTool(
     "list_api_tokens",
-    {
+    audience("everyone", {
       description: "List the HTTP run API tokens of this conversation: your own, or every token here when you manage the channel or are an admin. Names and last four characters only — never a value.",
       inputSchema: {},
-    },
+    }),
     async () => {
       const refusal = await personOnly();
       if (refusal) return text(refusal);
@@ -83,10 +84,10 @@ export function register(server, ctx) {
 
   server.registerTool(
     "revoke_api_token",
-    {
+    audience("everyone", {
       description: "Revoke one of this conversation's HTTP run API tokens by id (your own; a channel manager or admin may revoke any token of the conversation). The next call with it answers 401.",
       inputSchema: { id: z.number().int().describe("The token id from list_api_tokens") },
-    },
+    }),
     async ({ id }) => {
       const refusal = await personOnly();
       if (refusal) return text(refusal);

@@ -15,6 +15,7 @@ import { effectiveWorkDir } from "../../gateway/folders.js";
 import { getChannelEntry } from "../../config/store.js";
 import { isCodeChannelMeta, normalizeCodeChannelMode, sanitizeTask } from "../../gateway/code-channels.js";
 import type { GoogleChatCodeSpaces } from "../../platforms/googlechat/code-spaces.ts";
+import { audience } from "../tool-audience.ts";
 
 type Json = Record<string, any>;
 type TextResult = { content: { type: "text"; text: string }[] };
@@ -53,7 +54,7 @@ export function register(server: McpServer, ctx: Context): void {
   const label = adapter.label;
   const refuse = (message: string) => ({ ...text(message), isError: true });
 
-  server.registerTool("open_code_channel", {
+  server.registerTool("open_code_channel", audience("everyone", {
     description:
       `Open a ${label} CODE SPACE for the task in this thread — a new ${label} space the app creates, where this agent works on ` +
       "ONE task as one session, the requester is added, and teammates can be added. Call it ONLY when the requester explicitly " +
@@ -66,7 +67,7 @@ export function register(server: McpServer, ctx: Context): void {
       name: z.string().max(100).optional().describe("Space name. Omit to name it after the task."),
       mode: z.enum(["auto", "worktree", "in_place"]).optional(),
     },
-  }, async ({ task, name = "", mode = "auto" }) => {
+  }), async ({ task, name = "", mode = "auto" }) => {
     const meta = await loadMeta();
     if (!meta) return text("No channel configuration found for this conversation.");
     if (meta.isDM) return text(`🚫 Code spaces can only be opened from a ${label} space, not from a DM.`);
@@ -101,7 +102,7 @@ export function register(server: McpServer, ctx: Context): void {
     }
   });
 
-  server.registerTool("update_code_channel", {
+  server.registerTool("update_code_channel", audience("everyone", {
     description:
       `Inside a ${label} code space: rename the space (\`title\`), post the pull request (\`pr_url\`), or post a summary of the ` +
       `task branch's changes (\`refresh_diff:true\`). ${label} has no artifact tabs or context bar; share files with share_file. ` +
@@ -111,7 +112,7 @@ export function register(server: McpServer, ctx: Context): void {
       pr_url: z.string().max(2048).optional().describe("The https pull-request URL, once you opened one."),
       refresh_diff: z.boolean().optional().describe("Post the task branch's changed files (+/− lines) compared with its base."),
     },
-  }, async ({ title, pr_url, refresh_diff }) => {
+  }), async ({ title, pr_url, refresh_diff }) => {
     const meta = await loadMeta();
     if (!isCodeChannelMeta(meta)) return text(`🚫 This tool only works inside a ${label} code space.`);
     if (meta?.codeChannel.archivedAt) return text("🚫 This code space is archived.");
@@ -122,13 +123,13 @@ export function register(server: McpServer, ctx: Context): void {
     return text(lines.join("\n"));
   });
 
-  server.registerTool("archive_code_channel", {
+  server.registerTool("archive_code_channel", audience("everyone", {
     description:
       `Archive this ${label} code space when its task is done and the requester agreed. Posts \`summary\` as the wrap-up here and ` +
       "in the origin thread, marks the space archived and stops the gateway working in it; the space, its history and the task " +
       "branch stay. A human clicks Approve on the card first. Only works in a code space.",
     inputSchema: { summary: z.string().max(3500).optional().describe("The wrap-up (what was done, where the branch/PR is).") },
-  }, async ({ summary = "" }) => {
+  }), async ({ summary = "" }) => {
     const meta = await loadMeta();
     if (!isCodeChannelMeta(meta)) return text(`🚫 This tool only works inside a ${label} code space.`);
     if (meta?.codeChannel.archivedAt) return text("This code space is already archived.");

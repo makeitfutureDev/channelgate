@@ -16,6 +16,7 @@ import { listChannelEnv, normalizeEnvName } from "../../config/channel-env.js";
 import { logEvent } from "../../util/logger.js";
 import { setterMention } from "../../config/setter-identity.ts";
 import { getContainerRuntime } from "../../config/settings.js";
+import { audience } from "../tool-audience.ts";
 
 // Masked, never valued — the same write-only shape every other secret surface returns.
 // The egress proxy's view of one secret (config/channel-env.js listEnvVars): protected = a proxy-mode
@@ -85,10 +86,10 @@ export function register(server, ctx) {
 
   server.registerTool(
     "set_my_reply_mentions",
-    {
+    audience("everyone", {
       description: "Turn automatic mentions at the end of YOUR OWN replies on or off across channels. New users start off; existing users keep on until they opt out. DMs never add an automatic mention. This only changes the verified requester, never another user.",
       inputSchema: { enabled: z.boolean() },
-    },
+    }),
     async ({ enabled }) => {
       if (!principalTrusted || !createdBy) return text("No verified user context — change this preference from your own chat message.");
       if (typeof enabled !== "boolean") return text("enabled must be a boolean.");
@@ -99,10 +100,10 @@ export function register(server, ctx) {
 
   server.registerTool(
     "set_my_voice_auto_start",
-    {
+    audience("everyone", {
       description: "Turn YOUR OWN voice auto-start on or off: when on, a voice clip you reply with in a Slack thread where this agent answered last starts the agent without an @mention or 🤖 reaction. Never applies to top-level channel messages or to a clip that mentions someone. Off by default. This only changes the verified requester, never another user.",
       inputSchema: { enabled: z.boolean() },
-    },
+    }),
     async ({ enabled }) => {
       if (!principalTrusted || !createdBy) return text("No verified user context — change this preference from your own chat message.");
       if (typeof enabled !== "boolean") return text("enabled must be a boolean.");
@@ -125,14 +126,14 @@ export function register(server, ctx) {
 
   server.registerTool(
     "set_my_composio_token",
-    {
+    audience("everyone", {
       description:
         "Set YOUR OWN personal Composio token (x-consumer-api-key) so your messages can use your " +
         "Composio tools. IMPORTANT: send it in a DM with the bot, never in a shared channel, and " +
         "DELETE the message containing the token immediately after — it stays readable in Slack " +
         "history until you do. Use clear_my_composio_token to remove it.",
       inputSchema: { token: z.string() },
-    },
+    }),
     async ({ token }) => {
       if (!principalTrusted || !createdBy) return text(NO_PERSONAL_CONTEXT);
       const t = (token || "").trim();
@@ -144,7 +145,7 @@ export function register(server, ctx) {
 
   server.registerTool(
     "clear_my_composio_token",
-    { description: "Remove YOUR OWN Composio token.", inputSchema: {} },
+    audience("everyone", { description: "Remove YOUR OWN Composio token.", inputSchema: {} }),
     async () => {
       if (!principalTrusted || !createdBy) return text(NO_PERSONAL_CONTEXT);
       await setUser(createdBy, { composioToken: "" });
@@ -181,7 +182,7 @@ export function register(server, ctx) {
 
   server.registerTool(
     "list_secrets",
-    {
+    audience("everyone", {
       description:
         "List the environment secrets a run in this conversation receives — NAMES only, with the " +
         "provider, a masked tail and who set them; values are never returned by anything. `scope` " +
@@ -190,7 +191,7 @@ export function register(server, ctx) {
         "a secret added a moment ago is listed at once, even though a process that already started " +
         "keeps the environment it started with.",
       inputSchema: { scope: z.enum(["all", "organization", "personal", "conversation", "org", "channel", "my"]).optional() },
-    },
+    }),
     async ({ scope } = {}) => {
       const wanted = scopeOf(scope, "all");
       const sections = [];
@@ -232,7 +233,7 @@ export function register(server, ctx) {
 
   server.registerTool(
     "set_secret",
-    {
+    audience("everyone", {
       description:
         "Set an environment secret. `scope`: `personal` (default) = YOUR OWN, injected into every " +
         "run you author in any conversation and never into anyone else's; `organization` (ADMINS) = " +
@@ -257,7 +258,7 @@ export function register(server, ctx) {
         headers: z.array(z.string()).max(8).optional(),
         format: z.enum(["bearer", "raw", "basic-password", "basic-user"]).optional(),
       },
-    },
+    }),
     async ({ name, value, scope, hosts, headers, format, mode }) => {
       const rules = { ...(hosts !== undefined ? { hosts } : {}), ...(headers !== undefined ? { headers } : {}), ...(format !== undefined ? { format } : {}), ...(mode !== undefined ? { exposure: mode } : {}) };
       const target = scopeOf(scope, "personal");
@@ -285,10 +286,10 @@ export function register(server, ctx) {
 
   server.registerTool(
     "remove_secret",
-    {
+    audience("everyone", {
       description: "Remove an environment secret by name. `scope`: `personal` (default) = YOUR OWN; `organization` (ADMINS) = the organization-wide one — every conversation stops receiving it.",
       inputSchema: { name: z.string(), scope: z.enum(["personal", "organization", "my", "org"]).optional() },
-    },
+    }),
     async ({ name, scope }) => {
       const target = scopeOf(scope, "personal");
       const shown = String(name || "").trim().toUpperCase();
@@ -334,7 +335,7 @@ export function register(server, ctx) {
 
   server.registerTool(
     "set_secret_mode",
-    {
+    audience("everyone", {
       description:
         "Choose whether a secret is HIDDEN or READABLE in containers. hidden = containers get a placeholder the " +
         "gateway's egress proxy swaps for the real value in HTTPS requests (on its known servers, or on servers an " +
@@ -343,7 +344,7 @@ export function register(server, ctx) {
         "the gateway decide from the name and value (the default). `scope`: personal (yours, default), organization " +
         "(admins) or conversation (this conversation's managers). The value is not touched.",
       inputSchema: { name: z.string(), mode: z.enum(["hidden", "readable", "auto"]), scope: z.enum(["personal", "organization", "conversation", "my", "org", "channel"]).optional() },
-    },
+    }),
     async ({ name, mode, scope }) => {
       const target = await scopeTarget(scope);
       if (target.refusal) return text(target.refusal);
@@ -360,7 +361,7 @@ export function register(server, ctx) {
 
   server.registerTool(
     "allow_secret_host",
-    {
+    audience("everyone", {
       description:
         "Approve a server for a HIDDEN secret without waiting for its first-use card — for work that posted no card " +
         "(an SSH session or a background job with no chat thread): run it from this conversation's chat. The request " +
@@ -369,7 +370,7 @@ export function register(server, ctx) {
         "for the real value on that exact host. A single host name, never a wildcard; model APIs are refused. " +
         "`scope`: organization (admins), personal (yours) or conversation (anyone working here).",
       inputSchema: { name: z.string(), host: z.string(), scope: z.enum(["personal", "organization", "conversation", "my", "org", "channel"]).optional() },
-    },
+    }),
     async ({ name, host, scope }) => {
       // Who may ASK follows the secret's scope, like the first-use card's tier
       // (gateway/secret-host-approvals.js secretHostTier): the organization's needs an admin, a

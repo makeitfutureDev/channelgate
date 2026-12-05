@@ -79,8 +79,8 @@ exactly one route to the configured database. If an import fails, fix the profil
 
 ## Turning it on and reading status
 
-Ask for VPN on/off (`set_channel_vpn({enabled:true|false})`), then check
-`get_channel_vpn_status`. ON also enables automatic startup and refreshes the protected supervisor;
+Ask for VPN on/off (`set_channel_vpn({enabled:true|false})`, for channel managers and admins),
+then check `get_channel_vpn_status`. ON also enables automatic startup and refreshes the protected supervisor;
 OFF disables startup and removes the owned pair, including containers started manually.
 
 **"Starting" is not "connected."** Connected means both containers run, the tunnel is up and the

@@ -38,6 +38,7 @@ import { getPublicFileLinksEnabled, getPublicUrl } from "../../config/settings.j
 import { formatBytes } from "../../util/bounded-bytes.js";
 import { logEvent } from "../../util/logger.js";
 import { platformOfConversation } from "../../platforms/ids.js";
+import { audience } from "../tool-audience.ts";
 
 function workspaceFor(slug, meta) {
   return channelFileRoot(slug, meta);
@@ -85,7 +86,7 @@ export function register(server, ctx) {
 
   server.registerTool(
     "stage_file_for_composio",
-    {
+    audience("everyone", {
       description:
         "Upload a file from this channel's working folder into Composio's own file storage and return the " +
         "`{name, mimetype, s3key}` object that Composio's file-taking tools require (GOOGLEDRIVE_UPLOAD_FILE, " +
@@ -108,7 +109,7 @@ export function register(server, ctx) {
         filename: z.string().optional().describe("Override the name Composio records; defaults to the file's own."),
         mimetype: z.string().optional().describe("Override the detected MIME type."),
       },
-    },
+    }),
     async ({ path: relative, tool, identity, filename = "", mimetype = "" }) => {
       let handle;
       try {
@@ -177,7 +178,7 @@ export function register(server, ctx) {
 
   server.registerTool(
     "create_public_file_link",
-    {
+    audience("everyone", {
       description:
         "Mint a TEMPORARY public download URL for one file in this channel's working folder — anyone holding the " +
         "link can fetch it, with no login. Use it only when the destination cannot take the file any other way: " +
@@ -201,7 +202,7 @@ export function register(server, ctx) {
           `For \"upload\": defaults to ${UPLOAD_LINK_DEFAULT_MINUTES} (max ${UPLOAD_LINK_MAX_MINUTES}).`,
         ),
       },
-    },
+    }),
     async ({ path: relative, purpose, minutes }) => {
       let handle;
       try {
@@ -268,10 +269,10 @@ export function register(server, ctx) {
 
   server.registerTool(
     "list_public_file_links",
-    {
+    audience("everyone", {
       description: "READ ONLY. List this channel's public file links that are still live, with their file, purpose, expiry and fetch count.",
       inputSchema: {},
-    },
+    }),
     async () => {
       try {
         const links = listPublicFileLinks(channelId);
@@ -289,10 +290,10 @@ export function register(server, ctx) {
 
   server.registerTool(
     "revoke_public_file_link",
-    {
+    audience("everyone", {
       description: "Kill one of this channel's public file links immediately. Takes the id from list_public_file_links. Already-finished downloads cannot be recalled.",
       inputSchema: { id: z.string().describe("The link id from list_public_file_links.") },
-    },
+    }),
     async ({ id }) => {
       try {
         // Scoped to this channel, so a link id learned elsewhere cannot be revoked from here.

@@ -5,16 +5,17 @@ import { z } from "zod";
 import { patchChannelMeta } from "../../config/store.js";
 import { sanitizeAgentDirectoryProfile } from "../../gateway/agent-directory.js";
 import { logEvent } from "../../util/logger.js";
+import { audience } from "../tool-audience.ts";
 
 export function register(server, ctx) {
-  server.registerTool("search_agents", {
+  server.registerTool("search_agents", audience("everyone", {
     description: "Find existing channel agents that can help with a task, or list agents with an empty query. Returns channel links, purposes, examples and active shared skills. Live membership and reply-audience checks filter every result; DMs, group DMs and personal skills are never directory entries. Recommendations do not send or delegate work. Use nextOffset for another page.",
     inputSchema: {
       query: z.string().max(500).optional(),
       limit: z.number().int().min(1).max(50).optional(),
       offset: z.number().int().min(0).max(10000).optional(),
     },
-  }, async ({ query = "", limit = 20, offset = 0 }) => {
+  }), async ({ query = "", limit = 20, offset = 0 }) => {
     if (ctx.principalTrusted !== true || ctx.apiPrincipal || !(await ctx.requireChannelAccess())) {
       return ctx.text("Agent discovery requires an authenticated conversation member with current channel access.");
     }
@@ -27,14 +28,14 @@ export function register(server, ctx) {
     }
   });
 
-  server.registerTool("set_channel_agent_profile", {
+  server.registerTool("set_channel_agent_profile", audience("manager", {
     description: "CHANNEL MANAGERS / ADMINS. Describe THIS channel's agent for specialist recommendations: a short purpose, example tasks, and whether to hide it from discovery. Omitted fields stay unchanged; empty text/array clears that field. Does not publish private channels to a wider audience or change skills/access. Announce the saved profile in your reply.",
     inputSchema: {
       description: z.string().max(600).optional(),
       examples: z.array(z.string().max(160)).max(6).optional(),
       hidden: z.boolean().optional(),
     },
-  }, async (args) => {
+  }), async (args) => {
     if (ctx.principalTrusted !== true || ctx.apiPrincipal || !(await ctx.requireChannelAccess()) || !(await ctx.requireManage())) {
       return ctx.text("Only this channel's authenticated managers or admins with current channel access can edit its agent profile.");
     }

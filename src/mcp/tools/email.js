@@ -20,6 +20,7 @@ import { resolveEmailAccountsForRun, selectEmailAccount } from "../../gateway/em
 import * as mailClient from "../../gateway/email-client.js";
 import { formatBytes } from "../../util/bounded-bytes.js";
 import { logEvent } from "../../util/logger.js";
+import { audience } from "../tool-audience.ts";
 
 const MAX_ATTACHMENTS = 10;
 const ATTACHMENT_TOTAL_MAX_BYTES = 25 * 1024 * 1024;
@@ -65,7 +66,7 @@ export function register(server, ctx) {
 
   server.registerTool(
     "list_email_accounts",
-    {
+    audience("everyone", {
       description:
         "List the email accounts this turn may use: the conversation's own (channel scope, shared by everyone here) and the " +
         "requester's personal ones (visible only in runs they author). Shows name, address, scope and whether sending is " +
@@ -74,7 +75,7 @@ export function register(server, ctx) {
         "when someone asks to connect one. A personal account used in a shared conversation posts its results into that " +
         "shared thread — mention that before reading personal mail in a channel.",
       inputSchema: {},
-    },
+    }),
     async () => {
       try {
         const accounts = await accountsForRun();
@@ -89,10 +90,10 @@ export function register(server, ctx) {
 
   server.registerTool(
     "email_mailboxes",
-    {
+    audience("everyone", {
       description: "List an email account's mailboxes (folders) with their roles (Inbox, Sent, Drafts, Archive, Trash, Junk).",
       inputSchema: { account: accountArg },
-    },
+    }),
     async ({ account }) => {
       try {
         const chosen = await pick(account);
@@ -107,7 +108,7 @@ export function register(server, ctx) {
 
   server.registerTool(
     "email_search",
-    {
+    audience("everyone", {
       description:
         "Search an email account's mailbox and list matching messages newest first (uid, date, from, subject, unread/flag " +
         "marks, attachment count). Filters combine with AND; with none, the newest messages are listed. Use the uid with " +
@@ -125,7 +126,7 @@ export function register(server, ctx) {
         flagged: z.boolean().optional().describe("Only flagged/starred messages."),
         limit: z.number().int().min(1).max(mailClient.EMAIL_SEARCH_MAX).optional().describe("Max results (default 20)."),
       },
-    },
+    }),
     async ({ account, mailbox, since, before, ...filters }) => {
       try {
         const chosen = await pick(account);
@@ -145,7 +146,7 @@ export function register(server, ctx) {
 
   server.registerTool(
     "email_read",
-    {
+    audience("everyone", {
       description:
         "Read one message by uid: headers, the text body (plain text preferred; HTML is converted) and the list of " +
         "attachments with their part ids for email_download_attachment. Long bodies are truncated and say so.",
@@ -155,7 +156,7 @@ export function register(server, ctx) {
         mailbox: mailboxArg,
         max_chars: z.number().int().min(500).max(mailClient.EMAIL_BODY_MAX_CHARS * 5).optional().describe("Body character cap (default 20000)."),
       },
-    },
+    }),
     async ({ account, uid, mailbox, max_chars }) => {
       try {
         const chosen = await pick(account);
@@ -180,7 +181,7 @@ export function register(server, ctx) {
 
   server.registerTool(
     "email_download_attachment",
-    {
+    audience("everyone", {
       description:
         "Save one attachment of a message into this conversation's working folder under uploads/email/<account>/ and " +
         "return its path (read it with the Read tool, or share it with slack_share_file). Capped at 50 MB.",
@@ -190,7 +191,7 @@ export function register(server, ctx) {
         part: z.string().describe("Attachment part id from email_read (\"2\", \"1.2\")."),
         mailbox: mailboxArg,
       },
-    },
+    }),
     async ({ account, uid, part, mailbox }) => {
       try {
         const chosen = await pick(account);
@@ -212,10 +213,10 @@ export function register(server, ctx) {
 
   server.registerTool(
     "email_move",
-    {
+    audience("everyone", {
       description: "Move a message to another mailbox (archive it, move to Trash, file it in a folder). email_mailboxes lists the destinations.",
       inputSchema: { account: accountArg, uid: z.number().int().min(1), to: z.string().describe("Destination mailbox path."), mailbox: mailboxArg },
-    },
+    }),
     async ({ account, uid, to, mailbox }) => {
       try {
         const chosen = await pick(account);
@@ -229,10 +230,10 @@ export function register(server, ctx) {
 
   server.registerTool(
     "email_set_flag",
-    {
+    audience("everyone", {
       description: "Mark a message seen, unseen, flagged, unflagged or answered.",
       inputSchema: { account: accountArg, uid: z.number().int().min(1), flag: z.enum(["seen", "unseen", "flagged", "unflagged", "answered"]), mailbox: mailboxArg },
-    },
+    }),
     async ({ account, uid, flag, mailbox }) => {
       try {
         const chosen = await pick(account);
@@ -246,7 +247,7 @@ export function register(server, ctx) {
 
   server.registerTool(
     "email_send",
-    {
+    audience("everyone", {
       description:
         "Send an email from a connected account (the From address is the account's). Plain text by default; `html` adds " +
         "an HTML alternative. `attachments` are paths inside this conversation's working folder (10 files, 25 MB total). " +
@@ -265,7 +266,7 @@ export function register(server, ctx) {
         in_reply_to: z.string().optional().describe("Message-ID being replied to (sets In-Reply-To and References)."),
         reply_to: z.string().optional().describe("Reply-To header, if answers should go elsewhere."),
       },
-    },
+    }),
     async ({ account, to, cc, bcc, subject, text: body, html, attachments = [], in_reply_to, reply_to }) => {
       const opened = [];
       try {

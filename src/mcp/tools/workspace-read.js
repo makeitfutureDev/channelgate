@@ -7,6 +7,7 @@ import { readdir, readFile } from "node:fs/promises";
 import { z } from "zod";
 import { channelFileRoot } from "../../gateway/channel-file-root.js";
 import { explorerMounts, MOUNT_SEGMENT, resolveVisiblePath } from "../../gateway/channel-files.ts";
+import { audience } from "../tool-audience.ts";
 
 const MAX_READ_BYTES = 64 * 1024;
 const MAX_SCAN_FILES = 500;
@@ -58,10 +59,10 @@ export function register(server, ctx) {
 
   server.registerTool(
     "workspace_list",
-    {
+    audience("everyone", {
       description: "READ ONLY. List files and folders inside this channel's working folder. Paths are relative to the workspace; escaping paths and symlinks are refused. The channel's additional mounted folders appear at the root as `@mounts/<name>` and are browsed with that prefix.",
       inputSchema: { path: z.string().optional(), recursive: z.boolean().optional() },
-    },
+    }),
     async ({ path: relative = "", recursive = false }) => {
       try {
         const root = workspaceFor(slug, await loadMeta());
@@ -103,10 +104,10 @@ export function register(server, ctx) {
 
   server.registerTool(
     "workspace_read",
-    {
+    audience("everyone", {
       description: `READ ONLY. Read one UTF-8 text file inside this channel's working folder or one of its additional mounted folders (\`@mounts/<name>/…\`), maximum ${MAX_READ_BYTES} bytes. Paths are workspace-relative; escaping paths and symlinks are refused.`,
       inputSchema: { path: z.string() },
-    },
+    }),
     async ({ path: relative }) => {
       try {
         const root = workspaceFor(slug, await loadMeta());
@@ -126,10 +127,10 @@ export function register(server, ctx) {
 
   server.registerTool(
     "workspace_search",
-    {
+    audience("everyone", {
       description: "READ ONLY. Search UTF-8 files inside this channel's working folder (or under `@mounts/<name>` for an additional mounted folder) for a literal text string. Results, scanned files, and bytes are bounded; escaping paths and symlinks are refused.",
       inputSchema: { query: z.string().min(1), path: z.string().optional() },
-    },
+    }),
     async ({ query, path: relative = "" }) => {
       try {
         const root = workspaceFor(slug, await loadMeta());

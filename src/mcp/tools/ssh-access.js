@@ -16,6 +16,7 @@ import {
   addSshKey, connectSnippet, exportHostAuthorizedKeys, grantSshUser, keysForUsers, listSshKeys, listSshSessions,
   removeSshKey, revokeSshUser, sshAccessState, sshBlockedByHomeGrant, sshRequestTarget, sshUsersOf, SSH_PUBLIC_KEY_HELP,
 } from "../../gateway/ssh-access.js";
+import { audience } from "../tool-audience.ts";
 
 const KEY_DOC = "Keys are per PERSON (one laptop key registered once), never per channel; the channel is chosen when connecting.";
 // Who gets their own access at once and who waits, in the words every SSH answer uses.
@@ -65,12 +66,12 @@ export function register(server, ctx) {
 
   server.registerTool(
     "add_my_ssh_key",
-    {
+    audience("everyone", {
       description:
         `Register YOUR OWN SSH public key with the gateway, then ask for your own SSH access with grant_channel_ssh. Registering a key needs no approval and opens nothing by itself. ${OWN_ACCESS_RULE}. ${KEY_DOC} `
         + `Pass the single line of the .pub file exactly as pasted. Never accept a private key. ${SSH_PUBLIC_KEY_HELP}`,
       inputSchema: { public_key: z.string(), label: z.string().optional() },
-    },
+    }),
     async ({ public_key, label }) => {
       if (!(await admittedAuthor())) return text("Only a user allowed in this channel can register an SSH key, and only for their own account.");
       let result;
@@ -90,7 +91,7 @@ export function register(server, ctx) {
 
   server.registerTool(
     "list_my_ssh_keys",
-    { description: "List the SSH public keys registered for YOUR account (fingerprints, labels, last use). Never shows anyone else's.", inputSchema: {} },
+    audience("everyone", { description: "List the SSH public keys registered for YOUR account (fingerprints, labels, last use). Never shows anyone else's.", inputSchema: {} }),
     async () => {
       if (!createdBy) return text("No user context.");
       const keys = await listSshKeys(createdBy);
@@ -101,7 +102,7 @@ export function register(server, ctx) {
 
   server.registerTool(
     "remove_my_ssh_key",
-    { description: "Remove one of YOUR registered SSH keys by fingerprint (SHA256:…) or id. New connections using that key are refused immediately; open sessions using it are closed on the next refresh.", inputSchema: { key: z.string() } },
+    audience("everyone", { description: "Remove one of YOUR registered SSH keys by fingerprint (SHA256:…) or id. New connections using that key are refused immediately; open sessions using it are closed on the next refresh.", inputSchema: { key: z.string() } }),
     async ({ key }) => {
       if (!createdBy) return text("No user context.");
       const removed = await removeSshKey(createdBy, key);
@@ -113,7 +114,7 @@ export function register(server, ctx) {
 
   server.registerTool(
     "grant_channel_ssh",
-    {
+    audience("everyone", {
       description:
         "Enable YOUR OWN SSH access into THIS channel's container: omit user or pass your own id/mention. "
         + `${OWN_ACCESS_RULE} — the tool then answers that the request is awaiting approval, nothing has changed yet, and the gateway applies it on the click (a manager can also simply grant it to that person). `
@@ -121,7 +122,7 @@ export function register(server, ctx) {
         + "the same credential/runtime scope as your own ordinary chat turns (admin or project, based on your current role), with channel-shared Claude/Codex conversation files. You must already be allowed in this channel; connecting requires your own registered key (add_my_ssh_key). "
         + "Granting another person access requires a channel manager/admin, for whom it is immediate. Pass that person's user id or @mention.",
       inputSchema: { user: z.string().optional() },
-    },
+    }),
     async ({ user }) => {
       const userId = sshRequestTarget(user, createdBy);
       if (!userId) return text("Name the person as a user id or @mention.");
@@ -161,7 +162,7 @@ export function register(server, ctx) {
 
   server.registerTool(
     "revoke_channel_ssh",
-    { description: "Remove YOUR OWN SSH access immediately (omit user or pass your own id/mention); getting it back follows grant_channel_ssh's rule again. Revoking another person's access requires a channel manager/admin, for whom it is immediate. New connections are refused at once; open sessions are closed on the next refresh.", inputSchema: { user: z.string().optional() } },
+    audience("everyone", { description: "Remove YOUR OWN SSH access immediately (omit user or pass your own id/mention); getting it back follows grant_channel_ssh's rule again. Revoking another person's access requires a channel manager/admin, for whom it is immediate. New connections are refused at once; open sessions are closed on the next refresh.", inputSchema: { user: z.string().optional() } }),
     async ({ user }) => {
       const userId = sshRequestTarget(user, createdBy);
       if (!userId) return text("Name the person as a user id or @mention.");
@@ -178,12 +179,12 @@ export function register(server, ctx) {
 
   server.registerTool(
     "show_channel_ssh",
-    {
+    audience("everyone", {
       description:
         "Show SSH access for THIS channel's container: whether the gateway host is set up, who is granted, whether the requester can connect, live sessions, and the ssh config block to paste "
         + "(one key per person; the channel rides in the ProxyCommand, so one person can connect to several channels at once). Use for “how do I SSH into this”, “who has SSH here”, “give me the connection info”.",
       inputSchema: {},
-    },
+    }),
     async () => {
       if (!(await requireChannelAccess())) return text("You are not allowed in this channel.");
       const meta = await loadMeta();

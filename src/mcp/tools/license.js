@@ -9,6 +9,7 @@
 import { z } from "zod";
 import { clearLicenseKey, getLicenseStatus, setLicenseKey, verifyLicense } from "../../ee/license.js";
 import { conversationUsage, usageTotals } from "../../ee/limits.js";
+import { audience } from "../tool-audience.ts";
 
 const fmtLimit = (v) => (v === null ? "unlimited" : String(v));
 
@@ -38,13 +39,13 @@ export function register(server, ctx) {
   // secret — only the tier, the limits, and the last four characters of the key.
   server.registerTool(
     "get_license_status",
-    {
+    audience("everyone", {
       description:
         "Show this ChannelGate deployment's license state: tier, registered-channel/user, per-channel conversation-thread and " +
         "monthly-message limits, when the key was last verified, and this month's usage. Use it to " +
         "explain why a conversation was refused or is near its limit. Never reveals the key itself.",
       inputSchema: {},
-    },
+    }),
     async () => {
       const status = getLicenseStatus();
       const totals = usageTotals();
@@ -58,14 +59,14 @@ export function register(server, ctx) {
 
   server.registerTool(
     "set_license_key",
-    {
+    audience("admin", {
       description:
         "Set this deployment's ChannelGate license key (ADMINS ONLY). Send it in a DM with the " +
         "bot, never in a shared channel, and DELETE the message containing the key immediately " +
         "after — it stays readable in chat history until you do. The key is verified against the " +
         "ChannelGate platform right away; the new tier applies to the next run.",
       inputSchema: { key: z.string() },
-    },
+    }),
     async ({ key }) => {
       if (!(await requireAdmin())) return text("🚫 Only gateway admins can set the license key. Nothing was changed.");
       const value = String(key || "").trim();
@@ -82,12 +83,12 @@ export function register(server, ctx) {
 
   server.registerTool(
     "clear_license_key",
-    {
+    audience("admin", {
       description:
         "Remove this deployment's ChannelGate license key (ADMINS ONLY). The deployment falls back " +
         "to the no-key limits: one active channel per UTC month, 100 conversation threads in it, 500 AI messages/channel/month, and 10 registered channels/users.",
       inputSchema: {},
-    },
+    }),
     async () => {
       if (!(await requireAdmin())) return text("🚫 Only gateway admins can clear the license key. Nothing was changed.");
       clearLicenseKey();

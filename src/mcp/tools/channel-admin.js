@@ -43,6 +43,7 @@ import { formatUpdateResult, startUpdate } from "../../gateway/updater.js";
 import { updateGatewayGuide, resetGatewayGuide, readGatewayGuide } from "../../gateway/guide.js";
 import { slackThreadFor } from "../../platforms/thread-keys.ts";
 import { listCustomMcps } from "../../gateway/custom-mcps.js";
+import { audience } from "../tool-audience.ts";
 
 export function register(server, ctx) {
   const { channelId, slug, createdBy, threadKey, activeEngine, text, daemon, requireAdmin, requireManage, loadMeta } = ctx;
@@ -60,7 +61,7 @@ export function register(server, ctx) {
 
   server.registerTool(
     "list_available_mcps",
-    { description: "List the MCP servers available to allow in this channel (from the host's configured servers).", inputSchema: {} },
+    audience("everyone", { description: "List the MCP servers available to allow in this channel (from the host's configured servers).", inputSchema: {} }),
     async () => {
       const meta = await loadMeta();
       const servers = await requireAdapter(activeEngine).discoverMcps({ channelId: activeEngine === "codex-channel" ? channelId : "" });
@@ -71,7 +72,7 @@ export function register(server, ctx) {
 
   server.registerTool(
     "list_channel_mcps",
-    { description: "List the MCP servers currently allowed in this channel.", inputSchema: {} },
+    audience("everyone", { description: "List the MCP servers currently allowed in this channel.", inputSchema: {} }),
     async () => {
       const meta = await loadMeta();
       const field = selectionFieldForEngine(activeEngine);
@@ -86,10 +87,10 @@ export function register(server, ctx) {
 
   server.registerTool(
     "add_channel_mcps",
-    {
+    audience("manager", {
       description: "ADMINS / CHANNEL MANAGERS. Allow one or more MCP servers in this channel (by their names from list_available_mcps). Takes effect on the next message.",
       inputSchema: { names: z.array(z.string()) },
-    },
+    }),
     async ({ names }) => {
       if (!(await requireManage())) return text("Only this channel's managers (or an admin) can change its MCP servers.");
       const sourceMeta = await loadMeta();
@@ -131,10 +132,10 @@ export function register(server, ctx) {
 
   server.registerTool(
     "remove_channel_mcps",
-    {
+    audience("manager", {
       description: "ADMINS / CHANNEL MANAGERS. Stop allowing one or more MCP servers in this channel. Takes effect on the next message.",
       inputSchema: { names: z.array(z.string()) },
-    },
+    }),
     async ({ names }) => {
       if (!(await requireManage())) return text("Only this channel's managers (or an admin) can change its MCP servers.");
       const drop = new Set(names.map((n) => String(n).toLowerCase()));
@@ -156,7 +157,7 @@ export function register(server, ctx) {
   // ── Channel admin mode / full permissions (admins only) ─────────────────────────
   server.registerTool(
     "set_channel_admin_mode",
-    {
+    audience("admin", {
       description:
         "ADMIN ONLY. Turn this channel's Admin/Full-access tool preset on or off. Admin authors bypass " +
         "engine tool permission prompts inside the channel's container; admitted non-admin authors retain " +
@@ -165,7 +166,7 @@ export function register(server, ctx) {
         "whole home read-write, except masked container-engine storage; use current resolved mount facts. " +
         "This tool changes neither that global switch nor the network policy. Effective next message.",
       inputSchema: { enabled: z.boolean() },
-    },
+    }),
     async ({ enabled }) => {
       if (!(await requireAdmin())) return text("Only admins can change this channel's admin mode.");
       // Atomic partial patch: only this flag changes (no whole-record save from a stale read).
@@ -182,7 +183,7 @@ export function register(server, ctx) {
 
   server.registerTool(
     "set_channel_bash",
-    {
+    audience("manager", {
       description:
         "ADMINS / CHANNEL MANAGERS. Turn shell access on or off for this channel. With it ON, the agent can use Bash " +
         "and file-edit tools inside this channel's container. The tool preset does not add host mounts; " +
@@ -190,7 +191,7 @@ export function register(server, ctx) {
         "Admin/Full-access operator-home grant. Network policy is a separate channel setting. " +
         "Takes effect on the next message.",
       inputSchema: { enabled: z.boolean() },
-    },
+    }),
     async ({ enabled }) => {
       if (!(await requireManage())) return text("Only this channel's managers (or an admin) can change its shell access.");
       if (!(await patchAuditedMeta((meta) => (meta ? { allowBash: Boolean(enabled) } : null)))) {
@@ -206,7 +207,7 @@ export function register(server, ctx) {
 
   server.registerTool(
     "set_channel_network",
-    {
+    audience("admin", {
       description:
         "ADMIN ONLY. Set this channel's allowed network policy. This tool can change only the current channel. " +
         "For another channel, tell the user to open /settings or send the request in that channel, or ask an admin. " +
@@ -221,7 +222,7 @@ export function register(server, ctx) {
         "Cloud-metadata addresses are always refused. It grants no " +
         "host credential files or mounts. Takes effect on the next request.",
       inputSchema: { enabled: z.boolean() },
-    },
+    }),
     async ({ enabled }) => {
       if (!(await requireAdmin())) return text("Only admins can change this channel's network access. Ask an admin to change Allow network in this channel's /settings.");
       if (!(await patchAuditedMeta((meta) => (meta ? { allowNetwork: Boolean(enabled) } : null)))) {
@@ -240,13 +241,13 @@ export function register(server, ctx) {
 
   server.registerTool(
     "get_channel_approved_harnesses",
-    {
+    audience("everyone", {
       description:
         "Show which harnesses and licenses this channel may run on — its Approved harnesses list. " +
         "Everyone in the channel can then pick among them with /model. For an admin the answer also " +
         "lists every entry that can be approved, with the id to pass to set_channel_approved_harnesses.",
       inputSchema: {},
-    },
+    }),
     async () => {
       return text(describeChannelApprovedHarnesses(await loadMeta(), { isAdmin: await requireAdmin() }));
     }
@@ -254,7 +255,7 @@ export function register(server, ctx) {
 
   server.registerTool(
     "set_channel_approved_harnesses",
-    {
+    audience("admin", {
       description:
         "ADMIN ONLY (Enterprise). Set which harnesses and licenses this channel may run on — the same " +
         "Approved harnesses list as channel Settings. `approved` is \"all\" (no restriction) or a list of " +
@@ -264,7 +265,7 @@ export function register(server, ctx) {
         "currently runs on. People in the channel choose among the approved entries with /model; a license " +
         "outside the list is refused for every turn, pool move and fallback. Applies to the next engine launch.",
       inputSchema: { approved: z.union([z.literal("all"), z.array(z.string().min(1).max(200)).min(1).max(100)]) },
-    },
+    }),
     async ({ approved }) => {
       const result = await setChannelApprovedHarnesses({ slug, channelId, actor: createdBy, source: "mcp", isAdmin: await requireAdmin(), approved });
       return text(result.text);
@@ -273,14 +274,14 @@ export function register(server, ctx) {
 
   server.registerTool(
     "set_channel_auto_mode",
-    {
+    audience("manager", {
       description:
         "ADMINS / CHANNEL MANAGERS. Turn AUTO MODE on or off for this channel. With it ON, the agent works " +
         "autonomously: engine tool permission prompts are auto-approved and workspace writes are enabled. " +
         "The channel's container remains the boundary; resolved mounts and network policy are separate. " +
         "Explicit control-plane sign-offs still require their authorized human decision. Effective next message.",
       inputSchema: { enabled: z.boolean() },
-    },
+    }),
     async ({ enabled }) => {
       if (!(await requireManage())) return text("Only this channel's managers (or an admin) can change its auto mode.");
       if (!(await patchAuditedMeta((meta) => (meta ? { autoMode: Boolean(enabled) } : null)))) {
@@ -296,7 +297,7 @@ export function register(server, ctx) {
 
   server.registerTool(
     "set_channel_skill_swap",
-    {
+    audience("manager", {
       description:
         "ADMINS / CHANNEL MANAGERS. Allow or forbid skill engine and model swapping in this conversation. With it ON, " +
         "a skill that declares a preferred model (its SKILL.md `model:` field) switches the turn to that model when the " +
@@ -304,7 +305,7 @@ export function register(server, ctx) {
         "preferring the other engine is delegated to a background agent there. A person's /model pin always wins. " +
         "OFF (the default) leaves every skill on the conversation's configured model. Effective on the next use_skill call.",
       inputSchema: { enabled: z.boolean() },
-    },
+    }),
     async ({ enabled }) => {
       if (!(await requireManage())) return text("Only this channel's managers (or an admin) can change skill model swapping.");
       if (!(await patchAuditedMeta((meta) => (meta ? { skillRuntimeSwap: Boolean(enabled) } : null)))) {
@@ -322,18 +323,18 @@ export function register(server, ctx) {
   // helper; no container gains a shell, Podman socket, NET_ADMIN or credential mount.
   const vpnControl = ctx.vpnControl || { getStatus: getChannelVpnStatus, setEnabled: setChannelVpnEnabled };
   const vpnAccess = async () => (await ctx.verifyCapability?.())?.ok === true && await ctx.requireChannelAccess?.();
-  server.registerTool("get_channel_vpn_status", {
+  server.registerTool("get_channel_vpn_status", audience("everyone", {
     description: "Read this channel's configured VPN status and missing secret names. Distinguishes connecting, connected, off and failed. Never returns secrets or profiles.",
     inputSchema: {},
-  }, async () => {
+  }), async () => {
     if (!await vpnAccess()) return text("You no longer have access to this channel's VPN status.");
     try { return text(JSON.stringify(await vpnControl.getStatus(channelId))); }
     catch { return text("VPN status is unavailable. Ask an administrator to check the service."); }
   });
-  server.registerTool("set_channel_vpn", {
+  server.registerTool("set_channel_vpn", audience("manager", {
     description: "ADMINS / CHANNEL MANAGERS. Enable or disable this channel's already configured isolated VPN service, including automatic startup. Use when the user asks to turn VPN on/off. Does not configure profiles, change routes or grant container rights. A starting result is NOT a connected VPN; check get_channel_vpn_status for readiness and safe errors.",
     inputSchema: { enabled: z.boolean() },
-  }, async ({ enabled }) => {
+  }), async ({ enabled }) => {
     const authorize = async () => await vpnAccess() && await requireManage();
     if (!await authorize()) return text("Only this channel's current managers or an administrator can control its VPN.");
     try { return text(JSON.stringify(await vpnControl.setEnabled(channelId, enabled, { actor: createdBy, source: "mcp", authorize }))); }
@@ -343,7 +344,7 @@ export function register(server, ctx) {
   // ── Channel working folder (admins only) ────────────────────────────────────────
   server.registerTool(
     "get_channel_workdir",
-    { description: "Show the working folder this channel's agent runs in (or the default if none is set).", inputSchema: {} },
+    audience("everyone", { description: "Show the working folder this channel's agent runs in (or the default if none is set).", inputSchema: {} }),
     async () => {
       const meta = await loadMeta();
       const wd = (meta?.workDir || "").trim();
@@ -353,14 +354,14 @@ export function register(server, ctx) {
 
   server.registerTool(
     "set_channel_workdir",
-    {
+    audience("admin", {
       description:
         "ADMIN ONLY. Set the working folder this channel's agent runs in — an ABSOLUTE path to an " +
         "existing directory (e.g. a real project at /Users/me/Code/my-project). The agent reads/writes " +
         "there instead of the default gateway folder. Takes effect on the next message. Use " +
         "clear_channel_workdir to revert to the default.",
       inputSchema: { path: z.string() },
-    },
+    }),
     async ({ path: dir }) => {
       if (!(await requireAdmin())) return text("Only admins can change this channel's working folder.");
       const p = (dir || "").trim();
@@ -393,7 +394,7 @@ export function register(server, ctx) {
 
   server.registerTool(
     "clear_channel_workdir",
-    { description: "ADMIN ONLY. Revert this channel to the default gateway working folder.", inputSchema: {} },
+    audience("admin", { description: "ADMIN ONLY. Revert this channel to the default gateway working folder.", inputSchema: {} }),
     async () => {
       if (!(await requireAdmin())) return text("Only admins can change this channel's working folder.");
       if (!(await patchAuditedMeta((meta) => (meta ? { workDir: "" } : null)))) {
@@ -410,7 +411,7 @@ export function register(server, ctx) {
   // pointing at a mounted entry then resolves inside the container.
   server.registerTool(
     "list_channel_folders",
-    { description: "Show the additional host folders mounted into this channel's container beside its working folder, with each one's read-write/read-only mode.", inputSchema: {} },
+    audience("everyone", { description: "Show the additional host folders mounted into this channel's container beside its working folder, with each one's read-write/read-only mode.", inputSchema: {} }),
     async () => {
       const meta = await loadMeta();
       const entries = normalizeExtraFolders(meta?.extraFolders);
@@ -421,7 +422,7 @@ export function register(server, ctx) {
 
   server.registerTool(
     "add_channel_folder",
-    {
+    audience("admin", {
       description:
         "ADMIN ONLY. Mount an additional host folder into this channel's container at its identical ABSOLUTE path, " +
         "beside the working folder (e.g. a project several channels share, or a mounted file server). `mode` is " +
@@ -431,7 +432,7 @@ export function register(server, ctx) {
         "instructions and memory. Takes effect on the next " +
         "message (the container is recreated). Once mounted, a symlink in the working folder pointing at it resolves.",
       inputSchema: { path: z.string(), mode: z.enum(EXTRA_FOLDER_MODES).optional() },
-    },
+    }),
     async ({ path: dir, mode }) => {
       if (!(await requireAdmin())) return text("Only admins can change this channel's additional folders.");
       const meta = await loadMeta();
@@ -450,7 +451,7 @@ export function register(server, ctx) {
 
   server.registerTool(
     "remove_channel_folder",
-    { description: "ADMIN ONLY. Stop mounting an additional host folder into this channel's container (pass the exact path shown by list_channel_folders).", inputSchema: { path: z.string() } },
+    audience("admin", { description: "ADMIN ONLY. Stop mounting an additional host folder into this channel's container (pass the exact path shown by list_channel_folders).", inputSchema: { path: z.string() } }),
     async ({ path: dir }) => {
       if (!(await requireAdmin())) return text("Only admins can change this channel's additional folders.");
       const wanted = path.resolve(String(dir || "").trim());
@@ -469,14 +470,14 @@ export function register(server, ctx) {
 
   server.registerTool(
     "list_folders",
-    {
+    audience("admin", {
       description:
         "ADMIN ONLY. Browse folders on the host machine to find one to use with set_channel_workdir or add_channel_folder. " +
         "Pass an absolute `path` to list its sub-folders (defaults to the primary allowed root). Returns the " +
         "resolved path, its parent (to go up), each sub-folder's full path (to go down or to set), and — at the " +
         "primary root — the other allowed roots an admin configured (Settings → Container runtime).",
       inputSchema: { path: z.string().optional() },
-    },
+    }),
     async ({ path: dir }) => {
       if (!(await requireAdmin())) return text("Only admins can browse the host filesystem.");
       // Browsing is confined to the same allowlisted root as set_channel_workdir / the admin UI.
@@ -521,7 +522,7 @@ export function register(server, ctx) {
 
   server.registerTool(
     "get_channel_drive_folder",
-    { description: "Show this channel's Google Drive sync folder link (the Drive folder two-way-synced with the channel's whole working folder, minus agent instructions, memory and secrets), or that none is set.", inputSchema: {} },
+    audience("everyone", { description: "Show this channel's Google Drive sync folder link (the Drive folder two-way-synced with the channel's whole working folder, minus agent instructions, memory and secrets), or that none is set.", inputSchema: {} }),
     async () => {
       const meta = await loadMeta();
       const link = (meta?.syncDriveFolder || "").trim();
@@ -537,7 +538,7 @@ export function register(server, ctx) {
 
   server.registerTool(
     "sync_channel_drive",
-    {
+    audience("everyone", {
       description:
         "Sync THIS channel's linked Google Drive folder NOW (two-way rclone bisync into the channel " +
         "folder, minus agent instructions, memory and secrets) instead of waiting for the next scheduled sweep. Use when someone " +
@@ -546,7 +547,7 @@ export function register(server, ctx) {
         "channel. Waits up to ~40s for the result; a longer pass keeps running in the gateway — check it " +
         "later with get_channel_drive_folder. Needs Drive sync enabled and a service-account key in Settings.",
       inputSchema: {},
-    },
+    }),
     async () => {
       if (!daemon.available("drivesync")) return text("Drive sync can't be started from this run (the gateway daemon isn't reachable).");
       let result;
@@ -564,7 +565,7 @@ export function register(server, ctx) {
 
   server.registerTool(
     "set_channel_drive_folder",
-    {
+    audience("admin", {
       description:
         "ADMIN ONLY. Link a Google Drive folder to THIS channel so it two-way-syncs (rclone bisync) on a " +
         "timer with the channel's WHOLE working folder. Agent instructions and skills (CLAUDE.md, AGENTS.md, " +
@@ -575,7 +576,7 @@ export function register(server, ctx) {
         "globally + a service-account key configured in Settings, and the folder shared with the service " +
         "account. Takes effect on the next sync. Use clear_channel_drive_folder to turn it off.",
       inputSchema: { link: z.string() },
-    },
+    }),
     async ({ link }) => {
       if (!(await requireAdmin())) return text("Only admins can set this channel's Google Drive sync folder.");
       requireEnterpriseFeature("driveSync");
@@ -603,7 +604,7 @@ export function register(server, ctx) {
 
   server.registerTool(
     "clear_channel_drive_folder",
-    { description: "ADMIN ONLY. Unlink this channel's Google Drive folder (turns the scheduled two-way sync off). Already-synced files are left in place on both sides.", inputSchema: {} },
+    audience("admin", { description: "ADMIN ONLY. Unlink this channel's Google Drive folder (turns the scheduled two-way sync off). Already-synced files are left in place on both sides.", inputSchema: {} }),
     async () => {
       if (!(await requireAdmin())) return text("Only admins can change this channel's Google Drive sync folder.");
       if (!(await patchAuditedMeta((meta) => (meta ? { syncDriveFolder: "" } : null)))) {
@@ -616,7 +617,7 @@ export function register(server, ctx) {
   // ── Channel standing instructions (any allowed user; replace = admins) ──────────
   server.registerTool(
     "update_channel_instructions",
-    {
+    audience("everyone", {
       description:
         "Add a STANDING rule/instruction to THIS channel's CLAUDE.md — the channel's persistent " +
         "instructions that every future session (both engines, and after /clear) reads at start. " +
@@ -636,7 +637,7 @@ export function register(server, ctx) {
         text: z.string(),
         mode: z.enum(["append", "replace"]).optional(),
       },
-    },
+    }),
     async ({ text: body, mode }) => {
       if (!slug) return text("No channel context — can't update instructions here.");
       const t = String(body || "").trim();
@@ -664,14 +665,14 @@ export function register(server, ctx) {
   // ── Update the gateway (admins only) ─────────────────────────────────────────────
   server.registerTool(
     "update_gateway",
-    {
+    audience("admin", {
       description:
         "ENTERPRISE ADMIN ONLY. Update the gateway to the latest version: git pull, install deps, migrate working " +
         "folders, and restart the service. The bot goes offline for a few seconds while it restarts. " +
         "Runs detached so it survives the restart; progress is logged to ~/.channelgate/logs/update.log. " +
         "Auto/Admin channels start immediately; Read/Worker channels require a Slack approval click.",
       inputSchema: {},
-    },
+    }),
     async () => {
       if (!(await requireAdmin())) return text("Only admins can update the gateway.");
       try {
@@ -702,7 +703,7 @@ export function register(server, ctx) {
 
   server.registerTool(
     "restart_gateway",
-    {
+    audience("admin", {
       description:
         "ADMIN ONLY. Safely restart the gateway daemon. The daemon lets this requesting turn finish, " +
         "checks foreground turns, background jobs, API runs, and update transactions, then rechecks " +
@@ -710,7 +711,7 @@ export function register(server, ctx) {
         "the restart is cancelled and reported in this thread. Admin mode starts without another click; " +
         "Auto/Read/Worker modes require a Slack approval.",
       inputSchema: {},
-    },
+    }),
     async () => {
       if (!(await requireAdmin())) return text("Only admins can restart the gateway.");
       if (!daemon.available("restart")) return text("Safe restart is unavailable right now.");
@@ -737,14 +738,14 @@ export function register(server, ctx) {
   // propagates to every channel on the next message. See src/gateway/guide.js.
   server.registerTool(
     "get_gateway_guide",
-    {
+    audience("everyone", {
       description:
         "Show the gateway-usage guide (the Slack operating manual injected into every channel). With " +
         "no args, lists its files and flags whether the active version is the built-in default or a " +
         "customized override. Pass `file` (e.g. \"SKILL.md\" or \"references/reminders.md\") to read " +
         "that file's current content.",
       inputSchema: { file: z.string().optional() },
-    },
+    }),
     async ({ file }) => {
       try {
         const r = await readGatewayGuide({ file: file || "" });
@@ -762,7 +763,7 @@ export function register(server, ctx) {
 
   server.registerTool(
     "update_gateway_guide",
-    {
+    audience("admin", {
       description:
         "ADMIN ONLY. Customize the gateway-usage guide (the Slack operating manual every channel " +
         "reads). Replaces one file's content in the override overlay on top of the built-in default; " +
@@ -772,7 +773,7 @@ export function register(server, ctx) {
         "Keep it GENERAL (how to operate the gateway in Slack) — org-specific facts belong in channel " +
         "memory/instructions. Use reset_gateway_guide to restore the built-in default.",
       inputSchema: { file: z.string().optional(), content: z.string() },
-    },
+    }),
     async ({ file, content }) => {
       if (!(await requireAdmin())) return text("Only admins can edit the gateway-usage guide.");
       try {
@@ -789,14 +790,14 @@ export function register(server, ctx) {
 
   server.registerTool(
     "reset_gateway_guide",
-    {
+    audience("admin", {
       description:
         "ADMIN ONLY. Restore the gateway-usage guide to its built-in default (the version shipped in " +
         "the repo). Pass `file` (e.g. \"SKILL.md\" or \"references/reminders.md\") to reset just that " +
         "file; omit `file` to drop ALL customizations and restore the entire guide. Takes effect in " +
         "every channel on the next message.",
       inputSchema: { file: z.string().optional() },
-    },
+    }),
     async ({ file }) => {
       if (!(await requireAdmin())) return text("Only admins can restore the gateway-usage guide.");
       try {
@@ -826,10 +827,10 @@ export function registerMemoryReadTools(server, ctx) {
   const { slug, text } = ctx;
   server.registerTool(
     "search_channel_memory",
-    {
+    audience("everyone", {
       description: "Search THIS channel's uncapped persistent memory. Use request-relevant terms; returns ranked source paths and excerpts without loading the whole memory library.",
       inputSchema: { query: z.string(), limit: z.number().int().min(1).max(20).optional() },
-    },
+    }),
     async ({ query, limit }) => {
       if (!slug) return text("No channel context — can't search memory here.");
       const meta = await memoryToolMeta(ctx);
@@ -845,10 +846,10 @@ export function registerMemoryReadTools(server, ctx) {
   );
   server.registerTool(
     "read_channel_memory",
-    {
+    audience("everyone", {
       description: "Read one source returned by search_channel_memory. Accepts MEMORY.md or memory/<topic>.md; never use it to load every source preemptively.",
       inputSchema: { source: z.string() },
-    },
+    }),
     async ({ source }) => {
       if (!slug) return text("No channel context — can't read memory here.");
       const meta = await memoryToolMeta(ctx);
@@ -885,7 +886,7 @@ export function registerMemoryTool(server, ctx) {
   const { channelId, slug, createdBy, origin, text } = ctx;
   server.registerTool(
     "update_channel_memory",
-    {
+    audience("everyone", {
       description:
         "Save to THIS channel's PERSISTENT memory — durable facts future sessions must know. The " +
         "memory is stored as uncapped Markdown and is retrieved on demand; memory/<topic>.md files " +
@@ -916,7 +917,7 @@ export function registerMemoryTool(server, ctx) {
         content: z.string().optional(),
         operations: z.array(z.object(memoryOpShape)).optional(),
       },
-    },
+    }),
     async (args = {}) => {
       if (!slug) return text("No channel context — can't save memory here.");
       const ops = Array.isArray(args.operations) && args.operations.length

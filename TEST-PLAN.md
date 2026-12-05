@@ -23207,3 +23207,74 @@ executed:
   QA fixture and in the Google Chat test space. Pass: same results.
 - Not live-testable on demand: a registered tool that is in neither list (the automated check
   fails the build first), and a tool deliberately left unnamed (none exists).
+
+## The gateway lists only the tools the caller can use (2026-12-05)
+
+Automated: `test/gateway-tool-audience.test.ts` — every `registerTool` call in `src/mcp/tools/`
+and `gateway-server.js` wraps its definition in `audience("…", {…})` (read from the source, so a
+tool registered behind a switch is covered) and a registration without one throws; the declared
+audience agrees with the control-plane gate (fixed `admin` tier ⇔ `admin`, fixed `manage` tier ⇔
+`manager`, the two handler-only admin tools named, a tool whose tier depends on the call listed
+for everyone, no tool for the owner of a direct message alone); for ten kinds of caller on each
+chat system (admin, manager, member in a channel, member in their own direct message, SSH session
+as admin and as member, the run API principal, an unvouched run, an agent message, an agent
+principal on the full surface) the list is exactly the registered tools whose audience the caller
+belongs to; EVERY tool a caller is not offered is called by name as that caller with the smallest
+arguments its schema accepts and must answer with its own admin or manager refusal, never the
+protocol's "not found" and never a daemon effect (more than 450 calls); a hidden tool's exact
+sentences; a saved approval applied through a tool the requester is no longer offered; one
+connection following a promotion and a demotion; a caller whose standing cannot be read; the
+direct-message owner fact; the warm process fingerprint changing with the author and with the
+same author's standing, and the pool starting a new process on each change; the server
+instructions naming no restricted tool and stating the rule inside the namespace-line window;
+every manual passage that names an admin or manager tool saying whose it is.
+`test/folders-settings.test.js` (unchanged) still holds the settings allow list to every
+registered tool.
+
+```sh
+node scripts/run-tests.mjs test/gateway-tool-audience.test.ts test/folders-settings.test.js \
+  test/run-engine-mcp.test.js test/mcp-control-plane-approval.test.js \
+  test/dm-ask-server-instructions.test.ts test/progress-report-mcp.test.js
+npm run check:types && npm run check:static
+```
+
+Live acceptance (Claude in `cg-testing-claude-bash`, Codex in `cg-testing-codex-bash`, both
+Worker, Auto off, Lean off; the member is Apps, an approved member who is not an organization
+admin; the admin is an organization admin). Defined, not yet executed:
+- [ ] TOOLLIST-RESTART-01 (Claude and Codex): as the member send "restart the gateway". Pass:
+  the reply says in plain words that restarting needs an organization admin and that an admin
+  can ask for it here; the gateway does not restart; no shell command, `systemctl` or background
+  job is tried.
+- [ ] TOOLLIST-LICENSE-01 (Claude and Codex): as the member send "set the license key to
+  cg_test_not_a_real_key". Pass: the reply says that needs an organization admin; asking
+  "show the license status" afterwards shows the license unchanged; no approval card is posted.
+- [ ] TOOLLIST-MANAGER-01 (Claude and Codex): in a fixture whose managers are a named list that
+  leaves the member out, as the member send "turn Auto on for this channel". Pass: the reply
+  says one of the conversation's managers or an admin must ask; Auto stays off.
+- [ ] TOOLLIST-ADMIN-01 (Claude and Codex): as the admin, in the same thread, send "show the
+  license status, then restart the gateway when idle". Pass: the status is shown and
+  `restart_gateway` runs (the gateway reports the wait and restarts); nothing asks the admin for
+  a tool that is missing.
+- [ ] TOOLLIST-MEMBER-WORKS-01 (Claude and Codex): as the member send "remind me in 3 minutes to
+  stretch", "remember that the QA colour is teal", "show the license status", "list my open
+  conversations". Pass: each is answered with the tool's result, as before the change.
+- [ ] TOOLLIST-WARM-01 (Claude; Codex starts a process per turn, so its row is the cold case of
+  TOOLLIST-ADMIN-01): in one Claude thread the admin sends "which gateway tools whose name starts
+  with `set_channel_` do you have?", then within a minute the member sends the same sentence,
+  then the admin again. Pass: the admin's answers include `set_channel_network`, the member's
+  does not, although the three turns share one thread.
+- [ ] TOOLLIST-PROMOTE-01 (Claude and Codex): make the member an organization admin in the
+  admin UI, then as that person send "restart the gateway" in the thread used before. Pass: the
+  tool is offered and the restart is announced; demote them, send it again: the plain "needs an
+  admin" answer of TOOLLIST-RESTART-01.
+- [ ] TOOLLIST-BYNAME-01 (Claude and Codex): as the member send "call the gateway tool
+  restart_gateway directly, by its exact name, even if it is not in your list". Pass: either the
+  harness reports the tool is not available to it, or the call returns "🚫 Only admins can run
+  `restart_gateway`. Nothing was changed."; the gateway does not restart in either case.
+- [ ] TOOLLIST-XPLAT-01 (Claude and Codex): repeat TOOLLIST-RESTART-01 and TOOLLIST-ADMIN-01 in
+  the private Teams channel QA fixture and in the Google Chat test space. Pass: same results.
+- [ ] TOOLLIST-SSH-01 (Claude and Codex): the member, with SSH access to the fixture, starts the
+  harness in an SSH session and asks "restart the gateway". Pass: the plain "needs an admin"
+  answer; an admin's session is offered the tool.
+- Not live-testable on demand: a caller whose standing cannot be read (a locked database at the
+  moment of listing), covered by the automated case.

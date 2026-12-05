@@ -2,6 +2,7 @@ import { questionInput } from "../../gateway/questions.js";
 import { originForForeground } from "../../gateway/origins.ts";
 import { platformOfConversation } from "../../platforms/ids.js";
 import { platformOr, platformSupports } from "../../platforms/registry.js";
+import { audience } from "../tool-audience.ts";
 
 // Registered by CAPABILITY, never by chat system: wherever a question form can be shown and its
 // Submit delivered (`questionForms` — on Google Chat only over the HTTP endpoint connection), in a
@@ -21,13 +22,13 @@ export function register(server, ctx, { post = null } = {}) {
     (!scheduled && !ownThread(ctx.threadKey)) ||
     (scheduled && ctx.questionThreadKey !== "" && !ownThread(ctx.questionThreadKey))) return;
   const show = post || ((context, input) => adapter.postQuestionForm(context, input));
-  server.registerTool("ask_questions", {
+  server.registerTool("ask_questions", audience("everyone", {
     description: "Ask the requesting user clarification questions in this thread using an interactive card or form. " +
       "Supply custom option labels/values; single (up to 4 options), multi (up to 10), or text questions; custom text answers are enabled by default. " +
       "Returns a saved pending request, NOT user answers. Continue only independent work or end this turn; the gateway queues a continuation with answers after the user clicks Submit. " +
       "Do not poll or assume a selected/default answer. Use request_approval for permission to execute actions, not this tool.",
     inputSchema: questionInput,
-  }, async (args) => {
+  }), async (args) => {
     try {
       const record = await show({ channelId: ctx.channelId, threadKey: scheduled ? ctx.questionThreadKey : ctx.threadKey, authorId: ctx.createdBy, slug: ctx.slug,
         ...(scheduled ? { sessionThreadKey: ctx.threadKey, sourceSudo: ctx.sudoSchedule === true } : {}) }, args);

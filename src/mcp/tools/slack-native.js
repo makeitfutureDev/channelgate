@@ -18,6 +18,7 @@ import { effectiveWorkDir } from "../../gateway/folders.js";
 import { channelFileRoot } from "../../gateway/channel-file-root.js";
 import { slackThreadFor } from "../../platforms/thread-keys.ts";
 import { platformOfConversation } from "../../platforms/ids.js";
+import { audience } from "../tool-audience.ts";
 
 // ctx.threadKey is the RUN's session key, not necessarily a Slack thread_ts: a scheduled run uses
 // `sched-<id>-<ts>` and a background agent `<realTs>::agent-<id>`. Passing one straight to Slack
@@ -38,7 +39,7 @@ export function register(server, ctx) {
   // token — Composio has no Lists tools. `list_id` accepts a raw F-id or a pasted List URL.
   server.registerTool(
     "slack_list_create",
-    {
+    audience("everyone", {
       description:
         "Create a new Slack List (the native table/tracker). By default makes a tasklist with a " +
         "'Name' text column + a 'Status' select (New / In progress / Done). Pass `todo_mode:true` for " +
@@ -51,7 +52,7 @@ export function register(server, ctx) {
         todo_mode: z.boolean().optional(),
         columns: z.array(z.any()).optional(),
       },
-    },
+    }),
     async ({ name, description, todo_mode, columns }) => {
       try {
         const { listId, schema } = await createList({ name, description, todoMode: todo_mode, columns, channelId });
@@ -65,7 +66,7 @@ export function register(server, ctx) {
 
   server.registerTool(
     "slack_list_add_item",
-    {
+    audience("everyone", {
       description:
         "Add a row (item) to a Slack List. `list_id` is the List's F-id or a pasted List URL. `name` " +
         "sets the primary/title column. `fields` is an optional map of other columns keyed by column " +
@@ -78,7 +79,7 @@ export function register(server, ctx) {
         name: z.string().optional(),
         fields: z.record(z.string(), z.any()).optional(),
       },
-    },
+    }),
     async ({ list_id, name, fields }) => {
       try {
         const listId = parseListId(list_id);
@@ -92,7 +93,7 @@ export function register(server, ctx) {
 
   server.registerTool(
     "slack_list_update_item",
-    {
+    audience("everyone", {
       description:
         "Update an existing row in a Slack List. Needs `list_id` and the item's `item_id` (the Rec-id " +
         "from slack_list_items). Pass `name` to change the title and/or `fields` (map of column " +
@@ -105,7 +106,7 @@ export function register(server, ctx) {
         name: z.string().optional(),
         fields: z.record(z.string(), z.any()).optional(),
       },
-    },
+    }),
     async ({ list_id, item_id, name, fields }) => {
       try {
         const listId = parseListId(list_id);
@@ -119,12 +120,12 @@ export function register(server, ctx) {
 
   server.registerTool(
     "slack_list_items",
-    {
+    audience("everyone", {
       description:
         "Read the rows of a Slack List. `list_id` is the F-id or a pasted List URL. Returns each item's " +
         "id (needed to update it), its title, and its other column values.",
       inputSchema: { list_id: z.string(), limit: z.number().optional() },
-    },
+    }),
     async ({ list_id, limit }) => {
       try {
         const listId = parseListId(list_id);
@@ -143,13 +144,13 @@ export function register(server, ctx) {
 
   server.registerTool(
     "slack_list_info",
-    {
+    audience("everyone", {
       description:
         "Show a Slack List's columns — name, key, id, type, and (for select columns) the available " +
         "choices. Use this to learn the exact fields before adding/updating items on a List you didn't " +
         "create.",
       inputSchema: { list_id: z.string() },
-    },
+    }),
     async ({ list_id }) => {
       try {
         const listId = parseListId(list_id);
@@ -168,7 +169,7 @@ export function register(server, ctx) {
   // message code block would cram or a Slack List would bloat. Hard-scoped to the current channel.
   server.registerTool(
     "slack_upload_snippet",
-    {
+    audience("everyone", {
       description:
         "Post TEXT YOU GENERATE as a file/snippet into THIS thread — above all a big or wide TABLE as " +
         "CSV or TSV, which Slack renders as a scrollable spreadsheet grid (header row + a 'see it in full' " +
@@ -187,7 +188,7 @@ export function register(server, ctx) {
         filename: z.string().optional(),
         comment: z.string().optional(),
       },
-    },
+    }),
     async ({ content, title, filename, comment }) => {
       if (!channelId) return text("No channel context — can't upload a snippet here.");
       if (!String(content || "").trim()) return text("Nothing to upload — pass the table/text as `content`.");
@@ -215,7 +216,7 @@ export function register(server, ctx) {
   // unlike a Composio upload it needs no personal account, so it never has to ask "which account?".
   server.registerTool(
     "slack_share_file",
-    {
+    audience("everyone", {
       description:
         "Share a FILE from this channel's working folder into THIS thread as a real Slack file, posted by " +
         "the bot. Use it whenever the user asks for a file here — 'send it', 'share the file', 'attach the " +
@@ -229,7 +230,7 @@ export function register(server, ctx) {
         path: z.string().min(1).describe("File path relative to this channel's working folder."),
         comment: z.string().max(3000).optional().describe("Optional message posted with the file."),
       },
-    },
+    }),
     async ({ path: relative, comment = "" }) => {
       if (!channelId) return text("No channel context — can't share a file here.");
       let opened;
@@ -276,7 +277,7 @@ export function register(server, ctx) {
   // hard-scoped to the current channel + thread; use file snippets for exports over Slack's limits.
   server.registerTool(
     "slack_post_table",
-    {
+    audience("everyone", {
       description:
         "Post a native Slack DATA TABLE into THIS thread. Use for a compact read-only result that " +
         "should stay inline and scan cleanly; Slack renders headers, pagination, sorting, and " +
@@ -297,7 +298,7 @@ export function register(server, ctx) {
         ...tableFieldsSchema,
         summary: z.string().max(3000).optional(),
       },
-    },
+    }),
     async ({ caption, headers, rows, page_size, row_header_column, summary }) => {
       if (!channelId) return text("No channel context — can't post a table here.");
       try {
@@ -323,7 +324,7 @@ export function register(server, ctx) {
   // public URL, or external chart service. Hard-scoped to the current channel + thread.
   server.registerTool(
     "slack_post_chart",
-    {
+    audience("everyone", {
       description:
         "Post a native Slack CHART into THIS thread. Use for a compact visual comparison or trend, " +
         "not as decoration and not instead of a large exact table. `chart_type` is line, bar, area, " +
@@ -338,7 +339,7 @@ export function register(server, ctx) {
         ...chartFieldsSchema,
         summary: z.string().max(3000).optional(),
       },
-    },
+    }),
     async ({ chart_type, title, series, segments, x_label, y_label, summary }) => {
       if (!channelId) return text("No channel context — can't post a chart here.");
       try {
@@ -369,7 +370,7 @@ export function register(server, ctx) {
   // that nothing would render.
   if (ctx.progressReport) server.registerTool(
     "slack_compose_reply",
-    {
+    audience("everyone", {
       description:
         "Attach native Slack Block Kit to YOUR FINAL ANSWER so one polished message carries the " +
         "takeaway and its visuals (instead of a separate post per chart/table). Pass 1–12 ordered " +
@@ -385,7 +386,7 @@ export function register(server, ctx) {
         "answer text as usual — don't repeat the chart/table data in prose. The call is refused with " +
         "the reason when a section breaks a Slack limit; fix and retry.",
       inputSchema: { sections: composeReplyInputSchema.shape.sections },
-    },
+    }),
     async ({ sections }) => {
       if (!channelId) return text("No channel context — can't compose a reply here.");
       try {
@@ -430,7 +431,7 @@ export function register(server, ctx) {
 
   server.registerTool(
     "slack_channel_history",
-    {
+    audience("everyone", {
       description:
         "Read recent messages from THIS channel (the one you're replying in) using the bot token — for " +
         "'catch me up' / 'summarize this channel'. Scoped to this channel only; it can't read other " +
@@ -438,7 +439,7 @@ export function register(server, ctx) {
         "(max 100). Returns messages oldest→newest with author + timestamp, safe attachment metadata, " +
         "and thread_ts for threaded messages.",
       inputSchema: { limit: z.number().optional() },
-    },
+    }),
     async ({ limit }) => {
       if (!channelId) return text("No channel context here.");
       try {
@@ -452,14 +453,14 @@ export function register(server, ctx) {
 
   server.registerTool(
     "slack_thread_replies",
-    {
+    audience("everyone", {
       description:
         "Read up to `limit` messages in a thread in THIS channel (bot token, this channel only). Pass the " +
         "`thread_ts` (the parent message's ts — e.g. from slack_channel_history). `limit` defaults to " +
         "50 (max 200), counting the parent first, then the earliest replies. Includes safe file id/name/MIME/size metadata. Note: the thread you're currently " +
         "replying in is already in your context.",
       inputSchema: { thread_ts: z.string(), limit: z.number().optional() },
-    },
+    }),
     async ({ thread_ts, limit }) => {
       if (!channelId) return text("No channel context here.");
       try {
@@ -480,7 +481,7 @@ export function register(server, ctx) {
   // local path, never a private URL or the token.
   server.registerTool(
     "slack_download_file",
-    {
+    audience("everyone", {
       description:
         "Download a Slack file that was shared in THIS channel into this thread's uploads/ folder and " +
         "return its local path — for an attachment on an earlier message (the thread's first message, " +
@@ -489,7 +490,7 @@ export function register(server, ctx) {
         "file link). Scoped to this channel: a file not shared here is refused. Files up to 500 MB; a " +
         "file already in the folder is reused without downloading again.",
       inputSchema: { file_id: z.string() },
-    },
+    }),
     async ({ file_id }) => {
       if (!channelId || !slug) return text("No channel context here.");
       const botToken = resolveSlackConfig().botToken;

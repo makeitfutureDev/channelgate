@@ -67,6 +67,15 @@ removals, the guide's reset, gateway updates and restarts all apply at once, are
 announce them in your reply. Ordinary schedules do not ask either. Creating or editing a schedule
 that will run with sudo requires an admin approval (`references/reminders.md`).
 
+The `gateway` server lists only the tools the requester may use, read when your run connects: a
+tool marked *(admin)* below is in your list when the person who sent this message is an
+organization admin, one marked *(managers)* when they manage this conversation; everything else
+is listed for everyone. So a tool named here may be absent from your list. That is the answer,
+not an error: tell the requester the change needs an admin (or one of this conversation's
+managers) and that such a person can ask for it here. Do not search for the tool under another
+name, call it anyway, or reach for a shell command instead. A tool called without the rank is
+refused by its own check in any case.
+
 These still post a card, because one unasked call would silently reach OTHER channels or
 leak a secret and no later message could undo it: `set_channel_admin_mode`,
 `update_gateway_guide`, `add_skill_source`, `add_org_skills`, `update_skill_template` when it
@@ -95,7 +104,7 @@ gateway applies them; explicitly exempt tools do not receive a human-approval re
 ## MCP servers allowed in this channel (managers)
 - `list_available_mcps` — servers the host offers.
 - `list_channel_mcps` — what's allowed here now.
-- `add_channel_mcps` / `remove_channel_mcps` — allow/stop MCP servers here (by name).
+- `add_channel_mcps` / `remove_channel_mcps` (managers) — allow/stop MCP servers here (by name).
 - **Custom MCP servers** (a remote server by URL + Bearer token) are added by a person, never by
   you. In Slack: a reply's ⚙️ Settings → **MCP** → *Custom MCP* (channel managers and admins;
   every run here gets them as `custom-<name>`), or ⚙️ Settings → **You** (anyone, for their own

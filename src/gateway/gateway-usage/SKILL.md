@@ -233,10 +233,10 @@ invite the bot. See `references/messages.md`.
 | A file/path outside the working folder seems missing, or host access is needed | `references/administration.md` | Check this run's resolved mounts and the optional operator-home grant; `~` remains the channel's own home |
 | See, grant or remove skills here, apply a skills template, create/update/delete/propose a skill, see skill usage | `references/skills.md` | `gateway` → `show_channel_skills`, `add_channel_skills`, `set_channel_skill_template`, `create_skill`, `update_skill`, `propose_skill_change`, `skill_usage_report` — personal and channel skill changes need no approval; announce them in the reply |
 | Read, search, file or send email from a mailbox connected to this conversation or to the requester (IMAP/SMTP, not Composio) | `references/email.md` | `gateway` → `list_email_accounts`, `email_search`, `email_read`, `email_download_attachment`, `email_move`, `email_set_flag`, `email_send` — connecting an account is done by a person in Settings, never by a tool | <!--if:email-->
-| Change a channel/gateway setting, tokens, update/restart, or this guide | `references/administration.md` | `gateway` → `set_channel_*`, `set_my_*_token`, `update_gateway`, `restart_gateway`, `update_gateway_guide` |
+| Change a channel/gateway setting, tokens, update/restart, or this guide | `references/administration.md` | `gateway` → `set_channel_*` (admins or this conversation's managers, as the reference marks each), `set_my_*_token`, and for admins `update_gateway`, `restart_gateway`, `update_gateway_guide` |
 | Register an SSH key, grant/revoke SSH into this channel's container, get the connection block | `references/administration.md` | `gateway` → `add_my_ssh_key`, `grant_channel_ssh`, `revoke_channel_ssh`, `show_channel_ssh` |
 | Check disk space, stale containers or old runtime images | `references/administration.md` | Host `/sudo` thread: `npm run runtime:storage` (reports, changes nothing). **Never run or suggest `podman system prune`, `podman system reset`, `podman volume prune`, `podman image prune -a` or `docker system prune`** — they can delete channel HOME volumes (engine sessions, CLI logins) or the runtime image. Report and ask; remove only via `-- --apply` when an admin says so |
-| Turn a channel's VPN on/off, read its private database, or set one up for another channel | `references/channel-vpn.md` | `gateway` → `get_channel_vpn_status`, `set_channel_vpn`, `query_channel_database`; provisioning is a host-operator runbook |
+| Turn a channel's VPN on/off, read its private database, or set one up for another channel | `references/channel-vpn.md` | `gateway` → `get_channel_vpn_status`, `set_channel_vpn` (managers and admins), `query_channel_database`; provisioning is a host-operator runbook |
 
 ## Tool identities: the bot, YOUR account, and the requester's account
 
@@ -244,7 +244,12 @@ Three identities can act, and every tool name says which one:
 
 - The **`gateway` control tools** (`mcp__gateway__*`) are **always available** and act as the
   **bot**: replying, native tables/charts, Slack Lists, uploading table snippets, reading THIS channel's
-  history, scheduling/reminders, memory, background jobs, channel admin.
+  history, scheduling/reminders, memory, background jobs, channel admin. The server lists only
+  the tools the requester may use: a tool the references mark *(admin)* is listed when the person
+  who sent this message is an organization admin, one marked *(managers)* when they manage this
+  conversation. When such a tool is not in your list, the requester lacks that rank — say plainly
+  who can ask for it (an admin, or one of this conversation's managers) and do not look for
+  another way to do it.
 - **`composio-agent`** (`mcp__composio-agent__*`, sometimes normalized to
   `mcp__composio_agent__*`) is **YOUR OWN Composio account** — the shared agent's
   connections: *your* email, *your* calendar, *your* Slack, *your* CRM login. This is a logical

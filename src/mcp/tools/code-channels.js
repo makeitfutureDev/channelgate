@@ -14,6 +14,7 @@ import {
   archiveCodeChannel, isCodeChannelEligibilityError, openCodeChannel, refreshCodeChannelDiff, renameCodeChannel,
   setCodeChannelContext, setCodeChannelView, normalizeContextItems, CONTEXT_BAR_ICONS, defaultContextItems,
 } from "../../slack/code-channels.js";
+import { audience } from "../tool-audience.ts";
 
 const MODE_HELP = "\"auto\" (default: a task branch in a git worktree when the folder is a repository, else the channel's own files), \"worktree\" or \"in_place\".";
 
@@ -28,7 +29,7 @@ export function register(server, ctx) {
 
   server.registerTool(
     "open_code_channel",
-    {
+    audience("everyone", {
       description:
         "Open a Slack CODE CHANNEL for the task in this thread — a dedicated channel where this agent works on one task, " +
         "with a Code tab (the task branch's diff), artifact tabs and a context bar, and where teammates can join. Call it ONLY " +
@@ -42,7 +43,7 @@ export function register(server, ctx) {
         mode: z.enum(["auto", "worktree", "in_place"]).optional(),
         private: z.boolean().optional().describe("Force a private channel. Default: same as this channel."),
       },
-    },
+    }),
     async ({ task, name = "", mode = "auto", private: isPrivate }) => {
       const meta = await loadMeta();
       if (!meta) return text("No channel configuration found for this conversation.");
@@ -91,7 +92,7 @@ export function register(server, ctx) {
 
   server.registerTool(
     "update_code_channel",
-    {
+    audience("everyone", {
       description:
         "Inside a Slack code channel: publish or refresh an artifact tab (`view`: an html preview, a block_kit view, a canvas by " +
         "id, or a pull_request by URL; the Code diff tab refreshes automatically after every turn, `refresh_diff:true` forces it), " +
@@ -111,7 +112,7 @@ export function register(server, ctx) {
         }).optional(),
         refresh_diff: z.boolean().optional(),
       },
-    },
+    }),
     async ({ title, context_items, view, refresh_diff }) => {
       const meta = await loadMeta();
       if (!isCodeChannelMeta(meta)) return text("🚫 This tool only works inside a Slack code channel.");
@@ -152,13 +153,13 @@ export function register(server, ctx) {
 
   server.registerTool(
     "archive_code_channel",
-    {
+    audience("everyone", {
       description:
         "Archive this Slack code channel when its task is done and the requester agreed. Posts `summary` as the wrap-up message " +
         "(shared back into the origin thread), closes the session and archives the channel; history and artifact tabs stay readable " +
         "and searchable, the task branch stays on disk. A human clicks Approve on the card first. Only works in a code channel.",
       inputSchema: { summary: z.string().max(3900).optional().describe("The wrap-up to post before archiving (what was done, where the branch/PR is).") },
-    },
+    }),
     async ({ summary = "" }) => {
       const meta = await loadMeta();
       if (!isCodeChannelMeta(meta)) return text("🚫 This tool only works inside a Slack code channel.");

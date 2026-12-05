@@ -79,8 +79,9 @@ finish the turn and retry then). If it fails on a missing credential, the channe
 in the same container, with the same network and the same environment.
 
 Never restart the gateway with a background `systemctl`, `kill`, or shell command.
-Use `restart_gateway` instead: it checks all ongoing gateway work, waits and rechecks before
-shutdown, and cancels rather than interrupting work that remains active.
+Use `restart_gateway` instead (an admin's tool, listed only for an admin): it checks all ongoing
+gateway work, waits and rechecks before shutdown, and cancels rather than interrupting work that
+remains active.
 
 ## `run_agent_in_background` — a delegated agent task
 Use when the delegated work needs an AGENT, not a command — long research, a big analysis, a
