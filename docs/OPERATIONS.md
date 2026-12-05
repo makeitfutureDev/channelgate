@@ -211,8 +211,8 @@ separately off-host. Set `CG_BACKUP_PASSPHRASE` or `CG_BACKUP_KEY_FILE` in unatt
 Run `npm run restore:drill` after every material upgrade and at least monthly; it restores into a
 disposable directory and runs SQLite `quick_check`. Stop the service before a real `npm run restore`.
 
-Both scripts read the database from `CLAUDE_GATEWAY_DB` when it is set (the same override
-`src/config/paths.js` honors), falling back to `$CHANNELGATE_DIR/gateway.db`. A restore
+Both scripts read the database from `CHANNELGATE_DB` (or the older `CLAUDE_GATEWAY_DB`) when it is
+set (the same override `src/config/paths.js` honors), otherwise from `$CHANNELGATE_DIR/gateway.db`. A restore
 **replaces** the managed `config/` and `channels/` directories rather than merging into them: each
 is staged beside its destination, swapped in with `mv`, and the previous copy is removed only after
 the swap succeeds — so a restored gateway never carries files the backup does not contain. If the
@@ -583,6 +583,14 @@ that user — building as someone else produces an image whose channels cannot w
 workdir, and building as root is refused outright. CLI versions come from
 `containers/versions.json`; bump a pin, rebuild, and each channel picks the new image up on its next
 turn (the container fingerprint follows the resolved image ID, not the moving tag).
+
+**The base image is refreshed on every build.** The build passes `--pull=newer` to podman, which
+pulls `node:24-bookworm-slim` again when the registry holds a newer one and falls back to the local
+copy when the registry cannot be reached; with docker it passes `--pull`, which needs the registry.
+A newer base alone never triggers a rebuild: the daemon and the updater compare only the spec
+version and the `containers/` and bundle digests (`needsImageBuild`), so an image built months ago
+keeps the Node and Debian it was built with. After a Node security release, run
+`npm run build:image -- --no-cache` once to rebuild on the refreshed base.
 
 **A self-update rebuilds it for you.** The transactional updater runs the build itself, after
 dependencies and before the restart, whenever the candidate

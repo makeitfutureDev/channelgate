@@ -597,3 +597,26 @@ test("fresh HOME has agent-owned XDG state parents for CLI logins", () => {
   const ownership = containerfile.indexOf('RUN install -d -o agent -g agent -m 0755 /home/agent/.local /home/agent/.local/share');
   assert.ok(ownership >= 0 && ownership < containerfile.indexOf('\nUSER agent\n'));
 });
+
+test("a build refreshes the base image: podman pulls a newer one, docker always pulls", async () => {
+  // Without a pull policy a rebuild reuses the node:24 base pulled at first install, so a Node
+  // security release never reaches the channel image. Podman's `newer` keeps building on the local
+  // copy when the registry is unreachable.
+  const { imageBuildArgs, pullPolicyArgs } = await import("../scripts/build-image.mjs");
+  const common = { containerfile: "/ctx/Containerfile", tag: "channelgate/runtime", specVersion: versions.imageSpecVersion, uid: 1000, gid: 1000, versions, desired: { digest: "d", bundleDigest: "b" } };
+  const podman = imageBuildArgs({ ...common, bin: "podman" });
+  assert.deepEqual(podman.slice(0, 2), ["build", "--pull=newer"]);
+  assert.equal(podman.includes("--no-cache"), false);
+  const docker = imageBuildArgs({ ...common, bin: "/usr/bin/docker", noCache: true });
+  assert.deepEqual(docker.slice(0, 2), ["build", "--pull"]);
+  assert.equal(docker.at(-1), "--no-cache");
+  assert.deepEqual(pullPolicyArgs("podman"), ["--pull=newer"]);
+  assert.ok(podman.includes(`IMAGE_SPEC_VERSION=${versions.imageSpecVersion}`));
+});
+
+test("docs/COMPATIBILITY.md names the Claude Code and Codex versions containers/versions.json pins", () => {
+  const doc = read("docs/COMPATIBILITY.md");
+  const pinned = (row) => (doc.split("\n").find((line) => line.startsWith(`| ${row} |`)) || "").match(/Pinned nightly target `([^`]+)`/)?.[1];
+  assert.equal(pinned("Claude Code"), versions.npm["@anthropic-ai/claude-code"]);
+  assert.equal(pinned("Codex CLI"), versions.npm["@openai/codex"]);
+});

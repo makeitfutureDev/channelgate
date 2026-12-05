@@ -22,7 +22,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 const repoRoot = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const containersDir = path.join(repoRoot, "containers");
@@ -110,33 +110,26 @@ function resolveCliBin(choice) {
   throw new Error(`no usable container CLI — ${failures.join("; ")}`);
 }
 
-function main() {
-  const options = parseArgs(process.argv.slice(2));
-  if (options.help) {
-    console.log("Usage: npm run build:image [-- --cli podman|docker] [--tag <repo>] [--no-cache] [--keep-context]");
-    return;
-  }
-  const versions = JSON.parse(readFileSync(path.join(containersDir, "versions.json"), "utf8"));
-  const specVersion = String(versions.imageSpecVersion || "0.0.0");
+// The base image (`node:24-bookworm-slim`) is pulled again when the registry has a newer one, so a
+// rebuild picks up Node and Debian security releases instead of reusing the copy pulled at first
+// install. Podman's `newer` falls back to the local copy when the registry cannot be reached
+// ("Pull errors are suppressed if a local image was found", podman-build(1)); Docker has no such
+// policy, so its `--pull` needs the registry. A refreshed base alone never makes the daemon ask for
+// a rebuild (needsImageBuild compares spec version and digests): after a Node security release,
+// run `npm run build:image -- --no-cache`.
+export function pullPolicyArgs(bin) {
+  return path.basename(String(bin)) === "docker" ? ["--pull"] : ["--pull=newer"];
+}
+
+// The `build` argument list, without the context directory.
+export function imageBuildArgs({ bin, containerfile, tag, specVersion, uid, gid, versions, desired, noCache = false }) {
   const npmPins = versions.npm || {};
-  const uid = typeof process.getuid === "function" ? process.getuid() : 1000;
-  const gid = typeof process.getgid === "function" ? process.getgid() : 1000;
-  if (uid === 0) {
-    throw new Error("refusing to build the channel image as root — build it as the user the gateway daemon runs as, so the image's agent uid matches");
-  }
-
-  const closure = resolveBundleClosure(repoRoot, BUNDLE_ENTRIES);
-  const staged = stageContext({ closure });
-  // Computed by the SAME function the daemon calls, over the same checkout, so the labels are
-  // exactly what an up-to-date daemon expects.
-  const desired = expectedImageBuild(repoRoot);
-  const bin = resolveCliBin(options.cli);
-
   const args = [
     "build",
-    "-f", path.join(staged.dir, "Containerfile"),
-    "-t", `${options.tag}:${specVersion}`,
-    "-t", `${options.tag}:latest`,
+    ...pullPolicyArgs(bin),
+    "-f", containerfile,
+    "-t", `${tag}:${specVersion}`,
+    "-t", `${tag}:latest`,
     "--build-arg", `UID=${uid}`,
     "--build-arg", `GID=${gid}`,
     "--build-arg", `CLAUDE_VERSION=${npmPins["@anthropic-ai/claude-code"]}`,
@@ -158,7 +151,42 @@ function main() {
     "--build-arg", `IMAGE_BUNDLE_DIGEST=${desired.bundleDigest}`,
     "--build-arg", `IMAGE_TOOLCHAIN=${JSON.stringify(npmPins)}`,
   ];
-  if (options.noCache) args.push("--no-cache");
+  if (noCache) args.push("--no-cache");
+  return args;
+}
+
+function main() {
+  const options = parseArgs(process.argv.slice(2));
+  if (options.help) {
+    console.log("Usage: npm run build:image [-- --cli podman|docker] [--tag <repo>] [--no-cache] [--keep-context]");
+    return;
+  }
+  const versions = JSON.parse(readFileSync(path.join(containersDir, "versions.json"), "utf8"));
+  const specVersion = String(versions.imageSpecVersion || "0.0.0");
+  const uid = typeof process.getuid === "function" ? process.getuid() : 1000;
+  const gid = typeof process.getgid === "function" ? process.getgid() : 1000;
+  if (uid === 0) {
+    throw new Error("refusing to build the channel image as root — build it as the user the gateway daemon runs as, so the image's agent uid matches");
+  }
+
+  const closure = resolveBundleClosure(repoRoot, BUNDLE_ENTRIES);
+  const staged = stageContext({ closure });
+  // Computed by the SAME function the daemon calls, over the same checkout, so the labels are
+  // exactly what an up-to-date daemon expects.
+  const desired = expectedImageBuild(repoRoot);
+  const bin = resolveCliBin(options.cli);
+
+  const args = imageBuildArgs({
+    bin,
+    containerfile: path.join(staged.dir, "Containerfile"),
+    tag: options.tag,
+    specVersion,
+    uid,
+    gid,
+    versions,
+    desired,
+    noCache: options.noCache,
+  });
   args.push(staged.dir);
 
   console.log(`[build:image] ${bin} building ${options.tag}:${specVersion} (uid ${uid}:${gid})`);
@@ -172,9 +200,12 @@ function main() {
   console.log(`[build:image] built ${options.tag}:${specVersion} (also tagged :latest) → ${id}`);
 }
 
-try {
-  main();
-} catch (error) {
-  console.error(`[build:image] ${error?.message || error}`);
-  process.exit(1);
+const invoked = process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href;
+if (invoked) {
+  try {
+    main();
+  } catch (error) {
+    console.error(`[build:image] ${error?.message || error}`);
+    process.exit(1);
+  }
 }
