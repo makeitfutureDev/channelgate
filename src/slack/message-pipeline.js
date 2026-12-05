@@ -39,7 +39,12 @@ import { postModelWizard } from "./model-wizard.js";
 import { getSession, getSessionMap, clearSession, hasThreadSession, getSessionEngine, getSessionRuntime, saveSession } from "../gateway/sessions.js";
 import { planSessionAdoption } from "../gateway/session-adopt.js";
 import { resolveRuntime } from "../runtimes/resolve.js";
-import { setThreadEngine, getThreadEngine, getThreadLicensePool, resolveThreadEngine, setThreadClean, getThreadClean, setThreadSudo, getThreadSudo, setThreadModel, getThreadModel, setThreadEffort, getThreadEffort } from "../gateway/thread-engine.js";
+import { getThreadEngine, getThreadLicensePool, resolveThreadEngine, setThreadClean, getThreadClean, setThreadSudo, getThreadSudo, getThreadModel } from "../gateway/thread-engine.js";
+// The runtime pins a message sets — a model or effort shortcut, `/resume` — are changes through
+// the settings layer by this intake's doors (runtime-door.ts); the harness-switch card's pin is
+// the one every chat system makes (platforms/harness-switch-choice.ts).
+import { slackRuntimeDoor, storeSlackRuntime } from "./runtime-door.ts";
+import { pinHarnessChoice } from "../platforms/harness-switch-choice.ts";
 import { abortPooled, pooledBusy, interruptPooled } from "../engines/session-pool.js";
 import { logEvent } from "../util/logger.js";
 import { removeRegularFileWithin } from "../gateway/safe-fs.js";
@@ -80,7 +85,7 @@ import { answerImageBlocks, shareAnswerImageFiles } from "./images.js";
 import { appendSlackTables, extractSlackTables, formatSlackTables } from "./block-content.js";
 import { hydrateSlackMessage } from "./attachments.js";
 import { QUEUE_FULL, neutralizeSentinels, postChunkedReply } from "./util.js";
-import { modelBelongsToEngine, effortBelongsToEngine, effortBelongsToModel, effortsForModel } from "../engines/registry.js";
+import { modelBelongsToEngine, effortBelongsToModel, effortsForModel } from "../engines/registry.js";
 import { getDirectory } from "./directory.js";
 import { listConversationMemberIds } from "./members.js";
 
@@ -818,7 +823,9 @@ export async function processMessageEvent(event, client, options = {}) {
     // Slack reconnected but has not confirmed the bot is still in this channel yet. Keep the
     // message and run it once that is settled, instead of dropping it with no reply.
     if (await holdForMembership(outer, event, client, options).catch(() => false)) return;
-    if (outer?.code === "engine_selection_unavailable" || outer?.code === "license_registration_limit") {
+    // `setting_refused`: the settings layer refused a pin this message asked for (a shortcut, the
+    // switch card, a directive), after the author was admitted — said in the layer's own words.
+    if (outer?.code === "engine_selection_unavailable" || outer?.code === "license_registration_limit" || outer?.code === "setting_refused") {
       await client.chat.postMessage({ channel: event.channel, thread_ts: event.thread_ts ?? event.ts, text: outer.message });
       return;
     }
@@ -1234,16 +1241,22 @@ const slackMessages = {
         // engine resolution could hand a Claude session to Codex (or back), or to a license that
         // keeps its transcripts elsewhere, and run.js would drop it or start over. Evict any warm process still bound to the OLD session id, and drop the
         // stopped-turn/context remnants of the conversation being replaced.
-        await saveSession(entry.slug, threadKey, plan.sessionId, plan.engine, undefined, sessionRuntimeStamp(runtimeTarget, plan.engine));
         // The adopted id names one license. A thread already pinned to it keeps the further
-        // licenses it may move to; any other pin's pool belonged to that pin and goes.
-        await setThreadEngine(entry.slug, threadKey, plan.engine, {
-          licensePool: (await getThreadEngine(entry.slug, threadKey)) === plan.engine ? await getThreadLicensePool(entry.slug, threadKey) : "",
-        });
-        // A model/effort override left over from the other harness is not a valid flag for this
-        // one — same rule the engine-switch path applies.
-        if (!modelBelongsToEngine(await getThreadModel(entry.slug, threadKey), plan.engine)) await setThreadModel(entry.slug, threadKey, "");
-        if (!effortBelongsToEngine(await getThreadEffort(entry.slug, threadKey), plan.engine)) await setThreadEffort(entry.slug, threadKey, "");
+        // licenses it may move to; any other pin's pool belonged to that pin and goes. A
+        // model/effort override left over from the other harness is not a valid flag for this
+        // one and goes too — same rule the engine-switch path applies (this door's, in the
+        // settings layer). The pin is stored before the session is repointed, so a pin the layer
+        // refuses leaves the thread on the session it had.
+        try {
+          await storeSlackRuntime(slackRuntimeDoor("resume", { actor: event.user }), { scope: "thread", channelId: event.channel, slug: entry.slug, threadKey, meta }, {
+            selection: { engine: plan.engine, licensePool: (await getThreadEngine(entry.slug, threadKey)) === plan.engine ? await getThreadLicensePool(entry.slug, threadKey) : "" },
+          });
+        } catch (error) {
+          if (error?.code !== "setting_refused") throw error;
+          await reply(error.message);
+          return;
+        }
+        await saveSession(entry.slug, threadKey, plan.sessionId, plan.engine, undefined, sessionRuntimeStamp(runtimeTarget, plan.engine));
         abortPooled(runKey);
         clearStoppedTurn(entry.slug, threadKey);
         forgetSessionContext(event.channel, threadKey);
@@ -1362,6 +1375,9 @@ const slackMessages = {
     // original shortcut prefix before replaying the task to the engine.
     if (shortcut && engineChoice) prompt = shortcut.task;
     const effortOnly = shortcut && !engineChoice ? effortShortcut(shortcut.name) : "";
+    // A shortcut's pin: this message's author, admitted above, changing this thread.
+    const shortcutDoor = () => slackRuntimeDoor("shortcut", { actor: event.user });
+    const pinTarget = { scope: "thread", channelId: event.channel, slug: entry.slug, threadKey, meta };
     if (effortOnly) {
       // `:low` / `:mid` / `:medium` / `:high` alone: keep the thread's engine and model, pin effort.
       if (shortcut.effort !== undefined) {
@@ -1376,7 +1392,7 @@ const slackMessages = {
         await client.chat.postMessage({ channel: event.channel, ...threadOpts, text: `Effort \`${effortOnly}\` is not offered by ${model ? `\`${model}\`` : engineLabel(engine)}.${offered.length ? ` Choose ${offered.map((value) => `\`:${value}\``).join(", ")}.` : ""}` });
         return;
       }
-      await setThreadEffort(entry.slug, threadKey, effortOnly);
+      await storeSlackRuntime(shortcutDoor(), pinTarget, { effort: effortOnly });
       // A queued task keeps the effort it was accepted with, like a model shortcut.
       shortcutRuntimeOverrides = { effort: effortOnly };
       prompt = shortcut.task;
@@ -1408,10 +1424,8 @@ const slackMessages = {
       const shortcutPool = impliedLicensePool(target.engine, effectiveMeta(meta));
       shortcutRuntimeOverrides = { engine: target.engine, licensePool: shortcutPool, model: target.model, effort: shortcut.effort || "" };
       engineSwitched = (await getThreadEngine(entry.slug, threadKey)) !== target.engine;
-      await setThreadEngine(entry.slug, threadKey, target.engine, { licensePool: shortcutPool });
-      await setThreadModel(entry.slug, threadKey, target.model);
       // Effort is model-specific. A prior thread pin must not leak into a new shortcut.
-      await setThreadEffort(entry.slug, threadKey, shortcut.effort || "");
+      await storeSlackRuntime(shortcutDoor(), pinTarget, { selection: { engine: target.engine, licensePool: shortcutPool }, model: target.model, effort: shortcut.effort || "" });
       prompt = shortcut.task;
       if (!prompt && files.length === 0) {
         await client.chat.postMessage({ channel: event.channel, ...threadOpts, text: `✅ This thread now uses *${engineLabel(target.engine)}* · \`${target.model}\`${shortcut.effort ? ` · \`${shortcut.effort}\`` : ""}.` });
@@ -1427,15 +1441,14 @@ const slackMessages = {
       if (await answeredRefusedPick(engineChoice)) return;
       engineSwitched = (await getThreadEngine(entry.slug, threadKey)) !== engineChoice;
       // The card offers a harness, so its other sign-ins come with it (license-pool.js).
-      await setThreadEngine(entry.slug, threadKey, engineChoice, { licensePool: impliedLicensePool(engineChoice, effectiveMeta(meta)) });
-      if (!modelBelongsToEngine(await getThreadModel(entry.slug, threadKey), engineChoice)) await setThreadModel(entry.slug, threadKey, "");
-      if (!effortBelongsToEngine(await getThreadEffort(entry.slug, threadKey), engineChoice)) await setThreadEffort(entry.slug, threadKey, "");
+      await pinHarnessChoice({ slug: entry.slug, threadKey, engine: engineChoice, meta: effectiveMeta(meta), actor: event.user, channelId: event.channel });
     }
     // Fork tasks, native compact commands and model shortcuts retain their own selection.
     // Direct and recovered files do not suppress a user's explicit engine directive.
     if (!syntheticFork && !compactPassthrough && !shortcut) {
       const directive = await applyEngineDirective({
         text: prompt, slug: entry.slug, threadKey, meta: effectiveMeta(meta), skipSelection: Boolean(engineChoice),
+        actor: event.user, channelId: event.channel,
         validate: async eng => {
           await assertEngineSelectable(eng, { meta });
           return !await answeredRefusedPick(eng);

@@ -21,21 +21,21 @@ import { assertEngineSelectable } from "../engines/selection.js";
 // state ({s: scope, t: threadTs}) rides inside every button/option value as compact JSON, because
 // the registered-slash-command variant is an ephemeral message with no body.message to read a
 // thread from on the next click.
-import { getChannelEntry, getChannelMeta, patchChannelMeta, isAdmin, isApproved } from "../config/store.js";
-// A channel-scope runtime pick (engine / model / effort) is a policy change — audited like the
-// admin UI's save and the `/mode` command (config/channel-audit.js). Thread-scope picks are not:
-// they live in the thread override store, never in the channel's meta.
-import { logChannelPolicyChange } from "../config/channel-audit.js";
+import { getChannelEntry, getChannelMeta, isAdmin, isApproved } from "../config/store.js";
+// Every pick is stored by the settings layer (src/gateway/settings/) through this wizard's door
+// (runtime-door.ts): a channel-scope pick is the conversation's one audited write, a
+// thread-scope pick the thread's pin with its own audit row.
+import { slackRuntimeDoor, storeSlackRuntime } from "./runtime-door.ts";
 import { assertChannelEngineApproved, isChannelEngineApproved } from "../gateway/channel-engines.js";
 import { conversationEngine } from "../gateway/effective-meta.js";
 import { getEngine, getEnginePool } from "../config/settings.js";
 import { effectiveMeta } from "../gateway/run.js";
 import { isAuthorized } from "../gateway/modes.js";
-import { setThreadEngine, getThreadEngine, getThreadLicensePool, setThreadModel, getThreadModel, setThreadEffort, getThreadEffort } from "../gateway/thread-engine.js";
+import { getThreadEngine, getThreadLicensePool, getThreadModel, getThreadEffort } from "../gateway/thread-engine.js";
 // Which harness MINTED the thread's live session. A channel-scope pick made inside a thread has
 // to know that before it can move the thread — see applyChannelRuntimeToThread below.
 import { getSessionEngine } from "../gateway/sessions.js";
-import { ENGINE_IDS, adapterFor, harnessOf, requireAdapter, isLicenseListedModel, modelBelongsToEngine, effortBelongsToEngine, effortBelongsToModel, effortsForModel, modelsForEngine, refreshEngineModels } from "../engines/registry.js";
+import { ENGINE_IDS, adapterFor, harnessOf, requireAdapter, isLicenseListedModel, modelBelongsToEngine, effortBelongsToModel, effortsForModel, modelsForEngine, refreshEngineModels } from "../engines/registry.js";
 import { HARNESS_IDS, LICENSE_POOL_ANY, harnessLabel, isHarnessId } from "../engines/license-state.js";
 import { ALSO_USE_LABEL, LICENSE_HELP_TEXT, clipLabel, harnessChoices, licenseChoices, namedSelection, nextLicenseSelection, selectionLabel, storedSelectionFor } from "./license-controls.js";
 import { isValidModel } from "./util.js";
@@ -360,6 +360,12 @@ async function updateRuntimePickerMessage({ client, respond, channel, ts, text, 
   }
 }
 
+const NOT_APPROVED_TEXT = "You're not approved to change runtime settings here.";
+// Whether this person may talk in the conversation right now (gateway/modes.js), on the record given.
+async function mayChangeRuntimeHere(meta, userId) {
+  return isAuthorized(meta, userId, Boolean(meta.isDM), { isAdminUser: await isAdmin(userId), isApprovedUser: await isApproved(userId) });
+}
+
 // One handler for every /model wizard step. Which step fired is read off the action_id; the
 // scope + thread ride in the clicked element's value (see encodeWizardState). Every step
 // persists immediately and repaints the same message with the next step.
@@ -399,37 +405,35 @@ export async function handleModelWizard({ ack, body, action, client, respond }) 
     }
 
     const isDM = Boolean(meta.isDM);
-    const userIsAdmin = await isAdmin(userId);
-    const userIsApproved = await isApproved(userId);
-    if (!isAuthorized(meta, userId, isDM, { isAdminUser: userIsAdmin, isApprovedUser: userIsApproved })) {
-      await ephemeral("You're not approved to change runtime settings here.");
+    if (!(await mayChangeRuntimeHere(meta, userId))) {
+      await ephemeral(NOT_APPROVED_TEXT);
       return;
     }
 
     const repaint = (blocks) => updateRuntimePickerMessage({ client, respond, channel, ts, text: modelWizardText(meta), blocks });
-    // Persist a channel-scope pick AND record who changed what. The replaced record is captured
-    // inside the store transaction, so the diff is against what this click really overwrote.
-    const patchChannelRuntime = async (patch) => {
-      let replaced = null;
-      const next = await patchChannelMeta(entry.slug, (current) => {
-        replaced = current;
-        return patch;
-      });
-      await logChannelPolicyChange({ channelId: channel, slug: entry.slug, actor: userId, before: replaced, after: next, source: "slack-runtime-picker" });
-      return next;
+    // This wizard as a door of the settings layer. Its admission is the check above, made again
+    // on the conversation's record as it is stored when the layer writes: a person whose access
+    // ended after the card was painted changes nothing with it.
+    const door = slackRuntimeDoor("wizard", {
+      actor: userId, ephemeral: Boolean(body?.container?.is_ephemeral),
+      admission: async () => {
+        const stored = await getChannelMeta(entry.slug);
+        if (!stored || !(await mayChangeRuntimeHere(stored, userId))) throw new Error(NOT_APPROVED_TEXT);
+      },
+    });
+    const store = (at, picked) => storeSlackRuntime(door, { scope: at, channelId: channel, slug: entry.slug, threadKey: threadTs, meta }, picked);
+    // Persist a channel-scope pick: the conversation's one audited write, which records who
+    // changed what against the record this click really replaced. Answers the record now stored.
+    const storeChannelRuntime = async (picked) => {
+      await store("channel", picked);
+      return (await getChannelMeta(entry.slug)) || {};
     };
-    const clearThreadOverrides = async () => {
-      await setThreadEngine(entry.slug, threadTs, "");
-      await setThreadModel(entry.slug, threadTs, "");
-      await setThreadEffort(entry.slug, threadTs, "");
-    };
+    const NO_PIN = { engine: "", licensePool: "" };
+    const clearThreadOverrides = () => store("thread", { selection: NO_PIN, model: "", effort: "" });
     // Model/effort half of the above. The harness pin (when there is one) has to survive a later
     // step: steps 3 and 4 re-clear the values they are about to let the channel supply, they do
     // not undo the thread move step 2 made.
-    const clearThreadModelEffort = async () => {
-      await setThreadModel(entry.slug, threadTs, "");
-      await setThreadEffort(entry.slug, threadTs, "");
-    };
+    const clearThreadModelEffort = () => store("thread", { model: "", effort: "" });
     // "This channel" clicked from INSIDE a thread means this thread too — not only the threads
     // opened after it. Two halves:
     //   • drop the thread's own engine/model/effort overrides, so nothing shadows the channel
@@ -450,8 +454,7 @@ export async function handleModelWizard({ ack, body, action, client, respond }) 
     //     still move between them.
     const applyChannelRuntimeToThread = async (engine, licensePool = "") => {
       const minted = await getSessionEngine(entry.slug, threadTs).catch(() => "");
-      await clearThreadOverrides();
-      if (minted && minted !== engine) await setThreadEngine(entry.slug, threadTs, engine, { licensePool });
+      await store("thread", { selection: minted && minted !== engine ? { engine, licensePool } : NO_PIN, model: "", effort: "" });
     };
 
     // ── The license selection of this wizard's scope ──────────────────────────────────────────
@@ -466,21 +469,16 @@ export async function handleModelWizard({ ack, body, action, client, respond }) 
     // Persist a harness/license pick at the scope, clearing any stored model/effort that doesn't
     // belong to the new engine (they flow straight into --model / effort flags, so a leftover from
     // another harness would break every turn). Returns the model still in force there.
+    // What is kept is the layer's, by this door's rule (runtime-door.ts): a model while it
+    // belongs to the new license, an effort while the harness knows it.
     const persistSelection = async ({ engine, licensePool }) => {
       if (scope === "thread") {
-        await setThreadEngine(entry.slug, threadTs, engine, { licensePool });
-        const tm = await getThreadModel(entry.slug, threadTs);
-        if (!effortBelongsToEngine(await getThreadEffort(entry.slug, threadTs), engine)) await setThreadEffort(entry.slug, threadTs, "");
-        if (modelBelongsToEngine(tm, engine)) return tm;
-        await setThreadModel(entry.slug, threadTs, "");
-        return "";
+        await store("thread", { selection: { engine, licensePool } });
+        return getThreadModel(entry.slug, threadTs);
       }
       // The store keeps a pool beside whatever engine is saved, so the pool is always written
       // with the license it belongs to — "" when there is none.
-      const patch = { engine, licensePool };
-      if (!modelBelongsToEngine(meta.model, engine)) patch.model = "";
-      if (!effortBelongsToEngine(meta.effort, engine)) patch.effort = "";
-      const next = await patchChannelRuntime(patch);
+      const next = await storeChannelRuntime({ selection: { engine, licensePool } });
       // The channel choice governs the thread it was made in, not just threads opened later.
       if (threadTs) await applyChannelRuntimeToThread(engine, licensePool);
       return next.model || "";
@@ -537,7 +535,7 @@ export async function handleModelWizard({ ack, body, action, client, respond }) 
       if (scope === "thread") {
         await clearThreadOverrides();
       } else {
-        await patchChannelRuntime({ engine: "", licensePool: "", model: "", effort: "" });
+        await storeChannelRuntime({ selection: NO_PIN, model: "", effort: "" });
         // A channel-wide reset asked for from inside a thread also drops that thread's own
         // overrides, so the reset visibly applies right where it was requested.
         if (threadTs) await clearThreadOverrides();
@@ -618,18 +616,13 @@ export async function handleModelWizard({ ack, body, action, client, respond }) 
         await ephemeral("That model is not allowed by the gateway validation rules.");
         return;
       }
-      let effortCurrent = "";
+      // The effort beside the model stays only while the picked model offers it.
+      let effortCurrent = (scope === "thread" ? await getThreadEffort(entry.slug, threadTs) : meta.effort) || "";
+      if (!effortBelongsToModel(effortCurrent, engine, val)) effortCurrent = "";
       if (scope === "thread") {
-        await setThreadModel(entry.slug, threadTs, val);
-        effortCurrent = await getThreadEffort(entry.slug, threadTs);
-        if (!effortBelongsToModel(effortCurrent, engine, val)) {
-          effortCurrent = "";
-          await setThreadEffort(entry.slug, threadTs, "");
-        }
+        await store("thread", { model: val, effort: effortCurrent });
       } else {
-        const patch = { model: val };
-        if (!effortBelongsToModel(meta.effort, engine, val)) patch.effort = "";
-        effortCurrent = (await patchChannelRuntime(patch)).effort || "";
+        effortCurrent = (await storeChannelRuntime({ model: val, effort: effortCurrent })).effort || "";
         // Also for the thread this was clicked in: step 2 already cleared these, but the step is
         // reachable on its own (← Back, or a pre-wizard dropdown still sitting in Slack history).
         if (threadTs) await clearThreadModelEffort();
@@ -649,10 +642,10 @@ export async function handleModelWizard({ ack, body, action, client, respond }) 
       }
       let model = "";
       if (scope === "thread") {
-        await setThreadEffort(entry.slug, threadTs, val);
+        await store("thread", { effort: val });
         model = await getThreadModel(entry.slug, threadTs);
       } else {
-        model = (await patchChannelRuntime({ effort: val })).model || "";
+        model = (await storeChannelRuntime({ effort: val })).model || "";
         if (threadTs) await clearThreadModelEffort();
       }
       // A harness pin on a channel-scope pick only exists because step 2 MOVED this thread onto
@@ -678,6 +671,7 @@ export async function handleModelWizard({ ack, body, action, client, respond }) 
     }
   } catch (e) {
     console.error("[slack] model wizard error:", e.message);
-    if (channel) await ephemeral(["engine_selection_unavailable", "invalid_license_pool", "channel_engine_not_approved"].includes(e.code) ? e.message : "Couldn't update runtime settings — check the gateway logs.");
+    // A refusal is said in its own words: the door's own checks above, or the settings layer's.
+    if (channel) await ephemeral(["engine_selection_unavailable", "invalid_license_pool", "channel_engine_not_approved", "setting_refused"].includes(e.code) ? e.message : "Couldn't update runtime settings — check the gateway logs.");
   }
 }

@@ -115,6 +115,22 @@ commands start no harness):
   names it: "Conversation default effort: low. This session still runs on effort high (its own
   pin): send the command again without `channel` to change this session too." (Slack's wizard
   resets the thread's pins on a channel-scope change; the typed command does not yet.)
+- **Slack's other doors.** The `/model` wizard, the Settings page's Engine & model controls, the
+  model and effort shortcuts and `/resume` store what they pick through the same settings layer
+  (`src/slack/runtime-door.ts`), and so do, on every chat system, the `claude` / `codex`
+  directive and **Switch** on the harness-switch card. What they store, say and admit is what
+  it was; a thread change writes one `thread_setting_changed` row (sources
+  `slack-runtime-picker`, `slack-settings`, `slack-shortcut`, `slack-resume`, `directive`,
+  `harness-switch-card`), and the layer asks the door's own admission again right before it
+  writes, so a Settings page or a wizard card left open by someone who has since lost access
+  changes nothing. The differences these doors keep from before the layer (a change applies
+  from the next turn even while the session works; which effort survives a switch; how a model
+  name is checked) are named `DoorPreserve` facts until their owner decisions. Which license a
+  pick means, and which model and effort a door offers, is still each door's own rule: the door
+  hands over what it resolved and the layer stores exactly that, so a selection keeps its
+  license beside Any license, a pool keeps a license that is switched off right now (a turn
+  skips it), a pick that names no license is not held against a pin or a default whose license
+  was switched off or removed since, and "Use defaults" always leads away from one.
 - **Slack, typed in a thread.** `@agent /model codex gpt-5.5`, `@agent /license any` and
   `@agent /effort high` (no mention needed in a direct message) are served by the same registry
   commands and write the same `thread_setting_changed` row; a typed `/license` used to reach the

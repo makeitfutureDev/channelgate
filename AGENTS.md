@@ -192,7 +192,15 @@ post/edit the reply in the thread (degraded to the surface's capabilities) → u
   `settings-general.js` still reads the card, resolves the selection and words its refusals, a
   session's rows are written by `changeSettings`, and a conversation's default is planned with
   `prepareSettingsChange` and written inside the engine's own audited `ctx.patch`, so an Apply
-  with access settings stays one write) go through the layer;
+  with access settings stays one write) go through the layer,
+  and so do Slack's `/model` wizard, Settings runtime controls, model and effort shortcuts and
+  `/resume` (`src/slack/runtime-door.ts` builds each one's `DoorContext`) and, on every chat
+  system, the `claude` / `codex` directive (`engine-directive.ts`) and the harness-switch
+  card's pin (`src/platforms/harness-switch-choice.ts`); these doors resolve and check what
+  they store by their own rules until the rules slice, and hand the result over to be stored as
+  it is (`src/gateway/runtime-pick.ts` `resolvedChanges`, the layer's `resolvedByDoor` — a value
+  only code can make, never a form or a tool call — and, for the Teams and Google Chat engine,
+  the door facts `selection: "door"` and `effortCheck: "door"`);
   every other door still writes through its own code until its slice re-points it. The layer never calls `isAuthorized` and imports no chat
   system, nothing from `src/web/` and nothing from `src/mcp/`. A new setting is a definition and
   its writer's plan; a new door is a `DoorContext`, never a second copy of a rule.

@@ -45,9 +45,12 @@ test("the Settings handlers keep the allow list with administrators and check a 
   const src = readFileSync(new URL("../src/slack/app.js", import.meta.url), "utf8");
   const harnesses = src.match(/if \(actionId === CHANNEL_SETTINGS_HARNESSES_ACTION_ID\) \{[\s\S]*?patchAuditedChannelSettings/)?.[0] || "";
   assert.match(harnesses, /if \(!\(await isAdmin\(clicker\)\)\) throw new Error\("Only organization admins can approve channel harnesses\."\)/);
-  const select = src.match(/const runtimeTarget = runtimeSelectTarget\(actionId\);\s*if \(runtimeTarget\) \{[\s\S]*?patchAuditedChannelSettings/)?.[0] || "";
+  // The channel-default runtime control of the Settings page (the handler calls it for every pick).
+  assert.match(src, /const runtimeTarget = runtimeSelectTarget\(actionId\);\s*if \(runtimeTarget\) \{[\s\S]*?await applyChannelRuntimeSelection\(/);
+  // The write is the settings layer's, through this page's door (src/slack/runtime-door.ts).
+  const select = src.match(/export async function applyChannelRuntimeSelection\([\s\S]*?storeSlackRuntime\(/)?.[0] || "";
   assert.match(select, /assertChannelEngineApproved\(meta, actualEngine\)/);
-  assert.ok(select.indexOf("assertChannelEngineApproved") < select.indexOf("patchAuditedChannelSettings"));
+  assert.ok(select.indexOf("assertChannelEngineApproved") < select.indexOf("storeSlackRuntime("));
   for (const file of ["../src/slack/app.js", "../src/slack/message-pipeline.js", "../src/slack/model-wizard.js", "../src/platforms/conversation-controls.js", "../src/platforms/msteams/controls.js", "../src/config/settings.js"]) {
     assert.doesNotMatch(readFileSync(new URL(file, import.meta.url), "utf8"), /canChangeChannelRuntime|getModelChangeAccess/, file);
   }
