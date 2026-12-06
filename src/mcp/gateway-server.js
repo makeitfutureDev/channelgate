@@ -153,7 +153,7 @@ const ENGINE_CLAIMS = ["claude", "codex"];
 // switches, no Slack writes.
 export const SSH_TOOLSET = "ssh";
 // A message another channel's agent sent here (gateway/agent-mail.js), answered as that agent's
-// own principal: the channel's knowledge (workspace reads, memory, this channel's own Slack
+// own principal: the channel's knowledge (its files, memory, this channel's own Slack
 // tools, approval cards) and nothing that reaches beyond the thread — no background work, no
 // schedules, no admin switches, no directory, no further agent messages. Depth one, structurally.
 export const AGENT_MESSAGE_TOOLSET = "agent-message";
@@ -213,6 +213,12 @@ export function ctxFromClaims(claims = {}, { engine = "", toolset = "", progress
   // reader's hint, which a container writes). Only Claude Code calls permission_prompt on its own.
   const signedEngine = typeof claims.engine === "string" ? claims.engine : "";
   const permissionPromptModelOnly = permissionPromptIsModelOnly(harnessOf(signedEngine) || adapterFor(signedEngine)?.cli || "");
+  // Whether that license's harness reads files with tools of its own (the engine manifest's
+  // `nativeFileRead`, src/engines/contract.js). A token minted before the claim existed is read by
+  // the engine above. An unknown engine is read as "no": the confined workspace_* read tools stay
+  // offered, which fails open toward read-only tools and never toward a shell. A wrong claim can
+  // only narrow the listing; it grants nothing.
+  const nativeFileRead = adapterFor(signedEngine || activeEngine)?.nativeFileRead === true;
 
   const loadMeta = async () => (slug ? await getChannelMeta(slug) : null);
   // requireAdmin: gateway admins only — for the DANGEROUS escalations (admin mode, network,
@@ -266,6 +272,7 @@ export function ctxFromClaims(claims = {}, { engine = "", toolset = "", progress
     approvedBy: origin === "approval" ? String(claims.approvedBy || "") : "",
     activeEngine,
     permissionPromptModelOnly,
+    nativeFileRead,
     principalTrusted,
     apiPrincipal,
     agentPrincipal,
@@ -1134,8 +1141,12 @@ export function createGatewayMcpServer(ctx) {
 
   // Registration order is stable within each group; the tool names/descriptions/schemas/handlers
   // are unchanged by the two-entry split.
+  // workspace_list/read/search exist for a harness with no file tools of its own; one that has them
+  // (ctx.nativeFileRead) reads the work folder and its additional folders with those instead. A
+  // ctx built without the fact keeps them.
+  const offerWorkspaceRead = ctx.nativeFileRead !== true;
   if (ctx.toolset === "full" || ctx.toolset === SSH_TOOLSET) {
-    registerWorkspaceRead(server, ctx);
+    if (offerWorkspaceRead) registerWorkspaceRead(server, ctx);
     registerSchedules(server, ctx);
     if (ctx.toolset === "full") { registerBackground(server, ctx); registerIncomingCallTool(server, ctx); }
     registerChannelAdmin(server, ctx);
@@ -1159,7 +1170,7 @@ export function createGatewayMcpServer(ctx) {
     registerCodeSpaces(server, ctx);
     registerThreadForks(server, ctx);
   } else if (ctx.toolset === AGENT_MESSAGE_TOOLSET) {
-    registerWorkspaceRead(server, ctx);
+    if (offerWorkspaceRead) registerWorkspaceRead(server, ctx);
     registerMemoryReadTools(server, ctx);
     registerMemoryTool(server, ctx);
     registerSlackNative(server, ctx);

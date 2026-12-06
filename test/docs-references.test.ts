@@ -232,8 +232,9 @@ test("the documents read are the manual, the bundled skills and the operator doc
   // 0.7.3 merged the skill tools into tools with actions, the requester's own preferences and
   // Composio key into change_setting, nine credential tools into three, and the public file link
   // and secret tools into those three plus change_credential, and Slack's history, earlier-file and
-  // share tools into the neutral ones every chat system offers: 97 remain.
-  assert.ok(known.tools.size >= 95, `the listing found the tools (${known.tools.size})`);
+  // share tools into the neutral ones every chat system offers: 97 remain. The three workspace_*
+  // read tools are listed only to a harness without file tools of its own: 94.
+  assert.ok(known.tools.size >= 92, `the listing found the tools (${known.tools.size})`);
   const names = [...cited.values()].reduce((sum, found) => sum + found.names.length, 0);
   assert.ok(names >= 500, `the scan read the citations (${names})`);
 });

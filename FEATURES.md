@@ -1,5 +1,33 @@
 # ChannelGate — Features
 
+## The agent reads files with its harness's own tools; `workspace_*` only where a harness has none (0.7.3, 2026-12-06)
+
+The gateway's three confined read tools (`workspace_list`, `workspace_read`, `workspace_search`,
+`src/mcp/tools/workspace-read.js`) were offered to every turn because Codex was once thought to
+have no way to read files in Read mode. Every shipped harness reads files itself, so the tools are
+now offered only to a harness that declares it cannot.
+
+- **An engine fact** (`nativeFileRead`, required and boolean in `src/engines/contract.js`; an
+  adapter without it does not load): Claude Code `true` (Read/Glob/Grep are allowed in every mode),
+  Codex `true` (Read mode runs `--sandbox read-only` with approval policy `never`, which refuses
+  writes and still runs read commands such as `ls`, `cat` and `rg`, in the additional folders
+  too), the Qwen harnesses `true` (Claude Code's CLI). Every variant and every added license
+  spreads its harness's adapter and inherits the fact; the UI manifest carries it.
+- **The listing** (`src/mcp/gateway-server.js`): the full, SSH and agent-message toolsets register
+  the `workspace_*` tools only when the run's signed engine declares `nativeFileRead: false`. An
+  engine the registry does not know is read as `false`, so such a run keeps the confined read tools
+  (fail open toward read-only tools, never toward a shell); a token without an engine claim is read
+  by the reader's engine, then the gateway default. A wrong claim only narrows the listing. The
+  memory review never had them. The same on Slack, Microsoft Teams and Google Chat.
+- **What the agent does instead**: it lists, reads and searches the work folder and each additional
+  folder with its own file tools at the folder's real path (the same absolute path inside the
+  container), in Read-only mode too. The manual (`references/administration.md`) says so;
+  `@mounts/<name>` stays the file explorer's label for an additional folder, not a path on disk.
+- **Kept**: the module, its allow-list entries in `src/gateway/mcp-catalog.js` and its control
+  reference page, for a future harness without file tools. No alias and no retired-name entry: on
+  a harness that has file tools the names are simply not listed.
+  → TEST-PLAN: The agent reads files with its harness's own tools.
+
 ## The approval card is defined once; Teams and Google Chat show the requester, who may approve and one button per scope (0.7.3, 2026-12-06)
 
 The Microsoft Teams and Google Chat approval card was its own Adaptive Card (`msteams/cards.js

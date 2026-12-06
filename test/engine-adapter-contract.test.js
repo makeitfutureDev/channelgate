@@ -9,6 +9,7 @@ function fakeAdapter(id = "third") {
   return {
     id, label: "Third", cli: "third", defaultModelKey: "defaultThirdModel", defaultEffortKey: "defaultThirdEffort", mcpMetaKey: "allowedThirdMcps",
     instructionFile: "THIRD.md", skillsDir: ".third/skills", mcpTransport: "argv", contextWindow: 1000,
+    nativeFileRead: false,
     efforts: ["low"], models: [{ label: "Third One", value: "third-1" }], mintsOwnSessionId: true,
     supports: { warmPool: false, networkModes: ["off"] }, modelBelongs: (m) => m.startsWith("third-"),
     resumeCommand: (session) => `third resume ${session}`,
@@ -32,6 +33,11 @@ test("adapter registration and RunContext validation fail closed", () => {
   assert.throws(() => createAdapterRegistry([{ ...fakeAdapter(), compileConfinement: undefined }]), /compileConfinement/);
   assert.throws(() => createAdapterRegistry([{ ...fakeAdapter(), discoverModels: true }]), /discoverModels/);
   assert.throws(() => createAdapterRegistry([{ ...fakeAdapter(), compileConfinement: () => ({ supported: true, network: { mode: "approved" } }) }]), /fail closed/);
+  // A required boolean fact: a missing one, or one that is not a boolean, does not load.
+  const { nativeFileRead: _omitted, ...withoutFileRead } = fakeAdapter();
+  assert.throws(() => createAdapterRegistry([withoutFileRead]), /must declare nativeFileRead/);
+  assert.throws(() => createAdapterRegistry([{ ...fakeAdapter(), nativeFileRead: "yes" }]), /must declare nativeFileRead/);
+  assert.doesNotThrow(() => createAdapterRegistry([{ ...fakeAdapter(), nativeFileRead: true }]));
   assert.throws(() => validateRunContext({}), /principal/);
   assert.throws(() => validateRunContext({ principal: { kind: "user", id: "U1" }, origin: "unknown", cwd: "/tmp", session: {}, policy: {} }), /origin/);
 });

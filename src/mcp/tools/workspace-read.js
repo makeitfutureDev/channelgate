@@ -1,8 +1,11 @@
-// Engine-neutral, read-only access to the current channel workspace. Claude has native
-// Read/Glob/Grep tools; Codex does not expose an equivalent filesystem primitive when its
-// permission profile is read-only. These MCP tools keep the user-facing Read-mode contract the
-// same without granting a shell: every path is realpath-confined to effectiveWorkDir, escaping
-// symlinks are rejected, outputs are bounded, and no write operation exists in this module.
+// Engine-neutral, read-only access to the current channel workspace, for a harness with NO file
+// tools of its own. The gateway registers these only when the run's engine manifest declares
+// `nativeFileRead: false` (src/engines/contract.js, src/mcp/gateway-server.js); every shipped
+// harness declares true — Claude Code has Read/Glob/Grep, and Codex runs read commands in its
+// read-only sandbox — so today they are listed to none of them, and are kept for the harness that
+// needs them. They keep the Read-mode contract without granting a shell: every path is
+// realpath-confined to effectiveWorkDir, escaping symlinks are rejected, outputs are bounded, and
+// no write operation exists in this module.
 import { readdir, readFile } from "node:fs/promises";
 import { z } from "zod";
 import { channelFileRoot } from "../../gateway/channel-file-root.js";

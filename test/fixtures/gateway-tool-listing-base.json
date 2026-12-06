@@ -1,66 +1,5 @@
 {
  "tools": {
-  "workspace_list": {
-   "name": "workspace_list",
-   "description": "READ ONLY. List files and folders inside this channel's working folder. Paths are relative to the workspace; escaping paths and symlinks are refused. The channel's additional mounted folders appear at the root as `@mounts/<name>` and are browsed with that prefix.",
-   "inputSchema": {
-    "type": "object",
-    "properties": {
-     "path": {
-      "type": "string"
-     },
-     "recursive": {
-      "type": "boolean"
-     }
-    },
-    "$schema": "http://json-schema.org/draft-07/schema#"
-   },
-   "execution": {
-    "taskSupport": "forbidden"
-   }
-  },
-  "workspace_read": {
-   "name": "workspace_read",
-   "description": "READ ONLY. Read one UTF-8 text file inside this channel's working folder or one of its additional mounted folders (`@mounts/<name>/…`), maximum 65536 bytes. Paths are workspace-relative; escaping paths and symlinks are refused.",
-   "inputSchema": {
-    "type": "object",
-    "properties": {
-     "path": {
-      "type": "string"
-     }
-    },
-    "required": [
-     "path"
-    ],
-    "$schema": "http://json-schema.org/draft-07/schema#"
-   },
-   "execution": {
-    "taskSupport": "forbidden"
-   }
-  },
-  "workspace_search": {
-   "name": "workspace_search",
-   "description": "READ ONLY. Search UTF-8 files inside this channel's working folder (or under `@mounts/<name>` for an additional mounted folder) for a literal text string. Results, scanned files, and bytes are bounded; escaping paths and symlinks are refused.",
-   "inputSchema": {
-    "type": "object",
-    "properties": {
-     "query": {
-      "type": "string",
-      "minLength": 1
-     },
-     "path": {
-      "type": "string"
-     }
-    },
-    "required": [
-     "query"
-    ],
-    "$schema": "http://json-schema.org/draft-07/schema#"
-   },
-   "execution": {
-    "taskSupport": "forbidden"
-   }
-  },
   "create_schedule": {
    "name": "create_schedule",
    "description": "Schedule a task in THIS channel — either RECURRING (cron) or ONE-TIME (run once, then it auto-deletes). For a fixed interval, pass `interval_days` (1–365; first run after that many days). For recurring cron, pass `cron`, a 5-field expression 'minute hour day-of-month month day-of-week' (e.g. '0 9 * * *' = every day 09:00; '0 9 * * 1' = Mondays 09:00). Times are the GATEWAY's local zone — never assume UTC: the reply names the zone and the next fire time, and that is what you quote to the user. For a one-time reminder/task, pass `in_minutes` (run N minutes from now — e.g. 120 for 'in 2 hours') OR `run_at` (an ISO-8601 local datetime like '2026-06-26T15:30'); leave `cron` empty. `prompt` is what to do; `description` is the title in the 'Running:' announcement. It runs as YOU (your tokens/mode) in this channel's folder. LEAVE `notify` AND `delivery` UNSET unless the user explicitly asked for them: the defaults (`notify:'channel'` = @channel in the run's own thread; `delivery:'standard'` = a 'Running:' announcement with the result threaded beneath it) are what a plain 'remind me' / 'every morning do X' means. `notify:'user'` (pass a Slack user id in `notify_user`) or `notify:'none'` only when the user asked for that person or for silence. `delivery:'channel'` (result posted top-level, no thread) and `delivery:'daily-thread'` (one top-level Running message per server-local day, every run threaded beneath it; recurring tasks only) are opt-in, only when the user asked for them. `delivery:'dm-on-match'` needs `match_prefix`: no routine messages or failure posts; only a result beginning with that prefix is DM'd to the creator, then the schedule stops. Failures remain visible in schedule status. Use execution_visibility:'silent' to omit startup announcements, independently of the destination. Use result_policy:'on-result' to suppress only explicitly reported healthy no-op checks; unreported outcomes are never success. Use result_policy:'on-failure' (usually with execution_visibility:'silent') to post NOTHING while runs succeed and only a failed, blocked, interrupted or unreported run. failure_notify:false hides failure posts but keeps errors in run history. delivery:'thread' sends results to delivery_thread (defaults to THIS thread), with a fresh agent session per fire. When the user says what a run is worth, pass `roi_minutes_saved` (minutes of manual work ONE successful run saves) and `roi_hourly_rate` (what an hour of that work costs, USD; omit to use the gateway default) — the Automations and ROI dashboards compute time saved, value and ROI from them; never invent these numbers. Every task receives a structured outcome-report instruction automatically; pass `success_criteria` (optional goal, e.g. 'a draft reply exists in Gmail for every unread client email') when the user states what a successful run must produce — the agent then checks and reports against it; history exposes engine completion separately from agent-reported task success and connections. schedules must fire no more often than the configured minimum interval (default 60 min). NOT for a short repeat in THIS thread ('check every minute, three times', 'keep checking until X'): that is a loop — Claude Code's native pacing tools (`ScheduleWakeup`/`CronCreate`), which the gateway re-arms in this thread. Never chain one-time `in_minutes` schedules to emulate a repeat. Without pacing tools, say so and only OFFER a schedule (fresh context-less session per fire, the channel's engine, the configured recurring floor); create it only after the user accepts. Only when the user explicitly requests host execution, set `sudo:true`: an organization admin can create an ordinary task that runs directly on the gateway host with permission bypass. It needs an admin approval and the creator must still be an admin at every fire; sudo is never inherited from this thread. Set `kind:'reminder'` to post a SINGLE reminder message instead of running a Claude session (no token cost, no restatement). With `ack:true` the reminder requires a ✅: if nobody reacts within `ack_escalate_minutes` (default 120) a 2nd notice is posted, then after `ack_dm_minutes` (default 60) more the creator is DM'd and the chain closes; a ✅ at any time closes it.",
@@ -3970,9 +3909,6 @@
  },
  "listings": {
   "slack / admin in a channel": [
-   "workspace_list",
-   "workspace_read",
-   "workspace_search",
    "create_schedule",
    "list_schedules",
    "get_schedule_runs",
@@ -4061,9 +3997,6 @@
    "propose_thread_forks"
   ],
   "slack / manager in a channel": [
-   "workspace_list",
-   "workspace_read",
-   "workspace_search",
    "create_schedule",
    "list_schedules",
    "get_schedule_runs",
@@ -4138,9 +4071,6 @@
    "propose_thread_forks"
   ],
   "slack / member in a channel": [
-   "workspace_list",
-   "workspace_read",
-   "workspace_search",
    "create_schedule",
    "list_schedules",
    "get_schedule_runs",
@@ -4211,9 +4141,6 @@
    "propose_thread_forks"
   ],
   "slack / member in their own direct message": [
-   "workspace_list",
-   "workspace_read",
-   "workspace_search",
    "create_schedule",
    "list_schedules",
    "get_schedule_runs",
@@ -4284,9 +4211,6 @@
    "propose_thread_forks"
   ],
   "slack / ssh session, admin": [
-   "workspace_list",
-   "workspace_read",
-   "workspace_search",
    "create_schedule",
    "list_schedules",
    "get_schedule_runs",
@@ -4362,9 +4286,6 @@
    "archive_code_channel"
   ],
   "slack / ssh session, member": [
-   "workspace_list",
-   "workspace_read",
-   "workspace_search",
    "create_schedule",
    "list_schedules",
    "get_schedule_runs",
@@ -4422,9 +4343,6 @@
    "archive_code_channel"
   ],
   "slack / run API principal": [
-   "workspace_list",
-   "workspace_read",
-   "workspace_search",
    "create_schedule",
    "list_schedules",
    "get_schedule_runs",
@@ -4511,9 +4429,6 @@
    "archive_code_channel"
   ],
   "slack / unvouched run naming a member": [
-   "workspace_list",
-   "workspace_read",
-   "workspace_search",
    "search_channel_memory",
    "read_channel_memory",
    "update_channel_memory",
@@ -4532,9 +4447,6 @@
    "permission_prompt"
   ],
   "slack / agent message": [
-   "workspace_list",
-   "workspace_read",
-   "workspace_search",
    "search_channel_memory",
    "read_channel_memory",
    "update_channel_memory",
@@ -4556,9 +4468,6 @@
    "update_channel_memory"
   ],
   "googlechat / admin in a channel": [
-   "workspace_list",
-   "workspace_read",
-   "workspace_search",
    "create_schedule",
    "list_schedules",
    "get_schedule_runs",
@@ -4635,9 +4544,6 @@
    "propose_thread_forks"
   ],
   "googlechat / manager in a channel": [
-   "workspace_list",
-   "workspace_read",
-   "workspace_search",
    "create_schedule",
    "list_schedules",
    "get_schedule_runs",
@@ -4700,9 +4606,6 @@
    "propose_thread_forks"
   ],
   "googlechat / member in a channel": [
-   "workspace_list",
-   "workspace_read",
-   "workspace_search",
    "create_schedule",
    "list_schedules",
    "get_schedule_runs",
@@ -4761,9 +4664,6 @@
    "propose_thread_forks"
   ],
   "googlechat / member in their own direct message": [
-   "workspace_list",
-   "workspace_read",
-   "workspace_search",
    "create_schedule",
    "list_schedules",
    "get_schedule_runs",
@@ -4822,9 +4722,6 @@
    "propose_thread_forks"
   ],
   "googlechat / ssh session, admin": [
-   "workspace_list",
-   "workspace_read",
-   "workspace_search",
    "create_schedule",
    "list_schedules",
    "get_schedule_runs",
@@ -4889,9 +4786,6 @@
    "archive_code_channel~2"
   ],
   "googlechat / ssh session, member": [
-   "workspace_list",
-   "workspace_read",
-   "workspace_search",
    "create_schedule",
    "list_schedules",
    "get_schedule_runs",
@@ -4938,9 +4832,6 @@
    "archive_code_channel~2"
   ],
   "googlechat / run API principal": [
-   "workspace_list",
-   "workspace_read",
-   "workspace_search",
    "create_schedule",
    "list_schedules",
    "get_schedule_runs",
@@ -5016,9 +4907,6 @@
    "archive_code_channel~2"
   ],
   "googlechat / unvouched run naming a member": [
-   "workspace_list",
-   "workspace_read",
-   "workspace_search",
    "search_channel_memory",
    "read_channel_memory",
    "update_channel_memory",
@@ -5026,9 +4914,6 @@
    "permission_prompt"
   ],
   "googlechat / agent message": [
-   "workspace_list",
-   "workspace_read",
-   "workspace_search",
    "search_channel_memory",
    "read_channel_memory",
    "update_channel_memory",
@@ -5039,9 +4924,6 @@
    "update_channel_memory"
   ],
   "msteams / admin in a channel": [
-   "workspace_list",
-   "workspace_read",
-   "workspace_search",
    "create_schedule",
    "list_schedules",
    "get_schedule_runs",
@@ -5116,9 +4998,6 @@
    "propose_thread_forks"
   ],
   "msteams / manager in a channel": [
-   "workspace_list",
-   "workspace_read",
-   "workspace_search",
    "create_schedule",
    "list_schedules",
    "get_schedule_runs",
@@ -5179,9 +5058,6 @@
    "propose_thread_forks"
   ],
   "msteams / member in a channel": [
-   "workspace_list",
-   "workspace_read",
-   "workspace_search",
    "create_schedule",
    "list_schedules",
    "get_schedule_runs",
@@ -5238,9 +5114,6 @@
    "propose_thread_forks"
   ],
   "msteams / member in their own direct message": [
-   "workspace_list",
-   "workspace_read",
-   "workspace_search",
    "create_schedule",
    "list_schedules",
    "get_schedule_runs",
@@ -5297,9 +5170,6 @@
    "propose_thread_forks"
   ],
   "msteams / ssh session, admin": [
-   "workspace_list",
-   "workspace_read",
-   "workspace_search",
    "create_schedule",
    "list_schedules",
    "get_schedule_runs",
@@ -5361,9 +5231,6 @@
    "stage_file_for_composio~3"
   ],
   "msteams / ssh session, member": [
-   "workspace_list",
-   "workspace_read",
-   "workspace_search",
    "create_schedule",
    "list_schedules",
    "get_schedule_runs",
@@ -5407,9 +5274,6 @@
    "stage_file_for_composio~3"
   ],
   "msteams / run API principal": [
-   "workspace_list",
-   "workspace_read",
-   "workspace_search",
    "create_schedule",
    "list_schedules",
    "get_schedule_runs",
@@ -5482,9 +5346,6 @@
    "stage_file_for_composio~3"
   ],
   "msteams / unvouched run naming a member": [
-   "workspace_list",
-   "workspace_read",
-   "workspace_search",
    "search_channel_memory",
    "read_channel_memory",
    "update_channel_memory",
@@ -5492,9 +5353,6 @@
    "permission_prompt"
   ],
   "msteams / agent message": [
-   "workspace_list",
-   "workspace_read",
-   "workspace_search",
    "search_channel_memory",
    "read_channel_memory",
    "update_channel_memory",

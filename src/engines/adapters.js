@@ -66,6 +66,8 @@ const claude = validateEngineAdapter({
   subscriptionUsage: { provider: "claude" },
   id: "claude", label: "Claude", cli: "claude", defaultModelKey: "defaultClaudeModel", defaultEffortKey: "defaultClaudeEffort", mcpMetaKey: "allowedMcps",
   instructionFile: "CLAUDE.md", skillsDir: ".claude/skills", mcpTransport: "file", contextWindow: 200_000,
+  // Read/Glob/Grep are allowed in every mode (gateway/folders.js SAFE_BUILTIN_TOOLS).
+  nativeFileRead: true,
   efforts: ["low", "medium", "high", "xhigh"], models: [
     { label: "Opus 5.5", value: "claude-opus-5-5", description: "Current Opus model for most coding and knowledge work." },
     { label: "Fable 5.2", value: "claude-fable-5-2", description: "Current Fable model for demanding long-running work." },
@@ -226,6 +228,8 @@ const makeQwenAdapter = (entry) => validateEngineAdapter({
   // also shares Claude's CLI, file transport and catalog entries, so it serves the same ones.
   mcpMetaKey: "allowedMcps",
   instructionFile: "CLAUDE.md", skillsDir: ".claude/skills", mcpTransport: "file", contextWindow: 200_000,
+  // Claude Code's own CLI, with its Read/Glob/Grep.
+  nativeFileRead: true,
   efforts: ["low", "medium", "high", "xhigh"],
   models: entry.models,
   // Shipped list until the account's own is read; `discoverModels` below replaces it with the live
@@ -337,6 +341,10 @@ const codex = validateEngineAdapter({
   // Audit). Declared here so no other engine inherits OpenAI's rates by falling through.
   costRateKey: "codexRatePer1MTokens",
   instructionFile: "AGENTS.md", skillsDir: ".agents/skills", mcpTransport: "argv", contextWindow: 272_000,
+  // Read mode runs `--sandbox read-only` with approval_policy "never": the sandbox refuses writes,
+  // not reads, so listing, reading and searching (ls, cat, rg) run there without a card, in the
+  // additional folders too. Its variants and licenses inherit this by spreading.
+  nativeFileRead: true,
   efforts: ["none", "low", "medium", "high", "xhigh", "max", "ultra"], models: [
     ...["astra", "sol"].map((family) => ({
       label: `GPT-6.2 ${family === "astra" ? "Astra" : "Sol"}`, value: `gpt-6.2-${family}`,

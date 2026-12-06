@@ -504,15 +504,17 @@ for (const engine of ENGINES) {
     const run = await connect(await transcriptClaims(ORGANIZER, engine));
     try {
       const names = new Set<string>((await run.tools()).map((tool: { name: string }) => tool.name));
-      for (const name of ["workspace_list", "workspace_read", "workspace_search", "search_channel_memory", "read_channel_memory", "update_channel_memory",
+      for (const name of ["search_channel_memory", "read_channel_memory", "update_channel_memory",
         "share_file", "permission_prompt"]) assert.ok(names.has(name), `${name} is available`);
+      // The channel's files are read with the harness's own file tools (engine fact nativeFileRead).
+      assert.ok(![...names].some((name) => name.startsWith("workspace_")), "no workspace_* tools for a harness with file tools");
 
       const saved = await run.call("update_channel_memory", { action: "add", text: `The ${engine} release review happens on Fridays.` });
       assert.match(saved.text, /✅ Memory/);
       const row = readEvents({ limit: 200 }).find((event: Record<string, unknown>) => event.event === "memory_saved" && event.channel === channelId);
       assert.equal(row?.author, ORGANIZER, "the audit row names the organizer, not the API principal");
       assert.match((await run.call("search_channel_memory", { query: "release review" })).text, /Fridays/);
-      assert.doesNotMatch((await run.call("workspace_list", {})).text, /refused|not allowed/i);
+      assert.doesNotMatch((await run.call("read_channel_memory", { source: "MEMORY.md" })).text, /refused|not allowed/i);
       // Sending a file into the chat goes through the real Teams controls: the organizer's live
       // access and their place on the conversation's roster are checked (it used to be refused,
       // as the `api` principal is on no roster), and the launcher posted is the organizer's.

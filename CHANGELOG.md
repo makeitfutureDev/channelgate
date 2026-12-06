@@ -36,6 +36,12 @@
   older name before the upgrade is refused at the click and changes nothing: ask again. Each
   merged tool's description still lists the names it replaces, and the manual's renamed-tools
   page shows what to call instead. Update custom skills or guide overrides that name an old tool.
+- Changed: the agent reads its work folder and additional folders with its own file tools
+  (Claude Code's Read/Glob/Grep, Codex's read commands in its read-only sandbox), in Read-only
+  mode too, and is no longer offered the gateway's `workspace_list`, `workspace_read` and
+  `workspace_search`, on every chat system. Those three stay for a harness that declares it has no
+  file tools of its own (the new required engine fact `nativeFileRead`). Update a custom skill or
+  guide override that tells the agent to call them.
 - Added: six typed commands, in every chat system: `/workdir [path|none]` (the conversation's work
   folder), `/folders [add <path> [ro|rw]|remove <path>|none]` (its additional folders),
   `/drive [link|off]` (its Google Drive folder), and `/agent-description <text>`,
