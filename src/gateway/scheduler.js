@@ -23,7 +23,7 @@ import { enterConversationLane } from "../platforms/session-controls.ts";
 import { platformOr, platformSupports } from "../platforms/registry.js";
 import { platformOfConversation } from "../platforms/ids.js";
 import { nameConversationMentions } from "../platforms/automation-mentions.ts";
-import { ackByCheckmark, newAckId, reminderAckButtons, reminderAckUi } from "./reminder-acks.ts";
+import { ackByCheckmark, newAckId, reminderAckButtons, reminderAckHint, reminderAckUi } from "./reminder-acks.ts";
 import { uiCard, uiLinkButton } from "../platforms/ui-intent.ts";
 import { notifyMention, noticeWithMention, plainSlackControls, slackNotifyMarkup } from "../platforms/notify-mentions.ts";
 import { rememberOwnPost } from "../platforms/own-posts.ts";
@@ -408,10 +408,12 @@ export async function runSchedule(sched, { runner: runMessage = defaultRunMessag
       const shown = plainSlackControls(body); // card text is not run through the formatter
       let notice;
       if (slackNotifyMarkup(sched.channelId)) {
-        // Slack: the ping stays inline in the message text; the card mentions the notify user.
-        notice = { text: `${notifyPrefix(sched)}⏰ *Reminder:* ${body}${ackHint}`,
-          ...(ackId ? { ui: reminderAckUi({ ackId, heading: "⏰ Reminder", body: shown, ackEmoji: sched.ackEmoji,
-            reaction: slackAckReaction(sched.ackEmoji), person: notifyPerson(sched) }) } : {}) };
+        // Slack: the message's own line, its ping and the author's live mentions, is what the card
+        // shows (keepText: Slack would hide the text behind the blocks); the card adds its button.
+        const reaction = slackAckReaction(sched.ackEmoji);
+        notice = { text: `${notifyPrefix(sched)}⏰ *Reminder:* ${body}${ackId ? `\n\n_${reminderAckHint(sched.ackEmoji, reaction)}_` : ackHint}`,
+          ...(ackId ? { keepText: true, ui: reminderAckUi({ ackId, heading: "⏰ Reminder", body: shown, ackEmoji: sched.ackEmoji,
+            reaction, person: notifyPerson(sched) }) } : {}) };
       } else {
         // Teams/Google Chat: the notify ping in the surface's own mention form. A Teams mention
         // entity rides the Acknowledge card (the card's person); an inline Chat mention the text.
@@ -720,8 +722,9 @@ async function processAcks(now) {
           const second = { ackId: ack.id, heading: "🔔 Reminder — 2nd notice", body: `${plainSlackControls(what)} — still not acknowledged.`, ackEmoji: ack.ackEmoji };
           if (slackNotifyMarkup(ack.channelId)) {
             const prefix = ack.notify === "channel" ? "<!channel> " : ack.notify === "user" && ack.notifyUserId ? `<@${ack.notifyUserId}> ` : "";
-            notice = { text: `${prefix}🔔 *Reminder — 2nd notice:* ${what} — still not acknowledged. React :${ack.ackEmoji}: when done.`,
-              ...(buttons ? { ui: reminderAckUi({ ...second, reaction: slackAckReaction(ack.ackEmoji), person: notifyPerson(ack) }) } : {}) };
+            const reaction = slackAckReaction(ack.ackEmoji);
+            notice = { text: `${prefix}🔔 *Reminder — 2nd notice:* ${what} — still not acknowledged. ${buttons ? reminderAckHint(ack.ackEmoji, reaction) : `React :${ack.ackEmoji}: when done.`}`,
+              ...(buttons ? { keepText: true, ui: reminderAckUi({ ...second, reaction, person: notifyPerson(ack) }) } : {}) };
           } else {
             const mention = await surfaceMention(client, ack.channelId, ack);
             const cardMention = buttons && mention?.mentions.length ? mention : null;

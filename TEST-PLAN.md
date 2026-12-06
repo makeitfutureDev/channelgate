@@ -22,9 +22,12 @@ scheduler, not an engine, posts and closes it), but the reminder is created by t
 is run once with Claude and once with Codex:
 
 - [ ] Claude, a Slack test channel the tester may talk in: "Remind me in two minutes to rotate the
-  keys, and make me acknowledge it." Expected at the minute: the usual "@you ⏰ *Reminder:* rotate
-  the keys" line plus a card with an **Acknowledge** button and "Choose Acknowledge, or react
-  :white_check_mark:."; you are notified. Click Acknowledge. Expected: the card becomes "✅
+  keys, and make me acknowledge it." Expected at the minute: one message whose visible text is
+  "@you ⏰ Reminder: rotate the keys" (your name as a live mention) and "Choose Acknowledge, or react
+  :white_check_mark:.", with an **Acknowledge** button under it; you are notified. Repeat with
+  "Remind the channel in two minutes to *ship* the release, acknowledgement required": the visible
+  message starts with a live @channel, *ship* is bold, and channel members are notified. Click
+  Acknowledge. Expected: the card becomes "✅
   Acknowledged by <you> — reminder closed." with no button, and no 2nd notice arrives. Pass: all
   three.
 - [ ] Codex: the same with the channel's harness set to Codex. Pass: the same evidence.

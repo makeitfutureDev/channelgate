@@ -173,9 +173,10 @@ test("Slack reminders keep the inline <!channel> / <@U…> prefix byte for byte"
   for (let i = 0; i < 20 && posts.length < 2; i++) await setImmediate();
   const byChannel = Object.fromEntries(posts.map(p => [p.channel, p.text]));
   assert.equal(byChannel.C_NOTIFY, "<!channel> ⏰ *Reminder:* pay invoices");
-  assert.equal(byChannel.C_NOTIFY2, "<@U2> ⏰ *Reminder:* review PRs\n\n_React :white_check_mark: to acknowledge._");
+  // With the Acknowledge button the line's hint names both ways; without ack it is unchanged.
+  assert.equal(byChannel.C_NOTIFY2, "<@U2> ⏰ *Reminder:* review PRs\n\n_Choose Acknowledge, or react :white_check_mark:._");
   const ack = getAcks().find(a => a.channelId === "C_NOTIFY2");
   await tick(Date.parse(ack.nextAt) + 1);
   for (let i = 0; i < 20 && posts.length < 3; i++) await setImmediate();
-  assert.equal(posts.at(-1).text, "<@U2> 🔔 *Reminder — 2nd notice:* review PRs — still not acknowledged. React :white_check_mark: when done.");
+  assert.equal(posts.at(-1).text, "<@U2> 🔔 *Reminder — 2nd notice:* review PRs — still not acknowledged. Choose Acknowledge, or react :white_check_mark:.");
 });

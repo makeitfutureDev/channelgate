@@ -27,8 +27,11 @@ now one card in the neutral model (`src/platforms/ui-intent.ts`), rendered by ea
 - Reminders (`src/gateway/reminder-acks.ts`): `reminderAckUi` (Acknowledge, action `reminder.ack`)
   and `reminderAckedUi`. Whether a reminder offers the button is the chat system's `buttons`
   capability alone, so **Slack reminders now carry an Acknowledge button** on the first and second
-  notice, beside the unchanged Slack text, ping and ✅ reaction ("Choose Acknowledge, or react
-  :white_check_mark:."). A click acknowledges through the card action router and repaints every
+  notice. Slack hides a message's text once it has blocks, so the Slack reminder's own line is what
+  its card shows (`postNotice({ keepText: true })`, the Slack renderer's `lead`): the @channel or
+  @person ping and the author's own mentions stay live, the author's Slack formatting is kept, and
+  the card adds only its button; the line's hint now reads "Choose Acknowledge, or react
+  :white_check_mark:." and ✅ keeps working. A click acknowledges through the card action router and repaints every
   notice of the reminder ("✅ Acknowledged by … — reminder closed.", no button) through the
   clicked connection or, on Slack, the live one. Buttons on reminders already posted (`a` on Teams
   and Google Chat) keep working; new cards name the record as `r`.
@@ -36,7 +39,8 @@ now one card in the neutral model (`src/platforms/ui-intent.ts`), rendered by ea
   not acknowledged" with **View conversation** when the reminder's link resolves, and its plain line
   otherwise.
 - Known limit: acknowledging a Slack reminder with the ✅ reaction closes the reminder but leaves
-  its card's button in place until clicked; a later click answers "This reminder is no longer
+  its card's button in place until clicked (the repaint belongs in the Slack reaction handler,
+  `src/slack/app.js`, left to a follow-up); a later click answers "This reminder is no longer
   waiting for an acknowledgement."
 - The look on Teams and Google Chat of the started notice and the reminder cards is now the generic
   renderer's (a title line, the body, the button); the private status card and `/jobs` look as
@@ -5534,7 +5538,8 @@ queued behind running work with a bare "Queued in this session (position N)" lin
   Adaptive `card` still goes only to `adaptive-cards`, the text everywhere else and with every card).
   The background job's started notice passes `backgroundStartedChatCard(rec)`
   (`src/gateway/background-status.js`): a header naming the job and a **Check status** button whose
-  only value is the job id.
+  only value is the job id. (Since 0.7.3 the started notice is the neutral `backgroundStartedUi`;
+  see "Notice cards are defined once".)
 - **Check status** (`bgjob.status`, `src/platforms/googlechat/background-controls.js`) admits the
   clicker with the gate Teams and Slack use, now shared as `backgroundAccessEntry` (admin, approved,
   or an explicit guest of THAT conversation, read from Google's verified click envelope), and reports
@@ -5592,7 +5597,8 @@ text, so the only way to know whether a job was alive was to wait or ask the age
   `richCards` capability is `adaptive-cards` gets the card with the text as its fallback; every
   other surface gets the text, Slack keeps its Block Kit `blocks`. The background job's started
   notice passes `backgroundStartedCard(rec)` (`src/gateway/background-status.js`), whose button
-  carries only the job id.
+  carries only the job id. (Since 0.7.3 the started notice is the neutral `backgroundStartedUi`;
+  see "Notice cards are defined once".)
 - **Check status** (`bgjob.status`, `src/platforms/msteams/background-controls.js`) admits the
   clicker by the same rule as Slack's button and `/status` — admin, approved, or an explicit guest
   of THAT conversation, read from Teams' verified envelope — and reports a job only when it belongs

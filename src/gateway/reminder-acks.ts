@@ -16,6 +16,7 @@ import { parseConversationId, platformOfConversation } from "../platforms/ids.js
 import { platformSupports } from "../platforms/registry.js";
 import { updateNoticeUi } from "../platforms/notify.js";
 import { liveConnector } from "../platforms/live.js";
+import { plainSlackControls } from "../platforms/notify-mentions.ts";
 import { uiActionButton, uiCard, type UiBlock, type UiCard } from "../platforms/ui-intent.ts";
 
 export const REMINDER_ACK_ACTION = "reminder.ack";
@@ -98,7 +99,8 @@ interface CardConnector { platform?: string; capabilities?: Record<string, unkno
 export async function closeReminderCards(connector: CardConnector | null | undefined, ack: ReminderAck, by: string): Promise<number> {
   const target = connector || liveConnector(platformOfConversation(ack.channelId));
   if (!target || typeof target.updateUi !== "function") return 0;
-  const ui = reminderAckedUi({ heading: "⏰ Reminder", body: String(ack.title || ack.text || "Reminder"), by });
+  // The stored line is the author's own (Slack markup included): shown as words, like the posted card.
+  const ui = reminderAckedUi({ heading: "⏰ Reminder", body: plainSlackControls(String(ack.title || ack.text || "Reminder")), by });
   let updated = 0;
   const raw = parseConversationId(ack.channelId).id;
   for (const messageId of new Set([ack.messageTs, ...(ack.messageTsList || [])].filter(Boolean))) {

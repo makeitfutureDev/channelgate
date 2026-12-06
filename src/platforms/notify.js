@@ -46,6 +46,11 @@ export function asConnector(clientOrConnector) {
 // (./ui-text.ts) is posted instead, every link written out. A private notice (`ephemeralTo`) is
 // never a shared card: only a renderer whose output rides an ordinary post (Slack's blocks) keeps it.
 //
+// `keepText` keeps `text` as what the card shows where a card would hide the message's text (Slack
+// hides it once blocks ride the post): the line, in the chat system's own markup with its live
+// mentions, stands for the card's title and body and the card adds its buttons. Teams and Google
+// Chat show `text` beside the card anyway. Only for a line the gateway formatted for that chat system.
+//
 // `blocks`, `card` and `chatCard` are the native payloads of callers not yet on the card model:
 // `blocks` is Slack's Block Kit, `card` an Adaptive Card and `chatCard` a Google Chat Cards v2 card,
 // each sent only where that format renders natively; `text` is still the message's fallback, and the
@@ -55,8 +60,8 @@ export function asConnector(clientOrConnector) {
 // `ownPost` describes the post for surfaces that let a reply under the bot's own unattended post
 // continue it without a mention (`ownPostReplies`, src/platforms/own-posts.ts): `{ kind,
 // sessionKey, ownerId }`, or `false` for a post nobody replies under. Slack ignores both.
-/** @param {any} target @param {{ conversationId?: string, threadKey?: string, text?: string, ui?: any, blocks?: any, card?: any, chatCard?: any, ephemeralTo?: string, clientMessageId?: string, mentions?: any, ownPost?: any, persona?: any }} [options] */
-export async function postNotice(target, { conversationId, threadKey = "", text, ui = null, blocks = null, card = null, chatCard = null, ephemeralTo = "", clientMessageId = "", mentions = null, ownPost = {}, persona = null } = {}) {
+/** @param {any} target @param {{ conversationId?: string, threadKey?: string, text?: string, ui?: any, keepText?: boolean, blocks?: any, card?: any, chatCard?: any, ephemeralTo?: string, clientMessageId?: string, mentions?: any, ownPost?: any, persona?: any }} [options] */
+export async function postNotice(target, { conversationId, threadKey = "", text, ui = null, keepText = false, blocks = null, card = null, chatCard = null, ephemeralTo = "", clientMessageId = "", mentions = null, ownPost = {}, persona = null } = {}) {
   const connector = asConnector(target);
   if (!connector) return null;
   // A hidden secret's egress placeholder is never shown on any surface (src/util/redact.js). A
@@ -80,9 +85,9 @@ export async function postNotice(target, { conversationId, threadKey = "", text,
   if (ui) {
     native = null;
     blocks = null;
-    const shown = await renderNoticeUi(connector, ui, mentions);
+    const shown = await renderNoticeUi(connector, ui, mentions, keepText && typeof text === "string" ? text : "");
     if (shown?.card && !ephemeralTo && typeof connector.postCard === "function") {
-      return remember(await connector.postCard({ conversationId, threadKey, card: shown.card, text: text ?? ui.text }));
+      return remember(await connector.postCard({ conversationId, threadKey, card: shown.card, text: text ?? redactSecretValues(ui.text) }));
     }
     if (shown?.blocks) uiBlocks = shown.blocks;
     // No card here: the whole card as words, mentions in the chat system's own form. A connector
@@ -133,10 +138,10 @@ function mentionOf(mentions) {
 // (riding an ordinary post), scrubbed like every rich payload; null where no card can be shown here
 // (nothing left for this connection, or a card the chat system would refuse); undefined when the
 // connector has no renderer.
-async function renderNoticeUi(connector, ui, mentions) {
+async function renderNoticeUi(connector, ui, mentions, lead = "") {
   if (typeof connector.renderUi !== "function") return undefined;
   let shown;
-  try { shown = await connector.renderUi(ui, { personName: personNames(mentions) }); } catch { return null; }
+  try { shown = await connector.renderUi(ui, { personName: personNames(mentions), ...(lead ? { lead } : {}) }); } catch { return null; }
   if (!shown || (!shown.card && !shown.blocks)) return null;
   return shown.card ? { card: scrub(shown.card) } : { blocks: scrub(shown.blocks) };
 }

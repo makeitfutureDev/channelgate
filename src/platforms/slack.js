@@ -102,10 +102,11 @@ export function createSlackConnector(client, { capabilities, teamId = "" } = {})
     },
 
     // A card of the neutral model (../platforms/ui-intent.ts) as Block Kit blocks, which ride an
-    // ordinary post. A person is mentioned with Slack's own syntax, so no name is needed.
-    async renderUi(ui) {
+    // ordinary post. A person is mentioned with Slack's own syntax, so no name is needed. `lead` is
+    // the notice's own line kept visible in place of the card's title and body (postNotice keepText).
+    async renderUi(ui, { lead = "" } = {}) {
       const { renderUiBlocks } = await slackUiRender();
-      return { blocks: renderUiBlocks(ui).blocks };
+      return { blocks: renderUiBlocks(ui, { lead }).blocks };
     },
 
     // Repaint a posted message with a new card state: a card, or a settled notice ({ title, text }).

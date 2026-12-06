@@ -33,7 +33,8 @@
   `remove_credential`. Custom skills or guide overrides that name the old tools keep working;
   update them before 0.7.4.
 - Changed: Slack reminders that ask for an acknowledgement carry an **Acknowledge** button, as on
-  Teams and Google Chat; the ✅ reaction keeps working. A background job's started notice and a
+  Teams and Google Chat, under the reminder's usual line (its @channel or @person ping and the
+  author's mentions stay live); the ✅ reaction keeps working. A background job's started notice and a
   reminder's cards are now defined once and drawn by each chat system, so on Teams and Google Chat
   they show a title line above the body.
 - Changed: on Slack, a background job's **Check status** button is answered by the shared card

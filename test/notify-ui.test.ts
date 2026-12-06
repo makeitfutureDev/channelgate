@@ -91,6 +91,8 @@ test("a placeholder never reaches a chat system through a card: the card and wha
   const rendered: any[] = [];
   const cardSide = surface((ui) => { rendered.push(ui); return { card: { echo: `${ui.body[0].md} ${placeholder}` } }; });
   await postNotice(cardSide.connector, { conversationId: "c", text: `line ${placeholder}`, ui: leaky });
+  await postNotice(cardSide.connector, { conversationId: "c", ui: leaky });
+  assert.equal(cardSide.cards[1].text, "token [REDACTED]", "without a line, the card's own fallback text is redacted too");
   assert.doesNotMatch(JSON.stringify(rendered), /cgph_/, "the renderer never sees the placeholder");
   assert.doesNotMatch(JSON.stringify(cardSide.cards), /cgph_/, "nor does the posted card or its line");
   const wordSide = surface(() => null);
@@ -147,6 +149,33 @@ test("Slack's connector renders the card as Block Kit on an ordinary post and re
   assert.equal(slack.updates[0].blocks.some((block: any) => block.type === "actions"), false, "a settled notice has nothing to click");
 });
 
+test("keepText: on Slack the notice's own line, live mentions and formatting included, is what the card shows above its button", async () => {
+  const slack = slackClient();
+  const connector = (createSlackConnector as any)(slack.client, { capabilities: slackAdapter.capabilities });
+  const line = "<!channel> ⏰ *Reminder:* ask <@U0ABC123> and <!here> to *ship* the release\n\n_Choose Acknowledge, or react :eyes:._";
+  const reminder = reminderAckUi({ ackId: "0123abcd", heading: "⏰ Reminder", body: "ask @U0ABC123 and @here to *ship* the release", reaction: ":eyes:" });
+  await postNotice(connector, { conversationId: "C1", text: line, ui: reminder, keepText: true });
+  const [posted] = slack.posts;
+  assert.equal(posted.text, line, "the notification text is the line");
+  assert.deepEqual(posted.blocks[0], { type: "section", text: { type: "mrkdwn", text: line } },
+    "the visible card carries the @channel ping, the author's live mentions and their Slack bold, unescaped");
+  assert.equal(posted.blocks.some((block: any) => block.type === "header"), false, "the line stands for the title and body");
+  assert.doesNotMatch(JSON.stringify(posted.blocks), /_ship_/);
+  const buttons = posted.blocks.filter((block: any) => block.type === "actions").flatMap((block: any) => block.elements);
+  assert.deepEqual(buttons.map((button: any) => [button.action_id, JSON.parse(button.value).r]), [["cgui:reminder.ack:0", "0123abcd"]]);
+
+  // Without keepText the card is drawn from the model as before (header, escaped body).
+  await postNotice(connector, { conversationId: "C1", text: line, ui: reminder });
+  assert.equal(slack.posts[1].blocks[0].type, "header");
+
+  // A chat system that shows the line beside its card anyway draws the card unchanged.
+  const seen: any[] = [];
+  const teams = surface((ui, options) => { seen.push(options.lead); return { card: renderTeamsCard(ui, options).card }; });
+  await postNotice(teams.connector, { conversationId: "c", text: "line", ui: reminder, keepText: true });
+  assert.deepEqual([teams.cards[0].text, teams.cards[0].card], ["line", renderTeamsCard(reminder).card]);
+  assert.deepEqual(seen, ["line"]);
+});
+
 test("every chat system whose clicks reach the gateway offers Acknowledge on a reminder, Slack included", () => {
   assert.equal(reminderAckButtons("C0123ABCD"), true, "Slack");
   assert.equal(reminderAckButtons("teams:19:a@thread.tacv2"), true, "Teams");
@@ -167,6 +196,11 @@ test("an acknowledged reminder's notices are repainted through the clicked conne
     assert.equal(await closeReminderCards(null, ack, "Bo"), 2, "a Slack click carries no connector: the live Slack connection repaints");
     assert.match(JSON.stringify(live.updates[0].ui), /Acknowledged by Bo — reminder closed\./);
   } finally { unregisterTransport("slack"); }
+
+  // A line written in Slack's markup is shown as words on the closed card, never as raw markup.
+  const marked = surface();
+  await closeReminderCards(marked.connector, { ...ack, title: "ask <@U0ABC123> and <!here> to ship" }, "Ada");
+  assert.match(JSON.stringify(marked.updates[0].ui.body), /ask @U0ABC123 and @here to ship/);
 });
 
 test("the background-work cards are the neutral model: a started notice and a status, each naming its job", () => {

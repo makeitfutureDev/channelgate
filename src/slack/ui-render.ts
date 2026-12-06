@@ -70,6 +70,13 @@ export interface SlackUiRenderOptions {
   sealed?: SealedFields;
   /** Where the inputs go: in the message, or only in the dialog a button opens. Default: "dialog" when a button opens one. */
   inputs?: "inline" | "dialog";
+  /**
+   * The message's own line, already Slack mrkdwn the gateway wrote (a reminder with its live
+   * mentions and @channel), shown in place of the card's title and body: Slack hides a message's
+   * text once it has blocks, so this keeps that line visible and the card adds only its inputs and
+   * buttons. Never model-written text: it is not escaped.
+   */
+  lead?: string;
 }
 export interface SlackUiClick {
   action: string;
@@ -210,7 +217,7 @@ function checkCount(blocks: SlackBlock[], max: number): SlackBlock[] {
   return blocks;
 }
 
-export function renderUiBlocks(rendered: UiCard | UiForm, { error = "", sealed, inputs }: SlackUiRenderOptions = {}): SlackUiRender {
+export function renderUiBlocks(rendered: UiCard | UiForm, { error = "", sealed, inputs, lead = "" }: SlackUiRenderOptions = {}): SlackUiRender {
   const card = asCard(rendered);
   const fields = card.fields || [];
   const plan = inputs ?? (card.actions.some((item) => item.kind === "action" && item.opens === "dialog") ? "dialog" : "inline");
@@ -228,7 +235,10 @@ export function renderUiBlocks(rendered: UiCard | UiForm, { error = "", sealed, 
     }
     return { type: "button", action_id: `${SLACK_UI_ACTION_PREFIX}${button.action}:${index}`, text, value, ...(button.style ? { style: button.style } : {}) };
   });
-  const blocks = [header(card.title), ...errorBlocks(error), ...shown, ...(plan === "inline" ? fields.map(input) : []),
+  // The message's own line, when given, stands for the title and body (see `lead`).
+  const leadBlocks: SlackBlock[] = lead.trim() ? chunkMrkdwn(lead).filter((chunk: string) => chunk.trim()).map(mrkdwnSection) : [];
+  const top = leadBlocks.length ? [...leadBlocks, ...errorBlocks(error)] : [header(card.title), ...errorBlocks(error), ...shown];
+  const blocks = [...top, ...(plan === "inline" ? fields.map(input) : []),
     ...(elements.length ? [{ type: "actions", elements }] : [])];
   return { text: escapeSlack(card.text), blocks: checkCount(blocks, LIMITS.messageBlocks) };
 }
