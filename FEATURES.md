@@ -498,7 +498,8 @@ dashboard's conversation editor now does: see the next section).
   them.
 - **Settings routes and views.** The JSON settings routes accept the groups `workspace`, `vpn`
   and `directory`; a view carries `multiline` (a list edited one entry per line) and `detail`.
-  The Activity thread Settings dialog still draws only the runtime settings.
+  The Activity thread Settings dialog draws them in its "This conversation" section (see "A
+  thread's Settings dialog is in the dashboard release").
   → TEST-PLAN: A conversation's folders and agent-directory profile are settings.
 
 ## The admin dashboard changes a conversation's folders, Drive folder, agent profile and VPN through the settings layer (0.7.3, 2026-12-06)
@@ -4841,6 +4842,29 @@ select. An answer from an older gateway (no `locked`, `card` or `accepts`) is dr
 save payload and the stale handling are unchanged. One row function, `settingRowElement` in the
 same module, draws a SettingView (also its `detail`, and a textarea for a `multiline` text) for
 any Activity form that lists settings.
+
+Below the runtime rows, a "This conversation" section shows the conversation's own settings of
+the settings layer at the conversation's scope: the work folder, the additional folders and the
+Google Drive folder (group `workspace`), the agent's description, examples and directory
+visibility (group `directory`), and the VPN when one is prepared (group `vpn`). The dialog reads
+each group in a request of its own (`…/settings?thread=<thread>&scope=channel&group=<group>`);
+the VPN's request, which runs its status helper, is never waited for: its row appears when the
+answer arrives. Each row is the view drawn by `settingRowElement`: a text this person may change
+is an input (a textarea for a multi-line one, such as the folders and the examples), a toggle a
+list of the values its view `accepts` (the stored value it no longer accepts is "(current)" and
+cannot be chosen), and a setting this person may not change shows its value (or "None"), its
+`detail` (the default folder a turn uses, the Drive sync status, the VPN's status) and the core's
+reason. Only texts and toggles are drawn, so no secret appears. "Save conversation settings"
+sends only the section's moved settings (no `expected`: these writers set each field to what was
+asked); the VPN acts at once on its own switch, never with a save, and stays held until its
+status is read again. A refusal that names one of these settings is shown under it, the edits
+kept. Who may change each is the layer's rule (the folders an organization admin's, the profile
+whoever manages the conversation, the VPN its managers or a direct message's owner); a gateway
+that answers without these groups shows no section. The runtime rows, their save and the stale
+handling are unchanged. The same on Slack, Microsoft Teams and Google Chat; the settings it
+changes apply to Claude Code and Codex turns alike. Posture (mode, Auto, Network) is not in this
+section. A dashboard-only release. → TEST-PLAN: The conversation's own settings in a thread's
+Settings dialog.
 
 ## Activity feed live updates and composition in the dashboard release (0.7.3, 2026-12-06)
 

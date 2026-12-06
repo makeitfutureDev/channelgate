@@ -6,9 +6,14 @@
 .thread-settings-form{display:grid;gap:12px;margin:14px 0 4px}
 .thread-settings-row{display:grid;gap:4px}
 .thread-settings-row label{font-size:12px;font-weight:600;color:var(--ink-2,var(--ink))}
-.thread-settings-row select{width:100%;min-height:36px;padding:6px 8px;border:1px solid var(--line-2,var(--line));border-radius:7px;background:var(--panel-2);color:var(--ink);font:inherit;font-size:13px}
-.thread-settings-row select:disabled{opacity:.55}
-.thread-settings-row output{display:block;padding:6px 0;color:var(--ink);font-size:13px}
+.thread-settings-row select,.thread-settings-row input,.thread-settings-row textarea{width:100%;min-height:36px;padding:6px 8px;border:1px solid var(--line-2,var(--line));border-radius:7px;background:var(--panel-2);color:var(--ink);font:inherit;font-size:13px;box-sizing:border-box}
+.thread-settings-row select:disabled,.thread-settings-row input:disabled,.thread-settings-row textarea:disabled{opacity:.55}
+.thread-settings-row textarea{min-height:72px;resize:vertical}
+.thread-settings-row output{display:block;padding:6px 0;color:var(--ink);font-size:13px;white-space:pre-line;overflow-wrap:anywhere}
 .thread-settings .thread-settings-hint{margin:0;font-size:12px;line-height:1.45;color:var(--muted)}
 .thread-settings .thread-settings-status{min-height:1.6em;margin:8px 0 0;color:var(--ok)}
 .thread-settings-scope{margin:10px 0 0}
+.thread-settings-conversation{margin:14px 0 0;padding:12px 0 0;border-top:1px solid var(--line)}
+.thread-settings-conversation h3{margin:0 0 4px;font-size:14px}
+.thread-settings .thread-settings-refusal{margin:0;font-size:12px;line-height:1.45;color:var(--danger,var(--ink))}
+.thread-settings-conversation-footer{display:flex;justify-content:flex-end}
