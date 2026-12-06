@@ -1195,8 +1195,10 @@ function startStreamingProgress(client, { channel, threadTs, reactionThreadTs = 
         lastActivity = toolLabel(e.name, e.target);
         // The sentence written before a tool call is complete: deliver it now rather than letting
         // it sit in the buffer for the whole tool run, which is exactly the "stopped mid-word" the
-        // idle flush exists for. Queued BEFORE the tool row so the text lands first.
-        if (pendingBuffered && !failed) enqueue(flushBufferedText);
+        // idle flush exists for. Check buffering INSIDE the queued flush: preceding deltas may
+        // still be queued (or awaiting Slack) when this callback runs. Queue before the tool row
+        // so the text lands first; flushBufferedText skips an empty buffer at execution time.
+        if (!failed) enqueue(flushBufferedText);
         timeline.tool(e.name, e.target, e.id);
       } else if (e.kind === "tool_result") {
         const label = toolLabel(e.name, e.target);
