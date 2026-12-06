@@ -215,6 +215,24 @@ export const CAPABILITY_SPEC = Object.freeze({
   //                (src/slack/thread-done-marker.js). Not `reactions`: every surface can react,
   //                but only this one marks completion with one.
   completionMark: { default: "none", values: ["none", "reaction"] },
+
+  // ── Identity (who a person or conversation is, beyond this chat system) ──
+  // The workspace half of a Composio SDK identity for this chat system's people and conversations
+  // (src/gateway/composio-workspace.js): "slack-team" — the Slack team id; "entra-tenant" — the
+  // Microsoft Entra tenant; "gcp-project" — the Chat app's Google Cloud project; "none" — none.
+  composioWorkspace: { default: "none", values: ["none", "slack-team", "entra-tenant", "gcp-project"] },
+  // A person is named to Composio by the account resource the gateway RECORDED from the chat
+  // system's own events (Google Chat's immutable `users/<id>`), never by the id the gateway keys
+  // them by (an e-mail address, which can be renamed or handed to someone else). Without a
+  // recorded resource there is no Composio subject.
+  composioSubjectFromRecordedResource: { default: false },
+  // An administrator may link this chat system's accounts to a person's main account, so that
+  // person's Activity lists their conversations (src/config/activity-identities.js).
+  linkedIdentities: { default: false },
+  // The bot's membership of a channel is asserted from the chat system's own channel membership:
+  // after a reconnect, configuration changes in a channel pause until the transport's membership
+  // pass confirms the bot is still in it (src/gateway/channel-membership.js).
+  botMembershipVerification: { default: false },
 });
 
 const CAPABILITY_KEYS = Object.freeze(Object.keys(CAPABILITY_SPEC));
@@ -303,6 +321,12 @@ export function validatePlatformAdapter(adapter) {
   if (adapter.standaloneConnector != null && typeof adapter.standaloneConnector !== "function") {
     throw new TypeError(`PlatformAdapter ${adapter.id} standaloneConnector must be a function when declared`);
   }
+  // Optional text fact: what to do instead when a conversation of this chat system has no threads
+  // to fork into (src/gateway/thread-fork-approvals.js). Required where forks exist in only some
+  // conversations (below).
+  if (adapter.forkUnavailableHint != null && (typeof adapter.forkUnavailableHint !== "string" || !adapter.forkUnavailableHint.trim())) {
+    throw new TypeError(`PlatformAdapter ${adapter.id} forkUnavailableHint must be a non-empty string when declared`);
+  }
   if (!Array.isArray(adapter.conversationKinds) || !adapter.conversationKinds.length) {
     throw new TypeError(`PlatformAdapter ${adapter.id} must declare at least one conversation kind`);
   }
@@ -336,6 +360,9 @@ export function validatePlatformAdapter(adapter) {
   }
   if (capabilities.voiceClipAutoStart && (capabilities.voiceClips === "none" || capabilities.unmentionedThreadReplies === "none")) {
     throw new TypeError(`PlatformAdapter ${adapter.id}: voiceClipAutoStart requires voiceClips and unmentionedThreadReplies`);
+  }
+  if (capabilities.threadForks && capabilities.mixedThreading && !adapter.forkUnavailableHint) {
+    throw new TypeError(`PlatformAdapter ${adapter.id}: threadForks with mixedThreading requires a forkUnavailableHint`);
   }
   // Services fail closed both ways: a declared service that is not callable, a service offered
   // without its capability, and a capability declared without the service that delivers it.

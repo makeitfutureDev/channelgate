@@ -228,6 +228,10 @@ export const slackAdapter = validatePlatformAdapter({
     voiceClipAutoStart: true, // src/platforms/voice-auto-start.ts via src/slack/voice-auto-trigger.js
     nativePersonalSettings: true, // App Home (src/slack/home-*.js)
     completionMark: "reaction", // src/slack/thread-done-marker.js
+    composioWorkspace: "slack-team", // the team id (src/gateway/composio-workspace.js)
+    // A reconnect pauses channel configuration changes until src/slack/bot-membership.js confirms
+    // the bot is still a member (src/gateway/channel-membership.js).
+    botMembershipVerification: true,
   },
   formatOutbound(markdown, { directory = null, capabilities = this?.capabilities } = {}) {
     // Slack keeps its existing pipeline byte-for-byte: mdToMrkdwn escapes model-authored control

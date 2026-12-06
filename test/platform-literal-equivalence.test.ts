@@ -170,3 +170,134 @@ test("automation text still finds Slack's inline mention tokens under the neutra
   const rewritten = await nameConversationMentions("ping <@U0ANA> now", "C0EQUIV", { connector: { directory: async () => directory } });
   assert.equal(rewritten, "ping @ana pop now");
 });
+
+// ── Identity and workspace facts (Composio workspace, Activity identities, channel membership,
+// fork hint). The core used to compare chat-system ids in nine places here; each now reads a
+// declared fact. The old expressions are copied verbatim below and must give the same answers.
+const settingsModule = await load("../src/config/settings.js");
+const { composioSubjectPlatform } = await load("../src/ee/composio-sessions.js");
+const { composioWorkspaceId, composioWorkspaceMissing, composioSubject, GOOGLE_CHAT_AUTHOR_UNRECORDED } = await load("../src/gateway/composio-workspace.js");
+const { activityIdentityPlatform } = await load("../src/config/activity-identities.js");
+const { isSlackMembershipChannel } = await load("../src/gateway/channel-membership.js");
+
+const TENANT = "3f2504e0-4f89-11d3-9a0c-0305e82c3301";
+const PROJECT = "cg-chat-equiv-1";
+const SERVICE_KEY = JSON.stringify({ type: "service_account", project_id: PROJECT, client_email: `chat-bot@${PROJECT}.iam.gserviceaccount.com` });
+const MISSING = {
+  slack: "The Slack workspace identity required for Composio SDK connections is not available.",
+  msteams: "The Microsoft Teams tenant ID required for Composio SDK connections is not configured (Settings → Microsoft Teams).",
+  googlechat: "The Google Cloud project ID required for Composio SDK connections is not available: save a Google Chat service-account key that contains its project_id (Settings → Google Chat).",
+};
+const OLD_IDENTITY = {
+  // composio-workspace.js composioWorkspaceId / composioWorkspaceMissing.
+  workspaceId: ({ kind = "", id = "", slackTeamId = "" }: Row) => {
+    const platform = composioSubjectPlatform({ kind, id });
+    if (platform === "msteams") return settingsModule.resolveTeamsConfig().tenantId;
+    if (platform === "googlechat") return settingsModule.googleChatProjectId();
+    return String(slackTeamId || process.env.CG_SLACK_TEAM_ID || "").trim();
+  },
+  workspaceMissing: ({ kind = "", id = "" }: Row) => {
+    const platform = composioSubjectPlatform({ kind, id });
+    if (platform === "msteams") return MISSING.msteams;
+    if (platform === "googlechat") return MISSING.googlechat;
+    return MISSING.slack;
+  },
+  // composio-workspace.js composioSubject: is this a Google Chat author named by a recorded resource?
+  recordedAuthor: ({ kind = "", id = "" }: Row) => kind === "user" && composioSubjectPlatform({ kind, id: String(id || "").trim() }) === "googlechat",
+  // activity-identities.js activityIdentityPlatform, first line.
+  linkedPlatform: (user: Row) => user?.platform === "googlechat" || user?.platform === "msteams",
+  // channel-membership.js isSlackMembershipChannel, platform half.
+  membershipPlatform: (meta: Row) => !meta.platform || meta.platform === "slack",
+  // thread-fork-approvals.js threadForkTarget: the flat-conversation hint.
+  forkHint: (platform: string) => platform === "msteams" ? "Use a Teams channel with reply chains." : "Use a named space that has threads.",
+};
+const SUBJECTS: Row[] = [
+  { kind: "user", id: "U0PERSON1" }, { kind: "channel", id: "C0ROOM123" },
+  { kind: "user", id: "29:1AbC-x_Y" }, { kind: "channel", id: "teams:19:abc@thread.tacv2" },
+  { kind: "user", id: "users/1234567890" }, { kind: "user", id: " ana@example.test " }, { kind: "channel", id: "gchat:spaces/AAAA" },
+  { kind: "", id: "" }, { kind: "org", id: "users/1" },
+];
+
+test("Composio workspaces and subjects read the declared facts with the same results", async () => {
+  const before = settingsModule.getSettings();
+  try {
+    for (const configured of [true, false]) {
+      settingsModule.saveSettings({ teamsTenantId: configured ? TENANT : "", googleChatServiceAccountJson: configured ? SERVICE_KEY : "" });
+      for (const subject of SUBJECTS) for (const slackTeamId of ["T0TEAM", ""]) {
+        const label = JSON.stringify({ configured, subject, slackTeamId });
+        assert.equal(composioWorkspaceId({ ...subject, slackTeamId }), OLD_IDENTITY.workspaceId({ ...subject, slackTeamId }), label);
+        assert.equal(composioWorkspaceMissing(subject), OLD_IDENTITY.workspaceMissing(subject), label);
+        const loadUser = async () => ({ googleChatUserName: "users/1234567890" });
+        const result = await composioSubject({ ...subject, slackTeamId }, { loadUser });
+        const unrecorded = await composioSubject({ ...subject, slackTeamId }, { loadUser: async () => null });
+        if (OLD_IDENTITY.recordedAuthor(subject)) {
+          assert.equal(result.id, "users/1234567890", label);
+          if (!String(subject.id).trim().startsWith("users/")) {
+            assert.equal(unrecorded.id, "", label);
+            if (unrecorded.workspaceId) assert.equal(unrecorded.missing, GOOGLE_CHAT_AUTHOR_UNRECORDED, label);
+          }
+        } else {
+          assert.equal(result.id, String(subject.id).trim(), label);
+        }
+      }
+    }
+    // The frozen values, written out.
+    settingsModule.saveSettings({ teamsTenantId: TENANT, googleChatServiceAccountJson: SERVICE_KEY });
+    assert.equal(composioWorkspaceId({ kind: "user", id: "U0PERSON1", slackTeamId: "T0TEAM" }), "T0TEAM");
+    assert.equal(composioWorkspaceId({ kind: "channel", id: "teams:19:abc@thread.tacv2", slackTeamId: "T0TEAM" }), TENANT);
+    assert.equal(composioWorkspaceId({ kind: "user", id: "ana@example.test", slackTeamId: "T0TEAM" }), PROJECT);
+    assert.deepEqual(await composioSubject({ kind: "user", id: "ana@example.test" }, { loadUser: async () => null }),
+      { workspaceId: PROJECT, id: "", missing: GOOGLE_CHAT_AUTHOR_UNRECORDED });
+    for (const [subject, platform] of [[SUBJECTS[0], "slack"], [SUBJECTS[3], "msteams"], [SUBJECTS[6], "googlechat"]] as [Row, keyof typeof MISSING][]) {
+      assert.equal(composioWorkspaceMissing(subject), MISSING[platform], platform);
+    }
+  } finally {
+    settingsModule.saveSettings({ teamsTenantId: before.teamsTenantId || "", googleChatServiceAccountJson: before.googleChatServiceAccountJson || "" });
+  }
+});
+
+test("Activity identities, channel membership and the fork hint read the declared facts with the same results", () => {
+  const EXPECTED_ROWS: Row = {
+    slack: { linked: "", membership: true }, msteams: { linked: "msteams", membership: false }, googlechat: { linked: "googlechat", membership: false },
+    "": { linked: "", membership: true }, undefined: { linked: "", membership: true }, probe: { linked: "", membership: false },
+  };
+  for (const platform of ["slack", "msteams", "googlechat", "", undefined, "probe"]) {
+    const label = String(platform);
+    const linked = activityIdentityPlatform("X0NOPATTERN", platform === undefined ? {} : { platform });
+    assert.equal(Boolean(linked), OLD_IDENTITY.linkedPlatform({ platform }), label);
+    assert.equal(linked, EXPECTED_ROWS[label].linked, label);
+    const meta = { platform, channelId: "C0ROOM123", type: "channel" };
+    // An unknown named platform ("probe") is the one row that differs: the old expression read it
+    // as not Slack, the declared fact reads it as a stored Slack row (platformOr), as every other
+    // reader of a stored platform does.
+    if (platform !== "probe") assert.equal(isSlackMembershipChannel(meta), OLD_IDENTITY.membershipPlatform(meta), label);
+    assert.equal(isSlackMembershipChannel(meta), platform === "probe" ? true : EXPECTED_ROWS[label].membership, label);
+  }
+  // The rest of the membership rule is unchanged: direct messages and non-channel ids never gate.
+  assert.equal(isSlackMembershipChannel({ channelId: "D0DM", isDM: true }), false);
+  assert.equal(isSlackMembershipChannel({ platform: "slack", channelId: "C0ROOM", type: "im" }), false);
+  assert.equal(isSlackMembershipChannel({ platform: "msteams", channelId: "C0ROOM" }), false);
+  // The hint is read only where forks exist in some conversations only.
+  for (const id of ["msteams", "googlechat"]) {
+    assert.equal(capabilitiesFor(id).mixedThreading && capabilitiesFor(id).threadForks, true, id);
+    assert.equal(platformOr(id).forkUnavailableHint, OLD_IDENTITY.forkHint(id), id);
+  }
+  assert.equal(capabilitiesFor("slack").mixedThreading, false);
+  assert.equal(platformOr("slack").forkUnavailableHint, undefined);
+});
+
+test("the identity facts are declared per chat system and least on the probe", () => {
+  const facts = (caps: Row) => ({ composioWorkspace: caps.composioWorkspace, recorded: caps.composioSubjectFromRecordedResource,
+    linked: caps.linkedIdentities, membership: caps.botMembershipVerification });
+  assert.deepEqual(facts(capabilitiesFor("slack")), { composioWorkspace: "slack-team", recorded: false, linked: false, membership: true });
+  assert.deepEqual(facts(capabilitiesFor("msteams")), { composioWorkspace: "entra-tenant", recorded: false, linked: true, membership: false });
+  assert.deepEqual(facts(capabilitiesFor("googlechat")), { composioWorkspace: "gcp-project", recorded: true, linked: true, membership: false });
+  assert.deepEqual(facts(probe.capabilities), { composioWorkspace: "none", recorded: false, linked: false, membership: false });
+  const base = { id: "forks", label: "Forks", idPrefix: "forks:", folderName: "forks", transport: "test", status: "scaffold",
+    conversationKinds: ["channel"], formatOutbound: () => ({ text: "", chunks: [] }), createConnector: () => null, health: async () => ({ ready: false }) };
+  const mixed = { threading: "native", mixedThreading: true, threadForks: true };
+  assert.throws(() => validatePlatformAdapter({ ...base, capabilities: mixed }), /requires a forkUnavailableHint/);
+  assert.throws(() => validatePlatformAdapter({ ...base, capabilities: mixed, forkUnavailableHint: " " }), /non-empty string/);
+  assert.equal(validatePlatformAdapter({ ...base, capabilities: mixed, forkUnavailableHint: "Use a channel." }).forkUnavailableHint, "Use a channel.");
+  assert.throws(() => validatePlatformAdapter({ ...base, capabilities: { composioWorkspace: "slack" } }), /composioWorkspace/);
+});
