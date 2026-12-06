@@ -1,7 +1,6 @@
 import { normalizeMeetingTranscriptSettings } from "../../platforms/msteams/meeting-transcript-settings.ts";
 import { whisperStatus } from "../../gateway/whisper-status.ts";
 import { normalizePrivateMcpHosts } from "../../config/private-mcp-hosts.js";
-import { parsePushKey } from "../../gateway/voice/apns.ts";
 import { DEFAULT_CHATGPT_VOICE_LOGIN, isChatgptVoiceLogin } from "../../gateway/voice/providers.ts";
 import { licenseRecord } from "../../engines/license-state.js";
 import { normalizeLogoColor } from "../../config/appearance.js";
@@ -34,8 +33,6 @@ import {
   getRunConcurrency,
   settingsForApi,
   saveSettings,
-  isPerplexitySessionToken,
-  isGeminiApiKey,
   normalizePublicUrl,
   parseAppleAppIds,
   applySettingsToEnv,
@@ -64,7 +61,7 @@ import {
   getSettingsVersion,
 } from "../../config/settings.js";
 import { platformUiManifest } from "../../platforms/registry.js";
-import { isServiceAccountJson, syncAllNow, driveSyncStatusAll } from "../../gateway/drivesync.js";
+import { syncAllNow, driveSyncStatusAll } from "../../gateway/drivesync.js";
 import { parseServiceAccount } from "../../platforms/googlechat/auth.js";
 import { isSubscriptionName } from "../../platforms/googlechat/pubsub.js";
 import { isTopicName } from "../../platforms/googlechat/workspace-events.js";
@@ -85,7 +82,7 @@ import { ADMIN_UI_ACTOR } from "../../config/channel-audit.js";
 import { DefaultLicenseError, makeDefaultLicense } from "../../gateway/default-license.ts";
 import { invalidModelOrEffort, cleanConversationTemplate, cleanDmTemplate, cleanAccessGrants } from "./helpers.js";
 // The plain keys of a save, read as the gateway settings table declares them.
-import { planPlainWrite } from "../settings-write.ts";
+import { planPlainWrite, secretShapeChecks } from "../settings-write.ts";
 import { engineLabel, engineUiManifest, isGatewayWideLicense, isRemovedLicense, refreshEngineModels } from "../../engines/registry.js";
 // The Anthropic-compatible provider table — one settings card, one credential pair, per entry.
 import { QWEN_PROVIDERS } from "../../engines/qwen.js";
@@ -97,6 +94,11 @@ import { normalizeLicensePool } from "../../gateway/license-pool.js";
 const clipLabel = (v) => String(v ?? "").slice(0, 120);
 
 const ORG_SECRET_ACTOR = "admin UI";
+
+// The shape checks the settings table's secret boxes name. The Google Chat key is validated BEFORE
+// it is stored: a pasted OAuth-client JSON or a truncated file otherwise fails much later, inside
+// a pull loop, as an opaque 400.
+const SECRET_SHAPES = secretShapeChecks(parseServiceAccount);
 
 export function createSettingsRouter({
   slack,
@@ -233,44 +235,19 @@ export function createSettingsRouter({
       const pageVersion = typeof body.settingsVersion === "string" || typeof body.settingsVersion === "number" ? String(body.settingsVersion).trim() : "";
       if (pageVersion !== "" && pageVersion !== getSettingsVersion()) return res.status(409).json(staleSettingsResponse());
       // Every key with a plain declaration in the gateway settings table (booleans, numbers,
-      // choices, text, lists) is read by the plan, in table order; what follows is the keys whose
-      // rule needs code, then the checks that look at the whole save.
-      const plain = planPlainWrite(body);
+      // choices, text, lists, and every secret's write-only box) is read by the plan, in table
+      // order; what follows is the keys whose rule needs code, then the checks that look at the
+      // whole save. A removed Qwen provider stores nothing: a page loaded before the removal must
+      // not put a key back under a license nobody can see or switch on.
+      const plain = planPlainWrite(body, undefined, {
+        shapes: SECRET_SHAPES,
+        familyKeys: () => QWEN_PROVIDERS.filter((entry) => !isRemovedLicense(entry.id)).map((entry) => entry.settings.apiKey),
+      });
       if ("error" in plain) return res.status(plain.status).json({ error: plain.error });
       const patch = plain.patch;
-      // Subscription research is optional and independent of the main engine. An empty
-      // password box keeps the existing session; only an explicit clear removes it.
-      if (Object.hasOwn(body, "perplexitySessionToken")) {
-        if (typeof body.perplexitySessionToken !== "string") return res.status(400).json({ error: "perplexitySessionToken must be a string" });
-        if (body.perplexitySessionToken !== "") {
-          if (!isPerplexitySessionToken(body.perplexitySessionToken)) return res.status(400).json({ error: "Paste only the Perplexity session token value: at most 16384 printable ASCII characters, without whitespace, quotes, commas, semicolons or backslashes" });
-          patch.perplexitySessionToken = body.perplexitySessionToken;
-        }
-      }
-      if (Object.hasOwn(body, "clearPerplexitySessionToken")) {
-        if (typeof body.clearPerplexitySessionToken !== "boolean") return res.status(400).json({ error: "clearPerplexitySessionToken must be a boolean" });
-        if (body.clearPerplexitySessionToken) patch.perplexitySessionToken = "";
-      }
-      if (Object.hasOwn(body, "apnsPrivateKey")) {
-        if (typeof body.apnsPrivateKey !== "string") return res.status(400).json({ error: "APNs key must be text" });
-        if (body.apnsPrivateKey.trim()) {
-          try { parsePushKey(body.apnsPrivateKey.trim()); } catch { return res.status(400).json({ error: "Use a valid APNs P-256 .p8 key" }); }
-          patch.apnsPrivateKey = body.apnsPrivateKey.trim();
-        }
-      }
-      if (body.clearApnsPrivateKey === true) patch.apnsPrivateKey = "";
       // ── Voice calls ──────────────────────────────────────────────────────────
-      // Optional and independent of the engines. An empty key box keeps the stored key; only an
-      // explicit clear removes it. Model and voice are closed lists (the table's choices).
-      if (Object.hasOwn(body, "geminiApiKey")) {
-        if (typeof body.geminiApiKey !== "string") return res.status(400).json({ error: "geminiApiKey must be a string" });
-        const key = body.geminiApiKey.trim();
-        if (key !== "") {
-          if (!isGeminiApiKey(key)) return res.status(400).json({ error: "Paste only the Gemini API key value (letters, digits, dots, - and _; 20 to 256 characters)" });
-          patch.geminiApiKey = key;
-        }
-      }
-      if (body.clearGeminiApiKey === true) patch.geminiApiKey = "";
+      // The ChatGPT sign-in must be one the gateway holds; model and voice are closed lists (the
+      // table's choices).
       if (Object.hasOwn(body, "voiceChatgptLogin")) {
         const id = String(body.voiceChatgptLogin || "");
         const record = id === DEFAULT_CHATGPT_VOICE_LOGIN ? null : licenseRecord(id);
@@ -278,18 +255,6 @@ export function createSettingsRouter({
         patch.voiceChatgptLogin = id;
       }
       // ── Google Chat ──────────────────────────────────────────────────────────
-      // The key is validated BEFORE it is stored: a pasted OAuth-client JSON or a truncated file
-      // otherwise fails much later, inside a pull loop, as an opaque 400.
-      if (typeof body.googleChatServiceAccountJson === "string" && body.googleChatServiceAccountJson.trim()) {
-        const raw = body.googleChatServiceAccountJson.trim();
-        try {
-          parseServiceAccount(raw);
-        } catch (e) {
-          return res.status(400).json({ error: e.message });
-        }
-        patch.googleChatServiceAccountJson = raw;
-      }
-      if (body.clearGoogleChatServiceAccountJson === true) patch.googleChatServiceAccountJson = "";
       if (typeof body.googleChatSubscription === "string") {
         const value = body.googleChatSubscription.trim();
         if (value && !isSubscriptionName(value)) {
@@ -528,12 +493,9 @@ export function createSettingsRouter({
       // not a literal pair — a provider added there would otherwise get a settings card in the UI
       // whose key and endpoint silently never saved.
       for (const entry of QWEN_PROVIDERS) {
-        // A removed provider stores nothing: a page loaded before the removal must not put a key
-        // back under a license nobody can see or switch on.
+        // A removed provider stores nothing (its key is left out of the plan above, too).
         if (isRemovedLicense(entry.id)) continue;
-        const { apiKey: keyField, baseUrl: urlField } = entry.settings;
-        if (typeof body[keyField] === "string") patch[keyField] = body[keyField].trim();
-        if (body[`clear${keyField[0].toUpperCase()}${keyField.slice(1)}`] === true) patch[keyField] = "";
+        const { baseUrl: urlField } = entry.settings;
         if (typeof body[urlField] !== "string") continue;
         const url = body[urlField].trim();
         // An endpoint the daemon will send a credential to: https only, and shape-checked here
@@ -545,14 +507,6 @@ export function createSettingsRouter({
       }
       if (typeof body.containerClaudeOauthToken === "string") patch.containerClaudeOauthToken = body.containerClaudeOauthToken.trim();
       if (body.clearContainerClaudeOauthToken === true) patch.containerClaudeOauthToken = "";
-      // Scheduled Google Drive sync: the pasted service-account key JSON (write-only). Validate it's
-      // a real SA key before storing; a bad paste 400s before any save. Never echoed back — only has-key + client_email are exposed.
-      if (typeof body.driveSyncKeyJson === "string" && body.driveSyncKeyJson.trim()) {
-        const check = isServiceAccountJson(body.driveSyncKeyJson);
-        if (!check.ok) return res.status(400).json({ error: `Drive service-account key: ${check.error}` });
-        patch.driveSyncKeyJson = body.driveSyncKeyJson.trim();
-      }
-      if (body.clearDriveSyncKeyJson === true) patch.driveSyncKeyJson = "";
       // Per-model Codex $/1M rates (input/cachedInput/output). Shape-checked; only known models
       // are kept (the list is fixed — see DEFAULT_CODEX_RATES), negatives/garbage dropped to 0.
       if (body.codexModelRates && typeof body.codexModelRates === "object" && !Array.isArray(body.codexModelRates)) {
