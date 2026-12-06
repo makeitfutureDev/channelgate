@@ -7,10 +7,11 @@
 //
 // What lives here is platform-neutral: the pending state, the decision with its scopes (once /
 // thread / forever), who may decide, the durable kinds and their executor, the expiry and the
-// re-post after a restart. A chat system is reached only through its approval delivery
-// (src/platforms/approval-delivery.js, which draws the card defined once in ./approval-card.ts) or,
-// for the Block Kit surface, through the card renderer that surface registers below
-// (src/slack/approvals.js: the card wording, the Slack API calls and the Bolt handlers stay there).
+// re-post after a restart. The card is defined once (./approval-card.ts). A chat system is reached
+// only through its approval delivery (src/platforms/approval-delivery.js) or, for the Block Kit
+// surface, through the card renderer that surface registers below (src/slack/approvals.js: the
+// Slack API calls that post and repaint the card, and Slack's words for a click it refuses). Every
+// card click reaches handlePlatformApproval through the one card action router (./card-actions.ts).
 import { randomUUID } from "node:crypto";
 
 import { getChannelMeta, getUser, patchChannelMeta, isAdmin, isApproved } from "../config/store.js";
@@ -45,7 +46,8 @@ import { CHANNEL_ACCESS_ACTION } from "./channel-access-approvals.js";
 import { REPLACED_CARD_NOTICE, USER_APPROVAL_ACTION, replacedCardNotice } from "./user-approval-requests.ts";
 import { isChannelWorker } from "./egress-hosts.js";
 import { SECRET_HOST_ACTION } from "./secret-host-approvals.js";
-import { APPROVAL_COMMENT_MAX, MODEL_REQUESTED_NOTE, approvalOutcomeNotice, type ApprovalCardOutcome } from "./approval-card.ts";
+import { APPROVAL_COMMENT_MAX, MODEL_REQUESTED_NOTE, approvalOutcomeNotice, approvalRequestCard, type ApprovalCardOutcome } from "./approval-card.ts";
+import { uiCard, uiNotice, type UiCard } from "../platforms/ui-intent.ts";
 
 export { MODEL_REQUESTED_NOTE };
 export type { ApprovalCardOutcome };
@@ -135,28 +137,19 @@ export interface ApprovalDecisionResult {
   jobLabel?: string;
 }
 
-// What a decided card says, as facts (ApprovalCardOutcome, ./approval-card.ts): the Block Kit
-// surface turns them into its own blocks, every other surface draws approvalOutcomeNotice.
+// What a decided card says, as facts (ApprovalCardOutcome, ./approval-card.ts), drawn on every
+// surface as approvalOutcomeNotice.
 
-export interface ApprovalCardOptions {
-  approvalType?: string;
-  approveText?: string;
-  denyText?: string;
-  durable?: boolean;
-  requiredTier?: string;
-  modelRequested?: boolean;
-}
-
-// The Block Kit surface's half of a card: its own client, its blocks and its API calls. Registered
-// by src/slack/approvals.js when that module loads; the engine never imports a chat system.
+// The Block Kit surface's Slack API calls: its own client, posting a card, and repainting one. The
+// card itself is the one definition (./approval-card.ts) the core hands over; the surface only
+// draws it. Registered by src/slack/approvals.js when that module loads; the engine never imports
+// a chat system.
 export interface ApprovalCardRenderer {
   client(): unknown;
-  requestBlocks(id: string, toolName: string | undefined, target: string | undefined, authorId: string | undefined, options?: ApprovalCardOptions): unknown[];
-  post(client: unknown, card: { channelId?: string; threadTs: string | null | undefined; text: string; blocks: unknown; context?: Record<string, unknown> }): Promise<string>;
-  expire(client: unknown, card: { channelId?: string; msgTs: string | null; toolName?: string; minutes: number }): Promise<unknown>;
-  decisionBlocks(outcome: ApprovalCardOutcome): unknown[];
+  post(client: unknown, card: { channelId?: string; threadTs: string | null | undefined; text: string; ui: UiCard; context?: Record<string, unknown> }): Promise<string>;
+  expire(client: unknown, card: { channelId?: string; msgTs: string | null; text: string; ui: UiCard }): Promise<unknown>;
   // The update in flight, or null when this client cannot edit a message.
-  update(client: unknown, card: { channelId?: string; cardTs: string; text: string; blocks: unknown }): Promise<unknown> | null;
+  update(client: unknown, card: { channelId?: string; cardTs: string; text: string; ui: UiCard }): Promise<unknown> | null;
 }
 
 let cardRenderer: ApprovalCardRenderer | null = null;
@@ -167,10 +160,45 @@ function nativeRenderer(): ApprovalCardRenderer {
   if (!cardRenderer) throw new Error("no approval card renderer is registered for this chat system");
   return cardRenderer;
 }
-// Built for every request as before the move, whichever surface then shows the card.
-const requestBlocks = (id: string, toolName: string | undefined, target: string | undefined, authorId: string | undefined, options?: ApprovalCardOptions) =>
-  cardRenderer ? cardRenderer.requestBlocks(id, toolName, target, authorId, options) : undefined;
-const decisionBlocks = (outcome: ApprovalCardOutcome) => (cardRenderer ? cardRenderer.decisionBlocks(outcome) : undefined);
+
+// A card the Block Kit surface posts: the request as every surface shows it, with Comment opening a
+// dialog where the conversation's chat system opens one.
+function renderedRequestCard(channelId: string | undefined, approval: Record<string, any>): UiCard {
+  return approvalRequestCard({ id: approval.id, toolName: approval.title, target: approval.target, authorId: approval.authorId, approvalType: approval.approvalType,
+    approveText: approval.approveText, denyText: approval.denyText, requiredTier: approval.requiredTier, durable: approval.durable === true,
+    modelRequested: approval.modelRequested === true }, { scopes: approval.scopes, commentDialog: platformSupports(platformOfConversation(channelId), "modals") });
+}
+
+// The surface whose mention syntax is an inline id writes its decider as `<@ID>` (a click names the
+// clicker so, a decision link "<@ID> (approval link)"): the decided card draws that person as a
+// person block, so the renderer mentions them instead of showing the markup. The decider label is
+// the gateway's own text; the first occurrence in the notice is that label, ahead of any comment,
+// tool name or error the notice repeats. Only a user id of that surface's shape is a mention.
+const DECIDER_MENTION = /^<@([UW][A-Z0-9]{2,63})>/;
+const PERSON_TEXT_MAX = 400; // ui-intent.ts: a person block's prefix and suffix are each a label
+function mentionDecider(card: UiCard, who: string): UiCard {
+  const match = DECIDER_MENTION.exec(who);
+  const at = match ? card.text.indexOf(match[0]) : -1;
+  if (!match || at < 0 || at > PERSON_TEXT_MAX) return card;
+  const after = card.text.slice(at + match[0].length);
+  const lineEnd = after.indexOf("\n");
+  const cut = Math.min(lineEnd < 0 ? after.length : lineEnd, PERSON_TEXT_MAX);
+  const rest = after.slice(cut).replace(/^\n/, "");
+  try {
+    return uiCard({ ...(card.ref !== undefined ? { ref: card.ref } : {}), title: card.title, text: card.text, actions: card.actions,
+      body: [{ kind: "person", userId: match[1], prefix: card.text.slice(0, at), suffix: after.slice(0, cut) }, ...(rest.trim() ? [{ kind: "text" as const, md: rest }] : [])] });
+  } catch {
+    return card;
+  }
+}
+
+// What an expired volatile card says on the Block Kit surface.
+const expiredNotice = (toolName: string | undefined, minutes: number) =>
+  uiNotice(`⏱ ${toolName || "Approval"}`, `Nobody clicked within ${minutes} minutes; the request was refused.`);
+
+// Refusals a click on a routed card can get, which a chat system may put in its own words.
+export const APPROVAL_NOT_AUTHORIZED = "You are not authorized for this conversation";
+export const DURABLE_APPROVALS_UNAVAILABLE = "The gateway cannot start durable approvals right now. This request remains pending; try again after a restart.";
 
 // The stored channel facts a permission prompt reads.
 interface ApprovalChannelMeta {
@@ -296,11 +324,17 @@ const decidedElsewhereNote = (action: { kind?: unknown } | null | undefined) => 
 // after the post as it was before the move (a click can follow the card at once).
 function postApprovalCard(
   client: CardClient,
-  { channelId, threadTs, text, blocks, approval, context = {} }: { channelId?: string; threadTs: string | null | undefined; text: string; blocks: unknown; approval: Record<string, unknown>; context?: Record<string, unknown> },
+  { channelId, threadTs, text, approval, context = {} }: { channelId?: string; threadTs: string | null | undefined; text: string; approval: Record<string, unknown>; context?: Record<string, unknown> },
 ): Promise<string> {
   if (client?.approvalDelivery) return postThroughDelivery(client.approvalDelivery, { threadKey: threadTs, ...approval });
   if (!cardRenderer) return Promise.reject(new Error("no approval card renderer is registered for this chat system"));
-  return cardRenderer.post(client, { channelId, threadTs, text, blocks, context });
+  let ui: UiCard;
+  try {
+    ui = renderedRequestCard(channelId, approval);
+  } catch (error) {
+    return Promise.reject(error);
+  }
+  return cardRenderer.post(client, { channelId, threadTs, text, ui, context });
 }
 async function postThroughDelivery(delivery: ApprovalDelivery, approval: Record<string, unknown>): Promise<string> {
   const posted = await delivery.post(approval as Parameters<ApprovalDelivery["post"]>[0]);
@@ -400,7 +434,7 @@ export async function replaceApprovalCard(record: ApprovalEntry | null | undefin
       return true;
     }
     if (adapter.capabilities.richCards !== "block-kit" || !cardRenderer) return false;
-    const updating = cardRenderer.update(client || cardRenderer.client(), { channelId, cardTs, text: "Replaced by a newer card", blocks: decisionBlocks({ kind: "replaced", toolName, notice: REPLACED_CARD_NOTICE }) });
+    const updating = cardRenderer.update(client || cardRenderer.client(), { channelId, cardTs, text: "Replaced by a newer card", ui: approvalOutcomeNotice({ kind: "replaced", toolName, notice: REPLACED_CARD_NOTICE }) });
     if (!updating) return false;
     await updating;
     return true;
@@ -493,13 +527,6 @@ export async function requestApproval(
             threadTs: cardThread(existing.action?.threadKey || threadKey),
             approval: { id: existing.id, title: existing.toolName, target: existing.target, authorId: existing.authorId, approvalType: existing.approvalType, scopes: approvalScopesFor({ approvalType: existing.approvalType, durable: true }), approveText: existing.approveText || "", denyText: existing.denyText || "", requiredTier: existing.requiredTier || "", durable: true, decidedElsewhere: decidedElsewhereNote(existing.action) },
             text: `Approval requested: ${existing.toolName}`,
-            blocks: requestBlocks(existing.id, existing.toolName, existing.target, existing.authorId, {
-              approvalType: existing.approvalType,
-              approveText: existing.approveText,
-              denyText: existing.denyText,
-              durable: true,
-              requiredTier: existing.requiredTier || "",
-            }),
             context: { approvalId: existing.id, toolName: existing.toolName },
           });
           patchPendingApproval(existing.id, { msgTs: ts });
@@ -546,7 +573,6 @@ export async function requestApproval(
         threadTs: cardThread(threadKey),
         approval: { id, title: toolName, target, authorId, approvalType, scopes: approvalScopesFor({ approvalType, durable }), approveText, denyText, requiredTier, durable: true, decidedElsewhere: decidedElsewhereNote(durableAction) },
         text: `Approval requested: ${toolName}`,
-        blocks: requestBlocks(id, toolName, target, authorId, { approvalType, approveText, denyText, durable: true, requiredTier }),
         context: { approvalId: id, toolName, slug },
       });
       patchPendingApproval(id, { msgTs: ts });
@@ -589,7 +615,6 @@ export async function requestApproval(
       threadTs: cardThread(threadKey),
       approval: { id, title: toolName, target, authorId, approvalType, scopes: approvalScopesFor({ approvalType, durable, modelRequested: direct }), approveText, denyText, requiredTier, modelRequested: direct },
       text: approvalType === "agent" ? `Approval requested: ${toolName}` : `🔒 Permission needed: ${toolName}`,
-      blocks: requestBlocks(id, toolName, target, authorId, { approvalType, approveText, denyText, requiredTier, modelRequested: direct }),
       context: { approvalId: id, toolName, slug },
     });
   } catch (error) {
@@ -608,7 +633,7 @@ export async function requestApproval(
       // Best-effort: flip the card so dead buttons can't be mistaken for a live request. The
       // deny itself already surfaced in-thread via the tool's refusal reply.
       (delivery ? delivery.update({ messageId: msgTs, title: "Approval expired", text: "No decision arrived before the request expired." })
-        : nativeRenderer().expire(client, { channelId, msgTs, toolName, minutes: Math.round(APPROVAL_TIMEOUT_MS / 60000) }))
+        : nativeRenderer().expire(client, { channelId, msgTs, text: "Approval expired", ui: expiredNotice(toolName, Math.round(APPROVAL_TIMEOUT_MS / 60000)) }))
         .catch(() => {});
     }, APPROVAL_TIMEOUT_MS);
     timer.unref?.();
@@ -758,7 +783,8 @@ export async function applyApprovalDecision({
     }
     if (!cardRenderer || !entry.channelId || !cardTs) return;
     try {
-      const updating = cardRenderer.update(client, { channelId: entry.channelId, cardTs, text, blocks: decisionBlocks(outcome) });
+      // A click routed through the card action router carries no client: the surface's live one.
+      const updating = cardRenderer.update(client || cardRenderer.client(), { channelId: entry.channelId, cardTs, text, ui: mentionDecider(approvalOutcomeNotice(outcome), who) });
       if (!updating) return;
       await updating;
     } catch {
@@ -777,7 +803,7 @@ export async function applyApprovalDecision({
       return { ok: true, decision: "deny", scope: "", outcome: reason };
     }
     if (typeof durableApprovalExecutor !== "function") {
-      return { ok: false, code: 503, error: "The gateway cannot start durable approvals right now. This request remains pending; try again after a restart." };
+      return { ok: false, code: 503, error: DURABLE_APPROVALS_UNAVAILABLE };
     }
     const claimed = transitionApprovalRequest(id, "pending", "executing", { decidedBy: actorId, reason });
     if (!claimed) return { ok: false, code: 409, error: "this approval was already handled" };
@@ -899,7 +925,8 @@ export async function handlePlatformApproval({ id, conversationId, messageId, ac
   const { decision, scope } = answer;
   const { entry, record, durable, resolved } = lookupApproval(id);
   if (!entry) return { ok: false, code: resolved ? 409 : 404, error: replacedCardNotice(record) || "Approval expired or already handled" };
-  if (!actorId || !messageId || entry.channelId !== conversationId || entry.msgTs !== messageId) return { ok: false, code: 403, error: "Approval does not belong to this message" };
+  // The one binding rule of a click and its card (approvalClickMatchesCard), on every chat system.
+  if (!actorId || !messageId || !approvalClickMatchesCard(entry, { channelId: conversationId, messageTs: messageId })) return { ok: false, code: 403, error: "Approval does not belong to this message" };
   const meta = await getChannelMeta(entry.slug).catch(() => null);
   const admin = await isAdmin(actorId);
   const approved = await isApproved(actorId);
@@ -908,11 +935,14 @@ export async function handlePlatformApproval({ id, conversationId, messageId, ac
   // locked conversation that does not name them included, as on the Block Kit surface. Everything
   // else is decided only by someone who may talk in the conversation.
   const adminDecidesUser = admin && entry.action?.kind === USER_APPROVAL_ACTION;
-  if (!meta || (!adminDecidesUser && !isAuthorized(meta, actorId, Boolean(meta.isDM), { isAdminUser: admin, isApprovedUser: approved }))) return { ok: false, code: 403, error: "You are not authorized for this conversation" };
+  if (!meta || (!adminDecidesUser && !isAuthorized(meta, actorId, Boolean(meta.isDM), { isAdminUser: admin, isApprovedUser: approved }))) return { ok: false, code: 403, error: APPROVAL_NOT_AUTHORIZED };
   const authority = await canResolveApproval(entry, actorId);
   if (!authority.allowed || (decision === "approve" && !comment && (!authority.meetsTier || (scope === "forever" && !authority.canApproveForever)))) return { ok: false, code: 403, error: "You cannot approve this action at the requested scope" };
   // The settled card names the clicker by their ChannelGate name (a raw Teams or Google Chat id means
-  // nothing to the thread); the audit trail keeps the id (decidedBy).
-  const actorLabel = String((await getUser(actorId).catch(() => null) as { name?: unknown } | null)?.name || "").trim() || actorId;
-  return applyApprovalDecision({ id, entry, durable, decision, scope, comment, actorId, actorLabel });
+  // nothing to the thread); the audit trail keeps the id (decidedBy). Where the chat system mentions
+  // a person by an inline id, the decision names them so (`<@ID>`), in the card and in the answer
+  // the waiting run receives, as a click on that surface always has.
+  const inlineMention = platformOr(platformOfConversation(conversationId)).capabilities.mentionSyntax === "inline-id";
+  const actorLabel = inlineMention ? "" : String((await getUser(actorId).catch(() => null) as { name?: unknown } | null)?.name || "").trim() || actorId;
+  return applyApprovalDecision({ id, entry, durable, decision, scope, comment, actorId, actorLabel, messageTs: messageId });
 }

@@ -45,7 +45,7 @@ beforeEach(async () => {
   await saveChannelMeta(SLUG, { ...(await getChannelMeta(SLUG)), access: "approved", autoMode: false, adminMode: false, approvedTools: [] });
 });
 
-interface Posted { ts: string; blocks: { type: string; elements?: { action_id: string; value: string }[]; text?: { text: string } }[] }
+interface Posted { ts: string; blocks: { type: string; elements?: { action_id: string; value?: string; text?: { text: string } }[]; text?: { text: string } }[] }
 function fakeClient() {
   const posted: Posted[] = [];
   const ephemerals: { text: string }[] = [];
@@ -64,9 +64,10 @@ function fakeClient() {
   };
 }
 type Client = ReturnType<typeof fakeClient>;
-const buttons = (client: Client) => client.posted.at(-1)!.blocks.find((block) => block.type === "actions")!.elements!.map((element) => element.action_id);
-const cardId = (client: Client) => client.posted.at(-1)!.blocks.find((block) => block.type === "actions")!.elements![0]!.value;
-const cardText = (client: Client) => client.posted.at(-1)!.blocks[0]!.text!.text;
+// The card's buttons, by label; each names the request in its JSON value (`r`, src/slack/ui-render.ts).
+const buttons = (client: Client) => client.posted.at(-1)!.blocks.find((block) => block.type === "actions")!.elements!.map((element) => element.text!.text);
+const cardId = (client: Client) => JSON.parse(client.posted.at(-1)!.blocks.find((block) => block.type === "actions")!.elements![0]!.value!).r;
+const cardText = (client: Client) => client.posted.at(-1)!.blocks.map((block) => block.text?.text || "").join("\n");
 const tick = () => new Promise((resolve) => setImmediate(resolve));
 const click = (client: Client, actionId: string, id: string, user = ADMIN) => handleApprovalClick({
   ack: async () => {},
@@ -155,7 +156,7 @@ test("a request the harness made is remembered exactly as before", async () => {
   setApprovalClient(client);
   const pending = ask("2.100", "Bash");
   await tick();
-  assert.deepEqual(buttons(client), ["cg_approve_once", "cg_approve_thread", "cg_approve_always", "cg_deny"]);
+  assert.deepEqual(buttons(client), ["Approve once", "Approve for this thread", "Approve forever", "Deny"]);
   assert.match(cardText(client), /Permission needed/);
   assert.equal(listPendingApprovals().find((row) => row.id === cardId(client))!.modelRequested, false);
   await click(client, "cg_approve_always", cardId(client));
@@ -171,7 +172,7 @@ test("a request the model made itself offers one decision and is never remembere
   setApprovalClient(client);
   const pending = ask("3.100", "Bash");
   await tick();
-  assert.deepEqual(buttons(client), ["cg_approve_once", "cg_deny"], "no thread and no forever button");
+  assert.deepEqual(buttons(client), ["Approve once", "Deny"], "no thread and no forever button");
   assert.match(cardText(client), /asked for by the model/i);
   assert.match(cardText(client), /never remembered/);
   const id = cardId(client);
@@ -212,7 +213,7 @@ test("a mark that lands after the card is up still stops the write", async () =>
   setApprovalClient(client);
   const pending = ask("4.100", "mcp__gateway__set_channel_bash");
   await tick();
-  assert.equal(buttons(client).includes("cg_approve_always"), true, "posted as an ordinary card");
+  assert.equal(buttons(client).includes("Approve forever"), true, "posted as an ordinary card");
   const id = cardId(client);
   assert.equal(approvalIsModelRequested(lookupApproval(id).entry), false);
 
@@ -232,7 +233,7 @@ test("a run the daemon signed as another CLI marks its own requests", async () =
   setApprovalClient(client);
   const pending = ask("5.100", "Bash", { modelRequested: true });
   await tick();
-  assert.deepEqual(buttons(client), ["cg_approve_once", "cg_deny"]);
+  assert.deepEqual(buttons(client), ["Approve once", "Deny"]);
   const id = cardId(client);
   const refused = await applyApprovalDecision({ id, entry: lookupApproval(id).entry, decision: "approve", scope: "forever", actorId: ADMIN });
   assert.equal(refused.code, 400);

@@ -1,5 +1,45 @@
 # ChannelGate — Test Plan
 
+## Slack's approval card from the same definition, clicked through the router (0.7.3, 2026-12-06)
+
+Slack's approval card is `approvalRequestCard` drawn by `src/slack/ui-render.ts`; its buttons are
+`cgui:approval.respond:<n>` through the card action router. A golden test proves the new card reads
+exactly as the Block Kit card did for every fixture kind (requester mention, tier notices, durable
+note, fenced preview with its cut notice and broken fence, button labels and colours), and that each
+new button carries what its old twin meant. Cards posted before the release decide through the same
+pipeline (`cg_approve*`, `cg_deny`, `cg_approval_comment`, `cg_approval_comment_modal`).
+
+Automated:
+
+```sh
+node scripts/run-tests.mjs test/approval-card.test.ts test/admin-turn-approval-cards.test.ts test/slack-ui-actions.test.ts test/control-plane-cards-auto-mode.test.ts test/approvals-layer.test.js test/approval-click-mismatch.test.ts test/approval-links.test.js test/approvals-api.test.js test/direct-permission-requests.test.ts test/durable-approvals.test.js test/one-kind-of-user.test.ts test/slack-approval-object.test.js
+npm run check:static && npm run check:types && npm run test:security-coverage
+```
+
+Live (not yet executed). Each case runs once with Claude and once with Codex as the channel's
+harness, in a Slack test channel (Auto off), the tester a non-admin approved member unless stated:
+
+- [ ] Claude: "Create a file named approval-probe.txt in the work folder." Expected: a card headed
+  "🔒 Permission needed — …" with the request preview, "@you's request wants to do this. Approve?"
+  and **Approve once**, **Approve for this thread**, **Approve forever**, **Deny**. Click
+  **Approve forever**: privately "Only this channel's managers (or an admin) can approve a tool
+  forever — use *Approve once* or *Approve for this thread*."; then **Approve for this thread**.
+  Expected: the card reads "✅ Approved by @you — won't ask again for … in this thread." (a live
+  mention, no "Approval recorded" card) and the file exists. Pass: all.
+- [ ] Codex: the same with the harness set to Codex. Pass: the same evidence.
+- [ ] Claude: "Start a background shell job that runs `sleep 60` and tell me when it is done."
+  Expected: the card says "Only a gateway admin can approve this; anyone eligible may Deny or
+  Comment."; click **Approve**: privately "This approval needs a gateway *admin* to click Approve —
+  you can still Deny or Comment."; click **Comment**: a dialog with the request and a comment box;
+  send "Shorter, please". Expected: the dialog closes, the card reads "Changes requested by @you:
+  Shorter, please" and nothing runs. Pass: all.
+- [ ] Codex: the same. Pass: the same.
+- [ ] Engine-independent (a card posted before the update, so no harness is involved): with a
+  durable card left pending from before the upgrade (for example a background-shell approval),
+  restart into the new release and click its **Approve** as an admin. Expected: it decides as before
+  (the job starts, the card reads "Approved by @admin and started …" with **Check status**). Pass:
+  all.
+
 ## The approval card defined once; Teams and Google Chat per-scope buttons (0.7.3, 2026-12-06)
 
 Teams and Google Chat approval cards are drawn from `approvalRequestCard`

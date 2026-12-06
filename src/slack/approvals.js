@@ -1,13 +1,26 @@
-// The Slack half of approvals: the Block Kit cards, the Slack API calls that post and retire them,
-// and the Bolt button / modal handlers. The decision engine itself — pending state, scopes,
-// authority, durable kinds, expiry — is src/gateway/approvals.ts, shared by every chat system; this
-// module registers as its card renderer and calls it on a click.
+// The Slack half of approvals: the Slack API calls that post and repaint the approval card, and
+// Slack's own words for a click it refuses. The card itself is defined once in the core
+// (src/gateway/approval-card.ts) and drawn by Slack's renderer of the card model (./ui-render.ts);
+// the decision engine (pending state, scopes, authority, durable kinds, expiry) is
+// src/gateway/approvals.ts, shared by every chat system, and every click reaches it through the one
+// card action router (src/gateway/card-actions.ts → handlePlatformApproval).
+//
+// A card's buttons are `cgui:approval.respond:<n>` (./ui-actions.ts routes them); Comment opens the
+// card's dialog. The buttons and the comment modal of cards posted before the card model
+// (`cg_approve*`, `cg_deny`, `cg_approval_comment`, `cg_approval_comment_modal`) stay registered: a
+// durable card lives across restarts indefinitely, and each of them enters the same pipeline with the
+// answer its new twin carries, so it decides exactly as it always did.
 import { logEvent } from "../util/logger.js";
 import { replacedCardNotice } from "../gateway/user-approval-requests.ts";
-import { isApiPrincipal, isAgentPrincipal } from "../gateway/modes.js";
-import { MODEL_REQUESTED_NOTE, MODEL_REQUESTED_REFUSAL, applyApprovalDecision, approvalClickMatchesCard, canResolveApproval, lookupApproval, setApprovalCardRenderer } from "../gateway/approvals.ts";
+import {
+  APPROVAL_NOT_AUTHORIZED, DURABLE_APPROVALS_UNAVAILABLE, MODEL_REQUESTED_REFUSAL,
+  approvalClickMatchesCard, approvalIsModelRequested, approvalScopesFor, canResolveApproval, lookupApproval, setApprovalCardRenderer,
+} from "../gateway/approvals.ts";
+import { APPROVAL_ACTION, APPROVAL_COMMENT_INPUT, approvalRequestCard } from "../gateway/approval-card.ts";
+import { uiNotice } from "../platforms/ui-intent.ts";
 import { isSlackTs } from "../platforms/thread-keys.ts";
-import { fencedPreview, requesterLabel } from "./ui-render.ts";
+import { fencedPreview, renderUiBlocks, renderUiNoticeBlocks, requesterLabel } from "./ui-render.ts";
+import { decideSlackClick, decideSlackSubmission, setSlackCardLook, slackClickEnvelope } from "./ui-actions.ts";
 
 // The live Slack client of the currently-connected app (set from connectAndWire); the approval
 // flow is driven by the daemon's /internal/approval route rather than an event, so it can't take
@@ -17,77 +30,35 @@ export function setApprovalClient(client) {
   currentClient = client;
 }
 
+// The buttons of cards posted before the card model, and the answer each one's new twin carries
+// (gateway/approval-card.ts): an Approve button its scope, Deny and Comment their decision.
 export const APPROVAL_ACTIONS = ["cg_approve_once", "cg_approve_thread", "cg_approve_always", "cg_approve", "cg_deny", "cg_approval_comment"];
-const SCOPE_BY_ACTION = {
-  cg_approve: "once",
-  cg_approve_once: "once",
-  cg_approve_thread: "thread",
-  cg_approve_always: "forever",
+const LEGACY_ANSWERS = {
+  cg_approve: { scope: "once" },
+  cg_approve_once: { scope: "once" },
+  cg_approve_thread: { scope: "thread" },
+  cg_approve_always: { scope: "forever" },
+  cg_deny: { decision: "deny" },
+  cg_approval_comment: { decision: "comment" },
 };
 
 // The fenced preview of model-controlled text and the requester's label live with the neutral
 // card renderer (./ui-render.ts), so Slack has one copy of each.
 export { fencedPreview, requesterLabel };
 
-// The authority a card needs, stated ON the card: a member who could only ever Deny must learn
-// that before clicking, not from the ephemeral refusal after (the Symphonia finding of 2026-10-06).
-function tierNotice(requiredTier = "") {
-  if (requiredTier === "worker") return " Any authorized channel member with *write access* may approve this; no admin is required.";
-  if (requiredTier === "admin") return " Only a gateway *admin* can approve this; anyone eligible may Deny or Comment.";
-  if (requiredTier === "manage") return " Only a channel *manager* (or a gateway admin) can approve this; anyone eligible may Deny or Comment.";
-  if (requiredTier === "owner") return " Only the requester (or a gateway admin) can approve this; anyone eligible may Deny or Comment.";
-  return "";
-}
-
-function approvalBlocks(id, toolName, target, authorId, { approvalType = "permission", approveText = "Approve", denyText = "Deny", durable = false, requiredTier = "", modelRequested = false } = {}) {
-  const preview = fencedPreview(target);
-  if (approvalType === "agent") {
-    return [
-      { type: "section", text: { type: "mrkdwn", text: `*${toolName}*${preview}\n${requesterLabel(authorId)} asked for approval${durable ? ". This exact request remains actionable across gateway restarts until handled." : " before continuing."}${tierNotice(requiredTier)}` } },
-      {
-        type: "actions",
-        elements: [
-          { type: "button", style: "primary", text: { type: "plain_text", text: approveText.slice(0, 75) || "Approve" }, action_id: "cg_approve", value: id },
-          { type: "button", style: "danger", text: { type: "plain_text", text: denyText.slice(0, 75) || "Deny" }, action_id: "cg_deny", value: id },
-          { type: "button", text: { type: "plain_text", text: "Comment" }, action_id: "cg_approval_comment", value: id },
-        ],
-      },
-    ];
-  }
-  const requester = isApiPrincipal(authorId) || isAgentPrincipal(authorId) ? requesterLabel(authorId) : `<@${authorId}>'s request`;
-  // A request the model made itself gates nothing and offers no remembered scope; the card says
-  // so, because it otherwise looks exactly like a tool the harness stopped.
-  if (modelRequested) {
-    return [
-      { type: "section", text: { type: "mrkdwn", text: `🔒 *Permission asked for by the model* — \`${toolName}\`${preview}\n${requester}: ${MODEL_REQUESTED_NOTE}` } },
-      {
-        type: "actions",
-        elements: [
-          { type: "button", style: "primary", text: { type: "plain_text", text: "Approve once" }, action_id: "cg_approve_once", value: id },
-          { type: "button", style: "danger", text: { type: "plain_text", text: "Deny" }, action_id: "cg_deny", value: id },
-        ],
-      },
-    ];
-  }
-  return [
-    { type: "section", text: { type: "mrkdwn", text: `🔒 *Permission needed* — \`${toolName}\`${preview}\n${requester} wants to do this. Approve?` } },
-    {
-      type: "actions",
-      elements: [
-        { type: "button", style: "primary", text: { type: "plain_text", text: "Approve once" }, action_id: "cg_approve_once", value: id },
-        { type: "button", text: { type: "plain_text", text: "Approve for this thread" }, action_id: "cg_approve_thread", value: id },
-        { type: "button", text: { type: "plain_text", text: "Approve forever" }, action_id: "cg_approve_always", value: id },
-        { type: "button", style: "danger", text: { type: "plain_text", text: "Deny" }, action_id: "cg_deny", value: id },
-      ],
-    },
-  ];
+// A card's state as Block Kit: one with something on it (a person, a Check status button) as a
+// card, a title and a line as a notice.
+function blocksOf(ui) {
+  const drawn = ui.body?.length || ui.actions?.length ? renderUiBlocks(ui) : renderUiNoticeBlocks(ui);
+  return drawn.blocks;
 }
 
 // Post one approval card and return the message ts the decision is anchored to. `threadTs` null
 // posts TOP-LEVEL, which is what turns a synthetic session key into a real, replyable thread.
 // Fails loudly when Slack answers without a usable ts: an un-updatable card is a request nobody
 // can ever resolve or expire, and swallowing that is how scheduled approvals went missing.
-async function postSlackApprovalCard(client, { channelId, threadTs, text, blocks, context = {} }) {
+async function postSlackApprovalCard(client, { channelId, threadTs, text, ui, context = {} }) {
+  const { blocks } = renderUiBlocks(ui);
   const posted = await client.chat.postMessage({ channel: channelId, thread_ts: threadTs || undefined, text, blocks });
   const ts = posted?.ts;
   if (!isSlackTs(ts)) {
@@ -97,82 +68,51 @@ async function postSlackApprovalCard(client, { channelId, threadTs, text, blocks
   return ts;
 }
 
-// What a decided card says. The engine hands over the facts of the outcome; the wording is here.
-function decisionBlocks(outcome) {
-  const { toolName, who, reason } = outcome;
-  if (outcome.kind === "comment") {
-    return [
-      { type: "section", text: { type: "mrkdwn", text: `💬 *${toolName}* — changes requested by ${who}:\n>${outcome.comment.replace(/\n/g, "\n>")}` } },
-    ];
-  }
-  if (outcome.kind === "denied") return [{ type: "section", text: { type: "mrkdwn", text: `🔒 *${toolName}* — 🚫 ${reason}.` } }];
-  if (outcome.kind === "consumed") {
-    const blocks = [
-      { type: "section", text: { type: "mrkdwn", text: outcome.completed
-        ? `✅ *${toolName}* — ${reason}. ${outcome.message || "Action completed."} This exact approval is now consumed.`
-        : `🔒 *${toolName}* — ✅ Approved by ${who} and started *${outcome.label || "background job"}*. This exact approval is now consumed.` } },
-    ];
-    if (outcome.jobId) {
-      blocks.push({ type: "actions", elements: [{ type: "button", text: { type: "plain_text", text: "Check status" }, action_id: "cg_bgjob_status", value: outcome.jobId }] });
-    }
-    return blocks;
-  }
-  if (outcome.kind === "replaced") return [{ type: "section", text: { type: "mrkdwn", text: `↪️ *${toolName}* — ${outcome.notice}` } }];
-  if (outcome.kind === "failed") {
-    return [
-      { type: "section", text: { type: "mrkdwn", text: `⚠️ *${toolName}* was approved by ${who}, but the exact action could not complete: ${String(outcome.error || "unknown error").slice(0, 500)}` } },
-    ];
-  }
-  const { approve, scope } = outcome;
-  const text = !approve
-    ? `🚫 ${reason}.`
-    : scope === "thread"
-      ? `✅ ${reason} — won't ask again for \`${toolName}\` in this thread.`
-      : scope === "forever"
-        ? `✅ ${reason} — \`${toolName}\` is now approved forever in this channel.`
-        : `✅ ${reason}.`;
-  return [{ type: "section", text: { type: "mrkdwn", text: `🔒 *${toolName}* — ${text}` } }];
-}
-
 // The engine's card renderer for the Block Kit surface. Registered at load: every process that
 // can show a Slack card imports this module (src/slack/app.js wires its handlers).
 setApprovalCardRenderer({
   client: () => currentClient,
-  requestBlocks: approvalBlocks,
   post: postSlackApprovalCard,
-  expire: (client, { channelId, msgTs, toolName, minutes }) => client.chat
-    .update({ channel: channelId, ts: msgTs, text: "Approval expired", blocks: [{ type: "section", text: { type: "mrkdwn", text: `⏱ *${toolName}* — nobody clicked within ${minutes} minutes; the request was refused.` } }] }),
-  decisionBlocks,
-  update: (client, { channelId, cardTs, text, blocks }) => (client?.chat?.update ? client.chat.update({ channel: channelId, ts: cardTs, text, blocks }) : null),
+  expire: (client, { channelId, msgTs, text, ui }) => client.chat.update({ channel: channelId, ts: msgTs, text, blocks: blocksOf(ui) }),
+  update: (client, { channelId, cardTs, text, ui }) => (client?.chat?.update ? client.chat.update({ channel: channelId, ts: cardTs, text, blocks: blocksOf(ui) }) : null),
 });
 
-export async function handleApprovalClick({ ack, body, action, client }) {
-  await ack();
-  const id = action?.value;
-  const { entry, record, durable } = lookupApproval(id);
-  const clicker = body?.user?.id;
-  const channel = body?.channel?.id || body?.container?.channel_id;
-  const ts = body?.message?.ts || body?.container?.message_ts;
+// ── Slack's words for a click ────────────────────────────────────────────────────────────────────
+// Checked before the router is asked, so a refusal reads as it always has on Slack: privately, under
+// the card. The router's handler (handlePlatformApproval) checks all of it again and decides.
+
+// The clicker alone sees it. Best effort: no ephemeral scope, or not a conversation the bot can post in.
+async function whisper(client, { channel, userId, messageTs }, text) {
+  try {
+    await client.chat.postEphemeral({ channel, user: userId, thread_ts: messageTs, text });
+  } catch {
+    /* no ephemeral scope — ignore */
+  }
+}
+
+const TIER_WORDS = { worker: "an authorized channel member with write access", admin: "a gateway *admin*", owner: "the requester (or an admin)" };
+
+async function beforeApprovalClick({ client, envelope, ref, data, openDialog }) {
+  const { entry, record, durable } = lookupApproval(ref);
+  const { channel, userId: clicker, messageTs: ts } = envelope;
   if (!entry) {
     // A card that was retired for a newer one says so; it was not "handled" by anyone.
     const replaced = replacedCardNotice(record);
+    const notice = replaced ? uiNotice("↪️ Replaced by a newer card", replaced)
+      : uiNotice("Approval handled", durable ? "✅ This durable approval was already handled and cannot be used twice." : "⏱ This approval expired or was already handled.");
     try {
-      await client.chat.update({ channel, ts, text: replaced ? "Replaced by a newer card" : "Approval handled", blocks: [{ type: "section", text: { type: "mrkdwn", text: replaced ? `↪️ _${replaced}_` : durable ? "✅ _This durable approval was already handled and cannot be used twice._" : "⏱ _This approval expired or was already handled._" } }] });
+      await client.chat.update({ channel, ts, text: replaced ? "Replaced by a newer card" : "Approval handled", blocks: blocksOf(notice) });
     } catch {
       /* message gone */
     }
-    return;
+    return false;
   }
-  // The binding rule is the engine's (approvalClickMatchesCard, shared with the other chat systems'
-  // path); this handler supplies the click's own conversation and message and the refusal.
+  // The binding rule is the engine's (approvalClickMatchesCard, shared with every chat system's
+  // path); this look supplies the refusal and the audit row.
   if (!approvalClickMatchesCard(entry, { channelId: channel, messageTs: ts })) {
-    await logEvent("approval_click_mismatch", { channel: String(channel || ""), approvalId: String(id || ""), user: String(clicker || "") }).catch(() => {});
-    try {
-      await client.chat.postEphemeral({ channel, user: clicker, thread_ts: ts, text: "This button is not on the card this approval was posted as, so it decides nothing. Use the approval card in the conversation where it was requested." });
-    } catch {
-      /* no ephemeral scope, or not a conversation the bot can post in — ignore */
-    }
-    return;
+    await logEvent("approval_click_mismatch", { channel: String(channel || ""), approvalId: String(ref || ""), user: String(clicker || "") }).catch(() => {});
+    await whisper(client, envelope, "This button is not on the card this approval was posted as, so it decides nothing. Use the approval card in the conversation where it was requested.");
+    return false;
   }
   // Deciding is scoped to who could have STARTED the run: the run's author plus anyone the
   // channel's own access policy authorizes (same isAuthorized check as message gating — approved
@@ -180,109 +120,110 @@ export async function handleApprovalClick({ ack, body, action, client }) {
   // admins-only/"none" channel a non-admin still can't, because they couldn't run the bot there).
   const { allowed, canApproveForever, meetsTier, tier } = await canResolveApproval(entry, clicker);
   if (!allowed) {
-    try {
-      await client.chat.postEphemeral({ channel, user: clicker, thread_ts: ts, text: "You're not allowed to approve actions for this run." });
-    } catch {
-      /* no ephemeral scope — ignore */
-    }
-    return;
+    await whisper(client, envelope, "You're not allowed to approve actions for this run.");
+    return false;
   }
   // Tier applies to APPROVING only — anyone eligible may still Deny or Comment (stopping a job
   // or leaving feedback never escalates anything).
-  const isApproveAction = action.action_id !== "cg_deny" && action.action_id !== "cg_approval_comment";
-  if (isApproveAction && !meetsTier) {
-    try {
-      await client.chat.postEphemeral({
-        channel,
-        user: clicker,
-        thread_ts: ts,
-        text: `This approval needs ${tier === "worker" ? "an authorized channel member with write access" : tier === "admin" ? "a gateway *admin*" : tier === "owner" ? "the requester (or an admin)" : "a channel *manager*"} to click Approve — you can still Deny or Comment.`,
-      });
-    } catch {
-      /* no ephemeral scope — ignore */
-    }
-    return;
+  const deny = data.decision === "deny", comment = data.decision === "comment";
+  if (!deny && !comment && !meetsTier) {
+    await whisper(client, envelope, `This approval needs ${TIER_WORDS[tier] || "a channel *manager*"} to click Approve — you can still Deny or Comment.`);
+    return false;
   }
-  if (action.action_id === "cg_approval_comment") {
-    if (!body?.trigger_id) return;
-    await client.views.open({
-      trigger_id: body.trigger_id,
-      view: {
-        type: "modal",
-        callback_id: "cg_approval_comment_modal",
-        private_metadata: id,
-        title: { type: "plain_text", text: "Approval comment" },
-        submit: { type: "plain_text", text: "Send" },
-        close: { type: "plain_text", text: "Cancel" },
-        blocks: [
-          { type: "section", text: { type: "mrkdwn", text: `Send feedback for *${entry.toolName}*.` } },
-          {
-            type: "input",
-            block_id: "comment",
-            element: { type: "plain_text_input", action_id: "text", multiline: true },
-            label: { type: "plain_text", text: "Comment" },
-          },
-        ],
-      },
-    });
-    return;
+  if (comment) {
+    // The card's own dialog: the request as the card shows it, and the comment box.
+    const modelRequested = !durable && approvalIsModelRequested(entry);
+    const card = approvalRequestCard({ id: ref, toolName: entry.toolName, target: entry.target, authorId: entry.authorId, approvalType: entry.approvalType,
+      approveText: entry.approveText, denyText: entry.denyText, requiredTier: entry.requiredTier, durable, modelRequested },
+    { scopes: approvalScopesFor({ approvalType: entry.approvalType, durable, modelRequested }), commentDialog: true });
+    await openDialog(card);
+    return false;
   }
   // Persisting a forever-approval changes the channel's security posture — managers and admins.
-  if (action.action_id === "cg_approve_always" && !canApproveForever) {
-    try {
-      await client.chat.postEphemeral({ channel, user: clicker, thread_ts: ts, text: "Only this channel's managers (or an admin) can approve a tool forever — use *Approve once* or *Approve for this thread*." });
-    } catch {
-      /* no ephemeral scope — ignore */
-    }
-    return;
+  if (data.scope === "forever" && !canApproveForever) {
+    await whisper(client, envelope, "Only this channel's managers (or an admin) can approve a tool forever — use *Approve once* or *Approve for this thread*.");
+    return false;
   }
-  const deny = action.action_id === "cg_deny";
-  // From here the decision is identical to the admin API's: one shared applier owns the scope
-  // semantics, the durable state machine and the card update. This handler keeps only the parts
-  // that are genuinely Slack-shaped — the ephemeral refusals.
-  const result = await applyApprovalDecision({
-    id,
-    entry,
-    durable,
-    decision: deny ? "deny" : "approve",
-    scope: SCOPE_BY_ACTION[action.action_id] || "once",
-    actorId: clicker,
-    client,
-    messageTs: ts,
-  });
-  if (!result.ok && result.code === 503) {
-    try {
-      await client.chat.postEphemeral({ channel, user: clicker, thread_ts: ts, text: "The gateway cannot start durable approvals right now. This request remains pending; try the button again after restart." });
-    } catch { /* no ephemeral scope */ }
-  }
-  // A card posted before the run's stream showed that the model asked for this itself still
-  // carries the two remembered buttons: say why they do nothing; the request stays pending.
-  if (!result.ok && result.code === 400 && result.error === MODEL_REQUESTED_REFUSAL) {
-    try {
-      await client.chat.postEphemeral({ channel, user: clicker, thread_ts: ts, text: `${MODEL_REQUESTED_REFUSAL} Use *Approve once* or *Deny*.` });
-    } catch { /* no ephemeral scope */ }
-  }
+  return true;
 }
 
-export async function handleApprovalCommentSubmit({ ack, body, view, client }) {
-  const id = view?.private_metadata;
-  const { entry, durable } = lookupApproval(id);
-  const clicker = body?.user?.id;
-  const comment = view?.state?.values?.comment?.text?.value?.trim() || "";
+// A comment's own checks, as the comment modal has always made them: the request still pending,
+// something written, and a clicker who may decide it. The comment to route, or null when answered.
+async function commentChecks({ ack, ref, clicker, comment, error }) {
+  const { entry } = lookupApproval(ref);
   if (!entry) {
     await ack();
-    return;
+    return null;
   }
   if (!comment) {
-    await ack({ response_action: "errors", errors: { comment: "Add a comment first." } });
-    return;
+    await ack(error("Add a comment first."));
+    return null;
   }
   const { allowed } = await canResolveApproval(entry, clicker);
   if (!allowed) {
-    await ack({ response_action: "errors", errors: { comment: "You're not allowed to decide this approval." } });
-    return;
+    await ack(error("You're not allowed to decide this approval."));
+    return null;
   }
   await ack();
-  // Request-changes is a DENY that carries feedback — same shared applier, same card update.
-  await applyApprovalDecision({ id, entry, durable, decision: "deny", comment, actorId: clicker, client });
+  return comment;
+}
+
+// The decision's own refusals that Slack says in its own words; any other is the card's to show.
+const AFTER_WORDS = new Map([
+  [DURABLE_APPROVALS_UNAVAILABLE, "The gateway cannot start durable approvals right now. This request remains pending; try the button again after restart."],
+  // A card posted before the run's stream showed that the model asked for this itself still
+  // carries the two remembered buttons: say why they do nothing; the request stays pending.
+  [MODEL_REQUESTED_REFUSAL, `${MODEL_REQUESTED_REFUSAL} Use *Approve once* or *Deny*.`],
+  [APPROVAL_NOT_AUTHORIZED, "You're not allowed to approve actions for this run."],
+]);
+
+setSlackCardLook(APPROVAL_ACTION, {
+  before: beforeApprovalClick,
+  submit: async ({ ack, envelope, ref, values, fieldError }) => {
+    const raw = values[APPROVAL_COMMENT_INPUT];
+    const written = String((Array.isArray(raw) ? raw[0] : raw) ?? "").trim();
+    const comment = await commentChecks({ ack, ref, clicker: envelope.userId, comment: written,
+      error: (message) => fieldError(APPROVAL_COMMENT_INPUT, message) });
+    return comment === null ? null : { [APPROVAL_COMMENT_INPUT]: comment };
+  },
+  // A decision repaints its own card (gateway/approvals.ts); a refusal Slack has words for is said privately.
+  after: async (result, { client, envelope }) => {
+    if (result.final) return;
+    const words = AFTER_WORDS.get(result.text);
+    if (words) await whisper(client, envelope, words);
+  },
+});
+
+// ── Cards posted before the card model ───────────────────────────────────────────────────────────
+
+/**
+ * A button of a card posted before the card model: the same pipeline, with its twin's answer.
+ * @param {{ ack: any, body: any, action: any, client: any, respond?: any }} args
+ */
+export async function handleApprovalClick({ ack, body, action, client, respond }) {
+  await ack();
+  const answer = LEGACY_ANSWERS[action?.action_id];
+  if (!answer) return;
+  // A click Slack reports without a conversation still names its clicker, who is told it decides nothing.
+  const envelope = slackClickEnvelope(body) || { channel: String(body?.channel?.id || body?.container?.channel_id || ""), userId: String(body?.user?.id || ""),
+    messageTs: String(body?.container?.message_ts || body?.message?.ts || ""), threadTs: "", ephemeral: false };
+  return decideSlackClick(client, envelope, { action: APPROVAL_ACTION, data: { r: String(action?.value ?? ""), ...answer }, values: {} },
+    { respond, triggerId: typeof body?.trigger_id === "string" ? body.trigger_id : "" });
+}
+
+/**
+ * The comment modal of a card posted before the card model. The modal names its request
+ * (private_metadata, written by this app when a checked click opened it) and no conversation, so the
+ * request's own card is where the click is answered.
+ */
+export async function handleApprovalCommentSubmit({ ack, body, view, client }) {
+  const id = String(view?.private_metadata || "");
+  const clicker = body?.user?.id;
+  const comment = await commentChecks({ ack, ref: id, clicker, comment: view?.state?.values?.comment?.text?.value?.trim() || "",
+    error: (message) => ({ response_action: "errors", errors: { comment: message } }) });
+  const { entry } = lookupApproval(id);
+  if (comment === null || !entry || !clicker) return;
+  // Request-changes is a DENY that carries feedback — same router, same decision, same card update.
+  const envelope = { channel: String(entry.channelId || ""), userId: String(clicker), messageTs: String(entry.msgTs || ""), threadTs: "", ephemeral: false };
+  await decideSlackSubmission(client, envelope, { action: APPROVAL_ACTION, data: { r: id, decision: "comment" }, values: { [APPROVAL_COMMENT_INPUT]: comment } });
 }

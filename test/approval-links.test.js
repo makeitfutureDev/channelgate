@@ -89,7 +89,7 @@ saveSettings({ publicUrl: base, approvalLinks: "auto", aiTestingUsers: [ADMIN, M
 const settle = async (rounds = 6) => {
   for (let i = 0; i < rounds; i++) await new Promise((r) => setImmediate(r));
 };
-const cardId = () => posted.at(-1).blocks.find((b) => b.type === "actions").elements[0].value;
+const cardId = () => JSON.parse(posted.at(-1).blocks.find((b) => b.type === "actions").elements[0].value).r;
 const linksIn = (text) => [...String(text || "").matchAll(/• \*(.+?)\* — (\S+)/g)].map((m) => ({ label: m[1], url: m[2] }));
 const lastLinks = () => linksIn(ephemerals.at(-1)?.text);
 const findLink = (label) => lastLinks().find((l) => l.label.toLowerCase().includes(label.toLowerCase()))?.url || "";

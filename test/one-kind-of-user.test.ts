@@ -188,7 +188,7 @@ test("Slack: one card per person across the gateway; a manager who is no admin c
   assert.equal(posted[0].channel, one.id);
   assert.equal(posted[0].thread_ts, "1700.1");
   assert.match(JSON.stringify(posted[0].blocks), /Approve New Person \(U_OKU_NEW\) as a ChannelGate user\?/);
-  assert.match(JSON.stringify(posted[0].blocks), /Only a gateway \*admin\* can approve this/);
+  assert.match(JSON.stringify(posted[0].blocks), /Only a gateway admin can approve this/);
   const record = pendingFor(NEW);
   assert.equal(record.requiredTier, "admin");
   assert.equal(record.channelId, one.id);
@@ -244,7 +244,7 @@ test("Slack: one card per person across the gateway; a manager who is no admin c
   assert.deepEqual(await refuse(locked, NEW), { kind: "channel", posted: true });
   assert.equal(posted.length, before + 1);
   assert.match(JSON.stringify(posted.at(-1).blocks), /Allow New Person \(U_OKU_NEW\) to use the agent in this channel\?/);
-  assert.match(JSON.stringify(posted.at(-1).blocks), /Only a channel \*manager\* \(or a gateway admin\) can approve this/);
+  assert.match(JSON.stringify(posted.at(-1).blocks), /Only a channel manager \(or a gateway admin\) can approve this/);
 });
 
 test("the executor trusts only its saved record and the live user store", async () => {
