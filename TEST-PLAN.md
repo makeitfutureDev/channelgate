@@ -27,8 +27,12 @@ and no engine reads the answer.
   connectSlack: false }) })).json()`, then reload the page. Expected: both answers (the re-sent
   save and the `GET`) carry `"restartNeeded": []`. Pass: all three answers as described.
 - [ ] Same console, on a test gateway with two gateway-wide licenses A (the stored default) and B:
-  turn A off and save, so B answers as the default (Admin → Agent shows B). Then re-enable A and
-  make it the default again in one request from the browser console: `await (await
+  switch A off from the browser console with only its switch, so the STORED default stays A while
+  B answers as the default (`await (await fetch("/api/settings", { method: "PUT", headers: {
+  "content-type": "application/json", "x-cg-request": "1" }, body: JSON.stringify({ engineEnabled:
+  { "<A>": false }, connectSlack: false }) })).json()`; then a `GET /api/settings` shows `engine`
+  B; do not use the page for this step, because the page also re-points the stored default at B).
+  Then re-enable A and make it the default again in one request from the browser console: `await (await
   fetch("/api/settings", { method: "PUT", headers: { "content-type": "application/json",
   "x-cg-request": "1" }, body: JSON.stringify({ engine: "<A>", engineEnabled: { "<A>": true },
   connectSlack: false }) })).json()`. Expected: the answer carries `defaultLicense` with
