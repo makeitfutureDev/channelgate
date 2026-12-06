@@ -28325,8 +28325,8 @@ with Codex (the card offers Claude).
 - [ ] HSA-AUTO-01 (Claude and Codex). Set *How a failover happens* back to Auto and repeat
   HSA-TEAMS-01 and HSA-GCHAT-01's first step. Pass: no card; the other harness answers with the
   note, as before this change.
-- [ ] HSA-SLACK-01 (Claude and Codex). With Ask set, repeat the first case in a private Slack QA
-  channel. Pass: Slack's own card and behaviour, unchanged.
+- HSA-SLACK-01 is retired: since 0.7.3 Slack posts the shared card too, covered by the HSC-SLACK
+  cases under "One harness-switch card on every chat system".
 - These cases are defined, not claimed as executed.
 
 ## One harness-switch card on every chat system (cards-harness-switch-one, 0.7.3)
