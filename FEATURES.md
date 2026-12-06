@@ -1,5 +1,30 @@
 # ChannelGate — Features
 
+## Codex provider licenses take the Codex selection shape; an engine without an MCP listing has none (0.7.3, 2026-12-06)
+
+Two engine facts that disagreed with the harness behind them now follow it.
+
+- A Codex provider license (`codex-api`, `codex-aws`, `codex-gcp`, `codex-azure`;
+  `codexProviderLicense` in `src/engines/license-adapters.js`) no longer declares Claude's
+  connection-selection shape (`mcpSelection: "pattern"`): it inherits the Codex adapter's
+  `"inventory"`, like the built-in Codex sign-in, its variants and every ChatGPT sign-in license.
+  Nothing a conversation can reach changes, and no stored selection is converted: the shape is
+  read only when a selection is made from a harness catalog (or a channel's own Codex sign-in), a
+  conversation's one list of connections keeps each harness's descriptor side by side, and a Codex
+  provider license opens no catalog connection at all — a turn on one reports every selected
+  connection as "not opened by this license, which keeps a sign-in of its own and no catalog
+  connections", before and after this change.
+- MCP discovery (`MCP_LISTERS` in `src/gateway/mcp-discovery.js`) chooses the lister by the
+  engine's harness (`harnessOf`): a Codex variant or license lists as Codex, a Claude license or a
+  Qwen engine (which runs on the Claude Code CLI) as Claude. An id with no harness has no listing:
+  `listEngineMcps` refuses it with "<id>: this engine has no MCP listing." (code
+  `mcp_listing_unavailable`) and never runs `claude mcp list` for it, as it did before. Every
+  engine the gateway ships asks for its listing by its harness id already, so no listing,
+  cache key or Enterprise check changes for them.
+
+Engine-independent: no turn, card or reply changes; the same on Slack, Microsoft Teams and Google
+Chat.
+
 ## The guide and license tools are `gateway_guide` and `gateway_license` (0.7.3, 2026-12-06)
 
 The three gateway-usage guide tools and the three product license tools become two tools with an

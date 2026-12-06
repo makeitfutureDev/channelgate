@@ -11,6 +11,50 @@
 > Nothing was executed or passed by the move. To revive an archived item, move it back here
 > with a QA registry case. A new section's heading carries its date or release.
 
+## Codex provider licenses take the Codex selection shape; an engine without an MCP listing has none (0.7.3, 2026-12-06)
+
+A Codex provider license inherits `mcpSelection: "inventory"` from the Codex adapter instead of
+declaring `"pattern"`; `listerFor(engine)` in `src/gateway/mcp-discovery.js` resolves through
+`harnessOf` and answers null for an id with no harness, and `listEngineMcps` refuses such an id
+("<id>: this engine has no MCP listing.", code `mcp_listing_unavailable`) instead of running
+`claude mcp list`. Why no stored conversion: `persistedSelectionForEngine` is called with harness
+ids (`connectionCatalog`) or a channel-scoped license (`scopedRows`), never with a provider
+license, and a provider license's `resolveOptionalMcpConfig` opens nothing and reports every entry
+of the one list. Engine-independent in the automated part; the live part checks both harnesses.
+
+Automated:
+
+```sh
+node scripts/run-tests.mjs test/mcp-selection-facts.test.ts test/mcp-discovery-lister.test.ts test/mcp-discovery.test.js test/claude-mcp-selection-admission.test.js test/engine-licenses.test.js test/engine-licenses-providers.test.js test/run-engine-mcp.test.js test/one-connection-list.test.js test/one-connection-list-review.test.js test/run-failover-paths.test.ts test/migrations.test.js
+npm run check:types && npm run check:static
+```
+
+- [x] `mcp-selection-facts`: over every registered engine the shape equals the old model-family
+  table except the Codex provider license's row, which flips from pattern to inventory (asserted
+  to be the only flipped row); the manifest the admin page reads says `inventory` for it; a
+  provider license lists nothing and reports a pattern-only, an inventory-only, a two-descriptor
+  and an app-family entry each as not opened by this license.
+- [x] `mcp-discovery-lister`: one frozen lister per harness; every registered engine (built-ins,
+  `codex-eu`, `codex-channel`, Qwen, ChatGPT/Claude sign-in and Codex/Claude provider licenses)
+  gets its harness's lister — the Codex variants and licenses now Codex's, with per-channel cache
+  keys; `""`, `undefined`, `null`, a number, an unknown id and prototype names get none, keep
+  their cache key, invalidate without error, and `listEngineMcps` rejects with the reason (the two
+  old tests in `mcp-discovery.test.js` that pinned the Claude fallback moved here, updated).
+- [ ] Live, Codex, testing gateway, Slack — **not yet executed**. Fixture: a Codex provider
+  license (kind `codex-api`, an OpenAI API key) added on the testing gateway and approved in the
+  testing channel, which has at least one catalog connection selected in Settings → Connections.
+  This slice did not check whether such a license exists there (it queries no running gateway);
+  if none exists the case is **blocked: fixture missing**. Steps: pin a new thread to that
+  license with `/model`, then ask "Which tools from <connection name> can you use?". Pass: the
+  turn answers; the selected connection is reported as not opened by this license (the
+  connections line or `/status`), exactly as before the update; Settings → Connections still
+  shows the selection, unchanged, after the turn.
+- [ ] Live, Claude control, testing gateway, Slack — **not yet executed**. Same channel, a new
+  Claude thread: ask "Which tools from <connection name> can you use?". Pass: the agent lists
+  that connection's tools, and Settings → Connections lists the same catalog as before the update.
+- QA registry: the Claude and Codex cases for this entry are NOT yet in the registry; the
+  coordinator adds them at the programme's landing step.
+
 ## The guide and license tools are `gateway_guide` and `gateway_license` (0.7.3, 2026-12-06)
 
 Automated:
@@ -25179,6 +25223,9 @@ as its own model family always gave it; Claude, its licenses and Qwen keep the d
 inventory, and the Enterprise feature that per-channel listing needs); an engine id with no entry
 lists as Claude does, as it always has (a candidate for failing closed later). No stored
 selection, cache key, TTL, stale-while-revalidate refresh, entitlement check or inventory changes.
+(Superseded on the same day by "Codex provider licenses take the Codex selection shape; an engine
+without an MCP listing has none" above: the provider license's shape and the Claude fallback
+changed there.)
 
 Automated:
 

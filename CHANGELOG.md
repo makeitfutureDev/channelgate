@@ -412,6 +412,13 @@
   the move reads the same threads (`threadsToFollow`) inside its own transaction, so the count
   and the move agree. The Settings save and every Make default ask with it (see the Changed line
   above).
+- Contributors: a Codex provider license (`codex-api`, `-aws`, `-gcp`, `-azure`) now takes the
+  Codex connection-selection shape (`mcpSelection: "inventory"`, inherited) like every other Codex
+  license, instead of Claude's. No stored selection is converted and nothing a conversation reaches
+  changes: such a license opens no catalog connection, and no store asks it for its shape. MCP
+  discovery picks the lister by the engine's harness, and an id with no harness now has no listing
+  ("<id>: this engine has no MCP listing.") instead of running `claude mcp list`; every shipped
+  engine already asks by its harness id, so no listing changes.
 - Contributors: the Codex event and failure mapping (what a `codex exec --json` line becomes, and
   how a provider error, a stderr line or a process log is classified) moved out of
   `src/engines/codex.js` into `src/engines/codex-events.ts`, with types for the stream shapes it
