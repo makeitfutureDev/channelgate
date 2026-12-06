@@ -19,7 +19,8 @@ import { getThreadSudo } from "../gateway/thread-engine.js";
 import { personIdentities } from "../gateway/person-identities.ts";
 import { deliverConversationAnswer } from "./answer-delivery.js";
 import { createConversationProgress } from "./conversation-progress.js";
-import type { ActivityAccess, ActivityPerson, ConversationRow, ConversationSurface, PersonAccess } from "./conversation-surface.ts";
+import type { ActivityAccess, ActivityPerson, ConversationRow, ConversationSurface, PersonAccess, SurfaceConnection } from "./conversation-surface.ts";
+import type { SavedAnswer } from "../gateway/turn-answer.ts";
 import { parseConversationId, platformOfConversation } from "./ids.js";
 import { liveConnector } from "./live.js";
 import { formatOutboundFor, platformLabel, platformOr } from "./registry.js";
@@ -218,8 +219,10 @@ export function createThreadConversationSurface({ platform, workspaceContext, co
     const connector = using(client);
     if (!connector) return null;
     const isDM = Boolean(options.isDM), thread = native(connector, threadKey);
+    // The answer names its author only where the caller allows it (`replyMentions`); an author who
+    // is attribution only (an API run's caller-named author) is never tagged.
     const message = { conversationId: channelId, rawConversationId: parseConversationId(channelId).id, threadKey: thread, isDM,
-      userId: String(options.authorId || ""), userName: String(options.authorName || "") };
+      userId: options.replyMentions === false ? "" : String(options.authorId || ""), userName: String(options.authorName || "") };
     const remember = remembers(channelId, threadKey, isDM);
     const sent = await connector.post({ conversationId: channelId, threadKey: thread, text: connector.workingText || "_Working on it…_" }).catch(() => null);
     const placeholder = sent?.messageId ? { ...sent, messageId: sent.messageId } : null;
@@ -255,6 +258,14 @@ export function createThreadConversationSurface({ platform, workspaceContext, co
     const message = { conversationId: channel, rawConversationId: parseConversationId(channel).id, threadKey: native(connector, threadKey), isDM, userId: "", userName: "" };
     await deliverConversationAnswer(connector, message, null, String(result?.content || "").trim() || "_(no output)_", remembers(channel, threadKey, isDM), footer ? footerText(result) : "");
     try { recordPlatformThreadOutcome(channel, threadKey, { status: failed(result) ? "error" : "idle" }); } catch { /* best-effort */ }
+  }
+
+  // A saved answer after a restart: edited into the turn's own working message where it still
+  // exists, with the turn's footer and menu.
+  async function deliverSaved(client: unknown, saved: SavedAnswer, text: string) {
+    const connector = required(client);
+    const message = { rawConversationId: saved.rawChannelId, threadKey: saved.threadKey, userId: saved.authorId, isDM: saved.isDM };
+    await deliverConversationAnswer(connector, message, saved.placeholder || null, text, remembers(saved.channelId, saved.sessionKey, saved.isDM), saved.footer, saved.menu || null);
   }
 
   async function recordRequest(_client: unknown, { channelId, threadKey, messageId, userId, slug = "", text = "", assertCurrent }:
@@ -314,6 +325,8 @@ export function createThreadConversationSurface({ platform, workspaceContext, co
     channelLink,
     access, activityAccess, snapshot, channelThreads, readThread, format, parseId, progress, deliver, recordRequest, indexOpenedThread, markDone,
     directory: async () => null,
+    deliveryIdentity: (connection: SurfaceConnection | null) => String((connection?.client as Connector | undefined)?.deliveryIdentity || ""),
+    deliverSaved,
     link: async (_client: unknown, channelId: string, threadKey: string) => platformThreadUrl(getPlatformThread(channelId, threadKey)),
     answer: ({ client, access: answerAccess, channelId, threadKey, authorId, slug, isDM, preview, placeholder, text, footer }) => {
       const connector = using(client);

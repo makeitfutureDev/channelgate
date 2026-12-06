@@ -15,6 +15,7 @@ import { slackConversationSurface } from "../slack/conversation-surface.ts";
 import { googleChatWorkspaceContext } from "./googlechat/workspace-access.js";
 import { teamsWorkspaceContext } from "./msteams/workspace-access.js";
 import { createThreadConversationSurface } from "./thread-conversation-surface.ts";
+import type { SavedAnswer } from "../gateway/turn-answer.ts";
 
 export type SurfaceClient = unknown;
 /** The gateway's own live connection to a chat system. */
@@ -70,12 +71,17 @@ export interface ConversationSurface {
   channelThreads?(client: SurfaceClient, userId: string, channelId: string, requested: { filter?: string; search?: string; pageSize?: number; threadKey?: string }): Promise<{ rows?: ConversationRow[]; unavailable?: boolean }>;
   /** The most recent messages of one thread, oldest first. */
   readThread(client: SurfaceClient, channelId: string, threadKey: string, options?: { limit?: number; botUserId?: string }): Promise<ThreadMessage[]>;
-  /** Markdown as one message in this chat system's own markup. */
+  /** Markdown as one message in this chat system's own markup, its mention and broadcast markup
+   *  defanged: the text a person or a model wrote never pings anyone. */
   format(markdown: string): string;
   /** A conversation id as this surface hands it out: "<channel>:<thread>", or null. */
   parseId(id: string): { channelId: string; threadKey: string } | null;
-  /** The live progress view of a turn (or a promise of it); null when the surface shows none. */
+  /** The live progress view of a turn (or a promise of it); null when the surface shows none.
+   *  `replyMentions: false` keeps the finished answer from naming its author. */
   progress(view: unknown, client: SurfaceClient, channelId: string, threadKey: string, options: Record<string, unknown>): any;
+  /** Optional: the thread's native "working" status line (`status` "" clears it); false when it
+   *  was not shown. Without it a waiting thread shows nothing more. */
+  assistantStatus?(client: SurfaceClient, channelId: string, threadKey: string, status: string, loadingMessages?: string[], options?: { username?: string }): Promise<boolean> | boolean;
   /** Post a finished turn's answer in the thread. */
   deliver(client: SurfaceClient, args: { channel: string; threadKey: string; result: unknown; footer?: boolean }): Promise<unknown>;
   directory(client: SurfaceClient): Promise<unknown>;
@@ -101,11 +107,17 @@ export interface ConversationSurface {
   /** Optional: the name and picture a request posted for this person is shown under, or null
    *  when the chat system cannot post under a person's name (then the plain line names them). */
   persona?(client: SurfaceClient, userId: string, name: string): Promise<{ username: string; iconUrl?: string } | null>;
+  /** Which sending account this live connection is ("" when it cannot tell): a saved answer is
+   *  delivered only by the account it was saved for. */
+  deliveryIdentity(connection: SurfaceConnection | null): string;
+  /** Post a saved answer (gateway/turn-answer.ts) after a restart, as its turn would have:
+   *  `text` is the answer, already labeled when an earlier copy may be visible. */
+  deliverSaved(client: SurfaceClient, saved: SavedAnswer, text: string): Promise<void>;
   /** The saved-answer record for a turn's final reply (see gateway/turn-answer.ts). */
   answer(args: { access: "voice" | "delegated"; client?: SurfaceClient; channelId: string; threadKey: string; authorId: string; slug: string; isDM: boolean; workspaceId?: string; botUserId?: string; preview?: boolean; placeholder?: unknown; text: string; footer?: string }): any;
 }
 
-const REQUIRED = ["connection", "access", "snapshot", "readThread", "format", "parseId", "progress", "deliver", "directory", "recordRequest", "indexOpenedThread", "markDone", "link", "answer"] as const;
+const REQUIRED = ["connection", "access", "snapshot", "readThread", "format", "parseId", "progress", "deliver", "directory", "recordRequest", "indexOpenedThread", "markDone", "link", "answer", "deliveryIdentity", "deliverSaved"] as const;
 const surfaces = new Map<string, ConversationSurface>();
 
 // The chat systems this build ships are registered on first use, not while this file loads: the

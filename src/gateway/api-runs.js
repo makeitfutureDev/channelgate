@@ -56,15 +56,13 @@ import { recordUsage } from "./usage.js";
 import { logEvent } from "../util/logger.js";
 import { toJson, fromJson } from "../db/index.js";
 import { apiJobData, apiJobDataOldestFirst, apiJobDataSince, apiJobRowsNewestFirst, deleteSettledApiJobsBefore, saveApiJob } from "./api-runs-store.ts";
-import { getDirectory } from "../platforms/mention-directory.ts";
-import { mdToMrkdwn } from "../slack/format.js";
 import { deliverResult, postNoticeWithMenu } from "../platforms/deliver.ts";
-import { startProgress } from "../slack/progress.js";
+import { conversationSurface, hasConversationSurface } from "../platforms/conversation-surface.ts";
 import { PROFILE_FLAGS, API_PRINCIPAL, isAuthorized } from "./modes.js";
 import { isAdmin, isApproved } from "../config/store.js";
 import { postNotice, postDirectMessage, automationTarget } from "../platforms/notify.js";
 import { platformOfConversation } from "../platforms/ids.js";
-import { DEFAULT_PLATFORM, capabilitiesFor, formatOutboundFor, platformLabel } from "../platforms/registry.js";
+import { DEFAULT_PLATFORM, capabilitiesFor, formatOutboundFor, platformLabel, platformSupports } from "../platforms/registry.js";
 import { automationPrompt, classifyScheduleResult, normalizeSuccessCriteria, resultPosts, apiPostingRule, stripAutomationResult } from "./schedule-outcome.js";
 import { API_MAX_INFLIGHT, apiSourceId, backfillApiRunLedger, normalizeApiRunName, noteApiDuplicate, noteApiRejection, openApiRun, syncApiRun } from "./api-run-history.js";
 import { recordTaskOutcome, recordRunEvent, alertFailureStreak } from "./automation-run-recorder.js";
@@ -522,12 +520,14 @@ export function apiRunTarget(slack, channelId) {
   return { client: automationTarget(null, channelId), platform };
 }
 
-// The kickoff that opens the run's thread. Slack: mrkdwn plus the author's mention (unchanged).
-// Other surfaces: Markdown through that platform's outbound formatter, which also defangs any
-// mention/control markup in the caller's request text, within that surface's message cap.
+// The kickoff that opens the run's thread. Slack: mrkdwn plus the author's mention (unchanged),
+// the caller's request in its conversation surface's markup. Other surfaces: Markdown through that
+// platform's outbound formatter, which also defangs any mention/control markup in the caller's
+// request text, within that surface's message cap.
 export function apiKickoffText({ platform = DEFAULT_PLATFORM, jobId, authorId, msg, hasFile }) {
   if (!platform || platform === DEFAULT_PLATFORM) {
-    return `🚀 API run started (job \`${jobId}\`)` + (authorId !== API_PRINCIPAL ? ` for <@${authorId}>` : "") + `\n\n*Request:*\n${mdToMrkdwn(clippedRequest(msg, hasFile))}`;
+    const request = conversationSurface(DEFAULT_PLATFORM).format(clippedRequest(msg, hasFile));
+    return `🚀 API run started (job \`${jobId}\`)` + (authorId !== API_PRINCIPAL ? ` for <@${authorId}>` : "") + `\n\n*Request:*\n${request}`;
   }
   const cap = Number(capabilitiesFor(platform).maxMessageChars) || 4_000;
   const markdown = `🚀 API run started (job \`${jobId}\`)\n\n**Request:**\n${clippedRequest(msg, hasFile, Math.max(200, cap - 300))}`;
@@ -992,9 +992,10 @@ export function failureAlertText(job) {
       (broken.length ? `\n**Connections:** ${broken.join(", ")}` : "");
     return formatOutboundFor(platform, markdown).chunks?.[0]?.text || markdown;
   }
+  const surface = conversationSurface(DEFAULT_PLATFORM);
   return `⚠️ API run \`${job.id}\` ${FAILURE_WORDS[status] || status}` +
-    `\n*Request:* ${mdToMrkdwn(clipped)}` +
-    (reason ? `\n*Reason:* ${mdToMrkdwn(reason.slice(0, 1000))}` : "") +
+    `\n*Request:* ${surface.format(clipped)}` +
+    (reason ? `\n*Reason:* ${surface.format(reason.slice(0, 1000))}` : "") +
     (broken.length ? `\n*Connections:* ${broken.join(", ")}` : "");
 }
 async function postFailureAlert(client, job) {
@@ -1041,21 +1042,25 @@ async function runInBackground(job, { textForRun, attachmentPath, client, alertC
       job.startedMs = Date.now();
       persist(job);
     }
-    // The live progress card and the people directory are Slack's; other surfaces get the kickoff
-    // and the final answer, the same as a scheduled run there.
-    const slackClient = client && (job.platform || DEFAULT_PLATFORM) === DEFAULT_PLATFORM ? client : null;
-    const dir = slackClient ? await getDirectory(slackClient).catch(() => null) : null;
-    if (slackClient) {
+    // The live progress view of the run's thread, from its chat system's conversation surface — the
+    // same view any turn there shows: Slack's streamed card with its people directory, or the
+    // working message and heartbeat of Google Chat and Teams, edited into the answer at the end.
+    const platform = job.platform || DEFAULT_PLATFORM;
+    const surface = client && hasConversationSurface(platform) ? conversationSurface(platform) : null;
+    const dir = surface ? await surface.directory(client).catch(() => null) : null;
+    if (surface) {
       const destination = await getChannelEntry(job.channelId);
-      status = startProgress(getProgressView(), slackClient, job.channelId, job.threadKey, {
+      const author = job.principalKind === "user" ? await getUser(job.author) : null;
+      status = await surface.progress(getProgressView(), client, job.channelId, job.threadKey, {
         isDM: destination?.isDM === true || destination?.type === "im",
         authorId: job.author,
+        authorName: author?.name || "",
         // Slack streams a reply only to a real Slack user (chat.startStream's recipient_user_id).
         // A channel token's run has one, its creator; the `api` principal and a caller-named
         // author are attribution only, so their reply is posted the classic way. Streaming to
         // them failed every write, and the rate-limited retries stalled the whole Slack client.
         nativeStream: job.principalKind === "user",
-        replyMentions: job.principalKind === "user" && userReplyMentionsEnabled(await getUser(job.author)),
+        replyMentions: job.principalKind === "user" && userReplyMentionsEnabled(author),
         teamId,
         dir,
         // The caller-named author is attribution, not necessarily a Slack user: the reply menu is
@@ -1093,7 +1098,10 @@ async function runInBackground(job, { textForRun, attachmentPath, client, alertC
       // interruption notice.
       untrustedPrincipal: job.principalKind !== "user",
       origin: "api_foreground",
-      progressReport: Boolean(status && client),
+      // The live progress plan (`report_progress`) is offered only where the progress view draws
+      // it: a streaming surface's card. A working message drops it, so Teams and Google Chat runs
+      // are spawned without it, as their own turns and agent mail are.
+      progressReport: Boolean(status && client) && platformSupports(platform, "nativeStreaming"),
       // The outcome block is stripped from the final answer; streaming it live would show it.
       onDelta: job.reportOutcome ? undefined : status?.onDelta,
       onEvent,

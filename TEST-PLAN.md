@@ -11,6 +11,63 @@
 > Nothing was executed or passed by the move. To revive an archived item, move it back here
 > with a QA registry case. A new section's heading carries its date or release.
 
+## API runs show their progress on every chat system (0.7.3, 2026-12-06)
+
+Agent mail, the run API and the recovery of saved answers reach the chat system through its
+conversation surface (`src/platforms/conversation-surface.ts`) instead of Slack's modules.
+
+Automated:
+
+```sh
+node scripts/run-tests.mjs test/unattended-delivery-slack-characterization.test.ts test/api-runs-chat-platforms.test.js test/turn-answer-recovery.test.ts test/agent-mail.test.js test/googlechat-agent-mail.test.js test/api-runs-channel-parity.test.js test/turn-lifecycle-characterization.test.ts test/slack-recovery-characterization.test.ts test/answer-delivery-abandoned.test.ts
+npm run check:static && npm run check:types
+```
+
+- [x] `test/unattended-delivery-slack-characterization.test.ts`: every Slack Web API call of an
+  agent-mail exchange between two Slack channels (opener with defanged control sequences, both
+  turns' streamed progress, the waiting status), of an HTTP run API turn in a Slack channel
+  (kickoff, permalink, progress, the answer; the run keeps `report_progress`), of a channel token's
+  run there (the reply streamed to its creator, their reply mention and menu) and of two recovered
+  saved answers (a long chunked one with footer buttons, a labeled preview) equals the calls
+  recorded before the move (`test/fixtures/unattended-delivery-slack-calls.json`).
+- [x] `test/api-runs-chat-platforms.test.js`: a Google Chat run posts the kickoff, then the working
+  message in the run's thread, and edits the answer into it (no second answer post); a Teams run
+  posts the kickoff, then "_Working on it…_" in the kickoff's thread, and replaces it with the
+  answer in one edit that tags nobody; both are spawned without the progress plan
+  (no `CG_PROGRESS_REPORT`, capability claim `progressReport: false`); the surface's progress
+  tags the author only with `replyMentions` true.
+- [x] `test/turn-answer-recovery.test.ts`: one table over Slack, Teams and Google Chat: a saved
+  answer waits (no attempt spent) while another account is connected and goes out in its thread
+  once the saved account is.
+
+Live acceptance (not yet executed; the answer comes from the harness). Setup: the testing gateway,
+an organization API key or a channel token, and one private QA conversation per chat system (a
+Slack channel, a Teams channel, a Google Chat space) with the app installed. Run each case once
+with the conversation's harness on Claude Code and once on Codex:
+
+- [ ] Teams, Claude: `POST /api/runs` with `{"channel": "<teams conversation id>", "message": "List
+  three facts about the moon, then say done."}`. Expected in the Teams channel: the "🚀 API run
+  started" kickoff, then in its thread a working message while the typing indicator shows, which
+  becomes the answer (with its stats line) when the run ends; no separate answer post below the
+  working message. Pass: all, and `GET /api/runs/<jobId>` reads `completed`.
+- [ ] Teams, Codex: the same with the harness set to Codex. Pass: the same evidence.
+- [ ] Google Chat, Claude: the same request into the space. Expected: the kickoff opens a thread;
+  in it a working message whose heartbeat line ("⏳ Agent is working — … elapsed … Still
+  connected.") updates during the run and is replaced by the answer. Pass: all.
+- [ ] Google Chat, Codex: the same. Pass: the same evidence.
+- [ ] Slack, Claude and Codex (regression): the same request into the Slack channel. Expected
+  exactly as before: the kickoff, the progress card and the answer posted the classic way under the
+  organization key (no streamed message), with its footer buttons. Pass: no visible change.
+- [ ] Any chat system, either harness: start a run whose request is "Wait two minutes, then
+  answer", stop it with `POST /api/runs/<jobId>/stop`. Expected: the working message (Teams, Google
+  Chat) reads "⏹ This turn ended without an answer." Pass: no working message left looking alive.
+- [ ] Teams and Google Chat, Claude and Codex: a run whose request is "Work through three stages
+  (read, summarize, check) and report your progress as you go." Expected: the answer arrives in the
+  working message, and the agent neither calls nor mentions `report_progress` (it is not offered
+  there). Pass: no reference to a progress plan in the answer.
+- Known limit, not a case: a gateway restart during a run leaves its working message as it was
+  (as Slack leaves its progress card); the interruption notice follows it.
+
 ## Every settings screen offers what the settings layer accepts (0.7.3, 2026-12-06)
 
 The acceptance of the whole item (FEATURES: "Every settings screen offers what the settings layer

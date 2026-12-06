@@ -1,18 +1,5 @@
 {
   "imports": {
-    "src/gateway/agent-mail.js": [
-      "src/slack/format.js",
-      "src/slack/progress.js"
-    ],
-    "src/gateway/api-runs.js": [
-      "src/slack/format.js",
-      "src/slack/progress.js"
-    ],
-    "src/gateway/turn-answer-recovery.ts": [
-      "src/slack/footer.js",
-      "src/slack/format.js",
-      "src/slack/util.js"
-    ],
     "src/mcp/tools/code-channels.js": [
       "src/slack/code-channels.js"
     ],

@@ -1,5 +1,47 @@
 # ChannelGate — Features
 
+## API runs show their progress on every chat system; unattended delivery goes through the conversation surface (0.7.3, 2026-12-06)
+
+An HTTP run API turn in a Microsoft Teams or Google Chat conversation now shows the progress any
+turn there shows, as it already did on Slack: after the kickoff, a working message in the run's
+thread (Google Chat edits a heartbeat into it, Teams shows its typing indicator), which the answer
+replaces at the end. A stopped run's working message says the turn ended without an answer; a
+failed run's is closed the same way before the failure notice. Before, those runs posted only the
+kickoff and, at the end, the answer.
+
+- **One path in the core**: agent mail (`src/gateway/agent-mail.js`), the run API
+  (`src/gateway/api-runs.js`) and the recovery of saved answers after a restart
+  (`src/gateway/turn-answer-recovery.ts`) no longer import Slack's modules. They ask the
+  conversation's surface (`src/platforms/conversation-surface.ts`): `progress()`, `format()`,
+  `directory()`, the optional `assistantStatus()` (Slack's waiting status; nothing elsewhere), and
+  two new methods, `deliveryIdentity()` (which sending account the live connection is; a saved
+  answer goes out only on the account it was saved for) and `deliverSaved()` (the saved answer as
+  its turn would have posted it: Slack's chunked reply with its footer and buttons, or the
+  working message edited into the answer on Teams and Google Chat).
+- **No progress plan where it cannot be drawn**: the live progress plan (`report_progress`) is
+  offered to a run API turn only where its progress view draws it (Slack's card, the
+  `nativeStreaming` capability). Teams and Google Chat runs are spawned without it, as their own
+  turns and agent mail are, so the agent is never told a plan is visible when the working message
+  would drop it.
+- **Known limit (as on Slack)**: if the gateway restarts during a run, the recovery posts the
+  interruption notice (or a saved answer) as a new message and leaves the run's working message as
+  it was, the way Slack's progress card is left today; closing it after a restart is for all three
+  chat systems at once.
+- **The author is tagged only where allowed**: the run API's answer on Teams and Google Chat tags
+  a channel token's creator when their reply-mention preference is on, and never the `api`
+  principal or a caller-named author (`replyMentions: false`), as on Slack.
+- **Unchanged**: everything Slack shows (the streamed answer and its Stop button, the footer, the
+  assistant status, the mentions; Slack Web API calls recorded before the move,
+  `test/fixtures/unattended-delivery-slack-calls.json`), the classic post for API runs that are
+  not a Slack user's (`nativeStream: false`), the recovery's account and admission re-checks, the
+  delegated, voice and question access re-checks, and the bot-membership hold (now read from the
+  `botMembershipVerification` capability of the saved answer's chat system).
+- Slack's `format()` also defangs what `mdToMrkdwn` leaves as code without being certain it is code,
+  for every text the core formats for Slack (agent mail's opener, the run API's kickoff and
+  failure alert, delegated and voice notices).
+- Engine-independent in code; the answer comes from either harness: Claude Code and Codex alike.
+  → TEST-PLAN: API runs show their progress on every chat system.
+
 ## Every settings screen offers what the settings layer accepts (0.7.3, 2026-12-06)
 
 One rule for every form that changes a setting: it offers only the choices the settings layer
@@ -6198,7 +6240,9 @@ background jobs already use — and keeps Slack on its WebClient exactly as befo
   platform's outbound formatter, so a `<users/all>` or other mention markup in the request is
   defanged and no Slack `<@…>` syntax appears), run with that thread name as the session key, and
   post the final answer into it through `deliverResult`. There is no live progress card on Chat
-  (Slack-only); queue-position notices and the failure notice post into the thread.
+  (Slack-only; since 0.7.3 the run shows Chat's working message instead, see "API runs show their
+  progress on every chat system"); queue-position notices and the failure notice post into the
+  thread.
 - **`on-failure`** posts its one alert into the space, in Markdown.
 - **Restart recovery** re-delivers a saved answer or interruption notice through the job's own
   surface, never through Slack.

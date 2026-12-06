@@ -1,30 +1,38 @@
 import { getChannelEntry, getChannelMeta } from "../config/store.js";
-import { liveConnector } from "../platforms/live.js";
-import { deliverConversationAnswer } from "../platforms/answer-delivery.js";
-import { rememberReplySession } from "../platforms/reply-sessions.js";
-import { mdToMrkdwn } from "../slack/format.js";
-import { postChunkedReply } from "../slack/util.js";
-import { footerButtons } from "../slack/footer.js";
+import { conversationSurface, hasConversationSurface, type SurfaceConnection } from "../platforms/conversation-surface.ts";
+import { DEFAULT_PLATFORM } from "../platforms/registry.js";
 import { assertChannelMembership } from "./channel-membership.js";
 import { canResumeDelegated } from "./delegated-turn.ts";
 import { assertQuestionAccess } from "./question-access.js";
 import { checkMessageAdmission } from "./message-flow.ts";
-import { recoverTurnAnswers, slackDeliveryIdentity, type SavedAnswer } from "./turn-answer.ts";
+import { recoverTurnAnswers, type SavedAnswer } from "./turn-answer.ts";
 
-type Slack = { snapshot(): { connected: boolean; teamId?: string | null; botUserId?: string | null }; getClient(): object | null };
-export async function recoverConnectedTurnAnswers(slack: Slack, now = Date.now()) {
+type Manager = { snapshot(): { connected: boolean; teamId?: string | null; botUserId?: string | null }; getClient(): object | null };
+
+// The live connection a saved answer goes out on: the default chat system's is the manager boot
+// hands this loop; every other chat system's comes from its own conversation surface.
+function connectionFor(platform: string, manager: Manager): SurfaceConnection | null {
+  if (platform !== DEFAULT_PLATFORM) return conversationSurface(platform).connection();
+  const state = manager.snapshot();
+  const client = state.connected ? manager.getClient() : null;
+  return client ? { client, workspaceId: String(state.teamId || ""), botUserId: String(state.botUserId || "") } : null;
+}
+
+export async function recoverConnectedTurnAnswers(slack: Manager, now = Date.now()) {
   async function route(saved: SavedAnswer, ambiguous: boolean) {
-    const native = saved.platform === "slack";
-    const connector = native ? null : liveConnector(saved.platform);
-    const client = native && slack.snapshot().connected ? slack.getClient() : null;
-    if (!(native ? client : connector)) return false as const;
-    const identity = native ? slackDeliveryIdentity(slack.snapshot().teamId, slack.snapshot().botUserId) : connector.deliveryIdentity;
-    if (!saved.identity || identity !== saved.identity) return false as const;
+    if (!hasConversationSurface(saved.platform)) return false as const;
+    const surface = conversationSurface(saved.platform);
+    const connection = connectionFor(saved.platform, slack);
+    if (!connection?.client) return false as const;
+    const { client } = connection;
+    if (!saved.identity || surface.deliveryIdentity(connection) !== saved.identity) return false as const;
     const entry = await getChannelEntry(saved.channelId);
     if (!entry || entry.slug !== saved.slug || entry.disabled || entry.archived || entry.deleted) return "cancel" as const;
     const meta = await getChannelMeta(entry.slug);
     if (!meta || meta.disabled || meta.archived || meta.deleted) return "cancel" as const;
-    if (native) assertChannelMembership({ ...meta, channelId: saved.channelId });
+    // A chat system that verifies the bot's membership after a reconnect (its
+    // `botMembershipVerification` capability) holds the answer until that is done.
+    assertChannelMembership({ ...meta, platform: saved.platform, channelId: saved.channelId });
     const { denial } = await checkMessageAdmission({ actorId: saved.authorId, isDM: saved.isDM,
       meta, slug: saved.slug, threadKey: saved.sessionKey });
     if (denial) return "cancel" as const;
@@ -33,21 +41,12 @@ export async function recoverConnectedTurnAnswers(slack: Slack, now = Date.now()
     if ((saved.access === "voice" || saved.access === "delegated") && !await canResumeDelegated(client, { ...saved, threadKey: saved.sessionKey || saved.threadKey })) return "cancel" as const;
     if (saved.access === "question") await assertQuestionAccess(saved, client);
     const text = ambiguous || saved.preview ? `Recovered reply (an earlier copy may already be visible)\n\n${saved.text}` : saved.text;
-    if (native) return async () => {
-      const buttons = footerButtons({}, { channel: saved.channelId, threadTs: saved.threadKey, authorId: saved.authorId });
-      await postChunkedReply(client, saved.channelId, saved.threadKey, mdToMrkdwn(text).trim() || "_(no output)_", saved.footer, buttons);
-    };
-    return async () => {
-      const message = { rawConversationId: saved.rawChannelId, threadKey: saved.threadKey, userId: saved.authorId, isDM: saved.isDM };
-      await deliverConversationAnswer(connector, message, saved.placeholder || null, text, sent => {
-        if (!saved.isDM && sent?.messageId) rememberReplySession(saved.channelId, sent.messageId, saved.sessionKey);
-      }, saved.footer, saved.menu || null);
-    };
+    return () => surface.deliverSaved(client, saved, text);
   }
   await recoverTurnAnswers(route, now);
 }
 
-export function startTurnAnswerRecovery(slack: Slack) {
+export function startTurnAnswerRecovery(slack: Manager) {
   let running = false;
   let stopped = false;
   async function tick() {
