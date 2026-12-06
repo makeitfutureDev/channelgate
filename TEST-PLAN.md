@@ -5658,9 +5658,11 @@ holding the grant) and the usage filter naming all three; a peer source's token 
 password field (the field emptied, no value attribute, the page shown only "Token saved"); the
 publishing token and the webhook secret saved and emptied, an empty webhook secret refused in
 words with no request; the catalog settings' two numbers; an MCP token created with two scopes,
-shown once, absent from the token listing and gone from the page after leaving the MCP tab, then
-revoked and deleted; a template's name and description drafts surviving the picker's add and
-remove, the keyboard following an added skill, Save posting the chosen skills, the drafts and the
+shown once, kept by Refresh, absent from the token listing and gone from the page after leaving
+the MCP tab, then revoked and deleted; the kit's reload gate idle for an opened template and
+organization grants with no change, not idle after one picker removal or one unsaved grant, idle
+again after the grants are saved; a template's name and description drafts surviving the picker's
+add and remove, the keyboard following an added skill, Save posting the chosen skills, the drafts and the
 two skills after a reload, no overflow at 390 px; organization grants saved with
 `accessGrants`, `connectSlack`, `settingsVersion` only, the detail's organization revoke, the grant
 tier opening Users; the Settings draft surviving a grant save, "Grants changed elsewhere." and
@@ -5675,7 +5677,8 @@ same `instanceId`) are still to be added: this change was built where writing to
 not allowed, so the feature is not complete until a maintainer adds them.
 
 1. Precondition: the testing gateway already serves the test-only commit that lets the two static
-   checks read the Skills tabs and the grant tier selector from the page's module (it changes
+   checks read the Skills tabs and the grant tier selector from the page's module ("test(dashboard):
+   read the Skills tabs and grant tier from the release page when it ships"; it changes
    tests outside the release, so it ships first, on the full path with a restart);
    `node scripts/check-ui-only.mjs <served commit>` then prints `ui-only: yes` for the page's
    commit. Ship it with the real updater (`scripts/update.sh` on the testing gateway, port 4749).

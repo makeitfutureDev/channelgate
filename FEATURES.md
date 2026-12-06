@@ -3878,7 +3878,10 @@ attribute, sends once in the write and empties after saving; listings answer has
 Differences:
 
 - A new MCP access token's value is shown once: leaving the MCP tab, or opening the page again,
-  drops it from the page (before, it stayed until revoked or the page reloaded).
+  drops it from the page; Refresh keeps it (before, it stayed until revoked or the page reloaded).
+- A template whose skills were picked or removed, and organization grants changed but not saved,
+  are unsaved input like typed text: when the tab's dashboard version is revoked it shows the
+  blocking banner instead of reloading over them (the server's page had no such protection).
 - A usage bar's length is a CSS custom property, never an inline style; a figure is `strong`,
   not `b`.
 - What is typed in a form survives the page's own reloads (a draft is kept until it is saved or

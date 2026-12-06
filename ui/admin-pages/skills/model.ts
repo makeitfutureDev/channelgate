@@ -112,8 +112,8 @@ export interface Page {
   // Read everything the page shows again (the legacy refreshAll).
   reload(): Promise<void>;
   // Open the page again: the tab the address names, then everything read afresh (Refresh, and
-  // each visit of the view).
-  enter(): Promise<void>;
+  // each visit of the view, which also drops a new MCP token).
+  enter(options?: { visit?: boolean }): Promise<void>;
   // Run a request; on success show `ok` (and move the Settings draft's version when the answer
   // says the settings moved), on failure show the error. Null when it failed.
   withStatus<T>(run: () => Promise<T>, ok?: string): Promise<T | null>;

@@ -137,8 +137,12 @@ export function mountAdmin(root, surface, host = {}) {
         });
         void organization.load();
     }
-    async function enter() {
-        store.update(state => ({ tab: tabFromAddress(state.tab), newToken: null }));
+    // A visit drops a new MCP token (it is shown once); Refresh keeps it on its tab, as before.
+    async function enter({ visit = false } = {}) {
+        store.update(state => {
+            const tab = tabFromAddress(state.tab);
+            return { tab, newToken: visit || tab !== "mcp" ? null : state.newToken };
+        });
         if (store.get().tab === "organization")
             loadOrganization();
         try {
@@ -264,7 +268,7 @@ export function mountAdmin(root, surface, host = {}) {
     void enter();
     return {
         refresh: reload,
-        shown: enter,
+        shown: () => enter({ visit: true }),
         unmount() {
             if (left.signal.aborted)
                 return;

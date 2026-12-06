@@ -4,6 +4,7 @@
 // of what the page shows, as before.
 import type { SkillDetail, SkillFile } from "../../contracts/admin-skills.ts";
 import type { ActionEvent } from "../../kit/actions.ts";
+import { markDirty } from "../../kit/release.ts";
 import { pickerChange } from "../../views/skill-assignment-picker.ts";
 import { CATALOG_FILTERS, type CatalogFilterId, NEW_SKILL_MD } from "./catalog.ts";
 import { channelLabel, draftOf, isSearchId, isTab, type Page, SEARCH_BOXES, type State, withoutDrafts } from "./model.ts";
@@ -356,6 +357,10 @@ function pick(page: Page, op: "add" | "remove", slug: string): void {
   const change = pickerChange({ skills: catalog?.skills || [], sources: catalog?.sources || [], actions: { query: "", source: "", add: "", remove: "" } }, state.picker, op, slug);
   if (!change) return;
   page.set({ picker: { ...state.picker, ...change } });
+  // A pick is an unsaved change of the template's draft, like typing in its fields: the form keeps
+  // the tab from reloading under it until it is saved or cancelled.
+  const form = page.root.querySelector("#template-form");
+  if (form) markDirty(form);
   // The clicked button moves to the other list: keep the keyboard on that skill's new button.
   queueMicrotask(() => {
     const next = Array.from(page.root.querySelectorAll<HTMLButtonElement>("#template-skills-picker [data-slug]")).find(button => button.localName === "button" && button.dataset.slug === slug);

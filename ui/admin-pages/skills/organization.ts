@@ -9,6 +9,7 @@
 // node, which the kit's patch never touches), so the draft survives leaving the tab.
 import type { Api } from "../../kit/api.ts";
 import { h } from "../../kit/dom.ts";
+import { markClean, markDirty } from "../../kit/release.ts";
 
 export interface GrantsEditor { el: Element; getValues(): unknown }
 
@@ -65,7 +66,10 @@ export function mountOrganizationGrants({ api, host, versionMoved, onSaved }: {
   let stored: unknown;
   let busy = false;
   const dirty = () => !!editor && !settingValuesEqual(editor.getValues(), initial);
+  // Unsaved grants keep the tab from reloading under them, like a form with unsaved input (the
+  // card is not a form, so the kit does not see its changes by itself).
   function controls(): void {
+    if (dirty()) markDirty(element); else markClean(element);
     editorHost.inert = busy;
     save.disabled = busy || !dirty();
     discard.hidden = !dirty();

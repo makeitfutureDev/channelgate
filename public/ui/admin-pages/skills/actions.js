@@ -1,4 +1,5 @@
 // Generated from ui/admin-pages/skills/actions.ts by npm run build:ui.
+import { markDirty } from "../../kit/release.js";
 import { pickerChange } from "../../views/skill-assignment-picker.js";
 import { CATALOG_FILTERS, NEW_SKILL_MD } from "./catalog.js";
 import { channelLabel, draftOf, isSearchId, isTab, SEARCH_BOXES, withoutDrafts } from "./model.js";
@@ -368,6 +369,11 @@ function pick(page, op, slug) {
     if (!change)
         return;
     page.set({ picker: { ...state.picker, ...change } });
+    // A pick is an unsaved change of the template's draft, like typing in its fields: the form keeps
+    // the tab from reloading under it until it is saved or cancelled.
+    const form = page.root.querySelector("#template-form");
+    if (form)
+        markDirty(form);
     // The clicked button moves to the other list: keep the keyboard on that skill's new button.
     queueMicrotask(() => {
         const next = Array.from(page.root.querySelectorAll("#template-skills-picker [data-slug]")).find(button => button.localName === "button" && button.dataset.slug === slug);

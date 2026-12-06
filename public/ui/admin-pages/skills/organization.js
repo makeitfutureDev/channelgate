@@ -1,5 +1,6 @@
 // Generated from ui/admin-pages/skills/organization.ts by npm run build:ui.
 import { h } from "../../kit/dom.js";
+import { markClean, markDirty } from "../../kit/release.js";
 // Two values of the settings document, compared as the Settings page compares them: objects and
 // arrays come from the same reader on both sides, so a serialized compare is structural.
 export function settingValuesEqual(a, b) {
@@ -29,7 +30,13 @@ export function mountOrganizationGrants({ api, host, versionMoved, onSaved }) {
     let stored;
     let busy = false;
     const dirty = () => !!editor && !settingValuesEqual(editor.getValues(), initial);
+    // Unsaved grants keep the tab from reloading under them, like a form with unsaved input (the
+    // card is not a form, so the kit does not see its changes by itself).
     function controls() {
+        if (dirty())
+            markDirty(element);
+        else
+            markClean(element);
         editorHost.inert = busy;
         save.disabled = busy || !dirty();
         discard.hidden = !dirty();

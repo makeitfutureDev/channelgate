@@ -103,6 +103,16 @@ async function adminApp(t: any) {
 // The page's own checks after each scenario: the admin marker on every request it made, no
 // secret in the page or in an answer it read, no inline style attribute, no error and no CSP
 // violation.
+// The kit's own reload gate, asked through the page's release (the module instance the page runs).
+async function idle(page: any): Promise<boolean> {
+  return page.evaluate(async () => {
+    const entry = globalThis.performance.getEntriesByType("resource").map(e => e.name).find(name => /\/ui\/[^/]+\/kit\/release\.js$/.test(new URL(name).pathname));
+    if (!entry) throw new Error("the page did not load the kit's release module");
+    const release = await import(entry);
+    return release.isIdle() as boolean;
+  });
+}
+
 async function clean(f: Awaited<ReturnType<typeof adminApp>>) {
   assert.ok(f.kit.some((request) => request.path.startsWith("/api/skills/")), "the page made its own requests");
   for (const request of f.kit) assert.equal(request.request, "1", `${request.method} ${request.path} carries X-CG-Request`);
@@ -319,6 +329,12 @@ test("Skills keeps secrets out of the page: source token, publishing token, webh
   const overview = await f.call("GET", "/api/skills/overview");
   assert.ok(!JSON.stringify(overview.json).includes(token), "the token listing carries no value");
   assert.ok(overview.json.tokens.some((t: any) => t.name === "Laptop fixture"));
+  // Refresh reads everything again and keeps the token on its tab, as the server's page did.
+  const refreshed = page.waitForResponse((r: any) => r.url().endsWith("/api/skills/overview") && r.request().method() === "GET");
+  await page.locator("#skills-refresh").click();
+  await refreshed;
+  await page.getByText("Laptop fixture", { exact: false }).first().waitFor();
+  assert.equal(await page.locator("#skills-new-token").textContent(), token, "Refresh keeps the new token");
   await page.locator('.skills-tab[data-tab="catalog"]').click();
   await page.locator('.skills-tab[data-tab="mcp"]').click();
   await page.getByText("Laptop fixture", { exact: false }).first().waitFor();
@@ -352,6 +368,11 @@ test("Skills templates and organization grants: drafts survive the picker, Save 
   await page.locator("#template-select").selectOption("picker-development");
   const picker = page.locator("#template-skills-picker");
   await picker.locator("[data-picker-active]").waitFor();
+  // A pick alone is an unsaved change: the tab is not idle for a reload.
+  assert.equal(await idle(page), true, "an opened template with no change is idle");
+  await picker.getByRole("button", { name: "Remove picker-shared", exact: true }).click();
+  assert.equal(await idle(page), false, "a picked skill keeps the tab from reloading");
+  await picker.getByRole("button", { name: "Add picker-shared", exact: true }).click();
   await page.locator("#tpl-name").fill("Updated picker development");
   await page.locator("#tpl-desc").fill("Draft description survives skill actions.");
   await picker.locator("[data-picker-source]").selectOption(`source:${second}`);
@@ -384,13 +405,17 @@ test("Skills templates and organization grants: drafts survive the picker, Save 
   const alpha = page.locator('#org-grants-editor input[value="picker-other"]');
   await page.locator('.skills-tab[data-tab="organization"]').click();
   assert.equal(page.url(), `${f.base}/skills#organization`);
+  assert.equal(await idle(page), true, "the organization grants with no change are idle");
   await alpha.check();
+  assert.equal(await idle(page), false, "an unsaved grant keeps the tab from reloading");
   const grantsSaved = page.waitForResponse((r: any) => r.url().endsWith("/api/settings") && r.request().method() === "PUT");
   await page.locator("#org-grants-save").click();
   const grantAnswer = await grantsSaved;
   assert.equal(grantAnswer.status(), 200);
   assert.deepEqual(Object.keys(grantAnswer.request().postDataJSON()).sort(), ["accessGrants", "connectSlack", "settingsVersion"]);
   assert.ok(getOrgAccessGrants().skills.includes("picker-other"));
+  await page.locator("#org-grants-status", { hasText: "Grants saved" }).waitFor();
+  assert.equal(await idle(page), true, "saved grants are idle again");
   // The detail's organization action edits the same policy.
   await page.locator('.skills-tab[data-tab="catalog"]').click();
   await page.locator('#view-skills tr[data-slug="picker-other"]').click();
