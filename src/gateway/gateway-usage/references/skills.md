@@ -65,8 +65,8 @@ applies at once.
   library). No approval card. Only for a person's own turn: an HTTP API run has no personal tier.
 - `skill_catalog` action `info` (`skill`) — a skill's owner, version, revisions, files and
   dependencies.
-- `create_my_skill_token` / `list_my_skill_tokens` / `revoke_my_skill_token` — YOUR personal
-  bearer for the catalog's MCP endpoint (laptop Claude Code, Codex, any MCP client). It acts as
+- `add_credential` / `list_credentials` / `remove_credential` with `type: "skill_token"` — YOUR
+  personal bearer for the catalog's MCP endpoint (laptop Claude Code, Codex, any MCP client). It acts as
   you — organization skills, the skills of channels that admit you, your personal skills, same
   edit rules as here — never the library export. Shown once; up to 5 active per person.
   Creating one works only in a turn the person started by writing here: a schedule, loop,

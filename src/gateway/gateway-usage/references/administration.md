@@ -407,13 +407,31 @@ every other channel. In a `/sudo` turn, HOME is the daemon user's native host HO
 elsewhere; a credential pasted there can end up committed. A credential this channel should have
 is a `/secrets` variable (below) — use its injected environment value, not a project `.env` file.
 
+## The requester's own credentials (any member)
+`add_credential`, `list_credentials` and `remove_credential` work on the requester's OWN
+credentials, chosen by `type`:
+- `api_token` — an HTTP run API token for THIS conversation (`name`: a short label). Runs started
+  with it act as the person who created it, here only, until it is revoked. Listing shows the
+  requester's own tokens (every token of the conversation for its managers and admins); revoking
+  another person's token needs a manager or an admin.
+- `skill_token` — a personal bearer for the skill catalog's MCP endpoint (`name`: a label); see
+  `references/skills.md`.
+- `ssh_key` — the requester's SSH public key (next section).
+A token is created only in a turn the person started by writing here: a schedule, loop,
+background agent, follow-up or run API call is refused (say why and that they ask in a message).
+The value is in the tool's answer once: pass it on exactly once and never repeat it. Lists show
+names, prefixes, last four characters and fingerprints, never a value. `list_credentials` without
+a `type` lists every type.
+
 ## SSH into this channel's container (developers)
 A person can open a real SSH session — terminal, VS Code Remote-SSH, sftp, port forwards — inside
 THIS channel's container, the same box you work in. One key per person, granted per channel.
-- `add_my_ssh_key` — the requester registers their OWN public key (the `.pub` line) once, for every
-  channel. Refuse to accept a private key; if one was pasted, say it is now compromised. Never
-  repeat key material back; quote the fingerprint the tool returns.
-- `list_my_ssh_keys` / `remove_my_ssh_key` — the requester's own keys only.
+- `add_credential` with `type: "ssh_key"` and `public_key` — the requester registers their OWN
+  public key (the `.pub` line) once, for every channel. Refuse to accept a private key; if one was
+  pasted, say it is now compromised. Never repeat key material back; quote the fingerprint the
+  tool returns.
+- `list_credentials` / `remove_credential` with `type: "ssh_key"` (the fingerprint or id as
+  `id`) — the requester's own keys only.
 - `grant_channel_ssh` / `revoke_channel_ssh` — users already allowed here
   ask for or remove their OWN SSH access: omit `user` or pass their own id/mention. Use this for
   "enable SSH access for me"; call the tool, never tell the requester to find an admin first.

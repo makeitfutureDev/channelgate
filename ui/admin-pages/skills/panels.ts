@@ -130,7 +130,7 @@ export function renderMcp(state: State): Child {
         " tokens are minted here for other systems and peer gateways: the library (organization and channel skills), never a personal skill. Scopes: ",
         h("strong", null, "read"), " (search/read), ", h("strong", null, "propose"), " (suggest changes), ", h("strong", null, "manage"),
         " (create/update library skills), ", h("strong", null, "sync"), " (export, for a peer gateway). ", h("strong", null, "User"),
-        " tokens are minted by each person from chat (", h("code", null, "create_my_skill_token"),
+        " tokens are minted by each person from chat (", h("code", null, "add_credential"), " with type ", h("code", null, "skill_token"),
         ") and act as that person — their organization, channel and personal skills, resolved live; they are listed here and an admin may revoke them. Values are shown once."),
       h("form", { class: "skills-inline", attrs: { id: "skills-token-form" } },
         textField(state, "tok-name", "", { placeholder: "token name (e.g. Tiberiu's laptop)" }),

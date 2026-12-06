@@ -48,6 +48,10 @@ Omitting `port` preserves the legacy TCP ports 22, 5432 and 6543 and cannot open
 Network must remain on and private/loopback/metadata addresses remain blocked. Approval
 adds no SSH key, secret host grant, private route, or open network.
 
+This is outbound SSH. A person's own key for SSH INTO this channel's container is a different
+thing: they register their own public key with `add_credential` (type `ssh_key`) and ask for
+access with `grant_channel_ssh`. Never register the gateway's shared key there.
+
 For one exact PRIVATE or LOOPBACK `host:port` (LAN SSH/SFTP or FTP server, NAS, internal API,
 an MCP server on the gateway host), use `allow_channel_private_host({host, port})`. The gateway
 pins the single address the host resolves to now; the durable card shows it and only an

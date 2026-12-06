@@ -316,6 +316,8 @@ test("Skills keeps secrets out of the page: source token, publishing token, webh
 
   // ── an MCP access token: shown once ───────────────────────────────────────────────────────
   await page.locator('.skills-tab[data-tab="mcp"]').click();
+  // A person's own token is minted from chat with the credential tool (0.7.3).
+  assert.match(await page.locator("#view-skills").textContent(), /tokens are minted by each person from chat \(add_credential with type skill_token\)/);
   await page.locator("#tok-name").fill("Laptop fixture");
   await page.locator("#tok-scope-propose").check();
   const minted = page.waitForResponse((r: any) => r.url().endsWith("/api/skills/tokens") && r.request().method() === "POST");

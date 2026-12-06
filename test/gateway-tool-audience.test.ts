@@ -57,9 +57,10 @@ test("every gateway tool registration declares its audience, in the source", () 
     // refuses an action without one, and test/tool-actions.test.ts holds that rule.
     total += [...source.matchAll(/\bactionTool\(\s*[\w.]+\s*,\s*[\w.]+\s*,\s*\{\s*name:\s*"[^"]+"/g)].length;
   }
-  // 0.7.3 merged the skill tools into six tools with actions and the requester's own preferences
-  // and Composio key into change_setting: about 116 registrations remain.
-  assert.ok(total >= 116, `the scan found the registrations (${total})`);
+  // 0.7.3 merged the skill tools into six tools with actions, the requester's own preferences
+  // and Composio key into change_setting, and nine credential tools into three: about 112
+  // registrations remain.
+  assert.ok(total >= 110, `the scan found the registrations (${total})`);
 });
 
 test("a registration without an audience, or with an unknown one, fails", async () => {

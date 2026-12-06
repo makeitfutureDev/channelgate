@@ -158,6 +158,19 @@ function publishLine(p) {
   return "";
 }
 
+// The HTTP run API principal ranks as an admin (its key is an admin credential), but it is not a
+// person: it has no personal grants and cannot own a personal skill (or a personal skill token).
+// A run the gateway did not vouch for (ctxFromClaims `unvouchedPrincipal`) names a person who
+// did not write the turn: that person's rank and approval are not its own. The control server
+// does not register these tools for it; this is the second refusal behind that.
+function authorChecks(ctx) {
+  const { createdBy } = ctx;
+  const isAdminUser = async () => Boolean(createdBy) && !ctx.unvouchedPrincipal && (await isAdminAuthorNow(createdBy));
+  const approvedAuthor = async () => Boolean(createdBy) && !ctx.unvouchedPrincipal && ((await isAdminUser()) || (await isApproved(createdBy)));
+  const personalAuthor = async () => !ctx.apiPrincipal && (await approvedAuthor());
+  return { isAdminUser, approvedAuthor, personalAuthor };
+}
+
 export function register(server, ctx) {
   const { channelId, slug, createdBy, text, requireAdmin, requireManage, loadMeta, threadKey, daemon } = ctx;
 
@@ -200,14 +213,8 @@ export function register(server, ctx) {
     return decider.channelId === ((await loadMeta())?.channelId || channelId) && (await approvedAuthor()) && (await memberHere());
   };
 
-  // The HTTP run API principal ranks as an admin (its key is an admin credential), but it is not a
-  // person: it has no personal grants and cannot own a personal skill.
-  // A run the gateway did not vouch for (ctxFromClaims `unvouchedPrincipal`) names a person who
-  // did not write the turn: that person's rank and approval are not its own. The control server
-  // does not register these tools for it; this is the second refusal behind that.
-  const isAdminUser = async () => Boolean(createdBy) && !ctx.unvouchedPrincipal && (await isAdminAuthorNow(createdBy));
-  const approvedAuthor = async () => Boolean(createdBy) && !ctx.unvouchedPrincipal && ((await isAdminUser()) || (await isApproved(createdBy)));
-  const personalAuthor = async () => !ctx.apiPrincipal && (await approvedAuthor());
+  // Who the author is here: a person, an approved one, one with a personal scope (authorChecks).
+  const { isAdminUser, approvedAuthor, personalAuthor } = authorChecks(ctx);
   const activeSkillSlugs = async () => {
     const stored = (await loadMeta()) || {};
     const user = createdBy ? (await getUser(createdBy)) || {} : {};
@@ -1051,64 +1058,62 @@ export function register(server, ctx) {
     replaces: ["list_skill_sources", "add_skill_source", "set_skill_source", "remove_skill_source", "sync_skill_sources", "set_skill_excluded"],
   });
 
-  // ── Personal access tokens for the catalog's MCP endpoint ─────────────────────────────────
-  // A person's own bearer for `POST <public URL>/mcp/skills` from a laptop (Claude Code, Codex,
-  // any MCP client). It is THEM: what it reaches is resolved live from their rank, their channels
-  // and their personal skills (skills/token-scope.js), never a fixed grant — so a revoked approval
-  // kills it. Only a verified person mints one (never the HTTP API principal); only the owner
-  // lists or revokes theirs; admins see every token in the admin UI.
+  // Publishing status is useful context for authors without being a tool of its own.
+  void getSkillsPublish;
+}
+
+// ── Personal access tokens for the catalog's MCP endpoint ─────────────────────────────────────
+// A person's own bearer for `POST <public URL>/mcp/skills` from a laptop (Claude Code, Codex, any
+// MCP client). It is THEM: what it reaches is resolved live from their rank, their channels and
+// their personal skills (skills/token-scope.js), never a fixed grant — so a revoked approval kills
+// it. Only a verified person mints one (never the HTTP API principal); only the owner lists or
+// revokes theirs; admins see every token in the admin UI. The tools are `add_credential`,
+// `list_credentials` and `remove_credential` with type `skill_token` (./credentials.ts).
+
+/** The handlers of type `skill_token` (./credentials.ts): add, list and remove. */
+export function skillTokenHandlers(ctx) {
+  const { createdBy, text } = ctx;
+  const { personalAuthor } = authorChecks(ctx);
   const tokenEndpoint = () => (getPublicUrl() ? `${getPublicUrl()}/mcp/skills` : "<the gateway's public URL>/mcp/skills");
-  server.registerTool(
-    "create_my_skill_token",
-    audience("everyone", { description: "Create YOUR personal access token for the skill catalog's MCP endpoint (laptop Claude Code, Codex, any MCP client). It reaches exactly what you reach: organization skills, the skills of channels that admit you, and your own personal skills; it can read, propose and edit within those rules, never export the library. Shown once; up to 5 active per person. Works only in a turn the person started by writing here (never from a schedule, a background agent, a loop or an API run), and the gateway announces every new token in the thread.", inputSchema: { name: z.string().describe("A label, e.g. 'work laptop'") } }),
-    async ({ name }) => {
-      if (!(await personalAuthor())) return text("Only an approved person can mint a personal skill token from their own message (not an HTTP API run).");
-      // A person's own foreground turn only, announced in the thread (gateway/credential-tools.ts).
-      const unattended = credentialOriginRefusal(ctx);
-      if (unattended) return text(unattended);
-      try {
-        const { token, record } = createUserAccessToken({ ownerId: createdBy, name });
-        await logEvent("skill_token_created", { token: record.id, kind: "user", scopes: record.scopes, author: createdBy });
-        const announced = await announceCredential(ctx, { kind: "skill_token", name: record.name, id: record.id });
-        return text(`🔑 Personal skill token **${record.name}** (id ${record.id}) — copy it now, it is not shown again:
+
+  const add = async ({ name }) => {
+    if (!(await personalAuthor())) return text("Only an approved person can mint a personal skill token from their own message (not an HTTP API run).");
+    // A person's own foreground turn only, announced in the thread (gateway/credential-tools.ts).
+    const unattended = credentialOriginRefusal(ctx);
+    if (unattended) return text(unattended);
+    try {
+      const { token, record } = createUserAccessToken({ ownerId: createdBy, name });
+      await logEvent("skill_token_created", { token: record.id, kind: "user", scopes: record.scopes, author: createdBy });
+      const announced = await announceCredential(ctx, { kind: "skill_token", name: record.name, id: record.id });
+      return text(`🔑 Personal skill token **${record.name}** (id ${record.id}) — copy it now, it is not shown again:
 \`${token}\`
 
 Use it with any MCP client, e.g. Claude Code:
 \`claude mcp add --transport http channelgate-skills ${tokenEndpoint()} --header "Authorization: Bearer ${token}"\`
 
-It acts as you: organization skills, the skills of channels that admit you, your personal skills; edits follow the same rules as here. Revoke it any time with revoke_my_skill_token.${announced ? "" : CREDENTIAL_NOTICE_MISSING}`);
-      } catch (err) {
-        return text(`🚫 ${err?.message || err}`);
-      }
-    },
-  );
+It acts as you: organization skills, the skills of channels that admit you, your personal skills; edits follow the same rules as here. Revoke it any time with remove_credential (type skill_token).${announced ? "" : CREDENTIAL_NOTICE_MISSING}`);
+    } catch (err) {
+      return text(`🚫 ${err?.message || err}`);
+    }
+  };
 
-  server.registerTool(
-    "list_my_skill_tokens",
-    audience("everyone", { description: "List YOUR personal skill catalog tokens (name, prefix, created, last used, revoked). Values are never shown again.", inputSchema: {} }),
-    async () => {
-      if (!(await personalAuthor())) return text("Only an approved person has personal skill tokens.");
-      const rows = listUserAccessTokens(createdBy);
-      if (!rows.length) return text("You have no personal skill tokens. Create one with create_my_skill_token.");
-      return text(rows.map((t) => `• #${t.id} **${t.name}** (${t.prefix}…) — created ${t.createdAt.slice(0, 10)}${t.lastUsedAt ? `, last used ${t.lastUsedAt.slice(0, 10)}` : ", never used"}${t.revoked ? ", revoked" : ""}`).join("\n"));
-    },
-  );
+  const list = async () => {
+    if (!(await personalAuthor())) return text("Only an approved person has personal skill tokens.");
+    const rows = listUserAccessTokens(createdBy);
+    if (!rows.length) return text("You have no personal skill tokens. Create one with add_credential (type skill_token).");
+    return text(rows.map((t) => `• #${t.id} **${t.name}** (${t.prefix}…) — created ${t.createdAt.slice(0, 10)}${t.lastUsedAt ? `, last used ${t.lastUsedAt.slice(0, 10)}` : ", never used"}${t.revoked ? ", revoked" : ""}`).join("\n"));
+  };
 
-  server.registerTool(
-    "revoke_my_skill_token",
-    audience("everyone", { description: "Revoke one of YOUR personal skill catalog tokens by id (list_my_skill_tokens). Takes effect on its next request.", inputSchema: { id: z.number().int() } }),
-    async ({ id }) => {
-      if (!(await personalAuthor())) return text("Only an approved person has personal skill tokens.");
-      try {
-        const record = revokeUserAccessToken(id, createdBy);
-        await logEvent("skill_token_revoked", { token: record.id, kind: "user", author: createdBy });
-        return text(`✅ Token #${record.id} **${record.name}** is revoked.`);
-      } catch (err) {
-        return text(`🚫 ${err?.message || err}`);
-      }
-    },
-  );
+  const remove = async ({ id }) => {
+    if (!(await personalAuthor())) return text("Only an approved person has personal skill tokens.");
+    try {
+      const record = revokeUserAccessToken(id, createdBy);
+      await logEvent("skill_token_revoked", { token: record.id, kind: "user", author: createdBy });
+      return text(`✅ Token #${record.id} **${record.name}** is revoked.`);
+    } catch (err) {
+      return text(`🚫 ${err?.message || err}`);
+    }
+  };
 
-  // Publishing status is useful context for authors without being a tool of its own.
-  void getSkillsPublish;
+  return { add, list, remove };
 }

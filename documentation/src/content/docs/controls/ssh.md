@@ -3,48 +3,7 @@ title: SSH access controls
 description: Reference for personal public keys, conversation grants, and connection status.
 ---
 
-SSH gives a person a full interactive shell inside a conversation’s shared container. These tools use the verified requester identity. Personal key changes are self-service. Your own conversation SSH grant is immediate for an administrator, a conversation manager and the owner of a direct message; anyone else’s request is saved and applied when a conversation manager or administrator approves its card. Changes to another person’s grant require a manager/admin, for whom they are immediate. Host SSH setup is separate from key registration. See [SSH access](/docs/features/ssh-access) and [VS Code](/docs/features/vscode-access).
-
-## add_my_ssh_key
-
-**Required:** `public_key` (the single public-key line). **Optional:** `label` (string).
-
-```json
-{
-  "public_key": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA example-laptop",
-  "label": "Work laptop"
-}
-```
-
-**Scope and result:** Registers a key only for the trusted requester already authorized in this conversation, including a named guest. Returns key fingerprint, family, label, and whether host export succeeded. Registration alone does not grant access to any conversation.
-
-**Limits:** Only public keys; never private key material. Accepted families include ED25519, supported ECDSA and security-key forms, and RSA of at least 2,048 bits. DSA, malformed blobs, and multiline input are refused. The example demonstrates argument shape; replace it with your actual `.pub` line.
-
-## list_my_ssh_keys
-
-**Arguments:** none.
-
-```json
-{}
-```
-
-**Scope and result:** Lists the requesting user’s registered key IDs, fingerprints, types, labels, added time, and last-use time. It never lists another person’s keys.
-
-**Limits:** No user selector is accepted. A missing user context or no registered keys produces a explicit notice.
-
-## remove_my_ssh_key
-
-**Required:** `key` (your key fingerprint such as `SHA256:…`, or registered key ID).
-
-```json
-{
-  "key": "SHA256:example-fingerprint"
-}
-```
-
-**Scope and result:** Removes a matching key belonging to the requesting person and refreshes host authorized-key export. Returns the removed fingerprint or a no-match notice.
-
-**Limits:** New connections using that key stop working across every conversation grant. Already open sessions end when they disconnect; this tool is not a force-disconnect command.
+SSH gives a person a full interactive shell inside a conversation’s shared container. These tools use the verified requester identity. Personal key changes are self-service. Your own conversation SSH grant is immediate for an administrator, a conversation manager and the owner of a direct message; anyone else’s request is saved and applied when a conversation manager or administrator approves its card. Changes to another person’s grant require a manager/admin, for whom they are immediate. Host SSH setup is separate from key registration. A person registers, lists and removes their own public keys with the credential tools (type `ssh_key`): see [`add_credential`](/docs/controls/accounts-and-secrets#add_credential). See [SSH access](/docs/features/ssh-access) and [VS Code](/docs/features/vscode-access).
 
 ## grant_channel_ssh
 

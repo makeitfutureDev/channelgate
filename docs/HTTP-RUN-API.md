@@ -6,7 +6,9 @@ Authenticate `POST /api/runs` with `X-API-Key: <token>` or `Authorization: Beare
 The credential to use is a **channel token**. Anyone who may talk to the agent in a conversation
 creates one there in any of three ways: in Slack channel **Settings → API tokens → + New token**,
 on the Activity dashboard under **Settings → API tokens** (pick the conversation), or by asking the
-agent to `create_api_token` (also `list_api_tokens`, `revoke_api_token`). All three list your own
+agent (`add_credential`, `list_credentials` and `remove_credential` with type `api_token`; the
+older names `create_api_token`, `list_api_tokens` and `revoke_api_token` are aliases until 0.7.4).
+All three list your own
 tokens — or every token of the conversation when you manage it or are an admin — and revoke them;
 admins also see and revoke every token on the Admin UI → API page. A channel token:
 
@@ -28,9 +30,9 @@ admins also see and revoke every token on the Admin UI → API page. A channel t
 
 Asking the agent works only in a turn you started by writing in that conversation (since
 2026-12-05). A token outlives the run that made it and keeps acting as its owner, so
-`create_api_token` is refused, with the reason, in a schedule, a loop, a background agent, a
+`add_credential` is refused, with the reason, in a schedule, a loop, a background agent, a
 follow-up the gateway started on its own, a run started through this API, a voice or relayed
-request and an SSH session; `list_api_tokens` and `revoke_api_token` still work there. Every
+request and an SSH session; `list_credentials` and `remove_credential` still work there. Every
 token the agent creates is announced in the thread it was asked in — who created it, its name
 and id, never its value — so the other people in the conversation see it and can have it revoked.
 

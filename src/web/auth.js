@@ -141,7 +141,7 @@ function warnLegacyKeyUse() {
   const now = Date.now();
   if (now - legacyKeyWarnedAt < 3_600_000) return;
   legacyKeyWarnedAt = now;
-  console.warn("[web] the organization-wide run API key is DEPRECATED: create a channel token instead (ask the agent in the channel for `create_api_token`, or see the Admin UI → API page). The key keeps working until it is cleared.");
+  console.warn("[web] the organization-wide run API key is DEPRECATED: create a channel token instead (ask the agent in the channel for `add_credential` with type `api_token`, or see the Admin UI → API page). The key keeps working until it is cleared.");
 }
 
 /**

@@ -20,7 +20,10 @@ const { operatorHomeGranted } = await import("../src/runtimes/container/lifecycl
 const { POLICY_KEYS, policyDiff } = await import("../src/config/channel-audit.js");
 const { defaultChannelMeta, saveChannelMeta, upsertChannelEntry, setUser, getChannelMeta } = await import("../src/config/store.js");
 const { readEvents } = await import("../src/util/logger.js");
-const { register } = await import("../src/mcp/tools/ssh-access.js");
+const { register: registerSshTools } = await import("../src/mcp/tools/ssh-access.js");
+const { register: registerCredentialTools } = await import("../src/mcp/tools/credentials.ts");
+// The channel's SSH tools and a person's own SSH keys (`ssh_key` of the credential tools).
+const register = (server, ctx) => { registerSshTools(server, ctx); registerCredentialTools(server, ctx); };
 const { ctxFromClaims, buildControlPlane, gateAuthz, gateCardTier, savedRequesterTier } = await import("../src/mcp/gateway-server.js");
 const { GATEWAY_TOOL_NAMES } = await import("../src/gateway/mcp-catalog.js");
 
@@ -340,12 +343,12 @@ const reply = (result) => result.content[0].text;
 
 test("tools: registered names, permission list and control-plane gates line up", async () => {
   const names = [...toolsFor(DEV).keys()];
-  assert.deepEqual(names.sort(), ["add_my_ssh_key", "grant_channel_ssh", "list_my_ssh_keys", "remove_my_ssh_key", "revoke_channel_ssh", "show_channel_ssh"]);
+  assert.deepEqual(names.sort(), ["add_credential", "grant_channel_ssh", "list_credentials", "remove_credential", "revoke_channel_ssh", "show_channel_ssh"]);
   for (const name of names) assert.ok(GATEWAY_TOOL_NAMES.includes(name), `${name} must be on the Claude permission allowlist`);
   // DEV is an approved member who does not manage this conversation (managed by admins).
   const plane = buildControlPlane({ loadMeta: async () => ({}), principalTrusted: true, createdBy: DEV });
-  assert.equal(plane.has("add_my_ssh_key"), false);
-  assert.equal(plane.has("remove_my_ssh_key"), false);
+  assert.equal(plane.has("add_credential"), false);
+  assert.equal(plane.has("remove_credential"), false);
   for (const name of ["grant_channel_ssh", "revoke_channel_ssh"]) {
     for (const args of [{}, { user: DEV }, { user: `<@${DEV}|apps>` }]) assert.equal(gateAuthz(plane.get(name), args), "any");
     assert.equal(gateAuthz(plane.get(name), { user: ADMIN }), "manage");
@@ -388,19 +391,19 @@ test("tools: registered names, permission list and control-plane gates line up",
   assert.equal(await problem(ADMIN, {}), "", "an automatic grant posts no card and keeps the tool's own answers");
   assert.equal(await plane.get("grant_channel_ssh").precheck({ user: ADMIN }), "", "a grant for another person is the tool's own check");
   assert.equal(plane.has("show_channel_ssh"), false, "reads carry no approval card");
-  assert.equal(plane.has("list_my_ssh_keys"), false);
+  assert.equal(plane.has("list_credentials"), false);
 });
 
 test("tools: a person registers only their own key; unapproved users and private keys are refused", async () => {
   const dev = toolsFor(DEV);
-  assert.match(reply(await dev.get("add_my_ssh_key")({ public_key: "-----BEGIN OPENSSH PRIVATE KEY-----" })), /PRIVATE key/);
-  const added = reply(await dev.get("add_my_ssh_key")({ public_key: ED25519, label: "macbook" }));
+  assert.match(reply(await dev.get("add_credential")({ type: "ssh_key", public_key: "-----BEGIN OPENSSH PRIVATE KEY-----" })), /PRIVATE key/);
+  const added = reply(await dev.get("add_credential")({ type: "ssh_key", public_key: ED25519, label: "macbook" }));
   assert.match(added, /Registered your ED25519 key \*\*SHA256:/);
   assert.match(added, /gateway host now accepts it/, "the endpoint from the earlier test is configured, so the file is exported");
-  assert.match(reply(await dev.get("add_my_ssh_key")({ public_key: ED25519 })), /Already registered/);
-  assert.match(reply(await toolsFor(OUTSIDER).get("add_my_ssh_key")({ public_key: ECDSA })), /Only a user allowed in this channel/);
-  assert.match(reply(await dev.get("list_my_ssh_keys")({})), /macbook/);
-  assert.match(reply(await toolsFor(ADMIN).get("list_my_ssh_keys")({})), /no registered SSH key/);
+  assert.match(reply(await dev.get("add_credential")({ type: "ssh_key", public_key: ED25519 })), /Already registered/);
+  assert.match(reply(await toolsFor(OUTSIDER).get("add_credential")({ type: "ssh_key", public_key: ECDSA })), /Only a user allowed in this channel/);
+  assert.match(reply(await dev.get("list_credentials")({ type: "ssh_key" })), /macbook/);
+  assert.match(reply(await toolsFor(ADMIN).get("list_credentials")({ type: "ssh_key" })), /no registered SSH key/);
   const exported = readFileSync(path.join(SSH_DIR, "authorized_keys"), "utf8");
   assert.ok(exported.includes(ED25519.split(" ")[1]));
 });
@@ -408,7 +411,7 @@ test("tools: a person registers only their own key; unapproved users and private
 test("tools: revocation guidance describes closing open sessions on refresh", async () => {
   const definitions = new Map();
   register({ registerTool: (name, definition) => definitions.set(name, definition) }, {});
-  for (const name of ["remove_my_ssh_key", "revoke_channel_ssh"]) {
+  for (const name of ["remove_credential", "revoke_channel_ssh"]) {
     const description = definitions.get(name).description;
     assert.match(description, /(?:connections|key).*refused.*(?:at once|immediately)/i);
     assert.match(description, /open sessions.*closed.*next refresh/i);
@@ -488,8 +491,8 @@ test("tools: a non-manager's own grant is applied only once a manager approved i
   assert.match(reply(await dev.get("revoke_channel_ssh")({})), /revoked here/);
   await saveChannelMeta(entry.slug, { ...(await getChannelMeta(entry.slug)), manageAccess: "admins", managers: [] });
   assert.match(reply(await approvedToolsFor(DEV).get("grant_channel_ssh")({ user: `<@${DEV}>` })), /may now SSH/);
-  assert.match(reply(await dev.get("remove_my_ssh_key")({ key: "SHA256:nope" })), /No key of yours/);
-  assert.match(reply(await dev.get("remove_my_ssh_key")({ key: ED25519_FP })), /✅ Removed/);
+  assert.match(reply(await dev.get("remove_credential")({ type: "ssh_key", id: "SHA256:nope" })), /No key of yours/);
+  assert.match(reply(await dev.get("remove_credential")({ type: "ssh_key", id: ED25519_FP })), /✅ Removed/);
   assert.ok(!readFileSync(path.join(SSH_DIR, "authorized_keys"), "utf8").includes(ED25519.split(" ")[1]), "the host file follows a removal at once");
   assert.match(reply(await dev.get("show_channel_ssh")({})), /granted but have no key registered/);
 });
@@ -501,11 +504,11 @@ test("tools: a named member of a locked channel can register and self-grant only
     assert.match(reply(await outsider.get("grant_channel_ssh")({})), /not allowed in this channel/);
     // A place on the channel's list admits nobody who is not an approved user.
     await saveChannelMeta(entry.slug, { ...original, access: "none", allowedUsers: [OUTSIDER] });
-    assert.match(reply(await outsider.get("add_my_ssh_key")({ public_key: ECDSA })), /Only a user allowed in this channel/);
+    assert.match(reply(await outsider.get("add_credential")({ type: "ssh_key", public_key: ECDSA })), /Only a user allowed in this channel/);
     assert.match(reply(await outsider.get("grant_channel_ssh")({})), /not allowed in this channel/);
     // Once an admin approved them as a user, the locked channel that names them admits them.
     await setUser(OUTSIDER, { approved: true });
-    assert.match(reply(await outsider.get("add_my_ssh_key")({ public_key: ECDSA })), /Registered your ECDSA key/);
+    assert.match(reply(await outsider.get("add_credential")({ type: "ssh_key", public_key: ECDSA })), /Registered your ECDSA key/);
     // They may ask; the grant itself waits for a manager.
     assert.match(reply(await outsider.get("grant_channel_ssh")({})), NEEDS_MANAGER);
     assert.ok(!((await getChannelMeta(entry.slug)).sshUsers || []).includes(OUTSIDER));
@@ -522,7 +525,7 @@ test("tools: a named member of a locked channel can register and self-grant only
       requireManage: async () => false,
     });
     assert.match(reply(await tools.get("grant_channel_ssh")({ user: DEV })), /Only this channel's managers/);
-    assert.match(reply(await tools.get("add_my_ssh_key")({ public_key: ECDSA })), /Only a user allowed/);
+    assert.match(reply(await tools.get("add_credential")({ type: "ssh_key", public_key: ECDSA })), /Only a user allowed/);
     await access.removeSshKey(OUTSIDER, ECDSA_FP);
   } finally {
     await setUser(OUTSIDER, { approved: false });

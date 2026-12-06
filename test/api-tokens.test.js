@@ -20,7 +20,7 @@ const { startApiRun } = await import("../src/gateway/api-runs.js");
 const { createWebApp } = await import("../src/web/app.js");
 const { createApiTokensRouter } = await import("../src/web/routes/api-tokens.js");
 const { ctxFromClaims } = await import("../src/mcp/gateway-server.js");
-const { register: registerApiTokenTools } = await import("../src/mcp/tools/api-tokens.js");
+const { register: registerCredentialTools } = await import("../src/mcp/tools/credentials.ts");
 
 await store.ensureRoot();
 async function channel(id, name, patch = {}) {
@@ -235,7 +235,7 @@ test("MCP tools: a person creates and sees their own tokens; managers/admins see
     const map = new Map();
     // A person's own foreground turn: the only run that may create a token (credential-tools.ts).
     const ctx = ctxFromClaims({ channelId: main.channelId, slug: main.slug, threadKey: "1700000000.000100", engine: "claude", origin: "slack_foreground", ...claims });
-    registerApiTokenTools({ registerTool: (name, _def, handler) => map.set(name, handler) }, ctx);
+    registerCredentialTools({ registerTool: (name, _def, handler) => map.set(name, handler) }, ctx);
     return map;
   };
   const text = (r) => r.content[0].text;
@@ -244,19 +244,19 @@ test("MCP tools: a person creates and sees their own tokens; managers/admins see
   const api = toolsFor({ authorId: "api", principalTrusted: false });
   const nobody = toolsFor({ authorId: "U_TOK_NOBODY", principalTrusted: true });
 
-  const created = text(await member.get("create_api_token")({ name: "member flow" }));
+  const created = text(await member.get("add_credential")({ type: "api_token", name: "member flow" }));
   const value = created.match(/`(cgk_[A-Za-z0-9_-]+)`/)?.[1];
   assert.ok(value, "the value is returned once");
   assert.match(created, /curl -X POST/);
   assert.equal(tokens.resolveApiToken(value).createdBy, "U_TOK_MEMBER");
-  assert.match(text(await api.get("create_api_token")({ name: "x" })), /Only a person/);
-  assert.match(text(await nobody.get("create_api_token")({ name: "x" })), /not authorized/);
+  assert.match(text(await api.get("add_credential")({ type: "api_token", name: "x" })), /Only a person/);
+  assert.match(text(await nobody.get("add_credential")({ type: "api_token", name: "x" })), /not authorized/);
 
-  const own = text(await member.get("list_api_tokens")({}));
+  const own = text(await member.get("list_credentials")({ type: "api_token" }));
   assert.match(own, /member flow/);
   assert.doesNotMatch(own, /`admin`|`nobody`/, "a member sees only their own tokens");
   assert.doesNotMatch(own, new RegExp(value.slice(8, 30)), "never the value");
-  const all = text(await admin.get("list_api_tokens")({}));
+  const all = text(await admin.get("list_credentials")({ type: "api_token" }));
   assert.match(all, /member flow/);
   assert.match(all, /`mine`/);
 
@@ -264,13 +264,13 @@ test("MCP tools: a person creates and sees their own tokens; managers/admins see
   const memberOwn = tokens.listApiTokens({ channelId: main.channelId }).find((t) => t.name === "member flow").id;
   // The member owns "mine" (created above) and "member flow"; an admin's token is not theirs.
   const adminTok = tokens.createApiToken({ name: "admin-owned", channelId: main.channelId, slug: main.slug, createdBy: "U_TOK_ADMIN" });
-  assert.match(text(await member.get("revoke_api_token")({ id: adminTok.record.id })), /Only the token's owner/);
-  assert.match(text(await member.get("revoke_api_token")({ id: memberOwn })), /revoked/);
-  assert.match(text(await admin.get("revoke_api_token")({ id: mineId })), /revoked/);
+  assert.match(text(await member.get("remove_credential")({ type: "api_token", id: adminTok.record.id })), /Only the token's owner/);
+  assert.match(text(await member.get("remove_credential")({ type: "api_token", id: memberOwn })), /revoked/);
+  assert.match(text(await admin.get("remove_credential")({ type: "api_token", id: mineId })), /revoked/);
   assert.equal(tokens.resolveApiToken(value), null);
   // Another conversation's token is invisible here.
   const foreign = tokens.listApiTokens({ channelId: other.channelId })[0];
-  assert.match(text(await admin.get("revoke_api_token")({ id: foreign.id })), /No such token in this conversation/);
+  assert.match(text(await admin.get("remove_credential")({ type: "api_token", id: foreign.id })), /No such token in this conversation/);
 });
 
 test("the admin listing shows every token across conversations and never a value", async () => {
