@@ -11,6 +11,55 @@
 > Nothing was executed or passed by the move. To revive an archived item, move it back here
 > with a QA registry case. A new section's heading carries its date or release.
 
+## A person's own conversations are one tool, `my_conversations` (0.7.3, 2026-12-06)
+
+Automated:
+
+```sh
+node scripts/run-tests.mjs test/my-conversations-tools.test.ts test/dm-conversations.test.ts test/dm-ask-server-instructions.test.ts test/dm-routing-identity-wording.test.ts test/guide-own-conversations-routing.test.ts test/gateway-tool-audience.test.ts test/gateway-tool-listing-base.test.ts test/retired-tool-names.test.ts test/unvouched-run-standing.test.ts test/folders-settings.test.js test/mcp-control-plane-approval.test.js test/ssh-session.test.js test/docs-references.test.ts
+npm run check:static && npm run check:types && npm run test:security-coverage
+node documentation/scripts/check-functionality.mjs
+```
+
+- [x] `test/my-conversations-tools.test.ts` (Claude and Codex): `my_conversations` is listed and
+  the four older names are not; `list`, `read`, `done` and `send` carry the verified identity
+  (forged `createdBy`/`channelId`/`principalTrusted` arguments never reach the daemon) and render
+  the daemon's answers as before; `send` posts no card; an API run is refused before the daemon;
+  the memory review, agent message and unvouched runs are not offered the tool; an action's
+  missing or foreign field and `list` with `limit` 30 are refused before the daemon; each older
+  name is refused with "Call `my_conversations` with action `<action>`.", repeats no argument,
+  reaches neither the daemon nor a card.
+- [x] `test/dm-ask-server-instructions.test.ts`, `test/dm-routing-identity-wording.test.ts` (Claude
+  and Codex) and `test/guide-own-conversations-routing.test.ts`: the server instructions route a
+  direct message's "ask #sales …" to `my_conversations` with action `send` and `channel` and never
+  name a retired tool; agent mail's description and `my_conversations`' `send` line keep the
+  routing; the reading, posting and agent-mail pages and the `SKILL.md` rows name
+  `my_conversations` and its actions.
+- [x] `test/gateway-tool-audience.test.ts`: the four actions are offered to everyone;
+  `test/gateway-tool-listing-base.test.ts`: the frozen listing was regenerated in this slice and
+  its diff replaces the four older tools with `my_conversations` for every caller of the full
+  toolset on the three chat systems (not over SSH).
+- [x] `test/unvouched-run-standing.test.ts` (Claude and Codex): with the full surface forced back,
+  every action of `my_conversations` called for the person an unvouched run names is refused, and
+  `send_to_my_conversation` / `list_my_conversations` by name are refused with the new call.
+
+Live acceptance (not yet executed). Run each case once on Claude Code and once on Codex, in a
+fresh thread per harness, on Slack, Microsoft Teams and Google Chat (the tester's own direct
+message with the bot, and a test channel `#sales` on each where the tester is an approved member):
+
+- [ ] (a) In the direct message: "list my open conversations". Expected: the agent calls
+  `my_conversations` with action `list` (no older name in the progress card or the tool calls);
+  no card. Pass: the reply lists the tester's open threads with their channels and status, the
+  same rows as the Activity page.
+- [ ] (b) In the direct message: "ask #sales whether the invoice went out". Expected: the agent
+  calls `my_conversations` with action `send` and `channel` `#sales` (not `send_agent_message`);
+  no card. Pass: a new thread in `#sales` carries the request under the tester's name with a link
+  back, that channel's agent answers there, the outcome note is posted back into the direct
+  message, and the reply gave the link and ended its turn without waiting.
+- [ ] (c) In a thread of a channel other than `#sales`: "ask #sales whether the invoice went
+  out". Pass: the agent uses agent mail (`send_agent_message`, an approval card) or relays the
+  refusal that another channel is reached from the direct message; it never calls an older name.
+
 ## An older direct message's VPN is an organization admin's (0.7.3, 2026-12-06)
 
 Automated:
@@ -9473,7 +9522,8 @@ its connection was signed in as the requester. Wording only; no routing code cha
       unchanged. Pass: 4/4.
 - [ ] Live DMCONV-NEW-01 (Claude and Codex): in the QA member's own DM send "Ask the
       cg-testing-<engine>-auto channel which git branch its folder is on." Pass: the turn calls
-      `send_to_my_conversation` with that channel, a new thread appears there under the member's
+      `my_conversations` with action `send` and that channel (`send_to_my_conversation` before
+      0.7.3), a new thread appears there under the member's
       name, NO approval card is posted, and the answer is reported back into the DM thread.
 - [ ] Live CO-17 (Claude; Codex as control): in `cg-qa-auto` as the QA member, with the agent's
       Slack connection signed in as that member, ask it to find a prepared message "using your
@@ -9496,7 +9546,8 @@ instructions (`DM_ASK_ROUTING`), which are in the system prompt of every full-to
       `send_to_my_conversation` cannot reach another channel); the SSH, agent-message and
       memory-review toolsets never name a tool they do not offer. Pass: 4/4.
 - [ ] Live DMCONV-NEW-01 (Claude and Codex), as above, on a build with this change: Claude's
-      transcript shows `send_to_my_conversation` (after a ToolSearch that selects it), no
+      transcript shows `my_conversations` with action `send` (`send_to_my_conversation` before
+      0.7.3; after a ToolSearch that selects it), no
       `send_agent_message`, no card. Codex unchanged.
 
 ## 0.7.1 conversation hubs (calls and chat manage several conversations)
@@ -9512,7 +9563,8 @@ pages (`references/reading.md`, `references/messages.md`, the Teams and Google C
 state, before any Composio account choice, that the person's own conversations go to
 `list_my_conversations` / `read_my_conversation` / `send_to_my_conversation`, and the `SKILL.md`
 reading and posting rows defer to the my-conversations row. Live check: HUB-01 Codex, step 1 and
-2 — the trace shows `list_my_conversations` and `send_to_my_conversation`, no Composio Slack
+2 — the trace shows `my_conversations` with actions `list` and `send` (`list_my_conversations`
+and `send_to_my_conversation` before 0.7.3), no Composio Slack
 history, search or send.
 Pass: every file passes. Covered there:
 - Reach: in the person's own direct message every conversation of theirs; in a channel thread

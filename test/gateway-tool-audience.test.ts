@@ -66,8 +66,9 @@ test("every gateway tool registration declares its audience, in the source", () 
   // the work folder, additional folder, Drive, VPN and agent profile tools into change_setting: about 77;
   // the five Slack List tools into chat_list: about 73; the four MCP connection tools into
   // channel_connections: about 70; the three guide tools and the three license tools into
-  // gateway_guide and gateway_license: about 66.
-  assert.ok(total >= 64, `the scan found the registrations (${total})`);
+  // gateway_guide and gateway_license: about 66; the four own-conversation tools into
+  // my_conversations: about 63.
+  assert.ok(total >= 61, `the scan found the registrations (${total})`);
 });
 
 test("a registration without an audience, or with an unknown one, fails", async () => {
@@ -153,13 +154,12 @@ test("the declared audience agrees with the control-plane gate, and the exceptio
   // only refusal is its first line: check that line before adding it.
   assert.deepEqual(ungated.sort(), ["list_folders"]);
   assert.deepEqual([...audiences].filter(([, who]) => who === "always").map(([name]) => name).sort(), ["permission_prompt", "report_progress"]);
-  // No handler asks for "the owner, in their own direct message" today: the my-conversations tools
-  // also serve a thread of a channel (gateway/dm-conversations.ts), so hiding them outside a
+  // No handler asks for "the owner, in their own direct message" today: `my_conversations` also
+  // serves a thread of a channel (gateway/dm-conversations.ts), so hiding them outside a
   // direct message would remove something that works.
   assert.deepEqual([...audiences].filter(([, who]) => who === "dm-owner").map(([name]) => name), []);
-  for (const name of ["list_my_conversations", "read_my_conversation", "send_to_my_conversation", "mark_my_conversation_done"]) {
-    assert.equal(audiences.get(name), "everyone", name);
-  }
+  // One tool with four actions since 0.7.3, each offered to everyone.
+  assert.deepEqual(actionAudiences.get("my_conversations"), { list: "everyone", read: "everyone", send: "everyone", done: "everyone" });
 });
 
 // ── 2. What each caller is offered, and that nothing hidden would have worked ────────────────
@@ -233,7 +233,7 @@ test("each caller is offered the tools of the audiences they belong to, on every
         assert.ok(view.registered.includes(name) && !view.listed.includes(name), `${place.platform}: ${name} is registered and not offered to a member`);
       }
       // What a member's turn works with is untouched.
-      for (const name of ["permission_prompt", "report_progress", "update_channel_memory", "schedules", "list_credentials", "gateway_license", "gateway_guide", "list_my_conversations", "send_to_my_conversation", "list_settings", "change_setting"]) {
+      for (const name of ["permission_prompt", "report_progress", "update_channel_memory", "schedules", "list_credentials", "gateway_license", "gateway_guide", "my_conversations", "list_settings", "change_setting"]) {
         assert.ok(view.listed.includes(name), `${place.platform}: ${name} is offered to a member`);
       }
     }

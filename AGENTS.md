@@ -334,9 +334,9 @@ post/edit the reply in the thread (degraded to the surface's capabilities) → u
   the service; it never re-implements the access rule, compares a platform id, or imports a chat
   system's folder.
 - `src/gateway/dm-conversations.ts` + `src/mcp/tools/my-conversations.ts` — the agent in a
-  person's OWN direct message working with that person's conversations (`list_my_conversations`,
-  `read_my_conversation`, `send_to_my_conversation`, `mark_my_conversation_done`). The tools
-  carry only the verified run identity over the `conversations` daemon IPC; the daemon handler
+  person's OWN direct message working with that person's conversations (`my_conversations`,
+  actions `list`, `read`, `send`, `done`). The tool carries only the verified run identity over
+  the `conversations` daemon IPC; the daemon handler
   decides — in a direct message its stored owner (`meta.dmUserId`) must be the author, and the
   scope is everything of theirs; in a channel thread the author must be allowed there, and the
   scope is that channel's threads; on any chat system — and then calls the conversation service. A request is a durable delegated turn with

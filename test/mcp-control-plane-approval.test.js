@@ -871,7 +871,7 @@ test("every registered gateway tool is consciously classified as gated or open (
     // the person's own direct message or a channel thread (the daemon decides the reach from the
     // verified identity): what their Activity page shows them, its Done button, and their own
     // request into one of those threads — the person's message is the approval, so no card
-    "list_my_conversations", "read_my_conversation", "mark_my_conversation_done", "send_to_my_conversation",
+    "my_conversations", // list, read, done and send (0.7.3: one tool with an action, still no gate entry)
     "use_skill", // asks the LIVE turn how to honor a skill's preferred model; the turn decides, nothing is persisted here
     // Listing credentials (credentials.ts): a person's own tokens and keys, this channel's live
     // links (ids and expiries, never a minted URL) and one masked secret listing across the three

@@ -91,7 +91,7 @@ export function createDmConversations(overrides: Partial<Deps> = {}) {
 
   function target(id: unknown) {
     const parsed = service.parseId(clean(id, MAX_CONVERSATION_ID_CHARS));
-    if (!parsed) throw refuse(400, "That is not a conversation id. Use an id from list_my_conversations.");
+    if (!parsed) throw refuse(400, "That is not a conversation id. Use an id from my_conversations with action `list`.");
     return parsed;
   }
 

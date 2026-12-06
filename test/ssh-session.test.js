@@ -303,7 +303,7 @@ test("the ssh toolset is the control plane minus the thread-bound tools; ssh_ses
   const review = await names("memory-review");
   const threadBound = ["call_user", "run_in_background", "run_agent_in_background", "report_progress", "request_approval", "permission_prompt",
     // A direct message's own tools: they confirm on a card in, and report back into, the turn's thread.
-    "list_my_conversations", "read_my_conversation", "send_to_my_conversation", "mark_my_conversation_done",
+    "my_conversations",
     // A change of a setting is for the person whose turn it is: a session over SSH is in no thread.
     // (`list_settings` stays, reading only the conversation's approved harnesses, below.)
     "change_setting"];

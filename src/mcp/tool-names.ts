@@ -220,6 +220,13 @@ export const RETIRED_TOOLS: RetiredToolTable = Object.freeze({
   slack_list_update_item: r("chat_list", { route: action("update_item") }),
   slack_list_items: r("chat_list", { route: action("items") }),
   slack_list_info: r("chat_list", { route: action("info") }),
+
+  // ── A person's own conversations (src/mcp/tools/my-conversations.ts), merged into
+  //    my_conversations in 0.7.3. Same fields; the action alone routes. None ever posted a card.
+  list_my_conversations: r("my_conversations", { route: action("list") }),
+  read_my_conversation: r("my_conversations", { route: action("read") }),
+  send_to_my_conversation: r("my_conversations", { route: action("send") }),
+  mark_my_conversation_done: r("my_conversations", { route: action("done") }),
 });
 
 let active: RetiredToolTable = RETIRED_TOOLS;
