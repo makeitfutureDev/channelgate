@@ -4587,6 +4587,53 @@ Live, on the testing gateway (not yet executed):
    revision; the other tab keeps its dialog behind a blocking banner and its next request answers
    409 `ui_reload_required`.
 
+### Dashboard kit (`ui/kit`)
+
+Engine-independent: the kit is browser code of the dashboards; it renders and calls the web API
+the same way whichever engine answered a turn, and the same for a Slack, Microsoft Teams or
+Google Chat person's own session.
+
+Automated: `node scripts/run-tests.mjs test/ui-kit-format.test.ts`, then
+`npm run test:browser -- test/ui-kit-browser.test.ts`, `npm run check:types` and
+`npm run check:static`. Pass: every file and command passes. Covered: the clocks and ages read
+like the server's Activity pages, money keeps sub-cent costs, lists join without repeats, and
+chat-system copy joins the declared labels of the accounts whose fact holds, never an id, and
+says nothing when none does; the page contract (`ui/contracts/boot.ts`) accepts what the server
+sends. In Chromium, under the shell's exact policy, for a Slack person with a linked Teams
+account, a Teams-only and a Google-Chat-only person each signed in through the real link
+exchange, on a test-only page of the fixture's in-memory release: markup in a string stays text;
+`script`, `iframe`, `use`, `foreignObject`, `animate`, `set`, `link`, `style`, `base`, `meta`,
+`object`, `embed`, `template` and `image` throw in `h()` and `svg()`; `on*`, `style`, `action`,
+`formaction`, `srcdoc`, `srcset`, `xlink:href`, `attributeName`, `ping`, `is` and `method` throw;
+`javascript:` (any case, with a tab or a leading space), `data:`, `vbscript:`, `http:`, `//host`
+and `/\host` URLs throw while relative, same-origin and `https:` ones pass; `target` adds
+`noopener noreferrer`; an uncontrolled field keeps its value, focus and selection through five
+re-renders, and a controlled one keeps the caret while each keystroke re-renders it; click (with
+its data), change, and a prevented submit with its values are delegated, an open `<details>`
+survives, a running action is busy and ignores a second trigger, and a re-render keeps the busy
+state; a 1,000-row keyed re-render has a median under 16 ms and a reorder moves the same row
+elements; polling runs while visible, stops while hidden, resumes with a fetch when shown and stops
+when the page is left; every Activity request carries `X-CG-UI-Client` and `X-CG-CSRF`, an admin
+request `X-CG-UI-Client` and `X-CG-Request: 1` and no CSRF header, and a page cannot override
+them; `loadModule` loads a module the manifest lists (plain or `cg-ui/`), refuses another origin,
+an absolute or climbing path and an unlisted module before importing, and a failing import shows
+the Reload notice; `ensureStyles` adds a listed stylesheet once (reusing the shell's links) and
+refuses a path outside the release, an unlisted one and a script; zero policy violations and no
+page error. Across three tabs: a same-epoch release reaches the stream-only tab through its stream
+and the others through the headers of their next answer, as a dismissable notice, with no reload;
+a raised epoch reloads the stream tab and the idle tab whose save answered 409, while the tab with
+an open modal dialog keeps it with the blocking banner inside, keeps the banner through a
+re-render, and reloads onto the new revision when the dialog closes.
+
+Live, on the testing gateway (not yet executed):
+
+1. Ship this commit with the real updater (`scripts/update.sh` on the testing gateway, port
+   4749). Pass: the dashboard-only path is taken, `/api/health` shows the same `instanceId`
+   before and after, `uiView.revision` changes, and `/ui/<revision>/kit/dom.js` answers 200 with
+   `application/javascript; charset=utf-8`. Open the Activity dashboard from a private link on
+   Slack, on Microsoft Teams and on Google Chat: each looks and works as before (no page uses the
+   kit yet).
+
 ### Updates run the real-browser suite when the host can
 
 Engine-independent: the update's checks run no engine turn and read no engine output; what they

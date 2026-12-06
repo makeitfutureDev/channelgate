@@ -3213,6 +3213,28 @@ hash) but not the admin version. The shell, the routing and the headers came wit
 pages and styles of later releases ship on the dashboard-only path. This is the same on Slack,
 Microsoft Teams and Google Chat (each person's own session) and does not depend on the engine.
 
+Release pages of both dashboards are built on one kit (`ui/kit`, shipped in the release with its
+stylesheet `kit/kit.css`; no page uses it yet, so nothing visible changes). `h()` and `svg()`
+build elements from closed allowlists only (no script, frame, object, embed, base, meta, link,
+style, template or SVG `use`, `image`, `foreignObject`, `a` or animation element), refuse every
+`on*` handler, `style`, `srcdoc`, `srcset`, `ping`, form `action`/`method`/`formaction`,
+`attributeName`, `is` and namespaced attribute, accept a link or source only as a relative path,
+a same-origin path or an `https:` URL, always add `noopener noreferrer` to a `target`, and turn
+every string into text, never markup. Re-rendering morphs the page in place (a keyed list takes a
+fast path: a 1,000-row table re-renders within a frame), so focus, the caret, an open dialog or
+`<details>` and scroll positions survive. Every API call is same-origin JSON that names the
+release the tab runs (`X-CG-UI-Client`), with the session's CSRF token on Activity and the
+request marker on the admin dashboard. When the server serves a newer release of the same
+security epoch, the tab shows a dismissable Reload notice and keeps working; when the release it
+runs was revoked (409 `ui_reload_required`, `reload-required` on its stream, or a higher epoch),
+an idle tab reloads at once, and a tab with an open dialog or unsaved form input shows a blocking
+banner (inside the dialog) and reloads as soon as that is closed or submitted. Polling pauses
+while the tab is hidden; a lazily loaded module or stylesheet must be a file the release's own
+manifest lists, and a failed load shows the Reload notice. Copy that differs between chat
+systems is built from the labels and capability facts the server declares for the person's
+accounts, never from an id. This is the same on Slack, Microsoft Teams and Google Chat and does
+not depend on the engine.
+
 Both update paths check a candidate in a real browser when the host can. After `npm test`, the
 test phase runs `npm run test:browser` in the same throwaway home when a Playwright module and a
 Chromium are found (`scripts/run-browser-tests.ts` resolves them from the service account's

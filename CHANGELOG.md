@@ -67,6 +67,13 @@
   `npm run check:static` validates the release and enforces the dashboard boundary
   (CONTRIBUTING.md, "Dashboard pages"). The checkout ships an empty release, so health's
   `uiView.revision` is set; no pages change.
+- Contributors: the dashboard kit (`ui/kit`) ships in the release: allowlisted `h()`/`svg()` with
+  no markup path, an in-place `patch` with a keyed fast path, a per-page store, `definePage` /
+  `mountPage` with validated, polled and live resources, delegated `data-action` events, one API
+  client per dashboard that names the tab's release (`X-CG-UI-Client`), the Reload notice and the
+  revoked-release reload (idle tabs reload, a tab with an open dialog or unsaved input is blocked
+  until it closes), manifest-checked `loadModule` and `ensureStyles`, the boot readers, formatting
+  and chat-system copy from declared facts. A dashboard-only release; no page uses it yet.
 
 - Added: updates check a candidate in a real browser when the host can. After `npm test`, both
   the dashboard-only and the full path run `npm run test:browser` when a Playwright module and a

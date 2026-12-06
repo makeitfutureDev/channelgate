@@ -1,0 +1,25 @@
+/* The dashboard kit's tokens and primitives (ui/kit). Every release page loads this first. Tokens
+   follow the page's own theme where it defines one (the Activity theme's --bg, --panel, --ink, …)
+   and fall back to the dark Activity palette elsewhere. Only .cg-* classes are styled here. */
+:root{
+  --cg-bg:var(--bg,#122424);--cg-panel:var(--panel,#1e3535);--cg-panel-2:var(--panel-2,#243f3f);
+  --cg-ink:var(--ink,#fff);--cg-muted:var(--muted,#91c9ce);--cg-line:var(--line,rgba(145,201,206,.18));
+  --cg-accent:var(--orange,#fe3a02);--cg-ok:var(--ok,#4ec77a);--cg-warn:var(--warn,#e8b04b);--cg-danger:var(--danger,#e5604d);
+  --cg-radius:10px;--cg-gap:12px;--cg-font:var(--font,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif);
+}
+
+/* The release notices (ui/kit/release.ts). */
+.cg-release{position:sticky;top:0;z-index:1000;display:flex;align-items:center;gap:var(--cg-gap);margin:0 0 var(--cg-gap);padding:10px 14px;border:1px solid var(--cg-line);border-radius:var(--cg-radius);background:var(--cg-panel-2);color:var(--cg-ink);font:14px/1.45 var(--cg-font)}
+.cg-release-text{flex:1}
+.cg-release-banner{border-color:var(--cg-warn);box-shadow:0 0 0 1px var(--cg-warn)}
+.cg-release button{font:inherit;padding:6px 12px;border:1px solid var(--cg-line);border-radius:8px;background:var(--cg-panel);color:var(--cg-ink);cursor:pointer}
+.cg-release .cg-release-reload{border-color:var(--cg-accent)}
+.cg-release .cg-release-dismiss{padding:2px 8px;line-height:1.2}
+
+/* A page that could not render (ui/kit/page.ts). */
+.cg-page-error{padding:14px;border:1px solid var(--cg-danger);border-radius:var(--cg-radius);color:var(--cg-ink)}
+
+/* Busy state set by ui/kit/actions.ts. */
+[data-cg-busy]{cursor:progress}
+
+.cg-visually-hidden{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
