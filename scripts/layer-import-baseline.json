@@ -4,7 +4,6 @@
       "src/slack/code-channels.js"
     ],
     "src/web/activity.js": [
-      "src/slack/home-thread-reader.js",
       "src/slack/home-threads.js",
       "src/slack/thread-done-marker.js"
     ],

@@ -5,7 +5,7 @@
     "src/gateway/secret-host-continuation.js": 1,
     "src/gateway/thread-turn-view.ts": 1,
     "src/web/activity-page.js": 3,
-    "src/web/activity.js": 3
+    "src/web/activity.js": 2
   },
   "harnessLiterals": {
     "src/db/migrations.js": 2,

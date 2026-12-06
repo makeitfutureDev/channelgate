@@ -1,0 +1,1834 @@
+{
+  "slack": {
+    "threads": {
+      "rows": [
+        {
+          "platform": "slack",
+          "channelId": "G_READS",
+          "threadTs": "1800000002.000100",
+          "hidden": false,
+          "dismissed": false,
+          "canComplete": true,
+          "pinned": false,
+          "channelPinned": true,
+          "comment": "",
+          "title": "Reads 1800000002.000100",
+          "channelName": "#reads",
+          "status": "working",
+          "lastMessageMs": 1800000002000,
+          "completedMs": 0,
+          "workingSinceMs": 1800000002500,
+          "call": true,
+          "url": "/activity/:id/open/G_READS/1800000002.000100",
+          "platformLabel": "Slack",
+          "openLabel": "Open in Slack",
+          "openTitle": "Open in Slack · Ctrl/⌘-click opens it in the browser",
+          "canOpenInBrowser": true,
+          "channelHref": "/activity/:id/open-channel/G_READS"
+        },
+        {
+          "platform": "slack",
+          "channelId": "G_READS",
+          "threadTs": "1800000001.000100",
+          "hidden": false,
+          "dismissed": false,
+          "canComplete": true,
+          "pinned": false,
+          "channelPinned": true,
+          "comment": "",
+          "title": "Reads 1800000001.000100",
+          "channelName": "#reads",
+          "status": "idle",
+          "lastMessageMs": 1800000001000,
+          "completedMs": 0,
+          "call": true,
+          "url": "/activity/:id/open/G_READS/1800000001.000100",
+          "platformLabel": "Slack",
+          "openLabel": "Open in Slack",
+          "openTitle": "Open in Slack · Ctrl/⌘-click opens it in the browser",
+          "canOpenInBrowser": true,
+          "channelHref": "/activity/:id/open-channel/G_READS"
+        }
+      ],
+      "counts": {
+        "active": 2,
+        "open": 2,
+        "working": 1,
+        "waiting": 0,
+        "error": 0,
+        "idle": 1,
+        "later": 0,
+        "done": 0,
+        "hidden": 0
+      },
+      "more": {
+        "open": false,
+        "done": false,
+        "hidden": false
+      },
+      "limits": {
+        "open": 100,
+        "done": 100,
+        "hidden": 100
+      },
+      "pinnedChannels": [
+        {
+          "channelId": "G_READS",
+          "channelName": "#reads",
+          "platformLabel": "Slack",
+          "channelHref": "/activity/:id/open-channel/G_READS"
+        }
+      ],
+      "unavailable": false,
+      "truncated": false,
+      "total": 2,
+      "updatedAt": "number",
+      "groupBy": "channel",
+      "groupByVersion": 0,
+      "groupOrder": [
+        "error",
+        "waiting",
+        "working",
+        "idle"
+      ],
+      "groupOrderVersion": 0,
+      "columns": {
+        "order": [
+          "conversation",
+          "comment",
+          "channel",
+          "status",
+          "last",
+          "actions"
+        ],
+        "widths": {},
+        "hidden": []
+      },
+      "columnsVersion": 0,
+      "columnsTouch": null,
+      "columnsTouchVersion": 0
+    },
+    "more": {
+      "status": 200,
+      "body": {
+        "rows": [
+          {
+            "platform": "slack",
+            "channelId": "G_READS",
+            "threadTs": "1800000002.000100",
+            "hidden": false,
+            "dismissed": false,
+            "canComplete": true,
+            "pinned": false,
+            "channelPinned": true,
+            "comment": "",
+            "title": "Reads 1800000002.000100",
+            "channelName": "#reads",
+            "status": "working",
+            "lastMessageMs": 1800000002000,
+            "completedMs": 0,
+            "workingSinceMs": 1800000002500,
+            "call": true,
+            "url": "/activity/:id/open/G_READS/1800000002.000100",
+            "platformLabel": "Slack",
+            "openLabel": "Open in Slack",
+            "openTitle": "Open in Slack · Ctrl/⌘-click opens it in the browser",
+            "canOpenInBrowser": true,
+            "channelHref": "/activity/:id/open-channel/G_READS"
+          },
+          {
+            "platform": "slack",
+            "channelId": "G_READS",
+            "threadTs": "1800000001.000100",
+            "hidden": false,
+            "dismissed": false,
+            "canComplete": true,
+            "pinned": false,
+            "channelPinned": true,
+            "comment": "",
+            "title": "Reads 1800000001.000100",
+            "channelName": "#reads",
+            "status": "idle",
+            "lastMessageMs": 1800000001000,
+            "completedMs": 0,
+            "call": true,
+            "url": "/activity/:id/open/G_READS/1800000001.000100",
+            "platformLabel": "Slack",
+            "openLabel": "Open in Slack",
+            "openTitle": "Open in Slack · Ctrl/⌘-click opens it in the browser",
+            "canOpenInBrowser": true,
+            "channelHref": "/activity/:id/open-channel/G_READS"
+          }
+        ],
+        "counts": {
+          "active": 2,
+          "open": 2,
+          "working": 1,
+          "waiting": 0,
+          "error": 0,
+          "idle": 1,
+          "later": 0,
+          "done": 0,
+          "hidden": 0
+        },
+        "more": {
+          "open": false,
+          "done": false,
+          "hidden": false
+        },
+        "limits": {
+          "open": 200,
+          "done": 100,
+          "hidden": 100
+        },
+        "pinnedChannels": [
+          {
+            "channelId": "G_READS",
+            "channelName": "#reads",
+            "platformLabel": "Slack",
+            "channelHref": "/activity/:id/open-channel/G_READS"
+          }
+        ],
+        "unavailable": false,
+        "truncated": false,
+        "total": 2,
+        "updatedAt": "number",
+        "groupBy": "channel",
+        "groupByVersion": 0,
+        "groupOrder": [
+          "error",
+          "waiting",
+          "working",
+          "idle"
+        ],
+        "groupOrderVersion": 0,
+        "columns": {
+          "order": [
+            "conversation",
+            "comment",
+            "channel",
+            "status",
+            "last",
+            "actions"
+          ],
+          "widths": {},
+          "hidden": []
+        },
+        "columnsVersion": 0,
+        "columnsTouch": null,
+        "columnsTouchVersion": 0
+      }
+    },
+    "history": {
+      "status": 200,
+      "body": {
+        "rows": [
+          {
+            "platform": "slack",
+            "channelId": "G_READS",
+            "threadTs": "1800000002.000100",
+            "hidden": false,
+            "dismissed": false,
+            "canComplete": true,
+            "pinned": false,
+            "channelPinned": true,
+            "comment": "",
+            "title": "Reads 1800000002.000100",
+            "channelName": "#reads",
+            "status": "working",
+            "lastMessageMs": 1800000002000,
+            "completedMs": 0,
+            "workingSinceMs": 1800000002500,
+            "call": true,
+            "url": "/activity/:id/open/G_READS/1800000002.000100",
+            "platformLabel": "Slack",
+            "openLabel": "Open in Slack",
+            "openTitle": "Open in Slack · Ctrl/⌘-click opens it in the browser",
+            "canOpenInBrowser": true,
+            "channelHref": "/activity/:id/open-channel/G_READS"
+          },
+          {
+            "platform": "slack",
+            "channelId": "G_READS",
+            "threadTs": "1800000001.000100",
+            "hidden": false,
+            "dismissed": false,
+            "canComplete": true,
+            "pinned": false,
+            "channelPinned": true,
+            "comment": "",
+            "title": "Reads 1800000001.000100",
+            "channelName": "#reads",
+            "status": "idle",
+            "lastMessageMs": 1800000001000,
+            "completedMs": 0,
+            "call": true,
+            "url": "/activity/:id/open/G_READS/1800000001.000100",
+            "platformLabel": "Slack",
+            "openLabel": "Open in Slack",
+            "openTitle": "Open in Slack · Ctrl/⌘-click opens it in the browser",
+            "canOpenInBrowser": true,
+            "channelHref": "/activity/:id/open-channel/G_READS"
+          },
+          {
+            "platform": "slack",
+            "channelId": "G_READS",
+            "threadTs": "1799999000.000100",
+            "hidden": false,
+            "dismissed": false,
+            "canComplete": true,
+            "pinned": false,
+            "channelPinned": true,
+            "comment": "",
+            "title": "Older reads",
+            "channelName": "#reads",
+            "status": "idle",
+            "lastMessageMs": 1799999000000,
+            "completedMs": 0,
+            "call": true,
+            "url": "/activity/:id/open/G_READS/1799999000.000100",
+            "platformLabel": "Slack",
+            "openLabel": "Open in Slack",
+            "openTitle": "Open in Slack · Ctrl/⌘-click opens it in the browser",
+            "canOpenInBrowser": true,
+            "channelHref": "/activity/:id/open-channel/G_READS"
+          }
+        ],
+        "counts": {
+          "active": 3,
+          "open": 3,
+          "working": 1,
+          "waiting": 0,
+          "error": 0,
+          "idle": 2,
+          "later": 0,
+          "done": 0,
+          "hidden": 0
+        },
+        "more": {
+          "open": false,
+          "done": false,
+          "hidden": false
+        },
+        "limits": {
+          "open": 200,
+          "done": 100,
+          "hidden": 100
+        },
+        "pinnedChannels": [
+          {
+            "channelId": "G_READS",
+            "channelName": "#reads",
+            "platformLabel": "Slack",
+            "channelHref": "/activity/:id/open-channel/G_READS"
+          }
+        ],
+        "unavailable": false,
+        "truncated": false,
+        "total": 3,
+        "updatedAt": "number",
+        "groupBy": "channel",
+        "groupByVersion": 0,
+        "groupOrder": [
+          "error",
+          "waiting",
+          "working",
+          "idle"
+        ],
+        "groupOrderVersion": 0,
+        "columns": {
+          "order": [
+            "conversation",
+            "comment",
+            "channel",
+            "status",
+            "last",
+            "actions"
+          ],
+          "widths": {},
+          "hidden": []
+        },
+        "columnsVersion": 0,
+        "columnsTouch": null,
+        "columnsTouchVersion": 0,
+        "history": {
+          "scanned": 1,
+          "moreHistory": false,
+          "unavailable": false
+        }
+      }
+    },
+    "doneWhileRunning": {
+      "status": 409,
+      "body": {
+        "error": "still running",
+        "running": true
+      }
+    },
+    "open": {
+      "status": 303,
+      "location": "slack://channel?team=T_READS&id=G_READS&message=1800000001.000100&thread_ts=1800000001.000100"
+    },
+    "stream": {
+      "first": {
+        "rows": [
+          {
+            "platform": "slack",
+            "channelId": "G_READS",
+            "threadTs": "1800000002.000100",
+            "hidden": false,
+            "dismissed": false,
+            "canComplete": true,
+            "pinned": false,
+            "channelPinned": true,
+            "comment": "",
+            "title": "Reads 1800000002.000100",
+            "channelName": "#reads",
+            "status": "working",
+            "lastMessageMs": 1800000002000,
+            "completedMs": 0,
+            "workingSinceMs": 1800000002500,
+            "call": true,
+            "url": "/activity/:id/open/G_READS/1800000002.000100",
+            "platformLabel": "Slack",
+            "openLabel": "Open in Slack",
+            "openTitle": "Open in Slack · Ctrl/⌘-click opens it in the browser",
+            "canOpenInBrowser": true,
+            "channelHref": "/activity/:id/open-channel/G_READS"
+          },
+          {
+            "platform": "slack",
+            "channelId": "G_READS",
+            "threadTs": "1800000001.000100",
+            "hidden": false,
+            "dismissed": false,
+            "canComplete": true,
+            "pinned": false,
+            "channelPinned": true,
+            "comment": "",
+            "title": "Reads 1800000001.000100",
+            "channelName": "#reads",
+            "status": "idle",
+            "lastMessageMs": 1800000001000,
+            "completedMs": 0,
+            "call": true,
+            "url": "/activity/:id/open/G_READS/1800000001.000100",
+            "platformLabel": "Slack",
+            "openLabel": "Open in Slack",
+            "openTitle": "Open in Slack · Ctrl/⌘-click opens it in the browser",
+            "canOpenInBrowser": true,
+            "channelHref": "/activity/:id/open-channel/G_READS"
+          },
+          {
+            "platform": "slack",
+            "channelId": "G_READS",
+            "threadTs": "1799999000.000100",
+            "hidden": false,
+            "dismissed": false,
+            "canComplete": true,
+            "pinned": false,
+            "channelPinned": true,
+            "comment": "",
+            "title": "Older reads",
+            "channelName": "#reads",
+            "status": "idle",
+            "lastMessageMs": 1799999000000,
+            "completedMs": 0,
+            "call": true,
+            "url": "/activity/:id/open/G_READS/1799999000.000100",
+            "platformLabel": "Slack",
+            "openLabel": "Open in Slack",
+            "openTitle": "Open in Slack · Ctrl/⌘-click opens it in the browser",
+            "canOpenInBrowser": true,
+            "channelHref": "/activity/:id/open-channel/G_READS"
+          }
+        ],
+        "counts": {
+          "active": 3,
+          "open": 3,
+          "working": 1,
+          "waiting": 0,
+          "error": 0,
+          "idle": 2,
+          "later": 0,
+          "done": 0,
+          "hidden": 0
+        },
+        "more": {
+          "open": false,
+          "done": false,
+          "hidden": false
+        },
+        "limits": {
+          "open": 200,
+          "done": 100,
+          "hidden": 100
+        },
+        "pinnedChannels": [
+          {
+            "channelId": "G_READS",
+            "channelName": "#reads",
+            "platformLabel": "Slack",
+            "channelHref": "/activity/:id/open-channel/G_READS"
+          }
+        ],
+        "unavailable": false,
+        "truncated": false,
+        "total": 3,
+        "updatedAt": "number",
+        "groupBy": "channel",
+        "groupByVersion": 0,
+        "groupOrder": [
+          "error",
+          "waiting",
+          "working",
+          "idle"
+        ],
+        "groupOrderVersion": 0,
+        "columns": {
+          "order": [
+            "conversation",
+            "comment",
+            "channel",
+            "status",
+            "last",
+            "actions"
+          ],
+          "widths": {},
+          "hidden": []
+        },
+        "columnsVersion": 0,
+        "columnsTouch": null,
+        "columnsTouchVersion": 0
+      },
+      "refreshed": {
+        "rows": [
+          {
+            "platform": "slack",
+            "channelId": "G_READS",
+            "threadTs": "1800000003.000100",
+            "hidden": false,
+            "dismissed": false,
+            "canComplete": true,
+            "pinned": false,
+            "channelPinned": true,
+            "comment": "",
+            "title": "Reads 1800000003.000100",
+            "channelName": "#reads",
+            "status": "idle",
+            "lastMessageMs": 1800000003000,
+            "completedMs": 0,
+            "call": true,
+            "url": "/activity/:id/open/G_READS/1800000003.000100",
+            "platformLabel": "Slack",
+            "openLabel": "Open in Slack",
+            "openTitle": "Open in Slack · Ctrl/⌘-click opens it in the browser",
+            "canOpenInBrowser": true,
+            "channelHref": "/activity/:id/open-channel/G_READS"
+          },
+          {
+            "platform": "slack",
+            "channelId": "G_READS",
+            "threadTs": "1800000002.000100",
+            "hidden": false,
+            "dismissed": false,
+            "canComplete": true,
+            "pinned": false,
+            "channelPinned": true,
+            "comment": "",
+            "title": "Reads 1800000002.000100",
+            "channelName": "#reads",
+            "status": "working",
+            "lastMessageMs": 1800000002000,
+            "completedMs": 0,
+            "workingSinceMs": 1800000002500,
+            "call": true,
+            "url": "/activity/:id/open/G_READS/1800000002.000100",
+            "platformLabel": "Slack",
+            "openLabel": "Open in Slack",
+            "openTitle": "Open in Slack · Ctrl/⌘-click opens it in the browser",
+            "canOpenInBrowser": true,
+            "channelHref": "/activity/:id/open-channel/G_READS"
+          },
+          {
+            "platform": "slack",
+            "channelId": "G_READS",
+            "threadTs": "1800000001.000100",
+            "hidden": false,
+            "dismissed": false,
+            "canComplete": true,
+            "pinned": false,
+            "channelPinned": true,
+            "comment": "",
+            "title": "Reads 1800000001.000100",
+            "channelName": "#reads",
+            "status": "idle",
+            "lastMessageMs": 1800000001000,
+            "completedMs": 0,
+            "call": true,
+            "url": "/activity/:id/open/G_READS/1800000001.000100",
+            "platformLabel": "Slack",
+            "openLabel": "Open in Slack",
+            "openTitle": "Open in Slack · Ctrl/⌘-click opens it in the browser",
+            "canOpenInBrowser": true,
+            "channelHref": "/activity/:id/open-channel/G_READS"
+          },
+          {
+            "platform": "slack",
+            "channelId": "G_READS",
+            "threadTs": "1799999000.000100",
+            "hidden": false,
+            "dismissed": false,
+            "canComplete": true,
+            "pinned": false,
+            "channelPinned": true,
+            "comment": "",
+            "title": "Older reads",
+            "channelName": "#reads",
+            "status": "idle",
+            "lastMessageMs": 1799999000000,
+            "completedMs": 0,
+            "call": true,
+            "url": "/activity/:id/open/G_READS/1799999000.000100",
+            "platformLabel": "Slack",
+            "openLabel": "Open in Slack",
+            "openTitle": "Open in Slack · Ctrl/⌘-click opens it in the browser",
+            "canOpenInBrowser": true,
+            "channelHref": "/activity/:id/open-channel/G_READS"
+          }
+        ],
+        "counts": {
+          "active": 4,
+          "open": 4,
+          "working": 1,
+          "waiting": 0,
+          "error": 0,
+          "idle": 3,
+          "later": 0,
+          "done": 0,
+          "hidden": 0
+        },
+        "more": {
+          "open": false,
+          "done": false,
+          "hidden": false
+        },
+        "limits": {
+          "open": 200,
+          "done": 100,
+          "hidden": 100
+        },
+        "pinnedChannels": [
+          {
+            "channelId": "G_READS",
+            "channelName": "#reads",
+            "platformLabel": "Slack",
+            "channelHref": "/activity/:id/open-channel/G_READS"
+          }
+        ],
+        "unavailable": false,
+        "truncated": false,
+        "total": 4,
+        "updatedAt": "number",
+        "groupBy": "channel",
+        "groupByVersion": 0,
+        "groupOrder": [
+          "error",
+          "waiting",
+          "working",
+          "idle"
+        ],
+        "groupOrderVersion": 0,
+        "columns": {
+          "order": [
+            "conversation",
+            "comment",
+            "channel",
+            "status",
+            "last",
+            "actions"
+          ],
+          "widths": {},
+          "hidden": []
+        },
+        "columnsVersion": 0,
+        "columnsTouch": null,
+        "columnsTouchVersion": 0
+      }
+    }
+  },
+  "googlechat": {
+    "threads": {
+      "rows": [
+        {
+          "platform": "googlechat",
+          "channelId": "gchat:spaces/READS",
+          "threadTs": "spaces/READS/threads/T2",
+          "hidden": false,
+          "dismissed": false,
+          "canComplete": true,
+          "pinned": false,
+          "channelPinned": true,
+          "comment": "",
+          "title": "Reads spaces/READS/threads/T2",
+          "channelName": "reads · Google Chat",
+          "status": "working",
+          "lastMessageMs": 1800000002000,
+          "completedMs": 0,
+          "workingSinceMs": 1800000002500,
+          "call": true,
+          "url": "/activity/:id/open/gchat%3Aspaces%2FREADS/spaces%2FREADS%2Fthreads%2FT2",
+          "platformLabel": "Google Chat",
+          "openLabel": "Open in Google Chat",
+          "openTitle": "Open in Google Chat",
+          "canOpenInBrowser": false,
+          "channelHref": "/activity/:id/open-channel/gchat%3Aspaces%2FREADS"
+        },
+        {
+          "platform": "googlechat",
+          "channelId": "gchat:spaces/READS",
+          "threadTs": "spaces/READS/threads/T1",
+          "hidden": false,
+          "dismissed": false,
+          "canComplete": true,
+          "pinned": false,
+          "channelPinned": true,
+          "comment": "",
+          "title": "Reads spaces/READS/threads/T1",
+          "channelName": "reads · Google Chat",
+          "status": "idle",
+          "lastMessageMs": 1800000001000,
+          "completedMs": 0,
+          "workingSinceMs": 0,
+          "call": true,
+          "url": "/activity/:id/open/gchat%3Aspaces%2FREADS/spaces%2FREADS%2Fthreads%2FT1",
+          "platformLabel": "Google Chat",
+          "openLabel": "Open in Google Chat",
+          "openTitle": "Open in Google Chat",
+          "canOpenInBrowser": false,
+          "channelHref": "/activity/:id/open-channel/gchat%3Aspaces%2FREADS"
+        }
+      ],
+      "counts": {
+        "active": 2,
+        "open": 2,
+        "working": 1,
+        "waiting": 0,
+        "error": 0,
+        "idle": 1,
+        "later": 0,
+        "done": 0,
+        "hidden": 0
+      },
+      "more": {
+        "open": false,
+        "done": false,
+        "hidden": false
+      },
+      "limits": {
+        "open": 100,
+        "done": 100,
+        "hidden": 100
+      },
+      "pinnedChannels": [
+        {
+          "channelId": "gchat:spaces/READS",
+          "channelName": "reads",
+          "platformLabel": "Google Chat",
+          "channelHref": "/activity/:id/open-channel/gchat%3Aspaces%2FREADS"
+        }
+      ],
+      "unavailable": false,
+      "truncated": false,
+      "total": 2,
+      "updatedAt": "number",
+      "groupBy": "channel",
+      "groupByVersion": 0,
+      "groupOrder": [
+        "error",
+        "waiting",
+        "working",
+        "idle"
+      ],
+      "groupOrderVersion": 0,
+      "columns": {
+        "order": [
+          "conversation",
+          "comment",
+          "channel",
+          "status",
+          "last",
+          "actions"
+        ],
+        "widths": {},
+        "hidden": []
+      },
+      "columnsVersion": 0,
+      "columnsTouch": null,
+      "columnsTouchVersion": 0
+    },
+    "more": {
+      "status": 200,
+      "body": {
+        "rows": [
+          {
+            "platform": "googlechat",
+            "channelId": "gchat:spaces/READS",
+            "threadTs": "spaces/READS/threads/T2",
+            "hidden": false,
+            "dismissed": false,
+            "canComplete": true,
+            "pinned": false,
+            "channelPinned": true,
+            "comment": "",
+            "title": "Reads spaces/READS/threads/T2",
+            "channelName": "reads · Google Chat",
+            "status": "working",
+            "lastMessageMs": 1800000002000,
+            "completedMs": 0,
+            "workingSinceMs": 1800000002500,
+            "call": true,
+            "url": "/activity/:id/open/gchat%3Aspaces%2FREADS/spaces%2FREADS%2Fthreads%2FT2",
+            "platformLabel": "Google Chat",
+            "openLabel": "Open in Google Chat",
+            "openTitle": "Open in Google Chat",
+            "canOpenInBrowser": false,
+            "channelHref": "/activity/:id/open-channel/gchat%3Aspaces%2FREADS"
+          },
+          {
+            "platform": "googlechat",
+            "channelId": "gchat:spaces/READS",
+            "threadTs": "spaces/READS/threads/T1",
+            "hidden": false,
+            "dismissed": false,
+            "canComplete": true,
+            "pinned": false,
+            "channelPinned": true,
+            "comment": "",
+            "title": "Reads spaces/READS/threads/T1",
+            "channelName": "reads · Google Chat",
+            "status": "idle",
+            "lastMessageMs": 1800000001000,
+            "completedMs": 0,
+            "workingSinceMs": 0,
+            "call": true,
+            "url": "/activity/:id/open/gchat%3Aspaces%2FREADS/spaces%2FREADS%2Fthreads%2FT1",
+            "platformLabel": "Google Chat",
+            "openLabel": "Open in Google Chat",
+            "openTitle": "Open in Google Chat",
+            "canOpenInBrowser": false,
+            "channelHref": "/activity/:id/open-channel/gchat%3Aspaces%2FREADS"
+          }
+        ],
+        "counts": {
+          "active": 2,
+          "open": 2,
+          "working": 1,
+          "waiting": 0,
+          "error": 0,
+          "idle": 1,
+          "later": 0,
+          "done": 0,
+          "hidden": 0
+        },
+        "more": {
+          "open": false,
+          "done": false,
+          "hidden": false
+        },
+        "limits": {
+          "open": 200,
+          "done": 100,
+          "hidden": 100
+        },
+        "pinnedChannels": [
+          {
+            "channelId": "gchat:spaces/READS",
+            "channelName": "reads",
+            "platformLabel": "Google Chat",
+            "channelHref": "/activity/:id/open-channel/gchat%3Aspaces%2FREADS"
+          }
+        ],
+        "unavailable": false,
+        "truncated": false,
+        "total": 2,
+        "updatedAt": "number",
+        "groupBy": "channel",
+        "groupByVersion": 0,
+        "groupOrder": [
+          "error",
+          "waiting",
+          "working",
+          "idle"
+        ],
+        "groupOrderVersion": 0,
+        "columns": {
+          "order": [
+            "conversation",
+            "comment",
+            "channel",
+            "status",
+            "last",
+            "actions"
+          ],
+          "widths": {},
+          "hidden": []
+        },
+        "columnsVersion": 0,
+        "columnsTouch": null,
+        "columnsTouchVersion": 0
+      }
+    },
+    "history": {
+      "status": 200,
+      "body": {
+        "rows": [
+          {
+            "platform": "googlechat",
+            "channelId": "gchat:spaces/READS",
+            "threadTs": "spaces/READS/threads/T2",
+            "hidden": false,
+            "dismissed": false,
+            "canComplete": true,
+            "pinned": false,
+            "channelPinned": true,
+            "comment": "",
+            "title": "Reads spaces/READS/threads/T2",
+            "channelName": "reads · Google Chat",
+            "status": "working",
+            "lastMessageMs": 1800000002000,
+            "completedMs": 0,
+            "workingSinceMs": 1800000002500,
+            "call": true,
+            "url": "/activity/:id/open/gchat%3Aspaces%2FREADS/spaces%2FREADS%2Fthreads%2FT2",
+            "platformLabel": "Google Chat",
+            "openLabel": "Open in Google Chat",
+            "openTitle": "Open in Google Chat",
+            "canOpenInBrowser": false,
+            "channelHref": "/activity/:id/open-channel/gchat%3Aspaces%2FREADS"
+          },
+          {
+            "platform": "googlechat",
+            "channelId": "gchat:spaces/READS",
+            "threadTs": "spaces/READS/threads/T1",
+            "hidden": false,
+            "dismissed": false,
+            "canComplete": true,
+            "pinned": false,
+            "channelPinned": true,
+            "comment": "",
+            "title": "Reads spaces/READS/threads/T1",
+            "channelName": "reads · Google Chat",
+            "status": "idle",
+            "lastMessageMs": 1800000001000,
+            "completedMs": 0,
+            "workingSinceMs": 0,
+            "call": true,
+            "url": "/activity/:id/open/gchat%3Aspaces%2FREADS/spaces%2FREADS%2Fthreads%2FT1",
+            "platformLabel": "Google Chat",
+            "openLabel": "Open in Google Chat",
+            "openTitle": "Open in Google Chat",
+            "canOpenInBrowser": false,
+            "channelHref": "/activity/:id/open-channel/gchat%3Aspaces%2FREADS"
+          }
+        ],
+        "counts": {
+          "active": 2,
+          "open": 2,
+          "working": 1,
+          "waiting": 0,
+          "error": 0,
+          "idle": 1,
+          "later": 0,
+          "done": 0,
+          "hidden": 0
+        },
+        "more": {
+          "open": false,
+          "done": false,
+          "hidden": false
+        },
+        "limits": {
+          "open": 200,
+          "done": 100,
+          "hidden": 100
+        },
+        "pinnedChannels": [
+          {
+            "channelId": "gchat:spaces/READS",
+            "channelName": "reads",
+            "platformLabel": "Google Chat",
+            "channelHref": "/activity/:id/open-channel/gchat%3Aspaces%2FREADS"
+          }
+        ],
+        "unavailable": false,
+        "truncated": false,
+        "total": 2,
+        "updatedAt": "number",
+        "groupBy": "channel",
+        "groupByVersion": 0,
+        "groupOrder": [
+          "error",
+          "waiting",
+          "working",
+          "idle"
+        ],
+        "groupOrderVersion": 0,
+        "columns": {
+          "order": [
+            "conversation",
+            "comment",
+            "channel",
+            "status",
+            "last",
+            "actions"
+          ],
+          "widths": {},
+          "hidden": []
+        },
+        "columnsVersion": 0,
+        "columnsTouch": null,
+        "columnsTouchVersion": 0,
+        "history": {
+          "scanned": 0,
+          "moreHistory": false,
+          "unavailable": false
+        }
+      }
+    },
+    "doneWhileRunning": {
+      "status": 409,
+      "body": {
+        "error": "still running",
+        "running": true
+      }
+    },
+    "open": {
+      "status": 303,
+      "location": "https://chat.google.com/room/READS/T1"
+    },
+    "stream": {
+      "first": {
+        "rows": [
+          {
+            "platform": "googlechat",
+            "channelId": "gchat:spaces/READS",
+            "threadTs": "spaces/READS/threads/T2",
+            "hidden": false,
+            "dismissed": false,
+            "canComplete": true,
+            "pinned": false,
+            "channelPinned": true,
+            "comment": "",
+            "title": "Reads spaces/READS/threads/T2",
+            "channelName": "reads · Google Chat",
+            "status": "working",
+            "lastMessageMs": 1800000002000,
+            "completedMs": 0,
+            "workingSinceMs": 1800000002500,
+            "call": true,
+            "url": "/activity/:id/open/gchat%3Aspaces%2FREADS/spaces%2FREADS%2Fthreads%2FT2",
+            "platformLabel": "Google Chat",
+            "openLabel": "Open in Google Chat",
+            "openTitle": "Open in Google Chat",
+            "canOpenInBrowser": false,
+            "channelHref": "/activity/:id/open-channel/gchat%3Aspaces%2FREADS"
+          },
+          {
+            "platform": "googlechat",
+            "channelId": "gchat:spaces/READS",
+            "threadTs": "spaces/READS/threads/T1",
+            "hidden": false,
+            "dismissed": false,
+            "canComplete": true,
+            "pinned": false,
+            "channelPinned": true,
+            "comment": "",
+            "title": "Reads spaces/READS/threads/T1",
+            "channelName": "reads · Google Chat",
+            "status": "idle",
+            "lastMessageMs": 1800000001000,
+            "completedMs": 0,
+            "workingSinceMs": 0,
+            "call": true,
+            "url": "/activity/:id/open/gchat%3Aspaces%2FREADS/spaces%2FREADS%2Fthreads%2FT1",
+            "platformLabel": "Google Chat",
+            "openLabel": "Open in Google Chat",
+            "openTitle": "Open in Google Chat",
+            "canOpenInBrowser": false,
+            "channelHref": "/activity/:id/open-channel/gchat%3Aspaces%2FREADS"
+          }
+        ],
+        "counts": {
+          "active": 2,
+          "open": 2,
+          "working": 1,
+          "waiting": 0,
+          "error": 0,
+          "idle": 1,
+          "later": 0,
+          "done": 0,
+          "hidden": 0
+        },
+        "more": {
+          "open": false,
+          "done": false,
+          "hidden": false
+        },
+        "limits": {
+          "open": 200,
+          "done": 100,
+          "hidden": 100
+        },
+        "pinnedChannels": [
+          {
+            "channelId": "gchat:spaces/READS",
+            "channelName": "reads",
+            "platformLabel": "Google Chat",
+            "channelHref": "/activity/:id/open-channel/gchat%3Aspaces%2FREADS"
+          }
+        ],
+        "unavailable": false,
+        "truncated": false,
+        "total": 2,
+        "updatedAt": "number",
+        "groupBy": "channel",
+        "groupByVersion": 0,
+        "groupOrder": [
+          "error",
+          "waiting",
+          "working",
+          "idle"
+        ],
+        "groupOrderVersion": 0,
+        "columns": {
+          "order": [
+            "conversation",
+            "comment",
+            "channel",
+            "status",
+            "last",
+            "actions"
+          ],
+          "widths": {},
+          "hidden": []
+        },
+        "columnsVersion": 0,
+        "columnsTouch": null,
+        "columnsTouchVersion": 0
+      },
+      "refreshed": {
+        "rows": [
+          {
+            "platform": "googlechat",
+            "channelId": "gchat:spaces/READS",
+            "threadTs": "spaces/READS/threads/T3",
+            "hidden": false,
+            "dismissed": false,
+            "canComplete": true,
+            "pinned": false,
+            "channelPinned": true,
+            "comment": "",
+            "title": "Reads spaces/READS/threads/T3",
+            "channelName": "reads · Google Chat",
+            "status": "idle",
+            "lastMessageMs": 1800000003000,
+            "completedMs": 0,
+            "workingSinceMs": 0,
+            "call": true,
+            "url": "/activity/:id/open/gchat%3Aspaces%2FREADS/spaces%2FREADS%2Fthreads%2FT3",
+            "platformLabel": "Google Chat",
+            "openLabel": "Open in Google Chat",
+            "openTitle": "Open in Google Chat",
+            "canOpenInBrowser": false,
+            "channelHref": "/activity/:id/open-channel/gchat%3Aspaces%2FREADS"
+          },
+          {
+            "platform": "googlechat",
+            "channelId": "gchat:spaces/READS",
+            "threadTs": "spaces/READS/threads/T2",
+            "hidden": false,
+            "dismissed": false,
+            "canComplete": true,
+            "pinned": false,
+            "channelPinned": true,
+            "comment": "",
+            "title": "Reads spaces/READS/threads/T2",
+            "channelName": "reads · Google Chat",
+            "status": "working",
+            "lastMessageMs": 1800000002000,
+            "completedMs": 0,
+            "workingSinceMs": 1800000002500,
+            "call": true,
+            "url": "/activity/:id/open/gchat%3Aspaces%2FREADS/spaces%2FREADS%2Fthreads%2FT2",
+            "platformLabel": "Google Chat",
+            "openLabel": "Open in Google Chat",
+            "openTitle": "Open in Google Chat",
+            "canOpenInBrowser": false,
+            "channelHref": "/activity/:id/open-channel/gchat%3Aspaces%2FREADS"
+          },
+          {
+            "platform": "googlechat",
+            "channelId": "gchat:spaces/READS",
+            "threadTs": "spaces/READS/threads/T1",
+            "hidden": false,
+            "dismissed": false,
+            "canComplete": true,
+            "pinned": false,
+            "channelPinned": true,
+            "comment": "",
+            "title": "Reads spaces/READS/threads/T1",
+            "channelName": "reads · Google Chat",
+            "status": "idle",
+            "lastMessageMs": 1800000001000,
+            "completedMs": 0,
+            "workingSinceMs": 0,
+            "call": true,
+            "url": "/activity/:id/open/gchat%3Aspaces%2FREADS/spaces%2FREADS%2Fthreads%2FT1",
+            "platformLabel": "Google Chat",
+            "openLabel": "Open in Google Chat",
+            "openTitle": "Open in Google Chat",
+            "canOpenInBrowser": false,
+            "channelHref": "/activity/:id/open-channel/gchat%3Aspaces%2FREADS"
+          }
+        ],
+        "counts": {
+          "active": 3,
+          "open": 3,
+          "working": 1,
+          "waiting": 0,
+          "error": 0,
+          "idle": 2,
+          "later": 0,
+          "done": 0,
+          "hidden": 0
+        },
+        "more": {
+          "open": false,
+          "done": false,
+          "hidden": false
+        },
+        "limits": {
+          "open": 200,
+          "done": 100,
+          "hidden": 100
+        },
+        "pinnedChannels": [
+          {
+            "channelId": "gchat:spaces/READS",
+            "channelName": "reads",
+            "platformLabel": "Google Chat",
+            "channelHref": "/activity/:id/open-channel/gchat%3Aspaces%2FREADS"
+          }
+        ],
+        "unavailable": false,
+        "truncated": false,
+        "total": 3,
+        "updatedAt": "number",
+        "groupBy": "channel",
+        "groupByVersion": 0,
+        "groupOrder": [
+          "error",
+          "waiting",
+          "working",
+          "idle"
+        ],
+        "groupOrderVersion": 0,
+        "columns": {
+          "order": [
+            "conversation",
+            "comment",
+            "channel",
+            "status",
+            "last",
+            "actions"
+          ],
+          "widths": {},
+          "hidden": []
+        },
+        "columnsVersion": 0,
+        "columnsTouch": null,
+        "columnsTouchVersion": 0
+      }
+    }
+  },
+  "msteams": {
+    "threads": {
+      "rows": [
+        {
+          "platform": "msteams",
+          "channelId": "teams:19:reads@thread.tacv2",
+          "threadTs": "1800000002001",
+          "hidden": false,
+          "dismissed": false,
+          "canComplete": true,
+          "pinned": false,
+          "channelPinned": true,
+          "comment": "",
+          "title": "Reads 1800000002001",
+          "channelName": "reads · Microsoft Teams",
+          "status": "working",
+          "lastMessageMs": 1800000002000,
+          "completedMs": 0,
+          "workingSinceMs": 1800000002500,
+          "call": true,
+          "url": "/activity/:id/open/teams%3A19%3Areads%40thread.tacv2/1800000002001",
+          "platformLabel": "Microsoft Teams",
+          "openLabel": "Open in Microsoft Teams",
+          "openTitle": "Open in Microsoft Teams",
+          "canOpenInBrowser": false
+        },
+        {
+          "platform": "msteams",
+          "channelId": "teams:19:reads@thread.tacv2",
+          "threadTs": "1800000001001",
+          "hidden": false,
+          "dismissed": false,
+          "canComplete": true,
+          "pinned": false,
+          "channelPinned": true,
+          "comment": "",
+          "title": "Reads 1800000001001",
+          "channelName": "reads · Microsoft Teams",
+          "status": "idle",
+          "lastMessageMs": 1800000001000,
+          "completedMs": 0,
+          "workingSinceMs": 0,
+          "call": true,
+          "url": "/activity/:id/open/teams%3A19%3Areads%40thread.tacv2/1800000001001",
+          "platformLabel": "Microsoft Teams",
+          "openLabel": "Open in Microsoft Teams",
+          "openTitle": "Open in Microsoft Teams",
+          "canOpenInBrowser": false
+        }
+      ],
+      "counts": {
+        "active": 2,
+        "open": 2,
+        "working": 1,
+        "waiting": 0,
+        "error": 0,
+        "idle": 1,
+        "later": 0,
+        "done": 0,
+        "hidden": 0
+      },
+      "more": {
+        "open": false,
+        "done": false,
+        "hidden": false
+      },
+      "limits": {
+        "open": 100,
+        "done": 100,
+        "hidden": 100
+      },
+      "pinnedChannels": [
+        {
+          "channelId": "teams:19:reads@thread.tacv2",
+          "channelName": "reads",
+          "platformLabel": "Microsoft Teams"
+        }
+      ],
+      "unavailable": false,
+      "truncated": false,
+      "total": 2,
+      "updatedAt": "number",
+      "groupBy": "channel",
+      "groupByVersion": 0,
+      "groupOrder": [
+        "error",
+        "waiting",
+        "working",
+        "idle"
+      ],
+      "groupOrderVersion": 0,
+      "columns": {
+        "order": [
+          "conversation",
+          "comment",
+          "channel",
+          "status",
+          "last",
+          "actions"
+        ],
+        "widths": {},
+        "hidden": []
+      },
+      "columnsVersion": 0,
+      "columnsTouch": null,
+      "columnsTouchVersion": 0
+    },
+    "more": {
+      "status": 200,
+      "body": {
+        "rows": [
+          {
+            "platform": "msteams",
+            "channelId": "teams:19:reads@thread.tacv2",
+            "threadTs": "1800000002001",
+            "hidden": false,
+            "dismissed": false,
+            "canComplete": true,
+            "pinned": false,
+            "channelPinned": true,
+            "comment": "",
+            "title": "Reads 1800000002001",
+            "channelName": "reads · Microsoft Teams",
+            "status": "working",
+            "lastMessageMs": 1800000002000,
+            "completedMs": 0,
+            "workingSinceMs": 1800000002500,
+            "call": true,
+            "url": "/activity/:id/open/teams%3A19%3Areads%40thread.tacv2/1800000002001",
+            "platformLabel": "Microsoft Teams",
+            "openLabel": "Open in Microsoft Teams",
+            "openTitle": "Open in Microsoft Teams",
+            "canOpenInBrowser": false
+          },
+          {
+            "platform": "msteams",
+            "channelId": "teams:19:reads@thread.tacv2",
+            "threadTs": "1800000001001",
+            "hidden": false,
+            "dismissed": false,
+            "canComplete": true,
+            "pinned": false,
+            "channelPinned": true,
+            "comment": "",
+            "title": "Reads 1800000001001",
+            "channelName": "reads · Microsoft Teams",
+            "status": "idle",
+            "lastMessageMs": 1800000001000,
+            "completedMs": 0,
+            "workingSinceMs": 0,
+            "call": true,
+            "url": "/activity/:id/open/teams%3A19%3Areads%40thread.tacv2/1800000001001",
+            "platformLabel": "Microsoft Teams",
+            "openLabel": "Open in Microsoft Teams",
+            "openTitle": "Open in Microsoft Teams",
+            "canOpenInBrowser": false
+          }
+        ],
+        "counts": {
+          "active": 2,
+          "open": 2,
+          "working": 1,
+          "waiting": 0,
+          "error": 0,
+          "idle": 1,
+          "later": 0,
+          "done": 0,
+          "hidden": 0
+        },
+        "more": {
+          "open": false,
+          "done": false,
+          "hidden": false
+        },
+        "limits": {
+          "open": 200,
+          "done": 100,
+          "hidden": 100
+        },
+        "pinnedChannels": [
+          {
+            "channelId": "teams:19:reads@thread.tacv2",
+            "channelName": "reads",
+            "platformLabel": "Microsoft Teams"
+          }
+        ],
+        "unavailable": false,
+        "truncated": false,
+        "total": 2,
+        "updatedAt": "number",
+        "groupBy": "channel",
+        "groupByVersion": 0,
+        "groupOrder": [
+          "error",
+          "waiting",
+          "working",
+          "idle"
+        ],
+        "groupOrderVersion": 0,
+        "columns": {
+          "order": [
+            "conversation",
+            "comment",
+            "channel",
+            "status",
+            "last",
+            "actions"
+          ],
+          "widths": {},
+          "hidden": []
+        },
+        "columnsVersion": 0,
+        "columnsTouch": null,
+        "columnsTouchVersion": 0
+      }
+    },
+    "history": {
+      "status": 200,
+      "body": {
+        "rows": [
+          {
+            "platform": "msteams",
+            "channelId": "teams:19:reads@thread.tacv2",
+            "threadTs": "1800000002001",
+            "hidden": false,
+            "dismissed": false,
+            "canComplete": true,
+            "pinned": false,
+            "channelPinned": true,
+            "comment": "",
+            "title": "Reads 1800000002001",
+            "channelName": "reads · Microsoft Teams",
+            "status": "working",
+            "lastMessageMs": 1800000002000,
+            "completedMs": 0,
+            "workingSinceMs": 1800000002500,
+            "call": true,
+            "url": "/activity/:id/open/teams%3A19%3Areads%40thread.tacv2/1800000002001",
+            "platformLabel": "Microsoft Teams",
+            "openLabel": "Open in Microsoft Teams",
+            "openTitle": "Open in Microsoft Teams",
+            "canOpenInBrowser": false
+          },
+          {
+            "platform": "msteams",
+            "channelId": "teams:19:reads@thread.tacv2",
+            "threadTs": "1800000001001",
+            "hidden": false,
+            "dismissed": false,
+            "canComplete": true,
+            "pinned": false,
+            "channelPinned": true,
+            "comment": "",
+            "title": "Reads 1800000001001",
+            "channelName": "reads · Microsoft Teams",
+            "status": "idle",
+            "lastMessageMs": 1800000001000,
+            "completedMs": 0,
+            "workingSinceMs": 0,
+            "call": true,
+            "url": "/activity/:id/open/teams%3A19%3Areads%40thread.tacv2/1800000001001",
+            "platformLabel": "Microsoft Teams",
+            "openLabel": "Open in Microsoft Teams",
+            "openTitle": "Open in Microsoft Teams",
+            "canOpenInBrowser": false
+          }
+        ],
+        "counts": {
+          "active": 2,
+          "open": 2,
+          "working": 1,
+          "waiting": 0,
+          "error": 0,
+          "idle": 1,
+          "later": 0,
+          "done": 0,
+          "hidden": 0
+        },
+        "more": {
+          "open": false,
+          "done": false,
+          "hidden": false
+        },
+        "limits": {
+          "open": 200,
+          "done": 100,
+          "hidden": 100
+        },
+        "pinnedChannels": [
+          {
+            "channelId": "teams:19:reads@thread.tacv2",
+            "channelName": "reads",
+            "platformLabel": "Microsoft Teams"
+          }
+        ],
+        "unavailable": false,
+        "truncated": false,
+        "total": 2,
+        "updatedAt": "number",
+        "groupBy": "channel",
+        "groupByVersion": 0,
+        "groupOrder": [
+          "error",
+          "waiting",
+          "working",
+          "idle"
+        ],
+        "groupOrderVersion": 0,
+        "columns": {
+          "order": [
+            "conversation",
+            "comment",
+            "channel",
+            "status",
+            "last",
+            "actions"
+          ],
+          "widths": {},
+          "hidden": []
+        },
+        "columnsVersion": 0,
+        "columnsTouch": null,
+        "columnsTouchVersion": 0,
+        "history": {
+          "scanned": 0,
+          "moreHistory": false,
+          "unavailable": false
+        }
+      }
+    },
+    "doneWhileRunning": {
+      "status": 409,
+      "body": {
+        "error": "still running",
+        "running": true
+      }
+    },
+    "open": {
+      "status": 303,
+      "location": "https://teams.microsoft.com/l/message/19%3Areads%40thread.tacv2/1800000001001"
+    },
+    "stream": {
+      "first": {
+        "rows": [
+          {
+            "platform": "msteams",
+            "channelId": "teams:19:reads@thread.tacv2",
+            "threadTs": "1800000002001",
+            "hidden": false,
+            "dismissed": false,
+            "canComplete": true,
+            "pinned": false,
+            "channelPinned": true,
+            "comment": "",
+            "title": "Reads 1800000002001",
+            "channelName": "reads · Microsoft Teams",
+            "status": "working",
+            "lastMessageMs": 1800000002000,
+            "completedMs": 0,
+            "workingSinceMs": 1800000002500,
+            "call": true,
+            "url": "/activity/:id/open/teams%3A19%3Areads%40thread.tacv2/1800000002001",
+            "platformLabel": "Microsoft Teams",
+            "openLabel": "Open in Microsoft Teams",
+            "openTitle": "Open in Microsoft Teams",
+            "canOpenInBrowser": false
+          },
+          {
+            "platform": "msteams",
+            "channelId": "teams:19:reads@thread.tacv2",
+            "threadTs": "1800000001001",
+            "hidden": false,
+            "dismissed": false,
+            "canComplete": true,
+            "pinned": false,
+            "channelPinned": true,
+            "comment": "",
+            "title": "Reads 1800000001001",
+            "channelName": "reads · Microsoft Teams",
+            "status": "idle",
+            "lastMessageMs": 1800000001000,
+            "completedMs": 0,
+            "workingSinceMs": 0,
+            "call": true,
+            "url": "/activity/:id/open/teams%3A19%3Areads%40thread.tacv2/1800000001001",
+            "platformLabel": "Microsoft Teams",
+            "openLabel": "Open in Microsoft Teams",
+            "openTitle": "Open in Microsoft Teams",
+            "canOpenInBrowser": false
+          }
+        ],
+        "counts": {
+          "active": 2,
+          "open": 2,
+          "working": 1,
+          "waiting": 0,
+          "error": 0,
+          "idle": 1,
+          "later": 0,
+          "done": 0,
+          "hidden": 0
+        },
+        "more": {
+          "open": false,
+          "done": false,
+          "hidden": false
+        },
+        "limits": {
+          "open": 200,
+          "done": 100,
+          "hidden": 100
+        },
+        "pinnedChannels": [
+          {
+            "channelId": "teams:19:reads@thread.tacv2",
+            "channelName": "reads",
+            "platformLabel": "Microsoft Teams"
+          }
+        ],
+        "unavailable": false,
+        "truncated": false,
+        "total": 2,
+        "updatedAt": "number",
+        "groupBy": "channel",
+        "groupByVersion": 0,
+        "groupOrder": [
+          "error",
+          "waiting",
+          "working",
+          "idle"
+        ],
+        "groupOrderVersion": 0,
+        "columns": {
+          "order": [
+            "conversation",
+            "comment",
+            "channel",
+            "status",
+            "last",
+            "actions"
+          ],
+          "widths": {},
+          "hidden": []
+        },
+        "columnsVersion": 0,
+        "columnsTouch": null,
+        "columnsTouchVersion": 0
+      },
+      "refreshed": {
+        "rows": [
+          {
+            "platform": "msteams",
+            "channelId": "teams:19:reads@thread.tacv2",
+            "threadTs": "1800000003001",
+            "hidden": false,
+            "dismissed": false,
+            "canComplete": true,
+            "pinned": false,
+            "channelPinned": true,
+            "comment": "",
+            "title": "Reads 1800000003001",
+            "channelName": "reads · Microsoft Teams",
+            "status": "idle",
+            "lastMessageMs": 1800000003000,
+            "completedMs": 0,
+            "workingSinceMs": 0,
+            "call": true,
+            "url": "/activity/:id/open/teams%3A19%3Areads%40thread.tacv2/1800000003001",
+            "platformLabel": "Microsoft Teams",
+            "openLabel": "Open in Microsoft Teams",
+            "openTitle": "Open in Microsoft Teams",
+            "canOpenInBrowser": false
+          },
+          {
+            "platform": "msteams",
+            "channelId": "teams:19:reads@thread.tacv2",
+            "threadTs": "1800000002001",
+            "hidden": false,
+            "dismissed": false,
+            "canComplete": true,
+            "pinned": false,
+            "channelPinned": true,
+            "comment": "",
+            "title": "Reads 1800000002001",
+            "channelName": "reads · Microsoft Teams",
+            "status": "working",
+            "lastMessageMs": 1800000002000,
+            "completedMs": 0,
+            "workingSinceMs": 1800000002500,
+            "call": true,
+            "url": "/activity/:id/open/teams%3A19%3Areads%40thread.tacv2/1800000002001",
+            "platformLabel": "Microsoft Teams",
+            "openLabel": "Open in Microsoft Teams",
+            "openTitle": "Open in Microsoft Teams",
+            "canOpenInBrowser": false
+          },
+          {
+            "platform": "msteams",
+            "channelId": "teams:19:reads@thread.tacv2",
+            "threadTs": "1800000001001",
+            "hidden": false,
+            "dismissed": false,
+            "canComplete": true,
+            "pinned": false,
+            "channelPinned": true,
+            "comment": "",
+            "title": "Reads 1800000001001",
+            "channelName": "reads · Microsoft Teams",
+            "status": "idle",
+            "lastMessageMs": 1800000001000,
+            "completedMs": 0,
+            "workingSinceMs": 0,
+            "call": true,
+            "url": "/activity/:id/open/teams%3A19%3Areads%40thread.tacv2/1800000001001",
+            "platformLabel": "Microsoft Teams",
+            "openLabel": "Open in Microsoft Teams",
+            "openTitle": "Open in Microsoft Teams",
+            "canOpenInBrowser": false
+          }
+        ],
+        "counts": {
+          "active": 3,
+          "open": 3,
+          "working": 1,
+          "waiting": 0,
+          "error": 0,
+          "idle": 2,
+          "later": 0,
+          "done": 0,
+          "hidden": 0
+        },
+        "more": {
+          "open": false,
+          "done": false,
+          "hidden": false
+        },
+        "limits": {
+          "open": 200,
+          "done": 100,
+          "hidden": 100
+        },
+        "pinnedChannels": [
+          {
+            "channelId": "teams:19:reads@thread.tacv2",
+            "channelName": "reads",
+            "platformLabel": "Microsoft Teams"
+          }
+        ],
+        "unavailable": false,
+        "truncated": false,
+        "total": 3,
+        "updatedAt": "number",
+        "groupBy": "channel",
+        "groupByVersion": 0,
+        "groupOrder": [
+          "error",
+          "waiting",
+          "working",
+          "idle"
+        ],
+        "groupOrderVersion": 0,
+        "columns": {
+          "order": [
+            "conversation",
+            "comment",
+            "channel",
+            "status",
+            "last",
+            "actions"
+          ],
+          "widths": {},
+          "hidden": []
+        },
+        "columnsVersion": 0,
+        "columnsTouch": null,
+        "columnsTouchVersion": 0
+      }
+    }
+  }
+}
