@@ -30,6 +30,12 @@ test("a running Slack turn survives active dashboard and UI release publication,
   const git = (...args: string[]) => execFileSync("git", args, { cwd: repo, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
   git("init", "-qb", "deployment");
   git("config", "user.email", "test@example.invalid"); git("config", "user.name", "Fixture");
+  // The boot commit's release without a Calls page, so the server-rendered Calls page (the calls
+  // surface this test publishes) answers /calls, as it does for any release that lacks the page.
+  const bootManifestFile = path.join(repo, "public/ui/release.json");
+  const bootManifest = JSON.parse(readFileSync(bootManifestFile, "utf8"));
+  bootManifest.activity.pages = bootManifest.activity.pages.filter((entry: { view: string }) => entry.view !== "calls");
+  writeFileSync(bootManifestFile, JSON.stringify(bootManifest, null, 2) + "\n");
   git("add", "public", "ui"); git("commit", "-qm", "Initial dashboard");
   const previous = git("rev-parse", "HEAD");
   git("switch", "-qc", "candidate");
