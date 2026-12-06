@@ -22512,7 +22512,8 @@ node scripts/run-tests.mjs test/slack-membership-hold.test.js test/bot-membershi
 - Same file ("a run whose channel loses verification between intake and start…"): the gate closes
   while a thread reply's context is read; the run never reaches the engine, the wait notice goes
   into the thread, no raw "membership has not been verified" text is posted, and the reply runs
-  once after verification. Both tests fail with the `message-pipeline.js` hooks removed.
+  once after verification. Both tests fail with the hooks removed (the intake hold in
+  `message-pipeline.js`, the run-time `hold` of `src/slack/turn/reply-surface.ts`).
 - Same file: non-membership errors, interactive continuations (`busyChoice`, `engineChoiceId`) and
   events without a timestamp are not held; a re-hold posts no second notice; the 20-hold cap and
   a missing installed hold return to the old failure path. `slackMembershipSettled` is true only

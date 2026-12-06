@@ -10264,7 +10264,7 @@ same capability, in each chat system's own words.
   line; the thread's Activity row ends idle, and no `run_error`, harness-switch card, root-cause
   thread or memory review follows. Every chat system supplies that port. Slack re-checks the
   requester itself before the run and answers there with the same sentence
-  (`src/slack/message-pipeline.js`), so its behaviour is unchanged and nothing is said twice.
+  (`src/slack/turn/prepare-run.ts`), so its behaviour is unchanged and nothing is said twice.
 - **A restart does not close a form nobody answered (0.7.3).** When the gateway restarted between
   a turn asking a form and that turn ending, the one re-run of the person's message used to treat
   itself as a typed reply and closed the new form as "Continued with your reply in the thread".
