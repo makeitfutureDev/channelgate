@@ -3768,6 +3768,37 @@ nothing. The same on Slack, Microsoft Teams and Google Chat, and engine-independ
 edits and starts automations; a started run is the scheduler's on whichever engine the automation
 names). → TEST-PLAN: Automations and ROI on the dashboard release.
 
+## Admin Subscriptions is a page of the dashboard release (0.7.3, 2026-12-06)
+
+Admin → **Subscriptions** (`/subscriptions`) is the admin dashboard's first page of the versioned
+dashboard release (`ui/admin-pages/subscriptions.ts`), mounting the same view as Activity →
+Subscriptions (`ui/views/subscriptions.ts`): a change to it or its stylesheets ships on the
+dashboard-only update path and reaches the next page load with no gateway restart. It works as
+before: a card for every license that can have a subscription quota, connected or not, grouped by
+harness, with its usage windows, reset times and credits, expiry and last update; one line each
+under the cards for a license with no subscription quota; Refresh, and a refresh every 10
+minutes; the default license, where each license is hard-coded (a Slack conversation unnamed, a
+Microsoft Teams one marked "Teams", a Google Chat one "Google Chat", or the name the answer
+declares) and Make default, asked first and sent through the admin API
+(`POST /api/engine-licenses/<id>/make-default`).
+
+Each card's Renew and Sign in / Sign in again controls are the admin dashboard's own
+(`public/admin-ui-subscription-signin.js`, unchanged): the shell (`public/app.js`) hands them to the
+page, which keeps them in the card across every refresh, so an open sign-in, its pasted code and
+its messages survive a repaint, and a finished sign-in or a renewed login reads the list again.
+Differences from the legacy page: the title and Refresh are the shared view's, and while another
+admin view is shown the page answers its timed refresh with the list it already has; opening it
+again reads the list afresh, as before.
+
+A release page of the admin dashboard may now mount itself with `mountAdmin(root, surface, host)`
+instead of a `definePage` page, so the shell can give it what only the admin dashboard's own
+modules have; the shell gives Subscriptions its sign-in controls and chat-system names.
+`public/admin-subscriptions.js` stays until the legacy admin pages retire: an admin shell whose
+served release lacks the page (a rollback, or a gateway without a verifiable checkout) shows it
+again. The admin dashboard is the same for every chat system and engine-independent (it reads
+usage and changes the default license, and runs no engine turn). → TEST-PLAN: Admin Subscriptions
+on the dashboard release.
+
 ## Running Slack threads
 
 Slack shows the agent’s ▶️ reaction on the thread root while it processes a turn. It removes its reaction when the last active turn finishes, fails or stops. The marker also follows visible API turns and agent-mail hops in real Slack threads. A lost connection or daemon restart queues unfinished reaction cleanup for retry.

@@ -25,6 +25,7 @@ import { createSettingsNavigation, movedSettingsPath } from "./admin-settings-na
 import { api } from "./admin-api.js";
 import { setSystemHealthActive } from "./admin-system-health.js";
 import { setSubscriptionsActive } from "./admin-subscriptions.js";
+import { mountSubscriptionActions, SUBSCRIPTION_SIGNIN_CSS } from "./admin-ui-subscription-signin.js";
 import { mountTeamsDoctor } from "./admin-teams-doctor.js";
 import { attachReveal, confirmDialog, escapeHtml, infoDialog, openDialog, revealSecret, tokenValue } from "./admin-view.js";
 import { freshAdminAuth, mountAdminAccess, mountUserDashboardAccess } from "./admin-access.js";
@@ -155,6 +156,51 @@ function addReleaseViews() {
   missing.append(head);
   main?.append(missing);
 }
+// What the admin dashboard's own modules give a release page that mounts with `mountAdmin(root,
+// surface, host)` rather than as a definePage page: a release module never imports them.
+//
+// Subscriptions (ui/admin-pages/subscriptions.ts): each license card's Renew / Sign in controls
+// come from the typed module admin-ui-subscription-signin.js, one instance per card. Its
+// `decorate(root, rows)` paints into every `.subscription-card[data-license]` under `root`; here
+// that is the one slot the view keeps in the card's sign-in host, so the root is a one-slot list.
+// A conversation's chat system is named as the legacy page named it (none for Slack).
+const HARDCODED_CHAT_LABELS = { slack: "", msteams: "Teams", teams: "Teams", googlechat: "Google Chat", "google-chat": "Google Chat" };
+function subscriptionsHost() {
+  if (!document.getElementById("subscription-signin-css")) {
+    const style = document.createElement("style");
+    style.id = "subscription-signin-css";
+    style.textContent = SUBSCRIPTION_SIGNIN_CSS;
+    document.head.append(style);
+  }
+  let rows = [];
+  const slots = new Map();
+  return {
+    listed(list) {
+      rows = list;
+      for (const { slot, actions } of slots.values()) actions.decorate({ querySelectorAll: () => [slot] }, rows);
+    },
+    signInPanel(engine, page) {
+      let entry = slots.get(engine);
+      if (!entry) {
+        if (!rows.some((row) => row.provider === engine && row.signIn)) return null;
+        const slot = document.createElement("div");
+        slot.className = "subscription-signin-slot";
+        slot.dataset.license = engine;
+        entry = { slot, actions: mountSubscriptionActions({ api, copyText: copyTerminalCommand, onChanged: () => void page.refresh() }) };
+        slots.set(engine, entry);
+      }
+      entry.actions.decorate({ querySelectorAll: () => [entry.slot] }, rows);
+      return entry.slot;
+    },
+    platformLabel(item) {
+      const declared = typeof item.platformLabel === "string" ? item.platformLabel.trim() : "";
+      if (declared) return declared;
+      return Object.hasOwn(HARDCODED_CHAT_LABELS, item.platform) ? HARDCODED_CHAT_LABELS[item.platform] : item.platform;
+    },
+  };
+}
+const RELEASE_PAGE_HOSTS = { subscriptions: subscriptionsHost };
+
 // One mount per release page and tab, by the kit the release ships (ui/kit/modules.ts loads only
 // manifest entries; ui/kit/page.ts mounts a page on the admin surface, which it creates once per
 // tab), after the stylesheets the manifest lists for it. A failure leaves the section saying so;
@@ -181,6 +227,7 @@ function mountReleasePage(page) {
     const [{ loadModule }, { mountPage, adminSurface }] = await Promise.all([import("cg-ui/kit/modules.js"), import("cg-ui/kit/page.js")]);
     const module = await loadModule(`${UI_PREFIX}${page.entry}`);
     releaseSurface ??= adminSurface();
+    if (typeof module.mountAdmin === "function") return module.mountAdmin(section, releaseSurface, Object.hasOwn(RELEASE_PAGE_HOSTS, page.view) ? RELEASE_PAGE_HOSTS[page.view]() : {});
     return mountPage(section, module.default ?? module.page, releaseSurface);
   })();
   releaseMounts.set(page.view, mounted);
@@ -516,7 +563,11 @@ function capLabelOf(m = {}) {
 function loadView(name, { refreshIdentity = true } = {}) {
   const releasePage = releasePageFor(name, RELEASE_PAGES);
   if (releasePage) {
-    mountReleasePage(releasePage).catch(() => {});
+    const visited = releaseMounts.has(releasePage.view);
+    const mounted = mountReleasePage(releasePage);
+    // A page that reads its data only while shown (mountAdmin's `shown`) reads it again on a visit.
+    if (visited) mounted.then((page) => page?.shown?.()).catch(() => {});
+    else mounted.catch(() => {});
     return;
   }
   if (name === "system-health") {

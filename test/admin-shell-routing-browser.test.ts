@@ -20,7 +20,9 @@ const { createAdminSession } = await import("../src/web/auth.js");
 const { createWebApp } = await import("../src/web/app.js");
 const { UI_API_VERSION } = await import("../src/web/ui-contract.ts");
 const { ADMIN_VIEWS } = await import("../public/admin-routes.js");
-const { cspCollector, launchBrowser, overlaySource } = await import("./ui-browser-fixture.ts");
+const { cspCollector, launchBrowser, overlaySource, workingTreeUi } = await import("./ui-browser-fixture.ts");
+// The admin pages this checkout's own release ships (listed beside the fixture's).
+const OWN_ADMIN_VIEWS = new Set<string>(JSON.parse(workingTreeUi().get("release.json")!.toString("utf8")).admin.pages.map((page: { view: string }) => page.view));
 
 // A stand-in for the kit's loader and page module (ui/kit/modules.ts loadModule, ui/kit/page.ts
 // mountPage and adminSurface), with their export shapes: adminSurface is a function of the shell's
@@ -87,7 +89,7 @@ test("the admin shell routes every view, shows not-found, mounts a release page 
   const shell = await get("/ops");
   const csp = shell.headers.get("content-security-policy") || "";
   const block = JSON.parse(/<script type="application\/json" id="cg-ui-release">([^<]*)<\/script>/.exec(await shell.text())![1]);
-  assert.deepEqual(block.adminPages.map((page: { view: string }) => page.view), ["ops"], "only the admitted page is offered");
+  assert.deepEqual(block.adminPages.map((page: { view: string }) => page.view).filter((view: string) => !OWN_ADMIN_VIEWS.has(view)), ["ops"], "only the admitted page is offered");
   assert.equal(block.api, UI_API_VERSION, "the block names the page API version the admin answers carry");
   const scriptSrc = /script-src ([^;]*)/.exec(csp)![1].split(" ");
   assert.ok(scriptSrc.includes(`${base}/ui/${block.rev}/`), "the release path");
