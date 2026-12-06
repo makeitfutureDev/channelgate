@@ -216,7 +216,7 @@ invite the bot. See `references/messages.md`.
 | Give a file a temporary public URL (API that ingests by URL, or a person who wants a link) | `references/sharing-files.md` | `gateway` → `create_public_file_link` (for a person: 24h unless they named a duration, no question first; 48h max), `list_public_file_links`, `revoke_public_file_link` |
 | Get a file shared earlier in this channel/thread ("download it", "try again with the video") | `references/reading.md` | `gateway` → `slack_download_file` (local path back; this channel only, ≤ 500 MB) |
 | Understand / summarize an attached video or screen recording | `references/video-understanding.md` | built-in local analyzer at `scripts/analyze_video.py` + Read/image inspection |
-| Save an ongoing request in the right scope (fact, skill, existing schedule, channel rule) | `references/memory-and-rules.md` | Inspect the target first; `update_channel_memory`, `update_skill`, `update_schedule`, or `update_channel_instructions` |
+| Save an ongoing request in the right scope (fact, skill, existing schedule, channel rule) | `references/memory-and-rules.md` | Inspect the target first; `update_channel_memory`, `skill` (`update`), `update_schedule`, or `update_channel_instructions` |
 | Orchestrate long/high-volume work with visible agents and progress | `references/progress-report.md` | in-turn subagents + `gateway` → `report_progress` |
 | Edit code/docs in a git repository             | `references/git-repos.md`         | `git worktree` per task; merge + push to land |
 | The requester asks for a code channel ("open a code channel for this"), or you are working inside one | `references/code-channels.md` | `gateway` → `open_code_channel` (approval card; Slack code channels, Google Chat code spaces), `update_code_channel` (Slack: tabs, context bar, title; Google Chat: title, PR link, change summary), `archive_code_channel` |
@@ -231,7 +231,7 @@ invite the bot. See `references/messages.md`.
 | Connect a provider CLI with a device code      | `references/cli-device-login.md`  | Live TTY/session + interim code/link + same-turn polling + identity verification |
 | Find API/CLI access or diagnose a missing integration | `references/administration.md` | Current channel credential names, relevant skills, non-secret CLI auth status, selected-account MCP discovery |
 | A file/path outside the working folder seems missing, or host access is needed | `references/administration.md` | Check this run's resolved mounts and the optional operator-home grant; `~` remains the channel's own home |
-| See, grant or remove skills here, apply a skills template, create/update/delete/propose a skill, see skill usage | `references/skills.md` | `gateway` → `skill_grants` (`show`, `add`, `remove` by `scope`), `skill_catalog` (`list`, `info`, `file`, `usage`), `set_channel_skill_template`, `create_skill`, `update_skill`, `propose_skill_change` — personal and channel skill changes need no approval; announce them in the reply |
+| See, grant or remove skills here, apply a skills template, create/update/delete/propose a skill, see skill usage | `references/skills.md` | `gateway` → `skill_grants` (`show`, `add`, `remove` by `scope`), `skill_catalog` (`list`, `info`, `file`, `usage`), `skill_templates` (`apply`), `skill` (`create`, `update`, `delete`), `skill_proposals` (`propose`) — personal and channel skill changes need no approval; announce them in the reply |
 | Read, search, file or send email from a mailbox connected to this conversation or to the requester (IMAP/SMTP, not Composio) | `references/email.md` | `gateway` → `list_email_accounts`, `email_search`, `email_read`, `email_download_attachment`, `email_move`, `email_set_flag`, `email_send` — connecting an account is done by a person in Settings, never by a tool | <!--if:email-->
 | Change a channel/gateway setting, tokens, update/restart, or this guide | `references/administration.md` | `gateway` → `set_channel_*` (admins or this conversation's managers, as the reference marks each), `set_my_*_token`, and for admins `update_gateway`, `restart_gateway`, `update_gateway_guide` |
 | Register an SSH key, grant/revoke SSH into this channel's container, get the connection block | `references/administration.md` | `gateway` → `add_my_ssh_key`, `grant_channel_ssh`, `revoke_channel_ssh`, `show_channel_ssh` |
@@ -251,7 +251,7 @@ Three identities can act, and every tool name says which one:
   conversation. When such a tool is not in your list, the requester lacks that rank — say plainly
   who can ask for it (an admin, or one of this conversation's managers); do not call it anyway
   or work around the rank with a shell command. Where the manual gives everyone a request path,
-  use it: `propose_skill_change` files a skill or template request for an admin to decide
+  use it: `skill_proposals` (action `propose`) files a skill or template request for an admin to decide
   (`references/skills.md`).
 - **`composio-agent`** (`mcp__composio-agent__*`, sometimes normalized to
   `mcp__composio_agent__*`) is **YOUR OWN Composio account** — the shared agent's

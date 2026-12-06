@@ -71,6 +71,53 @@ does not manage the channel; the channel starts in Worker with Auto and network 
 Evidence: the tool calls in the Activity timeline or run log, the reply texts, the cards, and
 `channel_meta_changed` rows; no `approval_requests` row except in step 3.
 
+## Skill authoring, proposals, templates and sources are four tools with actions (0.7.3, 2026-12-06)
+
+Automated:
+
+```sh
+node scripts/run-tests.mjs test/tool-aliases.test.ts test/control-plane-approvals.test.js test/mcp-control-plane-approval.test.js test/skill-source-tools-refusal.test.ts test/control-plane-cards-auto-mode.test.ts test/gateway-tool-audience.test.ts test/gateway-tool-listing-base.test.ts test/folders-settings.test.js test/skills-platform.test.js test/skills-templates-assign.test.js test/skill-roi-tools.test.js test/skill-runtime.test.js test/skill-source-sync-text.test.js test/skills-publication-recovery.test.js test/enterprise-organization-policy.test.js test/unvouched-run-standing.test.ts test/approvals-layer.test.js test/docs-references.test.ts
+npm run check:static && npm run check:types && npm run test:security-coverage
+node documentation/scripts/check-functionality.mjs
+```
+
+- `test/tool-aliases.test.ts`: every one of the nineteen old names decides like its action in the
+  frozen gate table; a `skill_sources` `add` card, by the new or the old name, through the real
+  gate, saves no token (`secretArgNames: ["token"]`).
+- `test/control-plane-approvals.test.js`: the stored `skill_sources` `add` row holds no token; a
+  click with an empty stash (after a restart) says "`token` given with this request was not kept
+  across a gateway restart. Call skill_sources (action `add`) again" and invokes nothing; a card
+  saved as `add_skill_source` says the same and, before a restart, is applied by `skill_sources`.
+- `test/mcp-control-plane-approval.test.js`: a channel's members decide their own skill's change
+  and feedback proposals with no card; every other approval posts the admin card
+  (`skill_proposals`, tier admin); a member of another channel is refused.
+- `test/skill-source-tools-refusal.test.ts`, `test/gateway-tool-audience.test.ts`: admin and
+  manager actions are not offered to a member and are refused at the gate with no card.
+
+Live acceptance (not yet executed; run on Claude AND Codex, in a private test channel, on Slack and
+on one of Microsoft Teams or Google Chat):
+
+1. Setup: the tester is an approved member (not an admin); an admin is available to click cards.
+2. As the member: "save this procedure as a skill: when I say 'weekly report', list the open
+   items of this channel". Pass: the agent calls `skill` with `action: create`; the reply names
+   the new channel skill; no approval card.
+3. As the member, from another conversation: "propose a change to the onboarding skill: add a
+   step to greet new members". Pass: `skill_proposals` `propose`; the reply gives a proposal id.
+   In the channel that owns that skill, a member says "approve that proposal". Pass:
+   `skill_proposals` `decide` applies it with no card. For an organization skill's proposal the
+   admin's "approve it" posts the durable admin card instead.
+4. As the member: "add this git skill source https://github.com/<org>/<repo>". Pass: the agent says
+   an admin must do it (`skill_sources` is not offered); nothing is saved.
+5. As the admin: the same request with a peer gateway URL and token. Pass: a durable admin card
+   "Add a gateway skill source and sync it: …" whose text and saved row show no token; after
+   Approve the source is added and synced. Repeat with a gateway restart between asking and
+   clicking: the click answers that the token was not kept and asks for the call again.
+6. As the admin: "add the weekly-report skill to the Development template". Pass:
+   `skill_templates` `update` posts the admin card; "make this channel follow Development" as the
+   member is `skill_templates` `apply` with no card.
+Evidence: the tool calls in the Activity timeline or run log, the reply texts, the cards and the
+`approval_requests` rows (no token in any `action` column).
+
 ## The skill tools are `skill_catalog` and `skill_grants` (0.7.3, 2026-12-06)
 
 Automated:

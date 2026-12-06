@@ -17,7 +17,7 @@ A useful entry point explains when to trigger, what inputs are required, how to 
 
 ## Update a package
 
-`update_skill` accepts changed files and optional removals; unspecified files are retained. Identical content produces no new revision. An authorized change creates an immutable content-hashed revision and becomes available on subsequent messages.
+`skill` action `update` accepts changed files and optional removals; unspecified files are retained. Identical content produces no new revision. An authorized change creates an immutable content-hashed revision and becomes available on subsequent messages.
 
 Personal owners edit their own skills; channel members edit their channel skills; administrators edit organization skills. A member's organization edit becomes a proposal. File removals cannot be carried through that automatic proposal path; include the removal request in the note for the reviewer.
 
@@ -27,4 +27,4 @@ Bundled packages, host folders, peer gateways, and repositories this gateway can
 
 **Admin → Skills** also offers **New skill**, file inspection, history, and scope controls. Skills are instructions, not extra tool permissions. Both Claude and Codex can consume granted packages; executable plugin components have additional engine and authorization limits.
 
-Related: [reviews](/docs/features/skill-reviews), [publishing](/docs/features/skill-publishing), [plugins](/docs/features/plugins), and [authoring controls](/docs/controls/skills#create_skill).
+Related: [reviews](/docs/features/skill-reviews), [publishing](/docs/features/skill-publishing), [plugins](/docs/features/plugins), and [authoring controls](/docs/controls/skills#skill).

@@ -2548,46 +2548,24 @@
     "taskSupport": "forbidden"
    }
   },
-  "list_skill_templates": {
-   "name": "list_skill_templates",
-   "description": "List the channel skill templates (Development, Sales, Marketing, Management, and any custom ones) with the skills each currently resolves to.",
-   "inputSchema": {
-    "type": "object",
-    "properties": {},
-    "$schema": "http://json-schema.org/draft-07/schema#"
-   },
-   "execution": {
-    "taskSupport": "forbidden"
-   }
-  },
-  "preview_skill_template": {
-   "name": "preview_skill_template",
-   "description": "Show what this conversation's skills would be if it followed a template (its own added skills kept): skills gained/kept/dropped, dependencies, context cost. Nothing changes.",
+  "skill_templates": {
+   "name": "skill_templates",
+   "description": "Channel skill templates (Development, Sales, Marketing, Management, and any custom ones): a conversation that follows one gets the template's CURRENT skills, live, plus whatever skill_grants `add` (scope `channel`) adds on top.\nActions:\n- `list`: the templates with the skills each currently resolves to\n- `preview`: what this conversation's skills would be if it followed `template` (its own added skills kept): skills gained/kept/dropped, dependencies, context cost. Nothing changes\n- `apply`: any member of this conversation: make it follow `template`; `template: \"none\"` stops following. No approval needed; active on the next message\n- `update`: admins: add skills to (`add`) or remove skills from (`remove`) a template; every conversation following it gets the change on its next message, and adding asks an admin to approve. Anyone else asks with skill_proposals action `propose` (kind template)\nReplaces: list_skill_templates, preview_skill_template, set_channel_skill_template, update_skill_template",
    "inputSchema": {
     "type": "object",
     "properties": {
-     "template": {
-      "type": "string"
-     }
-    },
-    "required": [
-     "template"
-    ],
-    "$schema": "http://json-schema.org/draft-07/schema#"
-   },
-   "execution": {
-    "taskSupport": "forbidden"
-   }
-  },
-  "update_skill_template": {
-   "name": "update_skill_template",
-   "description": "ADMINS. Add skills to, or remove skills from, a skill template (Development, Sales, …). Every conversation following the template gets the change on its next message. Anyone else asks with propose_skill_change kind template.",
-   "inputSchema": {
-    "type": "object",
-    "properties": {
+     "action": {
+      "type": "string",
+      "enum": [
+       "list",
+       "preview",
+       "apply",
+       "update"
+      ]
+     },
      "template": {
       "type": "string",
-      "description": "Template slug or name (list_skill_templates)"
+      "description": "Template slug or name (skill_templates action `list`)"
      },
      "add": {
       "type": "array",
@@ -2603,7 +2581,7 @@
      }
     },
     "required": [
-     "template"
+     "action"
     ],
     "$schema": "http://json-schema.org/draft-07/schema#"
    },
@@ -2611,37 +2589,28 @@
     "taskSupport": "forbidden"
    }
   },
-  "set_channel_skill_template": {
-   "name": "set_channel_skill_template",
-   "description": "Any member of this conversation. Make this conversation follow a skill template (Development, Sales, …): it gets the template's CURRENT skills, live, plus whatever skill_grants `add` (scope `channel`) adds on top. `template: \"none\"` stops following. No approval needed; active on the next message.",
+  "skill": {
+   "name": "skill",
+   "description": "Author skills in the governed catalog. Where a skill lives: a CHANNEL skill of a conversation (its members edit it; the default in a channel), a PERSONAL skill (its author's own runs), or an ORGANIZATION skill in the shared library (admins edit it directly; anyone else's edit or new organization skill is filed as a proposal for an admin). Personal and channel changes need no approval card. A skill whose source this gateway cannot write to (bundled, another repository, a host folder, a peer gateway) is never edited in place: create a companion skill instead. Read the skill-authoring skill first.\nActions:\n- `create`: create a NEW skill from `files` (SKILL.md with name + description frontmatter is required; add references/*, scripts/* as needed). By default a channel skill of this conversation (in a direct message, a personal skill); `personal: true` keeps it private to you; `scope: \"organization\"` only when the user explicitly asked for an organization-wide skill (an admin's goes straight into the shared library, anyone else's is created here and an admin is asked to promote it). Optional `model` writes the preferred model into the SKILL.md frontmatter. Optional `roi_minutes_saved` / `roi_hourly_rate` feed the ROI board — ask the user for them BEFORE creating and wait for the answer, unless the request already gave them or declined\n- `update`: publish a new revision of `skill` (pass only the `files` that change; the rest is kept; `remove` deletes files). Personal skills: their author; channel skills: any member of that channel; organization skills: admins directly, anyone else's edit is filed as a change proposal. `model` sets (or, with \"\", clears) the preferred model; the ROI inputs update the skill's ROI record — either may be the only change, and the ROI inputs work on synced skills too\n- `delete`: delete `skill` from the WHOLE catalog (tombstone; an admin can restore it). Admins: any gateway-owned skill; anyone: their own personal skill. For anyone else it deactivates the skill in this conversation and files a delete request for an admin. When a member says \"delete this skill\" about a channel skill they usually mean skill_grants `remove` at scope `channel` (deactivate it here)\n- `publish`: admins and this channel's managers: push a gateway-owned or writable publishing-repository skill's current revision to the configured Git repository now (normally automatic on create, update and approval)\n- `set_scope`: admins: move `skill` between the shared library and a channel's section of the skills repository (`scope` library or channel, `channel`); moves the files in the repository too\n- `set_governance`: admins: enable/disable `skill`, approve/revoke its organization-wide discoverability, or make/unmake it mandatory in every conversation (`enabled`, `discoverable`, `mandatory`; mandatory implies enabled and discoverable)\nReplaces: create_skill, update_skill, delete_skill, publish_skill, set_skill_scope, set_skill_governance",
    "inputSchema": {
     "type": "object",
     "properties": {
-     "template": {
-      "type": "string"
-     }
-    },
-    "required": [
-     "template"
-    ],
-    "$schema": "http://json-schema.org/draft-07/schema#"
-   },
-   "execution": {
-    "taskSupport": "forbidden"
-   }
-  },
-  "create_skill": {
-   "name": "create_skill",
-   "description": "Create a NEW skill from files (SKILL.md with name + description frontmatter is required; add references/*, scripts/* as needed). Where it lives: by default a CHANNEL skill of this conversation (active here automatically, editable by its members; in a DM, a personal skill). Only when the user explicitly asks for an organization-wide skill pass scope \"organization\": an admin's goes straight into the shared library; anyone else's is created here as a channel skill and an admin is asked to promote it. personal:true keeps it private to you. No approval card for channel or personal skills. Optional `model`: the model (and so the engine) this skill works best with, written into the SKILL.md `model:` frontmatter — honored when a conversation allows skill engine/model swapping. Optional ROI inputs `roi_minutes_saved` / `roi_hourly_rate` (minutes one use saves, USD hourly rate) feed the ROI board — ask the user for them BEFORE calling create_skill and wait for the answer, unless the request already gave them or declined. Read the skill-authoring skill first.",
-   "inputSchema": {
-    "type": "object",
-    "properties": {
+     "action": {
+      "type": "string",
+      "enum": [
+       "create",
+       "update",
+       "delete",
+       "publish",
+       "set_scope",
+       "set_governance"
+      ]
+     },
      "slug": {
       "description": "Folder name; defaults to the frontmatter name, slugified",
       "type": "string"
      },
      "files": {
-      "minItems": 1,
       "type": "array",
       "items": {
        "type": "object",
@@ -2666,10 +2635,11 @@
         "path",
         "content"
        ]
-      }
+      },
+      "description": "Skill files. create: every file of the new skill, SKILL.md (name + description frontmatter) included. update: only the files that change (optional when only `model`, removals or the ROI inputs change)"
      },
      "model": {
-      "description": "Preferred model for this skill (e.g. \"sonnet\", \"claude-opus-5-5\", \"gpt-6.1-sol\"); the engine is derived. Written as `model:` in the SKILL.md frontmatter. Omit when the user did not ask for one.",
+      "description": "Preferred model for this skill (e.g. \"sonnet\", \"claude-opus-5-5\", \"gpt-6.1-sol\"); the engine is derived. Written as `model:` in the SKILL.md frontmatter. Omit when the user did not ask for one; on update, \"\" removes the preference.",
       "type": "string"
      },
      "note": {
@@ -2684,12 +2654,24 @@
       "type": "boolean"
      },
      "scope": {
-      "description": "Omit unless the user said where it belongs. channel (the default in a channel): this conversation's own skill. organization (alias library): the shared library for every conversation — only when the user explicitly asked for an organization-level skill.",
-      "type": "string",
-      "enum": [
-       "channel",
-       "organization",
-       "library"
+      "anyOf": [
+       {
+        "description": "Omit unless the user said where it belongs. channel (the default in a channel): this conversation's own skill. organization (alias library): the shared library for every conversation — only when the user explicitly asked for an organization-level skill.",
+        "type": "string",
+        "enum": [
+         "channel",
+         "organization",
+         "library"
+        ]
+       },
+       {
+        "type": "string",
+        "enum": [
+         "library",
+         "channel"
+        ],
+        "description": "library: available to every conversation (the channel it leaves keeps it as an explicit grant). channel: one customer/project only."
+       }
       ]
      },
      "roi_minutes_saved": {
@@ -2703,283 +2685,20 @@
       "type": "number",
       "minimum": 0,
       "maximum": 100000
-     }
-    },
-    "required": [
-     "files"
-    ],
-    "$schema": "http://json-schema.org/draft-07/schema#"
-   },
-   "execution": {
-    "taskSupport": "forbidden"
-   }
-  },
-  "update_skill": {
-   "name": "update_skill",
-   "description": "Publish a new revision of a skill (pass only the files that change; the rest is kept). Personal skills: their author. Channel skills: any member of that channel. Organization skills: admins directly — anyone else's edit is filed as a change proposal for an admin. No approval card otherwise. A skill whose source this gateway cannot write to (bundled, another repository, a host folder, a peer gateway) is never edited in place: create a companion skill instead. Optional `model` sets (or, with \"\", clears) the skill's preferred model in its SKILL.md frontmatter — it may be the only change (files may then be empty). Optional ROI inputs `roi_minutes_saved` / `roi_hourly_rate` (minutes one use saves, USD hourly rate) update the skill's ROI record for the ROI board — they may also be the only change, and work on synced skills too.",
-   "inputSchema": {
-    "type": "object",
-    "properties": {
+     },
      "skill": {
-      "type": "string"
-     },
-     "files": {
-      "description": "Files that change (required unless only `model` or the ROI inputs change)",
-      "type": "array",
-      "items": {
-       "type": "object",
-       "properties": {
-        "path": {
-         "type": "string",
-         "description": "Path inside the skill folder, e.g. SKILL.md or references/ids.md"
-        },
-        "content": {
-         "type": "string",
-         "description": "File content (text), or base64 when encoding is base64"
-        },
-        "encoding": {
-         "type": "string",
-         "enum": [
-          "utf8",
-          "base64"
-         ]
-        }
-       },
-       "required": [
-        "path",
-        "content"
-       ]
-      }
-     },
-     "model": {
-      "description": "Preferred model for this skill (\"sonnet\", \"gpt-6.1-sol\", …), written as `model:` in SKILL.md; pass \"\" to remove the preference.",
-      "type": "string"
+      "type": "string",
+      "description": "The skill's slug (skill_catalog action `list`)"
      },
      "remove": {
+      "description": "Paths of files to delete from the skill",
       "type": "array",
       "items": {
        "type": "string"
       }
      },
-     "note": {
-      "type": "string"
-     },
-     "roi_minutes_saved": {
-      "description": "ROI: minutes of manual work ONE successful use of this skill saves (ask the user before creating the skill). 0 clears it; omit to keep the stored value.",
-      "type": "number",
-      "minimum": 0,
-      "maximum": 100000
-     },
-     "roi_hourly_rate": {
-      "description": "ROI: hourly rate in US dollars of the work the skill saves. 0 (or omitted on create) uses the gateway's default rate; omit on update to keep the stored value.",
-      "type": "number",
-      "minimum": 0,
-      "maximum": 100000
-     }
-    },
-    "required": [
-     "skill"
-    ],
-    "$schema": "http://json-schema.org/draft-07/schema#"
-   },
-   "execution": {
-    "taskSupport": "forbidden"
-   }
-  },
-  "delete_skill": {
-   "name": "delete_skill",
-   "description": "Delete a skill from the WHOLE catalog (tombstone; an admin can restore it). Admins: any gateway-owned skill; anyone: their own personal skill. For anyone else it deactivates the skill in this conversation and files a delete request for an admin. When a member says \"delete this skill\" about a channel skill they usually mean skill_grants `remove` at scope `channel` (deactivate it here).",
-   "inputSchema": {
-    "type": "object",
-    "properties": {
-     "skill": {
-      "type": "string"
-     }
-    },
-    "required": [
-     "skill"
-    ],
-    "$schema": "http://json-schema.org/draft-07/schema#"
-   },
-   "execution": {
-    "taskSupport": "forbidden"
-   }
-  },
-  "propose_skill_change": {
-   "name": "propose_skill_change",
-   "description": "Ask for a change you cannot make yourself: kind change (the changed files + a note) for an organization skill or another channel's skill, feedback (note only), promote (a personal or channel skill becomes an organization skill; an organization skill gets granted everywhere), delete (remove a shared skill from the whole catalog), or template (add the skill to the skill template named in `template` — templates are admin-edited skill sets such as Development or Sales). A change or feedback for another channel's skill is decided by that channel's members (or an admin); everything else by an admin, with decide_skill_proposal or in the admin UI.",
-   "inputSchema": {
-    "type": "object",
-    "properties": {
-     "skill": {
-      "type": "string"
-     },
-     "note": {
-      "type": "string"
-     },
-     "files": {
-      "type": "array",
-      "items": {
-       "type": "object",
-       "properties": {
-        "path": {
-         "type": "string",
-         "description": "Path inside the skill folder, e.g. SKILL.md or references/ids.md"
-        },
-        "content": {
-         "type": "string",
-         "description": "File content (text), or base64 when encoding is base64"
-        },
-        "encoding": {
-         "type": "string",
-         "enum": [
-          "utf8",
-          "base64"
-         ]
-        }
-       },
-       "required": [
-        "path",
-        "content"
-       ]
-      }
-     },
-     "kind": {
-      "type": "string",
-      "enum": [
-       "change",
-       "feedback",
-       "promote",
-       "delete",
-       "template"
-      ]
-     },
-     "template": {
-      "description": "For kind template: the template slug or name (list_skill_templates)",
-      "type": "string"
-     }
-    },
-    "required": [
-     "skill",
-     "note"
-    ],
-    "$schema": "http://json-schema.org/draft-07/schema#"
-   },
-   "execution": {
-    "taskSupport": "forbidden"
-   }
-  },
-  "list_skill_proposals": {
-   "name": "list_skill_proposals",
-   "description": "List skill proposals (default: pending). Admins see all of them; a channel's members see the edits proposed for that channel's own skills, which they decide.",
-   "inputSchema": {
-    "type": "object",
-    "properties": {
-     "status": {
-      "type": "string",
-      "enum": [
-       "pending",
-       "approved",
-       "rejected",
-       "all"
-      ]
-     }
-    },
-    "$schema": "http://json-schema.org/draft-07/schema#"
-   },
-   "execution": {
-    "taskSupport": "forbidden"
-   }
-  },
-  "decide_skill_proposal": {
-   "name": "decide_skill_proposal",
-   "description": "Approve or reject a skill proposal. Admins decide any; a member of the channel that owns a channel skill decides the edits and feedback filed for it (run it from that channel). Approving a change publishes a new revision (pinned as a gateway override when the skill comes from a source); approving a promotion makes a personal skill an organization skill or grants an organization skill everywhere; approving feedback closes it.",
-   "inputSchema": {
-    "type": "object",
-    "properties": {
-     "id": {
-      "type": "integer",
-      "minimum": -9007199254740991,
-      "maximum": 9007199254740991
-     },
-     "decision": {
-      "type": "string",
-      "enum": [
-       "approve",
-       "reject"
-      ]
-     },
-     "note": {
-      "type": "string"
-     }
-    },
-    "required": [
-     "id",
-     "decision"
-    ],
-    "$schema": "http://json-schema.org/draft-07/schema#"
-   },
-   "execution": {
-    "taskSupport": "forbidden"
-   }
-  },
-  "set_skill_scope": {
-   "name": "set_skill_scope",
-   "description": "ADMINS. Move a skill between the shared library and a channel's section of the skills repository: scope library makes it available to every conversation (the channel it leaves keeps it as an explicit grant); scope channel keeps it for one customer/project only. Moves the files in the repository too.",
-   "inputSchema": {
-    "type": "object",
-    "properties": {
-     "skill": {
-      "type": "string"
-     },
-     "scope": {
-      "type": "string",
-      "enum": [
-       "library",
-       "channel"
-      ]
-     },
      "channel": {
       "description": "Channel slug for scope channel (default: this conversation)",
-      "type": "string"
-     }
-    },
-    "required": [
-     "skill",
-     "scope"
-    ],
-    "$schema": "http://json-schema.org/draft-07/schema#"
-   },
-   "execution": {
-    "taskSupport": "forbidden"
-   }
-  },
-  "publish_skill": {
-   "name": "publish_skill",
-   "description": "ADMINS / CHANNEL MANAGERS. Push a gateway-owned or writable publishing-repository skill's current revision to the configured Git repository now (normally automatic on create/update/approve).",
-   "inputSchema": {
-    "type": "object",
-    "properties": {
-     "skill": {
-      "type": "string"
-     }
-    },
-    "required": [
-     "skill"
-    ],
-    "$schema": "http://json-schema.org/draft-07/schema#"
-   },
-   "execution": {
-    "taskSupport": "forbidden"
-   }
-  },
-  "set_skill_governance": {
-   "name": "set_skill_governance",
-   "description": "ADMINS. Enable/disable a catalog skill, approve/revoke organization-wide discoverability, or make/unmake it mandatory in every conversation. Mandatory implies enabled and discoverable.",
-   "inputSchema": {
-    "type": "object",
-    "properties": {
-     "skill": {
       "type": "string"
      },
      "enabled": {
@@ -2993,7 +2712,7 @@
      }
     },
     "required": [
-     "skill"
+     "action"
     ],
     "$schema": "http://json-schema.org/draft-07/schema#"
    },
@@ -3001,24 +2720,117 @@
     "taskSupport": "forbidden"
    }
   },
-  "list_skill_sources": {
-   "name": "list_skill_sources",
-   "description": "ADMINS. The configured skill sources (GitHub repositories, host folders, peer gateways) with their mode and last sync.",
+  "skill_proposals": {
+   "name": "skill_proposals",
+   "description": "Skill proposals: a change someone cannot make themself. A change or feedback for another channel's skill is decided by that channel's members (or an admin); everything else by an admin, here or in the admin UI under Skills → Review.\nActions:\n- `propose`: ask for a change to `skill` you cannot make yourself, with a `note`: `kind` change (the changed `files`) for an organization skill or another channel's skill, feedback (note only), promote (a personal or channel skill becomes an organization skill; an organization skill gets granted everywhere), delete (remove a shared skill from the whole catalog), or template (add the skill to the skill template named in `template`)\n- `list`: the proposals (`status`, default pending). Admins see all of them; a channel's members see the edits proposed for that channel's own skills, which they decide\n- `decide`: approve or reject proposal `id` (`decision`). Admins decide any; a member of the channel that owns a channel skill decides the edits and feedback filed for it (from that channel). Approving a change publishes a new revision (pinned as a gateway override when the skill comes from a source); approving a promotion makes a personal skill an organization skill or grants an organization skill everywhere; approving feedback closes it\nReplaces: propose_skill_change, list_skill_proposals, decide_skill_proposal",
    "inputSchema": {
     "type": "object",
-    "properties": {},
+    "properties": {
+     "action": {
+      "type": "string",
+      "enum": [
+       "propose",
+       "list",
+       "decide"
+      ]
+     },
+     "skill": {
+      "type": "string",
+      "description": "The skill's slug (skill_catalog action `list`)"
+     },
+     "note": {
+      "type": "string"
+     },
+     "files": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "path": {
+         "type": "string",
+         "description": "Path inside the skill folder, e.g. SKILL.md or references/ids.md"
+        },
+        "content": {
+         "type": "string",
+         "description": "File content (text), or base64 when encoding is base64"
+        },
+        "encoding": {
+         "type": "string",
+         "enum": [
+          "utf8",
+          "base64"
+         ]
+        }
+       },
+       "required": [
+        "path",
+        "content"
+       ]
+      },
+      "description": "Skill files. create: every file of the new skill, SKILL.md (name + description frontmatter) included. update: only the files that change (optional when only `model`, removals or the ROI inputs change)"
+     },
+     "kind": {
+      "type": "string",
+      "enum": [
+       "change",
+       "feedback",
+       "promote",
+       "delete",
+       "template"
+      ]
+     },
+     "template": {
+      "description": "For kind template: the template slug or name (skill_templates action `list`)",
+      "type": "string"
+     },
+     "status": {
+      "type": "string",
+      "enum": [
+       "pending",
+       "approved",
+       "rejected",
+       "all"
+      ]
+     },
+     "id": {
+      "type": "integer",
+      "minimum": -9007199254740991,
+      "maximum": 9007199254740991
+     },
+     "decision": {
+      "type": "string",
+      "enum": [
+       "approve",
+       "reject"
+      ]
+     }
+    },
+    "required": [
+     "action"
+    ],
     "$schema": "http://json-schema.org/draft-07/schema#"
    },
    "execution": {
     "taskSupport": "forbidden"
    }
   },
-  "add_skill_source": {
-   "name": "add_skill_source",
-   "description": "ADMINS. Add a skill source: a GitHub repository (URL, optionally a /tree/<branch>/<folder> link), a folder on the gateway host, or a peer gateway (its URL + an access token minted there with the sync scope). Syncs immediately; review mode stages new skills for approval.",
+  "skill_sources": {
+   "name": "skill_sources",
+   "description": "ADMINS. The skill sources the catalog syncs from (GitHub repositories, folders on the gateway host, peer gateways), and the synced or bundled skills kept out of it.\nActions:\n- `list`: the configured sources with their mode and last sync\n- `add`: add a source of `kind`: a GitHub repository (`url`, optionally a /tree/<branch>/<folder> link), a folder on the gateway host, or a peer gateway (its `url` + a `token` minted there with the sync scope). Asks an admin to approve; syncs once approved, and review `mode` stages new skills for approval\n- `set`: change source `id`: `mode` (review/auto), `enabled`, pinned commit (`pinned_ref`), `label`\n- `remove`: remove source `id`; its skills are tombstoned (restorable) and no longer granted\n- `sync`: pull the sources now (all, or one by `id`); review-mode sources stage new revisions for approval\n- `exclude`: exclude a synced or bundled `skill` from the catalog (`excluded: true`: it stays out across syncs and imports; conversations drop it) or include it again (`excluded: false`)\nReplaces: list_skill_sources, add_skill_source, set_skill_source, remove_skill_source, sync_skill_sources, set_skill_excluded",
    "inputSchema": {
     "type": "object",
     "properties": {
+     "action": {
+      "type": "string",
+      "enum": [
+       "list",
+       "add",
+       "set",
+       "remove",
+       "sync",
+       "exclude"
+      ]
+     },
      "kind": {
       "type": "string",
       "enum": [
@@ -3047,37 +2859,14 @@
       ]
      },
      "token": {
-      "description": "gateway kind: the peer's access token (never echoed)",
+      "description": "gateway kind: the peer's access token (never echoed, never saved with the approval card)",
       "type": "string"
-     }
-    },
-    "required": [
-     "kind",
-     "url"
-    ],
-    "$schema": "http://json-schema.org/draft-07/schema#"
-   },
-   "execution": {
-    "taskSupport": "forbidden"
-   }
-  },
-  "set_skill_source": {
-   "name": "set_skill_source",
-   "description": "ADMINS. Change a source: mode (review/auto), enabled, pinned commit, label.",
-   "inputSchema": {
-    "type": "object",
-    "properties": {
+     },
      "id": {
       "type": "integer",
       "minimum": -9007199254740991,
-      "maximum": 9007199254740991
-     },
-     "mode": {
-      "type": "string",
-      "enum": [
-       "auto",
-       "review"
-      ]
+      "maximum": 9007199254740991,
+      "description": "Source id (action `list`)"
      },
      "enabled": {
       "type": "boolean"
@@ -3085,75 +2874,17 @@
      "pinned_ref": {
       "type": "string"
      },
-     "label": {
-      "type": "string"
-     }
-    },
-    "required": [
-     "id"
-    ],
-    "$schema": "http://json-schema.org/draft-07/schema#"
-   },
-   "execution": {
-    "taskSupport": "forbidden"
-   }
-  },
-  "remove_skill_source": {
-   "name": "remove_skill_source",
-   "description": "ADMINS. Remove a source; its skills are tombstoned (restorable) and no longer granted.",
-   "inputSchema": {
-    "type": "object",
-    "properties": {
-     "id": {
-      "type": "integer",
-      "minimum": -9007199254740991,
-      "maximum": 9007199254740991
-     }
-    },
-    "required": [
-     "id"
-    ],
-    "$schema": "http://json-schema.org/draft-07/schema#"
-   },
-   "execution": {
-    "taskSupport": "forbidden"
-   }
-  },
-  "set_skill_excluded": {
-   "name": "set_skill_excluded",
-   "description": "ADMINS. Exclude a synced/bundled skill from the catalog (it stays out across syncs and imports; conversations drop it) or include it again.",
-   "inputSchema": {
-    "type": "object",
-    "properties": {
      "skill": {
-      "type": "string"
+      "type": "string",
+      "description": "The skill's slug (skill_catalog action `list`)"
      },
      "excluded": {
       "type": "boolean"
      }
     },
     "required": [
-     "skill",
-     "excluded"
+     "action"
     ],
-    "$schema": "http://json-schema.org/draft-07/schema#"
-   },
-   "execution": {
-    "taskSupport": "forbidden"
-   }
-  },
-  "sync_skill_sources": {
-   "name": "sync_skill_sources",
-   "description": "ADMINS. Pull the configured skill sources now (all, or one by id). Review-mode sources stage new revisions for approval.",
-   "inputSchema": {
-    "type": "object",
-    "properties": {
-     "id": {
-      "type": "integer",
-      "minimum": -9007199254740991,
-      "maximum": 9007199254740991
-     }
-    },
     "$schema": "http://json-schema.org/draft-07/schema#"
    },
    "execution": {
@@ -3975,6 +3706,303 @@
     "taskSupport": "forbidden"
    }
   },
+  "skill_templates~2": {
+   "name": "skill_templates",
+   "description": "Channel skill templates (Development, Sales, Marketing, Management, and any custom ones): a conversation that follows one gets the template's CURRENT skills, live, plus whatever skill_grants `add` (scope `channel`) adds on top.\nActions:\n- `list`: the templates with the skills each currently resolves to\n- `preview`: what this conversation's skills would be if it followed `template` (its own added skills kept): skills gained/kept/dropped, dependencies, context cost. Nothing changes\n- `apply`: any member of this conversation: make it follow `template`; `template: \"none\"` stops following. No approval needed; active on the next message\nReplaces: list_skill_templates, preview_skill_template, set_channel_skill_template, update_skill_template",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "action": {
+      "type": "string",
+      "enum": [
+       "list",
+       "preview",
+       "apply"
+      ]
+     },
+     "template": {
+      "type": "string",
+      "description": "Template slug or name (skill_templates action `list`)"
+     },
+     "add": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      }
+     },
+     "remove": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      }
+     }
+    },
+    "required": [
+     "action"
+    ],
+    "$schema": "http://json-schema.org/draft-07/schema#"
+   },
+   "execution": {
+    "taskSupport": "forbidden"
+   }
+  },
+  "skill~2": {
+   "name": "skill",
+   "description": "Author skills in the governed catalog. Where a skill lives: a CHANNEL skill of a conversation (its members edit it; the default in a channel), a PERSONAL skill (its author's own runs), or an ORGANIZATION skill in the shared library (admins edit it directly; anyone else's edit or new organization skill is filed as a proposal for an admin). Personal and channel changes need no approval card. A skill whose source this gateway cannot write to (bundled, another repository, a host folder, a peer gateway) is never edited in place: create a companion skill instead. Read the skill-authoring skill first.\nActions:\n- `create`: create a NEW skill from `files` (SKILL.md with name + description frontmatter is required; add references/*, scripts/* as needed). By default a channel skill of this conversation (in a direct message, a personal skill); `personal: true` keeps it private to you; `scope: \"organization\"` only when the user explicitly asked for an organization-wide skill (an admin's goes straight into the shared library, anyone else's is created here and an admin is asked to promote it). Optional `model` writes the preferred model into the SKILL.md frontmatter. Optional `roi_minutes_saved` / `roi_hourly_rate` feed the ROI board — ask the user for them BEFORE creating and wait for the answer, unless the request already gave them or declined\n- `update`: publish a new revision of `skill` (pass only the `files` that change; the rest is kept; `remove` deletes files). Personal skills: their author; channel skills: any member of that channel; organization skills: admins directly, anyone else's edit is filed as a change proposal. `model` sets (or, with \"\", clears) the preferred model; the ROI inputs update the skill's ROI record — either may be the only change, and the ROI inputs work on synced skills too\n- `delete`: delete `skill` from the WHOLE catalog (tombstone; an admin can restore it). Admins: any gateway-owned skill; anyone: their own personal skill. For anyone else it deactivates the skill in this conversation and files a delete request for an admin. When a member says \"delete this skill\" about a channel skill they usually mean skill_grants `remove` at scope `channel` (deactivate it here)\n- `publish`: admins and this channel's managers: push a gateway-owned or writable publishing-repository skill's current revision to the configured Git repository now (normally automatic on create, update and approval)\nReplaces: create_skill, update_skill, delete_skill, publish_skill, set_skill_scope, set_skill_governance",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "action": {
+      "type": "string",
+      "enum": [
+       "create",
+       "update",
+       "delete",
+       "publish"
+      ]
+     },
+     "slug": {
+      "description": "Folder name; defaults to the frontmatter name, slugified",
+      "type": "string"
+     },
+     "files": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "path": {
+         "type": "string",
+         "description": "Path inside the skill folder, e.g. SKILL.md or references/ids.md"
+        },
+        "content": {
+         "type": "string",
+         "description": "File content (text), or base64 when encoding is base64"
+        },
+        "encoding": {
+         "type": "string",
+         "enum": [
+          "utf8",
+          "base64"
+         ]
+        }
+       },
+       "required": [
+        "path",
+        "content"
+       ]
+      },
+      "description": "Skill files. create: every file of the new skill, SKILL.md (name + description frontmatter) included. update: only the files that change (optional when only `model`, removals or the ROI inputs change)"
+     },
+     "model": {
+      "description": "Preferred model for this skill (e.g. \"sonnet\", \"claude-opus-5-5\", \"gpt-6.1-sol\"); the engine is derived. Written as `model:` in the SKILL.md frontmatter. Omit when the user did not ask for one; on update, \"\" removes the preference.",
+      "type": "string"
+     },
+     "note": {
+      "type": "string"
+     },
+     "grant_here": {
+      "description": "For an organization skill an admin creates, also activate it in this conversation (default true). Channel and personal skills are active automatically.",
+      "type": "boolean"
+     },
+     "personal": {
+      "description": "Private to you and active in your own runs everywhere (default false). Cannot be combined with scope channel.",
+      "type": "boolean"
+     },
+     "scope": {
+      "anyOf": [
+       {
+        "description": "Omit unless the user said where it belongs. channel (the default in a channel): this conversation's own skill. organization (alias library): the shared library for every conversation — only when the user explicitly asked for an organization-level skill.",
+        "type": "string",
+        "enum": [
+         "channel",
+         "organization",
+         "library"
+        ]
+       },
+       {
+        "type": "string",
+        "enum": [
+         "library",
+         "channel"
+        ],
+        "description": "library: available to every conversation (the channel it leaves keeps it as an explicit grant). channel: one customer/project only."
+       }
+      ]
+     },
+     "roi_minutes_saved": {
+      "description": "ROI: minutes of manual work ONE successful use of this skill saves (ask the user before creating the skill). 0 clears it; omit to keep the stored value.",
+      "type": "number",
+      "minimum": 0,
+      "maximum": 100000
+     },
+     "roi_hourly_rate": {
+      "description": "ROI: hourly rate in US dollars of the work the skill saves. 0 (or omitted on create) uses the gateway's default rate; omit on update to keep the stored value.",
+      "type": "number",
+      "minimum": 0,
+      "maximum": 100000
+     },
+     "skill": {
+      "type": "string",
+      "description": "The skill's slug (skill_catalog action `list`)"
+     },
+     "remove": {
+      "description": "Paths of files to delete from the skill",
+      "type": "array",
+      "items": {
+       "type": "string"
+      }
+     },
+     "channel": {
+      "description": "Channel slug for scope channel (default: this conversation)",
+      "type": "string"
+     },
+     "enabled": {
+      "type": "boolean"
+     },
+     "discoverable": {
+      "type": "boolean"
+     },
+     "mandatory": {
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "action"
+    ],
+    "$schema": "http://json-schema.org/draft-07/schema#"
+   },
+   "execution": {
+    "taskSupport": "forbidden"
+   }
+  },
+  "skill~3": {
+   "name": "skill",
+   "description": "Author skills in the governed catalog. Where a skill lives: a CHANNEL skill of a conversation (its members edit it; the default in a channel), a PERSONAL skill (its author's own runs), or an ORGANIZATION skill in the shared library (admins edit it directly; anyone else's edit or new organization skill is filed as a proposal for an admin). Personal and channel changes need no approval card. A skill whose source this gateway cannot write to (bundled, another repository, a host folder, a peer gateway) is never edited in place: create a companion skill instead. Read the skill-authoring skill first.\nActions:\n- `create`: create a NEW skill from `files` (SKILL.md with name + description frontmatter is required; add references/*, scripts/* as needed). By default a channel skill of this conversation (in a direct message, a personal skill); `personal: true` keeps it private to you; `scope: \"organization\"` only when the user explicitly asked for an organization-wide skill (an admin's goes straight into the shared library, anyone else's is created here and an admin is asked to promote it). Optional `model` writes the preferred model into the SKILL.md frontmatter. Optional `roi_minutes_saved` / `roi_hourly_rate` feed the ROI board — ask the user for them BEFORE creating and wait for the answer, unless the request already gave them or declined\n- `update`: publish a new revision of `skill` (pass only the `files` that change; the rest is kept; `remove` deletes files). Personal skills: their author; channel skills: any member of that channel; organization skills: admins directly, anyone else's edit is filed as a change proposal. `model` sets (or, with \"\", clears) the preferred model; the ROI inputs update the skill's ROI record — either may be the only change, and the ROI inputs work on synced skills too\n- `delete`: delete `skill` from the WHOLE catalog (tombstone; an admin can restore it). Admins: any gateway-owned skill; anyone: their own personal skill. For anyone else it deactivates the skill in this conversation and files a delete request for an admin. When a member says \"delete this skill\" about a channel skill they usually mean skill_grants `remove` at scope `channel` (deactivate it here)\nReplaces: create_skill, update_skill, delete_skill, publish_skill, set_skill_scope, set_skill_governance",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "action": {
+      "type": "string",
+      "enum": [
+       "create",
+       "update",
+       "delete"
+      ]
+     },
+     "slug": {
+      "description": "Folder name; defaults to the frontmatter name, slugified",
+      "type": "string"
+     },
+     "files": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "path": {
+         "type": "string",
+         "description": "Path inside the skill folder, e.g. SKILL.md or references/ids.md"
+        },
+        "content": {
+         "type": "string",
+         "description": "File content (text), or base64 when encoding is base64"
+        },
+        "encoding": {
+         "type": "string",
+         "enum": [
+          "utf8",
+          "base64"
+         ]
+        }
+       },
+       "required": [
+        "path",
+        "content"
+       ]
+      },
+      "description": "Skill files. create: every file of the new skill, SKILL.md (name + description frontmatter) included. update: only the files that change (optional when only `model`, removals or the ROI inputs change)"
+     },
+     "model": {
+      "description": "Preferred model for this skill (e.g. \"sonnet\", \"claude-opus-5-5\", \"gpt-6.1-sol\"); the engine is derived. Written as `model:` in the SKILL.md frontmatter. Omit when the user did not ask for one; on update, \"\" removes the preference.",
+      "type": "string"
+     },
+     "note": {
+      "type": "string"
+     },
+     "grant_here": {
+      "description": "For an organization skill an admin creates, also activate it in this conversation (default true). Channel and personal skills are active automatically.",
+      "type": "boolean"
+     },
+     "personal": {
+      "description": "Private to you and active in your own runs everywhere (default false). Cannot be combined with scope channel.",
+      "type": "boolean"
+     },
+     "scope": {
+      "anyOf": [
+       {
+        "description": "Omit unless the user said where it belongs. channel (the default in a channel): this conversation's own skill. organization (alias library): the shared library for every conversation — only when the user explicitly asked for an organization-level skill.",
+        "type": "string",
+        "enum": [
+         "channel",
+         "organization",
+         "library"
+        ]
+       },
+       {
+        "type": "string",
+        "enum": [
+         "library",
+         "channel"
+        ],
+        "description": "library: available to every conversation (the channel it leaves keeps it as an explicit grant). channel: one customer/project only."
+       }
+      ]
+     },
+     "roi_minutes_saved": {
+      "description": "ROI: minutes of manual work ONE successful use of this skill saves (ask the user before creating the skill). 0 clears it; omit to keep the stored value.",
+      "type": "number",
+      "minimum": 0,
+      "maximum": 100000
+     },
+     "roi_hourly_rate": {
+      "description": "ROI: hourly rate in US dollars of the work the skill saves. 0 (or omitted on create) uses the gateway's default rate; omit on update to keep the stored value.",
+      "type": "number",
+      "minimum": 0,
+      "maximum": 100000
+     },
+     "skill": {
+      "type": "string",
+      "description": "The skill's slug (skill_catalog action `list`)"
+     },
+     "remove": {
+      "description": "Paths of files to delete from the skill",
+      "type": "array",
+      "items": {
+       "type": "string"
+      }
+     },
+     "channel": {
+      "description": "Channel slug for scope channel (default: this conversation)",
+      "type": "string"
+     },
+     "enabled": {
+      "type": "boolean"
+     },
+     "discoverable": {
+      "type": "boolean"
+     },
+     "mandatory": {
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "action"
+    ],
+    "$schema": "http://json-schema.org/draft-07/schema#"
+   },
+   "execution": {
+    "taskSupport": "forbidden"
+   }
+  },
   "list_settings~2": {
    "name": "list_settings",
    "description": "Show which harnesses and licenses THIS conversation may run on — its approved harnesses (for an organization admin also every entry that can be approved). In an SSH session settings are only read: they are changed from a chat turn in the conversation (`change_setting`) or its Settings. Changes nothing.\nReplaces: get_channel_approved_harnesses",
@@ -4270,25 +4298,10 @@
    "use_skill",
    "skill_catalog",
    "skill_grants",
-   "list_skill_templates",
-   "preview_skill_template",
-   "update_skill_template",
-   "set_channel_skill_template",
-   "create_skill",
-   "update_skill",
-   "delete_skill",
-   "propose_skill_change",
-   "list_skill_proposals",
-   "decide_skill_proposal",
-   "set_skill_scope",
-   "publish_skill",
-   "set_skill_governance",
-   "list_skill_sources",
-   "add_skill_source",
-   "set_skill_source",
-   "remove_skill_source",
-   "set_skill_excluded",
-   "sync_skill_sources",
+   "skill_templates",
+   "skill",
+   "skill_proposals",
+   "skill_sources",
    "create_my_skill_token",
    "list_my_skill_tokens",
    "revoke_my_skill_token",
@@ -4381,16 +4394,9 @@
    "use_skill",
    "skill_catalog",
    "skill_grants~2",
-   "list_skill_templates",
-   "preview_skill_template",
-   "set_channel_skill_template",
-   "create_skill",
-   "update_skill",
-   "delete_skill",
-   "propose_skill_change",
-   "list_skill_proposals",
-   "decide_skill_proposal",
-   "publish_skill",
+   "skill_templates~2",
+   "skill~2",
+   "skill_proposals",
    "create_my_skill_token",
    "list_my_skill_tokens",
    "revoke_my_skill_token",
@@ -4480,15 +4486,9 @@
    "use_skill",
    "skill_catalog",
    "skill_grants~2",
-   "list_skill_templates",
-   "preview_skill_template",
-   "set_channel_skill_template",
-   "create_skill",
-   "update_skill",
-   "delete_skill",
-   "propose_skill_change",
-   "list_skill_proposals",
-   "decide_skill_proposal",
+   "skill_templates~2",
+   "skill~3",
+   "skill_proposals",
    "create_my_skill_token",
    "list_my_skill_tokens",
    "revoke_my_skill_token",
@@ -4577,15 +4577,9 @@
    "use_skill",
    "skill_catalog",
    "skill_grants~2",
-   "list_skill_templates",
-   "preview_skill_template",
-   "set_channel_skill_template",
-   "create_skill",
-   "update_skill",
-   "delete_skill",
-   "propose_skill_change",
-   "list_skill_proposals",
-   "decide_skill_proposal",
+   "skill_templates~2",
+   "skill~3",
+   "skill_proposals",
    "create_my_skill_token",
    "list_my_skill_tokens",
    "revoke_my_skill_token",
@@ -4683,25 +4677,10 @@
    "use_skill",
    "skill_catalog",
    "skill_grants",
-   "list_skill_templates",
-   "preview_skill_template",
-   "update_skill_template",
-   "set_channel_skill_template",
-   "create_skill",
-   "update_skill",
-   "delete_skill",
-   "propose_skill_change",
-   "list_skill_proposals",
-   "decide_skill_proposal",
-   "set_skill_scope",
-   "publish_skill",
-   "set_skill_governance",
-   "list_skill_sources",
-   "add_skill_source",
-   "set_skill_source",
-   "remove_skill_source",
-   "set_skill_excluded",
-   "sync_skill_sources",
+   "skill_templates",
+   "skill",
+   "skill_proposals",
+   "skill_sources",
    "create_my_skill_token",
    "list_my_skill_tokens",
    "revoke_my_skill_token",
@@ -4778,15 +4757,9 @@
    "use_skill",
    "skill_catalog",
    "skill_grants~2",
-   "list_skill_templates",
-   "preview_skill_template",
-   "set_channel_skill_template",
-   "create_skill",
-   "update_skill",
-   "delete_skill",
-   "propose_skill_change",
-   "list_skill_proposals",
-   "decide_skill_proposal",
+   "skill_templates~2",
+   "skill~3",
+   "skill_proposals",
    "create_my_skill_token",
    "list_my_skill_tokens",
    "revoke_my_skill_token",
@@ -4885,25 +4858,10 @@
    "use_skill",
    "skill_catalog",
    "skill_grants",
-   "list_skill_templates",
-   "preview_skill_template",
-   "update_skill_template",
-   "set_channel_skill_template",
-   "create_skill",
-   "update_skill",
-   "delete_skill",
-   "propose_skill_change",
-   "list_skill_proposals",
-   "decide_skill_proposal",
-   "set_skill_scope",
-   "publish_skill",
-   "set_skill_governance",
-   "list_skill_sources",
-   "add_skill_source",
-   "set_skill_source",
-   "remove_skill_source",
-   "set_skill_excluded",
-   "sync_skill_sources",
+   "skill_templates",
+   "skill",
+   "skill_proposals",
+   "skill_sources",
    "create_my_skill_token",
    "list_my_skill_tokens",
    "revoke_my_skill_token",
@@ -5042,25 +5000,10 @@
    "use_skill",
    "skill_catalog",
    "skill_grants",
-   "list_skill_templates",
-   "preview_skill_template",
-   "update_skill_template",
-   "set_channel_skill_template",
-   "create_skill",
-   "update_skill",
-   "delete_skill",
-   "propose_skill_change",
-   "list_skill_proposals",
-   "decide_skill_proposal",
-   "set_skill_scope",
-   "publish_skill",
-   "set_skill_governance",
-   "list_skill_sources",
-   "add_skill_source",
-   "set_skill_source",
-   "remove_skill_source",
-   "set_skill_excluded",
-   "sync_skill_sources",
+   "skill_templates",
+   "skill",
+   "skill_proposals",
+   "skill_sources",
    "create_my_skill_token",
    "list_my_skill_tokens",
    "revoke_my_skill_token",
@@ -5140,16 +5083,9 @@
    "use_skill",
    "skill_catalog",
    "skill_grants~2",
-   "list_skill_templates",
-   "preview_skill_template",
-   "set_channel_skill_template",
-   "create_skill",
-   "update_skill",
-   "delete_skill",
-   "propose_skill_change",
-   "list_skill_proposals",
-   "decide_skill_proposal",
-   "publish_skill",
+   "skill_templates~2",
+   "skill~2",
+   "skill_proposals",
    "create_my_skill_token",
    "list_my_skill_tokens",
    "revoke_my_skill_token",
@@ -5226,15 +5162,9 @@
    "use_skill",
    "skill_catalog",
    "skill_grants~2",
-   "list_skill_templates",
-   "preview_skill_template",
-   "set_channel_skill_template",
-   "create_skill",
-   "update_skill",
-   "delete_skill",
-   "propose_skill_change",
-   "list_skill_proposals",
-   "decide_skill_proposal",
+   "skill_templates~2",
+   "skill~3",
+   "skill_proposals",
    "create_my_skill_token",
    "list_my_skill_tokens",
    "revoke_my_skill_token",
@@ -5310,15 +5240,9 @@
    "use_skill",
    "skill_catalog",
    "skill_grants~2",
-   "list_skill_templates",
-   "preview_skill_template",
-   "set_channel_skill_template",
-   "create_skill",
-   "update_skill",
-   "delete_skill",
-   "propose_skill_change",
-   "list_skill_proposals",
-   "decide_skill_proposal",
+   "skill_templates~2",
+   "skill~3",
+   "skill_proposals",
    "create_my_skill_token",
    "list_my_skill_tokens",
    "revoke_my_skill_token",
@@ -5403,25 +5327,10 @@
    "use_skill",
    "skill_catalog",
    "skill_grants",
-   "list_skill_templates",
-   "preview_skill_template",
-   "update_skill_template",
-   "set_channel_skill_template",
-   "create_skill",
-   "update_skill",
-   "delete_skill",
-   "propose_skill_change",
-   "list_skill_proposals",
-   "decide_skill_proposal",
-   "set_skill_scope",
-   "publish_skill",
-   "set_skill_governance",
-   "list_skill_sources",
-   "add_skill_source",
-   "set_skill_source",
-   "remove_skill_source",
-   "set_skill_excluded",
-   "sync_skill_sources",
+   "skill_templates",
+   "skill",
+   "skill_proposals",
+   "skill_sources",
    "create_my_skill_token",
    "list_my_skill_tokens",
    "revoke_my_skill_token",
@@ -5486,15 +5395,9 @@
    "use_skill",
    "skill_catalog",
    "skill_grants~2",
-   "list_skill_templates",
-   "preview_skill_template",
-   "set_channel_skill_template",
-   "create_skill",
-   "update_skill",
-   "delete_skill",
-   "propose_skill_change",
-   "list_skill_proposals",
-   "decide_skill_proposal",
+   "skill_templates~2",
+   "skill~3",
+   "skill_proposals",
    "create_my_skill_token",
    "list_my_skill_tokens",
    "revoke_my_skill_token",
@@ -5581,25 +5484,10 @@
    "use_skill",
    "skill_catalog",
    "skill_grants",
-   "list_skill_templates",
-   "preview_skill_template",
-   "update_skill_template",
-   "set_channel_skill_template",
-   "create_skill",
-   "update_skill",
-   "delete_skill",
-   "propose_skill_change",
-   "list_skill_proposals",
-   "decide_skill_proposal",
-   "set_skill_scope",
-   "publish_skill",
-   "set_skill_governance",
-   "list_skill_sources",
-   "add_skill_source",
-   "set_skill_source",
-   "remove_skill_source",
-   "set_skill_excluded",
-   "sync_skill_sources",
+   "skill_templates",
+   "skill",
+   "skill_proposals",
+   "skill_sources",
    "create_my_skill_token",
    "list_my_skill_tokens",
    "revoke_my_skill_token",
@@ -5714,25 +5602,10 @@
    "use_skill",
    "skill_catalog",
    "skill_grants",
-   "list_skill_templates",
-   "preview_skill_template",
-   "update_skill_template",
-   "set_channel_skill_template",
-   "create_skill",
-   "update_skill",
-   "delete_skill",
-   "propose_skill_change",
-   "list_skill_proposals",
-   "decide_skill_proposal",
-   "set_skill_scope",
-   "publish_skill",
-   "set_skill_governance",
-   "list_skill_sources",
-   "add_skill_source",
-   "set_skill_source",
-   "remove_skill_source",
-   "set_skill_excluded",
-   "sync_skill_sources",
+   "skill_templates",
+   "skill",
+   "skill_proposals",
+   "skill_sources",
    "create_my_skill_token",
    "list_my_skill_tokens",
    "revoke_my_skill_token",
@@ -5810,16 +5683,9 @@
    "use_skill",
    "skill_catalog",
    "skill_grants~2",
-   "list_skill_templates",
-   "preview_skill_template",
-   "set_channel_skill_template",
-   "create_skill",
-   "update_skill",
-   "delete_skill",
-   "propose_skill_change",
-   "list_skill_proposals",
-   "decide_skill_proposal",
-   "publish_skill",
+   "skill_templates~2",
+   "skill~2",
+   "skill_proposals",
    "create_my_skill_token",
    "list_my_skill_tokens",
    "revoke_my_skill_token",
@@ -5894,15 +5760,9 @@
    "use_skill",
    "skill_catalog",
    "skill_grants~2",
-   "list_skill_templates",
-   "preview_skill_template",
-   "set_channel_skill_template",
-   "create_skill",
-   "update_skill",
-   "delete_skill",
-   "propose_skill_change",
-   "list_skill_proposals",
-   "decide_skill_proposal",
+   "skill_templates~2",
+   "skill~3",
+   "skill_proposals",
    "create_my_skill_token",
    "list_my_skill_tokens",
    "revoke_my_skill_token",
@@ -5976,15 +5836,9 @@
    "use_skill",
    "skill_catalog",
    "skill_grants~2",
-   "list_skill_templates",
-   "preview_skill_template",
-   "set_channel_skill_template",
-   "create_skill",
-   "update_skill",
-   "delete_skill",
-   "propose_skill_change",
-   "list_skill_proposals",
-   "decide_skill_proposal",
+   "skill_templates~2",
+   "skill~3",
+   "skill_proposals",
    "create_my_skill_token",
    "list_my_skill_tokens",
    "revoke_my_skill_token",
@@ -6067,25 +5921,10 @@
    "use_skill",
    "skill_catalog",
    "skill_grants",
-   "list_skill_templates",
-   "preview_skill_template",
-   "update_skill_template",
-   "set_channel_skill_template",
-   "create_skill",
-   "update_skill",
-   "delete_skill",
-   "propose_skill_change",
-   "list_skill_proposals",
-   "decide_skill_proposal",
-   "set_skill_scope",
-   "publish_skill",
-   "set_skill_governance",
-   "list_skill_sources",
-   "add_skill_source",
-   "set_skill_source",
-   "remove_skill_source",
-   "set_skill_excluded",
-   "sync_skill_sources",
+   "skill_templates",
+   "skill",
+   "skill_proposals",
+   "skill_sources",
    "create_my_skill_token",
    "list_my_skill_tokens",
    "revoke_my_skill_token",
@@ -6147,15 +5986,9 @@
    "use_skill",
    "skill_catalog",
    "skill_grants~2",
-   "list_skill_templates",
-   "preview_skill_template",
-   "set_channel_skill_template",
-   "create_skill",
-   "update_skill",
-   "delete_skill",
-   "propose_skill_change",
-   "list_skill_proposals",
-   "decide_skill_proposal",
+   "skill_templates~2",
+   "skill~3",
+   "skill_proposals",
    "create_my_skill_token",
    "list_my_skill_tokens",
    "revoke_my_skill_token",
@@ -6239,25 +6072,10 @@
    "use_skill",
    "skill_catalog",
    "skill_grants",
-   "list_skill_templates",
-   "preview_skill_template",
-   "update_skill_template",
-   "set_channel_skill_template",
-   "create_skill",
-   "update_skill",
-   "delete_skill",
-   "propose_skill_change",
-   "list_skill_proposals",
-   "decide_skill_proposal",
-   "set_skill_scope",
-   "publish_skill",
-   "set_skill_governance",
-   "list_skill_sources",
-   "add_skill_source",
-   "set_skill_source",
-   "remove_skill_source",
-   "set_skill_excluded",
-   "sync_skill_sources",
+   "skill_templates",
+   "skill",
+   "skill_proposals",
+   "skill_sources",
    "create_my_skill_token",
    "list_my_skill_tokens",
    "revoke_my_skill_token",

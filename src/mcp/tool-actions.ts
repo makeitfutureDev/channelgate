@@ -134,17 +134,21 @@ export function actionToolDescription(definition: unknown, actions?: readonly st
 
 // The flat schema holds one entry per field name. Two actions that share a name with different
 // schemas get a union, so the protocol's own validation accepts either and the per-action check
-// below decides.
+// below decides. Every flat field is optional, so one action's `X` and another's `X.optional()`
+// are the same field there (no union of a schema with itself; the first one declared is listed).
 function flatShape(actions: Record<string, ToolActionSpec>): z.ZodRawShape {
-  const byField = new Map<string, z.ZodType[]>();
+  const byField = new Map<string, { same: z.ZodType; schema: z.ZodType }[]>();
   for (const spec of Object.values(actions)) {
-    for (const [field, schema] of Object.entries(spec.fields || {})) {
+    for (const [field, declared] of Object.entries(spec.fields || {})) {
+      const schema = declared as z.ZodType;
+      const same = (schema instanceof z.ZodOptional ? schema.unwrap() : schema) as z.ZodType;
       const seen = byField.get(field) || [];
-      if (!seen.includes(schema as z.ZodType)) seen.push(schema as z.ZodType);
+      if (!seen.some((entry) => entry.same === same)) seen.push({ same, schema });
       byField.set(field, seen);
     }
   }
-  return Object.fromEntries([...byField].map(([field, schemas]) => {
+  return Object.fromEntries([...byField].map(([field, entries]) => {
+    const schemas = entries.map((entry) => entry.schema);
     const one = schemas.length === 1 ? schemas[0] : z.union(schemas as [z.ZodType, z.ZodType, ...z.ZodType[]]);
     return [field, one.optional()];
   }));

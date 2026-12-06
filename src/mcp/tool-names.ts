@@ -104,6 +104,29 @@ export const TOOL_ALIASES: ToolAliasTable = Object.freeze({
   remove_my_skills: { tool: "skill_grants", mapArgs: asAction("remove", { scope: "personal" }), removeAfter: MERGED_IN_073 },
   add_org_skills: { tool: "skill_grants", mapArgs: asAction("add", { scope: "organization" }), removeAfter: MERGED_IN_073 },
   remove_org_skills: { tool: "skill_grants", mapArgs: asAction("remove", { scope: "organization" }), removeAfter: MERGED_IN_073 },
+
+  // ── Skills: authoring, proposals, templates and sources (src/mcp/tools/skills.js), merged in 0.7.3.
+  create_skill: { tool: "skill", mapArgs: asAction("create"), removeAfter: MERGED_IN_073 },
+  update_skill: { tool: "skill", mapArgs: asAction("update"), removeAfter: MERGED_IN_073 },
+  delete_skill: { tool: "skill", mapArgs: asAction("delete"), removeAfter: MERGED_IN_073 },
+  publish_skill: { tool: "skill", mapArgs: asAction("publish"), removeAfter: MERGED_IN_073 },
+  set_skill_scope: { tool: "skill", mapArgs: asAction("set_scope"), removeAfter: MERGED_IN_073 },
+  set_skill_governance: { tool: "skill", mapArgs: asAction("set_governance"), removeAfter: MERGED_IN_073 },
+  propose_skill_change: { tool: "skill_proposals", mapArgs: asAction("propose"), removeAfter: MERGED_IN_073 },
+  list_skill_proposals: { tool: "skill_proposals", mapArgs: asAction("list"), removeAfter: MERGED_IN_073 },
+  decide_skill_proposal: { tool: "skill_proposals", mapArgs: asAction("decide"), removeAfter: MERGED_IN_073 },
+  list_skill_templates: { tool: "skill_templates", mapArgs: asAction("list"), removeAfter: MERGED_IN_073 },
+  preview_skill_template: { tool: "skill_templates", mapArgs: asAction("preview"), removeAfter: MERGED_IN_073 },
+  set_channel_skill_template: { tool: "skill_templates", mapArgs: asAction("apply"), removeAfter: MERGED_IN_073 },
+  update_skill_template: { tool: "skill_templates", mapArgs: asAction("update"), removeAfter: MERGED_IN_073 },
+  list_skill_sources: { tool: "skill_sources", mapArgs: asAction("list"), removeAfter: MERGED_IN_073 },
+  // A card saved under add_skill_source holds no token (SECRET_ARGS keeps its entry), so its click
+  // after a restart says the token was not kept, as before.
+  add_skill_source: { tool: "skill_sources", mapArgs: asAction("add"), removeAfter: MERGED_IN_073 },
+  set_skill_source: { tool: "skill_sources", mapArgs: asAction("set"), removeAfter: MERGED_IN_073 },
+  remove_skill_source: { tool: "skill_sources", mapArgs: asAction("remove"), removeAfter: MERGED_IN_073 },
+  sync_skill_sources: { tool: "skill_sources", mapArgs: asAction("sync"), removeAfter: MERGED_IN_073 },
+  set_skill_excluded: { tool: "skill_sources", mapArgs: asAction("exclude"), removeAfter: MERGED_IN_073 },
 });
 
 let active: ToolAliasTable = TOOL_ALIASES;

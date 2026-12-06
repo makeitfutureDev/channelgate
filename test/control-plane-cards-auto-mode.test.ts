@@ -43,10 +43,13 @@ function minimal(schema: any): any {
 const CARD_ARGUMENTS: Record<string, Row> = {
   create_schedule: { sudo: true },
   update_schedule: { sudo: true },
-  update_skill_template: { add: ["some-skill"] },
   set_secret_mode: { mode: "readable" },
   // A tool with actions: the action and scope whose entry carries the card (an organization grant).
   skill_grants: { action: "add", scope: "organization", slugs: ["some-skill"] },
+  // Adding skills to a template, approving a proposal no channel decides, admitting a source.
+  skill_templates: { action: "update", template: "some-template", add: ["some-skill"] },
+  skill_proposals: { action: "decide", id: 999_999, decision: "approve" },
+  skill_sources: { action: "add", kind: "git", url: "https://github.com/example/skills" },
   // A conversation setting: only entering or leaving Admin mode carries the card (the fixture is in Worker).
   change_setting: { key: "posture.mode", value: "admin" },
 };
@@ -75,7 +78,9 @@ test("every card-bearing entry of the gate table asks for an agent-type approval
   const counts = new Map<unknown, number>();
   for (const gate of table.values()) counts.set(gate.details, (counts.get(gate.details) || 0) + 1);
   const automatic = [...counts].sort((a, b) => b[1] - a[1])[0][0];
-  const cardBearing = [...table].filter(([, gate]) => gate.details !== automatic).map(([name]) => name);
+  // A tool with actions bears a card when one of its actions does (`skill` has none).
+  const bearsCard = (gate: Row) => (gate.byAction ? Object.values(gate.byAction as Record<string, Row>).some((entry) => entry.details !== automatic) : gate.details !== automatic);
+  const cardBearing = [...table].filter(([, gate]) => bearsCard(gate)).map(([name]) => name);
   assert.ok(cardBearing.length >= 15, `card-bearing entries found: ${cardBearing.length}`);
 
   const requests: Row[] = [];

@@ -22,6 +22,19 @@
 - Rebuild the channel image once with `npm run build:image -- --no-cache` to pick up the
   refreshed base image (Node inside the container); a newer base alone never triggers a rebuild.
 
+- Changed: the agent's skill authoring, proposal, template and source tools are four tools with
+  an `action`: `skill` (`create`, `update`, `delete`, `publish`, `set_scope`, `set_governance`),
+  `skill_proposals` (`propose`, `list`, `decide`), `skill_templates` (`list`, `preview`, `apply`,
+  `update`) and `skill_sources` (`list`, `add`, `set`, `remove`, `sync`, `exclude`; admins only).
+  They replace nineteen tools (`create_skill`, `update_skill`, `delete_skill`, `publish_skill`,
+  `set_skill_scope`, `set_skill_governance`, `propose_skill_change`, `list_skill_proposals`,
+  `decide_skill_proposal`, `list_skill_templates`, `preview_skill_template`,
+  `set_channel_skill_template`, `update_skill_template`, `list_skill_sources`,
+  `add_skill_source`, `set_skill_source`, `remove_skill_source`, `sync_skill_sources`,
+  `set_skill_excluded`), whose names and saved approval cards still work in 0.7.3 only. Who may do
+  what and which calls ask for an admin's approval are unchanged; the token given when adding a
+  peer gateway source is still never saved with the card. Custom skills or guide overrides that
+  name the old tools keep working; update them before 0.7.4.
 - Changed: the agent's skill tools are two tools with an `action`. `skill_grants` shows what is
   active here (`show`) and adds or removes skills (`add` / `remove`) for this conversation, for
   yourself or, for admins, organization-wide (`scope`); `skill_catalog` searches the catalog, shows

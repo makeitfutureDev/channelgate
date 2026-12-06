@@ -57,7 +57,8 @@ test("every gateway tool registration declares its audience, in the source", () 
     // refuses an action without one, and test/tool-actions.test.ts holds that rule.
     total += [...source.matchAll(/\bactionTool\(\s*[\w.]+\s*,\s*[\w.]+\s*,\s*\{\s*name:\s*"[^"]+"/g)].length;
   }
-  assert.ok(total >= 130, `the scan found the registrations (${total})`);
+  // 0.7.3 merged the skill tools into six tools with actions: about 120 registrations remain.
+  assert.ok(total >= 120, `the scan found the registrations (${total})`);
 });
 
 test("a registration without an audience, or with an unknown one, fails", async () => {
@@ -141,7 +142,7 @@ test("the declared audience agrees with the control-plane gate, and the exceptio
   }
   // Restricted by the handler alone (read-only, so no gate entry). A new name here is a tool whose
   // only refusal is its first line: check that line before adding it.
-  assert.deepEqual(ungated.sort(), ["list_folders", "list_skill_sources"]);
+  assert.deepEqual(ungated.sort(), ["list_folders"]);
   assert.deepEqual([...audiences].filter(([, who]) => who === "always").map(([name]) => name).sort(), ["permission_prompt", "report_progress"]);
   // No handler asks for "the owner, in their own direct message" today: the my-conversations tools
   // also serve a thread of a channel (gateway/dm-conversations.ts), so hiding them outside a
@@ -207,7 +208,9 @@ test("each caller is offered the tools of the audiences they belong to, on every
     const member = await of("member in a channel");
     const direct = await of("member in their own direct message");
     const restricted = (who: string) => admin.registered.filter((name) => admin.audiences.get(name) === who);
-    assert.ok(restricted("admin").length >= 22 && restricted("manager").length >= 5, `${place.platform}: the restricted tools are registered`);
+    // The skill tools' admin and manager operations are actions of `skill` and `skill_templates`
+    // since 0.7.3 (narrowed per caller below the tool), so fewer whole tools are restricted.
+    assert.ok(restricted("admin").length >= 14 && restricted("manager").length >= 4, `${place.platform}: the restricted tools are registered`);
     assert.deepEqual(admin.listed, admin.registered, `${place.platform}: an admin is offered every tool`);
     assert.deepEqual(manager.listed, admin.registered.filter((name) => admin.audiences.get(name) !== "admin"), `${place.platform}: a manager loses the admin tools only`);
     for (const view of [member, direct]) {
@@ -255,9 +258,10 @@ test("every tool a caller is not offered refuses that caller when it is called b
   }
   assert.deepEqual(reached, [], "no hidden tool reached the daemon");
   // The restricted tools × (member in a channel, member in a direct message, the ssh member, the
-  // agent principal) + the admin tools for the manager: about 130 on each chat system since the
-  // conversation's switches became `change_setting` keys (0.7.3).
-  assert.ok(proved >= places.length * 125, `refusals proved: ${proved}`);
+  // agent principal) + the admin tools for the manager: about 86 on each chat system since the
+  // conversation's switches became `change_setting` keys and the skill tools became tools with
+  // actions (0.7.3; a hidden action of a listed tool is refused in test/skill-source-tools-refusal.test.ts).
+  assert.ok(proved >= places.length * 85, `refusals proved: ${proved}`);
 });
 
 test("a hidden tool answers in words; only a name nothing registers gets the protocol's answer", async () => {
@@ -446,12 +450,19 @@ test("the server instructions name no tool a member is not offered, and say what
   // member has for the hidden skill and template tools is named, and is in a member's list.
   assert.doesNotMatch(LISTED_FOR_REQUESTER, /another way|do not ask|instead of/i);
   assert.match(LISTED_FOR_REQUESTER, /do not call it anyway or work around the rank/);
-  assert.match(LISTED_FOR_REQUESTER, /\bpropose_skill_change\b/);
-  assert.equal(audiences.get("propose_skill_change"), "everyone");
+  assert.match(LISTED_FOR_REQUESTER, /\bskill_proposals\b \(action `propose`\)/);
+  assert.equal(audiences.get("skill_proposals"), "everyone");
   for (const toolset of ["", SSH_TOOLSET]) {
     const member = await toolListing({ ...places[0].channel, authorId: LISTING_MEMBER, toolset, ...(toolset ? { origin: "ssh_session" } : {}) });
-    assert.ok(member.listed.includes("propose_skill_change"), `${toolset || "full"}: a member is offered the request path the instructions name`);
-    for (const name of ["update_skill_template", "set_skill_scope", "add_skill_source"]) assert.ok(!member.listed.includes(name), `${toolset || "full"}: ${name}`);
+    assert.ok(member.listed.includes("skill_proposals"), `${toolset || "full"}: a member is offered the request path the instructions name`);
+    assert.ok(!member.listed.includes("skill_sources"), `${toolset || "full"}: skill_sources`);
+    // The admin actions of the tools a member is offered are not offered with them.
+    await withGatewayClient({ ...places[0].channel, authorId: LISTING_MEMBER, toolset, ...(toolset ? { origin: "ssh_session" } : {}) }, async (client) => {
+      const tools = new Map(((await client.listTools()).tools as any[]).map((tool) => [tool.name, tool]));
+      assert.deepEqual(tools.get("skill_proposals").inputSchema.properties.action.enum, ["propose", "list", "decide"]);
+      assert.deepEqual(tools.get("skill_templates").inputSchema.properties.action.enum, ["list", "preview", "apply"], `${toolset || "full"}: skill_templates update`);
+      assert.deepEqual(tools.get("skill").inputSchema.properties.action.enum, ["create", "update", "delete"], `${toolset || "full"}: skill set_scope, set_governance, publish`);
+    });
   }
   for (const toolset of [AGENT_MESSAGE_TOOLSET, "memory-review"]) {
     assert.ok(!(gatewayServerInstructions({ toolset }) as string).includes(LISTED_FOR_REQUESTER), `${toolset} registers no restricted tool`);
@@ -488,7 +499,8 @@ test("the operating manual says who a restricted tool is for wherever it names o
       if (!says.test(block)) missing.push(`${page}:${index + 1} ${named.join(", ")}`);
     }
   }
-  assert.ok(mentions >= 40, `the scan read the manual (${mentions} mentions)`);
+  // Fewer whole tools are restricted since the skill tools gained actions (0.7.3): about 32 mentions.
+  assert.ok(mentions >= 30, `the scan read the manual (${mentions} mentions)`);
   assert.deepEqual(missing, [], "a manual passage names an admin or manager tool without saying who it is for");
   // The one rule that explains a missing tool, in the always-read overview.
   const overview = readFileSync(new URL("SKILL.md", root), "utf8");
@@ -499,7 +511,7 @@ test("the operating manual says who a restricted tool is for wherever it names o
     const body = readFileSync(new URL(page, root), "utf8");
     const rule = body.slice(body.search(/lists only\s+the tools the requester may use/i));
     const paragraph = rule.slice(0, rule.search(/\n(?:\n|- \*\*)/));
-    assert.match(paragraph, /request path[\s\S]*`propose_skill_change`/, `${page}: the rule names the request path`);
+    assert.match(paragraph, /request path[\s\S]*`skill_proposals` \(action `propose`\)/, `${page}: the rule names the request path`);
     assert.doesNotMatch(paragraph, /another\s+way/i, `${page}: the rule forbids working around a rank, not asking`);
   }
 });

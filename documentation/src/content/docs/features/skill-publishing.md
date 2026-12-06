@@ -13,7 +13,7 @@ In commit mode, eligible create, update, and approval operations publish automat
 
 ## Publish a pending revision
 
-Channel managers or administrators can request `publish_skill` for a visible eligible skill. The action uses the existing destination; it cannot choose an arbitrary repository in the call.
+Channel managers or administrators can request `skill` action `publish` for a visible eligible skill. The action uses the existing destination; it cannot choose an arbitrary repository in the call.
 
 ```text
 Publish the project-report skill's current revision to our configured skills repository. Report the repository, branch, folder, and any failure.
@@ -27,4 +27,4 @@ A writable repository update can remain pinned locally until its repository cont
 
 For external sources this gateway cannot write, create a companion package instead of modifying the imported files. Publishing does not approve an arbitrary external revision or grant the package to other conversations.
 
-Related: [authoring](/docs/features/skill-authoring), [scope](/docs/features/skill-governance), [synchronization](/docs/features/skill-synchronization), and [publish control](/docs/controls/skills#publish_skill).
+Related: [authoring](/docs/features/skill-authoring), [scope](/docs/features/skill-governance), [synchronization](/docs/features/skill-synchronization), and [publish control](/docs/controls/skills#skill).

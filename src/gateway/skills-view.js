@@ -54,7 +54,7 @@ function pendingRows() {
  * Skill requests still waiting for a decision. For a conversation: every request filed FROM it,
  * plus the edits proposed for ITS OWN channel skills (which its members decide), shown to everyone
  * who may open it (the caller has already checked that). For "Only me": the viewer's own requests,
- * wherever they filed them. Read-only here — members decide in chat with decide_skill_proposal,
+ * wherever they filed them. Read-only here — members decide in chat with skill_proposals `decide`,
  * admins there or in the admin UI — and never the proposed files, only what a member could already
  * read in the thread that filed it.
  */

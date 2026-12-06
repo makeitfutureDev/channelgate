@@ -21,7 +21,7 @@ them natively by their frontmatter `name` and `description`.
 
 ## Where agents must save skills
 
-Create and grant skills through the ChannelGate catalog using `create_skill` and the gateway grant tools. Do not install active skills by writing directly into `.claude/skills`, `.agents/skills`, or engine HOME skill folders: gateway reconciliation replaces managed copies and archives unmanaged workspace entries. An on-disk export is only an export, not a durable active channel skill. This rule overrides a generic skill creator's local-folder default.
+Create and grant skills through the ChannelGate catalog using the `skill` tool (action `create`) and the gateway grant tools. Do not install active skills by writing directly into `.claude/skills`, `.agents/skills`, or engine HOME skill folders: gateway reconciliation replaces managed copies and archives unmanaged workspace entries. An on-disk export is only an export, not a durable active channel skill. This rule overrides a generic skill creator's local-folder default.
 
 Repository-synced skills can be used read-only without a write token. To create or modify a skill in an external source repository, first verify that an available token or authenticated connection has write access to that exact repository and tracked branch. A token name or successful read does not prove write access. Only then edit, commit, push and sync the source; verify the effective revision. Without write access, treat the source as read-only and create any additions as a catalog companion skill. Do not add an external repository as the writable home for a new skill unless write access is established. Never request or paste a token in chat; use the gateway secret/connection flow. Do not bypass this by editing materialized files or pinning a catalog override.
 
@@ -52,25 +52,25 @@ particular model (email triage on a small fast model, deck generation on the str
 model one of the gateway's engines knows (`sonnet`, `claude-opus-5-5`, `gpt-6.1-sol`, …) works;
 don't name an engine, it follows from the model. When a conversation allows skill engine/model
 swapping, using the skill resumes the same session on that model (or delegates to a background
-agent on the other engine); otherwise the line is simply ignored. `create_skill` and
-`update_skill` take a `model` argument that writes this line for you — ask the user only when
+agent on the other engine); otherwise the line is simply ignored. The `skill` actions `create`
+and `update` take a `model` argument that writes this line for you — ask the user only when
 they mentioned a model or a cost/quality preference; never add one unprompted.
 
 ## ROI: ask before creating
 
 Every skill can carry two ROI inputs that feed the ROI board (Activity → ROI): how many
 **minutes of manual work one successful use saves**, and the **hourly rate** (USD) of that work.
-They are gateway metadata, not `SKILL.md` frontmatter — pass them to `create_skill` /
-`update_skill` as `roi_minutes_saved` and `roi_hourly_rate`; `skill_catalog` action `info` shows them.
+They are gateway metadata, not `SKILL.md` frontmatter — pass them to `skill` action `create` /
+`update` as `roi_minutes_saved` and `roi_hourly_rate`; `skill_catalog` action `info` shows them.
 
-Before calling `create_skill`, ask the user once, together with any other open question, and end
+Before calling `skill` action `create`, ask the user once, together with any other open question, and end
 the turn to wait for the answer:
 "How many minutes does one use of this skill save, and at what hourly rate? (Leave the rate blank
 to use the gateway's default rate.)" Propose an estimate from the procedure when they are unsure.
 Skip the question only when the request already gave the numbers or said to skip ROI. A request
 to create the skill is not an answer: do not create first and ask afterwards. If they decline or
 don't know, create the skill without the inputs. Never invent numbers
-the user did not give or confirm. Later, `update_skill` with only the ROI arguments changes them
+the user did not give or confirm. Later, `skill` action `update` with only the ROI arguments changes them
 without a new revision (0 clears a value; an omitted one is kept). Whoever may edit a skill may set
 its ROI; for an organization skill that is an admin, also for synced skills nobody edits in place.
 
@@ -83,20 +83,20 @@ Rules for a description that actually fires:
 
 - `skill_catalog` actions `list` / `file` — see what already exists before writing a duplicate.
   Read a skill's `SKILL.md` and references with action `file` (`skill`, `file`).
-- `create_skill` — add a new skill with its files. Omit `scope`: in a channel it becomes a
+- `skill` action `create` — add a new skill with its files. Omit `scope`: in a channel it becomes a
   **channel skill** (active here, any member may edit or deactivate it); in a DM, the
   requester's personal skill. Pass `scope: "organization"` only when the user explicitly asked
   for an organization-level skill (an admin's lands in the shared library at once; anyone else's
   starts as a channel skill with a promotion request for an admin).
   Pass `roi_minutes_saved` / `roi_hourly_rate` when the user gave them.
-- `update_skill` — new revision. Personal: its author; channel: any member of that channel;
+- `skill` action `update` — new revision. Personal: its author; channel: any member of that channel;
   organization: an admin (a non-admin's edit is filed as a proposal automatically). ROI inputs
   alone change no files.
 - A skill whose source this gateway cannot write to (bundled, another repository, a host folder,
   a peer gateway) is not edited in place: create a **companion skill** that lists the original
   under `requires:` and carries the extra references.
-- `propose_skill_change` — ask an admin for an organization-level change: files plus a note, a
-  promotion, or a catalog delete; an admin reviews it.
+- `skill_proposals` action `propose` — ask an admin for an organization-level change: files plus
+  a note, a promotion, or a catalog delete; an admin reviews it.
 - `skill_grants` action `show` — what is active here, what it costs in context, and what is missing.
 
 ## Workflow
@@ -105,11 +105,11 @@ Rules for a description that actually fires:
 2. Draft `SKILL.md` first; test the trigger by asking yourself which requests should load it.
    Ask the ROI question (minutes saved per use, hourly rate) unless the user already answered it,
    and wait for the reply before step 3.
-3. For `create_skill`, pass every file in the initial package, including `SKILL.md`.
-   For `update_skill`, pass only changed or new files; files you omit are retained. To delete
+3. For `skill` action `create`, pass every file in the initial package, including `SKILL.md`.
+   For action `update`, pass only changed or new files; files you omit are retained. To delete
    a file, name it explicitly in `remove` — omission is not deletion. For example, updating only
    `SKILL.md` keeps an existing `references/ids.md` unchanged.
-   For a `propose_skill_change` of kind `change`, pass the changed or new files plus a note;
+   For a `skill_proposals` `propose` of kind `change`, pass the changed or new files plus a note;
    approval merges them with the existing package. The proposal tool has no file-removal argument.
    Each resulting revision stores the complete folder; partial input does not replace prior
    revisions or discard unspecified files.

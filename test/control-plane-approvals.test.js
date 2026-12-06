@@ -33,14 +33,16 @@ await saveChannelMeta(entry.slug, { ...(await getChannelMeta(entry.slug)), chann
 const ctx = { channelId: CHANNEL, slug: SLUG, createdBy: ADMIN, threadKey: "1700000000.000100" };
 
 test("a secret argument never rides the saved action: it is stashed under the approval id and a restart loses it loudly", async () => {
-  const action = cp.buildControlPlaneAction(ctx, { tool: "add_skill_source", args: { kind: "gateway", url: "https://peer.example", token: "peer-token-value", mode: "review" }, tier: "admin" });
+  // skill_sources action `add` (formerly add_skill_source): a peer gateway's token is the one
+  // secret argument of the action; the persisted row never holds it.
+  const action = cp.buildControlPlaneAction(ctx, { tool: "skill_sources", args: { action: "add", kind: "gateway", url: "https://peer.example", token: "peer-token-value", mode: "review" }, tier: "admin" });
   const { action: stored, secrets } = cp.splitControlPlaneSecrets(action);
-  assert.deepEqual(stored.args, { kind: "gateway", url: "https://peer.example", mode: "review" });
+  assert.deepEqual(stored.args, { action: "add", kind: "gateway", url: "https://peer.example", mode: "review" });
   assert.deepEqual(stored.secretArgNames, ["token"]);
   assert.deepEqual(secrets, { token: "peer-token-value" });
   assert.doesNotMatch(JSON.stringify(stored), /peer-token-value/, "the persisted row carries no token");
   // No token given → nothing stashed, nothing recorded.
-  const plain = cp.splitControlPlaneSecrets(cp.buildControlPlaneAction(ctx, { tool: "add_skill_source", args: { kind: "github", url: "https://github.com/x/y" }, tier: "admin" }));
+  const plain = cp.splitControlPlaneSecrets(cp.buildControlPlaneAction(ctx, { tool: "skill_sources", args: { action: "add", kind: "github", url: "https://github.com/x/y" }, tier: "admin" }));
   assert.equal(plain.secrets, null);
   assert.deepEqual(plain.action.secretArgNames, []);
 
@@ -55,15 +57,39 @@ test("a secret argument never rides the saved action: it is stashed under the ap
   try {
     const lost = await cp.executeControlPlaneApproval({ id: "appr-2", status: "executing", channelId: CHANNEL, slug: SLUG, authorId: ADMIN, decidedBy: ADMIN, action: stored });
     assert.equal(lost.ok, false);
-    assert.match(lost.error, /`token` given with this request was not kept across a gateway restart\. Call add_skill_source again/);
+    assert.match(lost.error, /`token` given with this request was not kept across a gateway restart\. Call skill_sources \(action `add`\) again/);
     assert.equal(calls.length, 0, "nothing was invoked");
     // Re-armed (the same exact request after the restart re-stashes it): applied with the token.
     cp.stashControlPlaneSecrets("appr-3", secrets);
     const applied = await cp.executeControlPlaneApproval({ id: "appr-3", status: "executing", channelId: CHANNEL, slug: SLUG, authorId: ADMIN, decidedBy: ADMIN, action: stored });
     assert.equal(applied.ok, true, applied.error);
-    assert.deepEqual(calls[0].args, { kind: "gateway", url: "https://peer.example", mode: "review", token: "peer-token-value" });
+    assert.equal(calls[0].tool, "skill_sources");
+    assert.deepEqual(calls[0].args, { action: "add", kind: "gateway", url: "https://peer.example", mode: "review", token: "peer-token-value" });
     assert.equal(calls[0].authorId, ADMIN);
     assert.match(applied.message, /added/);
+  } finally {
+    cp.__resetControlPlaneApprovals();
+  }
+});
+
+test("a card saved under add_skill_source before the upgrade keeps no token and still says it was not kept", async () => {
+  const action = cp.buildControlPlaneAction(ctx, { tool: "add_skill_source", args: { kind: "gateway", url: "https://peer.example", token: "peer-token-value", mode: "review" }, tier: "admin" });
+  const { action: stored, secrets } = cp.splitControlPlaneSecrets(action);
+  assert.deepEqual(stored.args, { kind: "gateway", url: "https://peer.example", mode: "review" });
+  assert.deepEqual(stored.secretArgNames, ["token"]);
+  assert.doesNotMatch(JSON.stringify(stored), /peer-token-value/);
+  const calls = [];
+  cp.setControlPlaneInvoker(async (call) => { calls.push(call); return { ok: true, text: "✅ added" }; });
+  try {
+    const lost = await cp.executeControlPlaneApproval({ id: "appr-old-1", status: "executing", channelId: CHANNEL, slug: SLUG, authorId: ADMIN, decidedBy: ADMIN, action: stored });
+    assert.equal(lost.ok, false);
+    assert.match(lost.error, /`token` given with this request was not kept across a gateway restart\. Call skill_sources again/);
+    assert.equal(calls.length, 0);
+    // Before any restart the old card is applied by skill_sources action `add`, token included.
+    cp.stashControlPlaneSecrets("appr-old-2", secrets);
+    const applied = await cp.executeControlPlaneApproval({ id: "appr-old-2", status: "executing", channelId: CHANNEL, slug: SLUG, authorId: ADMIN, decidedBy: ADMIN, action: stored });
+    assert.equal(applied.ok, true, applied.error);
+    assert.deepEqual([calls[0].tool, calls[0].args], ["skill_sources", { action: "add", kind: "gateway", url: "https://peer.example", mode: "review", token: "peer-token-value" }]);
   } finally {
     cp.__resetControlPlaneApprovals();
   }

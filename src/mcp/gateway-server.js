@@ -549,25 +549,40 @@ export function buildControlPlane(ctx) {
       `Send a message to the agent in ${summarize(String(to || ""))} on your behalf:\n${summarize(String(message || ""), 1200)}\nIts reply will be posted back into this thread.` }],
 
     // ── Skills (./tools/skills.js) ────────────────────────────────────────────────────────────
-    // Personal and channel skills are their author's / the channel members' and never
-    // wait for anyone (create_skill, update_skill, delete_skill, skill_grants at channel and
-    // personal scope, set_channel_skill_template are OPEN; their handlers enforce the tier). The organization tier
-    // keeps a card ONLY where content enters every conversation: admitting a source, granting a
-    // skill organization-wide directly or through a template, approving a member's proposal.
-    // Reductions, settings and syncs are automatic.
-    ["update_skill_template", { authz: "admin", details: ({ template, add = [], remove = [] }) => add.length
-      ? `Add to the "${summarize(template)}" skill template — every conversation following it gets ${summarize(add.join(", "))}.${remove.length ? ` Also remove: ${summarize(remove.join(", "))}.` : ""}`
-      : null }],
+    // Personal and channel skills are their author's / the channel members' and never wait for
+    // anyone (skill `create`, `update`, `delete`, skill_grants at channel and personal scope,
+    // skill_templates `apply`, skill_proposals `propose` are OPEN; their handlers enforce the
+    // tier). The organization tier keeps a card ONLY where content enters every conversation:
+    // admitting a source, granting a skill organization-wide directly or through a template,
+    // approving a member's proposal. Reductions, settings and syncs are automatic.
+    ["skill", gateByAction({
+      create: { authz: "any", details: AUTOMATIC },
+      update: { authz: "any", details: AUTOMATIC },
+      delete: { authz: "any", details: AUTOMATIC },
+      publish: { authz: "manage", details: AUTOMATIC },
+      set_scope: { authz: "admin", details: AUTOMATIC },
+      set_governance: { authz: "admin", details: AUTOMATIC },
+    })],
     // An edit of a channel skill is decided by that channel's members with no card, like their own
-    // update_skill (the handler checks they are members of the OWNING channel); every other proposal
-    // reaches past one channel and keeps the admin tier and its card.
-    ["decide_skill_proposal", {
-      authz: ({ id }) => channelDecided(id) ? "any" : "admin",
-      details: ({ id, decision }) => decision === "approve" && !channelDecided(id) ? `APPROVE skill proposal #${Number(id) || "?"} — its change becomes part of the shared catalog.` : null,
-    }],
-    ["sync_skill_sources", { authz: "admin", details: AUTOMATIC }],
-    ["publish_skill", { authz: "manage", details: AUTOMATIC }],
-    ["set_skill_scope", { authz: "admin", details: AUTOMATIC }],
+    // skill `update` (the handler checks they are members of the OWNING channel); every other
+    // proposal reaches past one channel and keeps the admin tier and its card.
+    ["skill_proposals", gateByAction({
+      propose: { authz: "any", details: AUTOMATIC },
+      list: { authz: "any", details: AUTOMATIC },
+      decide: {
+        authz: ({ id }) => channelDecided(id) ? "any" : "admin",
+        details: ({ id, decision }) => decision === "approve" && !channelDecided(id) ? `APPROVE skill proposal #${Number(id) || "?"} — its change becomes part of the shared catalog.` : null,
+      },
+    })],
+    // A template's ADDED skill reaches every conversation that follows it: an admin's card.
+    ["skill_templates", gateByAction({
+      list: { authz: "any", details: AUTOMATIC },
+      preview: { authz: "any", details: AUTOMATIC },
+      apply: { authz: "any", details: AUTOMATIC },
+      update: { authz: "admin", details: ({ template, add = [], remove = [] }) => add.length
+        ? `Add to the "${summarize(template)}" skill template — every conversation following it gets ${summarize(add.join(", "))}.${remove.length ? ` Also remove: ${summarize(remove.join(", "))}.` : ""}`
+        : null },
+    })],
     // skill_grants: a grant at organization scope is an admin's, and adding one keeps its card
     // (the former add_org_skills); removing one is automatic (remove_org_skills). Channel and
     // personal scope are any member's own, with no card; the handler checks who the author is.
@@ -579,11 +594,16 @@ export function buildControlPlane(ctx) {
       },
       remove: { authz: ({ scope }) => (scope === "organization" ? "admin" : "any"), details: AUTOMATIC },
     })],
-    ["add_skill_source", { authz: "admin", details: ({ kind, url }) => `Add a ${summarize(kind)} skill source and sync it: ${summarize(url)}` }],
-    ["set_skill_source", { authz: "admin", details: AUTOMATIC }],
-    ["remove_skill_source", { authz: "admin", details: AUTOMATIC }],
-    ["set_skill_excluded", { authz: "admin", details: AUTOMATIC }],
-    ["set_skill_governance", { authz: "admin", details: AUTOMATIC }],
+    // skill_sources: admins only. Admitting a source keeps its card; a peer gateway's `token` is
+    // never saved with it (SECRET_ARGS in gateway/control-plane-approvals.js).
+    ["skill_sources", gateByAction({
+      list: { authz: "admin", details: AUTOMATIC },
+      add: { authz: "admin", details: ({ kind, url }) => `Add a ${summarize(kind)} skill source and sync it: ${summarize(url)}` },
+      set: { authz: "admin", details: AUTOMATIC },
+      remove: { authz: "admin", details: AUTOMATIC },
+      sync: { authz: "admin", details: AUTOMATIC },
+      exclude: { authz: "admin", details: AUTOMATIC },
+    })],
 
     // ── Public file links and environment secrets (./tools/file-sharing.js, ./tools/tokens.js) ─
     // Publishing bytes: `create_public_file_link` with purpose "share" puts a channel file at an
@@ -753,7 +773,7 @@ export const DM_ASK_ROUTING = "Reaching another channel: in the person's OWN dir
  */
 export const LISTED_FOR_REQUESTER = "Only tools this requester may use are listed. A tool for organization admins or for this conversation's managers "
   + "is listed for them alone: when one is absent, say who can ask for it; do not call it anyway or work around the rank with a shell command. "
-  + "A request path that is listed still applies: propose_skill_change files a skill or template request for an admin to decide.";
+  + "A request path that is listed still applies: skill_proposals (action `propose`) files a skill or template request for an admin to decide.";
 
 /** The closing sentence of the server instructions while older tool names are still answered (./tool-names.ts). */
 export const RENAMED_TOOLS_NOTE = "Older tool names were merged in 0.7.3: each tool's description lists the names it replaces.";
