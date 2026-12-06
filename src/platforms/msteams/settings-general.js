@@ -15,7 +15,7 @@ import { engineLabel, harnessOf, isEngineId, modelBelongsToEngine, effortBelongs
 import { modelRefreshWithin } from '../../engines/model-refresh.ts';
 import { harnessLabel, isHarnessId, storeLicensePool } from '../../engines/license-state.js';
 import { describeApprovedEngines, isChannelEngineApproved } from '../../gateway/channel-engines.js';
-import { LICENSE_POOL_ANY, describeSelectionText, harnessSelection, licensePicker, readLicensePool, resolveLicensePick, selectableHarnesses, selectableLicenses } from '../../gateway/license-pool.js';
+import { LICENSE_POOL_ANY, describeSelectionText, harnessSelection, readLicensePool, resolveLicensePick, selectableHarnesses, selectableLicenses } from '../../gateway/license-pool.js';
 import { licenseListText, readLicenseChoice } from '../license-choice.js';
 import { effectiveMeta } from '../../gateway/run.js';
 import { channelMode, canManage, isAuthorized, networkLabel } from '../../gateway/modes.js';
@@ -33,6 +33,7 @@ import { unconfiguredChannelVpnStatus, getChannelVpnStatus, setChannelVpnEnabled
 import { toConversationId } from './connector.js';
 import { acquireKeyedLock } from '../../util/keyed-lock.js';
 import { withChannelMembershipLock } from '../membership-lock.ts';
+import { answeredWithin, choosable, licenseStep, onLicense } from '../runtime-menu-choices.ts';
 
 // The card's words for each value a choice control can carry. Which of them a person is offered
 // is the settings layer's answer (generalViews below), never this list.
@@ -111,9 +112,6 @@ export async function generalRuntimeScopes(ctx) {
   const model = compatible([effective.model, inheritedModel], engine);
   const inheritedEffort = effectiveMeta({ ...meta, effort: '' }).effort || '';
   const efforts = effortsForModel(engine, model);
-  // The Teams model card and the Google Chat /model dialog still list these harnesses; the
-  // General card's rows list the settings layer's (runtimeView below).
-  const harnesses = selectableHarnesses(meta).map(value => ({ label: harnessLabel(value), value }));
   const parent = parentSelection(meta);
   const channel = {
     engine, pool, model, inheritedEngine: parent.engine,
@@ -122,7 +120,6 @@ export async function generalRuntimeScopes(ctx) {
     inheritedApproved: isChannelEngineApproved(meta, parent.engine),
     values: ownChannel(meta),
     inherited: { engine: `Inherited default (${describe(meta, parent.engine, parent.pool)})`, model: inheritedModel ? `Inherited default (${inheritedModel})` : 'Engine default', effort: inheritedEffort && efforts.includes(inheritedEffort) ? `Inherited default (${inheritedEffort})` : 'Engine default' },
-    harnesses,
   };
   // The model lists the card offers are the provider's current ones, as on every door — as far
   // as that can be had in time: a card is the answer to one webhook call, so the refresh is
@@ -143,7 +140,7 @@ export async function generalRuntimeScopes(ctx) {
   const sessionEngine = !pin && activeEngine !== engine ? activeEngine : '';
   const source = sessionEngine ? 'Session default' : 'Follow channel';
   return { channel, locked, thread: {
-    engine: activeEngine, pool: pin ? pinPool : pool, model: threadModel, harnesses, sessionEngine,
+    engine: activeEngine, pool: pin ? pinPool : pool, model: threadModel, sessionEngine,
     inheritedEngine: mintedEngine || engine,
     values: ownThread(pin, pinModel, pinEffort, pinPool),
     inherited: { engine: `${mintedEngine && mintedEngine !== engine ? 'Session default' : 'Follow channel'} (${describe(meta, mintedEngine || engine, pool)})`, model: inheritedThreadModel ? `${source} (${inheritedThreadModel})` : `${source} (engine default)`, effort: threadEffort ? `${source} (${threadEffort})` : `${source} (engine default)` },
@@ -170,45 +167,14 @@ export function licenseStepRows(ui, prefix, picker) {
   rows.push(ui.text('When a license cannot answer, the turn moves to the next one.'));
   return rows;
 }
-// Whether any harness offered here has a license step at all — it decides the wording of the
-// reload button, so a conversation with one license per harness reads exactly as before. (The
-// Teams model card's; the General card asks the settings layer: anyLicenseStep below.)
-export const hasLicenseStep = meta => selectableHarnesses(meta).some(harness => selectableLicenses(harness, meta).length > 1);
-const loadText = licenses => licenses ? 'Load licenses and models' : 'Load models';
-export const loadLabel = meta => loadText(hasLicenseStep(meta));
+// Whether any harness offered here has a license step at all — it decides the wording of a staged
+// harness change's notice (the rows' own reload button asks the settings layer: anyLicenseStep below).
+const hasLicenseStep = meta => selectableHarnesses(meta).some(harness => selectableLicenses(harness, meta).length > 1);
+export const loadText = licenses => licenses ? 'Load licenses and models' : 'Load models';
 
 // ── The runtime rows' choices: the settings layer's lists ──────────────────────────────────────
-// The layer's draft that says which license a row is on: its model and effort lists are that
-// license's (settings/runtime.ts draftEngine).
-const onLicense = engine => ({ [RUNTIME_HARNESS]: harnessOf(engine), [RUNTIME_LICENSE]: [engine] });
-// The entries of a layer's list a control offers: never one only an approval card accepts (this
-// card posts none), nor a stored value the person could not choose again (`locked`): each row
-// shows its stored value itself.
-const choosable = listed => (Array.isArray(listed) ? listed : []).filter(entry => entry && !entry.card && !entry.locked);
-/**
- * A model list the layer answers within what is left of the card's budget, else null. The layer's
- * model list is the provider's current one (it refreshes it); a card is the answer to one webhook
- * call, so that answer is waited for only until `deadline` (engines/model-refresh.ts) and a late
- * one leaves the list the registry holds, as before. The refresh goes on behind the card.
- */
-async function answeredWithin(deadline, asked) {
-  let timer;
-  const late = new Promise(resolve => { timer = setTimeout(() => resolve(null), Math.max(0, deadline - Date.now())); timer.unref?.(); });
-  asked.catch(() => {});
-  try { return await Promise.race([asked, late]); } finally { clearTimeout(timer); }
-}
-// The license step of a row from the layer's license list for its harness ("Any license" first,
-// then the license ids; empty while the harness has a single license usable here, and then there
-// is no step), in the shape licenseStepRows draws. What the License control holds and the further
-// licenses beside it keep the meaning of the selection stored at that level.
-function licenseStep(listed, { meta, engine, pool }) {
-  const licenses = choosable(listed).filter(entry => entry.value !== LICENSE_POOL_ANY).map(({ value, label }) => ({ id: value, label }));
-  if (!licenses.length) return { show: false, licenses: [], selected: '', also: [], others: [] };
-  const stored = licensePicker({ harness: harnessOf(engine), meta, engine, pool }), ids = licenses.map(item => item.id);
-  const selected = stored.selected === LICENSE_POOL_ANY || ids.includes(stored.selected) ? stored.selected : ids[0];
-  return { show: true, licenses, selected, also: stored.also.filter(id => ids.includes(id) && id !== selected),
-    others: selected === LICENSE_POOL_ANY ? [] : licenses.filter(item => item.id !== selected) };
-}
+// onLicense, choosable, answeredWithin and licenseStep are the shared helpers of every Teams and
+// Google Chat runtime control (../runtime-menu-choices.ts).
 // Whether a harness the conversation's row offers has a license step at all: it decides the
 // wording of the reload button and the card's steps.
 async function anyLicenseStep(reader, harnesses) {
