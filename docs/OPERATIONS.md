@@ -891,13 +891,19 @@ A deliberate interactive `make-cli login` saves credentials only under that chan
 for headless automation so credentials retain their egress protection. Saved login state, like
 other per-channel HOME data, survives a recreate.
 
-**Node runtime prerequisite.** The daemon, installer, updater and documentation build require
-Node 24.0.0 or newer; use the current Node 24 LTS patch on the host. This baseline satisfies the
-Composio SDK and agent-browser requirements. The default container base is
-`node:24-bookworm-slim`, and its resolved Node version is verified during image acceptance.
-Upgrade the host Node installation before updating an older deployment, retain its previous
-runtime for rollback, and restart the daemon safely. Rebuilding the container alone does not
-upgrade the host Node installation.
+**Node runtime prerequisite.** The daemon, installer and updater require Node 24.22.3 or newer
+(a High-rated security release of the Node 24 line); use the current Node 24 LTS patch on the
+host. The daemon refuses to start below the floor with one line naming the Node it found, and the
+installer stops at its first step. The updater reads the new version's `engines.node` before it
+installs anything and refuses the update, with the remedy, when its own Node or the Node the
+service's `ExecStart` runs is older than that floor; when `ExecStart` is not a direct `node`
+binary it says it checked only its own Node. An updater OLDER than 0.7.3 does not make this check:
+to update a 0.7.0 gateway, upgrade its Node and point the service at it first, otherwise the update
+restarts into the refusal and rolls back. This baseline satisfies the Composio SDK and
+agent-browser requirements. The default container base is `node:24-bookworm-slim`, and its
+resolved Node version is verified during image acceptance. Retain the previous runtime for
+rollback and restart the daemon safely. Rebuilding the container alone does not upgrade the host
+Node installation.
 
 **Installing tools in a channel.** An agent can install whatever it needs, and it stays installed —
 everything below writes inside the per-channel HOME volume:

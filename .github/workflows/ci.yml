@@ -16,7 +16,7 @@ jobs:
         # Linux only: ChannelGate runs under systemd with rootless Podman, so there is no macOS leg.
         os: [ubuntu-latest]
         # Exercise the exact supported floor and the current Node 24 LTS patch.
-        node: ["24.0.0", "24"]
+        node: ["24.22.3", "24"]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0

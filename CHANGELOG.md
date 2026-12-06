@@ -13,7 +13,12 @@
   system, which 0.7.0 does not read. A duplicate passkey it could not move is deleted. The copy
   of the database taken before the update is `update-backups/<transaction id>/gateway.db` under
   the runtime root.
-- Run Node 24.22.3 or newer on the host (a security release rated High).
+- Node 24.22.3 or newer is now required on the host (a security release rated High): the daemon
+  refuses to start on an older Node, the installer stops at its first step, and the updater
+  refuses, before installing anything, a new version whose Node floor the updater's own Node or the
+  service's Node does not meet. The 0.7.0 updater does not make this check: upgrade Node and point
+  the service at it BEFORE updating a 0.7.0 gateway, or the update restarts into the refusal and
+  rolls back.
 - Microsoft Teams and Google Chat admins now get the permission bypass in Admin-mode
   conversations, as on Slack. The sender a Teams or Google Chat message names is taken as
   delivered: restrict publish rights on the Google Chat Pub/Sub topic to Google's own service

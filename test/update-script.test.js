@@ -23,12 +23,16 @@ test("runner retains targeted systemd service support", () => {
 });
 
 test("runner preflight enforces the real runtime floor and gates candidates on the full check set", () => {
-  // package.json engines.node / src/start.js require >= 24.0.0; a
-  // preflight that only refused < 20 would happily update a deployment onto a runtime the daemon
-  // then refuses to boot on.
+  // The runner's own baseline stays the Node 24 major; the NEW version's floor (its package.json
+  // engines.node, 24.22.3 since 0.7.3) is checked against this runner's Node and the service's
+  // before anything is installed, so an update never lands on a runtime the daemon then refuses
+  // to boot on.
   assert.match(runner, /nodeMajor < 24/);
   assert.match(runner, /Node\.js >=24\.0\.0 is required/);
   assert.doesNotMatch(runner, /nodeMajor < 20/);
+  assert.match(runner, /candidateNodeFloor\(\{ repoRoot, revision: targetRevision, log \}\)/);
+  assert.match(runner, /git", \["show", `\$\{revision\}:package\.json`\]/);
+  assert.match(runner, /the new version requires Node\.js >= \$\{floor\}/);
   // A candidate is only accepted after the same verification set CI runs, not `npm test` alone.
   assert.match(runner, /"run", "check:static"/);
   assert.match(runner, /run\("npm", \["test", "--", `--test-concurrency=\$\{concurrency\}`\]/);

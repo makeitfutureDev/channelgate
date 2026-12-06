@@ -38,13 +38,13 @@ if [ "$(uname -s)" != "Linux" ]; then
   exit 2
 fi
 
-# 1. Node.js >= 24.0.0 --------------------------
+# 1. Node.js >= 24.22.3 (a full version: 24.22.3 is a High-rated security release) ---------
 if ! command -v node >/dev/null 2>&1; then
-  echo "❌ Node.js >= 24.0.0 is required. Install it (https://nodejs.org or your distribution's packages) and re-run."
+  echo "❌ Node.js >= 24.22.3 is required. Install it (https://nodejs.org or your distribution's packages) and re-run."
   exit 1
 fi
-if ! node -e 'const maj = Number(process.versions.node.split(".")[0]); process.exit(Number.isInteger(maj) && maj >= 24 ? 0 : 1)'; then
-  echo "❌ Node.js >= 24.0.0 required (found $(node -v)) — install the current Node 24 LTS release before continuing."
+if ! node -e 'const floor = "24.22.3".split(".").map(Number); const found = /^(\d+)\.(\d+)\.(\d+)/.exec(process.versions.node); if (!found) process.exit(1); for (let i = 0; i < 3; i += 1) { const part = Number(found[i + 1]); if (part !== floor[i]) process.exit(part > floor[i] ? 0 : 1); } process.exit(0)'; then
+  echo "❌ Node.js >= 24.22.3 required (found $(node -v)) — install Node.js 24.22.3 or newer (the current Node 24 LTS release) before continuing."
   exit 1
 fi
 echo "✅ node $(node -v)"
