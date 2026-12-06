@@ -7,6 +7,7 @@ import os from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { redactLogValue } from "../src/util/redact.js";
+import { migrations } from "../src/db/migrations.js";
 import { tempDir } from "./helpers.js";
 
 const root = path.resolve(import.meta.dirname, "..");
@@ -36,6 +37,8 @@ test("encrypted backup includes a verified SQLite snapshot and restore drill pas
   writeFileSync(path.join(runtime, "config", "settings.json"), "{}\n");
   const db = new DatabaseSync(path.join(runtime, "gateway.db"));
   db.exec("CREATE TABLE proof(value TEXT); INSERT INTO proof VALUES ('durable')");
+  // The drill also checks the restored schema is this checkout's latest migration.
+  db.exec(`PRAGMA user_version = ${Math.max(...migrations.map((migration) => migration.version))}`);
   db.close();
   const env = { ...runtimeEnv(runtime), CG_BACKUP_PASSPHRASE: "test-only-passphrase" };
   execFileSync("bash", [path.join(root, "scripts/backup-config.sh")], { env, stdio: "pipe" });
