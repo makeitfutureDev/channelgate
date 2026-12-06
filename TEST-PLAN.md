@@ -11,6 +11,34 @@
 > Nothing was executed or passed by the move. To revive an archived item, move it back here
 > with a QA registry case. A new section's heading carries its date or release.
 
+## A custom work folder's first instruction file names its own chat system (0.7.3, 2026-12-06)
+
+The create-once `CLAUDE.md` of a custom work folder names the conversation's chat system and kind
+instead of "this Slack channel"; the default folder strips both the old and the new stub.
+
+```sh
+node scripts/run-tests.mjs test/folders-stub-platform.test.ts test/folders-settings.test.js test/channel-seed-rename.test.ts
+npm run check:static && npm run check:types
+```
+
+- [x] `test/folders-stub-platform.test.ts`: a fresh custom folder's `CLAUDE.md` (and the `AGENTS.md`
+  linked to it) reads "# <name>" and "You are a helpful assistant operating in this Slack /
+  Microsoft Teams / Google Chat conversation."; an unknown or missing platform reads Slack; a
+  direct message (`isDM`, or Slack's `type: "im"`) reads "direct message"; an existing `CLAUDE.md`
+  (own content, or the old Slack stub) is not rewritten; the default folder replaces the old Slack
+  stub, the new conversation stub and the new direct-message stub with the channel seed, and keeps
+  a channel section that only begins like a stub.
+
+Live acceptance (not yet executed; engine-dependent only in which file the harness reads: Claude
+Code reads `CLAUDE.md`, Codex reads `AGENTS.md`, the same file). Setup: a Microsoft Teams or Google
+Chat test channel with no per-channel instructions, on a gateway with no global instructions;
+create an empty folder inside the allowed root and set it as the channel's work folder (Settings →
+Work folder, or `/workdir <path>`). Prompt, once on Claude Code and once on Codex (a fresh folder
+each time): "Show me the instruction file in your work folder, word for word." Expected: the file
+holds the channel's name as a heading and "You are a helpful assistant operating in this Microsoft
+Teams conversation." (or "Google Chat"), with no "Slack". Pass: both harnesses quote that line for
+the conversation's own chat system. Optional on Slack: the same steps quote "Slack conversation".
+
 ## The agent reads files with its harness's own tools (0.7.3, 2026-12-06)
 
 `workspace_list` / `workspace_read` / `workspace_search` are listed only to a harness whose engine

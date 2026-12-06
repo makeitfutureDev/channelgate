@@ -115,7 +115,7 @@ function warnWorkDirOnce(slug, workDir, message) {
 }
 import { allowMatchesFor, gatewayToolRefs, namespacesFor } from "./mcp-catalog.js";
 import { applyGatewayGuide } from "./guide.js";
-import { DEFAULT_PLATFORM } from "../platforms/registry.js";
+import { DEFAULT_PLATFORM, PLATFORM_IDS, platformOr } from "../platforms/registry.js";
 import { channelMode, networkState } from "./modes.js";
 import { NETWORK_ADVISORY_NOTE, networkEnforcedFor } from "../engines/network-policy.js";
 import { getAgentsFile, getAgentsInstructions, getComposioMode, getOrgAccessGrants } from "../config/settings.js";
@@ -369,8 +369,27 @@ function instructionsBody(meta) {
   // Slack operating guidance is NOT baked in here anymore — it rides in the `gateway-usage` skill.
   const perChannel = typeof meta.instructions === "string" ? meta.instructions.trim() : "";
   const g = perChannel || getAgentsInstructions().trim();
-  const base = g || `# ${meta.name || meta._slug || "Channel"}\n\nYou are a helpful assistant operating in this Slack channel.`;
+  const base = g || `# ${meta.name || meta._slug || "Channel"}\n\n${stubLine(meta)}`;
   return `${base.replace(/\s+$/, "")}\n`;
+}
+
+// The stub's one line names the conversation's OWN chat system (an unknown or missing platform is
+// Slack's, as everywhere) and what kind of conversation it is.
+function stubLine(meta) {
+  const kind = meta.isDM === true || meta.type === "im" ? "direct message" : "conversation";
+  return `You are a helpful assistant operating in this ${platformOr(meta.platform).label} ${kind}.`;
+}
+
+// Both generated stubs: the old one every chat system got ("this Slack channel") and the current
+// one (stubLine). Either, alone under its heading, is gateway boilerplate rather than channel content.
+// Only what stubLine can write matches: the adapters' own labels, never free text a person wrote.
+let generatedStub = null;
+function isGeneratedStub(text) {
+  if (!generatedStub) {
+    const labels = PLATFORM_IDS.map((id) => platformOr(id).label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+    generatedStub = new RegExp(`^# .+\\n+You are a helpful assistant operating in this (?:Slack channel|(?:${labels.join("|")}) (?:conversation|direct message))\\.$`);
+  }
+  return generatedStub.test(text);
 }
 
 // Reduce a legacy generated CLAUDE.md to just the channel-owned remainder. Old files were fully
@@ -384,7 +403,7 @@ function legacyChannelContent(content, meta) {
   const t = rest.trim();
   if (!t) return "";
   if (t === getAgentsInstructions().trim()) return ""; // was the baked-in global default
-  if (/^# .+\n+You are a helpful assistant operating in this Slack channel\.$/.test(t)) return ""; // old stub
+  if (isGeneratedStub(t)) return ""; // the old or the current stub
   return t;
 }
 

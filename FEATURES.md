@@ -1,5 +1,24 @@
 # ChannelGate — Features
 
+## A custom work folder's first instruction file names its own chat system (0.7.3, 2026-12-06)
+
+When a conversation's work folder is a custom (real-project) folder with neither `CLAUDE.md` nor
+`AGENTS.md`, the gateway writes a create-once `CLAUDE.md` (with `AGENTS.md` linked to it) holding
+the admin's global instructions or, when there are none, a heading and one line. That line said
+"operating in this Slack channel" on every chat system; it now names the conversation's own chat
+system by its adapter label and its kind (`src/gateway/folders.js` `instructionsBody`): "You are a
+helpful assistant operating in this Microsoft Teams conversation." (Slack, Microsoft Teams, Google
+Chat; an unknown or missing platform is Slack's), "… direct message." in a direct message.
+
+- **Unchanged**: the file is still written once and never rewritten, so an existing file (the old
+  Slack line included) is left as it is; the gateway-managed block, where it is written and the
+  legacy Slack formatting-guide stripping are untouched.
+- **Default folders**: the gateway-owned default folder treats both the old Slack stub and the new
+  line, alone under a heading, as generated boilerplate and seeds the channel section in their
+  place, as it did for the old stub.
+- The same for Claude Code and Codex (Codex reads the same text through `AGENTS.md`).
+  → TEST-PLAN: A custom work folder's first instruction file names its own chat system.
+
 ## The agent reads files with its harness's own tools; `workspace_*` only where a harness has none (0.7.3, 2026-12-06)
 
 The gateway's three confined read tools (`workspace_list`, `workspace_read`, `workspace_search`,
