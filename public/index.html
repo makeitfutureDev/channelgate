@@ -115,49 +115,6 @@
           </div>
         </section>
 
-        <!-- Skills: the gateway skill catalog, its sources, the review queue, templates and usage -->
-        <section id="view-skills" class="view full">
-          <div class="view-head dash-head">
-            <div>
-              <h2>Skills</h2>
-              <p class="hint">Manage the skill catalog, organization grants and templates.</p>
-            </div>
-            <div class="dash-tools">
-              <button id="skills-refresh" class="ghost" type="button">Refresh</button>
-            </div>
-          </div>
-          <div id="skills-summary" class="skills-summary"></div>
-          <div class="skills-tabs" role="tablist">
-            <button type="button" class="skills-tab active" data-tab="usage" role="tab">Usage</button>
-            <button type="button" class="skills-tab" data-tab="organization" role="tab">Organization</button>
-            <button type="button" class="skills-tab" data-tab="templates" role="tab">Templates</button>
-            <button type="button" class="skills-tab" data-tab="catalog" role="tab">Catalog</button>
-            <button type="button" class="skills-tab" data-tab="review" role="tab">Review <span class="badge" id="skills-review-badge" hidden></span></button>
-            <button type="button" class="skills-tab" data-tab="sources" role="tab">Sources</button>
-            <button type="button" class="skills-tab" data-tab="sync" role="tab">Sync settings</button>
-            <button type="button" class="skills-tab" data-tab="mcp" role="tab">MCP</button>
-          </div>
-          <div id="skills-body">Loading…</div>
-          <article id="skills-organization" class="setcard" hidden>
-            <h3>Organization grants</h3>
-            <p class="desc">Selected skills and connectors apply to every conversation.</p>
-            <label class="field" style="max-width:420px">
-              <span>Grant tier</span>
-              <select id="org-grant-tier">
-                <option value="organization" selected>Organization — applies everywhere</option>
-                <option value="channel">Channel</option>
-                <option value="user">Individual user</option>
-              </select>
-            </label>
-            <div id="org-grants-editor"></div>
-            <div class="actions">
-              <button type="button" id="org-grants-save" class="primary" disabled>Save grants</button>
-              <button type="button" id="org-grants-discard" class="ghost" hidden>Discard changes</button>
-              <span id="org-grants-status" class="state" role="status"></span>
-            </div>
-          </article>
-        </section>
-
         <!-- Automations: scheduled cron jobs, grouped by channel -->
         <section id="view-schedules" class="view full">
           <div class="view-head">

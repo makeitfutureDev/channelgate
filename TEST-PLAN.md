@@ -5769,6 +5769,79 @@ complete until a maintainer adds them.
    leave the Steer / Queue / Cancel card unanswered. Pass: the Overview lists it as a busy thread;
    Queue queues the message in the thread.
 
+### Admin Skills on the dashboard release
+
+Engine-independent for the page itself: it edits the skill catalog, sources, templates and grants
+and reads usage; no engine turn runs. Step 6 below checks that a grant made on the page reaches a
+Claude and a Codex turn. A conversation on Slack, Microsoft Teams or Google Chat is offered and
+granted the same way.
+
+Automated: `CG_BROWSER_MODULE=<playwright index.mjs> npm run test:browser --
+test/admin-skills-browser.test.ts test/organization-destinations-browser.test.js
+test/skill-assignment-browser.test.js test/skills-search-browser.test.js
+test/skills-source-browser.test.js test/skills-folder-issues-browser.test.js
+test/admin-shell-routing-browser.test.ts test/admin-ui-bridge-browser.test.ts`, then
+`node scripts/run-tests.mjs test/skills-catalog-filters.test.js test/skill-assignment-picker.test.js
+test/plugin-summary.test.js test/admin-navigation.test.js test/ui-build.test.ts
+test/ui-boundary-static.test.ts`, `npm run check:types`, `npm run check:static` and
+`node scripts/check-ui-only.mjs <base>`. Pass: every file and command passes, and the last prints
+`ui-only: yes` against the commit before the page's release commit. Covered, in Chromium on the
+real admin web app with the working tree's release, under the narrowed admin `script-src`, over
+disposable folder sources: the page opens from `/skills#sources`; source cards open only their
+own skills; the source search and the catalog search take "two" and "beta" typed in order with
+the caret after them, ask nothing while typing, and search on Enter, on the Search button (one
+catalog request) and clear on Escape; Enabled, Discoverable and Mandatory switches persist across
+a reload (Mandatory disables Discoverable); the Source and Skill file status filters; a folder
+without `SKILL.md` listed with its user and no governance controls; a skill granted from its
+detail in a Slack, a Teams and a Google Chat conversation (each offered by name, each record
+holding the grant) and the usage filter naming all three; a peer source's token saved from its
+password field (the field emptied, no value attribute, the page shown only "Token saved"); the
+publishing token and the webhook secret saved and emptied, an empty webhook secret refused in
+words with no request; the catalog settings' two numbers; an MCP token created with two scopes,
+shown once, kept by Refresh, absent from the token listing and gone from the page after leaving
+the MCP tab, then revoked and deleted; the kit's reload gate idle for an opened template and
+organization grants with no change, not idle after one picker removal or one unsaved grant, idle
+again after the grants are saved; a template's name and description drafts surviving the picker's
+add and remove, the keyboard following an added skill, Save posting the chosen skills, the drafts and the
+two skills after a reload, no overflow at 390 px; organization grants saved with
+`accessGrants`, `connectSlack`, `settingsVersion` only, the detail's organization revoke, the grant
+tier opening Users; the Settings draft surviving a grant save, "Grants changed elsewhere." and
+Discard. Every request the page makes carries `X-CG-Request: 1`; no secret is in the page or in
+an answer it read; no inline style but CSS custom properties; zero CSP violations and no page
+error.
+
+Live, on the testing gateway (not yet executed). The QA registry cases for these steps (the page
+on the testing gateway, a grant in a Slack, a Teams and a Google Chat conversation reaching a
+Claude and a Codex turn, the token shown once, the dashboard-only update on port 4749 with the
+same `instanceId`) are still to be added: this change was built where writing to the registry is
+not allowed, so the feature is not complete until a maintainer adds them.
+
+1. Precondition: the testing gateway already serves the test-only commit that lets the two static
+   checks read the Skills tabs and the grant tier selector from the page's module ("test(dashboard):
+   read the Skills tabs and grant tier from the release page when it ships"; it changes
+   tests outside the release, so it ships first, on the full path with a restart);
+   `node scripts/check-ui-only.mjs <served commit>` then prints `ui-only: yes` for the page's
+   commit. Ship it with the real updater (`scripts/update.sh` on the testing gateway, port 4749).
+   Pass: the dashboard-only path is taken and `/api/health` shows the same `instanceId` before and
+   after.
+2. As an organization administrator open the admin dashboard and choose Skills. Pass: the summary
+   and the Usage tab show; each tab opens and its address ends in `#<tab>`; the browser console
+   shows no Content-Security-Policy message.
+3. On Sources open a source, type a few letters in its search box, press Enter, then Escape.
+   Switch a skill's Enabled off and on. Pass: the letters appear in order and the list filters
+   only on Enter; Escape shows every skill; each switch says "Skill governance updated." and holds
+   after a reload.
+4. On MCP create a token named "QA laptop" with read only. Pass: the token is shown once with the
+   `claude mcp add` line; open Catalog and return to MCP: the value is gone and the token is
+   listed by name; revoke it.
+5. On Templates choose a template, change its description, add one skill and remove another,
+   then Save. Pass: the description is still what was typed after each picker change; after a
+   reload the template lists the new skills.
+6. In a skill's detail grant it in a private test conversation on Slack, then on Microsoft Teams
+   and on Google Chat. In each conversation ask a Claude turn, then a Codex turn, "Which skills do
+   you have loaded? Answer with their names only." Pass: each grant says "Granted <skill> in
+   <conversation>"; both engines name the skill in all three conversations.
+
 ### Updates run the real-browser suite when the host can
 
 Engine-independent: the update's checks run no engine turn and read no engine output; what they

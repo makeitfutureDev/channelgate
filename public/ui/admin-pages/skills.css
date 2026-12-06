@@ -1,0 +1,10 @@
+/* Admin → Skills (ui/admin-pages/skills.ts). The page's look is the admin stylesheet's skills-*
+   and skill-assignment-* rules; these replace what the legacy view wrote as inline styles or with
+   elements the kit does not build (b, i): a usage bar's length is a CSS custom property. */
+.skills-summary .stat strong { color: var(--ink); font-size: 14px; margin-right: 4px; }
+.skills-summary .stat.warn strong { color: var(--orange); }
+.skills-source-stats strong { color: var(--ink); }
+.skills-usage-bar > span { display: block; width: var(--skills-usage, 3%); height: 100%; border-radius: inherit; background: var(--orange); }
+.skills-form textarea.skills-extra-file { min-height: 100px; }
+.skills-review-proposals { margin-top: 18px; }
+.skills-grant-tier { max-width: 420px; }

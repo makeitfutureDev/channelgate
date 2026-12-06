@@ -3946,6 +3946,55 @@ engine-independent (they read the ledger and the run registry); deciding an appr
 refuses the waiting turn of whichever engine asked, Claude or Codex, through the same handler as
 the chat card. → TEST-PLAN: Admin Overview on the dashboard release.
 
+## Admin Skills is a page of the dashboard release (0.7.3, 2026-12-06)
+
+The admin dashboard's Skills page (`/skills`, with its tabs Usage, Organization, Templates,
+Catalog, Review, Sources, Sync settings and MCP, each at `/skills#<tab>`) is an admin page of the
+versioned dashboard release, built on the kit: `ui/admin-pages/skills.ts` mounts it, with one state
+object (`skills/model.ts`), the panels (`skills/catalog.ts`, `skills/sources.ts`,
+`skills/panels.ts`), one handler per `data-action` (`skills/actions.ts`), the catalog filters
+(`skills/catalog-filters.ts`) and the organization grants card (`skills/organization.ts`),
+declared by `skills.page.json` (admin only), with the answers typed in
+`ui/contracts/admin-skills.ts`. The skill assignment picker and the plugin summary are shared views
+(`ui/views/skill-assignment-picker.ts`, `ui/views/plugin-summary.ts`). The shell lists the page in
+the nav from the served release and mounts it with what only the admin dashboard has: its
+confirmation dialog, the Settings draft's version an organization grant moves, the template list
+its conversation editors read, and its access-grants editor with the grant tier navigation.
+`public/index.html` no longer carries the page's section and `public/app.js` no longer loads it;
+the legacy modules (`public/admin-skills.js`, `public/skills-catalog-filters.js`,
+`public/skill-assignment-picker.js`, `public/plugin-summary.js`,
+`public/admin-organization-grants.js`) stay in place, the picker still used by a conversation's
+Skills pane, until the legacy admin pages retire.
+
+The page works as before, with the same requests and messages: the summary; the catalog's search
+(on Enter, its Search button, or Escape to clear), filters and folders without a `SKILL.md`; a
+skill's detail (files, revisions, pin and roll back, grant in a conversation, section, visibility,
+organization grant, publish, remove and restore); a new skill; the review queue of staged source
+revisions and proposals; the source cards, a source's skills with their Enabled, Discoverable and
+Mandatory switches and its settings; Add source; the sync, publishing and webhook settings; the
+templates with the assignment picker; the organization grants; usage by skill or by conversation.
+Every request goes through the admin surface's API client, so it carries `X-CG-Request: 1` and
+the tab's release (`X-CG-UI-Client`). Secrets: a source's access token, the publishing token and
+the webhook secret are typed into password fields that the page never holds in its state or an
+attribute, sends once in the write and empties after saving; listings answer has-flags only.
+Differences:
+
+- A new MCP access token's value is shown once: leaving the MCP tab, or opening the page again,
+  drops it from the page; Refresh keeps it (before, it stayed until revoked or the page reloaded).
+- A template whose skills were picked or removed, and organization grants changed but not saved,
+  are unsaved input like typed text: when the tab's dashboard version is revoked it shows the
+  blocking banner instead of reloading over them (the server's page had no such protection).
+- A usage bar's length is a CSS custom property, never an inline style; a figure is `strong`,
+  not `b`.
+- What is typed in a form survives the page's own reloads (a draft is kept until it is saved or
+  cancelled).
+
+The same on Slack, Microsoft Teams and Google Chat: a conversation on any of them is offered by
+name in a skill's grant and in the usage filter, and a grant reaches its record the same way.
+Engine-independent: the page edits the skill catalog and grants; no engine turn runs (what a
+grant then loads in a Claude or a Codex turn is the existing skills behavior). → TEST-PLAN: Admin
+Skills on the dashboard release.
+
 ## Running Slack threads
 
 Slack shows the agent’s ▶️ reaction on the thread root while it processes a turn. It removes its reaction when the last active turn finishes, fails or stops. The marker also follows visible API turns and agent-mail hops in real Slack threads. A lost connection or daemon restart queues unfinished reaction cleanup for retry.

@@ -1,0 +1,7 @@
+{
+  "view": "skills",
+  "label": "Skills",
+  "order": 90,
+  "paths": ["skills"],
+  "requires": ["admin"]
+}

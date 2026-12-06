@@ -1,44 +1,45 @@
-// Exercise the actual admin views and save endpoints against a disposable gateway.
+// Exercise the actual admin views and save endpoints against a disposable gateway: the real admin
+// web app (its session, the X-CG-Request marker, the narrowed script-src) with the working tree's
+// dashboard release, whose Skills page (ui/admin-pages/skills.ts) holds the organization grants.
 import test from "node:test";
 import assert from "node:assert/strict";
-import path from "node:path";
-import { fileURLToPath } from "node:url";
-import express from "express";
 import { ensureTestEnv, tempDir } from "./helpers.js";
 import { openSetting } from "./settings-navigation-helper.js";
-import { ADMIN_VIEW_PATHS } from "../public/admin-routes.js";
 
 ensureTestEnv();
+delete process.env.ADMIN_PASSWORD;
 process.env.GATEWAY_SKILL_SOURCES = tempDir("cg-org-destinations-");
 
 test("organization grants and variables have independent routes, drafts and saves", { skip: !process.env.CG_BROWSER_MODULE }, async (t) => {
   const { chromium } = await import(process.env.CG_BROWSER_MODULE);
-  const { createAdminRouter } = await import("../src/web/routes/admin.js");
   const { getOrgAccessGrants, saveSettings } = await import("../src/config/settings.js");
   const { setUser } = await import("../src/config/store.js");
+  const { ensureUserAdminAccount } = await import("../src/config/admin-accounts.js");
+  const { createAdminSession } = await import("../src/web/auth.js");
+  const { createWebApp } = await import("../src/web/app.js");
+  const { overlaySource } = await import("./ui-browser-fixture.ts");
   await setUser("U_TEST", { name: "Grants user", approved: true });
-  const app = express();
-  app.use(express.json());
-  app.get("/api/auth/me", (_req, res) => res.json({ bootstrap: false, linkRequired: false, fresh: true, account: { userId: "U_TEST" }, passkeys: [] }));
-  app.get("/api/health", (_req, res) => res.json({ slack: { connected: false, status: "off" }, engines: {} }));
-  app.get("/api/skills", (_req, res) => res.json({ skills: ["alpha", "beta"] }));
-  app.get("/api/mcp/available", (_req, res) => res.json({ servers: [] }));
-  app.use("/api", createAdminRouter({ slack: { snapshot: () => ({ status: "disconnected", connected: false }) } }));
-  const dir = fileURLToPath(new URL("../public", import.meta.url));
-  app.use(express.static(dir, { dotfiles: "allow" }));
-  app.get(ADMIN_VIEW_PATHS, (_req, res) => res.sendFile(path.join(dir, "index.html"), { dotfiles: "allow" }));
+  await setUser("U_ORG_ADMIN", { name: "Fixture administrator", isAdmin: true });
+  saveSettings({ publicUrl: "", adminPassword: "disposable-org-destinations-fixture" });
+  let cookie = "";
+  createAdminSession({ headers: {} }, { setHeader: (_name, value) => { cookie = value.split(";")[0]; } }, ensureUserAdminAccount("U_ORG_ADMIN"));
+  const app = createWebApp({ uiSource: overlaySource() });
   const server = await new Promise((resolve) => { const s = app.listen(0, "127.0.0.1", () => resolve(s)); });
   t.after(() => new Promise((resolve) => { server.closeAllConnections(); server.close(resolve); }));
+  const base = `http://localhost:${server.address().port}`;
+  // The shell's script-src names this origin when it is the configured public address.
+  saveSettings({ publicUrl: base });
   const browser = await chromium.launch({ headless: true, executablePath: process.env.CG_BROWSER_EXECUTABLE, args: ["--no-sandbox"] });
   t.after(() => browser.close());
-  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  await context.addCookies([{ name: "cg_session", value: cookie.split("=")[1], url: base }]);
+  const page = await context.newPage();
   page.setDefaultTimeout(10000);
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.message));
-  const base = `http://127.0.0.1:${server.address().port}`;
   const nav = (name) => page.locator(`.nav-item[data-view="${name}"]`).click();
   const created = await fetch(base + "/api/skills/catalog", {
-    method: "POST", headers: { "Content-Type": "application/json" },
+    method: "POST", headers: { "Content-Type": "application/json", "X-CG-Request": "1", cookie },
     body: JSON.stringify({ publish: false, files: [{ path: "SKILL.md", content: "---\nname: alpha\ndescription: Grant test skill\n---\n\n# Alpha\n" }] }),
   });
   assert.equal(created.status, 201);

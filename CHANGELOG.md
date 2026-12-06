@@ -249,6 +249,17 @@
   holds, instead of a second stream of their own. A dashboard-only release, after the test-only
   commit that lets the legacy Overview source checks follow the release page.
 
+- Changed: the admin dashboard's Skills page (catalog, review, sources, sync settings, MCP access
+  tokens, templates, organization grants and usage) is a page of the dashboard release, built on
+  the kit, so its next changes ship on the dashboard-only path with no restart. It works as
+  before, with the same requests and messages. A new MCP access token's value is now shown once:
+  it is gone as soon as the MCP tab or the page is left, while Refresh keeps it (before, it stayed
+  until revoked or the page reloaded). A skill picked into a template and an organization grant
+  not yet saved now count as unsaved, so a revoked dashboard version shows its banner instead of
+  reloading over them. A dashboard-only release, after a test-only commit that lets two static checks
+  read the Skills tabs and the grant tier selector from the page's module instead of
+  `public/index.html`.
+
 - Added: updates check a candidate in a real browser when the host can. After `npm test`, both
   the dashboard-only and the full path run `npm run test:browser` when a Playwright module and a
   Chromium are found; a failing browser run rolls the candidate back. Without them the update
