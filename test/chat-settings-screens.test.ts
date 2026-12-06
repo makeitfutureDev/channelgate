@@ -20,7 +20,9 @@ const { effectiveMeta } = await load("../src/gateway/run.js");
 const { SHARED_ADMIN_REFUSAL } = await load("../src/gateway/settings/authority.ts");
 const { renderGeneral, handleGeneral } = await load("../src/platforms/msteams/settings-general.js");
 const { createTeamsSettingsContext } = await load("../src/platforms/msteams/settings.js");
-const { buildGoogleChatSettings, createGoogleChatSettingsContext } = await load("../src/platforms/googlechat/settings.js");
+const { buildGoogleChatSettings, handleGoogleChatSettings, createGoogleChatSettingsContext } = await load("../src/platforms/googlechat/settings.js");
+const { googleChatActionData } = await load("../src/platforms/googlechat/controls.js");
+const { modelsForEngine } = await load("../src/engines/registry.js");
 
 type Meta = Record<string, unknown>;
 type Choice = { title: string; value: string };
@@ -209,6 +211,69 @@ test("a Google Chat card carries the narrowed mode list to the chat system", asy
   }) as { sections: { widgets: { selectionInput?: { name: string; items: { value: string }[] } }[] }[] };
   const mode = built.sections.flatMap((section) => section.widgets).find((widget) => widget.selectionInput?.name === "access_mode");
   assert.deepEqual(mode?.selectionInput?.items.map((item) => item.value), ["read", "worker"]);
+});
+
+test("a Google Chat Apply of the harness lock reaches the card's handler through the click reader, and is stored", async () => {
+  testLicenseEnv();
+  const c = await conversation("googlechat", { admin: true, meta: { ...PROFILE_FLAGS.worker, manageAccess: "admins" } });
+  const options = {
+    connector: { botUserId: "users/bot", api: { listMembers: async () => [] } },
+    authorize: async () => ({ entry: c.entry, meta: await c.stored(), members: [] }),
+  };
+  const state = (await c.context()).state;
+  type Widget = { selectionInput?: { name: string; items: { value: string }[] }; buttonList?: { buttons: { onClick?: { action?: { function: string; parameters: { key: string; value: string }[] } } }[] } };
+  const built = await buildGoogleChatSettings(state, "screens-state", options) as { sections: { widgets: Widget[] }[] };
+  const widgets = built.sections.flatMap((section) => section.widgets);
+  const lock = widgets.find((widget) => widget.selectionInput?.name === "access_approvedEngines");
+  assert.ok(lock?.selectionInput?.items.some((item) => item.value === "harness:claude"), "the card draws the lock for an admin");
+  // The lock's own Apply button, as the card carries it, with every input on the card submitted.
+  const apply = widgets.flatMap((widget) => widget.buttonList?.buttons || []).map((button) => button.onClick?.action)
+    .find((action) => action?.parameters.some((item) => item.key === "field" && JSON.parse(item.value) === "approvedEngines"));
+  assert.ok(apply, "the lock has an Apply button");
+  const event = { action: { function: apply!.function, parameters: apply!.parameters },
+    formInputs: { access_approvedEngines: { stringInputs: { value: ["harness:claude"] } }, access_mode: { stringInputs: { value: ["worker"] } } } };
+  const { action, data } = googleChatActionData(event);
+  assert.equal(data.access_approvedEngines, "harness:claude", "the click reader keeps the ticked entries");
+  await handleGoogleChatSettings(action, data, state, "screens-state", options);
+  assert.deepEqual((await c.stored()).approvedEngines, ["harness:claude"]);
+});
+
+test("a harness lock submitted with nothing ticked is refused in the card's words, single and batch", async () => {
+  testLicenseEnv();
+  const c = await conversation("teams", { admin: true, meta: { ...PROFILE_FLAGS.worker, manageAccess: "admins" } });
+  const words = /Tick at least one harness or license, or All harnesses \(no restriction\)\.$/;
+  await assert.rejects(handleGeneral("settings.access", { field: "approvedEngines", access_approvedEngines: "" }, await c.context(), ui), words);
+  await assert.rejects(handleGeneral("settings.access", { field: "approvedEngines" }, await c.context(), ui), words);
+  const ctx = await c.context({ batch: true });
+  await card(ctx, { batch: true });
+  const shown = (ctx.state.generalRendered as Record<string, Record<string, string>>).channel;
+  await assert.rejects(handleGeneral("settings.runtime.apply", { scope: "channel", channel_engine: shown.engine, channel_model: shown.model, channel_effort: shown.effort, access_approvedEngines: "" }, ctx, ui), words);
+  assert.equal((await c.stored()).approvedEngines, undefined, "nothing stored");
+});
+
+test("a Teams batch Apply changes the channel's harness and narrows the lock to it in one save", async () => {
+  testLicenseEnv();
+  const c = await conversation("teams", { admin: true, meta: { ...PROFILE_FLAGS.worker, manageAccess: "admins" } });
+  // Codex chosen as the channel's harness, and the lock narrowed to Codex beside it.
+  const pick = async (engine: string) => {
+    const ctx = await c.context({ batch: true });
+    await card(ctx, { batch: true });
+    return { ctx, inputs: { scope: "channel", channel_engine: engine, channel_model: modelsForEngine(engine)[0].value, channel_effort: "__default__" } };
+  };
+  const codex = await pick("codex");
+  await handleGeneral("settings.runtime.apply", { ...codex.inputs, access_approvedEngines: "harness:codex" }, codex.ctx, ui);
+  const after = await c.stored();
+  assert.equal(effectiveMeta(after).engine, "codex");
+  assert.deepEqual(after.approvedEngines, ["harness:codex"]);
+  // The reverse — the lock narrowed to the harness this same Apply leaves — is still refused.
+  const other = await conversation("teams", { admin: true, meta: { ...PROFILE_FLAGS.worker, manageAccess: "admins" } });
+  const ctx = await other.context({ batch: true });
+  await card(ctx, { batch: true });
+  await assert.rejects(handleGeneral("settings.runtime.apply", { ...codex.inputs, access_approvedEngines: "harness:claude" }, ctx, ui),
+    /currently runs on Codex.*which that list leaves out/);
+  const kept = await other.stored();
+  assert.equal(effectiveMeta(kept).engine, "claude", "nothing stored");
+  assert.equal(kept.approvedEngines, undefined);
 });
 
 test("the card asks the settings layer once per render, through the door its controls write through", async () => {

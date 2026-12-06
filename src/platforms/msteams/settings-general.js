@@ -44,6 +44,8 @@ const flagFields = ['autoMode', 'cleanMode', 'allowNetwork', 'skillRuntimeSwap']
 const namedFields = ['allowedUsers', 'managers'];
 // The approved-harness lock: "all", or the harness and license entries it approves.
 const HARNESS_LOCK = 'approvedEngines';
+// A lock submitted with nothing ticked, in the card's words (the layer's own lists every license).
+const EMPTY_HARNESS_LOCK = 'Tick at least one harness or license, or All harnesses (no restriction).';
 // The controls a direct message has: its mode, options and harness lock (who may use or manage a
 // direct message is its template's).
 const DM_FIELDS = ['mode', ...flagFields, HARNESS_LOCK];
@@ -260,12 +262,15 @@ function submittedAccessChanges(ctx, data) {
     const field = key.slice('access_'.length);
     if (!Object.hasOwn(baseline, field)) throw new Error('That access setting was not on this card. Reopen General.');
     const value = readAccessInput(field, data[key]);
-    if (value !== baseline[field]) changes[field] = value;
+    if (value === baseline[field]) continue;
+    if (field === HARNESS_LOCK && !value) throw new Error(EMPTY_HARNESS_LOCK);
+    changes[field] = value;
   }
   return changes;
 }
 // The channel-meta patch for a batch of access changes, built against the record being replaced.
-function accessBatchPatch(ctx, fresh, current, changes, members, prepared) {
+// `after`: `current` with the same Apply's runtime keys on it, which the layer's patch is built on.
+function accessBatchPatch(ctx, fresh, current, changes, members, prepared, after = current) {
   const fields = Object.keys(changes);
   if (!fields.length || !prepared) return {};
   if (current.isDM) {
@@ -283,7 +288,7 @@ function accessBatchPatch(ctx, fresh, current, changes, members, prepared) {
       throw new Error('Named users must still be current human conversation members.');
     }
   }
-  return channelRuntimePatch(prepared, current);
+  return channelRuntimePatch(prepared, after);
 }
 
 const RUNTIME_INPUTS = ['engine', 'license', 'also', 'model', 'effort'];
@@ -680,8 +685,11 @@ async function applyChannelBatch(ctx, data, input, access, runtime) {
   const preparedAccess = accessChanges.length ? await worded(accessChanges.some(change => change.key === POSTURE_MODE) ? 'mode' : '', () => prepareChannelSettings(ctx, accessChanges, async ids => humanMembers(await ctx.authorize(), members)(ids))) : null;
   ctx.meta = await worded(Object.hasOwn(access, 'mode') ? 'mode' : '', () => ctx.patch((current, fresh) => {
     assertCurrentAuthorized(fresh, current);
-    const accessPatch = accessBatchPatch(ctx, fresh, current, access, members, preparedAccess);
-    return { ...accessPatch, ...(planned ? plannedChannelPatch(ctx, planned, current) : {}) };
+    // The access keys are written over the record with this Apply's runtime already on it, so a
+    // harness lock narrowed to the harness chosen beside it is checked against that harness.
+    const runtimePatch = planned ? plannedChannelPatch(ctx, planned, current) : {};
+    const accessPatch = accessBatchPatch(ctx, fresh, current, access, members, preparedAccess, { ...current, ...runtimePatch });
+    return { ...accessPatch, ...runtimePatch };
   }));
   if (preparedAccess && ctx.meta) await preparedAccess.settled(ctx.meta);
   if (planned && ctx.meta) await planned.settled(ctx.meta);
@@ -817,7 +825,11 @@ export async function handleGeneral(action, data, ctx, _ui) {
     let value = raw;
     if (choiceLabels[field] && !Object.hasOwn(choiceLabels[field], value)) throw new Error('Invalid access setting.');
     if (flagFields.includes(field)) { if (!['on', 'off'].includes(value)) throw new Error('Invalid access option.'); value = value === 'on'; }
-    if (field === HARNESS_LOCK) value = settingValue(field, readAccessInput(field, raw || ''));
+    if (field === HARNESS_LOCK) {
+      value = readAccessInput(field, raw || '');
+      if (!value) throw new Error(EMPTY_HARNESS_LOCK);
+      value = settingValue(field, value);
+    }
     // Inside the conversation's membership lock, from the roster read to the write, as every
     // door's access write does (../membership-lock.ts).
     await withChannelMembershipLock(ctx.channelId, async () => {

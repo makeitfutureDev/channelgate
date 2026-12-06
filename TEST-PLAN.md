@@ -1161,7 +1161,12 @@ npm run check:static
   skill model swap that is on is offered as On/Off, off is a line in the Enterprise words, and the
   lock is a line in the Enterprise words. Every offered value is applied through `settings.access`
   and, on Teams, through a batch Apply, and is stored. The Google Chat card itself carries the
-  narrowed mode list. One `describeConversationSettings` call per render.
+  narrowed mode list. One `describeConversationSettings` call per render. A Google Chat Apply of
+  the lock goes through the click reader (`googleChatActionData`, whose form list now carries
+  `access_approvedEngines`) and is stored; a lock applied with nothing ticked is refused in the
+  card's words, single and batch, nothing stored; a Teams batch Apply that switches the channel to
+  Codex and narrows the lock to `harness:codex` saves both, and one that narrows the lock to
+  `harness:claude` while switching to Codex is refused ("currently runs on Codex … leaves out").
 - [x] `teams-settings-general`, `posture-access-characterization`: a direct message's network
   switch is refused to its owner in the layer's words ("Only organization admins can change
   that.") instead of "managed by the DM template"; `googlechat-settings`: the direct message case
@@ -1178,7 +1183,12 @@ npm run check:static
   2. An organization admin on an Enterprise gateway opens Settings in a private test channel.
      Expected: Read-only, Worker and Admin; On/Off for Auto, Lean, Allow network and Skill model
      swap; both policies; an Approved harnesses multi-select. Pick Admin and apply. Pass: saved,
-     and Mode shows Admin (full access) after reopening.
+     and Mode shows Admin (full access) after reopening. Then, on the Google Chat Agent page, tick
+     only "Claude Code (any license)" under Approved harnesses and press its Apply. Pass: "Access
+     setting saved." and the picker shows only that entry ticked after reopening; untick every
+     entry and Apply. Pass: "Tick at least one harness or license, or All harnesses (no
+     restriction)." and the lock is unchanged. Tick "All harnesses (no restriction)" and Apply to
+     put it back.
   3. An approved member who does not manage that channel opens Settings there. Expected: no mode,
      option or policy control; "Mode: Admin (full access) — Only organization admins change a
      shared conversation's mode, Auto and Lean."; the policies end "— Only someone who manages this

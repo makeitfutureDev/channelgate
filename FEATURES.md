@@ -664,9 +664,9 @@ settings alone.
   left as stored when the others are saved.
 - **The Teams and Google Chat settings card offers what the layer accepts** (0.7.3, 2026-12-06,
   `src/platforms/msteams/settings-general.js`, `settings-door.ts` `describeConversationSettings`).
-  The General card both chat systems share (Google Chat's Agent and Access pages, and its private
-  settings window, included) asks the layer once per card, through the door its controls write
-  through, for the person it answers to. The mode list holds the modes that person may pick (no
+  The General card both chat systems share (the Teams settings card and Google Chat's Agent and
+  Access pages) asks the layer once per card, through the door its controls write through, for
+  the person it answers to. The mode list holds the modes that person may pick (no
   "Admin (full access)" for a direct message's owner who is no organization admin; a stored Admin
   mode stays listed as the current one), each option is an On/Off control only when the layer
   accepts turning it the other way, and the use and manage policies list the layer's choices.
@@ -675,6 +675,10 @@ settings alone.
   network switch too (an organization admin's control; its owner reads it), and the card gains an
   Approved harnesses (Enterprise) control for whoever may change the lock, else a line with the
   lock and the reason; without Enterprise a skill model swap that is on is offered only as Off.
+  A lock applied with nothing ticked is refused in the card's words ("Tick at least one harness
+  or license, or All harnesses (no restriction)."), and Teams' batch Apply may change the
+  channel's harness and narrow the lock to that harness in one save (a lock that leaves out the
+  harness the same Apply chooses is still refused).
   The named-member lists, the batch window's pending changes and the input ids are unchanged.
 - **One mode function.** Every door stores one coherent set of flags: Read-only clears Auto, Auto
   selects Worker, a direct message following a template becomes custom when its posture is
