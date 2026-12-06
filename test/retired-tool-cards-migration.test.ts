@@ -13,7 +13,8 @@
 //   4. a click on a translated card applies the new call once, as the requester, and fails when
 //      the requester lost the authority; a click on a closed card answers the notice and applies
 //      nothing;
-//   5. forever grants only shrink; the migration is idempotent and advances user_version.
+//   5. forever grants only shrink; the migration is idempotent and advances user_version, and the
+//      first daemon boot after the update runs it once more (never again).
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import test, { after } from "node:test";
@@ -21,7 +22,7 @@ import { ensureTestEnv } from "./helpers.js";
 
 ensureTestEnv();
 const load = (name: string) => import(name);
-const { RETIRED_TOOL_CARDS, RETIRED_TOOL_NAMES_073, RETIRED_TOOL_CARD_PREFIX, controlPlaneActionKey, retiredToolCardsMigration, translateRetiredCard } = await import("../src/db/retired-tool-cards-migration.ts");
+const { RETIRED_TOOL_CARDS, RETIRED_TOOL_CARDS_BOOT_KEY, RETIRED_TOOL_NAMES_073, RETIRED_TOOL_CARD_PREFIX, controlPlaneActionKey, retiredToolCardsAfterUpgrade, retiredToolCardsMigration, translateRetiredCard } = await import("../src/db/retired-tool-cards-migration.ts");
 const { RETIRED_TOOLS, RETIRED_IN_073, retiredCall } = await import("../src/mcp/tool-names.ts");
 const { migrations } = await load("../src/db/migrations.js");
 const { runMigrations, getDb } = await load("../src/db/index.js");
@@ -51,6 +52,11 @@ test("the frozen table says what RETIRED_TOOLS says for the same names, and cove
     assert.equal(entry.retiredIn, RETIRED_IN_073, name);
   }
   assert.equal(new Set(RETIRED_TOOL_NAMES_073).size, RETIRED_TOOL_NAMES_073.length);
+  // And the other way: every name RETIRED_TOOLS retires in 0.7.3 is in the frozen list, so a forever
+  // grant or a pending card under it is not skipped. A name retired in 0.7.3 by a slice that lands
+  // after this one must be added here before 0.7.3 ships; after that, a new migration.
+  const retiredIn073 = Object.keys(RETIRED_TOOLS).filter((name) => (RETIRED_TOOLS as Record<string, any>)[name].retiredIn === RETIRED_IN_073);
+  assert.deepEqual([...RETIRED_TOOL_NAMES_073].sort(), retiredIn073.sort(), "the frozen list names exactly the tools retired in 0.7.3");
   for (const [name, rule] of Object.entries(rules)) {
     const entry = (RETIRED_TOOLS as Record<string, any>)[name];
     assert.ok(RETIRED_TOOL_NAMES_073.includes(name), name);
@@ -265,6 +271,23 @@ test("migration 71 runs once from the release before, advances user_version, and
   const before = snapshot();
   assert.deepEqual(retiredToolCardsMigration(db, NOW + 1), { translated: 0, closed: 0, grantsRemoved: 0 });
   assert.equal(snapshot(), before);
+  db.close();
+});
+
+test("the first daemon boot after the update runs it once more, for what the previous daemon saved after provisioning; later boots do not", () => {
+  const db = databaseAt(70);
+  runMigrations(db);
+  // The previous daemon kept serving until the drained restart and saved these after migration 71.
+  savedRow(db, { id: "late", tool: "add_channel_folder", args: { path: "/srv/shared", mode: "ro" }, threadKey: "4.1" });
+  db.prepare("INSERT INTO channel_meta(slug, data) VALUES(?, ?)").run(SLUG, JSON.stringify({ approvedTools: ["Bash", "mcp__gateway__set_channel_vpn"] }));
+  assert.deepEqual(retiredToolCardsAfterUpgrade(db, NOW), { translated: 1, closed: 0, grantsRemoved: 1 });
+  assert.equal(JSON.parse(rowOf(db, "late").data).action.tool, "change_setting");
+  assert.deepEqual(JSON.parse(rowOf(db, "late").data).action.args, { key: "workspace.extraFolders", value: "add /srv/shared ro" });
+  assert.ok(db.prepare("SELECT 1 AS hit FROM _meta WHERE key = ?").get(RETIRED_TOOL_CARDS_BOOT_KEY));
+  // Any later boot leaves the store alone (a later tool reusing a retired name keeps its grants).
+  db.prepare("UPDATE channel_meta SET data = ? WHERE slug = ?").run(JSON.stringify({ approvedTools: ["mcp__gateway__set_channel_vpn"] }), SLUG);
+  assert.equal(retiredToolCardsAfterUpgrade(db, NOW + 1), null);
+  assert.deepEqual(JSON.parse((db.prepare("SELECT data FROM channel_meta WHERE slug = ?").get(SLUG) as any).data).approvedTools, ["mcp__gateway__set_channel_vpn"]);
   db.close();
 });
 

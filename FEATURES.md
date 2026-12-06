@@ -35,6 +35,13 @@ approval kinds save a command, a text, forks, a person or a secret's server; a t
 - **Never touched**: a row that is not pending (history stays as it happened), another approval
   kind, a card under a current name. A second run changes nothing. Engine- and
   platform-independent: the stored row names neither.
+- **The provisioning window**: the update runs migrations in its provisioning step while the
+  previous daemon serves until the drained restart. A card or forever grant that daemon saves
+  under an older name after that is migrated by the same code at the new daemon's FIRST boot
+  (`retiredToolCardsAfterUpgrade`, guarded by the `_meta` key `retired_tool_cards_073_boot`; later
+  boots never run it, so a future tool reusing an older name keeps its grants). A carried-over
+  card clicked on the previous daemon in that window fails (that daemon has no new tool): ask
+  again after the restart. The same after a rollback to 0.7.2.
   → TEST-PLAN: Saved approval cards and forever grants under older tool names are migrated.
 
 ## The guide and license tools are `gateway_guide` and `gateway_license` (0.7.3, 2026-12-06)

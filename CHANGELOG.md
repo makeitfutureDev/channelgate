@@ -88,7 +88,10 @@
   the update"). A conversation's "approve forever" entries for older gateway tools
   (`mcp__gateway__<older name>`) are removed, never carried over. Cards already approved, denied
   or failed stay as they were decided. The same on Slack, Microsoft Teams and Google Chat, for
-  cards requested by Claude Code or Codex.
+  cards requested by Claude Code or Codex. A card or grant the previous version saves between the
+  update's provisioning step and its restart is migrated at the first boot of the new version; a
+  carried-over card clicked on the previous version in that window fails, so ask again after the
+  restart.
 - Changed: the agent reads and changes a conversation's work folder, additional folders, Google
   Drive folder, VPN and agent directory profile with `list_settings` and `change_setting` (keys
   `workspace.workDir`, `workspace.extraFolders`, `workspace.driveFolder`, `vpn.enabled`,

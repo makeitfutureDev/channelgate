@@ -222,3 +222,20 @@ export function retiredToolCardsMigration(db: DatabaseSync, now = Date.now()): R
   }
   return result;
 }
+
+/** The `_meta` key that records the first daemon boot after the update ran this migration again. */
+export const RETIRED_TOOL_CARDS_BOOT_KEY = "retired_tool_cards_073_boot";
+
+/**
+ * Run the migration once more at the first daemon boot after it. The update applies migrations in
+ * its provisioning step while the previous daemon still serves until the drained restart, so that
+ * daemon can still save a card or a forever grant under a retired name after user_version moved
+ * on. Only the first boot runs it (the `_meta` key), so a later tool that reuses a retired name
+ * never loses its grants. Returns null when it already ran.
+ */
+export function retiredToolCardsAfterUpgrade(db: DatabaseSync, now = Date.now()): RetiredToolCardsResult | null {
+  if (db.prepare("SELECT 1 AS hit FROM _meta WHERE key = ?").get(RETIRED_TOOL_CARDS_BOOT_KEY)) return null;
+  const result = retiredToolCardsMigration(db, now);
+  db.prepare("INSERT OR IGNORE INTO _meta(key, value) VALUES(?, ?)").run(RETIRED_TOOL_CARDS_BOOT_KEY, String(now));
+  return result;
+}

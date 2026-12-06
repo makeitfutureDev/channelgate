@@ -68,6 +68,8 @@ import { configDir } from "./config/paths.js";
 import { hardenRuntimeFiles, ensureAdminPasswordOnFirstBoot, isOperatorConfigured, assertRuntimeHardening } from "./config/harden.js";
 import { ensureAgentSshIdentity } from "./config/agent-ssh.js";
 import { acquireSingletonLock } from "./util/singleton.js";
+import { getDb } from "./db/index.js";
+import { retiredToolCardsAfterUpgrade } from "./db/retired-tool-cards-migration.ts";
 import { requestShutdown, restartExitCode } from "./gateway/shutdown.js";
 import { RestartCoordinator } from "./gateway/restart.js";
 import { randomUUID, randomBytes } from "node:crypto";
@@ -448,6 +450,12 @@ async function main() {
   setChannelAccessApprovalRequester((request) => requestApproval(slack, request));
   setUserApprovalRequester((request) => requestApproval(slack, request));
   setUserApprovalCardReplacer((record) => replaceApprovalCard(record, { client: slack?.getClient?.() || null }));
+  // Cards and forever grants the previous daemon saved under a retired tool name after the update's
+  // provisioning step had already migrated the database (first boot after the update only).
+  const retiredCards = retiredToolCardsAfterUpgrade(getDb());
+  if (retiredCards && (retiredCards.translated || retiredCards.closed || retiredCards.grantsRemoved)) {
+    console.log(`[gateway] retired tool names: ${retiredCards.translated} card(s) carried over, ${retiredCards.closed} closed, ${retiredCards.grantsRemoved} forever grant(s) removed`);
+  }
   const recoveredApprovals = recoverInterruptedApprovalExecutions();
   if (recoveredApprovals.consumed || recoveredApprovals.failed) {
     console.log(`[gateway] recovered durable approvals: ${recoveredApprovals.consumed} already started, ${recoveredApprovals.failed} failed closed`);

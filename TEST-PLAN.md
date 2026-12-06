@@ -37,7 +37,10 @@ npm run check:static && npm run check:types && npm run test:security-coverage
   call (authz, tier, card, requester tier, precheck); a click on a translated card applies the new
   call once as the requester, a manager-tier card refuses the requester's own click, a requester
   no longer an admin fails, a skill source card says its token was not kept; a click on a closed
-  card answers the notice and applies nothing.
+  card answers the notice and applies nothing; the frozen name list equals every name
+  `RETIRED_TOOLS` retires in 0.7.3 (a later 0.7.3 retirement fails until it is added); the
+  first daemon boot after the update migrates a card and a grant saved after migration 71 ran and
+  sets its `_meta` key, and a later boot changes nothing.
 - [x] `test/control-plane-approvals.test.js`: the exported `RETIRED_TOOL_CARD_PREFIX` and notice;
   a migrated `add_skill_source` row asks for `skill_sources` (action `add`) again.
 
