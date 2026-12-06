@@ -27,7 +27,11 @@ export const CONTROL_PLANE_TIERS = Object.freeze(["admin", "manage", "owner", "w
 // function of the call's arguments returning it, for a tool with actions (src/mcp/tool-actions.ts)
 // whose secret belongs to one action only. A merged tool keeps the old name's entry too, for a
 // call saved under it before the upgrade.
-export const SECRET_ARGS = Object.freeze({ add_skill_source: ["token"] });
+export const SECRET_ARGS = Object.freeze({
+  // A peer gateway's access token, given when a skill source is added (src/mcp/tools/skills.js).
+  skill_sources: (args) => (args.action === "add" ? ["token"] : []),
+  add_skill_source: ["token"],
+});
 
 /** The arguments of this saved call that must never be persisted. */
 export function secretArgNames(tool, args = {}, table = SECRET_ARGS) {
@@ -148,7 +152,8 @@ export async function executeControlPlaneApproval(record) {
     const secrets = takeControlPlaneSecrets(record.id) || {};
     for (const name of action.secretArgNames || []) {
       if (secrets[name] === undefined) {
-        throw new Error(`The \`${name}\` given with this request was not kept across a gateway restart. Call ${toolAliasTarget(action.tool) || action.tool} again.`);
+        const again = toolAliasTarget(action.tool) || action.tool;
+        throw new Error(`The \`${name}\` given with this request was not kept across a gateway restart. Call ${again}${typeof action.args?.action === "string" ? ` (action \`${action.args.action}\`)` : ""} again.`);
       }
     }
     // A card saved under a tool name that was merged since (it never expires) is applied by the

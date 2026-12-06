@@ -44,7 +44,8 @@ export async function checkFunctionalityCoverage() {
   const documented = new Map();
   for (const page of controlPages) {
     const markdown = await readFile(resolve(sourceRoot, `controls/${page.slug}.md`), 'utf8');
-    for (const [, name] of markdown.matchAll(/^##\s+`?([a-z][a-z0-9]*_[a-z0-9_]+)`?\s*$/gm)) {
+    // A control name is lowercase with underscores; a tool with actions may be one word (`skill`).
+    for (const [, name] of markdown.matchAll(/^##\s+`?([a-z][a-z0-9_]*)`?\s*$/gm)) {
       assert.ok(expected.has(name), `Unknown control heading ${name}`);
       assert.ok(!documented.has(name), `${name} is documented twice`);
       documented.set(name, page.slug);

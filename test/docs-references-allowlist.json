@@ -504,10 +504,6 @@
       "kind": "event",
       "reason": "audit event of a skill grant (src/gateway/skills-view.js)"
     },
-    "skill_proposals": {
-      "kind": "table",
-      "reason": "a gateway.db table the schema and store descriptions name"
-    },
     "skill_removed": {
       "kind": "event",
       "reason": "audit event of skill authoring (src/gateway/skills/authoring.js)"
@@ -524,17 +520,9 @@
       "kind": "event",
       "reason": "audit event of a skill grant removed (src/gateway/skills-view.js)"
     },
-    "skill_sources": {
-      "kind": "table",
-      "reason": "a gateway.db table the schema and store descriptions name"
-    },
     "skill_template_assigned": {
       "kind": "event",
       "reason": "audit event of a skill template assignment (src/mcp/tools/skills.js)"
-    },
-    "skill_templates": {
-      "kind": "table",
-      "reason": "a gateway.db table the schema and store descriptions name"
     },
     "skill_updated": {
       "kind": "event",

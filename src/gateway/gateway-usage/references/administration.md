@@ -81,14 +81,14 @@ managers) and that such a person can ask for it here. Do not search for the tool
 name, call it anyway, or reach for a shell command instead. A tool called without the rank is
 refused by its own check in any case. Asking is not working around: where the manual gives
 everyone a request path, use it. A skill joining a template, becoming an organization skill,
-changing or leaving the catalog is filed with `propose_skill_change` for an admin to decide
+changing or leaving the catalog is filed with `skill_proposals` (action `propose`) for an admin to decide
 (`references/skills.md`).
 
 These still post a card, because one unasked call would silently reach OTHER channels or
 leak a secret and no later message could undo it: `change_setting` entering or leaving Admin
 mode (`posture.mode`),
-`update_gateway_guide`, `add_skill_source`, `skill_grants` `add` at organization scope, `update_skill_template` when it
-ADDS skills, `decide_skill_proposal` when it APPROVES (except a channel deciding an edit of its own
+`update_gateway_guide`, `skill_sources` `add`, `skill_grants` `add` at organization scope, `skill_templates` `update` when it
+ADDS skills, `skill_proposals` `decide` when it APPROVES (except a channel deciding an edit of its own
 skill), `allow_secret_host`, `set_secret_mode` to
 READABLE, appending to the channel instructions, and creating or editing a schedule that remains
 sudo. Every such card is **durable**: the tool
@@ -130,7 +130,7 @@ gateway applies them; explicitly exempt tools do not receive a human-approval re
 - `skill_grants` action `show` — what is active here, by tier, with the context cost.
 - `skill_grants` action `add` / `remove` with `scope: "channel"` — activate/deactivate skills here
   (by slug), including a template or channel skill turned off for this conversation only.
-- `set_channel_skill_template` — make this channel follow a template (Development, Sales, …) live.
+- `skill_templates` action `apply` (`template`) — make this channel follow a template (Development, Sales, …) live.
 - `skill_grants` action `add` / `remove` with `scope: "personal"` — any member's OWN tier (their
   runs only, no card).
 - Authoring, proposals, usage, sources, publishing and the organization tier: `references/skills.md`.

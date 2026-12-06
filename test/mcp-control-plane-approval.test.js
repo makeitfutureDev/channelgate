@@ -839,12 +839,16 @@ test("every registered gateway tool is consciously classified as gated or open (
     "call_user", // rings the requester's iPhone only after their or an admin's explicit approval
     "send_agent_message", // lands in another channel on the requester's behalf: the requester confirms the exact text
     // skills platform: the ORGANIZATION tier (admin decisions, org grants, sources, governance,
-    // moving a skill in or out of the shared library) and Git publishing keep their card
-    "decide_skill_proposal", "sync_skill_sources",
-    // skill_grants: an organization grant is an admin's, adding one keeps its card (channel and
-    // personal scope are open: the gate entry admits anyone and the handler checks the author)
-    "publish_skill", "skill_grants", "update_skill_template",
-    "add_skill_source", "set_skill_source", "remove_skill_source", "set_skill_excluded", "set_skill_governance", "set_skill_scope",    // Publishing bytes outside the gateway: a "share" link puts a channel file at an
+    // moving a skill in or out of the shared library) and Git publishing keep their gate, per
+    // action. skill_grants: an organization grant is an admin's, adding one keeps its card (channel
+    // and personal scope are open: the gate entry admits anyone and the handler checks the author).
+    // skill: create/update/delete are open (operator decision 2026-09-27, below); publish is a
+    // manager's, set_scope and set_governance an admin's. skill_proposals: propose and list are
+    // open; decide is an admin's card unless the owning channel decides its own skill's edit.
+    // skill_templates: list/preview/apply are open; update is an admin's, with a card when adding.
+    // skill_sources: every action an admin's; add keeps its card.
+    "skill_grants", "skill", "skill_proposals", "skill_templates", "skill_sources",
+    // Publishing bytes outside the gateway: a "share" link puts a channel file at an
     // unauthenticated URL for up to 48h and cannot be recalled once fetched. Its `details()`
     // returns null for the short machine-facing "upload" purpose, the same conditional shape
     // update_gateway/restart_gateway use for their admin-mode exception.
@@ -883,10 +887,9 @@ test("every registered gateway tool is consciously classified as gated or open (
     "update_channel_memory", // operator decision 2026-08-07: memory is agent-owned, never approval-gated
     // Deleting work is a reduction; ordinary create/update calls conditionally skip their gate.
     "delete_schedule",
-    // skills platform reads/previews; a proposal only queues a review for an admin
-    "skill_catalog", "list_skill_templates", "preview_skill_template",
-    "propose_skill_change", "list_skill_proposals",
-    "list_skill_sources", // admin read
+    // skills platform reads (skill_templates list/preview and skill_proposals propose/list are
+    // open actions of the gated tools above)
+    "skill_catalog",
     "list_secrets", // one masked name listing across the three scopes; there is no reveal path anywhere
     "list_my_ssh_keys", "show_channel_ssh", // the requester's own keys; this channel's SSH state and the connection block
     "add_my_ssh_key", "remove_my_ssh_key", // personal keys are self-service
@@ -899,9 +902,8 @@ test("every registered gateway tool is consciously classified as gated or open (
     // operator decision 2026-09-27: personal and CHANNEL skills are their author's / the channel
     // members' and never wait for anyone. The handlers enforce the tier (a non-admin's organization
     // request becomes a channel skill plus an admin proposal; a full catalog delete is an admin's)
-    // and tell the model to announce every change in its reply.
-    "create_skill", "update_skill", "delete_skill",
-    "set_channel_skill_template", // skill_grants at scope channel is the same: no card
+    // and tell the model to announce every change in its reply. Those are the open actions of
+    // `skill` (create, update, delete) and `skill_templates` (apply), gated above per action.
     // sends ONE already-readable channel file to Composio's storage for a tool call the user asked
     // for; publishes nothing, spends only the identity the caller named, and the destination tool
     // call is separately visible. Path is confined to the channel folder.
@@ -946,30 +948,30 @@ test("both engines: an admin's skill writes land at once with no approval card, 
     await withGateway({ engine }, async client => {
       const call = async (name, args) => resultText(await client.callTool({ name, arguments: args }));
       const channelSkill = `admin-channel-${engine}`;
-      let out = await call("create_skill", { slug: channelSkill, files: creationFiles(channelSkill) });
+      let out = await call("skill", { action: "create", slug: channelSkill, files: creationFiles(channelSkill) });
       assert.match(out, /Created channel skill/);
       assert.match(out, announce);
       assert.equal(getSkill(channelSkill).channelScope, CHANNEL, "no scope named = this channel's own skill");
       assert.equal(getSkill(channelSkill).visibility, "org");
 
       const orgSkill = `admin-org-${engine}`;
-      out = await call("create_skill", { slug: orgSkill, files: creationFiles(orgSkill), scope: "organization" });
+      out = await call("skill", { action: "create", slug: orgSkill, files: creationFiles(orgSkill), scope: "organization" });
       assert.match(out, /Created organization skill/);
       assert.equal(getSkill(orgSkill).channelScope, "", "an admin's organization skill goes straight into the shared library");
       assert.ok((await getChannelMeta(SLUG)).skills.includes(orgSkill));
 
       const personalSkill = `admin-personal-${engine}`;
-      out = await call("create_skill", { slug: personalSkill, files: creationFiles(personalSkill), personal: true });
+      out = await call("skill", { action: "create", slug: personalSkill, files: creationFiles(personalSkill), personal: true });
       assert.match(out, /Created personal skill/);
       assert.ok((await getUser("U_CTRL_ADMIN")).skills.includes(personalSkill));
 
       const invalid = `invalid-personal-channel-${engine}`;
-      out = await call("create_skill", { slug: invalid, files: creationFiles(invalid), personal: true, scope: "channel" });
+      out = await call("skill", { action: "create", slug: invalid, files: creationFiles(invalid), personal: true, scope: "channel" });
       assert.match(out, /personal skill cannot be scoped to a channel/);
       assert.equal(getSkill(invalid), null);
 
       for (const skill of [channelSkill, orgSkill]) {
-        out = await call("update_skill", { skill, files: [{ path: "references/marker.md", content: "edit" }] });
+        out = await call("skill", { action: "update", skill, files: [{ path: "references/marker.md", content: "edit" }] });
         assert.match(out, /now revision 2/);
         assert.match(out, announce);
       }
@@ -982,7 +984,7 @@ test("both engines: an admin's skill writes land at once with no approval card, 
       assert.ok(channelSkillGrants(await getChannelMeta(SLUG)).includes(channelSkill));
       assert.deepEqual((await getChannelMeta(SLUG)).skillsOff, [], "turning a section skill back on clears its deactivation");
 
-      out = await call("delete_skill", { skill: orgSkill });
+      out = await call("skill", { action: "delete", skill: orgSkill });
       assert.match(out, /Removed `/);
       assert.equal(getSkill(orgSkill).deleted, true);
     });
@@ -997,8 +999,8 @@ test("both engines: a member owns channel and personal skills without approval; 
     const adminChannelSkill = `shared-channel-${engine}`;
     const adminOrgSkill = `shared-org-${engine}`;
     await withGateway({ engine }, async client => {
-      await client.callTool({ name: "create_skill", arguments: { slug: adminChannelSkill, files: creationFiles(adminChannelSkill) } });
-      await client.callTool({ name: "create_skill", arguments: { slug: adminOrgSkill, files: creationFiles(adminOrgSkill), scope: "organization" } });
+      await client.callTool({ name: "skill", arguments: { action: "create", slug: adminChannelSkill, files: creationFiles(adminChannelSkill) } });
+      await client.callTool({ name: "skill", arguments: { action: "create", slug: adminOrgSkill, files: creationFiles(adminOrgSkill), scope: "organization" } });
     });
     approvalRequests.length = 0;
     approvalResponse = { allow: false, reason: "no card may be posted" };
@@ -1006,15 +1008,15 @@ test("both engines: a member owns channel and personal skills without approval; 
     await withGateway({ engine, author: "U_CTRL_MEMBER" }, async client => {
       const call = async (name, args) => resultText(await client.callTool({ name, arguments: args }));
       const own = `member-channel-${engine}`;
-      let out = await call("create_skill", { slug: own, files: creationFiles(own) });
+      let out = await call("skill", { action: "create", slug: own, files: creationFiles(own) });
       assert.match(out, /Created channel skill/);
       assert.equal(getSkill(own).createdBy, "U_CTRL_MEMBER");
 
-      out = await call("update_skill", { skill: adminChannelSkill, files: [{ path: "references/member.md", content: "member edit" }] });
+      out = await call("skill", { action: "update", skill: adminChannelSkill, files: [{ path: "references/member.md", content: "member edit" }] });
       assert.match(out, /now revision 2/, "any member edits the channel's skills, whoever wrote them");
 
       const wantedOrg = `member-org-${engine}`;
-      out = await call("create_skill", { slug: wantedOrg, files: creationFiles(wantedOrg), scope: "organization" });
+      out = await call("skill", { action: "create", slug: wantedOrg, files: creationFiles(wantedOrg), scope: "organization" });
       assert.match(out, /Created channel skill/);
       assert.match(out, /promotion request #(\d+) is filed/);
       assert.equal(getSkill(wantedOrg).channelScope, CHANNEL, "a member's organization request starts as a channel skill");
@@ -1023,19 +1025,19 @@ test("both engines: a member owns channel and personal skills without approval; 
       assert.equal(promote.status, "pending");
 
       const orgRevision = getSkill(adminOrgSkill).currentRevisionId;
-      out = await call("update_skill", { skill: adminOrgSkill, files: [{ path: "references/member.md", content: "member edit" }] });
+      out = await call("skill", { action: "update", skill: adminOrgSkill, files: [{ path: "references/member.md", content: "member edit" }] });
       assert.match(out, /change proposal #\d+ is filed/);
       assert.equal(getSkill(adminOrgSkill).currentRevisionId, orgRevision);
       assert.doesNotMatch(out, /now revision/, "an organization skill does not change on a member's word");
 
-      out = await call("delete_skill", { skill: adminChannelSkill });
+      out = await call("skill", { action: "delete", skill: adminChannelSkill });
       assert.match(out, /Deactivated `/);
       assert.match(out, /delete request #(\d+) is filed/);
       deleteRequest = Number(out.match(/delete request #(\d+)/)[1]);
       assert.equal(getSkill(adminChannelSkill).deleted, false, "only an admin deletes from the whole catalog");
       assert.ok(!channelSkillGrants(await getChannelMeta(SLUG)).includes(adminChannelSkill));
 
-      out = await call("set_skill_scope", { skill: own, scope: "library" });
+      out = await call("skill", { action: "set_scope", skill: own, scope: "library" });
       assert.match(out, /Only admins/);
     });
     assert.equal(approvalRequests.length, 0, `${engine}: nothing a member did with channel/personal skills posted a card`);
@@ -1044,11 +1046,11 @@ test("both engines: a member owns channel and personal skills without approval; 
     // the admin's click, never inline.
     approvalResponse = { allow: false, pending: true, approvalId: `decide-${engine}` };
     await withGateway({ engine }, async client => {
-      const out = resultText(await client.callTool({ name: "decide_skill_proposal", arguments: { id: deleteRequest, decision: "approve" } }));
+      const out = resultText(await client.callTool({ name: "skill_proposals", arguments: { action: "decide", id: deleteRequest, decision: "approve" } }));
       assert.match(out, awaitingCard);
       assert.doesNotMatch(out, approvalReceipt);
     });
-    assert.deepEqual(approvalRequests.map(r => [r.body.toolName, r.body.requiredTier]), [["decide_skill_proposal", "admin"]]);
+    assert.deepEqual(approvalRequests.map(r => [r.body.toolName, r.body.requiredTier]), [["skill_proposals", "admin"]]);
     assert.equal(getSkill(adminChannelSkill).deleted, false, "nothing changes until the click");
     const applied = await applySaved(approvalRequests[0].body, "U_CTRL_ADMIN");
     assert.equal(applied.ok, true, applied.error);
@@ -1066,8 +1068,8 @@ test("both engines: a channel's members decide edits proposed for its own skills
     const foreign = `owned-elsewhere-${engine}`;
     const org = `owned-org-${engine}`;
     await withGateway({ engine }, async client => {
-      await client.callTool({ name: "create_skill", arguments: { slug: own, files: creationFiles(own) } });
-      await client.callTool({ name: "create_skill", arguments: { slug: org, files: creationFiles(org), scope: "organization" } });
+      await client.callTool({ name: "skill", arguments: { action: "create", slug: own, files: creationFiles(own) } });
+      await client.callTool({ name: "skill", arguments: { action: "create", slug: org, files: creationFiles(org), scope: "organization" } });
     });
     putSkillRevision({ slug: foreign, ownerKind: "local", files: creationFiles(foreign) });
     setSkillChannelScope(foreign, "C_MCP_OTHER");
@@ -1081,32 +1083,32 @@ test("both engines: a channel's members decide edits proposed for its own skills
     approvalResponse = { allow: false, reason: "no card may be posted" };
     await withGateway({ engine, author: "U_CTRL_MEMBER" }, async client => {
       const call = async (name, args) => resultText(await client.callTool({ name, arguments: args }));
-      const listed = await call("list_skill_proposals", {});
+      const listed = await call("skill_proposals", { action: "list" });
       for (const id of [ownChange, ownFeedback]) assert.match(listed, new RegExp(`#${id} `), "the owning channel sees edits of its skills");
       for (const id of [foreignChange, orgChange, ownPromote]) assert.doesNotMatch(listed, new RegExp(`#${id} `), "but not proposals it does not decide");
 
-      let out = await call("decide_skill_proposal", { id: ownChange, decision: "approve" });
+      let out = await call("skill_proposals", { action: "decide", id: ownChange, decision: "approve" });
       assert.match(out, new RegExp(`Proposal #${ownChange} approved — \`${own}\` is now revision 2`));
       assert.doesNotMatch(out, /pinned/, "a member's approval lands like their own edit, never as a pinned override");
       assert.equal(fileOf(own, "references/fix.md"), "own fix");
       assert.equal(getSkill(own).pinnedRevisionId, null);
       assert.equal(getProposal(ownChange).decidedBy, "U_CTRL_MEMBER");
-      assert.match(await call("decide_skill_proposal", { id: ownFeedback, decision: "reject" }), /rejected/);
+      assert.match(await call("skill_proposals", { action: "decide", id: ownFeedback, decision: "reject" }), /rejected/);
 
-      out = await call("decide_skill_proposal", { id: foreignChange, decision: "approve" });
+      out = await call("skill_proposals", { action: "decide", id: foreignChange, decision: "approve" });
       assert.match(out, /skill of another channel; its members \(or an admin\) decide it there/);
       assert.equal(getProposal(foreignChange).status, "pending");
-      out = await call("decide_skill_proposal", { id: orgChange, decision: "approve" });
+      out = await call("skill_proposals", { action: "decide", id: orgChange, decision: "approve" });
       assert.match(out, /Only admins/);
       assert.equal(getProposal(orgChange).status, "pending");
-      out = await call("decide_skill_proposal", { id: ownPromote, decision: "approve" });
+      out = await call("skill_proposals", { action: "decide", id: ownPromote, decision: "approve" });
       assert.match(out, /Only admins/, "sharing a channel skill with the organization stays with admins");
       assert.equal(getProposal(ownPromote).status, "pending");
 
-      out = await call("update_skill", { skill: foreign, files: file("direct") });
+      out = await call("skill", { action: "update", skill: foreign, files: file("direct") });
       assert.match(out, /belongs to another channel/);
-      assert.match(out, /decide_skill_proposal/);
-      out = await call("propose_skill_change", { skill: foreign, files: file("asked"), note: "please" });
+      assert.match(out, /skill_proposals action `decide`/);
+      out = await call("skill_proposals", { action: "propose", skill: foreign, files: file("asked"), note: "please" });
       assert.match(out, /A member of the channel that owns it \(or an admin\) reviews it there/);
       assert.doesNotMatch(out, /An admin reviews it/);
     });
@@ -1115,13 +1117,13 @@ test("both engines: a channel's members decide edits proposed for its own skills
     // An admin still decides everything; the organization edit keeps its card.
     approvalResponse = { allow: false, pending: true, approvalId: `org-edit-${engine}` };
     await withGateway({ engine }, async client => {
-      const parked = resultText(await client.callTool({ name: "decide_skill_proposal", arguments: { id: orgChange, decision: "approve" } }));
+      const parked = resultText(await client.callTool({ name: "skill_proposals", arguments: { action: "decide", id: orgChange, decision: "approve" } }));
       assert.match(parked, awaitingCard);
-      const foreignOut = resultText(await client.callTool({ name: "decide_skill_proposal", arguments: { id: foreignChange, decision: "reject" } }));
+      const foreignOut = resultText(await client.callTool({ name: "skill_proposals", arguments: { action: "decide", id: foreignChange, decision: "reject" } }));
       assert.match(foreignOut, /rejected/);
-      await client.callTool({ name: "decide_skill_proposal", arguments: { id: ownPromote, decision: "reject" } });
+      await client.callTool({ name: "skill_proposals", arguments: { action: "decide", id: ownPromote, decision: "reject" } });
     });
-    assert.deepEqual(approvalRequests.map(r => [r.body.toolName, r.body.requiredTier]), [["decide_skill_proposal", "admin"]]);
+    assert.deepEqual(approvalRequests.map(r => [r.body.toolName, r.body.requiredTier]), [["skill_proposals", "admin"]]);
   }
 });
 
@@ -1132,14 +1134,14 @@ test("both engines: a member asks for a template change; only an admin edits a t
     upsertTemplate({ slug: tpl, name: `Ctrl Tpl ${engine}`, skills: [] });
     const wanted = `tpl-wanted-${engine}`;
     await withGateway({ engine }, async client => {
-      await client.callTool({ name: "create_skill", arguments: { slug: wanted, files: creationFiles(wanted), scope: "organization" } });
+      await client.callTool({ name: "skill", arguments: { action: "create", slug: wanted, files: creationFiles(wanted), scope: "organization" } });
     });
     approvalRequests.length = 0;
     let requestId = 0;
     await withGateway({ engine, author: "U_CTRL_MEMBER" }, async client => {
-      const refused = resultText(await client.callTool({ name: "update_skill_template", arguments: { template: tpl, add: [wanted] } }));
+      const refused = resultText(await client.callTool({ name: "skill_templates", arguments: { action: "update", template: tpl, add: [wanted] } }));
       assert.match(refused, /Only admins/);
-      const asked = resultText(await client.callTool({ name: "propose_skill_change", arguments: { skill: wanted, kind: "template", template: tpl, note: "our team needs it" } }));
+      const asked = resultText(await client.callTool({ name: "skill_proposals", arguments: { action: "propose", skill: wanted, kind: "template", template: tpl, note: "our team needs it" } }));
       assert.match(asked, new RegExp(`template → template ${tpl}`));
       requestId = Number(asked.match(/Proposal #(\d+)/)[1]);
     });
@@ -1150,24 +1152,24 @@ test("both engines: a member asks for a template change; only an admin edits a t
     // conversation: both keep a durable admin card. Rejecting and removing are automatic.
     approvalResponse = { allow: false, pending: true, approvalId: `tpl-${engine}` };
     await withGateway({ engine }, async client => {
-      const parked = resultText(await client.callTool({ name: "decide_skill_proposal", arguments: { id: requestId, decision: "approve" } }));
+      const parked = resultText(await client.callTool({ name: "skill_proposals", arguments: { action: "decide", id: requestId, decision: "approve" } }));
       assert.match(parked, awaitingCard);
       assert.deepEqual(getTemplate(tpl).skills, []);
       const applied = await applySaved(approvalRequests[0].body, "U_CTRL_ADMIN");
       assert.equal(applied.ok, true, applied.error);
       assert.match(applied.message, /added to the .* template/);
       assert.deepEqual(getTemplate(tpl).skills, [wanted]);
-      const edited = resultText(await client.callTool({ name: "update_skill_template", arguments: { template: tpl, remove: [wanted] } }));
+      const edited = resultText(await client.callTool({ name: "skill_templates", arguments: { action: "update", template: tpl, remove: [wanted] } }));
       assert.match(edited, /template updated/);
       assert.doesNotMatch(edited, approvalReceipt);
       assert.deepEqual(getTemplate(tpl).skills, []);
-      const parkedAdd = resultText(await client.callTool({ name: "update_skill_template", arguments: { template: tpl, add: [wanted] } }));
+      const parkedAdd = resultText(await client.callTool({ name: "skill_templates", arguments: { action: "update", template: tpl, add: [wanted] } }));
       assert.match(parkedAdd, awaitingCard);
       assert.deepEqual(getTemplate(tpl).skills, [], "adding waits for the click");
-      const rejectedProposal = resultText(await client.callTool({ name: "decide_skill_proposal", arguments: { id: requestId, decision: "reject" } }));
+      const rejectedProposal = resultText(await client.callTool({ name: "skill_proposals", arguments: { action: "decide", id: requestId, decision: "reject" } }));
       assert.doesNotMatch(rejectedProposal, awaitingCard);
     });
-    assert.deepEqual(approvalRequests.map(r => [r.body.toolName, r.body.requiredTier]), [["decide_skill_proposal", "admin"], ["update_skill_template", "admin"]]);
+    assert.deepEqual(approvalRequests.map(r => [r.body.toolName, r.body.requiredTier]), [["skill_proposals", "admin"], ["skill_templates", "admin"]]);
     assert.match(approvalRequests[1].body.toolInput.details, /Add to the .* skill template/);
   }
 });

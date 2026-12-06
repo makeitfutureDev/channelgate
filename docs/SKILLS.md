@@ -14,7 +14,7 @@ library, fleet sync, a universal Skills MCP) builds on the same catalog and is a
 
 ## Where agents must save skills
 
-Create and grant skills through the ChannelGate catalog using `create_skill` and the gateway grant tools. Do not install active skills by writing directly into `.claude/skills`, `.agents/skills`, or engine HOME skill folders: gateway reconciliation replaces managed copies and archives unmanaged workspace entries. An on-disk export is only an export, not a durable active channel skill. This rule overrides a generic skill creator's local-folder default.
+Create and grant skills through the ChannelGate catalog using `skill` action `create` and the gateway grant tools. Do not install active skills by writing directly into `.claude/skills`, `.agents/skills`, or engine HOME skill folders: gateway reconciliation replaces managed copies and archives unmanaged workspace entries. An on-disk export is only an export, not a durable active channel skill. This rule overrides a generic skill creator's local-folder default.
 
 Repository-synced skills can be used read-only without a write token. To create or modify a skill in an external source repository, first verify that an available token or authenticated connection has write access to that exact repository and tracked branch. A token name or successful read does not prove write access. Only then edit, commit, push and sync the source; verify the effective revision. Without write access, treat the source as read-only and create any additions as a catalog companion skill. Do not add an external repository as the writable home for a new skill unless write access is established. Never request or paste a token in chat; use the gateway secret/connection flow. Do not bypass this by editing materialized files or pinning a catalog override.
 
@@ -50,7 +50,7 @@ model swapping** switch is on (off by default; `change_setting` with `posture.sk
 the Slack Settings ticks), and when nobody pinned the thread with `/model`, a model of the current
 engine resumes the same session on the preferred model and the thread stays there; a model of the
 other engine is delegated to a background agent on that engine. A pin, the switch being off or an
-unavailable engine leave the skill on the conversation's model. `create_skill` and `update_skill`
+unavailable engine leave the skill on the conversation's model. `skill` actions `create` and `update`
 take an optional `model` argument that writes (or, with `""`, clears) this line; the library's
 skill detail shows the preferred model.
 
@@ -60,10 +60,10 @@ Every skill has one **owner**:
 | -------- | ------------------------------------------------------------------------------ | ----------------------------------------------- |
 | bundled  | shipped in this checkout (`src/gateway/skills/bundled/`), imported at boot     | a new gateway release                            |
 | folder   | the host's `~/.claude/skills`, `~/.agents/skills` or `GATEWAY_SKILL_SOURCES`, imported at boot and re-read by content | edit the folder; the next boot / re-import picks it up |
-| git      | a GitHub source (below)                                                        | the source's next sync; a skill of the gateway's own publish repository also takes `update_skill` (pushed back) |
-| gateway-owned (`local` internally) | authored from chat (`create_skill`) or the admin UI                            | `update_skill` — see *Who may change what* below  |
+| git      | a GitHub source (below)                                                        | the source's next sync; a skill of the gateway's own publish repository also takes `skill` `update` (pushed back) |
+| gateway-owned (`local` internally) | authored from chat (`skill` `create`) or the admin UI                          | `skill` `update` — see *Who may change what* below |
 
-**Gateway-owned** means managed directly in this gateway's catalog, independently of whether the skill is personal, channel-scoped or organization-wide. It does not mean an unmanaged file installed in an engine skill folder. Publishing to the configured Git source adopts the skill into that source; it remains editable through `update_skill` when that source is the gateway's writable publishing repository. Internal API/database ownership values remain `local` for compatibility.
+**Gateway-owned** means managed directly in this gateway's catalog, independently of whether the skill is personal, channel-scoped or organization-wide. It does not mean an unmanaged file installed in an engine skill folder. Publishing to the configured Git source adopts the skill into that source; it remains editable through `skill` action `update` when that source is the gateway's writable publishing repository. Internal API/database ownership values remain `local` for compatibility.
 
 A slug is owned by exactly one owner. A sync or an import that finds a slug another owner holds
 reports a **conflict** and writes nothing. A skill whose source this gateway cannot write to
@@ -71,7 +71,7 @@ reports a **conflict** and writes nothing. A skill whose source this gateway can
 extended with a companion skill that `requires:` it, or changed by an admin-approved **proposal**
 (below). Removing a skill is a **tombstone**: its revisions stay, a conversation that
 still grants it sees why it is missing, and a returning source restores it. A skill an admin
-removed (the Skills view, `set_skill_excluded`, a migrated Skills Manager exclusion) is an
+removed (the Skills view, `skill_sources` action `exclude`, a migrated Skills Manager exclusion) is an
 **exclusion**: it stays out across syncs and imports until an admin restores it.
 
 ## Channel profiles (no tokens)
@@ -120,13 +120,13 @@ every gateway that syncs the repository and hosts the channel; nothing is stored
 Skills in a section are ordinary catalog skills otherwise: an admin can still grant one to a second
 channel of the same customer.
 
-New skills created from a channel are **channel skills** by default: `create_skill` without a
+New skills created from a channel are **channel skills** by default: `skill` action `create` without a
 scope keeps them in that channel's section (in a DM, the requester's personal tier), with no
 question asked. `scope: "organization"` puts a skill in the shared library — directly for an
 admin, and for anyone else as a channel skill plus a `promote` proposal an admin decides.
 A conversation turns any of its template or section skills off **for itself** with
 `skill_grants` `remove` at `scope: "channel"` (stored as `skillsOff` in its metadata; the skill stays
-in the catalog and in every other conversation) and back on with `skill_grants` `add`. `set_skill_scope` (admins), the admin UI's *Section* control and
+in the catalog and in every other conversation) and back on with `skill_grants` `add`. `skill` action `set_scope` (admins), the admin UI's *Section* control and
 `POST /api/skills/catalog/:slug/scope` move a skill either way: **promoting** a customer skill to
 the library moves its files in the repository and leaves the channel with an explicit grant, so
 nothing changes there; demoting keeps it for that channel only. Only skills the publish
@@ -141,7 +141,7 @@ set — explicit catalog skills (a checklist) plus every catalog skill in its ca
 under Skills → *Templates*, where admins add more (Support, Legal, …).
 
 A conversation **follows** one template: Conversations → Tools → *Skill template* (or
-`set_channel_skill_template` from chat). Its channel tier is the
+`skill_templates` action `apply` from chat). Its channel tier is the
 template's **current** skills plus the skills added to the conversation itself, so a template
 edit reaches every conversation that follows it, and "add this skill to the channel" always adds
 on top. The organization and personal tiers union in as before. `template: none` stops
@@ -150,13 +150,13 @@ template too. Preview first to see what a conversation would gain, keep or drop.
 
 Templates store explicit skill selections; category is catalog metadata used for filtering, not a
 bulk template selector. A template is also what a "team's skills" means — there is no separate
-team scope. Only admins edit a template (the admin UI, or `update_skill_template` from chat, which
+team scope. Only admins edit a template (the admin UI, or `skill_templates` action `update` from chat, which
 carries a durable card when it ADDS skills and is automatic when it removes them); anyone may ask with
-`propose_skill_change` `kind: template` + `template`, stored in the proposal's `target` column
+`skill_proposals` action `propose` with `kind: template` + `template`, stored in the proposal's `target` column
 (migration 31), and an approved request adds the skill to that template. Personal skills never join
-a template. From chat: `list_skill_templates`, `preview_skill_template` and
+a template. From chat: `skill_templates` actions `list` and `preview` and
 `skill_grants` `show` (which names the template and marks which skills come from it) are open
-reads. `set_channel_skill_template` and `skill_grants` `add`/`remove` at channel scope are open to
+reads. `skill_templates` action `apply` and `skill_grants` `add`/`remove` at channel scope are open to
 any member of the conversation and post no approval card (operator decision 2026-09-27: a
 channel's skill set is its members'); every change is audited (`skill_granted`,
 `skill_revoked`, `skill_template_assigned`) and announced in the reply.
@@ -164,7 +164,7 @@ channel's skill set is its members'); every change is audited (`skill_granted`,
 ## Plugin packages in the same library
 
 Add a plugin repository under **Skills → Sources**, just like a skill source. For a host folder,
-use `add_skill_source` or the admin API (`POST /api/skills/sources`, `kind: "folder"`,
+use `skill_sources` action `add` or the admin API (`POST /api/skills/sources`, `kind: "folder"`,
 `url: "/absolute/source/directory"`); it then appears in the same Sources view.
 A `.claude-plugin/plugin.json` or `.codex-plugin/plugin.json` identifies a package. Git sources
 can contain several packages; folder sources accept a package root or immediate package children.
@@ -224,7 +224,7 @@ skipped and reported. A **folder** source is a directory on the gateway host.
 - **mode = auto**: activates on sync.
 - **pin**: freeze a git source at one commit; **enabled** off pauses it.
 - Sync runs at boot (30 s after start), on the interval in Settings (default 60 minutes; 0 = off),
-  on *Sync now*, and from chat with `sync_skill_sources` (admins).
+  on *Sync now*, and from chat with `skill_sources` action `sync` (admins).
 - A skill removed upstream is tombstoned, never deleted, and comes back when upstream delivers it
   again; a skill an admin excluded does not. Sync errors are shown on the source and never discard
   the last-good revisions.
@@ -255,44 +255,48 @@ Personal and channel changes never post an approval card and never wait for anyo
 decision 2026-09-27); the tool result tells the model to announce the change in its reply, and
 every write is audited (`skill_created`, `skill_updated`, `skill_revoked`, `skill_removed`).
 Admins moderate only the organization tier. Since 2026-10-07 (minimum second-approval cards)
-only the verbs that push content into every conversation post a card — `add_skill_source`,
-`skill_grants` `add` at organization scope, `update_skill_template` when it adds, `decide_skill_proposal` when it approves
+only the verbs that push content into every conversation post a card — `skill_sources` `add`,
+`skill_grants` `add` at organization scope, `skill_templates` `update` when it adds, `skill_proposals` `decide` when it approves
 (except a channel's members deciding an edit of their own channel skill) — and that card is durable: saved as the exact call, never expiring, applied on the admin's click
 even after a restart. The rest (`skill_grants` `remove` at organization scope, template removals, proposal rejections,
-sources' set/sync/remove, governance, exclusion, `set_skill_scope`, `publish_skill`) are
+sources' set/sync/remove, governance, exclusion, `skill` `set_scope` and `publish`) are
 automatic for the admin (or manager) who asked, audited and announced. Auto mode never decides a
 card: auto-approval applies to tool permission prompts only.
 Accepted residual risk: content injected into an
 authorized turn can write a skill that loads in that channel's (or that author's) later turns;
 it can never reach the organization tier.
 
-- `create_skill` — files (a `SKILL.md` with name + description, plus references/scripts) → a
+Chat authoring is one tool, `skill`, with an `action` (`create`, `update`, `delete`, `publish`,
+`set_scope`, `set_governance`); requests are `skill_proposals` (`propose`, `list`, `decide`). The
+former names (`create_skill`, `propose_skill_change`, …) still answer until 0.7.4.
+
+- `skill` `create` — files (a `SKILL.md` with name + description, plus references/scripts) → a
   channel skill by default (personal in a DM, `scope: "organization"` for the shared library as
   above). The bundled `skill-authoring` skill teaches the contract and how to write a
   description that triggers.
-- `update_skill` — a new revision. Pass only the files that change; the rest are carried over
+- `skill` `update` — a new revision. Pass only the files that change; the rest are carried over
   (`remove` drops files). A gateway-owned skill is revised in place; a skill synced from the configured
   publish repository is revised and pushed back to its own folder (if the push fails the new
   revision gets a publication recovery pin, so the next sync cannot revert it). A successful
-  retry through `publish_skill` or a later successful update clears that recovery pin and follows
+  retry through `skill` `publish` or a later successful update clears that recovery pin and follows
   the published revision again. Manual pins and approved source overrides retain their reason
   when advanced to a new edit and are never automatically cleared. Existing pins from before
   provenance tracking remain manual/legacy; their origin cannot be inferred safely. `skill_catalog` `info`
   reports current and effective revisions plus an explicit pin reason or "none".
   A non-admin's edit of an organization skill becomes a `change`
-  proposal automatically. Any other source is read-only: `update_skill` explains how to extend
+  proposal automatically. Any other source is read-only: `skill` `update` explains how to extend
   it with a companion skill.
-- `delete_skill` — a catalog tombstone: an admin, or the author of a personal skill. Anyone else
+- `skill` `delete` — a catalog tombstone: an admin, or the author of a personal skill. Anyone else
   deactivates the skill in their conversation and files a `delete` proposal.
-- `propose_skill_change` — ask for a change you cannot make (an admin, or for another channel's
+- `skill_proposals` `propose` — ask for a change you cannot make (an admin, or for another channel's
   skill that channel's members): the changed files and a note (`kind: change`), a
   promotion (`kind: promote` — a personal or channel skill becomes an organization skill; an
   organization skill gets granted everywhere), a catalog delete (`kind: delete`), or feedback.
 - A `change` or `feedback` proposal for a channel skill the gateway can write is decided by the
   members of the channel that owns it, from that channel, with no card — the same power as their own
-  `update_skill`; the approved change lands as their edit would (published, not pinned). Everything
+  `skill` `update`; the approved change lands as their edit would (published, not pinned). Everything
   else — organization skills, read-only sources, promotions, deletes, templates — is an admin's.
-- Admins review with `list_skill_proposals` / `decide_skill_proposal` in chat, or in the admin UI
+- Admins review with `skill_proposals` `list` / `decide` in chat, or in the admin UI
   (Skills → Review). An approved change becomes one revision; when the skill is source-owned the
   revision is **pinned** as a gateway override, so the source keeps flowing into later revisions
   and the pin holds until an admin unpins. An approved promotion moves a channel skill into the
@@ -314,7 +318,7 @@ each conversation's always-on context cost.
 
 ## Personal skills
 
-`create_skill` with `personal: true` (or the *Make personal* switch in the admin UI) keeps a skill
+`skill` `create` with `personal: true` (or the *Make personal* switch in the admin UI) keeps a skill
 visible and grantable only to its author; admins see everything. Personal skills are granted to
 the author's own tier on creation, are never published to Git and never leave the gateway over
 MCP. A `promote` proposal, once approved, turns a personal skill into an organization skill (and
@@ -334,7 +338,7 @@ back to the folder it was synced from. The
 revision records the commit. When the publish repository is also a configured git source, the
 published skill is **adopted** by that source (it becomes a synced skill of that source), so the
 next sync recognises its own files instead of reporting a conflict: authored in chat, pushed to
-GitHub, part of the library. `publish_skill` (managers) and *Publish to Git now* push on demand.
+GitHub, part of the library. `skill` `publish` (managers) and *Publish to Git now* push on demand.
 Publishing is best effort: a failure is reported in the reply and logged, never blocks a turn.
 
 ## Webhook-triggered sync

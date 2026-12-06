@@ -136,6 +136,42 @@ export const GATEWAY_ACTION_TOOL_BASES = Object.freeze({
     add: { basis: "gateway-gated", why: "Channel scope: the conversation's members, checked by the handler; personal: the verified author only; organization: admins at the gate, behind its approval card." },
     remove: { basis: "gateway-gated", why: "Channel scope: the conversation's members; personal: the verified author only; organization: admins at the gate. Only takes grants away." },
   }),
+  // Skill authoring (src/mcp/tools/skills.js), merged in 0.7.3 from create_skill, update_skill,
+  // delete_skill, publish_skill, set_skill_scope and set_skill_governance.
+  skill: Object.freeze({
+    create: { basis: "gateway-gated", why: "Approved members only, checked by the handler: a channel or personal skill is its author's; an organization skill from anyone but an admin becomes a proposal." },
+    update: { basis: "gateway-gated", why: "The handler admits the skill's author, its channel's members or an admin; anyone else's edit of an organization skill is filed as a proposal." },
+    delete: { basis: "gateway-gated", why: "An admin, or the author of a personal skill; anyone else only deactivates it here and files a request for an admin." },
+    publish: { basis: "gateway-gated", why: "This channel's managers or an admin at the gate; pushes an existing revision to the configured repository." },
+    set_scope: { basis: "gateway-gated", why: "Admins only, at the gate and again in the handler." },
+    set_governance: { basis: "gateway-gated", why: "Admins only, at the gate and again in the handler." },
+  }),
+  // Skill proposals (src/mcp/tools/skills.js), merged in 0.7.3 from propose_skill_change,
+  // list_skill_proposals and decide_skill_proposal.
+  skill_proposals: Object.freeze({
+    propose: { basis: "gateway-gated", why: "Approved members only; files a request that changes nothing until its decider approves it." },
+    list: { basis: "read-only", why: "Proposals the caller may decide: all for an admin, this channel's own skills for its members." },
+    decide: { basis: "gateway-gated", why: "The owning channel's members for an edit of a channel skill; everything else an admin, behind the gate's card when it approves." },
+  }),
+  // Skill templates (src/mcp/tools/skills.js), merged in 0.7.3 from list_skill_templates,
+  // preview_skill_template, set_channel_skill_template and update_skill_template.
+  skill_templates: Object.freeze({
+    list: { basis: "read-only", why: "The templates and the skills each resolves to; changes nothing." },
+    preview: { basis: "read-only", why: "What following a template would change here; changes nothing." },
+    apply: { basis: "gateway-gated", why: "Any member of this conversation, checked by the handler; changes this conversation's own skill set only." },
+    update: { basis: "gateway-gated", why: "Admins only at the gate; adding a skill to a template asks for an admin's card." },
+  }),
+  // Skill sources (src/mcp/tools/skills.js), merged in 0.7.3 from list_skill_sources,
+  // add_skill_source, set_skill_source, remove_skill_source, sync_skill_sources and
+  // set_skill_excluded. Admins only, at the gate and again in the handler.
+  skill_sources: Object.freeze({
+    list: { basis: "gateway-gated", why: "Admins only at the gate; lists the sources, never a stored token." },
+    add: { basis: "gateway-gated", why: "Admins only, behind the gate's admin card; a peer token is never saved with the card." },
+    set: { basis: "gateway-gated", why: "Admins only, at the gate and again in the handler." },
+    remove: { basis: "gateway-gated", why: "Admins only, at the gate and again in the handler." },
+    sync: { basis: "gateway-gated", why: "Admins only, at the gate and again in the handler." },
+    exclude: { basis: "gateway-gated", why: "Admins only, at the gate and again in the handler." },
+  }),
 });
 
 export const GATEWAY_TOOL_NAMES = [
@@ -226,34 +262,18 @@ export const GATEWAY_TOOL_NAMES = [
   "grant_channel_ssh",
   "revoke_channel_ssh",
   "show_channel_ssh",
-  // ── Skills: the catalog, grants, templates, authoring and proposals (src/mcp/tools/skills.js).
-  // skill_catalog and skill_grants have actions: their basis per action is GATEWAY_ACTION_TOOL_BASES.
+  // ── Skills: the catalog, grants, templates, authoring, proposals and sources (src/mcp/tools/skills.js).
+  // Each has actions: its basis per action is GATEWAY_ACTION_TOOL_BASES.
   "skill_catalog",
   "skill_grants",
-  "list_skill_templates",
-  "preview_skill_template",
-  "set_channel_skill_template",
-  "update_skill_template",
-  "create_skill",
-  "update_skill",
-  "propose_skill_change",
-  "list_skill_proposals",
-  "decide_skill_proposal",
-  "sync_skill_sources",
+  "skill_templates",
+  "skill",
+  "skill_proposals",
+  "skill_sources",
   // ── Personal skill catalog tokens (src/mcp/tools/skills.js).
   "create_my_skill_token",
   "list_my_skill_tokens",
   "revoke_my_skill_token",
-  // ── Skills, continued: deletion, publishing, organization grants, sources and governance.
-  "delete_skill",
-  "publish_skill",
-  "list_skill_sources",
-  "add_skill_source",
-  "set_skill_source",
-  "remove_skill_source",
-  "set_skill_excluded",
-  "set_skill_governance",
-  "set_skill_scope",
   // ── Progress reports (src/mcp/tools/background.js).
   "report_progress",
   // ── Chat-system tools: Slack's bot-token tools and their neutral twins (src/mcp/tools/slack-native.js, teams-native.js, conversation-history.js).

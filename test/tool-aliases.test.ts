@@ -260,7 +260,9 @@ test("a secret argument is split off the saved card, also when only one action o
   assert.deepEqual(saved.action.args, { kind: "git", url: "https://example.com/x.git" });
   assert.deepEqual(saved.secrets, { token: "ghp_example" });
   assert.ok(!JSON.stringify(saved.action).includes("ghp_example"));
-  // A merged tool declares its secret per action: a function of the call's arguments.
+  // A merged tool declares its secret per action: a function of the call's arguments. The shipped
+  // skill_sources entry and a table of the same shape answer alike.
+  assert.deepEqual([secretArgNames("skill_sources", { action: "add" }), secretArgNames("skill_sources", { action: "set" })], [["token"], []]);
   const table = { skill_sources: (args: any) => (args.action === "add" ? ["token"] : []) };
   const add = splitControlPlaneSecrets({ tool: "skill_sources", args: { action: "add", url: "u", token: "ghp_example" } }, table);
   assert.deepEqual([add.action.args, add.action.secretArgNames, add.secrets], [{ action: "add", url: "u" }, ["token"], { token: "ghp_example" }]);
@@ -272,16 +274,24 @@ test("a secret argument is split off the saved card, also when only one action o
   assert.deepEqual(secretArgNames("constructor", {}), [], "only own entries");
 });
 
-test("a saved add_skill_source card carries no token through the real gate", async () => {
+test("a saved skill_sources add card carries no token through the real gate, by its name or the old one", async () => {
   const approvals: any[] = [];
   await withGatewayClient({ ...places[0].channel, authorId: LISTING_ADMIN }, async (client) => {
-    const result = await client.callTool({ name: "add_skill_source", arguments: { kind: "git", url: "https://github.com/example/skills.git", token: "ghp_example_token" } });
-    assert.match(bodyText(result), /awaiting approval/);
-  }, { handlers: { approval: (body: any) => { approvals.push(body); return { pending: true, approvalId: "src-1" }; } } });
-  // What the daemon stores: the action after the split (src/gateway/approvals.ts).
-  const stored = splitControlPlaneSecrets(approvals[0].durableAction).action;
-  assert.ok(!JSON.stringify(stored).includes("ghp_example_token"), "the token is never in the saved row");
-  assert.deepEqual(stored.secretArgNames, ["token"]);
+    const byName = await client.callTool({ name: "skill_sources", arguments: { action: "add", kind: "git", url: "https://github.com/example/skills.git", token: "ghp_example_token" } });
+    assert.match(bodyText(byName), /^⏳ `skill_sources` with action `add` is awaiting approval/);
+    const byOldName = await client.callTool({ name: "add_skill_source", arguments: { kind: "git", url: "https://github.com/example/skills.git", token: "ghp_example_token" } });
+    assert.match(bodyText(byOldName), /^⏳ `skill_sources` with action `add` is awaiting approval/);
+  }, { handlers: { approval: (body: any) => { approvals.push(body); return { pending: true, approvalId: `src-${approvals.length}` }; } } });
+  assert.equal(approvals.length, 2);
+  for (const approval of approvals) {
+    assert.deepEqual([approval.toolName, approval.requiredTier, approval.durableAction.tool], ["skill_sources", "admin", "skill_sources"]);
+    // What the daemon stores: the action after the split (src/gateway/approvals.ts).
+    const stored = splitControlPlaneSecrets(approval.durableAction).action;
+    assert.ok(!JSON.stringify(stored).includes("ghp_example_token"), "the token is never in the saved row");
+    assert.ok(!JSON.stringify(approval.toolInput).includes("ghp_example_token"), "nor on the card");
+    assert.deepEqual(stored.secretArgNames, ["token"]);
+    assert.deepEqual(stored.args, { action: "add", kind: "git", url: "https://github.com/example/skills.git" });
+  }
 });
 
 // ── 5. The table's lifetime, the manual and the instructions ─────────────────────────────────

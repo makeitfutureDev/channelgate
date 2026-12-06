@@ -50,6 +50,49 @@ organization admin's card for entering or leaving Admin mode are unchanged.
   `docs/LICENSE-KEYS.md` and the documentation site's conversation controls page describe them.
   → TEST-PLAN: A conversation's switches are `change_setting` keys.
 
+## Skill authoring, proposals, templates and sources are four tools with actions (0.7.3, 2026-12-06)
+
+Nineteen skill tools become four tools with an `action` (`src/mcp/tool-actions.ts`), on every chat
+system (Slack, Microsoft Teams, Google Chat) and for both harnesses. Every handler body, refusal,
+audit row and approval card is the one the old tool had; texts that named an old tool now name the
+tool and action.
+
+- **`skill`** (`src/mcp/tools/skills.js`): `create`, `update`, `delete` (the skill's ownership tier
+  decides, no card), `publish` (managers and admins), `set_scope` and `set_governance` (admins).
+  The `model`, `roi_minutes_saved` and `roi_hourly_rate` arguments of `create` and `update` are
+  unchanged. Replaces `create_skill`, `update_skill`, `delete_skill`, `publish_skill`,
+  `set_skill_scope`, `set_skill_governance`.
+- **`skill_proposals`**: `propose`, `list`, `decide`. `decide` is automatic for the members of the
+  conversation that owns a writable channel skill's `change` or `feedback` proposal, and posts the
+  durable admin card for every other approval. Replaces `propose_skill_change`,
+  `list_skill_proposals`, `decide_skill_proposal`.
+- **`skill_templates`**: `list`, `preview`, `apply` (was `set_channel_skill_template`; any member,
+  no card) and `update` (admins; the durable admin card when it adds skills). Replaces
+  `list_skill_templates`, `preview_skill_template`, `set_channel_skill_template`,
+  `update_skill_template`.
+- **`skill_sources`** (admins only): `list`, `add` (the durable admin card), `set`, `remove`, `sync`,
+  `exclude` (was `set_skill_excluded`). Replaces `list_skill_sources`, `add_skill_source`,
+  `set_skill_source`, `remove_skill_source`, `sync_skill_sources`, `set_skill_excluded`.
+- **The source token is never saved**: `SECRET_ARGS.skill_sources` (`src/gateway/control-plane-approvals.js`)
+  names `token` for action `add` only, so the saved approval row holds no token and the value
+  waits in memory under the approval id; a click after a gateway restart answers that the token
+  was not kept and asks for `skill_sources` (action `add`) again. `add_skill_source` keeps its
+  entry for cards saved before the upgrade.
+- **Listing per caller**: a member is offered `skill` with `create` / `update` / `delete`,
+  `skill_templates` with `list` / `preview` / `apply` and every `skill_proposals` action; a manager
+  also `skill` `publish`; `skill_sources` and the admin actions are listed for admins only. The
+  gate still decides every call.
+- **Older names**: the nineteen are aliases in `TOOL_ALIASES` (`removeAfter` 0.7.4): a call by an old
+  name, and an approval card saved under one, is answered by the new tool with the matching
+  `action` through the same gate (`test/fixtures/gate-decisions-base.json` unchanged).
+- **Allow-list**: `GATEWAY_TOOL_NAMES` has 118 names; `GATEWAY_ACTION_TOOL_BASES` records a basis
+  for each new action.
+- The manual (`references/skills.md`, `administration.md`, the overview), the bundled
+  `skill-authoring` and `channelgate` skills, `docs/SKILLS.md` and the documentation site's skill
+  controls and feature pages name the new tools. No admin Skills panel text named these tools, so
+  the panels are unchanged.
+  → TEST-PLAN: Skill authoring, proposals, templates and sources are four tools with actions.
+
 ## The skill tools are `skill_catalog` and `skill_grants` (0.7.3, 2026-12-06)
 
 The first family merged onto tools with an action (`src/mcp/tool-actions.ts`): eleven skill tools

@@ -25,4 +25,4 @@ The default context soft cap is **6,000 tokens**, configurable under **Skills â†
 
 Deactivate unused optional conversation skills, remove personal grants you no longer need, or refine overly broad trigger descriptions through the correct authoring path. A dependency cannot be removed while its parent still requires it. Mandatory organization packages require an administrator to change their grant.
 
-Related: [grants](/docs/features/skill-grants), [discovery](/docs/features/skill-discovery), [usage and costs](/docs/features/usage-and-costs), and [usage control](/docs/controls/skills#skill_usage_report).
+Related: [grants](/docs/features/skill-grants), [discovery](/docs/features/skill-discovery), [usage and costs](/docs/features/usage-and-costs), and [usage control](/docs/controls/skills#skill_catalog).

@@ -370,7 +370,8 @@ for (const engine of ENGINES) {
       // Calling each of them anyway is refused and changes nothing.
       const baseline = await snapshot(slug, channelId);
       const refused = full.filter((tool: { name: string }) => !reachable.has(tool.name));
-      assert.ok(refused.length > 90, `the full surface was listed (${refused.length})`);
+      // About 83 since the skill tools became tools with actions (0.7.3).
+      assert.ok(refused.length > 75, `the full surface was listed (${refused.length})`);
       for (const tool of refused) {
         const result = await run.call(tool.name, sampleArgs(tool));
         assert.equal(result.error, true, `${tool.name} must be refused: ${result.text}`);

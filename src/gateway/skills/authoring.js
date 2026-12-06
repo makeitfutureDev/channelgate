@@ -74,10 +74,10 @@ export async function createLocalSkill({ slug = "", files, note = "", createdBy 
   const wanted = normalizeSlug(slug) || slugFromName(name);
   const existing = wanted ? getSkill(wanted) : null;
   if (existing && !existing.deleted) {
-    throw new SkillCatalogError(`"${existing.slug}" already exists (${describeOwner(existing)}) — update it with update_skill, or propose a change`, { status: 409 });
+    throw new SkillCatalogError(`"${existing.slug}" already exists (${describeOwner(existing)}) — update it with skill action \`update\`, or propose a change`, { status: 409 });
   }
   const r = putSkillRevision({ slug, files, ownerKind: "local", sourceRef: "manual", note, createdBy, status: "active", visibility: personal ? "personal" : "org", channelScope: scope });
-  if (r.conflict) throw new SkillCatalogError(`${r.reason} — update it with update_skill, or propose a change`, { status: 409 });
+  if (r.conflict) throw new SkillCatalogError(`${r.reason} — update it with skill action \`update\`, or propose a change`, { status: 409 });
   let granted = null;
   if (personal && createdBy) granted = await grantSkillsToUser(createdBy, [r.skill.slug]);
   else if (grantTo && !scope) granted = await grantSkillsToChannel(grantTo, [r.skill.slug]);
@@ -121,7 +121,7 @@ export function skillTier(skill) {
 export async function updateLocalSkill({ skill, files = [], remove = [], note = "", createdBy = "", publish = true, fetchImpl = undefined } = {}) {
   if (!skill) throw new SkillCatalogError("skill not found", { status: 404 });
   const edit = skillEditability(skill);
-  if (!edit.editable) throw new SkillCatalogError(`${edit.reason}; it cannot be edited in place — create a companion skill that extends it (or propose a change with propose_skill_change)`, { status: 409 });
+  if (!edit.editable) throw new SkillCatalogError(`${edit.reason}; it cannot be edited in place — create a companion skill that extends it (or propose a change with skill_proposals action \`propose\`)`, { status: 409 });
   const merged = mergeSkillFiles(currentFilesOf(skill), files, remove);
   const owner = edit.via === "repository"
     ? { ownerKind: "git", sourceId: skill.sourceId, sourcePath: skill.sourcePath || "" }
@@ -357,7 +357,7 @@ export function proposeSkillChange({ skill = "", kind = "change", files = [], no
   if (kind === "template") {
     requireEnterpriseFeature("skillTemplates");
     const tpl = getTemplate(template);
-    if (!tpl) throw new SkillCatalogError(`no skill template named "${template}" (see list_skill_templates)`, { status: 404 });
+    if (!tpl) throw new SkillCatalogError(`no skill template named "${template}" (see skill_templates action \`list\`)`, { status: 404 });
     if (existing.visibility === "personal") throw new SkillCatalogError(`"${slug}" is a personal skill; promote it before it can join a template`, { status: 409 });
     if ((tpl.skills || []).some((s) => s.toLowerCase() === slug.toLowerCase())) throw new SkillCatalogError(`"${slug}" is already in the ${tpl.name} template`, { status: 409 });
     target = tpl.slug;
@@ -372,7 +372,7 @@ export function proposeSkillChange({ skill = "", kind = "change", files = [], no
 }
 
 // Who decides a proposal. A change or feedback on a channel skill that this gateway can write is
-// that channel's business: its members could make the same edit themselves with update_skill, so
+// that channel's business: its members could make the same edit themselves with skill `update`, so
 // they decide it (an admin still can). Everything else reaches past one channel — the shared
 // library, a template, the whole catalog, or a source the gateway cannot write to, where approval
 // pins an override — and stays with admins. `channelId` is the conversation whose members decide.
@@ -390,7 +390,7 @@ export function proposalDecider(proposal) {
 // organization skill (and publishes it) or, for an organization skill, grants it everywhere;
 // approving feedback just closes it. `asChannelMember` is a decision by the owning channel's
 // member (proposalDecider): it is re-checked here, and a change lands exactly as that member's own
-// update_skill would — never as an admin-only pinned override.
+// skill `update` would — never as an admin-only pinned override.
 export async function decideSkillProposal(id, { decision, decidedBy = "", note = "", asChannelMember = false } = {}) {
   const proposal = getProposal(id);
   if (!proposal) throw new SkillCatalogError("proposal not found", { status: 404 });

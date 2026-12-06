@@ -5,7 +5,7 @@
 // those the viewer may open, on another chat system as the account the viewer holds there
 // (dashboard-viewers.ts). Skill inputs and the default hourly rate are organization-wide, so
 // on this board only an admin sets them (a skill's own editors also set its inputs through
-// create_skill / update_skill — src/mcp/tools/skills.js).
+// the skill tool's `create` / `update` — src/mcp/tools/skills.js).
 import { listChannels, getChannelMeta } from "../config/store.js";
 import { logEvent } from "../util/logger.js";
 import { automationBoard } from "./automations-view.js";

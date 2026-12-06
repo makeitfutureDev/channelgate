@@ -103,7 +103,7 @@ test("setSkillModelFrontmatter sets, replaces, clears and validates the model li
   assert.throws(() => setSkillModelFrontmatter("---\nname: x\n", "sonnet"), /not closed/);
 });
 
-test("create_skill and update_skill take an optional model that writes the frontmatter line", async () => {
+test("skill create and update take an optional model that writes the frontmatter line", async () => {
   await setUser("U_SWAP_AUTHOR", { name: "Swap Author", approved: true, isAdmin: true });
   const entry = await upsertChannelEntry("C_SWAP_AUTHOR", { name: "swap-author", type: "channel" });
   await saveChannelMeta(entry.slug, { ...defaultChannelMeta({ channelId: "C_SWAP_AUTHOR", name: entry.name, type: "channel", isDM: false }), access: "approved" });
@@ -112,27 +112,27 @@ test("create_skill and update_skill take an optional model that writes the front
     ctxFromClaims({ channelId: "C_SWAP_AUTHOR", slug: entry.slug, authorId: "U_SWAP_AUTHOR", threadKey: "1700000000.000400", principalTrusted: true, engine: "claude", toolset: "full" }));
   const skillMd = (slug) => catalog.revisionFile(catalog.effectiveRevisionFor(catalog.getSkill(slug)).id, "SKILL.md").content.toString("utf8");
 
-  const created = await tools.get("create_skill")({ files: [md("Swap Authored", "a skill created with a model")], model: "Sonnet", scope: "channel" });
+  const created = await tools.get("skill")({ action: "create", files: [md("Swap Authored", "a skill created with a model")], model: "Sonnet", scope: "channel" });
   assert.match(created.content[0].text, /Created channel skill `swap-authored`/);
   assert.match(skillMd("swap-authored"), /\nmodel: sonnet\n---/);
   assert.deepEqual(skillModelPreference(catalog.getSkill("swap-authored")), { model: "sonnet", engine: "claude" });
   // An unknown model is refused before anything is written.
-  const refused = await tools.get("create_skill")({ files: [md("Swap Refused", "never created")], model: "no-such-model" });
+  const refused = await tools.get("skill")({ action: "create", files: [md("Swap Refused", "never created")], model: "no-such-model" });
   assert.match(refused.content[0].text, /not a model any engine/);
   assert.equal(catalog.getSkill("swap-refused"), null);
   // A model-only update rewrites just the frontmatter and keeps every other file.
   catalog.putSkillRevision({ files: [md("Swap Authored", "a skill created with a model", "model: sonnet\n"), { path: "references/a.md", content: "A" }], ownerKind: "local" });
-  const updated = await tools.get("update_skill")({ skill: "swap-authored", model: "gpt-6.1-sol" });
+  const updated = await tools.get("skill")({ action: "update", skill: "swap-authored", model: "gpt-6.1-sol" });
   assert.match(updated.content[0].text, /is now revision/);
   assert.match(skillMd("swap-authored"), /\nmodel: gpt-6.1-sol\n---/);
   assert.match((await tools.get("skill_catalog")({ action: "info", skill: "swap-authored" })).content[0].text, /preferred model: gpt-6\.1-sol/);
   assert.match((await tools.get("skill_catalog")({ action: "list", query: "swap-authored" })).content[0].text, /prefers gpt-6\.1-sol/);
   assert.equal(catalog.revisionFiles(catalog.effectiveRevisionFor(catalog.getSkill("swap-authored")).id).length, 2, "the reference file survived a model-only update");
-  const cleared = await tools.get("update_skill")({ skill: "swap-authored", model: "" });
+  const cleared = await tools.get("skill")({ action: "update", skill: "swap-authored", model: "" });
   assert.match(cleared.content[0].text, /is now revision/);
   assert.doesNotMatch(skillMd("swap-authored"), /model:/);
   assert.equal(skillModelPreference(catalog.getSkill("swap-authored")), null);
-  assert.match((await tools.get("update_skill")({ skill: "swap-authored" })).content[0].text, /Nothing to change/);
+  assert.match((await tools.get("skill")({ action: "update", skill: "swap-authored" })).content[0].text, /Nothing to change/);
 });
 
 // ── The decision ──────────────────────────────────────────────────────────────────────────────
