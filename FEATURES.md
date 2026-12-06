@@ -3207,7 +3207,8 @@ The updater ships a change of release files, their typed sources, page declarati
 and the browser tests that come with them on the dashboard-only path, refuses a release that
 would lower the security epoch, and after publishing fetches every file back from the gateway
 and rolls back unless their revision matches. `node scripts/check-ui-only.mjs <base>` tells
-whether a commit qualifies. No pages ship yet; Activity and the admin dashboard are unchanged.
+whether a commit qualifies. The first page in it is Activity → Subscriptions (see "Activity
+Subscriptions is the first page of the dashboard release").
 
 The release is built, never hand-written: `npm run build:ui` compiles the TypeScript under `ui/`
 into `public/ui` and generates `release.json` from each page's `<view>.page.json` and
@@ -3280,7 +3281,7 @@ loader (`kit/modules.js`) may `import()` a computed module, and both the build's
 and the release validator read a template literal as computed.
 
 Release pages of both dashboards are built on one kit (`ui/kit`, shipped in the release with its
-stylesheet `kit/kit.css`; no page uses it yet, so nothing visible changes). `h()` and `svg()`
+stylesheet `kit/kit.css`; Activity → Subscriptions is the first page on it). `h()` and `svg()`
 build elements from closed allowlists only (no script, frame, object, embed, base, meta, link,
 style, template or SVG `use`, `image`, `foreignObject`, `a` or animation element), refuse every
 `on*` handler, `style`, `srcdoc`, `srcset`, `ping`, form `action`/`method`/`formaction`,
@@ -3320,6 +3321,36 @@ the unit-level suite ran, and it is never reported as a pass. Both fields are pa
 update state, so `/api/health` and every update status that reads it show them. `docs/OPERATIONS.md` describes how to give a host the pinned Playwright and its
 Chromium. This is the same on Slack, Microsoft Teams and Google Chat and does not depend on the
 engine. → TEST-PLAN: Updates run the real-browser suite when the host can.
+
+## Activity Subscriptions is the first page of the dashboard release (0.7.3, 2026-12-06)
+
+Activity → Subscriptions (`/activity/<session>/subscriptions`) is now a page of the versioned
+dashboard release, built on the kit: a change to it, its header or its stylesheets ships on the
+dashboard-only update path and reaches the next page load with no gateway restart. It looks and
+works as before: one card per subscription account, grouped by harness, with each usage window,
+its reset time, reset credits, expiry and when it was last updated; Refresh, and a refresh every
+10 minutes while the tab is visible. An organization administrator also sees which license is
+the default, where each license is hard-coded and Make default (asked first, sent with the
+session's CSRF token, refused without it); a member is never offered it, and the server decides
+both live on every request.
+
+Every release page of Activity gets one header (`ui/activity/chrome.ts`), the same as the
+server's own pages: the agent's name (always shown as text) and the logo in the configured color,
+the live connection badge, the navigation of the pages the person may open (the release's pages
+included, in their declared order), the theme switch (saved to the person's account, the window's
+title-bar colors following it, choosing what the system shows clears the override) and, on a
+narrow screen, the menu that folds them. When the session ends or access is removed, the page
+stops, clears the usage and says "Your session has ended. Sign in with a passkey or open the
+Dashboard again from your chat with the agent." — the same words on Slack, Microsoft Teams and
+Google Chat (the server-rendered pages keep their older wording until they retire).
+
+The cards are one shared view (`ui/views/subscriptions.ts`,
+`mountSubscriptions(root, { api, endpoints: { list, makeDefault }, isAdmin, signInPanel? })`)
+that the admin dashboard's Subscriptions page will mount with its own endpoints and sign-in
+controls; `public/subscription-ui.js` stays for the server-rendered pages until they retire. A
+gateway whose served release lacks the page (a rollback) serves the server's own Subscriptions
+page again. This is the same on Slack, Microsoft Teams and Google Chat and does not depend on the
+engine. → TEST-PLAN: Activity Subscriptions on the dashboard release.
 
 ## Running Slack threads
 
