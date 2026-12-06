@@ -1,5 +1,32 @@
 # ChannelGate — Test Plan
 
+## Gateway-wide settings are declared once (0.7.3, 2026-12-06)
+
+The after-save effects of `PUT /api/settings` are declared per key in
+`src/config/gateway-settings.ts` (`effects`) and run by `src/web/settings-write.ts` only for keys
+whose stored value changed, once each, in the pinned order env, default-license, run-slots,
+sessions, license-key, Slack reconnect, workspace-skills. Every settings answer carries
+`restartNeeded` (the changed `applies: "restart"` settings; empty on a GET and a stale 409).
+
+Automated:
+
+```sh
+node scripts/run-tests.mjs test/gateway-settings-effects.test.ts test/gateway-settings-characterization.test.ts test/gateway-settings-table.test.ts test/gateway-settings-write.test.ts test/gateway-settings-listing.test.ts test/settings-default-license.test.ts test/run-concurrency-settings.test.js test/settings-api.test.ts test/admin-save-reconciliation.test.js
+npm run check:static && npm run check:types
+```
+
+Manual (not yet executed). Engine-independent: the admin settings API decides it before any turn,
+and no engine reads the answer.
+
+- [ ] On a test gateway, signed in to the admin console, open the browser's network panel, then
+  Admin → Skills, change the skills sync interval (for example from 60 to 30 minutes) and save.
+  Expected: the `PUT /api/settings` answer carries `"restartNeeded": ["skillsSyncIntervalMinutes"]`.
+  Save again without changing anything, then reload the page. Expected: both answers (the second
+  save and the `GET`) carry `"restartNeeded": []`. Pass: all three answers as described.
+- [ ] Same console: change Max concurrent runs and save. Expected: the answer is 200 with
+  `"restartNeeded": []` (run slots are resized at once, no restart), and after a reload the page
+  shows the new value. Pass: both.
+
 ## Notice cards defined once; Slack reminder Acknowledge button (0.7.3, 2026-12-06)
 
 A background job's started notice and a reminder's notices are one neutral card each

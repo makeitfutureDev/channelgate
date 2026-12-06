@@ -226,6 +226,12 @@
   license key and container Claude token stay custom. Each value is stored, kept, cleared and
   refused exactly as before; only a request with several invalid values may name a different one
   first.
+- Contributors: what a gateway settings save does afterwards is declared per key (`effects` in
+  `src/config/gateway-settings.ts`, a closed map in `src/web/settings-write.ts`) and runs only for
+  keys whose stored value changed, once each, in the old order; a value re-sent unchanged no longer
+  re-verifies the license key, resizes run slots, signs admins out or re-syncs workspace skills.
+  Every `/api/settings` answer now carries `restartNeeded` (the changed settings that need a
+  restart; empty on a GET and a stale 409).
 - Contributors: the settings layer now says which values a person may choose through a door.
   Each choice and toggle view carries `accepts` (the values a change would be accepted for,
   without a card), its options mark the stored value `locked` when that person could not choose

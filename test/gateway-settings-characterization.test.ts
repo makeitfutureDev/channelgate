@@ -583,7 +583,10 @@ async function parentTests(): Promise<void> {
     platformUrl: "http://127.0.0.1:9/golden-platform"
   };
 
-  const LIVE_KEYS = ["platforms", "slack", "engines", "whisperStatus", "composioSdk", "settingsVersion"];
+  // Stated change (073-gwset-effects-restart): every answer now ends with `restartNeeded`, the
+  // settings a save changed that count only after a restart (empty on a GET and a refusal). It is
+  // pinned by test/gateway-settings-effects.test.ts and tolerated here, after the live parts.
+  const LIVE_KEYS = ["platforms", "slack", "engines", "whisperStatus", "composioSdk", "settingsVersion", "restartNeeded"];
   const normalize = (body: Json): Json => JSON.parse(JSON.stringify(body).replaceAll(fsRoot, "<fsRoot>").replaceAll(scratch, "<scratch>")) as Json;
   const withoutLive = (body: Json): Json => Object.fromEntries(Object.entries(body).filter(([key]) => !LIVE_KEYS.includes(key)));
   // Every object's key order, by path: deepEqual alone does not compare order, and the page diffs
@@ -618,7 +621,7 @@ async function parentTests(): Promise<void> {
     const listed = normalize(withoutLive(answer.body));
     assert.deepEqual(listed, GOLDEN);
     assert.deepEqual(keyOrders(listed), keyOrders(GOLDEN));
-    assert.deepEqual(Object.keys(answer.body), ["settingsVersion", ...Object.keys(GOLDEN), "engines", "composioSdk", "whisperStatus", "platforms", "slack"]);
+    assert.deepEqual(Object.keys(answer.body), ["settingsVersion", ...Object.keys(GOLDEN), "engines", "composioSdk", "whisperStatus", "platforms", "slack", "restartNeeded"]);
     assert.equal(answer.body.settingsVersion, getSettingsVersion());
     assertNoSecret(answer.body);
   });

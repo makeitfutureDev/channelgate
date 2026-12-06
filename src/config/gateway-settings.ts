@@ -7,7 +7,8 @@
 // own normalisation: nobody reads a value through this table. What it replaces so far is the
 // hand-written environment map (`ENV_MAP` in ./settings.js, derived from `env` below), the
 // listing (`listing`) and the plain part of the settings form's validation (`write`, applied by
-// src/web/settings-write.ts). test/gateway-settings-table.test.ts proves the table against the
+// src/web/settings-write.ts), and what a save does afterwards (`effects`, run by
+// src/web/settings-write.ts for the keys a save actually changed). test/gateway-settings-table.test.ts proves the table against the
 // code: every key the settings form or another writer stores, and every key the code reads through
 // getSettings(), is declared, the secrets match the
 // reveal allowlist (src/web/secrets.js), the Enterprise features match saveSettings, and each key
@@ -57,6 +58,22 @@ export type GatewaySettingAuthority = "admin" | "admin-recent-auth";
  *   restart   — only after the daemon restarts (each such entry says why).
  */
 export type GatewaySettingApplies = "live" | "next-turn" | "reconnect" | "container" | "restart";
+
+/**
+ * What a save does after it is stored, for a key whose stored value it changed. The functions are
+ * a closed map in src/web/settings-write.ts (SETTINGS_EFFECTS), run once each, in this order
+ * (the Slack reconnect, governed by the request and the stored tokens, runs between
+ * `license-key` and `workspace-skills`):
+ *   env              — the environment the key feeds is rewritten (config/settings.js applySettingsToEnv);
+ *                      every key with an `env` lists it, and no other key does;
+ *   default-license  — a new gateway default moves the threads that follow it (gateway/default-license.ts);
+ *   run-slots        — the run slots are resized (gateway/run.js refreshRunSlots);
+ *   sessions         — every admin session is signed out (web/auth.js invalidateAllSessions);
+ *   license-key      — the product license is verified again under the new key (ee/license.js);
+ *   workspace-skills — the organization's skills are synchronized into the work folders.
+ */
+export const GATEWAY_SETTING_EFFECTS = Object.freeze(["env", "default-license", "run-slots", "sessions", "license-key", "workspace-skills"] as const);
+export type GatewaySettingEffect = (typeof GATEWAY_SETTING_EFFECTS)[number];
 
 /**
  * Where an admin edits it: a section of the Settings page (ui/admin-pages/settings.ts
@@ -194,6 +211,8 @@ export interface GatewaySettingField {
   /** The Enterprise feature saveSettings requires for a new value. Declaration only: saveSettings enforces it. */
   entitlement?: string;
   applies: GatewaySettingApplies;
+  /** What a save that changes the stored value does next (GATEWAY_SETTING_EFFECTS). */
+  effects?: readonly GatewaySettingEffect[];
   section: GatewaySettingSection;
   /** How GET /api/settings lists it; see GatewaySettingListing for the default. */
   listing?: GatewaySettingListing;
@@ -234,17 +253,17 @@ const reviewModel = Object.freeze({ kind: "string", trim: true, pattern: /^[A-Za
 // (applySettingsToEnv walks them in table order).
 export const GATEWAY_SETTINGS_FIELDS: readonly Readonly<Field>[] = Object.freeze(([
   // ── Slack connection ──
-  { name: "slackBotToken", type: "string", env: "SLACK_BOT_TOKEN", secret: "revealable", writer: "form", write: sentToken, authority: admin, applies: "reconnect", section: "connection", listing: { has: "tokens.hasBotToken", last4: "tokens.botTokenLast4" } },
-  { name: "slackAppToken", type: "string", env: "SLACK_APP_TOKEN", secret: "revealable", writer: "form", write: sentToken, authority: admin, applies: "reconnect", section: "connection", listing: { has: "tokens.hasAppToken", last4: "tokens.appTokenLast4" } },
-  { name: "slackSigningSecret", type: "string", env: "SLACK_SIGNING_SECRET", secret: "revealable", writer: "form", write: sentToken, authority: admin, applies: "reconnect", section: "connection", listing: { has: "tokens.hasSigningSecret" } },
+  { name: "slackBotToken", type: "string", env: "SLACK_BOT_TOKEN", secret: "revealable", writer: "form", write: sentToken, authority: admin, applies: "reconnect", effects: ["env"], section: "connection", listing: { has: "tokens.hasBotToken", last4: "tokens.botTokenLast4" } },
+  { name: "slackAppToken", type: "string", env: "SLACK_APP_TOKEN", secret: "revealable", writer: "form", write: sentToken, authority: admin, applies: "reconnect", effects: ["env"], section: "connection", listing: { has: "tokens.hasAppToken", last4: "tokens.appTokenLast4" } },
+  { name: "slackSigningSecret", type: "string", env: "SLACK_SIGNING_SECRET", secret: "revealable", writer: "form", write: sentToken, authority: admin, applies: "reconnect", effects: ["env"], section: "connection", listing: { has: "tokens.hasSigningSecret" } },
   // Read on each /delete, never handed to a run.
   { name: "slackAdminUserToken", type: "string", secret: "revealable", writer: "form", write: { ...sentToken, clear: true, shape: "slack-user-token" }, authority: admin, applies: "live", section: "connection", listing: { has: "tokens.hasAdminUserToken", last4: "tokens.adminUserTokenLast4" } },
 
   // ── Agent defaults ──
   // How long a warm session stays idle; read when one goes idle (gateway/run-attempts/classify.ts keepAliveMs).
-  { name: "sessionKeepalive", type: "string", default: "10m", env: "SESSION_KEEPALIVE", writer: "form", write: text, authority: admin, applies: "next-turn", section: "agent" },
+  { name: "sessionKeepalive", type: "string", default: "10m", env: "SESSION_KEEPALIVE", writer: "form", write: text, authority: admin, applies: "next-turn", effects: ["env"], section: "agent" },
   { name: "contextWindow", type: "number", default: 200_000, writer: "form", write: { kind: "number", above: 0, wrongType: "ignore" }, authority: admin, applies: "next-turn", section: "agent" },
-  { name: "engine", type: "string", default: "claude", writer: "form", write: custom, alsoWrittenBy: ["default-license", "engine-licenses"], authority: admin, applies: "next-turn", section: "agent" },
+  { name: "engine", type: "string", default: "claude", writer: "form", write: custom, alsoWrittenBy: ["default-license", "engine-licenses"], authority: admin, applies: "next-turn", effects: ["default-license"], section: "agent" },
   { name: "enginePool", type: "mixed", writer: "form", write: custom, alsoWrittenBy: ["default-license", "engine-licenses"], authority: admin, applies: "next-turn", section: "agent" },
   { name: "engineEnabled", type: "record", writer: "form", write: custom, alsoWrittenBy: ["engine-licenses", "channel-codex-migration"], authority: admin, applies: "next-turn", section: "agent" },
   { name: "modelShortcuts", type: "record", writer: "form", write: custom, authority: admin, applies: "next-turn", section: "agent" },
@@ -258,8 +277,8 @@ export const GATEWAY_SETTINGS_FIELDS: readonly Readonly<Field>[] = Object.freeze
   // The pre-rename failover switch: read only while engineFallback was never written.
   { name: "codexFallback", type: "boolean", writer: "legacy", authority: admin, applies: "next-turn", section: "internal", listing: "omitted" },
   // Run slots are resized at once after a save (gateway/run.js refreshRunSlots).
-  { name: "maxConcurrentRuns", type: "integer", default: 8, envFallback: "MAX_CONCURRENT_RUNS", writer: "form", write: { kind: "integer", min: 1, max: 500, wrongType: "refuse" }, authority: admin, applies: "live", section: "agent" },
-  { name: "reservedInteractiveRuns", type: "integer", default: 2, envFallback: "RESERVED_INTERACTIVE_RUNS", writer: "form", write: { kind: "integer", min: 0, max: 499, wrongType: "refuse" }, authority: admin, applies: "live", section: "agent" },
+  { name: "maxConcurrentRuns", type: "integer", default: 8, envFallback: "MAX_CONCURRENT_RUNS", writer: "form", write: { kind: "integer", min: 1, max: 500, wrongType: "refuse" }, authority: admin, applies: "live", effects: ["run-slots"], section: "agent" },
+  { name: "reservedInteractiveRuns", type: "integer", default: 2, envFallback: "RESERVED_INTERACTIVE_RUNS", writer: "form", write: { kind: "integer", min: 0, max: 499, wrongType: "refuse" }, authority: admin, applies: "live", effects: ["run-slots"], section: "agent" },
   { name: "agentsFile", type: "boolean", default: true, writer: "form", write: flag, authority: admin, applies: "next-turn", section: "agent" },
   { name: "agentsInstructions", type: "string", default: "", writer: "form", write: { kind: "string", wrongType: "ignore" }, authority: admin, entitlement: "organizationInstructions", applies: "next-turn", section: "agent" },
   { name: "agentMemory", type: "boolean", default: true, writer: "form", write: flag, authority: admin, applies: "next-turn", section: "agent" },
@@ -269,7 +288,7 @@ export const GATEWAY_SETTINGS_FIELDS: readonly Readonly<Field>[] = Object.freeze
   { name: "memoryReviewNotify", type: "boolean", default: true, writer: "form", write: flag, authority: admin, applies: "next-turn", section: "agent" },
 
   // ── Integrations ──
-  { name: "composioMcpUrl", type: "string", default: "https://connect.composio.dev/mcp", env: "COMPOSIO_MCP_URL", writer: "form", write: text, authority: admin, applies: "next-turn", section: "integrations" },
+  { name: "composioMcpUrl", type: "string", default: "https://connect.composio.dev/mcp", env: "COMPOSIO_MCP_URL", writer: "form", write: text, authority: admin, applies: "next-turn", effects: ["env"], section: "integrations" },
   { name: "composioMode", type: "string", default: "personal", writer: "form", write: { kind: "choice", values: ["personal", "sdk"], wrongType: "ignore" }, authority: admin, applies: "next-turn", section: "integrations" },
   { name: "composioSdkApiKey", type: "string", secret: "revealable", writer: "form", write: secretBox, authority: admin, applies: "next-turn", section: "integrations" },
   { name: "composioSdkPolicy", type: "record", writer: "form", write: custom, authority: admin, applies: "next-turn", section: "integrations" },
@@ -289,9 +308,9 @@ export const GATEWAY_SETTINGS_FIELDS: readonly Readonly<Field>[] = Object.freeze
 
   // ── The gateway's address, the license platform, Apple app links ──
   // A changed address needs a recently verified passkey once passkeys are configured.
-  { name: "publicUrl", type: "string", default: "", env: "GATEWAY_PUBLIC_URL", writer: "form", write: custom, authority: "admin-recent-auth", applies: "live", section: "system" },
-  { name: "platformUrl", type: "string", env: "CHANNELGATE_PLATFORM_URL", writer: "form", write: custom, authority: admin, applies: "live", section: "license" },
-  { name: "appleAppIds", type: "string", env: "GATEWAY_APPLE_APP_IDS", writer: "form", write: custom, authority: admin, applies: "live", section: "system" },
+  { name: "publicUrl", type: "string", default: "", env: "GATEWAY_PUBLIC_URL", writer: "form", write: custom, authority: "admin-recent-auth", applies: "live", effects: ["env"], section: "system" },
+  { name: "platformUrl", type: "string", env: "CHANNELGATE_PLATFORM_URL", writer: "form", write: custom, authority: admin, applies: "live", effects: ["env"], section: "license" },
+  { name: "appleAppIds", type: "string", env: "GATEWAY_APPLE_APP_IDS", writer: "form", write: custom, authority: admin, applies: "live", effects: ["env"], section: "system" },
   { name: "trustProxy", type: "string", default: "", envFallback: "CG_TRUST_PROXY", writer: "form", write: custom, authority: admin, applies: "live", section: "system" },
 
   // ── Messages ──
@@ -382,13 +401,13 @@ export const GATEWAY_SETTINGS_FIELDS: readonly Readonly<Field>[] = Object.freeze
   // ── Admin access ──
   // The shared admin password, as a scrypt hash. Changing it needs the current one (or, with
   // passkeys, is refused); the boot writes the first one, a login upgrades a legacy cleartext one.
-  { name: "adminPassword", type: "string", envFallback: "ADMIN_PASSWORD", secret: "hash", writer: "form", write: custom, alsoWrittenBy: ["admin-auth", "server-boot"], authority: "admin-recent-auth", applies: "live", section: "admin-access", listing: { has: "hasAdminPassword" } },
+  { name: "adminPassword", type: "string", envFallback: "ADMIN_PASSWORD", secret: "hash", writer: "form", write: custom, alsoWrittenBy: ["admin-auth", "server-boot"], authority: "admin-recent-auth", applies: "live", effects: ["sessions"], section: "admin-access", listing: { has: "hasAdminPassword" } },
   { name: "adminPasswordSlackEnabled", type: "boolean", writer: "admin-auth", authority: "admin-recent-auth", applies: "live", section: "admin-access", listing: "omitted" },
   // Bumped by saveSettings whenever the password or the switch above changes.
   { name: "adminPasswordSlackVersion", type: "integer", writer: "internal", authority: admin, applies: "live", section: "internal", listing: "omitted" },
 
   // ── License and usage pricing ──
-  { name: "licenseKey", type: "string", envFallback: "CHANNELGATE_LICENSE_KEY", secret: "revealable", writer: "form", write: custom, alsoWrittenBy: ["ee-license"], authority: admin, applies: "live", section: "license" },
+  { name: "licenseKey", type: "string", envFallback: "CHANNELGATE_LICENSE_KEY", secret: "revealable", writer: "form", write: custom, alsoWrittenBy: ["ee-license"], authority: admin, applies: "live", effects: ["license-key"], section: "license" },
   // The legacy blended Codex rate: accepted by PUT /api/settings; no admin screen shows it.
   { name: "codexRatePer1MTokens", type: "number", default: 0, writer: "form", write: { kind: "number", min: 0, wrongType: "ignore" }, authority: admin, applies: "live", section: "internal" },
   { name: "codexModelRates", type: "record", writer: "form", write: custom, authority: admin, applies: "live", section: "license" },
@@ -439,7 +458,7 @@ export const GATEWAY_SETTINGS_FIELDS: readonly Readonly<Field>[] = Object.freeze
   { name: "skillsPublishGithubToken", type: "string", secret: "revealable", writer: "form", write: secretBox, authority: admin, applies: "live", section: "page:skills" },
   { name: "skillsWebhookSecret", type: "string", secret: "revealable", writer: "form", write: secretBox, authority: admin, applies: "live", section: "page:skills" },
   // The organization tier of skill and connector grants, also changed by the agent's skill tools.
-  { name: "accessGrants", type: "record", writer: "form", write: custom, alsoWrittenBy: ["skills"], authority: admin, entitlement: "mandatoryOrgSkills", applies: "next-turn", section: "page:skills" },
+  { name: "accessGrants", type: "record", writer: "form", write: custom, alsoWrittenBy: ["skills"], authority: admin, entitlement: "mandatoryOrgSkills", applies: "next-turn", effects: ["workspace-skills"], section: "page:skills" },
 
   // ── Conversation templates (Admin → Conversations) ──
   // DM templates are resolved on every turn; the channel template is copied once into a new channel.
@@ -551,6 +570,8 @@ export const GATEWAY_SETTINGS_LISTING_ORDER: readonly string[] = Object.freeze([
 for (const field of GATEWAY_SETTINGS_FIELDS) {
   gatewaySettingListing(field);
   if (field.write?.kind === "secret" && !field.secret) throw new Error(`gateway setting ${field.name}: only a secret is written through a secret's box`);
+  for (const effect of field.effects ?? []) if (!GATEWAY_SETTING_EFFECTS.includes(effect)) throw new Error(`gateway setting ${field.name}: unknown effect ${effect}`);
+  if (Boolean(field.env) !== Boolean(field.effects?.includes("env"))) throw new Error(`gateway setting ${field.name}: a key feeds the environment exactly when it lists the env effect`);
 }
 {
   const seen = new Set<string>();
