@@ -187,9 +187,12 @@ test("the Activity page: each toggle and the voice preferences write their own e
     // CHANGED: via "activity", source "activity_settings" (was via "activity_settings").
     assert.deepEqual(seen.events, [{ event, author: seen.user, enabled: false, via: "activity", source: "activity_settings" }], action);
   }
+  // CHANGED: a provider is accepted only once the gateway has it set up (settings-screens-activity-personal).
+  saveSettings({ voiceCallsEnabled: true, geminiApiKey: "AIzaTestKey_0123456789abc" });
   const voice = await observe(["voicePreferences"], activity({ action: "voice.save", language: "Romanian", style: "conversational", patience: "patient", instructions: "Be brief.", provider: "gemini", taskSpeed: "quick", voiceCommands: false, muteWords: "hush", unmuteWords: "" }), { door: "activity" });
   assert.deepEqual(voice.stored, { voicePreferences: { language: "Romanian", style: "conversational", patience: "patient", instructions: "Be brief.", provider: "gemini", taskSpeed: "quick", voiceCommands: false, muteWords: "hush", unmuteWords: "" } });
   assert.deepEqual(voice.events, [{ event: "user_voice_preferences_changed", author: voice.user, language: true, style: "conversational", patience: "patient", instructions: 9, provider: "gemini", taskSpeed: "quick", voiceCommands: false, muteWords: true, unmuteWords: false, via: "activity", source: "activity_settings" }]);
+  saveSettings({ voiceCallsEnabled: false, geminiApiKey: "" });
 });
 
 // ── The personal Composio account ─────────────────────────────────────────────────────────────

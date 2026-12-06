@@ -1523,6 +1523,48 @@ npm run check:static
      Effort rows offer the same lists as the wizard for each scope. Pass: changing the thread's
      effort there is saved and the next reply in that thread shows it.
 
+## Activity Settings draws a person's own choices from the settings layer (0.7.3, 2026-12-06)
+
+Automated:
+
+```sh
+node scripts/run-tests.mjs test/personal-settings.test.ts test/activity-settings-page.test.js test/personal-settings-characterization.test.ts test/user-settings.test.js
+CG_BROWSER_MODULE=<playwright index.mjs> node scripts/run-tests.mjs test/activity-settings-ui-browser.test.ts
+npm run check:types
+npm run check:static
+```
+
+- [x] `personal-settings`: with Gemini voice set up and ChatGPT voice not, the provider view offers
+  and accepts `default` and `gemini` only; a change to `chatgpt` is refused with code `withheld`
+  and "That voice provider is not set up on this gateway." (on `/my` too) and nothing is stored;
+  once ChatGPT voice is set up it is offered and stored; turned off again, the stored `chatgpt`
+  stays listed `locked`, is not accepted, and saving it unchanged with another preference works;
+  with no provider set up only `default` is accepted.
+- [x] `activity-settings-page`: the snapshot carries a view for each switch and voice choice, the
+  provider options with a stored unconfigured provider locked, the Composio key's view as
+  `{ configured: true }` with no last four, the key nowhere in the answer, and the older closed sets.
+- [x] `activity-settings-ui-browser`, for a Slack, a Teams and a Google Chat owner: the voice engine
+  select lists only the gateway default and Gemini; a stored ChatGPT is listed as "(current, no
+  longer offered)", selected, and saving the form sends it and succeeds; a direct POST moving
+  back to ChatGPT answers 400 in the layer's words; a switch the views hold is disabled with the
+  views' reason beside it, the others are not.
+- [x] `personal-settings-characterization`: the Activity voice save now sets up Gemini voice first
+  (a provider is accepted only once the gateway has it set up).
+- [ ] Live, engine-independent (no harness starts for a settings read or change; which voice a call
+  uses is covered by the voice call cases) — **not yet executed**, on the test gateway with Gemini
+  voice set up and ChatGPT voice off, from a Slack, a Teams and a Google Chat test account's
+  Activity dashboard:
+  1. Open Settings → Voice calls. Expected: Voice engine offers the gateway default and Gemini
+     only. Pass: no ChatGPT entry.
+  2. An administrator turns ChatGPT voice on under gateway Settings → Calls; the person reloads,
+     picks ChatGPT and saves. Pass: "Voice preferences saved. They apply to your next call.".
+  3. The administrator turns ChatGPT voice off again; the person reloads. Expected: Voice engine
+     shows "ChatGPT (GPT-Live) — … (current, no longer offered)" selected. Change Style and save.
+     Pass: saved, and ChatGPT is still selected after reloading.
+  4. In the person's own direct message with the agent, type `/my voice-provider chatgpt` (on
+     Slack after a mention). Pass: the answer says "That voice provider is not set up on this
+     gateway." and the stored choice is unchanged.
+
 ## The Teams and Google Chat settings card's runtime rows list the settings layer's choices (0.7.3, 2026-12-06)
 
 Automated:
