@@ -878,7 +878,7 @@ test("every registered gateway tool is consciously classified as gated or open (
     "post_chart", "post_table", "upload_snippet",
     "compose_reply", // validates + acknowledges only; the daemon renders the observed call under THIS thread's answer
     "share_file", // one confined conversation file into THIS thread, like the explorer's Share button
-    "slack_list_create", "slack_list_add_item", "slack_list_update_item", "slack_list_info", "slack_list_items",
+    "chat_list", // a List of THIS conversation only (created here or shared with it), as the bot
     "conversation_history",
     "conversation_download_file", // this conversation's files only, into this thread's uploads/ folder
     "run_in_background", "run_agent_in_background", // shell kind has its own admin-click gate in background.js

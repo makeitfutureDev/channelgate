@@ -217,7 +217,7 @@ invite the bot. See `references/messages.md`.
 | Include a small explanatory table in this reply | `references/tables.md`           | Write a GFM pipe table in the final reply (native streamed Markdown) |
 | Post a sortable/filterable read-only dataset   | `references/tables.md`            | `gateway` → `post_table` (native data table) |
 | Show a big / wide table (export, "all the rows")| `references/tables.md`            | `gateway` → `upload_snippet` (CSV/TSV → spreadsheet grid) |
-| Make a tracker people edit over time           | `references/tables.md`            | `gateway` → `slack_list_create`, `…_add_item`, `…_update_item`, `…_items`, `…_info` |
+| Make a tracker people edit over time           | `references/tables.md`            | `gateway` → `chat_list` (`create`, `add_item`, `update_item`, `items`, `info`) |
 | Create / edit a canvas document                | `references/canvases.md`          | chosen Composio account (`composio-agent` / `composio-user`) |
 | Catch up / summarize / read a thread in this channel, or other messages that are not the person's own conversations | `references/reading.md`           | `gateway` → `conversation_history` (`thread` for one thread); cross-channel via Composio Slack (the person's own conversations — "what's open", "tell that thread …" — are the my-conversations row) |
 | Script bulk app calls, process large Composio results, or run code with connections (Workbench vs a container SDK script) | `references/composio-scripts.md` | chosen identity's `COMPOSIO_SEARCH_TOOLS`, `COMPOSIO_MULTI_EXECUTE_TOOL`, `COMPOSIO_REMOTE_WORKBENCH`; a container script: in SDK mode through the gateway's Composio script relay (no key; this turn's grant), in Personal mode only with that account's own project key |

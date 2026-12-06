@@ -68,6 +68,39 @@ export const slackConversationMethods = Object.freeze({
   // A composed reply posts nothing here: the daemon reads the call from the engine stream. This
   // only checks the sections become blocks Slack accepts, and throws the reason when they don't.
   composeReply: (sections) => ({ blocks: buildReplyBlocks(sections).length }),
+  // Slack Lists, behind chat_list: today's Slack code (src/slack/lists.js) with the same bot
+  // token, hard-scoped to the conversation the tool passes (a List the bot created there, or one
+  // shared with it) and the same field handling. `list` is a List id or a pasted List link; each
+  // method answers the id it resolved to.
+  lists: Object.freeze({
+    async create({ conversationId, name, description, todoMode, columns } = {}) {
+      const { createList } = await import("../slack/lists.js");
+      return createList({ name, description, todoMode, columns, channelId: conversationId });
+    },
+    async addItem({ conversationId, list, name, fields } = {}) {
+      const { parseListId, addItem } = await import("../slack/lists.js");
+      const listId = parseListId(list);
+      const { itemId } = await addItem({ listId, name, fields, channelId: conversationId });
+      return { listId, itemId };
+    },
+    async updateItem({ conversationId, list, itemId, name, fields } = {}) {
+      const { parseListId, updateItem } = await import("../slack/lists.js");
+      const listId = parseListId(list);
+      await updateItem({ listId, itemId, name, fields, channelId: conversationId });
+      return { listId };
+    },
+    async items({ conversationId, list, limit } = {}) {
+      const { parseListId, listItems } = await import("../slack/lists.js");
+      const listId = parseListId(list);
+      const { items } = await listItems({ listId, limit, channelId: conversationId });
+      return { listId, items };
+    },
+    async info({ conversationId, list } = {}) {
+      const { parseListId, describeSchema } = await import("../slack/lists.js");
+      const listId = parseListId(list);
+      return { listId, columns: await describeSchema(listId, conversationId) };
+    },
+  }),
 });
 // Slack's cached workspace name → id directory, for the shared port (./mention-directory.ts).
 export const slackMentionDirectory = getDirectory;
@@ -101,6 +134,7 @@ export function createSlackConnector(client, { capabilities, teamId = "" } = {})
     postChart: slackConversationMethods.postChart,
     uploadSnippet: slackConversationMethods.uploadSnippet,
     composeReply: slackConversationMethods.composeReply,
+    lists: slackConversationMethods.lists,
 
     // One message. `threadKey` is a SESSION key, not necessarily a Slack ts — slackThreadFor is the
     // single rule that turns it into a legal thread_ts (or null = post top-level), shared with the

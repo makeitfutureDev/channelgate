@@ -271,8 +271,9 @@ test("a rejected capability keeps its tool list, and every call names why it was
     // The full surface as a caller with no standing is offered it (manager and admin tools are
     // listed only for managers and admins), not the delivered agent message's reduced one.
     // About 54 since five schedule tools became `schedules` and three code-channel tools `code_channel` (0.7.3);
-    // 50 since the work folder, Drive, VPN and profile tools became `change_setting` keys.
-    assert.ok(names.length >= 48 && names.includes("schedules") && names.includes("update_channel_memory"), `the full surface, not the reduced one (${names.length})`);
+    // 50 since the work folder, Drive, VPN and profile tools became `change_setting` keys; 46 since
+    // the five Slack List tools became `chat_list`.
+    assert.ok(names.length >= 44 && names.includes("schedules") && names.includes("update_channel_memory"), `the full surface, not the reduced one (${names.length})`);
     assert.ok(!names.includes("list_folders"), "an admin tool is not listed for a caller with no standing; called by name it still answers below");
     for (const [name, args] of [["schedules", { action: "create", cron: "0 9 * * *", prompt: "x" }], ["change_setting", { key: "posture.network", value: "on" }], ["set_channel_network", { enabled: true }], ["update_channel_memory", { action: "add", text: "x" }]] as const) {
       const result = await client.callTool({ name, arguments: args });

@@ -197,6 +197,17 @@ export const GATEWAY_ACTION_TOOL_BASES = Object.freeze({
     update: { basis: "gateway-gated", why: "Automatic at the gate; only inside a code channel, where its tabs, context bar and title land visibly." },
     archive: { basis: "gateway-gated", why: "A durable card anyone working in the code channel may approve; history and the task branch stay." },
   }),
+  // A native List of this conversation (src/mcp/tools/chat-lists.ts), merged in 0.7.3 from
+  // slack_list_create, slack_list_add_item, slack_list_update_item, slack_list_items and
+  // slack_list_info. Every action is hard-scoped to the signed conversation: a List the app created
+  // there or one shared with it; any other List is refused before a read or a write.
+  chat_list: Object.freeze({
+    create: { basis: "own-scope", why: "Creates a List as the app and shares it with this conversation only; no destination argument exists." },
+    add_item: { basis: "own-scope", why: "Adds a row to a List that belongs to this conversation; any other List is refused." },
+    update_item: { basis: "own-scope", why: "Changes a row of a List that belongs to this conversation; any other List is refused." },
+    items: { basis: "read-only", why: "Reads the rows of a List that belongs to this conversation; changes nothing." },
+    info: { basis: "read-only", why: "Reads the columns of a List that belongs to this conversation; changes nothing." },
+  }),
 });
 
 export const GATEWAY_TOOL_NAMES = [
@@ -299,13 +310,11 @@ export const GATEWAY_TOOL_NAMES = [
   "change_credential",
   // ── Progress reports (src/mcp/tools/background.js).
   "report_progress",
-  // ── Chat-system tools: Slack's bot-token Lists, the rich replies a chat system with the
-  //    capability offers, and the neutral ones every chat system offers (src/mcp/tools/slack-native.js, teams-native.js, conversation-history.js).
-  "slack_list_create",
-  "slack_list_add_item",
-  "slack_list_update_item",
-  "slack_list_items",
-  "slack_list_info",
+  // ── Chat-system tools: the native List and the rich replies a chat system with the capability
+  //    offers, and the neutral ones every chat system offers (src/mcp/tools/chat-lists.ts,
+  //    slack-native.js, teams-native.js, conversation-history.js). `chat_list` has actions: its
+  //    basis per action is GATEWAY_ACTION_TOOL_BASES.
+  "chat_list",
   "upload_snippet",
   "share_file",
   "post_table",

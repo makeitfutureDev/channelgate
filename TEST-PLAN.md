@@ -11,6 +11,45 @@
 > Nothing was executed or passed by the move. To revive an archived item, move it back here
 > with a QA registry case. A new section's heading carries its date or release.
 
+## Native Lists are one tool, `chat_list`, offered by capability (0.7.3, 2026-12-06)
+
+Automated:
+
+```sh
+node scripts/run-tests.mjs test/chat-list-tool.test.ts test/slack-list-create.test.js test/slack-list-fields.test.js test/slack-list-boundary.test.js test/slack-list-link-markup.test.js test/lists-binding.test.js test/slack-native-channel-binding.test.ts test/retired-tool-names.test.ts test/gateway-tool-listing-base.test.ts test/gateway-tool-audience.test.ts test/folders-settings.test.js test/mcp-control-plane-approval.test.js test/docs-references.test.ts test/unvouched-run-standing.test.ts
+npm run check:static && npm run check:types && npm run test:security-coverage
+node documentation/scripts/check-functionality.mjs
+```
+
+- [x] `test/chat-list-tool.test.ts`: on Slack `chat_list` is listed to an admin and a member with
+  its five actions; on Microsoft Teams and Google Chat it is not, also from a connector with a
+  whole provider; a test chat system declaring `lists` with a whole provider gets it, and an
+  undeclared capability, a missing provider or a provider missing a method offers nothing
+  (`validateConnector` refuses the last); every action hands the provider the signed
+  conversation, and a field of another action (or a smuggled `channel`) is refused before the
+  provider; each older name is refused with `chat_list` and its action on every chat system and
+  nothing reaches a chat system.
+- [x] `test/slack-list-create.test.js`, `test/slack-list-fields.test.js`: the same create, typed
+  fields, pasted List link, reads and the refusal of another channel's List before any write,
+  through `chat_list` and the Slack connector's provider.
+- [x] `test/gateway-tool-listing-base.test.ts`: the frozen listing was regenerated in this slice;
+  the diff replaces the five `slack_list_*` tools with `chat_list` on Slack; Teams and Google Chat
+  listings unchanged. 97 retired names.
+
+Live acceptance (not yet executed). Run (a) once on Claude Code and once on Codex, in a fresh
+thread per harness:
+
+- [ ] (a) Slack, a private test channel in Worker mode, as an approved member: "make a Slack list
+  of these five tasks and mark the second done: draft the brief, review the budget, book the room,
+  send the invites, collect feedback". Expected: one `chat_list` `create`, five `add_item` calls
+  (or the rows' Status set on creation), then `items` and `update_item` with Status Done for
+  "review the budget"; no call names a `slack_list_*` tool. Pass: the List is shared with the
+  channel, holds the five rows, and only the second is Done.
+- [ ] (b) Engine-independent (the tool does not exist there, so the harness cannot change the
+  outcome): Microsoft Teams and Google Chat, a test conversation, the same request. Expected: the
+  agent offers a table (a Markdown table in the reply) instead of a List, and no List tool is
+  called or offered. Pass: a readable table of the five tasks with the second marked done.
+
 ## Native tables, charts, file snippets and composed replies are offered by capability (0.7.3, 2026-12-06)
 
 Automated:

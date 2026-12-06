@@ -1092,12 +1092,22 @@
     "taskSupport": "forbidden"
    }
   },
-  "slack_list_create": {
-   "name": "slack_list_create",
-   "description": "Create a new Slack List (the native table/tracker). By default makes a tasklist with a 'Name' text column + a 'Status' select (New / In progress / Done). Pass `todo_mode:true` for Slack's built-in to-do fields instead, or a custom `columns` schema (each: {key, name, type, is_primary_column?, options?}). Returns the new list_id — save it to add/update items. The current conversation receives write access automatically so members can see the tracker.",
+  "chat_list": {
+   "name": "chat_list",
+   "description": "Create and edit a native Slack List (the Slack table/tracker people edit over time) in THIS conversation, as the app. `list_id` is the List's id or a pasted List link. Only a List that belongs to this conversation is reached: one created here, or one shared with it; any other List is refused. For a read-only table or export use a table or a file snippet instead.\nActions:\n- `create`: Create a new List. By default a tasklist with a 'Name' text column + a 'Status' select (New / In progress / Done). Pass `todo_mode:true` for Slack's built-in to-do fields instead, or a custom `columns` schema (each: {key, name, type, is_primary_column?, options?}). Returns the new list_id — save it to add/update items. The current conversation receives write access automatically so members can see the tracker.\n- `add_item`: Add a row (item). `name` sets the primary/title column. `fields` is an optional map of other columns keyed by column name, key, or id → value (e.g. {\"Status\":\"In progress\"}; select values accept the option label). Message fields take Slack message URLs; attachment fields take existing Slack file IDs; link fields take URLs or {original_url, display_name?, display_as_url?} objects. Scalars and arrays are accepted; [] clears these fields. Use `info` first if you're unsure of the columns.\n- `update_item`: Update an existing row: `item_id` is the item's id from `items`. Pass `name` to change the title and/or `fields` (map of column name/key/id → value, e.g. {\"Status\":\"Done\"}; the same values as `add_item`, [] clears) to change other cells.\n- `items`: Read the rows: each item's id (needed to update it), its title, and its other column values. `limit` defaults to 100.\n- `info`: Show the columns — name, key, id, type, and (for select columns) the available choices. Use this to learn the exact fields before adding/updating items on a List you didn't create.\nReplaces: slack_list_create, slack_list_add_item, slack_list_update_item, slack_list_items, slack_list_info",
    "inputSchema": {
     "type": "object",
     "properties": {
+     "action": {
+      "type": "string",
+      "enum": [
+       "create",
+       "add_item",
+       "update_item",
+       "items",
+       "info"
+      ]
+     },
      "name": {
       "type": "string"
      },
@@ -1110,27 +1120,8 @@
      "columns": {
       "type": "array",
       "items": {}
-     }
-    },
-    "required": [
-     "name"
-    ],
-    "$schema": "http://json-schema.org/draft-07/schema#"
-   },
-   "execution": {
-    "taskSupport": "forbidden"
-   }
-  },
-  "slack_list_add_item": {
-   "name": "slack_list_add_item",
-   "description": "Add a row (item) to a Slack List. `list_id` is the List's F-id or a pasted List URL. `name` sets the primary/title column. `fields` is an optional map of other columns keyed by column name, key, or id → value (e.g. {\"Status\":\"In progress\"}; select values accept the option label). Message fields take Slack message URLs; attachment fields take existing Slack file IDs; link fields take URLs or {original_url, display_name?, display_as_url?} objects. Scalars and arrays are accepted; [] clears these fields. Use slack_list_info first if you're unsure of the columns.",
-   "inputSchema": {
-    "type": "object",
-    "properties": {
-     "list_id": {
-      "type": "string"
      },
-     "name": {
+     "list_id": {
       "type": "string"
      },
      "fields": {
@@ -1139,57 +1130,8 @@
        "type": "string"
       },
       "additionalProperties": {}
-     }
-    },
-    "required": [
-     "list_id"
-    ],
-    "$schema": "http://json-schema.org/draft-07/schema#"
-   },
-   "execution": {
-    "taskSupport": "forbidden"
-   }
-  },
-  "slack_list_update_item": {
-   "name": "slack_list_update_item",
-   "description": "Update an existing row in a Slack List. Needs `list_id` and the item's `item_id` (the Rec-id from slack_list_items). Pass `name` to change the title and/or `fields` (map of column name/key/id → value, e.g. {\"Status\":\"Done\"}) to change other cells. Message fields take Slack message URLs; attachments take existing Slack file IDs; links take URLs or {original_url, display_name?, display_as_url?} objects. Scalars and arrays are accepted; [] clears these fields.",
-   "inputSchema": {
-    "type": "object",
-    "properties": {
-     "list_id": {
-      "type": "string"
      },
      "item_id": {
-      "type": "string"
-     },
-     "name": {
-      "type": "string"
-     },
-     "fields": {
-      "type": "object",
-      "propertyNames": {
-       "type": "string"
-      },
-      "additionalProperties": {}
-     }
-    },
-    "required": [
-     "list_id",
-     "item_id"
-    ],
-    "$schema": "http://json-schema.org/draft-07/schema#"
-   },
-   "execution": {
-    "taskSupport": "forbidden"
-   }
-  },
-  "slack_list_items": {
-   "name": "slack_list_items",
-   "description": "Read the rows of a Slack List. `list_id` is the F-id or a pasted List URL. Returns each item's id (needed to update it), its title, and its other column values.",
-   "inputSchema": {
-    "type": "object",
-    "properties": {
-     "list_id": {
       "type": "string"
      },
      "limit": {
@@ -1197,26 +1139,7 @@
      }
     },
     "required": [
-     "list_id"
-    ],
-    "$schema": "http://json-schema.org/draft-07/schema#"
-   },
-   "execution": {
-    "taskSupport": "forbidden"
-   }
-  },
-  "slack_list_info": {
-   "name": "slack_list_info",
-   "description": "Show a Slack List's columns — name, key, id, type, and (for select columns) the available choices. Use this to learn the exact fields before adding/updating items on a List you didn't create.",
-   "inputSchema": {
-    "type": "object",
-    "properties": {
-     "list_id": {
-      "type": "string"
-     }
-    },
-    "required": [
-     "list_id"
+     "action"
     ],
     "$schema": "http://json-schema.org/draft-07/schema#"
    },
@@ -3819,11 +3742,7 @@
    "add_credential",
    "remove_credential",
    "change_credential",
-   "slack_list_create",
-   "slack_list_add_item",
-   "slack_list_update_item",
-   "slack_list_items",
-   "slack_list_info",
+   "chat_list",
    "upload_snippet",
    "post_table",
    "post_chart",
@@ -3880,11 +3799,7 @@
    "add_credential",
    "remove_credential",
    "change_credential",
-   "slack_list_create",
-   "slack_list_add_item",
-   "slack_list_update_item",
-   "slack_list_items",
-   "slack_list_info",
+   "chat_list",
    "upload_snippet",
    "post_table",
    "post_chart",
@@ -3936,11 +3851,7 @@
    "add_credential",
    "remove_credential",
    "change_credential",
-   "slack_list_create",
-   "slack_list_add_item",
-   "slack_list_update_item",
-   "slack_list_items",
-   "slack_list_info",
+   "chat_list",
    "upload_snippet",
    "post_table",
    "post_chart",
@@ -3992,11 +3903,7 @@
    "add_credential",
    "remove_credential",
    "change_credential",
-   "slack_list_create",
-   "slack_list_add_item",
-   "slack_list_update_item",
-   "slack_list_items",
-   "slack_list_info",
+   "chat_list",
    "upload_snippet",
    "post_table",
    "post_chart",
@@ -4048,11 +3955,7 @@
    "add_credential",
    "remove_credential",
    "change_credential",
-   "slack_list_create",
-   "slack_list_add_item",
-   "slack_list_update_item",
-   "slack_list_items",
-   "slack_list_info",
+   "chat_list",
    "upload_snippet",
    "post_table",
    "post_chart",
@@ -4094,11 +3997,7 @@
    "add_credential",
    "remove_credential",
    "change_credential",
-   "slack_list_create",
-   "slack_list_add_item",
-   "slack_list_update_item",
-   "slack_list_items",
-   "slack_list_info",
+   "chat_list",
    "upload_snippet",
    "post_table",
    "post_chart",
@@ -4151,11 +4050,7 @@
    "add_credential",
    "remove_credential",
    "change_credential",
-   "slack_list_create",
-   "slack_list_add_item",
-   "slack_list_update_item",
-   "slack_list_items",
-   "slack_list_info",
+   "chat_list",
    "upload_snippet",
    "post_table",
    "post_chart",
@@ -4188,11 +4083,7 @@
    "search_channel_memory",
    "read_channel_memory",
    "update_channel_memory",
-   "slack_list_create",
-   "slack_list_add_item",
-   "slack_list_update_item",
-   "slack_list_items",
-   "slack_list_info",
+   "chat_list",
    "upload_snippet",
    "post_table",
    "post_chart",
@@ -4206,11 +4097,7 @@
    "search_channel_memory",
    "read_channel_memory",
    "update_channel_memory",
-   "slack_list_create",
-   "slack_list_add_item",
-   "slack_list_update_item",
-   "slack_list_items",
-   "slack_list_info",
+   "chat_list",
    "upload_snippet",
    "post_table",
    "post_chart",
