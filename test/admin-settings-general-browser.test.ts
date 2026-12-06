@@ -3,12 +3,11 @@
 // working tree's release, under the narrowed admin script-src:
 //
 //   - it opens from the nav and from its own address, mounted by the kit under the legacy view's
-//     title, with every category in its order: the page's own (messages, calls, appearance,
-//     automation, access, admin access, license, system) and the admin shell's (connections,
-//     integrations, agent, engine licenses) placed among them;
+//     title, with every category in its order (the chat connections, integrations, agent and engine
+//     license sections are covered by admin-settings-platforms-engines-browser.test.ts);
 //   - the category rail and the search reach a field and focus it, and Escape leaves the category;
 //   - one Save sends only what moved since the page was painted, with the version it was painted
-//     from, from the page's own sections and the shell's alike; a save after another writer is
+//     from; a save after another writer is
 //     refused, nothing is written, and the page repaints and names what changed elsewhere;
 //   - a write-only token shows only its last four characters and is revealed only through the
 //     shell's re-check (its identity read, then POST /api/secrets/reveal);
@@ -40,11 +39,10 @@ const { openSetting } = await import("./settings-navigation-helper.js");
 const ADMIN = "USETGENADMIN";
 const PASSWORD = "disposable-settings-general-fixture";
 const TOKEN = "container-token-fixture-never-shown-4k2p";
-// Sections the page renders itself: the inline-style check covers these (the shell's own sections
-// keep their legacy markup until part 2 moves them).
-// The page's category order (ui/admin-pages/settings.ts SECTION_ORDER).
+// The page's category order (ui/admin-pages/settings.ts SECTION_ORDER); the page renders every one,
+// and the inline-style check covers them all.
 const SECTION_ORDER = ["connection", "messaging", "calls", "integrations", "appearance", "agent", "engine-licenses", "automation", "access", "admin-access", "license", "system"];
-const OWN = ["messaging", "calls", "appearance", "automation", "access", "admin-access", "license", "system"];
+const OWN = SECTION_ORDER;
 
 // The same three people, one on each chat system.
 const PEOPLE = [
@@ -127,13 +125,12 @@ test("Settings is a release page: navigation, search, one diff save and the vers
   await page.waitForFunction(() => (globalThis.document.getElementById("set-sched-max") as HTMLInputElement | null)?.value === "20");
   assert.equal(new URL(page.url()).pathname, "/settings");
   assert.equal(await page.title(), "Settings — ChannelGate");
-  // Every category once, in the page's order, the shell's own among them.
+  // Every category once, in the page's order.
   const order = await page.locator("#settings-body > .setsec").evaluateAll((sections: HTMLElement[]) => sections.map((el) => el.dataset.sec));
   assert.deepEqual(order, SECTION_ORDER);
   const rail = await page.locator("#settings-nav [data-sec]").evaluateAll((items: HTMLElement[]) => items.map((el) => el.dataset.sec));
   assert.deepEqual(rail, SECTION_ORDER);
-  assert.equal(await page.locator("#settings-legacy").count(), 1);
-  assert.equal(await page.locator("#settings-legacy > *").count(), 0, "the shell's sections moved into the page");
+  assert.equal(await page.locator("#settings-legacy").count(), 0, "the shell holds no Settings section");
   assert.equal(await page.locator("#settings-dirty-msg").textContent(), "All changes saved");
 
   // The write-only token: its last four characters only, never an attribute.
@@ -153,7 +150,7 @@ test("Settings is a release page: navigation, search, one diff save and the vers
   await search.press("Escape");
   assert.equal(await page.locator("#settings-category").inputValue(), "system");
 
-  // Edits in the page's sections and in one the shell still renders, then one Save.
+  // Edits in several sections, then one Save.
   await openSetting(page, "#set-show-message-cost");
   await page.locator("#set-show-message-cost").uncheck();
   assert.equal(await page.locator("#settings-dirty-msg").textContent(), "Unsaved changes");

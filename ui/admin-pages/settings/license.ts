@@ -5,8 +5,8 @@
 // machine has a clock in it and the usage ledger is per-month data. Everything on the card comes
 // from the licensing platform's answer and is shown as text. The key itself is write-only: has and
 // last four in the listing, its value only through the shell's re-check (POST /api/secrets/reveal).
-// The features the license grants also gate controls of the shell's own sections, which the shell
-// is told about (licensePainted).
+// The features the license grants also gate controls of other sections and of the shell, which
+// are told about it (SettingsContext.licensed).
 import { type Child, h } from "../../kit/dom.ts";
 import type { Form, Settings, SettingsContext, SettingsSection } from "./context.ts";
 import { byId, clearToggle, isArmed, secretField, tokenState } from "./fields.ts";
@@ -139,7 +139,7 @@ export function licenseSection(ctx: SettingsContext): SettingsSection & { load()
 
   function paintLicense(l: Settings) {
     $("license-state-chip").textContent = STATE_LABEL[l.state] || `· ${l.state}`;
-    ctx.host.licensePainted?.(l);
+    ctx.licensed(l);
     const banner = $("license-banner");
     banner.className = `license-banner ${l.banner?.level || ""}`.trim();
     banner.textContent = l.banner?.text || "";

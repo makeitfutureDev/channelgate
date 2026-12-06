@@ -6173,6 +6173,77 @@ them.
 7. Choose Restart daemon and cancel. Pass: nothing restarts (`/api/health` shows the same
    `instanceId`).
 
+### Admin Settings part 2 on the dashboard release
+
+Engine-independent for the page itself: it reads and writes gateway settings and connects chat
+transports; no engine turn runs. Steps 5 and 6 below check that a license switch and a model
+shortcut saved on the page reach a Claude and a Codex turn. Slack, Microsoft Teams and Google Chat
+cards are drawn from one declaration shape and checked alike.
+
+Automated: `CG_BROWSER_MODULE=<playwright index.mjs> npm run test:browser --
+test/admin-settings-platforms-engines-browser.test.ts test/admin-settings-general-browser.test.ts
+test/settings-navigation-browser.test.js test/composio-policy-browser.test.js
+test/conversation-templates-browser.test.js test/enterprise-organization-policy-browser.test.js
+test/model-shortcuts-browser.test.js test/platform-reaction-settings-browser.test.js
+test/qwen-provider-settings-browser.test.js test/run-concurrency-settings-browser.test.js
+test/settings-licenses-default-browser.test.js test/terminal-harnesses-browser.test.js
+test/activity-logo-color-browser.test.js test/organization-destinations-browser.test.js`, then
+`node scripts/run-tests.mjs test/composio-sdk-ui.test.js test/engine-enable-api.test.js
+test/teams-doctor.test.js test/teams-onboarding.test.js test/settings-single-page.test.js
+test/settings-save-version.test.js test/admin-save-reconciliation.test.js
+test/engine-licenses-web.test.js test/engine-licenses-builtin.test.js
+test/teams-meeting-transcripts.test.js test/model-shortcuts.test.js`, `npm run check:types`,
+`npm run check:static` and `node scripts/check-ui-only.mjs <base>`. Pass: every file and command
+passes, and the last prints `ui-only: yes` against the test-only commit before the page's release
+commit. Covered, in Chromium on the real admin web app with the working tree's release, under the
+narrowed admin `script-src`: three closed connection cards (Slack, Google Chat, Microsoft Teams)
+with the same parts; their banners say "Not connected" in the legacy words; tokens show their
+state ("set · ••••7a1b") and never their value; the Google Chat guide has its eleven steps; the
+Google Chat and Teams endpoints and the Teams create command name the public URL; Reconnect Slack
+says "✓ reconnected" and "● Connected as @<bot> in <workspace>", Disconnect returns to "Not
+connected"; Teams connects and disconnects; a Google Chat connect without a key is refused with
+the reason in its banner and a "Connection error" badge, and no connection request marks the page
+unsaved; the Teams doctor report is text ("<b>not markup</b>" stays text), a cancelled approval
+approves nobody, a confirmed one approves the installer through `PUT /api/users/:id`, and
+Reconcile runs; one Save after edits to the Google Chat subscription, the Teams transcript size
+cap, the Drive sync interval, Perplexity research and its token, the failover mode, a new model
+shortcut and a provider license's API key sends exactly those keys plus `connectSlack` and
+`settingsVersion`, the transcript settings whole, and the stored settings hold them while the
+untouched Drive key is kept; "Sync all now" with unsaved edits says "Save your changes first";
+a license switch is saved by the next Save as `engineEnabled` alone. Every request the page makes
+carries `X-CG-Request: 1`; no secret is in the page or in `/api/settings`; no inline style but CSS
+custom properties in the four sections; zero CSP violations and no page error.
+
+Live, on the testing gateway (not yet executed). The QA registry cases for these steps (the
+connection cards and the Teams doctor on the testing gateway, a license switch and a model
+shortcut reaching a Claude and a Codex turn, the dashboard-only update on port 4749 with the same
+`instanceId`) are still to be added: this change was built where writing to the registry is not
+allowed, so the feature is not complete until a maintainer adds them.
+
+1. Precondition: the testing gateway already serves the test-only commit that lets the Settings
+   source checks follow the release page (it changes tests outside the release, so it ships
+   first, on the full path with a restart); `node scripts/check-ui-only.mjs <served commit>` then
+   prints `ui-only: yes` for the page's commit. Ship it with the real updater
+   (`scripts/update.sh` on the testing gateway, port 4749). Pass: the dashboard-only path is taken
+   and `/api/health` shows the same `instanceId` before and after.
+2. As an organization administrator open Settings → Chat connections. Pass: Slack, Google Chat
+   and Microsoft Teams each show a closed card with a state badge; opening one shows its banner
+   in the same words as before; no token or secret value is visible, only "set · ••••" and four
+   characters; the browser console shows no Content-Security-Policy message.
+3. Press Reconnect Slack. Pass: the Save line says "✓ reconnected" and the banner names the bot
+   and workspace; a message to the bot in a private test channel is answered.
+4. In the Teams card press Run Teams doctor. Pass: the checks are listed with their remedies and
+   the installers; an unapproved installer is approved only after the confirmation, and then
+   appears in Users as approved.
+5. In Engine licenses switch an optional license on (or off) and Save. In a private test
+   conversation on Slack, then on Microsoft Teams and on Google Chat, send `/model`, and open the
+   conversation's engine picker in the dashboard. Pass: the license appears (or disappears) in
+   every picker; a Claude turn and a Codex turn still answer "Reply with the word ok." with "ok".
+6. In Agent defaults add a model shortcut "qa-short" pointing at a Claude model and Save; then in a
+   private test conversation send "qa-short Reply with the word ok."; repeat with the shortcut
+   pointing at a Codex model. Pass: each reply says "ok" and the turn runs on the shortcut's model
+   (the reply footer or the dashboard's usage row names it); remove the shortcut afterwards.
+
 ### Updates run the real-browser suite when the host can
 
 Engine-independent: the update's checks run no engine turn and read no engine output; what they

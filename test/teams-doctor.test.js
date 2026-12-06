@@ -136,6 +136,22 @@ test("the doctor is admin-only, and reconcile needs the admin request guard", as
 
 test("the doctor page renders server text as text and approves only through the Users API on a click", async () => {
   const { readFile } = await import("node:fs/promises");
+  const { settingsShellSections } = await import("./settings-release.js");
+  const app = await readFile(new URL("../public/app.js", import.meta.url), "utf8");
+  // The doctor is the admin shell's, or the dashboard release Settings page's once it renders the
+  // chat connections (ui/admin-pages/settings/doctor.ts; the shell declares the Teams card's doctor).
+  if (!settingsShellSections()) {
+    const doctor = await readFile(new URL("../ui/admin-pages/settings/doctor.ts", import.meta.url), "utf8");
+    assert.doesNotMatch(doctor, /innerHTML|insertAdjacentHTML|outerHTML/);
+    assert.match(doctor, /`\/api\/users\/\$\{encodeURIComponent\(String\(person\.userId\)\)\}`, \{ approved: true \}/);
+    assert.match(doctor, /if \(!confirmed\) return;/);
+    assert.match(doctor, /addEventListener\("click", \(\) => onApprove!\(person, approve\)\)/);
+    for (const id of ["teams-doctor-run", "teams-doctor-reconcile", "teams-doctor-result"]) assert.match(app, new RegExp(`"${id}"`));
+    assert.match(app, /path: "\/api\/teams\/doctor"/);
+    const connections = await readFile(new URL("../ui/admin-pages/settings/connections.ts", import.meta.url), "utf8");
+    assert.match(connections, /doctorBlock\(part\.doctor, ctx\)/);
+    return;
+  }
   const source = await readFile(new URL("../public/admin-teams-doctor.js", import.meta.url), "utf8");
   assert.doesNotMatch(source, /innerHTML|insertAdjacentHTML|outerHTML/);
   assert.match(source, /\/api\/users\/\$\{encodeURIComponent\(person\.userId\)\}/);
@@ -143,6 +159,5 @@ test("the doctor page renders server text as text and approves only through the 
   assert.match(source, /addEventListener\("click", \(\) => onApprove/);
   const html = await readFile(new URL("../public/index.html", import.meta.url), "utf8");
   for (const id of ["teams-doctor-run", "teams-doctor-reconcile", "teams-doctor-result"]) assert.match(html, new RegExp(`id="${id}"`));
-  const app = await readFile(new URL("../public/app.js", import.meta.url), "utf8");
   assert.match(app, /mountTeamsDoctor\(\)/);
 });

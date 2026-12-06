@@ -186,3 +186,51 @@ export function fillOptions(select, values, current) {
     select.replaceChildren(...values.map(({ value, label }) => h("option", { attrs: { value } }, label)));
     select.value = current;
 }
+// A category of the page: its heading and cards.
+export const settingsSection = (sec, group, title, ...cards) => h("section", { class: "setsec", attrs: { id: `set-${sec}` }, dataset: { sec, group }, aria: { labelledby: `set-${sec}-h` } }, h("header", { class: "setsec-head" }, h("h3", { attrs: { id: `set-${sec}-h` } }, title)), ...cards);
+// A feature card's head: its title and the switch that shows its fields.
+export const featureHead = (title, id, label) => h("header", { class: "feature-head" }, h("h4", null, title), h("label", { class: "feature-switch" }, h("input", { attrs: { type: "checkbox", id }, aria: { label } }), h("span", { class: "setcard-state" })));
+// Help text as nodes: strings are text, code/strong/em parts their element, a live part an element
+// the caller fills from each settings answer (found by its id).
+export function rich(text) {
+    if (typeof text === "string")
+        return text;
+    if (Array.isArray(text))
+        return text.map(rich);
+    const part = text;
+    if ("live" in part)
+        return h(part.code ? "code" : "span", { attrs: { id: part.id } });
+    if ("code" in part)
+        return h("code", null, part.code);
+    if ("strong" in part)
+        return h("strong", null, part.strong);
+    return h("em", null, part.em);
+}
+// Every live part of a help text, to repaint them from a settings answer.
+export function liveParts(text) {
+    if (typeof text === "string")
+        return [];
+    if (Array.isArray(text))
+        return text.flatMap(liveParts);
+    return "live" in text ? [text] : [];
+}
+// A value in a settings answer by dot path ("teams.meetingTranscripts.enabled").
+export function readPath(settings, path) {
+    let value = settings;
+    for (const key of path.split(".")) {
+        if (value === null || typeof value !== "object")
+            return undefined;
+        value = value[key];
+    }
+    return value;
+}
+// Put a value into a form by dot path, creating the nested objects on the way.
+export function writePath(form, path, value) {
+    const keys = path.split(".");
+    let at = form;
+    for (const key of keys.slice(0, -1)) {
+        const next = at[key];
+        at = at[key] = next && typeof next === "object" ? next : {};
+    }
+    at[keys[keys.length - 1]] = value;
+}

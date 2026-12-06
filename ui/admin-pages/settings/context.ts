@@ -47,19 +47,144 @@ export interface SettingsChatCopy {
   connectionKeywords?: string;
   // Live, non-setting parts of the settings answer (a connection snapshot) a refused save ignores.
   liveKeys?: readonly string[];
+  // The chat connection cards, one per chat system, in order (./connections.ts).
+  connections?: readonly ConnectionCard[];
+  // The Composio SDK mode's help line while the license allows it.
+  composioSdkHelp?: string;
+  // An example of toolkit slugs for the Composio app allow-list.
+  composioAppsPlaceholder?: string;
+  // Which turns always fail over automatically, under the failover mode.
+  failoverAutomatic?: string;
+}
+
+// Help text with code, strong and emphasised parts. A `live` part is text computed from each
+// settings answer (an endpoint, a command), shown as code when `code` is set.
+export type RichText =
+  | string
+  | { code: string }
+  | { strong: string }
+  | { em: string }
+  | { live(settings: Settings): string; id: string; code?: boolean }
+  | readonly RichText[];
+
+// One control of a chat connection card. `read` is where the stored value sits in the settings
+// answer and `write` the PUT field it is sent as; both are dot paths (a nested object), and `read`
+// defaults to `write`.
+export interface ConnectionField {
+  // secret: a write-only password field with a reveal; key: a write-only text area (sent when
+  // typed, never shown); lines: one value per line (a list); the rest are plain controls.
+  type: "secret" | "key" | "text" | "textarea" | "lines" | "select" | "check" | "number";
+  id: string;
+  label: RichText;
+  write: string;
+  read?: string;
+  placeholder?: string;
+  rows?: number;
+  maxlength?: number;
+  min?: number;
+  max?: number;
+  step?: number;
+  autocomplete?: string;
+  options?: readonly { value: string; label: string }[];
+  // Painted (and, for a number, read) when the stored value is empty.
+  fallback?: string | number;
+  // Send the trimmed text.
+  trim?: boolean;
+  // A secret's stored state: its has/last-four fields in the answer and the settings field the
+  // reveal fetches (no reveal without it). `stateText` replaces the "set · ••••1234" wording.
+  has?: string;
+  last4?: string;
+  reveal?: string;
+  stateText?(settings: Settings): string;
+  // The state shows inside the label line instead of under the field.
+  stateInLabel?: boolean;
+  // A "clear" button that, armed, sends `write: true`.
+  clear?: { id: string; write: string };
+}
+
+export interface ConnectionAction {
+  id: string;
+  label: string;
+  // The button's look: ghost (row), dz-btn (danger), clear-tok (small).
+  look: "ghost" | "dz-btn" | "clear-tok";
+  // A POST without a body.
+  path: string;
+  // The banner while the request runs; a failure then shows in the banner. Without it a failure
+  // shows on the Save bar.
+  pending?: "connecting" | "disconnecting";
+  // The connection state in the answer.
+  connection(answer: Settings): Settings | null | undefined;
+  // A line for the Save bar once it answered.
+  saved?(connection: Settings): string;
+  // After the request (the health the dashboard shows).
+  then?(): unknown;
+}
+
+// The connection doctor of a card: an admin-only check of the saved setup, with an optional repair
+// and the people who installed the app (each approvable through the Users API on a click).
+export interface ConnectionDoctor {
+  title: string;
+  description: string;
+  run: { id: string; label: string; path: string; running: string };
+  reconcile?: { id: string; label: string; path: string; running: string };
+  resultId: string;
+}
+
+export type ConnectionBlock =
+  | { desc: RichText }
+  | { steps: readonly RichText[] }
+  | { field: ConnectionField }
+  | { grid: readonly ConnectionField[] }
+  // Shown only while the check box of this id is ticked.
+  | { requires: string; fields: readonly ConnectionField[] }
+  // A block of the shell's own markup (a long setup guide).
+  | { node(): Node | null }
+  | { actions: readonly ConnectionAction[]; layout: "row-actions" | "tok-foot" }
+  | { doctor: ConnectionDoctor };
+
+export interface ConnectionCard {
+  // The card's search keywords (data-setkey).
+  keywords: string;
+  title: string;
+  hint: string;
+  status: {
+    id: string;
+    // What the banner says before the first answer.
+    initial: string;
+    connection(settings: Settings): Settings | null | undefined;
+    connected(connection: Settings): string;
+    idle: string;
+  };
+  blocks: readonly ConnectionBlock[];
+}
+
+// The engine controls only the admin shell has while its other pages share them (the license
+// manager, the license picker and the model lists of public/admin-licenses.js and public/app.js).
+export interface SettingsEnginesHost {
+  // Mount the license manager in this element (once) and paint it from the shell's engine state.
+  licenses(root: HTMLElement): void;
+  // The gateway default's license picker on this harness select (mounted once), or null without
+  // engine manifests.
+  defaultPicker(select: HTMLSelectElement): { value: string; pool: unknown; set(engine: string, pool: unknown): void } | null;
+  // Fill a model select with an engine's models; a saved model the engine owns stays listed.
+  models(select: HTMLSelectElement, engine: string, value: string, blankLabel: string): void;
+  // Keep an effort select on the efforts of the model select's model (blank reads "CLI default").
+  efforts(model: HTMLSelectElement, effort: HTMLSelectElement, engine: string, value: string): void;
+  // The usable licenses a single-engine choice offers (a model shortcut), and a license's name.
+  choices(): readonly { id: string; label: string }[];
+  label(id: string): string;
+  // The models a shortcut may name for an engine.
+  shortcutModels(engine: string): readonly { value: string; label: string }[];
+  // The license switches as the page shows them (saved with Save).
+  enabled(): Readonly<Record<string, boolean>>;
 }
 
 // What the admin shell (public/app.js) gives the page. Every member is optional: without the shell
 // the page still paints, reads and saves its own sections.
 export interface AdminSettingsHost {
-  // The sections the shell still renders itself, by their data-sec, placed into the page's body in
-  // the page's category order (they keep their own markup and handlers).
-  legacySections?(): Readonly<Record<string, HTMLElement>>;
-  // Paint the shell's own sections and state from a settings answer (and the user directory answer,
-  // or null when it could not be read).
+  // Paint the shell's own state from a settings answer (and the user directory answer, or null when
+  // it could not be read), before the page's sections paint.
   paint?(settings: Settings, users: unknown): void;
-  // The shell's sections in the PUT shape; throws a message for an invalid field.
-  read?(): Form;
   // Adjust the patch about to be sent (fields that travel together).
   adjustPatch?(patch: Form, form: Form): void;
   // Extra request fields of a save and how its success reads.
@@ -69,7 +194,7 @@ export interface AdminSettingsHost {
   loaded?(): Promise<void> | void;
   // The license answer was painted: the shell gates its own controls on its features.
   licensePainted?(license: Settings): void;
-  // The shell's feature cards (engine licenses) follow their switches.
+  // The engine license cards follow the shell's license switches.
   refreshFeatureCards?(): void;
   // Controls that save through their own request and never mark the page as edited.
   selfSaving?: string;
@@ -87,6 +212,7 @@ export interface AdminSettingsHost {
   usersChanged?(): Promise<unknown>;
   // Open another admin page (a search result for a setting that moved there).
   openDestination?(href: string): void;
+  engines?: SettingsEnginesHost;
 }
 
 export interface SettingsContext {
@@ -98,6 +224,8 @@ export interface SettingsContext {
   info(options: DialogOptions): Promise<unknown>;
   // A reveal fetch for a write-only settings field, or null without the shell's re-check.
   reveal(field: string): (() => Promise<string>) | null;
+  // The license answer was painted: every section and the shell gate controls on its features.
+  licensed(license: Settings): void;
 }
 
 export interface SettingsSection {
@@ -107,5 +235,7 @@ export interface SettingsSection {
   read?(): Form;
   // The page is shown again (not on its first load).
   shown?(): void;
+  // The license answer was painted (its features gate controls).
+  licensed?(license: Settings): void;
   unmount?(): void;
 }

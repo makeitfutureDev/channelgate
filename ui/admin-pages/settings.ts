@@ -1,7 +1,8 @@
 // The admin dashboard's Settings page (/settings) on the kit: the category navigation and search,
-// the general sections (Messages, Calls, Appearance, Schedules & reminders), Access & security,
-// Admin access, License & usage and Gateway & runtime (public address, container runtime, bulk
-// resets, the daemon restart), with the one global Save.
+// Chat connections, the general sections (Messages, Calls, Appearance, Schedules & reminders), Apps &
+// integrations, Agent defaults, Engine licenses, Access & security, Admin access, License & usage
+// and Gateway & runtime (public address, container runtime, bulk resets, the daemon restart), with
+// the one global Save.
 //
 // The page reads GET /api/settings (and the user directory, for the testers picker) and saves with
 // PUT /api/settings. Save sends only the fields this admin changed against what the page was last
@@ -11,25 +12,29 @@
 // last four only; the eye fetches one value through the dashboard's own re-check (POST
 // /api/secrets/reveal, from the shell), and a typed value is sent only when typed.
 //
-// The sections the shell still renders itself (chat connections, integrations, agent defaults,
-// engine licenses) are placed into this page's body in category order and keep their own markup
-// and handlers; the shell paints and reads them through the host (context.ts), so one Save
-// persists every section. Nothing here names a chat system: the shell supplies that wording.
+// Nothing here names a chat system: the admin shell declares each chat system's connection card and
+// supplies that wording (context.ts SettingsChatCopy). The license manager, the default license
+// picker and the model lists are the shell's too while its conversation editor shares them
+// (SettingsEnginesHost).
 import type { Surface } from "../kit/page.ts";
 import { h, svg } from "../kit/dom.ts";
 import { markClean, markDirty as holdForReload } from "../kit/release.ts";
 import { accessSection, adminAccessSection } from "./settings/access.ts";
+import { agentSection } from "./settings/agent.ts";
+import { connectionsSection } from "./settings/connections.ts";
 import type { AdminSettingsHost, DialogOptions, Form, Settings, SettingsContext, SettingsSection } from "./settings/context.ts";
 import { changedSettingKeys, diffSettingsPayload } from "./settings/diff.ts";
+import { enginesSection } from "./settings/engines.ts";
 import { disarmClear } from "./settings/fields.ts";
 import { appearanceSection, automationSection, callsSection, messagingSection } from "./settings/general.ts";
+import { integrationsSection } from "./settings/integrations.ts";
 import { licenseSection } from "./settings/license.ts";
 import { createNavigation } from "./settings/navigation.ts";
 import { systemSection } from "./settings/system.ts";
 
 export type { AdminSettingsHost } from "./settings/context.ts";
 
-// The category order; a section the page does not own comes from the shell.
+// The category order.
 export const SECTION_ORDER = ["connection", "messaging", "calls", "integrations", "appearance", "agent", "engine-licenses",
   "automation", "access", "admin-access", "license", "system"] as const;
 
@@ -114,6 +119,7 @@ export function mountAdmin(root: Element, surface: Surface, host: AdminSettingsH
   }
 
   const noDialog = async () => false;
+  let sections: SettingsSection[] = [];
   const ctx: SettingsContext = {
     api,
     host,
@@ -122,6 +128,10 @@ export function mountAdmin(root: Element, surface: Surface, host: AdminSettingsH
     confirm: (options: DialogOptions) => (host.confirm ?? noDialog)(options),
     info: (options: DialogOptions) => (host.info ?? noDialog)(options),
     reveal: field => host.reveal?.(field) ?? null,
+    licensed(l) {
+      for (const section of sections) section.licensed?.(l);
+      host.licensePainted?.(l);
+    },
   };
 
   // ── Sections. ──────────────────────────────────────────────────────────────────────────────
@@ -129,21 +139,21 @@ export function mountAdmin(root: Element, surface: Surface, host: AdminSettingsH
   const system = systemSection(ctx);
   const adminAccess = adminAccessSection(ctx);
   const own: Record<string, SettingsSection> = {
+    connection: connectionsSection(ctx, text => { savedMsg.textContent = text; }),
     messaging: messagingSection(ctx),
     calls: callsSection(ctx),
+    integrations: integrationsSection(ctx),
     appearance: appearanceSection(ctx),
+    agent: agentSection(ctx),
+    "engine-licenses": enginesSection(ctx),
     automation: automationSection(ctx),
     access: accessSection(ctx),
     "admin-access": adminAccess,
     license,
     system,
   };
-  const legacy = host.legacySections?.() ?? {};
-  for (const sec of SECTION_ORDER) {
-    const element = own[sec]?.element ?? legacy[sec];
-    if (element) body.append(element);
-  }
-  const sections = Object.values(own);
+  for (const sec of SECTION_ORDER) body.append(own[sec].element);
+  sections = SECTION_ORDER.map(sec => own[sec]);
 
   const navigation = createNavigation(
     { view, toolbar, body, nav, picker, input, kbd, clear, panel, count, results, empty, emptyQuery, emptyClear },
@@ -151,8 +161,8 @@ export function mountAdmin(root: Element, surface: Surface, host: AdminSettingsH
   );
 
   // A feature card shows its fields only while its switch is on; a field that needs another
-  // setting shows only while that one is on. The shell's own cards (engine licenses) follow too.
-  // The element of this id inside the page's body (the shell's sections included).
+  // setting shows only while that one is on. The engine license cards follow the shell's switches.
+  // The element of this id inside the page's body.
   const inBody = <T extends HTMLElement = HTMLElement>(id: string | undefined) => {
     const found = id ? document.getElementById(id) : null;
     return found && body.contains(found) ? found as T : null;
@@ -201,11 +211,11 @@ export function mountAdmin(root: Element, surface: Surface, host: AdminSettingsH
   function readForm(): Form {
     const form: Form = {};
     for (const section of sections) Object.assign(form, section.read?.());
-    return { ...(host.read?.() ?? {}), ...form };
+    return form;
   }
 
-  // Paint a settings answer: the shell's sections first (they hold the directory the testers
-  // picker reads), then this page's. Nothing pending survives a repaint: an armed clear or a typed
+  // Paint a settings answer: the shell's state first (the directory the testers picker reads, the
+  // engine manifests and license switches the engine controls read), then the sections. Nothing pending survives a repaint: an armed clear or a typed
   // write-only value belongs to a save that already happened or, after a refused one, never will.
   function paint(settings: Settings, users: unknown) {
     host.paint?.(settings, users);

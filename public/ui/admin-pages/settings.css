@@ -3,3 +3,10 @@
    sets through CSSOM; a bar below the near-limit band is drawn in the brand orange. */
 #license-usage .bar-fill{width:var(--license-bar,0%)}
 #license-usage .bar-fill.plain{background:var(--orange)}
+/* Model shortcut rows, the Drive sync actions and a connection doctor's sub-headings (the admin
+   shell drew these with inline styles and h5); the hidden buffer a command copy falls back to. */
+.model-shortcut-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:8px 0}
+.model-shortcut-row .shortcut-name{max-width:120px}
+.drivesync-actions{margin-top:8px}
+.setcard h4.doctor-head,.setcard h4.doctor-sub{margin:14px 0 4px;font-size:12.5px}
+.copy-buffer{position:fixed;opacity:0;pointer-events:none}
