@@ -1,5 +1,6 @@
 import { BUILTIN_ENGINE_ADAPTERS, licenseAdaptersFor } from "./adapters.js";
 import { createAdapterRegistry } from "./contract.js";
+import { NON_TEXT_RE, QWEN_MODEL_RE } from "./qwen.js";
 import {
   DEFAULT_LICENSE_NAME, HARNESSES, LICENSE_POOL_ANY, builtinLicenseName, harnessLabel, harnessOfLicenseId, isHarnessId, isRemovedLicenseId,
   licenseChannelOf, licenseKindOfId, normalizeLicenseRecords, readLicensePool, removedLicenseIds, setLicenseRecords,
@@ -385,6 +386,23 @@ export function effortBelongsToModel(effort, engine, model = "") {
   const value = String(effort || "").trim().toLowerCase();
   return !value || effortsForModel(engine, model).includes(value);
 }
+// Which model ids the admin UI keeps as a saved model beyond the listed ones (public/app.js
+// modelMatchesEngine), as `{ source, flags }` regex facts: a declared model family's own
+// vocabulary (the provider harnesses' shared one, minus the models that cannot hold a
+// conversation — isQwenTextModel), else the harness's for its own family and for a license's own
+// family ("license:<id>"). Null: the UI's default test.
+const regexFact = (re) => Object.freeze({ source: re.source, flags: "i" });
+const FAMILY_MODEL_IDS = Object.freeze({ qwen: Object.freeze({ pattern: regexFact(QWEN_MODEL_RE), exclude: regexFact(NON_TEXT_RE) }) });
+function modelIdFacts(manifest) {
+  if (Object.hasOwn(FAMILY_MODEL_IDS, manifest.modelFamily || "")) {
+    const { pattern, exclude } = FAMILY_MODEL_IDS[manifest.modelFamily];
+    return { modelIdPattern: pattern, modelIdExclude: exclude };
+  }
+  const family = String(manifest.modelFamily || manifest.id);
+  const harness = isHarnessId(family) ? family : family.startsWith("license:") ? harnessOf(manifest.id) : "";
+  return { modelIdPattern: HARNESSES.find((entry) => entry.id === harness)?.modelIdPattern || null, modelIdExclude: null };
+}
+
 // What the admin UI draws every engine control from. A removed built-in license is not in it, so
 // no picker, lock list or settings card can offer it.
 export function engineUiManifest() {
@@ -408,6 +426,10 @@ export function engineUiManifest() {
     modelListClosed: adapterFor(manifest.id)?.modelListClosed === true,
     // The one conversation an administrator limited this license to ("" = every conversation).
     limitedToChannel: licenseChannelOf(manifest.id),
+    // The saved-model test (modelIdFacts above).
+    ...modelIdFacts(manifest),
+    // A harness's default license: the flow its own sign-in runs (license-state.js `gatewaySignIn`).
+    gatewaySignIn: isDefaultLicense(manifest.id) ? HARNESSES.find((entry) => entry.id === harnessOf(manifest.id))?.gatewaySignIn || "" : "",
   }));
 }
 

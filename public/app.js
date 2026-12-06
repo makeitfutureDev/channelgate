@@ -40,8 +40,6 @@ let DMS = [];
 let DM_TEMPLATES = {};
 let GLOBAL_ENGINE = "claude";
 let ENGINE_MANIFESTS = [];
-// The provider harnesses that speak the QwenCloud model vocabulary (applyEngineManifests).
-let QWEN_ENGINE_IDS = [];
 // Which licenses the admin left switched on. A license that is off must not appear in ANY picker —
 // global, per channel, or per DM — so every engine picker is built from this filter.
 let ENGINE_ENABLED = {};
@@ -620,9 +618,6 @@ function applyEngineManifests(manifests) {
   ENGINE_MANIFESTS = manifests;
   Object.assign(EFFORT_OPTIONS, Object.fromEntries(manifests.map((m) => [m.id, [["", "default"], ...(m.efforts || []).map((v) => [v, v])]])));
   Object.assign(MODEL_OPTIONS, Object.fromEntries(manifests.map((m) => [m.id, (m.models || []).map((o) => [o.value, o.label])])));
-  // Which harnesses speak the QwenCloud model vocabulary — declared by the adapter, never inferred
-  // from the id, so modelMatchesEngine keeps working for a provider added later.
-  QWEN_ENGINE_IDS = manifests.filter((m) => m.modelFamily === "qwen").map((m) => m.id);
   Object.assign(MODEL_EFFORT_OPTIONS, Object.fromEntries(manifests.map((m) => [m.id, Object.fromEntries(
     (m.models || []).filter((o) => Array.isArray(o.efforts) && o.efforts.length).map((o) => [o.value, o.efforts]),
   )])));
@@ -701,16 +696,13 @@ function modelMatchesEngine(model, engine) {
   // model it no longer lists is dropped, not offered again for a save the server would refuse.
   if (manifest?.modelListClosed) return false;
   const family = manifest?.modelFamily || engine;
-  // A license's own family ("license:<id>") follows its harness's shapes.
-  if (family === "codex" || (String(family).startsWith("license:") && manifest?.harness === "codex")) return /^(?:gpt-|o[0-9]|codex)/i.test(model);
+  // The ids the server declares for this license's family (registry.js modelIdFacts): a license's
+  // own family ("license:<id>") follows its harness's shapes, and a provider harness's family is
+  // its vocabulary minus the models that cannot hold a conversation (isQwenTextModel).
+  if (manifest?.modelIdPattern) return new RegExp(manifest.modelIdPattern.source, manifest.modelIdPattern.flags).test(model)
+    && !(manifest.modelIdExclude && new RegExp(manifest.modelIdExclude.source, manifest.modelIdExclude.flags).test(model));
   if (family === "claude-extra") return /^(?:best|fable|haiku|opusplan|opus|sonnet|(?:opus|sonnet)\[1m\])$|^claude-|^(?:(?:us|eu|apac|global|us-gov)\.)?anthropic\.claude-|^arn:aws(?:-us-gov)?:bedrock:/i.test(model);
   if (family === "bedrock") return /^(?:opus|sonnet|haiku)$|^(?:(?:us|eu|apac|global|us-gov)\.)?anthropic\.claude-|^arn:aws(?:-us-gov|-cn)?:bedrock:/i.test(model);
-  // Mirrors isQwenTextModel (src/engines/qwen.js): the provider families, minus the image/audio
-  // and single-purpose ones that cannot hold a conversation. Every engine generated from that
-  // table shares the shapes, so the check follows the SERVER's list of provider harnesses rather
-  // than a hard-coded id — a provider added there must not silently fail this test and have its
-  // saved model dropped from the picker on the next repaint.
-  if (QWEN_ENGINE_IDS.includes(engine)) return /^(?:auto|qwen[0-9][\w.-]*|qwen-[\w.-]+|glm-[\w.-]+|deepseek-[\w.-]+|kimi-[\w.-]+|minimax-[\w.-]+)$/i.test(model) && !/(?:^wan|image|video|audio|tts|realtime|t2v|i2v|speech|ocr|(?:^|-)mt-)/i.test(model);
   return /^(?:best|fable|haiku|opusplan|opus|sonnet|(?:opus|sonnet)\[1m\])$|^claude-/i.test(model);
 }
 

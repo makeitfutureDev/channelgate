@@ -32,16 +32,25 @@ import { engineStateDir } from "../config/paths.js";
 // What the /model wizard reads (registry.js isLegacyPickerModel):
 //   legacyPickerModels     model values that picker buttons and dropdowns already posted to a chat
 //                          retain from before the catalog picker; a click on one still decides
+// What the admin dashboard reads (registry.js engineUiManifest, routes/licenses.js):
+//   modelIdPattern         { source, flags } of the model ids its own family and its licenses'
+//                          families accept beyond the listed ones, or null for the dashboard's
+//                          default (Claude-shaped) test
+//   gatewaySignIn          the flow its default license's sign-in runs (subscription-signin.ts
+//                          `flow`): what the Licenses page's "Sign in" on that row starts
+//   channelLicenseFirst    the harness "Add a license for this channel" opens on
 export const HARNESSES = Object.freeze([
   Object.freeze({
     id: "claude", label: "Claude Code",
     historyDir: "projects", tokenShape: "anthropic", cumulativeSessionCost: true, defaultModel: "reported", modelAliases: Object.freeze([]),
     legacyPickerModels: Object.freeze(["best", "opus", "opus[1m]", "sonnet", "sonnet[1m]", "haiku", "fable", "opusplan"]),
+    modelIdPattern: null, gatewaySignIn: "claude-code", channelLicenseFirst: false,
   }),
   Object.freeze({
     id: "codex", label: "Codex",
     historyDir: "sessions", tokenShape: "openai", cumulativeSessionCost: false, defaultModel: "catalog-first", modelAliases: Object.freeze(["codex"]),
     legacyPickerModels: Object.freeze([]),
+    modelIdPattern: Object.freeze({ source: "^(?:gpt-|o[0-9]|codex)", flags: "i" }), gatewaySignIn: "codex-device", channelLicenseFirst: true,
   }),
 ]);
 export const HARNESS_IDS = Object.freeze(HARNESSES.map((harness) => harness.id));
@@ -162,6 +171,12 @@ export const LICENSE_KINDS = Object.freeze({
   }),
 });
 export const LICENSE_KIND_IDS = Object.freeze(Object.keys(LICENSE_KINDS));
+// The harness the form for one conversation's own license opens on: the one that declares
+// `channelLicenseFirst` when a license kind runs on it, else the first kind's.
+export function channelLicenseHarness() {
+  const kinds = LICENSE_KIND_IDS.map((id) => LICENSE_KINDS[id]);
+  return HARNESSES.find((harness) => harness.channelLicenseFirst && kinds.some((kind) => kind.harness === harness.id))?.id || kinds[0]?.harness || "";
+}
 // Every way a key can be sent, across kinds; each kind lists the ones ITS server accepts.
 export const API_AUTH_SCHEMES = Object.freeze(["bearer", "x-api-key", "api-key"]);
 export const MAX_LICENSE_MODELS = 40;

@@ -40,5 +40,5 @@ test("the runtime pane lists this channel's licenses through the one licenses ma
 
 test("the gateway's own Codex sign-in moved onto its license row", () => {
   assert.match(app, /gatewayCodexLogin: \{\s*url: "\/api\/gateway\/codex-login"/);
-  assert.ok(manager.includes("manifest.defaultLicense && harness === \"codex\""));
+  assert.ok(manager.includes("manifest.defaultLicense && manifest.gatewaySignIn === \"codex-device\""));
 });

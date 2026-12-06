@@ -1154,7 +1154,7 @@ export function mountLicensesManager({
         button("Remove", "clear-tok lic-remove", () => remove(record, harness)),
       );
     } else {
-      if (gatewayCodexLogin && manifest.defaultLicense && harness === "codex") {
+      if (gatewayCodexLogin && manifest.defaultLicense && manifest.gatewaySignIn === "codex-device") {
         actions.append(button("Sign in", "clear-tok lic-signin", () => openSignIn({ id, label: licenseLabelOf(manifest) }, harness, gatewayCodexLogin)));
       }
       const jump = openBuiltin(manifest);
@@ -1201,7 +1201,7 @@ export function mountLicensesManager({
     const group = make("div", "lic-group lic-scoped");
     const head = make("div", "lic-group-head");
     const atMax = catalog?.max != null && licenses.length >= catalog.max;
-    const add = button("Add a license for this channel", "ghost lic-add", () => openForm(list(catalog?.kinds).some((kind) => kind.harness === "codex") ? "codex" : list(catalog?.kinds)[0]?.harness));
+    const add = button("Add a license for this channel", "ghost lic-add", () => openForm(catalog?.channelLicenseHarness));
     add.disabled = !catalog || atMax || !list(catalog?.kinds).length;
     add.title = atMax ? `No more than ${catalog.max} licenses can be stored.` : "";
     head.append(make("strong", "lic-group-title", "Licenses for this channel"), add);

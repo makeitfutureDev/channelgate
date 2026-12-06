@@ -18,7 +18,7 @@ import {
   restoreBuiltinLicense, updateLicense, verifyLicense,
 } from "../../config/engine-licenses.js";
 import { engineRegistry } from "../../engines/registry.js";
-import { isProviderKind } from "../../engines/license-state.js";
+import { channelLicenseHarness, isProviderKind } from "../../engines/license-state.js";
 import { cancelLicenseCodexLogin, licenseCodexLoginStatus, startLicenseCodexLogin } from "../../gateway/channel-codex-login.js";
 import { getChannelEntry } from "../../config/store.js";
 import { logEvent } from "../../util/logger.js";
@@ -53,9 +53,10 @@ export function createLicensesRouter({ verify = verifyLicense } = {}) {
   const withStatus = async (record) => ({ ...licenseForApi(record), status: await licenseStatusFor(record.id) });
   const isBuiltin = (id) => engineRegistry.isBuiltin(id);
 
+  // `catalog.channelLicenseHarness`: the harness "Add a license for this channel" opens on.
   router.get("/engine-licenses", async (_req, res, next) => {
     res.set("Cache-Control", "no-store");
-    try { res.json({ ok: true, catalog: licenseCatalog(), licenses: await listLicensesForApi(), removed: listRemovedBuiltinLicenses(), defaults: await licenseDefaultFacts() }); } catch (error) { fail(res, next, error); }
+    try { res.json({ ok: true, catalog: { ...licenseCatalog(), channelLicenseHarness: channelLicenseHarness() }, licenses: await listLicensesForApi(), removed: listRemovedBuiltinLicenses(), defaults: await licenseDefaultFacts() }); } catch (error) { fail(res, next, error); }
   });
 
   // What making a license the default would move, counted before anyone confirms: the threads
