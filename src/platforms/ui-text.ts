@@ -47,7 +47,8 @@ function blockText(block: UiBlock, mention: UiTextOptions["mention"]): string {
     case "text": return block.md;
     case "preview": {
       const { shown, hidden } = uiPreviewCut(block);
-      const fenced = `\`\`\`\n${shown.replaceAll("```", "`\u200b`\u200b`")}\n\`\`\``;
+      // Every run of three or more backticks is broken, whatever its length: no "```" survives.
+      const fenced = `\`\`\`\n${shown.replace(/`{3,}/g, (run) => run.split("").join("\u200b"))}\n\`\`\``;
       return hidden > 0 ? `${fenced}\n+${hidden} more characters not shown above.` : fenced;
     }
     case "person": return `${block.prefix ?? ""}${mention(block.userId) || "someone"}${block.suffix ?? ""}`;

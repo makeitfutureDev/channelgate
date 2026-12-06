@@ -94,7 +94,25 @@ test("a card with inputs needs its record, and its inputs follow the form rules"
   assert.throws(() => uiCard({ ref: "r", title: "T", text: "x", fields: [...fields, ...fields] }), TypeError);
   assert.throws(() => uiCard({ ref: "r", title: "T", text: "x", fields: [uiChoiceField({ id: "c0", label: "Pick", options: [{ value: "a,b", label: "A" }] })] }), TypeError);
   assert.deepEqual(uiCard({ ref: "r", title: "T", text: "x", fields }).fields, fields);
+  assert.throws(() => uiCard({ ref: "r", title: "T", text: "x", fields: [{ ...fields[0], kind: "rating" } as never] }), TypeError);
   assert.equal("fields" in uiCard({ ref: "r", title: "T", text: "x", fields: [] }), false);
+});
+
+test("a card's inputs are rebuilt from their declared keys, never the caller's own objects", () => {
+  const choice = { ...uiChoiceField({ id: "c0", label: "Pick", options: [{ value: "0", label: "A" }], selected: ["0"] }), sessionId: "S" };
+  const text = { ...uiTextField({ id: "t0", label: "Notes", maxLength: 20 }), harness: "H" };
+  (choice.options[0] as unknown as Record<string, unknown>).identity = "I";
+  const made = uiCard({ ref: "r", title: "T", text: "x", fields: [choice, text] });
+  assert.deepEqual(made.fields, [
+    { kind: "single-choice", id: "c0", label: "Pick", required: false, options: [{ value: "0", label: "A" }], selected: ["0"] },
+    { kind: "text", id: "t0", label: "Notes", required: false, multiline: false, value: "", maxLength: 20 },
+  ]);
+  assert.notEqual(made.fields![0], choice);
+  // Changing the caller's inputs afterwards does not change the card.
+  choice.options.push({ value: "1", label: "B" });
+  choice.selected.push("1");
+  assert.deepEqual((made.fields![0] as { options: unknown[]; selected: string[] }).options, [{ value: "0", label: "A" }]);
+  assert.deepEqual((made.fields![0] as { selected: string[] }).selected, ["0"]);
 });
 
 test("uiNotice is a card with nothing to click, and still a UiNotice", () => {
@@ -141,7 +159,31 @@ test("the form half keeps its rules and messages", () => {
 test("a preview cut says how much it hid and never splits a character", () => {
   assert.deepEqual(uiPreviewCut({ kind: "preview", text: "short", max: 10 }), { shown: "short", hidden: 0 });
   assert.deepEqual(uiPreviewCut({ kind: "preview", text: "abcdefghij", max: 4 }), { shown: "abcd", hidden: 6 });
-  assert.deepEqual(uiPreviewCut({ kind: "preview", text: "ab😀cd", max: 3 }), { shown: "ab", hidden: 4 });
+  // Counted in characters, not UTF-16 units: an emoji is one character shown or hidden, never half.
+  assert.deepEqual(uiPreviewCut({ kind: "preview", text: "ab😀cd", max: 3 }), { shown: "ab😀", hidden: 2 });
+  assert.deepEqual(uiPreviewCut({ kind: "preview", text: "ab😀cd", max: 2 }), { shown: "ab", hidden: 3 });
+  assert.deepEqual(uiPreviewCut({ kind: "preview", text: "😀😀😀", max: 3 }), { shown: "😀😀😀", hidden: 0 });
+  assert.match(renderUiText(uiCard({ title: "T", text: "x", body: [{ kind: "preview", text: "ab😀cd", max: 2 }] }), { mention }),
+    /\+3 more characters not shown above\.$/);
+});
+
+test("a preview breaks every run of three or more backticks, whatever its length", () => {
+  const fencedBody = (text: string) => {
+    const out = renderUiText(uiCard({ title: "T", text: "x", body: [{ kind: "preview", text, max: 200 }] }), { mention });
+    const match = /^T\n\n```\n([\s\S]*)\n```$/.exec(out);
+    assert.ok(match, out);
+    return match[1];
+  };
+  for (const run of [3, 4, 5, 6, 8, 11]) {
+    const ticks = "`".repeat(run);
+    for (const text of [`a ${ticks}b`, `${ticks}b\nrest`, `line\n${ticks}\nafter`, `${ticks}`]) {
+      const body = fencedBody(text);
+      assert.equal(body.includes("```"), false, JSON.stringify(text));
+      // Only zero-width spaces were added: the backticks themselves are all still there.
+      assert.equal(body.replaceAll("\u200b", ""), text, JSON.stringify(text));
+    }
+  }
+  assert.equal(fencedBody("one ` two `` kept"), "one ` two `` kept");
 });
 
 test("the text rung writes the whole card as words", () => {

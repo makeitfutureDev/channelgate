@@ -251,20 +251,32 @@ function uiBlock(block: UiBlock): UiBlock {
   }
 }
 
+// A card's input after the form checks, rebuilt from its declared keys (fresh arrays included).
+function uiCardField(field: UiField): UiField {
+  if (field.kind === "text") {
+    return { kind: "text", id: field.id, label: field.label, required: field.required === true, multiline: field.multiline === true,
+      value: String(field.value ?? ""), maxLength: field.maxLength };
+  }
+  if (field.kind !== "single-choice" && field.kind !== "multi-choice") throw new TypeError(`Unknown card input (${String((field as { kind?: unknown })?.kind)}).`);
+  return { kind: field.kind, id: field.id, label: field.label, required: field.required === true,
+    options: field.options.map((item) => ({ value: item.value, label: item.label })), selected: [...field.selected] };
+}
+
 // The one way a card is made. Every part is rebuilt from what it declares, so nothing a caller
-// adds to a block or a button (an identity, a session, a harness) can reach a renderer.
+// adds to a block, an input or a button (an identity, a session, a harness) can reach a renderer.
 export function uiCard(card: { ref?: string; title: string; text: string; body?: UiBlock[]; fields?: UiField[]; actions?: UiButton[] }): UiCard {
   if (card.ref !== undefined && !REF.test(String(card.ref))) throw new TypeError("A card's ref must be the id of its durable record.");
   const title = clip(card.title, UI_FORM_LIMITS.title), text = clip(card.text, UI_FORM_LIMITS.text);
   if (!title || !text) throw new TypeError("A card needs a title and its plain-text fallback.");
   const body = (card.body || []).map(uiBlock);
   if (body.length > UI_CARD_LIMITS.blocks) throw new TypeError("A card has too many blocks.");
-  const fields = card.fields || [];
-  if (fields.length) {
+  const given = card.fields || [];
+  if (given.length) {
     if (card.ref === undefined) throw new TypeError("A card with inputs needs the id of its durable record.");
-    if (fields.length > UI_FORM_LIMITS.fields) throw new TypeError("A card has too many inputs.");
-    checkFields(fields);
+    if (given.length > UI_FORM_LIMITS.fields) throw new TypeError("A card has too many inputs.");
+    checkFields(given);
   }
+  const fields = given.map(uiCardField);
   const buttons = card.actions || [];
   if (buttons.length > UI_CARD_LIMITS.buttons) throw new TypeError(`A card has at most ${UI_CARD_LIMITS.buttons} buttons.`);
   const seen = new Set<string>();
@@ -288,11 +300,13 @@ export function uiCardOfForm(form: UiForm): UiCard {
     uiActionButton({ action: item.id, label: item.label, ...(item.primary ? { style: "primary" as const } : {}), submitsInputs: item.submitsInputs })) });
 }
 
-/** What a preview shows and how many characters it hides (never a broken surrogate pair at the cut). */
+/** What a preview shows and how many characters it hides, both counted in characters (code points), so a cut never splits one. */
 export function uiPreviewCut(block: UiPreviewBlock): { shown: string; hidden: number } {
-  if (block.text.length <= block.max) return { shown: block.text, hidden: 0 };
-  let end = block.max;
-  const last = block.text.charCodeAt(end - 1);
-  if (last >= 0xd800 && last <= 0xdbff) end -= 1;
-  return { shown: block.text.slice(0, end), hidden: block.text.length - end };
+  const { text, max } = block;
+  let end = 0;
+  for (let count = 0; end < text.length && count < max; count += 1) end += (text.codePointAt(end) ?? 0) > 0xffff ? 2 : 1;
+  if (end >= text.length) return { shown: text, hidden: 0 };
+  let hidden = 0;
+  for (const _char of text.slice(end)) hidden += 1;
+  return { shown: text.slice(0, end), hidden };
 }
