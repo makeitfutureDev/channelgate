@@ -305,7 +305,7 @@ test("no platform formatter lets a model-authored broadcast through live", () =>
   for (const id of PLATFORM_IDS) {
     const { text } = formatOutboundFor(id, hostile, { directory: DIR });
     const live = capabilitiesFor(id).mentionSyntax;
-    if (live === "slack") assert.doesNotMatch(text, /<!channel>|<@U999>/);
+    if (live === "inline-id") assert.doesNotMatch(text, /<!channel>|<@U999>/);
     if (live === "gchat") assert.doesNotMatch(text, /<users\/all>/);
     if (live === "teams") assert.doesNotMatch(text, /<at>Everyone<\/at>/);
   }

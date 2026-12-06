@@ -83,6 +83,14 @@ export function createTeamsConnector({ auth, capabilities, api = null, apiForSer
     capabilities,
     // Final answers carry the Files/Variables/Settings menu (reply-menu.js) under their stats line.
     replyMenu: true,
+    // A turn shows one working placeholder that the final answer replaces; liveness is the native
+    // typing indicator (`typing` below), so the placeholder is never edited with heartbeats
+    // (../conversation-progress.js). `typingIndicator` holds even for an injected API client
+    // without the typing call: the placeholder then simply stays as posted.
+    progressStyle: "working",
+    typingIndicator: true,
+    workingText: "_⏳ Agent is working…_",
+    workingVoiceText: "_⏳ Preparing voice transcription…_",
     ready: () => true,
     api: teams,
     conversationName: createTeamsConversationNameResolver({ auth, apiForServiceUrl }),

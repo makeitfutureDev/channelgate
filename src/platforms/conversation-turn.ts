@@ -48,6 +48,7 @@ type Connector = {
   directory?: (conversationId: string) => Promise<MentionDirectory>;
   remove?: (payload: { conversationId: string; messageId: string }) => Promise<unknown>;
   workingText?: string;
+  workingVoiceText?: string;
   deliveryIdentity?: string;
   platform: string;
   botId?: string;
@@ -111,6 +112,14 @@ export function turnTaskKind(automation: { origin: string } | null | undefined, 
   return own.replaceAll("_", "-") || "automated";
 }
 
+// The working placeholder a turn posts first: the connector's own wording where it declares one
+// (`workingText`, and `workingVoiceText` while a voice clip is transcribed), else the shared text.
+export function workingPlaceholderText(connector: Pick<Connector, "workingText" | "workingVoiceText">, message: Pick<Message, "attachments">): string {
+  return hasVoiceAttachments(message)
+    ? connector.workingVoiceText || "_Preparing voice transcription…_"
+    : connector.workingText || "_Working on it…_";
+}
+
 // Teams and Google Chat share queue controls, attachment preparation and editable final replies.
 export function conversationTurn({
   connector, adapter, message, entry, meta, sessionKey, controls, log, run, voice, fork, automation = null,
@@ -172,9 +181,7 @@ export function conversationTurn({
           placeholder = await connector.post({
             conversationId: message.rawConversationId,
             threadKey: message.threadKey,
-            text: adapter.id === "msteams"
-              ? hasVoiceAttachments(message) ? "_⏳ Preparing voice transcription…_" : "_⏳ Agent is working…_"
-              : hasVoiceAttachments(message) ? "_Preparing voice transcription…_" : connector.workingText || "_Working on it…_",
+            text: workingPlaceholderText(connector, message),
             signal,
           });
           rememberReply(placeholder);

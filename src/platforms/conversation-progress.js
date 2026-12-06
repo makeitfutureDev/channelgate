@@ -29,6 +29,12 @@ function phaseLabel(status) {
   }
 }
 
+// A working-style connector that shows liveness with a typing indicator: its declared
+// `typingIndicator` (Teams) or a `typing` method. Its placeholder is never edited with heartbeats.
+export function typingProgress(connector) {
+  return connector?.progressStyle === "working" && (connector.typingIndicator === true || typeof connector.typing === "function");
+}
+
 // One write in flight and one coalesced latest status. Heartbeats continue every 30 seconds;
 // phase changes arrive sooner, bounded by both a conservative floor and the surface edit budget.
 // Stop discards queued status and drains the current write before the final answer can replace it.
@@ -38,7 +44,7 @@ export function createConversationProgress({ connector, message, placeholder, ad
   // A working-style surface WITHOUT a typing indicator (Google Chat) keeps the same placeholder but
   // edits a compact heartbeat into it below: a static line would look exactly like a dead run.
   const working = connector.progressStyle === 'working';
-  if (adapter.id === "msteams" || (working && typeof connector.typing === "function")) {
+  if (typingProgress(connector)) {
     let stopped = false;
     let pending = null;
     let timer = null;

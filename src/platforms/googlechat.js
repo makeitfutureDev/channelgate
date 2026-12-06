@@ -44,6 +44,9 @@ export const googleChatAdapter = validatePlatformAdapter({
     // per-conversation from spaceThreadingState — the session key is space+thread there, space
     // alone here.
     mixedThreading: true,
+    // A top-level message in an unthreaded space or group chat starts its own thread, so a typed
+    // `/stop` or session control reaches a running turn by quoting it (./reply-sessions.js).
+    quotedControlTarget: true,
     ephemeral: false,
     deleteMessage: true,
     // Chat shows "Message deleted by its author" where a deleted message was.

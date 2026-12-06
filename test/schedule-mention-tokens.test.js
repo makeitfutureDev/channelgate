@@ -29,7 +29,7 @@ function liveSlack(directory = slackDir) {
 }
 
 test("Slack raw member tokens become the sanctioned name that the outbound resolver pings", async () => {
-  const named = await nameAutomationMentions('Post exactly: "<@U0CONTACT> the PL-04 check is done".', "slack", async () => slackDir);
+  const named = await nameAutomationMentions('Post exactly: "<@U0CONTACT> the PL-04 check is done".', "inline-id", async () => slackDir);
   assert.equal(named, 'Post exactly: "@contact the PL-04 check is done".');
   assert.equal(slackOut("@contact the PL-04 check is done"), "<@U0CONTACT> the PL-04 check is done");
   // The old saved form is what was delivered as escaped text.
@@ -37,14 +37,14 @@ test("Slack raw member tokens become the sanctioned name that the outbound resol
 });
 
 test("unknown members, broadcasts, code and missing rosters never become fabricated pings", async () => {
-  assert.equal(await nameAutomationMentions("ping <@U0GHOST> now", "slack", async () => slackDir), "ping (user U0GHOST) now");
-  assert.equal(await nameAutomationMentions("<!channel> stays", "slack", async () => slackDir), "<!channel> stays");
-  assert.equal(slackOut(await nameAutomationMentions("<!channel> stays", "slack", async () => slackDir)), "&lt;!channel&gt; stays");
-  assert.equal(await nameAutomationMentions("write `<@U0CONTACT>` then <@U0CONTACT>\n", "slack", async () => slackDir),
+  assert.equal(await nameAutomationMentions("ping <@U0GHOST> now", "inline-id", async () => slackDir), "ping (user U0GHOST) now");
+  assert.equal(await nameAutomationMentions("<!channel> stays", "inline-id", async () => slackDir), "<!channel> stays");
+  assert.equal(slackOut(await nameAutomationMentions("<!channel> stays", "inline-id", async () => slackDir)), "&lt;!channel&gt; stays");
+  assert.equal(await nameAutomationMentions("write `<@U0CONTACT>` then <@U0CONTACT>\n", "inline-id", async () => slackDir),
     "write `<@U0CONTACT>` then @contact\n");
-  assert.equal(await nameAutomationMentions("hi <@U0CONTACT>", "slack", async () => { throw new Error("down"); }), "hi (user U0CONTACT)");
-  assert.equal(await nameAutomationMentions("plain text", "slack", async () => assert.fail("no roster needed")), "plain text");
-  assert.deepEqual(nativeMentionTokens("<@U0CONTACT|contact>", "slack"), [{ token: "<@U0CONTACT|contact>", id: "U0CONTACT", name: "contact" }]);
+  assert.equal(await nameAutomationMentions("hi <@U0CONTACT>", "inline-id", async () => { throw new Error("down"); }), "hi (user U0CONTACT)");
+  assert.equal(await nameAutomationMentions("plain text", "inline-id", async () => assert.fail("no roster needed")), "plain text");
+  assert.deepEqual(nativeMentionTokens("<@U0CONTACT|contact>", "inline-id"), [{ token: "<@U0CONTACT|contact>", id: "U0CONTACT", name: "contact" }]);
 });
 
 test("Google Chat and Teams native tokens use the same sanctioned boundary", async () => {

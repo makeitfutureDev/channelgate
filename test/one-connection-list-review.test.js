@@ -255,7 +255,7 @@ const { setThreadEngine } = await import("../src/gateway/thread-engine.js");
 const posts = [];
 const connector = {
   platform: "slack",
-  capabilities: { ephemeral: true, richCards: "block-kit", mentionSyntax: "slack" },
+  capabilities: { ephemeral: true, richCards: "block-kit", mentionSyntax: "inline-id" },
   ready: () => true,
   threadFor: (threadKey) => threadKey,
   post: async (payload) => { posts.push(payload); return { messageId: `m${posts.length}`, conversationId: payload.conversationId, threadKey: payload.threadKey }; },

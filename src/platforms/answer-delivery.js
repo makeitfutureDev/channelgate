@@ -69,7 +69,7 @@ export async function deliverConversationAnswer(connector, message, placeholder,
   // Where a delete leaves a "message deleted" marker (`deleteTombstone`), the leftover is edited
   // into a short closing line instead — the same footprint, without the tombstone. If that edit
   // fails too, a tombstone still beats a "working" line that sits beside the answer forever.
-  if ((adapter.id === "msteams" || connector.progressStyle === "working") && placeholder?.messageId) {
+  if (retiresWorkingMessage(connector) && placeholder?.messageId) {
     const where = { conversationId: placeholder.conversationId || message.rawConversationId, messageId: placeholder.messageId };
     const remove = () => typeof connector.remove === "function" ? connector.remove(where) : null;
     const cleanup = adapter.capabilities.deleteTombstone && adapter.capabilities.messageEdit
@@ -77,6 +77,12 @@ export async function deliverConversationAnswer(connector, message, placeholder,
       : remove();
     await cleanup?.catch(err => console.warn(`[${adapter.id}] working message cleanup failed: ${err?.message || err}`));
   }
+}
+
+// Whether this connector's turns keep a working placeholder (`progressStyle: "working"`, Teams and
+// Google Chat) that must not survive beside an answer posted after it.
+export function retiresWorkingMessage(connector) {
+  return connector?.progressStyle === "working";
 }
 
 // What a leftover working message says once the answer was posted beside it.

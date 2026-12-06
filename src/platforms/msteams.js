@@ -40,6 +40,9 @@ export const teamsAdapter = validatePlatformAdapter({
     threading: "native",
     // Channel reply-threads map onto our thread model; 1:1 and group chats are flat.
     mixedThreading: true,
+    // A flat chat's quoted message already names its session (reply-sessions.js group path), and a
+    // channel's top-level message is the root of its own reply chain: no quote is followed.
+    quotedControlTarget: false,
     threadForks: true,
     ephemeral: false,
     deleteMessage: true,
