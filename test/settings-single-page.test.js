@@ -52,10 +52,11 @@ test("chat setup is collapsed and optional feature cards point to their own acti
     const id = /data-feature-toggle="([^"]+)"/.exec(attributes)[1];
     assert.match(body, new RegExp(`<input(?=[^>]*id="${id}")(?=[^>]*type="checkbox")[^>]*>`), id);
   }
-  // The release page's feature cards: the card names its switch, and its header renders that switch.
+  // The release page's feature cards: the card names its switch, and its header renders that switch
+  // (featureHead, or a declared field drawn as the card's switch).
   const page = settingsReleased() ? settingsPageSource() : "";
   const released = [...page.matchAll(/featureToggle: "([^"]+)"/g)].map(([, id]) => id);
-  for (const id of released) assert.match(page, new RegExp(`featureHead\\([^\\n]*"${id}"`), id);
+  for (const id of released) assert.match(page, new RegExp(`featureHead\\([^\\n]*"${id}"|id: "${id}", look: "switch"`), id);
   assert.ok(features.length + released.length >= 7);
 });
 

@@ -109,11 +109,13 @@ test("Admin UI exposes, loads, and saves the global message-cost checkbox", () =
   const client = readFileSync(new URL("../public/app.js", import.meta.url), "utf8");
 
   if (settingsReleased()) {
-    // The Settings page of the dashboard release (ui/admin-pages/settings/general.ts).
+    // The Settings page of the dashboard release (ui/admin-pages/settings/general.ts): the switch is
+    // on unless stored off and saved as a boolean, painted and read by hand or as a declared field
+    // (ui/admin-pages/settings/fields.ts declaredField) in the section's group.
     const page = settingsPageSource();
     assert.match(page, /id: "set-show-message-cost"/);
-    assert.match(page, /cost\.checked = s\.showMessageCost !== false/);
-    assert.match(page, /form\.showMessageCost = cost\.checked/);
+    assert.match(page, /cost\.checked = s\.showMessageCost !== false|setting\("showMessageCost", \{ kind: "boolean" \}\),\s*\{ id: "set-show-message-cost",[^\n]*fallback: true \}/);
+    assert.match(page, /form\.showMessageCost = cost\.checked|declaredGroup\(ctx, \[[^\]]*\bcost\b/);
     return;
   }
   assert.match(html, /id="set-show-message-cost"/);

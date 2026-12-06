@@ -22,11 +22,13 @@ test("Admin settings accept only a boolean and the UI loads and saves the toggle
   assert.deepEqual(planPlainWrite({ whisperEnabled: false }), { patch: { whisperEnabled: false } });
   assert.deepEqual(planPlainWrite({ whisperEnabled: "false" }), { patch: {} });
   if (settingsReleased()) {
-    // The Settings page of the dashboard release (ui/admin-pages/settings/general.ts).
+    // The Settings page of the dashboard release (ui/admin-pages/settings/general.ts): the switch is
+    // on unless stored off and saved as a boolean, painted and read by hand or as a declared field
+    // (ui/admin-pages/settings/fields.ts declaredField) in the section's group.
     const page = settingsPageSource();
     assert.match(page, /"set-whisper-enabled"/);
-    assert.match(page, /whisper\.checked = s\.whisperEnabled !== false/);
-    assert.match(page, /form\.whisperEnabled = whisper\.checked/);
+    assert.match(page, /whisper\.checked = s\.whisperEnabled !== false|setting\("whisperEnabled", \{ kind: "boolean" \}\),\s*\{ id: "set-whisper-enabled",[^\n]*fallback: true \}/);
+    assert.match(page, /form\.whisperEnabled = whisper\.checked|declaredGroup\(ctx, \[[^\]]*\bwhisper\b/);
     return;
   }
   assert.match(html, /id="set-whisper-enabled"/);

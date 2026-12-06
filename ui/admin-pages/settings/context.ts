@@ -158,6 +158,33 @@ export interface ConnectionCard {
   blocks: readonly ConnectionBlock[];
 }
 
+// One key the settings form writes, as GET /api/settings/schema declares it
+// (src/web/gateway-settings-schema.ts): what it is, never a value. A section declares the same
+// facts for each control it draws through ./fields.ts declaredField, so the page still paints and
+// saves against a daemon older than the schema route; the schema's declaration, once read,
+// replaces them (its range, its secret's listing paths and clear flag, its restart note).
+export type SettingApplies = "live" | "next-turn" | "reconnect" | "container" | "restart";
+export type SettingListing = { path: string } | { has: string; last4?: string } | "omitted";
+export interface SettingWrite {
+  kind: "boolean" | "integer" | "number" | "choice" | "string" | "list" | "secret" | "custom";
+  min?: number;
+  above?: number;
+  max?: number;
+  // A number the save rounds down (a number-kind key whose stored value is whole).
+  integer?: boolean;
+  values?: readonly string[];
+  maxLength?: number;
+  // A secret's clear flag (`clear<Name>: true` removes the stored value).
+  clear?: string;
+}
+export interface SettingDescriptor {
+  name: string;
+  applies?: SettingApplies;
+  secret?: "revealable" | "write-only" | "hash";
+  listing: SettingListing;
+  write: SettingWrite;
+}
+
 // The engine controls only the admin shell has while its other pages share them (the license
 // manager, the license picker and the model lists of public/admin-licenses.js and public/app.js).
 export interface SettingsEnginesHost {
@@ -224,6 +251,9 @@ export interface SettingsContext {
   info(options: DialogOptions): Promise<unknown>;
   // A reveal fetch for a write-only settings field, or null without the shell's re-check.
   reveal(field: string): (() => Promise<string>) | null;
+  // The schema's declaration of a settings key, or null (no schema read, or a key it does not
+  // declare): the section's own declaration then stands.
+  declared(name: string): SettingDescriptor | null;
   // The license answer was painted: every section and the shell gate controls on its features.
   licensed(license: Settings): void;
 }
@@ -237,5 +267,7 @@ export interface SettingsSection {
   shown?(): void;
   // The license answer was painted (its features gate controls).
   licensed?(license: Settings): void;
+  // The controls it draws from declarations (their names and labels, for the Save bar).
+  declared?: readonly { name: string; title: string }[];
   unmount?(): void;
 }

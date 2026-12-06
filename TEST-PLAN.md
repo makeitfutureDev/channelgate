@@ -7622,6 +7622,60 @@ allowed, so the feature is not complete until a maintainer adds them.
    pointing at a Codex model. Pass: each reply says "ok" and the turn runs on the shortcut's model
    (the reply footer or the dashboard's usage row names it); remove the shortcut afterwards.
 
+### Admin Settings part 3, declared fields and the restart note
+
+Engine-independent: the page reads the settings schema and reads and writes gateway settings; no
+engine turn runs and no engine output is read. The page names no chat system, so Slack, Microsoft
+Teams and Google Chat are affected alike.
+
+Automated: `node scripts/run-tests.mjs test/ui-settings-declared-fields.test.ts
+test/gateway-settings-schema.test.ts`, then `CG_BROWSER_MODULE=<playwright index.mjs> npm run
+test:browser -- test/admin-settings-general-browser.test.ts
+test/admin-settings-platforms-engines-browser.test.ts test/settings-navigation-browser.test.js
+test/ai-testing-picker-browser.test.js test/platform-reaction-settings-browser.test.js
+test/activity-logo-color-browser.test.js`, `npm run check:types`, `npm run check:static` and
+`node scripts/check-ui-only.mjs <base>`. Pass: every file and command passes and the last prints
+`ui-only: yes`. Covered: in Node, each kind of declared control (toggle, check row, feature switch,
+select, number, text, chip list, secret) is drawn with its id, painted from its listing path and
+read back as the PUT field; a number follows the schema's range and is read inside it; a secret
+shows only "set · ••••" and its last four characters, reveals by the key's name, sends a typed
+value or its clear flag, and never puts a value or its last four into an attribute; a schema
+without a clear flag hides the clear button; an untouched control adds no key to the Save diff;
+the restart note appears once beside a key the schema declares `applies: "restart"` and goes
+when it does not; the schema reader keeps only declarations and only the facts a control reads;
+the Save bar's line names a key by its label on the page and by key otherwise. In Chromium on the
+real admin web app: the page reads `/api/settings/schema`; with the schema marking "Max enabled
+schedules per channel" as a restart setting with a maximum of 500, exactly that label shows
+"Takes effect after a restart", 900 typed is saved as 500, a save answer listing
+`restartNeeded` shows "Waiting for a restart: Max enabled schedules per channel,
+skillsSyncIntervalMinutes." and its link opens System › Danger zone with Restart daemon focused,
+and the next save clears the line; the Gemini key shows "set · ••••" and its last four
+characters and never its value; with the schema route answering 404 the page paints every value,
+shows no restart note, and one Save sends exactly the edited keys plus `connectSlack` and
+`settingsVersion` while the untouched Gemini key is kept.
+
+Live, on the testing gateway (not yet executed). The engine-independent QA registry case for the
+restart note is still to be added by a maintainer (this change was built where writing to the
+registry is not allowed).
+
+1. Ship the commit with the real updater (`scripts/update.sh` on the testing gateway, port 4749).
+   Pass: the dashboard-only path is taken and `/api/health` shows the same `instanceId` before and
+   after.
+2. As an organization administrator open Settings → Messages, Calls and Schedules & reminders.
+   Pass: every control shows its stored value as before; the Gemini key shows only "set · ••••"
+   and four characters; the browser console shows no Content-Security-Policy message; the
+   Network panel shows one `GET /api/settings/schema`.
+3. Change "Max enabled schedules per channel" and Save. Pass: "✓ saved", the value holds after a
+   reload, and no "Waiting for a restart" line shows (no setting on these sections counts only
+   after a restart).
+4. No setting these sections draw counts only after a restart today, so mark one by hand: in
+   Chrome DevTools (Network → the `/api/settings/schema` request → Override content) set
+   `"applies": "restart"` on the `scheduleMaxPerChannel` entry and reload the page. Pass: "Takes
+   effect after a restart" shows beside "Max enabled schedules per channel" and nowhere else; a
+   search for "schedules" still lists the field under its own name. Remove the override and
+   reload: the note is gone. (The Save bar's "Waiting for a restart" line answers a save that
+   changed such a setting; it is covered by the automated test.)
+
 ### Updates run the real-browser suite when the host can
 
 Engine-independent: the update's checks run no engine turn and read no engine output; what they

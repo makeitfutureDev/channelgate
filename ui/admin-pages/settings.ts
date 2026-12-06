@@ -13,6 +13,13 @@
 // last four only; the eye fetches one value through the dashboard's own re-check (POST
 // /api/secrets/reveal, from the shell), and a typed value is sent only when typed.
 //
+// At mount the page also reads GET /api/settings/schema, the gateway settings table's declaration
+// of each key the form writes (never a value). The declared fields (./settings/fields.ts
+// declaredField) follow it: their range, a secret's listing paths and clear flag, and the
+// "Takes effect after a restart" note of a key that counts only after a restart. Without it (a
+// daemon older than the route) each section's own declarations stand. A save whose answer lists
+// `restartNeeded` names those settings on the Save bar, with a link to System › Restart daemon.
+//
 // Nothing here names a chat system: the admin shell declares each chat system's connection card and
 // supplies that wording (context.ts SettingsChatCopy). The license manager, the default license
 // picker and the model lists are the shell's too while its conversation editor shares them
@@ -25,10 +32,10 @@ import { markClean, markDirty as holdForReload } from "../kit/release.ts";
 import { accessSection, adminAccessSection } from "./settings/access.ts";
 import { agentSection } from "./settings/agent.ts";
 import { connectionsSection } from "./settings/connections.ts";
-import type { AdminSettingsHost, DialogOptions, Form, Settings, SettingsContext, SettingsSection } from "./settings/context.ts";
+import type { AdminSettingsHost, DialogOptions, Form, SettingDescriptor, Settings, SettingsContext, SettingsSection } from "./settings/context.ts";
 import { changedSettingKeys, diffSettingsPayload } from "./settings/diff.ts";
 import { enginesSection } from "./settings/engines.ts";
-import { disarmClear } from "./settings/fields.ts";
+import { disarmClear, schemaIndex } from "./settings/fields.ts";
 import { appearanceSection, automationSection, callsSection, messagingSection } from "./settings/general.ts";
 import { integrationsSection } from "./settings/integrations.ts";
 import { licenseSection } from "./settings/license.ts";
@@ -43,7 +50,15 @@ export const SECTION_ORDER = ["connection", "messaging", "calls", "integrations"
 
 // Live parts of the settings answer: they move on their own and are nobody's edit. The shell adds
 // its chat-system parts (SettingsChatCopy.liveKeys).
-export const NON_VALUE_KEYS = ["ok", "stale", "code", "error", "platforms", "engines", "settingsVersion"] as const;
+export const NON_VALUE_KEYS = ["ok", "stale", "code", "error", "platforms", "engines", "settingsVersion", "restartNeeded"] as const;
+
+// The Save bar's line after a save that changed settings that count only after a restart: their
+// labels on this page (a key another page edits is named as it is), or "" when there are none.
+export function restartWaitText(answer: unknown, titles: ReadonlyMap<string, string>): string {
+  const names = answer && typeof answer === "object" ? (answer as { restartNeeded?: unknown }).restartNeeded : null;
+  const list = (Array.isArray(names) ? names : []).filter((name): name is string => typeof name === "string" && name !== "");
+  return list.length ? `Waiting for a restart: ${list.map(name => titles.get(name) || name).join(", ")}.` : "";
+}
 
 // The question before a save that changes the default license, with the preview's count of the
 // threads that follow the default (null: the gateway did not count them).
@@ -113,12 +128,15 @@ export function mountAdmin(root: Element, surface: Surface, host: AdminSettingsH
   const dirtyMsg = h("span", { class: "msg clean", attrs: { id: "settings-dirty-msg" } }, "All changes saved");
   const savedMsg = h("span", { class: "saved", attrs: { id: "settings-saved" } });
   const save = h("button", { attrs: { id: "save-settings" } }, "Save changes");
+  const restartText = h("span", { attrs: { id: "settings-restart-text" } });
+  const restartLink = h("button", { class: "linkish", attrs: { type: "button", id: "settings-restart-link" } }, "System › Restart daemon");
+  const restartWait = h("span", { class: "restart-wait", attrs: { id: "settings-restart-needed", role: "status", hidden: true } }, restartText, " ", restartLink);
   const page = h("div", { class: "setpage" },
     toolbar,
     h("div", { class: "setlayout" }, nav, h("div", { class: "setcontent" }, panel, empty, body)));
   view.replaceChildren(
     page,
-    h("div", { class: "savebar settings-savebar" }, dirtyMsg, h("span", { class: "spacer" }), savedMsg, save));
+    h("div", { class: "savebar settings-savebar" }, dirtyMsg, h("span", { class: "spacer" }), restartWait, savedMsg, save));
 
   // ── State: the paint the next Save is compared against. ─────────────────────────────────────
   let isDirty = false;
@@ -144,6 +162,8 @@ export function mountAdmin(root: Element, surface: Surface, host: AdminSettingsH
 
   const noDialog = async () => false;
   let sections: SettingsSection[] = [];
+  // The schema's declarations, by key (empty until read, and when it could not be).
+  let schema: ReadonlyMap<string, SettingDescriptor> = new Map();
   const ctx: SettingsContext = {
     api,
     host,
@@ -152,6 +172,7 @@ export function mountAdmin(root: Element, surface: Surface, host: AdminSettingsH
     confirm: (options: DialogOptions) => (host.confirm ?? noDialog)(options),
     info: (options: DialogOptions) => (host.info ?? noDialog)(options),
     reveal: field => host.reveal?.(field) ?? null,
+    declared: name => schema.get(name) ?? null,
     licensed(l) {
       for (const section of sections) section.licensed?.(l);
       host.licensePainted?.(l);
@@ -255,10 +276,15 @@ export function mountAdmin(root: Element, surface: Surface, host: AdminSettingsH
     baseline = readForm();
   }
 
+  // The schema is read once per mount; a daemon without the route (or a failed read) leaves the
+  // sections' own declarations in place.
+  let schemaRead: Promise<void> | null = null;
   async function load() {
+    schemaRead ??= api.get<unknown>("/api/settings/schema").then(answer => { schema = schemaIndex(answer); }, () => {});
     const [settings, users] = await Promise.all([
       api.get<Settings>("/api/settings"),
       api.get<unknown>("/api/users").catch(() => null),
+      schemaRead,
     ]);
     paint(settings, users);
     await Promise.all([license.load(), adminAccess.load(), system.loadHealth()]);
@@ -292,10 +318,21 @@ export function mountAdmin(root: Element, surface: Surface, host: AdminSettingsH
     return confirmed ? true : "Not saved";
   }
 
+  // The Save bar's restart line: shown after a save that changed a setting counting only after a
+  // restart, until the next save.
+  function showRestartWait(answer: unknown) {
+    const titles = new Map(sections.flatMap(section => section.declared ?? []).map(field => [field.name, field.title] as const));
+    const text = restartWaitText(answer, titles);
+    restartText.textContent = text;
+    restartWait.hidden = !text;
+  }
+  restartLink.addEventListener("click", () => navigation.reveal(body.querySelector("#restart-daemon")));
+
   // A question already open (or its preview under way): a second click on Save waits for it.
   let asking = false;
   save.addEventListener("click", async () => {
     if (asking) return;
+    showRestartWait(null);
     savedMsg.textContent = "saving…";
     let form: Form;
     try { form = readForm(); }
@@ -332,6 +369,7 @@ export function mountAdmin(root: Element, surface: Surface, host: AdminSettingsH
       savedMsg.textContent = (options.savedText?.(result) ?? "✓ saved") + defaultLicenseMoved(result?.defaultLicense);
       // Paint from the representation the committed write returned.
       paint(result, null);
+      showRestartWait(result);
       await host.saved?.();
       await system.loadHealth();
     } catch (error) {

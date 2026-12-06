@@ -5058,6 +5058,42 @@ runs (what a saved license, default or shortcut then does in a Claude or a Codex
 existing behavior, checked live in the TEST-PLAN steps). → TEST-PLAN: Admin Settings part 2 on the
 dashboard release.
 
+## Admin Settings is a page of the dashboard release, part 3: declared fields (0.7.3, 2026-12-06)
+
+The plain controls of Messages, Calls and Schedules & reminders are drawn, painted and read from
+each key's declaration instead of by hand: `declaredField` in `ui/admin-pages/settings/fields.ts`
+makes a switch, check row or feature switch for a boolean, a select for a choice, a number input
+for an integer or number (its range from the declaration; the save reads a typed value inside it,
+whole when the key is), a text input for a string, the chip editor for a list and the write-only
+secret field for a secret (its "set · ••••1234" state from the declared listing paths, the reveal
+by the key's name through the shell's re-check, the clear button for the declared clear flag).
+At mount the page reads `GET /api/settings/schema` once beside `/api/settings`, and each declared
+field follows the schema's declaration of its key; against a daemon without that route the
+section's own declarations stand and the page paints and saves as before. Labels and help text
+stay page copy in the section modules (the chat-system wording still comes from the shell). Moved
+onto declarations: the reply-footer cost, voice-note and quiet-thread reminder switches, the
+approval-link choice, the voice and iPhone call switches, the ChatGPT voice offer and default
+provider, the Apple team, key and bundle IDs, the Gemini key and the three schedule numbers. The
+composite controls stay written out: the activation reactions, the testers picker, the voice
+options filled from the settings answer (voice model and voice, ChatGPT sign-in, model and
+allowance), the APNs key box and the logo color editor. Every DOM id, search key and visual stays
+the same, and so do the Save diff, the 409 handling and the request an unchanged form sends
+(nothing).
+
+New:
+
+- A setting the schema declares as counting only after a daemon restart says "Takes effect after a
+  restart" beside its label.
+- After a save whose answer lists `restartNeeded`, the Save bar says "Waiting for a restart:" and
+  names those settings (by their label on this page, by key otherwise), with a link to System ›
+  Restart daemon that opens the Danger zone and focuses the button; the next save clears it. A
+  refused save (409) does not count `restartNeeded` as a setting that changed elsewhere.
+
+The same on Slack, Microsoft Teams and Google Chat: the page edits gateway settings and names no
+chat system. Engine-independent: no engine turn runs, and no setting these sections draw counts
+only after a restart today (the note appears for one the schema marks so). → TEST-PLAN: Admin
+Settings part 3, declared fields and the restart note.
+
 ## Running Slack threads
 
 Slack shows the agent’s ▶️ reaction on the thread root while it processes a turn. It removes its reaction when the last active turn finishes, fails or stops. The marker also follows visible API turns and agent-mail hops in real Slack threads. A lost connection or daemon restart queues unfinished reaction cleanup for retry.
