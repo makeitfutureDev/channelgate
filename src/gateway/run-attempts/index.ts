@@ -1,9 +1,9 @@
 // The attempt loop of a turn: everything between the pre-attempt stages (../run-stages/) and the
-// result. The orchestrator (gateway/run.js) keeps the ORDER of a turn's steps (the run slot, the
-// credential gate, the lease, the liveness mark, bringing the runtime up, the cooldown reroute,
-// minting the capability, the turn's own attempt and its recoveries); the steps themselves are
-// here:
+// result. The orchestrator (gateway/run.js) keeps the ORDER of a turn's steps (making the turn's
+// own license ready, the turn's own attempt and its recoveries); the steps themselves are here:
 //   turn-shell.ts       what the turn sets up before its first attempt and sweeps after its last
+//   prepare.ts          the run slot, the credential gate, the lease, the liveness mark, bringing the
+//                       runtime up, the cooldown reroute and the mint, in that order
 //   candidates.ts       who may answer instead of the turn's own license, and the pin facts
 //   failover.ts         the decision ladder, as pure functions
 //   attempt.ts          one attempt: the turn's own, or a takeover's
@@ -17,6 +17,7 @@ export { ownAttempt, runAttempt } from "./attempt.ts";
 export { resolveTurnFailover } from "./candidates.ts";
 export { askAfterFailedWalk, capacityContinuationModel, decideFailureAction, decideLimitedAnswer, failoverWording, fallbackEndsTurn, labelList } from "./failover.ts";
 export { assembleOwnResult, baseResultFacts, recordFailedTurn, settleOwnSession } from "./post-run.ts";
+export { prepareOwnAttempt } from "./prepare.ts";
 export { bringRuntimeUp } from "./runtime-up.ts";
 export { walkFallbackQueue } from "./takeover.ts";
 export { closeTurn, failTurn, openTurn, runArtifactRoot } from "./turn-shell.ts";

@@ -44,6 +44,13 @@ export interface OwnMcpPayload {
   managedServers: unknown;
 }
 
+/**
+ * What making the turn's own license ready ended with (./prepare.ts): the answer of the
+ * selection's other licenses or of the fallback harness, or the note on the connections the own
+ * license's mint dropped, which its own answer leads with.
+ */
+export type PreparedOwnAttempt = { answeredBy: AttemptResult } | { mcpDropNote: string };
+
 /** Everything the attempts of one turn change. */
 export interface AttemptLoopState {
   /** The model the turn runs on now: a retry on the gateway default or a skill swap moves it. */
@@ -155,7 +162,10 @@ export interface TurnShell {
   mcpConfigFiles: string[];
   /** What the answer stream's redactor still holds back. */
   flushAnswerStream(): string;
-  /** Set by the orchestrator when it takes them; released by `closeTurn`. */
+  /**
+   * Set when they are taken (the skill-swap handler by the orchestrator, the liveness mark by
+   * ./prepare.ts); released by `closeTurn`.
+   */
   unregisterSkillSwap: (() => void) | null;
   releaseEgressLive: (() => void) | null;
 }
