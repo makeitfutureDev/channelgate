@@ -1,7 +1,6 @@
 import { getChannelEntry, getChannelMeta, getUser, isAdmin, isApproved } from "../config/store.js";
 import { isAuthorized } from "./modes.js";
-import { platformOr, platformSupports } from "../platforms/registry.js";
-import { listConversationMemberIds } from "../slack/members.js";
+import { platformOr, platformService, platformSupports } from "../platforms/registry.js";
 import { logEvent } from "../util/logger.js";
 import { questionPersonName } from "./question-form.ts";
 
@@ -9,7 +8,8 @@ import { questionPersonName } from "./question-form.ts";
 // interaction proves who clicked, but an old card does not prove current conversation access.
 // The same rule on every chat system: the conversation still exists, it can show a question form,
 // the gateway still admits the requester, and the requester is a member of it right now — read
-// from the chat system's own roster (the adapter's `workspaceAccess`, or Slack's member list).
+// from the chat system's own roster (the adapter's `workspaceAccess` service, a direct message's
+// included).
 export async function assertQuestionAccess(record, client, { timeoutMs = 0 } = {}) {
   if (timeoutMs > 0) {
     let timer;
@@ -26,18 +26,14 @@ export async function assertQuestionAccess(record, client, { timeoutMs = 0 } = {
   if (!platformSupports(meta?.platform, "questionForms")) throw new Error("Question forms are not supported on this surface.");
   const [admin, approved] = await Promise.all([isAdmin(record.authorId), isApproved(record.authorId)]);
   if (!isAuthorized(meta, record.authorId, Boolean(entry.isDM), { isAdminUser: admin, isApprovedUser: approved })) throw new Error("You no longer have access to answer questions in this conversation.");
-  const adapter = platformOr(meta?.platform);
-  if (typeof adapter.workspaceAccess === "function") {
-    try { await adapter.workspaceAccess({ channelId: record.channelId, ownerId: record.authorId, slug: record.slug }, client ? { connector: client } : undefined); }
-    catch (error) {
-      // A roster that could not be read is not a "no", but it is not a "yes" either.
-      throw new Error(error?.code === "access_refused" ? "Only current conversation members can answer these questions."
-        : "Conversation membership could not be confirmed right now. Try again in a moment.");
-    }
-    return meta;
+  // A stored record's platform resolves as everywhere (unknown or missing: Slack's).
+  const access = platformService(platformOr(meta?.platform).id, "workspaceAccess");
+  try { await access({ channelId: record.channelId, ownerId: record.authorId, slug: record.slug }, { ...(client ? { connector: client } : {}), directMessageRoster: true }); }
+  catch (error) {
+    // A roster that could not be read is not a "no", but it is not a "yes" either.
+    throw new Error(error?.code === "access_refused" ? "Only current conversation members can answer these questions."
+      : "Conversation membership could not be confirmed right now. Try again in a moment.");
   }
-  const members = await listConversationMemberIds(client, record.channelId);
-  if (!members.includes(record.authorId)) throw new Error("Only current conversation members can answer these questions.");
   return meta;
 }
 

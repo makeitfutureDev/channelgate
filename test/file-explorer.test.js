@@ -212,6 +212,7 @@ test("modal carries compact channel state and builds native navigation controls"
 test("file explorer propagates authoritative channel names through loading and refreshed views", () => {
   const appSource = readFileSync(new URL("../src/slack/app.js", import.meta.url), "utf8");
   const webSource = readFileSync(new URL("../src/web/app.js", import.meta.url), "utf8");
+  const slackAccessSource = readFileSync(new URL("../src/slack/workspace-access.ts", import.meta.url), "utf8");
   const openExplorerSource = appSource.match(/async function openFileExplorer[\s\S]*?\n}\n\nasync function updateFileExplorerView/)?.[0] || "";
   const viewOptionsSource = appSource.match(/function fileExplorerViewOptions[\s\S]*?\n}\n\nfunction filePreviewOptions/)?.[0] || "";
   const previewOptionsSource = appSource.match(/function filePreviewOptions[\s\S]*?\n}\n\nfunction fileExplorerErrorView/)?.[0] || "";
@@ -223,7 +224,11 @@ test("file explorer propagates authoritative channel names through loading and r
   assert.match(viewOptionsSource, /channelName:\s*entry\.name/);
   assert.match(previewOptionsSource, /createDownloadUrl:[\s\S]*?createFileDownloadGrantUrl\(\{[\s\S]*?ownerId:\s*state\.ownerId/);
   assert.match(navigationSource, /command\.o === "browser_download"[\s\S]*?return;/);
-  assert.match(webSource, /app\.use\("\/file-download",\s*createFileDownloadRouter\(\{[\s\S]*?fileExplorerContext\(client,[\s\S]*?verifyMembership:\s*true/);
+  // The download link repeats the explorer's checks through the chat system's workspace access,
+  // which re-reads the roster (src/slack/workspace-access.ts; test/slack-workspace-access.test.ts).
+  assert.match(webSource, /app\.use\("\/file-download",\s*createFileDownloadRouter\(\{\s*authorize:\s*\(grant\)\s*=>\s*browserWorkspace\(grant,\s*"download"\)/);
+  assert.match(webSource, /const browserWorkspace = [\s\S]*?platformService\(platformOfConversation\(grant\.channelId\),\s*"workspaceAccess"\)/);
+  assert.match(slackAccessSource, /slackWorkspaceContext\(grant,\s*\{\s*client:\s*slack,\s*verifyMembership:\s*true/);
   assert.match(openExplorerSource, /buildFilesView\(root,\s*state,\s*fileExplorerViewOptions\(\{\s*state,\s*entry,\s*mayEdit\s*}\)\)/);
   assert.equal(
     navigationSource.match(/buildFilesView\(root,\s*nextState,\s*fileExplorerViewOptions\(\{\s*state:\s*nextState,\s*entry,\s*mayEdit\s*}\)\)/g)?.length,

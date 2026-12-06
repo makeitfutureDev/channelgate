@@ -172,14 +172,17 @@ async function page(session, ctx) {
   return `<header><h1>Private settings <span class="slug">${escapeHtml(ctx.entry.slug)}</span></h1><p class="sub">Values stay hidden. Leave token fields blank to keep their stored values.</p></header>${notice}${variables}${connections}${getEmailAccountsEnabled() ? emailAccounts : ''}<footer>This window expires after 30 minutes. Close it when finished.</footer>`;
 }
 
+const PRIVATE_SETTINGS_CARDS = ['adaptive-cards', 'cards-v2'];
 const ALLOWED_ACTIONS = new Set(['settings.variable.save', 'settings.variable.remove', 'settings.connections.save', 'settings.connections.remove', 'settings.personal.save', 'settings.personal.remove', 'settings.email.save', 'settings.email.remove']);
 export function createConversationSettingsRouter({ authorize, connector } = {}) {
   const router = express.Router();
   router.use((_req, res, next) => { headers(res); next(); });
   router.use(express.urlencoded({ extended: false, limit: '40kb', parameterLimit: 30 }));
+  // The page is the card settings engine's (msteams/settings.js), drawn for the chat systems whose
+  // cards it renders (Adaptive Cards, Cards v2); Slack keeps its own Settings modal.
   const workspace = authorize || (grant => {
     const adapter = requirePlatform(platformOfConversation(grant.channelId));
-    if (!adapter.workspaceAccess) throw new Error('Private settings unavailable.');
+    if (!PRIVATE_SETTINGS_CARDS.includes(adapter.capabilities.richCards)) throw new Error('Private settings unavailable.');
     return adapter.workspaceAccess(grant);
   });
   const checkedWorkspace = async grant => {

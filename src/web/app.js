@@ -18,7 +18,7 @@ import { createRunsRouter } from "./routes/runs.js";
 import { automationTarget, postDirectMessage, asConnector } from "../platforms/notify.js";
 import { liveConnector, transportStates } from "../platforms/live.js";
 import { platformOfConversation } from "../platforms/ids.js";
-import { platformLabel, platformOr } from "../platforms/registry.js";
+import { platformLabel, platformService } from "../platforms/registry.js";
 import { createFileEditorRouter } from "./file-editor.js";
 import { createFileDownloadRouter } from "./file-download.js";
 import { createPublicFileRouter } from "./public-files.js";
@@ -34,7 +34,6 @@ import { createAdminAuthRouter } from "./admin-auth.js";
 import { authMiddleware, noPasswordLockdown, handleLogin, handleLogout, authEnabled, isAuthenticated, isApiPath, isOpenPath } from "./auth.js";
 import { isLoopbackHost, hostAllowed, timingSafeEqualStr } from "./security.js";
 import { dropCounts } from "../util/drops.js";
-import { fileExplorerContext } from "../slack/app.js";
 import { requestApproval } from "../gateway/approvals.ts";
 import { canEditChannelFiles } from "../gateway/channel-files.ts";
 import { runUpdateSmoke } from "../gateway/update-smoke.js";
@@ -360,82 +359,39 @@ export function createWebApp({
     catch { if (!res.headersSent) res.status(503).json({ error: "Teams event delivery failed" }); }
   });
 
-  // Short-lived, single-file browser editor links originate from an authorized Slack file modal.
-  // This router sits outside the admin login because ordinary approved channel members are allowed
-  // to edit in writable modes; it has its own one-time grant → HttpOnly cookie exchange and repeats
-  // the full Slack authorization/membership/mode check on open, page load, and every save.
+  // Short-lived, single-file browser editor links originate from an authorized file control in a
+  // conversation. This router sits outside the admin login because ordinary approved channel
+  // members are allowed to edit in writable modes; it has its own one-time grant → HttpOnly cookie
+  // exchange and repeats the full authorization/membership/mode check on open, page load, and
+  // every save.
   // The versioned dashboard release (src/web/ui-assets.ts) both dashboards and /ui serve.
   const ui = uiSource ? createUiAssets({ anchorSource: uiSource }) : uiAssets();
   app.use('/conversation-settings', createConversationSettingsRouter());
   app.get("/activity-sign-in", createActivityBrowserLoginHandler());
   app.use("/activity", createActivityRouter({ getClient: () => slack?.getClient?.(), getTeamId: () => slack?.snapshot?.().teamId,
     getBotIdentity: () => { const snap = slack?.snapshot?.(); return snap ? { userId: snap.botUserId, handle: snap.user } : null; }, ui }));
-  app.use("/file-editor", createFileEditorRouter({
-    authorize: async (grant) => {
-      const adapter = platformOr(platformOfConversation(grant.channelId));
-      if (adapter.workspaceAccess) {
-        const context = await adapter.workspaceAccess(grant);
-        if (!canEditChannelFiles(effectiveMeta(context.meta), { isAdminUser: context.userIsAdmin })) throw new Error("This workspace is read-only for you.");
-        return context;
-      }
-      const client = slack?.getClient?.();
-      if (!client) throw new Error("Slack is disconnected; reconnect the gateway and reopen the editor.");
-      const context = await fileExplorerContext(client, {
-        channelId: grant.channelId,
-        userId: grant.ownerId,
-        expectedSlug: grant.slug,
-        verifyMembership: true,
-      });
-      if (!canEditChannelFiles(effectiveMeta(context.meta), { isAdminUser: context.userIsAdmin })) {
-        throw new Error("Editing is no longer enabled for you in this channel mode.");
-      }
-      return context;
-    },
-  }));
+  // Every browser file link reaches its conversation's chat system through the adapter's
+  // workspace access (src/platforms/contract.js ADAPTER_SERVICES): the conversation, the gateway's
+  // rules and a fresh roster read, on every request. The Slack Web API client rides in the options
+  // (the other chat systems read their own connection); `use` lets each chat system word its own
+  // refusals. A link that writes also needs a mode that lets this person edit.
+  const browserWorkspace = async (grant, use) => {
+    const access = platformService(platformOfConversation(grant.channelId), "workspaceAccess");
+    const context = await access(grant, { client: slack?.getClient?.(), use });
+    if (use !== "download" && !canEditChannelFiles(effectiveMeta(context.meta), { isAdminUser: context.userIsAdmin })) throw new Error("This workspace is read-only for you.");
+    return context;
+  };
+  app.use("/file-editor", createFileEditorRouter({ authorize: (grant) => browserWorkspace(grant, "edit") }));
 
   // Direct downloads are available in every channel mode when Public URL is configured. The
   // one-use link repeats the explorer's authorization and membership check before streaming one
-  // re-confined file; it grants no write capability and creates no Slack file copy.
-  app.use("/file-download", createFileDownloadRouter({
-    authorize: async (grant) => {
-      const adapter = platformOr(platformOfConversation(grant.channelId));
-      if (adapter.workspaceAccess) return adapter.workspaceAccess(grant);
-      const client = slack?.getClient?.();
-      if (!client) throw new Error("Slack is disconnected; reconnect the gateway and reopen the file preview.");
-      return fileExplorerContext(client, {
-        channelId: grant.channelId,
-        userId: grant.ownerId,
-        expectedSlug: grant.slug,
-        verifyMembership: true,
-      });
-    },
-  }));
+  // re-confined file; it grants no write capability and creates no chat-system file copy.
+  app.use("/file-download", createFileDownloadRouter({ authorize: (grant) => browserWorkspace(grant, "download") }));
 
   // Browser file/folder upload links use the same authorization boundary as browser editing, but
   // stream one bounded raw file per request so directory trees need no multipart dependency and
   // never sit in memory as one giant archive.
-  app.use("/file-upload", createFileUploadRouter({
-    authorize: async (grant) => {
-      const adapter = platformOr(platformOfConversation(grant.channelId));
-      if (adapter.workspaceAccess) {
-        const context = await adapter.workspaceAccess(grant);
-        if (!canEditChannelFiles(effectiveMeta(context.meta), { isAdminUser: context.userIsAdmin })) throw new Error("This workspace is read-only for you.");
-        return context;
-      }
-      const client = slack?.getClient?.();
-      if (!client) throw new Error("Slack is disconnected; reconnect the gateway and reopen the uploader.");
-      const context = await fileExplorerContext(client, {
-        channelId: grant.channelId,
-        userId: grant.ownerId,
-        expectedSlug: grant.slug,
-        verifyMembership: true,
-      });
-      if (!canEditChannelFiles(effectiveMeta(context.meta), { isAdminUser: context.userIsAdmin })) {
-        throw new Error("Uploading is no longer enabled for you in this channel mode.");
-      }
-      return context;
-    },
-  }));
+  app.use("/file-upload", createFileUploadRouter({ authorize: (grant) => browserWorkspace(grant, "upload") }));
 
   // Link-based approvals. Public by design and mounted outside the admin login: the token in the
   // URL IS the credential, minted for one person, single-use, expiring, and re-checked against the

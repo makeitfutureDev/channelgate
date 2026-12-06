@@ -9870,7 +9870,8 @@ same capability, in each chat system's own words.
   card message), the clicker is the person asked or an organization admin answering on their
   behalf (below), and that person is still admitted by the gateway
   and a current member (`src/gateway/question-access.js`, the roster read through the adapter's
-  `workspaceAccess`; a roster that cannot be read is a refusal). The submission is read against
+  `workspaceAccess` service on every chat system, Slack's included, a direct message's roster too;
+  a roster that cannot be read is a refusal). The submission is read against
   the rendered form (undeclared inputs dropped, unknown or duplicate options and oversized text
   refused) and then validated against the stored question definitions by the store.
 - **Answers continue the turn the same way.** Submit closes the request and accepts the answers

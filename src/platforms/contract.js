@@ -215,6 +215,24 @@ const REQUIRED_MANIFEST = ["id", "label", "transport", "status", "conversationKi
 const REQUIRED_METHODS = ["formatOutbound", "createConnector", "health"];
 export const PLATFORM_STATUSES = Object.freeze(["ga", "beta", "preview", "scaffold"]);
 
+// The adapter SERVICES: per-chat-system functions the core reaches through the registry
+// (`platformService`, ./registry.js) instead of importing a chat system's folder. Each names the
+// capability key it serves, or null, and what a person reads when a chat system lacks it. A
+// service paired with a capability exists exactly when that capability is above its least value,
+// so the two can never disagree; a listed name that is present must be a function.
+//   workspaceAccess(grant, options) — the conversation's work folder for one person right now:
+//     the conversation still exists, the gateway admits the person and they are a member of it
+//     (read from the chat system's own roster). Resolves { root, entry, meta, userIsAdmin, userId };
+//     a decided "no" throws with code "access_refused", anything else (an unreadable roster) is not
+//     an answer.
+//   postQuestionForm(context, input) — shows an `ask_questions` form.
+//   health(options) — the transport's readiness (also required, above).
+export const ADAPTER_SERVICES = Object.freeze({
+  workspaceAccess: Object.freeze({ capability: null, purpose: "open their workspace from here" }),
+  postQuestionForm: Object.freeze({ capability: "questionForms", purpose: "show question forms" }),
+  health: Object.freeze({ capability: null, purpose: "report their health" }),
+});
+
 function normalizeCapabilities(id, declared) {
   const caps = {};
   for (const [key, value] of Object.entries(declared || {})) {
@@ -298,6 +316,18 @@ export function validatePlatformAdapter(adapter) {
   }
   if (capabilities.voiceClipAutoStart && (capabilities.voiceClips === "none" || capabilities.unmentionedThreadReplies === "none")) {
     throw new TypeError(`PlatformAdapter ${adapter.id}: voiceClipAutoStart requires voiceClips and unmentionedThreadReplies`);
+  }
+  // Services fail closed both ways: a declared service that is not callable, a service offered
+  // without its capability, and a capability declared without the service that delivers it.
+  for (const [name, { capability }] of Object.entries(ADAPTER_SERVICES)) {
+    const present = adapter[name] != null;
+    if (present && typeof adapter[name] !== "function") {
+      throw new TypeError(`PlatformAdapter ${adapter.id} ${name} must be a function when declared`);
+    }
+    if (!capability) continue;
+    const offered = capabilities[capability] !== CAPABILITY_SPEC[capability].default;
+    if (present && !offered) throw new TypeError(`PlatformAdapter ${adapter.id}: ${name}() requires the ${capability} capability`);
+    if (offered && !present) throw new TypeError(`PlatformAdapter ${adapter.id}: ${capability} requires ${name}()`);
   }
 
   // Capabilities that depend on how the surface is CONNECTED (Google Chat: buttons and dialogs only
