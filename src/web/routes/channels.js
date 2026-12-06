@@ -13,11 +13,9 @@ import { Router } from "express";
 import { getSkill, getTemplate } from "../../gateway/skills/catalog.js";
 import { foreignPersonalSkillError, newForeignPersonalSkillGrants } from "../../gateway/access-grants.js";
 import { createHash } from "node:crypto";
-import { readdir, stat } from "node:fs/promises";
+import { readdir } from "node:fs/promises";
 import path from "node:path";
-import { allowedFsRoots, resolveWithinRoots } from "../security.js";
-import { forbiddenWorkDirReason } from "../../gateway/workdir-boundary.js";
-import { normalizeExtraFolders, validateExtraFolder } from "../../gateway/extra-folders.js";
+import { normalizeExtraFolders } from "../../gateway/extra-folders.js";
 // MEMORY.md and CLAUDE.md live INSIDE the channel's agent-writable working folder, so every read
 // and write below is a symlink sink: a planted `CLAUDE.md -> ~/.channelgate/config/settings.json`
 // would otherwise stream the gateway's secrets straight into an admin browser, and the save would
@@ -72,13 +70,11 @@ import { invalidModelOrEffort, sanitizeCodexMcps, connectionListFromBody } from 
 // write, and the editor's model and effort controls read their choices through the same door.
 import { adminActorOf, adminConversationSettings, prepareAdminRuntimeSave } from "../admin-runtime-door.ts";
 import { prepareAdminPostureSave } from "../admin-posture-door.ts";
+import { changeAdminVpn, prepareAdminConfigSave, vpnRefusalStatus } from "../admin-config-door.ts";
 import { channelCodexHome } from "../../gateway/channel-codex-auth.js";
 // Per-channel environment secrets. WRITE-ONLY: listChannelEnv is the only shape that may leave the
 // process, and there is deliberately no reveal route (see config/channel-env.js and web/secrets.js).
 import { listChannelEnv, normalizeEnvName, parseExposureChange, patchChannelEnv, patchEnvEntry, swapRuleFieldsFrom } from "../../config/channel-env.js";
-// Per-channel POLICY changes (Allow-network, Full access, work folder, access lists, engine…) are
-// audited by diffing the record that was replaced against the one now stored — see config/channel-audit.js.
-import { ADMIN_UI_ACTOR } from "../../config/channel-audit.js";
 import { CHANNEL_SETTINGS_FIELDS, LEGACY_MANAGE_ACCESS, maskedSecretFields, omittedListingFields, projectedListingFields } from "../../config/channel-settings.ts";
 import { commitChannelSettingsChange } from "../../config/channel-settings-service.ts";
 import { namedMembersNote } from "../../config/named-members.ts";
@@ -89,7 +85,6 @@ import { cliEnvKeys, cliIntegrationIds } from "../../config/cli-catalog.js";
 import { assertValidEgressRawHosts } from "../../gateway/egress/catalog-rules.js";
 import { getChannelVpnStatus, setChannelVpnEnabled } from "../../gateway/channel-vpn-control.js";
 import { clearThreadRuntimeOverrides } from "../../gateway/thread-engine.js";
-import { isAuthenticated } from "../auth.js";
 import { loadComposioInventory } from "../../gateway/composio-inventory.js";
 
 const WEB_ADMIN_ACTOR = "admin UI";
@@ -204,17 +199,23 @@ export function createChannelsRouter({
       next(error);
     }
   });
+  // The switch is the settings layer's `vpn.enabled` (../admin-config-door.ts changeAdminVpn): the
+  // same control, judged again at its lock on the signed-in admin session; the answer is the
+  // status the control read after the change, as before.
   router.put("/channels/:channelId/vpn", async (req, res, next) => {
     const body = req.body;
     if (!body || typeof body.enabled !== "boolean" || Object.keys(body).some((key) => key !== "enabled")) {
       return res.status(400).json({ error: "Send only enabled: true or false." });
     }
     try {
-      res.json(await setVpnEnabled(req.params.channelId, body.enabled, {
-        actor: ADMIN_UI_ACTOR,
-        source: "admin_ui",
-        authorize: async () => isAuthenticated(req),
-      }));
+      const entry = (await getChannelsIndex())[req.params.channelId];
+      if (!entry) return res.status(404).json({ error: "Channel is not registered." });
+      const changed = await changeAdminVpn({
+        channelId: req.params.channelId, slug: entry.slug, enabled: body.enabled, source: "admin_ui",
+        control: { getStatus: getVpnStatus, setEnabled: setVpnEnabled }, actor: adminActorOf(req), request: req,
+      });
+      if (changed.refusal) return res.status(vpnRefusalStatus(changed.refusal)).json({ error: changed.refusal.text });
+      res.json(changed.status);
     } catch (error) {
       if (error.statusCode) return res.status(error.statusCode).json({ error: error.message });
       next(error);
@@ -421,64 +422,13 @@ export function createChannelsRouter({
         try { await assertNewConnectionSelections(oneConnectionList(), connections, current?.allowedMcps); }
         catch (error) { return res.status(400).json({ error: error.message }); }
       }
-      // Custom working folder: Claude gets sandboxed to (and admin-mode runs execute in) this
-      // path, so it must not be steerable to arbitrary host locations — require an existing
-      // directory that realpath-resolves inside the allowlisted root (see /fs/list). Blank
-      // clears back to the default workspace folder. Validated HERE (async realpath/stat) because
-      // the atomic patch callback below runs synchronously inside the store transaction.
-      let workDirPatch; // undefined = leave unchanged
-      if (typeof body.workDir === "string") {
-        const wanted = body.workDir.trim();
-        // The UI round-trips the stored workDir on every save, so only validate a value that
-        // actually CHANGED — otherwise a pre-existing (grandfathered) out-of-root workDir would
-        // 400 every unrelated save. Unchanged → leave workDirPatch undefined (keep stored value);
-        // read-time containment in effectiveWorkDir still refuses an escaping stored dir at run time.
-        const cur = await getChannelMeta(entry.slug);
-        if (wanted === String(cur?.workDir || "").trim()) {
-          // unchanged — no validation, no patch
-        } else if (!wanted) {
-          workDirPatch = "";
-        } else {
-          const roots = allowedFsRoots();
-          // The folder picker returns a server-validated REAL path. If that folder's name carries
-          // trailing/leading whitespace (a stray space, NBSP, tab, …), the trimmed value points at
-          // a non-existent sibling and the save 400s even though Browse just accepted it. So try the
-          // trimmed value first (normalizes accidentally-typed surrounding spaces), then fall back to
-          // the raw value before rejecting. resolveWithinRoot still enforces containment either way.
-          const real = resolveWithinRoots(wanted, roots) || resolveWithinRoots(body.workDir, roots);
-          if (!real || !(await stat(real)).isDirectory())
-            return res.status(400).json({ error: `workDir must be an existing directory under ${roots.join(" or ")}` });
-          // Inside the root is not enough: the daemon's own trees and other conversations' folders
-          // are refused regardless (src/gateway/workdir-boundary.js) — the folder is mounted
-          // read-write into the channel's container.
-          const forbidden = forbiddenWorkDirReason(real, { slug: entry.slug, allowSharedFolder: true });
-          if (forbidden) return res.status(400).json({ error: `workDir refused: ${real} is ${forbidden}. Choose a project directory instead.` });
-          workDirPatch = real;
-        }
-      }
-      // Additional folders (src/gateway/extra-folders.js): mounted beside the work folder, so each
-      // entry passes the work folder's own checks plus the no-overlap rule — against the work
-      // folder THIS save ends up with. Unchanged lists are not re-validated (same grandfathering
-      // as workDir); the runtime resolver re-checks every stored entry at every spawn anyway.
-      let extraFoldersPatch; // undefined = leave unchanged
-      if (Array.isArray(body.extraFolders)) {
-        const cur = await getChannelMeta(entry.slug);
-        const wanted = normalizeExtraFolders(body.extraFolders);
-        const stored = normalizeExtraFolders(cur?.extraFolders);
-        if (JSON.stringify(wanted) !== JSON.stringify(stored)) {
-          const workDirForCheck = workDirPatch !== undefined
-            ? (workDirPatch || effectiveWorkDir(entry.slug, { ...(cur || {}), workDir: "", cleanMode: false }))
-            : effectiveWorkDir(entry.slug, { ...(cur || {}), cleanMode: false });
-          const accepted = [];
-          for (const item of wanted) {
-            const checked = validateExtraFolder(item.path, { slug: entry.slug, workDir: workDirForCheck, others: accepted });
-            if (checked.error) return res.status(400).json({ error: `extraFolders refused: ${checked.error}` });
-            accepted.push({ path: checked.path, mode: item.mode });
-          }
-          extraFoldersPatch = accepted;
-        }
-      }
-      // Validated HERE for the same reason as workDir: the merge callback below runs synchronously
+      // The work folder, the additional folders, the Drive folder and the agent directory profile:
+      // the settings layer's (../admin-config-door.ts), each only when this save changes it, the
+      // folders checked against the work folder this save ends up with, folded into the one write
+      // below. The container is recreated at its next spawn, where every stored entry is checked again.
+      const config = await prepareAdminConfigSave({ body, channelId, slug: entry.slug, meta: await getChannelMeta(entry.slug), actor: adminActorOf(req), request: req });
+      if (config?.refusal) return res.status(refusalStatus(config.refusal)).json({ error: config.refusal.text });
+      // Validated HERE because the merge callback below runs synchronously
       // inside the store transaction and cannot answer the request. A malformed entry rejects the
       // whole save (400) instead of quietly wiping the channel's approved egress list.
       let egressRawHostsPatch;
@@ -537,13 +487,10 @@ export function createChannelsRouter({
             memory: typeof body.memory === "boolean" ? body.memory : current.memory,
             codexAuthSource: body.codexAuthSource === "gateway" ? "gateway" : current.codexAuthSource || "gateway",
             approvedTools: Array.isArray(body.approvedTools) ? body.approvedTools.map(String) : current.approvedTools,
-            workDir: workDirPatch !== undefined ? workDirPatch : current.workDir,
-            extraFolders: extraFoldersPatch !== undefined ? extraFoldersPatch : normalizeExtraFolders(current.extraFolders),
-            // Google Drive sync folder link — a plain string (no filesystem validation like workDir);
-            // an empty string turns the sync off. The scheduled bisync engine consumes it later.
-            syncDriveFolder: typeof body.syncDriveFolder === "string" ? body.syncDriveFolder.trim() : current.syncDriveFolder,
+            extraFolders: normalizeExtraFolders(current.extraFolders),
           };
           if (posture) Object.assign(out, posture.channelPatch(out) ?? {});
+          if (config) Object.assign(out, config.channelPatch(out) ?? {});
           // A save that changes the lock or the account without naming a license: what the
           // conversation already runs on is checked against the lock this save writes. One that
           // names a license has both checked by the admin door, between the license and the rest.
@@ -569,7 +516,6 @@ export function createChannelsRouter({
           if (typeof body.composioTokenLabel === "string") out.composioTokenLabel = body.composioTokenLabel.trim();
           Object.assign(out, resolveMakeToolboxUpdate(current, body));
           if (out.skillTemplate && out.skillTemplate !== current.skillTemplate) requireEnterpriseFeature("skillTemplates");
-          if (out.syncDriveFolder && out.syncDriveFolder !== current.syncDriveFolder) requireEnterpriseFeature("driveSync");
           if (out.skillTemplate === "__unknown__") throw Object.assign(new Error(`unknown skill template "${String(body.skillTemplate).trim()}"`), { statusCode: 400 });
           return out;
         } });
@@ -583,6 +529,8 @@ export function createChannelsRouter({
       // value — see the allowlist in config/channel-audit.js). A save that changes nothing on that
       // list — a memory toggle, a token rotation, a re-submitted form — writes no event at all.
       await committed.audit();
+      // What the layer's writers declare after a write (the agent directory profile's own row).
+      if (config) await config.settled(next_);
       // What tightening the access did to the named members, from the same write and in the same
       // sentence every chat door shows (config/named-members.ts).
       res.json({ ok: true, meta: maskChannelMeta(next_), workspaceSync, namedMembers: { evicted: committed.evicted, note: namedMembersNote(committed).trim() } });

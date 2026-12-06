@@ -13,6 +13,9 @@
 //     keeping the pending edit, the skill picker's own Add and Remove actions
 //     (test/skill-assignment-browser.test.js), the lazy Memory and Instructions tabs with their
 //     own Save, and the Make toolbox's write-only key;
+//   - the agent directory profile is drawn once the settings layer shows its settings and saved
+//     with the card; a gateway that answers no workspace or directory views keeps today's
+//     controls and sends no profile (src/web/admin-config-door.ts);
 //   - per-channel secrets stay write-only: no stored token, Make key or environment value in the
 //     page, in an input or in any answer the tab read, only has/last4;
 //   - every request the release makes, read or write, carries X-CG-Request; no inline style
@@ -285,6 +288,24 @@ test("conversation editors are the release's: three chat systems, write-only sec
   await waitText(page, `${detail} .detail-savebar .msg`, "Saved");
   await page.locator(`${detail} .detail-savebar`).waitFor({ state: "hidden" });
 
+  // ── The agent directory profile: drawn from the settings layer's views, saved with the card ─
+  await page.locator(`${detail} .ch-agent-profile:not([hidden])`).waitFor();
+  assert.equal(await page.inputValue(`${detail} .ch-agent-description`), "");
+  assert.equal(await page.isChecked(`${detail} .ch-agent-hidden`), false);
+  assert.equal(await page.getAttribute(`${detail} .ch-workdir`, "readonly"), null, "the layer lets the console change the work folder");
+  await page.fill(`${detail} .ch-agent-description`, "Answers questions about the detail fixture.");
+  await page.fill(`${detail} .ch-agent-examples`, "summarize the fixture\n\nlist its folders\n");
+  await page.click(`${detail} .ch-agent-profile .togglerow .switch`);
+  assert.equal(await page.textContent(`${detail} .detail-savebar .msg`), "Unsaved changes", "a profile edit is an unsaved edit");
+  const profileSaved = page.waitForRequest((request: any) => request.url().endsWith("/api/channels/C_CD_SLACK/meta") && request.method() === "PUT");
+  await page.click(`${detail} .save-channel`);
+  const profile = { description: "Answers questions about the detail fixture.", examples: ["summarize the fixture", "list its folders"], hidden: true };
+  assert.deepEqual(JSON.parse((await profileSaved).postData()).agentDirectory, profile);
+  await waitText(page, `${detail} .detail-savebar .msg`, "Saved");
+  assert.deepEqual((await getChannelMeta((await getChannelEntry(CHANNELS[0].id)).slug)).agentDirectory, profile);
+  assert.equal(await page.inputValue(`${detail} .ch-agent-examples`), "summarize the fixture\nlist its folders");
+  await page.locator(`${detail} .detail-savebar`).waitFor({ state: "hidden" });
+
   // ── "Approved forever … clear" after the saves read the lists again ───────────────────────
   // The card was painted from the row the saves replaced: the repaint must not bring it back.
   await page.click(`${detail} .subtab[data-pane="access"]`);
@@ -315,6 +336,31 @@ test("conversation editors are the release's: three chat systems, write-only sec
   await waitText(page, `${detail} .ch-name`, "#detail-slack");
   await page.waitForTimeout(300);
   assert.equal(catalogReads(), catalogBefore + 1, "and the new answer is kept");
+
+  // ── An older gateway's answer (no workspace or directory views) leaves today's controls ─────
+  const configReads = /\/api\/channels\/[^/]+\/settings\?scope=channel&group=(?:workspace|directory)$/;
+  await page.route(configReads, (route: any) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ settings: [] }) }));
+  const directoryRead = `/api/channels/${encodeURIComponent(CHANNELS[1].id)}/settings?scope=channel&group=directory`;
+  const readsBefore = f.all.filter((entry) => entry.path === directoryRead).length;
+  await open(page, `ch:${CHANNELS[1].id}`);
+  await waitText(page, `${detail} .ch-name`, `#${CHANNELS[1].name}`);
+  for (let i = 0; i < 50 && f.all.filter((entry) => entry.path === directoryRead).length === readsBefore; i++) await page.waitForTimeout(100);
+  await page.waitForTimeout(200);
+  await page.click(`${detail} .subtab[data-pane="runtime"]`);
+  assert.equal(await page.isHidden(`${detail} .ch-agent-profile`), true, "no profile without the layer's views");
+  assert.equal(await page.getAttribute(`${detail} .ch-workdir`, "readonly"), null);
+  assert.equal(await page.isDisabled(`${detail} .ch-browse`), false);
+  assert.equal(await page.isDisabled(`${detail} .ch-extrafolder-add`), false);
+  await page.fill(`${detail} .ch-monthly-spending-limit`, "3");
+  const olderSaved = page.waitForRequest((request: any) => request.url().endsWith(`/api/channels/${encodeURIComponent(CHANNELS[1].id)}/meta`) && request.method() === "PUT");
+  await page.click(`${detail} .save-channel`);
+  const olderBody = JSON.parse((await olderSaved).postData());
+  assert.ok(!Object.hasOwn(olderBody, "agentDirectory"), "the save sends no profile");
+  for (const key of ["workDir", "extraFolders", "syncDriveFolder"]) assert.ok(Object.hasOwn(olderBody, key), key);
+  await waitText(page, `${detail} .detail-savebar .msg`, "Saved");
+  await page.unroute(configReads);
+  await open(page, `ch:${CHANNELS[0].id}`);
+  await waitText(page, `${detail} .ch-name`, "#detail-slack");
 
   // ── Skills: the picker's own Add and Remove ────────────────────────────────────────────────
   await page.click(`${detail} .subtab[data-pane="skills"]`);

@@ -20,7 +20,7 @@ import { tokenField } from "../../views/token-field.js";
 import { driveSync, extraFolders, instructionsPane, memoryPane, vpnControls } from "./channel-panes.js";
 import { ACCESS_HELP, accessPolicy, channelGuestAcceptedIds, channelGuestItems, channelGuestLoadingText, channelGuestSavePatch, isProfile, loadChannelGuestRoster, managementPolicy, MODE_PREVIEW_FLAGS, PROFILE_HELP, readSkillTemplates, reconcileChannelMeta, withoutLinkedFields, } from "./detail-model.js";
 import { capCard, checkboxList, errorText, explicitCheckedValues, fillSkillTemplateSelect, layerOptions, layerViews, mcpBox, SELF_SAVING_CONTROLS, savebar, showBudgetStatus, toggleRow, wireChecksTools, } from "./editor.js";
-import { capKey, capLabel, profileOf } from "./model.js";
+import { AGENT_DESCRIPTION, AGENT_EXAMPLES, AGENT_HIDDEN, agentProfileOf, capKey, capLabel, exampleLines, profileOf } from "./model.js";
 const TABS = [
     ["access", "Access"], ["connections", "MCP Connections"], ["mcps", "Cloud MCP"], ["environment", "Environment tokens"],
     ["skills", "Skills"], ["runtime", "Runtime"], ["instructions", "Instructions"], ["memory", "Memory"],
@@ -31,6 +31,7 @@ const LINKED_CONTROLS = [".ch-memory", ".ch-syncdrive", ".ch-synctest", ".ch-pro
 // The settings layer's keys this editor draws from (src/gateway/settings/).
 const POSTURE_MODE = "posture.mode", SKILL_SWAP = "posture.skillSwap", APPROVED_HARNESSES = "policy.approvedHarnesses";
 const RUNTIME_HARNESS = "runtime.harness", RUNTIME_LICENSE = "runtime.license";
+const WORK_DIR = "workspace.workDir", EXTRA_FOLDERS = "workspace.extraFolders", DRIVE_FOLDER = "workspace.driveFolder";
 const field = (label, ...children) => h("label", { class: "field" }, h("span", null, label), ...children);
 const stateLine = (className, text = "") => h("em", { class: `state ${className}` }, text);
 export function renderChannelEditor(context, ch, rerender) {
@@ -131,7 +132,18 @@ export function renderChannelEditor(context, ch, rerender) {
     const folders = extraFolders(context, Array.isArray(meta.extraFolders) ? meta.extraFolders : [], markDirty);
     const drive = driveSync(context, ch.channelId, () => String(meta.syncDriveFolder || ""));
     const memoryToggle = h("input", { class: "ch-memory", attrs: { type: "checkbox" } });
-    const runtimePane = h("div", { class: "subpane", dataset: { pane: "runtime" } }, h("div", { class: "setcard ch-licenses-card" }, h("h4", null, "Licenses for this channel · Enterprise"), h("p", { class: "desc" }, "Accounts only this channel runs on: a Claude or Codex engine license limited to this channel (a ChatGPT or Claude sign-in, an API key, or a provider such as Bedrock, Vertex AI or Azure). It is offered in this channel's harness picker and nowhere else. All licenses are managed under ", licensesAll, "."), licensesEnterprise, licensesRoot), harnessPolicy, h("label", { class: "field" }, h("span", null, "Monthly spending limit (USD) · Enterprise"), spendingLimit, budgetStatus, h("em", { class: "state" }, "Recorded gateway usage per UTC month. Blank clears the limit. In-flight runs may exceed it; unpriced usage blocks new runs while a limit is configured. External service charges are excluded.")), h("div", { class: "grid grid-2" }, h("label", { class: "field ch-engine-field" }, h("span", null, "Harness (which CLI drives this channel)"), harness), field("Model", modelSelect), h("label", { class: "field" }, effortLabel, effortSelect)), toggleRow(skillSwap, "Allow skill engine and model swapping · Enterprise", ["A skill that declares a preferred model (its SKILL.md ", h("code", null, "model:"), " field) switches the turn to it when the skill is used: the same session continues on that model, and a skill preferring the other engine is delegated to a background agent there. A person's /model pin always wins."]), h("label", { class: "field" }, h("span", null, "Working folder (blank = default gateway folder)"), h("div", { class: "row" }, workdir, browse, workdirReset), h("span", { class: "hint" }, "Save to apply a folder change. Existing files stay in their current folders.")), h("div", { class: "field ch-extrafolders-field" }, h("span", null, "Additional folders (mounted into the container at the same path, beside the working folder)"), folders.list, h("div", { class: "row" }, folders.add), h("span", { class: "hint" }, "Share one host folder with several conversations while each keeps its own working folder. Each entry must be an existing directory inside the allowed root, outside the gateway's own trees (runtime root, SSH and engine logins, container storage), and must not overlap the working folder or another entry. Another conversation's folder is allowed: everyone in this channel then sees that conversation's files, instructions and memory. Read-only entries refuse writes. Save to apply; the next message recreates the container.")), h("label", { class: "field" }, h("span", null, "Google Drive sync folder (blank = off — 2-way synced with the whole working folder, minus agent instructions, memory and secrets; exclude more in ", h("code", null, ".driveignore"), "; set up the service account under Settings → Google Drive sync)"), drive.row, drive.result), h("div", { class: "ch-toggles" }, h("label", { class: "toggle" }, memoryToggle, " Folder memory — uncapped ", h("code", null, "MEMORY.md"), " + ", h("code", null, "memory/"), " topic files, with compact catalog injection and on-demand FTS retrieval (overrides the global default)")));
+    // The agent directory profile: drawn once the settings layer shows its three settings here (a
+    // gateway that sends none keeps the card hidden and the save without it).
+    const agentDescription = h("textarea", { class: "ch-agent-description", attrs: { rows: 3, maxlength: "600", placeholder: "What this channel's agent is for, in a sentence or two" } });
+    const agentExamples = h("textarea", { class: "ch-agent-examples", attrs: { rows: 4, placeholder: "One example task per line" } });
+    const agentHidden = h("input", { class: "ch-agent-hidden", attrs: { type: "checkbox" } });
+    const agentProfile = h("div", { class: "setcard ch-agent-profile", attrs: { hidden: true } }, h("h4", null, "Agent directory"), h("p", { class: "desc" }, "How other conversations' agents find this channel's agent when they look for a specialist (", h("code", null, "search_agents"), "). Save to apply."), field("Description (at most 600 characters)", agentDescription), field("Example tasks (one per line, at most 6, each at most 160 characters)", agentExamples), toggleRow(agentHidden, "Hidden from the agent directory", "Keep this channel's agent out of agent discovery. It does not change who may use the channel."));
+    const paintAgentProfile = (profile) => {
+        agentDescription.value = profile.description;
+        agentExamples.value = profile.examples.join("\n");
+        agentHidden.checked = profile.hidden;
+    };
+    const runtimePane = h("div", { class: "subpane", dataset: { pane: "runtime" } }, h("div", { class: "setcard ch-licenses-card" }, h("h4", null, "Licenses for this channel · Enterprise"), h("p", { class: "desc" }, "Accounts only this channel runs on: a Claude or Codex engine license limited to this channel (a ChatGPT or Claude sign-in, an API key, or a provider such as Bedrock, Vertex AI or Azure). It is offered in this channel's harness picker and nowhere else. All licenses are managed under ", licensesAll, "."), licensesEnterprise, licensesRoot), harnessPolicy, h("label", { class: "field" }, h("span", null, "Monthly spending limit (USD) · Enterprise"), spendingLimit, budgetStatus, h("em", { class: "state" }, "Recorded gateway usage per UTC month. Blank clears the limit. In-flight runs may exceed it; unpriced usage blocks new runs while a limit is configured. External service charges are excluded.")), h("div", { class: "grid grid-2" }, h("label", { class: "field ch-engine-field" }, h("span", null, "Harness (which CLI drives this channel)"), harness), field("Model", modelSelect), h("label", { class: "field" }, effortLabel, effortSelect)), toggleRow(skillSwap, "Allow skill engine and model swapping · Enterprise", ["A skill that declares a preferred model (its SKILL.md ", h("code", null, "model:"), " field) switches the turn to it when the skill is used: the same session continues on that model, and a skill preferring the other engine is delegated to a background agent there. A person's /model pin always wins."]), h("label", { class: "field" }, h("span", null, "Working folder (blank = default gateway folder)"), h("div", { class: "row" }, workdir, browse, workdirReset), h("span", { class: "hint" }, "Save to apply a folder change. Existing files stay in their current folders.")), h("div", { class: "field ch-extrafolders-field" }, h("span", null, "Additional folders (mounted into the container at the same path, beside the working folder)"), folders.list, h("div", { class: "row" }, folders.add), h("span", { class: "hint" }, "Share one host folder with several conversations while each keeps its own working folder. Each entry must be an existing directory inside the allowed root, outside the gateway's own trees (runtime root, SSH and engine logins, container storage), and must not overlap the working folder or another entry. Another conversation's folder is allowed: everyone in this channel then sees that conversation's files, instructions and memory. Read-only entries refuse writes. Save to apply; the next message recreates the container.")), h("label", { class: "field" }, h("span", null, "Google Drive sync folder (blank = off — 2-way synced with the whole working folder, minus agent instructions, memory and secrets; exclude more in ", h("code", null, ".driveignore"), "; set up the service account under Settings → Google Drive sync)"), drive.row, drive.result), agentProfile, h("div", { class: "ch-toggles" }, h("label", { class: "toggle" }, memoryToggle, " Folder memory — uncapped ", h("code", null, "MEMORY.md"), " + ", h("code", null, "memory/"), " topic files, with compact catalog injection and on-demand FTS retrieval (overrides the global default)")));
     const instructions = instructionsPane(context, ch.channelId);
     const memory = memoryPane(api, ch.channelId);
     const panes = [accessPane, connectionsPane, mcpsPane, environmentPane, skillsPane, runtimePane, instructions.pane, memory.pane];
@@ -413,19 +425,59 @@ export function renderChannelEditor(context, ch, rerender) {
     };
     harnessPolicy.addEventListener("change", () => { harnessPolicyDirty = true; relimit(); paintHarnessPolicy(); });
     paintHarnessPolicy();
+    // What the layer says the console may change of the folders, the Drive folder and the profile:
+    // a control it refuses is disabled with the layer's reason. Nothing is unlocked here: an archived
+    // conversation's controls were all disabled when the card was drawn, and a linked setup's Drive
+    // folder follows its source.
+    const paintConfigViews = (config) => {
+        const frozen = Boolean(link) || Boolean(meta.archived);
+        const refuse = (controls, view) => {
+            if (!view || view.editable)
+                return;
+            for (const control of controls) {
+                if (control.localName === "input" && control.type === "text")
+                    control.readOnly = true;
+                else
+                    control.disabled = true;
+                control.title = view.reason;
+            }
+        };
+        refuse([workdir, browse, workdirReset], config.get(WORK_DIR));
+        refuse([folders.add, ...folders.list.querySelectorAll("input, button, select")], config.get(EXTRA_FOLDERS));
+        const driveView = config.get(DRIVE_FOLDER);
+        if (driveView && !frozen) {
+            drive.input.readOnly = !driveView.editable;
+            drive.input.title = driveView.editable ? "" : driveView.reason;
+        }
+        const profile = agentProfileOf(config);
+        if (!profile)
+            return;
+        paintAgentProfile(profile);
+        agentProfile.hidden = false;
+        refuse([agentDescription], config.get(AGENT_DESCRIPTION));
+        refuse([agentExamples], config.get(AGENT_EXAMPLES));
+        refuse([agentHidden], config.get(AGENT_HIDDEN));
+    };
     const LOCK_HELP = "Lock this channel to whole harnesses or to single licenses, then choose an approved channel default. A whole harness includes licenses added to it later. Thread pins and automatic fallback must also stay inside the approved set. Uncheck to allow everything.";
     // The Enterprise features that are not settings of the layer (the skill template, Drive sync and
     // licenses limited to this channel) read the license; skill swapping, the lock and the mode read
     // the layer's views, and fall back to the license against a gateway that sends none.
+    // The work folder, the additional folders, the Drive folder and the agent profile read the
+    // layer's views too, and keep today's controls against a gateway that sends none.
+    const byKey = (groups) => new Map(groups.flatMap(views => [...views]));
     Promise.all([
         api.get("/api/license").catch(() => null),
-        Promise.all(["posture", "policy"].map(group => layerViews(api, ch.channelId, group))).then(groups => new Map(groups.flatMap(views => [...views]))),
-    ]).then(([license, views]) => {
+        Promise.all(["posture", "policy"].map(group => layerViews(api, ch.channelId, group))).then(byKey),
+        Promise.all(["workspace", "directory"].map(group => layerViews(api, ch.channelId, group))).then(byKey),
+    ]).then(([license, views, config]) => {
         if (!harnessPolicy.isConnected)
             return;
         const swapView = views.get(SKILL_SWAP), policyView = views.get(APPROVED_HARNESSES), modeView = views.get(POSTURE_MODE);
+        const driveView = config.get(DRIVE_FOLDER);
         if (license) {
-            const entitlements = [[templateSelect, "skillTemplates"], [drive.input, "driveSync"]];
+            const entitlements = [[templateSelect, "skillTemplates"]];
+            if (!driveView)
+                entitlements.push([drive.input, "driveSync"]);
             if (!swapView)
                 entitlements.unshift([skillSwap, "skillModelRouting"]);
             for (const [control, key] of entitlements) {
@@ -480,6 +532,7 @@ export function renderChannelEditor(context, ch, rerender) {
             layerLists = true;
             void limitToLayer();
         }
+        paintConfigViews(config);
     });
     // "Licenses for this channel": the Settings → Engine licenses manager for this conversation only;
     // a change reloads the engine list so the picker above offers the new license at once.
@@ -613,6 +666,8 @@ export function renderChannelEditor(context, ch, rerender) {
                 workDir: workdir.value,
                 extraFolders: folders.values(),
                 syncDriveFolder: drive.input.value,
+                // Only once the layer showed the profile: the server changes the fields that differ.
+                ...(!agentProfile.hidden ? { agentDirectory: { description: agentDescription.value, examples: exampleLines(agentExamples.value), hidden: agentHidden.checked } } : {}),
                 model: modelSelect.value,
                 effort: effortSelect.value,
                 ...(composioToken ? { composioToken } : {}),
@@ -648,6 +703,10 @@ export function renderChannelEditor(context, ch, rerender) {
             usersBox.dataset.changed = "";
             paintMake(saved);
             paintModePill(saved);
+            if (!agentProfile.hidden && saved.agentDirectory && typeof saved.agentDirectory === "object") {
+                const stored = saved.agentDirectory;
+                paintAgentProfile({ description: String(stored.description || ""), examples: Array.isArray(stored.examples) ? stored.examples.map(String) : [], hidden: stored.hidden === true });
+            }
             // A working folder save can change the linked-folder marks of several rows: read both lists.
             await context.rowsChanged({ reread: true });
             context.dirty.clean();

@@ -53,7 +53,7 @@ test("without extra roots, a folder outside the primary root is refused everywhe
   assert.match(validateExtraFolder(COMERCIAL, { slug: chan.slug, workDir: PROJECT }).error, /Additional allowed roots/);
   const put = await request("/channels/C_FSROOTS/meta", { method: "PUT", body: { extraFolders: [{ path: COMERCIAL }] } });
   assert.equal(put.status, 400);
-  assert.match(put.json.error, /^extraFolders refused: .*outside the allowed root/);
+  assert.match(put.json.error, /does not exist or is outside the allowed root/);
   assert.equal((await request(`/fs/list?path=${encodeURIComponent(COMERCIAL)}`)).status, 400);
   const primary = await request("/fs/list");
   assert.equal(primary.status, 200);

@@ -421,6 +421,65 @@ npm run test:security-coverage
 - QA registry (owed, not yet done): cases a to f exist only here. Whoever lands the wave adds them
   to the QA registry for Claude Code and for Codex, once per chat system.
 
+## The admin dashboard changes a conversation's folders, Drive folder, agent profile and VPN through the settings layer (0.7.3, 2026-12-06)
+
+Automated:
+
+```sh
+node scripts/run-tests.mjs test/admin-config-door.test.ts test/channel-vpn-web.test.js test/channel-workdir-ui.test.js test/extra-folders.test.js test/workdir-boundary.test.js test/fs-roots.test.js test/settings-workspace-directory.test.ts test/settings-vpn.test.ts test/admin-posture-door.test.ts test/channel-policy-audit.test.js
+CG_BROWSER_MODULE=<playwright index.mjs> node scripts/run-tests.mjs test/admin-conversation-detail-browser.test.ts test/channel-vpn-web.test.js
+npm run check:types
+npm run check:static
+```
+
+- [x] `admin-config-door`: a save hands the layer only the keys it changes (the whole form sent
+  back unchanged is no change; trimmed, normalized and duplicate forms compared as stored); a work
+  folder stored in one audited write, refused outside the root or relative in the layer's words; a
+  grandfathered stored work folder not checked again by an unrelated save, and cleared; folders
+  checked against the work folder of the same save (refused on the new one, accepted on the old
+  one), refused outside the root, nothing stored; a bad Drive link 400, linking without Enterprise
+  403 with the Enterprise sentence, clearing allowed; the profile merged, its
+  `agent_directory_profile_changed` row, its bounds refused, ignored in a direct message; a
+  session whose person is no longer an admin refused 403; the VPN switch answered with the
+  control's status, a request for the current state running no helper, Network off and an
+  unprepared VPN 409, an unknown conversation 404, a control error's status kept and one without a
+  status 503.
+- [x] `channel-vpn-web`, `extra-folders`, `workdir-boundary`, `fs-roots`: ported to the layer's
+  words and to a registered conversation with a prepared VPN; the browser VPN switch unchanged.
+- [x] `admin-conversation-detail-browser` (real Chromium): the Agent directory card drawn from the
+  layer's views, filled and saved with the card (the body's `agentDirectory` and the stored
+  profile); an older gateway's answer (no workspace or directory views) keeps the card hidden, the
+  folder controls open, and sends no profile.
+- [ ] Live, engine independent for the dashboard itself, then Claude Code AND Codex for what a turn
+  sees — **not yet executed** (end-of-programme live pass; testing gateway's admin dashboard, then
+  Slack; Microsoft Teams and Google Chat test channels the same steps where marked):
+  a. In the admin dashboard of the testing gateway, open the Slack test channel → Runtime, set the
+     working folder to a test folder `workdir-a` inside the allowed root and Save. Then in Slack
+     ask the agent "run pwd and tell me the folder". Expected: "Saved", one `channel_meta_changed`
+     row naming `workDir`, and the reply names `workdir-a`. Pass: the same on Claude Code and on
+     Codex (switch the channel's harness between the two runs).
+  b. Add an additional folder outside the allowed root (for example `/etc`) and Save. Expected:
+     "Couldn't save: That path doesn't exist or is outside the allowed root (…)" or the folder's
+     own "Refused: …" sentence. Pass: the channel's stored additional folders are unchanged (reopen
+     the channel).
+  c. On a testing gateway with Enterprise off (if the license can be toggled there; otherwise
+     record the case as pending), paste a Drive folder link into the Google Drive sync folder of a
+     channel with none and Save. Expected: 403, "Couldn't save: Google Drive synchronization
+     requires an active Enterprise license." and the field read-only before typing when nothing is
+     linked. With a link stored, clearing it and saving works. Pass: nothing linked after the
+     refusal; the link gone after the clear.
+  d. Open the VPN fixture channel → Access and toggle VPN on, then off. Expected: the status line
+     shows Starting/Connected, then Off; with Network off the toggle is refused with "Turn on
+     Network for this channel before enabling VPN.". Pass: `channel_vpn_requested` and
+     `channel_vpn_controlled` events name `admin:<account>` with source `admin_ui`.
+  e. In the Slack test channel's Runtime tab fill the Agent directory card (a description, two
+     example tasks, Hidden off) and Save. From another test channel ask the agent "find an agent
+     that knows <the description's topic>". Expected: the first channel is found with that
+     description and both examples; after ticking Hidden and saving it is not. Pass: on Claude
+     Code and on Codex, and one `agent_directory_profile_changed` row per save that changed it.
+- QA registry (owed, not yet done): cases a to e exist only here; the coordinator adds them to the
+  QA registry (ohmyho.st route) for Claude Code and for Codex where a turn is involved.
+
 ## Older tool names are refused with the call to use now (0.7.3, 2026-12-06)
 
 A call by a gateway tool name retired in 0.7.3 runs nothing and is answered with the tool, action

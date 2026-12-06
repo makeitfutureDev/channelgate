@@ -187,7 +187,8 @@ test("the admin UI's Additional folders field validates every changed entry agai
   for (const [dir, why] of [[GATEWAY_ROOT, /gateway runtime root/], [PROJECT, /already this channel's working folder/]]) {
     const { status, json } = await put({ extraFolders: [{ path: dir, mode: "rw" }] });
     assert.equal(status, 400, dir);
-    assert.match(json.error, /^extraFolders refused: /);
+    // The settings layer's words (src/gateway/settings/workspace.ts), the entry's own reason.
+    assert.match(json.error, /^Refused: /);
     assert.match(json.error, why);
     assert.deepEqual((await getChannelMeta(mine.slug)).extraFolders || [], []);
   }

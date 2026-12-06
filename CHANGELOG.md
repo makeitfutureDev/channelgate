@@ -456,6 +456,18 @@
   The harness and license picker asks the layer for its choices under the lock as the card shows
   it, saved or not, and withdraws what the layer does not list; a lock edit asks again. An older
   gateway's answer keeps the editor's own rules. The save request is unchanged.
+- Changed (admin dashboard): a channel's working folder, additional folders, Google Drive folder and
+  VPN switch are changed through the settings layer, and a channel's Runtime tab gains an Agent
+  directory card (description, example tasks, hidden), saved with the card. Only a value the save
+  changes is checked, the folders against the working folder the same save ends up with. Refusals
+  now use the layer's words ("That path doesn't exist or is outside the allowed root (…).",
+  "Refused: …") instead of "workDir must be an existing directory under …", "workDir refused: …"
+  and "extraFolders refused: …"; a Drive link no folder id can be read from is now refused, and
+  linking one without Enterprise answers 403 "Google Drive synchronization requires an active
+  Enterprise license." The VPN switch answers as before, except that asking for the state it is
+  already in runs no helper, what the layer refuses first (Network off, missing secrets, a service
+  changing state, no prepared VPN) answers 409 with its sentence, and the VPN audit events name the
+  signed-in admin account (`admin:<account>`) instead of `admin-ui`.
 - Changed: the Teams and Google Chat settings card's Harness, License, Model and Effort rows list
   the choices the settings layer lists for the person (`settingOptions`), under the row's picks.
   The Effort row offers the efforts of the model shown rather than every effort of the harness (a

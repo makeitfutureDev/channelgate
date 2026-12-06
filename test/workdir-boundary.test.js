@@ -133,7 +133,8 @@ test("the admin UI workDir field refuses the same paths with a named reason", as
   for (const [dir, why] of [[GATEWAY_ROOT, /gateway runtime root/], [path.join(VISIBLE, "slack"), /platform folder/]]) {
     const { status, json } = await put({ workDir: dir });
     assert.equal(status, 400, dir);
-    assert.match(json.error, /^workDir refused: /);
+    // The settings layer's words (src/gateway/settings/workspace.ts parseWorkDir).
+    assert.match(json.error, /^Refused: .* Choose a project directory instead\.$/);
     assert.match(json.error, why);
     assert.equal((await getChannelMeta(mine.slug)).workDir || "", "");
   }
