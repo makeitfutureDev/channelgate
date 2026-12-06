@@ -25,11 +25,16 @@ node documentation/scripts/check-functionality.mjs
   admin or member in a channel, a member in their direct message, an SSH session or an agent
   message names Slack (description or schema), nor do the server instructions; on every chat
   system `request_approval` and `permission_prompt` name that chat system; a permission request
-  denied without a reason answers `Denied in <chat system>` on each.
+  denied without a reason answers `Denied in <chat system>` on each. With a Teams or Google Chat
+  transport connected and email accounts on (so `conversation_history`, `share_file` and
+  `list_email_accounts` are listed too), still no tool says Slack; `list_email_accounts` names
+  that chat system's Settings → MCPs, a pasted personal secret's warning says "DELETE the
+  <chat system> message", and a safe restart records `<chat system> admin restart`.
 - [x] `test/gateway-tool-listing-base.test.ts`: the frozen listing was regenerated in this slice;
   the diff changes only descriptions: `run_in_background`, `run_agent_in_background`,
   `report_progress`, `permission_prompt`, `update_gateway` and `restart_gateway` on Teams and
-  Google Chat, `request_approval` and `gateway_guide` on all three.
+  Google Chat, `request_approval` and `gateway_guide` on all three, and `conversation_history`
+  on Slack (its page-limit clause no longer cites Slack's own figure).
 - [x] `test/progress-report-guide.test.js`: the delivered `progress-report.md` is the reference
   with `{{PLATFORM}}` filled in with each chat system's label.
 

@@ -16,11 +16,12 @@ fields, gates and results):
   `list_email_accounts` says accounts are connected (that chat system's Settings → MCPs, or your
   personal settings).
 - **Neutral words** where one sentence serves every chat system: `request_approval` asks "the
-  user"; `report_progress` answers `Foreground progress plan accepted.`; `gateway_guide` says the
-  guide is resolved for each conversation's chat system; the server instructions say "chat
-  posting"; an API token's owner is "an author the chat system verified"; a personal skill grant
-  is changed "from your own message"; an update's start notice names chat connection and isolated
-  engine health checks.
+  user"; `conversation_history` says only that a chat system may serve fewer messages for the
+  whole conversation (no Slack figure); `report_progress` answers `Foreground progress plan
+  accepted.`; `gateway_guide` says the guide is resolved for each conversation's chat system;
+  the server instructions say "chat posting"; an API token's owner is "an author the chat system
+  verified"; a personal skill grant is changed "from your own message"; an update's start notice
+  names chat connection and isolated engine health checks.
 - **Manual**: `approvals.md`, `progress-report.md`, `background-jobs.md` and the restart passage
   of `administration.md` use `{{PLATFORM}}`, filled in with the conversation's chat system.
 - Tools a Slack-only capability registers (native Lists, tables, charts, snippets, composed
@@ -280,7 +281,7 @@ sign-in pages' posts are `fetch()` calls too.
 
 Slack's four rich-reply tools get neutral names and are registered because the conversation's
 chat system declares the capability and its connector has the method, never because of its name
-(`registerRichReplies` in `src/mcp/tools/slack-native.js`), for Claude Code and Codex alike:
+(`registerRichReplies` in `src/mcp/tools/chat-replies.ts`), for Claude Code and Codex alike:
 
 - **`post_table`** (was `slack_post_table`): `nativeTables` + the connector's `postTable`.
 - **`post_chart`** (was `slack_post_chart`): `nativeCharts` + `postChart`.

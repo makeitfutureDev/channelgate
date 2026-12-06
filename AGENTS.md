@@ -515,7 +515,7 @@ post/edit the reply in the thread (degraded to the surface's capabilities) → u
   ProxyCommand helper — the set declared once in `src/runtimes/container/image-bundle.js` and
   digested into the `cg.image.bundle` label — never the checkout.
 - `src/mcp/` — `gateway-server.js` is a thin assembler over `tools/` (`background`,
-  `channel-admin`, `license`, `schedules`, `settings`, `skills`, `slack-native`, `tokens`,
+  `channel-admin`, `license`, `schedules`, `settings`, `skills`, `chat-replies`, `tokens`,
   `workspace-read`),
   each registering its tools behind the verified capability. Every registration declares WHO the
   tool is listed for — `server.registerTool("name", audience("admin", {…}), handler)`

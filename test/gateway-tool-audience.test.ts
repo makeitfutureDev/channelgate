@@ -575,6 +575,55 @@ test("on Microsoft Teams and Google Chat no tool a caller is offered says Slack;
   }
 });
 
+// The listing seed connects no chat transport, so a tool offered only where the conversation's
+// connector can (conversation_history, conversation_download_file, share_file) or behind an admin
+// switch (email accounts) is not in the listings above. Connected, on Microsoft Teams and Google
+// Chat, they too name their own chat system and never Slack; so do the words a call answers with.
+test("with a connected Teams or Google Chat transport and email accounts on, no tool says Slack and the answers name the chat system", async (t) => {
+  const { registerTransport, unregisterTransport } = await load("../src/platforms/live.js");
+  const { saveSettings, getEmailAccountsEnabled } = await load("../src/config/settings.js");
+  const emailBefore = getEmailAccountsEnabled();
+  saveSettings({ emailAccountsEnabled: true });
+  t.after(() => saveSettings({ emailAccountsEnabled: emailBefore }));
+  const slackWord = /\bSlack\b/;
+  for (const place of places.filter((entry) => entry.label !== "Slack")) {
+    const connector = {
+      platform: place.platform, ready: () => true, threadFor: (key: string) => key || null,
+      readHistory: async () => [], historyFile: async () => null, shareFile: async () => ({}),
+    };
+    registerTransport(place.platform, { getConnector: () => connector });
+    try {
+      for (const [who, claims] of [
+        ["admin in a channel", { ...place.channel, authorId: LISTING_ADMIN }],
+        ["member in their own direct message", { ...place.dm, authorId: LISTING_MEMBER }],
+      ] as [string, Record<string, unknown>][]) {
+        await withGatewayClient(claims, async (client) => {
+          const tools = (await client.listTools()).tools as any[];
+          const names = tools.map((tool) => tool.name);
+          for (const name of ["conversation_history", "list_email_accounts"]) assert.ok(names.includes(name), `${place.platform} / ${who}: ${name} is listed`);
+          const naming = tools.filter((tool) => slackWord.test(JSON.stringify(tool))).map((tool) => tool.name);
+          assert.deepEqual(naming, [], `${place.platform} / ${who}: these tools say Slack`);
+          const email = tools.find((tool) => tool.name === "list_email_accounts");
+          assert.match(email.description, new RegExp(`${place.label} Settings → MCPs`), `${place.platform} / ${who}: list_email_accounts names the chat system's settings`);
+        });
+      }
+      // A personal secret pasted into a message: the warning names the chat system it was pasted in.
+      const saved = await withGatewayClient({ ...place.dm, authorId: LISTING_MEMBER }, async (client) =>
+        client.callTool({ name: "add_credential", arguments: { type: "secret", name: "NEUTRAL_WORDING_TEST", value: "neutral-wording-value" } }));
+      assert.match(bodyText(saved), new RegExp(`Now DELETE the ${place.label} message that contained the token — it stays readable in ${place.label} history`), place.platform);
+      assert.doesNotMatch(bodyText(saved), slackWord, place.platform);
+      // The safe restart an admin asks for records the chat system it was asked from.
+      const restarts: any[] = [];
+      await withGatewayClient({ ...place.channel, authorId: LISTING_ADMIN }, async (client) =>
+        client.callTool({ name: "restart_gateway", arguments: {} }),
+      { handlers: { approval: () => ({ allow: true }), restart: (body) => { restarts.push(body); return { ok: true, id: "restart-1", waitMs: 0 }; } } });
+      assert.deepEqual(restarts.map((body) => body.reason), [`${place.label} admin restart`], place.platform);
+    } finally {
+      unregisterTransport(place.platform);
+    }
+  }
+});
+
 test("a permission request denied without a reason says which chat system denied it", async () => {
   for (const place of places) {
     const answer = await withGatewayClient({ ...place.channel, authorId: LISTING_MEMBER }, async (client) =>
