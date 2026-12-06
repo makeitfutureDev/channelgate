@@ -56,6 +56,7 @@ import { epochGate, releaseEvents, releaseHeaders } from "./ui-headers.ts";
 import { reservedPagePath } from "./ui-contract.ts";
 
 import { platformOfConversation } from '../platforms/ids.js';
+import { postDirectMessage } from '../platforms/notify.js';
 import { DEFAULT_PLATFORM, capabilitiesFor, isPlatformId, platformLabel } from '../platforms/registry.js';
 import { accountPlatform, personIdentities } from '../gateway/person-identities.ts';
 import { accountBinding, activityCallPath, bindingPlatform, callTarget as parseCallTarget, validActivityNext } from './activity-launch.ts';
@@ -424,7 +425,16 @@ export function createActivityRouter({
       return issueSession(res, identity, { redirect: true });
     } catch (error) { return unavailable(res, error.status || 403); }
   });
-  installActivityPasskeys(router, { context, authorize, issueSession, sendPage, getTeamId, bindingOf, version: () => configVersion, now });
+  // A passkey added or removed is told to the owner in a direct message on the session account's
+  // own chat system. A chat system that keys people by e-mail addresses its direct messages to the
+  // chat resource name it recorded for them.
+  const passkeyNotice = async (session, text) => {
+    const user = await getUser(session.ownerId);
+    const resource = String(user?.googleChatUserName || "");
+    const recipient = session.ownerId.includes("@") && /^users\/[A-Za-z0-9_-]+$/.test(resource) ? resource : session.ownerId;
+    return postDirectMessage(homeOf(session)?.client ?? null, { userId: recipient, text });
+  };
+  installActivityPasskeys(router, { context, authorize, issueSession, sendPage, getTeamId, bindingOf, version: () => configVersion, now, notify: passkeyNotice });
   const participatingThread = async (client, session, channelId, threadTs) => {
     if (platformOfConversation(channelId) !== 'slack') {
       const row = await platformActivityThread(session.ownerId, channelId, threadTs);

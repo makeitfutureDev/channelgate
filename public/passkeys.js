@@ -49,15 +49,46 @@
     if (error?.name === "SecurityError") return "This address cannot use the gateway's passkeys. Open the configured gateway URL over HTTPS.";
     return error?.message || "Passkey verification failed. Please try again.";
   }
+  async function create(options) {
+    requireAvailable();
+    return serialize(await navigator.credentials.create({ publicKey: publicKeyOptions(options) }));
+  }
+  async function get(options) {
+    requireAvailable();
+    return serialize(await navigator.credentials.get({ publicKey: publicKeyOptions(options) }));
+  }
+  // The Activity passkeys page's requests. Each carries the page's own X-CG-Passkey token (rendered
+  // only into that page) beside the session csrf. Adding or removing a passkey late in a session
+  // first confirms one of the person's existing passkeys (step-up), then retries once.
+  function manager({ base, csrf, passkey }) {
+    async function request(path, body, method = "POST") {
+      const response = await fetch(base + path, { method, credentials: "same-origin", cache: "no-store",
+        headers: { "Content-Type": "application/json", "X-CG-Request": "1", "X-CG-CSRF": csrf, "X-CG-Passkey": passkey },
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw Object.assign(new Error(data.error || "Activity is unavailable. Open a new Dashboard link from your chat with the agent."), { code: data.code || "" });
+      return data;
+    }
+    async function confirmed(action) {
+      try { return await action(); } catch (error) {
+        if (error.code !== "passkey_step_up_required") throw error;
+        const { options } = await request("/api/passkeys/step-up/options", {});
+        await request("/api/passkeys/step-up/verify", { response: await get(options) });
+        return action();
+      }
+    }
+    return Object.freeze({
+      async list() { return (await request("/api/passkeys", undefined, "GET")).passkeys; },
+      add(name) {
+        return confirmed(async () => {
+          const { options } = await request("/api/passkeys/register/options", {});
+          return (await request("/api/passkeys/register/verify", { response: await create(options), name })).passkeys;
+        });
+      },
+      remove(id) { return confirmed(async () => (await request("/api/passkeys/" + encodeURIComponent(id), undefined, "DELETE")).passkeys); },
+    });
+  }
   window.ChannelGatePasskeys = Object.freeze({
-    available, errorMessage, needsBrowserSignIn,
-    async create(options) {
-      requireAvailable();
-      return serialize(await navigator.credentials.create({ publicKey: publicKeyOptions(options) }));
-    },
-    async get(options) {
-      requireAvailable();
-      return serialize(await navigator.credentials.get({ publicKey: publicKeyOptions(options) }));
-    },
+    available, errorMessage, needsBrowserSignIn, manager, create, get,
   });
 })();

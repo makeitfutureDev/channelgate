@@ -55,10 +55,15 @@ test('Activity passkeys use real browser signatures, persistent identities and i
     return page.evaluate(options => globalThis.ChannelGatePasskeys.get(options), { ...result.body.options,
       ...(credentialId ? { allowCredentials: [{ type: 'public-key', id: credentialId }] } : {}) });
   }
+  // The session csrf, and the passkeys page's own token, read the way a navigation gets them.
+  const passkeyTokens = new Map();
   async function csrfFor(path) {
-    const response = await ctx.request.get(base + path + '/passkeys');
-    return JSON.parse(/\)\((\{"mode":"manage"[\s\S]+?), globalThis\);<\/script>/.exec(await response.text())[1]).csrf;
+    const response = await ctx.request.get(base + path + '/passkeys', { headers: { 'Sec-Fetch-Dest': 'document', 'Sec-Fetch-Mode': 'navigate' } });
+    const config = JSON.parse(/\)\((\{"mode":"manage"[\s\S]+?), globalThis\);<\/script>/.exec(await response.text())[1]);
+    passkeyTokens.set(config.csrf, config.passkey);
+    return config.csrf;
   }
+  const manage = csrf => ({ 'X-CG-CSRF': csrf, 'X-CG-Passkey': passkeyTokens.get(csrf) });
   let linkSession, passkeySession, primary;
   await t.test('a Slack link enrolls a discoverable verified passkey through mobile UI', async () => {
     linkSession = await openLink();
@@ -251,19 +256,20 @@ test('Activity passkeys use real browser signatures, persistent identities and i
     assert.equal((await api(path, {}, { headers: { 'X-CG-CSRF': csrf, Origin: 'https://evil.example' } })).status, 403);
     assert.equal((await api('/activity/auth/login/options', {}, { headers: { Origin: 'https://evil.example' } })).status, 403);
     const foreign = await openLink('U_ACTIVITY_OTHER'), foreignCsrf = await csrfFor(foreign);
-    assert.equal((await api(foreign + '/api/passkeys/' + primary.id, undefined, { method: 'DELETE', headers: { 'X-CG-CSRF': foreignCsrf } })).status, 404);
+    assert.equal((await api(foreign + '/api/passkeys/' + primary.id, undefined, { method: 'DELETE', headers: { 'X-CG-CSRF': foreignCsrf } })).status, 403, 'the csrf alone never removes a passkey');
+    assert.equal((await api(foreign + '/api/passkeys/' + primary.id, undefined, { method: 'DELETE', headers: manage(foreignCsrf) })).status, 404);
     assert.ok(activityPasskey(primary.id));
     const other = await browser.newContext(); t.after(() => other.close());
     assert.equal((await api(path, {}, { context: other, headers: { 'X-CG-CSRF': csrf } })).status, 401);
   });
   await t.test('registration is bound to its original browser session and consumes failed responses', async () => {
     const firstCsrf = await csrfFor(linkSession);
-    const options = await api(linkSession + '/api/passkeys/register/options', {}, { headers: { 'X-CG-CSRF': firstCsrf } });
+    const options = await api(linkSession + '/api/passkeys/register/options', {}, { headers: manage(firstCsrf) });
     assert.equal(options.status, 200);
     const nextSession = await openLink(), nextCsrf = await csrfFor(nextSession);
-    const result = await api(nextSession + '/api/passkeys/register/verify', { response: {} }, { headers: { 'X-CG-CSRF': nextCsrf } });
+    const result = await api(nextSession + '/api/passkeys/register/verify', { response: {} }, { headers: manage(nextCsrf) });
     assert.equal(result.status, 401);
-    assert.equal((await api(linkSession + '/api/passkeys/register/verify', { response: {} }, { headers: { 'X-CG-CSRF': firstCsrf } })).status, 401);
+    assert.equal((await api(linkSession + '/api/passkeys/register/verify', { response: {} }, { headers: manage(firstCsrf) })).status, 401);
   });
   await t.test('login rejects replay, browser swapping, userHandle changes, revoked users and teams', async () => {
     await page.goto(base + '/activity/login');
@@ -325,7 +331,7 @@ test('Activity passkeys use real browser signatures, persistent identities and i
     linkSession = await openLink();
     const csrf = await csrfFor(linkSession);
     await page.goto(base + '/activity/login'); const response = await signAssertion();
-    assert.equal((await api(linkSession + '/api/passkeys/' + primary.id, undefined, { method: 'DELETE', headers: { 'X-CG-CSRF': csrf } })).status, 200);
+    assert.equal((await api(linkSession + '/api/passkeys/' + primary.id, undefined, { method: 'DELETE', headers: manage(csrf) })).status, 200);
     assert.equal(activityPasskey(primary.id), null);
     assert.equal((await api('/activity/auth/login/verify', { response })).status, 401);
     assert.equal((await api(passkeySession + '/api/threads', undefined, { method: 'GET' })).status, 401);
@@ -333,4 +339,189 @@ test('Activity passkeys use real browser signatures, persistent identities and i
     assert.equal(getDb().prepare('SELECT COUNT(*) AS n FROM activity_passkeys').get().n, 0);
   });
   assert.deepEqual(errors, []);
+});
+
+// ---------------------------------------------------------------------------------------------
+// Passkey enrolment and removal are isolated from dashboard release code (slice passkey-step-up):
+// the passkeys page's own X-CG-Passkey token, a recent sign-in or a passkey step-up, and a direct
+// message to the owner on their own chat system. No browser: a software authenticator signs.
+
+const crypto = await import('node:crypto');
+const http = await import('node:http');
+const { activityApp, OWNERS } = await import('./ui-browser-fixture.ts');
+const { PASSKEY_FRESH_SESSION_MS, PASSKEY_STEP_UP_MS } = await import('../src/web/activity-passkeys.js');
+
+// Minimal CBOR (unsigned and negative integers, byte and text strings, maps).
+function cbor(value) {
+  const head = (major, n) => {
+    if (n < 24) return Buffer.from([major << 5 | n]);
+    if (n < 256) return Buffer.from([major << 5 | 24, n]);
+    const b = Buffer.alloc(3); b[0] = major << 5 | 25; b.writeUInt16BE(n, 1); return b;
+  };
+  if (typeof value === 'number') return value >= 0 ? head(0, value) : head(1, -1 - value);
+  if (typeof value === 'string') { const b = Buffer.from(value, 'utf8'); return Buffer.concat([head(3, b.length), b]); }
+  if (value instanceof Uint8Array) return Buffer.concat([head(2, value.length), value]);
+  return Buffer.concat([head(5, value.size), ...[...value].flatMap(([k, v]) => [cbor(k), cbor(v)])]);
+}
+// A P-256 authenticator with user verification, attestation 'none', for one origin.
+function softAuthenticator(origin) {
+  const sha = value => crypto.createHash('sha256').update(value).digest();
+  const b64 = value => Buffer.from(value).toString('base64url');
+  const rpHash = sha(new URL(origin).hostname), keys = new Map();
+  const clientData = (type, challenge) => Buffer.from(JSON.stringify({ type, challenge, origin, crossOrigin: false }));
+  return {
+    create(options) {
+      const { privateKey, publicKey } = crypto.generateKeyPairSync('ec', { namedCurve: 'P-256' });
+      const jwk = publicKey.export({ format: 'jwk' }), id = crypto.randomBytes(16), length = Buffer.alloc(2);
+      length.writeUInt16BE(id.length);
+      const cose = cbor(new Map([[1, 2], [3, -7], [-1, 1], [-2, Buffer.from(jwk.x, 'base64url')], [-3, Buffer.from(jwk.y, 'base64url')]]));
+      const authData = Buffer.concat([rpHash, Buffer.from([0x45]), Buffer.alloc(4), Buffer.alloc(16), length, id, cose]);
+      keys.set(b64(id), { privateKey, counter: 0 });
+      return { id: b64(id), rawId: b64(id), type: 'public-key', clientExtensionResults: {}, response: {
+        clientDataJSON: b64(clientData('webauthn.create', options.challenge)), transports: ['internal'],
+        attestationObject: b64(cbor(new Map([['fmt', 'none'], ['attStmt', new Map()], ['authData', authData]]))) } };
+    },
+    get(options, id = options.allowCredentials?.[0]?.id) {
+      const key = keys.get(id), counter = Buffer.alloc(4); counter.writeUInt32BE(++key.counter);
+      const authData = Buffer.concat([rpHash, Buffer.from([0x05]), counter]), data = clientData('webauthn.get', options.challenge);
+      return { id, rawId: id, type: 'public-key', clientExtensionResults: {}, response: { clientDataJSON: b64(data),
+        authenticatorData: b64(authData), signature: b64(crypto.sign('sha256', Buffer.concat([authData, sha(data)]), key.privateKey)) } };
+    },
+  };
+}
+
+// The Activity app of the shared dashboard fixture (a Slack owner, a Microsoft Teams owner, a
+// Google Chat owner), with a clock and a fake chat client per chat system that records direct messages.
+async function passkeyApp(t) {
+  let clock = Date.now();
+  const sent = [];
+  const slack = { auth: { test: async () => ({ user_id: 'B_GATEWAY' }) }, conversations: { members: async () => ({ members: [OWNERS.slack] }),
+    open: async ({ users }) => ({ ok: true, channel: { id: `D_${users}` } }) },
+    chat: { postMessage: async (message) => { sent.push({ platform: 'slack', conversationId: message.channel, text: message.text }); return { ok: true, ts: '1.000001', channel: message.channel }; } } };
+  const connector = platform => ({ platform, ready: () => true, capabilities: {},
+    openDm: async userId => `${platform}-dm:${userId}`,
+    post: async ({ conversationId, text }) => { sent.push({ platform, conversationId, text }); return { messageId: 'm1', conversationId }; },
+    api: { listMembers: async () => [] } });
+  const connections = { msteams: connector('msteams'), googlechat: connector('googlechat') };
+  const app = await activityApp(t, { options: { now: () => clock, getClient: () => slack,
+    connectionFor: platform => (connections[platform] ? { client: connections[platform] } : null) } });
+  const authenticator = softAuthenticator(app.base);
+  // One signed-in browser: its session cookie and the WebAuthn ceremony cookie the server sets.
+  async function browser(owner) {
+    const session = await app.signIn(owner);
+    let ceremony = '';
+    // node:http, not fetch: fetch drops the Sec-Fetch-* headers a browser sets on a navigation.
+    const call = (path, { method = 'POST', body, headers = {} } = {}) => new Promise((resolve, reject) => {
+      const request = http.request(session.base + path, { method,
+        headers: { cookie: [session.cookie, ceremony].filter(Boolean).join('; '), Origin: app.base, 'X-CG-Request': '1', 'Content-Type': 'application/json', ...headers } }, response => {
+        const chunks = [];
+        response.on('data', chunk => chunks.push(chunk));
+        response.on('end', () => {
+          for (const cookie of [response.headers['set-cookie'] || []].flat()) if (cookie.startsWith('cg_activity_webauthn=')) ceremony = cookie.split(';')[0];
+          const text = Buffer.concat(chunks).toString('utf8');
+          resolve({ status: response.statusCode, headers: { get: name => response.headers[name.toLowerCase()] ?? null }, text, body: text.startsWith('{') ? JSON.parse(text) : null });
+        });
+      });
+      request.on('error', reject);
+      request.end(body === undefined ? undefined : JSON.stringify(body));
+    });
+    const page = await call('/passkeys', { method: 'GET', headers: { 'Sec-Fetch-Dest': 'document', 'Sec-Fetch-Mode': 'navigate' } });
+    assert.equal(page.status, 200, `${owner}: the passkeys page opens on a navigation: ${page.text.slice(0, 200)}`);
+    const config = JSON.parse(/\)\((\{"mode":"manage"[\s\S]+?), globalThis\);<\/script>/.exec(page.text)[1]);
+    const manage = { 'X-CG-CSRF': session.csrf, 'X-CG-Passkey': config.passkey };
+    return { session, call, page, token: config.passkey, manage,
+      async register(name = 'Spare key') {
+        const options = await call('/api/passkeys/register/options', { body: {}, headers: manage });
+        if (options.status !== 200) return options;
+        return call('/api/passkeys/register/verify', { body: { response: authenticator.create(options.body.options), name }, headers: manage });
+      },
+      async stepUp() {
+        const options = await call('/api/passkeys/step-up/options', { body: {}, headers: manage });
+        if (options.status !== 200) return options;
+        return call('/api/passkeys/step-up/verify', { body: { response: authenticator.get(options.body.options) }, headers: manage });
+      },
+    };
+  }
+  return { app, sent, browser, advance: ms => { clock += ms; }, reset: () => { clock = Date.now(); } };
+}
+
+test('the passkeys page is served only to a top-level navigation, with its own token', async t => {
+  const { browser } = await passkeyApp(t);
+  const person = await browser('slack');
+  assert.equal(person.page.headers.get('cross-origin-opener-policy'), 'same-origin');
+  assert.match(person.token, /^[A-Za-z0-9_-]{43}$/);
+  assert.notEqual(person.token, person.session.csrf);
+  assert.ok(!person.session.html.includes(person.token), 'the token is not in the dashboard page or its cg-boot');
+  for (const headers of [{}, { 'Sec-Fetch-Dest': 'empty', 'Sec-Fetch-Mode': 'cors' }, { 'Sec-Fetch-Dest': 'empty', 'Sec-Fetch-Mode': 'same-origin' },
+    { 'Sec-Fetch-Dest': 'iframe', 'Sec-Fetch-Mode': 'navigate' }, { 'Sec-Fetch-Dest': 'document', 'Sec-Fetch-Mode': 'no-cors' }]) {
+    const fetched = await person.call('/passkeys', { method: 'GET', headers });
+    assert.equal(fetched.status, 403, `a fetch-mode GET is refused: ${JSON.stringify(headers)}`);
+    assert.ok(!fetched.text.includes(person.token));
+  }
+  const listed = await person.call('/api/passkeys', { method: 'GET' });
+  assert.equal(listed.status, 200); assert.ok(!listed.text.includes(person.token), 'no JSON answer carries the token');
+  // The token is bound to its session: another session's token does not open this one.
+  const other = await browser('slack');
+  assert.notEqual(other.token, person.token);
+  assert.equal((await person.call('/api/passkeys/register/options', { body: {}, headers: { ...person.manage, 'X-CG-Passkey': other.token } })).status, 403);
+});
+
+test('enrolment and removal need the page token and a recent sign-in or step-up, and tell the owner on their own chat system', async t => {
+  const { sent, browser, advance, reset } = await passkeyApp(t);
+  const expected = { slack: ['slack', `D_${OWNERS.slack}`], teams: ['msteams', `msteams-dm:${OWNERS.teams}`], gchat: ['googlechat', 'googlechat-dm:users/9876'] };
+  for (const owner of ['slack', 'teams', 'gchat']) {
+    reset(); sent.length = 0;
+    const person = await browser(owner);
+    const options = '/api/passkeys/register/options';
+    const noToken = await person.call(options, { body: {}, headers: { 'X-CG-CSRF': person.session.csrf } });
+    assert.equal(noToken.status, 403, `${owner}: the session csrf alone is not enough`);
+    assert.equal(noToken.body.code, 'passkey_token_required');
+    assert.equal((await person.call(options, { body: {}, headers: { ...person.manage, 'X-CG-Passkey': 'A'.repeat(43) } })).status, 403);
+    assert.equal((await person.call(options, { body: {}, headers: { 'X-CG-Passkey': person.token } })).status, 403, `${owner}: the token alone is not enough`);
+    assert.equal((await person.call('/api/passkeys/register/verify', { body: { response: {} }, headers: { 'X-CG-CSRF': person.session.csrf } })).status, 401,
+      `${owner}: verify without a ceremony fails before anything else`);
+    assert.equal(sent.length, 0);
+
+    // Stale, with no passkey yet: nothing to step up with.
+    advance(PASSKEY_FRESH_SESSION_MS + 1);
+    const stale = await person.call(options, { body: {}, headers: person.manage });
+    assert.equal(stale.status, 403, `${owner}: a stale session cannot enrol`); assert.equal(stale.body.code, 'passkey_step_up_required');
+    const nothing = await person.stepUp();
+    assert.equal(nothing.status, 403); assert.equal(nothing.body.code, 'passkey_step_up_unavailable');
+    reset();
+
+    const added = await person.register('Laptop <b>*key*</b>');
+    assert.equal(added.status, 200, `${owner}: ${added.text}`);
+    assert.equal(added.body.passkeys.length, 1);
+    assert.ok(!added.text.includes(person.token));
+    assert.equal(sent.length, 1, `${owner}: one direct message on add`);
+    assert.deepEqual([sent[0].platform, sent[0].conversationId], expected[owner]);
+    assert.match(sent[0].text, /passkey named "Laptop bkey\/b" was added/);
+
+    advance(PASSKEY_FRESH_SESSION_MS + 1);
+    const late = await person.register();
+    assert.equal(late.status, 403, `${owner}: a stale session without step-up cannot enrol`); assert.equal(late.body.code, 'passkey_step_up_required');
+    const first = added.body.passkeys[0].id;
+    assert.equal((await person.call(`/api/passkeys/${encodeURIComponent(first)}`, { method: 'DELETE', headers: person.manage })).status, 403,
+      `${owner}: a stale session without step-up cannot remove`);
+    const confirmed = await person.stepUp();
+    assert.equal(confirmed.status, 200, `${owner}: ${confirmed.text}`);
+    const spare = await person.register('Phone');
+    assert.equal(spare.status, 200, `${owner}: step-up then register: ${spare.text}`);
+    assert.equal(spare.body.passkeys.length, 2);
+    assert.equal(sent.length, 2);
+    const noTokenDelete = await person.call(`/api/passkeys/${encodeURIComponent(first)}`, { method: 'DELETE', headers: { 'X-CG-CSRF': person.session.csrf } });
+    assert.equal(noTokenDelete.status, 403);
+    const removed = await person.call(`/api/passkeys/${encodeURIComponent(first)}`, { method: 'DELETE', headers: person.manage });
+    assert.equal(removed.status, 200, removed.text);
+    assert.equal(removed.body.passkeys.length, 1);
+    assert.equal(sent.length, 3, `${owner}: one direct message on remove`);
+    assert.deepEqual([sent[2].platform, sent[2].conversationId], expected[owner]);
+    assert.match(sent[2].text, /passkey named "Laptop bkey\/b" was removed/);
+
+    // The step-up lasts five minutes.
+    advance(PASSKEY_STEP_UP_MS + 1);
+    assert.equal((await person.register()).status, 403, `${owner}: a step-up expires`);
+    assert.equal(sent.length, 3);
+  }
 });
