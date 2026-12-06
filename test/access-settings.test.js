@@ -4,7 +4,8 @@ import { ensureTestEnv } from "./helpers.js";
 ensureTestEnv();
 const { ACCESS_FIELD_PREFIX, accessFieldForm, accessFieldTarget, accessSettingsPatch, accessSettingsSnapshot, readAccessFieldValue } = await import("../src/slack/access-settings.js");
 const { buildChannelSettingsView, editorMetadata } = await import("../src/slack/channel-settings.js");
-const { channelSettingsContext, channelSettingsEditOptions, saveAccessSettings, handleAccessSettingsSubmission } = await import("../src/slack/app.js");
+const { channelSettingsContext, channelSettingsEditOptions, saveAccessSettings, handleAccessSettingsSubmission, settingsModalViews } = await import("../src/slack/app.js");
+const { settingViews } = await import("./fixtures/setting-views.ts");
 const store = await import("../src/config/store.js");
 const { PROFILE_FLAGS } = await import("../src/gateway/modes.js");
 const { getDb } = await import("../src/db/index.js");
@@ -17,7 +18,7 @@ const form = { ...accessSettingsSnapshot(base), mode: "admin", autoMode: true, c
 const managerForm = { ...accessSettingsSnapshot(base) };
 const state = { channelId: "CACCESS", slug: "access-test", ownerId: "UMANAGER" };
 
-test("only admins and current managers edit access: mode on Agent, policy and member ticks on Access", () => {
+test("only admins and current managers edit access: mode on Agent, policy and member ticks on Access", async () => {
   const members = [
     { id: "UADMIN", isAdmin: true, approved: true, use: true, manage: false },
     { id: "UMANAGER", approved: true, use: true, manage: false },
@@ -33,8 +34,13 @@ test("only admins and current managers edit access: mode on Agent, policy and me
     [base, false, { ...actor, isApprovedUser: false }, false],
     [{ ...base, isDM: true }, true, actor, false],
   ]) {
-    const options = channelSettingsEditOptions(meta, admin, user);
-    assert.equal(options.canEditAccess, expected);
+    // What the page offers is the settings layer's answer for this person (settingsModalViews).
+    const channelId = meta.isDM ? "DACCESSVIEW" : "CACCESSVIEW";
+    const entry = await store.upsertChannelEntry(channelId, { name: "access-view", type: meta.isDM ? "im" : "channel", isDM: Boolean(meta.isDM) });
+    const stored = { ...store.defaultChannelMeta({ channelId, name: entry.name, type: meta.isDM ? "im" : "channel", isDM: Boolean(meta.isDM) }), ...meta };
+    await store.saveChannelMeta(entry.slug, stored);
+    await store.setUser(user.authorId, { approved: user.isApprovedUser, isAdmin: admin });
+    const options = { ...channelSettingsEditOptions(meta, admin, user), settings: await settingsModalViews(entry, stored, user.authorId) };
     const controls = (view) => [
       ...view.blocks.map((block) => block.accessory).filter(Boolean),
       ...view.blocks.flatMap((block) => block.elements || []),
@@ -42,8 +48,13 @@ test("only admins and current managers edit access: mode on Agent, policy and me
     // Agent: the mode dropdown and the Auto/Lean/Internet checkboxes, editable only by an
     // organization admin: a channel manager sees the mode and its options read-only.
     const agent = buildChannelSettingsView({ access: meta, mode: meta, isDM: Boolean(meta.isDM) }, state, { ...options, tab: "agent" });
-    assert.deepEqual(controls(agent).map((element) => element.type).sort(), expected && admin ? ["checkboxes", "static_select"] : []);
-    if (!(expected && admin) && !meta.isDM) assert.match(JSON.stringify(agent), /Organization admins change the mode and its options/);
+    const agentControls = controls(agent);
+    assert.equal(agentControls.some((element) => element.type === "static_select"), expected && admin);
+    // A manager who is not an admin keeps only skill model swap, where the deployment offers it.
+    const boxes = agentControls.find((element) => element.type === "checkboxes")?.options.map((entry) => entry.value) || [];
+    if (expected && admin) assert.deepEqual(boxes.filter((flag) => flag !== "skillRuntimeSwap"), ["autoMode", "cleanMode", "allowNetwork"]);
+    else assert.deepEqual(boxes.filter((flag) => flag !== "skillRuntimeSwap" || !expected), []);
+    if (!(expected && admin) && !meta.isDM) assert.match(JSON.stringify(agent), /Only organization admins change a shared conversation's mode, Auto and Lean/);
     // Access: the two policy dropdowns and one Use tick per non-admin member (admins are always in).
     const view = buildChannelSettingsView({ access: meta, mode: meta, isDM: Boolean(meta.isDM), people: members }, state, { ...options, tab: "access" });
     if (meta.isDM) {
@@ -60,10 +71,11 @@ test("only admins and current managers edit access: mode on Agent, policy and me
       // A Manage tick appears only when the channel names its managers.
       assert.equal(ticks[0].accessory.options.some((entry) => entry.value === "manage"), meta.manageAccess === "custom");
     } else {
-      assert.match(JSON.stringify(view), /Only managers and admins change access/);
+      assert.match(JSON.stringify(view), /Only someone who manages this conversation can change that/);
     }
     assert.equal(JSON.stringify(view).includes("cg_channel_settings_access_edit"), false, "no pushed editor");
   }
+  await store.setUser(actor.authorId, { approved: true, isAdmin: false });
 });
 
 test("a member's Use tick names an approved user or excludes one; admins are never excluded; an un-approved person cannot be ticked", async () => {
@@ -167,9 +179,9 @@ test("only an organization admin changes a channel's mode, Auto, Lean and Intern
   // The picker is an admin's; it shows "Admin" too. A manager sees the mode read-only.
   const modeSelect = (view) => [...view.blocks.map((block) => block.accessory), ...view.blocks.flatMap((block) => block.elements || [])]
     .find((element) => element?.action_id === `${ACCESS_FIELD_PREFIX}mode`);
-  assert.equal(modeSelect(buildChannelSettingsView({ mode: base, access: base }, state, { tab: "agent", canEditAccess: true, canEnableAdmin: false })), undefined);
-  assert.deepEqual(modeSelect(buildChannelSettingsView({ mode: base, access: base }, state, { tab: "agent", canEditAccess: true, canEnableAdmin: true })).options.map((option) => option.value), ["read", "worker", "admin"]);
-  assert.equal(modeSelect(buildChannelSettingsView({ mode: adminChannel, access: adminChannel }, state, { tab: "agent", canEditAccess: true, canEnableAdmin: false })), undefined);
+  assert.equal(modeSelect(buildChannelSettingsView({ mode: base, access: base }, state, { tab: "agent", settings: settingViews(base, { editable: false }) })), undefined);
+  assert.deepEqual(modeSelect(buildChannelSettingsView({ mode: base, access: base }, state, { tab: "agent", settings: settingViews(base) })).options.map((option) => option.value), ["read", "worker", "admin"]);
+  assert.equal(modeSelect(buildChannelSettingsView({ mode: adminChannel, access: adminChannel }, state, { tab: "agent", settings: settingViews(adminChannel, { editable: false }) })), undefined);
 });
 
 test("access validation fails closed and canonical presets agree with flags", () => {
@@ -342,7 +354,7 @@ test("an access form left open from before the move says where its controls went
 
 
 test("channel Runtime tab has no duplicate mode controls and Auto promotes Read-only", () => {
-  const view = buildChannelSettingsView({ mode: base }, state, { tab: "runtime", canEnableAdmin: true, canEditAccess: true });
+  const view = buildChannelSettingsView({ mode: base }, state, { tab: "runtime", settings: settingViews(base) });
   const buttons = view.blocks.flatMap((block) => block.elements || []);
   assert.equal(buttons.some((b) => /cg_channel_settings_(mode|option)_/.test(b.action_id)), false);
   const promoted = accessSettingsPatch(base, { ...form, mode: "read", autoMode: true }, adminActor);
@@ -353,7 +365,7 @@ test("channel Runtime tab has no duplicate mode controls and Auto promotes Read-
 
 test("Access lists only the people with a setting of their own, and a people search reaches anyone", async () => {
   const { parseSettingsMetadata, ACCESS_PEOPLE_LIMIT } = await import("../src/slack/channel-settings.js");
-  const options = channelSettingsEditOptions(base, true, actor);
+  const options = { ...channelSettingsEditOptions(base, true, actor), settings: settingViews(base) };
   const people = [
     { id: "UEXCLUDED", approved: true, excluded: true, use: false },
     { id: "UGUEST", guest: true, use: true },

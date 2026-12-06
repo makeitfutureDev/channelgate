@@ -595,8 +595,22 @@ settings alone.
   deployment withholds whoever asks is offered to nobody and refused before the store's gate, in
   the same words: turning skill model swap on without Enterprise ("Skill-specific engine and model
   switching requires an active Enterprise license."; one that is on can still be turned off), and
-  any change of the approved harnesses without Enterprise. Slack's Settings page, the Teams and
-  Google Chat card and the admin editor do not draw from it yet; they still decide what they show.
+  any change of the approved harnesses without Enterprise. The Teams and Google Chat card and the
+  admin editor do not draw from it yet; they still decide what they show.
+- **Slack's Settings page offers what the layer accepts** (0.7.3, 2026-12-06,
+  `src/slack/app.js` `settingsModalViews`). Building the page asks the layer once, through the
+  door its controls write through, for the person who opened it. The Agent page's mode dropdown
+  lists the modes that person may pick (a stored mode they could not pick again stays listed as
+  the current one), its checkboxes are the options they may switch (an organization admin in their
+  own or another direct message gets Internet too; a channel manager who is no admin gets skill
+  model swap alone), and every setting they may not change is one line with its value and the
+  layer's reason ("Only organization admins change a shared conversation's mode, Auto and Lean.",
+  the Enterprise words for skill model swap), lines with the same reason joined. Without
+  Enterprise a skill model swap that is on is offered only as a box to untick. The approved
+  harnesses picker appears only for someone who may change the list, else the summary line says
+  why. The Access page's two policy dropdowns list the layer's choices, or show the value with the
+  reason, and the member ticks follow the named-members setting. A box the page did not offer is
+  left as stored when the others are saved.
 - **One mode function.** Every door stores one coherent set of flags: Read-only clears Auto, Auto
   selects Worker, a direct message following a template becomes custom when its posture is
   changed. A run's tools write through it too, with the caller's real authority and the existing

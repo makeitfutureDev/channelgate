@@ -9,7 +9,8 @@ import { ensureTestEnv } from "./helpers.js";
 
 ensureTestEnv();
 const { saveSettings, settingsForApi } = await import("../src/config/settings.js");
-const { channelSettingsEditOptions } = await import("../src/slack/app.js");
+const { channelSettingsEditOptions, settingsModalViews } = await import("../src/slack/app.js");
+const store = await import("../src/config/store.js");
 const { buildChannelSettingsView, CHANNEL_SETTINGS_RUNTIME_ENGINE_ACTION_ID, CHANNEL_SETTINGS_HARNESSES_ACTION_ID } = await import("../src/slack/channel-settings.js");
 
 const channel = { access: "approved", manageAccess: "admins" };
@@ -17,12 +18,16 @@ const state = { channelId: "CRUNTIME", slug: "runtime-policy", ownerId: "UMEMBER
 const elements = (view) => [...view.blocks.map((b) => b.accessory).filter(Boolean), ...view.blocks.flatMap((b) => b.elements || [])];
 const has = (view, actionId) => elements(view).some((e) => e.action_id === actionId);
 
-test("a member gets the runtime pickers on the Agent page; only an administrator gets the allow list", () => {
-  const member = channelSettingsEditOptions(channel, false, { authorId: "UMEMBER", isApprovedUser: true });
-  const admin = channelSettingsEditOptions(channel, true, { authorId: "UADMIN", isApprovedUser: true });
+test("a member gets the runtime pickers on the Agent page; only an administrator gets the allow list", async () => {
+  const entry = await store.upsertChannelEntry(state.channelId, { name: "runtime-policy", type: "channel", isDM: false });
+  const stored = { ...store.defaultChannelMeta({ channelId: state.channelId, name: entry.name }), ...channel };
+  await store.saveChannelMeta(entry.slug, stored);
+  await store.setUser("UMEMBER", { approved: true, isAdmin: false });
+  await store.setUser("UADMIN", { approved: true, isAdmin: true });
+  // The allow list is the settings layer's to offer (settingsModalViews), not a flag of this page.
+  const member = { ...channelSettingsEditOptions(channel, false, { authorId: "UMEMBER", isApprovedUser: true }), settings: await settingsModalViews(entry, stored, "UMEMBER") };
+  const admin = { ...channelSettingsEditOptions(channel, true, { authorId: "UADMIN", isApprovedUser: true }), settings: await settingsModalViews(entry, stored, "UADMIN") };
   assert.equal(Object.hasOwn(member, "canEditRuntime"), false, "nothing gates the runtime controls any more");
-  assert.equal(member.canApproveHarnesses, false);
-  assert.equal(admin.canApproveHarnesses, true);
   const snapshot = { mode: channel, access: channel, runtime: {} };
   const memberView = buildChannelSettingsView(snapshot, state, { tab: "agent", ...member });
   assert.equal(has(memberView, CHANNEL_SETTINGS_RUNTIME_ENGINE_ACTION_ID), true);

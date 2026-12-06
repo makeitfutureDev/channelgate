@@ -194,6 +194,13 @@
   same filter, and the harness and license lists follow an unsaved approved-harness list in the
   draft (`policy.approvedHarnesses`). No screen reads the new fields yet
   (`test/settings-acceptable-choices.test.ts` proves them against the change path).
+- Changed: Slack's Settings page offers only the modes and options the settings layer accepts from
+  the person who opened it, and shows each setting they may not change with its value and the
+  reason (replacing "🔒 Organization admins change the mode and its options." and "Skill model
+  swap requires Enterprise"). An organization admin in a direct message also gets the Internet
+  box; a channel manager gets the skill model swap box; without Enterprise a skill model swap
+  that is on can only be unticked. The approved-harness picker and the Access page's dropdowns
+  follow the same answer and say why when they are read-only.
 - Contributors: dashboard pages are built with `npm run build:ui` from TypeScript under `ui/` into
   `public/ui` with a generated `release.json`; `npm run check:types` fails on a stale build and
   `npm run check:static` validates the release and enforces the dashboard boundary

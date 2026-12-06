@@ -11,6 +11,7 @@ import { ensureTestEnv } from "./helpers.js";
 ensureTestEnv();
 (await import("../src/config/settings.js")).saveSettings({ emailAccountsEnabled: true });
 const { buildChannelSettingsView, CHANNEL_SETTINGS_TABS } = await import("../src/slack/channel-settings.js");
+const { settingViews } = await import("./fixtures/setting-views.ts");
 
 const len = (t) => (typeof t === "string" ? t : t?.text || "").length;
 function validateElement(e, where, problems) {
@@ -96,7 +97,8 @@ const base = {
   emailAccounts: { channel: [], personal: [{ name: "work", scope: "personal", address: "me@example.com", displayName: "", imap: { host: "imap.example.com", port: 993, security: "tls", user: "me@example.com", hasPassword: true }, smtp: { host: "smtp.example.com", port: 587, security: "starttls", user: "me@example.com", hasPassword: true }, sendEnabled: true, setBy: "U1", setAt: "", verifiedAt: "" }] },
   my: {}, vpn: { configured: false, state: "unconfigured" }, mySkillPicker: {}, skillPicker: {},
 };
-const everything = { canEditRuntime: true, canApproveHarnesses: true, canEnableAdmin: true, canEditSecrets: true, canEditOrgSecrets: true, canManageCloudMcp: true, canManageCustomMcp: true, canEditAccess: true, canManageVpn: true };
+// Everything editable: every page flag, and settings-layer views that offer every value.
+const everything = { canEditRuntime: true, settings: settingViews({}, { harnesses: harnessOptions }), canEditSecrets: true, canEditOrgSecrets: true, canManageCloudMcp: true, canManageCustomMcp: true, canManageVpn: true };
 const nothing = {};
 
 test("every Settings page respects Slack's Block Kit limits for admins and members, channels and DMs", () => {

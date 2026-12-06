@@ -9,6 +9,7 @@ ensureTestEnv();
 
 const { applySettingsConfirm, applyVariableMenu, handleSettingsFormSubmission, removeSettingsForm, saveSettingsForm } = await import("../src/slack/app.js");
 const { buildChannelSettingsView, readSettingsForm, settingsFieldBlockId, settingsFormSpec, parseSettingsMetadata } = await import("../src/slack/channel-settings.js");
+const { settingViews } = await import("./fixtures/setting-views.ts");
 const store = await import("../src/config/store.js");
 const { listChannelEnv } = await import("../src/config/channel-env.js");
 const { listUserEnv, listOrgEnv } = await import("../src/config/scoped-env.js");
@@ -314,9 +315,9 @@ test("every page, in every role and with every inline form open, passes Block Ki
   };
   const state = { channelId: "C_KIT", slug: "kit", threadTs: "1.2", ownerId: "U_OWNER" };
   const roles = [
-    { canEditAccess: false, canEditSecrets: true },
-    { canEditAccess: true, canEditSecrets: true, canManageCustomMcp: true, canManageVpn: true },
-    { canEditAccess: true, canEditSecrets: true, canManageCustomMcp: true, canManageVpn: true, canEditOrgSecrets: true, canManageCloudMcp: true, canEnableAdmin: true },
+    { settings: settingViews({}, { editable: false }), canEditSecrets: true },
+    { settings: settingViews({}, { modes: ["read", "worker"] }), canEditSecrets: true, canManageCustomMcp: true, canManageVpn: true },
+    { settings: settingViews({}), canEditSecrets: true, canManageCustomMcp: true, canManageVpn: true, canEditOrgSecrets: true, canManageCloudMcp: true },
   ];
   const forms = ["composio:c", "make:c", "cm-add:c", "cm:c:linear", `var-add:c`, `var-val:c:${long}`, `var-hosts:c:${long}`, "var-add:o", "composio:p", "cm-add:p", "cm:p:notes", "var-add:p", "var-val:p:MY_TOKEN", "tok-add:c"];
   const formPage = (key) => key.startsWith("tok") ? "api" : (key.startsWith("var") ? (key.includes(":p") ? "you" : "variables") : key.includes(":p") ? "you" : "mcp");
@@ -333,7 +334,7 @@ test("every page, in every role and with every inline form open, passes Block Ki
     }
   }
   // A DM, too.
-  assert.deepEqual(blockKitProblems(buildChannelSettingsView({ ...snapshot, isDM: true, mode: { adminMode: true } }, state, { tab: "agent", canEnableAdmin: true })), []);
+  assert.deepEqual(blockKitProblems(buildChannelSettingsView({ ...snapshot, isDM: true, mode: { adminMode: true } }, state, { tab: "agent", settings: settingViews({ isDM: true, adminMode: true }) })), []);
 });
 
 test("the You page names stored grants of another person's personal skill as not loaded", () => {

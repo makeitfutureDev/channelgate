@@ -72,8 +72,13 @@ export function readAccessFieldValue(field, action = {}) {
 // The whole form one dispatched control saves: its own value over the stored snapshot. Picking
 // Read-only never asks for Auto, so the snapshot's Auto is dropped rather than left for
 // modeSettingsPatch to judge against a record that may have changed since this one was read.
-export function accessFieldForm(meta, field, action) {
-  const form = { ...accessSettingsSnapshot(meta), ...readAccessFieldValue(field, action) };
+// `offered`: the option checkboxes the clicked view showed (the ones the settings layer accepts a
+// change of from this person); a switch it did not show keeps its stored value. Null: every box.
+export function accessFieldForm(meta, field, action, { offered = null } = {}) {
+  const stored = accessSettingsSnapshot(meta);
+  const read = readAccessFieldValue(field, action);
+  if (field === "flags" && Array.isArray(offered)) for (const [, key] of flags) if (!offered.includes(key)) read[key] = stored[key];
+  const form = { ...stored, ...read };
   if (field === "mode" && form.mode === "read") form.autoMode = false;
   return form;
 }
