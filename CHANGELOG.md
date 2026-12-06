@@ -557,6 +557,11 @@
   events needs the other two. The admin dashboard's conversation rows name the signed-in admin
   account (`admin:<account>`, source `admin-ui`). A default changed from inside a thread writes
   the thread's reset as its own `thread_setting_changed` row.
+- Internal: the UI intent (`src/platforms/ui-intent.ts`) describes a whole card, not only a form:
+  text, a fenced preview, a person, facts, inputs, action buttons and links, made only through
+  `uiCard`, `uiActionButton`, `uiLinkButton` and `uiNotice` (a form becomes one with
+  `uiCardOfForm`). `src/platforms/ui-text.ts` writes any card as text. Nothing renders it yet;
+  every card shown today is unchanged.
 - Internal: the settings layer's per-door facts (`DoorPreserve`) and
   `src/gateway/runtime-settings.js` are removed. A chat door that resolved itself which license
   a pick means hands that over through one mechanism (`resolvedByDoor`); the Teams and Google

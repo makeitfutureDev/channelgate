@@ -15,6 +15,12 @@
 // What a submission may contain is decided HERE, from the form that was rendered, and never by
 // the payload: `readUiSubmission` keeps only the declared inputs and only the declared options
 // (the input allow-list). The feature then validates the result against its own stored record.
+//
+// The CARD half (below the form half) is the wider model the other cards move onto: a title, the
+// required plain-text fallback, display blocks (Markdown text, a fenced preview, a person, facts),
+// optional inputs and up to eight buttons (actions and links). `uiCard` is the only way one is
+// made; a form is a card through `uiCardOfForm`. ./ui-text.ts is the text rung every chat system
+// can show.
 
 export interface UiOption {
   /** An opaque token the form's builder chose; it carries no meaning to a renderer. */
@@ -100,8 +106,17 @@ export function uiForm(form: { ref: string; title: string; text: string; fields:
   const title = clip(form.title, UI_FORM_LIMITS.title), text = clip(form.text, UI_FORM_LIMITS.text);
   if (!title || !text) throw new TypeError("A form needs a title and its plain-text fallback.");
   if (!form.fields.length || form.fields.length > UI_FORM_LIMITS.fields) throw new TypeError("A form needs between one and forty inputs.");
+  checkFields(form.fields);
+  const actions = new Set(form.actions.map((item) => item.id));
+  if (!form.actions.length || form.actions.length > UI_FORM_LIMITS.actions || actions.size !== form.actions.length
+    || form.actions.some((item) => !/^[a-z][a-z0-9]{0,15}$/.test(item.id) || !item.label)) throw new TypeError("A form needs between one and four distinct actions.");
+  return { ref: form.ref, title, text, fields: form.fields, actions: form.actions };
+}
+
+// Every input of a form (and of a card that carries inputs) checked the same way.
+function checkFields(fields: UiField[]): void {
   const ids = new Set<string>();
-  for (const field of form.fields) {
+  for (const field of fields) {
     if (!INPUT_ID.test(field.id) || ids.has(field.id)) throw new TypeError(`Form input ids must be unique short names (${field.id}).`);
     ids.add(field.id);
     if (!field.label) throw new TypeError(`Form input ${field.id} needs a label.`);
@@ -119,10 +134,6 @@ export function uiForm(form: { ref: string; title: string; text: string; fields:
       throw new TypeError(`Form input ${field.id} preselects an option it does not offer.`);
     }
   }
-  const actions = new Set(form.actions.map((item) => item.id));
-  if (!form.actions.length || form.actions.length > UI_FORM_LIMITS.actions || actions.size !== form.actions.length
-    || form.actions.some((item) => !/^[a-z][a-z0-9]{0,15}$/.test(item.id) || !item.label)) throw new TypeError("A form needs between one and four distinct actions.");
-  return { ref: form.ref, title, text, fields: form.fields, actions: form.actions };
 }
 
 export class UiSubmissionError extends Error {}
@@ -147,4 +158,141 @@ export function readUiSubmission(form: UiForm, raw: UiRawSubmission | null | und
     out[field.id] = strings;
   }
   return out;
+}
+
+// ── The card half ─────────────────────────────────────────────────────────────────────────────
+
+export interface UiTextBlock { kind: "text"; md: string }
+/** Model-controlled text shown fenced, and never cut silently: a renderer shows `max` characters and says how many it hid (uiPreviewCut). */
+export interface UiPreviewBlock { kind: "preview"; text: string; max: number }
+/** A person, written with the chat system's own mention syntax by its renderer: the raw id never appears as text. */
+export interface UiPersonBlock { kind: "person"; userId: string; prefix?: string; suffix?: string }
+export interface UiFactsBlock { kind: "facts"; items: [string, string][] }
+export type UiBlock = UiTextBlock | UiPreviewBlock | UiPersonBlock | UiFactsBlock;
+
+export interface UiActionButton {
+  kind: "action";
+  /** A closed dotted word the feature recognizes. A rendered click names it and the card's ref, nothing else. */
+  action: string;
+  label: string;
+  style?: "primary" | "danger";
+  /** false: the action is taken without the card's inputs. */
+  submitsInputs: boolean;
+  /** The click opens a dialog (where the chat system has one) instead of deciding at once. */
+  opens?: "dialog";
+}
+export interface UiLinkButton { kind: "link"; label: string; url: string }
+export type UiButton = UiActionButton | UiLinkButton;
+
+export interface UiCard {
+  /** The durable record a click belongs to; a rendered action names only this, never an identity, session or harness. */
+  ref?: string;
+  title: string;
+  /** The whole card as plain text: the notification text and the fallback where no card is shown. */
+  text: string;
+  body: UiBlock[];
+  fields?: UiField[];
+  actions: UiButton[];
+}
+
+export const UI_CARD_LIMITS = Object.freeze({ blocks: 40, facts: 40, buttons: UI_FORM_LIMITS.actions * 2, preview: UI_FORM_LIMITS.text, person: 200 });
+// The pattern the Teams click normalizer accepts for a card action (msteams/interactions.js).
+const ACTION_NAME = /^[a-z][a-z0-9_.-]{0,79}$/;
+
+const isString = (value: unknown): value is string => typeof value === "string";
+
+export function uiActionButton(button: { action: string; label: string; style?: "primary" | "danger"; submitsInputs?: boolean; opens?: "dialog" }): UiActionButton {
+  if (!isString(button.action) || !ACTION_NAME.test(button.action)) throw new TypeError(`A card action must be a short dotted word (${String(button.action)}).`);
+  const label = clip(button.label, UI_FORM_LIMITS.label);
+  if (!label) throw new TypeError(`Card action ${button.action} needs a label.`);
+  if (button.style !== undefined && button.style !== "primary" && button.style !== "danger") throw new TypeError(`Card action ${button.action} has an unknown style.`);
+  if (button.opens !== undefined && button.opens !== "dialog") throw new TypeError(`Card action ${button.action} opens something unknown.`);
+  if (button.submitsInputs !== undefined && typeof button.submitsInputs !== "boolean") throw new TypeError(`Card action ${button.action} must say whether it submits the inputs.`);
+  return { kind: "action", action: button.action, label, ...(button.style ? { style: button.style } : {}),
+    submitsInputs: button.submitsInputs === true, ...(button.opens ? { opens: button.opens } : {}) };
+}
+
+export function uiLinkButton(button: { label: string; url: string }): UiLinkButton {
+  const label = clip(button.label, UI_FORM_LIMITS.label);
+  if (!label) throw new TypeError("A card link needs a label.");
+  let url: URL;
+  try { url = new URL(String(button.url ?? "")); } catch { throw new TypeError(`Card link ${label} needs an absolute http(s) address.`); }
+  if (url.protocol !== "https:" && url.protocol !== "http:") throw new TypeError(`Card link ${label} needs an absolute http(s) address.`);
+  return { kind: "link", label, url: url.href };
+}
+
+function uiBlock(block: UiBlock): UiBlock {
+  switch (block?.kind) {
+    case "text": {
+      const md = clip(block.md, UI_FORM_LIMITS.text);
+      if (!md) throw new TypeError("A card text block needs text.");
+      return { kind: "text", md };
+    }
+    case "preview":
+      if (!isString(block.text)) throw new TypeError("A card preview needs text.");
+      if (!Number.isSafeInteger(block.max) || block.max < 1 || block.max > UI_CARD_LIMITS.preview) throw new TypeError("A card preview has an invalid length limit.");
+      return { kind: "preview", text: block.text, max: block.max };
+    case "person": {
+      const userId = isString(block.userId) ? block.userId.trim() : "";
+      if (!userId || userId.length > UI_CARD_LIMITS.person) throw new TypeError("A card person needs a user id.");
+      return { kind: "person", userId, ...(block.prefix ? { prefix: String(block.prefix).slice(0, UI_FORM_LIMITS.label) } : {}),
+        ...(block.suffix ? { suffix: String(block.suffix).slice(0, UI_FORM_LIMITS.label) } : {}) };
+    }
+    case "facts": {
+      if (!Array.isArray(block.items) || !block.items.length || block.items.length > UI_CARD_LIMITS.facts) throw new TypeError("A card facts block needs between one and forty facts.");
+      return { kind: "facts", items: block.items.map((item) => {
+        const label = clip(item?.[0], UI_FORM_LIMITS.label);
+        if (!label) throw new TypeError("Every card fact needs a label.");
+        return [label, clip(item?.[1], UI_FORM_LIMITS.text)] as [string, string];
+      }) };
+    }
+    default:
+      throw new TypeError(`Unknown card block (${String((block as { kind?: unknown })?.kind)}).`);
+  }
+}
+
+// The one way a card is made. Every part is rebuilt from what it declares, so nothing a caller
+// adds to a block or a button (an identity, a session, a harness) can reach a renderer.
+export function uiCard(card: { ref?: string; title: string; text: string; body?: UiBlock[]; fields?: UiField[]; actions?: UiButton[] }): UiCard {
+  if (card.ref !== undefined && !REF.test(String(card.ref))) throw new TypeError("A card's ref must be the id of its durable record.");
+  const title = clip(card.title, UI_FORM_LIMITS.title), text = clip(card.text, UI_FORM_LIMITS.text);
+  if (!title || !text) throw new TypeError("A card needs a title and its plain-text fallback.");
+  const body = (card.body || []).map(uiBlock);
+  if (body.length > UI_CARD_LIMITS.blocks) throw new TypeError("A card has too many blocks.");
+  const fields = card.fields || [];
+  if (fields.length) {
+    if (card.ref === undefined) throw new TypeError("A card with inputs needs the id of its durable record.");
+    if (fields.length > UI_FORM_LIMITS.fields) throw new TypeError("A card has too many inputs.");
+    checkFields(fields);
+  }
+  const buttons = card.actions || [];
+  if (buttons.length > UI_CARD_LIMITS.buttons) throw new TypeError(`A card has at most ${UI_CARD_LIMITS.buttons} buttons.`);
+  const seen = new Set<string>();
+  const actions = buttons.map((button): UiButton => {
+    const made = button?.kind === "link" ? uiLinkButton(button) : button?.kind === "action" ? uiActionButton(button) : null;
+    if (!made) throw new TypeError("Unknown card button.");
+    const key = JSON.stringify(made.kind === "action" ? ["action", made.action, made.label] : ["link", made.url, made.label]);
+    if (seen.has(key)) throw new TypeError(`A card repeats the button ${made.label}.`);
+    seen.add(key);
+    return made;
+  });
+  return { ...(card.ref !== undefined ? { ref: card.ref } : {}), title, text, body, ...(fields.length ? { fields } : {}), actions };
+}
+
+/** A card with nothing to click: what a settled card is replaced with. It is also a UiNotice. */
+export const uiNotice = (title: string, text: string): UiCard => uiCard({ title, text });
+
+/** A form as a card: same ref, title, text and inputs, its actions as action buttons. */
+export function uiCardOfForm(form: UiForm): UiCard {
+  return uiCard({ ref: form.ref, title: form.title, text: form.text, fields: form.fields, actions: form.actions.map((item) =>
+    uiActionButton({ action: item.id, label: item.label, ...(item.primary ? { style: "primary" as const } : {}), submitsInputs: item.submitsInputs })) });
+}
+
+/** What a preview shows and how many characters it hides (never a broken surrogate pair at the cut). */
+export function uiPreviewCut(block: UiPreviewBlock): { shown: string; hidden: number } {
+  if (block.text.length <= block.max) return { shown: block.text, hidden: 0 };
+  let end = block.max;
+  const last = block.text.charCodeAt(end - 1);
+  if (last >= 0xd800 && last <= 0xdbff) end -= 1;
+  return { shown: block.text.slice(0, end), hidden: block.text.length - end };
 }
