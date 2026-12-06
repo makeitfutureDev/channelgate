@@ -56,6 +56,7 @@ import { logEvent } from "../../util/logger.js";
 import { patchSkillRoi, getSkillRoi, getDefaultRoiRate, roiMinutes, roiRate, ROI_MAX_MINUTES, ROI_MAX_RATE } from "../../gateway/roi.js";
 import { audience } from "../tool-audience.ts";
 import { actionTool } from "../tool-actions.ts";
+import { retiredMentionsWarning, retiredToolMentions } from "../tool-names.ts";
 
 const MAX_TEXT = 12000;
 const FILE_INPUT = z.object({
@@ -63,6 +64,17 @@ const FILE_INPUT = z.object({
   content: z.string().describe("File content (text), or base64 when encoding is base64"),
   encoding: z.enum(["utf8", "base64"]).optional(),
 });
+
+// A skill whose files still name a retired gateway tool (../tool-names.ts) is saved as given, and
+// the answer says so in one line: an agent following it would be refused. "" when it names none.
+function retiredNamesLine(files = []) {
+  const body = files.map((file) => {
+    const content = String(file?.content ?? "");
+    return file?.encoding === "base64" ? Buffer.from(content, "base64").toString("utf8") : content;
+  }).join("\n");
+  const warning = retiredMentionsWarning(retiredToolMentions(body), "This skill");
+  return warning ? `\n${warning}` : "";
+}
 
 // The optional `model` argument of skill `create` / `update`: write (or clear, with "") the
 // `model:` frontmatter key of the skill's SKILL.md so the author never hand-edits YAML. The file
@@ -341,7 +353,6 @@ export function register(server, ctx) {
         handler: skillUsageAction,
       },
     },
-    replaces: ["list_skills", "get_skill_info", "get_skill_file", "skill_usage_report"],
   });
 
   const showGrants = async () => {
@@ -484,7 +495,6 @@ export function register(server, ctx) {
         handler: ({ scope, slugs }) => REMOVE_GRANTS[scope]({ slugs }),
       },
     },
-    replaces: ["show_channel_skills", "add_channel_skills", "remove_channel_skills", "add_my_skills", "remove_my_skills", "add_org_skills", "remove_org_skills"],
   });
 
   // ── Templates: skill_templates (src/mcp/tool-actions.ts) ─────────────────────────────────
@@ -569,7 +579,6 @@ export function register(server, ctx) {
         handler: updateTemplateAction,
       },
     },
-    replaces: ["list_skill_templates", "preview_skill_template", "set_channel_skill_template", "update_skill_template"],
   });
 
   // ── Authoring: skill (src/mcp/tool-actions.ts) ────────────────────────────────────────────
@@ -632,7 +641,7 @@ export function register(server, ctx) {
       }
       const label = tier === "personal" ? "personal skill" : tier === "channel" ? "channel skill" : "organization skill";
       const where = tier === "personal" ? "active in your own runs" : tier === "channel" ? "active in this conversation automatically; any member here can edit or deactivate it" : r.granted ? `in the shared library and active here${r.granted.dependencies?.length ? ` (it requires ${r.granted.dependencies.map((d) => d.slug).join(", ")}, which load with it)` : ""}` : "in the shared library, not active anywhere yet";
-      return text(`✅ Created ${label} \`${r.skill.slug}\` (revision ${r.revision.revisionNo}, ${r.revision.fileCount} file(s)) — ${where}. Takes effect on the next message.${publishLine(r.published)}${roiLine}${proposalLine}\n${ANNOUNCE}`);
+      return text(`✅ Created ${label} \`${r.skill.slug}\` (revision ${r.revision.revisionNo}, ${r.revision.fileCount} file(s)) — ${where}. Takes effect on the next message.${publishLine(r.published)}${roiLine}${proposalLine}${retiredNamesLine(files)}\n${ANNOUNCE}`);
     } catch (err) {
       return text(`🚫 Could not create the skill: ${err?.message || err}`);
     }
@@ -675,7 +684,7 @@ export function register(server, ctx) {
       if (tier === "organization" && (await approvedAuthor())) {
         try {
           const { proposal } = proposeSkillChange({ skill: skill.slug, kind: "change", files, note: note || `Edit requested by ${createdBy}.`, proposedBy: createdBy, channelSlug: slug });
-          return reply(`📝 \`${skill.slug}\` is an organization skill, so an admin approves edits to it: change proposal #${proposal.id} is filed with your files${remove.length ? " (file removals cannot ride a proposal — mention them to the admin)" : ""}. Nothing changes until an admin approves it.`);
+          return reply(`📝 \`${skill.slug}\` is an organization skill, so an admin approves edits to it: change proposal #${proposal.id} is filed with your files${remove.length ? " (file removals cannot ride a proposal — mention them to the admin)" : ""}. Nothing changes until an admin approves it.${retiredNamesLine(files)}`);
         } catch (err) {
           return reply(`🚫 Could not file the change proposal: ${err?.message || err}`);
         }
@@ -687,7 +696,7 @@ export function register(server, ctx) {
       const r = await updateLocalSkill({ skill, files, remove, note, createdBy });
       if (!r.changed && !r.published?.published) return reply(`\`${skill.slug}\` is unchanged — those files match the current revision.${r.skill.pinReason === "publication" ? `${publishLine(r.published)} Publication recovery is still pending; retry skill action \`update\` or \`publish\`.` : ""}`);
       const pinNote = r.skill.pinReason === "publication" ? " A publication recovery pin protects this edit from source sync; it clears after successful publication." : r.pinned ? " The existing intentional pin is retained on this revision." : r.published?.publicationPinCleared ? " Publication recovery pin cleared; following current again." : "";
-      return reply(`✅ \`${skill.slug}\` is now revision ${r.revision.revisionNo} (${r.revision.fileCount} file(s)). Conversations that use it get the new files on their next message.${publishLine(r.published)}${pinNote}\n${ANNOUNCE}`);
+      return reply(`✅ \`${skill.slug}\` is now revision ${r.revision.revisionNo} (${r.revision.fileCount} file(s)). Conversations that use it get the new files on their next message.${publishLine(r.published)}${pinNote}${retiredNamesLine(files)}\n${ANNOUNCE}`);
     } catch (err) {
       return reply(`🚫 Could not update the skill: ${err?.message || err}`);
     }
@@ -849,7 +858,6 @@ export function register(server, ctx) {
         handler: setGovernanceAction,
       },
     },
-    replaces: ["create_skill", "update_skill", "delete_skill", "publish_skill", "set_skill_scope", "set_skill_governance"],
   });
 
   // ── Proposals: skill_proposals (src/mcp/tool-actions.ts) ──────────────────────────────────
@@ -934,7 +942,6 @@ export function register(server, ctx) {
         handler: decideAction,
       },
     },
-    replaces: ["propose_skill_change", "list_skill_proposals", "decide_skill_proposal"],
   });
 
   // ── Sources and exclusions: skill_sources (admins, src/mcp/tool-actions.ts) ───────────────
@@ -1055,7 +1062,6 @@ export function register(server, ctx) {
         handler: excludeAction,
       },
     },
-    replaces: ["list_skill_sources", "add_skill_source", "set_skill_source", "remove_skill_source", "sync_skill_sources", "set_skill_excluded"],
   });
 
   // Publishing status is useful context for authors without being a tool of its own.

@@ -264,8 +264,7 @@ post/edit the reply in the thread (degraded to the surface's capabilities) → u
   removed, removes the label and drops the person's live relays. Slack App Home and Settings →
   You (`src/slack/home-settings-door.ts`), the Teams and Google Chat cards
   (`src/platforms/personal-settings-card.ts`), the Activity page (`user-settings.js`), the admin
-  user editor, `list_settings` / `change_setting` (`personal.*`; the older `set_my_*` /
-  `clear_my_composio_token` names are aliases) and the typed `/my` (`src/gateway/my-command.ts`, answered
+  user editor, `list_settings` / `change_setting` (`personal.*`) and the typed `/my` (`src/gateway/my-command.ts`, answered
   privately through `chat-home.ts`) reach them through `src/gateway/personal-settings.ts`. The
   layer never calls `isAuthorized` and imports no chat system, nothing from `src/web/` and
   nothing from `src/mcp/` except the personal writer's relay revocation

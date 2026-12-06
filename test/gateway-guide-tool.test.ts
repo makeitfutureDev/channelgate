@@ -53,7 +53,7 @@ test("the description keeps every statement of the three tools and names the cha
     assert.match(description, /^- `get`: Show the guide\. With no `file`, lists its files and flags whether the active version is the built-in default or a customized override\. Pass `file` \(e\.g\. "SKILL\.md" or "references\/reminders\.md"\) to read that file's current content\.$/m);
     assert.match(description, /^- `update`: ADMIN ONLY\. Customize the guide\. Replaces one file's content in the override overlay on top of the built-in default; it propagates to every channel on the next message\. `file` is the path within the skill — "SKILL\.md" \(the always-on overview; default\) or "references\/<name>\.md" \(a reference page; creating a new reference name is allowed\)\. `content` is the full new Markdown for that file\. Keep it GENERAL \(how to operate the gateway in chat\) — org-specific facts belong in channel memory\/instructions\. An admin approves the change on a card before the file is written\. Use action `reset` to restore the built-in default\.$/m);
     assert.match(description, /^- `reset`: ADMIN ONLY\. Restore the guide to its built-in default \(the version shipped in the repo\)\. Pass `file` \(e\.g\. "SKILL\.md" or "references\/reminders\.md"\) to reset just that file; omit `file` to drop ALL customizations and restore the entire guide\. Takes effect in every channel on the next message\.$/m);
-    assert.match(description, /Replaces: get_gateway_guide, update_gateway_guide, reset_gateway_guide$/);
+    assert.doesNotMatch(description, /Replaces:/, "the description names no older tool");
   });
 });
 

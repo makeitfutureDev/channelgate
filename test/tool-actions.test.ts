@@ -44,7 +44,6 @@ function probe(ran: string[]) {
       wipe: { audience: "admin" as const, fields: { name: z.string() }, line: "wipe the probe (admins)", handler: record("wipe") },
       mine: { audience: "dm-owner" as const, fields: {}, line: "the owner's own probe", handler: record("mine") },
     },
-    replaces: ["old_probe_show", "old_probe_wipe"],
   };
 }
 
@@ -77,7 +76,7 @@ test("an action tool has one top-level object schema: a required action enum and
     assert.deepEqual(Object.keys(schema.properties).sort(), ["action", "enabled", "name"]);
     assert.equal(tool.description, [
       "A probe family of operations.", "Actions:", "- `show`: show the probe", "- `change`: change the probe (managers)",
-      "- `wipe`: wipe the probe (admins)", "- `mine`: the owner's own probe", "Replaces: old_probe_show, old_probe_wipe",
+      "- `wipe`: wipe the probe (admins)", "- `mine`: the owner's own probe",
     ].join("\n"));
   }, undefined, EVERY_AUDIENCE);
 });
@@ -134,7 +133,7 @@ test("the action enum and the description lines are narrowed to the caller's act
         const lines = tool.description.split("\n").filter((line: string) => line.startsWith("- `")).map((line: string) => line.slice(3, line.indexOf("`", 3)));
         assert.deepEqual(lines, expected, `${place.platform}, ${label}: description lines`);
         assert.match(tool.description, /^A probe family of operations\.\nActions:\n/);
-        assert.match(tool.description, /\nReplaces: old_probe_show, old_probe_wipe$/);
+        assert.match(tool.description, /\n- `[a-z]+`: [^\n]*$/, "the last line is an action's");
         // Only the listing is narrowed: the fields stay, and the schema keeps its shape.
         assert.deepEqual(Object.keys(tool.inputSchema.properties).sort(), ["action", "enabled", "name"]);
       });

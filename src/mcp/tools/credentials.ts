@@ -30,7 +30,6 @@
 // tests and the documentation check find a tool by that literal.
 import { z } from "zod";
 import { audience } from "../tool-audience.ts";
-import { replacesLine } from "../tool-names.ts";
 import { apiTokenHandlers } from "./api-tokens.js";
 import { skillTokenHandlers } from "./skills.js";
 import { KEY_DOC, OWN_ACCESS_RULE, sshKeyHandlers } from "./ssh-access.js";
@@ -126,9 +125,9 @@ const REMOVE_LINES: Record<CredentialType, string> = {
   secret: SECRET_LINES.remove,
 };
 
-function describe(header: string, lines: Partial<Record<CredentialType, string>>, replaces: string[], footer = ""): string {
+function describe(header: string, lines: Partial<Record<CredentialType, string>>, footer = ""): string {
   const types = CREDENTIAL_TYPES.filter((type) => lines[type]);
-  return [header, "Types:", ...types.map((type) => `- \`${type}\`: ${lines[type]}`), ...(footer ? [footer] : []), replacesLine(replaces)].join("\n");
+  return [header, "Types:", ...types.map((type) => `- \`${type}\`: ${lines[type]}`), ...(footer ? [footer] : [])].join("\n");
 }
 
 const problem = (message: string): ToolResult => ({ content: [{ type: "text", text: message }], isError: true });
@@ -206,7 +205,7 @@ export function register(server: ServerLike, ctx: Record<string, unknown>): void
       description: describe(
         "List credentials of one `type`, or of every type when `type` is omitted: YOUR OWN tokens and SSH keys, this channel's public file links "
           + "and the environment secrets a run here receives. A list never shows a token's, a key's or a secret's value, nor a link's URL.",
-        LIST_LINES, ["list_api_tokens", "list_my_skill_tokens", "list_my_ssh_keys", "list_public_file_links", "list_secrets"]),
+        LIST_LINES),
       inputSchema: { type: type.optional(), scope: SECRET_FIELDS.list.scope.describe("secret: which scope to list (default `all`)") },
     }, "list_credentials", FIELDS.list, { optionalType: true })),
     async (args = {}) => {
@@ -223,8 +222,7 @@ export function register(server: ServerLike, ctx: Record<string, unknown>): void
     "add_credential",
     audience("everyone", withCheck({
       description: describe("Create or register a credential, chosen by `type`: one of YOUR OWN tokens or SSH keys, a public link to one of this channel's files, "
-        + "or an environment secret.", ADD_LINES,
-        ["create_api_token", "create_my_skill_token", "add_my_ssh_key", "create_public_file_link", "set_secret"], ADD_TOKENS_RULE),
+        + "or an environment secret.", ADD_LINES, ADD_TOKENS_RULE),
       inputSchema: {
         type,
         name: z.string().optional().describe("api_token and skill_token: a short label, e.g. 'Make.com invoice flow' or 'work laptop'; secret: the variable name, e.g. STRIPE_KEY"),
@@ -252,8 +250,7 @@ export function register(server: ServerLike, ctx: Record<string, unknown>): void
     "remove_credential",
     audience("everyone", withCheck({
       description: describe("Revoke or remove a credential, chosen by `type`: one of YOUR OWN tokens or SSH keys (`id`), one of this channel's public file links (`id`), "
-        + "or an environment secret (`name`).", REMOVE_LINES,
-        ["revoke_api_token", "revoke_my_skill_token", "remove_my_ssh_key", "revoke_public_file_link", "remove_secret"]),
+        + "or an environment secret (`name`).", REMOVE_LINES),
       inputSchema: {
         type,
         id: z.union([z.number().int(), z.string()]).optional().describe("api_token and skill_token: the token's number from list_credentials; ssh_key: the key's fingerprint (SHA256:…) or id; public_link: the link id from list_credentials"),
@@ -272,7 +269,7 @@ export function register(server: ServerLike, ctx: Record<string, unknown>): void
     "change_credential",
     audience("everyone", withCheck({
       description: describe("Change how an environment secret is used, chosen by `type` (`secret`): hidden or readable in containers, "
-        + "or a server a hidden one may be sent to.", CHANGE_LINES, ["set_secret_mode", "allow_secret_host"]),
+        + "or a server a hidden one may be sent to.", CHANGE_LINES),
       inputSchema: {
         type: z.enum(CHANGEABLE_TYPES),
         name: SECRET_FIELDS.change.name.describe("secret: the variable name"),

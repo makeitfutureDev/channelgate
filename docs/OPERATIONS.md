@@ -1437,6 +1437,19 @@ which slash commands an installed app lists, so nothing warns about a missing on
 boot check covers scopes only). Microsoft Teams and Google Chat take the typed commands and need
 no app change.
 
+**After an upgrade to 0.7.3, check saved texts for renamed gateway tools.** 0.7.3 merged most
+gateway tools into tools with an `action` (or a `type`, or a setting's `key`), and a call by an
+older name is refused: an agent following a skill or an admin-saved manual page that still names
+one gets an error and has to search for the new tool. `node scripts/retired-tool-names.mjs` (as
+the service account; `--json` for a machine) lists the admin-saved manual pages under
+`<runtime root>/config/gateway-usage/` and the catalog skills (the revision conversations
+receive) that name an older tool, each with the call to use now. It only reads: the database is
+opened read-only and nothing is rewritten. Fix a page with `gateway_guide` action `update` (or
+`reset` it to the shipped page) and a skill with `skill` action `update`, or at its source for a
+synced skill. The gateway says the same elsewhere: the boot log prints one `[guide]` line per
+such page, `gateway_guide` action `get` marks it BROKEN, and saving a page or a skill that names
+one answers with a warning line (the text is saved as given).
+
 The admin **Restart** button picks its exit code from the detected service manager (nonzero under
 the unit's `Restart=on-failure`, clean 0 for an unmanaged foreground run). Nothing in the test suite
 can prove a real systemd relaunch — that stays a manual canary step, and a follow-up if these

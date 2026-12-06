@@ -10,8 +10,11 @@
 //   current    the page it was based on (or last reviewed against) is today's shipped page;
 //   stale      the shipped page changed since the page it was based on;
 //   unknown    no record and none could be inferred.
+// Apart from its state, a saved page that still names a gateway tool retired since (../mcp/tool-names.ts
+// RETIRED_TOOLS) is BROKEN whatever its state: a call by an older name is refused, so an agent
+// following the page fails and has to search (`retiredNames`).
 // It only REPORTS: which files a conversation receives, and their content, never depend on it, and
-// nothing is reset automatically.
+// nothing is reset or rewritten automatically.
 //
 // The record is `<overrideDir>/.base.json` ({version: 1, files: {[file]: base}}) plus a copy of the
 // shipped bytes each base names at `<overrideDir>/.base/<file>`, so `compare` can show what the
@@ -30,6 +33,7 @@ import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import { mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { retiredToolMentions } from "../mcp/tool-names.ts";
 import { platformLabel } from "../platforms/registry.js";
 import { unifiedLineDiff } from "./line-diff.ts";
 
@@ -66,6 +70,8 @@ export interface GuideOverrideEntry {
   shippedCommit?: string;
   /** The override is byte-identical to this older shipped version. */
   identicalTo?: { commit: string; date?: string };
+  /** Retired gateway tool names the saved page still mentions (refused when called): the page is broken. Empty when none. */
+  retiredNames: string[];
 }
 
 /** Read-only git access at a repository root; `run` rejects on any failure. */
@@ -255,7 +261,7 @@ async function entryFor(dirs: GuideOverrideDirs, rel: string, record: BaseRecord
   const override = await readOrNull(overridePath);
   if (!override) return null;
   const savedAtDate = (await mtimeOf(overridePath)) || new Date(0);
-  const entry: GuideOverrideEntry = { file: rel, state: "unknown", base: null, savedAt: savedAtDate.toISOString() };
+  const entry: GuideOverrideEntry = { file: rel, state: "unknown", base: null, savedAt: savedAtDate.toISOString(), retiredNames: retiredToolMentions(override.toString("utf8")) };
   const platform = PLATFORM_FILE.exec(rel)?.[1];
   if (platform) entry.platformLabel = platformLabel(platform);
 
@@ -415,8 +421,26 @@ export async function compareGuideOverride(dirs: GuideOverrideDirs, rel: string,
 /** The pages whose state calls for an admin's look (shown in the list and logged at startup). */
 export const FLAGGED_STATES: ReadonlySet<OverrideState> = new Set(["stale", "redundant", "unknown"]);
 
-/** One phrase for a page's state, for the guide's file list. */
+const codeList = (names: readonly string[]) => names.map((name) => `\`${name}\``).join(", ");
+
+/** The saved page names retired gateway tools: broken, whatever its state. */
+export const isBroken = (entry: GuideOverrideEntry) => (entry.retiredNames?.length || 0) > 0;
+
+/** A page that calls for an admin's look: a flagged state, or broken. */
+export const needsLook = (entry: GuideOverrideEntry) => FLAGGED_STATES.has(entry.state) || isBroken(entry);
+
+/** "BROKEN: names gateway tools refused since 0.7.3 (`a`, `b`)", or "" for a page that names none. */
+export function brokenPhrase(entry: GuideOverrideEntry): string {
+  return isBroken(entry) ? `BROKEN: names gateway tools that are refused now (${codeList(entry.retiredNames)}), so an agent following it gets an error` : "";
+}
+
+/** One phrase for a page's state, for the guide's file list (and, for a broken page, why). */
 export function overrideFlag(entry: GuideOverrideEntry): string {
+  const broken = brokenPhrase(entry);
+  return broken ? `${stateFlag(entry)}; ${broken}` : stateFlag(entry);
+}
+
+function stateFlag(entry: GuideOverrideEntry): string {
   const saved = `saved ${day(entry.savedAt)}`;
   const changed = entry.shippedChangedAt ? ` (shipped page changed ${day(entry.shippedChangedAt)})` : "";
   switch (entry.state) {
@@ -430,10 +454,14 @@ export function overrideFlag(entry: GuideOverrideEntry): string {
   }
 }
 
-/** The startup log line for a flagged page, or "" for a page that needs no look. */
+/** The startup log line for a flagged or broken page, or "" for a page that needs no look. */
 export function overrideLogLine(entry: GuideOverrideEntry): string {
-  if (!FLAGGED_STATES.has(entry.state)) return "";
+  if (!needsLook(entry)) return "";
   const where = `[guide] ${entry.file}${entry.platformLabel ? ` (${entry.platformLabel})` : ""}: admin-saved page (${day(entry.savedAt)})`;
+  const broken = isBroken(entry)
+    ? `BROKEN: it names gateway tools that are refused now (${codeList(entry.retiredNames)}), so an agent following it gets an error; update it with the names in references/renamed-tools.md.`
+    : "";
+  if (!FLAGGED_STATES.has(entry.state)) return `${where} is ${broken} Update: gateway_guide update; restore: gateway_guide reset.`;
   const last = entry.shippedChangedAt ? ` (last ${day(entry.shippedChangedAt)})` : "";
   const what = entry.state === "redundant"
     ? " is the same as the shipped page, so it would hide the next shipped change."
@@ -442,12 +470,13 @@ export function overrideLogLine(entry: GuideOverrideEntry): string {
       : entry.identicalTo
         ? ` is identical to an older shipped version and hides later shipped changes${last}.`
         : ` is older than the shipped page and hides later shipped changes${last}.`;
-  return `${where}${what} Compare: gateway_guide compare; restore: gateway_guide reset; keep as reviewed: gateway_guide keep.`;
+  return `${where}${what}${broken ? ` It is ${broken}` : ""} Compare: gateway_guide compare; restore: gateway_guide reset; keep as reviewed: gateway_guide keep.`;
 }
 
 /**
- * Log one warning per flagged page (nothing when every override is current). Never throws and
- * never rejects: it runs beside the gateway's startup, which it must not hold up or fail.
+ * Log one warning per flagged or broken page (nothing when every override is current and names no
+ * retired tool). Never throws and never rejects: it runs beside the gateway's startup, which it
+ * must not hold up or fail.
  */
 export async function logGuideOverrideStatus(dirs: GuideOverrideDirs, files: () => Promise<readonly string[]>, log: (line: string) => void = console.warn): Promise<number> {
   try {

@@ -3,8 +3,7 @@
 Some gateway tools were merged into one tool per family, chosen by its `action` (or `type`, or a
 setting's `key`). The older names are not listed and no longer work: a call by one is refused
 with an error that names the tool and arguments to use instead, and nothing is run. Call the tool
-on the right, with the fields shown. Its description says which action does what, and ends with
-the older names it replaces.
+on the right, with the fields shown. Its description says which action does what.
 
 {{RENAMED_TOOLS}}
 

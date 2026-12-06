@@ -7,7 +7,6 @@
 //       show: { audience: "everyone", fields: {}, line: "the work folder and the additional folders", handler },
 //       add: { audience: "admin", fields: { path: z.string(), mode: z.enum(["ro", "rw"]).optional() }, line: "mount a host folder", handler },
 //     },
-//     replaces: ["list_channel_folders", "add_channel_folder"],
 //   });
 //
 // It registers ONE tool through server.registerTool, so the gateway server's capability
@@ -22,8 +21,7 @@
 // and saves nothing but the action's own fields, and again by the handler, which a saved card's
 // executor reaches directly.
 //
-// The description is the header, one line per action and, when the tool replaces older names, a
-// `Replaces: …` line (./tool-names.ts). The listing (./gateway-server.js) shows a caller only the
+// The description is the header and one line per action. The listing (./gateway-server.js) shows a caller only the
 // actions offered to them: it narrows the `action` enum and these lines per caller, and drops the
 // tool when no action is offered. An action may also narrow single values of one of its enum fields
 // (`values`: an organization `scope` for admins), which the listing drops from that field's enum for
@@ -34,7 +32,6 @@
 // audience tests find a tool by that literal.
 import { z } from "zod";
 import { TOOL_AUDIENCES, actionAudiences, offeredTo, type AudienceFacts, type ToolAudience } from "./tool-audience.ts";
-import { replacesLine } from "./tool-names.ts";
 
 type ToolResult = { content: { type: string; text?: string }[]; isError?: boolean; [key: string]: unknown };
 type ActionHandler = (args: Record<string, unknown>, extra: unknown) => ToolResult | Promise<ToolResult>;
@@ -61,8 +58,6 @@ export interface ActionToolSpec {
   /** The description's first part: what the tool is about. */
   header: string;
   actions: Record<string, ToolActionSpec>;
-  /** Older tool names this tool replaces (retired names in ./tool-names.ts). */
-  replaces?: string[];
 }
 
 interface ServerLike {
@@ -71,7 +66,7 @@ interface ServerLike {
 
 const ACTION_NAME = /^[a-z][a-z0-9_]*$/;
 
-interface Described { header: string; lines: Readonly<Record<string, string>>; replaces: string }
+interface Described { header: string; lines: Readonly<Record<string, string>> }
 // Beside the definition object, like the audience: the SDK receives the definition unchanged.
 const described = new WeakMap<object, Described>();
 type ArgsCheck = { ok: true; args: Record<string, unknown> } | { ok: false; result: ToolResult };
@@ -118,8 +113,8 @@ export function checkActionArgs(definition: unknown, args: Record<string, unknow
   return check ? check(args || {}) : undefined;
 }
 
-function renderDescription({ header, lines, replaces }: Described, actions: readonly string[]): string {
-  return [header.trim(), "Actions:", ...actions.map((action) => `- \`${action}\`: ${lines[action]}`), ...(replaces ? [replaces] : [])].join("\n");
+function renderDescription({ header, lines }: Described, actions: readonly string[]): string {
+  return [header.trim(), "Actions:", ...actions.map((action) => `- \`${action}\`: ${lines[action]}`)].join("\n");
 }
 
 /**
@@ -191,7 +186,6 @@ export function actionTool(server: ServerLike, _ctx: unknown, spec: ActionToolSp
   const parts: Described = {
     header: String(header || ""),
     lines: Object.freeze(Object.fromEntries(keys.map((action) => [action, actions[action].line.trim()]))),
-    replaces: replacesLine(spec.replaces || []),
   };
   const definition = {
     description: renderDescription(parts, keys),

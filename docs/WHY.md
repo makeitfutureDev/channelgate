@@ -419,7 +419,7 @@ terse catalog of what exists lives in `FEATURES.md`; this is the argument for it
   jobs from a demo into infrastructure.
 
 #### One-time ("run at") schedules
-- **What:** `create_schedule` accepts `in_minutes`/`run_at` for fire-once-then-delete tasks
+- **What:** `schedules` (action `create`) accepts `in_minutes`/`run_at` for fire-once-then-delete tasks
   alongside recurring cron.
 - **Value:** "remind this channel in 2 hours" / "run this after the deploy window" — natural
   deferred work.
@@ -452,8 +452,9 @@ terse catalog of what exists lives in `FEATURES.md`; this is the argument for it
   keeping minutes.
 
 #### Slack Lists tools
-- **What:** gateway MCP tools (`slack_list_create/add/update/items/info`) that create and edit
-  native Slack Lists via the Web API, including a ready-made To-do layout.
+- **What:** a gateway MCP tool (`chat_list`, actions `create`, `add_item`, `update_item`, `items`,
+  `info`) that creates and edits native Slack Lists via the Web API, including a ready-made To-do
+  layout.
 - **Value:** the agent's outputs can be *structured trackers* teammates edit natively in Slack —
   not just prose that goes stale.
 - **Reason:** Composio has no Lists coverage, so the gateway calls `slackLists.*` directly;

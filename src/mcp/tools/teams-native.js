@@ -8,7 +8,6 @@ import { platformOfConversation } from "../../platforms/ids.js";
 import { platformOr } from '../../platforms/registry.js';
 import { MAX_FILE_UPLOAD_BYTES } from "../../gateway/channel-files.ts";
 import { audience } from "../tool-audience.ts";
-import { replacesLine } from "../tool-names.ts";
 import { conversationConnector } from "./conversation-history.js";
 
 export function register(server, ctx) {
@@ -34,8 +33,7 @@ export function register(server, ctx) {
   server.registerTool(
     "share_file",
     audience("everyone", {
-      // The older Slack name only where its upload is what this tool does.
-      description: controls ? description : `${description} ${replacesLine(["slack_share_file"])}`,
+      description,
       inputSchema: controls
         ? { path: z.string().describe("File path relative to this conversation's working folder.") }
         : {

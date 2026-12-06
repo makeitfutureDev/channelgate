@@ -10,10 +10,11 @@
 //   • an approval card saved under an old name before the upgrade is refused at the click
 //     (executeControlPlaneApproval, src/gateway/control-plane-approvals.js; `savedCard` marks the
 //     names a stored card cannot be translated for without reading the conversation);
-//   • a skill or a guide override that names an old tool: each merged tool's description ends with
-//     `replacesLine(…)` (Claude Code and Codex refuse an unlisted name themselves, so the listing
-//     and a tool search matching that line are what lead the model to the new name), and the
-//     manual's references/renamed-tools.md is generated from this table.
+//   • a skill or a guide override that names an old tool: Claude Code and Codex refuse an unlisted
+//     name themselves, so the manual's references/renamed-tools.md, generated from this table, is
+//     what leads the model to the new name; saving such a skill or page answers with a warning
+//     (retiredMentionsWarning), the guide flags such a saved page as broken
+//     (src/gateway/guide-overrides.ts), and scripts/retired-tool-names.mjs lists them for operators.
 // A retired name is never named in GATEWAY_TOOL_NAMES (src/gateway/mcp-catalog.js).
 //
 // A later merge adds its old names here in the same shape. `route` holds only routing fields
@@ -314,14 +315,27 @@ export function retiredToolMentions(text: string, table: RetiredToolTable = acti
   return Object.keys(table).filter((name) => new RegExp(`(?<![A-Za-z0-9_])${name}(?![A-Za-z0-9_])`).test(body));
 }
 
-/** The last line of a merged tool's description: the names it replaces, for a search by an old name. */
-export function replacesLine(list: readonly string[] = []): string {
-  const shown = list.map(String).filter(Boolean);
-  return shown.length ? `Replaces: ${shown.join(", ")}` : "";
+/** What to call instead of an old name: "`skill_grants` action `add`, scope `organization`", or "" when `name` is not retired. */
+export function replacementOf(name: unknown, table: RetiredToolTable = active): string {
+  const entry = retiredTool(name, table);
+  return entry ? `\`${entry.tool}\`${routeClause(routeOf(entry, {})).replace(/^ with/, "")}` : "";
+}
+
+/**
+ * One line for the answer that saved a text (a skill, a guide page) naming old tools, or "" when
+ * it names none: the names are refused, so an agent following the text fails and has to search.
+ * It only warns: the text was saved as given.
+ */
+export function retiredMentionsWarning(names: readonly string[], what: string, table: RetiredToolTable = active): string {
+  const known = names.filter((name) => retiredTool(name, table));
+  if (!known.length) return "";
+  const since = [...new Set(known.map((name) => retiredTool(name, table)!.retiredIn))].join(", ");
+  const list = known.map((name) => `\`${name}\` (now ${replacementOf(name, table)})`).join("; ");
+  return `⚠️ ${what} names gateway tools that are refused since ${since}: ${list}. An agent that follows it gets an error instead; update it with the new names.`;
 }
 
 /** The manual's renamed-tools table (references/renamed-tools.md), or "" while nothing was renamed. */
 export function renamedToolsTable(table: RetiredToolTable = active): string {
-  const rows = Object.entries(table).map(([name, entry]) => `| \`${name}\` | \`${entry.tool}\`${routeClause(routeOf(entry, {})).replace(/^ with/, "")} |`);
+  const rows = Object.keys(table).map((name) => `| \`${name}\` | ${replacementOf(name, table)} |`);
   return rows.length ? ["| Older name | Call now |", "| --- | --- |", ...rows].join("\n") : "";
 }

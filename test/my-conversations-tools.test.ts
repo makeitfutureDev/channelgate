@@ -95,7 +95,7 @@ for (const engine of ["claude", "codex"]) {
       assert.equal(calls[calls.length - 1].channel, "#sales");
       const tool = (await client.listTools()).tools.find((entry: any) => entry.name === TOOL)!;
       assert.match(tool.description, /their message is the approval/);
-      assert.match(tool.description, /Replaces: list_my_conversations, read_my_conversation, send_to_my_conversation, mark_my_conversation_done/);
+      assert.doesNotMatch(tool.description, /Replaces:/, "the description names no older tool");
       assert.match(tool.description, /in a thread of a channel \(that channel's conversations only\)/);
     }, { handlers: {
       approval: (body) => { approvals.push(body); return { allow: false, pending: true, approvalId: "dm-card" }; },

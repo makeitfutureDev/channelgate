@@ -591,7 +591,7 @@ test("Slack: the code-channel preamble, tool descriptions and the kickoff IPC st
     assert.match(description, /Not available from a DM or from inside another code channel/);
     assert.match(description, /^- `update`: inside a Slack code channel: publish or refresh an artifact tab/m);
     assert.match(description, /^- `archive`: archive this Slack code channel when its task is done/m);
-    assert.match(description, /^Replaces: open_code_channel, update_code_channel, archive_code_channel$/m);
+    assert.doesNotMatch(description, /Replaces:/, "the description names no older tool");
     assert.deepEqual(inputSchema.properties.action.enum, ["open", "update", "archive"]);
     assert.deepEqual(Object.keys(inputSchema.properties).sort(), ["action", "context_items", "mode", "name", "private", "refresh_diff", "summary", "task", "title", "view"]);
   });

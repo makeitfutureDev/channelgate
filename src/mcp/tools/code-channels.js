@@ -173,6 +173,5 @@ export function register(server, ctx) {
         handler: archive,
       },
     },
-    replaces: ["open_code_channel", "update_code_channel", "archive_code_channel"],
   });
 }

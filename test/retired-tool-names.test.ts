@@ -31,7 +31,7 @@ import { RETIRED_CALL_OVERRIDES } from "./fixtures/retired-calls.ts";
 
 ensureTestEnv();
 const load = (name: string) => import(name);
-const { RETIRED_IN_073, RETIRED_TOOLS, __useRetiredTools, renamedToolsTable, replacesLine, retiredCall, retiredTool, retiredToolAnswer, retiredToolMentions } = await import("../src/mcp/tool-names.ts");
+const { RETIRED_IN_073, RETIRED_TOOLS, __useRetiredTools, renamedToolsTable, replacementOf, retiredCall, retiredMentionsWarning, retiredTool, retiredToolAnswer, retiredToolMentions } = await import("../src/mcp/tool-names.ts");
 const { gatewayServerInstructions, NAMESPACE_LINE_WINDOW, RENAMED_TOOLS_NOTE, LISTED_FOR_REQUESTER, SSH_TOOLSET, AGENT_MESSAGE_TOOLSET } = await load("../src/mcp/gateway-server.js");
 const { CONTROL_PLANE_ACTION, SECRET_ARGS, executeControlPlaneApproval, secretArgNames, setControlPlaneInvoker, splitControlPlaneSecrets, __resetControlPlaneApprovals } = await load("../src/gateway/control-plane-approvals.js");
 const { GATEWAY_TOOL_NAMES } = await load("../src/gateway/mcp-catalog.js");
@@ -380,7 +380,7 @@ test("a saved skill_sources add card carries no token through the real gate; the
 
 // ── 5. The helpers, the manual and the instructions ──────────────────────────────────────────
 
-test("the helpers: the call, mentions, the Replaces line and the manual's table", () => {
+test("the helpers: the call, mentions, the replacement, the warning and the manual's table", () => {
   const table = Object.freeze({
     old_tool: { tool: "new_tool", route: { action: "add" }, retiredIn: "0.7.3" },
     plain_old: { tool: "new_tool", retiredIn: "0.7.3" },
@@ -396,8 +396,13 @@ test("the helpers: the call, mentions, the Replaces line and the manual's table"
   assert.equal(retiredToolAnswer("switch_old", { args: { enabled: true } }, table),
     "`switch_old` is not a gateway tool any more (renamed in 0.7.3); nothing was run. Call `new_tool` with key `a.b`, value `on`. Pass `from` as `to`. Leave out `enabled`, `stale`. Keep your other arguments.");
   assert.deepEqual(retiredToolMentions("Call `old_tool`, not old_tool_extra or my_old_tool; plain_old too.", table), ["old_tool", "plain_old"]);
-  assert.equal(replacesLine(["a_b", "c_d"]), "Replaces: a_b, c_d");
-  assert.equal(replacesLine([]), "");
+  assert.equal(replacementOf("old_tool", table), "`new_tool` action `add`");
+  assert.equal(replacementOf("plain_old", table), "`new_tool`");
+  assert.equal(replacementOf("new_tool", table), "");
+  assert.equal(retiredMentionsWarning(["old_tool", "plain_old", "not_retired"], "This skill", table),
+    "⚠️ This skill names gateway tools that are refused since 0.7.3: `old_tool` (now `new_tool` action `add`); `plain_old` (now `new_tool`). An agent that follows it gets an error instead; update it with the new names.");
+  assert.equal(retiredMentionsWarning([], "This skill", table), "");
+  assert.equal(retiredMentionsWarning(["not_retired"], "This skill", table), "");
   assert.equal(renamedToolsTable(table), "| Older name | Call now |\n| --- | --- |\n| `old_tool` | `new_tool` action `add` |\n| `plain_old` | `new_tool` |\n| `switch_old` | `new_tool` key `a.b` |");
   assert.equal(renamedToolsTable(Object.freeze({})), "");
   assert.match(renamedToolsTable(), /^\| `add_org_skills` \| `skill_grants` action `add`, scope `organization` \|$/m);
@@ -457,5 +462,5 @@ test("the server instructions end with the renamed-tools note only while a name 
     assert.ok(full.indexOf(first) + first.length <= NAMESPACE_LINE_WINDOW, "the critical clauses still end inside the namespace-line window");
     assert.ok(full.indexOf("search this namespace by name") < NAMESPACE_LINE_WINDOW);
   });
-  assert.equal(RENAMED_TOOLS_NOTE, "Tool names changed in 0.7.3: an older name is refused; call the tool whose description lists it.");
+  assert.equal(RENAMED_TOOLS_NOTE, "Tool names changed in 0.7.3: an older name is refused; the gateway-usage manual's references/renamed-tools.md names the tool to call.");
 });

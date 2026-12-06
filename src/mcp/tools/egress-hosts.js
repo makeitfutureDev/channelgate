@@ -83,6 +83,5 @@ export function register(server, ctx) {
         handler: revokePrivate,
       },
     },
-    replaces: ["allow_channel_ssh_host", "allow_channel_private_host", "revoke_channel_private_host"],
   });
 }

@@ -118,7 +118,7 @@ test("the description keeps every statement of the three tools it replaces", asy
     assert.match(description, /^- `status`: Show this ChannelGate deployment's license state: tier, registered-channel\/user, per-channel conversation-thread and monthly-message limits, when the key was last verified, and this month's usage\. Use it to explain why a conversation was refused or is near its limit\. Never reveals the key itself\.$/m);
     assert.match(description, /^- `set`: Set this deployment's ChannelGate license key \(ADMINS ONLY\)\. Send it in a DM with the bot, never in a shared channel, and DELETE the message containing the key immediately after — it stays readable in chat history until you do\. The key is verified against the ChannelGate platform right away; the new tier applies to the next run\.$/m);
     assert.match(description, /^- `clear`: Remove this deployment's ChannelGate license key \(ADMINS ONLY\)\. The deployment falls back to the no-key limits: one active channel per UTC month, 100 conversation threads in it, 500 AI messages\/channel\/month, and 10 registered channels\/users\.$/m);
-    assert.match(description, /Replaces: get_license_status, set_license_key, clear_license_key$/);
+    assert.doesNotMatch(description, /Replaces:/, "the description names no older tool");
   });
 });
 

@@ -876,7 +876,7 @@ export const LISTED_FOR_REQUESTER = "Only tools this requester may use are liste
   + "A request path that is listed still applies: skill_proposals (action `propose`) files a skill or template request for an admin to decide.";
 
 /** The closing sentence of the server instructions while the retired-name table holds a name (./tool-names.ts). */
-export const RENAMED_TOOLS_NOTE = "Tool names changed in 0.7.3: an older name is refused; call the tool whose description lists it.";
+export const RENAMED_TOOLS_NOTE = "Tool names changed in 0.7.3: an older name is refused; the gateway-usage manual's references/renamed-tools.md names the tool to call.";
 
 export function gatewayServerInstructions(ctx) {
   const full = ctx.toolset === "full";
@@ -896,7 +896,7 @@ export function gatewayServerInstructions(ctx) {
   } else if (ctx.toolset === SSH_TOOLSET) parts.push("Also: chat posting, schedules, memory, settings, skills.");
   else parts.push("Reduced tool set: channel memory and conversation tools.");
   // Last, where the namespace line's truncation is harmless: a skill or guide naming an older
-  // tool must call the tool whose description lists it. Said only once a name was retired.
+  // tool must call the tool the manual's renamed-tools page names. Said only once a name was retired.
   if (Object.keys(retiredTools()).length) parts.push(RENAMED_TOOLS_NOTE);
   return parts.join(" ");
 }
