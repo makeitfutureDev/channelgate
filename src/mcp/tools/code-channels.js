@@ -1,20 +1,18 @@
-// Slack code channels as one gateway tool, `code_channel`, whose `action` opens, updates or
-// archives one (src/mcp/tool-actions.ts). `open` is a durable control-plane card: the model may
+// Native code channels (Slack's) as one gateway tool, `code_channel`, whose `action` opens,
+// updates or archives one (src/mcp/tool-actions.ts). `open` is a durable control-plane card: the model may
 // only ASK (the person's own words are the request), a human clicks Approve, and the daemon then
 // creates the channel, the task worktree and the first turn. `update` keeps a code channel's
 // artifact tabs, context bar and title current from inside it; `archive` ends it behind a card
-// anyone working in the channel can approve. The older names are retired (../tool-names.ts).
+// anyone working in the channel can approve. The older names are retired (../tool-names.ts). The
+// chat system's calls are its adapter's `codeChannels` service (src/platforms/contract.js
+// ADAPTER_SERVICES), so this module imports no chat system.
 import { z } from "zod";
 import { slackThreadFor } from "../../platforms/thread-keys.ts";
 import { platformOfConversation } from "../../platforms/ids.js";
-import { capabilitiesFor } from "../../platforms/registry.js";
+import { capabilitiesFor, platformService } from "../../platforms/registry.js";
 import { effectiveWorkDir } from "../../gateway/folders.js";
 import { getChannelEntry } from "../../config/store.js";
 import { isCodeChannelMeta, normalizeCodeChannelMode, sanitizeTask } from "../../gateway/code-channels.js";
-import {
-  archiveCodeChannel, isCodeChannelEligibilityError, openCodeChannel, refreshCodeChannelDiff, renameCodeChannel,
-  setCodeChannelContext, setCodeChannelView, normalizeContextItems, CONTEXT_BAR_ICONS, defaultContextItems,
-} from "../../slack/code-channels.js";
 import { actionTool } from "../tool-actions.ts";
 
 const MODE_HELP = "\"auto\" (default: a task branch in a git worktree when the folder is a repository, else the channel's own files), \"worktree\" or \"in_place\".";
@@ -23,8 +21,10 @@ export function register(server, ctx) {
   const { channelId, slug, createdBy, threadKey, text, loadMeta, daemon } = ctx;
   // Slack's native code channels only; a surface that opens an ordinary new conversation for the
   // task ("space") registers the same tool and actions from tools/code-spaces.ts.
-  if (capabilitiesFor(platformOfConversation(channelId)).codeChannels !== "native") return;
-  const open = ctx.openCodeChannel || openCodeChannel;
+  const platform = platformOfConversation(channelId);
+  if (capabilitiesFor(platform).codeChannels !== "native") return;
+  const native = platformService(platform, "codeChannels")();
+  const open = ctx.openCodeChannel || native.open;
   // Tests inject a fake Slack API; production uses the bot-token client.
   const api = ctx.codeChannelApi ? { api: ctx.codeChannelApi } : {};
 
@@ -68,7 +68,7 @@ export function register(server, ctx) {
           : "the channel's own files";
       return text(`✅ Opened code channel <#${result.channelId}> for: ${result.meta?.codeChannel?.task || task}\nFiles: ${files}.${result.note ? ` Note: ${result.note}.` : ""}${kickoff}`);
     } catch (error) {
-      const prefix = isCodeChannelEligibilityError(error.code) ? "Couldn't open a code channel — " : "Couldn't open the code channel: ";
+      const prefix = (await native.isEligibilityError(error.code)) ? "Couldn't open a code channel — " : "Couldn't open the code channel: ";
       return text(`${prefix}${error.message}`);
     }
   };
@@ -80,31 +80,31 @@ export function register(server, ctx) {
     const lines = [];
     if (title) {
       try {
-        const { appliedTitle } = await renameCodeChannel(meta.channelId, title, api);
+        const { appliedTitle } = await native.rename(meta.channelId, title, api);
         lines.push(`✔️ Title: ${appliedTitle || title.trim()}${appliedTitle && appliedTitle !== title.trim().slice(0, 200) ? " (Slack refuses `:` and most other punctuation in session titles)" : ""}`);
       }
       catch (error) { lines.push(`❌ Title: ${error.message}`); }
     }
     if (Array.isArray(context_items) && context_items.length) {
       try {
-        const defaults = await defaultContextItems(meta.codeChannel, effectiveWorkDir(meta.codeChannel.originSlug, { ...meta, cleanMode: false }));
-        const merged = normalizeContextItems([...context_items, ...defaults]);
-        await setCodeChannelContext(meta.channelId, merged, api);
+        const defaults = await native.defaultContextItems(meta.codeChannel, effectiveWorkDir(meta.codeChannel.originSlug, { ...meta, cleanMode: false }));
+        const merged = await native.normalizeContextItems([...context_items, ...defaults]);
+        await native.setContext(meta.channelId, merged, api);
         lines.push(`✔️ Context bar: ${merged.map((i) => i.label).join(" · ")}`);
       } catch (error) { lines.push(`❌ Context bar: ${error.message}`); }
     }
     if (view) {
       try {
-        const data = await setCodeChannelView(meta.channelId, view, api);
+        const data = await native.setView(meta.channelId, view, api);
         lines.push(`✔️ ${view.type} tab ${view.name || view.key || view.pr_url || ""} published (version ${data.content_version ?? "?"}).`);
         if (view.type === "pull_request") {
-          const defaults = await defaultContextItems(meta.codeChannel, effectiveWorkDir(meta.codeChannel.originSlug, { ...meta, cleanMode: false }));
-          await setCodeChannelContext(meta.channelId, normalizeContextItems([...defaults, { key: "pr", label: "Pull request", icon: "link", url: view.pr_url }]), api).catch(() => {});
+          const defaults = await native.defaultContextItems(meta.codeChannel, effectiveWorkDir(meta.codeChannel.originSlug, { ...meta, cleanMode: false }));
+          await native.setContext(meta.channelId, await native.normalizeContextItems([...defaults, { key: "pr", label: "Pull request", icon: "link", url: view.pr_url }]), api).catch(() => {});
         }
       } catch (error) { lines.push(`❌ ${view.type} tab: ${error.message}`); }
     }
     if (refresh_diff) {
-      const result = await refreshCodeChannelDiff(meta, { force: true, ...api });
+      const result = await native.refresh(meta, { force: true, ...api });
       lines.push(result.ok ? (result.skipped ? "✔️ Code tab: no changes to publish." : `✔️ Code tab refreshed (${result.files} file${result.files === 1 ? "" : "s"}).`) : `❌ Code tab: ${result.error || "not available"}`);
     }
     return text(lines.length ? lines.join("\n") : "Nothing to update — pass title, context_items, view or refresh_diff.");
@@ -115,7 +115,7 @@ export function register(server, ctx) {
     if (!isCodeChannelMeta(meta)) return text("🚫 This tool only works inside a Slack code channel.");
     if (meta.codeChannel.archivedAt) return text("This code channel is already archived.");
     try {
-      const result = await archiveCodeChannel({ slug, meta, summary }, api);
+      const result = await native.archive({ slug, meta, summary }, api);
       return text(`✅ Archived <#${result.channelId}>.${result.summaryTs ? " The wrap-up was shared back into the origin thread." : ""}`);
     } catch (error) {
       return text(`Couldn't archive the code channel: ${error.message}`);
@@ -160,7 +160,7 @@ export function register(server, ctx) {
         },
         line: "inside a Slack code channel: publish or refresh an artifact tab (`view`: an html preview, a block_kit view, a canvas by "
           + "id, or a pull_request by URL; the Code diff tab refreshes automatically after every turn, `refresh_diff:true` forces it), "
-          + "add context-bar items (`context_items`, up to 5 incl. the defaults; icons: " + CONTEXT_BAR_ICONS.join(", ") + "), or "
+          + "add context-bar items (`context_items`, up to 5 incl. the defaults; icons: " + native.contextBarIcons.join(", ") + "), or "
           + "retitle the session (`title`). Each field is independent; omit what should not change. Only works in a code channel",
         handler: update,
       },

@@ -1,7 +1,3 @@
 {
-  "imports": {
-    "src/mcp/tools/code-channels.js": [
-      "src/slack/code-channels.js"
-    ]
-  }
+  "imports": {}
 }

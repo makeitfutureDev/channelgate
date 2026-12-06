@@ -434,6 +434,13 @@
   crossings). Every access outcome and message is unchanged, except that a Slack roster that
   cannot be read while checking a question form now answers "Conversation membership could not
   be confirmed right now. Try again in a moment.", as on Teams and Google Chat.
+- Contributors: the `code_channel` tool reaches Slack's native code channels through the Slack
+  adapter's new `codeChannels` service (`ADAPTER_SERVICES`; a service may now name the one
+  capability value it serves, here `codeChannels: "native"`), loaded on the first call, so
+  `src/mcp/tools/` imports no chat system and the recorded layer crossings are zero. The tool
+  names, descriptions, audiences and every Slack Web API call are unchanged (the frozen tool
+  listing base runs unchanged), and a Teams or Google Chat conversation never loads Slack's
+  code-channel module.
 - Contributors: the Teams doctor routes moved from `src/web/routes/teams-doctor.ts` to
   `src/platforms/msteams/doctor-route.ts` and are the Teams adapter's new optional `adminRouter`
   service (`ADAPTER_SERVICES`), which `src/web/routes/admin.js` mounts for every adapter that

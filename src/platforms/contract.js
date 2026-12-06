@@ -280,7 +280,9 @@ export const PLATFORM_STATUSES = Object.freeze(["ga", "beta", "preview", "scaffo
 // (`platformService`, ./registry.js) instead of importing a chat system's folder. Each names the
 // capability key it serves, or null, and what a person reads when a chat system lacks it. A
 // service paired with a capability exists exactly when that capability is above its least value,
-// so the two can never disagree; a listed name that is present must be a function.
+// so the two can never disagree; a listed name that is present must be a function. A service that
+// serves one VALUE of a many-valued capability names it (`value`), and then exists exactly when
+// the capability holds that value.
 //   workspaceAccess(grant, options) — the conversation's work folder for one person right now:
 //     the conversation still exists, the gateway admits the person and they are a member of it
 //     (read from the chat system's own roster). Resolves { root, entry, meta, userIsAdmin, userId };
@@ -291,11 +293,18 @@ export const PLATFORM_STATUSES = Object.freeze(["ga", "beta", "preview", "scaffo
 //   adminRouter({ transports }) — an Express Router of the chat system's own admin console routes,
 //     built synchronously; src/web/routes/admin.js mounts it inside the admin router, behind the
 //     admin auth stack, for every adapter that declares one.
+//   codeChannels() — native code channels (`codeChannels: "native"`): synchronously, an object with
+//     the facts the `code_channel` tool describes (`contextBarIcons`) and the async calls it makes
+//     (open, rename, setContext, setView, refresh, archive, defaultContextItems,
+//     normalizeContextItems, isEligibilityError), each pinned to the code channel the gateway
+//     registered. The chat system's implementation loads on the first call. A "space" surface
+//     opens its code spaces through its live connector instead (src/mcp/tools/code-spaces.ts).
 export const ADAPTER_SERVICES = Object.freeze({
   workspaceAccess: Object.freeze({ capability: null, purpose: "open their workspace from here" }),
   postQuestionForm: Object.freeze({ capability: "questionForms", purpose: "show question forms" }),
   health: Object.freeze({ capability: null, purpose: "report their health" }),
   adminRouter: Object.freeze({ capability: null, purpose: "add admin console routes" }),
+  codeChannels: Object.freeze({ capability: "codeChannels", value: "native", purpose: "open native code channels" }),
 });
 
 function normalizeCapabilities(id, declared) {
@@ -406,15 +415,16 @@ export function validatePlatformAdapter(adapter) {
   }
   // Services fail closed both ways: a declared service that is not callable, a service offered
   // without its capability, and a capability declared without the service that delivers it.
-  for (const [name, { capability }] of Object.entries(ADAPTER_SERVICES)) {
+  for (const [name, { capability, value }] of Object.entries(ADAPTER_SERVICES)) {
     const present = adapter[name] != null;
     if (present && typeof adapter[name] !== "function") {
       throw new TypeError(`PlatformAdapter ${adapter.id} ${name} must be a function when declared`);
     }
     if (!capability) continue;
-    const offered = capabilities[capability] !== CAPABILITY_SPEC[capability].default;
-    if (present && !offered) throw new TypeError(`PlatformAdapter ${adapter.id}: ${name}() requires the ${capability} capability`);
-    if (offered && !present) throw new TypeError(`PlatformAdapter ${adapter.id}: ${capability} requires ${name}()`);
+    const offered = value === undefined ? capabilities[capability] !== CAPABILITY_SPEC[capability].default : capabilities[capability] === value;
+    const wanted = value === undefined ? capability : `${capability} "${value}"`;
+    if (present && !offered) throw new TypeError(`PlatformAdapter ${adapter.id}: ${name}() requires the ${wanted} capability`);
+    if (offered && !present) throw new TypeError(`PlatformAdapter ${adapter.id}: ${wanted} requires ${name}()`);
   }
 
   // Capabilities that depend on how the surface is CONNECTED (Google Chat: buttons and dialogs only
