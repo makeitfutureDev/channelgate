@@ -7,6 +7,8 @@
 //   failover.ts         the decision ladder, as pure functions
 //   attempt.ts          one attempt: the turn's own, or a takeover's
 //   transient-retry.ts  retrying an attempt in place, and the pause that hands the slot back
+//   classify.ts         how an attempt's result or error is read, and the gateway's sentences about it
+//   cooldowns.ts        how long a failed license is passed over (module state, held once)
 //   takeover.ts         the walk over the candidates and one candidate's attempt
 //   runtime-up.ts       bringing the run environment up
 //   post-run.ts         the session row, the result object, a failed turn's usage

@@ -27,6 +27,7 @@ import { runtimeAccessPreamble } from "../runtime-access.js";
 import { runtimeIdentityPreamble } from "../runtime-identity.js";
 import { getSession } from "../sessions.js";
 import type { RunTarget, Untyped } from "../run-stages/types.ts";
+import { keepAliveMs } from "./classify.ts";
 import type { AttemptLoopTurn, AttemptResult, OwnMcpPayload } from "./types.ts";
 
 interface AttemptPlanBase {
@@ -91,7 +92,7 @@ export type AttemptPlan = OwnAttemptPlan | TakeoverAttemptPlan;
 
 /** The plan of the turn's own attempt, for a session, a model and (after a recovery) a replaced request. */
 export function ownAttempt(turn: AttemptLoopTurn, { sessionId, fresh, promptOverride = null, model }: { sessionId: string; fresh: boolean; promptOverride?: string | null; model: string }): OwnAttemptPlan {
-  const { ctx, state, seams } = turn;
+  const { ctx, state } = turn;
   return {
     kind: "own",
     engine: ctx.engine, adapter: ctx.adapter, target: ctx.target, confinement: ctx.confinement,
@@ -101,7 +102,7 @@ export function ownAttempt(turn: AttemptLoopTurn, { sessionId, fresh, promptOver
     compact: ctx.nativeCompact,
     forkSourceSessionId: fresh ? state.forkSourceSessionId : "",
     claudeOauthToken: ctx.claudeOauthToken, claudeTokenFingerprint: ctx.claudeTokenFp,
-    preferCold: ctx.preferCold || Boolean(state.forkSourceSessionId), keepAliveMs: seams.keepAliveMs(),
+    preferCold: ctx.preferCold || Boolean(state.forkSourceSessionId), keepAliveMs: keepAliveMs(),
     mcp: state.ownMcp,
   };
 }

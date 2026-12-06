@@ -22,7 +22,7 @@ import { releaseRemoteMcps } from "../mcp/remote-mcp-registry.js";
 import { platformOfConversation } from "../platforms/ids.js";
 import { platformLabel } from "../platforms/registry.js";
 import { abortPooled } from "../engines/session-pool.js";
-import { adapterFor, mintsOwnSessionId, usesMcpConfigFile, fallbackTargets, engineLabel, engineCredentialState, engineTransientKinds, continuesAfterCapacity, capacityAlternativeModels, isBuiltinCodex } from "../engines/registry.js";
+import { adapterFor, mintsOwnSessionId, usesMcpConfigFile, fallbackTargets, engineLabel } from "../engines/registry.js";
 import {
   runPreAttemptStages,
   originGate, resolvePrincipal, resolveEffectiveSettings, recheckSudoAuthority, selectLicense, refuseUnauthorizedSudo,
@@ -37,7 +37,16 @@ import {
   bringRuntimeUp as bringTurnRuntimeUp, walkFallbackQueue, parkForRetry, resumeFromRetry, transientRetryNote,
   withTransientRetry as retryTransient,
 } from "./run-attempts/index.ts";
-import { getRunConcurrency, isEngineEnabled, ENGINES } from "../config/settings.js";
+import {
+  transientRetryAttempts, transientRetryDelayMs, transientProviderFailure, codexCapacityContinuation, capacityAlternativeModel,
+  isUsageLimited, replaySafeFallbackKind, replaySafeGatewayDefaultModel, gatewayDefaultModelNote, isEmptyResult,
+  assertCompletedTurn, isAnswerlessResult, answerlessNotice, buildHealedPrompt, isSessionNotFound, isForkUnavailable,
+  forkFallbackNote, pinnedNoFailoverNote, parseDurationMs, parseTimeoutMs, sleepUnlessAborted,
+  SKILL_SWAP_CONTINUATION_PROMPT, CAPACITY_CONTINUATION_PROMPT, FAILURE_CLASSIFIERS,
+} from "./run-attempts/classify.ts";
+import { LIMIT_COOLDOWN_MS, resetEngineCooldowns, noteCooldown, noteUsageLimit, authCooldownActive, usageLimitActive } from "./run-attempts/cooldowns.ts";
+import { INTERACTIVE_RUN_ORIGINS, refreshRunSlots, resetRunSlots, runSlotStats, acquireRunSlot, acquireRunSlotWithStatus } from "./run-slots.ts";
+import { isEngineEnabled, ENGINES } from "../config/settings.js";
 import { resolveContainerClaudeToken } from "./claude-token-relay.js";
 import { resolveRuntime } from "../runtimes/resolve.js";
 import { newRunId } from "../runtimes/contract.js";
@@ -50,12 +59,10 @@ import { PROFILE_FLAGS, isApiPrincipal } from "./modes.js";
 import { containerClaudeCredential } from "./egress/grants.js";
 import { markLive } from "./egress/liveness.js";
 import { mcpConfigUrls, noteChannelMcpHosts } from "./egress/service.js";
-import { modelBelongsToEngine } from "../engines/registry.js";
 import { removeSharedPath, writeSharedFile } from "./shared-files.ts";
 import path from "node:path";
 import { gatewayRoot, runTmpDir } from "../config/paths.js";
 import { randomUUID } from "node:crypto";
-import { createSemaphore } from "../util/semaphore.js";
 import { logEvent } from "../util/logger.js";
 import { plainFailureText } from "../util/process-outcome.js";
 import { getSkill } from "./skills/catalog.js";
@@ -66,103 +73,17 @@ import { noticeUnavailableConnections } from "./connection-notice.ts";
 
 // Kept as an export for existing settings and tool callers.
 export { effectiveMeta } from "./effective-meta.js";
-
-// True when an engine error means "the session you tried to resume no longer exists" (vs. a real
-// failure) — so we can transparently start a fresh session instead of erroring out. Claude prints
-// "No conversation found with session ID: …"; Codex's `exec resume` prints "no rollout found for
-// thread id …"; we also match generic thread/session wording.
-// When the engine driving a turn is at a usage/session/spend limit, the run comes back as a short
-// limit notice that did zero work (no tokens). Detect that so we can transparently fall back to the
-// OTHER harness. After a hit we route straight to the fallback for a cooldown window instead of
-// re-probing the limited engine on every message.
-// The cooldown is PER CHANNEL AND PER ENGINE (keyed `engine::slug`): one channel tripping the
-// detector must not reroute every other channel for 15 minutes, and Claude being limited says
-// nothing about Codex's quota.
-// The wording varies by limit kind: a plan/rate limit says "…hit your session/usage/weekly limit",
-// while a billing/credit exhaustion says "You've hit your monthly SPEND limit · raise it at
-// claude.ai/settings/usage" (seen live), and Codex says "…purchase more credits". Match all of
-// them — the 0-in/0-out token guard below is the real safety against a false positive (a genuine
-// answer always does work).
-const LIMIT_COOLDOWN_MS = 15 * 60 * 1000;
-// A provider that stayed unavailable through the in-place retries is an OUTAGE, not a quota: the
-// channel's next turns go straight to the other harness for a few minutes, then try the primary
-// again — long enough to ride out the blip, short enough that the thread comes home.
-const TRANSIENT_COOLDOWN_MS = 5 * 60 * 1000;
-
-// Transient provider failures — a 5xx, "overloaded", a connection reset, or an unexplained 404 from
-// the Codex backend (2026-09-03) — are retried IN PLACE: same engine, same prompt, a short pause in
-// between. Two rules keep this safe: the failure must be replay-safe (the runner proved nothing of
-// the turn reached anyone — no tool ran, no text streamed; the engines already retry mid-turn
-// themselves, and a gateway replay after a tool call could repeat a side effect), and
-// authentication / usage-limit failures are excluded (they have their own cross-engine failover,
-// and repeating them only burns the pause). Both knobs are read PER TURN, like COMMAND_TIMEOUT and
-// CG_MAX_SILENCE below: `.env` and settings.json reach process.env only after this module's import
-// graph has evaluated (src/server.js), so an import-time read would see neither.
-function clampInt(value, fallback, min, max) {
-  const n = Number.parseInt(value ?? "", 10);
-  return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : fallback;
-}
-export function transientRetryAttempts() { return clampInt(process.env.CG_TRANSIENT_RETRY_ATTEMPTS, 2, 0, 5); }
-// Milliseconds, or a duration the other knobs accept ("10s", "1m"); an unparseable value keeps the default.
-export function transientRetryDelayMs() { return Math.min(120_000, Math.max(0, parseDurationMs(process.env.CG_TRANSIENT_RETRY_DELAY_MS, 10_000))); }
-
-// The kind when this error is a transient, replay-safe provider failure of the engine that ran the
-// turn — "" otherwise (including every authentication / usage-limit / model-rejection case, which
-// belong to the failover and model-retry paths, and any error raised after a tool ran). Which kinds
-// count is the engine's own fact (`transientKinds` in src/engines/adapters.js).
-export function transientProviderFailure(error, engine = "") {
-  const details = error?.details || {};
-  const ran = String(engine || "");
-  if (!ran || details.engine !== ran || details.providerError !== true || details.replaySafe !== true) return "";
-  const kind = String(details.providerKind || "");
-  return engineTransientKinds(ran).includes(kind) ? kind : "";
-}
-
-// A capacity refusal after Codex has used tools cannot replay the original prompt. The CLI has
-// already saved those tool results in its session, so a NEW turn in that same session can continue
-// from them. Keep this narrow: an arbitrary transient error, an absent session id, or a refusal
-// before any work still follows the existing replay-safe retry/failover path.
-export function codexCapacityContinuation(error) {
-  const details = error?.details || {};
-  return continuesAfterCapacity(details.engine) && details.providerError === true
-    && details.providerKind === "transient" && details.replaySafe === false
-    && Boolean(details.sessionId) && (Number(details.toolUseCount) > 0 || Boolean(details.partialContent))
-    && /selected model is at capacity/i.test(String(error.message || ""));
-}
-
-// Another catalog model a capacity continuation may move to ("" when the catalog has none).
-// Whether the turn moves to it is the ladder's call (run-attempts/failover.ts).
-function capacityAlternativeModel(current) {
-  return capacityAlternativeModels(current)[0] || "";
-}
-
-// The turn the orchestrator starts after a skill's preferred model took over (skill-runtime.js):
-// the previous attempt in this SAME session stopped on purpose when `use_skill` answered "swap".
-const SKILL_SWAP_CONTINUATION_PROMPT =
-  "This session was just switched to you, the model the skill in use prefers; the previous attempt stopped on purpose right after calling use_skill. Continue the latest user request from the work already recorded in this session: do not start over, do not call use_skill again for the same skill, and do not repeat completed tool actions. Check the current state before any action that might have side effects. If the recorded work already contains the complete final answer, give that answer as your reply.";
-const CAPACITY_CONTINUATION_PROMPT =
-  "The previous turn in this same session stopped because its selected model was at capacity. " +
-  "Continue the latest user request from the work already recorded in this session. " +
-  "Do not start the request over or repeat completed tool actions. Check the current state before " +
-  "any action that might have side effects, then finish the remaining work and reply to the user.";
-
-// A pause that ends early when the run is cancelled, so a stop button never waits out a retry.
-function sleepUnlessAborted(ms, signal) {
-  return new Promise((resolve) => {
-    if (ms <= 0 || signal?.aborted) return resolve();
-    // Deliberately NOT unref'd: the pause is live work for a turn that is still running, and an
-    // unreferenced timer lets an otherwise idle process exit before the retry fires.
-    const timer = setTimeout(done, ms);
-    function done() { clearTimeout(timer); signal?.removeEventListener?.("abort", done); resolve(); }
-    signal?.addEventListener?.("abort", done, { once: true });
-  });
-}
-const engineLimitedUntil = new Map(); // `${engine}::${slug}` -> epoch ms the cooldown ends
-const engineAuthFailedUntil = new Map(); // engine -> epoch ms; a shared daemon credential is gateway-wide
-// engine -> the credential fingerprint that FAILED. A cooldown remembers a broken credential, not
-// a broken engine: once the operator replaces it (`codex login`), the fingerprint changes and the
-// cooldown is dropped on the next turn instead of stranding every channel for the full window.
-const engineAuthFailedFingerprint = new Map();
+// The classifiers, the cooldowns and the run slots live in their own modules (run-attempts/classify.ts,
+// run-attempts/cooldowns.ts, run-slots.ts); every name this module exported before is still exported
+// here, for the callers and tests that import it from the orchestrator.
+export {
+  transientRetryAttempts, transientRetryDelayMs, transientProviderFailure, codexCapacityContinuation, isUsageLimited,
+  replaySafeFallbackKind, replaySafeGatewayDefaultModel, gatewayDefaultModelNote, isEmptyResult, assertCompletedTurn,
+  isAnswerlessResult, answerlessNotice, buildHealedPrompt, isSessionNotFound, isForkUnavailable, forkFallbackNote,
+  pinnedNoFailoverNote, parseDurationMs, parseTimeoutMs,
+  resetEngineCooldowns,
+  INTERACTIVE_RUN_ORIGINS, refreshRunSlots, resetRunSlots, runSlotStats, acquireRunSlot,
+};
 
 // ── Where a turn runs (src/runtimes/) ─────────────────────────────────────────────────────────
 // resolveRuntime() is the ONE decision, taken once per turn, and every backend call downstream
@@ -205,164 +126,6 @@ function assertRuntimeCredentials(target, engine) {
   });
 }
 
-// Test seam: the cooldown maps are module state that would otherwise leak between cases.
-export function resetEngineCooldowns() {
-  engineLimitedUntil.clear();
-  engineAuthFailedUntil.clear();
-  engineAuthFailedFingerprint.clear();
-}
-
-// Does the engine's credential differ from the one that failed? Only a POSITIVE answer — the
-// adapter can read the credential, calls it usable, and it is not the failed one — releases the
-// cooldown. An engine with no probe, an unreadable credential, or the same bytes keeps waiting.
-async function engineCredentialReplaced(engine) {
-  const state = await engineCredentialState(engine).catch(() => null);
-  if (!state?.known || !state.authenticated || !state.fingerprint) return false;
-  return state.fingerprint !== (engineAuthFailedFingerprint.get(engine) || "");
-}
-
-async function rememberAuthFailure(engine) {
-  const state = await engineCredentialState(engine).catch(() => null);
-  // Independently authenticated channel CLIs have no shared service credential. One channel's
-  // sign-in failure must never suppress that engine in every other conversation.
-  if (!state?.known || !state.fingerprint) return;
-  engineAuthFailedUntil.set(engine, Date.now() + LIMIT_COOLDOWN_MS);
-  engineAuthFailedFingerprint.set(engine, state.fingerprint);
-}
-
-// One line for a turn the user pinned: nothing was switched, and here is how to switch it. Kept
-// next to the failover state it explains — a THROWN failure says the same fact on every chat
-// system through gateway/runtime-switch-hint.ts.
-export function pinnedNoFailoverNote(engine, other = "") {
-  const move = other ? ` — say \`${other}\` in this thread to move it` : "";
-  return `⚠️ _This thread is pinned to ${engineLabel(engine)}, so it was not switched to another harness${move}._\n\n`;
-}
-
-export function isUsageLimited(result) {
-  const t = `${result?.content || ""}`;
-  if (!/(hit|reached)[^.\n]{0,40}(session|usage|weekly|account|spend|monthly|credit)\s+limit|usage limit reached|claude ai usage limit|spend limit|claude\.ai\/settings\/usage|codex\/settings\/usage|purchase more credits|out of (credit|credits)|insufficient (funds|credit|credits|balance)/i.test(t)) return false;
-  const u = result?.usage || {};
-  const inT = (u.input_tokens ?? u.prompt_tokens ?? 0) + (u.cache_read_input_tokens || 0) + (u.cache_creation_input_tokens || 0);
-  const outT = u.output_tokens ?? u.completion_tokens ?? 0;
-  return inT === 0 && outT === 0; // a real limit rejection does no work
-}
-
-// A thrown provider failure is eligible for automatic cross-engine replay only when the runner
-// proved the engine emitted NO tool call. This is deliberately conservative: even a read-looking
-// tool may hide a mutation behind MCP, so any attempted tool disables replay. Availability/network/
-// generic provider errors remain ordinary failures; only the operator-authorized authentication
-// and usage-limit cases enter fallback.
-// Engine-agnostic on purpose: the error must come from the engine that actually ran this turn,
-// whichever that is — Claude and Codex fail over to each other through the same code path.
-export function replaySafeFallbackKind(error, engine = "") {
-  const details = error?.details || {};
-  const ran = String(engine || "");
-  if (!ran || details.engine !== ran || details.providerError !== true || details.replaySafe !== true) return "";
-  return details.providerKind === "authentication" || details.providerKind === "usage_limit"
-    ? details.providerKind
-    : "";
-}
-
-// A provider may reject a syntactically valid default model before generation
-// starts (for example, a model unavailable to the authenticated Codex account). Retry once with
-// the gateway default only when the runner positively classified that pre-work rejection. The
-// requested model must match the failed spawn, and the default must be distinct and engine-valid;
-// generic failures, partial output, and any tool attempt remain non-replayable.
-export function replaySafeGatewayDefaultModel(error, { engine = "", model = "", defaultModel = "" } = {}) {
-  const details = error?.details || {};
-  const current = String(model || "").trim();
-  const fallback = String(defaultModel || "").trim();
-  if (!current || !fallback || current === fallback || !modelBelongsToEngine(fallback, engine)) return "";
-  if (details.engine !== engine || details.providerError !== true || details.providerKind !== "model_rejected" || details.replaySafe !== true) return "";
-  if (String(details.requestedModel || "").trim() !== current) return "";
-  return fallback;
-}
-
-// The one sentence a substituted model gets — the primary retry and the cross-engine retry say it
-// the same way. A silent substitution is the failure mode this exists to prevent: the channel's
-// configured model is gone, every later turn will be answered by a different one, and only the
-// person who can fix the setting is in a position to notice.
-export function gatewayDefaultModelNote(rejectedModel, defaultModel) {
-  return `⚠️ _${rejectedModel} was rejected before the turn started — using gateway default ${defaultModel}._\n\n`;
-}
-
-// A result that did literally NO work — empty content AND zero tokens in/out. The CLI can exit 0
-// with such a result when a resume lands in a broken session state (e.g. a turn killed mid-write)
-// or an API error gets swallowed into an empty result line. Callers must treat it as a FAILURE:
-// posting "(no output)" as success hides a real problem (and starves the error/diagnosis path).
-export function isEmptyResult(result) {
-  if (`${result?.content || ""}`.trim()) return false;
-  const u = result?.usage || {};
-  const inT = (u.input_tokens ?? u.prompt_tokens ?? 0) + (u.cache_read_input_tokens || 0) + (u.cache_creation_input_tokens || 0);
-  const outT = u.output_tokens ?? u.completion_tokens ?? 0;
-  return inT === 0 && outT === 0;
-}
-
-// A harness verdict is authoritative even after text or tools. Keep the partial result for
-// diagnostics/accounting, but never let delivery mark it complete or replay unknown side effects.
-export function assertCompletedTurn(result, engine, sessionId = "") {
-  if (!result || result.interrupted || (!result.engineError && result.completed !== false)) return result;
-  const endReason = String(result.endReason || "incomplete_turn");
-  const error = new Error(`${engineLabel(engine)} did not finish this turn (${endReason}). Reply here to continue in the same session and verify what already ran.`);
-  error.details = {
-    incompleteTurn: true, replaySafe: false, engine, endReason,
-    partialContent: String(result.content || ""), usage: result.usage ?? null,
-    costUSD: result.costUSD ?? null, durationMs: result.durationMs ?? null,
-    sessionId: result.sessionId || sessionId, toolUseCount: result.toolUseCount || 0,
-    result: { ...result, engine, sessionId: result.sessionId || sessionId },
-  };
-  throw error;
-}
-
-// A turn that DID work but ended with no final message: tool calls ran, tokens were spent, and
-// the engine still produced zero text. That is not an answer — it is a turn that was cut short
-// (the harness aborted mid-turn, hit its own step ceiling, or dropped the reply), and delivering
-// it as "(empty response)" hides both the fact and the reason. Distinct from isEmptyResult, which
-// is the 0-token broken-session shape the resume-heal above repairs.
-export function isAnswerlessResult(result) {
-  if (`${result?.content || ""}`.trim()) return false;
-  return !isEmptyResult(result);
-}
-
-// What to tell the person when a turn comes back answerless. The engine's OWN verdict leads
-// (`endReason` is the CLI's result subtype — "error_during_execution", "error_max_turns", …), so
-// the second occurrence is diagnosable from the thread instead of only from a server log. Two
-// endings, two tones: a turn the harness ABORTED is a warning, while a turn that ended cleanly and
-// simply never wrote a reply (the model's last act was a tool call — a posted chart, a saved file)
-// is a fact, not an alarm. Both say the session is intact, because it is.
-export function answerlessNotice(result) {
-  const reason = String(result?.endReason || "").trim();
-  const steps = Number(result?.toolUseCount) || 0;
-  const ran = steps ? `${steps} tool call${steps === 1 ? "" : "s"} ran` : "no tools ran";
-  const aborted = Boolean(result?.engineError) || (reason !== "" && reason !== "success");
-  if (aborted) {
-    // The harness's last words, when it left any. Already redacted and capped by the runner; kept
-    // short here because this is a chat message, and quoted so it reads as the CLI's voice, not ours.
-    const said = String(result?.diagnostic || "").trim().slice(0, 240);
-    return (
-      `⚠️ _The harness ended this turn without a final message${reason ? ` (\`${reason}\`)` : ""} — ${ran}. ` +
-      "Whatever it did is kept in the session: reply here to continue it, or `/clear` to start fresh._" +
-      (said ? `\n_Last output from the harness: \`${said}\`_` : "")
-    );
-  }
-  return `_The turn finished without writing a reply — ${ran}. Reply here to continue in the same session._`;
-}
-
-// The prompt a session-heal retry runs with: the Slack thread transcript, a session-was-lost note,
-// then the original turn text. Returns null when there's no transcript to inject (no fetcher was
-// provided or the fetch came back empty) — the caller then retries with the bare turn text, which
-// is today's behavior for non-Slack callers (background replays, schedules).
-export function buildHealedPrompt(ctx, turnText) {
-  if (!ctx) return null;
-  return (
-    ctx +
-    "[Your previous session for this thread was lost (broken/expired session state) and a fresh " +
-    "one was started. The transcript above is the conversation so far — treat it as your own " +
-    "prior context, continue the SAME conversation, and handle the latest request below.]\n\n" +
-    turnText
-  );
-}
-
 // Which engine does an EXISTING thread's turn actually run on? A thread sticks to the engine that
 // owns its session: flipping the channel/global harness must not force-reset a live conversation
 // (a session id can't resume cross-engine, so a "switch" means a fresh session and losing the
@@ -381,45 +144,6 @@ export function decideThreadEngine({ requested, sessionEngine, isNew, explicit }
   return explicit ? { engine: requested, switch: true } : { engine: sessionEngine, switch: false };
 }
 
-export function isSessionNotFound(err) {
-  // message + stderr only (not stdout) so the agent's own text can't trigger a false reset.
-  const hay = `${err?.message || ""}\n${err?.details?.stderr || ""}`.toLowerCase();
-  // Last two alternatives: Claude rejects a resume id it didn't mint — a MISSING uuid prints "No
-  // conversation found…", but a MALFORMED one (e.g. a Codex thread_id fed to `claude -r` after a
-  // harness switch) prints "--resume requires a valid session ID …/… is not a UUID". Treat both as
-  // "unresumable" so the caller starts a fresh session instead of surfacing the error.
-  // The last alternative: Codex resumes a forked (paginated) thread by walking its rollout lineage
-  // and refuses when a source rollout is absent or shorter than the fork's cutoff — a history that
-  // only exists on the other runtime backend. The carry brings sources along (session-carry.js);
-  // when it could not, the thread is unresumable here and heals like any other missing session.
-  return /no conversation found|conversation not found|session not found|no such (session|thread|conversation)|(session|thread)[^\n]*\bnot found|could not (find|resume)[^\n]*(session|thread|conversation)|unknown (session|thread)|no rollout found|rollout not found|failed to resolve rollout path[^\n]*file does not exist|--resume requires a valid session|is not a uuid|thread\/resume failed:\s*list_turns is not supported yet|thread\/resume failed:[^\n]*(invalid paginated history lineage|source rollout|lineage)/.test(hay);
-}
-
-// The engine refused to FORK the source session before running anything. Codex reports this for a
-// thread whose rollout lineage it cannot resolve (`thread/fork failed: invalid paginated history
-// lineage … missing source rollout`, seen on 0.162.1 for a long compacted thread whose rollout
-// file and index row both exist). The child's prompt already carries the Slack history copy, so
-// the right answer is a fresh session with that copy — not a failed turn, and not a switch of
-// harness. Same message + stderr rule as isSessionNotFound.
-export function isForkUnavailable(err) {
-  const hay = `${err?.message || ""}\n${err?.details?.stderr || ""}`.toLowerCase();
-  return /thread\/fork failed|invalid paginated history lineage|missing source rollout|source rollout (is not paginated|belongs to another thread)|cannot fork[^\n]*(session|thread)|--fork-session[^\n]*(not found|no conversation)/.test(hay);
-}
-
-export function forkFallbackNote(engine, surface = "Slack") {
-  return `⚠️ _${engineLabel(engine)} could not fork the source thread's native session — continuing from the ${surface} history copy in a fresh session._\n\n`;
-}
-
-export function parseDurationMs(value, fallback = 10 * 60 * 1000) {
-  if (!value) return fallback;
-  const m = /^(\d+)(ms|s|m)?$/i.exec(String(value).trim());
-  if (!m) return fallback;
-  const n = Number(m[1]);
-  const unit = (m[2] ?? "ms").toLowerCase();
-  return unit === "m" ? n * 60_000 : unit === "s" ? n * 1_000 : n;
-}
-export const parseTimeoutMs = parseDurationMs;
-
 export function progressReportIsVisible({ progressReport = false, clean = false } = {}) {
   return Boolean(progressReport) && !clean;
 }
@@ -432,152 +156,9 @@ export function createScopedRunEventHandler(onEvent, options = {}) {
   };
 }
 
-// Warm-session keep-alive: how long a thread's Claude process stays alive idle before it is
-// terminated (default 10 min, per the user's request for fast follow-ups). Set to 0 to disable
-// warm sessions entirely (every message spawns a fresh one-shot process).
-function keepAliveMs() {
-  return parseDurationMs(process.env.SESSION_KEEPALIVE, 10 * 60 * 1000);
-}
-
-// Global cap on concurrent runs through runMessage (interactive turns plus background/schedule
-// continuations — bg jobs and schedules have their own upstream caps, but they all funnel here).
-// Without it a message burst spawns unbounded `claude`/`codex` processes. Configurable via
-// Admin settings override MAX_CONCURRENT_RUNS (default 8). Existing pools resize live;
-// excess runs queue FIFO rather than failing (the C4/H4 watchdogs keep slots from leaking).
-//
-// Two lanes, one pool: background-origin runs (schedules, background agents, continuations,
-// recovery, diagnosis) can legitimately hold a slot for hours, so a deep queue of them used to
-// starve live users — enough agent jobs took all the slots and every Slack turn parked behind
-// work that might run for days. Background runs now clear a SECOND, smaller semaphore first
-// (total − RESERVED_INTERACTIVE_RUNS, floor 1), so at most that many ever hold OR wait for a
-// global slot; the reserved remainder is reachable only by interactive turns. FIFO within each
-// class, and the starvation guarantee is structural: a background run can only be queued on the
-// GLOBAL semaphore while it holds a lane slot, so at most `background` of them can ever sit ahead
-// of an interactive turn — never the unbounded background backlog. Each of those is granted (and
-// leaves the queue) as a slot frees, so an interactive turn's position strictly decreases and it
-// always eventually runs.
-// A view of the origin table (gateway/origins.ts): the origins whose `interactive` fact is set.
-export const INTERACTIVE_RUN_ORIGINS = new Set(INTERACTIVE_ORIGINS);
-let runSemaphore = null;
-let backgroundRunSemaphore = null;
-
-function runSlotCaps() {
-  const { maxConcurrentRuns, reservedInteractiveRuns } = getRunConcurrency();
-  return { total: maxConcurrentRuns, background: maxConcurrentRuns - reservedInteractiveRuns };
-}
-
-export function refreshRunSlots() {
-  const caps = runSlotCaps();
-  if (!runSemaphore) {
-    runSemaphore = createSemaphore(caps.total);
-    backgroundRunSemaphore = createSemaphore(caps.background);
-  } else {
-    // Keep holders and waiters in the SAME pools. Resetting here would over-admit running work.
-    backgroundRunSemaphore.resize(caps.background);
-    runSemaphore.resize(caps.total);
-  }
-}
-
-function ensureRunSemaphores() {
-  refreshRunSlots();
-}
-
-// Test seam: the semaphores are lazy module state sized from env on first use.
-export function resetRunSlots() {
-  runSemaphore = null;
-  backgroundRunSemaphore = null;
-}
-
-// Observability (and a test seam): how many slots are held and how many runs are parked, per lane.
-export function runSlotStats() {
-  ensureRunSemaphores();
-  return {
-    active: runSemaphore.active,
-    pending: runSemaphore.pending + backgroundRunSemaphore.pending,
-    backgroundActive: backgroundRunSemaphore.active,
-    backgroundPending: backgroundRunSemaphore.pending,
-  };
-}
-
-// How many runs are still parked in the lane a waiter of this origin queues in — recomputed by the
-// ticker below as that queue drains. An interactive turn never counts the background backlog,
-// because it never sits behind it.
-function pendingRunsFor(origin) {
-  if (INTERACTIVE_RUN_ORIGINS.has(origin)) return runSemaphore?.pending ?? 0;
-  return (runSemaphore?.pending ?? 0) + (backgroundRunSemaphore?.pending ?? 0);
-}
-
-export async function acquireRunSlot({ signal = null, onWait = null, origin = "" } = {}) {
-  ensureRunSemaphores();
-  if (INTERACTIVE_RUN_ORIGINS.has(origin)) return runSemaphore.acquire({ signal, onWait });
-  // Background lane: clear the lane cap first, then take a global slot. Report the wait once,
-  // from whichever stage actually queues first.
-  let reported = false;
-  const onWaitOnce = onWait
-    ? (info) => {
-        if (reported) return;
-        reported = true;
-        onWait(info);
-      }
-    : null;
-  const releaseLane = await backgroundRunSemaphore.acquire({ signal, onWait: onWaitOnce });
-  try {
-    const releaseRun = await runSemaphore.acquire({ signal, onWait: onWaitOnce });
-    return () => {
-      releaseRun();
-      releaseLane();
-    };
-  } catch (error) {
-    releaseLane(); // aborted between stages — never strand the lane slot
-    throw error;
-  }
-}
-
-// How often a still-queued turn repeats its position, so a long wait keeps moving on screen
-// instead of freezing on the first notice.
-const QUEUE_REPORT_MS = 20_000;
-
 // How long a runtime cold start may take before the turn says so. A warm channel starts in well
 // under this, and announcing that would be noise; anything slower is a wait the user can see.
 const RUNTIME_WARMUP_NOTICE_MS = 2_000;
-
-// Park on the global run slot, keeping the user informed the whole time.
-//
-// The report comes from INSIDE acquire() — a turn that starts immediately never claims it queued,
-// and one that does queue reports its real position. While it waits, the position is re-reported
-// on a timer (the queue ahead of it shrinks, which is the useful signal), and the wait is
-// cancellable: a stop leaves the queue instead of consuming a slot later just to throw.
-async function acquireRunSlotWithStatus({ signal, onEvent, origin }) {
-  let ticker = null;
-  const report = (position, queuedForMs) => {
-    try {
-      onEvent?.({ kind: "run_queued", scope: "gateway", position, queuedForMs });
-    } catch {
-      /* a status callback must never block a run */
-    }
-  };
-  try {
-    const release = await acquireRunSlot({
-      signal,
-      origin,
-      onWait: ({ position }) => {
-        const startedAt = Date.now();
-        report(position, 0);
-        ticker = setInterval(() => {
-          // `pending` shrinks as runs ahead finish, so recompute rather than repeating the
-          // position we were given when we joined — from the lane this run actually waits in, so a
-          // Slack turn never reports the background backlog it is not queued behind.
-          const ahead = Math.min(position, pendingRunsFor(origin) + 1);
-          report(ahead, Date.now() - startedAt);
-        }, QUEUE_REPORT_MS);
-        ticker.unref?.();
-      },
-    });
-    return release;
-  } finally {
-    if (ticker) clearInterval(ticker);
-  }
-}
 
 export { resolveComposioConnections, resolveComposioRuntime } from "./run-integrations.js";
 
@@ -621,7 +202,7 @@ export function applyRunOverrides(meta, overrides) {
 // in ONE place (contract.js, frozen) — a divergent copy here once meant an origin admitted by
 // this gate could still throw mid-turn at validateRunContext, after side effects.
 import { RUN_ORIGINS } from "../engines/contract.js";
-import { INTERACTIVE_ORIGINS, ESCALATABLE_ORIGINS as ESCALATABLE_ORIGIN_LIST, runTaskKindOf, originFacts } from "./origins.ts";
+import { ESCALATABLE_ORIGINS as ESCALATABLE_ORIGIN_LIST, runTaskKindOf, originFacts } from "./origins.ts";
 export { RUN_ORIGINS };
 
 // The origins that may escalate: a chat system's own foreground turn, authored by a person who is
@@ -804,21 +385,11 @@ const runSeams = () => ({
   claudeCredentialResolver, warmupNoticeMs: RUNTIME_WARMUP_NOTICE_MS,
 });
 
-// The same for the attempt loop (run-attempts/types.ts `AttemptSeams`): the classifiers and the
-// cooldown bookkeeping stay here, where their tests import them from.
+// The same for the attempt loop (run-attempts/types.ts `AttemptSeams`). The classifiers, the
+// cooldowns and the run slot are imported there directly.
 const attemptSeams = () => ({
-  assertRuntimeCanStart, assertRuntimeCredentials, keepAliveMs, acquireRunSlotWithStatus, sleepUnlessAborted,
-  transientRetryAttempts, transientRetryDelayMs, transientProviderFailure, replaySafeFallbackKind, replaySafeGatewayDefaultModel,
-  gatewayDefaultModelNote, isSessionNotFound, isEmptyResult, assertCompletedTurn, rememberAuthFailure,
-  coolingDown: (id, slug) => (engineLimitedUntil.get(`${id}::${slug}`) || 0) > Date.now() || (engineAuthFailedUntil.get(id) || 0) > Date.now(),
-  noteUsageLimit: (id, slug) => { engineLimitedUntil.set(`${id}::${slug}`, Date.now() + LIMIT_COOLDOWN_MS); },
-  fellBackToCodex: isBuiltinCodex,
+  assertRuntimeCanStart, assertRuntimeCredentials,
   warmupNoticeMs: RUNTIME_WARMUP_NOTICE_MS,
-});
-// How the failover ladder (run-attempts/failover.ts) reads an attempt's error.
-const FAILURE_CLASSIFIERS = Object.freeze({
-  capacityContinuation: codexCapacityContinuation, gatewayDefaultModel: replaySafeGatewayDefaultModel, forkUnavailable: isForkUnavailable,
-  replaySafeFallbackKind, transientProviderFailure, sessionNotFound: isSessionNotFound,
 });
 
 async function runMessageImpl({ channelId, authorId, workspaceId = "", text, threadKey, admissionThreadKey = threadKey, attachments = [], signal = null, onDelta, onEvent, onRuntimeResolved, onForkSessionResolved, sessionId: presetSessionId = "", forkSourceSessionId = "", getForkFallbackContext = null, overrides = null, getFallbackContext = null, preferCold = false, progressReport = false, untrustedPrincipal = false, origin = "", fallbackPolicy = "", sudoSourceThreadKey = "", sudoScheduleId = "", questionThreadKey, scheduledQuestion = null, toolset = "", settingsThreadKey = "" }) {
@@ -1165,21 +736,17 @@ async function runMessageImpl({ channelId, authorId, workspaceId = "", text, thr
 
     // If THIS engine was recently limited in THIS channel (or its credential failed gateway-wide),
     // skip it and use the fallback harness for the cooldown window instead of re-probing it.
-    const limitKey = `${engine}::${entry.slug}`;
+    // An expired cooldown, or one whose credential was replaced, is dropped on the way (run-attempts/cooldowns.ts).
     if (fallbackOn) {
-      const authUntil = engineAuthFailedUntil.get(engine) || 0;
-      if (authUntil > Date.now() && !(await engineCredentialReplaced(engine))) {
+      if (await authCooldownActive(engine)) {
         return await runFallbackEngine(
           (label) => `⚠️ _${engineLabel(engine)} authentication is unavailable right now — using ${label}._\n\n`,
           "its authentication was unavailable before any tool call",
         );
       }
-      if (authUntil) { engineAuthFailedUntil.delete(engine); engineAuthFailedFingerprint.delete(engine); }
-      const until = engineLimitedUntil.get(limitKey) || 0;
-      if (until > Date.now()) {
+      if (usageLimitActive(engine, entry.slug)) {
         return await runFallbackEngine((label) => `⚠️ _${engineLabel(engine)} is at its usage limit right now — using ${label}._\n\n`);
       }
-      if (until) engineLimitedUntil.delete(limitKey); // expired — retry this engine and drop the entry
     }
 
     // An engine will actually spawn now — mint the signed gateway capability (its TTL starts here,
@@ -1273,8 +840,7 @@ async function runMessageImpl({ channelId, authorId, workspaceId = "", text, thr
         // An auth failure is a broken CREDENTIAL — shared by every channel on that engine, so its
         // cooldown is gateway-wide. A usage limit is a quota the daemon can't scope any better
         // than the channel that hit it. An outage gets the short cooldown.
-        if (decision.cooldown === "authentication") await rememberAuthFailure(engine);
-        else engineLimitedUntil.set(limitKey, Date.now() + (decision.cooldown === "transient" ? TRANSIENT_COOLDOWN_MS : LIMIT_COOLDOWN_MS));
+        await noteCooldown(engine, entry.slug, decision.cooldown);
         console.warn(`[gateway] replay-safe ${engine} ${fallbackKind} failure in ${entry.slug} — falling back to ${fallbackEngine}`);
         const wording = failoverWording(fallbackKind, { failed: () => engineLabel(engine), retries });
         try {
@@ -1528,7 +1094,7 @@ async function runMessageImpl({ channelId, authorId, workspaceId = "", text, thr
       };
     }
     if (limitedAnswer === "walk") {
-      engineLimitedUntil.set(limitKey, Date.now() + LIMIT_COOLDOWN_MS);
+      noteUsageLimit(engine, entry.slug);
       console.warn(`[gateway] ${engine} usage limit in ${entry.slug} — falling back to ${fallbackEngine} for ${LIMIT_COOLDOWN_MS / 60000}m`);
       try {
         return await runFallbackEngine((label) => `⚠️ _${engineLabel(engine)} hit its usage limit — answered with ${label}._\n\n`);

@@ -148,3 +148,23 @@ test("a stage sees the facts of the stages before it, and a replaced fact wins",
 test("no stage file imports the orchestrator", () => {
   for (const file of stageFiles) assert.doesNotMatch(code(read(`${STAGE_DIR}/${file}`)), /from "\.\.\/run\.js"/, `${file} must not import gateway/run.js`);
 });
+
+test("no attempt file, and not the run slots, imports the orchestrator", () => {
+  const attemptDir = "src/gateway/run-attempts";
+  const attemptFiles = readdirSync(path.join(root, attemptDir)).filter((name) => name.endsWith(".ts")).sort();
+  assert.ok(attemptFiles.includes("classify.ts") && attemptFiles.includes("cooldowns.ts"));
+  for (const file of attemptFiles) assert.doesNotMatch(code(read(`${attemptDir}/${file}`)), /from "\.\.\/run\.js"/, `${file} must not import gateway/run.js`);
+  assert.doesNotMatch(code(read("src/gateway/run-slots.ts")), /from "\.\/run\.js"/, "run-slots.ts must not import gateway/run.js");
+});
+
+test("the cooldowns and the run slots are one module state, whichever door imports them", async () => {
+  // run.js re-exports the names of the modules the attempt loop imports directly: the same
+  // functions, so a reset or a slot taken through either reaches the one Map and semaphore.
+  const run = await import("../src/gateway/run.js") as Record<string, unknown>;
+  const cooldowns = await import("../src/gateway/run-attempts/cooldowns.ts") as Record<string, unknown>;
+  const slots = await import("../src/gateway/run-slots.ts") as Record<string, unknown>;
+  const classify = await import("../src/gateway/run-attempts/classify.ts") as Record<string, unknown>;
+  assert.equal(run.resetEngineCooldowns, cooldowns.resetEngineCooldowns);
+  for (const name of ["INTERACTIVE_RUN_ORIGINS", "refreshRunSlots", "resetRunSlots", "runSlotStats", "acquireRunSlot"]) assert.equal(run[name], slots[name], name);
+  for (const name of ["isSessionNotFound", "transientProviderFailure", "replaySafeFallbackKind", "isEmptyResult", "parseTimeoutMs"]) assert.equal(run[name], classify[name], name);
+});

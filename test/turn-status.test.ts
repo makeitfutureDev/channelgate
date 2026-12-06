@@ -104,7 +104,7 @@ test("the subagent tally keys a child without any id by its name", () => {
 // `kind: "…"` literal in an emitting file is either an event kind or named below with what it is.
 const EMITTERS = [
   "src/engines/stream.js", "src/engines/claude.js", "src/engines/persistent-session.js", "src/engines/codex.js",
-  "src/engines/qwen.js", "src/engines/watchdog.js", "src/engines/loop-wakeup.js", "src/gateway/run.js",
+  "src/engines/qwen.js", "src/engines/watchdog.js", "src/engines/loop-wakeup.js", "src/gateway/run.js", "src/gateway/run-slots.ts",
   ...readdirSync(new URL("../src/gateway/run-attempts/", import.meta.url)).map((name) => `src/gateway/run-attempts/${name}`),
 ];
 const NOT_EVENTS: Record<string, string> = {

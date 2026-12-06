@@ -4,7 +4,7 @@
 // A caller banks the usage of a result it received; a turn that threw has no result to bank, so
 // its usage is recorded here, once, for every origin.
 import { getDefaultModel } from "../../config/settings.js";
-import { mintsOwnSessionId } from "../../engines/registry.js";
+import { isBuiltinCodex, mintsOwnSessionId } from "../../engines/registry.js";
 import { redactSecretFields, redactSecretValues } from "../../util/redact.js";
 import { resolveCurrentModel } from "../model-info.js";
 import { runTaskKindOf } from "../origins.ts";
@@ -98,7 +98,7 @@ export function assembleTakeoverResult(turn: AttemptLoopTurn, { result, engine: 
   /** The same harness on another of the selection's licenses, as opposed to another harness. */
   licenseSwitched: boolean;
 }): AttemptResult {
-  const { ctx, state, baseResult, seams } = turn;
+  const { ctx, state, baseResult } = turn;
   const { outputSecrets, engine } = ctx;
   // `fellBack`/`fallbackFrom` are the engine-agnostic truth; `fellBackToCodex` is the original
   // Claude→Codex-only flag, still emitted so existing consumers keep working.
@@ -111,7 +111,7 @@ export function assembleTakeoverResult(turn: AttemptLoopTurn, { result, engine: 
     fellBack: true,
     fallbackFrom: engine,
     licenseSwitched,
-    fellBackToCodex: seams.fellBackToCodex(fallbackEngine),
+    fellBackToCodex: isBuiltinCodex(fallbackEngine),
   };
   // `model` = the configured pick that governed the fallback (shown in the footer);
   // `runtimeModel` keeps the CLI-reported model for context-window/cost internals.

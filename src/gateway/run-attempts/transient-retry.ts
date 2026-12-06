@@ -7,6 +7,8 @@
 import { engineLabel } from "../../engines/registry.js";
 import { newRunId } from "../../runtimes/contract.js";
 import { logEvent } from "../../util/logger.js";
+import { acquireRunSlotWithStatus } from "../run-slots.ts";
+import { isEmptyResult, sleepUnlessAborted, transientProviderFailure, transientRetryAttempts, transientRetryDelayMs } from "./classify.ts";
 import { decideTransientRetry } from "./failover.ts";
 import { bringRuntimeUp } from "./runtime-up.ts";
 import type { AttemptLoopTurn, AttemptResult, TurnError } from "./types.ts";
@@ -28,7 +30,7 @@ export function parkForRetry(turn: AttemptLoopTurn): void {
 export async function resumeFromRetry(turn: AttemptLoopTurn): Promise<void> {
   const { ctx, state, seams } = turn;
   const { signal, onEvent, origin, target } = ctx;
-  state.releaseRunSlot = await seams.acquireRunSlotWithStatus({ signal, onEvent, origin });
+  state.releaseRunSlot = await acquireRunSlotWithStatus({ signal, onEvent, origin });
   if (signal?.aborted) throw Object.assign(new Error("Run aborted while queued"), { name: "AbortError" });
   seams.assertRuntimeCanStart();
   state.runtimeLease = target.runtime.acquireLease(target, { kind: "run", id: newRunId("run") });
@@ -42,10 +44,10 @@ export async function resumeFromRetry(turn: AttemptLoopTurn): Promise<void> {
  * `beforeRetry(n)` runs right before attempt n+1: the hook a fresh session needs to change its id.
  */
 export async function withTransientRetry(turn: AttemptLoopTurn, engineName: string, attempt: () => Promise<AttemptResult>, { beforeRetry = null }: { beforeRetry?: ((retries: number) => unknown) | null } = {}): Promise<AttemptResult> {
-  const { ctx, state, io, seams } = turn;
+  const { ctx, state, io } = turn;
   const { nativeCompact, signal, entry, channelId, authorId, threadKey, origin, onEvent } = ctx;
-  const maxAttempts = seams.transientRetryAttempts();
-  const delayMs = seams.transientRetryDelayMs();
+  const maxAttempts = transientRetryAttempts();
+  const delayMs = transientRetryDelayMs();
   const delayLabel = delayMs >= 1000 ? `${Math.round(delayMs / 1000)}s` : `${delayMs}ms`;
   let retries = 0;
   for (;;) {
@@ -55,7 +57,7 @@ export async function withTransientRetry(turn: AttemptLoopTurn, engineName: stri
     } catch (caught) {
       const err = caught as TurnError;
       if (nativeCompact || err.code === "channel_spending_limit") throw err;
-      const kind = seams.transientProviderFailure(err, engineName);
+      const kind = transientProviderFailure(err, engineName);
       if (decideTransientRetry({ kind, retries, maxAttempts, aborted: Boolean(signal?.aborted) }) === "give-up") {
         if (retries) {
           err.details = { ...(err.details || {}), transientRetries: retries };
@@ -80,7 +82,7 @@ export async function withTransientRetry(turn: AttemptLoopTurn, engineName: stri
       } catch { /* a status callback must never block a run */ }
       const yielded = delayMs > 0 && Boolean(state.releaseRunSlot);
       if (yielded) parkForRetry(turn);
-      await seams.sleepUnlessAborted(delayMs, signal);
+      await sleepUnlessAborted(delayMs, signal);
       if (signal?.aborted) throw err;
       if (yielded) await resumeFromRetry(turn); // re-queued: run_queued if it waits; a cancel while queued aborts
       await beforeRetry?.(retries);
@@ -94,7 +96,7 @@ export async function withTransientRetry(turn: AttemptLoopTurn, engineName: stri
  * consisting of this notice.
  */
 export function transientRetryNote(turn: AttemptLoopTurn, engineName: string, out: AttemptResult): AttemptResult {
-  return out?.transientRetries && !turn.seams.isEmptyResult(out)
+  return out?.transientRetries && !isEmptyResult(out)
     ? { ...out, content: `⚠️ _${engineLabel(engineName)} hit a temporary provider error — retried ${out.transientRetries}× before answering._\n\n${out.content || ""}` }
     : out;
 }
