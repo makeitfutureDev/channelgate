@@ -430,6 +430,16 @@
   routes for its whole run and switches their answers, its 30 s waits are back to the defaults,
   and a new browser test holds the change's list read to prove Make default stays busy exactly
   until that read answers or fails.
+- Contributors: no browser test removes a route while its page runs any more. The Subscriptions
+  test's `steadyRoutes` moved to `test/ui-browser-fixture.ts` (an answer may be fulfill options, a
+  handler, or null to let the request through), and the 17 other browser tests that called
+  `page.unroute` keep their routes and switch the answers instead, every assertion kept;
+  `npm run check:static` now refuses `.unroute(` anywhere under `test/`, naming the helper. The
+  gateway settings characterization's passkey case that failed about one full run in four was a
+  stale kept-alive connection: the file's synchronous children block its event loop past the test
+  server's 5-second keep-alive timeout under load, and the next request reused the connection the
+  server then closed (ECONNRESET). The test server no longer times out idle connections; the
+  gateway itself is unchanged.
 - Contributors: the Codex event and failure mapping (what a `codex exec --json` line becomes, and
   how a provider error, a stderr line or a process log is classified) moved out of
   `src/engines/codex.js` into `src/engines/codex-events.ts`, with types for the stream shapes it

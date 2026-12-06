@@ -63,6 +63,11 @@ async function listen(router: express.Router): Promise<{ base: string; close: ()
     res.status(error.statusCode || error.status || 500).json({ error: error.message });
   });
   const server = await new Promise<Server>((resolve) => { const started = app.listen(0, "127.0.0.1", () => resolve(started)); });
+  // The server never times out an idle kept-alive connection. The effects and environment parts
+  // run their children synchronously (execFileSync), which blocks this process's event loop; under
+  // load that takes longer than the default 5-second keep-alive timeout, and the next fetch then
+  // reused a connection the server closed as soon as its overdue timer ran (ECONNRESET).
+  server.keepAliveTimeout = 0;
   return { base: `http://127.0.0.1:${(server.address() as AddressInfo).port}/api`, close: () => { server.closeAllConnections(); server.close(); } };
 }
 
