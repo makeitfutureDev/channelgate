@@ -12,6 +12,7 @@ import { buildCallsView } from "../src/web/calls-view-assets.ts";
 import { callsFiles, dashboardState, KEEP_ANCHORS, pinDashboardAnchor, readDashboardView, recentAdminSources, recordServedAnchors, servedAnchors,
   useDashboardSource } from "../src/web/dashboard-release.ts";
 import { anchoredUiSource, createUiAssets, uiRevision, uiViewHealth } from "../src/web/ui-assets.ts";
+import { UI_API_VERSION } from "../src/web/ui-contract.ts";
 import { asMap, uiReleaseFiles } from "./ui-release-fixture.ts";
 
 const SESSION = "boot";
@@ -403,7 +404,7 @@ test("a release of pages, styles, manifest, a browser test and the records ships
   const target = f.commit();
   f.git("reset", "-q", "--hard", f.oldRevision);
   const baseline = f.health();
-  assert.deepEqual(baseline.uiView, { session: SESSION, revision: baseline.uiView.revision, api: 1, epoch: 0 });
+  assert.deepEqual(baseline.uiView, { session: SESSION, revision: baseline.uiView.revision, api: UI_API_VERSION, epoch: 0 });
   assert.match(String(baseline.uiView.revision), /^[0-9a-f]{64}$/, "the layout-only release is served");
   const uiRelease = prepareDashboardUpdate(f.repo, f.oldRevision, target, baseline);
   assert.ok(uiRelease);

@@ -122,6 +122,10 @@ export const googleChatAdapter = validatePlatformAdapter({
     // operator declares that approval (Settings → Google Chat → Code spaces); off = refused with
     // the remedy, before any card (src/platforms/googlechat/code-spaces.ts).
     codeChannels: "space",
+    // chat.google.com/room/<space> (conversationLink below).
+    conversationLinks: "web",
+    // src/platforms/voice-auto-start.ts: space threads, with the Workspace Events subscriptions.
+    voiceClipAutoStart: true,
   },
   // Reference files that describe capabilities this surface does not have. Shipping them would
   // teach the agent to reach for tools that are not registered here.
@@ -150,6 +154,12 @@ export const googleChatAdapter = validatePlatformAdapter({
   validDeliveryThread: (key, conversationId) => {
     const space = String(conversationId).replace(/^gchat:/, "");
     return /^spaces\/[^/]+\/threads\/[^/]+$/.test(String(key)) && String(key).startsWith(`${space}/threads/`);
+  },
+  // A link to the conversation itself (the thread surface's `channelLink`), or "": a space's own
+  // page, as the thread links of gateway/platform-threads.js name it.
+  conversationLink({ conversationId = "" } = {}) {
+    const space = /^spaces\/([A-Za-z0-9_-]+)$/.exec(String(conversationId));
+    return space ? `https://chat.google.com/room/${encodeURIComponent(space[1])}` : "";
   },
   // `ask_questions`: the thread a person's turn runs in, or a direct message's main flow.
   questionFormThread: (key, conversationId) => Boolean(key) && (key === conversationId || googleChatAdapter.validDeliveryThread(key, conversationId)),

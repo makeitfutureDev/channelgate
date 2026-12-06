@@ -1,5 +1,44 @@
 # ChannelGate — Features
 
+## The Activity dashboard learns each chat system's facts and opens conversations through the server (0.7.3, 2026-12-06)
+
+The dashboard's page API is version 2. A difference between Slack, Microsoft Teams and Google Chat
+reaches the dashboard only as a fact the chat system's adapter declares
+(`src/platforms/contract.js`), never as a comparison of its name, and a link to a conversation is
+built by that chat system's own conversation surface on the server. Four facts are new:
+
+| Fact | Slack | Microsoft Teams | Google Chat |
+|---|---|---|---|
+| `conversationLinks`: a link to the conversation itself | `app-and-web` (the app, or the web client) | `web` | `web` |
+| `voiceClipAutoStart`: *Start on voice clips in agent threads* applies | yes | yes | yes |
+| `nativePersonalSettings`: its own settings surface (App Home) | yes | no | no |
+| `completionMark`: Done shows in the chat | `reaction` | `none` | `none` |
+
+An adapter that declares none of them reads the least capable value, an unknown value is refused,
+and `voiceClipAutoStart` is refused without `voiceClips` and `unmentionedThreadReplies` (what the
+rule in `src/platforms/voice-auto-start.ts` needs), so the dashboard's fact cannot drift from the
+rule. Every feed row (snapshot and live stream) carries `platformLabel`, `openLabel` ("Open in
+Microsoft Teams"), `openTitle` (naming the Ctrl/⌘-click browser alternative only where there is
+one), `canOpenInBrowser` and, where a link to the conversation exists, `channelHref`; a pinned
+conversation carries `platformLabel` and `channelHref`. `channelHref` is always the server's own
+`/activity/<session>/open-channel/<channel>`: it re-checks the session, checks that the person may
+open the conversation (Slack: the Activity rule of their Slack account; Teams and Google Chat: a
+live roster check of one of their accounts there), builds the link, checks the session again and
+redirects (303). Slack keeps its app links (`slack://channel?team=&id=`, and with `?browser=1`
+`https://app.slack.com/client/<team>/<id>`): the rebuilt pages use the server redirect, and the
+legacy Activity page keeps building its own Slack links until it is retired; Google Chat opens
+`https://chat.google.com/room/<space>`; Teams opens `/l/channel/…` (with the team's Entra group id
+and the tenant) or `/l/chat/…` for a Teams chat id (`19:…`), derived from the newest of the
+conversation's indexed threads whose link names them. A person who may not open the conversation,
+or one whose link cannot be derived, gets a 404 and the row no `channelHref`: a Teams channel
+whose threads were all opened by the gateway itself or arrived only through the bot webhook (which
+names the team by its `19:…` id, not its group id), and a person's personal chat with the bot
+(`a:…`, a Bot Framework id the Teams client does not open). `GET /activity/<session>/api/boot` (and the shell's `cg-boot`) lists the person's
+chat systems, one per linked account's system, with their label and the four facts. The Teams and
+Google Chat conversation names on the dashboard take the adapter's label. This is the same on
+Slack, Microsoft Teams and Google Chat and does not depend on the engine. Today's pages ignore the
+new fields; the rebuilt feed and settings pages read them.
+
 ## Voice clips start the agent on every chat system (0.7.3, 2026-12-06)
 
 A person's **Start on voice clips in agent threads** setting (off by default) now works on Slack,

@@ -104,6 +104,12 @@ export function platformThreadUrl(row) {
     return expected && url.protocol === 'https:' && url.hostname === expected && !url.username && !url.password && !url.port ? url.href : '';
   } catch { return ''; }
 }
+// The checked links of ONE conversation's newest indexed threads, newest first: what a link to the
+// conversation itself is derived from (a thread's link names its conversation, team and tenant).
+export function platformThreadUrlsInChannel(channelId, { limit = 20 } = {}) {
+  return getDb().prepare(`SELECT platform, source_url FROM platform_threads WHERE channel_id=? AND source_url<>''
+    ORDER BY updated_ms DESC,thread_ts DESC LIMIT ?`).all(channelId, limit).map(platformThreadUrl).filter(Boolean);
+}
 
 function messageTime(message) {
   const raw = message.raw?.message?.createTime || message.raw?.activity?.timestamp;

@@ -12,7 +12,7 @@
 import { getChannelEntry, getChannelMeta, getUser } from "../config/store.js";
 import {
   getPlatformThread, isPlatformThreadParticipant, listPlatformThreadsForUser, platformThreadIsLive, platformThreadsInChannel, platformThreadUrl,
-  recordPlatformThreadOutcome, recordPlatformThreadRequest, setPlatformThreadDone,
+  platformThreadUrlsInChannel, recordPlatformThreadOutcome, recordPlatformThreadRequest, setPlatformThreadDone,
 } from "../gateway/platform-threads.js";
 import { footerText } from "../gateway/reply-stats.js";
 import { getThreadSudo } from "../gateway/thread-engine.js";
@@ -267,8 +267,23 @@ export function createThreadConversationSurface({ platform, workspaceContext, co
     return { done: true, alreadyDone, title: String(row.title || "") };
   }
 
+  // The conversation itself, as this chat system's adapter builds the link from the
+  // conversation's id, name and indexed thread links (`conversationLink`); "" when it cannot.
+  // These links are web links: the browser alternative is the same link.
+  async function channelLink(_client: unknown, channelId: string, _options: { browser?: boolean; workspaceId?: string } = {}) {
+    const build = (platformOr(platform) as { conversationLink?: (facts: { conversationId: string; name: string; threadUrls: string[] }) => unknown }).conversationLink;
+    if (typeof build !== "function" || platformOfConversation(channelId) !== platform) return "";
+    const entry = await getChannelEntry(channelId);
+    if (!entry) return "";
+    try {
+      const link = new URL(String(build({ conversationId: parseConversationId(channelId).id, name: String(entry.name || ""), threadUrls: platformThreadUrlsInChannel(channelId) }) || ""));
+      return link.protocol === "https:" && !link.username && !link.password && !link.port ? link.href : "";
+    } catch { return ""; }
+  }
+
   return {
     connection() { const connector = live(); return connector ? { client: connector } : null; },
+    channelLink,
     access, snapshot, channelThreads, readThread, format, parseId, progress, deliver, recordRequest, indexOpenedThread, markDone,
     directory: async () => null,
     link: async (_client: unknown, channelId: string, threadKey: string) => platformThreadUrl(getPlatformThread(channelId, threadKey)),

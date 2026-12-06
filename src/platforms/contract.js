@@ -176,6 +176,29 @@ export const CAPABILITY_SPEC = Object.freeze({
   // Actions people pick on a message from its own menu (Slack message shortcuts, a Teams
   // action-based message extension). Google Chat apps have no message menu.
   messageActions: { default: false },
+
+  // ── Dashboard facts (what the Activity dashboard may offer for this chat system) ──
+  // A link a person can open to reach a conversation itself, built by the chat system's
+  // conversation surface (`channelLink`, ./conversation-surface.ts) behind the dashboard's
+  // /open-channel redirect:
+  //   "none"        — no conversation link (the dashboard shows the name as plain text)
+  //   "web"         — one https link that opens the web client or hands over to the app
+  //   "app-and-web" — an app link, plus a web client link the dashboard offers as a separate
+  //                   "open in the browser" alternative (Slack's slack:// and app.slack.com)
+  conversationLinks: { default: "none", values: ["none", "web", "app-and-web"] },
+  // A voice clip a person replies into a thread the agent answered last starts a turn without a
+  // mention, once that person turned it on (./voice-auto-start.ts). Its rule needs `voiceClips`
+  // and `unmentionedThreadReplies` (checked below); this is the fact the dashboard reads.
+  voiceClipAutoStart: { default: false },
+  // The chat system has its own surface for a person's settings (Slack App Home) besides the
+  // dashboard, so the dashboard may point there.
+  nativePersonalSettings: { default: false },
+  // How a thread marked Done shows that in the chat itself:
+  //   "none"     — it does not; Done lives on the dashboard only
+  //   "reaction" — the gateway adds a completion reaction to the thread's root
+  //                (src/slack/thread-done-marker.js). Not `reactions`: every surface can react,
+  //                but only this one marks completion with one.
+  completionMark: { default: "none", values: ["none", "reaction"] },
 });
 
 const CAPABILITY_KEYS = Object.freeze(Object.keys(CAPABILITY_SPEC));
@@ -268,6 +291,9 @@ export function validatePlatformAdapter(adapter) {
   }
   if (capabilities.mixedThreading && capabilities.threading !== "native") {
     throw new TypeError(`PlatformAdapter ${adapter.id}: mixedThreading only makes sense with native threading`);
+  }
+  if (capabilities.voiceClipAutoStart && (capabilities.voiceClips === "none" || capabilities.unmentionedThreadReplies === "none")) {
+    throw new TypeError(`PlatformAdapter ${adapter.id}: voiceClipAutoStart requires voiceClips and unmentionedThreadReplies`);
   }
 
   // Capabilities that depend on how the surface is CONNECTED (Google Chat: buttons and dialogs only

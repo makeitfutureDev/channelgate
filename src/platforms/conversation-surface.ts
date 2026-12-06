@@ -70,6 +70,12 @@ export interface ConversationSurface {
   markDone(client: SurfaceClient, args: { channelId: string; threadKey: string; userId: string; assertCurrent?: () => void }): Promise<DoneResult>;
   /** A link a person can open to reach the thread; "" when the surface has none. */
   link(client: SurfaceClient, channelId: string, threadKey: string): Promise<string>;
+  /** Optional: a link a person can open to reach the conversation itself, not one of its threads;
+   *  "" when it cannot be derived. Where the chat system declares `conversationLinks:
+   *  "app-and-web"` the link opens its app and `browser` asks for its web client instead;
+   *  `workspaceId` names the workspace when the caller holds it (else the live connection's).
+   *  The caller has already checked that the person may open the conversation. */
+  channelLink?(client: SurfaceClient, channelId: string, options?: { browser?: boolean; workspaceId?: string }): Promise<string>;
   /** Optional: the name and picture a request posted for this person is shown under, or null
    *  when the chat system cannot post under a person's name (then the plain line names them). */
   persona?(client: SurfaceClient, userId: string, name: string): Promise<{ username: string; iconUrl?: string } | null>;

@@ -20,7 +20,7 @@ import { onActiveRunsChanged } from "../gateway/active-runs.js";
 import { syncThreadDoneMarker } from "../slack/thread-done-marker.js";
 import { clearDone, markDone } from "../gateway/followups.js";
 import { activityChannelName, discoverSlackThreadHistory, homeThreadsRefreshKey, markAllSlackThreadsDone, openOwnedSlackThreads } from "../slack/home-threads.js";
-import { conversationSurface } from "../platforms/conversation-surface.ts";
+import { conversationSurface, hasConversationSurface } from "../platforms/conversation-surface.ts";
 import { createHomeThreadReader } from "../slack/home-thread-reader.js";
 import { isSlackTs } from "../platforms/thread-keys.ts";
 import { isLoopbackHost, timingSafeEqualStr } from "./security.js";
@@ -49,14 +49,14 @@ import { conversationViewers } from "../gateway/dashboard-viewers.ts";
 import { apiTokenChannels, apiTokenChannelView, createDashboardApiToken, revokeDashboardApiToken } from "../gateway/api-tokens-view.js";
 import { ApiTokenError } from "../gateway/api-tokens.js";
 import { getEmailAccountsEnabled, voiceCallsAvailable } from "../config/settings.js";
-import { activityBoot, activityNav, admittedPages, legacyView, LEGACY_VIEWS } from "./activity-boot.ts";
+import { activityBoot, activityNav, activityPlatforms, admittedPages, feedPlatformFacts, legacyView, LEGACY_VIEWS } from "./activity-boot.ts";
 import { activityShell } from "./activity-shell.ts";
 import { uiAssets } from "./ui-assets.ts";
 import { epochGate, releaseEvents, releaseHeaders } from "./ui-headers.ts";
 import { reservedPagePath } from "./ui-contract.ts";
 
 import { platformOfConversation } from '../platforms/ids.js';
-import { DEFAULT_PLATFORM, isPlatformId, platformLabel } from '../platforms/registry.js';
+import { DEFAULT_PLATFORM, capabilitiesFor, isPlatformId, platformLabel } from '../platforms/registry.js';
 import { accountPlatform, personIdentities } from '../gateway/person-identities.ts';
 import { accountBinding, activityCallPath, bindingPlatform, callTarget as parseCallTarget, validActivityNext } from './activity-launch.ts';
 import { platformActivityAccess, platformActivityThread, platformActivitySnapshot } from './activity-platforms.js';
@@ -266,6 +266,8 @@ export function createActivityRouter({
   settingsService = /** @type {any} */ (undefined),
   // The versioned dashboard release store (ui-assets.ts): the web app hands over its own.
   ui = /** @type {import("./ui-assets.ts").UiStore | null} */ (null),
+  // The chat systems' declared capability facts (src/platforms/registry.js); a test hands over its own.
+  capabilities = /** @type {(platform: string) => Record<string, any>} */ (capabilitiesFor),
 } = {}) {
   const releases = ui || uiAssets();
   // The served release, or null when the anchor has none or it is refused: every view then falls
@@ -444,6 +446,35 @@ export function createActivityRouter({
     if (version !== configVersion) throw Object.assign(new Error("Thread access changed"), { status: 403 });
     return row;
   };
+  // May the person open this conversation (not one thread) right now? On the default chat system
+  // as their account there (`accessOf`, its Activity rule, read only when needed); elsewhere as
+  // any of their accounts on the conversation's own chat system. The entry, or null.
+  const allowedChannel = async (session, accessOf, channelId) => {
+    const entry = await getChannelEntry(channelId);
+    if (platformOfConversation(channelId) === 'slack') { const access = await accessOf(); return access && await access.allows(entry && { ...entry, channelId }) ? entry : null; }
+    return await platformActivityAccess(session.ownerId, channelId) ? entry : null;
+  };
+  // A link to the conversation itself, built by its chat system's conversation surface where that
+  // system declares conversation links; "" when it has none or cannot derive one. `browser` asks
+  // for the web client where the system declares an app link and a web one.
+  const conversationLink = async (channelId, { browser = false, workspaceId = "" } = {}) => {
+    const platform = platformOfConversation(channelId), links = capabilities(platform).conversationLinks;
+    if (!links || links === "none" || !hasConversationSurface(platform)) return "";
+    const surface = conversationSurface(platform);
+    if (typeof surface.channelLink !== "function") return "";
+    try { return String(await surface.channelLink(live(platform)?.client ?? null, channelId, { browser: browser && links === "app-and-web", workspaceId }) || ""); }
+    catch { return ""; }
+  };
+  // The conversation's open redirect (GET /:id/open-channel/:channelId) where a link exists, one
+  // check per conversation per snapshot.
+  const channelHrefs = (session, id) => {
+    const known = new Map();
+    return (channelId) => {
+      if (!known.has(channelId)) known.set(channelId, conversationLink(channelId, { workspaceId: nativeTeam(session) })
+        .then((link) => (link ? { channelHref: `/activity/${id}/open-channel/${encodeURIComponent(channelId)}` } : {})));
+      return known.get(channelId);
+    };
+  };
   const browserSnapshot = async (client, session, id) => {
     const user = await getUser(session.ownerId);
     const pins = new Set(Array.isArray(user?.activityPinnedThreads) ? user.activityPinnedThreads : []);
@@ -452,10 +483,12 @@ export function createActivityRouter({
     const own = await nativeSide(session, client);
     const access = own?.client ? await accessContext(own.client, own.userId) : null;
     const pinnedChannels = [];
+    const channelHref = channelHrefs(session, id);
     for (const channelId of channelPins) {
       if (typeof channelId !== "string") continue;
-      const entry = await getChannelEntry(channelId);
-      if (platformOfConversation(channelId) === 'slack' ? Boolean(access && await access.allows(entry && { ...entry, channelId })) : await platformActivityAccess(session.ownerId, channelId)) pinnedChannels.push({ channelId, channelName: await activityChannelName({ ...entry, channelId }) });
+      const entry = await allowedChannel(session, async () => access, channelId);
+      if (entry) pinnedChannels.push({ channelId, channelName: await activityChannelName({ ...entry, channelId }),
+        platformLabel: platformLabel(platformOfConversation(channelId)), ...(await channelHref(channelId)) });
     }
     // The default chat system's threads are listed for the person's account there, only while
     // that system is connected: an account that cannot be checked right now lists nothing and
@@ -479,6 +512,8 @@ export function createActivityRouter({
         ...(parseCallTarget(row.channel_id, row.thread_ts)?.threadTs ? { call: true } : {}),
         url: `/activity/${id}/open/${encodeURIComponent(row.channel_id)}/${encodeURIComponent(row.thread_ts)}` }));
     const page = activityFeedWindow(all, session.feedLimits);
+    // API v2: each row says what its chat system offers (activity-boot.ts feedPlatformFacts).
+    for (const row of page.rows) Object.assign(row, feedPlatformFacts(row.platform, capabilities), await channelHref(row.channelId));
     return {
       rows: page.rows, counts: page.counts, more: page.more, limits: page.limits,
       pinnedChannels, unavailable: Boolean(data.unavailable || access?.unavailable || external.unavailable), truncated: Boolean(data.truncated || external.truncated), total: data.total + external.rows.length, updatedAt: now(),
@@ -542,6 +577,7 @@ export function createActivityRouter({
     release, base: `/activity/${encodeURIComponent(req.params.id)}`, view, features,
     theme: activityTheme((await getUser(session.ownerId))?.activityTheme), agent: await agentName(client).catch(() => ""), logoColor: getLogoColor(),
     sub: { connections: pagePath.startsWith("settings/connections"), connectionsNew: pagePath === "settings/connections/new", emailPage: pagePath === "settings/email" },
+    platforms: activityPlatforms((await identities(session.ownerId)).map((identity) => identity.platform), capabilities),
     callTarget,
   });
   // `?call=<channel>[&thread=<ts>]` opens the voice-call overlay bound to that conversation.
@@ -1241,6 +1277,23 @@ export function createActivityRouter({
       if (req.query.browser === "1" && !web) return unavailable(res, 403);
       await recheckParticipant(req, client, session, req.params.channelId, req.params.threadTs);
       return res.redirect(303, web || app.toString());
+    } catch (error) { return unavailable(res, error.status || 403); }
+  });
+  // A conversation itself, opened in its chat system: the person may open it right now, its chat
+  // system's surface builds the link (?browser=1 asks for the web client where the system has an
+  // app link too), and the session is checked again before the redirect. 404 when the person may
+  // not open the conversation or its chat system gives no link to it.
+  router.get("/:id/open-channel/:channelId", async (req, res) => {
+    try {
+      const { session, client } = await context(req);
+      const version = configVersion, channelId = req.params.channelId;
+      const accessOf = async () => { const own = await nativeSide(session, client); return own?.client ? accessContext(own.client, own.userId) : null; };
+      if (!await allowedChannel(session, accessOf, channelId)) return unavailable(res, 404);
+      const link = await conversationLink(channelId, { browser: req.query.browser === "1", workspaceId: nativeTeam(session) });
+      if (!link) return unavailable(res, 404);
+      await context(req);
+      if (version !== configVersion) return unavailable(res, 403);
+      return res.redirect(303, link);
     } catch (error) { return unavailable(res, error.status || 403); }
   });
   // Hide changes only the authenticated viewer's membership; it never completes work.

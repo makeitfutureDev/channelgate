@@ -66,7 +66,8 @@ test("the boot block holds only allowlisted keys, no secret and no '<'", async (
   assert.deepEqual(Object.keys(boot).filter(key => !["base", "csrf"].includes(key)).sort(), [...BOOT_KEYS].sort());
   assert.equal(boot.csrf, session.csrf, "only the shell carries this session's CSRF token");
   assert.equal(boot.base, session.url);
-  assert.deepEqual(boot.platforms, []);
+  // The Slack owner's chat systems (a linked Microsoft Teams account), as declared facts.
+  assert.deepEqual(boot.platforms.map((entry: { id: string; label: string }) => [entry.id, entry.label]), [["slack", "Slack"], ["msteams", "Microsoft Teams"]]);
   assert.equal(boot.view, "angle");
   const route = await f.get(session, "/api/boot?view=angle");
   assert.equal(route.status, 200);

@@ -1460,7 +1460,8 @@ test("Activity channel pins persist per viewer, include future open work and pre
   assert.deepEqual((await nextEvent(reader)).pinnedChannels, []);
   assert.equal((await pin("C_WORK", true)).status, 200);
   const event = await nextEvent(reader);
-  assert.deepEqual(event.pinnedChannels, [{ channelId: "C_WORK", channelName: "#C_WORK" }]);
+  // API v2: a pinned conversation names its chat system and links to its open redirect.
+  assert.deepEqual(event.pinnedChannels, [{ channelId: "C_WORK", channelName: "#C_WORK", platformLabel: "Slack", channelHref: `${mine.url}/open-channel/C_WORK` }]);
   assert.ok(event.rows.every((row) => row.channelPinned));
   assert.deepEqual(event.rows.map((row) => row.pinned).sort(), [false, true]);
   assert.equal((await pin("C_WORK", true)).status, 200);
