@@ -11,6 +11,133 @@
 > Nothing was executed or passed by the move. To revive an archived item, move it back here
 > with a QA registry case. A new section's heading carries its date or release.
 
+## Every settings screen offers what the settings layer accepts (0.7.3, 2026-12-06)
+
+The acceptance of the whole item (FEATURES: "Every settings screen offers what the settings layer
+accepts"). Each screen's own section below holds its automated suites and its detailed live
+steps; this section names the shared fixtures, maps every screen to those steps, and adds the
+cross-door and default-license cases no single screen covers. Do not record a case twice: a
+step run here for a screen's own case is recorded under that case's registry id.
+
+Automated (the item's union; each listed in its own section):
+
+```sh
+node scripts/run-tests.mjs test/settings-acceptable-choices.test.ts test/settings-api.test.ts test/slack-settings-screens.test.ts test/slack-runtime-choices.test.ts test/chat-settings-screens.test.ts test/chat-runtime-choices.test.ts test/personal-settings.test.ts test/activity-settings-page.test.js test/settings-workspace-directory.test.ts test/settings-vpn.test.ts test/admin-config-door.test.ts test/settings-default-license.test.ts test/activity-subscriptions-default-preview.test.ts
+CG_BROWSER_MODULE=<playwright index.mjs> node scripts/run-browser-tests.ts test/admin-conversation-settings-screens-browser.test.ts test/admin-conversation-detail-browser.test.ts test/activity-settings-ui-browser.test.ts test/admin-licenses-browser.test.js
+npm run check:types
+npm run check:static
+```
+
+Their results are recorded in each screen's own section; this section adds no automated test.
+
+**Fixtures** (testing gateway, `channelgate-testing`; record a case whose fixture is missing as
+**blocked**, never passed):
+
+- F1 — a non-admin approved user and their own direct message with the agent.
+- F2 — the shared private test conversation with an organization admin, a non-admin named
+  manager and an approved member who manages nothing (on Slack; on Microsoft Teams and Google Chat
+  the matching test conversations, pending under owner decision 12).
+- F3 — an organization admin (the same admin in F2).
+- F4 — the gateway's product license with Enterprise ON, and a run with it OFF (if the testing
+  gateway cannot switch it, record the OFF cases as blocked).
+- F5 — two licenses of one harness usable gateway-wide (the default and a QA-only second
+  license) for Claude Code, the same for Codex, and in a channel that follows the default
+  (`cg-testing-claude-auto`, `cg-testing-codex-auto`) at least one unpinned thread with a session
+  on the current default plus one thread pinned to it, and one QA channel hard-coded to the
+  current default (the fixture of "Make a license the default").
+
+**Map of the item's live cases** (all **not yet executed**; engine-independent where no harness
+starts: a screen listing or storing a choice is; what the next turn runs on is not):
+
+| Screen | F1 | F2 member / manager | F3 admin | F4 Enterprise off | Engine |
+|---|---|---|---|---|---|
+| Slack Settings: mode, options, access | "Slack's Settings page offers…" 1 | 3 | 2 | 4 | independent |
+| Slack runtime rows and `/model` | — | — | "Slack's runtime rows…" 1–3 | — | Claude AND Codex |
+| Slack Settings: folders, VPN, profile | — | c, e, f | a, b, d | — | Claude AND Codex |
+| Teams / Google Chat card: mode, options, access | "The Teams and Google Chat settings card offers…" 1 | 3 | 2 | 4 | independent |
+| Teams / Google Chat runtime rows | — | — | "…card's runtime rows…" 1–3 | — | Claude AND Codex |
+| Teams `/model` card, Google Chat `/model` dialog | — | — | "The Teams /model card…" 1–3 | — | Claude AND Codex |
+| Teams / Google Chat card: folders, VPN, profile | — | c, d, e | a, b | — | Claude AND Codex |
+| Admin editor: mode, swap, lock, harness, license | — | — | "The admin conversation editor offers…" | same | independent |
+| Admin editor: folders, Drive, VPN, profile | — | — | "The admin dashboard changes a conversation's folders…" a–e | c | Claude AND Codex where a turn runs |
+| Activity thread dialog: runtime rows | — | "A thread's Settings dialog on the dashboard release" | same | — | Claude AND Codex (case 2) |
+| Activity thread dialog: "This conversation" | — | "The conversation's own settings in a thread's Settings dialog" | same | — | Claude AND Codex where a turn runs |
+| Activity Settings (personal) | "Activity Settings draws…" 1–4 | — | — | — | independent; the agent case Claude AND Codex |
+| Typed `/workdir` … `/agent-hidden`, `/vpn` | — | "A conversation's folders…" b, e; "/vpn" b | a, c, d | d | Claude AND Codex |
+| Default license: Settings Save, Make default | — | — | below, and "Make a license the default" | — | Claude AND Codex |
+
+Cross-door cases (new here):
+
+- [ ] 1. One person, one answer on every door — engine-independent (no harness starts) — **not
+  yet executed**, on Slack (Teams and Google Chat the same steps, pending). F1 opens ⚙️ Settings
+  in their direct message: note the modes offered (Read-only, Worker) and the read-only lines.
+  Then F1 types `@agent /mode admin` and `@agent /lean channel on`. Expected: both refused with
+  "Nothing was changed: …" and the layer's reason (for Lean the one the page's line showed:
+  "Only organization admins can change that."); nothing stored. F1
+  opens their Activity dashboard → the direct message's thread → Settings. Pass: the runtime rows
+  offer what the Slack page's runtime rows offer for the same thread, and no door offered a value
+  another door refused.
+- [ ] 2. The conversation's configuration, read-only for a member on every door —
+  engine-independent — **not yet executed**. In F2 the approved member: (a) opens ⚙️ Settings →
+  Agent; (b) types `@agent /workdir /tmp`, `@agent /folders add /tmp ro`, `@agent /drive off`,
+  `@agent /agent-hidden on` and `@agent /vpn on` (the VPN fixture conversation); (c) opens the
+  thread's Settings dialog on their Activity dashboard. Expected: (a) and (c) show *Work folder*,
+  *Additional folders*, *Google Drive folder*, the three profile rows and, in the VPN fixture
+  conversation, VPN as values with the reason ("Only organization admins can change that." for the three folders, "Only someone who
+  manages this conversation can change that." for the profile and the VPN), no input; (b) each
+  answers "Nothing was changed: " with the same reason. Pass: the conversation's record and the
+  VPN service are unchanged (`/workdir`, `/folders`, `/drive`, `/vpn` with no value show the old
+  values).
+- [ ] 3. Changed on one door, shown on every door — Claude Code AND Codex — **not yet executed**.
+  F3 sets the work folder to `/home/channelgate-testing/qa-projects/workdir-a` in the admin
+  dashboard's editor and saves. Expected: Slack's Settings page, the Activity thread dialog's
+  "This conversation" and `@agent /workdir` all show `workdir-a`. Then F3 types `@agent /workdir
+  none`. Expected: every door shows the default folder again. Between the two, mention the agent
+  with "run pwd" once on Claude Code and once on Codex (`/model` between them). Pass: both
+  answers print the `workdir-a` path, and after `none` the default folder.
+- [ ] 4. Enterprise off withholds the same values everywhere — engine-independent — **not yet
+  executed**, F4 OFF, F3 in a channel of F2 whose skill model swap is off. Expected: Slack's
+  Settings page, the Teams and Google Chat card (pending), the admin editor and
+  `GET …/settings?scope=channel&keys=posture.skillSwap` on Activity all show skill model swap
+  as not changeable with "Skill-specific engine and model switching requires an active
+  Enterprise license.", the approved harnesses with "Changing a channel's approved harnesses
+  requires an active Enterprise license.", and `@agent /drive <a Drive folder link>` answers
+  "Nothing was changed: Google Drive synchronization requires an active Enterprise license.".
+  With F4 ON the same admin is offered all three. Pass: no door stored a withheld value.
+
+Default-license cases (new here; the move is what a turn sees, so per harness):
+
+- [ ] 5. The Settings form asks with the count and reports the move — Claude Code AND Codex —
+  **not yet executed**, F5. For Claude Code: in `cg-testing-claude-auto` start thread A (no pin)
+  and note the license in its footer; pin thread B to the current default. In the admin dashboard
+  open Settings, choose the second Claude license as *Default license* and press **Save**.
+  Expected: the dialog "Change the default license?" reading "1 thread that follows the default
+  moves to <license> with its next message, with its history carried over. Channels with their own
+  license and pinned threads keep theirs." (the count equals the number of unpinned threads on the
+  old default in conversations that follow it; 1 with this fixture alone). Press Cancel.
+  Expected: "Not saved", the form still edited, nothing stored. Press **Save** again and
+  *Change default*. Expected: "✓ saved · 1 thread moves on its next message"; Audit shows one
+  `engine_default_changed` naming the old and the new default with one thread moving. Reply in
+  thread A "what did I ask you before?". Pass: the footer names the second license and the agent
+  answers from the thread's history; thread B and a new reply in a hard-coded channel stay on the
+  old license; a new thread starts on the second license. Restore the original default. Repeat
+  with Codex: make the first Codex license the default, start thread A in `cg-testing-codex-auto`,
+  then make the second Codex license the default through the Settings form. Pass: the same, on
+  Codex. Then restore the gateway's original default.
+- [ ] 6. Make default asks with the count on every page — Claude Code AND Codex — **not yet
+  executed**, F5, once per harness as in 5: press **Make default** on the second license on Admin
+  → Subscriptions, then (restored) on Settings → Licenses, then (restored) on the Activity
+  Subscriptions tab of an organization-admin owner. Expected each time: the question names the
+  license and "1 existing thread that follows the default starts a fresh session on it with its
+  next message, …"; confirming reports "<license> is now the default license. 1 existing thread
+  moves to it on the next message." (Settings → Licenses: the line under the group). Pass: thread
+  A's next reply runs on the second license on both harnesses; a non-admin owner's Activity
+  Subscriptions tab shows no Make default.
+
+QA registry: the coordinator adds cases 1 to 6 (through the ohmyho.st route, never the archived
+Airtable base) for Claude Code and Codex, the Teams and Google Chat runs of 1, 2 and 4 pending
+their test conversations; the screen sections' own cases are listed there.
+
 ## A card's dialog still decides after a gateway restart (0.7.3, 2026-12-06)
 
 A Slack card's dialog carries its origin sealed with the card key (`sealCardDialog`,
