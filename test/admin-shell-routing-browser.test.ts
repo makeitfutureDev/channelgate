@@ -160,6 +160,8 @@ test("the admin shell routes every view, shows not-found, mounts a release page 
   const proxy = http.createServer((incoming, outgoing) => {
     const forwarded = http.request({ host: "127.0.0.1", port: upstream.port, path: incoming.url, method: incoming.method,
       headers: { ...incoming.headers, host: `127.0.0.1:${upstream.port}` } }, (answer) => { outgoing.writeHead(answer.statusCode!, answer.headers); answer.pipe(outgoing); });
+    // Open streams (the active-runs stream) are cut when the servers close at the end.
+    forwarded.on("error", () => outgoing.destroy());
     incoming.pipe(forwarded);
   });
   await new Promise<void>((resolve) => proxy.listen(0, "127.0.0.1", resolve));
