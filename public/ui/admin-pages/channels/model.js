@@ -140,3 +140,18 @@ export function dmsShown(dms, query, matches) {
         .filter(d => !query || has(d.userName, query) || has(d.dmUserId, query) || has(d.slug, query))
         .sort((a, b) => byName(a.userName || a.slug || "", b.userName || b.slug || ""));
 }
+export const AGENT_DESCRIPTION = "directory.description", AGENT_EXAMPLES = "directory.examples", AGENT_HIDDEN = "directory.hidden";
+// Example tasks as the editor's textarea holds them: one per line, blank lines dropped.
+export const exampleLines = (text) => text.split(/\r?\n/).map(line => line.trim()).filter(Boolean);
+// The profile the layer's three views show, or null when it sent none of them (an older gateway,
+// a failed read, or a conversation that is no directory entry).
+export function agentProfileOf(views) {
+    const description = views.get(AGENT_DESCRIPTION), examples = views.get(AGENT_EXAMPLES), hidden = views.get(AGENT_HIDDEN);
+    if (!description || !examples || !hidden)
+        return null;
+    return {
+        description: typeof description.value === "string" ? description.value : "",
+        examples: typeof examples.value === "string" ? exampleLines(examples.value) : [],
+        hidden: hidden.value === true,
+    };
+}

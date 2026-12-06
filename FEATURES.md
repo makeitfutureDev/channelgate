@@ -289,7 +289,8 @@ menus' VPN buttons (the Teams and Google Chat settings card's moved onto the set
 `set_channel_vpn` tools and the VPN control itself (`src/gateway/channel-vpn-control.js`: its
 helper, keyed lock, two permission checks and `channel_vpn_requested` / `channel_vpn_controlled` /
 `channel_vpn_control_failed` audit events) are unchanged; the doors move onto the setting in their
-own slices.
+own slices (the admin dashboard's switch has: see "The admin dashboard changes a conversation's
+folders, Drive folder, agent profile and VPN through the settings layer").
 
 - **Exists only where a VPN is prepared.** A conversation without a prepared service (no
   `vpnService` version 1) has no VPN setting: it is not listed, a change is refused with "VPN is not
@@ -339,9 +340,9 @@ described in the agent directory are declared once in the settings layer
 group `directory`) and written by one writer each. The same on Slack, Microsoft Teams and Google
 Chat, with Claude Code and with Codex (no harness starts for a settings change). The agent's older
 tools (`set_channel_workdir`, `add_channel_folder`, `remove_channel_folder`,
-`set_channel_drive_folder`, `set_channel_agent_profile` and their readers), the admin dashboard's
-conversation route, the chat menus and the containment checks a spawn runs are unchanged; they do
-not write through the layer yet.
+`set_channel_drive_folder`, `set_channel_agent_profile` and their readers), the chat menus and the
+containment checks a spawn runs are unchanged; they do not write through the layer yet (the admin
+dashboard's conversation editor now does: see the next section).
 
 - **Six settings, scope conversation.** `workspace.workDir` (Work folder), `workspace.extraFolders`
   (Additional folders, one entry per line as `rw <path>` or `ro <path>`), `workspace.driveFolder`
@@ -398,6 +399,60 @@ not write through the layer yet.
   and `directory`; a view carries `multiline` (a list edited one entry per line) and `detail`.
   The Activity thread Settings dialog still draws only the runtime settings.
   → TEST-PLAN: A conversation's folders and agent-directory profile are settings.
+
+## The admin dashboard changes a conversation's folders, Drive folder, agent profile and VPN through the settings layer (0.7.3, 2026-12-06)
+
+The admin dashboard is a door of the settings layer for where a conversation's agent works, how
+the agent directory describes it and its VPN switch (`src/web/admin-config-door.ts`, on behalf of
+the signed-in admin session through `adminDoor`, as for the runtime and posture keys). Engine
+independent: no harness starts for a settings change; the next turn on Claude Code or Codex runs
+with what was saved. Slack, Microsoft Teams and Google Chat conversations alike.
+
+- **One save, one audited write.** The conversation editor's save (PUT
+  `/api/channels/:channelId/meta`) hands `workDir`, `extraFolders`, `syncDriveFolder` and the new
+  `agentDirectory` ({ description, examples[], hidden }) to the layer, only the ones whose value
+  differs from what is stored (a work folder or Drive link compared trimmed, the folders in their
+  normalized form, each profile field as the profile stores it), prepared in ONE request so the
+  folders are checked against the work folder that save ends up with; the route folds the result
+  into its one audited write, as it folds the posture keys. A stored value the rules would refuse
+  today is never checked again by a save that sends it back unchanged. The save's other keys, its
+  `channel_meta_changed` row, the skill sync after it and the membership lock are unchanged.
+  `PUT /api/dms/:channelId` takes none of these keys and is unchanged.
+- **The layer's words.** A refused folder answers 400 with the layer's sentence ("That path doesn't
+  exist or is outside the allowed root (…).", "Provide an ABSOLUTE path, e.g. /srv/projects/app.",
+  "Refused: <path> is … Choose a project directory instead.", an additional folder's own
+  "Refused: …" reason) instead of the route's "workDir must be an existing directory under …",
+  "workDir refused: …" and "extraFolders refused: …". A Drive link no folder id can be read from is
+  now refused (400, "That doesn't look like a Google Drive folder link. …"); linking one without
+  Enterprise answers 403 "Google Drive synchronization requires an active Enterprise license."
+  before anything is written, and clearing a link always works. A profile over the bounds answers
+  the directory setting's sentence (600 characters, 6 examples of 160). A session whose person is
+  no longer an organization admin is refused 403 before anything is written.
+- **The agent directory profile** is new on the dashboard: an Agent directory card in a channel's
+  Runtime tab (description, example tasks one per line, Hidden from the agent directory), drawn
+  only when the layer shows the three `directory.*` settings for the conversation and saved with
+  the card. The directory writer merges the fields that changed and logs
+  `agent_directory_profile_changed`. A direct message has no profile: the key is ignored there.
+- **What the editor offers** comes from the layer's views
+  (`GET /api/channels/:id/settings?scope=channel&group=workspace|directory`): a work folder,
+  folders list or profile field the layer says the console may not change is disabled with the
+  layer's reason, and the Drive field is read-only exactly while the layer holds it (no
+  Enterprise and nothing linked), with the layer's sentence. Against a gateway that answers no such
+  views the editor keeps its own controls and the save sends no profile. The work folder field,
+  the folders rows, the Drive row (Test, Sync now and Resync unchanged) and the VPN switch keep
+  their look.
+- **The VPN switch** (`PUT /api/channels/:channelId/vpn`, body unchanged) changes `vpn.enabled`
+  through the layer: the same control with its lock and two checks, the signed-in session judged
+  again at each, and the same answer (the status the control read after the change). What changes:
+  a request for the state the VPN is already in runs no helper and answers the current status; what
+  the layer refuses before the helper runs answers 409 with its sentence (Network off, missing
+  channel secrets, a service changing state or unavailable, a conversation without a prepared
+  VPN); an unknown conversation answers 404 "Channel is not registered."; a control failure
+  without a status answers 503 "VPN control failed. Refresh its status before retrying."; the
+  control's audit events name the signed-in admin account (`admin:<account>`, `admin-ui` without
+  one) with source `admin_ui`. `GET` is unchanged.
+  → TEST-PLAN: The admin dashboard changes a conversation's folders, Drive folder, agent profile
+  and VPN through the settings layer.
 
 ## Older tool names are refused with the call to use now (0.7.3, 2026-12-06)
 
