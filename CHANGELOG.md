@@ -253,6 +253,13 @@
   re-verifies the license key, resizes run slots, signs admins out or re-syncs workspace skills.
   Every `/api/settings` answer now carries `restartNeeded` (the changed settings that need a
   restart; empty on a GET and a stale 409).
+- Contributors: `GET /api/settings/schema` (admin session, like `/api/settings`) describes each
+  key the Settings form writes from the settings table: name, type, section, when a change
+  applies, authority, Enterprise feature, secret kind, listing paths and the parser facts a form
+  control needs (kind, bounds, choices, length, clear flag), with the engine-default and provider
+  families expanded for the current licenses. It never carries a value, default or environment
+  variable name (`src/web/gateway-settings-schema.ts`, an allow-list projection). No page reads it
+  yet; `/api/settings` is unchanged.
 - Contributors: the settings layer now says which values a person may choose through a door.
   Each choice and toggle view carries `accepts` (the values a change would be accepted for,
   without a card), its options mark the stored value `locked` when that person could not choose

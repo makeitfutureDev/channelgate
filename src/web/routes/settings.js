@@ -81,6 +81,7 @@ import { invalidModelOrEffort, cleanConversationTemplate, cleanDmTemplate, clean
 // The plain keys of a save, read as the gateway settings table declares them, and what a save does
 // afterwards (the effects the changed keys declare, the settings that need a restart).
 import { changedSettingKeys, planPlainWrite, restartNeededOf, runSettingsEffects, secretShapeChecks, settingsEffectsOf } from "../settings-write.ts";
+import { gatewaySettingsSchema } from "../gateway-settings-schema.ts";
 import { engineLabel, engineUiManifest, isGatewayWideLicense, isRemovedLicense, refreshEngineModels } from "../../engines/registry.js";
 // The Anthropic-compatible provider table — one settings card, one credential pair, per entry.
 import { QWEN_PROVIDERS } from "../../engines/qwen.js";
@@ -177,6 +178,17 @@ export function createSettingsRouter({
     try {
       await refreshEngineModels();
       res.json(settingsPayload());
+    } catch (e) {
+      next(e);
+    }
+  });
+
+  // What each key the settings form writes IS (type, section, secret kind, listing paths, parser
+  // facts), from the gateway settings table — never a value. A route of its own, so the settings
+  // payload, its save answers and the 409 keep their shape; behind the same admin auth stack.
+  router.get("/settings/schema", (_req, res, next) => {
+    try {
+      res.json(gatewaySettingsSchema());
     } catch (e) {
       next(e);
     }
