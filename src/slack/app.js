@@ -12,7 +12,6 @@ const { App, LogLevel, webApi } = pkg;
 
 import { upsertChannelEntry, getChannelEntry, getChannelMeta, saveChannelMeta, patchChannelMeta, defaultChannelMeta, getUsers, getUser, isAdmin, isApproved, listChannels, getComposioToken } from "../config/store.js";
 import { ensureChannelFolder, effectiveWorkDir } from "../gateway/folders.js";
-import { slackWorkspaceContext } from "./workspace-access.ts";
 import { effectiveMeta } from "../gateway/run.js";
 import { modeLabel, isAuthorized, canManage } from "../gateway/modes.js";
 import { ApiTokenError, conversationTokensFor, createApiToken, curlExample, revokeConversationToken } from "../gateway/api-tokens.js";
@@ -69,15 +68,6 @@ import { refreshDirectory } from "./directory.js";
 import { readBotMemberships } from "./bot-membership.js";
 import { handleBotJoinedChannel, handleMemberLeftChannel, invalidateConversationMembers, listConversationMemberIds, filterConversationHumanMemberIds, withChannelMembershipLock } from "./members.js";
 import { checkBotScopes, formatScopeWarning, shouldNotify } from "./scope-check.js";
-import { buildFileEditView, buildFilePreviewView, buildFilesLoadingView, buildFilesView, buildNewFileView, buildNewFolderView, canEditChannelFiles, createVisibleDirectory, createVisibleFile, FILES_ACTION_PATTERN, FILES_NEW_FILE_CONTENT_BLOCK_ID, FILES_NEW_FILE_CONTENT_INPUT_ACTION_ID, FILES_NEW_FILE_NAME_BLOCK_ID, FILES_NEW_FILE_NAME_INPUT_ACTION_ID, FILES_NEW_FOLDER_BLOCK_ID, FILES_NEW_FOLDER_INPUT_ACTION_ID, FILES_SHORTCUT_ID, normalizeNewFileName, normalizeNewFolderName, normalizeRelativePath, parseActionValue as parseFileActionValue, parseExplorerMetadata, resolveVisiblePath, writeEditableFile } from "./file-explorer.js";
-import {
-  buildSecretFormView, buildSecretsErrorView, buildSecretsView, parseActionValue as parseSecretActionValue,
-  parseSecretsMetadata, readSecretForm, SECRETS_ACTION_PATTERN, SECRETS_ADD_ACTION_ID,
-  SECRETS_ADD_ORG_ACTION_ID, SECRETS_ADD_PERSONAL_ACTION_ID, normalizeSecretScope, scopeFromActionId,
-  SECRETS_FORM_CALLBACK_ID, SECRETS_MODE_ACTION_PREFIX, SECRETS_NAME_BLOCK_ID, SECRETS_REMOVE_ACTION_PREFIX, SECRETS_SHORTCUT_ID,
-  SECRETS_VALUE_BLOCK_ID,
-  SECRETS_DOMAINS_BLOCK_ID,
-} from "./secret-explorer.js";
 import {
   buildCatalogManagerView, buildChannelSettingsErrorView, buildChannelSettingsView,
   buildConnectionsEditorView, maskedCredential,
@@ -124,17 +114,17 @@ import { assertValidEnvName, assertValidEnvValue, listChannelEnv, patchChannelEn
 import { assertValidSwapRuleFields } from "../gateway/egress/catalog-rules.js";
 // The two scopes that are not the channel's (config/scoped-env.js).
 import { listOrgEnv, listUserEnv, patchOrgEnv, patchSecretEntry, patchUserEnv } from "../config/scoped-env.js";
-import { cliEnvKeys, cliIntegrationIds } from "../config/cli-catalog.js";
 
-import { uploadLocalFile } from "./upload.js";
-import { BROWSER_EDIT_MAX_BYTES, BROWSER_EDIT_MAX_CHARS, createFileEditorGrantUrl } from "../web/file-editor.js";
-import { createFileDownloadGrantUrl } from "../web/file-download.js";
-import { createFileUploadGrantUrl } from "../web/file-upload.js";
 import path from "node:path";
 
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { registerSlackUiActions } from "./ui-actions.ts";
+import * as explorerHandlers from "./handlers/file-explorer.ts";
+import * as secretHandlers from "./handlers/secrets.ts";
+import { fileButtonNoticePayload, fileExplorerContext, openFileExplorer } from "./handlers/file-explorer.ts";
+import { openSecretsManager, secretScopeLists, secretsContext } from "./handlers/secrets.ts";
+export { fileButtonNoticePayload, fileExplorerContext, secretScopeLists, secretsContext };
 
 import { buildResumeCommand, filesButton, secretsButton, settingsButton, menuButtons, menuBlocks, footerButtons, footerText, footerBlocks } from "./footer.js";
 import { setAssistantStatus, startProgress } from "./progress.js";
@@ -359,12 +349,18 @@ export async function authorizedControlEntry(channelId, userId) {
   return entry;
 }
 
-// Shared by the file explorer and the secrets manager: same channel resolution, same
-// authorization gate, same "are you still a member" re-check on a modal click
-// (./workspace-access.ts, also the Slack adapter's workspaceAccess). `purpose` only shapes the
-// message a user reads — never the checks.
-export async function fileExplorerContext(client, { channelId, userId, expectedSlug = "", verifyMembership = false, purpose } = {}) {
-  return slackWorkspaceContext({ channelId, ownerId: userId, slug: expectedSlug }, { client, verifyMembership, ...(purpose ? { purpose } : {}) });
+// What the file explorer's and the secrets manager's handlers (./handlers/) need from this module.
+// They are passed in, never imported, so a handler module does not import app.js.
+const fileExplorerDeps = { openMenuControl: openChannelMenuControl, channelTypeOf: syntheticChannelType };
+const secretsDeps = { openMenuControl: openChannelMenuControl, rootView: settingsRootView };
+
+// The secrets manager's two handlers with this module's Settings page as the return view; a test
+// may still pass its own `context` and `rootView`, as before the move.
+export function handleSecretsAction(args, options = {}) {
+  return secretHandlers.handleSecretsAction(args, { ...secretsDeps, ...options });
+}
+export function handleSecretFormSubmission(args, options = {}) {
+  return secretHandlers.handleSecretFormSubmission(args, { ...secretsDeps, ...options });
 }
 
 export async function handleMenuCommand({ command, ack, respond, client }) {
@@ -396,245 +392,6 @@ export async function handleMenuResumeAction({ ack, body, action, client }) {
     await client.views.open({ trigger_id: body.trigger_id, view });
   } catch (error) {
     if (channelId && userId) await client.chat.postEphemeral({ channel: channelId, user: userId, text: error.message || "Couldn't open Resume." });
-  }
-}
-
-async function openFileExplorer(client, triggerId, { channelId, userId, threadTs = "", file = "", verifyMembership = false } = {}) {
-  if (!(await getChannelEntry(channelId))) {
-    await ensureRegistered(client, {
-      channel: channelId,
-      user: userId,
-      channel_type: syntheticChannelType(channelId),
-    });
-  }
-  await ensureUserKnown(client, userId);
-  const { entry, meta, userIsAdmin, root } = await fileExplorerContext(client, { channelId, userId, verifyMembership });
-  const relativeFile = normalizeRelativePath(file || "");
-  const parent = relativeFile ? path.posix.dirname(relativeFile) : "";
-  const state = { channelId, slug: entry.slug, threadTs, ownerId: userId, relative: parent === "." ? "" : parent, page: 0 };
-  const mayEdit = canEditChannelFiles(effectiveMeta(meta), { isAdminUser: userIsAdmin });
-  // Consume Slack's short-lived trigger immediately; a very large host directory may take longer
-  // to stat than the trigger window. Fill the already-open modal once the confined listing is ready.
-  const opened = await client.views.open({ trigger_id: triggerId, view: buildFilesLoadingView(state, { channelName: entry.name }) });
-  if (!opened?.view?.id) throw new Error("Slack opened the file explorer without returning a view id.");
-  try {
-    await client.views.update({
-      view_id: opened.view.id,
-      ...(opened.view.hash ? { hash: opened.view.hash } : {}),
-      view: relativeFile
-        ? await buildFilePreviewView(root, state, relativeFile, filePreviewOptions({ state, entry, mayEdit }))
-        : await buildFilesView(root, state, fileExplorerViewOptions({ state, entry, mayEdit })),
-    });
-  } catch (e) {
-    await client.views.update({ view_id: opened.view.id, view: fileExplorerErrorView(e.message) }).catch(() => {});
-    throw e;
-  }
-  await logEvent("channel_files_opened", { channel: channelId, author: userId, slug: entry.slug });
-}
-
-// ── Channel secrets manager ─────────────────────────────────────────────────
-// The Slack half of config/channel-env.js. It can list (masked) and write; it cannot read a
-// value, and neither can anything else — see that module's header for why that is the whole
-// design rather than a limitation of this view.
-const SECRETS_PURPOSE = {
-  expired: "This secrets manager expired. Open it again with `/secrets`.",
-  denied: "You're not authorized to see this channel's secrets.",
-};
-
-export async function secretsContext(client, { channelId, userId, expectedSlug = "", verifyMembership = false } = {}) {
-  const ctx = await fileExplorerContext(client, { channelId, userId, expectedSlug, verifyMembership, purpose: SECRETS_PURPOSE });
-  // Authorized users can manage write-only credentials in every channel mode.
-  return { ...ctx, mayEdit: true };
-}
-
-// The three masked lists one viewer may see: the organization's, THEIR OWN, and this channel's.
-// `personal` is always the viewer's — the modal is bound to one owner and refuses a different
-// clicker, so another person's secrets have no path into this view.
-export async function secretScopeLists(meta, viewerId) {
-  return {
-    organization: listOrgEnv(),
-    personal: await listUserEnv(viewerId),
-    channel: listChannelEnv(meta),
-  };
-}
-
-async function openSecretsManager(client, triggerId, { channelId, userId, threadTs = "", verifyMembership = false } = {}) {
-  await ensureUserKnown(client, userId);
-  const { entry, meta, mayEdit, userIsAdmin } = await secretsContext(client, { channelId, userId, verifyMembership });
-  const state = { channelId, slug: entry.slug, threadTs, ownerId: userId };
-  await client.views.open({
-    trigger_id: triggerId,
-    view: buildSecretsView(await secretScopeLists(meta, userId), state, { channelName: entry.name, mayEdit, canEditOrg: userIsAdmin }),
-  });
-  // The names are worth an audit line; there is no value to omit, because we never had one.
-  await logEvent("channel_secrets_opened", { channel: channelId, author: userId, slug: entry.slug });
-}
-
-// Who may change WHICH scope. The channel's is the existing rule; the organization's is
-// admin-only because it reaches every conversation; a person's own is always theirs to change —
-// the modal already refuses any clicker who is not its owner, so "personal" here IS the clicker.
-function assertMaySecretScope(scope, { mayEdit = false, userIsAdmin = false } = {}) {
-  const where = normalizeSecretScope(scope);
-  if (where === "organization" && !userIsAdmin) throw new Error("Only organization admins can change the organization's secrets.");
-  if (where === "channel" && !mayEdit) throw new Error("You can't change this channel's secrets.");
-  return where;
-}
-
-export async function handleSecretsAction({ ack, body, action, client }, { context = secretsContext, rootView = settingsRootView } = {}) {
-  await ack();
-  const clicker = body?.user?.id;
-  const command = parseSecretActionValue(action?.value);
-  try {
-    if (command.o === "open") {
-      await openChannelMenuControl({ body, command, client, kind: "variables" });
-      return;
-    }
-    const state = parseSecretsMetadata(body?.view?.private_metadata);
-    if (body?.view?.callback_id === "cg_channel_settings_modal") state.returnTo = "settings";
-    if (!clicker || state.ownerId !== clicker) throw new Error("This secrets manager isn't yours. Open your own with `/secrets`.");
-    const { entry, mayEdit, userIsAdmin } = await context(client, {
-      channelId: state.channelId, userId: clicker, expectedSlug: state.slug, verifyMembership: true,
-    });
-    // No blanket gate: the three scopes have different authority, so each branch asserts its own
-    // (assertMaySecretScope). Reaching here only means the clicker owns this modal and is
-    // authorized in this conversation at all.
-    const addScope = action?.action_id === SECRETS_ADD_ORG_ACTION_ID ? "organization"
-      : action?.action_id === SECRETS_ADD_PERSONAL_ACTION_ID ? "personal"
-        : action?.action_id === SECRETS_ADD_ACTION_ID ? "channel" : "";
-    if (addScope) {
-      assertMaySecretScope(addScope, { mayEdit, userIsAdmin });
-      await client.views.push({
-        trigger_id: body.trigger_id,
-        view: buildSecretFormView(state, { channelName: entry.name, suggested: cliEnvKeys(cliIntegrationIds()), scope: addScope }),
-      });
-      return;
-    }
-    if (String(action?.action_id || "").startsWith(SECRETS_MODE_ACTION_PREFIX)) {
-      const name = String(command.n || "");
-      // Scope from the action_id (as for Remove); the clicked value only says which way to switch.
-      const scope = scopeFromActionId(action.action_id);
-      assertMaySecretScope(scope, { mayEdit, userIsAdmin });
-      const exposure = command.x === "readable" ? "readable" : "hidden";
-      const row = await patchSecretEntry({ scope, slug: entry.slug, userId: clicker, name, exposure });
-      await logEvent("secret_mode_set", { scope, slug: entry.slug, name, exposure, actor: clicker });
-      const notice = exposure === "readable"
-        ? `👁 *${name}* is readable: the next run receives the real value.`
-        : row?.protected
-          ? `🔒 *${name}* is secret again: the next run receives a stand-in.`
-          : `*${name}* stays readable: it ${row?.exposureReason?.replace(/^auto: it |^kept readable although hidden was chosen: it /, "") || "is used outside HTTPS"}. Add allowed servers to hide it.`;
-      const meta = await getChannelMeta(entry.slug);
-      const nextView = state.returnTo === "settings"
-        ? await rootView(entry, meta, { ...state, tab: "variables" }, userIsAdmin, { notice })
-        : buildSecretsView(await secretScopeLists(meta, clicker), state, { channelName: entry.name, mayEdit, canEditOrg: userIsAdmin, notice });
-      await updateFileExplorerView(client, body, nextView);
-      return;
-    }
-    if (String(action?.action_id || "").startsWith(SECRETS_REMOVE_ACTION_PREFIX)) {
-      const name = String(command.n || "");
-      // The scope comes from the action_id, not from the clicked value: a value is attacker-shaped
-      // input on a surface where the three scopes carry different authority.
-      const scope = scopeFromActionId(action.action_id);
-      assertMaySecretScope(scope, { mayEdit, userIsAdmin });
-      let saved = null;
-      if (scope === "organization") {
-        patchOrgEnv({ remove: name, actor: clicker });
-        await logEvent("org_env_removed", { name, actor: clicker });
-      } else if (scope === "personal") {
-        await patchUserEnv(clicker, { remove: name });
-        await logEvent("user_env_removed", { user: clicker, name, actor: clicker });
-      } else {
-        // Runs resolve env at spawn; no folder/skill provisioning is needed for an env-only edit.
-        saved = await patchChannelMeta(entry.slug, (existing) => ({ env: patchChannelEnv(existing?.env, { remove: name }) }));
-        await logEvent("channel_env_removed", { slug: entry.slug, name, actor: clicker });
-      }
-      const meta = saved || await getChannelMeta(entry.slug);
-      const notice = scope === "organization"
-        ? `🗑️ Removed *${name}*. No conversation receives it any more.`
-        : scope === "personal"
-          ? `🗑️ Removed *${name}*. Runs you author no longer receive it.`
-          : `🗑️ Removed *${name}*. New runs in this channel no longer receive it.`;
-      const nextView = state.returnTo === "settings"
-        ? await rootView(entry, meta, { ...state, tab: "variables" }, userIsAdmin, { notice })
-        : buildSecretsView(await secretScopeLists(meta, clicker), state, { channelName: entry.name, mayEdit, canEditOrg: userIsAdmin, notice });
-      await updateFileExplorerView(client, body, nextView);
-    }
-  } catch (e) {
-    if (body?.view?.id) {
-      await client.views.update({ view_id: body.view.id, view: buildSecretsErrorView(e.message) }).catch(() => {});
-    } else if (body?.channel?.id && clicker) {
-      await client.chat.postEphemeral({ channel: body.channel.id, user: clicker, text: e.message }).catch(() => {});
-    }
-  }
-}
-
-export async function handleSecretFormSubmission({ ack, body, view, client }, { context = secretsContext, rootView = settingsRootView } = {}) {
-  const navigation = createFileFormNavigation({ ack, client, view });
-  const clicker = body?.user?.id;
-  let state;
-  try {
-    state = parseSecretsMetadata(view?.private_metadata);
-    if (!clicker || state.ownerId !== clicker) throw new Error("This secrets manager isn't yours. Open your own with `/secrets`.");
-  } catch (e) {
-    await ack({ response_action: "errors", errors: { [SECRETS_NAME_BLOCK_ID]: e.message.slice(0, 150) } });
-    return;
-  }
-  const { name: typedName, value, ...rule } = readSecretForm(view);
-  // Validate each field against its own input so the error lands on the box that is wrong.
-  // assertValidEnvName returns the CANONICAL (uppercase) name — use that from here on so the
-  // stored key, the "added vs updated" check, the audit line and the confirmation all agree.
-  const errors = {};
-  let name = String(typedName || "").trim();
-  try { name = assertValidEnvName(typedName); } catch (e) { errors[SECRETS_NAME_BLOCK_ID] = e.message.slice(0, 150); }
-  try { assertValidEnvValue(value); } catch (e) { errors[SECRETS_VALUE_BLOCK_ID] = e.message.slice(0, 150); }
-  try { if (rule.hosts !== undefined) assertValidSwapRuleFields({ hosts: rule.hosts }); } catch (e) { errors[SECRETS_DOMAINS_BLOCK_ID] = e.message.slice(0, 150); }
-  if (Object.keys(errors).length > 0) {
-    await ack({ response_action: "errors", errors });
-    return;
-  }
-  try {
-    const { entry, mayEdit, userIsAdmin } = await context(client, {
-      channelId: state.channelId, userId: clicker, expectedSlug: state.slug, verifyMembership: true,
-    });
-    // The scope was fixed when the form was opened and rides in its metadata — re-authorize it
-    // here anyway: a submission is a separate request, and the clicker's admin status may have
-    // been revoked between opening the form and pressing Save.
-    const scope = assertMaySecretScope(state.scope, { mayEdit, userIsAdmin });
-    let saved = null;
-    let existed = false;
-    if (scope === "organization") {
-      existed = listOrgEnv().some((v) => v.name === name);
-      patchOrgEnv({ set: { name, value, ...rule }, actor: clicker });
-      await logEvent("org_env_set", { name, actor: clicker });
-    } else if (scope === "personal") {
-      existed = (await listUserEnv(clicker)).some((v) => v.name === name);
-      await patchUserEnv(clicker, { set: { name, value, ...rule } });
-      await logEvent("user_env_set", { user: clicker, name, actor: clicker });
-    } else {
-      existed = listChannelEnv(await getChannelMeta(entry.slug)).some((v) => v.name === name);
-      saved = await patchChannelMeta(entry.slug, (existing) => ({
-        env: patchChannelEnv(existing?.env, { set: { name, value, ...rule }, actor: clicker }),
-      }));
-      await logEvent("channel_env_set", { slug: entry.slug, name, actor: clicker });
-    }
-    const meta = saved || await getChannelMeta(entry.slug);
-    const reach = scope === "organization"
-      ? "Every conversation's next run receives it."
-      : scope === "personal"
-        ? "It reaches the next run you author, in any conversation."
-        : "It reaches the next run in this channel.";
-    const notice = `✅ ${existed ? "Updated" : "Added"} *${name}*. ${reach}`;
-    const nextView = state.returnTo === "settings"
-      ? await rootView(entry, meta, { ...state, tab: "variables" }, userIsAdmin, { notice })
-      : buildSecretsView(await secretScopeLists(meta, clicker), { ...state, editName: "" }, { channelName: entry.name, mayEdit, canEditOrg: userIsAdmin, notice });
-    // Pop the temporary form and refresh its existing parent, preserving Settings navigation
-    // and Slack's three-view stack budget across repeated saves.
-    await navigation.show(nextView);
-  } catch (e) {
-    if (navigation.acknowledged) {
-      await client.views.update({ view_id: view.previous_view_id || view.id, view: buildSecretsErrorView(e.message) });
-    } else {
-      await ack({ response_action: "errors", errors: { [SECRETS_NAME_BLOCK_ID]: e.message.slice(0, 150) } });
-    }
   }
 }
 
@@ -2124,75 +1881,6 @@ async function openChannelSettings(client, triggerId, { channelId, userId, threa
   await logEvent("channel_settings_opened", { channel: channelId, author: userId, slug: entry.slug });
 }
 
-async function updateFileExplorerView(client, body, view) {
-  await client.views.update({ view_id: body.view.id, ...(body.view.hash ? { hash: body.view.hash } : {}), view });
-}
-
-function fileExplorerViewOptions({ state, entry, mayEdit, notice = "" }) {
-  const baseUrl = getPublicUrl();
-  return {
-    channelName: entry.name,
-    notice,
-    canUpload: mayEdit,
-    ...(mayEdit && baseUrl
-      ? {
-          browserUploadUrl: createFileUploadGrantUrl({
-            baseUrl,
-            channelId: state.channelId,
-            slug: entry.slug,
-            ownerId: state.ownerId,
-            relative: state.relative,
-            threadTs: state.threadTs,
-          }),
-        }
-      : {}),
-  };
-}
-
-function filePreviewOptions({ state, entry, mayEdit, notice = "" }) {
-  const baseUrl = getPublicUrl();
-  return {
-    notice,
-    canEdit: mayEdit,
-    ...(baseUrl
-      ? {
-          createDownloadUrl: ({ relative }) => createFileDownloadGrantUrl({
-            baseUrl,
-            channelId: state.channelId,
-            slug: entry.slug,
-            ownerId: state.ownerId,
-            relative,
-            threadTs: state.threadTs,
-          }),
-        }
-      : {}),
-    ...(mayEdit && baseUrl
-      ? {
-          browserEditLimits: { maxChars: BROWSER_EDIT_MAX_CHARS, maxBytes: BROWSER_EDIT_MAX_BYTES, label: "Browser editing" },
-          createEditUrl: ({ relative, expectedHash }) => createFileEditorGrantUrl({
-            baseUrl,
-            channelId: state.channelId,
-            slug: entry.slug,
-            ownerId: state.ownerId,
-            relative,
-            expectedHash,
-            threadTs: state.threadTs,
-          }),
-        }
-      : {}),
-  };
-}
-
-function fileExplorerErrorView(message) {
-  return {
-    type: "modal",
-    callback_id: "cg_channel_files_modal",
-    title: { type: "plain_text", text: "Channel files" },
-    close: { type: "plain_text", text: "Close" },
-    blocks: [{ type: "section", text: { type: "mrkdwn", text: `⚠️ ${String(message || "Couldn't browse files.").slice(0, 2800)}` } }],
-  };
-}
-
 // Create + start a Socket Mode app with the given config. Returns { app, botUserId, user, team }.
 // Throws if tokens are missing or auth fails (the caller/manager surfaces the error).
 export async function startSlack({ botToken, appToken, signingSecret } = {}) {
@@ -2284,7 +1972,11 @@ export function canOpenMenuButton({ ownerId = "", clickerId = "", clickerIsAdmin
 export async function openChannelMenuControl({ body, command, client, kind, interactive = interactiveClient }) {
   const clicker = body?.user?.id;
   const channelId = body?.channel?.id || body?.container?.channel_id;
-  const open = { files: openFileExplorer, variables: openSecretsManager, settings: openChannelSettings }[kind];
+  const open = {
+    files: (openClient, triggerId, options) => openFileExplorer(openClient, triggerId, options, fileExplorerDeps),
+    variables: openSecretsManager,
+    settings: openChannelSettings,
+  }[kind];
   const clickerIsAdmin = clicker && command.u && command.u !== clicker ? await isAdmin(clicker) : false;
   if (!open || !command.c || (channelId && command.c !== channelId) || !body?.trigger_id
     || !canOpenMenuButton({ ownerId: command.u, clickerId: clicker, clickerIsAdmin })) {
@@ -2296,8 +1988,6 @@ export async function openChannelMenuControl({ body, command, client, kind, inte
     file: command.o === "open_file" ? command.p || "" : "", verifyMembership: true });
 }
 
-// Slack does not infer the source thread for an ephemeral posted from a Block Kit action. Carry
-// the thread encoded into the button (falling back to the action's message envelope) explicitly.
 // A Slack Web API error's message is only its code ("An API error occurred: invalid_arguments");
 // the schema path and reason ride in response_metadata.messages. One line with both.
 export function slackErrorText(error, fallback = "Something went wrong.") {
@@ -2307,18 +1997,9 @@ export function slackErrorText(error, fallback = "Something went wrong.") {
   return `${base} — ${messages.map((m) => String(m)).join("; ")}`.slice(0, 1500);
 }
 
-export function fileButtonNoticePayload(body, command, clicker, text) {
-  const channel = body?.channel?.id || command?.c || "";
-  const threadTs = command?.t || body?.message?.thread_ts || body?.message?.ts || "";
-  return {
-    channel,
-    user: clicker,
-    ...(threadTs ? { thread_ts: threadTs } : {}),
-    text,
-  };
-}
-
-async function connectAndWire(app) {
+// Exported for test/slack-app-registrations.test.ts, which wires a fake Bolt App and pins the
+// order and matchers of every listener registered here.
+export async function connectAndWire(app) {
   const auth = await app.client.auth.test();
   const botUserId = auth.user_id;
   // The bot id Slack stamps on this bot's posts: the only proof of authorship on a request
@@ -2343,151 +2024,9 @@ async function connectAndWire(app) {
 
   // Expose this connection's client to the approval flow + register the approval button handlers.
   setApprovalClient(app.client);
-  const handleFileExplorerAction = async ({ ack, body, action, client }) => {
-    await ack();
-    const clicker = body?.user?.id;
-    const command = parseFileActionValue(action?.value);
-    try {
-      if (command.o === "open" || command.o === "open_file") {
-        await openChannelMenuControl({ body, command, client, kind: "files" });
-        return;
-      }
-      const state = parseExplorerMetadata(body?.view?.private_metadata);
-      if (!clicker || state.ownerId !== clicker) throw new Error("This file explorer isn't yours. Open your own with the 📂 button on a reply.");
-      const { entry, meta, userIsAdmin, root } = await fileExplorerContext(client, {
-        channelId: state.channelId,
-        userId: clicker,
-        expectedSlug: state.slug,
-        verifyMembership: true,
-      });
-      const mayEdit = canEditChannelFiles(effectiveMeta(meta), { isAdminUser: userIsAdmin });
-      let view;
-      if (command.o === "directory") {
-        const nextState = { ...state, relative: command.p || "", page: 0 };
-        view = await buildFilesView(root, nextState, fileExplorerViewOptions({ state: nextState, entry, mayEdit }));
-      } else if (command.o === "page") {
-        const nextState = { ...state, page: Math.max(0, Number(command.g) || 0) };
-        view = await buildFilesView(root, nextState, fileExplorerViewOptions({ state: nextState, entry, mayEdit }));
-      } else if (command.o === "browser_upload") {
-        if (!mayEdit) throw new Error("Uploading is no longer enabled for you in this channel mode.");
-        return; // Slack opens the URL; the browser route repeats every authorization check.
-      } else if (command.o === "new_file") {
-        if (!mayEdit) throw new Error("Creating files is available only in Worker or Auto mode. Full mode requires an admin.");
-        if (!body?.trigger_id) throw new Error("Slack didn't provide a trigger for file creation. Reopen Files and try again.");
-        await client.views.push({ trigger_id: body.trigger_id, view: buildNewFileView(state) });
-        return;
-      } else if (command.o === "new_folder") {
-        if (!mayEdit) throw new Error("Creating folders is available only in Worker or Auto mode. Full mode requires an admin.");
-        if (!body?.trigger_id) throw new Error("Slack didn't provide a trigger for folder creation. Reopen Files and try again.");
-        await client.views.push({ trigger_id: body.trigger_id, view: buildNewFolderView(state) });
-        return;
-      } else if (command.o === "preview") {
-        view = await buildFilePreviewView(root, state, command.p || "", filePreviewOptions({ state, entry, mayEdit }));
-      } else if (command.o === "share") {
-        const file = await resolveVisiblePath(root, command.p || "", { kind: "file" });
-        const name = path.basename(file.relative);
-        await uploadLocalFile({
-          filePath: file.path,
-          rootPath: file.rootReal, // re-proved through /proc/self/fd at open time (symlink-swap race)
-          filename: name,
-          title: name,
-          channelId: state.channelId,
-          threadTs: state.threadTs,
-          comment: `Shared from this channel's workspace by <@${clicker}>.`,
-        });
-        await logEvent("channel_file_shared", {
-          channel: state.channelId,
-          author: clicker,
-          slug: entry.slug,
-          file: file.relative,
-          bytes: file.stat.size,
-        });
-        view = await buildFilePreviewView(root, state, file.relative, filePreviewOptions({
-          state,
-          entry,
-          mayEdit,
-          notice: `✅ Shared ${name} ${state.threadTs ? "in this thread" : "in the channel"}.`,
-        }));
-      } else if (command.o === "send_dm") {
-        const file = await resolveVisiblePath(root, command.p || "", { kind: "file" });
-        const name = path.basename(file.relative);
-        const opened = await client.conversations.open({ users: clicker });
-        const dmChannelId = opened?.channel?.id;
-        if (!dmChannelId) throw new Error("Slack couldn't open your DM with the bot.");
-        await uploadLocalFile({
-          filePath: file.path,
-          rootPath: file.rootReal,
-          filename: name,
-          title: name,
-          channelId: dmChannelId,
-          comment: `Private copy of ${name} from <#${state.channelId}>.`,
-        });
-        await logEvent("channel_file_sent_to_user", {
-          channel: state.channelId,
-          author: clicker,
-          slug: entry.slug,
-          file: file.relative,
-          bytes: file.stat.size,
-        });
-        view = await buildFilePreviewView(root, state, file.relative, filePreviewOptions({
-          state,
-          entry,
-          mayEdit,
-          notice: `✅ Sent the complete ${name} file to your Slack DM.`,
-        }));
-      } else if (command.o === "browser_download") {
-        return; // Slack opens the URL; the browser route repeats every authorization check.
-      } else if (command.o === "browser_edit") {
-        if (!mayEdit) throw new Error("Editing is no longer enabled for you in this channel mode.");
-        return; // Slack opens the button URL; the browser route repeats every security check.
-      } else if (command.o === "edit") {
-        if (!mayEdit) throw new Error("Editing is available only in Worker or Auto mode. Full mode requires an admin.");
-        if (!body?.trigger_id) throw new Error("Slack didn't provide a trigger for the editor. Reopen the preview and try again.");
-        await client.views.push({
-          trigger_id: body.trigger_id,
-          view: await buildFileEditView(root, state, command.p || ""),
-        });
-        return;
-      } else {
-        throw new Error("This file explorer control expired. Open it again with the 📂 button on a reply.");
-      }
-      await updateFileExplorerView(client, body, view);
-    } catch (e) {
-      console.warn(`[slack] file explorer error: ${e.message}`);
-      if (body?.view?.id) {
-        await updateFileExplorerView(client, body, fileExplorerErrorView(e.message)).catch(() => {});
-      } else if ((body?.channel?.id || command?.c) && clicker) {
-        await client.chat.postEphemeral(fileButtonNoticePayload(body, command, clicker, e.message)).catch(() => {});
-      }
-    }
-  };
-  app.action(FILES_ACTION_PATTERN, handleFileExplorerAction);
-  app.shortcut(FILES_SHORTCUT_ID, async ({ ack, body, client }) => {
-    await ack();
-    const channelId = body?.channel?.id;
-    const userId = body?.user?.id;
-    const threadTs = body?.message?.thread_ts || body?.message?.ts || "";
-    try {
-      if (!channelId || !userId || !body?.trigger_id) throw new Error("Slack didn't provide a channel for this shortcut.");
-      await openFileExplorer(client, body.trigger_id, { channelId, userId, threadTs });
-    } catch (e) {
-      console.warn(`[slack] file explorer shortcut error: ${e.message}`);
-      if (channelId && userId) await client.chat.postEphemeral({ channel: channelId, user: userId, ...(threadTs ? { thread_ts: threadTs } : {}), text: e.message }).catch(() => {});
-    }
-  });
-  app.action(SECRETS_ACTION_PATTERN, handleSecretsAction);
-  app.shortcut(SECRETS_SHORTCUT_ID, async ({ ack, body, client }) => {
-    await ack();
-    const channelId = body?.channel?.id;
-    const userId = body?.user?.id;
-    try {
-      if (!channelId || !userId || !body?.trigger_id) throw new Error("Slack didn't provide a channel for this shortcut.");
-      await openSecretsManager(client, body.trigger_id, { channelId, userId, threadTs: body?.message?.thread_ts || body?.message?.ts || "" });
-    } catch (e) {
-      console.warn(`[slack] secrets shortcut error: ${e.message}`);
-      if (channelId && userId) await client.chat.postEphemeral({ channel: channelId, user: userId, text: e.message }).catch(() => {});
-    }
-  });
+  // The file explorer's and the secrets manager's controls and message shortcuts (./handlers/).
+  explorerHandlers.register(app, fileExplorerDeps);
+  secretHandlers.register(app, secretsDeps);
 
   const handleChannelSettingsAction = async ({ ack, body, action, client }) => {
     if (action?.action_id === COMPOSIO_INVENTORY_ACTION_ID) {
@@ -3004,148 +2543,9 @@ async function connectAndWire(app) {
     }
   });
 
-  // Submitting the add/update form is the only moment a value exists in this process outside the
-  // store. It is validated, written, and dropped — never put back into a view.
-  app.view(SECRETS_FORM_CALLBACK_ID, handleSecretFormSubmission);
-
-  app.view("cg_channel_files_edit_modal", async ({ ack, body, view, client }) => {
-    const clicker = body?.user?.id;
-    const navigation = createFileFormNavigation({ ack, client, view });
-    try {
-      const state = parseExplorerMetadata(view?.private_metadata);
-      if (!clicker || state.ownerId !== clicker) throw new Error("This file editor isn't yours. Open your own with the 📂 button on a reply.");
-      if (!state.editRelative || !state.editHash) throw new Error("This file editor expired. Reopen the file and try again.");
-      const { entry, meta, userIsAdmin, root } = await fileExplorerContext(client, {
-        channelId: state.channelId,
-        userId: clicker,
-        expectedSlug: state.slug,
-        verifyMembership: true,
-      });
-      const mayEdit = canEditChannelFiles(effectiveMeta(meta), { isAdminUser: userIsAdmin });
-      if (!mayEdit) throw new Error("Editing is no longer enabled in this channel mode.");
-      const submittedContent = view?.state?.values?.file_content?.value?.value;
-      const content = submittedContent == null ? "" : submittedContent;
-      if (typeof content !== "string") throw new Error("Slack didn't return the edited file contents.");
-      const saved = await writeEditableFile(root, state.editRelative, state.editHash, content);
-      await logEvent("channel_file_edited", {
-        channel: state.channelId,
-        author: clicker,
-        slug: entry.slug,
-        file: saved.relative,
-        bytes: saved.bytes.length,
-      });
-      await navigation.show(await buildFilePreviewView(root, state, saved.relative, filePreviewOptions({
-        state,
-        entry,
-        mayEdit: true,
-        notice: `✅ Saved ${path.basename(saved.relative)}.`,
-      })));
-    } catch (e) {
-      console.warn(`[slack] file editor error: ${e.message}`);
-      if (navigation.acknowledged) {
-        await navigation.show(fileExplorerErrorView(e.message)).catch(() => {});
-        return;
-      }
-      await ack({
-        response_action: "errors",
-        errors: { file_content: String(e.message || "Couldn't save this file.").slice(0, 500) },
-      }).catch(() => {});
-    }
-  });
-  app.view("cg_channel_files_new_file_modal", async ({ ack, body, view, client }) => {
-    const clicker = body?.user?.id;
-    const navigation = createFileFormNavigation({ ack, client, view });
-    try {
-      const state = parseExplorerMetadata(view?.private_metadata);
-      if (!clicker || state.ownerId !== clicker) throw new Error("This file dialog isn't yours. Open your own with the 📂 button on a reply.");
-      const submittedName = view?.state?.values?.[FILES_NEW_FILE_NAME_BLOCK_ID]?.[FILES_NEW_FILE_NAME_INPUT_ACTION_ID]?.value;
-      const submittedContent = view?.state?.values?.[FILES_NEW_FILE_CONTENT_BLOCK_ID]?.[FILES_NEW_FILE_CONTENT_INPUT_ACTION_ID]?.value;
-      const fileName = normalizeNewFileName(submittedName);
-      const initialContent = submittedContent == null ? "" : submittedContent;
-      if (typeof initialContent !== "string") throw new Error("Slack didn't return the initial file contents.");
-
-      const loadingEntry = await getChannelEntry(state.channelId);
-      if (!loadingEntry || loadingEntry.slug !== state.slug) throw new Error("This channel file explorer expired. Open it again with the 📂 button on a reply.");
-      await navigation.show(buildFilesLoadingView(state, { channelName: loadingEntry.name }));
-      const { entry, meta, userIsAdmin, root } = await fileExplorerContext(client, {
-        channelId: state.channelId,
-        userId: clicker,
-        expectedSlug: state.slug,
-        verifyMembership: true,
-      });
-      const mayEdit = canEditChannelFiles(effectiveMeta(meta), { isAdminUser: userIsAdmin });
-      if (!mayEdit) throw new Error("Creating files is no longer enabled in this channel mode.");
-      const created = await createVisibleFile(root, state.relative, fileName, initialContent);
-      await logEvent("channel_file_created", {
-        channel: state.channelId,
-        author: clicker,
-        slug: entry.slug,
-        file: created.relative,
-        bytes: created.bytes.length,
-      });
-      await navigation.show(await buildFilePreviewView(root, state, created.relative, filePreviewOptions({
-        state,
-        entry,
-        mayEdit: true,
-        notice: `✅ Created ${created.name}.`,
-      })));
-    } catch (e) {
-      console.warn(`[slack] file creation error: ${e.message}`);
-      if (!navigation.acknowledged) {
-        await ack({
-          response_action: "errors",
-          errors: { [FILES_NEW_FILE_NAME_BLOCK_ID]: String(e.message || "Couldn't create this file.").slice(0, 500) },
-        }).catch(() => {});
-        return;
-      }
-      await navigation.show(fileExplorerErrorView(e.message)).catch(() => {});
-    }
-  });
-  app.view("cg_channel_files_new_folder_modal", async ({ ack, body, view, client }) => {
-    const clicker = body?.user?.id;
-    const navigation = createFileFormNavigation({ ack, client, view });
-    try {
-      const state = parseExplorerMetadata(view?.private_metadata);
-      if (!clicker || state.ownerId !== clicker) throw new Error("This folder dialog isn't yours. Open your own with the 📂 button on a reply.");
-      const submittedName = view?.state?.values?.[FILES_NEW_FOLDER_BLOCK_ID]?.[FILES_NEW_FOLDER_INPUT_ACTION_ID]?.value;
-      const folderName = normalizeNewFolderName(submittedName);
-
-      const loadingEntry = await getChannelEntry(state.channelId);
-      if (!loadingEntry || loadingEntry.slug !== state.slug) throw new Error("This channel file explorer expired. Open it again with the 📂 button on a reply.");
-      await navigation.show(buildFilesLoadingView(state, { channelName: loadingEntry.name }));
-      const { entry, meta, userIsAdmin, root } = await fileExplorerContext(client, {
-        channelId: state.channelId,
-        userId: clicker,
-        expectedSlug: state.slug,
-        verifyMembership: true,
-      });
-      const mayEdit = canEditChannelFiles(effectiveMeta(meta), { isAdminUser: userIsAdmin });
-      if (!mayEdit) throw new Error("Creating folders is no longer enabled in this channel mode.");
-      const created = await createVisibleDirectory(root, state.relative, folderName);
-      await logEvent("channel_folder_created", {
-        channel: state.channelId,
-        author: clicker,
-        slug: entry.slug,
-        folder: created.relative,
-      });
-      await navigation.show(await buildFilesView(root, { ...state, page: 0 }, fileExplorerViewOptions({
-        state: { ...state, page: 0 },
-        entry,
-        mayEdit: true,
-        notice: `✅ Created ${created.name}.`,
-      })));
-    } catch (e) {
-      console.warn(`[slack] folder creation error: ${e.message}`);
-      if (!navigation.acknowledged) {
-        await ack({
-          response_action: "errors",
-          errors: { [FILES_NEW_FOLDER_BLOCK_ID]: String(e.message || "Couldn't create this folder.").slice(0, 500) },
-        }).catch(() => {});
-        return;
-      }
-      await navigation.show(fileExplorerErrorView(e.message)).catch(() => {});
-    }
-  });
+  // The secrets manager's add/update form, then the file explorer's three forms (./handlers/).
+  secretHandlers.registerForm(app, secretsDeps);
+  explorerHandlers.registerForms(app);
   for (const a of APPROVAL_ACTIONS) app.action(a, handleApprovalClick);
   registerBusyThreadChoiceActions(app, processMessageEvent);
   registerQuestionActions(app, processMessageEvent, { botUserId, teamId });

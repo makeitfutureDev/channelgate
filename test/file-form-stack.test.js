@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import path from "node:path";
 import { readFileSync } from "node:fs";
 import { readFile, writeFile, readdir } from "node:fs/promises";
+import { stripTypeScriptTypes } from "node:module";
 import { compileFunction } from "node:vm";
 import { parse } from "acorn";
 import { tempDir } from "./helpers.js";
@@ -11,20 +12,27 @@ import { createFileFormNavigation } from "../src/slack/file-form-navigation.js";
 
 // Execute the actual registered Bolt callbacks with a bounded Slack stack transport and real
 // file operations, without starting Socket Mode or replacing the production authorization code.
-const source = readFileSync(new URL("../src/slack/app.js", import.meta.url), "utf8");
-const callbacks = new Map();
+// The callbacks are the named handlers src/slack/handlers/file-explorer.ts registers for each
+// `cg_channel_files_*` form (its types stripped, which keeps every offset).
+const source = stripTypeScriptTypes(readFileSync(new URL("../src/slack/handlers/file-explorer.ts", import.meta.url), "utf8"));
+const registered = new Map(); // callback id -> handler name
+const functions = new Map(); // function name -> source
 function visit(node) {
   if (!node || typeof node !== "object") return;
   if (node.type === "CallExpression" && node.callee?.object?.name === "app" && node.callee?.property?.name === "view") {
     const [id, callback] = node.arguments;
-    if (id?.value?.startsWith("cg_channel_files_")) callbacks.set(id.value, source.slice(callback.start, callback.end));
+    if (id?.value?.startsWith("cg_channel_files_") && callback?.type === "Identifier") registered.set(id.value, callback.name);
   }
+  if (node.type === "FunctionDeclaration" && node.id?.name) functions.set(node.id.name, source.slice(node.start, node.end));
   for (const value of Object.values(node)) {
     if (Array.isArray(value)) value.forEach(visit);
     else if (value && typeof value === "object") visit(value);
   }
 }
 visit(parse(source, { ecmaVersion: "latest", sourceType: "module" }));
+const callbacks = new Map([...registered].map(([id, name]) => [id, functions.get(name)]));
+assert.deepEqual([...callbacks.keys()].sort(), ["cg_channel_files_edit_modal", "cg_channel_files_new_file_modal", "cg_channel_files_new_folder_modal"]);
+assert.ok([...callbacks.values()].every(Boolean), "every registered form handler is a function declared in the module");
 
 async function fixture() {
   const root = tempDir("cg-file-form-stack-");

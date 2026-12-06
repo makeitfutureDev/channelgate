@@ -202,7 +202,7 @@ test("the background-job status button runs through the run-control gate and sta
 // What that test cannot drive is Slack's own click handler: this holds that both of its upload
 // calls hand over the root the explorer resolved, which is what switches the re-proof on.
 test("the file explorer's share and send-to-me hand the resolved channel root to the upload", () => {
-  const src = read("src/slack/app.js");
+  const src = read("src/slack/handlers/file-explorer.ts");
   const share = src.match(/command\.o === "share"\) \{[\s\S]*?await uploadLocalFile\(\{[\s\S]*?\}\);/)?.[0] || "";
   const sendDm = src.match(/command\.o === "send_dm"\) \{[\s\S]*?await uploadLocalFile\(\{[\s\S]*?\}\);/)?.[0] || "";
   assert.match(share, /rootPath: file\.rootReal/);
