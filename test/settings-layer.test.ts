@@ -46,7 +46,9 @@ const effortHigh = [{ key: RUNTIME_EFFORT, value: "high" }];
 // ── Authority ─────────────────────────────────────────────────────────────────────────────────
 test("the authority matrix: every rule against every kind of actor", () => {
   const channel = { manageAccess: "custom", managers: [PEOPLE.manager] };
+  // A direct message stored before its manager rule was recorded (no manageAccess: admins-only), and one created today.
   const ownDm = { isDM: true, type: "im", dmUserId: PEOPLE.owner };
+  const ownNewDm = { ...ownDm, manageAccess: "members" };
   const member = { isAdmin: false, isApproved: true }, admin = { isAdmin: true, isApproved: true };
   const standing = (roles: { isAdmin: boolean; isApproved: boolean }, actor: SettingActor, meta: Loose) => standingAt(roles, actor, meta, { userId: actor.accountId });
   const actors: Record<string, { actor: SettingActor; standing: ReturnType<typeof standingAt> | null }> = {
@@ -54,6 +56,7 @@ test("the authority matrix: every rule against every kind of actor", () => {
     "approved member who manages": { actor: person(PEOPLE.manager), standing: standing(member, person(PEOPLE.manager), channel) },
     "approved member who does not manage": { actor: person(PEOPLE.member), standing: standing(member, person(PEOPLE.member), channel) },
     "direct-message owner": { actor: person(PEOPLE.owner), standing: standing(member, person(PEOPLE.owner), ownDm) },
+    "owner of a direct message that names its manager rule": { actor: person(PEOPLE.owner), standing: standing(member, person(PEOPLE.owner), ownNewDm) },
     "organization admin in another person's direct message": { actor: person(PEOPLE.admin), standing: standing(admin, person(PEOPLE.admin), ownDm) },
     "run API": { actor: { accountId: "api", principal: "api", trusted: false }, standing: null },
     agent: { actor: { accountId: "agent:one", principal: "agent", trusted: true }, standing: null },
@@ -61,18 +64,19 @@ test("the authority matrix: every rule against every kind of actor", () => {
     "untrusted person": { actor: person(PEOPLE.admin, { trusted: false }), standing: standing(admin, person(PEOPLE.admin, { trusted: false }), channel) },
     "admin console": { actor: { accountId: "admin-ui", principal: "admin-console", trusted: true }, standing: null },
   };
-  const rules: AuthorityRule[] = ["participant", "owner-or-manager", "manager", "admin", "self", "operator"];
+  const rules: AuthorityRule[] = ["participant", "owner-or-manager", "owner-or-manager-strict", "manager", "admin", "self", "operator"];
   const expected: Record<string, boolean[]> = {
-    //                                                       participant  owner-or-manager  manager  admin  self   operator
-    "organization admin":                                    [true,       true,             true,    true,  true,  false],
-    "approved member who manages":                           [true,       true,             true,    false, true,  false],
-    "approved member who does not manage":                   [true,       false,            false,   false, true,  false],
-    "direct-message owner":                                  [true,       true,             false,   false, true,  false],
-    "organization admin in another person's direct message": [true,       false,            false,   true,  true,  false],
-    "run API":                                               [true,       true,             true,    true,  false, false],
-    agent:                                                   [false,      false,            false,   false, false, false],
-    "untrusted person":                                      [false,      false,            false,   false, false, false],
-    "admin console":                                         [true,       true,             true,    true,  true,  true],
+    //                                                        participant  owner-or-manager  (strict)  manager  admin  self   operator
+    "organization admin":                                     [true,       true,             true,     true,    true,  true,  false],
+    "approved member who manages":                            [true,       true,             true,     true,    false, true,  false],
+    "approved member who does not manage":                    [true,       false,            false,    false,   false, true,  false],
+    "direct-message owner":                                   [true,       true,             false,    false,   false, true,  false],
+    "owner of a direct message that names its manager rule":  [true,       true,             true,     false,   false, true,  false],
+    "organization admin in another person's direct message":  [true,       false,            true,     false,   true,  true,  false],
+    "run API":                                                [true,       true,             true,     true,    true,  false, false],
+    agent:                                                    [false,      false,            false,    false,   false, false, false],
+    "untrusted person":                                       [false,      false,            false,    false,   false, false, false],
+    "admin console":                                          [true,       true,             true,     true,    true,  true,  true],
   };
   assert.deepEqual(Object.keys(actors), Object.keys(expected));
   for (const [name, { actor, standing: at }] of Object.entries(actors)) {
@@ -83,7 +87,7 @@ test("the authority matrix: every rule against every kind of actor", () => {
   for (const rule of rules) assert.match(authorityRefusal(rule), /\.$/);
   // In a shared conversation nobody owns it: neither owner rule names a direct message there.
   const shared = { isDM: false, type: "channel" } as never, dm = { isDM: true, type: "im" } as never;
-  for (const rule of ["owner-or-manager", "owner-or-admin"] as const) {
+  for (const rule of ["owner-or-manager", "owner-or-manager-strict", "owner-or-admin"] as const) {
     assert.doesNotMatch(authorityRefusal(rule, shared), /direct message/, rule);
     assert.match(authorityRefusal(rule, dm), /direct message/, rule);
   }

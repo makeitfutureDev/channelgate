@@ -76,6 +76,9 @@ export function mayChange(rule: AuthorityRule, standing: Standing | null, actor:
     // The door's admission passed: no second admission check, and no user record is read.
     case "participant": return true;
     case "owner-or-manager": return Boolean(standing && (standing.isDM ? standing.ownsDm : standing.manages));
+    // In a direct message its owner only when its stored manager rule admits them too (an older
+    // record without one reads as admins-only), or an organization admin.
+    case "owner-or-manager-strict": return Boolean(standing && (standing.isDM ? standing.isAdmin || (standing.ownsDm && standing.manages) : standing.manages));
     case "manager": return Boolean(standing && !standing.isDM && standing.manages);
     case "owner-or-admin": return Boolean(standing && (standing.isDM ? standing.ownsDm : standing.isAdmin));
     case "admin": return Boolean(standing?.isAdmin);
@@ -88,6 +91,7 @@ export function mayChange(rule: AuthorityRule, standing: Standing | null, actor:
 const NEEDS: Record<AuthorityRule, string> = {
   participant: "Only someone taking part in this conversation can change that.",
   "owner-or-manager": "Only the owner of this direct message, or someone who manages this conversation, can change that.",
+  "owner-or-manager-strict": "Only the owner of this direct message, or an organization admin, can change that.",
   manager: "Only someone who manages this conversation can change that.",
   "owner-or-admin": "Only an organization admin, or the owner of this direct message, can change that.",
   admin: "Only organization admins can change that.",
@@ -96,6 +100,13 @@ const NEEDS: Record<AuthorityRule, string> = {
 };
 /** `owner-or-admin` outside a direct message: nobody there owns the conversation. */
 export const SHARED_ADMIN_REFUSAL = "Only organization admins change a shared conversation's mode, Auto and Lean.";
+/** `owner-or-manager-strict` in a direct message stored before its manager rule was recorded. */
+export const OLDER_DM_ADMIN_REFUSAL = "Only an organization admin can change that in this older direct message.";
+/** `owner-or-manager-strict` in a direct message whose work folder is another conversation's: that one's rule decides. */
+export const LINKED_DM_REFUSAL = "This direct message shares another conversation's work folder: only an organization admin, or this direct message's owner when they manage that conversation, can change that.";
+/** Whether a direct message's stored manager rule admits its own owner ("members", or a named list holding them). */
+const ruleAdmitsOwner = (meta: ChannelSettings): boolean => meta.manageAccess === "members"
+  || (meta.manageAccess === "custom" && Boolean(meta.dmUserId) && Array.isArray(meta.managers) && meta.managers.includes(String(meta.dmUserId)));
 /**
  * Why `rule` refused, worded for where it was judged: `meta` is the stored conversation record,
  * so a shared conversation is never told about a direct message's owner.
@@ -104,13 +115,21 @@ export const authorityRefusal = (rule: AuthorityRule, meta?: Meta): string => {
   const shared = Boolean(meta) && !(meta!.isDM === true || meta!.type === "im");
   if (shared && rule === "owner-or-admin") return SHARED_ADMIN_REFUSAL;
   // Nobody owns a shared conversation: only its managers are left.
-  if (shared && rule === "owner-or-manager") return NEEDS.manager;
+  if (shared && (rule === "owner-or-manager" || rule === "owner-or-manager-strict")) return NEEDS.manager;
+  if (meta && rule === "owner-or-manager-strict") {
+    // The record was projected from the work folder's owner: its manager rule is that conversation's.
+    if (meta.workspaceLink) return LINKED_DM_REFUSAL;
+    // An older record holds no manager rule, or no owner.
+    if (!meta.manageAccess || !meta.dmUserId) return OLDER_DM_ADMIN_REFUSAL;
+    // A stored rule that leaves the owner out ("admins", a named list without them): admins only.
+    if (!ruleAdmitsOwner(meta)) return NEEDS.admin;
+  }
   return NEEDS[rule];
 };
 
 // ── Door rules ────────────────────────────────────────────────────────────────────────────────
 // Least to most demanding, to name the stricter of two rules.
-const AUTHORITY_RANK: Record<AuthorityRule, number> = { participant: 0, self: 1, "owner-or-manager": 2, manager: 3, "owner-or-admin": 4, admin: 5, operator: 6 };
+const AUTHORITY_RANK: Record<AuthorityRule, number> = { participant: 0, self: 1, "owner-or-manager": 2, "owner-or-manager-strict": 3, manager: 4, "owner-or-admin": 5, admin: 6, operator: 7 };
 export const stricterAuthority = (a: AuthorityRule, b: AuthorityRule): AuthorityRule => (AUTHORITY_RANK[b] > AUTHORITY_RANK[a] ? b : a);
 
 const doorRank = (rule: DoorRule): number => (rule === "open" ? 0 : "stricter" in rule ? 1 : "card" in rule ? 2 : 3);

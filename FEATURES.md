@@ -1,5 +1,34 @@
 # ChannelGate — Features
 
+## An older direct message's VPN is an organization admin's (0.7.3, 2026-12-06)
+
+Owner decision 2026-12-06: a direct message stored before conversations recorded who may manage
+them (no `manageAccess` in its record, read as admins-only) has its VPN (`vpn.enabled`) changed by
+an organization admin only, on every door and every chat system, whichever harness runs the turn.
+
+- **The rule** is `owner-or-manager-strict` (`src/gateway/settings/authority.ts`), the VPN's alone:
+  in a shared conversation whoever manages it; in a direct message its owner when the record's
+  stored manager rule admits them too, as `canManage` and the agent tool's gate already had it, and
+  an organization admin always. A direct message whose stored rule is "members" (as every direct
+  message created today stores) or a named list holding its owner keeps its owner in control; one
+  storing "admins" (for example an older one saved from the admin dashboard, which writes the
+  admins-only reading back) or a named list without its owner is an organization admin's
+  ("Only organization admins can change that."), and so is one with no stored owner. A direct
+  message whose work folder is another conversation's follows that conversation's manager rule
+  (the VPN service is the folder's), refused as "This direct message shares another conversation's
+  work folder: only an organization admin, or this direct message's owner when they manage that
+  conversation, can change that."
+  Skill model swap keeps `owner-or-manager`.
+- **The refusal** is the settings layer's own words on the typed `/vpn`, the Slack Settings page,
+  the Teams and Google Chat settings card and the Activity thread dialog: "Only an organization
+  admin can change that in this older direct message." (the typed command prefixes "Nothing was
+  changed: "); the view shows the switch read-only with that reason. The agent's `change_setting`
+  was already refused there by its gate ("Only this channel's managers (or an admin) can change
+  that."), which now agrees with the layer. The voice agent never changes the VPN.
+- **Unchanged:** a direct message whose stored manager rule admits its owner (its owner changes
+  its VPN), a channel (its managers), the admin console and the run API's admin principal.
+  → TEST-PLAN: An older direct message's VPN is an organization admin's.
+
 ## Codex provider licenses take the Codex selection shape; an engine without an MCP listing has none (0.7.3, 2026-12-06)
 
 Two engine facts that disagreed with the harness behind them now follow it.
@@ -256,8 +285,8 @@ its details and its test plan.
   `/folders`, `/drive`, `/vpn`, `/agent-description`, `/agent-examples` and `/agent-hidden`. A
   typed command with no value shows the setting; a change by someone who may not make it is
   refused with the layer's reason and nothing is stored. The folders and the Drive folder are an
-  organization admin's, the VPN whoever manages the conversation (in a direct message its owner),
-  the profile whoever manages it. The private browser window a Teams or Google Chat person reaches
+  organization admin's, the VPN whoever manages the conversation (in a direct message its owner;
+  in an older one, an organization admin), the profile whoever manages it. The private browser window a Teams or Google Chat person reaches
   by link is the credentials window and draws none of these; Teams' settings window and the Google
   Chat dialog are the private windows that do.
 - **A new default license asks first.** The admin Settings form's Save, Make default on the admin
@@ -871,10 +900,11 @@ Drive folder, VPN and agent profile through the settings tools").
   status helper never runs.
 - **Who.** Everybody taking part reads it, with the service's status words and the names of any
   missing channel secrets (never a value). Whoever manages the conversation changes it, and in a
-  direct message its owner (`owner-or-manager`); the admin console and the run API's admin
-  principal too. The voice agent never does, in words. One difference from the older doors: the
-  owner of a direct message whose record predates the stored `manageAccess` (read as admins-only)
-  may now switch its VPN; the chat buttons and tools refused them.
+  direct message its owner (`owner-or-manager-strict`); an organization admin, the admin console
+  and the run API's admin principal too. The voice agent never does, in words. In a direct message
+  whose stored manager rule leaves its owner out (no `manageAccess`, read as admins-only, or
+  "admins", or a named list without the owner) only an organization admin does, as the older doors
+  had it ("An older direct message's VPN is an organization admin's").
 - **On** is what the chat menus already showed: enabled, running, or connecting.
 - **Refused whoever asks** (`withheld`, 403 through the JSON settings routes), mirroring the
   control's own checks, which still run: turning it on with Network off ("Turn on Network for this

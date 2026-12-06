@@ -175,7 +175,7 @@ post/edit the reply in the thread (degraded to the surface's capabilities) → u
   else: who is acting (a verified account, its principal kind and, for a run, its signed origin),
   its own proof that the account is in the conversation right now (`admission`), and whether its
   surface is private or shared. Authority is the layer's: `authority.ts` judges the rules
-  (`participant`, `owner-or-manager`, `manager`, `owner-or-admin`, `admin`, `self`, `operator`) on the account's
+  (`participant`, `owner-or-manager`, `owner-or-manager-strict`, `manager`, `owner-or-admin`, `admin`, `self`, `operator`) on the account's
   LIVE user record and the conversation's STORED record, refuses the tool door for every origin
   that is not a turn a person is watching, and gives a delegated origin the stricter of the tool
   and the voice entry. `registry.ts` holds the definitions: a setting exists for a door only when
