@@ -98,8 +98,9 @@ function webClientOf(client: unknown, connector: unknown): SlackClient | null {
 }
 
 /**
- * The Slack adapter's `workspaceAccess` service: always re-reads the roster, as the Teams and
- * Google Chat ones do. `use` (a browser link) words a disconnected workspace and, for a link that
+ * The Slack adapter's `workspaceAccess` service: re-reads the roster on every call, as the Teams
+ * and Google Chat ones do, except in a direct message unless `directMessageRoster` is set (the
+ * conversation itself proves its owner; the result then carries no `members`). `use` (a browser link) words a disconnected workspace and, for a link that
  * writes, refuses a person this channel's mode no longer lets edit, in Slack's own words.
  * `directMessageRoster` also reads a direct message's members (question forms).
  */
