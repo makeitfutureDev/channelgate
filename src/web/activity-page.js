@@ -2,14 +2,14 @@
 import crypto from "node:crypto";
 import { activityConnectionsBrowser } from "./activity-connections-page.js";
 import { readDashboardView } from "./dashboard-release.ts";
-import { activityLayout } from "./activity-layout.ts";
+import { activityLayout, activityThemeCss } from "./activity-layout.ts";
+import { activityNav } from "./activity-boot.ts";
 import { callsViewAssets } from "./calls-view-assets.ts";
 import { automationBoardBrowser, AUTOMATION_BOARD_CSS, AUTOMATION_BOARD_HTML, AUTOMATION_ROI_HTML } from "./automation-board.js";
 import { skillsBrowser, SKILLS_CSS, SKILLS_HTML } from "./skills-page.js";
 import { THREAD_SETTINGS_ACTION, THREAD_SETTINGS_CSS, THREAD_SETTINGS_HTML, threadSettingsBrowser } from "./activity-settings-panel.ts";
 import { getEmailAccountsEnabled, getLogoColor } from "../config/settings.js";
 import { channelGateLogo } from "../config/appearance.js";
-import { ACTIVITY_THEME_CSS } from "./activity-theme.js";
 import { createSubscriptionUi, SUBSCRIPTION_CSS } from "../../public/subscription-ui.js";
 import { DEFAULT_ACTIVITY_GROUP_ORDER, DEFAULT_ACTIVITY_GROUPING, ACTIVITY_COLUMNS, ACTIVITY_COLUMN_MIN_WIDTHS, ACTIVITY_COLUMN_MAX_WIDTH, ACTIVITY_COMMENT_MAX, ACTIVITY_HIDEABLE_COLUMNS } from "./activity-order.js";
 import { activityAppHead, ACTIVITY_APP_COLORS } from "./activity-app.js";
@@ -1924,9 +1924,13 @@ const SETTINGS_SECTION_LINKS = [["general", "General"], ["voice", "Voice calls"]
 const skillsInSettings = (base, emailAccounts) => `<section class="settings-page" aria-label="Settings"><div class="settings-head"><h1>Settings</h1><p class="settings-copy">Your own preferences and connections. They follow you into every conversation; nobody else's runs use them.</p></div><div class="settings-layout"><nav class="settings-nav" aria-label="Settings sections">${SETTINGS_SECTION_LINKS.filter(([id]) => id !== "email" || emailAccounts).map(([id, label]) => `<a class="settings-tab" href="${id === "skills" ? `${base}/skills` : `${base}/settings#${id}`}"${id === "skills" ? ' aria-current="page"' : ""}>${label}</a>`).join("")}</nav><div class="settings-panel settings-skills">${SKILLS_HTML}</div></div></section>`;
 const escapeHtml = (value) => String(value ?? "").replace(/[&<>"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]);
 
-export function activityPage({ sessionId, csrf, view = "activity", agent = "", theme = "system", teamId = "", voiceCalls = false, connectionsPage = false, connectionsNew = false, emailPage = false, callTarget = null, logoColor = getLogoColor(), emailAccounts = getEmailAccountsEnabled() }) {
+// `nav` is the dashboard's navigation (activity-boot.ts activityNav): the same list the release
+// pages show, so a page a release adds appears here too.
+export function activityPage({ sessionId, csrf, view = "activity", agent = "", theme = "system", teamId = "", voiceCalls = false, connectionsPage = false, connectionsNew = false, emailPage = false, callTarget = null, logoColor = getLogoColor(), emailAccounts = getEmailAccountsEnabled(), nav = null }) {
   const subscriptionsView = view === "subscriptions", settingsView = view === "settings", callsView = view === "calls", roiView = view === "roi", automationsView = view === "automations" || roiView, skillsView = view === "skills";
-  const { layout, callsSource } = readDashboardView(release => ({
+  // The shared theme and layout come from the served release, inlined under this page's nonce.
+  const { themeCss, layout, callsSource } = readDashboardView(release => ({
+    themeCss: activityThemeCss(release),
     layout: activityLayout(release),
     callsSource: callsView ? release.calls() : null,
   }));
@@ -1946,7 +1950,7 @@ export function activityPage({ sessionId, csrf, view = "activity", agent = "", t
   return { nonce, html: `<!doctype html>
 <html lang="en"${pinned}><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="dark light"><title>${skillsView ? "Skills" : roiView ? "ROI" : automationsView ? "Automations" : callsView ? "Calls" : subscriptionsView ? "Subscriptions" : settingsView ? "Settings" : "Activity"} · ChannelGate</title>${activityAppHead(logoColor, theme)}
 <style nonce="${nonce}">
-${ACTIVITY_THEME_CSS}
+${themeCss}
 ${SUBSCRIPTION_CSS}
 ${calls?.css || ""}
 ${AUTOMATION_BOARD_CSS}
@@ -1958,7 +1962,7 @@ ${voiceCalls ? CALL_OVERLAY_CSS : ""}
 </style></head><body>
 <header class="top"><div class="agent"><span class="agent-mark" aria-hidden="true">${channelGateLogo(logoColor)}</span><div><span class="agent-name">${escapeHtml(agentName)}</span>${settingsView || callsView || automationsView || skillsView ? "" : '<div id="connection" class="connection reconnecting" role="status"><span id="connection-text">Connecting…</span></div>'}</div></div>
 ${subscriptionsView || settingsView || callsView || automationsView || skillsView ? "" : '<div id="subscription-quick" class="subscription-quick-list" aria-label="Subscription usage" hidden></div><div id="subscriptions-notice" role="status" aria-live="polite"></div>'}
-<div id="page-menu" class="page-menu"><nav class="page-nav" aria-label="Dashboard"><a href="${base}"${view === "activity" ? ' aria-current="page"' : ''}>Activity</a><a href="${base}/calls"${callsView ? ' aria-current="page"' : ''}>Calls</a><a href="${base}/automations"${automationsView && !roiView ? ' aria-current="page"' : ''}>Automations</a><a href="${base}/roi"${roiView ? ' aria-current="page"' : ''}>ROI</a><a href="${base}/subscriptions"${subscriptionsView ? ' aria-current="page"' : ''}>Subscriptions</a><a href="${base}/settings"${settingsView || skillsView ? ' aria-current="page"' : ''}>Settings</a></nav>
+<div id="page-menu" class="page-menu"><nav class="page-nav" aria-label="Dashboard">${(nav || activityNav(base, [], view)).map((item) => `<a href="${escapeHtml(item.href)}"${item.current ? ' aria-current="page"' : ""}>${escapeHtml(item.label)}</a>`).join("")}</nav>
 <button id="theme-toggle" class="icon-button" type="button" aria-label="Switch theme" title="Switch theme"><span class="menu-text" aria-hidden="true">Switch theme</span></button></div>
 ${voiceCalls && view === "activity" ? '<button id="call-agent" type="button" title="Start a voice call with the agent" aria-label="Call the agent">📞<span class="call-text"> Call</span></button>' : ""}<button id="nav-toggle" class="icon-button nav-toggle" type="button" aria-expanded="false" aria-controls="page-menu" aria-label="Menu" title="Menu"></button></header>
 <main>

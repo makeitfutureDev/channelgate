@@ -7,5 +7,8 @@
   "admin": {
     "pages": []
   },
-  "files": {}
+  "files": {
+    "activity/layout.css": "380a6970e86483bf48dbb355fc2c3ceccca03213891c3a355cd5204ed8b6b28d",
+    "activity/theme.css": "29702b488e16a3b2bdd0ea3e61b7e259f6d3928c9f7f1fa044e410611fc22381"
+  }
 }

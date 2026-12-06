@@ -9,9 +9,12 @@ import { activeRunForApi, listActiveRuns, onActiveRunsChanged } from "../../gate
 import { readEvents } from "../../util/logger.js";
 import { getChannelsIndex, getUsers } from "../../config/store.js";
 import { usageCountsBySlug } from "../../gateway/skills/catalog.js";
+import { uiAssets } from "../ui-assets.ts";
+import { releaseEvents } from "../ui-headers.ts";
 
-export function createObservabilityRouter() {
+export function createObservabilityRouter({ ui = /** @type {import("../ui-assets.ts").UiStore | null} */ (null), releasePollMs = 1000 } = {}) {
   const router = Router();
+  const releases = ui || uiAssets();
 
   const activeRunsSnapshot = async () => {
     const [index, users] = await Promise.all([getChannelsIndex(), getUsers()]);
@@ -100,12 +103,20 @@ export function createObservabilityRouter() {
       if (!closed) res.write(": keepalive\n\n");
     }, 15_000);
     heartbeat.unref?.();
-    req.on("close", () => {
+    let stopRelease = () => {};
+    const close = () => {
+      if (closed) return;
       closed = true;
       clearInterval(heartbeat);
+      stopRelease();
       unsubscribe();
-    });
-    void sendSnapshot();
+    };
+    req.on("close", close);
+    // The served dashboard release (src/web/ui-headers.ts): this route is behind the admin session,
+    // so the stream is authorized. A tab on a revoked release is told to reload, and closed.
+    stopRelease = releaseEvents(releases, (chunk) => { if (!closed) res.write(chunk); }, { client: req.query.ui, pollMs: releasePollMs,
+      onStale: () => { close(); res.end(); } });
+    if (!closed) void sendSnapshot();
   });
 
   // Dashboard — KPIs + per-bucket/per-user/per-channel rollups for a named `range` (today, last7,

@@ -51,6 +51,17 @@
   sources, page declarations and their browser tests, refuses a lower security epoch, and
   verifies every published file by fetching it back; `scripts/check-ui-only.mjs <base>` tells
   whether a commit qualifies. No pages ship yet.
+- Added: the Activity dashboard mounts pages of the versioned release. A path a release page
+  claims opens the Activity shell (an exact path-scoped policy, no nonce, Trusted Types, one
+  module from `/ui/<revision>/`) when the person is admitted to it, re-checked on every load;
+  every other view is still the server's own page, with the same navigation, and an unknown or
+  reserved path is a 404. `GET /activity/<session>/api/boot` returns the page's facts. Authorized
+  JSON answers of the Activity and admin APIs carry `X-CG-UI`, `X-CG-API` and `X-CG-UI-Epoch`,
+  their live streams send a `release` event, and a tab on a release revoked by a raised security
+  epoch gets 409 `ui_reload_required` and `reload-required` on its stream. The admin dashboard's
+  import map gains the `cg-ui/` prefix. The Activity theme and layout moved into the release
+  (`public/ui/activity/theme.css` and `layout.css`). Needs the full update once; no page ships
+  yet, so nothing visible changes.
 - Contributors: dashboard pages are built with `npm run build:ui` from TypeScript under `ui/` into
   `public/ui` with a generated `release.json`; `npm run check:types` fails on a stale build and
   `npm run check:static` validates the release and enforces the dashboard boundary

@@ -2,14 +2,14 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
-import { appendFileSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { appendFileSync, cpSync, existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import test from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { ensureTestEnv, tempDir } from "./helpers.js";
-import { uiReleaseFiles } from "./ui-release-fixture.ts";
+import { fixtureModules, uiReleaseFiles } from "./ui-release-fixture.ts";
 
 ensureTestEnv();
 const here = fileURLToPath(new URL("../", import.meta.url));
@@ -27,8 +27,9 @@ test("a running Slack turn survives active dashboard and UI release publication,
     cpSync(path.join(here, file), target, { recursive: true });
   }
   symlinkSync(path.dirname(path.dirname(require.resolve("typescript/package.json"))), path.join(repo, "node_modules"));
-  // The boot commit has no versioned release: the checkout's own (empty) one is left out.
-  rmSync(path.join(repo, "public/ui"), { recursive: true, force: true });
+  // The boot commit's release is the checkout's own: no page, only the shared Activity theme and
+  // layout, which the server's own Activity pages inline.
+  const shared = Object.fromEntries(["activity/theme.css", "activity/layout.css"].map(name => [name, readFileSync(path.join(repo, "public/ui", name))]));
   const git = (...args: string[]) => execFileSync("git", args, { cwd: repo, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
   git("init", "-qb", "deployment");
   git("config", "user.email", "test@example.invalid"); git("config", "user.name", "Fixture");
@@ -45,7 +46,7 @@ test("a running Slack turn survives active dashboard and UI release publication,
   appendFileSync(path.join(repo, "public/styles.css"), "\n/* dashboard CSS release B */");
   // The first versioned release (public/ui) ships in the same dashboard-only update.
   const writeFile = (file: string, value: string | Uint8Array) => { mkdirSync(path.dirname(path.join(repo, file)), { recursive: true }); writeFileSync(path.join(repo, file), value); };
-  for (const [name, bytes] of Object.entries(uiReleaseFiles())) writeFile(`public/ui/${name}`, bytes);
+  for (const [name, bytes] of Object.entries(uiReleaseFiles({ files: { ...fixtureModules, ...shared } }))) writeFile(`public/ui/${name}`, bytes);
   writeFile("ui/kit/dom.ts", "export const el = (tag: string) => document.createElement(tag);\n");
   writeFile("ui/activity/pages/x.ts", 'import { el } from "../../kit/dom.ts";\nexport const mount = (root: HTMLElement) => root.append(el("div"));\n');
   git("add", "public", "ui");
@@ -97,7 +98,8 @@ test("a running Slack turn survives active dashboard and UI release publication,
   const health = () => healthAt({ port, secret });
   const baseline = await health();
   assert.equal(baseline.revision, previous);
-  assert.equal(baseline.uiView.revision, null, "the boot commit has no versioned release");
+  const bootUi = baseline.uiView.revision;
+  assert.match(String(bootUi), /^[0-9a-f]{64}$/, "the boot commit's release has the shared styles only");
   const { chromium } = await import(process.env.CG_BROWSER_MODULE!);
   const browser = await chromium.launch({ headless: true, executablePath: process.env.CG_BROWSER_EXECUTABLE });
   t.after(() => browser.close());
@@ -196,7 +198,7 @@ test("a running Slack turn survives active dashboard and UI release publication,
     assert.equal(rolledBack.result, "rolled_back");
     assert.match(rolledBack.candidateError ?? "", /Fixture interrupted publication verification/);
     assert.equal(git("rev-parse", "HEAD"), previous); await verifyViews("A");
-    assert.equal((await health()).uiView.revision, null);
+    assert.equal((await health()).uiView.revision, bootUi);
     assert.equal((await transaction(false)).result, "updated");
     assert.equal(git("rev-parse", "HEAD"), candidate); await verifyViews("B");
     assert.equal((await health()).uiView.revision, candidateUi);

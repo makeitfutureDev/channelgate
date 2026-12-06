@@ -33,11 +33,13 @@ export function createAdminRouter({
   startGatewayUpdate = startUpdate,
   restartCoordinator,
   testMakeToolbox = listMakeToolboxTools,
+  // The versioned dashboard release store, for the live feed's `release` events.
+  ui = null,
 } = {}) {
   const router = Router();
 
   router.use(createSettingsRouter({ slack, transports, instanceId, startGatewayUpdate, restartCoordinator }));
-  router.use(createObservabilityRouter());
+  router.use(createObservabilityRouter({ ui }));
   router.use(createSubscriptionsRouter());
   router.use(createSystemHealthRouter());
   router.use(createApprovalsRouter({ slack }));

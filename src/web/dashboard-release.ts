@@ -132,6 +132,10 @@ function refusal(from: DashboardSource, anchor: string) {
   try {
     const view = anchorView(from, anchor);
     view.calls(); view.admin(); view.activityLayout();
+    // The legacy Activity pages inline the release's shared theme and layout (activity-layout.ts).
+    for (const name of ["activity/theme.css", "activity/layout.css"]) {
+      if (!view.ui().get(name)) throw new Error(`public/ui/${name} is missing at this commit`);
+    }
   } catch (error) {
     return `The pinned dashboard commit failed verification: ${String((error as Error)?.message ?? error).split("\n", 1)[0]}`;
   }

@@ -638,9 +638,19 @@ test("subscription strip groups meters by harness and carries every window in it
   assert.doesNotMatch(quick, / title="/, "the page's own tooltip replaces the slow native one");
 });
 
+test("the legacy page inlines the shared theme and layout of the served release, in that order, and lists its navigation", () => {
+  const theme = readFileSync(new URL("../public/ui/activity/theme.css", import.meta.url), "utf8");
+  const layout = readFileSync(new URL("../public/ui/activity/layout.css", import.meta.url), "utf8");
+  const { html } = activityPage({ sessionId: "s", csrf: "c", view: "roi" });
+  const style = /<style nonce="[^"]+">([\s\S]*?)<\/style>/.exec(html)?.[1] ?? "";
+  assert.ok(style.startsWith("\n" + theme), "the theme opens the page's stylesheet");
+  assert.ok(style.indexOf(layout) > style.indexOf(theme), "the layout follows it");
+  assert.match(html, /<nav class="page-nav" aria-label="Dashboard"><a href="\/activity\/s">Activity<\/a><a href="\/activity\/s\/calls">Calls<\/a><a href="\/activity\/s\/automations">Automations<\/a><a href="\/activity\/s\/roi" aria-current="page">ROI<\/a><a href="\/activity\/s\/subscriptions">Subscriptions<\/a><a href="\/activity\/s\/settings">Settings<\/a><\/nav>/);
+});
+
 test("Close all stays on screen and absent row actions keep their slot", () => {
   // Layout itself is verified in Chromium (TEST-PLAN); these pin the rules that produce it.
-  const css = readFileSync(new URL("../public/activity/dashboard.css", import.meta.url), "utf8");
+  const css = readFileSync(new URL("../public/ui/activity/layout.css", import.meta.url), "utf8");
   assert.match(css, /tbody tr \.group-close\{grid-row:1;grid-column:1\/-1;justify-self:end;align-self:start;position:sticky;right:10px;/,
     "sticks to the table's visible right edge when wide columns scroll it sideways");
   assert.doesNotMatch(css, /\.group-close\{position:absolute/);
@@ -655,7 +665,7 @@ test("subscription strip switches to compact rings only when the header does not
   assert.match(source, /quickRoot\.dataset\.fit = "full"/);
   assert.match(source, /if \(!oneRow \|\| !oneLine\) quickRoot\.dataset\.fit = "compact"/);
   assert.match(source, /node\.classList\?\.contains\("page-menu"\) \? \[\.\.\.node\.children\]/, "measures the nav and theme switch inside the display:contents menu");
-  const css = readFileSync(new URL("../public/activity/dashboard.css", import.meta.url), "utf8");
+  const css = readFileSync(new URL("../public/ui/activity/layout.css", import.meta.url), "utf8");
   assert.doesNotMatch(css, /@media\(max-width:1500px\)/, "no fixed breakpoint decides it");
   assert.match(css, /\[data-fit=compact\] :is\(progress,\.subscription-quick-name,strong\)\{display:none\}/, "compact shows circles only");
   assert.match(css, /\[data-fit=compact\] \.subscription-quick-harness\{display:inline/, "compact shows the Claude / Codex label");

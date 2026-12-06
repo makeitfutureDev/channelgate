@@ -165,6 +165,9 @@ test("a rollback below a raised security epoch keeps serving the release it retu
   assert.ok(store.file(b.revision, "release.json"), "a revision at or above the served epoch stays retained");
 });
 
+// The common Activity stylesheet lives in the release; a pinned commit must carry it to verify.
+const withLayout = (files: Record<string, string | Uint8Array>) => ({ ...files, [activityLayoutFile.slice("public/ui/".length)]: ".layout{}", "activity/theme.css": ":root{}" });
+
 // A checkout whose dashboards the store serves from verified Git objects.
 function gitFixture(t: TestContext) {
   const repo = mkdtempSync(path.join(tmpdir(), "cg-ui-git-"));
@@ -179,7 +182,6 @@ function gitFixture(t: TestContext) {
   };
   const commit = () => { git("add", "-A"); git("commit", "-qm", "fixture"); return git("rev-parse", "HEAD"); };
   for (const file of Object.values(callsFiles)) write(file, "/* calls */");
-  write(activityLayoutFile, ".layout{}");
   write("public/index.html", '<!--ASSET_IMPORTMAP--><link href="/styles.css?v={{ASSET_V}}">');
   write("public/login.html", "<form></form>"); write("public/login.js", "// sign in"); write("public/passkeys.js", "// passkeys");
   return { repo, root, git, write, release, commit };
@@ -188,13 +190,13 @@ function gitFixture(t: TestContext) {
 test("retained releases survive a restart: a new store answers the revisions persisted in dashboard-anchors.json", t => {
   const f = gitFixture(t);
   recordServedAnchors(); // As the serving web app does.
-  f.release(uiReleaseFiles());
+  f.release(uiReleaseFiles({ files: withLayout(fixtureModules) }));
   const boot = f.commit();
   const restore = useDashboardSource({ repo: f.repo, boot });
   t.after(restore);
   const store = createUiAssets({ anchorSource: anchoredUiSource(f.root, "boot") });
   const a = store.current()!;
-  f.release(uiReleaseFiles({ files: { ...fixtureModules, "activity/x.css": ".x{color:blue}" } }));
+  f.release(uiReleaseFiles({ files: withLayout({ ...fixtureModules, "activity/x.css": ".x{color:blue}" }) }));
   const pinned = f.commit();
   pinDashboardAnchor(f.root, "boot", pinned);
   const b = store.current()!;
@@ -210,7 +212,7 @@ test("retained releases survive a restart: a new store answers the revisions per
   assert.equal(restarted.file(b.revision, "activity/x.css")?.bytes.toString(), ".x{color:blue}");
 
   // A release that revokes the older ones: after the next restart they are gone.
-  f.release(uiReleaseFiles({ epoch: 2, files: { ...fixtureModules, "activity/x.css": ".x{color:green}" } }));
+  f.release(uiReleaseFiles({ epoch: 2, files: withLayout({ ...fixtureModules, "activity/x.css": ".x{color:green}" }) }));
   const revoking = f.commit();
   pinDashboardAnchor(f.root, "next-boot", revoking);
   const c = restarted.current()!;
