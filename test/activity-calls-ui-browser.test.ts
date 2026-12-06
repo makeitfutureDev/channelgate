@@ -11,7 +11,8 @@
 //     shown as no longer accessible;
 //   - a Teams and a Google Chat person's call into a thread of their own chat system is a link
 //     that the server redirects to that chat system;
-//   - an ended session stops the page; no sideways scroll on a phone, no page error.
+//   - a refused read (403) says the history is unavailable for now and Refresh tries again; an
+//     ended session (401) stops the page; no sideways scroll on a phone, no page error.
 // Needs a browser: CG_BROWSER_MODULE=<playwright index.mjs>.
 import assert from "node:assert/strict";
 import test, { beforeEach } from "node:test";
@@ -34,6 +35,7 @@ const BINDING: Record<Owner, string> = { slack: "T_WORK", teams: accountBinding(
 const NAV = ["Activity", "Calls", "Automations", "ROI", "Subscriptions", "Settings"];
 const EMPTY = "No calls recorded yet. Calls completed after this update will appear here.";
 const SESSION_ENDED = "Your session has ended. Sign in with a passkey or open the Dashboard again from your chat with the agent.";
+const UNAVAILABLE = "Call history is unavailable right now: your chat system may be briefly disconnected, or your access may have changed. Please try again in a moment.";
 
 beforeEach(() => {
   for (const table of ["users", "activity_sessions", "voice_calls", "channels", "channel_meta", "platform_threads"]) {
@@ -144,11 +146,24 @@ test("Calls renders, expands, retries and paginates safely: only an accessible t
   assert.match(await first.locator(".call-history-thread-unavailable").textContent(), /#lost — Gone/);
   assert.match(await first.locator(".call-history-detail li").nth(1).textContent(), /no longer accessible · 1m 5s here$/);
   assert.equal(await first.locator("img").count(), 0);
-  // Opened again, a loaded call is not read again.
+  // Opened again, a loaded call is not read again: closed and opened, and only once the card's
+  // toggle event (which the page reads it on) has fired, nothing was requested.
   let reads = 0;
   page.on("request", (request: any) => { if (request.url().endsWith("/api/calls/slack-call-30")) reads++; });
+  const toggled = (open: boolean) => first.evaluate((el: HTMLDetailsElement, wanted: boolean) => {
+    (globalThis as any).__toggled = new Promise<void>(resolve => {
+      const seen = () => { if (el.open === wanted) { el.removeEventListener("toggle", seen); resolve(); } };
+      el.addEventListener("toggle", seen);
+    });
+  }, open);
+  await toggled(false);
   await first.locator("summary").click();
+  await page.evaluate(() => (globalThis as any).__toggled);
+  await toggled(true);
   await first.locator("summary").click();
+  await page.evaluate(() => (globalThis as any).__toggled);
+  // A read started by the toggle would already be on the wire: give its request event a moment.
+  await page.waitForTimeout(250);
   await first.getByRole("heading", { name: "Threads visited" }).waitFor();
   assert.equal(reads, 0);
 
@@ -175,8 +190,23 @@ test("Calls renders, expands, retries and paginates safely: only an accessible t
   await page.reload();
   await page.waitForFunction(() => globalThis.document.querySelectorAll(".call-history-card").length === 30);
 
-  // The session ends: the page stops, shows none of the calls and says how to sign in again.
+  // A refused read (403: the server answers so while the session's chat system is briefly
+  // disconnected, and when access ended) does not end the session: the page says the history is
+  // unavailable for now, keeps what it shows, and Refresh tries again.
   await setUser(OWNERS.slack, { approved: false });
+  await page.getByRole("button", { name: "Refresh", exact: true }).click();
+  await status(page, UNAVAILABLE);
+  assert.equal(await cards(page).count(), 30);
+  assert.equal(await page.locator("#calls-refresh").isDisabled(), false);
+  assert.equal(await page.locator("#calls-status a").count(), 0);
+  await setUser(OWNERS.slack, { approved: true });
+  await page.getByRole("button", { name: "Refresh", exact: true }).click();
+  await page.waitForFunction(() => globalThis.document.getElementById("calls-status")!.textContent === "");
+  assert.equal(await cards(page).count(), 30);
+
+  // The session ends (401: its cookie is gone): the page stops, shows none of the calls and says
+  // how to sign in again.
+  await context.clearCookies();
   await page.getByRole("button", { name: "Refresh", exact: true }).click();
   await page.waitForFunction((text: string) => globalThis.document.getElementById("calls-status")!.textContent!.startsWith(text), SESSION_ENDED);
   assert.equal(await cards(page).count(), 0);

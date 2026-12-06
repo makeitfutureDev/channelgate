@@ -14,8 +14,10 @@ import { rowKey } from "./rows.js";
 import { feedStream, LIVE_CLASS, LIVE_TEXT } from "./stream.js";
 import { mountFeedTable } from "./table.js";
 // The stylesheet of this module's own controls (the Settings icon, the Actions column's width,
-// the meters' tooltip position).
-export const LIVE_STYLES = "activity/feed/live.css";
+// the meters' tooltip position). It is this module's sibling, so the release lists it for every
+// page that imports this module and the shell links it up front; the call below only adds it for
+// a page that loads this module later.
+export const LIVE_STYLES = "activity/feed/compose.css";
 // A row's Call and Settings, with the row's other links (the table's `links` slot). Actions:
 // `call-open`, `thread-settings` (data-row: the row's key).
 export function rowToolsPart(options) {

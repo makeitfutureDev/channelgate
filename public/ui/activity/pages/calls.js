@@ -9,15 +9,15 @@ const app = document.getElementById("cg-app");
 if (!app)
     throw new Error("The page has no #cg-app");
 const chrome = mountChrome(app, surface, { connection: false });
-// The session's API, watched: any 401, or a read refused, ends the page.
-const ended = (method, error) => error instanceof ApiError
-    && (error.status === 401 || (method === "GET" && error.status === 403));
+// The session's API, watched: a 401 (the session is gone) ends the page. A 403 does not: the
+// server answers it both when access ended and while the session's chat system is disconnected.
+const ended = (error) => error instanceof ApiError && error.status === 401;
 const request = async (method, path, body, options) => {
     try {
         return await surface.api.request(method, path, body, options);
     }
     catch (error) {
-        if (ended(method, error))
+        if (ended(error))
             chrome.end();
         throw error;
     }
@@ -33,7 +33,7 @@ const api = {
 };
 const watched = { kind: surface.kind, release: surface.release, boot: surface.boot, api, listen: surface.listen };
 const LOAD_FAILED = "Couldn’t load call history. Please try again.";
-const ACCESS_ENDED = "Your session or access has ended. Sign in again.";
+const UNAVAILABLE = "Call history is unavailable right now: your chat system may be briefly disconnected, or your access may have changed. Please try again in a moment.";
 const EMPTY = "No calls recorded yet. Calls completed after this update will appear here.";
 // ---------------------------------------------------------------------------------------------
 // Values.
@@ -68,8 +68,8 @@ function duration(ms) {
     return `${seconds >= 3600 ? `${Math.floor(seconds / 3600)}h ` : ""}${Math.floor(seconds % 3600 / 60)}m ${seconds % 60}s`;
 }
 const cost = (value) => (value === null ? "Cost outside your plan’s history window" : `~$${value.toFixed(4)} voice`);
-// Why a read failed, in words for the person.
-const refusal = (error) => (error instanceof ApiError && (error.status === 401 || error.status === 403) ? ACCESS_ENDED : LOAD_FAILED);
+// Why a read failed, in words for the person (an ended session says so on its own).
+const refusal = (error) => (error instanceof ApiError && error.status === 403 ? UNAVAILABLE : LOAD_FAILED);
 const aborted = (error) => error?.name === "AbortError";
 // ---------------------------------------------------------------------------------------------
 // Requests.

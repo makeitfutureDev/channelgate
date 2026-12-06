@@ -35,8 +35,10 @@ import { type FeedStream, feedStream, LIVE_CLASS, LIVE_TEXT, type LiveStatus } f
 import { type FeedController, type FeedPart, type FeedTable, mountFeedTable } from "./table.ts";
 
 // The stylesheet of this module's own controls (the Settings icon, the Actions column's width,
-// the meters' tooltip position).
-export const LIVE_STYLES = "activity/feed/live.css";
+// the meters' tooltip position). It is this module's sibling, so the release lists it for every
+// page that imports this module and the shell links it up front; the call below only adds it for
+// a page that loads this module later.
+export const LIVE_STYLES = "activity/feed/compose.css";
 
 export interface RowToolsOptions {
   // The voice-call panel, when voice calls are on.
