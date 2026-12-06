@@ -7,6 +7,7 @@
 //   candidates.ts       who may answer instead of the turn's own license, and the pin facts
 //   failover.ts         the decision ladder, as pure functions
 //   attempt.ts          one attempt: the turn's own, or a takeover's
+//   recovery.ts         the turn's own attempt, and one action per decision of the ladder after it fails
 //   transient-retry.ts  retrying an attempt in place, and the pause that hands the slot back
 //   classify.ts         how an attempt's result or error is read, and the gateway's sentences about it
 //   cooldowns.ts        how long a failed license is passed over (module state, held once)
@@ -18,6 +19,7 @@ export { resolveTurnFailover } from "./candidates.ts";
 export { askAfterFailedWalk, capacityContinuationModel, decideFailureAction, decideLimitedAnswer, failoverWording, fallbackEndsTurn, labelList } from "./failover.ts";
 export { assembleOwnResult, baseResultFacts, recordFailedTurn, settleOwnSession } from "./post-run.ts";
 export { prepareOwnAttempt } from "./prepare.ts";
+export { remintFreshSession, runOwnAttempt } from "./recovery.ts";
 export { bringRuntimeUp } from "./runtime-up.ts";
 export { walkFallbackQueue } from "./takeover.ts";
 export { closeTurn, failTurn, openTurn, runArtifactRoot } from "./turn-shell.ts";

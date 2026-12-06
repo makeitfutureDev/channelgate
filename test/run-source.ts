@@ -5,14 +5,15 @@
 // listed in src/gateway/run.js; the order of everything after it is `runMessageImpl` there, whose
 // steps call src/gateway/run-attempts/. Its first step after opening the turn is
 // src/gateway/run-attempts/prepare.ts `prepareOwnAttempt` (the run slot, the credential gate, the
-// lease, the liveness mark, the runtime, the cooldown reroute, the mint); then come the attempts.
+// lease, the liveness mark, the runtime, the cooldown reroute, the mint); then comes the turn's own
+// attempt and the recovery after it fails, src/gateway/run-attempts/recovery.ts `runOwnAttempt`.
 // What surrounds those steps (the answer stream, the notes, the MCP files, the final sweep) is
 // src/gateway/run-attempts/turn-shell.ts: `runMessageImpl` calls `openTurn` before the run slot
 // and `closeTurn` in its `finally`.
 // `orchestratorSource()` returns each listed stage's function text in list order, followed by
-// `runMessageImpl`, then prepare.ts, then the turn shell. A position in the stages comes before
-// any position after them; within prepare.ts positions are in the turn's order; the shell's text
-// is appended for the pins that read what an attempt is handed.
+// `runMessageImpl`, then prepare.ts, then recovery.ts, then the turn shell. A position in the stages
+// comes before any position after them; within prepare.ts positions are in the turn's order; the
+// shell's text is appended for the pins that read what an attempt is handed.
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -37,6 +38,7 @@ export function orchestratorSource(): string {
   };
   const body = run.slice(run.indexOf("async function runMessageImpl("));
   const prepare = readFileSync(path.join(root, "src", "gateway", "run-attempts", "prepare.ts"), "utf8");
+  const recovery = readFileSync(path.join(root, "src", "gateway", "run-attempts", "recovery.ts"), "utf8");
   const shell = readFileSync(path.join(root, "src", "gateway", "run-attempts", "turn-shell.ts"), "utf8");
-  return `${names.map(stage).join("\n")}\n${body}\n${prepare}\n${shell}`;
+  return `${names.map(stage).join("\n")}\n${body}\n${prepare}\n${recovery}\n${shell}`;
 }

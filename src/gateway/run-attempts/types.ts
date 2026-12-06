@@ -51,10 +51,27 @@ export interface OwnMcpPayload {
  */
 export type PreparedOwnAttempt = { answeredBy: AttemptResult } | { mcpDropNote: string };
 
+/**
+ * Where the turn's own license stands (./recovery.ts): the ONLY place its session lives, so a
+ * recovery, a skill swap or a heal that moves to another session moves it here, and the next
+ * retry and the session row the turn leaves read it from here.
+ */
+export interface OwnAttemptCursor {
+  /** The session the turn's own license runs on now. */
+  sessionId: string;
+  /** That session is new: created by this turn, not resumed. */
+  fresh: boolean;
+  /** The harness refused the native fork; the turn ran as a fresh session on the history copy. */
+  forkFellBack: boolean;
+  /** The note a capacity continuation leads the answer with, or "". */
+  capacityNote: string;
+}
+
 /** Everything the attempts of one turn change. */
 export interface AttemptLoopState {
   /** The model the turn runs on now: a retry on the gateway default or a skill swap moves it. */
   model: string;
+  own: OwnAttemptCursor;
   /** The gateway's notes the answer leads with; bringing the runtime up may add one. */
   runWarning: string;
   /** The session this turn forks from; cleared when the harness refused the fork. */
