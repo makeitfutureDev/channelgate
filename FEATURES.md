@@ -15,8 +15,11 @@ request, re-checks the session before writing, writes only the session owner's r
 those two fields, and answers the saved values; a value outside its set, any other field or an
 empty body is a 400. On the admin dashboard `GET` and `PUT /api/automation-board/preferences`
 read and save them on the chat user the signed-in administrator account is linked to (the same
-record the Activity dashboard writes); an account with no linked user gets 409
-`{ code: "preference_unlinked" }`, and the page keeps the choice for the tab's life. The types
+record the Activity dashboard writes). An administrator account linked to no chat user is stopped
+by the admin sign-in gate with 403 `{ code: "identity_link_required" }`, as on every admin route,
+once the gateway has an administrator user; only on a gateway with no administrator users yet (the
+first-run account) does it reach these routes, which answer 409 `{ code: "preference_unlinked" }`,
+and the page keeps the choice for the tab's life. The types
 are `ui/contracts/automations.ts`. This is the same on Slack, Microsoft Teams and Google Chat and
 does not depend on the engine. Today's server-rendered board still keeps its ranges in the
 browser; the rebuilt Automations and ROI pages read and save them through these routes.

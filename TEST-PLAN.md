@@ -18,13 +18,18 @@ npm run check:static
   refuses a missing or wrong `X-CG-CSRF` and another `Origin` (403), no session cookie (401) and
   a revoked account (403), storing nothing; a save answers the saved values with `X-CG-API: 3`,
   one range at a time keeps the other, boot and the shell's `cg-boot` carry them, and each owner
-  changes only their own record (not the linked account's). The admin routes answer 409
-  `preference_unlinked` without a session and for an account with no linked user, refuse values
-  outside the sets (400), and save on the linked user's record.
+  changes only their own record (not the linked account's). The admin routes, mounted behind the
+  real admin gate with a password set: no session is a 401; an unlinked account gets 409
+  `preference_unlinked` while the gateway has no administrator user and the gate's 403
+  `identity_link_required` once one exists; a linked administrator's write without
+  `X-CG-Request: 1` is a 403; values outside the sets are a 400; a save lands on the linked
+  user's record.
 - [ ] Live, engine-independent (no engine runs: a dashboard preference read and write) — **not
   yet executed**. The testing gateway after a full update to this commit; one approved Slack
   person, one Teams-only and one Google-Chat-only person; one administrator account linked to a
-  chat user and one that is not.
+  chat user and one that is not (the testing gateway has administrator users, so the unlinked
+  account meets the sign-in gate; the 409 `preference_unlinked` of a gateway with no administrator
+  users is covered by the automated case only).
   1. Open each person's Activity dashboard and read `/activity/<session>/api/boot` in the
      browser's developer tools. Pass: `prefs` is `{"automationDays":7,"roiDays":30}` and the
      response header `X-CG-API` is `3`.
@@ -36,8 +41,10 @@ npm run check:static
      changes.
   4. Signed in to the admin dashboard as the linked administrator, `PUT
      /api/automation-board/preferences` with `X-CG-Request: 1` and `{"days":1}`, then `GET` it.
-     Pass: `{"automationDays":1,…}`, and that chat user's Activity boot reads the same. As the
-     unlinked administrator. Pass: 409 with `code: "preference_unlinked"`.
+     Pass: `{"automationDays":1,…}`, and that chat user's Activity boot reads the same. Repeat the
+     `PUT` without `X-CG-Request`. Pass: 403, nothing changes. Signed in as the unlinked
+     administrator, `GET` and `PUT` the same route (with `X-CG-Request: 1`). Pass: 403 with
+     `code: "identity_link_required"`, and no user record changes.
 
 ## The Activity dashboard learns each chat system's facts and opens conversations through the server (0.7.3, 2026-12-06)
 

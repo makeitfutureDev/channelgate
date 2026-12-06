@@ -99,7 +99,9 @@
   `prefs` carries them, `POST /activity/<session>/api/automations/preferences` saves the session
   owner's own (with the CSRF header), and the admin dashboard reads and saves them on the
   administrator account's linked chat user with `GET`/`PUT /api/automation-board/preferences`
-  (409 `preference_unlinked` without one). Any other value or field is a 400. Needs the full
+  (an unlinked account gets the admin gate's 403 `identity_link_required` once the gateway has an
+  administrator user, and 409 `preference_unlinked` on a gateway with none yet). Any other value
+  or field is a 400. Needs the full
   update; today's board still keeps its ranges in the browser until its rebuilt page ships.
 
 - Contributors: the dashboard kit (`ui/kit`) ships in the release: allowlisted `h()`/`svg()` with

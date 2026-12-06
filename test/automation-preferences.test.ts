@@ -1,6 +1,8 @@
 // The Automations board's and ROI page's day ranges on the person's user record (API v3): the
 // server's validation, the Activity route (CSRF, the session owner only), boot `prefs`, and the
-// admin routes on the administrator account's linked user (409 `preference_unlinked` without one).
+// admin routes on the administrator account's linked user behind the real admin gate (403
+// `identity_link_required` for an unlinked account once administrator users exist, 409
+// `preference_unlinked` for one on an install with none yet).
 import assert from "node:assert/strict";
 import test, { beforeEach } from "node:test";
 import express from "express";
@@ -16,7 +18,8 @@ const { ROI_WINDOWS } = await import("../src/gateway/roi.js");
 const { UI_API_VERSION } = await import("../src/web/ui-contract.ts");
 const { AUTOMATION_BOARD_DAYS, AUTOMATION_ROI_DAYS } = await import("../ui/contracts/automations.ts");
 const { createAdminAccount, ensureUserAdminAccount } = await import("../src/config/admin-accounts.js");
-const { createAdminSession } = await import("../src/web/auth.js");
+const { createAdminSession, authMiddleware } = await import("../src/web/auth.js");
+const { saveSettings } = await import("../src/config/settings.js");
 const { createSchedulesRouter } = await import("../src/web/routes/schedules.js");
 const { activityApp, OWNERS } = await import("./ui-browser-fixture.ts");
 
@@ -106,9 +109,13 @@ test("Activity saves the session owner's ranges with CSRF only, and boot carries
   assert.equal((await getUser(OWNERS.teams))?.automationBoardDays, 1);
 });
 
-test("the admin dashboard keeps the ranges on the account's linked user, or answers 409 preference_unlinked", async (t) => {
+test("the admin dashboard keeps the ranges on the account's linked user, behind the admin sign-in gate", async (t) => {
+  // Behind the real admin gate, with a password set, as on any gateway.
+  saveSettings({ adminPassword: "automation-preferences-test-password" });
+  t.after(() => saveSettings({ adminPassword: "" }));
   const app = express();
   app.use(express.json());
+  app.use(authMiddleware);
   app.use("/api", createSchedulesRouter());
   const server = await new Promise<Server>((resolve) => { const started = app.listen(0, "127.0.0.1", () => resolve(started)); });
   t.after(() => new Promise((resolve) => { server.closeAllConnections(); server.close(resolve); }));
@@ -118,27 +125,42 @@ test("the admin dashboard keeps the ranges on the account's linked user, or answ
     createAdminSession({ headers: {} }, { setHeader: (_name: string, value: string) => { cookie = value.split(";")[0]; } }, account);
     return cookie;
   };
-  const put = (cookie: string, body: unknown) => fetch(url, { method: "PUT", headers: { Cookie: cookie, "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  const get = (cookie: string) => fetch(url, { headers: { Cookie: cookie } });
+  const put = (cookie: string, body: unknown, headers: Record<string, string> = { "X-CG-Request": "1" }) =>
+    fetch(url, { method: "PUT", headers: { Cookie: cookie, "Content-Type": "application/json", ...headers }, body: JSON.stringify(body) });
+  const codeOf = async (response: Response) => (await response.json() as { code?: string }).code;
 
-  // Unlinked: no session at all, and an account with no chat user.
-  for (const cookie of ["", cookieFor(createAdminAccount("unlinked-admin"))]) {
-    const read = await fetch(url, { headers: { Cookie: cookie } });
-    assert.equal(read.status, 409);
-    assert.equal((await read.json() as { code: string }).code, "preference_unlinked");
-    const write = await put(cookie, { days: 30 });
-    assert.equal(write.status, 409);
-    assert.equal((await write.json() as { code: string }).code, "preference_unlinked");
+  // No session at all: the gate's 401, never the route.
+  assert.equal((await get("")).status, 401);
+  assert.equal((await put("", { days: 30 })).status, 401);
+
+  // An account linked to no chat user, on an install with no administrator users yet (the
+  // first-run account): the route answers 409 preference_unlinked.
+  const unlinked = cookieFor(createAdminAccount("unlinked-admin"));
+  for (const response of [await get(unlinked), await put(unlinked, { days: 30 })]) {
+    assert.equal(response.status, 409);
+    assert.equal(await codeOf(response), "preference_unlinked");
   }
 
+  // Once an administrator user exists, the same unlinked account is stopped by the gate first:
+  // 403 identity_link_required, as on every admin route.
   await setUser("U_ADMIN_PREFS", { name: "Prefs admin", isAdmin: true, approved: true });
   await setUser("U_MEMBER_PREFS", { name: "Member", approved: true });
+  for (const response of [await get(unlinked), await put(unlinked, { days: 30 })]) {
+    assert.equal(response.status, 403);
+    assert.equal(await codeOf(response), "identity_link_required");
+  }
+
   const cookie = cookieFor(ensureUserAdminAccount("U_ADMIN_PREFS"));
-  assert.deepEqual(await (await fetch(url, { headers: { Cookie: cookie } })).json(), { automationDays: 7, roiDays: 30 });
+  assert.deepEqual(await (await get(cookie)).json(), { automationDays: 7, roiDays: 30 });
+  // A cookie write needs the gate's X-CG-Request header.
+  assert.equal((await put(cookie, { days: 1 }, {})).status, 403);
+  assert.equal((await getUser("U_ADMIN_PREFS"))?.automationBoardDays, undefined);
   for (const body of [{ days: 90 }, { roiDays: 1 }, { days: 7, userId: "U_MEMBER_PREFS" }, {}]) assert.equal((await put(cookie, body)).status, 400, JSON.stringify(body));
   const saved = await put(cookie, { days: 1, roiDays: 90 });
   assert.equal(saved.status, 200);
   assert.deepEqual(await saved.json(), { automationDays: 1, roiDays: 90 });
-  assert.deepEqual(await (await fetch(url, { headers: { Cookie: cookie } })).json(), { automationDays: 1, roiDays: 90 });
+  assert.deepEqual(await (await get(cookie)).json(), { automationDays: 1, roiDays: 90 });
   assert.equal((await getUser("U_ADMIN_PREFS"))?.automationBoardDays, 1, "the same record the Activity dashboard writes");
   assert.equal((await getUser("U_MEMBER_PREFS"))?.automationBoardDays, undefined);
 });
