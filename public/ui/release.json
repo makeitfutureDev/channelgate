@@ -151,6 +151,8 @@
         "entry": "admin-pages/channels.js",
         "styles": [
           "kit/kit.css",
+          "views/confirm-dialog.css",
+          "admin-pages/channels/editor.css",
           "admin-pages/channels.css"
         ]
       },
@@ -335,8 +337,17 @@
     "admin-pages/audit.css": "398db277d6d19592d980efadb550bffadfb827cf26d8903108f1af950495705e",
     "admin-pages/audit.js": "07fa69dafecd137ca3ee547faa8224d9e31c4ed4d8b1e3423e32dd98df2e1937",
     "admin-pages/channels.css": "103e3067b57a1fde0cd2c2e2185cf20481b959c4ee4fab86d08a94fa586d08f3",
-    "admin-pages/channels.js": "66469d32a0f3cb62d48e62facd7b4ef9274b22f7a6156de1ff4ae997d2823475",
+    "admin-pages/channels.js": "d8632ecca3de78000b4994fc09aaa18dd707368d39b73e9c14acec09c749f1b2",
+    "admin-pages/channels/channel-editor.js": "8c80e624084ef7a9a25386b1285f91bb13104028d3a014b5465a3b36dbf32609",
+    "admin-pages/channels/channel-panes.js": "72280578682c91ba727029aa264a4c7c1e0d64828e94d825dc4b75a63ab9dd70",
+    "admin-pages/channels/config-editor.js": "f6d1d6418e5a44227eaf33a37776a88085151e1596a989a82d48f91e7fb13c02",
+    "admin-pages/channels/detail-model.js": "cb172f0e3df7a2d7962d64459a2d9d762f5bbd20cef2ea6fb4bd891d211d89d8",
+    "admin-pages/channels/detail.js": "34112adb47b3cf1ad2bca9f46b07b2aced4232597d120632032fb863eca5f38b",
+    "admin-pages/channels/dm-editor.js": "188b837a1cc9ff14ab33ebbbea435397748d98785e820b17acccd24b6cc491f4",
+    "admin-pages/channels/editor.css": "bca3051ea083ae391758a725183d1a95f9ec702bc651171e5008756ca837a260",
+    "admin-pages/channels/editor.js": "a835998a0a7ef713a9d5fb98d9e62a20836face258ea0ca446e20de719cc137e",
     "admin-pages/channels/model.js": "816dcc397cc71248745f69a80fa2fd071ae074ca18f7840581c778b59402074a",
+    "admin-pages/channels/template-editor.js": "519343130eaa7229376b07f8e534518ca441f85b7983769fff63eae9c6a02a51",
     "admin-pages/dashboard.css": "e2b0f6e90779e1eef395c4f3fa3667a08924ab8acae1bed91c1beb2f1ce30686",
     "admin-pages/dashboard.js": "86490098b98f3e63e86593808870c181c452222921cfea55418ca2380ce3dc60",
     "admin-pages/dashboard/approvals.js": "e45f3f83e71ef092f9347acdf2fb021678afb72fb4de1b70ea83d43c66874cfb",
@@ -393,7 +404,7 @@
     "kit/actions.js": "ffe4f9eabbccce6deb93917132c6d5ffe78463693389f7c281ab74f9d732423f",
     "kit/api.js": "4b0fa0fc45e91ed5854ab0cbf87d7c4d0ae65302dbefd16ca1da9421a2ce3078",
     "kit/boot.js": "7dc030a30819a2c98944cfa2bf44cd6da7c65ce8d152501a826f9ff4925da1ff",
-    "kit/dom.js": "d6d87b26739a204fee923ea9e89455fc90cec5e1864073f2f76155383ff9049d",
+    "kit/dom.js": "32fcb2fa4e03bbeadcaa18173d11e8071b51909b366514fbc78115e0f41c1015",
     "kit/format.js": "877287cb76808db27d77fc8fe43a24d6e00389e2b890fc9424cc80517848c94a",
     "kit/kit.css": "8d8c5cfb2243c4d551c4e940bc096130f28afc3364d6cc8ef28c9464ba8b5091",
     "kit/modules.js": "ccfc23659b6c9e2c3104af1c6a849f4d89430914d79fec0368f36ee61847d953",
@@ -420,7 +431,7 @@
     "views/subscriptions.js": "4e4e6a1bd3aa109714aaf64cdc14b0ab4ce6b2bb0a7ce55f41a70dc58833040e",
     "views/thread-settings.css": "7f861877d4486d7bc4550f64177f45fc02c1650453f4431196654cf6b2c962ec",
     "views/thread-settings.js": "2a2795a0e35711edbd29a04f803f90e3d67de2472988348abbcf900465fe0edb",
-    "views/token-field.js": "d3624c1c0c3eee5d4dc0920bd470c067ac05215540d9df743a78d24819142828",
+    "views/token-field.js": "ab7d1039c92b41737c6fe239b171f38f955607e6629cbe0ace21540fd8ab707a",
     "views/user-picker.js": "2c045c12b77f475b7b4f4852ea9e3eff0852a292579531cd5fb7333b19808bb5"
   }
 }

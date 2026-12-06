@@ -279,6 +279,18 @@
   test-only commit that serves the focused conversation browser tests the admin shell with its
   release and lets three source checks read the list from the page's module.
 
+- Changed: the editor of the admin dashboard's Conversations view is part of the Conversations
+  page of the dashboard release, built on the kit, so its next changes ship on the dashboard-only
+  path with no restart. This covers a channel's card with all its tabs, a direct message's
+  editor, a conversation template's editor, VPN, Google Drive sync, Memory and Instructions.
+  - It works as before, with the same requests and messages. Per-channel secrets stay write-only.
+  - The editors carry no inline style.
+  - Unsaved edits hold a revoked release's reload behind the blocking banner.
+  - The skill picker keeps focus on the skill it moved.
+  - A dashboard-only release, after a test-only commit that lets the conversation editor source
+    checks read the editors from the page's modules instead of `public/app.js` and
+    `public/index.html`.
+
 - Changed: the admin dashboard's Settings page (its navigation and search, Messages, Calls,
   Appearance, Schedules & reminders, Access & security, Admin access, License & usage and Gateway &
   runtime, with the daemon restart) is a page of the dashboard release, built on the kit, so their next

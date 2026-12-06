@@ -2,29 +2,35 @@
 // Admin → Conversations on the kit: the list of every channel and direct message on every chat
 // system (GET /api/channels and /api/dms), searchable, filtered by kind (All / Channels / DMs /
 // Templates) and by chat system, each row with its capability, its linked working folder and its
-// 30-day cost (GET /api/dashboard?range=last30, read once). A port of the legacy list in
-// public/app.js (loadConversations and renderConvList): the same requests, words and addresses.
+// 30-day cost (GET /api/dashboard?range=last30, read once), and beside it the open conversation's
+// editor (#channel-detail, channels/detail.ts): a channel's, a direct message's or a conversation
+// template's. A port of the legacy list and editors in public/app.js: the same requests, bodies,
+// words and addresses.
 //
-// The selected conversation's editor is still the admin shell's (#channel-detail, beside the list
-// in the same section), so the shell mounts this page with mountAdmin(root, surface, host):
+// The shell mounts this page with mountAdmin(root, surface, host):
 //   - `host.loaded(lists)` receives every list this page reads (and, on a full read, the settings
-//     answer): the shell's editors read the same arrays and edit a row in place, then ask the list
-//     to paint again (render());
+//     answer), for the shell's other users of them (the folder picker, the people pages);
 //   - `host.open(key)` opens a row, a template or nothing through the shell's selection, which
-//     guards unsaved edits and keeps the address; the shell tells the list which row is open
-//     (selected());
+//     asks before leaving unsaved edits (dirty()) and keeps the address; the shell then tells the
+//     page which conversation is open (selected()), and the page paints its editor;
 //   - `host.sources`, `host.sourceOf(row)` and `host.channelName(row)` are the chat systems the
 //     Source filter offers, a row's chat system and a channel's display name: a release module never
 //     names a chat system;
-//   - `host.templates` are the conversation templates the shell's editors open (the Templates
-//     segment lists them; the built-in list only when the host names none).
+//   - `host.templates` are the conversation templates (the Templates segment lists them; the
+//     built-in list only when the host names none);
+//   - the rest (ConversationEditorsHost, channels/editor.ts) is what the editors need from the
+//     shell: its engine license controls, its folder picker, its re-checked reveal, its Settings
+//     navigation and the chat-system wording of a few notes.
 // The page reads its lists when it mounts (`loaded`); after that only when the shell asks
-// (refresh(), refreshRows()), as the legacy page did. No answer it reads carries a secret value.
+// (refresh(), refreshRows()) or an editor saved. No answer it reads carries a secret value: a
+// stored token is has*/last4 only, and a channel's environment values are write-only.
 import { delegate } from "../kit/actions.js";
 import { h } from "../kit/dom.js";
 import { patch } from "../kit/patch.js";
 import { createStore } from "../kit/store.js";
 import { capKey, capLabel, channelsShown, costFor, costText, dmCapMeta, dmsShown, dmTemplateName, FILTERS, isFilter, pathForKey, readChannels, readCosts, readDms, readDmTemplates, TEMPLATES, workDirConflictSummary, } from "./channels/model.js";
+import { conversationDetail } from "./channels/detail.js";
+import { forgetMcpCatalog } from "./channels/editor.js";
 export const LISTS = { channels: "/api/channels", dms: "/api/dms", settings: "/api/settings", costs: "/api/dashboard?range=last30" };
 const hashName = (name) => (String(name || "").startsWith("#") ? String(name) : `#${name}`);
 export function mountAdmin(root, surface, host = {}) {
@@ -78,6 +84,7 @@ export function mountAdmin(root, surface, host = {}) {
         if (host.open)
             return Boolean(await host.open(key));
         store.update(state => selection(state, key));
+        detail.show(key);
         return true;
     }
     const ACTIONS = {
@@ -143,11 +150,29 @@ export function mountAdmin(root, surface, host = {}) {
             h("div", { class: "list", attrs: { id: "channel-list" } }, listBody(state)),
         ];
     }
-    // The list pane leads the section; the editor pane beside it is the shell's.
+    // The list pane leads the section; the open conversation's editor follows it.
     const pane = h("div", { class: "list-pane" });
-    root.prepend(pane);
     const render = () => { if (!left.signal.aborted)
         patch(pane, view(store.get())); };
+    // An editor saved: paint the list again (read the two lists first when `reread`, painting from the
+    // rows it changed in place when that read fails).
+    async function rowsChanged({ reread = false, dmTemplates } = {}) {
+        if (dmTemplates)
+            store.update({ dmTemplates });
+        if (reread && (await refreshRows()))
+            return;
+        render();
+    }
+    const detail = conversationDetail({
+        api, host,
+        channels: () => store.get().channels,
+        dms: () => store.get().dms,
+        dmTemplates: () => store.get().dmTemplates,
+        open: key => { open(key).catch(error => console.error(error)); },
+        channelName,
+        rowsChanged,
+    });
+    root.prepend(pane, detail.element);
     const cleanups = [store.subscribe(render)];
     cleanups.push(delegate(pane, (name, action) => {
         const handler = Object.hasOwn(ACTIONS, name) ? ACTIONS[name] : null;
@@ -166,23 +191,43 @@ export function mountAdmin(root, surface, host = {}) {
         event.preventDefault();
         open(link.dataset.conv ?? null).catch(error => console.error(error));
     }, { signal: left.signal });
+    // Skills → Templates answered a new list: the open editor's template pickers follow it.
+    document.addEventListener("skill-templates-loaded", event => {
+        const templates = event.detail;
+        if (Array.isArray(templates))
+            detail.templatesLoaded(templates);
+    }, { signal: left.signal });
+    // The gateway's Codex sign-in changed: the Cloud MCP catalog is read again when next shown.
+    document.addEventListener("mcp-catalog-changed", () => forgetMcpCatalog(), { signal: left.signal });
+    async function refreshRows() {
+        try {
+            await read(false);
+            return true;
+        }
+        catch {
+            return false;
+        }
+    }
     render();
     const loaded = refresh();
-    loaded.catch(() => { });
+    // A page mounted after the shell already chose a conversation (an earlier mount failed) opens it.
+    let shown = false;
+    loaded.then(() => {
+        const key = host.selected?.() ?? null;
+        if (key && !shown && !left.signal.aborted)
+            detail.show(key);
+    }, () => { });
     return {
         loaded,
         refresh,
-        async refreshRows() {
-            try {
-                await read(false);
-                return true;
-            }
-            catch {
-                return false;
-            }
-        },
+        refreshRows,
         render(dmTemplates) { store.update(dmTemplates ? { dmTemplates } : {}); },
-        selected(key) { store.update(state => selection(state, key)); },
+        selected(key) {
+            shown = true;
+            store.update(state => selection(state, key));
+            detail.show(key);
+        },
+        dirty: () => detail.dirty(),
         unmount() {
             if (left.signal.aborted)
                 return;
@@ -190,6 +235,7 @@ export function mountAdmin(root, surface, host = {}) {
             for (const cleanup of cleanups.splice(0))
                 cleanup();
             pane.remove();
+            detail.element.remove();
         },
     };
 }

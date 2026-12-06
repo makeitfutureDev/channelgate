@@ -22,6 +22,8 @@ export interface TokenField {
   readonly input: HTMLInputElement;
   // The newly typed token, or "" when the field was not changed.
   value(): string;
+  // The stored token once Reveal fetched it and the field was not changed since, else "".
+  revealed(): string;
 }
 
 const eye = (off: boolean) => svg("svg", { attrs: { viewBox: "0 0 16 16", width: 16, height: 16, fill: "none", stroke: "currentColor", "stroke-width": 1.5 }, aria: { hidden: true } },
@@ -83,5 +85,9 @@ export function tokenField(options: TokenFieldOptions): TokenField {
     if (control.dirty && !input.value.trim()) { control.dirty = false; input.dataset.dirty = ""; paint(); }
   });
   paint();
-  return { element, input, value: () => (control.dirty && input.value.trim() ? input.value.trim() : "") };
+  return {
+    element, input,
+    value: () => (control.dirty && input.value.trim() ? input.value.trim() : ""),
+    revealed: () => (control.dirty ? "" : control.full),
+  };
 }

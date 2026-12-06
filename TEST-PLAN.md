@@ -5978,6 +5978,125 @@ until a maintainer adds them.
    unsaved changes?" appears; Cancel keeps the channel and the change; Discard opens the other
    row and the address follows. Ctrl-click (Cmd-click) a row. Pass: it opens in a new tab.
 
+### Admin conversation editors on the dashboard release
+
+Engine-independent for the page itself: the editors read and write conversation records, and no
+engine turn runs. Step 6 below checks that a mode and an instruction saved in the editor reach a
+Claude and a Codex turn. A channel and a direct message on Slack, Microsoft Teams and Google Chat
+are edited the same way.
+
+Automated:
+
+- `node scripts/run-tests.mjs test/ui-admin-conversation-detail.test.ts`. The release's pure
+  helpers are held to the legacy `public/admin-state.js` and
+  `public/admin-conversation-templates.js` input for input: the named-member rows and save
+  patch, the roster read, the saved-record reconciliation, the MCP and skill selections, the
+  template save and its conflict retry, the mode by name, the budget, Drive and VPN lines.
+- The source checks adapted in the test-only commit: `node scripts/run-tests.mjs
+  test/access-grants.test.js test/admin-navigation.test.js test/admin-save-reconciliation.test.js
+  test/channel-env.test.js test/channel-licenses-ui.test.js test/channel-workdir-ui.test.js
+  test/composio-sdk-ui.test.js test/make-toolbox-admin.test.js
+  test/workspace-conflict-admin.test.js`.
+- In Chromium: `CG_BROWSER_MODULE=<playwright index.mjs> npm run test:browser --
+  test/admin-conversation-detail-browser.test.ts test/admin-conversations-list-browser.test.ts
+  test/channel-management-browser.test.js test/channel-budget-browser.test.js
+  test/channel-vpn-web.test.js test/channel-licenses-browser.test.js
+  test/channel-engine-picker-browser.test.js test/channel-guests-browser.test.js
+  test/conversation-templates-browser.test.js test/mcp-legacy-selection-browser.test.js
+  test/skill-assignment-browser.test.js test/workspace-conflict-browser.test.js
+  test/admin-conversation-runtime-browser.test.ts test/engine-licenses-web.test.js`.
+- `npm run check:types`, `npm run check:static` and `node scripts/check-ui-only.mjs <base>`.
+
+Pass: every file and command passes, and the last prints `ui-only: yes` against the test-only
+commit before the editors' release commit.
+
+Covered, in Chromium on the real admin web app with the working tree's release, under the
+narrowed admin CSP:
+
+- Layout:
+  - the section holds the list and the release's editor pane, with no `#channel-card` template;
+  - a channel on Slack, Microsoft Teams and Google Chat renders the same card, tab for tab and
+    control for control, with the Named members help naming its own chat system and its own
+    roster;
+  - a direct message on each of the three renders the same editor.
+- Write-only secrets:
+  - the shared Composio token and the Make toolbox key show only their last four characters;
+  - an environment secret is listed by name only;
+  - no stored secret is in the page, in a field or in any answer the tab read.
+- Saves:
+  - the working-folder reset keeps focus and waits for Save;
+  - a failed save keeps the pending edit and the stored folder;
+  - Save sends the reset, the monthly limit and the runtime options, and no secret field it did
+    not change;
+  - resetting a folder that is already the default stages nothing;
+  - the limit clears again.
+- Skills: the picker's own Add and Remove, then Discard.
+- Memory and Instructions:
+  - each is read only when its tab opens and saved by its own button;
+  - their edits are not part of the card's Save;
+  - the instructions placeholder takes the shell's chat-system wording.
+- Direct messages and templates:
+  - a direct message switched to Custom saves its template, limit and mode by name, and its row
+    repaints;
+  - a template saves only the open template against the settings version it painted from.
+- Every request the release made, reads and writes, carries `X-CG-Request: 1`.
+- No inline style in any editor, zero CSP violations and no page error.
+
+The legacy editor suites listed above run unchanged against the release. Their selectors are the
+editors' class names, which the release keeps. They cover:
+
+- named managers and policies;
+- budgets;
+- the license picker, lock and manager;
+- the runtime controls;
+- named members;
+- templates beside a Settings draft;
+- unavailable MCP selections;
+- skill grants and templates;
+- linked folder setups;
+- VPN.
+
+Live, on the testing gateway (not yet executed):
+
+The QA registry cases for these steps are still to be added. They cover:
+
+- the editors on the testing gateway for a channel and a direct message on Slack, Microsoft Teams
+  and Google Chat;
+- a Claude and a Codex turn after a save;
+- the dashboard-only update on port 4749 with the same `instanceId`.
+
+This change was built where writing to the registry is not allowed, so the feature is not
+complete until a maintainer adds them.
+
+1. Precondition: the testing gateway already serves the test-only commit "test(dashboard): let
+   the conversation editor source checks follow the release". It changes tests outside the
+   release, so it ships first, on the full path with a restart. Then `node
+   scripts/check-ui-only.mjs <served commit>` prints `ui-only: yes` for the editors' commit. Ship
+   it with the real updater (`scripts/update.sh` on the testing gateway, port 4749). Pass: the
+   dashboard-only path is taken and `/api/health` shows the same `instanceId` before and after.
+2. As an organization administrator open Conversations and open a test channel on Slack, then
+   one on Microsoft Teams, then one on Google Chat. Pass:
+   - each shows the same tabs and controls;
+   - the Named members help names that chat system;
+   - the browser console shows no Content-Security-Policy message.
+3. In the Slack test channel open Environment tokens and add `QA_EDITOR_SECRET` with value
+   `editor-secret-ok`. Pass:
+   - the list shows the name and its last four characters only;
+   - after a reload the value is not anywhere in the page.
+4. Change the channel's effort, then choose another conversation. Pass: "Discard unsaved
+   changes?" appears; Cancel keeps the edit. Save. Pass: "Saved" shows and the effort is kept
+   after a reload.
+5. Open a test direct message on Microsoft Teams and on Google Chat, set the template to Custom
+   with Worker mode and a monthly limit of 1, and Save. Pass: "Saved" shows, the row reads
+   "Custom", and the values are kept after a reload.
+6. In the Slack test channel's Instructions tab add "End every answer with the word EDITOR-OK."
+   and choose Save instructions. Then in that channel ask a Claude turn, then a Codex turn: "Is
+   the environment variable QA_EDITOR_SECRET set? Answer yes or no, without printing it." Repeat
+   in the Microsoft Teams and Google Chat test channels after adding the same instruction there.
+   Pass:
+   - both engines answer yes in the Slack channel, and end with EDITOR-OK on each chat system;
+   - remove the instruction and the variable afterwards.
+
 ### Admin Settings part 1 on the dashboard release
 
 Engine-independent for the page itself: it reads and writes gateway settings; no engine turn

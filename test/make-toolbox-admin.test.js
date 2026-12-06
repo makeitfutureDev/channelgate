@@ -149,6 +149,26 @@ test("Admin MCP Connections page exposes per-channel Make toolbox URL, key, test
     readFile(new URL("../public/app.js", import.meta.url), "utf8"),
   ]);
 
+  // The legacy card in index.html and app.js, or the admin page of the checkout's dashboard release
+  // once the shell no longer carries that template (ui/admin-pages/channels/channel-editor.ts, the
+  // reveal re-checked by the shell's conversationsHost).
+  if (!html.includes('<template id="channel-card">')) {
+    const editor = await readFile(new URL("../ui/admin-pages/channels/channel-editor.ts", import.meta.url), "utf8");
+    for (const className of ["ch-make-toolbox-url", "ch-make-toolbox-key", "ch-make-toolbox-test", "ch-make-toolbox-clear", "ch-make-toolbox-state"]) {
+      assert.match(editor, new RegExp(className));
+    }
+    assert.match(editor, /channelPath\("make-toolbox-test"\)/);
+    assert.match(editor, /clearMakeToolbox/);
+    assert.match(editor, /makeToolboxUrl: makeUrl\.value/);
+    assert.match(editor, /\.\.\.\(makeToolboxKey \? \{ makeToolboxKey \} : \{\}\)/);
+    // The key is masked and only fetched on demand: the field is seeded from has/last4 with the
+    // shell's re-checked reveal, never from a stored value.
+    assert.match(editor, /tokenField\(\{ className: "ch-make-toolbox-key", placeholder: "leave blank to keep current", has, last4, \.\.\.reveal\("makeToolboxKey"\) \}\)/);
+    assert.match(editor, /paintMakeKey\(Boolean\(record\.hasMakeToolboxKey\), String\(record\.makeToolboxKeyLast4 \|\| ""\)\)/);
+    assert.match(editor, /makeState\.textContent = record\.hasMakeToolboxKey \? "saved" : "not configured"/);
+    assert.match(client, /revealChannelSecret: \(field, slug\) => revealSecret\("channel", field, slug\)\(\)/);
+    return;
+  }
   for (const className of [
     "ch-make-toolbox-url",
     "ch-make-toolbox-key",

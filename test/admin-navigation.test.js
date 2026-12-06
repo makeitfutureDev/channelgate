@@ -80,7 +80,10 @@ test("MCP checklists show one list of selected connections for every harness", (
 });
 
 test("admin capability labels state the effective network boundary", () => {
-  const app = readFileSync(new URL("../public/app.js", import.meta.url), "utf8");
+  // The legacy editors' labels in app.js, and the Conversations page's (ui/admin-pages/channels/
+  // model.ts), the one source once the dashboard release paints the editors too.
+  const app = readFileSync(new URL("../public/app.js", import.meta.url), "utf8")
+    + readFileSync(new URL("../ui/admin-pages/channels/model.ts", import.meta.url), "utf8");
   assert.match(app, /approved-domain network/);
   assert.match(app, /unrestricted network/);
   // The switch belongs to the channel's container: no harness makes the label say otherwise.

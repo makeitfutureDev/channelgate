@@ -19,7 +19,7 @@
 // a style-src policy does not govern; inline style attributes are never written.
 export const HTML_TAGS = [
     "div", "span", "p", "a", "button", "input", "select", "option", "optgroup", "textarea", "label", "form", "fieldset", "legend",
-    "h1", "h2", "h3", "h4", "ul", "ol", "li", "dl", "dt", "dd", "table", "thead", "tbody", "tfoot", "tr", "th", "td", "caption",
+    "h1", "h2", "h3", "h4", "h5", "ul", "ol", "li", "dl", "dt", "dd", "table", "thead", "tbody", "tfoot", "tr", "th", "td", "caption",
     "colgroup", "col", "section", "article", "header", "footer", "nav", "main", "aside", "details", "summary", "dialog", "strong",
     "em", "small", "code", "pre", "kbd", "time", "img", "progress", "meter", "br", "hr", "abbr", "mark", "figure", "figcaption",
     "output",

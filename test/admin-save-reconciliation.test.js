@@ -69,14 +69,25 @@ test("channel save reconciliation derives Make toolbox key state", () => {
 
 test("Admin save handlers repaint from their successful PUT responses", () => {
   const client = readFileSync(new URL("../public/app.js", import.meta.url), "utf8");
-  const channelSave = client.slice(
-    client.indexOf('savebar.querySelector(".save-channel")'),
-    client.indexOf("// Discard: re-render the detail"),
-  );
-
-  assert.match(client, /import \{[\s\S]*?reconcileChannelMeta,[\s\S]*?\} from "\.\/admin-state\.js"/);
-  assert.match(channelSave, /const result = await api\(/);
-  assert.match(channelSave, /ch\.meta = reconcileChannelMeta\(ch\.meta, result\.meta\)/);
+  const html = readFileSync(new URL("../public/index.html", import.meta.url), "utf8");
+  // The channel editor is the legacy one in app.js, or the admin page of the checkout's dashboard
+  // release once the shell no longer carries its template (ui/admin-pages/channels/channel-editor.ts,
+  // reconciling with the release's port of reconcileChannelMeta).
+  if (!html.includes('<template id="channel-card">')) {
+    const editor = readFileSync(new URL("../ui/admin-pages/channels/channel-editor.ts", import.meta.url), "utf8");
+    const channelSave = editor.slice(editor.indexOf("bar.save.addEventListener"), editor.indexOf("// Discard: paint the editor again"));
+    assert.match(editor, /import \{[\s\S]*?reconcileChannelMeta,[\s\S]*?\} from "\.\/detail-model\.ts"/);
+    assert.match(channelSave, /const result = await api\.put</);
+    assert.match(channelSave, /ch\.meta = reconcileChannelMeta\(ch\.meta, result\.meta\)/);
+  } else {
+    const channelSave = client.slice(
+      client.indexOf('savebar.querySelector(".save-channel")'),
+      client.indexOf("// Discard: re-render the detail"),
+    );
+    assert.match(client, /import \{[\s\S]*?reconcileChannelMeta,[\s\S]*?\} from "\.\/admin-state\.js"/);
+    assert.match(channelSave, /const result = await api\(/);
+    assert.match(channelSave, /ch\.meta = reconcileChannelMeta\(ch\.meta, result\.meta\)/);
+  }
   // Variables uses its own masked endpoint. The Settings form still paints from one fetch. The
   // Variables view is the legacy one in app.js, or the admin page of the checkout's dashboard
   // release once that release provides it (ui/admin-pages/variables.ts on ui/views/secret-editor.ts).
