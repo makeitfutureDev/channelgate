@@ -195,7 +195,9 @@ test("the admin UI has a Container runtime card wired to the API, and no switch 
       "set-container-idle", "set-container-max", "set-container-pids", "set-container-memory", "set-container-cpus",
       "set-container-full-access-home",
       "set-container-claude-token", "clear-container-claude-token", "container-runtime-health"]) {
-      assert.match(page, new RegExp(`id: "${id}"`), id);
+      // Written out or a declared field (ui/admin-pages/settings/fields.ts), which names its clear
+      // button's id among its options.
+      assert.match(page, new RegExp(`(?:id|clearId): "${id}"`), id);
     }
     assert.match(page, /claude setup-token/);
     for (const gone of ["set-container-enabled", "set-container-default", "ch-runtime"]) {
@@ -204,9 +206,13 @@ test("the admin UI has a Container runtime card wired to the API, and no switch 
     }
     assert.doesNotMatch(page + client, /containerRuntimeEnabled|containerDefaultBackend/);
     assert.match(page, /containerFullAccessHome: fullHome\.checked/);
-    assert.match(page, /fullHome\.checked = s\.containerFullAccessHome === true/);
-    assert.match(page, /clearContainerClaudeOauthToken: true/);
-    assert.match(page, /ctx\.reveal\("containerClaudeOauthToken"\)/);
+    // The switch keeps its markup and paints its stored state: read directly, or at the key's
+    // declared listing path.
+    assert.match(page, /fullHome\.checked = s\.containerFullAccessHome === true|\{ name: "containerFullAccessHome", input: fullHome, on: \(value: unknown\) => value === true \}/);
+    // The token is revealed by its key's name and cleared by its flag: written out, or as a
+    // declared secret.
+    assert.match(page, /clearContainerClaudeOauthToken: true|setting\("containerClaudeOauthToken", \{ kind: "secret", clear: "clearContainerClaudeOauthToken" \}[^\n]*"revealable"\)/);
+    assert.match(page, /ctx\.reveal\("containerClaudeOauthToken"\)|fetch: current\.secret === "revealable" \? ctx\.reveal\?\.\(own\.name\)/);
     assert.match(client, /reveal: \(field\) => revealSecret\("settings", field\)/);
     assert.match(page, /containerRuntimeText\(answer\?\.containerRuntime\)/);
     assert.doesNotMatch(page, /host sandbox/);

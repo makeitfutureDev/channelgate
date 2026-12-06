@@ -2,24 +2,33 @@
 // markup, public/app.js paint/read). The Admin access card is the shell's own self-saving identity
 // card (public/admin-access.js: accounts, passkeys, linked chat identities), mounted by the shell
 // into the card element this section owns; it never marks the page as edited.
+//
+// The default channel access is a declared field (./fields.ts declaredField), painted and read from
+// its key's declaration, the schema's once the page has read it. The trusted bot apps keep their
+// chip editor with its own entry box.
 import { h } from "../../kit/dom.ts";
 import type { SettingsContext, SettingsSection } from "./context.ts";
-import { byId, chipEditor } from "./fields.ts";
+import { byId, chipEditor, declaredField, declaredGroup, setting } from "./fields.ts";
 
 export function accessSection(ctx: SettingsContext): SettingsSection {
+  const access = declaredField(setting("defaultChannelAccess", { kind: "choice", values: ["approved", "admins", "none"] }), {
+    id: "set-channel-access",
+    label: "Who can use the bot in a new channel",
+    options: [
+      { value: "approved", label: "Approved members already in the channel + admins (default)" },
+      { value: "admins", label: "Admins only" },
+      { value: "none", label: "Locked — nobody until you name members" },
+    ],
+    fallback: "approved",
+    hint: "Only admins and approved users can ever use the bot. “Locked” blocks admins too until they are named on the channel's members list.",
+  });
+  const group = declaredGroup(ctx, [access]);
   const element = h("section", { class: "setsec", attrs: { id: "set-access" }, dataset: { sec: "access", group: "Administration" }, aria: { labelledby: "set-access-h" } },
     h("header", { class: "setsec-head" }, h("h3", { attrs: { id: "set-access-h" } }, "Access & security")),
     h("article", { class: "setcard" },
       h("h4", null, "Default channel access"),
       h("p", { class: "desc" }, "Applies when the bot joins a new channel."),
-      h("label", { class: "field" },
-        h("span", null, "Who can use the bot in a new channel"),
-        h("select", { attrs: { id: "set-channel-access" } },
-          h("option", { attrs: { value: "approved" } }, "Approved members already in the channel + admins (default)"),
-          h("option", { attrs: { value: "admins" } }, "Admins only"),
-          h("option", { attrs: { value: "none" } }, "Locked — nobody until you name members")),
-        h("em", { class: "state" },
-          "Only admins and approved users can ever use the bot. “Locked” blocks admins too until they are named on the channel's members list."))),
+      access.element),
     h("article", { class: "setcard" },
       h("h4", null, "Trusted bot apps"),
       h("p", { class: "desc" },
@@ -28,18 +37,18 @@ export function accessSection(ctx: SettingsContext): SettingsSection {
         h("input", { class: "chip-input", attrs: { type: "text", placeholder: "add app ID…" }, aria: { label: "Add trusted bot app ID" } })),
       h("input", { attrs: { id: "set-trusted-apps", type: "hidden" } })));
 
-  const access = byId<HTMLSelectElement>(element, "set-channel-access");
   const trusted = byId(element, "set-trusted-apps");
   const chips = chipEditor(element.querySelector<HTMLElement>(".chips")!, trusted, ctx.markDirty);
   return {
     sec: "access",
     element,
+    declared: group.fields,
     paint(s) {
-      if (s.defaultChannelAccess) access.value = s.defaultChannelAccess;
+      group.paint(s);
       trusted.value = (Array.isArray(s.trustedBotApps) ? s.trustedBotApps : []).join(", ");
       chips.render();
     },
-    read: () => ({ trustedBotApps: trusted.value, defaultChannelAccess: access.value }),
+    read: () => ({ trustedBotApps: trusted.value, ...group.read() }),
   };
 }
 

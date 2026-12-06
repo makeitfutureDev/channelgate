@@ -7,9 +7,13 @@
 // last four in the listing, its value only through the shell's re-check (POST /api/secrets/reveal).
 // The features the license grants also gate controls of other sections and of the shell, which
 // are told about it (SettingsContext.licensed).
+//
+// The key and the platform address are declared fields (./fields.ts declaredField), painted and read
+// from their keys' declarations, the schema's once the page has read it. The rates tables and the
+// assumed models stay written out.
 import { type Child, h } from "../../kit/dom.ts";
 import type { Form, Settings, SettingsContext, SettingsSection } from "./context.ts";
-import { byId, clearToggle, isArmed, secretField, tokenState } from "./fields.ts";
+import { byId, declaredField, declaredGroup, setting } from "./fields.ts";
 
 const STATE_LABEL: Readonly<Record<string, string>> = {
   no_key: "· no key — 1 conversation",
@@ -66,23 +70,30 @@ export function usageBar(runs: number, max: number, cap: number | null) {
 const RATE_FIELDS = { codex: ["input", "cachedInput", "output"], claude: ["input", "cacheWrite5m", "cacheWrite1h", "cacheRead", "output"] } as const;
 
 export function licenseSection(ctx: SettingsContext): SettingsSection & { load(): Promise<void> } {
+  const key = declaredField(setting("licenseKey", { kind: "secret", clear: "clearLicenseKey" }, { has: "hasLicenseKey", last4: "licenseKeyLast4" }, "revealable"), {
+    id: "set-license-key",
+    label: "License key",
+    stateId: "license-key-state",
+    clearId: "clear-license-key",
+    hint: "Issued to the organization that operates this deployment. Never shared, pooled, or transferred across organizations (LICENSE.md §3.2).",
+    ctx,
+  });
+  const platformUrlField = declaredField(setting("platformUrl", { kind: "string" }), {
+    id: "set-platform-url",
+    label: "ChannelGate platform URL",
+    placeholder: "https://channelgate.dev",
+    hint: "Leave blank for the default. Only change this for a staging platform.",
+    clearable: true,
+  });
+  const group = declaredGroup(ctx, [key, platformUrlField]);
   const element = h("section", { class: "setsec", attrs: { id: "set-license" }, dataset: { sec: "license", group: "Administration" }, aria: { labelledby: "set-license-h" } },
     h("header", { class: "setsec-head" }, h("h3", { attrs: { id: "set-license-h" } }, "License & usage")),
     h("article", { class: "setcard" },
       h("h4", null, "License ", h("em", { class: "state", attrs: { id: "license-state-chip" } })),
       h("div", { class: "license-banner", attrs: { id: "license-banner", hidden: true } }),
       h("dl", { class: "license-facts", attrs: { id: "license-facts" } }),
-      h("label", { class: "field" },
-        h("span", null, "License key ", h("em", { class: "state", attrs: { id: "license-key-state" } })),
-        h("input", { attrs: { id: "set-license-key", type: "password", placeholder: "leave blank to keep current", autocomplete: "new-password" } }),
-        h("em", { class: "state" },
-          "Issued to the organization that operates this deployment. Never shared, pooled, or transferred across organizations (LICENSE.md §3.2)."),
-        h("div", { class: "tok-foot" },
-          h("button", { class: "clear-tok", attrs: { type: "button", id: "clear-license-key" } }, "clear"))),
-      h("label", { class: "field" },
-        h("span", null, "ChannelGate platform URL"),
-        h("input", { attrs: { id: "set-platform-url", type: "text", placeholder: "https://channelgate.dev" } }),
-        h("em", { class: "state" }, "Leave blank for the default. Only change this for a staging platform.")),
+      key.element,
+      platformUrlField.element,
       h("div", { class: "card-foot" },
         h("button", { class: "ghost", attrs: { type: "button", id: "license-verify" } }, "Verify now"),
         h("em", { class: "state", attrs: { id: "license-verify-msg" } }))),
@@ -129,10 +140,6 @@ export function licenseSection(ctx: SettingsContext): SettingsSection & { load()
         h("input", { attrs: { id: "set-assumed-codex", type: "text", placeholder: "gpt-5.6-sol" } }))));
 
   const $ = <T extends Element = HTMLElement>(id: string) => byId<T>(element, id);
-  const key = secretField($<HTMLInputElement>("set-license-key"), ctx);
-  const keyClear = $<HTMLButtonElement>("clear-license-key");
-  clearToggle(keyClear, ctx.markDirty);
-  const keyState = $("license-key-state"), platformUrl = $<HTMLInputElement>("set-platform-url");
   const assumedClaude = $<HTMLInputElement>("set-assumed-claude"), assumedCodex = $<HTMLInputElement>("set-assumed-codex");
   const tables = { codex: $<HTMLTableElement>("codex-rates"), claude: $<HTMLTableElement>("claude-rates") };
   const usage = $("license-usage");
@@ -220,10 +227,9 @@ export function licenseSection(ctx: SettingsContext): SettingsSection & { load()
     sec: "license",
     element,
     load,
+    declared: group.fields,
     paint(s) {
-      key.set({ has: Boolean(s.hasLicenseKey), last4: s.licenseKeyLast4 || "", fetch: ctx.reveal("licenseKey") });
-      keyState.textContent = tokenState(s.hasLicenseKey, s.licenseKeyLast4);
-      platformUrl.value = s.platformUrl || "";
+      group.paint(s);
       paintRates(tables.codex, s.codexModelRates, RATE_FIELDS.codex);
       paintRates(tables.claude, s.claudeModelRates, RATE_FIELDS.claude);
       const assumed = s.assumedModels || {};
@@ -231,11 +237,8 @@ export function licenseSection(ctx: SettingsContext): SettingsSection & { load()
       assumedCodex.value = assumed.codex ?? "";
     },
     read(): Form {
-      const typed = key.value();
       return {
-        ...(typed ? { licenseKey: typed } : {}),
-        ...(isArmed(keyClear) ? { clearLicenseKey: true } : {}),
-        platformUrl: platformUrl.value,
+        ...group.read(),
         codexModelRates: readRates(tables.codex),
         claudeModelRates: readRates(tables.claude),
         assumedModels: { claude: assumedClaude.value.trim(), codex: assumedCodex.value.trim() },

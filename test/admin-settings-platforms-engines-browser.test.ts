@@ -15,6 +15,9 @@
 //     switch of the shell's license manager; "Sync all now" refuses while the page holds edits;
 //   - write-only values (chat tokens and secrets, a service-account key, a provider key, the
 //     Composio SDK key, the Perplexity token) are never in the page or in the settings answer;
+//   - a chat connection's token shows its stored state from the settings schema's declaration of
+//     its PUT field (GET /api/settings/schema; the shell declares no has/last4/reveal paths), the eye
+//     reveals it by that name through the shell's re-check, and clear sends the declared flag;
 //   - every request the page makes carries X-CG-Request (the admin marker), its own and the shell's
 //     license manager's alike; no inline style attribute in the page's sections; no page error and
 //     zero CSP violations.
@@ -47,6 +50,7 @@ const SECRETS = {
   driveKey: "-----BEGIN PRIVATE KEY-----fixture-drive-key-never-shown",
   provider: "fixture-provider-api-key-typed-in-the-page-6j7k",
   perplexity: "fixture-perplexity-session-token-typed-8m9n",
+  adminUser: "xoxp-fixture-admin-user-token-never-shown-2p3q",
 };
 const ORGANIZER = "00000000-0000-4000-8000-000000000001";
 const PART_TWO = ["connection", "integrations", "agent", "engine-licenses"];
@@ -292,8 +296,10 @@ test("one Save sends only what moved in the chat, integration, agent and engine 
   assert.equal(await page.locator("#settings-dirty-msg").textContent(), "All changes saved");
   // A typed write-only value is gone from the page once saved.
   assert.equal(await card.locator('[data-role="api-key"]').inputValue(), `${"•".repeat(8)}${SECRETS.provider.slice(-4)}`);
-  assert.equal(await page.locator("#set-perplexity-session-token").inputValue(), "");
+  // A write-only token: its stored state only, no last four, no reveal.
+  assert.equal(await page.locator("#set-perplexity-session-token").inputValue(), "•".repeat(8));
   assert.equal(await page.locator("#perplexity-session-state").textContent(), "configured");
+  assert.equal(await page.locator("#set-integrations .reveal-wrap:has(#set-composio-sdk-key)").count(), 1);
 
   // A license switch of the shell's license manager is saved with the page's Save.
   const toggle = page.locator(`#engine-enabled-box .lic-row[data-license="${provider}"] .engine-toggle input[type=checkbox]`);
@@ -309,4 +315,81 @@ test("one Save sends only what moved in the chat, integration, agent and engine 
   assert.notEqual((getSettings() as Record<string, any>).engineEnabled?.[provider] !== false, wasOn);
 
   await clean(f, [SECRETS.driveKey, SECRETS.provider, SECRETS.perplexity], ["/api/settings"]);
+});
+
+test("chat connection tokens: state, reveal and clear come from the settings schema", { skip: !process.env.CG_BROWSER_MODULE, timeout: 180_000 }, async (t) => {
+  testLicenseEnv();
+  saveSettings({ slackBotToken: SECRETS.bot, slackAppToken: SECRETS.app, slackSigningSecret: SECRETS.sign, slackAdminUserToken: SECRETS.adminUser, teamsAppPassword: SECRETS.teams });
+  const f = await adminApp(t);
+  const { page } = f;
+  await page.goto(`${f.base}/settings#set-connection`);
+  await page.waitForFunction(() => globalThis.document.getElementById("state-teams-secret")?.textContent === "set · ••••4g5h");
+  assert.ok(f.requests.some((request) => request.method === "GET" && request.path === "/api/settings/schema" && request.kit), "the page read the schema");
+
+  // Each card's write-only fields: the stored state, from the has/last-four paths the schema names.
+  const states = await page.evaluate(() => Object.fromEntries(["bot", "app", "sign", "admin-user", "teams-secret", "gchat-key"]
+    .map((id) => [id, globalThis.document.getElementById(`state-${id}`)?.textContent])));
+  assert.deepEqual(states, {
+    bot: "set · ••••7a1b", app: "set · ••••8c2d", sign: "set", "admin-user": "set · ••••2p3q", "teams-secret": "set · ••••4g5h", "gchat-key": "not set",
+  });
+  assert.equal(await page.locator("#set-admin-user").inputValue(), `${"•".repeat(8)}2p3q`);
+
+  // The eye: the reveal route asked for the field by its PUT name, after the shell's re-check: its
+  // identity read, then the reveal route. This fixture signs in with the admin password and no
+  // passkey, so the shell asks for the password.
+  await page.route("**/api/auth/me", async (route: any) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...(await response.json()), bootstrap: true } });
+  });
+  const reveals: { field: string; scope: string }[] = [];
+  page.on("request", (request: any) => {
+    if (new URL(request.url()).pathname === "/api/secrets/reveal") reveals.push(JSON.parse(request.postData() ?? "{}"));
+  });
+  await openSetting(page, "#set-teams-secret");
+  // Headless Chromium reports this field's box as empty until it is painted on screen (also before
+  // this change), so the eye gets the click event directly.
+  await page.locator("#set-connection .reveal-wrap:has(#set-teams-secret) .reveal-btn").dispatchEvent("click");
+  await page.locator("#confirm-password").fill(PASSWORD);
+  await page.locator("#confirm-ok").click();
+  await page.waitForFunction((value: string) => (globalThis.document.getElementById("set-teams-secret") as HTMLInputElement | null)?.value === value, SECRETS.teams);
+  await openSetting(page, "#set-bot");
+  await page.locator("#set-connection .reveal-wrap:has(#set-bot) .reveal-btn").click();
+  await page.waitForFunction((value: string) => (globalThis.document.getElementById("set-bot") as HTMLInputElement | null)?.value === value, SECRETS.bot);
+  assert.deepEqual(reveals.map(({ scope, field }) => [scope, field]), [["settings", "teamsAppPassword"], ["settings", "slackBotToken"]]);
+  assert.ok(reveals.every((body) => !JSON.stringify(body).includes(SECRETS.bot)));
+  await page.unroute("**/api/auth/me");
+  assert.ok(!(await page.content()).includes(SECRETS.bot), "a revealed value is a property, never markup");
+  assert.equal(await page.locator("#settings-dirty-msg").textContent(), "All changes saved", "a reveal is not an edit");
+
+  // Clear sends the schema's flag for each card, and nothing else.
+  await openSetting(page, "#clear-admin-user");
+  await page.locator("#clear-admin-user").click();
+  await openSetting(page, "#clear-teams-secret");
+  await page.locator("#clear-teams-secret").click();
+  assert.equal(await page.locator("#settings-dirty-msg").textContent(), "Unsaved changes");
+  await page.locator("#save-settings").click();
+  await page.locator("#settings-dirty-msg", { hasText: "All changes saved" }).waitFor();
+  const body = putBody(f);
+  assert.deepEqual(Object.keys(body).sort(), ["clearSlackAdminUserToken", "clearTeamsAppPassword", "connectSlack", "settingsVersion"]);
+  assert.equal(body.clearSlackAdminUserToken, true);
+  assert.equal(body.clearTeamsAppPassword, true);
+  const stored = getSettings() as Record<string, any>;
+  assert.ok(!stored.slackAdminUserToken && !stored.teamsAppPassword, "both cleared");
+  assert.equal(stored.slackBotToken, SECRETS.bot, "an untouched token is kept");
+  assert.equal(await page.locator("#state-admin-user").textContent(), "not set");
+  assert.equal(await page.locator("#state-teams-secret").textContent(), "not set");
+
+  // The paths are the schema's: a schema naming other paths moves the state line with it.
+  await page.route("**/api/settings/schema", async (route: any) => {
+    const response = await route.fetch();
+    const schema = await response.json();
+    for (const field of schema.fields) if (field.name === "slackBotToken") field.listing = { has: "tokens.hasAppToken", last4: "tokens.appTokenLast4" };
+    await route.fulfill({ response, json: schema });
+  });
+  await page.reload();
+  await page.waitForFunction(() => globalThis.document.getElementById("state-teams-secret")?.textContent === "not set");
+  assert.equal(await page.locator("#state-bot").textContent(), "set · ••••8c2d");
+  await page.unroute("**/api/settings/schema");
+
+  await clean(f, [SECRETS.bot, SECRETS.app, SECRETS.sign, SECRETS.adminUser, SECRETS.teams], ["/api/settings", "/api/settings/schema"]);
 });

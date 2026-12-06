@@ -364,3 +364,124 @@ test("the Save bar names what waits for a restart, by label where the page has o
   assert.equal(restartWaitText({ restartNeeded: "x" }, titles), "");
   for (const key of ["restartNeeded", "workspaceSync", "defaultLicense"]) assert.ok((NON_VALUE_KEYS as readonly string[]).includes(key), `a refused save does not count ${key} as a setting that moved`);
 });
+
+test("a text control can clear its key, a number can be required, stepped and kept above a bound, and a secret can word its state", () => {
+  const keepalive = declaredField(setting("sessionKeepalive", { kind: "string" }), { id: "set-keepalive", label: "Keep-alive", clearable: true });
+  const input = control(keepalive, "set-keepalive")!;
+  assert.deepEqual(untouched(keepalive, { sessionKeepalive: "10m" }), { sessionKeepalive: "10m" });
+  input.value = "   ";
+  assert.deepEqual(keepalive.read(), { sessionKeepalive: "" }, "blank clears the stored value");
+  assert.deepEqual(untouched(keepalive, {}), { sessionKeepalive: "" }, "an empty stored value stays unchanged");
+
+  const runs = declaredField(setting("maxConcurrentRuns", { kind: "integer", min: 1, max: 500 }), { id: "set-runs", label: "Runs", required: true, fallback: 8 });
+  const box = control(runs, "set-runs")!;
+  assert.equal(box.hasAttribute("required"), true);
+  assert.deepEqual([box.getAttribute("min"), box.getAttribute("max"), box.getAttribute("step")], ["1", "500", "1"]);
+  runs.paint({});
+  assert.equal(box.value, "8");
+
+  const window = declaredField(setting("contextWindow", { kind: "number", above: 0 }), { id: "set-ctx", label: "Window", step: 1000 });
+  const ctxInput = control(window, "set-ctx")!;
+  assert.equal(ctxInput.getAttribute("step"), "1000", "the section's step for a key that need not be whole");
+  assert.deepEqual(untouched(window, { contextWindow: 200000 }), { contextWindow: 200000 });
+  ctxInput.value = "0";
+  assert.deepEqual(window.read(), {}, "a value not above the bound is not sent");
+  ctxInput.value = "-5";
+  assert.deepEqual(window.read(), {});
+  ctxInput.value = "1000000";
+  assert.deepEqual(window.read(), { contextWindow: 1000000 });
+
+  const token = declaredField(setting("perplexitySessionToken", { kind: "secret", clear: "clearPerplexitySessionToken" }, { has: "perplexityResearch.hasSessionToken" }, "write-only"),
+    { id: "set-token", label: "Token", stateId: "token-state", stateText: has => (has ? "configured" : "not configured"), ctx: { reveal: () => { throw new Error("a write-only secret is never revealed"); } } });
+  assert.deepEqual(untouched(token, { perplexityResearch: { hasSessionToken: true } }), {});
+  assert.equal(control(token, "token-state")!.textContent, "configured");
+  token.paint({ perplexityResearch: {} });
+  assert.equal(control(token, "token-state")!.textContent, "not configured");
+});
+
+test("a hand-written control takes its stored state and restart note from the declaration", async () => {
+  const { declaredValue, restartNote } = await import("../ui/admin-pages/settings/fields.ts");
+  const settings = { containerFullAccessHome: false, nested: { home: true } };
+  assert.equal(declaredValue(null, "containerFullAccessHome", settings), false, "without the schema: the key's own name");
+  const moved: Descriptor = { name: "containerFullAccessHome", applies: "container", listing: { path: "nested.home" }, write: { kind: "custom" } };
+  assert.equal(declaredValue(moved, "containerFullAccessHome", settings), true, "the declared listing path");
+  assert.equal(declaredValue({ ...moved, name: "other" }, "containerFullAccessHome", settings), false, "another key's declaration is not followed");
+  assert.equal(declaredValue({ ...moved, listing: "omitted" }, "containerFullAccessHome", settings), false);
+
+  const label = new FakeElement("label");
+  label.append("Switch");
+  restartNote(label as unknown as HTMLElement, moved);
+  assert.equal(label.querySelector(".restart-note"), null, "a container key needs no restart");
+  restartNote(label as unknown as HTMLElement, { applies: "restart" });
+  restartNote(label as unknown as HTMLElement, { applies: "restart" });
+  assert.equal(label.querySelectorAll(".restart-note").length, 1);
+  assert.equal(label.querySelector(".restart-note")!.textContent, RESTART_NOTE);
+  restartNote(label as unknown as HTMLElement, null);
+  assert.equal(label.querySelector(".restart-note"), null);
+});
+
+test("a chat connection's token takes its stored state, reveal and clear flag from the schema by its PUT name", async () => {
+  const { connectionsSection, secretFacts } = await import("../ui/admin-pages/settings/connections.ts");
+  type Field = import("../ui/admin-pages/settings/context.ts").ConnectionField;
+  const SECRET = "xoxp-fixture-admin-user-token-never-in-markup-3k9w";
+  const declared = new Map<string, Descriptor>([
+    ["slackAdminUserToken", { name: "slackAdminUserToken", secret: "revealable", listing: { has: "tokens.hasAdminUserToken", last4: "tokens.adminUserTokenLast4" }, write: { kind: "secret", clear: "clearSlackAdminUserToken" } }],
+    ["slackSigningSecret", { name: "slackSigningSecret", secret: "revealable", listing: { has: "tokens.hasSigningSecret" }, write: { kind: "secret" } }],
+    ["googleChatServiceAccountJson", { name: "googleChatServiceAccountJson", secret: "revealable", listing: { has: "googleChat.hasServiceAccount" }, write: { kind: "secret", clear: "clearGoogleChatServiceAccountJson" } }],
+  ]);
+  const admin: Field = { type: "secret", id: "set-admin-user", label: "Admin User Token", write: "slackAdminUserToken", stateInLabel: true, clear: { id: "clear-admin-user" } };
+  const sign: Field = { type: "secret", id: "set-sign", label: "Signing Secret", write: "slackSigningSecret" };
+  const key: Field = { type: "key", id: "set-gchat-key", label: "Key", write: "googleChatServiceAccountJson", clear: { id: "clear-gchat-key" } };
+  assert.deepEqual(secretFacts(admin, declared.get("slackAdminUserToken")!),
+    { has: "tokens.hasAdminUserToken", last4: "tokens.adminUserTokenLast4", reveal: "slackAdminUserToken", clear: "clearSlackAdminUserToken" });
+  assert.deepEqual(secretFacts(sign, declared.get("slackSigningSecret")!), { has: "tokens.hasSigningSecret", last4: undefined, reveal: "slackSigningSecret", clear: undefined });
+  assert.deepEqual(secretFacts(sign, null), { has: undefined, last4: undefined, reveal: undefined, clear: undefined }, "no schema: nothing to show");
+  assert.deepEqual(secretFacts({ ...sign, has: "own.has", reveal: "ownReveal" }, declared.get("slackSigningSecret")!).has, "own.has", "the shell's own paths win");
+  assert.deepEqual(secretFacts(sign, { ...declared.get("slackSigningSecret")!, secret: "write-only" }).reveal, undefined, "a write-only secret is never revealed");
+  assert.equal(secretFacts(sign, declared.get("slackAdminUserToken")!).has, undefined, "another key's declaration is not followed");
+
+  const reveals: string[] = [];
+  let edits = 0;
+  const ctx = {
+    markDirty: () => { edits += 1; },
+    info: async () => false,
+    reveal: (name: string) => { reveals.push(name); return async () => SECRET; },
+    declared: (name: string) => declared.get(name) ?? null,
+    host: { chat: { connections: [{
+      keywords: "chat", title: "Chat", hint: "hint",
+      status: { id: "chat-status", initial: "…", connection: () => null, connected: () => "on", idle: "off" },
+      blocks: [{ grid: [admin, sign] }, { field: key }],
+    }] } },
+  } as unknown as Parameters<typeof connectionsSection>[0];
+  const section = connectionsSection(ctx, () => {});
+  const root = el(section.element);
+  const answer = { tokens: { hasAdminUserToken: true, adminUserTokenLast4: "3k9w", hasSigningSecret: true }, googleChat: { hasServiceAccount: false } };
+  section.paint!(answer);
+  assert.equal(root.querySelector("#state-admin-user")!.textContent, "set · ••••3k9w");
+  assert.equal(root.querySelector("#state-sign")!.textContent, "set");
+  assert.equal(root.querySelector("#state-gchat-key")!.textContent, "not set");
+  assert.equal(root.querySelector("#set-admin-user")!.value, `${"•".repeat(8)}3k9w`);
+  assert.deepEqual(reveals, ["slackAdminUserToken", "slackSigningSecret"], "each revealable secret by its PUT name");
+  const baseline = section.read!();
+  assert.deepEqual(baseline, {}, "nothing typed, nothing armed: nothing to send");
+
+  // The eye fetches the value into the property only.
+  root.querySelector("#set-admin-user")!.parent!.querySelector(".reveal-btn")!.dispatchEvent(new Event("click"));
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(root.querySelector("#set-admin-user")!.value, SECRET);
+  assert.ok([root, ...root.all()].flatMap(node => [...node.attributes.values()]).every(value => !value.includes(SECRET)));
+
+  // Clear sends the declared flag; a repaint disarms it.
+  root.querySelector("#clear-admin-user")!.dispatchEvent(new Event("click", { cancelable: true }));
+  root.querySelector("#clear-gchat-key")!.dispatchEvent(new Event("click", { cancelable: true }));
+  assert.equal(edits, 2);
+  assert.deepEqual(diffSettingsPayload(baseline, section.read!()), { clearSlackAdminUserToken: true, clearGoogleChatServiceAccountJson: true });
+
+  // Without the schema the button hides and sends nothing.
+  declared.clear();
+  section.paint!(answer);
+  assert.equal(root.querySelector("#clear-admin-user")!.hidden, true);
+  root.querySelector("#clear-admin-user")!.dispatchEvent(new Event("click", { cancelable: true }));
+  assert.deepEqual(section.read!(), {});
+  assert.equal(root.querySelector("#state-admin-user")!.textContent, "not set");
+});

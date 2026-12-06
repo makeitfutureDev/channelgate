@@ -5200,6 +5200,44 @@ chat system. Engine-independent: no engine turn runs, and no setting these secti
 only after a restart today (the note appears for one the schema marks so). → TEST-PLAN: Admin
 Settings part 3, declared fields and the restart note.
 
+## Admin Settings is a page of the dashboard release, part 4: every section on declared fields (0.7.3, 2026-12-06)
+
+Every section of the admin Settings page now draws its plain controls with `declaredField` and
+follows the schema's declaration of each key, not only Messages, Calls and Schedules & reminders.
+Moved onto declarations: Agent defaults (warm-session keep-alive, context window, the two parallel
+run limits, the instruction-file and memory switches, the memory review interval and models),
+Apps & integrations (the personal-mode Composio URL, the Composio SDK key, the email, Drive sync,
+Perplexity and public-link switches, the Drive key file, subject, interval and conflict rule, the
+Perplexity session token), Gateway & runtime (the container image, idle, running, pids, memory
+and CPU limits and the container Claude token), Access & security (default channel access) and
+License & usage (the license key and the platform URL). A text setting that may be cleared still
+sends an empty value when left blank; the run limits still refuse a blank or out-of-range value
+by name. The three security switches of Gateway & runtime (admin access to the host home, the
+legacy open network, withholding readable variables) keep their own markup and wording and take
+only their stored value and the restart note from the declaration. Composite controls stay
+written out: the default harness and license picker with the default-license confirmation, the
+model and effort lists, failover, organization instructions, model shortcuts, the Composio mode
+and SDK policy, the Drive key box and rclone path, the public address, proxy header, container
+CLI and folder and MCP host lists, the rates tables and assumed models, trusted bot apps, the
+license manager, admin access and the Teams doctor.
+
+The chat connection cards declare no token paths any more: a Slack, Microsoft Teams or Google
+Chat token or key without its own `has`, `last4` or `reveal` in the shell's card takes its stored
+state, its reveal and its clear flag from the schema's declaration of the field's PUT name, so a
+connection's credentials are declared once, in the gateway settings table
+(`src/config/gateway-settings.ts`). The shell keeps the labels, steps and buttons. Without the
+schema route such a field shows "not set", offers no reveal and hides its clear button; typed
+values still save.
+
+Visible differences: the Composio SDK key now shows "set · ••••" and its last four characters in
+the field and can be revealed through the shell's re-check like the other revealable keys; a
+stored Perplexity session token shows a mask in its field (still write-only, no reveal); the
+license key's help line sits under its clear button. DOM ids, search keys, the Save diff, the
+reveal re-check and the request an unchanged form sends (nothing) stay the same.
+
+The same on Slack, Microsoft Teams and Google Chat. Engine-independent: no engine turn runs and no
+engine output is read. → TEST-PLAN: Admin Settings part 4, every section on declared fields.
+
 ## Running Slack threads
 
 Slack shows the agent’s ▶️ reaction on the thread root while it processes a turn. It removes its reaction when the last active turn finishes, fails or stops. The marker also follows visible API turns and agent-mail hops in real Slack threads. A lost connection or daemon restart queues unfinished reaction cleanup for retry.

@@ -247,7 +247,29 @@ export function writePath(form, path, value) {
 // declaration, once the page read it, replaces that one at each paint. A key the schema declares as
 // `applies: "restart"` shows RESTART_NOTE beside its label (a `.state` part, so the settings search
 // leaves it out of the field's name).
+//
+// A control a section keeps writing out by hand (a security switch with its own markup, a composite
+// card) can still take its stored state and its restart note from the schema: declaredValue and
+// restartNote.
 export const RESTART_NOTE = "Takes effect after a restart";
+// Show RESTART_NOTE at the end of a caption while the declaration says the key counts only after a
+// restart, and take it away otherwise. Repeated calls keep one note.
+export function restartNote(caption, declared) {
+    const note = [...caption.children].find(child => child.classList?.contains("restart-note"));
+    if (declared?.applies === "restart") {
+        if (!note)
+            caption.append(h("small", { class: "state restart-note" }, RESTART_NOTE));
+    }
+    else
+        note?.remove();
+}
+// A hand-written control's stored value: at the listing path the schema declares for its key, or
+// under the key's own name when the schema declares none (no schema read, or a key it lists as a
+// secret's presence or not at all).
+export function declaredValue(declared, name, settings) {
+    const listing = declared?.name === name ? declared.listing : null;
+    return readPath(settings, listing && listing !== "omitted" && "path" in listing ? listing.path : name);
+}
 // A section's own declaration of a key (the schema's replaces it when the page could read one).
 export const setting = (name, write, listing = { path: name }, secret) => secret ? { name, write, listing, secret } : { name, write, listing };
 function controlKind(write) {
@@ -380,11 +402,10 @@ export function declaredField(own, options) {
         chips = chipEditor(box, input, markDirty);
     }
     else {
-        input = h("input", { attrs: kind === "number" ? { id, type: "number", placeholder: options.placeholder } : { id, placeholder: options.placeholder, autocomplete: options.autocomplete } });
+        input = h("input", { attrs: kind === "number" ? { id, type: "number", placeholder: options.placeholder, required: options.required } : { id, placeholder: options.placeholder, autocomplete: options.autocomplete } });
         caption = h("span", null, label);
         element = h("label", { class: "field" }, caption, input, help);
     }
-    let note = null;
     const attr = (name, value) => {
         if (value === undefined)
             input.removeAttribute(name);
@@ -397,7 +418,7 @@ export function declaredField(own, options) {
         if (kind === "number") {
             attr("min", finite(write.min) ? write.min : undefined);
             attr("max", finite(write.max) ? write.max : undefined);
-            attr("step", write.kind === "integer" || write.integer ? "1" : undefined);
+            attr("step", write.kind === "integer" || write.integer ? "1" : options.step);
         }
         else if (kind === "string") {
             attr("maxlength", finite(write.maxLength) ? write.maxLength : options.maxlength);
@@ -408,12 +429,7 @@ export function declaredField(own, options) {
         else if (clear) {
             clear.hidden = !write.clear;
         }
-        if (current.applies === "restart" && !note)
-            caption.append(note = h("small", { class: "state restart-note" }, RESTART_NOTE));
-        else if (current.applies !== "restart" && note) {
-            note.remove();
-            note = null;
-        }
+        restartNote(caption, current);
     }
     declare(null);
     const stored = (settings) => readPath(settings, current.listing !== "omitted" && "path" in current.listing ? current.listing.path : own.name);
@@ -432,6 +448,9 @@ export function declaredField(own, options) {
             value = Math.max(write.min, value);
         if (finite(write.max))
             value = Math.min(write.max, value);
+        // A value the key must stay above is not sent (the save would refuse it).
+        if (finite(write.above) && value <= write.above)
+            return undefined;
         return value;
     }
     return {
@@ -457,7 +476,7 @@ export function declaredField(own, options) {
                 const listing = current.listing !== "omitted" && "has" in current.listing ? current.listing : null;
                 const has = Boolean(listing && readPath(settings, listing.has));
                 const last4 = listing?.last4 ? String(readPath(settings, listing.last4) ?? "") : "";
-                state.textContent = tokenState(has, last4);
+                state.textContent = options.stateText ? options.stateText(has, last4, settings) : tokenState(has, last4);
                 secret.set({ has, last4, fetch: current.secret === "revealable" ? ctx.reveal?.(own.name) ?? null : null });
                 if (clear)
                     disarmClear(clear);
@@ -477,7 +496,7 @@ export function declaredField(own, options) {
             }
             if (kind === "string") {
                 const value = input.value.trim() || text("");
-                return value ? { [name]: value } : {};
+                return value || options.clearable ? { [name]: value } : {};
             }
             if (kind === "list")
                 return { [name]: input.value.split(",").map(part => part.trim()).filter(Boolean) };

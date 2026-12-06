@@ -1,9 +1,16 @@
 // Settings → Gateway & runtime: the public address, the container runtime and the Danger zone
 // (bulk resets and the daemon restart), ported from the admin shell (public/index.html markup,
 // public/app.js paint/read, paintContainerRuntimeHealth and the Danger zone handlers).
+//
+// The container runtime's numbers and texts and the container Claude token are declared fields
+// (./fields.ts declaredField), painted and read from their keys' declarations, the schema's once the
+// page has read it. The three security switches (the admin host-home access, the legacy open
+// network, withholding readable variables) keep their own markup and wording: only their stored
+// state and the restart note come from the declarations. The public address, the proxy header, the
+// container CLI and the folder and MCP host lists stay written out.
 import { h } from "../../kit/dom.ts";
 import type { Form, Settings, SettingsContext, SettingsSection } from "./context.ts";
-import { byId, clearToggle, isArmed, secretField, tokenState } from "./fields.ts";
+import { byId, declaredField, declaredGroup, declaredValue, restartNote, setting } from "./fields.ts";
 import { restartDaemon } from "./restart.ts";
 
 // The read-only status line under the Container runtime card: what the daemon found on this host,
@@ -35,6 +42,31 @@ export function containerRuntimeText(state: Settings | null | undefined): string
 const lines = (value: string) => value.split("\n").map(line => line.trim()).filter(Boolean);
 
 export function systemSection(ctx: SettingsContext): SettingsSection & { loadHealth(): Promise<void> } {
+  const image = declaredField(setting("containerImage", { kind: "string" }),
+    { id: "set-container-image", label: "Image reference", placeholder: "channelgate/runtime:latest", clearable: true });
+  const idle = declaredField(setting("containerIdleMinutes", { kind: "number", min: 1, max: 1440, integer: true }),
+    { id: "set-container-idle", label: "Stop an idle channel container after (minutes)", placeholder: "10", fallback: 10 });
+  const maxRunning = declaredField(setting("containerMaxRunning", { kind: "number", min: 1, max: 500, integer: true }), {
+    id: "set-container-max", label: "Max containers running at once — the least recently used is stopped past this", placeholder: "8", fallback: 8,
+    hint: "Counts containers, not agent runs. Set parallel agent runs under Agent defaults.",
+  });
+  const pids = declaredField(setting("containerPidsLimit", { kind: "number", min: 64, max: 65536, integer: true }),
+    { id: "set-container-pids", label: "Process limit per container (pids)", placeholder: "4096", fallback: 4096 });
+  const memory = declaredField(setting("containerMemory", { kind: "string" }),
+    { id: "set-container-memory", label: ["Memory limit — e.g. ", h("code", null, "2g"), ", ", h("code", null, "512m"), " (blank = no limit)"], placeholder: "blank = no limit", clearable: true });
+  const cpus = declaredField(setting("containerCpus", { kind: "string" }),
+    { id: "set-container-cpus", label: ["CPU limit — e.g. ", h("code", null, "1.5"), " (blank = no limit)"], placeholder: "blank = no limit", clearable: true });
+  // Write-only: has and last four here, the value on demand behind the shell's re-check.
+  const token = declaredField(setting("containerClaudeOauthToken", { kind: "secret", clear: "clearContainerClaudeOauthToken" }, { has: "hasContainerClaudeOauthToken", last4: "containerClaudeOauthTokenLast4" }, "revealable"), {
+    id: "set-container-claude-token",
+    label: "Claude token for container runs",
+    stateId: "container-token-state",
+    clearId: "clear-container-claude-token",
+    hint: ["How to get it: run ", h("code", null, "claude setup-token"), " on the gateway host and paste the token here. A container has no host ", h("code", null, "~/.claude"),
+      " to borrow, so without this a container run fails closed instead of sharing the operator's own login."],
+    ctx,
+  });
+  const group = declaredGroup(ctx, [image, idle, maxRunning, pids, memory, cpus, token]);
   const element = h("section", { class: "setsec", attrs: { id: "set-system" }, dataset: { sec: "system", group: "Administration" }, aria: { labelledby: "set-system-h" } },
     h("header", { class: "setsec-head" }, h("h3", { attrs: { id: "set-system-h" } }, "Gateway & runtime")),
     h("article", { class: "setcard" },
@@ -69,25 +101,7 @@ export function systemSection(ctx: SettingsContext): SettingsSection & { loadHea
             h("option", { attrs: { value: "auto" } }, "Auto — prefer podman, else docker"),
             h("option", { attrs: { value: "podman" } }, "podman"),
             h("option", { attrs: { value: "docker" } }, "docker"))),
-        h("label", { class: "field" },
-          h("span", null, "Image reference"),
-          h("input", { attrs: { id: "set-container-image", type: "text", placeholder: "channelgate/runtime:latest" } })),
-        h("label", { class: "field" },
-          h("span", null, "Stop an idle channel container after (minutes)"),
-          h("input", { attrs: { id: "set-container-idle", type: "number", min: "1", max: "1440", step: "1", placeholder: "10" } })),
-        h("label", { class: "field" },
-          h("span", null, "Max containers running at once — the least recently used is stopped past this"),
-          h("input", { attrs: { id: "set-container-max", type: "number", min: "1", max: "500", step: "1", placeholder: "8" } }),
-          h("em", { class: "state" }, "Counts containers, not agent runs. Set parallel agent runs under Agent defaults.")),
-        h("label", { class: "field" },
-          h("span", null, "Process limit per container (pids)"),
-          h("input", { attrs: { id: "set-container-pids", type: "number", min: "64", max: "65536", step: "1", placeholder: "4096" } })),
-        h("label", { class: "field" },
-          h("span", null, "Memory limit — e.g. ", h("code", null, "2g"), ", ", h("code", null, "512m"), " (blank = no limit)"),
-          h("input", { attrs: { id: "set-container-memory", type: "text", placeholder: "blank = no limit" } })),
-        h("label", { class: "field" },
-          h("span", null, "CPU limit — e.g. ", h("code", null, "1.5"), " (blank = no limit)"),
-          h("input", { attrs: { id: "set-container-cpus", type: "text", placeholder: "blank = no limit" } }))),
+        image.element, idle.element, maxRunning.element, pids.element, memory.element, cpus.element),
       h("label", { class: "toggle" },
         h("input", { attrs: { type: "checkbox", id: "set-container-full-access-home" } }),
         " ",
@@ -117,17 +131,7 @@ export function systemSection(ctx: SettingsContext): SettingsSection & { loadHea
         " ",
         h("strong", null, "Withhold automatically readable variables."),
         " On (the default for new installs): variables without a proxy rule are withheld from containers unless explicitly made readable. For an HTTPS token, set its allowed servers so programs receive a protected stand-in. If a CLI or another program needs the real value, choose Make readable for that variable with the required confirmation; the next run receives its raw value even with this switch on. Off: variables without a proxy rule are injected raw and listed as unprotected."),
-      h("label", { class: "field" },
-        h("span", null, "Claude token for container runs ", h("em", { class: "state", attrs: { id: "container-token-state" } })),
-        h("input", { attrs: { id: "set-container-claude-token", type: "password", placeholder: "leave blank to keep current", autocomplete: "new-password" } }),
-        h("div", { class: "tok-foot" },
-          h("button", { class: "clear-tok", attrs: { type: "button", id: "clear-container-claude-token" } }, "clear")),
-        h("em", { class: "state" },
-          "How to get it: run ",
-          h("code", null, "claude setup-token"),
-          " on the gateway host and paste the token here. A container has no host ",
-          h("code", null, "~/.claude"),
-          " to borrow, so without this a container run fails closed instead of sharing the operator's own login.")),
+      token.element,
       h("em", { class: "state", attrs: { id: "container-runtime-health" } }, "Checking…")),
     h("details", { class: "setcard danger", dataset: { setkey: "restart reset daemon" } },
       h("summary", null,
@@ -158,15 +162,17 @@ export function systemSection(ctx: SettingsContext): SettingsSection & { loadHea
 
   const $ = <T extends Element = HTMLInputElement>(id: string) => byId<T>(element, id);
   const publicUrl = $("set-public-url"), appleIds = $("set-apple-app-ids"), trustProxy = $<HTMLSelectElement>("set-trust-proxy");
-  const cli = $<HTMLSelectElement>("set-container-cli"), image = $("set-container-image"), idle = $("set-container-idle");
-  const maxRunning = $("set-container-max"), pids = $("set-container-pids"), memory = $("set-container-memory"), cpus = $("set-container-cpus");
+  const cli = $<HTMLSelectElement>("set-container-cli");
   const fullHome = $("set-container-full-access-home"), fsRoots = $<HTMLTextAreaElement>("set-fs-roots");
   const privateMcp = $<HTMLTextAreaElement>("set-private-mcp-hosts"), bridge = $("set-container-egress-bridge"), strict = $("set-container-egress-strict");
-  const tokenStateEl = $<HTMLElement>("container-token-state"), tokenClear = $<HTMLButtonElement>("clear-container-claude-token");
   const health = $<HTMLElement>("container-runtime-health");
-  // Write-only: has and last four here, the value on demand behind the shell's re-check.
-  const token = secretField($("set-container-claude-token"), ctx);
-  clearToggle(tokenClear, ctx.markDirty);
+  // The security switches: each one's stored state at its declared listing path, and the restart
+  // note on its own label.
+  const switches = [
+    { name: "containerFullAccessHome", input: fullHome, on: (value: unknown) => value === true },
+    { name: "containerEgressMode", input: bridge, on: (value: unknown) => value === "bridge" },
+    { name: "containerEgressSecretsStrict", input: strict, on: (value: unknown) => value === true },
+  ];
 
   async function loadHealth() {
     try {
@@ -240,45 +246,33 @@ export function systemSection(ctx: SettingsContext): SettingsSection & { loadHea
     sec: "system",
     element,
     loadHealth,
+    declared: group.fields,
     paint(s) {
+      group.paint(s);
       publicUrl.value = s.publicUrl || "";
       appleIds.value = s.appleAppIds || "";
       trustProxy.value = s.trustProxy || "";
       cli.value = s.containerCli || "auto";
-      image.value = s.containerImage || "";
-      idle.value = String(s.containerIdleMinutes ?? 10);
-      maxRunning.value = String(s.containerMaxRunning ?? 8);
-      pids.value = String(s.containerPidsLimit ?? 4096);
-      memory.value = s.containerMemory || "";
-      cpus.value = s.containerCpus || "";
-      fullHome.checked = s.containerFullAccessHome === true;
+      for (const { name, input, on } of switches) {
+        const declared = ctx.declared(name);
+        input.checked = on(declaredValue(declared, name, s));
+        restartNote(input.closest("label")!, declared);
+      }
       fsRoots.value = Array.isArray(s.fsRoots) ? s.fsRoots.join("\n") : "";
       privateMcp.value = Array.isArray(s.privateMcpHosts) ? s.privateMcpHosts.join("\n") : "";
-      bridge.checked = s.containerEgressMode === "bridge";
-      strict.checked = s.containerEgressSecretsStrict === true;
-      tokenStateEl.textContent = tokenState(s.hasContainerClaudeOauthToken, s.containerClaudeOauthTokenLast4);
-      token.set({ has: Boolean(s.hasContainerClaudeOauthToken), last4: s.containerClaudeOauthTokenLast4 || "", fetch: ctx.reveal("containerClaudeOauthToken") });
     },
     read(): Form {
-      const typed = token.value();
       return {
+        ...group.read(),
         publicUrl: publicUrl.value,
         appleAppIds: appleIds.value,
         trustProxy: trustProxy.value,
         containerCli: cli.value,
-        containerImage: image.value,
-        containerIdleMinutes: Number(idle.value) || undefined,
-        containerMaxRunning: Number(maxRunning.value) || undefined,
-        containerPidsLimit: Number(pids.value) || undefined,
-        containerMemory: memory.value,
-        containerCpus: cpus.value,
         containerFullAccessHome: fullHome.checked,
         fsRoots: lines(fsRoots.value),
         privateMcpHosts: lines(privateMcp.value),
         containerEgressMode: bridge.checked ? "bridge" : "proxy",
         containerEgressSecretsStrict: strict.checked,
-        ...(typed ? { containerClaudeOauthToken: typed } : {}),
-        ...(isArmed(tokenClear) ? { clearContainerClaudeOauthToken: true } : {}),
       };
     },
   };

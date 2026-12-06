@@ -7821,6 +7821,57 @@ registry is not allowed).
    reload: the note is gone. (The Save bar's "Waiting for a restart" line answers a save that
    changed such a setting; it is covered by the automated test.)
 
+### Admin Settings part 4, every section on declared fields
+
+Engine-independent: the page reads the settings schema and reads and writes gateway settings; no
+engine turn runs and no engine output is read. The page names no chat system, so Slack, Microsoft
+Teams and Google Chat are affected alike.
+
+Automated: `node scripts/run-tests.mjs test/ui-settings-declared-fields.test.ts
+test/composio-sdk-ui.test.js test/admin-container-runtime.test.js
+test/engine-enable-api.test.js test/settings-save-version.test.js`, then
+`CG_BROWSER_MODULE=<playwright index.mjs> npm run test:browser --
+test/admin-settings-platforms-engines-browser.test.ts test/admin-settings-general-browser.test.ts
+test/qwen-provider-settings-browser.test.js test/run-concurrency-settings-browser.test.js
+test/settings-navigation-browser.test.js test/platform-reaction-settings-browser.test.js
+test/settings-licenses-default-browser.test.js`, `npm run check:types`, `npm run check:static` and
+`node scripts/check-ui-only.mjs <base>`. Pass: every file and command passes and the last prints
+`ui-only: yes`. Covered: in Node, a clearable text sends an empty value when blank, a required
+number carries `required`, a number need not be whole keeps the section's step, a value not above
+its declared bound is not sent, a secret's state line can keep its own wording; a hand-written
+control reads its stored value at the declared listing path and shows the restart note once; a
+chat connection's token takes its state paths, reveal name and clear flag from the schema by its
+PUT name (the shell's own paths win), paints "set · ••••" and its last four characters, reveals
+into the property only, and its clear sends the declared flag; without the schema it shows "not
+set" and its clear button hides. In Chromium on the real admin web app: the page reads
+`/api/settings/schema`; the Slack bot, app, signing and admin user tokens and the Teams client
+secret show their stored state; the eye of the Teams secret and the Slack bot token reveals the
+value through the password re-check with `POST /api/secrets/reveal` naming `teamsAppPassword` and
+`slackBotToken`; clearing the admin user token and the Teams secret sends exactly
+`clearSlackAdminUserToken`, `clearTeamsAppPassword`, `connectSlack` and `settingsVersion` and
+keeps the bot token; a schema naming other listing paths for the bot token moves its state line;
+the run limits still refuse a blank value by name; one Save across the chat, integration, agent and
+engine license sections sends only what moved.
+
+Live, on the testing gateway (not yet executed):
+
+1. Ship the commit with the real updater (`scripts/update.sh` on the testing gateway, port 4749).
+   Pass: the dashboard-only path is taken and `/api/health` shows the same `instanceId` before and
+   after.
+2. As an organization administrator open Settings → Chat connections and open the Slack, Google
+   Chat and Microsoft Teams cards. Pass: each stored token or secret shows "set" (with "••••" and
+   four characters where the listing has them), an unset one "not set"; the browser console shows
+   no Content-Security-Policy message; the Network panel shows one `GET /api/settings/schema`.
+3. Click the eye of the Slack bot token. Pass: the password or passkey re-check is asked, then the
+   value shows in the field; the Network panel shows `POST /api/secrets/reveal` with field
+   `slackBotToken`; the page still says "All changes saved".
+4. Open Agent defaults, Apps & integrations, Access & security, License & usage and Gateway &
+   runtime. Pass: every control shows its stored value as before; the Composio SDK key and the
+   license key show "set · ••••" and four characters when stored; clearing "Warm-session
+   keep-alive" and saving stores it empty (the default applies), and a reload shows it blank.
+5. Change "Stop an idle channel container after" and Save. Pass: "✓ saved", the value holds after
+   a reload, and no "Waiting for a restart" line shows.
+
 ### Updates run the real-browser suite when the host can
 
 Engine-independent: the update's checks run no engine turn and read no engine output; what they
