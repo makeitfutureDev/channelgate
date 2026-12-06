@@ -374,6 +374,17 @@
   follows the message it quotes. `test/platform-literal-equivalence.test.ts` holds each old
   expression and its replacement to one table on the three chat systems and a least-capable one.
   No placeholder text or mention payload changes on any chat system.
+- Contributors: the Activity dashboard asks one access rule per conversation
+  (`conversationAccess` in `src/web/activity.js`) of the conversation's own chat system: the
+  conversation surface's new optional `activityAccess(person, channelId, threadKey)`. The thread
+  surface (Google Chat, Teams) holds the linked-account rule that was in
+  `src/web/activity-platforms.js` (roster read, `/sudo` threads, the link re-read after the roster
+  request); Slack's answers with its existing per-account rule. The new capability `threadIndex`
+  (`"native"` on Slack, `"gateway"` otherwise) says which index holds a chat system's threads. Two
+  fewer recorded layer crossings and five fewer chat-system comparisons; who may see or act on
+  which conversation or thread is unchanged (`test/activity-access-matrix.test.ts`: every chat
+  system against the starter, a member, a non-member, a linked and a revoked identity, an admin
+  and a `/sudo` thread).
 - Contributors: the chat systems' configuration shapes moved out of their folders into
   `src/config/chat-config/` (`teams-reactions.ts`, `teams-meeting-transcripts.ts`,
   `googlechat-connection.ts`, and `googlechat-names.ts` with `parseServiceAccount`,

@@ -228,6 +228,7 @@ export const slackAdapter = validatePlatformAdapter({
     voiceClipAutoStart: true, // src/platforms/voice-auto-start.ts via src/slack/voice-auto-trigger.js
     nativePersonalSettings: true, // App Home (src/slack/home-*.js)
     completionMark: "reaction", // src/slack/thread-done-marker.js
+    threadIndex: "native", // src/gateway/slack-threads.js, read per account (src/slack/home-threads.js)
     composioWorkspace: "slack-team", // the team id (src/gateway/composio-workspace.js)
     // A reconnect pauses channel configuration changes until src/slack/bot-membership.js confirms
     // the bot is still a member (src/gateway/channel-membership.js).

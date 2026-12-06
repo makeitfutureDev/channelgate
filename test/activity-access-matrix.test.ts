@@ -178,3 +178,14 @@ test("Activity access matrix: chat system x viewer is unchanged", { timeout: 60_
   }
   for (const s of SYSTEMS) for (const role of ROLES) assert.deepEqual(observed[s.platform][role], EXPECTED[s.platform][role], `${s.platform} ${role}`);
 });
+
+test("each chat system says where its threads are indexed, and every conversation surface answers the Activity rule", async () => {
+  const { PLATFORM_IDS, capabilitiesFor } = await load("../src/platforms/registry.js");
+  const { gatewayIndexesThreads } = await load("../src/web/activity-platforms.js");
+  const { conversationSurface, conversationPlatforms } = await load("../src/platforms/conversation-surface.ts");
+  assert.deepEqual(Object.fromEntries(PLATFORM_IDS.map((id: string) => [id, capabilitiesFor(id).threadIndex])), { slack: "native", msteams: "gateway", googlechat: "gateway" });
+  assert.deepEqual(PLATFORM_IDS.filter(gatewayIndexesThreads).sort(), ["googlechat", "msteams"]);
+  for (const id of conversationPlatforms()) assert.equal(typeof conversationSurface(id).activityAccess, "function", id);
+  // Slack's index is kept per account: without the account and a client nothing is admitted.
+  assert.deepEqual(await conversationSurface("slack").activityAccess({ ownerId: "U_MXOWN" }, "G_MATRIX", "100.000001"), { allowed: false });
+});
