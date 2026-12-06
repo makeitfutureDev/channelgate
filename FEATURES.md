@@ -15272,9 +15272,12 @@ are retired, bullet by bullet; everything else stands.
   dashboard the gateway served before the update (health's `adminView`, `uiView`,
   `activityLayout`, `callsView`): one that answers null or refused rolls the update back with
   `The new revision cannot serve the admin dashboard: <error>` (or the surface it names) as the
-  candidate error, at once rather than after the readiness window, because the surfaces are built
-  from the commit's own files. A surface the old gateway did not serve is not held against the new
-  one, a rollback is held to the daemon checks only, and the dashboard-only path is unchanged.
+  candidate error, after three consecutive reads that agree rather than after the readiness
+  window, because the surfaces are built from the commit's own files (one transient failure while
+  the host is still starting does not roll a good update back). A surface the old gateway did not
+  serve is not held against the new one, a rollback is held to the daemon checks only, and the
+  dashboard-only path is unchanged. A release that retires a surface drops its health key: the
+  older runner that installs it holds the candidate only to the keys it still reports.
   Before, a commit whose served admin files fail verification (an executable stylesheet, say) was
   reported updated although its admin pages could not load. Readiness allows
   ten minutes for startup catalog reconciliation. The same full transaction repairs exact dependencies,

@@ -17440,7 +17440,8 @@ unchecked live gates above.
   and NOT YET EXECUTED in the hosted VM (`install-live-lifecycle-vm`); the unit evidence is
   `test/update-runner.test.js` (served before and null after rolls back with the named reason,
   never served is not held against the update, served before and after is `updated`, a rollback
-  is not held to the dashboards).
+  is not held to the dashboards, a key the new revision no longer reports is not held against
+  it, and one transient dashboard failure followed by a served answer is `updated`).
 - Guest OS reboot: dispatch `.github/workflows/linux-reboot.yml` for the candidate ref. The
   hosted runner must expose KVM; unavailable acceleration fails explicitly. The wrapper verifies
   the official Ubuntu Noble image checksum, boots a separate cloud-init guest, installs Node 24

@@ -96,10 +96,13 @@ const DASHBOARD_SURFACES = [
 const servable = (surface) => Boolean(surface && typeof surface === "object" && !surface.refused);
 
 // A dashboard the gateway served before the update and the restarted one cannot. A surface the
-// old gateway did not serve (or did not report) is not held against the new one.
+// old gateway did not serve (or did not report) is not held against the new one, and neither is
+// one the new revision no longer reports at all: this runner is the OLD revision's, so a later
+// release that retires or renames a health key must not be rolled back for it. Only an explicit
+// null or `refused` answer fails.
 export function dashboardReadinessFailure(before, after) {
   for (const [key, label] of DASHBOARD_SURFACES) {
-    if (!servable(before?.[key]) || servable(after?.[key])) continue;
+    if (!servable(before?.[key]) || !Object.hasOwn(after ?? {}, key) || servable(after[key])) continue;
     const surface = after?.[key];
     const error = surface?.refused
       ? surface.error || "the gateway refused it without a reason"
@@ -696,8 +699,11 @@ export async function defaultRestart({ service, root = gatewayRoot(), run = runC
 // Waits for the restarted gateway to be ready. A candidate is also held to the dashboards the
 // gateway served before the update (preflight's health answer); a rollback restores that very
 // revision, so it is held to the daemon checks only. A dashboard failure on an otherwise ready
-// gateway ends the wait at once: the surfaces are built from the commit's own files, so waiting
-// cannot change the answer.
+// gateway ends the wait early once DASHBOARD_FAILURE_READS consecutive reads agree: the surfaces
+// are built from the commit's own files, so a lasting failure will not clear, while one read can
+// be a transient failure of the daemon's object reads on a host still busy starting up.
+export const DASHBOARD_FAILURE_READS = 3;
+
 export async function verifyReadiness({
   readHealth,
   context,
@@ -709,6 +715,7 @@ export async function verifyReadiness({
   const deadline = Date.now() + timeoutMs;
   const baselineHealth = rollback ? null : context.baselineHealth || null;
   let lastReason = "gateway did not answer";
+  let dashboardFailures = 0;
   while (Date.now() < deadline) {
     let health;
     try {
@@ -725,9 +732,9 @@ export async function verifyReadiness({
     } catch (error) {
       lastReason = safeMessage(error);
     }
-    if (baselineHealth && health && lastReason === dashboardReadinessFailure(baselineHealth, health)) {
-      throw new Error(lastReason);
-    }
+    const dashboardOnly = Boolean(baselineHealth && health && lastReason === dashboardReadinessFailure(baselineHealth, health));
+    dashboardFailures = dashboardOnly ? dashboardFailures + 1 : 0;
+    if (dashboardFailures >= DASHBOARD_FAILURE_READS) throw new Error(lastReason);
     await new Promise((resolve) => setTimeout(resolve, pauseMs));
   }
   throw new Error(`replacement readiness timed out: ${lastReason}`);

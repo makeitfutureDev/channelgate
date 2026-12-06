@@ -836,7 +836,7 @@
   back. It used to be reported "updated" although the admin pages no longer loaded (for example
   when a served stylesheet was committed with an executable bit). After the restart, every
   dashboard the gateway served before the update (admin, release pages, Activity, calls view)
-  must be served again; otherwise the update rolls back at once with "The new revision cannot
+  must be served again; otherwise the update rolls back early with "The new revision cannot
   serve the admin dashboard: …" (or the dashboard it names) as the reason. The dashboard-only
   update is unchanged.
 - Fixed: `npm run update` starts again when `node_modules` is missing or partial (a failed

@@ -15,6 +15,7 @@ import {
   noServiceRefusal,
   readinessFailure,
   verifyReadiness,
+  DASHBOARD_FAILURE_READS,
   connectedTransports,
   healthTransports,
   requiredDiskBytes,
@@ -234,7 +235,11 @@ test("readiness holds a restarted gateway to the dashboards it served before the
     "The new revision cannot serve the dashboard release pages: ui/app.js is not a regular file (mode 100755)",
   );
   assert.match(readinessFailure({ ...ready, ...servingDashboards(), activityLayout: null }, { ...at, baselineHealth: before }), /cannot serve the Activity dashboard/);
-  assert.match(readinessFailure({ ...ready, ...servingDashboards(), callsView: undefined }, { ...at, baselineHealth: before }), /cannot serve the Activity calls view/);
+  assert.match(readinessFailure({ ...ready, ...servingDashboards(), callsView: null }, { ...at, baselineHealth: before }), /cannot serve the Activity calls view/);
+  // A key the new revision no longer reports (a later release retired or renamed it) is not held
+  // against it: only an explicit null or refused answer fails.
+  const { callsView: _retired, ...withoutCalls } = servingDashboards();
+  assert.equal(readinessFailure({ ...ready, ...withoutCalls }, { ...at, baselineHealth: before }), "");
   // A gateway that never served a surface (null, refused or not reported) is not held to it.
   const never = { ...before, adminView: null, uiView: { session: "s0", refused: true, error: "old" }, activityLayout: undefined, callsView: null };
   assert.equal(readinessFailure({ ...ready, adminView: null, uiView: { session: "s1", refused: true, error: "x" } }, { ...at, baselineHealth: never }), "");
@@ -243,7 +248,7 @@ test("readiness holds a restarted gateway to the dashboards it served before the
   assert.match(readinessFailure({ ...ready, revision: "wrong", adminView: null }, { ...at, baselineHealth: before }), /revision wrong/);
 });
 
-test("a dashboard the restarted gateway cannot serve fails verification at once; a rollback is not held to it", async () => {
+test("a dashboard the restarted gateway keeps failing to serve fails verification early; a rollback is not held to it", async () => {
   const context = { previousInstanceId: "old", requireTransports: [], baselineHealth: { ok: true, instanceId: "old", revision: "old", ...servingDashboards("s0") } };
   const broken = { ok: true, instanceId: "new-instance", revision: "new", ...servingDashboards(), adminView: null };
   let reads = 0;
@@ -251,7 +256,7 @@ test("a dashboard the restarted gateway cannot serve fails verification at once;
     verifyReadiness({ readHealth: async () => { reads += 1; return broken; }, context, expectedRevision: "new", timeoutMs: 60_000, pauseMs: 1 }),
     { message: "The new revision cannot serve the admin dashboard: its served files failed verification (health reports no adminView)" },
   );
-  assert.equal(reads, 1);
+  assert.equal(reads, DASHBOARD_FAILURE_READS);
   // A gateway still starting is waited for; the dashboard check applies once it is up.
   const answers = [{ ok: false }, { ...broken, adminView: servingDashboards().adminView }];
   assert.equal((await verifyReadiness({ readHealth: async () => answers.shift(), context, expectedRevision: "new", pauseMs: 1 })).instanceId, "new-instance");
@@ -293,6 +298,24 @@ async function updateAgainstHealth(before, after) {
     rmSync(root, { recursive: true, force: true });
   }
 }
+
+test("one transient dashboard failure right after the restart does not roll a good update back", async () => {
+  const context = { previousInstanceId: "old", requireTransports: [], baselineHealth: { ok: true, instanceId: "old", revision: "old", ...servingDashboards("s0") } };
+  const served = { ok: true, instanceId: "new-instance", revision: "new", ...servingDashboards() };
+  const answers = [{ ...served, adminView: null }, { ...served, uiView: { session: "s1", refused: true, error: "busy" } }, served];
+  assert.equal(await verifyReadiness({ readHealth: async () => answers.shift(), context, expectedRevision: "new", timeoutMs: 60_000, pauseMs: 1 }), served);
+  // A failure interrupted by a not-ready read starts counting again.
+  const broken = { ...served, adminView: null };
+  const mixed = [broken, broken, { ok: false }, broken, broken, served];
+  assert.equal(await verifyReadiness({ readHealth: async () => mixed.shift(), context, expectedRevision: "new", timeoutMs: 60_000, pauseMs: 1 }), served);
+});
+
+test("a full update whose new revision no longer reports a dashboard key is updated", async () => {
+  const { callsView: _retired, ...withoutCalls } = servingDashboards();
+  const { state } = await updateAgainstHealth(servingDashboards("s0"), withoutCalls);
+  assert.equal(state.result, "updated");
+  assert.equal(state.runningRevision, "new");
+});
 
 test("a full update onto a revision that cannot serve the admin dashboard rolls back and names why", async () => {
   const { state, calls } = await updateAgainstHealth(servingDashboards("s0"), { ...servingDashboards(), adminView: null });
