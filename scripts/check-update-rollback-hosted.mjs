@@ -1,9 +1,11 @@
 #!/usr/bin/env node
-// Real CLI updater + Git + systemd rollback in the lifecycle VM. Engine smoke and npm test
-// commands are controlled in LOCAL fixture commits; this is not authenticated engine acceptance.
+// Real CLI updater + Git + systemd in the lifecycle VM: rollback on a failed candidate, a
+// successful full update, the dashboard-only update on the same process, and a dashboard commit
+// the dashboard path refuses. Engine smoke and npm test commands are controlled in LOCAL fixture
+// commits; this is not authenticated engine acceptance.
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
@@ -45,16 +47,21 @@ git("remote", "set-url", "origin", upstream);
 git("fetch", "origin");
 git("branch", "--set-upstream-to=origin/lifecycle-update-fixture");
 
+// Authenticated health (the updater's own same-machine secret), one request.
+async function readHealth(timeoutMs = 2000) {
+  const auth = JSON.parse(readFileSync(`${root}/config/internal-auth.json`));
+  const response = await fetch(`http://127.0.0.1:${auth.port}/api/health`, {
+    headers: { "x-cg-secret": auth.secret }, signal: AbortSignal.timeout(timeoutMs),
+  });
+  assert.equal(response.status, 200);
+  const value = await response.json();
+  assert.equal(value.ok, true);
+  return value;
+}
 async function health(expectedRevision, previous = "") {
   for (let attempt = 0; attempt < 90; attempt += 1) {
     try {
-      const auth = JSON.parse(readFileSync(`${root}/config/internal-auth.json`));
-      const response = await fetch(`http://127.0.0.1:${auth.port}/api/health`, {
-        headers: { "x-cg-secret": auth.secret }, signal: AbortSignal.timeout(2000),
-      });
-      assert.equal(response.status, 200);
-      const value = await response.json();
-      assert.equal(value.ok, true);
+      const value = await readHealth();
       assert.equal(value.revision, expectedRevision);
       assert.ok(value.instanceId && value.instanceId !== previous);
       return value;
@@ -62,10 +69,13 @@ async function health(expectedRevision, previous = "") {
   }
   throw new Error(`Expected a new healthy instance on ${expectedRevision}`);
 }
-function restart() {
+function mainPid() {
   const pid = Number(run("systemctl", ["show", "--property", "MainPID", "--value", "channelgate.service"]));
   assert.ok(Number.isInteger(pid) && pid > 1);
-  process.kill(pid, "SIGUSR2");
+  return pid;
+}
+function restart() {
+  process.kill(mainPid(), "SIGUSR2");
 }
 
 restart();
@@ -120,6 +130,172 @@ for (const failure of ["test", "readiness"]) {
   before = await health(baseline, before.instanceId);
   console.log(`PASS real ${failure} failure rolls back Git and restarts systemd; engine smoke is a controlled fixture`);
 }
+
+// The successful paths. Each case starts from the commit the previous one left running, commits
+// one fixture change on top of it and updates through the operator entry point, scripts/update.sh.
+const stylesFile = `${repo}/public/styles.css`;
+function commitFixture(message) {
+  git("commit", "-m", message);
+  return git("rev-parse", "HEAD");
+}
+function publishFixture(base) {
+  // Only the new local fixture bare repository is written; no public remote is ever pushed.
+  assert.equal(git("remote", "get-url", "origin"), upstream);
+  git("push", "--force", "origin", "HEAD:lifecycle-update-fixture");
+  git("reset", "--hard", base);
+}
+function runUpdate(label) {
+  const result = spawnSync("bash", ["scripts/update.sh"], {
+    cwd: repo, env: process.env, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"],
+    timeout: 12 * 60_000, maxBuffer: 4_000_000,
+  });
+  const state = JSON.parse(readFileSync(`${root}/update-state.json`));
+  // The same fixed status fields as above; nothing else from the VM is printed.
+  console.log(JSON.stringify({ case: label, updaterExit: result.status, result: state.result, phase: state.phase,
+    oldRevision: state.oldRevision, targetRevision: state.targetRevision, runningRevision: state.runningRevision,
+    dashboardAnchor: state.dashboardAnchor, dashboardSkipReason: state.dashboardSkipReason, browserChecks: state.browserChecks,
+    candidateError: state.candidateError, rollbackError: state.rollbackError }));
+  assert.equal(result.error, undefined);
+  assert.equal(existsSync(`${root}/update.lock`), false);
+  return { status: result.status, state };
+}
+async function servedAdminAsset(name, version = "") {
+  const auth = JSON.parse(readFileSync(`${root}/config/internal-auth.json`));
+  const response = await fetch(`http://127.0.0.1:${auth.port}/${name}${version ? `?v=${version}` : ""}`, {
+    headers: { "x-cg-secret": auth.secret }, redirect: "manual", signal: AbortSignal.timeout(10_000),
+  });
+  assert.equal(response.status, 200);
+  return response.text();
+}
+// The pin file and shape pinDashboardAnchor (src/web/dashboard-release.ts) writes, replaced by
+// rename as it is, so the daemon re-reads it on the next health request.
+const pinFile = `${root}/activity-calls-release.json`;
+function writeDashboardPin(session, anchor) {
+  const temp = `${pinFile}.lifecycle-${process.pid}`;
+  writeFileSync(temp, JSON.stringify({ session, anchor }), { flag: "wx", mode: 0o600 });
+  renameSync(temp, pinFile);
+}
+const MORE_THAN_DASHBOARDS = "The update changes more than the served dashboards.";
+
+// (1) A successful full update: a server file changes, so the updater restarts onto the target.
+assert.equal(git("rev-parse", "HEAD"), baseline);
+writeFileSync(appFile, `${readFileSync(appFile, "utf8")}// lifecycle fixture: a server change for a successful full update\n`);
+git("add", "src/web/app.js");
+const fullCandidate = commitFixture("fixture: server change for a successful full update");
+publishFixture(baseline);
+let pid = mainPid();
+{
+  const { status, state } = runUpdate("full-update");
+  assert.equal(status, 0);
+  assert.equal(state.result, "updated");
+  assert.equal(state.phase, "complete");
+  assert.equal(state.changed, true);
+  assert.equal(state.oldRevision, baseline);
+  assert.equal(state.targetRevision, fullCandidate);
+  assert.equal(state.runningRevision, fullCandidate);
+  assert.equal(state.dashboardSkipReason, MORE_THAN_DASHBOARDS);
+  assert.equal(state.dashboardAnchor, undefined);
+  assert.equal(git("rev-parse", "HEAD"), fullCandidate);
+  assert.equal(existsSync(`${root}/update-backups/${state.id}/gateway.db`), true);
+}
+before = await health(fullCandidate, before.instanceId);
+assert.notEqual(mainPid(), pid);
+assert.equal(before.dashboard?.anchor, fullCandidate);
+console.log("PASS real successful full update fast-forwards Git, restarts systemd onto the target and records updated");
+
+// (2) A dashboard-only update: one allow-listed admin asset (no build step) changes, so the same
+// process pins the new commit's dashboards without a restart.
+const styles = `${readFileSync(stylesFile, "utf8")}/* lifecycle fixture: dashboard-only update */\n`;
+writeFileSync(stylesFile, styles);
+git("add", "public/styles.css");
+const uiCandidate = commitFixture("fixture: dashboard-only stylesheet change");
+assert.equal(run(process.execPath, ["scripts/check-ui-only.mjs", fullCandidate]), "ui-only: yes (admin)");
+publishFixture(fullCandidate);
+pid = mainPid();
+const servedBefore = await readHealth(10_000);
+assert.equal(servedBefore.revision, fullCandidate);
+assert.equal(servedBefore.dashboard?.anchor, fullCandidate);
+assert.notEqual(await servedAdminAsset("styles.css"), styles);
+{
+  const { status, state } = runUpdate("dashboard-only");
+  assert.equal(status, 0);
+  assert.equal(state.result, "updated");
+  assert.equal(state.phase, "complete");
+  assert.equal(state.oldRevision, fullCandidate);
+  assert.equal(state.targetRevision, uiCandidate);
+  assert.equal(state.runningRevision, fullCandidate);
+  assert.equal(state.dashboardAnchor, uiCandidate);
+  assert.equal(state.dashboardSkipReason, undefined);
+  assert.equal(git("rev-parse", "HEAD"), uiCandidate);
+}
+{
+  assert.equal(mainPid(), pid);
+  const served = await readHealth(10_000);
+  assert.equal(served.instanceId, servedBefore.instanceId);
+  assert.equal(served.revision, fullCandidate);
+  assert.equal(served.dashboard?.anchor, uiCandidate);
+  assert.equal(served.dashboard?.session, servedBefore.dashboard.session);
+  assert.equal(served.dashboard?.refused, undefined);
+  assert.ok(served.adminView?.revision && served.adminView.revision !== servedBefore.adminView?.revision);
+  assert.deepEqual(JSON.parse(readFileSync(pinFile)), { session: served.dashboard.session, anchor: uiCandidate });
+  assert.equal(await servedAdminAsset("styles.css"), styles);
+  assert.equal(await servedAdminAsset("styles.css", served.adminView.revision), styles);
+}
+console.log("PASS real dashboard-only update pins the new commit's assets on the same systemd process and instance");
+
+// (3) A dashboard commit that only looks dashboard-only: the stylesheet gains an executable bit.
+// Served files must be regular 100644 blobs, so the daemon's store refuses it as a pin and the
+// updater's dashboard path declines it (prepareDashboardUpdate) and takes the full path instead.
+chmodSync(stylesFile, 0o755);
+git("add", "public/styles.css");
+git("update-index", "--chmod=+x", "public/styles.css");
+const refusedCandidate = commitFixture("fixture: executable stylesheet the dashboard path must refuse");
+assert.match(git("ls-tree", refusedCandidate, "--", "public/styles.css"), /^100755 blob /);
+{
+  const check = spawnSync(process.execPath, ["scripts/check-ui-only.mjs", uiCandidate], { cwd: repo, encoding: "utf8" });
+  assert.equal(check.status, 1);
+  assert.equal(check.stdout.trim(), "ui-only: no (public/styles.css)");
+}
+{
+  const served = await readHealth(10_000);
+  const session = served.dashboard.session;
+  writeDashboardPin(session, refusedCandidate);
+  const refused = await readHealth(10_000);
+  assert.equal(refused.instanceId, served.instanceId);
+  assert.equal(refused.dashboard?.refused, true);
+  assert.equal(refused.dashboard?.anchor, fullCandidate);
+  assert.equal(refused.dashboard?.error, "The pinned dashboard commit is not a dashboard-only change of the running revision.");
+  writeDashboardPin(session, uiCandidate);
+  const restored = await readHealth(10_000);
+  assert.equal(restored.dashboard?.anchor, uiCandidate);
+  assert.equal(restored.dashboard?.refused, undefined);
+}
+console.log("PASS the gateway refuses an executable-asset commit as a dashboard pin and keeps serving its boot commit until a valid pin");
+publishFixture(uiCandidate);
+pid = mainPid();
+let fullPathRevision;
+{
+  const { status, state } = runUpdate("refused-dashboard-pin");
+  // The full path either lands the candidate or, if its own checks fail on this host, rolls it
+  // back with a restart; both are the full path. The dashboard path would have pinned instead.
+  assert.ok(["updated", "rolled_back"].includes(state.result), `unexpected result ${state.result}`);
+  assert.equal(status, state.result === "updated" ? 0 : 2);
+  assert.equal(state.oldRevision, uiCandidate);
+  assert.equal(state.targetRevision, refusedCandidate);
+  assert.equal(state.dashboardSkipReason, MORE_THAN_DASHBOARDS);
+  assert.equal(state.dashboardAnchor, undefined);
+  fullPathRevision = state.result === "updated" ? refusedCandidate : uiCandidate;
+  if (state.result === "rolled_back") assert.ok(state.candidateError);
+  assert.equal(state.runningRevision, fullPathRevision);
+  assert.equal(git("rev-parse", "HEAD"), fullPathRevision);
+}
+before = await health(fullPathRevision, before.instanceId);
+assert.notEqual(mainPid(), pid);
+// What the restarted gateway serves is recorded, not asserted: readiness does not look at the
+// dashboards, and a commit whose stylesheet is not a regular file cannot serve its admin pages.
+console.log(JSON.stringify({ case: "refused-dashboard-pin", observed: { dashboard: before.dashboard, adminView: before.adminView } }));
+console.log("PASS real updater declines the dashboard path for an executable asset, records why, and takes the full restart path");
+
 git("checkout", "--detach", original);
 restart();
 await health(original, before.instanceId);
