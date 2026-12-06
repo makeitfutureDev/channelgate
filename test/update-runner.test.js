@@ -14,6 +14,8 @@ import {
   executeUpdateTransaction,
   noServiceRefusal,
   readinessFailure,
+  verifyReadiness,
+  DASHBOARD_FAILURE_READS,
   connectedTransports,
   healthTransports,
   requiredDiskBytes,
@@ -204,6 +206,136 @@ test("a daemon from before the transports map is held to its Slack state only", 
     readinessFailure({ ...restored, slack: { connected: false } }, { previousInstanceId: "new", expectedRevision: "old", requireTransports: ["slack", "msteams"] }),
     "Slack did not reconnect after restart",
   );
+});
+
+// The dashboard surfaces a health answer reports while it serves them.
+function servingDashboards(session = "s1") {
+  return {
+    adminView: { session, revision: "admin-1" },
+    uiView: { session, revision: null, api: 1, epoch: 0 },
+    activityLayout: { session, revision: "layout-1" },
+    callsView: { session, revision: "calls-1" },
+  };
+}
+
+test("readiness holds a restarted gateway to the dashboards it served before the update", () => {
+  const at = { previousInstanceId: "old", expectedRevision: "new" };
+  const ready = { ok: true, instanceId: "new-instance", revision: "new" };
+  const before = { ok: true, instanceId: "old", revision: "old", ...servingDashboards("s0") };
+  // Served before, served after (a new session and revisions are expected).
+  assert.equal(readinessFailure({ ...ready, ...servingDashboards() }, { ...at, baselineHealth: before }), "");
+  // Served before, null after: the admin files of the new revision failed verification.
+  assert.equal(
+    readinessFailure({ ...ready, ...servingDashboards(), adminView: null }, { ...at, baselineHealth: before }),
+    "The new revision cannot serve the admin dashboard: its served files failed verification (health reports no adminView)",
+  );
+  // A refused release names the gateway's own error.
+  assert.equal(
+    readinessFailure({ ...ready, ...servingDashboards(), uiView: { session: "s1", refused: true, error: "ui/app.js is not a regular file (mode 100755)" } }, { ...at, baselineHealth: before }),
+    "The new revision cannot serve the dashboard release pages: ui/app.js is not a regular file (mode 100755)",
+  );
+  assert.match(readinessFailure({ ...ready, ...servingDashboards(), activityLayout: null }, { ...at, baselineHealth: before }), /cannot serve the Activity dashboard/);
+  assert.match(readinessFailure({ ...ready, ...servingDashboards(), callsView: null }, { ...at, baselineHealth: before }), /cannot serve the Activity calls view/);
+  // A key the new revision no longer reports (a later release retired or renamed it) is not held
+  // against it: only an explicit null or refused answer fails.
+  const { callsView: _retired, ...withoutCalls } = servingDashboards();
+  assert.equal(readinessFailure({ ...ready, ...withoutCalls }, { ...at, baselineHealth: before }), "");
+  // A gateway that never served a surface (null, refused or not reported) is not held to it.
+  const never = { ...before, adminView: null, uiView: { session: "s0", refused: true, error: "old" }, activityLayout: undefined, callsView: null };
+  assert.equal(readinessFailure({ ...ready, adminView: null, uiView: { session: "s1", refused: true, error: "x" } }, { ...at, baselineHealth: never }), "");
+  // Without a baseline (a rollback) the dashboards are not checked, and daemon failures come first.
+  assert.equal(readinessFailure({ ...ready, adminView: null }, at), "");
+  assert.match(readinessFailure({ ...ready, revision: "wrong", adminView: null }, { ...at, baselineHealth: before }), /revision wrong/);
+});
+
+test("a dashboard the restarted gateway keeps failing to serve fails verification early; a rollback is not held to it", async () => {
+  const context = { previousInstanceId: "old", requireTransports: [], baselineHealth: { ok: true, instanceId: "old", revision: "old", ...servingDashboards("s0") } };
+  const broken = { ok: true, instanceId: "new-instance", revision: "new", ...servingDashboards(), adminView: null };
+  let reads = 0;
+  await assert.rejects(
+    verifyReadiness({ readHealth: async () => { reads += 1; return broken; }, context, expectedRevision: "new", timeoutMs: 60_000, pauseMs: 1 }),
+    { message: "The new revision cannot serve the admin dashboard: its served files failed verification (health reports no adminView)" },
+  );
+  assert.equal(reads, DASHBOARD_FAILURE_READS);
+  // A gateway still starting is waited for; the dashboard check applies once it is up.
+  const answers = [{ ok: false }, { ...broken, adminView: servingDashboards().adminView }];
+  assert.equal((await verifyReadiness({ readHealth: async () => answers.shift(), context, expectedRevision: "new", pauseMs: 1 })).instanceId, "new-instance");
+  const restored = { ...broken, revision: "old" };
+  assert.equal(await verifyReadiness({ readHealth: async () => restored, context, expectedRevision: "old", rollback: true, pauseMs: 1 }), restored);
+});
+
+// A full update whose restarted gateway answers `after`, verified by the real readiness wait.
+async function updateAgainstHealth(before, after) {
+  const root = tempRoot();
+  const calls = [];
+  try {
+    const reserved = reserve(root);
+    const old = { ok: true, instanceId: "instance-old", revision: "old", ...before };
+    const state = await executeUpdateTransaction({
+      root,
+      owner: reserved.owner,
+      ops: {
+        preflight: async () => ({
+          oldRevision: "old", targetRevision: "new", previousInstanceId: "instance-old",
+          requireTransports: [], baselineHealth: old, service: { kind: "systemd" },
+        }),
+        snapshot: async () => {},
+        checkout: async () => {},
+        install: async ({ rollback }) => calls.push(rollback ? "install-old" : "install-new"),
+        audit: async () => ({ moderate: 0, high: 0, critical: 0 }),
+        test: async () => {},
+        provision: async () => {},
+        restart: async ({ rollback }) => calls.push(rollback ? "restart-old" : "restart-new"),
+        verify: ({ context, expectedRevision, rollback }) => verifyReadiness({
+          readHealth: async () => (rollback ? { ...old, instanceId: "instance-back" } : { ok: true, instanceId: "instance-new", revision: "new", ...after }),
+          context, expectedRevision, rollback, timeoutMs: 60_000, pauseMs: 1,
+        }),
+        restore: async () => calls.push("restore"),
+      },
+    });
+    return { state, calls };
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+}
+
+test("one transient dashboard failure right after the restart does not roll a good update back", async () => {
+  const context = { previousInstanceId: "old", requireTransports: [], baselineHealth: { ok: true, instanceId: "old", revision: "old", ...servingDashboards("s0") } };
+  const served = { ok: true, instanceId: "new-instance", revision: "new", ...servingDashboards() };
+  const answers = [{ ...served, adminView: null }, { ...served, uiView: { session: "s1", refused: true, error: "busy" } }, served];
+  assert.equal(await verifyReadiness({ readHealth: async () => answers.shift(), context, expectedRevision: "new", timeoutMs: 60_000, pauseMs: 1 }), served);
+  // A failure interrupted by a not-ready read starts counting again.
+  const broken = { ...served, adminView: null };
+  const mixed = [broken, broken, { ok: false }, broken, broken, served];
+  assert.equal(await verifyReadiness({ readHealth: async () => mixed.shift(), context, expectedRevision: "new", timeoutMs: 60_000, pauseMs: 1 }), served);
+});
+
+test("a full update whose new revision no longer reports a dashboard key is updated", async () => {
+  const { callsView: _retired, ...withoutCalls } = servingDashboards();
+  const { state } = await updateAgainstHealth(servingDashboards("s0"), withoutCalls);
+  assert.equal(state.result, "updated");
+  assert.equal(state.runningRevision, "new");
+});
+
+test("a full update onto a revision that cannot serve the admin dashboard rolls back and names why", async () => {
+  const { state, calls } = await updateAgainstHealth(servingDashboards("s0"), { ...servingDashboards(), adminView: null });
+  assert.equal(state.result, "rolled_back");
+  assert.equal(state.runningRevision, "old");
+  assert.equal(state.candidateError, "The new revision cannot serve the admin dashboard: its served files failed verification (health reports no adminView)");
+  assert.deepEqual(calls, ["install-new", "restart-new", "restore", "install-old", "restart-old"]);
+});
+
+test("a gateway that never served a dashboard is not rolled back for not serving it after the update", async () => {
+  const { state } = await updateAgainstHealth({ ...servingDashboards("s0"), adminView: null }, { ...servingDashboards(), adminView: null });
+  assert.equal(state.result, "updated");
+  assert.equal(state.runningRevision, "new");
+});
+
+test("a full update whose restarted gateway serves every dashboard it served before is updated", async () => {
+  const { state } = await updateAgainstHealth(servingDashboards("s0"), servingDashboards());
+  assert.equal(state.result, "updated");
+  assert.equal(state.runningRevision, "new");
+  assert.match(state.reason, /dashboard checks/);
 });
 
 test("preflight health must be the healthy daemon actually serving the checkout revision", () => {

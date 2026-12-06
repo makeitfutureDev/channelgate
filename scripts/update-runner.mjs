@@ -84,10 +84,39 @@ export function connectedTransports(health) {
   return Object.entries(healthTransports(health)).filter(([, state]) => state?.connected === true).map(([id]) => id);
 }
 
+// The dashboards /api/health reports, in the order a failure names them. A surface the gateway
+// cannot build answers null (or, for the release, `refused` with the error); `uiView.revision`
+// null only means the commit ships no release, which is served as such.
+const DASHBOARD_SURFACES = [
+  ["adminView", "admin dashboard"],
+  ["uiView", "dashboard release pages"],
+  ["activityLayout", "Activity dashboard"],
+  ["callsView", "Activity calls view"],
+];
+const servable = (surface) => Boolean(surface && typeof surface === "object" && !surface.refused);
+
+// A dashboard the gateway served before the update and the restarted one cannot. A surface the
+// old gateway did not serve (or did not report) is not held against the new one, and neither is
+// one the new revision no longer reports at all: this runner is the OLD revision's, so a later
+// release that retires or renames a health key must not be rolled back for it. Only an explicit
+// null or `refused` answer fails.
+export function dashboardReadinessFailure(before, after) {
+  for (const [key, label] of DASHBOARD_SURFACES) {
+    if (!servable(before?.[key]) || !Object.hasOwn(after ?? {}, key) || servable(after[key])) continue;
+    const surface = after?.[key];
+    const error = surface?.refused
+      ? surface.error || "the gateway refused it without a reason"
+      : `its served files failed verification (health reports no ${key})`;
+    return `The new revision cannot serve the ${label}: ${error}`;
+  }
+  return "";
+}
+
 export function readinessFailure(health, {
   previousInstanceId = "",
   expectedRevision = "",
   requireTransports = [],
+  baselineHealth = null,
 } = {}) {
   if (!health || health.ok !== true) return "gateway health endpoint is not ready";
   if (!health.instanceId) return "gateway health response has no instance id";
@@ -102,7 +131,7 @@ export function readinessFailure(health, {
     const names = down.map((id) => states[id]?.label || id).join(", ");
     return `${names} did not reconnect after restart`;
   }
-  return "";
+  return baselineHealth ? dashboardReadinessFailure(baselineHealth, health) : "";
 }
 
 export function baselineFailure(health, { expectedRevision = "" } = {}) {
@@ -667,17 +696,35 @@ export async function defaultRestart({ service, root = gatewayRoot(), run = runC
   throw new Error(`unsupported service manager: ${service.kind || "unknown"}`);
 }
 
-async function defaultVerify({ root, context, expectedRevision }) {
-  const deadline = Date.now() + HEALTH_TIMEOUT_MS;
+// Waits for the restarted gateway to be ready. A candidate is also held to the dashboards the
+// gateway served before the update (preflight's health answer); a rollback restores that very
+// revision, so it is held to the daemon checks only. A dashboard failure on an otherwise ready
+// gateway ends the wait early once DASHBOARD_FAILURE_READS consecutive reads agree: the surfaces
+// are built from the commit's own files, so a lasting failure will not clear, while one read can
+// be a transient failure of the daemon's object reads on a host still busy starting up.
+export const DASHBOARD_FAILURE_READS = 3;
+
+export async function verifyReadiness({
+  readHealth,
+  context,
+  expectedRevision,
+  rollback = false,
+  timeoutMs = HEALTH_TIMEOUT_MS,
+  pauseMs = 2_000,
+}) {
+  const deadline = Date.now() + timeoutMs;
+  const baselineHealth = rollback ? null : context.baselineHealth || null;
   let lastReason = "gateway did not answer";
+  let dashboardFailures = 0;
   while (Date.now() < deadline) {
+    let health;
     try {
-      const auth = internalAuth(root);
-      const health = await healthAt(auth);
+      health = await readHealth();
       lastReason = readinessFailure(health, {
         previousInstanceId: context.previousInstanceId,
         expectedRevision,
         requireTransports: context.requireTransports || [],
+        baselineHealth,
       });
       if (!lastReason) {
         return health;
@@ -685,9 +732,16 @@ async function defaultVerify({ root, context, expectedRevision }) {
     } catch (error) {
       lastReason = safeMessage(error);
     }
-    await new Promise((resolve) => setTimeout(resolve, 2_000));
+    const dashboardOnly = Boolean(baselineHealth && health && lastReason === dashboardReadinessFailure(baselineHealth, health));
+    dashboardFailures = dashboardOnly ? dashboardFailures + 1 : 0;
+    if (dashboardFailures >= DASHBOARD_FAILURE_READS) throw new Error(lastReason);
+    await new Promise((resolve) => setTimeout(resolve, pauseMs));
   }
   throw new Error(`replacement readiness timed out: ${lastReason}`);
+}
+
+function defaultVerify({ root, context, expectedRevision, rollback = false }) {
+  return verifyReadiness({ readHealth: () => healthAt(internalAuth(root)), context, expectedRevision, rollback });
 }
 
 export function installUpdateDependencies({ repoRoot = REPO_ROOT, run = runCommand } = {}) {
@@ -823,7 +877,7 @@ function defaultOps({ root, repoRoot }) {
     provision: () => runCommand("bash", [path.join(repoRoot, "scripts", "update-provision.sh")], { cwd: repoRoot, timeoutMs: 90 * 60_000 }),
     image: ({ context, owner }) => defaultImageBuild({ root, repoRoot, context, owner }),
     restart: ({ context }) => defaultRestart({ service: context.service, root }),
-    verify: ({ context, expectedRevision }) => defaultVerify({ root, context, expectedRevision }),
+    verify: ({ context, expectedRevision, rollback }) => defaultVerify({ root, context, expectedRevision, rollback }),
     restore: ({ context }) => runCommand("git", ["reset", "--hard", context.oldRevision], { cwd: repoRoot, quiet: true, timeoutMs: 60_000 }),
   };
 }
@@ -949,7 +1003,7 @@ export async function executeUpdateTransaction({
           ? `Daemon updated; container image needs attention: ${imageResult.reason}`
           : context.oldRevision === context.targetRevision
             ? "Gateway code is current; dependencies, provisioning and runtime image checked; restart verified."
-            : "Candidate passed daemon revision, runtime and chat reconnect checks."}${browserNote()}`,
+            : "Candidate passed daemon revision, runtime, chat reconnect and dashboard checks."}${browserNote()}`,
       },
     });
   } catch (error) {

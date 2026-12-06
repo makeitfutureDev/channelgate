@@ -17458,14 +17458,35 @@ unchecked live gates above.
   count as real authenticated engine update/rollback acceptance.
 - Hosted updater operations: `scripts/check-update-rollback-hosted.mjs` is restricted to that
   exact disposable checkout/runtime, controls the LOCAL fixture's engine smoke and test commands,
-  and creates a local bare Git upstream. It invokes the unmodified CLI updater first against a
-  candidate whose test exits 42, then one whose live health reports an incorrect revision.
-  Require two durable `rolled_back` results, checkout/running revision A, new healthy service
-  instance, released update lock, private operator recovery snapshot and unchanged SQL marker.
-  The readiness failure must name the deliberately wrong live revision, not just any timeout;
-  both recovery-snapshot SQL/config markers must match and snapshot integrity must be `ok`.
+  and creates a local bare Git upstream. It runs five updater transactions, each from the commit
+  the previous one left running (the workflow allows 120 minutes for them):
+  1. `scripts/update-runner.mjs` against a candidate whose test exits 42: `rolled_back`, the
+     candidate error names `npm test` and 42.
+  2. The same against a candidate whose live health reports an incorrect revision: `rolled_back`,
+     the readiness failure names the deliberately wrong live revision, not just any timeout.
+     For both: checkout/running revision A, new healthy service instance, released update lock,
+     private operator recovery snapshot whose SQL/config markers match with integrity `ok`, and
+     an unchanged live SQL marker.
+  3. `scripts/update.sh` onto a server-file change: `updated`, exit 0, Git and the running
+     revision on the target, a new systemd main PID and instance, the dashboard skip reason
+     `The update changes more than the served dashboards.`
+  4. `scripts/update.sh` onto a `public/styles.css` change (`check-ui-only` says admin-only):
+     `updated` on the SAME main PID and instance, health's dashboard anchor on the new commit
+     and the served stylesheet carrying the new bytes.
+  5. The same stylesheet committed with an executable bit: the daemon refuses it as a dashboard
+     pin, the updater's dashboard path declines it (skip reason as in 3) and the full path
+     restarts onto it; the restarted gateway cannot serve its admin dashboard, so the result is
+     `rolled_back`, exit 2, with a candidate error starting `The new revision cannot serve the
+     admin dashboard: `, Git and the running revision back on case 4's commit, a new instance
+     whose `adminView` is served again and an unrefused dashboard anchor.
   Finally restore the original tested source revision and verify its fresh healthy instance.
   Public evidence must name the smoke stub; no Claude/Codex authentication is proven here.
+  Engine-independent: no case issues an engine turn. Case 5's rollback assertion is new in 0.7.3
+  and NOT YET EXECUTED in the hosted VM (`install-live-lifecycle-vm`); the unit evidence is
+  `test/update-runner.test.js` (served before and null after rolls back with the named reason,
+  never served is not held against the update, served before and after is `updated`, a rollback
+  is not held to the dashboards, a key the new revision no longer reports is not held against
+  it, and one transient dashboard failure followed by a served answer is `updated`).
 - Guest OS reboot: dispatch `.github/workflows/linux-reboot.yml` for the candidate ref. The
   hosted runner must expose KVM; unavailable acceleration fails explicitly. The wrapper verifies
   the official Ubuntu Noble image checksum, boots a separate cloud-init guest, installs Node 24
