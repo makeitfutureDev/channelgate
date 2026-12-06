@@ -119,6 +119,15 @@
   until it closes; a cancelled dialog's input does not count), manifest-checked `loadModule` and `ensureStyles`, the boot readers, formatting
   and chat-system copy from declared facts. A dashboard-only release; no page uses it yet.
 
+- Changed: Activity → Subscriptions is the first page served from the dashboard release
+  (`/ui/<revision>/`), built on the kit, so its next changes ship on the dashboard-only path with
+  no restart. It looks and works as before (cards per harness, Refresh, Make default for an
+  organization administrator with the session's CSRF token), except that a hard-coded
+  conversation's chat system is named unless it is the administrator's only one; the header every release page shares
+  carries the agent name, logo, live connection badge, navigation, theme switch and mobile menu.
+  An ended session now says to open the Dashboard again "from your chat with the agent" on every
+  chat system. A dashboard-only release.
+
 - Added: updates check a candidate in a real browser when the host can. After `npm test`, both
   the dashboard-only and the full path run `npm run test:browser` when a Playwright module and a
   Chromium are found; a failing browser run rolls the candidate back. Without them the update

@@ -1,0 +1,4 @@
+/* The Activity chrome (ui/activity/chrome.ts). The header itself is styled by the shared
+   layout.css, as on the server-rendered pages; this holds only what the release's markup adds. */
+img.agent-mark{object-fit:contain}
+.top+main{display:block}

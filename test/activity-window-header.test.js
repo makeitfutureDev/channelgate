@@ -11,6 +11,7 @@ const { activityPage } = await import("../src/web/activity-page.js");
 const { activityManifest } = await import("../src/web/activity-app.js");
 const { setUser } = await import("../src/config/store.js");
 const { createActivityRouter, createActivityGrantUrl, resetActivityStateForTests } = await import("../src/web/activity.js");
+const { serveUiRelease, uiAssets } = await import("../src/web/ui-assets.ts");
 
 test("Activity opts into the window overlay with a standalone fallback and paints saved chrome colors before scripts", () => {
   assert.deepEqual(activityManifest().display_override, ["window-controls-overlay"]);
@@ -33,6 +34,8 @@ test("Activity title bar follows theme across views and stays usable in a tab or
   let base;
   const app = express();
   app.use("/fonts", express.static(fileURLToPath(new URL("../public/fonts", import.meta.url))));
+  // The checkout's own dashboard release, for the views it provides (as the web app mounts it).
+  app.use("/ui", serveUiRelease(uiAssets()));
   app.use("/activity", createActivityRouter({ getClient: () => ({}), getTeamId: () => "TWINDOW", getBaseUrl: () => base,
     getBotIdentity: () => ({ handle: "Fixture" }), snapshot: async () => ({ rows: [], total: 0 }), voiceAvailable: () => true,
     readSubscriptions: async () => ({ refreshAfterSeconds: 600, subscriptions: ["Claude", "Codex", "Codex EU"].map((name) => ({ name, kind: "subscription", status: "ok", windows: [{ label: "Weekly", usedPercent: 63 }] })) }) }));

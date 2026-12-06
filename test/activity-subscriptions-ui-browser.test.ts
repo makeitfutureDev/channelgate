@@ -1,0 +1,300 @@
+// Activity → Subscriptions served from the versioned dashboard release (ui/activity/pages/
+// subscriptions.ts on the chrome and the shared view), in a real Chromium under the shell's exact
+// policy, for a Slack person with a linked Teams account, a Teams-only and a Google-Chat-only
+// person, each signed in through the real link exchange:
+//   - the page and every module come from /ui/<rev>/, with no policy violation;
+//   - the cards render; Make default is offered to an administrator only, works with the CSRF
+//     token, and a write without it is refused;
+//   - the navigation lists the release's pages; no served release file holds the session;
+//   - a new release on the same running server reaches a new tab at once, while an open tab keeps
+//     its own revision and offers a reload (on its next API call and on the stream's release
+//     event); a release without the page falls back to the legacy page.
+// Needs a browser: CG_BROWSER_MODULE=<playwright index.mjs>.
+import assert from "node:assert/strict";
+import test, { beforeEach } from "node:test";
+import { ensureTestEnv } from "./helpers.js";
+
+ensureTestEnv();
+const { getDb } = await import("../src/db/index.js");
+const { saveChannelMeta, setUser, upsertChannelEntry } = await import("../src/config/store.js");
+const { activityApp, cspCollector, launchBrowser, OWNERS, workingTreeUi } = await import("./ui-browser-fixture.ts");
+const { uiReleaseFiles } = await import("./ui-release-fixture.ts");
+
+type Owner = "slack" | "teams" | "gchat";
+const OWNER_IDS: Record<Owner, string> = { slack: OWNERS.slack, teams: OWNERS.teams, gchat: OWNERS.gchat };
+const NAV = ["Activity", "Calls", "Automations", "ROI", "Subscriptions", "Settings"];
+const COPY = "Account-wide usage · refreshes every 10 minutes.";
+const CHANGED_COPY = "Account-wide usage · refreshes every 10 minutes · second release.";
+
+beforeEach(() => {
+  for (const table of ["users", "activity_sessions"]) getDb().exec(`DELETE FROM ${table}`);
+});
+
+const subscriptions = async () => ({
+  refreshAfterSeconds: 600,
+  subscriptions: [
+    { provider: "claude", harness: "claude", kind: "subscription", status: "ok", name: "Claude", plan: "Max", account: { email: "claude@example.com", workspace: "Claude workspace" },
+      windows: [{ id: "weekly", label: "Weekly", usedPercent: 63, resetsAt: new Date(Date.now() + 3_600_000).toISOString() }], updatedAt: new Date().toISOString(), stale: false },
+    { provider: "codex", harness: "codex", kind: "subscription", status: "ok", name: "Codex", plan: "Pro", account: { email: "codex@example.com" },
+      windows: [{ id: "five", label: "5 hours", usedPercent: 92, resetsAt: null }], updatedAt: new Date().toISOString(), stale: false },
+    { provider: "qwen", harness: "claude", kind: "api-key", status: "api-key", name: "Qwen", windows: [], message: "Billed per use." },
+  ],
+});
+
+// A release source the test switches: the working tree's release, the same with the view's copy
+// changed, and one without the Subscriptions page (a rollback to before this slice).
+function switchableSource() {
+  const tree = workingTreeUi();
+  const manifest = JSON.parse(tree.get("release.json")!.toString("utf8"));
+  const own: Record<string, Uint8Array> = {};
+  for (const [name, bytes] of tree) if (name !== "release.json") own[name] = bytes;
+  const view = tree.get("views/subscriptions.js")!.toString("utf8");
+  assert.ok(view.includes(COPY), "the view's copy is in the built module");
+  const build = ({ files = {}, pages = manifest.activity.pages }: { files?: Record<string, string>; pages?: unknown[] }) =>
+    new Map(Object.entries(uiReleaseFiles({ files: { ...own, ...files }, activity: pages as any, admin: manifest.admin.pages, epoch: manifest.securityEpoch }))
+      .map(([name, bytes]) => [name, Buffer.from(bytes)]));
+  let anchor = 0, files = build({});
+  return {
+    current: () => ({ anchor: `test-${anchor}`, files }),
+    previous: () => [],
+    changed() { files = build({ files: { "views/subscriptions.js": view.replace(COPY, CHANGED_COPY) } }); anchor++; },
+    withoutPage() { files = build({ pages: manifest.activity.pages.filter((page: any) => page.view !== "subscriptions") }); anchor++; },
+  };
+}
+
+async function signedIn(browser: any, f: Awaited<ReturnType<typeof activityApp>>, owner: Owner) {
+  const context = await browser.newContext();
+  const page = await context.newPage();
+  page.setDefaultTimeout(10_000);
+  const errors: string[] = [];
+  page.on("pageerror", (error: Error) => errors.push(error.message));
+  page.on("dialog", (dialog: any) => dialog.accept());
+  const scripts: string[] = [];
+  page.on("request", (request: any) => { if (request.resourceType() === "script") scripts.push(new URL(request.url()).pathname); });
+  const csp = await cspCollector(page);
+  await page.goto(await f.link(owner));
+  await page.waitForURL(/\/activity\/[A-Za-z0-9_-]{16}$/);
+  return { context, page, errors, csp, scripts, home: page.url() };
+}
+
+const bootOf = (page: any) => page.evaluate(() => JSON.parse(globalThis.document.getElementById("cg-boot")!.textContent!));
+
+test("Subscriptions is a release page for every owner: served from /ui/<rev>/, no violation, cards, admin-only Make default with CSRF, the release navigation, no session in any release file", { skip: !process.env.CG_BROWSER_MODULE, timeout: 120_000 }, async (t) => {
+  const source = switchableSource();
+  const f = await activityApp(t, { source, options: { readSubscriptions: subscriptions } });
+  const release = f.store.current()!;
+  const rev = release.revision;
+  assert.ok(release.manifest.activity.pages.some(page => page.view === "subscriptions"), "the release declares the page");
+  const browser = await launchBrowser(t);
+  for (const owner of ["slack", "teams", "gchat"] as Owner[]) {
+    const { context, page, errors, csp, scripts, home } = await signedIn(browser, f, owner);
+    // Only what the Subscriptions page loads (the legacy home page the link lands on has its own).
+    scripts.length = 0;
+    const response = await page.goto(`${home}/subscriptions`);
+    assert.equal(response.status(), 200);
+    assert.match(response.headers()["content-security-policy"], new RegExp(`script-src [^;]*/ui/${rev}/;`), `${owner}: the release's policy`);
+    await page.locator(".subscription-card").nth(1).waitFor();
+    // Every script of the page is the release's, of this revision.
+    const own = [...scripts];
+    assert.ok(own.includes(`/ui/${rev}/activity/pages/subscriptions.js`), `${owner}: the entry: ${own.join(", ")}`);
+    assert.ok(own.includes(`/ui/${rev}/views/subscriptions.js`) && own.includes(`/ui/${rev}/activity/chrome.js`), owner);
+    assert.deepEqual(own.filter(path => !path.startsWith(`/ui/${rev}/`)), [], `${owner}: nothing from outside the release`);
+    assert.equal(await page.title(), "Subscriptions · ChannelGate");
+    // The cards: subscription accounts only, grouped by harness, with their windows.
+    assert.equal(await page.locator(".subscription-card").count(), 2);
+    assert.deepEqual(await page.locator(".subscription-group-title").allTextContents(), ["Claude Code 1", "Codex 1"]);
+    assert.match(await page.locator("#subscriptions-cards").innerText(), /Weekly[\s\S]*63%[\s\S]*Resets in/);
+    assert.deepEqual(await page.locator(".subscription-account").allTextContents(), ["claude@example.comClaude workspace", "codex@example.com"]);
+    assert.equal(await page.locator('.subscription-window.critical').count(), 1);
+    assert.equal(await page.locator(".subscription-notes").count(), 0, "Activity lists subscription accounts only");
+    // A member is never offered Make default.
+    assert.equal(await page.locator(".subscription-make-default, .subscription-defaults").count(), 0, `${owner}: no Make default for a member`);
+    // The chrome: the agent's name as text, the logo from the icon route, the release navigation.
+    assert.equal(await page.locator(".agent-name").textContent(), "ChannelGate");
+    assert.match(await page.locator("img.agent-mark").getAttribute("src"), /^\/activity\/icon\.svg\?color=[0-9a-f]{6}$/);
+    assert.deepEqual(await page.locator(".page-nav a").allTextContents(), NAV, `${owner}: the navigation`);
+    assert.equal(await page.locator('.page-nav a[aria-current="page"]').textContent(), "Subscriptions");
+    const boot = await bootOf(page);
+    assert.deepEqual(boot.pages.map((entry: any) => entry.label), NAV);
+    assert.equal(await page.locator('.page-nav a[href$="/subscriptions"]').getAttribute("href"), `${new URL(home).pathname}/subscriptions`);
+    await page.locator("#connection.live").waitFor();
+
+    // No served release file holds this session: not its id, its CSRF token or its base path.
+    const sessionId = new URL(home).pathname.split("/").pop()!;
+    for (const name of release.files.keys()) {
+      const served = await page.evaluate(async (url: string) => { const answer = await fetch(url); return { status: answer.status, text: await answer.text() }; }, `/ui/${rev}/${name}`);
+      assert.equal(served.status, 200, name);
+      for (const secret of [sessionId, boot.csrf, boot.base]) assert.ok(!served.text.includes(secret), `${owner}: /ui/${rev}/${name} holds no session value`);
+    }
+
+    // An administrator: Make default, through the page's own CSRF-carrying client.
+    await setUser(OWNER_IDS[owner], { isAdmin: true });
+    await page.reload();
+    await page.locator(".subscription-defaults").nth(1).waitFor();
+    assert.equal(await page.locator(".subscription-default-badge").count(), 1);
+    const target = page.locator(".subscription-make-default");
+    assert.equal(await target.count(), 1);
+    const name = await target.getAttribute("data-license-name");
+    const [answer] = await Promise.all([
+      page.waitForResponse((r: any) => /\/api\/subscriptions\/[a-z]+\/default$/.test(r.url()) && r.request().method() === "POST"),
+      target.click(),
+    ]);
+    assert.equal(answer.status(), 200, `${owner}: Make default`);
+    assert.equal(answer.request().headers()["x-cg-csrf"], boot.csrf);
+    await page.waitForFunction((expected: string) => globalThis.document.querySelector(".subscriptions-default-notice")!.textContent!.startsWith(expected), `${name} is now the default license.`);
+    await page.locator(`[data-license="${name === "Claude" ? "claude" : "codex"}"] .subscription-default-badge`).waitFor();
+
+    // A write without the CSRF token is refused, whoever asks.
+    const session = await f.signIn(owner);
+    const refused = await f.post(session, "/api/subscriptions/claude/default", {}, { "X-CG-CSRF": "" });
+    assert.equal(refused.status, 403, `${owner}: no CSRF token, no write`);
+    await setUser(OWNER_IDS[owner], { isAdmin: false });
+
+    assert.deepEqual(await csp.violations(), [], `${owner}: no violation`);
+    assert.deepEqual(csp.console, [], `${owner}: no policy message`);
+    assert.deepEqual(errors, [], owner);
+    await context.close();
+  }
+});
+
+test("an administrator tells apart hard-coded conversations of one name on different chat systems, for every owner", { skip: !process.env.CG_BROWSER_MODULE, timeout: 90_000 }, async (t) => {
+  // One #general on each chat system, each keeping the Codex license.
+  for (const [channelId, platform] of [["C_SUB_GENERAL", "slack"], ["teams:19:sub-general", "msteams"], ["gchat:spaces/sub-general", "googlechat"]]) {
+    const entry = await upsertChannelEntry(channelId, { name: "general", type: "channel", isDM: false, platform });
+    await saveChannelMeta(entry.slug, { channelId, name: "general", type: "channel", isDM: false, engine: "codex" });
+  }
+  const f = await activityApp(t, { source: switchableSource(), options: { readSubscriptions: subscriptions } });
+  const browser = await launchBrowser(t);
+  // A chat system the person uses is named by its label, one they have no account on by its id
+  // (until the server declares names), and the person's only chat system is not named.
+  const expected: Record<Owner, string[]> = {
+    slack: ["#general Microsoft Teams", "#general Slack", "#general googlechat"],
+    teams: ["#general", "#general googlechat", "#general slack"],
+    gchat: ["#general", "#general msteams", "#general slack"],
+  };
+  for (const owner of ["slack", "teams", "gchat"] as Owner[]) {
+    await setUser(OWNER_IDS[owner], { isAdmin: true });
+    const { context, page, errors, csp, home } = await signedIn(browser, f, owner);
+    await page.goto(`${home}/subscriptions`);
+    const hardcoded = page.locator('[data-hardcoded="codex"]');
+    await hardcoded.locator("summary").click();
+    assert.equal(await hardcoded.locator("summary").textContent(), "Hard-coded in 3 channels");
+    const lines = (await hardcoded.locator("li").allTextContents()).sort();
+    assert.deepEqual(lines, expected[owner], `${owner}: the hard-coded conversations`);
+    assert.equal(new Set(lines).size, 3, `${owner}: no two lines look alike`);
+    assert.deepEqual(await csp.violations(), [], owner);
+    assert.deepEqual(errors, [], owner);
+    await setUser(OWNER_IDS[owner], { isAdmin: false });
+    await context.close();
+  }
+});
+
+test("a new release reaches a new tab on the same server while the open tab keeps its revision and offers a reload; without the page the legacy page serves", { skip: !process.env.CG_BROWSER_MODULE, timeout: 90_000 }, async (t) => {
+  const source = switchableSource();
+  const f = await activityApp(t, { source, options: { readSubscriptions: subscriptions } });
+  const server = f.base;
+  const first = f.store.current()!.revision;
+  const browser = await launchBrowser(t);
+  const old = await signedIn(browser, f, "slack");
+  await old.page.goto(`${old.home}/subscriptions`);
+  await old.page.locator(".subscription-card").nth(1).waitFor();
+  await old.page.locator("#connection.live").waitFor();
+  assert.equal(await old.page.locator(".subscriptions-copy").first().textContent(), COPY);
+  await old.page.evaluate(() => { (globalThis as any).__loaded = "first"; });
+
+  // A dashboard-only release: the served revision changes on the running server.
+  source.changed();
+  const second = f.store.current()!.revision;
+  assert.notEqual(second, first);
+  assert.equal(f.base, server, "the same server, never restarted");
+
+  // The open tab learns it from its stream and offers a reload, without reloading by itself.
+  await old.page.locator("#cg-reload-notice").waitFor();
+  assert.equal(await old.page.evaluate(() => (globalThis as any).__loaded), "first");
+  assert.equal(await old.page.locator(".subscriptions-copy").first().textContent(), COPY, "the open tab keeps its own revision");
+  // It still loads its own, retained revision from the server: a module it has not loaded yet is
+  // requested under that revision, and the view's file, fetched past every cache, is the first
+  // release's.
+  const requested: string[] = [];
+  old.page.on("request", (request: any) => requested.push(new URL(request.url()).pathname));
+  await old.page.evaluate(async (rev: string) => { await import(`/ui/${rev}/contracts/subscriptions.js`); }, first);
+  assert.ok(requested.includes(`/ui/${first}/contracts/subscriptions.js`), `the retained revision is asked for: ${requested.join(", ")}`);
+  const retained = await old.page.evaluate(async (rev: string) => {
+    const answer = await fetch(`/ui/${rev}/views/subscriptions.js`, { cache: "no-store" });
+    return { status: answer.status, text: await answer.text() };
+  }, first);
+  assert.equal(retained.status, 200, "the server still serves the retained revision");
+  assert.ok(retained.text.includes(COPY) && !retained.text.includes(CHANGED_COPY), "the retained revision is the first release's");
+  // Dismissed, the notice comes back on the tab's next API call (the answer names the new release).
+  await old.page.locator("#cg-reload-notice .cg-release-dismiss").click();
+  assert.equal(await old.page.locator("#cg-reload-notice").count(), 0);
+  await Promise.all([
+    old.page.waitForResponse((r: any) => r.url().endsWith("/api/subscriptions") && r.headers()["x-cg-ui"] === second),
+    old.page.locator("#subscriptions-refresh").click(),
+  ]);
+  await old.page.locator("#cg-reload-notice").waitFor();
+  assert.equal(await old.page.evaluate(() => (globalThis as any).__loaded), "first");
+
+  // A new tab gets the new revision, and shows the change.
+  const fresh = await signedIn(browser, f, "slack");
+  fresh.scripts.length = 0;
+  await fresh.page.goto(`${fresh.home}/subscriptions`);
+  await fresh.page.locator(".subscription-card").nth(1).waitFor();
+  assert.equal(await fresh.page.locator(".subscriptions-copy").first().textContent(), CHANGED_COPY);
+  assert.ok(fresh.scripts.includes(`/ui/${second}/activity/pages/subscriptions.js`), fresh.scripts.join(", "));
+  assert.equal((await bootOf(fresh.page)).ui, second);
+  assert.deepEqual(await fresh.csp.violations(), []);
+  assert.deepEqual([...old.errors, ...fresh.errors], []);
+
+  // A rollback to a release without the page: the legacy page serves the view again.
+  source.withoutPage();
+  assert.equal(f.store.current()!.manifest.activity.pages.some(page => page.view === "subscriptions"), false);
+  const legacy = await fresh.page.goto(`${fresh.home}/subscriptions`);
+  assert.match(legacy.headers()["content-security-policy"], /'nonce-/, "the legacy page");
+  await fresh.page.locator("#subscriptions-cards .subscription-card").nth(1).waitFor();
+  assert.deepEqual(await fresh.page.locator(".page-nav a").allTextContents(), NAV);
+  for (const tab of [old, fresh]) await tab.context.close();
+});
+
+test("the chrome's theme switch saves the choice and paints the window colors; an ended session stops the page with words for every chat system", { skip: !process.env.CG_BROWSER_MODULE, timeout: 60_000 }, async (t) => {
+  const f = await activityApp(t, { source: switchableSource(), options: { readSubscriptions: subscriptions } });
+  const browser = await launchBrowser(t);
+  for (const owner of ["teams", "gchat"] as Owner[]) {
+    const { context, page, errors, csp, home } = await signedIn(browser, f, owner);
+    await page.emulateMedia({ colorScheme: "dark" });
+    await page.goto(`${home}/subscriptions`);
+    await page.locator(".subscription-card").nth(1).waitFor();
+    const colors = () => page.locator('meta[name="theme-color"]').evaluateAll((nodes: any[]) => nodes.map(node => node.content));
+    const [saved] = await Promise.all([
+      page.waitForResponse((r: any) => r.url().endsWith("/api/theme") && r.request().method() === "POST"),
+      page.getByRole("button", { name: "Switch to light theme" }).click(),
+    ]);
+    assert.equal(saved.status(), 200);
+    assert.deepEqual(await saved.json(), { theme: "light" });
+    assert.equal(await page.locator("#theme-toggle").getAttribute("data-theme"), "light");
+    assert.equal(await page.evaluate(() => globalThis.document.documentElement.dataset.theme), "light");
+    assert.deepEqual(await colors(), ["#f6f7f4", "#f6f7f4"]);
+    await page.reload();
+    await page.locator(".subscription-card").nth(1).waitFor();
+    assert.equal(await page.evaluate(() => globalThis.document.documentElement.dataset.theme), "light", `${owner}: the choice is remembered`);
+    // Back to what the system shows: the override is cleared.
+    await Promise.all([
+      page.waitForResponse((r: any) => r.url().endsWith("/api/theme") && r.request().method() === "POST"),
+      page.getByRole("button", { name: "Switch to dark theme" }).click(),
+    ]);
+    assert.equal(await page.evaluate(() => globalThis.document.documentElement.dataset.theme ?? null), null);
+
+    // Access ends: the stream (or the page's next call) says so; the page stops and says how to get
+    // back in.
+    await setUser(OWNER_IDS[owner], { approved: false });
+    await page.waitForFunction(() => globalThis.document.getElementById("subscriptions-notice")!.textContent!.startsWith("Your session has ended"));
+    assert.equal(await page.locator("#subscriptions-notice").textContent(),
+      "Your session has ended. Sign in with a passkey or open the Dashboard again from your chat with the agent.");
+    assert.equal(await page.locator("#connection-text").textContent(), "Session ended");
+    assert.equal(await page.locator(".subscription-card").count(), 0, "nothing of the ended session stays on screen");
+    assert.equal(await page.locator("#subscriptions-refresh").isDisabled(), true);
+    assert.deepEqual(await csp.violations(), []);
+    assert.deepEqual(errors, []);
+    await context.close();
+  }
+});

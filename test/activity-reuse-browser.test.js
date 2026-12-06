@@ -10,10 +10,13 @@ const { getDb } = await import("../src/db/index.js");
 const { indexSlackThread, getSlackThread, setSlackThreadDone } = await import("../src/gateway/slack-threads.js");
 const { recordActiveRun, clearActiveRun } = await import("../src/gateway/active-runs.js");
 const { createActivityRouter, createActivityGrantUrl, resetActivityStateForTests, ACTIVITY_GRANT_TTL_MS, ACTIVITY_SESSION_TTL_MS } = await import("../src/web/activity.js");
+const { serveUiRelease, uiAssets } = await import("../src/web/ui-assets.ts");
 
 function serveBrandAssets(app) {
   app.use("/fonts", express.static(fileURLToPath(new URL("../public/fonts", import.meta.url))));
   app.get("/favicon.svg", (_req, res) => res.sendFile("favicon.svg", { root: fileURLToPath(new URL("../public", import.meta.url)) }));
+  // The checkout's own dashboard release, for the views it provides (as the web app mounts it).
+  app.use("/ui", serveUiRelease(uiAssets()));
 }
 
 test("Activity hands off to native Slack without a new tab; Ctrl/⌘-click opens the browser alternative", { skip: !process.env.CG_BROWSER_MODULE, timeout: 30_000 }, async (t) => {
