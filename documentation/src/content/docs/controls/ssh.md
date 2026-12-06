@@ -7,7 +7,7 @@ SSH gives a person a full interactive shell inside a conversation’s shared con
 
 ## channel_ssh
 
-Ask for, remove and show SSH access to this conversation's container: one tool with an `action` (`show`, `grant`, `revoke`). It replaces `show_channel_ssh`, `grant_channel_ssh` and `revoke_channel_ssh`. The older names no longer work: a call by one runs nothing and is answered with the tool, action and fields to use now, and an approval card saved under one before the upgrade is refused when clicked (ask again).
+Ask for, remove and show SSH access to this conversation's container: one tool with an `action` (`show`, `grant`, `revoke`). It replaces `show_channel_ssh`, `grant_channel_ssh` and `revoke_channel_ssh`. The older names no longer work: a call by one runs nothing and is answered with the tool, action and fields to use now, and an approval card saved under one before the upgrade is carried over to the new call by the update.
 
 ### `grant` (was `grant_channel_ssh`)
 
@@ -47,7 +47,7 @@ Ask for, remove and show SSH access to this conversation's container: one tool w
 
 ## channel_hosts
 
-Let this conversation's container reach one exact outbound destination through the egress proxy, or remove one: one tool with an `action` (`allow_ssh`, `allow_private`, `revoke_private`). It replaces `allow_channel_ssh_host`, `allow_channel_private_host` and `revoke_channel_private_host`. The older names no longer work: a call by one runs nothing and is answered with the tool, action and fields to use now, and an approval card saved under one before the upgrade is refused when clicked (ask again). Every request is checked and made exact before a card is posted; a destination that is already allowed needs no card.
+Let this conversation's container reach one exact outbound destination through the egress proxy, or remove one: one tool with an `action` (`allow_ssh`, `allow_private`, `revoke_private`). It replaces `allow_channel_ssh_host`, `allow_channel_private_host` and `revoke_channel_private_host`. The older names no longer work: a call by one runs nothing and is answered with the tool, action and fields to use now, and an approval card saved under one before the upgrade is carried over to the new call by the update. Every request is checked and made exact before a card is posted; a destination that is already allowed needs no card.
 
 ### `allow_ssh` (was `allow_channel_ssh_host`)
 

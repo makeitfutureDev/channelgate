@@ -43,7 +43,8 @@ const areas = [
   {
     name: "access-requests", floor: [95, 82, 72],
     include: ["src/gateway/user-approval-requests.ts", "src/gateway/access-requests.ts", "src/gateway/channel-access-approvals.js", "src/config/user-approval.ts", "src/config/named-members.ts"],
-    tests: ["test/one-kind-of-user.test.ts", "test/named-members-upkeep.test.ts", "test/access-card-top-level.test.ts", "test/conversation-presence.test.ts"],
+    tests: ["test/one-kind-of-user.test.ts", "test/named-members-upkeep.test.ts", "test/access-card-top-level.test.ts", "test/conversation-presence.test.ts",
+      "test/retired-tool-cards-migration.test.ts"],
   },
   {
     name: "access-grants",
@@ -129,14 +130,16 @@ const areas = [
   // (2026-12-05).
   //
   // The gate in front of every control-plane tool: who is offered a tool, who may call it, which
-  // calls wait for a card and for whom. Measured 98.4/86.1/96.3.
+  // calls wait for a card and for whom, and the one-time migration of cards saved under a retired
+  // tool name (it must never widen what a card asked for). Measured 98.4/86.1/96.3.
   {
     name: "control-plane", floor: [96, 83, 92],
-    include: ["src/mcp/gateway-server.js", "src/mcp/tool-audience.ts", "src/gateway/control-plane-approvals.js"],
+    include: ["src/mcp/gateway-server.js", "src/mcp/tool-audience.ts", "src/gateway/control-plane-approvals.js", "src/db/retired-tool-cards-migration.ts"],
     tests: ["test/gateway-tool-audience.test.ts", "test/mcp-control-plane-approval.test.js", "test/control-plane-approvals.test.js", "test/gateway-mcp-authz.test.js", "test/unvouched-run-standing.test.ts",
       "test/control-plane-cards-auto-mode.test.ts", "test/skill-source-tools-refusal.test.ts", "test/mcp-socket-tool-listing.test.ts",
       "test/tool-actions.test.ts", "test/retired-tool-names.test.ts", "test/settings-tool.test.ts", "test/permission-prompt-masking.test.ts",
-      "test/credential-links-secrets.test.ts", "test/secrets-tool.test.js", "test/engine-native-file-read.test.ts", "test/channel-connections-tool.test.ts", "test/gateway-guide-tool.test.ts"],
+      "test/credential-links-secrets.test.ts", "test/secrets-tool.test.js", "test/engine-native-file-read.test.ts", "test/channel-connections-tool.test.ts", "test/gateway-guide-tool.test.ts",
+      "test/retired-tool-cards-migration.test.ts"],
   },
   // The egress proxy's decisions: the destination policy, the placeholder swap rules and grants,
   // liveness, the response scrubber, the gateway's own address, a secret's approved hosts.

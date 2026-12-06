@@ -1,5 +1,49 @@
 # ChannelGate — Features
 
+## Saved approval cards and forever grants under older tool names are migrated (0.7.3, 2026-12-06)
+
+Owner decision 2026-12-06: stored approvals naming an older gateway tool are migrated, not
+aliased. Migration 71 (`src/db/retired-tool-cards-migration.ts`, run once by the update before
+the restart) changes the two stores that read a tool name back; nothing else does (the other
+approval kinds save a command, a text, forks, a person or a secret's server; a thread's
+"approve for this thread" is in memory; skills, guide overrides and schedule prompts are text).
+
+- **Pending control-plane cards** (`approval_requests`, status `pending`, action kind
+  `control_plane`) saved under a name retired in 0.7.3 are TRANSLATED to the call that name
+  stands for now, from a frozen, data-only table of the eighteen retired names whose gate posted
+  a card: the old arguments with fields renamed (`host` → `allow_host`) or dropped, then the
+  routing fields (`action`, `type`, `scope`, `key`, `value`) written LAST from the table, so a
+  stored argument can never choose another action, type, scope, key or value (a secret's own
+  `scope` is the one routing-named argument an old tool took, and keeps its meaning).
+  `add_channel_folder` becomes `change_setting` key `workspace.extraFolders` with the value
+  `add <path> <ro|rw>` (the mode word always written, `rw` when none was given). The card keeps
+  its requester, tier, requester tier, conversation, thread, text and message; its title
+  (`toolName`) and action key (approvalActionKey's version-1 shape, frozen in the module) follow
+  the new call. A click then runs every check it runs today: the requester's current authority,
+  the clicker's tier and the handler's own authorization. A skill source card's token was held in
+  memory and is gone after the update's restart: its click answers that the token was not kept.
+- **Closed instead** (status `failed`, error starting `Retired tool:`): a card to leave Admin mode
+  (`set_channel_admin_mode` off) or to turn the shell on (`set_channel_bash` on), whose meaning
+  depended on the conversation's mode; a folder card without a usable path or mode; a card whose
+  new call is already waiting on another card; any other pending card under a retired name. A
+  click on one, on any chat system, answers "This request was made with a tool name retired in
+  0.7.3 and decides nothing any more. Ask the agent again." (`replacedCardNotice`; Slack's card
+  reads "Closed by the update") and applies nothing.
+- **Forever grants**: every `mcp__gateway__<retired name>` entry of a conversation's
+  `approvedTools` is removed, never translated (a forever grant of one old tool would become one of
+  the whole merged tool); every other entry and every other field stay byte-identical.
+- **Never touched**: a row that is not pending (history stays as it happened), another approval
+  kind, a card under a current name. A second run changes nothing. Engine- and
+  platform-independent: the stored row names neither.
+- **The provisioning window**: the update runs migrations in its provisioning step while the
+  previous daemon serves until the drained restart. A card or forever grant that daemon saves
+  under an older name after that is migrated by the same code at the new daemon's FIRST boot
+  (`retiredToolCardsAfterUpgrade`, guarded by the `_meta` key `retired_tool_cards_073_boot`; later
+  boots never run it, so a future tool reusing an older name keeps its grants). A carried-over
+  card clicked on the previous daemon in that window fails (that daemon has no new tool): ask
+  again after the restart. The same after a rollback to 0.7.2.
+  → TEST-PLAN: Saved approval cards and forever grants under older tool names are migrated.
+
 ## A person's own conversations are one tool, `my_conversations` (0.7.3, 2026-12-06)
 
 The four gateway tools that work with the requesting person's own conversations become one tool
@@ -119,8 +163,7 @@ older tool's own, moved unchanged into a function of its own (the guide's reads 
 - **Older names**: the six are `RETIRED_TOOLS` entries (`src/mcp/tool-names.ts`, same fields, the
   action alone routes): a call by one is refused with the new tool and action, runs nothing, and
   never repeats a key. A guide update card saved under `update_gateway_guide` before the upgrade is
-  refused at the click; its entry translates to `gateway_guide` action `update` with the same
-  arguments. `GATEWAY_TOOL_NAMES` names both tools (64 tools), with a basis per action in
+  translated by the update to `gateway_guide` action `update` with the same arguments (see "Saved approval cards and forever grants under older tool names are migrated"). `GATEWAY_TOOL_NAMES` names both tools (64 tools), with a basis per action in
   `GATEWAY_ACTION_TOOL_BASES` (`get`, `status` read-only; the others gateway-gated).
 - **The manual** (`SKILL.md`, `references/administration.md`), `AGENTS.md`, `docs/LICENSE-KEYS.md`
   (tool names only), `docs/OPERATIONS.md` and the documentation site's control pages name the new
@@ -352,7 +395,8 @@ Drive sync engine are unchanged.
 
 - **Older names answer with the call to use now.** A call by one of the twelve names changes
   nothing and is answered with the tool, key and value to use (`references/renamed-tools.md`); an
-  approval card saved under `add_channel_folder` before the upgrade is refused at the click.
+  approval card saved under `add_channel_folder` before the upgrade is translated by the update to
+  `change_setting` with the value `add <path> ro` or `add <path> rw`.
 - **Who may ask is as before** (`CONVERSATION_SETTING_AUTHZ`, `src/mcp/tools/settings.ts`): the
   three `workspace.*` keys are an organization admin's; `vpn.enabled` and the three `directory.*`
   keys are the conversation's managers' (and admins'). The run API principal (an admin
@@ -500,8 +544,8 @@ their tiers and the answers are unchanged.
   tools (the sudo rows included) are unchanged through the calls they stand for.
 - **Older names**: the eight are `RETIRED_TOOLS` entries (`src/mcp/tool-names.ts`, same fields,
   the action alone routes): a call by one is refused with the new call, and a card saved under
-  one before the upgrade (a sudo schedule, a code channel to open or archive) is refused at the
-  click (ask again). Each translates statically. Each new tool's description ends with its
+  one before the upgrade (a sudo schedule, a code channel to open or archive) is translated by the
+  update to the new call (see "Saved approval cards and forever grants under older tool names are migrated"). Each new tool's description ends with its
   `Replaces:` line.
 - **Texts**: the always-loaded managed block (`src/gateway/folders.js`), the code-channel preamble
   (`src/gateway/code-channels.js`), the manual (`SKILL.md`, `references/reminders.md`, `loops.md`,
@@ -630,10 +674,9 @@ tools they replace, and who may do what, the cards, their tiers and the answers 
   field, or a missing one, is refused in words before any card. The frozen gate decisions of the
   six older tools are unchanged through the calls they stand for.
 - **Older names**: the six are `RETIRED_TOOLS` entries (`src/mcp/tool-names.ts`, same fields,
-  the action alone routes): a call by one is refused with the new call, and a card saved under
-  one before the upgrade is refused at the click (ask again). The three card-posting names
-  (`allow_channel_ssh_host`, `allow_channel_private_host`, `grant_channel_ssh`) translate
-  statically, for a later migration of saved cards.
+  the action alone routes): a call by one is refused with the new call. A card saved before the upgrade under one of the
+  three card-posting names (`allow_channel_ssh_host`, `allow_channel_private_host`,
+  `grant_channel_ssh`) is translated by the update to the new call (see "Saved approval cards and forever grants under older tool names are migrated").
 - **Texts**: the egress proxy's refusal of an unapproved private destination
   (`src/gateway/egress/policy.js`, text only), `cg-egress-connect`'s "not a declared raw
   destination" line, the private-host preparation error, the run's network note, the SSH key
@@ -1118,11 +1161,11 @@ new one, and nothing is run, translated or mapped under it.
   gave. Where the session does not offer the new tool (an SSH session, a delivered agent message,
   the memory review) it says "It was renamed to `<tool>`, which this session does not offer." A
   registered name is never answered as retired; any other unknown name keeps the protocol's answer.
-- **Saved approval cards**: a pending card saved under an older name before the upgrade is refused
-  at the click ("This request was saved under `<old>`, which became `<tool>` in 0.7.3, and is no
-  longer applied under the old name. Ask again; nothing was changed.") and applies nothing;
-  `server.invokeApproved` applies registered names only. Migrating such cards to the new call is a
-  separate change. `SECRET_ARGS` no longer lists `add_skill_source`.
+- **Saved approval cards**: the update's migration translates or closes every pending card saved
+  under an older name (see "Saved approval cards and forever grants under older tool names are migrated"). Any other row under an older name is refused at the click ("This
+  request was saved under `<old>`, which became `<tool>` in 0.7.3, and is no longer applied under
+  the old name. Ask again; nothing was changed.") and applies nothing; `server.invokeApproved`
+  applies registered names only. `SECRET_ARGS` no longer lists `add_skill_source`.
 - **How the model finds the new name**: Claude Code and Codex refuse a name that is not in their
   tool list themselves, before the gateway sees it, so the server-side answer is rarely what the
   model reads. What leads it to the new tool is each merged tool's `Replaces: <older names>`
@@ -1317,9 +1360,9 @@ proxy's first-use host card are unchanged. `stage_file_for_composio` stays its o
   before. The frozen gate decisions are equivalent through the calls the old names stand for.
 - **Older names**: `create_public_file_link`, `list_public_file_links`, `revoke_public_file_link`,
   `list_secrets`, `set_secret`, `remove_secret`, `set_secret_mode` and `allow_secret_host` (`host`
-  becomes `allow_host`) are retired names (`RETIRED_TOOLS`): a call by one, and an approval card
-  saved under one before the upgrade, is refused (see "Older tool names are refused with the call
-  to use now").
+  becomes `allow_host`) are retired names (`RETIRED_TOOLS`): a call by one is refused (see "Older tool names are refused with the call
+  to use now"); an approval card saved under one before the upgrade is translated by the update to
+  `add_credential` or `change_credential` (see "Saved approval cards and forever grants under older tool names are migrated").
 - **Allow-list and texts**: `GATEWAY_TOOL_NAMES` drops the eight names and adds `change_credential`
   (101 names). The run's channel credential note, the SSH session note, the Composio file handoff
   line, the manual (`SKILL.md`, `sharing-files.md`, `administration.md`, `composio-scripts.md`,
@@ -1452,7 +1495,8 @@ organization admin's card for entering or leaving Admin mode are unchanged.
   `set_channel_auto_mode`, `set_channel_skill_swap`, `set_channel_approved_harnesses` (→
   `change_setting`) and `get_channel_approved_harnesses` (→ `list_settings`) are retired names
   (`RETIRED_TOOLS`): a call by one is refused with the key and value to use now, and an approval
-  card saved under one before the upgrade is refused at the click. `set_channel_admin_mode` and
+  card saved under one before the upgrade is translated by the update, but for a card to leave Admin
+  mode or to turn the shell on, which is closed (see "Saved approval cards and forever grants under older tool names are migrated"). `set_channel_admin_mode` and
   `set_channel_bash` are marked `savedCard: "close"`: their old meaning depended on the
   conversation's mode, so the answer names the values (`admin`; `worker` or `read`) instead.
 - **Reviewed difference**: the older admin-mode tool posted a card for every call; a call that

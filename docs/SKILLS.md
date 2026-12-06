@@ -96,8 +96,8 @@ HTTP API run; `organization` for every conversation, admins only and offered to 
 (`file`) without granting it, and reports usage (`usage`). The eleven tools they replace
 (`show_channel_skills`, `add_channel_skills`, `add_org_skills`, `list_skills`, `get_skill_file`, …)
 no longer work under their old names: a call by one runs nothing and is answered with the tool,
-`action` and `scope` to use now, and an approval card saved under an old name is refused when
-clicked.
+`action` and `scope` to use now, and an approval card saved under an old name before the
+upgrade is carried over to the new call by the update.
 
 Unavailable grants and dependencies are omitted from the run's instructions rather than blocking
 the whole turn. The reply warns which skills could not load; available skills still work in both

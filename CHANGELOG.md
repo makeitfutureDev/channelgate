@@ -4,7 +4,7 @@
 
 **Upgrade notes for operators**
 
-- The database schema moves to version 70 during the update's *provisioning* step, before the
+- The database schema moves to version 71 during the update's *provisioning* step, before the
   restart: `scripts/update-provision.sh` runs `scripts/migrate-workspace.mjs`, which opens the
   live database with the new code while the old daemon still serves.
 - After a rollback to 0.7.0, Microsoft Teams and Google Chat people who were signed in to the
@@ -72,9 +72,26 @@
   to use now ("`add_org_skills` is not a gateway tool any more (renamed in 0.7.3); nothing was
   run. Call `skill_grants` with action `add`, scope `organization`. …"), the same on Slack,
   Microsoft Teams and Google Chat and for Claude Code and Codex. An approval card saved under an
-  older name before the upgrade is refused at the click and changes nothing: ask again. Each
+  older name before the upgrade is carried over to the new call (see the next line). Each
   merged tool's description still lists the names it replaces, and the manual's renamed-tools
   page shows what to call instead. Update custom skills or guide overrides that name an old tool.
+- Changed: approval cards waiting under an older tool name are carried over by the update
+  (migration 71). A pending card is changed to the call the old name stands for now, with the
+  same arguments, the same requester, the same approver tier and the same card in the
+  conversation, and approving it applies the new call with every check a click makes today
+  (`add_org_skills` becomes `skill_grants` with action `add` and scope `organization`;
+  `add_channel_folder` becomes `change_setting` with the value `add <path> ro` or `add <path> rw`).
+  Two kinds of card cannot be carried over without reading the conversation, a card to leave Admin
+  mode and one to turn the shell on, and neither can a card whose call is already waiting on another
+  card: they are closed, and a click on one answers "This request was made with a tool name
+  retired in 0.7.3 and decides nothing any more. Ask the agent again." (on Slack under "Closed by
+  the update"). A conversation's "approve forever" entries for older gateway tools
+  (`mcp__gateway__<older name>`) are removed, never carried over. Cards already approved, denied
+  or failed stay as they were decided. The same on Slack, Microsoft Teams and Google Chat, for
+  cards requested by Claude Code or Codex. A card or grant the previous version saves between the
+  update's provisioning step and its restart is migrated at the first boot of the new version; a
+  carried-over card clicked on the previous version in that window fails, so ask again after the
+  restart.
 - Changed: the agent reads and changes a conversation's work folder, additional folders, Google
   Drive folder, VPN and agent directory profile with `list_settings` and `change_setting` (keys
   `workspace.workDir`, `workspace.extraFolders`, `workspace.driveFolder`, `vpn.enabled`,
@@ -82,8 +99,8 @@
   Claude Code and Codex. They replace twelve tools (`get_channel_workdir`, `set_channel_workdir`,
   `clear_channel_workdir`, `list_channel_folders`, `add_channel_folder`, `remove_channel_folder`,
   `get_channel_drive_folder`, `set_channel_drive_folder`, `clear_channel_drive_folder`,
-  `get_channel_vpn_status`, `set_channel_vpn`, `set_channel_agent_profile`), whose names, and an
-  approval card saved under `add_channel_folder`, are refused (see above). Who may change what is
+  `get_channel_vpn_status`, `set_channel_vpn`, `set_channel_agent_profile`), whose names are refused (see above); an approval card saved under
+  `add_channel_folder` is carried over (see above). Who may change what is
   unchanged: the folders and the Drive folder are an organization admin's, the VPN and the agent
   profile whoever manages the conversation; adding a folder or widening one to read-write asks
   for an organization admin's approval card again, and the answers keep the older tools' words.
@@ -99,7 +116,7 @@
   `revoke_private`) replaces `allow_channel_ssh_host`, `allow_channel_private_host` and
   `revoke_channel_private_host`; `channel_ssh` (`show`, `grant`, `revoke`) replaces
   `show_channel_ssh`, `grant_channel_ssh` and `revoke_channel_ssh`. The older names are refused
-  (see above), and so is an approval card saved under one before the upgrade: ask again. Who may
+  (see above); an approval card saved under one before the upgrade is carried over (see above). Who may
   do what, the cards and their tiers are unchanged. The egress proxy's refusal of an unapproved
   private destination and `cg-egress-connect`'s hint now name the new tool. Update custom skills
   or guide overrides that name the old tools.
@@ -126,6 +143,8 @@
   mail's description now route a direct message's "ask #sales …" to `my_conversations` with action
   `send`. The older names are refused (see above). Update custom skills or guide overrides that
   name them.
+  older names are refused (see above); a guide update card saved under the old name before the
+  upgrade is carried over (see above). Update custom skills or guide overrides that name them.
 - Changed: Slack's five List tools are one tool, `chat_list`, with an `action` (`create`,
   `add_item`, `update_item`, `items`, `info`) and the same fields, replacing `slack_list_create`,
   `slack_list_add_item`, `slack_list_update_item`, `slack_list_items` and `slack_list_info`. It
@@ -144,8 +163,8 @@
   `get_schedule_runs`, `update_schedule` and `delete_schedule`, on every chat system;
   `code_channel` (`open`, `update`, `archive`) replaces `open_code_channel`,
   `update_code_channel` and `archive_code_channel` on Slack and on Google Chat (code spaces).
-  The older names are refused (see above), and so is an approval card saved under one before the
-  upgrade (a sudo schedule, a code channel to open or archive): ask again. Who may do what, the
+  The older names are refused (see above); an approval card saved under one before the upgrade (a
+  sudo schedule, a code channel to open or archive) is carried over (see above). Who may do what, the
   cards and their tiers are unchanged. A schedule's `notify_user` now asks for the person's member
   id on the conversation's own chat system, not a Slack user id. Update custom skills or guide
   overrides that name the old tools.
@@ -323,7 +342,7 @@
   a skill or one of its files, and reports skill usage. They replace eleven tools
   (`show_channel_skills`, `add_channel_skills`, `remove_channel_skills`, `add_my_skills`,
   `remove_my_skills`, `add_org_skills`, `remove_org_skills`, `list_skills`, `get_skill_info`,
-  `get_skill_file`, `skill_usage_report`), whose names, and approval cards saved under them, are refused (see above). Who may do what is unchanged: an organization grant is an admin's and
+  `get_skill_file`, `skill_usage_report`), whose names are refused (see above); approval cards saved under them are carried over (see above). Who may do what is unchanged: an organization grant is an admin's and
   adding one still asks for an admin's approval; a member is no longer offered the organization
   scope. Update custom skills or guide overrides that name the old tools.
 - Changed: the agent changes a conversation's mode, Auto, network switch, skill model swapping and
@@ -333,7 +352,7 @@
   organization admin, every harness and license that can be approved. They replace seven tools
   (`set_channel_admin_mode`, `set_channel_bash`, `set_channel_network`, `set_channel_auto_mode`,
   `set_channel_skill_swap`, `set_channel_approved_harnesses`, `get_channel_approved_harnesses`),
-  whose names are refused (see above); approval cards saved under them are refused at the click. Who may change what is unchanged (an organization admin for the mode, Auto, network and
+  whose names are refused (see above); approval cards saved under them are carried over, but for a card to leave Admin mode or to turn the shell on (see above). Who may change what is unchanged (an organization admin for the mode, Auto, network and
   approved harnesses, which still need Enterprise; a channel manager for skill model swapping),
   entering or leaving Admin mode still asks for an organization admin's approval card, and every
   change is audited as before. Asking for the mode a conversation already has now changes nothing

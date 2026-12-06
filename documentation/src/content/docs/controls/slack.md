@@ -166,7 +166,7 @@ Create and edit a native Slack List (the editable table/tracker) in the current 
 
 ## code_channel
 
-Open, update and archive a code channel: one tool with an `action` (`open`, `update`, `archive`). It replaces `open_code_channel`, `update_code_channel` and `archive_code_channel`. The older names no longer work: a call by one runs nothing and is answered with the tool, action and fields to use now, and an approval card saved under one before the upgrade is refused when clicked (ask again). On Google Chat the same tool and actions open and manage a code space (a new space per task, after the operator enables code spaces); Teams does not offer it.
+Open, update and archive a code channel: one tool with an `action` (`open`, `update`, `archive`). It replaces `open_code_channel`, `update_code_channel` and `archive_code_channel`. The older names no longer work: a call by one runs nothing and is answered with the tool, action and fields to use now, and an approval card saved under one before the upgrade is carried over to the new call by the update. On Google Chat the same tool and actions open and manage a code space (a new space per task, after the operator enables code spaces); Teams does not offer it.
 
 ### `open` (was `open_code_channel`)
 

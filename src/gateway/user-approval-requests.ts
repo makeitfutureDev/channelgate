@@ -27,15 +27,23 @@ import { restrictedConversationsNaming } from "../config/named-members.ts";
 import { isAuthorized } from "./modes.js";
 import { approvalActionKey, findPendingApproval, findRecentDeniedApproval, transitionApprovalRequest } from "./approval-requests.js";
 import { ACCESS_REQUEST_COOLDOWN_MS } from "./channel-access-approvals.js";
+import { RETIRED_TOOL_CARD_NOTICE, RETIRED_TOOL_CARD_PREFIX } from "./control-plane-approvals.js";
 import { logEvent } from "../util/logger.js";
 
 export const USER_APPROVAL_ACTION = "user_approval";
 // How a retired card's saved record is marked, and what its message and a click on it then say.
 export const RETIRED_CARD_PREFIX = "Retired:";
 export const REPLACED_CARD_NOTICE = "This request was replaced by a newer card and decides nothing any more. An organization admin can decide the newer card in the conversation where the person wrote last, or on the admin dashboard's Approvals page.";
-/** The words for a click on a card that was retired; "" for any other record. */
+/**
+ * The words for a click on a card that was retired: replaced by a newer card, or closed by the
+ * update because it was saved under a gateway tool name retired in 0.7.3
+ * (src/db/retired-tool-cards-migration.ts); "" for any other record.
+ */
 export function replacedCardNotice(record: { status?: string; error?: string } | null | undefined): string {
-  return record?.status === "failed" && String(record.error || "").startsWith(RETIRED_CARD_PREFIX) ? REPLACED_CARD_NOTICE : "";
+  if (record?.status !== "failed") return "";
+  const error = String(record.error || "");
+  if (error.startsWith(RETIRED_CARD_PREFIX)) return REPLACED_CARD_NOTICE;
+  return error.startsWith(RETIRED_TOOL_CARD_PREFIX) ? RETIRED_TOOL_CARD_NOTICE : "";
 }
 // What the admin dashboard's Approvals page decides as (web/routes/approvals.js): an admin session.
 const ADMIN_UI_DECIDER = "admin UI";

@@ -7,7 +7,7 @@ Scheduling is available to authorized conversation participants. Ordinary schedu
 
 ## schedules
 
-Create, list, inspect the run history of, update and delete this conversation's schedules: one tool with an `action` (`create`, `list`, `runs`, `update`, `delete`). It replaces `create_schedule`, `list_schedules`, `get_schedule_runs`, `update_schedule` and `delete_schedule`. The older names no longer work: a call by one runs nothing and is answered with the tool, action and fields to use now, and an approval card saved under one before the upgrade is refused when clicked (ask again).
+Create, list, inspect the run history of, update and delete this conversation's schedules: one tool with an `action` (`create`, `list`, `runs`, `update`, `delete`). It replaces `create_schedule`, `list_schedules`, `get_schedule_runs`, `update_schedule` and `delete_schedule`. The older names no longer work: a call by one runs nothing and is answered with the tool, action and fields to use now, and an approval card saved under one before the upgrade is carried over to the new call by the update.
 
 ### `create` (was `create_schedule`)
 

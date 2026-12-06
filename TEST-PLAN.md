@@ -11,6 +11,74 @@
 > Nothing was executed or passed by the move. To revive an archived item, move it back here
 > with a QA registry case. A new section's heading carries its date or release.
 
+## Saved approval cards and forever grants under older tool names are migrated (0.7.3, 2026-12-06)
+
+Migration 71 translates or closes every pending control-plane card saved under a gateway tool name
+retired in 0.7.3, and removes `mcp__gateway__<retired name>` forever grants. Engine- and
+platform-independent in the unit tests (the stored row names neither); the live case runs on both
+harnesses because each requested its own cards.
+
+```sh
+node scripts/run-tests.mjs test/retired-tool-cards-migration.test.ts test/control-plane-approvals.test.js test/migrations.test.js test/retired-tool-names.test.ts test/mcp-control-plane-approval.test.js test/durable-approvals.test.js test/slack-approval-object.test.js test/slack-ui-actions.test.ts test/approval-click-mismatch.test.ts
+npm run check:static && npm run check:types && npm run test:security-coverage
+```
+
+- [x] `test/retired-tool-cards-migration.test.ts`: the frozen table equals `RETIRED_TOOLS` for
+  tool, routing, renamed and dropped fields and the two `savedCard: "close"` names, and covers
+  every retired name with a card row in the gate base; every card call of the base (with and
+  without stray `action`/`type`/`scope`/`key`/`value` arguments) saved as a pending row on a
+  database at version 70 is translated (routing fields from the table, no field the old call did
+  not have, the reviewed mappers' call, approvalActionKey's key, every other field kept) or
+  closed; consumed, denied, failed and executing rows, another kind and a current name are
+  untouched; a collision closes the later row; the folder value with and without a mode, and
+  closed for a bad path or mode; forever grants drop only `mcp__gateway__` retired names and
+  leave the record otherwise byte-identical; `runMigrations` reaches 71 and a second run changes
+  nothing; every card row of a frozen name decides through its translated call exactly as the old
+  call (authz, tier, card, requester tier, precheck); a click on a translated card applies the new
+  call once as the requester, a manager-tier card refuses the requester's own click, a requester
+  no longer an admin fails, a skill source card says its token was not kept; a click on a closed
+  card answers the notice and applies nothing; the frozen name list equals every name
+  `RETIRED_TOOLS` retires in 0.7.3 (a later 0.7.3 retirement fails until it is added); the
+  first daemon boot after the update migrates a card and a grant saved after migration 71 ran and
+  sets its `_meta` key, and a later boot changes nothing.
+- [x] `test/control-plane-approvals.test.js`: the exported `RETIRED_TOOL_CARD_PREFIX` and notice;
+  a migrated `add_skill_source` row asks for `skill_sources` (action `add`) again.
+
+Live acceptance (not yet executed; run in the end-of-programme live pass on the testing gateway,
+in the private QA channel on Slack, in one thread per harness: Claude Code, then Codex). SEEDED by
+install-live-testing-deploy BEFORE its update step, while the testing gateway still runs the
+pre-0.7.3 tools:
+
+1. As an organization admin: "add the pdf skill for the whole organization" → an
+   `add_org_skills` admin card; leave it pending. (A member's request is refused before any card
+   by the pre-0.7.3 gate, which is why an admin asks.)
+2. As an admin, in the channel set to Admin mode: "turn Admin mode off" → a
+   `set_channel_admin_mode` card; leave it pending.
+3. As an admin: "mount /home/channelgate-testing/qa-projects/shared read-only" → an
+   `add_channel_folder` card; leave it pending.
+4. With the admin API, PUT the channel's `approvedTools` to `["Bash","mcp__gateway__list_skills"]`.
+
+After the update:
+
+- [ ] Click Approve on each organization-grant card. Expected: the pdf skill is granted
+  organization-wide and the card's answer names `skill_grants`.
+- [ ] Click Approve on each folder card. Expected: the folder is mounted read-only on the next
+  message (ask the agent to list it and to write a file there: the write fails).
+- [ ] Click Approve on each Admin-mode card. Expected: the click answers "This request was made
+  with a tool name retired in 0.7.3 and decides nothing any more. Ask the agent again." and the
+  channel stays in Admin mode. Ask again: a `change_setting` card appears and, approved, leaves
+  Admin mode.
+- [ ] Read-only `sqlite3` on the testing gateway's `gateway.db`: the channel's `approvedTools` is
+  `["Bash"]`; `SELECT status FROM approval_requests` shows the Admin-mode rows `failed` with an
+  error starting `Retired tool:`.
+- Pass: every outcome on both harnesses, and no card applied anything other than what it asked
+  for. QA registry: the coordinator adds this case (ohmyho.st route) for Claude Code and Codex.
+- QA registry note for the coordinator: the cases SKILL-TOOLS-MERGED-07, SETTINGS-CONV-KEYS-08,
+  CREDENTIAL-LINKS-SECRETS-07 and SKILL-AUTHOR-TOOLS-08 expect a card saved under an older name
+  to be REFUSED at the click. With this migration a pending card is carried over: rewrite them to
+  expect the migrated card to APPLY its new call (and the Admin-mode-off or shell-on card to
+  answer the retired-name notice).
+
 ## A person's own conversations are one tool, `my_conversations` (0.7.3, 2026-12-06)
 
 Automated:
@@ -1691,7 +1759,9 @@ npm run check:static
 ## Older tool names are refused with the call to use now (0.7.3, 2026-12-06)
 
 A call by a gateway tool name retired in 0.7.3 runs nothing and is answered with the tool, action
-and fields to use now; a card saved under one is refused at the click.
+and fields to use now; a card saved under one is refused at the click (the update's migration
+carries pending ones over first: "Saved approval cards and forever grants under older tool names
+are migrated").
 
 ```sh
 node scripts/run-tests.mjs test/retired-tool-names.test.ts test/credential-links-secrets.test.ts test/credential-tools.test.ts test/personal-settings.test.ts test/posture-access-characterization.test.ts test/secrets-tool.test.js test/settings-tool.test.ts test/skill-catalog-grants-tools.test.ts test/control-plane-approvals.test.js test/gateway-mcp-authz.test.js test/gateway-tool-audience.test.ts test/mcp-control-plane-approval.test.js test/mcp-socket-server.test.js test/unvouched-run-standing.test.ts test/approved-harness-tool.test.js test/channel-policy-audit.test.js test/docs-references.test.ts test/gateway-tool-listing-base.test.ts
