@@ -1,5 +1,35 @@
 # ChannelGate — Test Plan
 
+## Slack card clicks go through the one card action router (0.7.3, 2026-12-06)
+
+`src/slack/ui-actions.ts` registers one Bolt action handler for every `cgui:` button and one view
+handler for every `cgui:` dialog the Slack card renderer writes (none is posted yet), plus the
+legacy `cg_bgjob_status` button of a background job's started message, which is now answered by
+the router's `bgjob.status`. Each click is acked first; the conversation, clicker, message and
+thread are Bolt's signed body only (a dialog answers for the conversation of the click that opened
+it, kept by Slack's view id, for that person only). The reviewed differences on the job button:
+the status reads as on Teams and Google Chat ("its result is posted in this conversation", the
+job label without code quotes, recent activity in a fence, a *Refresh* button while the job runs
+that replaces the ephemeral answer), and a clicker the conversation does not admit now gets
+"You're not authorized to see this conversation's background work." privately instead of nothing.
+
+Automated:
+
+```sh
+node scripts/run-tests.mjs test/slack-ui-actions.test.ts test/slack-ui-render.test.ts test/card-action-router.test.ts test/web-hardening.test.js
+npm run check:static && npm run check:types
+```
+
+Live (not yet executed), Claude and Codex, any Slack test channel the tester may talk in:
+
+- [ ] Claude: "Run a background agent that waits two minutes and then tells me the time." Click
+  **Check status** on the started note. Expected: an ephemeral "Background work status" card with
+  "⏳ Background agent … is still running" and a **Refresh** button; Refresh replaces it in place.
+  After the result is posted, Check status answers "This job already finished" with the last
+  activity. A Slack member the channel does not admit who clicks gets the private "You're not
+  authorized…" line and nothing is posted visibly. Pass: all three.
+- [ ] Codex: the same with the channel's harness set to Codex. Pass: the same evidence.
+
 ## Google Chat card clicks go through the one card action router (0.7.3, 2026-12-06)
 
 Regression only: every Google Chat card looks and decides as before. The click of an approval,

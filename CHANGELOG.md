@@ -32,6 +32,10 @@
   token, the thread notice and the refusals are unchanged; the answers and the notice now name
   `remove_credential`. Custom skills or guide overrides that name the old tools keep working;
   update them before 0.7.4.
+- Changed: on Slack, a background job's **Check status** button is answered by the shared card
+  action router, so its status reads as on Teams and Google Chat, carries a **Refresh** button
+  while the job runs, and a person the conversation does not admit is told so privately. Every
+  neutral card button and dialog on Slack now goes through one handler (`src/slack/ui-actions.ts`).
 - Changed: the agent changes a person's own reply mentions, voice auto-start and personal
   Composio key with `change_setting` (keys `personal.replyMentions`, `personal.voiceAutoStart`,
   `personal.composioToken`; an empty value removes the key). They replace four tools

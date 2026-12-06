@@ -1,6 +1,7 @@
 // A background job's status as surfaces other than Slack render it: the Adaptive Card the job's
 // "started" notice carries, the card a "Check status" click answers with, and the `/jobs` list.
-// Slack keeps its own Block Kit button (src/slack/app.js → cg_bgjob_status) over the same facts.
+// Slack's own Block Kit button (cg_bgjob_status) is answered through the card action router's
+// bgjob.status (src/slack/ui-actions.ts), over the same facts.
 //
 // Authorization is the CALLER's: it must have admitted the clicker to the conversation whose
 // `slug` it passes. A job is reported only when it belongs to that conversation, so a job id lifted
