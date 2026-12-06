@@ -6,6 +6,7 @@
 // stored-settings reader and the Teams activation fingerprint are compared the same way.
 import assert from "node:assert/strict";
 import test from "node:test";
+import { readFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { ensureTestEnv } from "./helpers.js";
@@ -27,12 +28,12 @@ const OLD_CONTROL_REACTIONS = new Set([
 ]);
 const OLD_SLACK_STOP_REACTIONS = new Set(["x", "no_entry", "no_entry_sign", "raised_hand", "hand", "raised_back_of_hand", "palm_up_hand", "no_good"]);
 const OLD_GRAPHEMES = new Intl.Segmenter("en", { granularity: "grapheme" });
-const OLD_UNICODE_RE = /^(?:\p{Extended_Pictographic}|\p{Emoji_Modifier}|\p{Regional_Indicator}|[‍️︎⃣]|[0-9#*]️?⃣)+$/u;
+const OLD_UNICODE_RE = /^(?:\p{Extended_Pictographic}|\p{Emoji_Modifier}|\p{Regional_Indicator}|[\u200D\uFE0F\uFE0E\u20E3]|[0-9#*]\uFE0F?\u20E3)+$/u;
 
 function oldIsUnicodeReaction(value: string) {
   return OLD_UNICODE_RE.test(value) && [...OLD_GRAPHEMES.segment(value)].length === 1
-    && !value.endsWith("‍")
-    && (/\p{Extended_Pictographic}/u.test(value) || /^(?:\p{Regional_Indicator}){2}$/u.test(value) || /^[0-9#*]️?⃣$/u.test(value));
+    && !value.endsWith("\u200D")
+    && (/\p{Extended_Pictographic}/u.test(value) || /^(?:\p{Regional_Indicator}){2}$/u.test(value) || /^[0-9#*]\uFE0F?\u20E3$/u.test(value));
 }
 
 function oldValidate(value: any, platform = "slack") {
@@ -44,11 +45,11 @@ function oldValidate(value: any, platform = "slack") {
   if (entries.length > 20 || entries.some((entry: unknown) => typeof entry !== "string")) throw new Error(`${field} must contain at most 20 strings`);
   const clean = [];
   for (const entry of entries) {
-    if (entry.length > 100 || /[\p{Cc}<>\x26\x60"'​‌‪-‮⁠-⁯]/u.test(entry)) throw new Error(`${field} contains an invalid emoji`);
+    if (entry.length > 100 || /[\p{Cc}<>\x26\x60"'\u200B\u200C\u202A-\u202E\u2060-\u206F]/u.test(entry)) throw new Error(`${field} contains an invalid emoji`);
     let name = entry.trim();
     if (!name) continue;
     if (platform !== "googlechat") name = name.toLowerCase().replace(/^:([a-z0-9_+-]+):$/, "$1");
-    const unicode = name.replace(/[️︎]/g, "");
+    const unicode = name.replace(/[\uFE0F\uFE0E]/g, "");
     if (OLD_CONTROL_REACTIONS.has(unicode) || (platform === "slack" && OLD_SLACK_STOP_REACTIONS.has(name))
       || (platform === "msteams" && (teamsReactionKey(name).startsWith("control:") || ["stop", "ack"].includes(name) || /^(?:1f6d1|2705)_[a-z0-9_]+$/.test(name)))) throw new Error(`${field} cannot use a stop or acknowledgement reaction`);
     const code = /^[a-z0-9_+-]+$/.test(name);
@@ -81,11 +82,11 @@ const SHORTCODES = ["robot_face", "rocket", "wave", "alien", "like", "smilerobot
   "white_check_mark", "octagonal_sign", "stop_sign", "stopsign", "stop", "ack", "x", "no_entry", "no_entry_sign", "raised_hand", "hand",
   "raised_back_of_hand", "palm_up_hand", "no_good", "1f680_rocket", "1f6d1_stopsign", "2705_tick", "2705_whiteheavycheckmark",
   "1f47d_extraterrestrialalien", "1f44d_thumbsup-tone3", "like-tone2", "d800_surrogate", "110000_toobig", "skin-tone-2", "a_b+c-d", "UPPER", "MiXeD_Case"];
-const UNICODE = ["🤖", "👽", "🚀", "👍", "👍🏾", "👍🏻", "❤️", "❤", "❤︎", "🛑", "✅", "✅️", "🛑️", "😍", "🙂", "⭐", "☺", "☺️", "🏻", "🇷", "🇷🇴", "🇺🇸", "🇷🇴🇺🇸",
-  "🏳️‍🌈", "🏴‍☠️", "👨‍💻", "👩‍👩‍👧‍👦", "🧑🏽‍🚀", "👨‍💻‍", "‍", "️", "︎", "🤖‍", "👽🤖", "1️⃣", "1⃣", "#️⃣", "*⃣", "0️⃣", "9⃣", "1", "#",
-  "©️", "™", "a", "é", "日本", "🤖a", "a🤖", "⃣", "🏴󠁧󠁢󠁳󠁣󠁴󠁿"];
+const UNICODE = ["🤖", "👽", "🚀", "👍", "👍🏾", "👍🏻", "❤\uFE0F", "❤", "❤\uFE0E", "🛑", "✅", "✅\uFE0F", "🛑\uFE0F", "😍", "🙂", "⭐", "☺", "☺\uFE0F", "🏻", "🇷", "🇷🇴", "🇺🇸", "🇷🇴🇺🇸",
+  "🏳\uFE0F\u200D🌈", "🏴\u200D☠\uFE0F", "👨\u200D💻", "👩\u200D👩\u200D👧\u200D👦", "🧑🏽\u200D🚀", "👨\u200D💻\u200D", "\u200D", "\uFE0F", "\uFE0E", "🤖\u200D", "👽🤖", "1\uFE0F\u20E3", "1\u20E3", "#\uFE0F\u20E3", "*\u20E3", "0\uFE0F\u20E3", "9\u20E3", "1", "#",
+  "©\uFE0F", "™", "a", "é", "日本", "🤖a", "a🤖", "\u20E3", "🏴\u{E0067}\u{E0062}\u{E0073}\u{E0063}\u{E0074}\u{E007F}"];
 const WRAPPED = [...SHORTCODES.slice(0, 12).map((name) => `:${name}:`), ":ROCKET:", ":ALIEN:", ":alien", "alien:", ":alien::", "::alien::", ":robot_face:", ":white_check_mark:", ":octagonal_sign:", ":like-tone2:", ":🤖:"];
-const MALFORMED = ["", " ", "  ,  ", ",", ",,,", "<script>", "a<b", "a>b", "a&b", "a`b", "a\"b", "a'b", "alien\n", "al\tien", "a​b", "a‌b", "a‮b", "a⁠b",
+const MALFORMED = ["", " ", "  ,  ", ",", ",,,", "<script>", "a<b", "a>b", "a&b", "a`b", "a\"b", "a'b", "alien\n", "al\tien", "a\u200Bb", "a\u200Cb", "a\u202Eb", "a\u2060b",
   "x".repeat(100), "x".repeat(101), "\u0007", "robot face", " robot_face ", "robot_face,rocket", "robot_face rocket", "robot_face, rocket", "🤖,🚀", "🤖, 🚀", "🤖 🚀",
   "alien, like", "👍, :ALIEN:, 👽", "rocket,,wave", "a".repeat(2021), `${"a,".repeat(1010)}a`];
 const NON_STRINGS: unknown[] = [null, undefined, 5, 0, true, {}, { 0: "alien" }, ["alien", 7], [null], [["alien"]], Array(21).fill("alien"), Array(20).fill("alien"), [], [""], ["  "]];
@@ -162,4 +163,23 @@ test("config/settings.js still loads first in a fresh process (no import cycle t
   const child = spawnSync(process.execPath, ["--input-type=module", "-e", "await import('./src/config/settings.js'); process.stdout.write('loaded')"], { cwd: root, env: process.env, encoding: "utf8", timeout: 60_000 });
   assert.equal(child.status, 0, child.stderr);
   assert.equal(child.stdout, "loaded");
+});
+
+test("the reaction rules write invisible characters as escapes, and no source file holds a raw bidirectional control", () => {
+  const root = fileURLToPath(new URL("..", import.meta.url));
+  // Zero-width, joiner, variation-selector, keycap, bidi and tag characters are invisible in a
+  // review: the validators spell every one as a \u escape so a reader sees what each class holds.
+  const invisible = /[\u200B-\u200F\u202A-\u202E\u2060-\u206F\uFE00-\uFE0F\u20E3\uFEFF\u{E0000}-\u{E007F}]/u;
+  for (const file of ["src/config/mention-reactions.ts", "src/config/chat-config/teams-reactions.ts", "test/mention-reactions-equivalence.test.ts"]) {
+    const lines = readFileSync(`${root}/${file}`, "utf8").split("\n");
+    const at = lines.findIndex((line) => invisible.test(line));
+    assert.equal(at, -1, `${file}:${at + 1} holds a raw invisible character; write it as a \\u escape`);
+  }
+  const listed = spawnSync("git", ["ls-files", "-z", "--", "src", "test", "scripts", "ui"], { cwd: root, encoding: "utf8" });
+  assert.equal(listed.status, 0, listed.stderr);
+  const bidi = /[\u202A-\u202E\u2066-\u2069]/u;
+  const offenders = listed.stdout.split("\0").filter(Boolean).filter((file) => {
+    try { return bidi.test(readFileSync(`${root}/${file}`, "utf8")); } catch { return false; }
+  });
+  assert.deepEqual(offenders, [], "raw bidirectional control characters (Trojan Source) in tracked source files");
 });

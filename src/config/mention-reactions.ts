@@ -76,13 +76,13 @@ const CONTROL_REACTIONS = new Set([
   "🛑", "✅", "stopsign", "stop_sign", "octagonal_sign", "2705_whiteheavycheckmark", "white_check_mark",
 ]);
 const REACTION_GRAPHEMES = new Intl.Segmenter("en", { granularity: "grapheme" });
-const UNICODE_REACTION_RE = /^(?:\p{Extended_Pictographic}|\p{Emoji_Modifier}|\p{Regional_Indicator}|[‍️︎⃣]|[0-9#*]️?⃣)+$/u;
+const UNICODE_REACTION_RE = /^(?:\p{Extended_Pictographic}|\p{Emoji_Modifier}|\p{Regional_Indicator}|[\u200D\uFE0F\uFE0E\u20E3]|[0-9#*]\uFE0F?\u20E3)+$/u;
 const SHORTCODE_RE = /^[a-z0-9_+-]+$/;
 
 function isUnicodeReaction(value: string): boolean {
   return UNICODE_REACTION_RE.test(value) && [...REACTION_GRAPHEMES.segment(value)].length === 1
-    && !value.endsWith("‍")
-    && (/\p{Extended_Pictographic}/u.test(value) || /^(?:\p{Regional_Indicator}){2}$/u.test(value) || /^[0-9#*]️?⃣$/u.test(value));
+    && !value.endsWith("\u200D")
+    && (/\p{Extended_Pictographic}/u.test(value) || /^(?:\p{Regional_Indicator}){2}$/u.test(value) || /^[0-9#*]\uFE0F?\u20E3$/u.test(value));
 }
 
 const SYNTAX_ACCEPTS: Readonly<Record<MentionReactionSyntax, (name: string) => boolean>> = Object.freeze({
@@ -107,11 +107,11 @@ export function validateMentionReactions(value: unknown, platform = "slack"): st
   if (entries.length > 20 || entries.some((entry) => typeof entry !== "string")) throw new Error(`${field} must contain at most 20 strings`);
   const clean: string[] = [];
   for (const entry of entries as string[]) {
-    if (entry.length > 100 || /[\p{Cc}<>\x26\x60"'​‌‪-‮⁠-⁯]/u.test(entry)) throw new Error(`${field} contains an invalid emoji`);
+    if (entry.length > 100 || /[\p{Cc}<>\x26\x60"'\u200B\u200C\u202A-\u202E\u2060-\u206F]/u.test(entry)) throw new Error(`${field} contains an invalid emoji`);
     let name = entry.trim();
     if (!name) continue;
     if (rule.caseFold) name = name.toLowerCase().replace(/^:([a-z0-9_+-]+):$/, "$1");
-    const unicode = name.replace(/[️︎]/g, "");
+    const unicode = name.replace(/[\uFE0F\uFE0E]/g, "");
     if (CONTROL_REACTIONS.has(unicode) || rule.isControl(name)) throw new Error(`${field} cannot use a stop or acknowledgement reaction`);
     if (!SYNTAX_ACCEPTS[rule.syntax](name)) throw new Error(`${field} contains an invalid emoji`);
     clean.push(name);

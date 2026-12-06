@@ -17,7 +17,7 @@ export const DEFAULT_TEAMS_ACTIVATION_REACTIONS: readonly string[] = Object.free
 export function teamsReactionKey(value: unknown): string {
   // Accept the picker shortcut spelling as well as bare event IDs. Unpaired/doubled
   // colons stay unknown; normal message text never reaches this reaction mapper.
-  const name = String(value || '').replace(/️/g, '').toLowerCase().trim()
+  const name = String(value || '').replace(/\uFE0F/g, '').toLowerCase().trim()
     .replace(/^:([a-z0-9_]+(?:-tone[1-5])?):$/, '$1');
   // Like is Teams' standard activation reaction. Graph can return its Unicode form,
   // including a skin tone; native activities use the documented `like` ID.
@@ -53,7 +53,7 @@ export function teamsReactionAction(value: unknown, activationReactions: readonl
 // Each expansion needs its own persisted introduction cutoff. A cutoff from an earlier
 // deployment cannot prevent newly supported reactions replaying pre-upgrade history.
 export function teamsReactionCutoverField(value: unknown): string {
-  const raw = String(value || '').replace(/️/g, '').toLowerCase();
+  const raw = String(value || '').replace(/\uFE0F/g, '').toLowerCase();
   const name = raw.trim().replace(/^:([a-z0-9_]+):$/, '$1');
   if (['👽', 'alien', '1f47d_extraterrestrialalien'].includes(name)) return 'alienReactionStartedAt';
   return teamsReactionAction(value) && (raw.includes(':') || raw !== raw.trim()
@@ -64,7 +64,7 @@ export function teamsReactionCutoverField(value: unknown): string {
 // Graph can collapse a Teams picker variant onto its standard Unicode value. Never turn
 // ordinary Heart eyes into activation: require the provider's exact robot name and no custom art.
 export function teamsGraphReactionKey(reaction: TeamsGraphReaction | null | undefined): string {
-  const type = String(reaction?.reactionType || '').replace(/️/g, '');
+  const type = String(reaction?.reactionType || '').replace(/\uFE0F/g, '');
   if (type === '😍' && reaction?.displayName === 'Heart eyes robot' && !reaction.reactionContentUrl) {
     return 'hearteyesrobot';
   }
