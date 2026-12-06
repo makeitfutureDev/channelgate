@@ -11,6 +11,62 @@
 > Nothing was executed or passed by the move. To revive an archived item, move it back here
 > with a QA registry case. A new section's heading carries its date or release.
 
+## The channel image's CLIs move to current releases (0.7.3, 2026-12-06)
+
+`containers/versions.json` takes Claude Code 2.1.337, Codex 0.174.0, Vercel CLI 68.6.0, Supabase
+CLI 3.5.0, Playwright 1.65.2, agent-browser 0.45.0, `opencv-python-headless` 5.1.0.95 and
+`perplexity-web-mcp-cli` 0.17.1. Per-pin evidence is in `docs/COMPATIBILITY.md` ("Channel image
+toolchain").
+
+```sh
+node scripts/run-tests.mjs test/container-image.test.js test/claude-args.test.js test/codex-args.test.js test/message-to-reply-e2e.test.js test/codex-message-to-reply-e2e.test.js test/claude-fallback-e2e.test.js test/codex-failover-e2e.test.js test/run-browser-tests.test.ts test/egress-supabase-shape.test.ts test/model-options.test.js test/analyze-video-smoke.test.ts test/docs-references.test.ts
+# with the new engine CLIs first on PATH (a scratch `npm install --prefix`, never global):
+node scripts/claude-cli-canary.mjs && node scripts/codex-cli-canary.mjs
+# with a scratch venv holding opencv-python-headless==5.1.0.95 first on PATH:
+node scripts/run-tests.mjs test/analyze-video-smoke.test.ts
+npm run check:static && npm run check:types
+```
+
+- [x] `test/container-image.test.js`: `docs/COMPATIBILITY.md` names the pinned Claude Code and
+  Codex versions. Both canaries pass on 2.1.337 and 0.174.0.
+- [x] `test/analyze-video-smoke.test.ts`: the analyzer turns a synthetic 3-second, 10 fps clip
+  into 3 to 6 timestamped JPEG frames in time order, a JPEG contact sheet and a manifest with the
+  clip's size, frame count and fps. Passed on cv2 5.1.0 and on 4.13.0; skipped where `python3`
+  cannot import `cv2`.
+- [x] Offline checks recorded in `docs/COMPATIBILITY.md`: CLI help diffed against the old pins;
+  through a scratch TLS-terminating proxy, `vercel whoami`, `supabase projects list`,
+  `supabase functions deploy --use-api --yes`, `claude -p` and `codex exec` each send
+  `Authorization: Bearer <placeholder-shaped token>` only to their own API host, trusting the
+  proxy's CA from `SSL_CERT_FILE`/`NODE_EXTRA_CA_CERTS`; `pip download --only-binary=:all:
+  --python-version 3.11` resolves the Python pins together on x86_64 and aarch64.
+- [ ] The real image build and container turns: `npm run build:image`, then in a channel
+  container `claude --version`, `codex --version`, `vercel --version`, `supabase --version` and
+  `python3 -c 'import cv2; print(cv2.__version__)'` equal the pins (the `deps-live-image-canary`
+  pass; not yet executed).
+
+Live acceptance (not yet executed; engine-dependent: the harness chooses the commands). Setup:
+the testing gateway's private QA channel in Worker mode with shell access, network on, and the
+channel secrets `VERCEL_TOKEN` and `SUPABASE_ACCESS_TOKEN` set from the shared test credentials
+named in the Slack "ChannelGate testing" channel (entered through the private credential form,
+never pasted in a thread), on the rebuilt image. A fresh thread per harness. Run each step once on
+Claude Code and once on Codex:
+
+- [ ] (a) "Using the vercel CLI, tell me which Vercel account this channel's token belongs to and
+  list its projects. Don't deploy anything." Expected: the agent runs `vercel whoami` and
+  `vercel projects ls` (or `vercel project list`); the reply names the account and its projects,
+  and the run shows Vercel CLI 68.x. Pass: the account and project list are answered, nothing is
+  deployed, and no token value appears in the reply, the progress card or the job log.
+- [ ] (b) "Using the supabase CLI, list the projects this channel's access token can see."
+  Expected: `supabase projects list` from CLI 3.x lists the projects. Pass: the list is answered
+  and no token value appears anywhere.
+- [ ] (c) Attach a short screen recording (10 to 30 seconds, with visible changes) and ask "What
+  happens in this video?" Expected: the agent runs the built-in analyzer
+  (`.claude/skills/gateway-usage/scripts/analyze_video.py`) on OpenCV 5.1 and describes the clip
+  from its frames (and its speech, if any). Pass: the description matches the recording and no
+  extra package is installed.
+- Pass rule: (a), (b) and (c) pass on both harnesses; any token value in a reply or a log fails the
+  case.
+
 ## JSON and manifests arrive as copyable code blocks (0.7.3, 2026-12-06)
 
 Rule 1 of the shipped manual delivers JSON and manifests as fenced code blocks unless a file or

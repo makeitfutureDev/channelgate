@@ -29,6 +29,18 @@
 - `npm run restore:drill` now also fails unless the restored database's schema version equals the
   installed release's latest migration: after updating, take a fresh `npm run backup` before the
   drill. docs/OPERATIONS.md lists what a backup contains, leaves out and regenerates.
+- The channel image's CLIs change (an update rebuilds the image; containers are recreated on
+  their next run): Claude Code 2.1.337, Codex 0.174.0, Vercel CLI 68.6.0, Supabase CLI 3.5.0,
+  Playwright 1.65.2, agent-browser 0.45.0, OpenCV 5.1 and `perplexity-web-mcp-cli` 0.17.1. The
+  image keeps Claude Code and Codex equal to the host's: upgrade the host's Codex to 0.174.0
+  (`npm install -g @openai/codex@0.174.0`, or your usual install method) so `/sudo` threads and the
+  daemon's own Codex login refresh run the image's version; the host's Claude Code is expected at
+  2.1.337 already. `docs/PERPLEXITY-RESEARCH.md` now installs the login client at 0.17.1.
+  Supabase CLI 3 targets a project's LOCAL stack unless `--remote` is given, refuses a change to a
+  hosted project from an agent or a script unless it carries `--yes`, ignores `link --password`,
+  and cannot load a `supabase/config.toml` that still has an `[inbucket]` section (rename it to
+  `[local_smtp]`): check scripts kept in channel work folders. `--linked`/`--project-ref` still
+  work with a warning until Supabase CLI 4.
 
 - Changed: older gateway tool names no longer work. The 62 tool names merged in 0.7.3 (for
   example `set_channel_network`, `list_skills`, `set_secret`, `slack_thread_replies`) are not
@@ -268,6 +280,14 @@
   6.17.1, and `@types/node` 24.19.2 → 24.19.4. TypeScript stays at 5.9.3 (docs/COMPATIBILITY.md
   says why). The documentation site moves to `astro` 7.4.14 and `@astrojs/starlight` 0.42.11.
   `npm audit` reports no vulnerabilities in either.
+- Channel image: Claude Code 2.1.318 → 2.1.337 (equal to the host again), Codex 0.170.0 →
+  0.174.0, Vercel CLI 65.12.0 → 68.6.0, Supabase CLI 2.122.1 → 3.5.0, Playwright 1.65.0 → 1.65.2
+  (Chromium 159), agent-browser 0.41.2 → 0.45.0, `opencv-python-headless` 4.13.0.92 → 5.1.0.95
+  and `perplexity-web-mcp-cli` 0.16.1 → 0.17.1, with no source change: the egress swap, the
+  placeholder shapes and where each CLI keeps its login are unchanged (docs/COMPATIBILITY.md
+  records each check). The manual tells the agent that Supabase CLI 3 needs `--remote` for the
+  linked project and `--yes`, after the person's go-ahead, for a change to a hosted project. A new
+  smoke test runs the video analyzer on a synthetic clip wherever `python3` has `cv2`.
 - Contributors: what a new default license would move can be counted before anyone confirms:
   `previewDefaultLicense` in `src/gateway/default-license.ts`, served at
   `GET /api/engine-licenses/:id/default-preview` and, for an organization-admin Activity owner,

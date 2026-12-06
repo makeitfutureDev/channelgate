@@ -22,9 +22,10 @@ const { patchChannelEnv } = (await import("../src/config/channel-env.js")) as Lo
 const { upsertChannelEntry, patchChannelMeta, getChannelMeta, defaultChannelMeta } = (await import("../src/config/store.js")) as Loose;
 const { getDb } = (await import("../src/db/index.js")) as Loose;
 
-// The CLI's own check, copied verbatim from supabase/cli v2.122.1 (the version containers/versions.json
-// pins): apps/cli-go/internal/utils/access_token.go `AccessTokenPattern` and its TypeScript twin
-// apps/cli/src/auth/access-token.ts `ACCESS_TOKEN_PATTERN`.
+// The CLI's own check, copied verbatim from supabase/cli v2.122.1: apps/cli-go/internal/utils/
+// access_token.go `AccessTokenPattern` and its TypeScript twin apps/cli/src/auth/access-token.ts
+// `ACCESS_TOKEN_PATTERN`. v3.5.0 (the version containers/versions.json pins) carries the same
+// pattern in its binary.
 const SUPABASE_CLI_ACCESS_TOKEN_PATTERN = /^sbp_(oauth_|v0_)?[a-f0-9]{40}$/;
 
 const REAL = "sbp_" + "0123456789abcdef".repeat(2) + "01234567"; // shaped like a real token, not one

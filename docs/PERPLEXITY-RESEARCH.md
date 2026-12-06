@@ -10,7 +10,7 @@ The selected coding engine and its model stay unchanged.
 1. Install the upstream login client on a trusted machine:
 
    ```sh
-   uv tool install perplexity-web-mcp-cli==0.16.1
+   uv tool install perplexity-web-mcp-cli==0.17.1
    pwm login
    ```
 

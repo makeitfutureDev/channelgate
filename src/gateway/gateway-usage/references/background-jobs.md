@@ -78,6 +78,12 @@ finish the turn and retry then). If it fails on a missing credential, the channe
 `references/administration.md`). Neither is fixed by `run_in_background`: a background job runs
 in the same container, with the same network and the same environment.
 
+The Supabase CLI (version 3) targets the LOCAL stack by default: pass `--remote` to reach the
+linked project (`supabase db push --remote`). It refuses every change to a hosted project from
+an agent (`HostedMutationConsentRequiredError`) unless the command carries `--yes`: get the
+person's go-ahead for that change first, then re-run it with `--yes`. Reads such as
+`supabase projects list` need neither.
+
 Never restart the gateway with a background `systemctl`, `kill`, or shell command.
 Use `restart_gateway` instead (an admin's tool, listed only for an admin): it checks all ongoing
 gateway work, waits and rechecks before shutdown, and cancels rather than interrupting work that

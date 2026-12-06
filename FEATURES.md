@@ -1,5 +1,28 @@
 # ChannelGate — Features
 
+## The channel image's CLIs move to current releases, including Vercel 68, Supabase 3 and OpenCV 5.1 (0.7.3, 2026-12-06)
+
+The channel image (`containers/versions.json`) now ships Claude Code 2.1.337 (the version the
+gateway host runs), Codex 0.174.0, Vercel CLI 68.6.0, Supabase CLI 3.5.0, Playwright 1.65.2 (its
+Chromium 159), agent-browser 0.45.0, `opencv-python-headless` 5.1.0.95 and
+`perplexity-web-mcp-cli` 0.17.1; `faster-whisper` 1.2.1, `mcp-remote` and the Make CLI are
+unchanged. The image contract (`imageSpecVersion` 1.6.4) is unchanged: an update rebuilds the
+image because its pins changed, and the containers are recreated on their next run.
+`docs/COMPATIBILITY.md` records, per pin, what was checked and why each major was taken.
+
+- **Supabase CLI 3** works the same way for the credential a channel stores
+  (`SUPABASE_ACCESS_TOKEN`, swapped by the egress proxy on `api.supabase.com`), but it targets the
+  local stack unless `--remote` is given, and it refuses a change to a hosted project from an
+  agent unless the command carries `--yes`. The manual (`references/background-jobs.md`) tells
+  the agent to get the person's go-ahead before re-running such a change with `--yes`.
+- **Vercel CLI 68** runs only its native binary on Linux; its commands, `VERCEL_TOKEN` and where
+  it keeps a login are unchanged.
+- **Video analysis** runs on OpenCV 5.1 with no change to the built-in analyzer; a smoke test
+  runs the analyzer on a synthetic clip wherever `python3` can import `cv2`.
+- The same toolchain for Claude Code and Codex, on Slack, Microsoft Teams and Google Chat: it is
+  the container's, not a chat system's.
+  → TEST-PLAN: The channel image's CLIs move to current releases.
+
 ## JSON and manifests arrive as copyable code blocks (0.7.3, 2026-12-06)
 
 Rule 1 of the shipped `gateway-usage` manual ("Keep it short and write standard Markdown") now
@@ -11102,7 +11125,7 @@ A categorized catalog of what's shipped. Cross-linked to `TEST-PLAN.md` checks.
   reasoning, excluding `none`. Fable 5.2 remains a Claude choice (`claude-fable-5-2`).
   Successful authenticated CLI discovery still determines the live catalog; a bundled choice
   does not establish account access. Existing saved model pins and custom shortcuts remain valid.
-  The runtime image pins Codex 0.170.0. Update smoke preparation forwards its own container
+  The runtime image then pinned Codex 0.170.0 (0.174.0 since 0.7.3). Update smoke preparation forwards its own container
   lease, so first-time shared-history setup can finish and the probe releases its lease afterward.
   Standard API-equivalent estimates include the 6.2 rates and request-level long-context uplift;
   this catalog addition keeps the pricing basis and existing pending-refresh policy unchanged.
