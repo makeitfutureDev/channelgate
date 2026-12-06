@@ -59,15 +59,17 @@ test("the private settings page opens from its one-use link in a real browser an
   assert.deepEqual(problems.filter((problem) => !/410/.test(problem)), []);
 });
 
-// Chromium sends `Origin: null` on a form POST from a page served with `Referrer-Policy:
-// no-referrer`, and the router's origin check refuses a null origin (403), so a save made from the
-// page in a real browser never reaches the engine. Recorded, not changed here: the header and the
-// origin rule are a security decision. The same saves pass through the engine in the fetch-based
-// route tests (test/googlechat-private-settings.test.js, test/conversation-settings-email.test.js).
-test("a variable saved and removed from the page in a real browser", { skip: !process.env.CG_BROWSER_MODULE, todo: "Origin: null under Referrer-Policy: no-referrer is refused (403)", timeout: 120_000 }, async (t) => {
-  const { entry, page, open } = await openPage(t);
-  await open();
+// Chromium posts a form with `Origin: null` from a page served with `Referrer-Policy: no-referrer`,
+// and the router's origin check refuses a null origin (403). The page is served `same-origin`, so its
+// own forms carry the real Origin and save; a foreign or null Origin is still refused.
+test("a variable saved and removed from the page in a real browser; a second use of the link, a foreign and a null Origin are still refused", { skip: !process.env.CG_BROWSER_MODULE, timeout: 120_000 }, async (t) => {
+  const { entry, page, problems, link, open } = await openPage(t);
+  const url = link();
+  const opened = await open(url);
+  assert.equal(opened.headers()["referrer-policy"], "same-origin");
   // A form posts to the page's own address and is redirected back to it: wait for that page.
+  const origins: string[] = [];
+  page.on("request", (request: { method(): string; headers(): Record<string, string> }) => { if (request.method() === "POST") origins.push(request.headers().origin); });
   const submit = async (selector: string) => {
     const at = page.url();
     await Promise.all([page.waitForResponse((response: { url(): string; request(): { method(): string } }) => response.url() === at && response.request().method() === "GET", { timeout: 10_000 }), page.click(selector)]);
@@ -78,7 +80,22 @@ test("a variable saved and removed from the page in a real browser", { skip: !pr
   await submit("button:has-text('Save variable')");
   assert.equal(await page.locator("[role=status]").innerText(), "Saved. Credential values remain hidden.");
   assert.ok(!(await page.content()).includes(SECRET), "the stored value is never on the page");
-  assert.ok(Object.hasOwn((await store.getChannelMeta(entry.slug)).env || {}, "BROWSER_TOKEN"));
+  assert.equal((await store.getChannelMeta(entry.slug)).env?.BROWSER_TOKEN?.value, SECRET);
   await submit("li.row:has-text('BROWSER_TOKEN') button:has-text('Remove')");
   assert.match(await page.locator("section").first().innerText(), /No variables yet\./);
+  assert.ok(!Object.hasOwn((await store.getChannelMeta(entry.slug)).env || {}, "BROWSER_TOKEN"));
+  const action = page.url(), own = new URL(action).origin;
+  assert.deepEqual(origins, [own, own], "the browser sent the page's own origin on both posts");
+  // The one-use link stays spent.
+  assert.equal((await open(url)).status(), 410);
+  // The same session cookie and csrf field, posted with a foreign or a null Origin (a sandboxed
+  // frame or a data: page sends null): refused, and nothing is stored.
+  await page.goto(action);
+  const csrf = await page.locator("input[name=csrf]").first().getAttribute("value");
+  for (const origin of ["https://hostile.example", "null"]) {
+    const refused = await page.request.post(action, { headers: { origin }, form: { csrf: csrf as string, action: "settings.variable.save", variableScope: "channel", variableName: "FOREIGN_TOKEN", variableValue: SECRET }, maxRedirects: 0 });
+    assert.equal(refused.status(), 403, origin);
+  }
+  assert.ok(!Object.hasOwn((await store.getChannelMeta(entry.slug)).env || {}, "FOREIGN_TOKEN"));
+  assert.deepEqual(problems.filter((problem) => !/410/.test(problem)), []);
 });

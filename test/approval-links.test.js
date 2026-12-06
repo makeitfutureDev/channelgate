@@ -422,6 +422,30 @@ test("a busy-thread link names the conversation by slug, on the page and in the 
   assert.equal(logged.channel, CHANNEL);
 });
 
+// ── A real browser ──────────────────────────────────────────────────────────────
+
+// The page is served `Referrer-Policy: no-referrer`, so Chromium posts its Confirm form with
+// `Origin: null`. The POST checks no Origin — the unguessable one-use token in the URL is the
+// authority — so the decision lands; the link still works exactly once.
+test("Confirm works from a real browser although the page's form posts Origin: null", { skip: !process.env.CG_BROWSER_MODULE, timeout: 120_000 }, async (t) => {
+  const { pending } = await raise("3.300", "Bash", { command: "npm run lint" });
+  const url = findLink("Approve once");
+  const { chromium } = await import(process.env.CG_BROWSER_MODULE);
+  const browser = await chromium.launch({ headless: true, ...(process.env.CG_BROWSER_EXECUTABLE ? { executablePath: process.env.CG_BROWSER_EXECUTABLE } : {}) });
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  const opened = await page.goto(url);
+  assert.equal(opened.headers()["referrer-policy"], "no-referrer");
+  const [posted] = await Promise.all([page.waitForResponse((response) => response.request().method() === "POST"), page.click("button[type=submit]")]);
+  assert.equal(posted.request().headers().origin, "null", "the browser sends a null Origin under no-referrer");
+  assert.equal(posted.status(), 200);
+  assert.match(await page.locator("main").innerText(), /Approved/);
+  const decision = await pending;
+  assert.equal(decision.allow, true);
+  assert.equal(decision.decidedBy, "link");
+  assert.equal((await page.goto(url)).status(), 410, "and the link stays spent");
+});
+
 // ── Rate limiting ───────────────────────────────────────────────────────────────
 
 test("bad tokens are rate-limited per IP; a valid one is never slowed down", async () => {
