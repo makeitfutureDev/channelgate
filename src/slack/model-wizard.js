@@ -35,7 +35,7 @@ import { getThreadEngine, getThreadLicensePool, getThreadModel, getThreadEffort 
 // Which harness MINTED the thread's live session. A channel-scope pick made inside a thread has
 // to know that before it can move the thread — see the done card below.
 import { getSessionEngine } from "../gateway/sessions.js";
-import { ENGINE_IDS, adapterFor, harnessOf, requireAdapter, isLicenseListedModel, modelBelongsToEngine, effortBelongsToModel, effortsForModel, modelsForEngine, refreshEngineModels } from "../engines/registry.js";
+import { ENGINE_IDS, adapterFor, harnessOf, isLegacyPickerModel, requireAdapter, isLicenseListedModel, modelBelongsToEngine, effortBelongsToModel, effortsForModel, modelsForEngine, refreshEngineModels } from "../engines/registry.js";
 import { HARNESS_IDS, LICENSE_POOL_ANY, harnessLabel, isHarnessId } from "../engines/license-state.js";
 import { ALSO_USE_LABEL, LICENSE_HELP_TEXT, choosable, clipLabel, harnessChoices, licenseChoices, namedSelection, nextLicenseSelection, selectionLabel, storedSelectionFor } from "./license-controls.js";
 // What each step offers is the settings layer's answer for this person on this wizard's door: the
@@ -92,8 +92,6 @@ export const EFFORT_PICKER_ACTION_PATTERN = /^cg_effort_pick(?:_\d+)?$/;
 export const ENGINE_PICKER_ACTION = "cg_engine_pick"; // legacy /engine dropdowns still sitting in Slack history
 const isPickerAction = (actionId, base) => actionId === base || actionId.startsWith(`${base}_`);
 const DEFAULT_PICKER_VALUE = "__default__";
-// Buttons and dropdowns already posted to Slack retain their old values after a deployment.
-const LEGACY_CLAUDE_PICKER_VALUES = new Set(["best", "opus", "opus[1m]", "sonnet", "sonnet[1m]", "haiku", "fable", "opusplan"]);
 
 function encodeWizardState({ scope, threadTs, value }) {
   return JSON.stringify({ s: scope === "thread" ? "t" : "c", t: threadTs || "", ...(value === undefined ? {} : { v: value }) });
@@ -625,7 +623,7 @@ export async function handleModelWizard({ ack, body, action, client, respond }) 
     if (isPickerAction(actionId, MODEL_PICKER_ACTION)) {
       const currentModel = scope === "thread" ? await getThreadModel(entry.slug, threadTs) : meta.model || "";
       const offered = modelOptionsForEngine(engine, currentModel, await listed(RUNTIME_MODEL, onLicense(engine))).some((o) => o.value === (val || DEFAULT_PICKER_VALUE));
-      if (!offered && !(harnessOf(engine) === "claude" && LEGACY_CLAUDE_PICKER_VALUES.has(val) && modelBelongsToEngine(val, engine))) {
+      if (!offered && !(isLegacyPickerModel(engine, val) && modelBelongsToEngine(val, engine))) {
         await ephemeral("That model does not belong to the chosen harness.");
         return;
       }

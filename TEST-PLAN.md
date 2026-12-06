@@ -11,6 +11,45 @@
 > Nothing was executed or passed by the move. To revive an archived item, move it back here
 > with a QA registry case. A new section's heading carries its date or release.
 
+## Session adoption, plugin engines and legacy model values read harness facts (0.7.3, 2026-12-06)
+
+Internal change, no behaviour change: `/resume` finds a session through a table of session readers
+keyed by harness (`SESSION_LOCATORS` in `src/gateway/session-adopt.js`), a plugin package's
+declared engines are kept when they name a harness (`isHarnessId`), and the `/model` wizard's
+older picker values are a harness fact (`legacyPickerModels` in `src/engines/license-state.js`,
+read by `isLegacyPickerModel` in `src/engines/registry.js`). Three files left the harness-literal
+baseline.
+
+Automated:
+
+```sh
+node scripts/run-tests.mjs test/session-picker-facts.test.ts test/session-adopt.test.js test/session-carry.test.js test/runtime-integration-surfaces.test.js test/container-state.test.js test/model-wizard-buttons.test.js test/model-wizard-channel-scope-thread.test.js test/plugin-usage.test.js test/plugin-summary.test.js test/static-guard-rails.test.ts
+npm run check:static && npm run check:types
+```
+
+- [x] `test/session-picker-facts.test.ts` (its first commit pinned the unchanged code): for every
+  registered engine, one license of each kind and two unknown ids, and for the eight older picker
+  values plus `gpt-6.2-sol`, `claude-opus-5` and the empty value, `isLegacyPickerModel` equals the
+  old `harnessOf(engine) === "claude"` expression; the plugin summary keeps `claude` and `codex`
+  and drops `qwen`, `""`, `1`, `null` and `Claude`; the session readers' keys are exactly the
+  harness ids in order; each harness finds its own session and not the other's; a bare id is
+  searched in the thread's harness first, then the other one.
+- The older picker value is automated-only: no live surface still posts one.
+
+Live acceptance (not yet executed; run in the end-of-programme live pass, testing gateway, Slack,
+the testing channel):
+
+- [ ] (a) Claude Code. On the host, in the testing channel's work folder, run
+  `claude -p 'remember the word kiwi'` and note the session id it reports (or the newest file
+  under the channel's Claude `projects/` directory). In a new Slack thread, type
+  `/resume <that session id>`, then ask "which word?". Pass: the thread adopts the session and the
+  answer is "kiwi".
+- [ ] (b) Codex. The same with `codex exec 'remember the word kiwi'` and the thread id it prints,
+  `/resume <that thread id>` in another new thread, then "which word?". Pass: "kiwi".
+- [ ] (c) Engine-independent (the dashboard draws stored metadata; no turn runs): admin dashboard
+  → Skills, a plugin package that declares both the Claude and the Codex format. Pass: its
+  summary shows "Claude, Codex" as before.
+
 ## Native Lists are one tool, `chat_list`, offered by capability (0.7.3, 2026-12-06)
 
 Automated:

@@ -29,14 +29,19 @@ import { engineStateDir } from "../config/paths.js";
 //   defaultModel           with no model configured: "reported" (the CLI names it at start-up) or
 //                          "catalog-first" (it runs the first model of its catalog)
 //   modelAliases           model values that are the CLI's own placeholder, not a model id
+// What the /model wizard reads (registry.js isLegacyPickerModel):
+//   legacyPickerModels     model values that picker buttons and dropdowns already posted to a chat
+//                          retain from before the catalog picker; a click on one still decides
 export const HARNESSES = Object.freeze([
   Object.freeze({
     id: "claude", label: "Claude Code",
     historyDir: "projects", tokenShape: "anthropic", cumulativeSessionCost: true, defaultModel: "reported", modelAliases: Object.freeze([]),
+    legacyPickerModels: Object.freeze(["best", "opus", "opus[1m]", "sonnet", "sonnet[1m]", "haiku", "fable", "opusplan"]),
   }),
   Object.freeze({
     id: "codex", label: "Codex",
     historyDir: "sessions", tokenShape: "openai", cumulativeSessionCost: false, defaultModel: "catalog-first", modelAliases: Object.freeze(["codex"]),
+    legacyPickerModels: Object.freeze([]),
   }),
 ]);
 export const HARNESS_IDS = Object.freeze(HARNESSES.map((harness) => harness.id));

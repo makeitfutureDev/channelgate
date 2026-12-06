@@ -4,10 +4,7 @@
     "src/web/activity.js": 2
   },
   "harnessLiterals": {
-    "src/db/migrations.js": 2,
-    "src/gateway/session-adopt.js": 1,
-    "src/gateway/skills/plugin-summary.js": 2,
-    "src/slack/model-wizard.js": 1
+    "src/db/migrations.js": 2
   },
   "sqlPrepare": {},
   "nativeCardLiterals": {},
