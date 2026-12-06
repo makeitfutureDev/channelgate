@@ -179,3 +179,61 @@ test("the admin shell routes every view, shows not-found, mounts a release page 
   assert.deepEqual(await proxyViolations.violations(), [], "no CSP violation behind the Host-rewriting proxy");
   assert.deepEqual(proxyViolations.console, []);
 });
+
+// The same shell with the BUILT kit (public/ui/kit, no stand-in): app.js loads cg-ui/kit/modules.js
+// and cg-ui/kit/page.js, creates the admin surface from the shell's release block and mounts a page
+// declared with definePage, whose resource is a real admin answer carrying X-CG-UI / X-CG-API.
+const KIT_OPS_JS = [
+  'import { h } from "../kit/dom.js";',
+  'import { definePage, resource } from "../kit/page.js";',
+  'import { ownRelease } from "../kit/release.js";',
+  "export default definePage({",
+  '  id: "kit-ops",',
+  '  data: { users: resource("/api/users", { validate: (value) => { if (!value || typeof value !== "object") throw new TypeError("not users"); return value; } }) },',
+  "  initial: {},",
+  '  view: (ctx) => h("h2", { attrs: { id: "kit-ops" }, dataset: { status: ctx.data.users.status, api: String(ownRelease()?.api ?? "") } },',
+  '    "Operations on the " + ctx.surface.kind + " surface"),',
+  "});",
+  "",
+].join("\n");
+const KIT_OPS = { view: "kit-ops", label: "Kit operations", order: 92, paths: ["kit-ops"], requires: ["admin"], entry: "admin-pages/kit-ops.js", styles: [] };
+
+test("the built kit mounts an admin release page on the admin surface, and an unchanged release shows no notice", { skip: !process.env.CG_BROWSER_MODULE, timeout: 120_000 }, async (t) => {
+  saveSettings({ publicUrl: "", adminPassword: "disposable-shell-routing-fixture", apiKey: "" });
+  await setUser("USHELLADMIN", { name: "Fixture administrator", isAdmin: true });
+  let cookie = "";
+  createAdminSession({ headers: {} }, { setHeader: (_name: string, value: string) => { cookie = value.split(";")[0]; } }, ensureUserAdminAccount("USHELLADMIN"));
+  const source = overlaySource({ files: { "admin-pages/kit-ops.js": KIT_OPS_JS }, admin: [KIT_OPS] });
+  const app = createWebApp({ uiSource: source });
+  const server = await new Promise<Server>((resolve) => { const s = app.listen(0, "127.0.0.1", () => resolve(s)); });
+  t.after(() => new Promise((resolve) => { server.closeAllConnections(); server.close(resolve); }));
+  const base = `http://localhost:${(server.address() as AddressInfo).port}`;
+  saveSettings({ publicUrl: base });
+
+  const browser = await launchBrowser(t);
+  const context = await browser.newContext();
+  await context.addCookies([{ name: "cg_session", value: cookie.split("=")[1], url: base }]);
+  const page = await context.newPage();
+  page.setDefaultTimeout(15_000);
+  const errors: string[] = [];
+  page.on("pageerror", (error: Error) => errors.push(error.message));
+  const violations = await cspCollector(page);
+  const answers: { api: string | null; ui: string | null }[] = [];
+  page.on("response", (response: any) => {
+    // The kit's own request names the release it runs (the legacy views fetch /api/users too).
+    if (new URL(response.url()).pathname === "/api/users" && response.request().headers()["x-cg-ui-client"]) {
+      answers.push({ api: response.headers()["x-cg-api"] ?? null, ui: response.headers()["x-cg-ui"] ?? null });
+    }
+  });
+
+  await page.goto(`${base}/kit-ops`);
+  await page.waitForSelector('#view-kit-ops #kit-ops[data-status="ready"]');
+  assert.equal(await page.textContent("#kit-ops"), "Operations on the admin surface");
+  assert.equal(await page.getAttribute("#kit-ops", "data-api"), String(UI_API_VERSION), "the surface runs the page API version the shell block names");
+  assert.deepEqual(answers.map((answer) => answer.api), [String(UI_API_VERSION)], "the kit's admin answer carries the same X-CG-API");
+  assert.match(answers[0].ui ?? "", /^[0-9a-f]{64}$/);
+  assert.equal(await page.locator("#cg-reload-notice").count(), 0, "an unchanged release shows no Reload notice");
+  assert.deepEqual(await violations.violations(), [], "no CSP violation");
+  assert.deepEqual(violations.console, []);
+  assert.deepEqual(errors, []);
+});

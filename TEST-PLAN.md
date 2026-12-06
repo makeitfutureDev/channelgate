@@ -4662,9 +4662,13 @@ the admitted fixture page is in the nav with its label and address (the page req
 calls is not), mounts through the fixture kit on the admin surface with its stylesheet, opens at
 its second path and through history; zero policy violations; a script pointing at `/f/x.js` is
 refused with a `script-src-elem` violation; behind a proxy that rewrites the Host to its loopback
-upstream, the shell keeps `'self'` and the release page still mounts with zero violations. The
-fixture kit has the ui-kit's export shapes (`mountPage` and `adminSurface()` from `kit/page.js`);
-run the browser file once more against the built ui-kit after both land.
+upstream, the shell keeps `'self'` and the release page still mounts with zero violations. With
+the built kit instead of the fixture one, a page declared with `definePage` mounts through
+`cg-ui/kit/modules.js` and `cg-ui/kit/page.js` on the admin surface, its resource loads from a real
+admin answer whose `X-CG-API` equals the page API version the shell's release block names (and
+the surface runs), no Reload notice appears, and there are zero policy violations and no page
+error. The admin shell names both kit modules with literal `cg-ui/` specifiers, which the UI
+boundary check proves exist.
 
 Live, on the testing gateway (not yet executed):
 
