@@ -61,7 +61,8 @@ test("the shared ingest answers every migrated command exactly as before the reg
 // the scope word the three runtime commands gained since, and `/my` (a person's own settings).
 const OLD_HELP_LINE = "Commands: /help, /home, /pending, /dashboard, /call, /my, /status, /tasks, /context, /compact, /loop [stop], /stop (or /cancel), /clear, /model [channel] [harness] [model|default], /license [channel] [any|name[, name…]|default], /effort [channel] [level|default], /harnesses [all|entry[, entry…]] (what this conversation may run on; admins change it). In a group chat, quote the message or bot reply to control its session and include the bot mention. A new unquoted group message starts a new session.";
 // The settings definitions' commands the registry serves since (src/gateway/settings/setting-commands.ts).
-const HELP_LINE = OLD_HELP_LINE.replace("admins change it).", "admins change it), /mode [read|worker|admin], /auto [on|off], /lean channel [on|off], /network [on|off].");
+const HELP_LINE = OLD_HELP_LINE.replace("admins change it).", "admins change it), /mode [read|worker|admin], /auto [on|off], /lean channel [on|off], /network [on|off], "
+  + "/workdir [path|none], /folders [add <path> [ro|rw]|remove <path>|none], /drive [link|off], /agent-description <text>, /agent-examples <one; two; three>, /agent-hidden [on|off].");
 
 test("the shared /help line is generated from the registry and reads as it did", () => {
   const served = COMMANDS.help("platform-ingest");
@@ -69,7 +70,7 @@ test("the shared /help line is generated from the registry and reads as it did",
   assert.equal(sessionCommandReplyText({ kind: "help", commands: served }), HELP_LINE);
   // A command the ingest stops serving leaves the line; one it gains is on it without an edit here.
   assert.doesNotMatch(commandHelpLine(served.filter((command) => command.name !== "license")), /\/license/);
-  assert.match(commandHelpLine([...served, { name: "brandnew", summary: "test", line: null }]), /\/network \[on\|off\], \/brandnew\. In a group chat/);
+  assert.match(commandHelpLine([...served, { name: "brandnew", summary: "test", line: null }]), /\/agent-hidden \[on\|off\], \/brandnew\. In a group chat/);
   assert.match(commandHelpLine([...served, { name: "other", summary: "test", line: "/other <thing>" }]), /, \/other <thing>\. In a group chat/);
 });
 
@@ -111,6 +112,13 @@ const NEW_SLACK_LINES = [
   "• `/auto [on|off]` — Auto: Approve the agent's tool requests automatically. Turning it on in Read-only selects Worker. An organization admin changes a channel's; a direct message's owner their own",
   "• `/lean channel [on|off]` — Lean: Run the bare model, without skills or connectors. Only an organization admin changes it",
   "• `/network [on|off]` — Network: Let the agent reach public internet hosts. Off: only the engine and the conversation's selected connectors. Only an organization admin changes it",
+  // The conversation's folders and agent-directory profile (src/gateway/settings/workspace.ts, directory.ts).
+  "• `/workdir [path|none]` — Work folder: The folder this conversation's agent works in, mounted read-write into its container: an absolute path to an existing directory inside the allowed root, never one of the gateway's own trees. `none` goes back to the default gateway folder. Applies from the next message. Only an organization admin changes it",
+  "• `/folders [add <path> [ro|rw]|remove <path>|none]` — Additional folders: Host folders mounted into this conversation's container beside its work folder, at the same paths, one per line as `rw <path>` or `ro <path>`. Change them with `add <path> [ro|rw]` (read-write unless the last word is ro), `remove <path>`, `none`, or the whole list (lines, or `;` separated; a bare path is read-write). Each must be an existing directory inside the allowed root, outside the gateway's own trees, and overlap neither the work folder nor another entry; at most 16. Another conversation's folder is allowed: this conversation's members then see its files, instructions and memory. Applies from the next message, which recreates the container. Only an organization admin changes it",
+  "• `/drive [link|off]` — Google Drive folder: The Google Drive folder two-way-synced with this conversation's whole work folder (agent instructions, memory, secrets and anything in .driveignore stay local): a folder link (…/folders/<id>), an ?id=<id> link or a bare folder id; `off` unlinks it. Linking needs an Enterprise license, Drive sync switched on with a service-account key in Settings, and the folder shared with that account. Takes effect on the next sync. Only an organization admin changes it",
+  "• `/agent-description <text>` — Agent description: What this conversation's agent is for, in a sentence or two (at most 600 characters): other conversations' agents find it with search_agents when they look for a specialist. `none` clears it. Whoever manages the conversation changes it",
+  "• `/agent-examples <one; two; three>` — Agent examples: Example tasks this conversation's agent handles, shown with its directory entry: one per line, or separated by `;` on one line (at most 6, each at most 160 characters). `none` clears them. Whoever manages the conversation changes it",
+  "• `/agent-hidden [on|off]` — Hidden from the agent directory: Keep this conversation's agent out of agent discovery (search_agents). It does not change who may use the conversation. Whoever manages the conversation changes it",
   // A person's own settings, answered privately (src/gateway/my-command.ts).
   "• `/my` — your own settings, shown only to you: reminders, summaries, reply mentions, voice clips and your voice preferences; `/my reminders off` changes one. Type it after a mention, `@agent /my`, in the direct message too: it is not one of the app's Slack slash commands, so Slack refuses it bare",
 ];

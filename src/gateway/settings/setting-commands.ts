@@ -1,5 +1,7 @@
 // The typed commands the settings definitions declare (`command` on a definition), generated once
-// for every chat system: `/mode`, `/auto`, `/lean` and `/network` today. Grammar:
+// for every chat system: `/mode`, `/auto`, `/lean` and `/network` (./posture.ts), `/workdir`,
+// `/folders` and `/drive` (./workspace.ts), and `/agent-description`, `/agent-examples` and
+// `/agent-hidden` (./directory.ts). Grammar:
 //
 //   /<name> [channel] [value]
 //
@@ -11,20 +13,23 @@
 // (`needsScopeWord`: `/lean on` is meant for one thread): that form is refused in words, and only
 // `/lean channel on|off` changes the conversation.
 // `default` is refused in words: these settings have no level above the conversation to follow.
+// The value is kept as typed, apart from the surrounding blanks and the scope word: a path or a
+// description may hold two spaces in a row, a list of folders one entry per line. A definition
+// whose value is free text (`freeText`: a description may begin with "Channel") reads no scope word.
 import type { ChannelSettings } from "../../config/channel-settings.ts";
 import type { Command, CommandContext, CommandEmit, CommandIntake } from "../commands.ts";
 import { SETTINGS } from "./registry.ts";
 import { changeSettings, describeSettings } from "./service.ts";
-import type { DoorContext, SettingDefinition, SettingOption, SettingValue } from "./types.ts";
+import type { AuthorityRule, DoorContext, SettingDefinition, SettingOption, SettingValue } from "./types.ts";
 
 const INTAKES: readonly CommandIntake[] = ["slack-pipeline", "platform-ingest"];
 const SOURCE: Record<CommandIntake, string> = { "slack-pipeline": "slack-command", "platform-ingest": "chat-command" };
 
-/** What follows the name: whether `channel` was typed, and the value text ("" to show it). */
-export function parseSettingCommand(arg: string): { channel: boolean; value: string } {
-  const words = String(arg ?? "").trim().split(/\s+/).filter(Boolean);
-  const channel = words[0]?.toLowerCase() === "channel";
-  return { channel, value: (channel ? words.slice(1) : words).join(" ") };
+/** What follows the name: whether `channel` was typed, and the value text as typed ("" to show it). */
+export function parseSettingCommand(arg: string, { scopeWord = true }: { scopeWord?: boolean } = {}): { channel: boolean; value: string } {
+  const text = String(arg ?? "").trim();
+  const word = scopeWord ? /^channel(?:\s+|$)/i.exec(text) : null;
+  return { channel: Boolean(word), value: word ? text.slice(word[0].length).trim() : text };
 }
 
 function commandDoor(ctx: CommandContext): DoorContext {
@@ -38,11 +43,25 @@ function commandDoor(ctx: CommandContext): DoorContext {
 }
 
 // Who changes it, as the help line says: the setting's rule for switching it on.
-const whoChanges = (definition: SettingDefinition): string =>
-  (definition.authority("channel", { from: false, to: true }) === "admin" ? "Only an organization admin changes it" : "An organization admin changes a channel's; a direct message's owner their own");
+const WHO_CHANGES: Record<AuthorityRule, string> = {
+  admin: "Only an organization admin changes it",
+  manager: "Whoever manages the conversation changes it",
+  "owner-or-manager": "Whoever manages the conversation (in a direct message, its owner) changes it",
+  "owner-or-admin": "An organization admin changes a channel's; a direct message's owner their own",
+  participant: "Anyone taking part in the conversation changes it",
+  self: "Only the person it belongs to changes it",
+  operator: "It is changed in the admin dashboard only",
+};
+export const whoChanges = (definition: SettingDefinition): string => WHO_CHANGES[definition.authority("channel", { from: false, to: true })];
 
-const valueText = (value: SettingValue, options: SettingOption[] | null): string =>
-  typeof value === "boolean" ? (value ? "on" : "off") : options?.find((option) => option.value === value)?.label || String(value);
+/** A value in an answer: on/off, an option's label, a list's entries separated by `;`, "none" for nothing. */
+const valueText = (value: SettingValue, options: SettingOption[] | null): string => {
+  if (typeof value === "boolean") return value ? "on" : "off";
+  const listed = options?.find((option) => option.value === value)?.label;
+  if (listed) return listed;
+  const text = Array.isArray(value) ? value.join("; ") : String(value);
+  return text ? text.split("\n").join("; ") : "none";
+};
 
 /** The command a definition declares, for the command registry (../commands.ts). */
 function settingCommand(definition: SettingDefinition): Command {
@@ -59,7 +78,7 @@ function settingCommand(definition: SettingDefinition): Command {
       "slack-pipeline": `• \`${declared.usage}\` — ${label}: ${definition.description} ${whoChanges(definition)}`,
       "platform-ingest": declared.usage,
     },
-    parse: (arg: string) => parseSettingCommand(arg),
+    parse: (arg: string) => parseSettingCommand(arg, { scopeWord: !declared.freeText }),
     run: async (ctx: CommandContext, args: unknown, emit: CommandEmit) => {
       const { channel, value } = args as ReturnType<typeof parseSettingCommand>;
       const target = { channelId: String(ctx.meta.channelId || ctx.channelId), slug: ctx.slug };
@@ -67,7 +86,8 @@ function settingCommand(definition: SettingDefinition): Command {
       if (!value) {
         const [view] = await describeSettings(target, door, { scope: "channel", keys: [definition.key] });
         const detail = view && declared.detail ? `\n${declared.detail(ctx.meta as ChannelSettings)}` : "";
-        await emit({ kind: "said", text: view ? `${label}: ${valueText(view.effective, view.options)}. Change it with ${declared.usage}.${detail}` : `${label} does not apply here.` });
+        const status = view?.detail ? ` ${view.detail}` : "";
+        await emit({ kind: "said", text: view ? `${label}: ${valueText(view.effective, view.options)}.${status} Change it with ${declared.usage}.${detail}` : `${label} does not apply here.` });
         return;
       }
       if (value.toLowerCase() === "default") {

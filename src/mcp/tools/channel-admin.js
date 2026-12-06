@@ -21,21 +21,10 @@ import { assertNewConnectionSelections, connectionListById, connectionListRows, 
 import { connectionStatusLine } from "../../gateway/connection-availability.ts";
 import { connectionName } from "../../config/connection-list.ts";
 import { engineLabel } from "../../engines/registry.js";
-import { getDriveSyncEnabled, getDriveSyncKeyJson, getDriveSyncKeyFile, getDriveSyncKeyEmail, getOrgAccessGrants } from "../../config/settings.js";
+import { getDriveSyncKeyEmail, getOrgAccessGrants } from "../../config/settings.js";
 import { parseDriveFolderId, testChannelSync } from "../../gateway/drivesync.js";
+import { describeDriveSyncStatus, driveSyncStatusLine } from "../../gateway/drive-status.ts";
 
-// Human wording for a daemon drive-sync status ({ running, runningSince, last }).
-function describeDriveSyncStatus(status) {
-  if (!status) return "";
-  const when = (ms) => new Date(ms).toISOString().replace(/\.\d+Z$/, "Z");
-  if (status.running) return `⏳ A sync pass is running now (started ${when(status.runningSince)}).`;
-  const last = status.last;
-  if (!last) return "No sync pass has run since the gateway last started.";
-  const first = last.firstRun ? " (first full resync)" : "";
-  return last.ok
-    ? `✔️ Last sync succeeded at ${when(last.at)}${first}.`
-    : `⚠️ Last sync failed at ${when(last.at)}${first}: ${last.summary || "unknown error"}`;
-}
 import { allowedFsRoots, allowedRootFor, listSubfolderNames, resolveWithinRoots } from "../../web/security.js";
 import { forbiddenWorkDirReason } from "../../gateway/workdir-boundary.js";
 import { EXTRA_FOLDER_MODES, MAX_EXTRA_FOLDERS, normalizeExtraFolders, validateExtraFolder } from "../../gateway/extra-folders.js";
@@ -357,21 +346,6 @@ export function register(server, ctx) {
   // subdir on a timer (src/gateway/drivesync.js). Until now it was settable only from the admin UI;
   // these tools let an admin wire it up by asking. The global enable switch and the service-account
   // key are separate admin-only Settings — the folder link alone does nothing until those are set.
-
-  // Advisory one-liner: is the scheduled sync actually armed right now? (folder link aside.)
-  function driveSyncStatusLine({ linked = true } = {}) {
-    const enabled = getDriveSyncEnabled();
-    const hasKey = Boolean((getDriveSyncKeyJson() || "").trim() || (getDriveSyncKeyFile() || "").trim());
-    if (enabled && hasKey) {
-      return linked
-        ? "Drive sync is enabled and a service-account key is configured — this folder will sync on the next sweep."
-        : "Drive sync is enabled and a service-account key is configured. Link a folder to this channel to enable its sync.";
-    }
-    const missing = [];
-    if (!enabled) missing.push("the global switch is OFF");
-    if (!hasKey) missing.push("no service-account key is configured");
-    return `⚠️ Not syncing yet — ${missing.join(" and ")} (an admin sets these in Settings → Google Drive sync).`;
-  }
 
   server.registerTool(
     "get_channel_drive_folder",

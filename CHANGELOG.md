@@ -22,6 +22,19 @@
 - Rebuild the channel image once with `npm run build:image -- --no-cache` to pick up the
   refreshed base image (Node inside the container); a newer base alone never triggers a rebuild.
 
+- Added: six typed commands, in every chat system: `/workdir [path|none]` (the conversation's work
+  folder), `/folders [add <path> [ro|rw]|remove <path>|none]` (its additional folders),
+  `/drive [link|off]` (its Google Drive folder), and `/agent-description <text>`,
+  `/agent-examples <one; two; three>` and `/agent-hidden [on|off]` (how its agent is described in
+  the agent directory). With no value each shows the setting. The folders and the Drive folder
+  are an organization admin's, the directory profile whoever manages the conversation; the checks
+  on a folder are the same as the agent's tools and the admin dashboard apply, and linking a Drive
+  folder still needs Enterprise. The agent's `list_settings` and `change_setting` now show and
+  change them too (keys `workspace.workDir`, `workspace.extraFolders`, `workspace.driveFolder`,
+  `directory.description`, `directory.examples`, `directory.hidden`); adding a folder or widening
+  one to read-write that way is refused until the approval card for it ships, and the older tools
+  are unchanged. A workflow or custom skill that sends a message starting with one of these six
+  words as a slash command now runs the command instead of reaching the agent.
 - Changed: the agent creates, lists and revokes a person's own HTTP run API tokens, skill
   catalog tokens and SSH keys with three tools: `add_credential`, `list_credentials` and
   `remove_credential`, each with a `type` (`api_token`, `skill_token`, `ssh_key`);

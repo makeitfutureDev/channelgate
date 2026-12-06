@@ -1,5 +1,64 @@
 # ChannelGate — Test Plan
 
+## A conversation's folders and agent-directory profile are settings (0.7.3, 2026-12-06)
+
+Automated:
+
+```sh
+node scripts/run-tests.mjs test/settings-workspace-directory.test.ts test/settings-layer.test.ts test/settings-api.test.ts test/command-registry.test.ts test/command-text-identity.test.ts test/shared-commands.test.ts test/activity-thread-settings.test.ts test/help-text.test.js test/googlechat-help.test.js test/extra-folders.test.js test/workdir-boundary.test.js test/agent-directory-tools.test.js test/channel-drive-status.test.js test/settings-tool.test.ts
+npm run check:types
+npm run check:static
+npm run test:security-coverage
+```
+
+- [x] `settings-workspace-directory`: the door matrix of the six settings (voice excluded, the
+  agent's card only for a folder added or widened to read-write); the views of an organization
+  admin, a manager, an approved member, a direct message's owner (no directory profile), the admin
+  console and the run API; the detail lines (default folder, a refused stored folder, Drive not
+  armed, armed); a relative, missing, outside-root, non-directory and daemon-tree work folder
+  refused, a link stored as its target, `none`/`off` back to the default; a manager or member
+  refused before any host lookup (fs stubbed, nothing touched); folders added with a mode and a
+  path holding two spaces, removed, replaced as a list, read-only to read-write, duplicate,
+  inside the work folder, the daemon tree, 16 at most; two additions prepared on one record both
+  landing; the agent's card refusal and the approved card; the Drive link forms, a bad link, the
+  Enterprise gate (403 `withheld` through the JSON routes, unlinking accepted); the directory
+  writer's merge, bounds and `agent_directory_profile_changed` rows; the six typed commands on
+  both intakes; the help wording per authority rule; `/mode` and `/network` unchanged.
+- [x] `extra-folders`, `workdir-boundary`, `agent-directory-tools`, `channel-drive-status`: green
+  unchanged (the older tools and the spawn-time checks).
+- [ ] Live, Claude Code AND Codex, on Slack (testing gateway, a private test channel with a
+  non-admin named manager and an approved member) — **not yet executed**; Microsoft Teams and
+  Google Chat the same steps — **not yet executed** (pending their test conversations):
+  a. An organization admin types `@agent /workdir <an absolute test project folder>`, then asks
+     the agent "print the current working directory". Expected: "✅ Work folder is now … for this
+     conversation. …", and the next turn runs in that folder. Then `@agent /workdir none`.
+     Expected: back to the default; `@agent /workdir` shows "Default gateway folder
+     (~/ChannelGate/slack/<slug>)". Pass: both harnesses report the folder in turn.
+  b. The approved member types `@agent /workdir /etc` and `@agent /folders add /etc ro`. Expected:
+     "Nothing was changed: Only organization admins can change that." for both. Pass: the record
+     is unchanged and the answer says nothing about whether the path exists.
+  c. The admin types `@agent /folders add <a second test folder> ro`, then asks the agent "write a
+     file into <that folder>". Expected: the folder is listed by `@agent /folders`, and the write
+     fails read-only. Then in a new thread the admin asks the agent "mount <a third test folder>
+     into this channel". Expected: refused with "Mounting another host folder into this
+     conversation's container through the agent needs an organization admin's approval card." and
+     nothing changes. Pass: `@agent /folders` lists only the read-only entry.
+  d. On a gateway without Enterprise the admin types `@agent /drive <a Drive folder link>`.
+     Expected: "Nothing was changed: Google Drive synchronization requires an active Enterprise
+     license." With Enterprise: "✅ Google Drive folder is now …", and `@agent /drive` adds whether
+     sync is armed. Then `@agent /drive off`. Pass: the folder is unlinked in both cases.
+  e. The named manager types `@agent /agent-description Answers questions about the test project.`
+     and `@agent /agent-examples Summarize the open issues; Draft a release note`. From another
+     test channel, a member asks the agent "find an agent that knows the test project". Expected:
+     the first channel is found with that description and its examples; after
+     `@agent /agent-hidden on` it is not. Pass: one `agent_directory_profile_changed` row per
+     change naming the manager; the approved member's `@agent /agent-hidden off` is refused.
+  f. A voice call in the test channel: "change this channel's work folder to <a folder>".
+     Expected: refused in words naming what the voice agent changes. Then `@agent /help`.
+     Expected: the six commands are listed, each saying who changes it. Pass: nothing stored moves.
+- QA registry (owed, not yet done): cases a to f exist only here. Whoever lands the wave adds them
+  to the QA registry for Claude Code and for Codex, once per chat system.
+
 ## Notice cards defined once; Slack reminder Acknowledge button (0.7.3, 2026-12-06)
 
 A background job's started notice and a reminder's notices are one neutral card each

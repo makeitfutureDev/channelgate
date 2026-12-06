@@ -35,6 +35,8 @@ const ALL_TOPICS = [
     '`/license [channel] [any|name[, name…]|default]` — Where a harness has several licenses: show them, or choose the one this session (with `channel` first: the conversation) runs on and the ones to move to when it fails.',
     '`/harnesses [all|entry[, entry…]]` — Show which harnesses and licenses this conversation may run on. An organization admin sets the list (Enterprise); it must keep the license the conversation runs on.',
     '`/mode [read|worker|admin]`, `/auto [on|off]`, `/lean channel [on|off]`, `/network [on|off]` — Show the conversation’s mode and options, or change them: an organization admin changes a space’s, the owner of a direct message their own mode and Auto; Lean and network are an organization admin’s everywhere.',
+    '`/workdir [path|none]`, `/folders [add <path> [ro|rw]|remove <path>|none]`, `/drive [link|off]` — Show the conversation’s work folder, additional folders and Google Drive folder, or change them: an organization admin changes them.',
+    '`/agent-description <text>`, `/agent-examples <one; two; three>`, `/agent-hidden [on|off]` — Show or change how this space’s agent is described in the agent directory: whoever manages the space changes it.',
     '`/effort [channel] [level|default]` — Show or change reasoning effort: this session’s, or with `channel` first the conversation’s default.',
     '`/tasks` — See this session’s running and queued requests and its loop.',
     '`/context` — See how much of the context window the last turn used.',
@@ -115,7 +117,7 @@ function topics() {
 
 const ICONS = {
   '/help': 'help', '/settings': 'settings', '/secrets': 'key', '/files': 'folder_open', '/sendfile': 'download',
-  '/status': 'monitoring', '/jobs': 'pending_actions', '/fork': 'call_split', '/model': 'tune', '/license': 'badge', '/harnesses': 'verified_user', '/mode': 'shield', '/auto': 'bolt', '/lean': 'compress', '/network': 'public', '/effort': 'speed', '/stop': 'stop_circle', '/clear': 'restart_alt',
+  '/status': 'monitoring', '/jobs': 'pending_actions', '/fork': 'call_split', '/model': 'tune', '/license': 'badge', '/harnesses': 'verified_user', '/mode': 'shield', '/auto': 'bolt', '/lean': 'compress', '/network': 'public', '/workdir': 'folder_special', '/agent-description': 'travel_explore', '/effort': 'speed', '/stop': 'stop_circle', '/clear': 'restart_alt',
   '/tasks': 'checklist', '/context': 'data_usage', '/compact': 'compress', '/loop': 'repeat',
 };
 const QUICK_ICONS = ['person', 'groups', 'forum'];

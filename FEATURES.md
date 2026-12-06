@@ -1,5 +1,68 @@
 # ChannelGate — Features
 
+## A conversation's folders and agent-directory profile are settings (0.7.3, 2026-12-06)
+
+A conversation's work folder, its additional folders, its Google Drive folder and how its agent is
+described in the agent directory are declared once in the settings layer
+(`src/gateway/settings/workspace.ts`, group `workspace`; `src/gateway/settings/directory.ts`,
+group `directory`) and written by one writer each. The same on Slack, Microsoft Teams and Google
+Chat, with Claude Code and with Codex (no harness starts for a settings change). The agent's older
+tools (`set_channel_workdir`, `add_channel_folder`, `remove_channel_folder`,
+`set_channel_drive_folder`, `set_channel_agent_profile` and their readers), the admin dashboard's
+conversation route, the chat menus and the containment checks a spawn runs are unchanged; they do
+not write through the layer yet.
+
+- **Six settings, scope conversation.** `workspace.workDir` (Work folder), `workspace.extraFolders`
+  (Additional folders, one entry per line as `rw <path>` or `ro <path>`), `workspace.driveFolder`
+  (Google Drive folder), `directory.description`, `directory.examples` (one per line) and
+  `directory.hidden`. Everybody taking part in the conversation reads them. The three workspace
+  settings are an organization admin's (the admin console and the run API's admin principal
+  included); the directory profile is whoever manages the conversation. A direct message has no
+  directory profile ("A direct message is never listed in the agent directory."). The voice agent
+  changes none of them, in words.
+- **The same containment as every door, called, never copied.** A work folder is an absolute path
+  to an existing directory inside the allowed roots (symlinks resolved, the real target stored),
+  never one of the daemon's own trees or a parent of several conversations (`resolveWithinRoots`,
+  `forbiddenWorkDirReason`); `none` or `off` goes back to the default folder. An additional folder
+  goes through `validateExtraFolder` (allowed root, daemon trees, no overlap with the work folder
+  or another entry, at most 16); `add <path> [ro|rw]` (read-write unless the LAST word is `ro`),
+  `remove <path>`, `none`, or the whole list (lines or `;` separated, a bare path read-write). Two
+  additions prepared on the same record both land: the writer applies an add or a remove again to
+  what is stored at the write. A path is looked up on the host only for a person who may change
+  the setting (`parseReadsHost` in `src/gateway/settings/types.ts`): anybody else is refused for
+  authority first and never learns whether a path exists. The runtime resolver still checks every
+  stored entry at every spawn.
+- **Google Drive.** A folder link (`…/folders/<id>`), an `?id=<id>` link or a bare folder id; `off`
+  unlinks. Linking needs the Enterprise entitlement whoever asks ("Google Drive synchronization
+  requires an active Enterprise license.", 403 `withheld` through the JSON settings routes);
+  unlinking never does.
+- **What a value does not say** (`detail` on the view): the default folder a blank work folder
+  stands for ("Default gateway folder (~/ChannelGate/<platform>/<slug>)"), a stored work folder
+  the boundary now refuses ("Stored work folder … is … — runs are refused until an admin changes
+  it.", another conversation never named), and whether Drive sync is armed (the agent's Drive
+  tools' sentence, now in `src/gateway/drive-status.ts`).
+- **The agent.** `list_settings` lists the six keys among the conversation's settings, and
+  `change_setting` reaches them through the layer (the gate leaves them to it). Adding a folder or
+  widening one to read-write through the agent needs an organization admin's approval card
+  (narrowing or removing does not); until the card is wired for these keys, such a change is
+  refused with that reason and nothing is posted. A run nobody started changes none of them.
+- **The directory writer** merges the field asked into the stored profile (another field changed
+  in between is kept), normalises it as `sanitizeAgentDirectoryProfile` always did (a description
+  of at most 600 characters, at most 6 examples of 160) and logs `agent_directory_profile_changed`
+  with the changed field names, as the agent's tool did.
+- **Typed commands, every chat system** (`src/gateway/settings/setting-commands.ts`):
+  `/workdir [path|none]`, `/folders [add <path> [ro|rw]|remove <path>|none]`, `/drive [link|off]`,
+  `/agent-description <text>`, `/agent-examples <one; two; three>`, `/agent-hidden [on|off]`. With
+  no value each shows the setting (its value, what applies, the detail line); the value is kept as
+  typed (two spaces in a path survive), and a description may begin with "Channel". Slack's `/help`
+  line says who changes each by the setting's own rule ("Only an organization admin changes it",
+  "Whoever manages the conversation changes it"); the Microsoft Teams and Google Chat guides list
+  them.
+- **Settings routes and views.** The JSON settings routes accept the groups `workspace`, `vpn`
+  and `directory`; a view carries `multiline` (a list edited one entry per line) and `detail`.
+  The Activity thread Settings dialog still draws only the runtime settings.
+  → TEST-PLAN: A conversation's folders and agent-directory profile are settings.
+
 ## Notice cards are defined once; Slack reminders gain an Acknowledge button (0.7.3, 2026-12-06)
 
 A background job's started notice and status, and a reminder's notices and acknowledged state,

@@ -100,9 +100,11 @@ async function dashboard(t: any, options: Loose = {}) {
   };
 }
 const changed = () => fx.events("thread_setting_changed");
-// The conversation's own settings beside its runtime default: posture, access and the approved harnesses.
+// The conversation's own settings beside its runtime default: posture, access, the approved
+// harnesses, its folders and its agent-directory profile (this dialog draws only the runtime four).
 const CONVERSATION_ONLY = ["posture.mode", "posture.auto", "posture.lean", "posture.network", "posture.skillSwap",
-  "access.who", "access.managePolicy", "access.managers", "access.namedUsers", "access.excluded", "policy.approvedHarnesses"].map((key) => `channel:${key}`);
+  "access.who", "access.managePolicy", "access.managers", "access.namedUsers", "access.excluded", "policy.approvedHarnesses",
+  "workspace.workDir", "workspace.extraFolders", "workspace.driveFolder", "directory.description", "directory.examples", "directory.hidden"].map((key) => `channel:${key}`);
 const keysOf = (body: Loose): string[] => (body.settings as Loose[]).map((view) => `${view.scope}:${view.key}`);
 
 test("a person reads and changes a thread on another chat system as the account they hold there", async (t) => {
