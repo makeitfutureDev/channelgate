@@ -1,0 +1,7 @@
+{
+  "view": "roi",
+  "label": "ROI",
+  "order": 40,
+  "paths": ["roi"],
+  "requires": []
+}

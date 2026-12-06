@@ -1,0 +1,7 @@
+{
+  "view": "automations",
+  "label": "Automations",
+  "order": 30,
+  "paths": ["automations"],
+  "requires": []
+}

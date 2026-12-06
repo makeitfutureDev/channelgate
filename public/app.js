@@ -3353,13 +3353,31 @@ function renderDmDetail(id) {
 }
 
 // ── Automations ────────────────────────────────────────────────────────────────
-// The health board is ONE component shared with the Activity dashboard (src/web/automation-board.js,
-// served at /automation-board.js); the console only gives it the admin scope and its CSRF marker.
-// The ROI page is the same component in its "roi" mode, mounted into its own root.
+// The health board is ONE view shared with the Activity dashboard: the served release's
+// views/automation-board.js (ui/views/automation-board.ts), on the admin surface's API (its
+// X-CG-Request marker) with the admin scope, its stylesheet linked from the same release. The ROI
+// page is the same view in its "roi" mode, mounted into its own root. The day ranges are kept on the
+// administrator's linked chat user (GET/PUT /api/automation-board/preferences), never in the browser.
+// A shell without a release (an anchor that predates it) keeps the legacy component at
+// /automation-board.js.
 const boardMounts = new Map();
 function mountBoard(rootId, extra, what) {
   if (boardMounts.has(rootId)) return boardMounts.get(rootId);
   const mounted = (async () => {
+    const host = document.getElementById(rootId);
+    if (UI_RELEASE.rev && host) {
+      // Literal specifiers, so the UI boundary check can prove each is a module of the release.
+      const [{ mountAutomationBoard }, { ensureStyles }, { adminSurface }] = await Promise.all([
+        import("cg-ui/views/automation-board.js"), import("cg-ui/kit/styles.js"), import("cg-ui/kit/page.js")]);
+      await ensureStyles(["kit/kit.css", "views/automation-board.css"]);
+      releaseSurface ??= adminSurface();
+      mountAutomationBoard(host, {
+        api: releaseSurface.api, page: extra.page === "roi" ? "roi" : "board", adminConsole: true,
+        endpoints: { base: "/api/automation-board", preferences: "/api/automation-board/preferences", preferencesMethod: "PUT" },
+        hrefs: { board: "/automations", roi: "/roi" },
+      });
+      return;
+    }
     const board = await import("/automation-board.js");
     if (!document.getElementById("automation-board-css")) {
       const style = document.createElement("style");

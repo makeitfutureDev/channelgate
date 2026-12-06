@@ -5238,6 +5238,64 @@ session allowed to write to the registry):
    in the thread and the next answer comes from Codex; set it back to Claude the same way and the
    next answer comes from Claude. The console shows no Content-Security-Policy message.
 
+### Automations and ROI on the dashboard release
+
+Engine-independent: the pages list, edit, acknowledge, delete and start automations and edit ROI
+inputs through the existing board routes; Run now only asks the scheduler for a run, whose engine
+the automation names and whose own cases cover it. The page is the same for a Slack, Microsoft
+Teams or Google Chat person's own session and for the admin dashboard.
+
+Automated: `CG_BROWSER_MODULE=<playwright index.mjs> npm run test:browser --
+test/automation-board-ui-browser.test.ts test/schedule-health-browser.test.js
+test/schedule-timezone-browser.test.js`, then `node scripts/run-tests.mjs
+test/activity-shell.test.ts test/ui-boundary-static.test.ts test/automation-preferences.test.ts
+test/activity-automations.test.js test/automation-roi.test.js`, `npm run check:types`,
+`npm run check:static` and `node scripts/check-ui-only.mjs <base>`. Pass: every file and command
+passes, and the last prints `ui-only: yes` against the commit before the page's release commit.
+Covered, in Chromium, on Activity for a Slack person with a linked Teams account, a Teams-only
+and a Google-Chat-only person each signed in through the real link exchange, under the release
+shell's exact policy: `/automations` loads only scripts of `/ui/<revision>/` (the page entry and
+the view among them); the board shows "1 automation needs you", 7d current; the failing card
+links to its run's stored thread and the healthy one to `<session>/open-channel/C_BOARD`; 30d is
+saved by the real preferences route with the session's `X-CG-CSRF`, lands on the person's record
+and survives a reload, with `localStorage` and `sessionStorage` empty; the Runs tab lists both
+runs and an expanded run shows its error, summary and stored link; Pause, Run now (through the
+dialog), Acknowledge and Delete (through the menu and the dialog) each send the session's
+`X-CG-CSRF` and the tab's `X-CG-UI-Client` and no admin marker; on ROI a member has no default-rate
+form, a skill's Save is refused 403 by the real server and the page turns read-only ("Only an
+organization admin can change these values.", no edit button left, the session not ended); 90d is
+kept across a reload; made administrator, the default rate is saved by the real server (200,
+"Default hourly rate saved."). On the admin dashboard under its narrowed `script-src`: the board
+is the release's module, not `/automation-board.js`, with its stylesheet linked from the release;
+24h is saved on the administrator's linked user with `X-CG-Request: 1` and survives a reload,
+nothing stored in the browser; the four writes carry `X-CG-Request: 1` and the release, never a
+CSRF token; the settings form offers Host access; ROI saves the default rate through the real
+admin route. Zero policy violations and no page error anywhere. The legacy admin board tests
+(without a release) still pass on `/automation-board.js`.
+
+Live, on the testing gateway (not yet executed; the QA registry cases for these steps are still to
+be added, which this change could not do):
+
+1. Precondition: the testing gateway already serves the commit "let the shell test follow a
+   release page for ROI" (it changes a test outside the release, so it ships first, on the full
+   path with a restart); `node scripts/check-ui-only.mjs <served commit>` then prints
+   `ui-only: yes` for the page's commit. Ship it with the real updater (`scripts/update.sh` on the
+   testing gateway, port 4749). Pass: the dashboard-only path is taken and `/api/health` shows the
+   same `instanceId` before and after.
+2. With one scheduled task that fails and one that succeeds in a private test conversation, open
+   the Activity dashboard from a private link on Slack, on Microsoft Teams and on Google Chat and
+   choose Automations. Pass: the failing task is under Needs attention with its fix steps; Open
+   conversation opens that conversation in its own chat system; the browser console shows no
+   Content-Security-Policy message.
+3. Choose 30d, reload, open the dashboard in another browser. Pass: 30d stays in both.
+4. Pause the task, Run now, Acknowledge its error, then Delete a scratch task. Pass: each says so
+   in a toast and the board updates; the run posts its result in the conversation.
+5. As a member open ROI and try to set a skill's values. Pass: "Only an organization admin can
+   change this." and the page's ROI inputs turn read-only; as an organization administrator the
+   default rate saves.
+6. On the admin dashboard open Automations and ROI. Pass: the same board, all conversations, the
+   range kept on the administrator's linked user across a reload, no console policy message.
+
 ### Updates run the real-browser suite when the host can
 
 Engine-independent: the update's checks run no engine turn and read no engine output; what they

@@ -3610,6 +3610,54 @@ Slack, Microsoft Teams and Google Chat, and engine-independent (it lists and sto
 the next turn runs on whichever engine they name). → TEST-PLAN: A thread's Settings dialog on the
 dashboard release.
 
+## Automations and ROI are one view of the dashboard release (0.7.3, 2026-12-06)
+
+The Automations board and the ROI page are one shared view of the versioned dashboard release,
+`ui/views/automation-board.ts`
+(`mountAutomationBoard(root, { api, page: "board" | "roi", endpoints: { base, preferences,
+preferencesMethod }, prefs?, adminConsole?, hrefs?, conversationHref? })`), with its stylesheet
+`public/ui/views/automation-board.css` and the answers typed in `ui/contracts/automations.ts`.
+Activity serves it as its Automations and ROI pages (`/activity/<session>/automations` and
+`/roi`, `ui/activity/pages/automations.ts` and `roi.ts`) inside the shared Activity header, and the
+admin dashboard's Automations and ROI pages mount the same module from the served release
+(`cg-ui/views/automation-board.js`, its stylesheet linked through `ensureStyles`), so a change to
+either ships on the dashboard-only update path with no gateway restart. An admin shell without a
+release (an anchor that predates it) keeps the server's `/automation-board.js`, which stays until
+the legacy admin pages retire; a gateway whose served release lacks the Activity pages (a
+rollback) serves the server-rendered ones again.
+
+It works as the server's board: the health hero with the 30-day totals and the ROI band, the
+views and filters, the cards with their run and delivery strips, the detail with its fix steps,
+key facts, ROI inputs, API limits, run history and settings form, the Run now and Delete
+confirmations (now a modal dialog, which holds a dashboard reload back until it is answered), and
+on the ROI page the tiles, the value split and the three tables with their inputs. Differences:
+
+- The day ranges come from the person's record (Activity's boot `prefs`; the admin dashboard reads
+  `GET /api/automation-board/preferences`) and a change is saved there (`POST
+  …/api/automations/preferences` with the session's `X-CG-CSRF`, `PUT
+  /api/automation-board/preferences` with `X-CG-Request`), so a reload or another browser keeps
+  them; nothing is stored in the browser. An administrator account with no linked chat user
+  (409 `preference_unlinked`) keeps its choice for the tab.
+- Every read and write goes through the dashboard's own API client, so it carries that surface's
+  marker and the tab's release (`X-CG-UI-Client`); a refused write shows the server's words, or a
+  neutral one for access and availability errors.
+- On Activity a conversation opens through the session's `/open-channel/<conversation>` redirect,
+  which its chat system builds (Ctrl/⌘-click asks for the web client), labelled "Open
+  conversation"; a run opens its thread only through a link the server stored for it ("Open last
+  run", "Open this run"). The page builds no chat-system link itself, so the same page serves
+  Slack, Microsoft Teams and Google Chat people. The admin dashboard has no conversation redirect:
+  it shows only stored run links, so its Slack conversation and thread shortcuts are gone until a
+  server follow-up supplies one.
+- A refused organization-wide ROI write (the default rate, a skill's values: 403 for anyone but an
+  organization administrator) turns the page's ROI inputs read-only for the tab with "Only an
+  organization admin can change these values."; a refused read of the board or ROI on Activity
+  ends the page with the shared session-ended words.
+
+What a person may see or change is still decided by the existing routes; the page decides
+nothing. The same on Slack, Microsoft Teams and Google Chat, and engine-independent (it lists,
+edits and starts automations; a started run is the scheduler's on whichever engine the automation
+names). → TEST-PLAN: Automations and ROI on the dashboard release.
+
 ## Running Slack threads
 
 Slack shows the agent’s ▶️ reaction on the thread root while it processes a turn. It removes its reaction when the last active turn finishes, fails or stops. The marker also follows visible API turns and agent-mail hops in real Slack threads. A lost connection or daemon restart queues unfinished reaction cleanup for retry.

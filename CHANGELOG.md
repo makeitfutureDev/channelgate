@@ -173,6 +173,17 @@
   no secret. The server-rendered Activity page keeps its own panel until the release's feed
   composes this one. A dashboard-only release.
 
+- Changed: Activity → Automations and ROI are served from the dashboard release, and the admin
+  dashboard's Automations and ROI pages mount the same release view
+  (`ui/views/automation-board.ts`), so their next changes ship on the dashboard-only path with no
+  restart. They work as before, except that the day ranges are kept on the person's record
+  (nothing in the browser), Run now and Delete confirm in a modal dialog, a member whose ROI write
+  is refused gets read-only ROI inputs, and conversations open through the session's own redirect
+  on every chat system with runs linked only through their stored thread link; the admin board
+  has no Slack conversation shortcut for now. An admin shell without a release keeps
+  `/automation-board.js`. A dashboard-only release, after the test-only commit that lets the
+  shell test follow a release ROI page.
+
 - Added: updates check a candidate in a real browser when the host can. After `npm test`, both
   the dashboard-only and the full path run `npm run test:browser` when a Playwright module and a
   Chromium are found; a failing browser run rolls the candidate back. Without them the update
