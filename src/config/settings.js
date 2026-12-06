@@ -33,7 +33,7 @@ import { teamsReactionKey, teamsActivationFingerprint, DEFAULT_TEAMS_ACTIVATION_
 import { googleChatConnection, googleChatConfigured, googleChatConfigProblem, googleChatInteractive, googleChatConnectionSummary } from "../platforms/googlechat/connection.ts";
 import { readMeetingTranscriptSettings } from "../platforms/msteams/meeting-transcript-settings.ts";
 // The settings table (dependency-free): the environment map and the pure validation patterns.
-import { AI_TESTING_USER_ID_RE, gatewaySettingsEnvMap } from "./gateway-settings.ts";
+import { AI_TESTING_USER_ID_RE, GATEWAY_SETTINGS_FIELDS, GATEWAY_SETTINGS_LISTING_ORDER, gatewaySettingListing, gatewaySettingsEnvMap } from "./gateway-settings.ts";
 export { AI_TESTING_USER_ID_RE, CONTAINER_CPUS_RE, CONTAINER_IMAGE_RE, CONTAINER_MEMORY_RE } from "./gateway-settings.ts";
 
 // settings.json key → environment variable it feeds (each key's `env` in the settings table).
@@ -1372,189 +1372,227 @@ function last4(v) {
   return v ? String(v).slice(-4) : "";
 }
 
-// Admin view for the UI. Deliberately carries NO secret values — only has*/last4 for display.
-// Returning every token here made the blast radius of any admin-surface weakness the whole
-// workspace's credentials at once. The UI fetches one value at a time from POST
-// /api/secrets/reveal, which re-prompts for the admin password (see src/web/secrets.js).
-export function settingsForApi() {
-  const c = resolveSlackConfig();
-  const s = getSettings();
-  const perplexity = getPerplexityResearchConfig();
+// The getter whose value GET /api/settings lists for each declared key (./gateway-settings.ts
+// `listing`), so the listing applies the same environment fallback and normalisation as every
+// other reader. A secret's getter feeds only its has/last4. A declared key without a reader lists
+// its stored value (a secret: presence and last four of the stored value).
+export const GATEWAY_SETTING_READERS = Object.freeze({
+  slackBotToken: () => resolveSlackConfig().botToken,
+  slackAppToken: () => resolveSlackConfig().appToken,
+  slackSigningSecret: () => resolveSlackConfig().signingSecret,
+  slackAdminUserToken: () => getSlackAdminUserToken(),
+  sessionKeepalive: () => getSettings().sessionKeepalive ?? process.env.SESSION_KEEPALIVE ?? "10m",
+  contextWindow: () => getContextWindow(),
+  engine: () => getEngine(),
+  enginePool: () => getEnginePool(),
+  engineEnabled: () => getEngineEnabledMap(),
+  modelShortcuts: () => getModelShortcuts(),
+  engineFallback: () => getEngineFallback(),
+  engineFallbackMode: () => getEngineFallbackMode(),
+  maxConcurrentRuns: () => getRunConcurrency().maxConcurrentRuns,
+  reservedInteractiveRuns: () => getRunConcurrency().reservedInteractiveRuns,
+  agentsFile: () => getAgentsFile(),
+  agentsInstructions: () => getAgentsInstructions(),
+  agentMemory: () => getAgentMemory(),
+  memoryReviewEvery: () => getMemoryReviewEvery(),
+  memoryReviewModel: () => getMemoryReviewModel(),
+  memoryReviewCodexModel: () => getUtilityTurnModel("codex"),
+  memoryReviewNotify: () => getMemoryReviewNotify(),
+  composioMcpUrl: () => getSettings().composioMcpUrl ?? process.env.COMPOSIO_MCP_URL ?? "https://connect.composio.dev/mcp",
+  composioMode: () => getComposioMode(),
+  composioSdkApiKey: () => getComposioSdkApiKey(),
+  composioSdkPolicy: () => normalizeComposioSdkPolicy(getSettings().composioSdkPolicy),
+  perplexityResearchEnabled: () => getPerplexityResearchConfig().enabled,
+  perplexitySessionToken: () => getPerplexityResearchConfig().sessionToken,
+  emailAccountsEnabled: () => getEmailAccountsEnabled(),
+  publicFileLinksEnabled: () => getPublicFileLinksEnabled(),
+  driveSyncEnabled: () => getDriveSyncEnabled(),
+  driveSyncKeyFile: () => getDriveSyncKeyFile(),
+  driveSyncKeyJson: () => getDriveSyncKeyJson(),
+  driveSyncSubject: () => getDriveSyncSubject(),
+  driveSyncRclonePath: () => getDriveSyncRclonePath(),
+  driveSyncIntervalMinutes: () => getDriveSyncIntervalMinutes(),
+  driveSyncConflict: () => getDriveSyncConflict(),
+  publicUrl: () => getPublicUrl(),
+  platformUrl: () => getSettings().platformUrl ?? process.env.CHANNELGATE_PLATFORM_URL ?? "",
+  appleAppIds: () => getAppleAppIds().join(", "),
+  trustProxy: () => getTrustProxy(),
+  mentionReactions: () => getMentionReactions(),
+  teamsMentionReactions: () => getMentionReactions("msteams"),
+  googleChatMentionReactions: () => getMentionReactions("googlechat"),
+  approvalLinks: () => getApprovalLinks(),
+  aiTestingUsers: () => getAiTestingUsers(),
+  showMessageCost: () => getShowMessageCost(),
+  whisperEnabled: () => getWhisperEnabled(),
+  progressView: () => getProgressView(),
+  googleChatServiceAccountJson: () => resolveGoogleChatConfig().serviceAccountJson,
+  googleChatConnection: () => resolveGoogleChatConfig().connection,
+  googleChatSubscription: () => resolveGoogleChatConfig().subscription,
+  googleChatReactionTopic: () => resolveGoogleChatConfig().reactionTopic,
+  googleChatTextTriggers: () => resolveGoogleChatConfig().textTriggers,
+  googleChatAppServiceAccount: () => resolveGoogleChatConfig().appServiceAccount,
+  googleChatCodeSpaces: () => resolveGoogleChatConfig().codeSpaces,
+  googleChatProjectNumber: () => resolveGoogleChatConfig().projectNumber,
+  googleChatBotUserId: () => resolveGoogleChatConfig().botUserId,
+  teamsAppId: () => resolveTeamsConfig().appId,
+  teamsAppPassword: () => resolveTeamsConfig().appPassword,
+  teamsTenantId: () => resolveTeamsConfig().tenantId,
+  teamsAllMessageEvents: () => resolveTeamsConfig().allMessageEvents,
+  teamsMeetingTranscripts: () => resolveTeamsConfig().meetingTranscripts,
+  teamsFilesEnabled: () => resolveTeamsConfig().filesEnabled,
+  teamsFileDriveIds: () => resolveTeamsConfig().fileDriveIds,
+  voiceCallsEnabled: () => getVoiceCallConfig().enabled,
+  geminiApiKey: () => getVoiceCallConfig().apiKey,
+  voiceCallModel: () => getVoiceCallConfig().model,
+  voiceCallVoice: () => getVoiceCallConfig().voice,
+  voiceDefaultProvider: () => getVoiceCallConfig().defaultProvider,
+  voiceChatgptEnabled: () => getVoiceCallConfig().chatgpt.enabled,
+  voiceChatgptLogin: () => getVoiceCallConfig().chatgpt.login,
+  voiceChatgptModel: () => getVoiceCallConfig().chatgpt.model,
+  voiceChatgptAllowanceMinutes: () => getVoiceCallConfig().chatgpt.allowanceMinutes,
+  iosCallsEnabled: () => getIosCallConfig().enabled,
+  apnsTeamId: () => getIosCallConfig().teamId,
+  apnsKeyId: () => getIosCallConfig().keyId,
+  apnsBundleId: () => getIosCallConfig().bundleId,
+  apnsPrivateKey: () => getIosCallConfig().privateKey,
+  logoColor: () => getLogoColor(),
+  scheduleMinIntervalMinutes: () => getScheduleMinIntervalMinutes(),
+  scheduleMaxPerChannel: () => getScheduleMaxPerChannel(),
+  noResponseReminderHours: () => getNoResponseReminderHours(),
+  defaultNudges: () => getDefaultNudges(),
+  followupRemindersEnabled: () => getFollowupRemindersEnabled(),
+  followupDigestHours: () => getFollowupDigestHours(),
+  followupTimeZone: () => getFollowupTimeZone(),
+  followupDoneReactions: () => getFollowupDoneReactions(),
+  trustedBotApps: () => getTrustedBotApps(),
+  defaultChannelAccess: () => getDefaultChannelAccess(),
+  adminPassword: () => getAdminPassword(),
+  licenseKey: () => getLicenseKey(),
+  codexRatePer1MTokens: () => getCodexRatePer1MTokens(),
+  codexModelRates: () => getCodexModelRates(),
+  claudeModelRates: () => getClaudeModelRates(),
+  assumedModels: () => getAssumedModels(),
+  containerCli: () => getContainerRuntime().cli,
+  containerImage: () => getContainerRuntime().image,
+  containerIdleMinutes: () => getContainerRuntime().idleMinutes,
+  containerMaxRunning: () => getContainerRuntime().maxRunning,
+  containerPidsLimit: () => getContainerRuntime().pidsLimit,
+  containerMemory: () => getContainerRuntime().memory,
+  containerCpus: () => getContainerRuntime().cpus,
+  containerFullAccessHome: () => getContainerRuntime().fullAccessHome,
+  fsRoots: () => getContainerRuntime().fsRoots,
+  privateMcpHosts: () => getPrivateMcpHosts(),
+  containerEgressMode: () => getContainerRuntime().egressMode,
+  containerEgressSecretsStrict: () => getContainerRuntime().egressSecretsStrict,
+  containerClaudeOauthToken: () => getContainerClaudeOauthToken(),
+  apiKey: () => getApiKey(),
+  skillsGithubToken: () => getSkillsGithubToken(),
+  skillsSyncIntervalMinutes: () => getSkillsSyncIntervalMinutes(),
+  skillsContextWarnTokens: () => getSkillsContextWarnTokens(),
+  skillsPublishRepo: () => getSkillsPublish().repo,
+  skillsPublishBranch: () => getSkillsPublish().branch,
+  skillsPublishSubpath: () => getSkillsPublish().subpath,
+  skillsPublishMode: () => getSkillsPublish().mode,
+  skillsPublishGithubToken: () => getSkillsPublishGithubToken(),
+  skillsWebhookSecret: () => getSkillsWebhookSecret(),
+  accessGrants: () => getOrgAccessGrants(),
+  dmTemplates: () => getDmTemplates(),
+  channelTemplate: () => getChannelTemplate(),
+});
+
+// Listing path → value for every declared key the listing carries: a plain key's value at its
+// path, a secret's presence (and last four) at its has/last4 paths and NEVER its value.
+// `fields` is the table; a test passes its own to prove a new secret is masked by default.
+export function listedGatewaySettings(fields = GATEWAY_SETTINGS_FIELDS) {
+  const stored = getSettings();
+  /** @type {Record<string, unknown>} */
+  const values = {};
+  for (const field of fields) {
+    const listing = gatewaySettingListing(field);
+    if (listing === "omitted") continue;
+    const read = Object.hasOwn(GATEWAY_SETTING_READERS, field.name) ? GATEWAY_SETTING_READERS[field.name]
+      : () => (Object.hasOwn(stored, field.name) ? stored[field.name] : undefined);
+    const value = read();
+    if ("path" in listing) values[listing.path] = value;
+    else {
+      values[listing.has] = Boolean(value);
+      if (listing.last4) values[listing.last4] = last4(value);
+    }
+  }
+  return values;
+}
+
+// The listed values no single declared key holds: computed from several keys, option lists the
+// gateway ships, live state, the version stamp and the legacy alias. A `...name` entry is spliced
+// into its level (GATEWAY_SETTINGS_LISTING_ORDER).
+function derivedListing() {
+  const chat = resolveGoogleChatConfig();
   return {
     // Echo this back on a PUT to get compare-and-swap semantics: the save is refused (409) if
     // anything wrote settings in between, instead of silently reverting the other writer.
     settingsVersion: getSettingsVersion(),
-    tokens: {
-      hasBotToken: Boolean(c.botToken),
-      botTokenLast4: last4(c.botToken),
-      hasAppToken: Boolean(c.appToken),
-      appTokenLast4: last4(c.appToken),
-      hasSigningSecret: Boolean(c.signingSecret),
-      hasAdminUserToken: Boolean(getSlackAdminUserToken()),
-      adminUserTokenLast4: last4(getSlackAdminUserToken()),
-    },
-    sessionKeepalive: s.sessionKeepalive ?? process.env.SESSION_KEEPALIVE ?? "10m",
-    composioMode: getComposioMode(),
-    composioSdkPolicy: normalizeComposioSdkPolicy(s.composioSdkPolicy),
-    hasComposioSdkApiKey: Boolean(getComposioSdkApiKey()),
-    composioSdkApiKeyLast4: last4(getComposioSdkApiKey()),
-    composioMcpUrl: s.composioMcpUrl ?? process.env.COMPOSIO_MCP_URL ?? "https://connect.composio.dev/mcp",
-    publicUrl: getPublicUrl(),
-    appleAppIds: getAppleAppIds().join(", "),
-    logoColor: getLogoColor(),
-    trustProxy: getTrustProxy(),
-    approvalLinks: getApprovalLinks(),
-    aiTestingUsers: getAiTestingUsers(),
-    progressView: getProgressView(),
-    mentionReactions: getMentionReactions(),
-    teamsMentionReactions: getMentionReactions("msteams"),
-    googleChatMentionReactions: getMentionReactions("googlechat"),
-    trustedBotApps: getTrustedBotApps(),
-    defaultChannelAccess: getDefaultChannelAccess(),
-    hasSkillsGithubToken: Boolean(getSkillsGithubToken()),
-    skillsGithubTokenLast4: last4(getSkillsGithubToken()),
-    hasSkillsPublishGithubToken: Boolean(getSkillsPublishGithubToken()),
-    skillsPublishGithubTokenLast4: last4(getSkillsPublishGithubToken()),
-    skillsSyncIntervalMinutes: getSkillsSyncIntervalMinutes(),
-    skillsContextWarnTokens: getSkillsContextWarnTokens(),
-    skillsPublishRepo: getSkillsPublish().repo,
-    skillsPublishBranch: getSkillsPublish().branch,
-    skillsPublishSubpath: getSkillsPublish().subpath,
-    skillsPublishMode: getSkillsPublish().mode,
-    hasSkillsWebhookSecret: Boolean(getSkillsWebhookSecret()),
-    skillsWebhookSecretLast4: last4(getSkillsWebhookSecret()),
-    // Google Chat + Teams credentials follow the same write-only rule as the Slack tokens: the
-    // listing says whether a value EXISTS and its last four characters, never the value. A
-    // service-account key is a private key — only its client_email is echoed, because that is the
+    // A service-account key is a private key: only its client_email is echoed, because that is the
     // identity an operator has to share with their Workspace admin.
-    googleChat: {
-      hasServiceAccount: Boolean(resolveGoogleChatConfig().serviceAccountJson),
-      serviceAccountEmail: googleChatServiceAccountEmail(),
-      subscription: resolveGoogleChatConfig().subscription,
-      botUserId: resolveGoogleChatConfig().botUserId,
-      reactionTopic: resolveGoogleChatConfig().reactionTopic,
-      textTriggers: resolveGoogleChatConfig().textTriggers,
-      appServiceAccount: resolveGoogleChatConfig().appServiceAccount,
-      projectNumber: resolveGoogleChatConfig().projectNumber,
-      codeSpaces: resolveGoogleChatConfig().codeSpaces,
-      eventsEndpoint: googleChatEventsEndpoint(),
-      connection: resolveGoogleChatConfig().connection,
-      interactive: googleChatInteractive(resolveGoogleChatConfig()),
-      connectionSummary: googleChatConnectionSummary(resolveGoogleChatConfig()),
-      configured: hasGoogleChatConfig(),
-      missing: googleChatConfigMissing(),
-    },
-    teams: {
-      appId: resolveTeamsConfig().appId,
-      hasAppPassword: Boolean(resolveTeamsConfig().appPassword),
-      appPasswordLast4: last4(resolveTeamsConfig().appPassword),
-      tenantId: resolveTeamsConfig().tenantId,
-      allMessageEvents: resolveTeamsConfig().allMessageEvents,
-      meetingTranscripts: resolveTeamsConfig().meetingTranscripts,
-      filesEnabled: resolveTeamsConfig().filesEnabled,
-      fileDriveIds: resolveTeamsConfig().fileDriveIds,
-      configured: hasTeamsConfig(),
-      // What the operator must paste into the Azure bot registration. Empty when no public URL is
-      // set, which is exactly when Teams cannot receive anything.
-      messagingEndpoint: teamsMessagingEndpoint(),
-    },
-    accessGrants: getOrgAccessGrants(),
-    engine: getEngine(),
-    ...Object.fromEntries(ENGINES.map((id) => [adapterOr(id).defaultModelKey, getDefaultModel(id)])),
-    ...Object.fromEntries(ENGINES.map((id) => [adapterOr(id).defaultEffortKey, getDefaultEffort(id)])),
+    "googleChat.serviceAccountEmail": googleChatServiceAccountEmail(),
+    "googleChat.eventsEndpoint": googleChatEventsEndpoint(),
+    "googleChat.interactive": googleChatInteractive(chat),
+    "googleChat.connectionSummary": googleChatConnectionSummary(chat),
+    "googleChat.configured": hasGoogleChatConfig(),
+    "googleChat.missing": googleChatConfigMissing(),
+    "teams.configured": hasTeamsConfig(),
+    // What the operator must paste into the Azure bot registration. Empty when no public URL is
+    // set, which is exactly when Teams cannot receive anything.
+    "teams.messagingEndpoint": teamsMessagingEndpoint(),
+    "...engineDefaultModels": Object.fromEntries(ENGINES.map((id) => [adapterOr(id).defaultModelKey, getDefaultModel(id)])),
+    "...engineDefaultEfforts": Object.fromEntries(ENGINES.map((id) => [adapterOr(id).defaultEffortKey, getDefaultEffort(id)])),
     // One entry per Anthropic-compatible provider, so the admin UI renders a card per harness
     // instead of carrying a hard-coded copy of the table.
     qwenProviders: qwenProviderSettings(),
     terminalHarnesses: terminalHarnessSetup().filter((card) => !isRemovedLicense(card.id)),
-    perplexityResearch: {
-      enabled: perplexity.enabled,
-      hasSessionToken: Boolean(perplexity.sessionToken),
-    },
-    iosCalls: { enabled: getIosCallConfig().enabled, teamId: getIosCallConfig().teamId, keyId: getIosCallConfig().keyId,
-      bundleId: getIosCallConfig().bundleId, hasPrivateKey: Boolean(getIosCallConfig().privateKey) },
-    voiceCalls: {
-      enabled: getVoiceCallConfig().enabled,
-      hasApiKey: Boolean(getVoiceCallConfig().apiKey),
-      apiKeyLast4: last4(getVoiceCallConfig().apiKey),
-      model: getVoiceCallConfig().model,
-      voice: getVoiceCallConfig().voice,
-      models: [...VOICE_CALL_MODELS],
-      voices: [...VOICE_CALL_VOICES],
-      defaultProvider: getVoiceCallConfig().defaultProvider,
-      chatgpt: { ...getVoiceCallConfig().chatgpt, models: [...CHATGPT_VOICE_MODELS], logins: voiceChatgptLoginOptions(), meter: voiceMinutesView() },
-    },
-    modelShortcuts: getModelShortcuts(),
-    engineEnabled: getEngineEnabledMap(),
-    enginePool: getEnginePool(),
-    engineFallback: getEngineFallback(),
-    engineFallbackMode: getEngineFallbackMode(),
+    "voiceCalls.models": [...VOICE_CALL_MODELS],
+    "voiceCalls.voices": [...VOICE_CALL_VOICES],
+    "voiceCalls.chatgpt.models": [...CHATGPT_VOICE_MODELS],
+    "voiceCalls.chatgpt.logins": voiceChatgptLoginOptions(),
+    "voiceCalls.chatgpt.meter": voiceMinutesView(),
     codexFallback: getEngineFallback(), // legacy key — same value, kept for older API clients
-
-    showMessageCost: getShowMessageCost(),
-    whisperEnabled: getWhisperEnabled(),
-    ...getRunConcurrency(),
-    // Container runtime (v0.8). Non-secret values verbatim; the Claude token follows the same
-    // write-only rule as every other credential here — has*/last4 only, fetched one at a time from
-    // POST /api/secrets/reveal.
-    ...(() => {
-      const c = getContainerRuntime();
-      return {
-        containerCli: c.cli,
-        containerImage: c.image,
-        containerIdleMinutes: c.idleMinutes,
-        containerMaxRunning: c.maxRunning,
-        containerPidsLimit: c.pidsLimit,
-        containerMemory: c.memory,
-        containerCpus: c.cpus,
-        containerFullAccessHome: c.fullAccessHome,
-        fsRoots: c.fsRoots,
-        privateMcpHosts: getPrivateMcpHosts(),
-        containerEgressMode: c.egressMode,
-        containerEgressSecretsStrict: c.egressSecretsStrict,
-        hasContainerClaudeOauthToken: c.hasClaudeOauthToken,
-        containerClaudeOauthTokenLast4: last4(getContainerClaudeOauthToken()),
-      };
-    })(),
-    agentsFile: getAgentsFile(),
-    agentsInstructions: getAgentsInstructions(),
-    agentMemory: getAgentMemory(),
-    memoryReviewEvery: getMemoryReviewEvery(),
-    memoryReviewModel: getMemoryReviewModel(),
-    memoryReviewCodexModel: getUtilityTurnModel("codex"),
-    memoryReviewNotify: getMemoryReviewNotify(),
-    publicFileLinksEnabled: getPublicFileLinksEnabled(),
-    emailAccountsEnabled: getEmailAccountsEnabled(),
-    driveSyncEnabled: getDriveSyncEnabled(),
-    driveSyncKeyFile: getDriveSyncKeyFile(),
-    hasDriveSyncKeyJson: Boolean(getDriveSyncKeyJson()), // the raw key is NEVER returned to the client
     driveSyncKeyEmail: getDriveSyncKeyEmail(),
-    driveSyncSubject: getDriveSyncSubject(),
-    driveSyncIntervalMinutes: getDriveSyncIntervalMinutes(),
-    driveSyncConflict: getDriveSyncConflict(),
-    driveSyncRclonePath: getDriveSyncRclonePath(),
-    codexRatePer1MTokens: getCodexRatePer1MTokens(),
-    codexModelRates: getCodexModelRates(),
-    claudeModelRates: getClaudeModelRates(),
-    assumedModels: getAssumedModels(),
-    scheduleMinIntervalMinutes: getScheduleMinIntervalMinutes(),
-    scheduleMaxPerChannel: getScheduleMaxPerChannel(),
-    noResponseReminderHours: getNoResponseReminderHours(),
-    defaultNudges: getDefaultNudges(),
-    followupRemindersEnabled: getFollowupRemindersEnabled(),
-    followupDigestHours: getFollowupDigestHours(),
-    followupTimeZone: getFollowupTimeZone(),
-    followupDoneReactions: getFollowupDoneReactions(),
-    contextWindow: getContextWindow(),
-    channelTemplate: getChannelTemplate(),
-    dmTemplates: getDmTemplates(),
-    hasAdminPassword: Boolean(getAdminPassword()),
-    hasApiKey: Boolean(getApiKey()),
-    hasStoredApiKey: Boolean(s.apiKey),
-    apiKeyLast4: last4(getApiKey()),
-    // License: the KEY itself never rides this response (src/web/secrets.js reveals it one at a
-    // time, behind a fresh password). The card's live status comes from GET /api/license.
-    hasLicenseKey: Boolean(getLicenseKey()),
-    licenseKeyLast4: last4(getLicenseKey()),
-    platformUrl: s.platformUrl ?? process.env.CHANNELGATE_PLATFORM_URL ?? "",
+    hasStoredApiKey: Boolean(getSettings().apiKey),
   };
+}
+
+// Path → value pairs as one nested object, in GATEWAY_SETTINGS_LISTING_ORDER at every level.
+/** @returns {Record<string, any>} */
+function assembleListing(values) {
+  /** @type {Record<string, any>} */
+  const out = {};
+  const place = (at, value) => {
+    const spread = /^(?:(.+)\.)?\.\.\.[A-Za-z]\w*$/.exec(at);
+    const parts = spread ? (spread[1] ? spread[1].split(".") : []) : at.split(".");
+    const last = spread ? "" : parts.pop();
+    let target = out;
+    for (const part of parts) target = Object.hasOwn(target, part) ? target[part] : (target[part] = {});
+    if (spread) Object.assign(target, value);
+    else target[last] = value;
+  };
+  for (const at of GATEWAY_SETTINGS_LISTING_ORDER) {
+    if (!Object.hasOwn(values, at)) throw new Error(`the settings listing order names ${at}, which nothing lists`);
+    place(at, values[at]);
+  }
+  const ordered = new Set(GATEWAY_SETTINGS_LISTING_ORDER);
+  for (const [at, value] of Object.entries(values)) if (!ordered.has(at)) place(at, value);
+  return out;
+}
+
+// Admin view for the UI. Deliberately carries NO secret values — only has*/last4 for display.
+// Returning every token here made the blast radius of any admin-surface weakness the whole
+// workspace's credentials at once. The UI fetches one value at a time from POST
+// /api/secrets/reveal, which re-prompts for the admin password (see src/web/secrets.js).
+// Generated from the table (./gateway-settings.ts `listing`): a secret can only be listed as
+// presence and last four, and a new secret with no listing declared is masked the same way.
+export function settingsForApi() {
+  const listed = listedGatewaySettings();
+  const derived = derivedListing();
+  // A derived value never replaces a declared one (a secret's presence above all).
+  for (const at of Object.keys(derived)) if (Object.hasOwn(listed, at)) throw new Error(`the settings listing derives ${at}, which a declared key lists`);
+  return assembleListing({ ...listed, ...derived });
 }
