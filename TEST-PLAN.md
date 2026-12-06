@@ -6960,6 +6960,59 @@ session allowed to write to the registry):
    is accepted; the next turn, with Claude and then with Codex as the thread's harness, runs on
    what was saved.
 
+### The conversation's own settings in a thread's Settings dialog
+
+The dialog itself is engine-independent (it shows and stores the settings layer's views and runs
+no engine turn); the work folder it stores is what the next Claude Code or Codex turn runs in, so
+live case a runs on both harnesses.
+
+Automated: `CG_BROWSER_MODULE=<playwright index.mjs> npm run test:browser --
+test/activity-thread-settings-browser.test.ts test/thread-settings-ui-browser.test.ts
+test/activity-feed-live-ui-browser.test.ts`, then `npm run check:types`, `npm run check:static`
+and `node scripts/check-ui-only.mjs <base>`. Pass: every command passes and the last prints
+`ui-only: yes (ui)`. Covered, in Chromium on a test page of the release with the settings routes
+stubbed (`page.route`): the dialog is ready, with the runtime rows unchanged and the "This
+conversation" section listing Work folder, Additional folders, Google Drive folder, Agent
+description, Agent examples and Hidden from the agent directory, while the VPN's answer is still
+held; exactly one request each for `workspace`, `directory` and `vpn` at `scope=channel`; the
+work folder this person cannot change shows "None", its detail and the reason with no control,
+the additional folders their two lines, the Drive folder its detail and the reason; the
+description is an input, the examples a textarea, the directory toggle a list of On and Off; the
+VPN row appears when its answer is released, with its status and "Changes at once, without
+Save."; Save after editing the description and the examples posts only those two keys at
+`scope=channel` with no `expected`, a refusal naming `directory.examples` is shown under that
+field with the edits kept, and the next Save says "Saved. …" and reads the section again; the VPN
+switch posts only `vpn.enabled` = true, stays disabled until its status is read again, and then
+shows a stored value its view no longer accepts as "On (current)", disabled; an answer refusing
+the groups (an older gateway) shows no section and the runtime rows as before. Zero policy
+violations and no page error.
+
+Live, on the testing gateway (Activity of a Slack conversation; Claude Code AND Codex where a
+turn is involved) — **not yet executed**; the QA registry cases are still to be added through the
+ohmyho.st route by a session allowed to write to the registry. Fixtures: the Slack QA test channel
+with an organization admin, a non-admin named manager and an approved member; a test project
+folder `workdir-a` inside the allowed root; the gateway's VPN fixture channel provisioned per
+docs/CHANNEL-VPN.md (if the testing gateway has none, case c is **blocked**, never passed).
+  a. The organization admin opens the dashboard from a private link, a thread of the Slack test
+     channel, Settings, and in "This conversation" sets Work folder to the absolute path of
+     `workdir-a`, then Save conversation settings. Expected: "Saved. …" and one line about the
+     change in the thread. Then in Slack, with the thread's harness Claude Code, `@agent run pwd`;
+     switch the thread to Codex and ask again. Pass: both answers print the `workdir-a` path. Set
+     the work folder back to empty and save.
+  b. The approved member opens the same thread's Settings. Expected: the section lists the same
+     rows, each as its value with the reason (the folders: "Only organization admins can change
+     that."; the agent profile and the VPN: "Only someone who manages this conversation can change
+     that."), with no input, textarea or switch, and no Save conversation settings button. Pass: nothing can be changed and no request is refused.
+  c. The manager opens a thread of the VPN fixture channel, Settings. Expected: the dialog and the
+     other rows appear at once; the VPN row appears when its status arrives. Turn it on. Expected:
+     "Saved. …" with "A starting VPN is not connected yet…", the switch held until the status is
+     read again, then the new status under it. Pass: one `channel_vpn_requested` and one
+     `channel_vpn_controlled` event with source `activity`; turn it off again the same way.
+  d. The manager edits Agent description to "Plans releases and writes their notes" and saves.
+     Expected: "Saved. …" and one line in the thread. Pass: `@agent /agent-description` in Slack
+     shows the new description, and an `agent_directory_profile_changed` event names
+     `description`.
+
 ### Activity feed live updates and composition in the dashboard release
 
 Engine-independent: the stream, the meters and the row's Call and Settings show the person's own

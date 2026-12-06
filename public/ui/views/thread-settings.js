@@ -30,6 +30,46 @@ export const WORDS = {
         failed: "This conversation's default could not be loaded. Try again.",
     },
 };
+// ---------------------------------------------------------------------------------------------
+// "This conversation".
+// The section's groups in the order they are drawn; the VPN is read in a request of its own.
+const SECTION_GROUPS = ["workspace", "directory"];
+const VPN_GROUP = "vpn";
+const SECTION_ORDER = [...SECTION_GROUPS, VPN_GROUP];
+// The groups whose settings act at once, each on its own, never with a save.
+const ACTS_AT_ONCE = new Set([VPN_GROUP]);
+const TOGGLE = [{ value: "true", label: "On" }, { value: "false", label: "Off" }];
+const SECTION_COPY = "Settings of the whole conversation, shared by every thread in it. One line is posted in this thread after a change.";
+const ACTS_AT_ONCE_HINT = "Changes at once, without Save.";
+const NOTHING_SET = "None";
+const emptySection = () => ({ groups: {}, views: {}, initial: {}, chosen: {}, refused: {}, turns: {}, busy: false, acting: "", status: "", problem: "" });
+// A view of the section as this dialog reads it: a text or a toggle (a toggle's value a boolean), never guessed.
+function sectionRowOf(raw, group) {
+    if (!isRecord(raw) || typeof raw.key !== "string" || !raw.key)
+        return null;
+    if (raw.group !== undefined && raw.group !== group)
+        return null;
+    if (raw.kind !== "text" && !(raw.kind === "toggle" && typeof raw.value === "boolean"))
+        return null;
+    return {
+        key: raw.key, group, kind: raw.kind, label: text(raw.label) || raw.key, editable: raw.editable === true, reason: text(raw.reason),
+        ...(text(raw.detail) ? { detail: text(raw.detail) } : {}),
+        ...(raw.multiline === true ? { multiline: true } : {}),
+        accepts: Array.isArray(raw.accepts) ? raw.accepts.filter((value) => typeof value === "boolean") : null,
+    };
+}
+const heldOf = (raw) => (typeof raw.value === "boolean" ? String(raw.value) : text(raw.value));
+const sentOf = (row, value) => (row.kind === "toggle" ? value === "true" : value);
+// The section's settings a save sends: the ones moved, never one that acts at once.
+const sectionMoved = (section) => SECTION_GROUPS.flatMap(group => section.groups[group] || [])
+    .filter(key => section.views[key]?.editable && section.chosen[key] !== section.initial[key]);
+// A toggle's choices: what its view accepts, and the stored value, shown but not choosable again
+// when it is not accepted. A view that names no list offers both.
+function toggleChoices(row, stored) {
+    const accepted = (choice) => !row.accepts || row.accepts.includes(choice.value === "true");
+    return TOGGLE.filter(choice => choice.value === stored || accepted(choice))
+        .map(choice => (choice.value === stored && !accepted(choice) ? { ...choice, locked: true } : choice));
+}
 const isRecord = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
 const text = (value) => (typeof value === "string" ? value : "");
 // An option's `locked` and `card` are kept only as the server's own `true`: an older server sends neither.
@@ -145,6 +185,33 @@ function settingRow(state, key) {
     const hint = locked ? WORDS[state.scope].lockedHint : state.initial[key] ? WORDS[state.scope].ownHint : "";
     return settingRowElement({ id, view, value: chosen, choices: items, disabled: state.busy || locked, hint });
 }
+function sectionRow(section, key) {
+    const row = section.views[key];
+    const now = ACTS_AT_ONCE.has(row.group);
+    const value = section.chosen[key] ?? "";
+    // A text shown but not changeable says when nothing is set.
+    const choices = row.kind === "toggle" ? toggleChoices(row, section.initial[key] ?? "")
+        : !row.editable && !value ? [{ value: "", label: NOTHING_SET }] : null;
+    const element = settingRowElement({
+        id: `thread-setting-${key.replace(/\./g, "-")}`, view: row, value, choices,
+        disabled: now ? Boolean(section.acting) : section.busy,
+        hint: now ? ACTS_AT_ONCE_HINT : "",
+        action: now ? "conversation-act" : "conversation-edit",
+    });
+    if (section.refused[key])
+        element.append(h("p", { class: "thread-settings-refusal", attrs: { role: "alert" } }, section.refused[key]));
+    return element;
+}
+// Always drawn, hidden while it has no row, so the footer after it keeps its elements.
+function conversationSection(state) {
+    const section = state?.section;
+    const keys = section ? SECTION_ORDER.flatMap(group => section.groups[group] || []) : [];
+    const attrs = { id: "thread-settings-conversation", hidden: !keys.length };
+    if (!section || !keys.length)
+        return h("section", { class: "thread-settings-conversation", attrs });
+    const saves = SECTION_GROUPS.some(group => (section.groups[group] || []).some(key => section.views[key].editable));
+    return h("section", { class: "thread-settings-conversation", attrs, aria: { labelledby: "thread-settings-conversation-title", busy: section.busy } }, h("h3", { attrs: { id: "thread-settings-conversation-title" } }, "This conversation"), h("p", { class: "thread-settings-hint" }, SECTION_COPY), h("div", { class: "thread-settings-form", attrs: { id: "thread-settings-conversation-form" } }, keys.map(key => sectionRow(section, key))), h("p", { class: "thread-settings-status", attrs: { id: "thread-settings-conversation-status", role: "status" }, aria: { live: "polite" } }, section.status), h("p", { class: "order-error", attrs: { id: "thread-settings-conversation-error", role: "alert" } }, section.problem), saves ? h("div", { class: "thread-settings-conversation-footer" }, h("button", { attrs: { id: "thread-settings-conversation-save", type: "button", disabled: section.busy || !sectionMoved(section).length }, dataset: { action: "conversation-save" } }, "Save conversation settings")) : null);
+}
 function view(state) {
     const scope = state?.scope ?? "thread";
     return [
@@ -155,6 +222,7 @@ function view(state) {
         h("div", { class: "thread-settings-form", attrs: { id: "thread-settings-form" }, aria: { busy: state?.busy ?? false } }, state ? ORDER.map(key => settingRow(state, key)) : null),
         h("p", { class: "thread-settings-status", attrs: { id: "thread-settings-status", role: "status" }, aria: { live: "polite" } }, state?.status ?? ""),
         h("p", { class: "order-error", attrs: { id: "thread-settings-error", role: "alert" } }, state?.problem ?? ""),
+        conversationSection(state),
         h("div", { class: "order-footer" }, h("button", { attrs: { id: "thread-settings-cancel", type: "button" }, dataset: { action: "close" } }, "Close"), h("button", { class: "order-save", attrs: { id: "thread-settings-save", type: "button", disabled: !state || state.busy || !moved(state).length }, dataset: { action: "save" } }, "Save")),
     ];
 }
@@ -163,7 +231,7 @@ function dialogOf() {
     if (mounted?.dialog.isConnected)
         return mounted;
     const dialog = h("dialog", { class: "order-dialog thread-settings", attrs: { id: "thread-settings-dialog" }, aria: { labelledby: "thread-settings-title", describedby: "thread-settings-copy" } });
-    const own = { dialog, open: null, generation: 0, show: async () => undefined };
+    const own = { dialog, open: null, generation: 0, show: async () => undefined, readSection: async () => undefined };
     mounted = own;
     const render = () => { if (mounted === own)
         patch(dialog, view(own.open)); };
@@ -317,6 +385,129 @@ function dialogOf() {
         say(state, "");
         await load(state);
     }
+    // "This conversation": each group read on its own and drawn when it arrives. A group the server
+    // does not answer with views (an older gateway, a refusal) has no rows.
+    async function readSection(state, groups) {
+        const section = state.section;
+        await Promise.all(groups.map(async (group) => {
+            const turn = section.turns[group] = (section.turns[group] || 0) + 1;
+            let answer = null;
+            try {
+                answer = await ask(state, "", { scope: "channel", group });
+            }
+            catch { /* no rows */ }
+            if (own.open !== state || turn !== section.turns[group])
+                return;
+            const listed = answer?.status === 200 && Array.isArray(answer.data.settings) ? answer.data.settings : [];
+            for (const key of section.groups[group] || []) {
+                delete section.views[key];
+                delete section.initial[key];
+                delete section.chosen[key];
+                delete section.refused[key];
+            }
+            section.groups[group] = [];
+            for (const raw of listed) {
+                const row = sectionRowOf(raw, group);
+                if (!row || section.views[row.key])
+                    continue;
+                section.groups[group].push(row.key);
+                section.views[row.key] = row;
+                section.initial[row.key] = section.chosen[row.key] = heldOf(raw);
+            }
+            render();
+        }));
+    }
+    const savedText = (data) => {
+        const changed = (Array.isArray(data.changed) ? data.changed : []).filter(isRecord);
+        const notes = (Array.isArray(data.notes) ? data.notes : []).filter((note) => typeof note === "string");
+        return changed.length ? [`Saved. ${changed.map(outcome => text(outcome.said)).join("; ")}.`, ...notes].join(" ") : "Nothing changed.";
+    };
+    // A refusal naming one of the section's settings is shown under it; any other, under the section.
+    const sectionRefused = (section, answer) => {
+        const refusal = answer && isRecord(answer.data.refusal) ? answer.data.refusal : null;
+        const words = answer ? refusalText(answer, SAVE_FAILED) : SAVE_FAILED;
+        if (refusal && typeof refusal.key === "string" && section.views[refusal.key])
+            section.refused[refusal.key] = words;
+        else
+            section.problem = words;
+    };
+    function edit(state, key, value) {
+        const section = state.section;
+        if (own.open !== state || section.busy || !section.views[key] || ACTS_AT_ONCE.has(section.views[key].group))
+            return;
+        section.chosen[key] = value;
+        delete section.refused[key];
+        section.status = "";
+        section.problem = "";
+        render();
+    }
+    // Sends only the section's moved settings, then reads the section again.
+    async function saveSection(state) {
+        const section = state.section;
+        const keys = sectionMoved(section);
+        if (own.open !== state || section.busy || !keys.length)
+            return;
+        section.busy = true;
+        section.status = "";
+        section.problem = "";
+        section.refused = {};
+        render();
+        let answer = null;
+        const changes = keys.map(key => ({ key, value: sentOf(section.views[key], section.chosen[key]) }));
+        try {
+            answer = await ask(state, "", {}, { scope: "channel", changes, expected: undefined });
+        }
+        catch { /* reported below */ }
+        if (own.open !== state)
+            return;
+        section.busy = false;
+        if (answer?.status === 200 && answer.data.ok === true) {
+            await readSection(state, SECTION_GROUPS);
+            if (own.open !== state)
+                return;
+            section.status = savedText(answer.data);
+        }
+        else
+            sectionRefused(section, answer);
+        render();
+    }
+    // A setting that acts at once (the VPN): changed on its own, then read again, drawn when its status arrives.
+    async function actNow(state, key, value) {
+        const section = state.section;
+        const row = section.views[key];
+        if (own.open !== state || !row || !row.editable || section.acting || !ACTS_AT_ONCE.has(row.group) || value === section.initial[key])
+            return;
+        section.acting = key;
+        section.chosen[key] = value;
+        delete section.refused[key];
+        section.status = "";
+        section.problem = "";
+        render();
+        let answer = null;
+        try {
+            answer = await ask(state, "", {}, { scope: "channel", changes: [{ key, value: sentOf(row, value) }], expected: undefined });
+        }
+        catch { /* reported below */ }
+        if (own.open !== state)
+            return;
+        if (answer?.status === 200 && answer.data.ok === true)
+            section.status = savedText(answer.data);
+        else {
+            section.chosen[key] = section.initial[key];
+            sectionRefused(section, answer);
+        }
+        render();
+        // Held until its status is read again, so the switch never shows a state it has not reached.
+        const refused = section.refused[key];
+        await readSection(state, [row.group]);
+        if (own.open !== state)
+            return;
+        section.acting = "";
+        // The refusal stays under the setting once its status is read again.
+        if (refused && section.views[key])
+            section.refused[key] = refused;
+        render();
+    }
     // Each handler runs on its own; the dialog's `busy` disables what may not be used meanwhile.
     delegate(dialog, (name, action) => {
         const state = own.open;
@@ -332,10 +523,17 @@ function dialogOf() {
             void choose(state, action.data.setting ?? "", action.value);
         else if (name === "save")
             void submit();
+        else if (name === "conversation-edit")
+            edit(state, action.data.setting ?? "", action.value);
+        else if (name === "conversation-save")
+            void saveSection(state);
+        else if (name === "conversation-act")
+            void actNow(state, action.data.setting ?? "", action.value);
         return undefined;
     });
     dialog.addEventListener("close", () => { own.open = null; own.generation++; });
     own.show = show;
+    own.readSection = readSection;
     document.body.append(dialog);
     render();
     return own;
@@ -345,11 +543,14 @@ export function openThreadSettings(api, target) {
     const state = {
         api, channelId: String(target.channelId), threadTs: String(target.threadTs), title: text(target.title), scope: "thread",
         expected: undefined, views: {}, initial: {}, chosen: {}, options: {}, busy: false, status: "", problem: "",
+        section: emptySection(),
     };
     own.open = state;
     if (!own.dialog.open)
         own.dialog.showModal();
-    const ready = own.show(state, "thread");
+    // The VPN is not waited for: reading it runs its status helper.
+    void own.readSection(state, [VPN_GROUP]);
+    const ready = Promise.all([own.show(state, "thread"), own.readSection(state, SECTION_GROUPS)]).then(() => undefined);
     return { dialog: own.dialog, ready, close: () => { if (own.open === state)
             own.dialog.close(); } };
 }

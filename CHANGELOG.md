@@ -603,6 +603,14 @@
   "(current)" and cannot be picked back, a value that needs an approval says so, and a setting
   they cannot change shows its value and the reason instead of a list. A dashboard-only release.
 
+- Added: the thread's Settings dialog on the Activity dashboard has a "This conversation" section
+  for the conversation's work folder, additional folders, Google Drive folder, agent description,
+  examples and directory visibility, and its VPN when one is prepared. Who may change each is the
+  same as in the chat commands (`/workdir`, `/folders`, `/drive`, `/agent-*`, `/vpn`); anybody
+  else sees the value with the reason. Save sends only what was changed, the VPN switch acts at
+  once, its status loads on its own so the dialog never waits for it, and a refusal is shown
+  under the setting it names. A dashboard-only release.
+
 - Added: a thread's Settings dialog is a shared view of the dashboard release
   (`ui/views/thread-settings.ts`, `openThreadSettings(api, { channelId, threadTs })`) over the
   existing thread settings routes, for threads on every chat system; it decides nothing and shows

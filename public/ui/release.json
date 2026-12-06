@@ -434,8 +434,8 @@
     "views/skill-assignment-picker.js": "c0ef665a0cd6f805ea8487cc464afb2604e69dd87a25d4a3f580c008fa46a3e9",
     "views/subscriptions.css": "06d7ab05265760def5b18b50ba13d80a66e263644e1616acf2e778364d4b580b",
     "views/subscriptions.js": "6424f675dcd2e72cbcca4e39fc55d5066fcafc563bb24755fb5af2b798e54fc2",
-    "views/thread-settings.css": "92b1f8aaad934b39fb2325c4f45a705bd228eddfd7c4048f58c3f74af73ffbd4",
-    "views/thread-settings.js": "db091a9266469429bdb6c622d211ec986bcb6092e64cfc84b3affcebfcfb58ce",
+    "views/thread-settings.css": "2213b1c39155782150a5e8557ef38dc8d9579540ab304572f3fef095a9b5a48d",
+    "views/thread-settings.js": "2adbb9962b3d9fbdfd248ffb1f228cbf2dd2c60b71efe1ff33317e91bf9acbc1",
     "views/token-field.js": "ab7d1039c92b41737c6fe239b171f38f955607e6629cbe0ace21540fd8ab707a",
     "views/user-picker.js": "2c045c12b77f475b7b4f4852ea9e3eff0852a292579531cd5fb7333b19808bb5"
   }
