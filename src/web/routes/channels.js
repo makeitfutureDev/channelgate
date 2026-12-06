@@ -94,9 +94,10 @@ import { loadComposioInventory } from "../../gateway/composio-inventory.js";
 
 const WEB_ADMIN_ACTOR = "admin UI";
 
-// A refusal of the settings layer on this door: the admin session's own standing is a 403, any
-// other refusal (a value it cannot take) the editor's 400.
-const refusalStatus = (refusal) => (refusal.code === "authority" ? 403 : 400);
+// A refusal of the settings layer on this door: the admin session's own standing, or a value the
+// deployment withholds whoever asks (an Enterprise entitlement, the 403 the store's gate always
+// answered), is a 403; any other refusal (a value it cannot take) the editor's 400.
+const refusalStatus = (refusal) => (refusal.code === "authority" || refusal.code === "withheld" ? 403 : 400);
 // The access keys of a save. A save that changes any of them runs inside the conversation's
 // membership lock (src/platforms/membership-lock.ts), like every other door's access write.
 const ACCESS_BODY_FIELDS = Object.freeze(["access", "manageAccess", "managers", "allowedUsers"]);

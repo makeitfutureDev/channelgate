@@ -8,7 +8,7 @@
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
 import express, { type Request } from "express";
-import { ensureTestEnv, testLicenseEnv } from "./helpers.js";
+import { clearTestLicense, ensureTestEnv, testLicenseEnv } from "./helpers.js";
 import type { DoorContext, SettingTarget } from "../src/gateway/settings/types.ts";
 
 ensureTestEnv();
@@ -130,6 +130,23 @@ test("admin editor: a signed-in admin's save names that account; once the person
     assert.deepEqual(await stored(at.slug), before, "nothing written");
     assert.deepEqual(audit(at.id), [], "nothing audited");
   }
+});
+
+test("admin editor without Enterprise: turning skill model swap on or changing the approved harnesses is refused 403 in the entitlement's words, and nothing is written", async () => {
+  const at = await conversation(false, { approvedEngines: ["claude"] });
+  const before = await stored(at.slug);
+  clearTestLicense();
+  try {
+    for (const [body, words] of [[{ skillRuntimeSwap: true }, /Skill-specific engine and model switching requires an active Enterprise license\./], [{ approvedEngines: null }, /approved harnesses requires an active Enterprise license\./]] as const) {
+      const refused = await put(at.url, body);
+      assert.equal(refused.status, 403, JSON.stringify(body));
+      assert.match(String(refused.body.error), words);
+    }
+  } finally {
+    Object.assign(process.env, testLicenseEnv("enterprise"));
+  }
+  assert.deepEqual(await stored(at.slug), before, "nothing written");
+  assert.deepEqual(audit(at.id), [], "nothing audited");
 });
 
 // ── The membership lock on the remaining access doors ────────────────────────────────────────

@@ -30,6 +30,7 @@ import { sessionSelection } from "../session-selection.ts";
 import { getSessionEngine } from "../sessions.js";
 import { changeThreadRuntime, threadRuntimeRows, threadRuntimeRowsAfter } from "../thread-engine.js";
 import { logThreadSettingChange } from "./audit.ts";
+import { POLICY_APPROVED_HARNESSES } from "./policy.ts";
 import { invalid } from "./refusal.ts";
 import type { OutcomeDiff, SettingWriter, ThreadRuntimeRows, ThreadRuntimeWrite, WriterInput, WriterPlan } from "./service.ts";
 import type { AuthorityRule, LicenseOption, ReadContext, SessionFollowed, SettingDefinition, SettingOption, SettingValue } from "./types.ts";
@@ -282,6 +283,22 @@ async function draftEngine(ctx: ReadContext, draft: Record<string, SettingValue>
   return { engine: current.engine, pool: current.pool, harness: harnessOfEngine(current.engine) };
 }
 
+/**
+ * The record a harness or license list is drawn from: the stored one, or — when the form's draft
+ * holds an unsaved approved-harness list (`policy.approvedHarnesses`: entries, or null or "all"
+ * for no restriction) — the stored one under that list, so an editor can show what its unsaved
+ * lock would leave. For LISTING only: what is checked and planned still reads the stored record.
+ */
+function listedUnder(ctx: ReadContext, draft: Record<string, SettingValue>): Meta {
+  const meta = metaOf(ctx);
+  if (!Object.hasOwn(draft, POLICY_APPROVED_HARNESSES)) return meta;
+  const lock: unknown = draft[POLICY_APPROVED_HARNESSES];
+  if (Array.isArray(lock)) return { ...meta, approvedEngines: lock.map(String) };
+  if (lock !== null && lock !== "all") return meta;
+  const { approvedEngines: _unrestricted, ...rest } = meta;
+  return rest;
+}
+
 const everyParticipant = (): AuthorityRule => "participant";
 const base = { group: "runtime", scopes: ["thread", "channel"], writer: "runtime", doors: RUNTIME_DOORS, authority: everyParticipant, readable: everyParticipant } as const;
 
@@ -295,7 +312,7 @@ const harness: SettingDefinition<string> = {
     thread: (session) => ({ value: harnessValue(session.rawEngine), effective: harnessOfEngine(session.engine), own: Boolean(session.rawEngine) }),
     channel: ({ own, effective }) => ({ value: harnessValue(own.engine), effective: harnessOfEngine(effective.engine), own: Boolean(own.engine) }),
   }, namesLicense),
-  options: async (ctx) => (selectableHarnesses as (meta: Meta) => string[])(metaOf(ctx)).map((id) => ({ value: id, label: harnessName(id) })),
+  options: async (ctx, draft) => (selectableHarnesses as (meta: Meta) => string[])(listedUnder(ctx, draft)).map((id) => ({ value: id, label: harnessName(id) })),
   // A harness id, or a license id named where the harness goes.
   parse: (raw) => orDefault(typed(raw)),
 };
@@ -313,7 +330,7 @@ const license: SettingDefinition<string | string[]> = {
   }, namesLicense),
   async options(ctx, draft) {
     const at = await draftEngine(ctx, draft);
-    const picker = pickerFor({ harness: at.harness, meta: metaOf(ctx), engine: at.engine, pool: at.pool });
+    const picker = pickerFor({ harness: at.harness, meta: listedUnder(ctx, draft), engine: at.engine, pool: at.pool });
     // The license step exists only when this harness has several licenses usable here.
     return picker.show ? [{ value: LICENSE_POOL_ANY, label: "Any license" }, ...picker.licenses.map((item) => ({ value: item.id, label: item.label }))] : [];
   },

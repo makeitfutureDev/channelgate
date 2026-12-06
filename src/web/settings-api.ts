@@ -31,10 +31,13 @@ const SCOPES: readonly SettingScope[] = ["thread", "channel", "person", "gateway
 const GROUPS: readonly string[] = ["runtime", "posture", "access", "policy", "personal"];
 const text = (value: unknown): string => (typeof value === "string" ? value : "");
 
-/** What a refusal answers with: the request was wrong (400), not allowed (403), or made on values that moved (409). */
+/**
+ * What a refusal answers with: the request was wrong (400), not allowed — for this person, or by
+ * the deployment whoever asks (403) — made on values that moved (409), or not built (501).
+ */
 const STATUS: Record<SettingRefusal["code"], number> = {
   unknown: 400, invalid: 400, "not-applicable": 400,
-  door: 403, card: 403, authority: 403,
+  door: 403, card: 403, authority: 403, withheld: 403,
   stale: 409,
   unavailable: 501,
 };

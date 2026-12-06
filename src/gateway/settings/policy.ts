@@ -13,6 +13,7 @@ import { engineLabel } from "../../engines/registry.js";
 import { approvedHarnessOptions, resolveApprovedHarnessEntry } from "../approved-harnesses.js";
 import { assertApprovedEnginesUpdate, assertChannelEngineApproved } from "../channel-engines.js";
 import { effectiveMeta } from "../effective-meta.js";
+import { getLicenseStatus } from "../../ee/license.js";
 import { invalid } from "./refusal.ts";
 import type { OutcomeDiff, SettingWriter, WriterInput, WriterPlan } from "./service.ts";
 import type { AuthorityRule, ReadContext, SettingDefinition, SettingOption } from "./types.ts";
@@ -30,6 +31,13 @@ const label = engineLabel as (id: unknown) => string;
 /** The stored list as this setting reads it. */
 export const approvedPolicyOf = (meta: Meta | null | undefined): Policy =>
   (Array.isArray(meta?.approvedEngines) ? (meta!.approvedEngines as unknown[]).map(String) : ALL_HARNESSES);
+
+/** The words of the store's own gate (channel-engines.js assertApprovedEnginesUpdate). */
+const HARNESS_POLICY_ENTERPRISE = "Changing a channel's approved harnesses requires an active Enterprise license.";
+const harnessPolicyEntitled = (): boolean => (getLicenseStatus as () => { features: Record<string, unknown> })().features.channelHarnessPolicy === true;
+/** Two lists with the same entries in another order: what the store keeps as no change. */
+const reordered = (from: Policy, to: Policy): boolean =>
+  Array.isArray(from) && Array.isArray(to) && JSON.stringify(from) !== JSON.stringify(to) && JSON.stringify([...from].sort()) === JSON.stringify([...to].sort());
 
 const optionLines = (options: SettingOption[]) => options.map((option) => `- \`${option.value}\` — ${option.label}`).join("\n");
 
@@ -71,6 +79,10 @@ const approvedHarnesses: SettingDefinition<Policy> = {
     return { value, effective: value, inheritedFrom: null };
   },
   options: async (ctx: ReadContext) => [{ value: ALL_HARNESSES, label: "Every harness and license (no restriction)" }, ...optionsFor(ctx.meta)],
+  // Without the Enterprise entitlement the list is kept as it is, whoever asks: a downgrade never
+  // widens a restriction. Asked with the stored list on both sides, it answers whether any change
+  // is withheld (./types.ts SettingDefinition.withheld).
+  withheld: (_ctx, { from, to }) => (harnessPolicyEntitled() || reordered(from, to) ? null : HARNESS_POLICY_ENTERPRISE),
   parse: (raw, ctx) => parseApprovedHarnesses(raw, ctx.meta),
 };
 

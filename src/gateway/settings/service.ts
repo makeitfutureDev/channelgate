@@ -13,11 +13,18 @@
 // returned) → the door's admission (a read it refuses throws SettingsReadRefused) → the
 // definition's `readable` rule (default: its change authority) → `optionsReadable` for options.
 // At person scope the target is the actor's own account unless the actor is the admin console.
+// A choice's options and a toggle's two values are then each judged the way a change to them
+// would be (see choicesOf): the door rule of that direction, authority, and the deployment's
+// `withheld`. A view lists only what this actor could choose through this door (`accepts`, and
+// the values a card would accept), and the stored value, marked `locked`, when they could not
+// choose it again; a form draws its choices from that and decides none itself. A form's draft
+// shapes a list only through the entries the actor could have set themselves (draftOf).
 //
 // Preparing: unknown key → the door rule as far as it is known without the stored values (the tool door's
 // origin, a definition this door never offers) → the door's admission → the door rule that
 // depends on the change (excluded; a card rule without an approved card) → authority, with the
-// door's stricter rule when it has one → `appliesTo` → each raw value parsed → each writer plans
+// door's stricter rule when it has one → `withheld` (the deployment refuses the value whoever
+// asks) → `appliesTo` → each raw value parsed → each writer plans
 // its changes → every setting the plan would move judged like a submitted one → outcomes and the
 // read-back sentence. Nothing stored is looked at before the door's admission: from there on
 // what a refusal says can depend on the stored values.
@@ -187,6 +194,8 @@ const SHARED_SECRET = "A secret can be set only where nobody else sees it: open 
 const removesSecret = (definition: SettingDefinition, raw: unknown): boolean =>
   definition.removableOnShared === true && (raw === null || (typeof raw === "string" && !raw.trim()));
 const WHERE: Record<SettingScope, string> = { thread: "one session", channel: "a conversation", person: "a person", gateway: "the gateway" };
+/** A candidate value a door accepts only through an approval card (choicesOf). */
+const CARD: unique symbol = Symbol("card");
 const lastFourShownOn = (door: DoorContext): boolean => (door.door === "menu" && door.surface === "private") || door.door === "activity" || door.door === "admin";
 
 async function defaultPost(notice: { channelId: string; sessionKey: string; text: string }): Promise<unknown> {
@@ -315,13 +324,18 @@ export function createSettingsService(registry: SettingsRegistry = SETTINGS, opt
       // Editable: the actor could commit a change through this door right now, with no card.
       const card = rule !== "open" && "card" in rule;
       const failing = card ? null : await may(rulesFor(definition, scope, { from: current.value, to: current.value }, rule));
+      // Called once per view: a list may ask its provider (the model list does).
+      const choices = await choicesOf(admitted, scope, at, may, listable ? await definition.options!(ctx, {}) : null);
+      // Nothing but the stored value could be chosen, because of a rule or a fact that says why.
+      const held = !card && !failing && Boolean(choices.onlyStored);
       const view: SettingView = {
         key: definition.key, scope, group: definition.group, label: definition.label, description: definition.description, kind: definition.kind,
         value, effective, inheritedFrom: current.inheritedFrom,
-        options: listable ? await definition.options!(ctx, {}) : null,
+        options: choices.options,
+        accepts: choices.accepts,
         dependsOn: [...(definition.dependsOn || [])],
-        editable: !card && !failing,
-        reason: card ? (rule as { why: string }).why : failing ? authorityRefusal(failing, at.meta) : "",
+        editable: !card && !failing && !held,
+        reason: card ? (rule as { why: string }).why : failing ? authorityRefusal(failing, at.meta) : held ? choices.onlyStored : "",
         said: settingSaid({ label: definition.label, value, effective, inheritedFrom: current.inheritedFrom }),
       };
       if (isSecret(definition) && lastFourShownOn(door) && typeof current.value === "string" && current.value) view.last4 = current.value.slice(-4);
@@ -339,7 +353,91 @@ export function createSettingsService(registry: SettingsRegistry = SETTINGS, opt
     const admitted = await admitRead(definition, scope, at, door, may, new Map());
     if (!admitted) return [];
     if (definition.optionsReadable && await may([definition.optionsReadable])) return [];
-    return definition.options(admitted.ctx, draft);
+    const trusted = await draftOf(draft, scope, target, door, { scope, at, may });
+    return (await choicesOf(admitted, scope, at, may, await definition.options(admitted.ctx, trusted))).options || [];
+  }
+
+  /**
+   * The entries of a form's draft this actor could have put there: each names a setting they
+   * could change through this door now, at the scope it is asked at (else the conversation's),
+   * and whose options they may read. A list is drawn under the rest only — never under a value
+   * the actor could not choose (a member's unsaved "no harness lock" lists what the stored lock
+   * refuses, and the licenses an admin's lock keeps out of sight).
+   */
+  async function draftOf(draft: Record<string, SettingValue>, scope: SettingScope, target: SettingTarget, door: DoorContext, asked: { scope: SettingScope; at: Resolved; may: ReturnType<typeof authorityOf> }): Promise<Record<string, SettingValue>> {
+    const trusted: Record<string, SettingValue> = {};
+    const scopes = new Map<SettingScope, { at: Resolved; may: ReturnType<typeof authorityOf> }>([[asked.scope, asked]]);
+    for (const [key, value] of Object.entries(draft)) {
+      const definition = registry.get(key);
+      if (!definition) continue;
+      const where = definition.scopes.includes(scope) ? scope : definition.scopes.includes("channel") ? "channel" : null;
+      if (!where || excludedOutright(definition, where, door)) continue;
+      if (!scopes.has(where)) { const at = await resolve(target, where, door, true); scopes.set(where, { at, may: authorityOf(door, at) }); }
+      const { at, may } = scopes.get(where)!;
+      const admitted = await admitRead(definition, where, at, door, may, new Map());
+      if (!admitted) continue;
+      const { rule, current } = admitted;
+      if (rule !== "open" && "card" in rule) continue;
+      if (await may(rulesFor(definition, where, { from: current.value, to: current.value }, rule))) continue;
+      if (definition.optionsReadable && await may([definition.optionsReadable])) continue;
+      trusted[key] = value;
+    }
+    return trusted;
+  }
+
+  /**
+   * Which values of one admitted setting this actor may choose through this door now. Each
+   * candidate (a choice's listed options, a toggle's true and false) is judged as a change to it
+   * would be: the value parsed (one that does not parse is no choice), the door rule of that
+   * direction (excluded: not offered; a card: offered, `card`, not accepted), authority with the
+   * door's stricter rule, then the deployment's `withheld`. The stored value is judged as being
+   * chosen again, from elsewhere (a toggle from its other value, a choice from nothing): what an
+   * organization admin put in place stays listed, `locked`, for somebody who could not choose it.
+   * Authority reads the actor's standing once per call (authorityOf), however many candidates.
+   *
+   * `onlyStored`: when nothing but the stored value is accepted, the words of the first value that
+   * was not (the stored value's last); "" otherwise. A setting with no candidate
+   * list (text, a secret, a list, a choice whose options are not listed) accepts null, and is
+   * asked `withheld` with the stored value on both sides: words mean no change is accepted.
+   */
+  async function choicesOf(admitted: Admitted, scope: SettingScope, at: Resolved, may: ReturnType<typeof authorityOf>, listed: SettingOption[] | null): Promise<{ options: SettingOption[] | null; accepts: SettingValue[] | null; onlyStored: string }> {
+    const { definition, ctx, current } = admitted;
+    const toggle = definition.kind === "toggle", choice = definition.kind === "choice" && listed !== null;
+    if (!toggle && !choice) return { options: listed, accepts: null, onlyStored: definition.withheld?.(ctx, { from: current.value, to: current.value }) || "" };
+    const candidates: { raw: string | boolean; option?: SettingOption }[] = toggle ? [{ raw: true }, { raw: false }] : listed!.map((option) => ({ raw: option.value, option }));
+    const options: SettingOption[] = [], accepted: { raw: string | boolean; to: SettingValue }[] = [];
+    const refused: { stored: boolean; why: string }[] = [];
+    for (const { raw, option } of candidates) {
+      let to: SettingValue;
+      try { to = definition.parse(raw, ctx); } catch { continue; }
+      const stored = same(to, current.value);
+      const from: SettingValue = !stored ? current.value : toggle ? !to : "";
+      const why = await refusedChoice(definition, scope, at, may, ctx, { from, to });
+      if (why === CARD) {
+        if (option) options.push({ ...option, card: true });
+      } else if (why) {
+        refused.push({ stored, why });
+        if (stored && option) options.push({ ...option, locked: true });
+      } else {
+        accepted.push({ raw, to });
+        if (option) options.push(option);
+      }
+    }
+    const nothingElse = !accepted.some(({ to }) => !same(to, current.value));
+    const first = refused.find((item) => !item.stored) || refused[0];
+    return { options: choice ? options : null, accepts: accepted.map(({ raw }) => raw), onlyStored: nothingElse && first ? first.why : "" };
+  }
+
+  /** Why a change to one candidate value is not accepted here: its words, CARD, or "" when it is. */
+  async function refusedChoice(definition: SettingDefinition, scope: SettingScope, at: Resolved, may: ReturnType<typeof authorityOf>, ctx: ReadContext, change: { from: SettingValue; to: SettingValue }): Promise<string | typeof CARD> {
+    const rule = doorRuleOf(definition, ctx.door, { scope, from: shown(definition, change.from), to: shown(definition, change.to) });
+    if (rule !== "open" && "excluded" in rule) return rule.excluded || "This setting is not offered here.";
+    if (rule === "open" || !("card" in rule)) {
+      const failing = await may(rulesFor(definition, scope, change, rule));
+      if (failing) return authorityRefusal(failing, at.meta);
+    }
+    // A value the deployment withholds is refused whoever asks, an approval card included.
+    return definition.withheld?.(ctx, change) || (rule !== "open" && "card" in rule ? CARD : "");
   }
 
   async function doorRuleFor(key: string, scope: SettingScope, target: SettingTarget, door: DoorContext, change: { value?: unknown } = {}): Promise<DoorRule> {
@@ -438,6 +536,12 @@ export function createSettingsService(registry: SettingsRegistry = SETTINGS, opt
     for (const entry of changing) {
       const failing = await may(entry.rules);
       if (failing) return refuse({ code: "authority", key: entry.definition.key, needs: failing, text: authorityRefusal(failing, await at.stored()) });
+    }
+    // A value the deployment refuses whoever asks (an entitlement, a provider not set up). The
+    // store's own gate stays behind it, at the write.
+    for (const entry of changing) {
+      const words = entry.parseError ? null : entry.definition.withheld?.(ctx, { from: entry.from, to: entry.value });
+      if (words) return refuse({ code: "withheld", key: entry.definition.key, text: words });
     }
     // A writer is handed an unchanged value only from somebody who could have changed it here.
     const context: Entry[] = [];

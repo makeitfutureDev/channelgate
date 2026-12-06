@@ -17,6 +17,7 @@
 // managed CLAUDE.md block say the mode), on every door.
 import type { ChannelSettings } from "../../config/channel-settings.ts";
 import { getChannelMeta } from "../../config/store.js";
+import { ENTERPRISE_FEATURES, enterpriseFeatureEnabled } from "../../ee/feature-entitlements.js";
 import { effectiveMeta } from "../effective-meta.js";
 import { MODES, channelMode, modeLabel, modeNetworkGuidance, modeSettingsPatch } from "../modes.js";
 import { invalid } from "./refusal.ts";
@@ -60,6 +61,7 @@ const anyParticipant = (): AuthorityRule => "participant";
 // ── What each door does with them ─────────────────────────────────────────────────────────────
 const BY_VOICE = "The voice agent changes only what a thread runs on (harness, license, model and effort). Change this in the conversation's settings or by typing it in the chat.";
 const ADMIN_CARD_WHY = "Switching a conversation into or out of Admin mode through the agent needs an organization admin's approval card.";
+const SKILL_SWAP_ENTERPRISE = `${(ENTERPRISE_FEATURES as Record<string, string>).skillModelRouting} requires an active Enterprise license.`;
 const LEAN_BY_AGENT = "Lean is changed by an organization admin, in the conversation's settings or by typing /lean channel.";
 // The agent's tools change the mode with an organization admin's card whenever Admin mode is
 // entered or left: what every other approval card relies on is decided by a person.
@@ -174,6 +176,9 @@ const skillSwap: SettingDefinition<boolean> = {
   authority: ownerOrManager,
   doors: everyDoor({}),
   read: async (ctx) => readPosture(ctx, flag("skillRuntimeSwap")),
+  // Turning it on needs the Enterprise entitlement, whoever asks (the store's gate words it the
+  // same, store.js validateChannelPolicy); one that is on can always be turned off.
+  withheld: (_ctx, { from, to }) => (to === true && from !== true && !(enterpriseFeatureEnabled as (key: string) => boolean)("skillModelRouting") ? SKILL_SWAP_ENTERPRISE : null),
   parse: parseSwitch,
 };
 

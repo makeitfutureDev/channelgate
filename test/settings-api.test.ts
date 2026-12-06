@@ -6,7 +6,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import express, { type Request } from "express";
-import { ensureTestEnv } from "./helpers.js";
+import { clearTestLicense, ensureTestEnv, testLicenseEnv } from "./helpers.js";
 import type { DoorContext, SettingTarget } from "../src/gateway/settings/types.ts";
 
 ensureTestEnv();
@@ -59,6 +59,9 @@ test("GET settings and GET settings/options answer what the service shows this d
       "channel:runtime.harness", "channel:runtime.license", "channel:runtime.model", "channel:runtime.effort", `channel:${MEMORY}`, `channel:${TOOLBOX_KEY}`, "person:test.replyMentions"]);
     const model = views.find((view) => view.key === RUNTIME_MODEL)!;
     assert.deepEqual([model.value, model.effective, model.inheritedFrom, model.editable, model.said], ["", "sonnet", "channel", true, "Model: sonnet (from the conversation)"]);
+    // What this person may choose: every listed model; memory only off, since turning it on here needs a card.
+    assert.deepEqual(model.accepts, (model.options as Loose[]).map((option) => option.value));
+    assert.deepEqual(views.find((view) => view.key === MEMORY)!.accepts, [false]);
 
     const filtered = await call("GET", `/settings?scope=channel&keys=${MEMORY},runtime.model`);
     assert.deepEqual((filtered.body.settings as Loose[]).map((view) => [view.key, view.value]), [["runtime.model", "sonnet"], [MEMORY, true]]);
@@ -122,6 +125,28 @@ test("POST settings changes through the service and answers a refusal with its c
         assert.deepEqual([response.status, typeof response.body.error], [400, "string"], JSON.stringify(body));
       }
     }, parent);
+  }
+});
+
+test("a value the deployment withholds whoever asks answers 403 'withheld', in the entitlement's words", async () => {
+  const at = await fx.channel({ skillRuntimeSwap: false });
+  const app = express();
+  // The built-in service: skill model swap is a setting of the build.
+  app.use("/page", settingsRoutes(async () => ({ target: at, door: activity(PEOPLE.manager) })));
+  const server = app.listen(0, "127.0.0.1");
+  await new Promise((resolve) => server.once("listening", resolve));
+  const base = `http://127.0.0.1:${(server.address() as { port: number }).port}/page`;
+  clearTestLicense();
+  try {
+    const view = ((await (await fetch(`${base}/settings?scope=channel&keys=posture.skillSwap`)).json()) as { settings: Loose[] }).settings[0];
+    assert.deepEqual([view.accepts, view.editable, view.reason], [[false], false, "Skill-specific engine and model switching requires an active Enterprise license."]);
+    const response = await fetch(`${base}/settings`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ scope: "channel", changes: [{ key: "posture.skillSwap", value: true }] }) });
+    const body = await response.json() as Loose;
+    assert.deepEqual([response.status, body.ok, (body.refusal as Loose).code, (body.refusal as Loose).text], [403, false, "withheld", "Skill-specific engine and model switching requires an active Enterprise license."]);
+    assert.equal((await metaOf(at.slug)).skillRuntimeSwap, false);
+  } finally {
+    testLicenseEnv({ tier: "enterprise" });
+    await new Promise((resolve) => server.close(resolve));
   }
 });
 

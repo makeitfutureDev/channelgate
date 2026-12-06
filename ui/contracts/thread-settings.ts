@@ -17,7 +17,15 @@
 
 export type ThreadSettingsScope = "thread" | "channel";
 
-export interface ThreadSettingOption { value: string; label: string; note?: string }
+export interface ThreadSettingOption {
+  value: string;
+  label: string;
+  note?: string;
+  /** The stored value, listed so the form tells the truth, which this person cannot choose again. */
+  locked?: true;
+  /** Accepted only through an approval card. */
+  card?: true;
+}
 
 /** One setting as the server shows it: its value, where an inherited value comes from, its choices, why it is locked. */
 export interface ThreadSettingView {
@@ -33,6 +41,12 @@ export interface ThreadSettingView {
   effective: unknown;
   inheritedFrom: "channel" | "template" | "gateway" | null;
   options: ThreadSettingOption[] | null;
+  /**
+   * The values this person may choose here now, without a card (a choice's option values, a
+   * toggle's true and false); null where the server judges no list (text, a list of licenses).
+   * Absent in an answer from an older server.
+   */
+  accepts?: unknown[] | null;
   editable: boolean;
   /** Why it cannot be changed, in words; "" when it can. */
   reason: string;

@@ -478,6 +478,37 @@ npm run check:static
 - QA registry (owed, not yet done): cases 1 to 12 exist only here. Whoever lands the wave adds
   them to the QA registry for Claude Code and for Codex, once per chat system.
 
+## The settings layer says which values each person may choose (0.7.3, 2026-12-06)
+
+Automated:
+
+```sh
+node scripts/run-tests.mjs test/settings-acceptable-choices.test.ts test/settings-layer.test.ts test/settings-api.test.ts test/activity-thread-settings.test.ts test/admin-posture-door.test.ts
+npm run check:types
+npm run check:static
+```
+
+- [x] `settings-acceptable-choices`: the conformance matrix (organization admin, a direct
+  message's non-admin owner, a channel manager, an approved member and the admin console, on the
+  menu, Activity, admin, command and voice doors, in a shared channel, a direct message and a
+  template-following direct message, each also in Admin mode with every switch on, with and
+  without Enterprise): every value a view accepts is prepared without a refusal, every value it
+  does not offer is refused. Admin mode absent for the owner and locked when stored; network and
+  Lean accept nothing from a non-admin; skill model swap without Enterprise accepts only off, and
+  is not editable when off, in the Enterprise words; the approved harnesses not editable without
+  Enterprise; a draft approved-harness list narrowing the harness list only.
+- [x] `settings-api`: a withheld value answers 403 `withheld`; `activity-thread-settings`: the
+  Activity answer carries `accepts`; `admin-posture-door`: the admin editor still answers 403 in
+  the entitlement's words.
+- [ ] Live, engine-independent (no harness starts for a settings change or a settings read) —
+  **not yet executed**: on the test gateway without an Enterprise license, an organization admin
+  opens the Activity page of a test channel whose skill model swap is off and requests
+  `GET …/api/conversations/<channel>/settings?thread=<t>&scope=channel&keys=posture.skillSwap`
+  with the page's session. Expected: `accepts: [false]`, `editable: false` and the reason
+  "Skill-specific engine and model switching requires an active Enterprise license.". Then a
+  POST turning it on. Expected: 403 with refusal code `withheld` and the same words. Pass: the
+  stored switch stays off.
+
 ## Lean in a person's own direct message is an organization admin's (0.7.3, 2026-12-06)
 
 Automated:
