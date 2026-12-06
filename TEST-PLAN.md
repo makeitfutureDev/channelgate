@@ -11,6 +11,74 @@
 > Nothing was executed or passed by the move. To revive an archived item, move it back here
 > with a QA registry case. A new section's heading carries its date or release.
 
+## Cards decided through private browser links on Google Chat over Pub/Sub (0.7.3, 2026-12-06)
+
+The card link rung (`src/platforms/ui-plan.ts`): over Pub/Sub, `ask_questions` and the
+ask-before-switching-harness choice send one signed, single-use link per action to the one person
+who may decide, by direct message; `/approve/<token>` shows the card (GET decides nothing) and its
+POST hands the decision to the card action router as that person. `test/card-link-rung.test.ts`
+runs the real Google Chat transport, durable inbox and ingest over Pub/Sub with the real
+`/approve` router: the plan, the signed `card` token, private delivery, GET without effect, a
+spent link refused, a form re-shown with a fresh link and its saved draft, the answers run as the
+requester's next turn, sibling links retired, a link minted for someone else refused unspent,
+bad tokens rate-limited, the harness re-run once, and links turned off keeping failover automatic.
+Its connector fakes open a direct message the way the real Google Chat connector does (only by a
+`users/NNN` resource name), so an e-mail-identified person is reached through their recorded
+resource name; it also pins that a sender no direct message reaches is never asked, that a
+harness choice's links expire with the choice (15 minutes), that a card link's body is parsed
+only after its token verifies (a junk `.c.` token with an oversized body is 404, a verified one
+413 and unspent), and that with links off a Pub/Sub connection offers no `cardLinks` and no
+`questionForms`.
+
+Automated:
+
+```sh
+node scripts/run-tests.mjs test/card-link-rung.test.ts test/question-forms.test.ts test/question-interactions.test.js test/harness-switch-transport.test.js test/approval-links.test.js test/googlechat-http-connection.test.js test/guide-dropped-pages.test.ts
+npm run check:static && npm run check:types && npm run test:security-coverage
+```
+
+Live (not yet executed). Fixture: the Google Chat QA space with the app's connection set to
+**Pub/Sub** (Settings → Google Chat), the gateway Public URL reachable from the tester's browser,
+`approvalLinks` on `auto`; the tester an approved member. Each case runs once with Claude and
+once with Codex as the space's harness:
+
+- [ ] CLR-GCHAT-01 Claude: in a new thread, "Before you draft the release notes, ask me with a form
+  which environment, which checks and anything else." Expected: no card in the thread; a notice
+  "❓ <title> … A private link to answer them was sent to <your name> by direct message. Replying
+  here in the thread also answers them."; in your direct message with the app, two links
+  (*Answer the questions*, *Cancel the questions*) with their addresses written out. Open
+  *Answer*, leave a required question empty and submit. Expected: the page says what is still
+  open, with your other answers filled in. Complete it and submit. Expected: "✅ Answers submitted.
+  Continuing with them…" on the page, the thread notice replaced by the outcome, and the agent
+  continues in the thread with your answers. Open the first *Answer* link and the *Cancel* link
+  again. Pass: both say the link was already used; nobody else in the space ever saw a link.
+- [ ] CLR-GCHAT-01 Codex: the same with the harness set to Codex. Pass: the same evidence.
+- [ ] CLR-GCHAT-02 Claude: ask for a form again, then use *Cancel the questions*. Pass: the page
+  says "Questions cancelled.", the thread notice says so, and the agent does not continue.
+- [ ] CLR-GCHAT-02 Codex: the same. Pass: the same.
+- [ ] CLR-GCHAT-03 Claude: with Settings → Engines → engine fallback set to *Ask before switching
+  harness* and the space's harness made to fail with a replay-safe error (the license's usage
+  limit, or the operator's documented failure fixture), send "Summarise the last release." Expected:
+  the thread shows "⚠️ … Nothing ran for your message … 🔗 A private link to choose was sent to
+  you by direct message." and your direct message holds *Switch to <other>* and *Try <failed>
+  again*. Open *Switch*: the page shows the sentence; press the button. Pass: the thread's notice
+  becomes "↪️ Switching this thread to <other>…", the message runs once on the other harness,
+  and the *Try again* link then says it was already used.
+- [ ] CLR-GCHAT-03 Codex: the same starting from Codex as the space's harness. Pass: the same.
+- [ ] CLR-GCHAT-04 (engine-independent: no turn runs) Set `approvalLinks` to `off` and repeat
+  CLR-GCHAT-03's failure. Pass: no choice is offered and the turn fails over automatically, as
+  before 0.7.3. Set `approvalLinks` back to `auto`.
+- [ ] CLR-GCHAT-05 Claude: with `approvalLinks` on `off`, start a new thread and ask "What tools
+  can you use to ask me questions with a form?". Pass: the agent has no `ask_questions` tool and
+  the channel's `gateway-usage` skill has no `references/questions.md`; it asks in plain text.
+  Set `approvalLinks` back to `auto`.
+- [ ] CLR-GCHAT-05 Codex: the same. Pass: the same.
+- [ ] CLR-GCHAT-06 (engine-independent) In CLR-GCHAT-03, read the expiry line of the direct
+  message. Pass: it says about 15 minutes (the choice's own lifetime), not 30.
+- [ ] Regression (engine-independent): over the HTTP endpoint connection a form and a harness
+  choice are still cards with buttons in the thread, and approval links are unchanged (the
+  approval-link cases above). Pass: no link is sent there.
+
 ## Slack's approval card from the same definition, clicked through the router (0.7.3, 2026-12-06)
 
 Slack's approval card is `approvalRequestCard` drawn by `src/slack/ui-render.ts`; its buttons are
@@ -23299,8 +23367,8 @@ creator carrying `questionSubmissionId` and an access re-check, a typed reply cl
 pending scheduled form and continues that run (also on its re-run after a restart), and with two
 cards up the reply is refused with Slack's sentence and both stay pending; on Google Chat the
 card goes into the schedule's thread, or opens its own thread when there is none, and Submit
-continues there; over Pub/Sub the capability is off, a new form is refused and an old one is
-neither run nor retired. `test/scheduled-questions.test.js` runs the real orchestrator for a
+continues there; over Pub/Sub (since the card link rung, 0.7.3) the form is sent to the
+requester as private links instead of a card (`test/card-link-rung.test.ts`). `test/scheduled-questions.test.js` runs the real orchestrator for a
 Teams channel thread, a Teams chat and a Google Chat thread: the continuation resumes the fire's
 engine session (`-r <session>`), creates no session for the display thread, and is refused for
 another author or session. `test/own-post-replies.test.js` asserts that a Teams schedule's run
@@ -23437,11 +23505,11 @@ chat; the private Google Chat QA space on the HTTP endpoint connection.
 - [ ] QF-GCHAT-05 (Claude and Codex). Repeat QF-TEAMS-07, QF-TEAMS-08 and QF-TEAMS-10 in new
   threads of the Google Chat QA space. Pass: the same outcomes; the retired or stopped card is replaced for
   everyone in the thread.
-- [ ] QF-GCHAT-04 (Claude and Codex). Switch the Google Chat connection to Pub/Sub and send the
-  request of QF-TEAMS-01 in a new thread. Pass: the agent asks its questions as ordinary text;
-  no card; the channel's `gateway-usage` skill has no `references/questions.md`. Also let the
-  schedule of QF-TEAMS-06 fire there: it asks in plain text too. This is the one recorded
-  capability limit (Google delivers no button clicks over Pub/Sub). Switch back to the HTTP
+- [ ] QF-GCHAT-04 (Claude and Codex; superseded in 0.7.3 by CLR-GCHAT-01). Switch the Google
+  Chat connection to Pub/Sub and send the request of QF-TEAMS-01 in a new thread. Pass: no card;
+  a notice in the thread and the form's private links in the requester's direct message; the
+  channel's `gateway-usage` skill has `references/questions.md`. Also let the schedule of
+  QF-TEAMS-06 fire there: its creator gets the links the same way. Switch back to the HTTP
   endpoint afterwards.
 - [ ] QF-SLACK-01 (Claude and Codex). Re-run `QST-01` and `QST-03` in the Slack fixtures. Pass:
   unchanged cards, modal and continuation.

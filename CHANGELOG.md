@@ -45,6 +45,15 @@
   `workspace_search`, on every chat system. Those three stay for a harness that declares it has no
   file tools of its own (the new required engine fact `nativeFileRead`). Update a custom skill or
   guide override that tells the agent to call them.
+- Added: on Google Chat connected over Pub/Sub, where Google delivers no button clicks,
+  `ask_questions` now works: the thread gets a short notice and the requester gets two private
+  links by direct message, one opening the form in a browser and one cancelling it. The
+  "ask before switching harness" choice is asked the same way there instead of switching
+  silently. Each link is signed, works once, expires after 30 minutes and is decided as the
+  person it was sent to, with their access checked again (a harness choice's links expire with
+  the choice, after 15 minutes). With browser links turned off (`approvalLinks` = off) the
+  harness choice keeps switching automatically there, and `ask_questions` and its manual page
+  are not offered on that connection.
 - Added: six typed commands, in every chat system: `/workdir [path|none]` (the conversation's work
   folder), `/folders [add <path> [ro|rw]|remove <path>|none]` (its additional folders),
   `/drive [link|off]` (its Google Drive folder), and `/agent-description <text>`,

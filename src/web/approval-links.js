@@ -9,6 +9,14 @@
 // The shape of the thing:
 //
 //   token   = "2.<approvalId>.<kind a|t>.<action>.<scope>.<expiry base36>.<nonce>.<HMAC-SHA256/128 b64url>"
+//   card    = "2.<b64url ref>.c.<b64url card action>.<platform>.<expiry base36>.<nonce>.<tag>"
+//
+// The card kind (`c`) is the card link rung (src/platforms/ui-plan.ts): a card whose buttons can
+// never be clicked on its connection (Google Chat over Pub/Sub) is decided through one link per
+// (action, record) instead. A card action and its record reference may hold dots, so both ride
+// base64url; the platform names whose card it is. Same key, same nonce ledger, same expiry, same
+// single use, and the same page: the POST hands the decision to the card action router
+// (gateway/card-actions.ts), whose handler re-checks the person's authority.
 //
 // Version 2 (security audit batch 5) signs with the approval-link key DERIVED from the daemon's
 // secret (src/util/purpose-keys.js) instead of the raw secret, which also signs run capabilities
@@ -49,6 +57,14 @@ export const APPROVAL_LINK_TTL_MS = 30 * 60 * 1000;
 export const APPROVAL_LINK_KINDS = Object.freeze(["approval", "thread_choice"]);
 export const APPROVAL_LINK_ACTIONS = Object.freeze(["approve", "deny", "steer", "queue", "cancel"]);
 export const APPROVAL_LINK_SCOPES = Object.freeze(["", "once", "thread", "forever"]);
+// The card link rung's kind. Its actions are the card action router's closed names and its scope
+// field is the platform id, both checked here rather than against the two lists above.
+export const CARD_LINK_KIND = "card";
+const CARD_ACTION = /^[a-z][a-z0-9_.-]{0,79}$/;
+const CARD_REF = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
+const CARD_PLATFORM = /^[a-z][a-z0-9]{0,31}$/;
+const KIND_CODES = Object.freeze({ approval: "a", thread_choice: "t", [CARD_LINK_KIND]: "c" });
+const KIND_OF_CODE = Object.freeze({ a: "approval", t: "thread_choice", c: CARD_LINK_KIND });
 
 const SEP = ".";
 const TOKEN_VERSION = "2";
@@ -58,6 +74,12 @@ const TAG_BYTES = 16;
 const NONCE_BYTES = 9; // 12 base64url characters
 
 const b64 = (buf) => Buffer.from(buf).toString("base64url");
+// A card field back from base64url, or "" when it is not exactly what b64 would have written.
+function unb64(text) {
+  if (!/^[A-Za-z0-9_-]{1,200}$/.test(text)) return "";
+  const decoded = Buffer.from(text, "base64url").toString("utf8");
+  return b64(decoded) === text ? decoded : "";
+}
 
 function secretOf(explicit) {
   const secret = String(explicit || process.env.CG_APPROVAL_SECRET || "");
@@ -90,15 +112,22 @@ export function mintApprovalLinkToken({
   secret = "",
 } = {}) {
   if (!id) throw new Error("approval link needs an approval id");
-  if (!APPROVAL_LINK_KINDS.includes(kind)) throw new Error(`unknown approval link kind: ${kind}`);
-  if (!APPROVAL_LINK_ACTIONS.includes(action)) throw new Error(`unknown approval link action: ${action}`);
-  if (!APPROVAL_LINK_SCOPES.includes(scope)) throw new Error(`unknown approval link scope: ${scope}`);
+  const card = kind === CARD_LINK_KIND;
+  if (card) {
+    if (!CARD_REF.test(String(id))) throw new Error("card link needs the id of its record");
+    if (!CARD_ACTION.test(String(action))) throw new Error(`unknown card link action: ${action}`);
+    if (!CARD_PLATFORM.test(String(scope))) throw new Error(`card link needs its platform: ${scope}`);
+  } else {
+    if (!APPROVAL_LINK_KINDS.includes(kind)) throw new Error(`unknown approval link kind: ${kind}`);
+    if (!APPROVAL_LINK_ACTIONS.includes(action)) throw new Error(`unknown approval link action: ${action}`);
+    if (!APPROVAL_LINK_SCOPES.includes(scope)) throw new Error(`unknown approval link scope: ${scope}`);
+  }
   const expiry = Number(expiresAt) || Date.now() + APPROVAL_LINK_TTL_MS;
   const payload = [
     TOKEN_VERSION,
-    field(id, "id"),
-    kind === "approval" ? "a" : "t",
-    action,
+    card ? b64(String(id)) : field(id, "id"),
+    KIND_CODES[kind],
+    card ? b64(String(action)) : action,
     scope,
     Math.floor(expiry).toString(36),
     field(nonce, "nonce"),
@@ -119,7 +148,7 @@ export function verifyApprovalLinkToken(token, { secret = "", now = Date.now() }
   const tag = raw.slice(cut + 1);
   const parts = payload.split(SEP);
   if (parts.length !== 7) return { ok: false, reason: "malformed" };
-  const [version, id, kindCode, action, scope, expiry36, nonce] = parts;
+  const [version, idField, kindCode, actionField, scope, expiry36, nonce] = parts;
   if (version !== TOKEN_VERSION) return { ok: false, reason: "malformed" };
 
   let expected;
@@ -134,10 +163,14 @@ export function verifyApprovalLinkToken(token, { secret = "", now = Date.now() }
   const b = Buffer.from(expected);
   if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return { ok: false, reason: "bad-signature" };
 
-  const kind = kindCode === "a" ? "approval" : kindCode === "t" ? "thread_choice" : "";
-  if (!kind || !APPROVAL_LINK_ACTIONS.includes(action) || !APPROVAL_LINK_SCOPES.includes(scope) || !id || !nonce) {
-    return { ok: false, reason: "malformed" };
-  }
+  const kind = Object.hasOwn(KIND_OF_CODE, kindCode) ? KIND_OF_CODE[kindCode] : "";
+  const card = kind === CARD_LINK_KIND;
+  const id = card ? unb64(idField) : idField;
+  const action = card ? unb64(actionField) : actionField;
+  const valid = card
+    ? CARD_REF.test(id) && CARD_ACTION.test(action) && CARD_PLATFORM.test(scope)
+    : APPROVAL_LINK_ACTIONS.includes(action) && APPROVAL_LINK_SCOPES.includes(scope);
+  if (!kind || !valid || !id || !nonce) return { ok: false, reason: "malformed" };
   const expiresAt = Number.parseInt(expiry36, 36);
   if (!Number.isFinite(expiresAt)) return { ok: false, reason: "malformed" };
   if (expiresAt <= now) return { ok: false, reason: "expired", claims: { id, kind, action, scope, nonce, expiresAt } };
@@ -214,6 +247,34 @@ export function buildApprovalLinks({ baseUrl, id, kind = "approval", requester =
       continue; // no durable single-use guarantee → no link, rather than a replayable one
     }
     links.push({ action: choice.action, scope: choice.scope || "", label: choice.label || choice.action, url, expiresAt });
+  }
+  return links;
+}
+
+// The card link rung's links (src/platforms/ui-plan.ts): one per (action, record), minted for the
+// ONE person who may take that decision and recorded in the same single-use ledger, under the
+// record's own id so a decision retires its siblings. `choices` is [{ action, label }]. A choice
+// whose link cannot be signed, built or recorded is dropped, never rendered replayable.
+export function buildCardLinks({ baseUrl, platform, ref, requester = "", choices = [], now = Date.now(), ttlMs = APPROVAL_LINK_TTL_MS, secret = "" } = {}) {
+  if (!baseUrl || !ref || !requester || !choices.length) return [];
+  const expiresAt = now + Math.max(1, Number(ttlMs) || APPROVAL_LINK_TTL_MS);
+  const links = [];
+  for (const choice of choices) {
+    let minted;
+    try {
+      minted = mintApprovalLinkToken({ id: ref, kind: CARD_LINK_KIND, action: choice.action, scope: platform, expiresAt, secret });
+    } catch {
+      continue;
+    }
+    const url = approvalLinkUrl(baseUrl, minted.token);
+    if (!url) continue;
+    try {
+      recordApprovalLinkToken({ nonce: minted.nonce, approvalId: String(ref), kind: CARD_LINK_KIND, action: choice.action, scope: platform,
+        requester: String(requester), expiresAt });
+    } catch {
+      continue;
+    }
+    links.push({ action: choice.action, scope: "", label: choice.label || choice.action, url, token: minted.token, expiresAt });
   }
   return links;
 }

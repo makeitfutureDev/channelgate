@@ -319,6 +319,9 @@ async function googleChat(t: any, over: Over = {}) {
     async edit(payload: any) { edited.push(payload); },
     async remove() {},
     async directory() { return { map: new Map(), maxWords: 1 }; },
+    // A direct message with a person (the card link rung delivers its links there): Chat opens one
+    // only by the person's users/NNN resource name, as the real connector does.
+    async openDm(user: string) { return /^users\/[A-Za-z0-9_-]+$/.test(String(user)) ? `spaces/DM${String(user).slice(6)}` : ""; },
   };
   // The capability is the RUNNING connection's: the tool, the page and every click ask it.
   registerTransport("googlechat", { snapshot: () => ({ connected: true }), getConnector: () => connector });
@@ -413,16 +416,26 @@ test("Google Chat: another member, another card's message and a cancelled form a
   assert.equal(h.seen.length, 1);
 });
 
-test("Google Chat over Pub/Sub has no question form: the capability is off and nothing is posted", async (t) => {
+test("Google Chat over Pub/Sub: the form takes the card link rung — a notice in the thread, the links privately to the requester", async (t) => {
   const h = await googleChat(t);
   const record = await h.connector.askQuestions(h.context, QUESTIONS);
   // The connection changes to one that delivers no clicks.
   h.connector.capabilities = googleChatConnectionCapabilities(googleChatAdapter.capabilities, { connection: "pubsub", subscription: "projects/p/subscriptions/s" });
-  assert.equal(platformSupports("googlechat", "questionForms"), false);
-  await assert.rejects(h.connector.askQuestions(h.context, { ...QUESTIONS, title: "Again" }), /unavailable on this connection/);
-  assert.equal(h.cards.length, 1);
-  await assert.rejects(googleChatAdapter.postQuestionForm(h.context, QUESTIONS), /unavailable on this connection/);
-  assert.equal(getQuestion(record.id).status, "pending");
+  assert.equal(platformSupports("googlechat", "questionForms"), true);
+  assert.equal(platformSupports("googlechat", "cardLinks"), true);
+  cancelPendingQuestions(h.context);
+  const linked = await h.connector.askQuestions(h.context, { ...QUESTIONS, title: "Again" });
+  assert.equal(h.cards.length, 1, "no card: its Submit could never arrive");
+  const dm = h.posted.find((post: any) => /\/approve\//.test(post.text));
+  assert.ok(dm, "the links were sent");
+  assert.notEqual(dm.conversationId, h.space, "privately, never in the shared space");
+  const notice = h.posted.at(-1);
+  assert.equal(notice.conversationId, h.channelId);
+  assert.equal(notice.threadKey, h.thread);
+  assert.match(notice.text, /A private link to answer them was sent to .+ by direct message/);
+  assert.doesNotMatch(notice.text, /approve/);
+  assert.equal(linked.messageTs, `${h.space}/messages/post-${h.posted.length}`, "the notice is the form's message");
+  assert.equal(getQuestion(record.id).status, "cancelled");
 });
 
 // ── the tool: registered by capability ────────────────────────────────────────────────────────
@@ -465,11 +478,14 @@ test("ask_questions registers by capability and foreground origin, never by chat
     assert.deepEqual(names({ channelId: gchat, threadKey: "sched-1-1", origin: "schedule", questionThreadKey: "spaces/AAA/threads/t1" }), ["ask_questions"]);
     assert.deepEqual(names({ channelId: gchat, threadKey: "sched-1-1", origin: "schedule", questionThreadKey: "spaces/BBB/threads/t1" }), []);
     assert.equal(platformSupports("googlechat", "scheduledQuestionForms"), true);
+    // Pub/Sub delivers no clicks: the form travels as private links (the card link rung), a person's and a schedule's.
     registerTransport("googlechat", live(googleChatConnectionCapabilities(googleChatAdapter.capabilities, { connection: "pubsub", subscription: "projects/p/subscriptions/s" })));
+    assert.deepEqual(names({ channelId: gchat, threadKey: "spaces/AAA/threads/t1", origin: "googlechat_foreground" }), ["ask_questions"]);
+    assert.deepEqual(names({ channelId: gchat, threadKey: "sched-1-1", origin: "schedule", questionThreadKey: "" }), ["ask_questions"]);
+    assert.equal(platformSupports("googlechat", "scheduledQuestionForms"), true);
+    // A connection with neither clicks nor links has no form.
+    registerTransport("googlechat", live({ ...googleChatAdapter.capabilities, buttons: false, modals: false, cardLinks: false }));
     assert.deepEqual(names({ channelId: gchat, threadKey: "spaces/AAA/threads/t1", origin: "googlechat_foreground" }), []);
-    // The one capability limit: Pub/Sub delivers no clicks, so no form — a person's or a schedule's.
-    assert.deepEqual(names({ channelId: gchat, threadKey: "sched-1-1", origin: "schedule", questionThreadKey: "" }), []);
-    assert.equal(platformSupports("googlechat", "scheduledQuestionForms"), false);
   } finally { unregisterTransport("googlechat"); }
 });
 
@@ -880,7 +896,7 @@ test("Teams: a scheduled run's form is shown to its creator in the chat; Submit 
   assert.equal(getQuestion(third.id).status, "pending");
 });
 
-test("Google Chat: a scheduled run's form goes to the schedule's thread, or opens its own; Submit continues there, and Pub/Sub refuses it", async (t) => {
+test("Google Chat: a scheduled run's form goes to the schedule's thread, or opens its own; Submit continues there, and Pub/Sub sends it as links", async (t) => {
   const h = await googleChat(t);
   const fire = { ...h.context, sessionThreadKey: "sched-qf-9-1700000000000", sourceSudo: false };
   // The schedule delivers into a thread: the card goes there.
@@ -907,14 +923,18 @@ test("Google Chat: a scheduled run's form goes to the schedule's thread, or open
   assert.equal(h.seen[2].threadKey, opened, "the answer continues in the card's own thread");
   assert.equal(h.seen[2].questionSubmissionId, topLevel.id);
 
-  // The one capability limit: over Pub/Sub no click is delivered, so a schedule's form is refused
-  // in words and one shown before the switch accepts nothing.
+  // Over Pub/Sub no click is delivered: a schedule's form takes the card link rung — the links go
+  // privately to its creator and the thread gets a notice — and one shown before the switch stays open.
   const waiting = await h.connector.askQuestions({ ...fire, threadKey: h.thread, sessionThreadKey: "sched-qf-9-1700000000002" }, { ...QUESTIONS, title: "Waiting" });
   h.connector.capabilities = googleChatConnectionCapabilities(googleChatAdapter.capabilities, { connection: "pubsub", subscription: "projects/p/subscriptions/s" });
-  assert.equal(platformSupports("googlechat", "scheduledQuestionForms"), false);
-  await assert.rejects(h.connector.askQuestions({ ...fire, threadKey: h.thread, sessionThreadKey: "sched-qf-9-1700000000003" }, { ...QUESTIONS, title: "Refused" }), /unavailable on this connection/);
-  assert.equal(submittedQuestionFor({ id: inThread.id }, { conversationId: h.channelId, authorId: ana.email, sessionKey: h.thread }), null);
-  assert.deepEqual(retireQuestionFormsForReply({ conversationId: h.channelId, sessionKey: h.thread, authorId: ana.email, replyId: "r" }), { retired: [], context: "" });
+  assert.equal(platformSupports("googlechat", "scheduledQuestionForms"), true);
+  const cards = h.cards.length;
+  const linked = await h.connector.askQuestions({ ...fire, threadKey: h.thread, sessionThreadKey: "sched-qf-9-1700000000003" }, { ...QUESTIONS, title: "Linked" });
+  assert.equal(h.cards.length, cards, "no card over Pub/Sub");
+  assert.match(h.posted.at(-1).text, /Linked\*\nQuestions are waiting for an answer\. A private link/);
+  assert.equal(linked.messageTs, `${h.space}/messages/post-${h.posted.length}`);
+  assert.equal(linked.sessionThreadKey, "sched-qf-9-1700000000003");
+  assert.equal(submittedQuestionFor({ id: inThread.id }, { conversationId: h.channelId, authorId: ana.email, sessionKey: h.thread })?.id, inThread.id, "a submitted schedule form still runs");
   assert.equal(getQuestion(waiting.id).status, "pending");
 });
 

@@ -4,7 +4,7 @@
 //   • Cloud Pub/Sub — Google publishes interaction events to a topic we own and the daemon PULLS
 //     them: outbound-only, no inbound endpoint, the same posture as Slack's Socket Mode. Google
 //     delivers no card clicks there and documents no dialogs, so `buttons` and `modals` are off:
-//     every control degrades to typed commands and private browser links.
+//     every control degrades to typed commands and private browser links (`cardLinks`).
 //   • HTTP endpoint — Google POSTs every event, clicks included, to `<publicUrl>/api/googlechat/
 //     events` and waits for a synchronous answer, which is what opens and updates dialogs. A
 //     Pub/Sub subscription stays optional here, for reaction and edit triggers (Workspace Events).
@@ -18,6 +18,7 @@
 import { validatePlatformAdapter } from "./contract.js";
 import { createNullConnector } from "./connector.js";
 import { liveConnector, transportSnapshot } from "./live.js";
+import { cardLinksSwitchedOn } from "./card-link-switch.ts";
 import { formatChatOutbound, MAX_CHAT_MESSAGE_CHARS } from "./format/gchat.js";
 import { normalizeName } from "./format/mentions.js";
 
@@ -71,10 +72,13 @@ export const googleChatAdapter = validatePlatformAdapter({
     // Ceilings: live only over the HTTP endpoint connection (liveCapabilityKeys below).
     buttons: true,
     modals: true, // native Cards v2 dialogs (actionResponse DIALOG / add-on pushCard)
-    // `ask_questions`: one Cards v2 card with the form's inputs (googlechat/question-controls.ts).
-    // A ceiling like the two above: Submit is a click, and Pub/Sub delivers none.
+    // The card link rung (./ui-plan.ts): live only over Pub/Sub, where no click arrives, so a
+    // card's decision travels as a signed private browser link instead.
+    cardLinks: true,
+    // `ask_questions`: one Cards v2 card with the form's inputs over the HTTP endpoint, a private
+    // link to the same form over Pub/Sub (googlechat/question-controls.ts). Live while connected.
     questionForms: true,
-    // A scheduled run asks its creator with the same card: the same ceiling, for the same reason.
+    // A scheduled run asks its creator the same way.
     scheduledQuestionForms: true,
     nativeTables: false,
     nativeCharts: false,
@@ -133,13 +137,16 @@ export const googleChatAdapter = validatePlatformAdapter({
   // Reference files that describe capabilities this surface does not have. Shipping them would
   // teach the agent to reach for tools that are not registered here.
   guideDrop: ["references/tables.md", "references/charts.md", "references/canvases.md"],
-  // Clicks, dialogs and question forms exist only while the transport runs on the HTTP endpoint
-  // connection. The running connector carries its connection's capability set; no connector = none.
-  liveCapabilityKeys: ["buttons", "modals", "questionForms", "scheduledQuestionForms"],
+  // Clicks and dialogs exist only while the transport runs on the HTTP endpoint connection, card
+  // links only on the Pub/Sub one while the operator has not turned links off, and question forms
+  // on either while it can deliver their Submit (effectiveCapabilities drops a form with neither
+  // clicks nor links, so its tool and manual page go too). The running connector carries its
+  // connection's capability set; no connector = none.
+  liveCapabilityKeys: ["buttons", "modals", "cardLinks", "questionForms", "scheduledQuestionForms"],
   liveCapabilities: () => {
     const live = liveConnector("googlechat")?.capabilities;
-    return { buttons: live?.buttons === true, modals: live?.modals === true, questionForms: live?.questionForms === true,
-      scheduledQuestionForms: live?.scheduledQuestionForms === true };
+    return { buttons: live?.buttons === true, modals: live?.modals === true, cardLinks: live?.cardLinks === true && cardLinksSwitchedOn(),
+      questionForms: live?.questionForms === true, scheduledQuestionForms: live?.scheduledQuestionForms === true };
   },
   formatOutbound(markdown, { directory = null, capabilities = this?.capabilities, requester = null } = {}) {
     return formatChatOutbound(markdown, { capabilities: capabilities || googleChatAdapter.capabilities, directory, normalizeName, requester });
