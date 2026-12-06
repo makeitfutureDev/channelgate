@@ -17,7 +17,8 @@
 // would be (see choicesOf): the door rule of that direction, authority, and the deployment's
 // `withheld`. A view lists only what this actor could choose through this door (`accepts`, and
 // the values a card would accept), and the stored value, marked `locked`, when they could not
-// choose it again; a form draws its choices from that and decides none itself.
+// choose it again; a form draws its choices from that and decides none itself. A form's draft
+// shapes a list only through the entries the actor could have set themselves (draftOf).
 //
 // Preparing: unknown key → the door rule as far as it is known without the stored values (the tool door's
 // origin, a definition this door never offers) → the door's admission → the door rule that
@@ -352,7 +353,36 @@ export function createSettingsService(registry: SettingsRegistry = SETTINGS, opt
     const admitted = await admitRead(definition, scope, at, door, may, new Map());
     if (!admitted) return [];
     if (definition.optionsReadable && await may([definition.optionsReadable])) return [];
-    return (await choicesOf(admitted, scope, at, may, await definition.options(admitted.ctx, draft))).options || [];
+    const trusted = await draftOf(draft, scope, target, door, { scope, at, may });
+    return (await choicesOf(admitted, scope, at, may, await definition.options(admitted.ctx, trusted))).options || [];
+  }
+
+  /**
+   * The entries of a form's draft this actor could have put there: each names a setting they
+   * could change through this door now, at the scope it is asked at (else the conversation's),
+   * and whose options they may read. A list is drawn under the rest only — never under a value
+   * the actor could not choose (a member's unsaved "no harness lock" lists what the stored lock
+   * refuses, and the licenses an admin's lock keeps out of sight).
+   */
+  async function draftOf(draft: Record<string, SettingValue>, scope: SettingScope, target: SettingTarget, door: DoorContext, asked: { scope: SettingScope; at: Resolved; may: ReturnType<typeof authorityOf> }): Promise<Record<string, SettingValue>> {
+    const trusted: Record<string, SettingValue> = {};
+    const scopes = new Map<SettingScope, { at: Resolved; may: ReturnType<typeof authorityOf> }>([[asked.scope, asked]]);
+    for (const [key, value] of Object.entries(draft)) {
+      const definition = registry.get(key);
+      if (!definition) continue;
+      const where = definition.scopes.includes(scope) ? scope : definition.scopes.includes("channel") ? "channel" : null;
+      if (!where || excludedOutright(definition, where, door)) continue;
+      if (!scopes.has(where)) { const at = await resolve(target, where, door, true); scopes.set(where, { at, may: authorityOf(door, at) }); }
+      const { at, may } = scopes.get(where)!;
+      const admitted = await admitRead(definition, where, at, door, may, new Map());
+      if (!admitted) continue;
+      const { rule, current } = admitted;
+      if (rule !== "open" && "card" in rule) continue;
+      if (await may(rulesFor(definition, where, { from: current.value, to: current.value }, rule))) continue;
+      if (definition.optionsReadable && await may([definition.optionsReadable])) continue;
+      trusted[key] = value;
+    }
+    return trusted;
   }
 
   /**

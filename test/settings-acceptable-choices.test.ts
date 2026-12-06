@@ -212,3 +212,26 @@ test("a draft approved-harness list narrows the harness choices it lists, and ne
   assert.notEqual(refusalOf(await prepareSettingsChange({ target: shared, scope: "channel", changes: [{ key: RUNTIME_HARNESS, value: "codex" }] }, admin)), null);
   assert.deepEqual((await getChannelMeta(shared.slug) as Loose).approvedEngines, ["harness:claude"]);
 });
+
+test("a draft lifts the stored harness lock only for somebody who could change that lock", async () => {
+  const shared = { ...(await fx.channel({ approvedEngines: ["harness:claude"] })), sessionKey: "root" };
+  const listed = async (actor: SettingActor, name: SettingDoor, draft: Record<string, SettingValue>) =>
+    (await settingOptions(RUNTIME_HARNESS, "thread", shared, doorOf(name, actor), draft)).map((option) => option.value);
+  for (const name of ["activity", "menu"] as SettingDoor[]) {
+    for (const who of ["approved member", "channel manager"]) {
+      const actor = ACTORS[who];
+      // A member's unsaved "no lock" (or a wider one) lists exactly what no draft lists.
+      for (const lock of ["all", null, ["harness:claude", "harness:codex"]] as SettingValue[]) {
+        assert.deepEqual(await listed(actor, name, { [POLICY_APPROVED_HARNESSES]: lock }), await listed(actor, name, {}), `${who} on ${name}: ${JSON.stringify(lock)}`);
+      }
+      assert.deepEqual(await listed(actor, name, {}), ["claude"]);
+    }
+    // An organization admin's unsaved lock is what their form shows.
+    assert.deepEqual(await listed(ACTORS["organization admin"], name, { [POLICY_APPROVED_HARNESSES]: "all" }), ["claude", "codex"]);
+  }
+  // Whatever a member listed is accepted: nothing outside the stored lock was offered.
+  const member = doorOf("activity", ACTORS["approved member"]);
+  for (const value of await listed(ACTORS["approved member"], "activity", { [POLICY_APPROVED_HARNESSES]: "all" })) {
+    assert.equal(refusalOf(await prepareSettingsChange({ target: shared, scope: "thread", changes: [{ key: RUNTIME_HARNESS, value }] }, member)), null, String(value));
+  }
+});
