@@ -73,12 +73,14 @@ export function overlaySource(overlay: Overlay = {}) {
 }
 
 // The harness page: a module that renders the navigation it is booted with, applies its styles,
-// listens to its stream and implements the reload contract a kit page will (ui-headers.ts).
-//   - `release` naming another revision: an idle tab reloads; a tab with an open dialog keeps it
-//     and shows a banner instead.
-//   - `reload-required`: the stream is closed and a notice asks for a reload.
-//   - The banner's "Save" posts with the revision the tab runs; its answer status is shown.
-// `#sse-only` on the URL never reloads by itself (a tab that only listens to its stream).
+// listens to its stream and implements the reload contract a kit page will (approach item 7,
+// owner default 5; the server half is ui-headers.ts).
+//   - `release` naming another revision (a release of the same security epoch): a non-blocking
+//     `#reload-notice`; the tab never reloads by itself and keeps working.
+//   - `reload-required` on the stream, or a 409 `ui_reload_required` answer (a raised epoch revoked
+//     the revision the tab runs): an idle tab reloads; a tab with an open dialog keeps it and shows
+//     the blocking `#banner` instead, and its writes stay refused.
+//   - The dialog's "Save" posts with the revision the tab runs; its answer status is shown.
 export const HARNESS_JS = `const boot = JSON.parse(document.getElementById("cg-boot").textContent);
 const app = document.getElementById("cg-app");
 const el = (tag, attrs = {}, text = "") => { const node = document.createElement(tag); for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, v); if (text) node.textContent = text; return node; };
@@ -86,29 +88,29 @@ const nav = el("nav", { id: "nav" });
 for (const page of boot.pages) nav.append(el("a", { href: page.href, "data-view": page.view, ...(page.current ? { "aria-current": "page" } : {}) }, page.label));
 const status = el("output", { id: "status" });
 const dialog = el("dialog", { id: "dialog" });
-dialog.append(el("p", {}, "Editing"));
+const save = el("button", { id: "save", type: "button" }, "Save");
+dialog.append(el("p", {}, "Editing"), save);
 const open = el("button", { id: "open-dialog", type: "button" }, "Edit");
 open.addEventListener("click", () => dialog.show());
 app.append(nav, el("h1", { id: "title" }, boot.view), status, open, dialog);
 const notice = (id, text) => { if (!document.getElementById(id)) app.append(el("p", { id, role: "alert" }, text)); };
-const sseOnly = location.hash === "#sse-only";
+const revoked = () => {
+  if (!dialog.open) { location.reload(); return; }
+  notice("banner", "This version of the dashboard is no longer allowed. Reload the page to continue.");
+};
+save.addEventListener("click", async () => {
+  const response = await fetch(boot.base + "/api/theme", { method: "POST", headers: { "Content-Type": "application/json", "X-CG-CSRF": boot.csrf, "X-CG-UI-Client": boot.ui }, body: JSON.stringify({ theme: "dark" }) });
+  const code = (await response.json().catch(() => ({}))).code || "";
+  status.value = String(response.status) + " " + code;
+  if (response.status === 409 && code === "ui_reload_required") revoked();
+});
 const stream = new EventSource(boot.base + "/stream?ui=" + encodeURIComponent(boot.ui));
 stream.addEventListener("release", (event) => {
   const release = JSON.parse(event.data);
   document.documentElement.dataset.served = release.ui;
-  if (release.ui === boot.ui || sseOnly) return;
-  if (dialog.open) {
-    notice("banner", "A new version of this dashboard is available.");
-    if (document.getElementById("save")) return;
-    const save = el("button", { id: "save", type: "button" }, "Save");
-    save.addEventListener("click", async () => {
-      const response = await fetch(boot.base + "/api/theme", { method: "POST", headers: { "Content-Type": "application/json", "X-CG-CSRF": boot.csrf, "X-CG-UI-Client": boot.ui }, body: JSON.stringify({ theme: "dark" }) });
-      status.value = String(response.status) + " " + ((await response.json().catch(() => ({}))).code || "");
-    });
-    document.getElementById("banner").append(save);
-  } else location.reload();
+  if (release.ui !== boot.ui) notice("reload-notice", "A new version of this dashboard is available. Reload when convenient.");
 });
-stream.addEventListener("reload-required", () => { stream.close(); notice("reload-notice", "Reload this page to keep using the dashboard."); });
+stream.addEventListener("reload-required", () => { stream.close(); revoked(); });
 document.documentElement.dataset.ready = boot.ui;
 `;
 export const HARNESS_CSS = `#cg-app{outline:3px solid rgb(1, 2, 3)}\n#title{letter-spacing:3px}\n`;

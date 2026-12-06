@@ -1303,11 +1303,13 @@ access and the page's feature gates on every load; any other dashboard view is s
 own page, with the same navigation. Release pages run under an exact, path-scoped policy (only
 `/ui/<revision>/` of their own release) and learn the served release from the `X-CG-UI`,
 `X-CG-API` and `X-CG-UI-Epoch` headers of every authorized API answer and from the `release`
-event of their live stream. A release of the same security epoch never interrupts anyone: an
-idle tab reloads onto it, a tab with an open dialog shows a banner and keeps working. Raise
-`securityEpoch` (in `ui/security.json`) only to revoke a vulnerable release: every open tab on an
-older revision then gets 409 `ui_reload_required` on its next request and its stream asks it to
-reload, which loses unsaved input. The admin dashboard reaches the same release through the
+event of their live stream. A release of the same security epoch never interrupts anyone: open
+tabs show a non-blocking Reload notice and keep working on the revision they loaded until the
+person reloads. Raise `securityEpoch` (in `ui/security.json`) only to revoke a vulnerable
+release: every open tab on an older revision then gets 409 `ui_reload_required` on its next
+request (reads and writes alike) and its stream asks it to reload; an idle tab reloads by itself,
+and a tab with an open dialog or unsaved input stays on a blocking banner whose writes are still
+refused, so that input is lost on reload. The admin dashboard reaches the same release through the
 `cg-ui/` import-map prefix; a release that changes only `public/ui` leaves health's
 `adminView.revision` unchanged. Installing this support itself needs the full update (it changes
 server code); later page and style releases take the dashboard path.

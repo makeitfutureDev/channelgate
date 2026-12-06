@@ -70,6 +70,8 @@ test("a release page renders for every owner under its policy, in both navigatio
           innerHtml: await outcome(() => { globalThis.document.body.innerHTML = "<img src=x>"; }),
           otherRevision: await outcome(() => import(`/ui/${other}/kit/dom.js`)),
           outsideRelease: await outcome(() => import(["", "login.js"].join("/"))),
+          publicFile: await outcome(() => import(["", "f", "x.js"].join("/"))),
+          crossOrigin: await outcome(() => import(["https:", "", "example.invalid", "x.js"].join("/"))),
           sameRevision: await outcome(() => import(`/ui/${current}/kit/dom.js`)),
           styleOutside: await link("/styles.css"),
           styleOther: await link(`/ui/${other}/activity/harness.css`),
@@ -78,17 +80,21 @@ test("a release page renders for every owner under its policy, in both navigatio
         };
       }, rev);
       assert.deepEqual(probes, { inlineScript: "TypeError", innerHtml: "TypeError", otherRevision: "TypeError", outsideRelease: "TypeError",
-        sameRevision: "allowed", styleOutside: "refused", styleOther: "refused", worker: "TypeError", ran: null });
+        publicFile: "TypeError", crossOrigin: "TypeError", sameRevision: "allowed", styleOutside: "refused", styleOther: "refused", worker: "TypeError", ran: null });
       const violations = await csp.violations();
       for (const directive of ["script-src-elem", "style-src-elem", "require-trusted-types-for"]) {
         assert.ok(violations.some((entry) => entry.startsWith(directive)), `${directive} reported: ${violations.join(", ")}`);
+      }
+      // The public file link and the other origin are each refused by script-src, not a fetch error.
+      for (const blocked of [`${new URL(page.url()).origin}/f/x.js`, "https://example.invalid/x.js"]) {
+        assert.ok(violations.includes(`script-src-elem ${blocked}`), `${blocked} refused by the policy: ${violations.join(", ")}`);
       }
     }
     await context.close();
   }
 });
 
-test("a release change reloads an idle tab, banners a tab with an open dialog, and tells a stream-only tab to reload", { skip: !process.env.CG_BROWSER_MODULE, timeout: 90_000 }, async (t) => {
+test("a same-epoch release shows a reload notice without reloading; a raised epoch reloads an idle tab and blocks a tab with an open dialog", { skip: !process.env.CG_BROWSER_MODULE, timeout: 90_000 }, async (t) => {
   const source = overlaySource(harnessOverlay());
   const f = await activityApp(t, { source });
   const first = f.store.current()!.revision;
@@ -96,35 +102,55 @@ test("a release change reloads an idle tab, banners a tab with an open dialog, a
   // One tab per owner: a session keeps at most two live streams.
   const ready = (page: any, rev: string) => page.waitForFunction((expected: string) => globalThis.document.documentElement.dataset.ready === expected, rev);
   const tabs = [];
-  for (const [owner, hash] of [["slack", ""], ["teams", ""], ["gchat", "#sse-only"]] as [Owner, string][]) {
+  for (const owner of ["slack", "teams", "gchat"] as Owner[]) {
     const tab = await signedIn(browser, f, owner);
-    await tab.page.goto(`${tab.home}/harness${hash}`);
+    await tab.page.goto(`${tab.home}/harness`);
     await ready(tab.page, first);
+    // Survives only as long as this document: gone after any reload.
+    await tab.page.evaluate(() => { (globalThis as any).__loaded = "first"; });
     tabs.push(tab);
   }
   const [idle, editing, listening] = tabs.map((tab) => tab.page);
   await editing.locator("#open-dialog").click();
   assert.equal(await editing.locator("#dialog").evaluate((dialog: HTMLDialogElement) => dialog.open), true);
+  // The stream-only tab: every request it makes from now on (its stream is already open).
+  const requests: string[] = [];
+  listening.on("request", (request: any) => requests.push(`${request.method()} ${request.url()}`));
+  const sameDocument = (page: any) => page.evaluate(() => (globalThis as any).__loaded === "first");
 
-  // A dashboard-only change of the same epoch: the idle tab reloads onto it, the others stay.
+  // A dashboard-only change of the same epoch: every tab shows the non-blocking notice, none
+  // reloads, and the stream-only tab learns it from its stream alone.
   source.set(harnessOverlay({ files: { "activity/harness.css": "#cg-app{outline:3px solid rgb(4, 5, 6)}\n#title{letter-spacing:3px}\n" } }));
   const second = f.store.current()!.revision;
-  await ready(idle, second);
-  assert.equal(await idle.locator("#cg-app").evaluate((node: Element) => globalThis.getComputedStyle(node).outlineColor), "rgb(4, 5, 6)");
-  await editing.locator("#banner").waitFor();
+  assert.notEqual(second, first);
+  for (const page of [idle, editing, listening]) {
+    await page.locator("#reload-notice").waitFor();
+    assert.equal(await page.evaluate(() => globalThis.document.documentElement.dataset.served), second);
+    assert.equal(await sameDocument(page), true, "a release of the same epoch never reloads a tab");
+    assert.equal(await page.evaluate(() => globalThis.document.documentElement.dataset.ready), first);
+    assert.equal(await page.locator("#banner").count(), 0, "a release of the same epoch never blocks a tab");
+  }
+  assert.deepEqual(requests, [], "the stream-only tab made no request in between");
   assert.equal(await editing.locator("#dialog").evaluate((dialog: HTMLDialogElement) => dialog.open), true, "the dialog stays open");
-  await listening.waitForFunction((expected: string) => globalThis.document.documentElement.dataset.served === expected, second);
-  assert.equal(await listening.locator("#reload-notice").count(), 0, "a release of the same epoch does not revoke the tab");
+  // The old revision is still allowed: the editing tab's save goes through.
+  await editing.locator("#save").click();
+  await editing.waitForFunction(() => globalThis.document.getElementById("status")!.textContent !== "");
+  assert.match(await editing.locator("#status").textContent() ?? "", /^200 /);
+  assert.equal(await sameDocument(idle), true, "still the first document before the epoch is raised");
 
-  // A raised epoch revokes the first revision: the stream-only tab is told to reload, and the
-  // editing tab's save is refused with 409.
+  // A raised epoch revokes the first revision: the idle tabs reload onto the new one, the tab with
+  // an open dialog stays on a blocking banner and its save is refused with 409.
   source.set(harnessOverlay({ epoch: 1, files: { "activity/harness.css": "#cg-app{outline:3px solid rgb(7, 8, 9)}\n#title{letter-spacing:3px}\n" } }));
   const third = f.store.current()!.revision;
-  await listening.locator("#reload-notice").waitFor();
-  assert.equal(await listening.evaluate(() => globalThis.document.documentElement.dataset.ready), first, "the stream-only tab did not reload by itself");
+  await ready(idle, third);
+  await ready(listening, third);
+  assert.equal(await idle.locator("#cg-app").evaluate((node: Element) => globalThis.getComputedStyle(node).outlineColor), "rgb(7, 8, 9)");
+  await editing.locator("#banner").waitFor();
+  assert.equal(await sameDocument(editing), true, "the tab with an open dialog does not reload");
+  assert.equal(await editing.locator("#dialog").evaluate((dialog: HTMLDialogElement) => dialog.open), true, "the dialog stays open");
+  await editing.evaluate(() => { globalThis.document.getElementById("status")!.textContent = ""; });
   await editing.locator("#save").click();
   await editing.waitForFunction(() => globalThis.document.getElementById("status")!.textContent !== "");
   assert.equal(await editing.locator("#status").textContent(), "409 ui_reload_required");
-  await ready(idle, third);
   for (const tab of tabs) await tab.context.close();
 });

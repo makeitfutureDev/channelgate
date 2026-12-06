@@ -3205,7 +3205,8 @@ and `/ui` carry none. Their live streams (`/activity/<session>/stream` and
 changes and every minute. A release page names the revision it runs (`X-CG-UI-Client`, or `?ui=`
 on a stream): a tab on a revision a raised security epoch revoked is refused every read and
 write with 409 `ui_reload_required`, and its stream is told `reload-required` and closed; a
-release of the same epoch never interrupts an open tab. The admin dashboard's import map maps
+release of the same epoch never interrupts an open tab (it is told a newer version exists, for a
+non-blocking Reload notice). The admin dashboard's import map maps
 `cg-ui/` to the served release and a data block names it with the admin pages the
 administrator may mount; a release that changes only `public/ui` moves the map (and its CSP
 hash) but not the admin version. The shell, the routing and the headers came with a full update;
