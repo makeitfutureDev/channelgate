@@ -77,8 +77,8 @@ test("over the real socket a member's connection is not offered restart_gateway,
       // the admin's list is strictly longer.
       assert.deepEqual(memberTools.filter((name) => !adminTools.includes(name)), []);
       assert.ok(adminTools.length > memberTools.length, `${adminTools.length} admin tools, ${memberTools.length} member tools`);
-      for (const everyone of ["update_channel_memory", "search_channel_memory"]) assert.ok(memberTools.includes(everyone), everyone);
-      for (const adminOnly of ["restart_gateway", "update_gateway", "update_gateway_guide", "reset_gateway_guide"]) {
+      for (const everyone of ["update_channel_memory", "search_channel_memory", "gateway_guide", "gateway_license"]) assert.ok(memberTools.includes(everyone), everyone);
+      for (const adminOnly of ["restart_gateway", "update_gateway"]) {
         assert.ok(adminTools.includes(adminOnly), `${adminOnly} is offered to an admin`);
         assert.ok(!memberTools.includes(adminOnly), `${adminOnly} is hidden from a member`);
       }

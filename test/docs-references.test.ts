@@ -238,8 +238,9 @@ test("the documents read are the manual, the bundled skills and the operator doc
   // five schedule tools and the three code channel tools became schedules and code_channel: 84.
   // The work folder, additional folder, Drive folder, VPN and agent profile tools became
   // change_setting / list_settings keys: 72. The five Slack List tools became chat_list: 68. The
-  // four MCP connection tools became channel_connections: 65.
-  assert.ok(known.tools.size >= 63, `the listing found the tools (${known.tools.size})`);
+  // four MCP connection tools became channel_connections: 65. The three guide tools and the three
+  // license tools became gateway_guide and gateway_license: 61.
+  assert.ok(known.tools.size >= 59, `the listing found the tools (${known.tools.size})`);
   const names = [...cited.values()].reduce((sum, found) => sum + found.names.length, 0);
   assert.ok(names >= 500, `the scan read the citations (${names})`);
 });

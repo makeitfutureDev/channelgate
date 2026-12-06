@@ -224,7 +224,7 @@ test("an admin requester also gets the forever link; a tiered request gets deny 
     slug: SLUG,
     authorId: MEMBER,
     threadKey: "3.003",
-    toolName: "set_license_key",
+    toolName: "gateway_license",
     toolInput: { details: "change the licence" },
     approvalType: "agent",
     requiredTier: "admin",

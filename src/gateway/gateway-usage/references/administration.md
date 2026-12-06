@@ -89,7 +89,7 @@ changing or leaving the catalog is filed with `skill_proposals` (action `propose
 These still post a card, because one unasked call would silently reach OTHER channels or
 leak a secret and no later message could undo it: `change_setting` entering or leaving Admin
 mode (`posture.mode`),
-`update_gateway_guide`, `skill_sources` `add`, `skill_grants` `add` at organization scope, `skill_templates` `update` when it
+`gateway_guide` `update`, `skill_sources` `add`, `skill_grants` `add` at organization scope, `skill_templates` `update` when it
 ADDS skills, `skill_proposals` `decide` when it APPROVES (except a channel deciding an edit of its own
 skill), `change_credential` (type `secret`) approving a server with `allow_host` or setting `mode`
 READABLE, appending to the channel instructions, and creating or editing a schedule that remains
@@ -728,15 +728,16 @@ matters (`docs/RELEASE-CHECKLIST.md` tracks that). Then stop and ask.
 This whole usage guide (the `gateway-usage` skill) can be customized live and restored to the
 built-in default at any time. The default ships in the repo (in git); overrides are applied on
 top and propagate to every channel on its next message.
-- `get_gateway_guide` — show the guide's files and whether the active version is the built-in
-  default or a customized override. Pass `file` to read one file (e.g. `SKILL.md`,
+- `gateway_guide` action `get` — show the guide's files and whether the active version is the
+  built-in default or a customized override. Pass `file` to read one file (e.g. `SKILL.md`,
   `references/reminders.md`).
-- `update_gateway_guide` (admin) — replace a guide file's content. `file` is the path within the
-  skill (default `SKILL.md`; references are `references/<name>.md`), `content` is the new Markdown.
-  Takes effect on the next message in every channel.
-- `reset_gateway_guide` (admin) — restore the built-in default. Pass `file` to reset just one
-  file, or omit it to restore the entire guide.
+- `gateway_guide` action `update` (admin) — replace a guide file's content. `file` is the path
+  within the skill (default `SKILL.md`; references are `references/<name>.md`), `content` is the
+  new Markdown. An admin approves it on a card; it takes effect on the next message in every
+  channel.
+- `gateway_guide` action `reset` (admin) — restore the built-in default. Pass `file` to reset just
+  one file, or omit it to restore the entire guide.
 
-Keep this guide **general** — how to operate the gateway inside Slack. Organization-specific
+Keep this guide **general** — how to operate the gateway in chat. Organization-specific
 facts, people, and workflows belong in channel memory / instructions (`references/memory-and-rules.md`),
 not here.

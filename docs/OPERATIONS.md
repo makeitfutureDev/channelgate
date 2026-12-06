@@ -1453,7 +1453,7 @@ payloads in [`PRIVACY-AND-DATA-FLOW.md`](PRIVACY-AND-DATA-FLOW.md).
 **Day-to-day.** Settings → License shows the tier, the key's last four characters, the last
 verification, the next scheduled check, a banner for any non-quiet state, and this month's
 per-conversation usage against the limit. *Verify now* forces a check. In chat,
-`get_license_status` answers the same question for anyone allowed in the channel.
+`gateway_license` (action `status`) answers the same question for anyone allowed in the channel.
 
 **What each state means for an operator.**
 

@@ -1,9 +1,10 @@
 // Channel-admin tools for the gateway control MCP server: the channel's MCP allowlist
 // (`channel_connections`), the host folder browser, a Google Drive sync now, standing
-// instructions + memory, the gateway updater, and the gateway-usage guide. The conversation's
-// mode, Auto, network, skill model swap, approved harnesses, work folder, additional folders,
-// Drive folder and VPN are settings: `change_setting` / `list_settings` (./settings.ts). Split out
-// of gateway-server.js — registered via register(server, ctx); the tool contracts are unchanged.
+// instructions + memory, the gateway updater, and the gateway-usage guide (`gateway_guide`). The
+// conversation's mode, Auto, network, skill model swap, approved harnesses, work folder, additional
+// folders, Drive folder and VPN are settings: `change_setting` / `list_settings` (./settings.ts).
+// Split out of gateway-server.js — registered via register(server, ctx); the tool contracts are
+// unchanged.
 import { z } from "zod";
 import path from "node:path";
 import { getChannelMeta } from "../../config/store.js";
@@ -345,85 +346,89 @@ export function register(server, ctx) {
   );
 
   // ── The gateway-usage guide (read: anyone; edit/restore: admins) ────────────────
-  // The `gateway-usage` skill is the Slack operating manual injected into every channel folder. Its
-  // built-in default ships in the repo (git — restorable); admins can override any file live and it
-  // propagates to every channel on the next message. See src/gateway/guide.js.
-  server.registerTool(
-    "get_gateway_guide",
-    audience("everyone", {
-      description:
-        "Show the gateway-usage guide (the Slack operating manual injected into every channel). With " +
-        "no args, lists its files and flags whether the active version is the built-in default or a " +
-        "customized override. Pass `file` (e.g. \"SKILL.md\" or \"references/reminders.md\") to read " +
-        "that file's current content.",
-      inputSchema: { file: z.string().optional() },
-    }),
-    async ({ file }) => {
-      try {
-        const r = await readGatewayGuide({ file: file || "" });
-        if (r.content !== undefined) {
-          return text(`📄 ${r.file}${r.overridden ? " (customized override)" : " (built-in default)"}:\n\n${r.content}`);
-        }
-        const lines = r.files.map((f) => `• ${f.file}${f.overridden ? "  — customized" : ""}`);
-        const head = r.overridden ? "This guide has admin customizations (override active)." : "This guide is the built-in default (no customizations).";
-        return text(`${head}\n${lines.join("\n")}\n\nRead one with get_gateway_guide file:"references/<name>.md".`);
-      } catch (e) {
-        return text(`Couldn't read the gateway guide: ${e.message}`);
+  // The `gateway-usage` skill is the chat operating manual injected into every channel folder,
+  // resolved for each conversation's chat system. Its built-in default ships in the repo (git —
+  // restorable); admins can override any file live and it propagates to every channel on the next
+  // message. See src/gateway/guide.js. `gateway_guide` (merged in 0.7.3 from get_gateway_guide,
+  // update_gateway_guide and reset_gateway_guide, retired names in ../tool-names.ts): each action's
+  // handler is its own function below, so a later action is one more entry.
+  async function guideGet({ file }) {
+    try {
+      const r = await readGatewayGuide({ file: file || "" });
+      if (r.content !== undefined) {
+        return text(`📄 ${r.file}${r.overridden ? " (customized override)" : " (built-in default)"}:\n\n${r.content}`);
       }
+      const lines = r.files.map((f) => `• ${f.file}${f.overridden ? "  — customized" : ""}`);
+      const head = r.overridden ? "This guide has admin customizations (override active)." : "This guide is the built-in default (no customizations).";
+      return text(`${head}\n${lines.join("\n")}\n\nRead one with gateway_guide action \`get\` file:"references/<name>.md".`);
+    } catch (e) {
+      return text(`Couldn't read the gateway guide: ${e.message}`);
     }
-  );
+  }
 
-  server.registerTool(
-    "update_gateway_guide",
-    audience("admin", {
-      description:
-        "ADMIN ONLY. Customize the gateway-usage guide (the Slack operating manual every channel " +
-        "reads). Replaces one file's content in the override overlay on top of the built-in default; " +
-        "it propagates to every channel on the next message. `file` is the path within the skill — " +
-        "\"SKILL.md\" (the always-on overview; default) or \"references/<name>.md\" (a reference page; " +
-        "creating a new reference name is allowed). `content` is the full new Markdown for that file. " +
-        "Keep it GENERAL (how to operate the gateway in Slack) — org-specific facts belong in channel " +
-        "memory/instructions. Use reset_gateway_guide to restore the built-in default.",
-      inputSchema: { file: z.string().optional(), content: z.string() },
-    }),
-    async ({ file, content }) => {
-      if (!(await requireAdmin())) return text("Only admins can edit the gateway-usage guide.");
-      try {
-        const r = await updateGatewayGuide({ file: file || "SKILL.md", content });
-        return text(
-          `✅ Updated the gateway-usage guide file \`${r.file}\`. It applies in every channel on the next message. ` +
-            `Restore the built-in default with reset_gateway_guide (file:"${r.file}" for just this file, or no file for the whole guide).`
-        );
-      } catch (e) {
-        return text(`Couldn't update the guide: ${e.message}`);
-      }
+  async function guideUpdate({ file, content }) {
+    if (!(await requireAdmin())) return text("Only admins can edit the gateway-usage guide.");
+    try {
+      const r = await updateGatewayGuide({ file: file || "SKILL.md", content });
+      return text(
+        `✅ Updated the gateway-usage guide file \`${r.file}\`. It applies in every channel on the next message. ` +
+          `Restore the built-in default with gateway_guide action \`reset\` (file:"${r.file}" for just this file, or no file for the whole guide).`
+      );
+    } catch (e) {
+      return text(`Couldn't update the guide: ${e.message}`);
     }
-  );
+  }
 
-  server.registerTool(
-    "reset_gateway_guide",
-    audience("admin", {
-      description:
-        "ADMIN ONLY. Restore the gateway-usage guide to its built-in default (the version shipped in " +
-        "the repo). Pass `file` (e.g. \"SKILL.md\" or \"references/reminders.md\") to reset just that " +
-        "file; omit `file` to drop ALL customizations and restore the entire guide. Takes effect in " +
-        "every channel on the next message.",
-      inputSchema: { file: z.string().optional() },
-    }),
-    async ({ file }) => {
-      if (!(await requireAdmin())) return text("Only admins can restore the gateway-usage guide.");
-      try {
-        const r = await resetGatewayGuide({ file: file || "" });
-        return text(
-          r.file
-            ? `✅ Restored the built-in default for \`${r.file}\`. Active in every channel on the next message.`
-            : "✅ Restored the entire gateway-usage guide to its built-in default (all customizations dropped). Active in every channel on the next message."
-        );
-      } catch (e) {
-        return text(`Couldn't restore the guide: ${e.message}`);
-      }
+  async function guideReset({ file }) {
+    if (!(await requireAdmin())) return text("Only admins can restore the gateway-usage guide.");
+    try {
+      const r = await resetGatewayGuide({ file: file || "" });
+      return text(
+        r.file
+          ? `✅ Restored the built-in default for \`${r.file}\`. Active in every channel on the next message.`
+          : "✅ Restored the entire gateway-usage guide to its built-in default (all customizations dropped). Active in every channel on the next message."
+      );
+    } catch (e) {
+      return text(`Couldn't restore the guide: ${e.message}`);
     }
-  );
+  }
+
+  actionTool(server, ctx, {
+    name: "gateway_guide",
+    header: "The gateway-usage guide: the chat operating manual injected into every channel, resolved for each conversation's chat system (Slack, Microsoft Teams, Google Chat). Its built-in default ships with the gateway; an admin's override of a file applies in every channel on the next message.",
+    actions: {
+      get: {
+        audience: "everyone",
+        fields: { file: z.string().optional() },
+        line: "Show the guide. With no `file`, lists its files and flags whether the active version is the built-in " +
+          "default or a customized override. Pass `file` (e.g. \"SKILL.md\" or \"references/reminders.md\") to read " +
+          "that file's current content.",
+        handler: guideGet,
+      },
+      update: {
+        audience: "admin",
+        fields: { file: z.string().optional(), content: z.string() },
+        line: "ADMIN ONLY. Customize the guide. Replaces one file's content in the override overlay on top of the built-in default; " +
+          "it propagates to every channel on the next message. `file` is the path within the skill — " +
+          "\"SKILL.md\" (the always-on overview; default) or \"references/<name>.md\" (a reference page; " +
+          "creating a new reference name is allowed). `content` is the full new Markdown for that file. " +
+          "Keep it GENERAL (how to operate the gateway in chat) — org-specific facts belong in channel " +
+          "memory/instructions. An admin approves the change on a card before the file is written. Use action `reset` to " +
+          "restore the built-in default.",
+        handler: guideUpdate,
+      },
+      reset: {
+        audience: "admin",
+        fields: { file: z.string().optional() },
+        line: "ADMIN ONLY. Restore the guide to its built-in default (the version shipped in " +
+          "the repo). Pass `file` (e.g. \"SKILL.md\" or \"references/reminders.md\") to reset just that " +
+          "file; omit `file` to drop ALL customizations and restore the entire guide. Takes effect in " +
+          "every channel on the next message.",
+        handler: guideReset,
+      },
+    },
+    replaces: ["get_gateway_guide", "update_gateway_guide", "reset_gateway_guide"],
+  });
 }
 
 // The run derives its Lean exception from the authenticated author's current rank. Use

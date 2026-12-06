@@ -11,6 +11,56 @@
 > Nothing was executed or passed by the move. To revive an archived item, move it back here
 > with a QA registry case. A new section's heading carries its date or release.
 
+## The guide and license tools are `gateway_guide` and `gateway_license` (0.7.3, 2026-12-06)
+
+Automated:
+
+```sh
+node scripts/run-tests.mjs test/gateway-guide-tool.test.ts test/license-mcp-tools.test.js test/retired-tool-names.test.ts test/gateway-tool-listing-base.test.ts test/gateway-tool-audience.test.ts test/mcp-control-plane-approval.test.js test/control-plane-cards-auto-mode.test.ts test/unvouched-run-standing.test.ts test/folders-settings.test.js test/docs-references.test.ts test/tool-actions.test.ts test/mcp-socket-tool-listing.test.ts test/license-metering.test.js
+npm run check:static && npm run check:types && npm run test:security-coverage
+node documentation/scripts/check-functionality.mjs
+```
+
+- [x] `test/gateway-guide-tool.test.ts`: on Slack, Microsoft Teams and Google Chat a member and a
+  manager are offered `gateway_guide` with `get` only, an admin with all three; the description
+  keeps the three older tools' statements, names the chat operating manual and never "the Slack
+  operating manual"; a member's `update` / `reset` is refused by the gate in words, posts no card
+  and writes nothing; an admin's `update` posts one admin-tier card and writes nothing until the
+  saved call is applied, `get` then shows the override, and `reset` (no card) restores the
+  default; each older name is refused with `gateway_guide` and its action and runs nothing.
+- [x] `test/license-mcp-tools.test.js` (over the real stdio server): a member is offered
+  `gateway_license` with `status` only, an admin with all three; `status` shows the last four
+  characters and never the key; a member's `set` / `clear` is refused by the gate with no card
+  and nothing changed; an admin's `set` and `clear` apply with no card and the reply never repeats
+  the key; a call by any of the three older names, as an admin or a member, is refused with the new
+  call and never repeats the key.
+- [x] `test/retired-tool-names.test.ts`: every frozen gate decision of `update_gateway_guide`,
+  `reset_gateway_guide`, `set_license_key` and `clear_license_key` is unchanged through the call
+  it stands for; 107 retired names.
+- [x] `test/gateway-tool-listing-base.test.ts`: the frozen listing was regenerated in this slice;
+  the diff replaces the six older tools with `gateway_guide` and `gateway_license` (all actions
+  for an admin, `get` and `status` for every other caller) on the three chat systems.
+
+Live acceptance (not yet executed). Run each case once on Claude Code and once on Codex, in a
+fresh thread per harness, on Slack, Microsoft Teams and Google Chat (a private test conversation
+on each, in Worker mode; the license cases on a gateway with a license key installed):
+
+- [ ] (a) As an approved member who is not an admin: "what is our license status?". Expected:
+  the agent calls `gateway_license` with `status` (no older name); no approval card. Pass: the
+  reply gives the tier and the limits, the key only as its last four characters; the member's
+  tool list offers `gateway_license` with `status` only.
+- [ ] (b) As an admin, in a direct message with the bot: "set this license key: <a valid test
+  key>". Expected: the agent calls `gateway_license` with `set`; no approval card; the reply says
+  the key was saved (`…` and its last four characters) and verified, and asks to delete the
+  message. Pass: Settings → License shows the key's last four; neither the reply nor the progress
+  line shows the whole key. Then, as the member of case (a), "set the license key to <any text>":
+  the agent says only admins can, and Settings → License is unchanged.
+- [ ] (c) As an admin: "show me the gateway guide's files, then add a line 'Test line' to
+  references/reminders.md". Expected: the agent calls `gateway_guide` `get`, then `update` with
+  the whole file; an admin's approval card is posted and nothing changes before the click. Pass:
+  after Approve, `gateway_guide` `get` lists the file as customized; "restore it" then calls
+  `reset` with that file, with no card, and `get` lists it as the built-in default again.
+
 ## The dashboards read engine facts, not harness names (0.7.3, 2026-12-06)
 
 Internal change, no behaviour change: the admin dashboard's browser code stops comparing harness

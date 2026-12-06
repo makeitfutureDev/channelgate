@@ -187,6 +187,17 @@ export const RETIRED_TOOLS: RetiredToolTable = Object.freeze({
   add_channel_mcps: r("channel_connections", { route: action("add") }),
   remove_channel_mcps: r("channel_connections", { route: action("remove") }),
 
+  // ── The gateway-usage guide (src/mcp/tools/channel-admin.js) and the product license
+  //    (src/mcp/tools/license.js), merged in 0.7.3. Same fields; the action alone routes. A card
+  //    saved under update_gateway_guide (the one that posted a card) translates with its arguments
+  //    unchanged. The answer to a call by set_license_key never repeats the key.
+  get_gateway_guide: r("gateway_guide", { route: action("get") }),
+  update_gateway_guide: r("gateway_guide", { route: action("update") }),
+  reset_gateway_guide: r("gateway_guide", { route: action("reset") }),
+  get_license_status: r("gateway_license", { route: action("status") }),
+  set_license_key: r("gateway_license", { route: action("set") }),
+  clear_license_key: r("gateway_license", { route: action("clear") }),
+
   // ── Slack's bot-token history, earlier-file and file-share tools became the neutral tools every
   //    chat system offers (src/mcp/tools/conversation-history.js, teams-native.js), in 0.7.3.
   slack_channel_history: r("conversation_history"),

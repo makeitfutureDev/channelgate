@@ -818,7 +818,8 @@ test("every registered gateway tool is consciously classified as gated or open (
 
     "channel_connections", // available and list read; add and remove are the channel's managers', automatic
     "update_channel_instructions",
-    "update_gateway", "restart_gateway", "update_gateway_guide", "reset_gateway_guide",
+    "update_gateway", "restart_gateway",
+    "gateway_guide", // get reads; update keeps an admin's card; reset is an admin's, automatic
     // this thread's harness, license, model and effort, the person's own settings, and the
     // conversation's mode, Auto, network, skill swapping, approved harnesses, work folder, additional
     // folders, Drive folder, VPN and agent profile: the gate's authz is per key (admins for
@@ -837,7 +838,9 @@ test("every registered gateway tool is consciously classified as gated or open (
     // hidden/readable and approved servers: readable hands containers the raw value, an approved
     // server is where the real value may go (src/gateway/secret-host-approvals.js)
     "change_credential",
-    "set_license_key", "clear_license_key", // gateway-wide licensing state (src/ee/)
+    // gateway-wide licensing state (src/ee/): status reads (the tier/limits and the key's last 4,
+    // never the key); set and clear are an admin's, automatic
+    "gateway_license",
     // channel_ssh: a non-manager's OWN grant keeps a manager's card; a manager's grant for another
     // person, removing access and `show` are automatic (null details).
     "channel_ssh",
@@ -860,7 +863,7 @@ test("every registered gateway tool is consciously classified as gated or open (
   ]);
   const OPEN = new Set([
     // read-only
-    "query_channel_database", "list_folders", "get_gateway_guide",
+    "query_channel_database", "list_folders",
     "list_settings", // read-only: this thread, the person and the conversation; approvable licenses shown to admins only
     "workspace_list", "workspace_read", "workspace_search", // confined reads; listed only to a harness without file tools of its own (nativeFileRead false)
     "search_agents", "continue_agent_conversation", // continuing a human-started exchange: open, like answering in a thread
@@ -870,7 +873,6 @@ test("every registered gateway tool is consciously classified as gated or open (
     // request into one of those threads — the person's message is the approval, so no card
     "list_my_conversations", "read_my_conversation", "mark_my_conversation_done", "send_to_my_conversation",
     "use_skill", // asks the LIVE turn how to honor a skill's preferred model; the turn decides, nothing is persisted here
-    "get_license_status", // read-only; exposes the tier/limits and the key's last 4, never the key
     // Listing credentials (credentials.ts): a person's own tokens and keys, this channel's live
     // links (ids and expiries, never a minted URL) and one masked secret listing across the three
     // scopes; there is no reveal path anywhere.

@@ -120,9 +120,9 @@ Any one of these; the first that is set wins.
    `settings.json`, never returned by a listing (only `hasLicenseKey` and the last four
    characters), and can be read back one at a time through the same password-protected reveal as
    every other secret.
-2. **Chat** — an admin can use the `set_license_key` gateway tool (and `clear_license_key`).
+2. **Chat** — an admin can use the `gateway_license` gateway tool, action `set` (and `clear`).
    Both are admin-only and apply without an approval card (the key is in the admin's own message,
-   and a mistaken change is undone by setting it again); `get_license_status` is readable by anyone
+   and a mistaken change is undone by setting it again); action `status` is readable by anyone
    allowed in the channel and never shows the key.
 3. **Environment** — `CHANNELGATE_LICENSE_KEY`, the bootstrap source for a container that has
    never had an admin session.
@@ -265,7 +265,7 @@ exactly what `no_key` (or a never-verified key) grants; it exists only so the re
   when that is more than three days ago), and this month's per-channel AI-run and active-thread
   usage with their limit lines. An install on a signed offline payload sends no report and shows
   no report line.
-- Chat: the `get_license_status` gateway tool (the same last-report line and warning).
+- Chat: the `gateway_license` gateway tool, action `status` (the same last-report line and warning).
 - API: `GET /api/license` (admin session), and `POST /api/license/verify` to check now.
 
 ## Enterprise integrations and support status
