@@ -165,3 +165,57 @@ test("a masked record carries tails and flags, never a token; an undeclared fiel
   // allow-list is a visible, deliberate change.
   assert.deepStrictEqual(masked.somethingNobodyDeclared, { nested: [1, 2] });
 });
+
+// ── The Slack Settings page, page by page ───────────────────────────────────────────────────────
+// Every page of the Slack Settings modal (src/slack/app.js settingsRootView) as Block Kit JSON, for
+// a seeded channel and direct message, recorded before the page's helpers moved out of app.js into
+// src/slack/settings-modal/ (bf-app-settings-helpers). A move must draw exactly these views; a
+// deliberate change to a page regenerates the snapshot with UPDATE_SLACK_SETTINGS_VIEWS=1 and the
+// diff is reviewed like code.
+const SETTINGS_VIEWS = new URL("./fixtures/slack-settings-views.json", import.meta.url);
+const { readFileSync, writeFileSync } = await load("node:fs");
+
+test("every Slack Settings page draws the recorded Block Kit view for a seeded channel and direct message", async () => {
+  const store = await load("../src/config/store.js");
+  const { patchChannelEnv } = await load("../src/config/channel-env.js");
+  const { settingsRootView } = await load("../src/slack/app.js");
+  const { CHANNEL_SETTINGS_TABS } = await load("../src/slack/channel-settings.js");
+  await store.setUser("U_VIEWS_ADMIN", { name: "views-admin", isAdmin: true, approved: true });
+  await store.setUser("U_VIEWS_MEMBER", { name: "views-member", approved: true });
+  await store.setUser("U_VIEWS_GUEST", { name: "views-guest" });
+  await store.setUser("U_VIEWS_OWNER", { name: "views-owner", approved: true });
+
+  const channel = await store.upsertChannelEntry("C0VIEWS", { name: "views", type: "channel", isDM: false });
+  const env = patchChannelEnv(undefined, { set: { name: "DEPLOY_TOKEN", value: "views-secret-value-1234", exposure: "hidden" }, actor: "U_VIEWS_ADMIN", now: Date.UTC(2026, 0, 2) });
+  await store.saveChannelMeta(channel.slug, {
+    ...defaultChannelMeta({ channelId: "C0VIEWS", name: "views", type: "channel", isDM: false }),
+    profile: "worker", allowBash: true, autoMode: true,
+    managers: ["U_VIEWS_MEMBER"], allowedUsers: ["U_VIEWS_GUEST"],
+    composioToken: "comp_views_secret_9999", composioTokenLabel: "ops@example.test",
+    makeToolboxUrl: "https://eu1.make.com/mcp/api/v1/u/views/sse", makeToolboxKey: "mk_views_secret_8888",
+    env,
+  });
+  const dm = await store.upsertChannelEntry("D0VIEWS", { name: "views-owner", type: "im", isDM: true });
+  await store.saveChannelMeta(dm.slug, {
+    ...defaultChannelMeta({ channelId: "D0VIEWS", name: "views-owner", type: "im", isDM: true }), dmUserId: "U_VIEWS_OWNER", template: "custom",
+  });
+
+  const pages: Record<string, unknown> = {};
+  const draw = async (label: string, entry: { slug: string; name: string }, channelId: string, viewer: string, isAdmin: boolean, tab: string, threadTs = "") => {
+    const meta = await store.getChannelMeta(entry.slug);
+    const state = { channelId, slug: entry.slug, threadTs, ownerId: viewer, tab };
+    pages[label] = await settingsRootView({ ...entry, channelId }, meta, state, isAdmin, { tab });
+  };
+  for (const tab of CHANNEL_SETTINGS_TABS) {
+    // The admin's Cloud MCP picker waits on the live catalog probe; the member's page has none.
+    if (tab !== "mcp") await draw(`channel/admin/${tab}`, channel, "C0VIEWS", "U_VIEWS_ADMIN", true, tab);
+    await draw(`channel/member/${tab}`, channel, "C0VIEWS", "U_VIEWS_MEMBER", false, tab);
+    if (tab !== "access") await draw(`dm/owner/${tab}`, dm, "D0VIEWS", "U_VIEWS_OWNER", false, tab);
+  }
+  await draw("channel/member/agent/thread", channel, "C0VIEWS", "U_VIEWS_MEMBER", false, "agent", "1767312000.000100");
+
+  if (process.env.UPDATE_SLACK_SETTINGS_VIEWS === "1") writeFileSync(SETTINGS_VIEWS, `${JSON.stringify(pages, null, 1)}\n`);
+  const expected = JSON.parse(readFileSync(SETTINGS_VIEWS, "utf8"));
+  assert.deepStrictEqual(Object.keys(pages), Object.keys(expected));
+  for (const label of Object.keys(expected)) assert.deepStrictEqual(pages[label], expected[label], label);
+});

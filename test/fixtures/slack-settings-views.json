@@ -1,0 +1,6245 @@
+{
+ "channel/admin/agent": {
+  "type": "modal",
+  "callback_id": "cg_channel_settings_modal",
+  "private_metadata": "{\"c\":\"C0VIEWS\",\"s\":\"views\",\"t\":\"\",\"u\":\"U_VIEWS_ADMIN\",\"p\":\"agent\"}",
+  "title": {
+   "type": "plain_text",
+   "text": "Settings",
+   "emoji": true
+  },
+  "submit": {
+   "type": "plain_text",
+   "text": "Save",
+   "emoji": true
+  },
+  "close": {
+   "type": "plain_text",
+   "text": "Close",
+   "emoji": true
+  },
+  "blocks": [
+   {
+    "type": "section",
+    "block_id": "cg_channel_settings_tabs",
+    "text": {
+     "type": "mrkdwn",
+     "text": "<#C0VIEWS>"
+    },
+    "accessory": {
+     "type": "static_select",
+     "action_id": "cg_channel_settings_tab_select",
+     "options": [
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "Agent",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"agent\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "Access",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"access\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "MCP",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"mcp\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "Variables",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"variables\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "Skills",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"skills\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "Schedules",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"schedules\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "API tokens",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"api\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "Diagnostics",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"diagnostics\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "You",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"you\"}"
+      }
+     ],
+     "initial_option": {
+      "text": {
+       "type": "plain_text",
+       "text": "Agent",
+       "emoji": true
+      },
+      "value": "{\"o\":\"tab\",\"p\":\"agent\"}"
+     }
+    }
+   },
+   {
+    "type": "divider"
+   },
+   {
+    "type": "context",
+    "elements": [
+     {
+      "type": "mrkdwn",
+      "text": "*Channel default*"
+     }
+    ]
+   },
+   {
+    "type": "actions",
+    "block_id": "cg_runtime_channel",
+    "elements": [
+     {
+      "type": "static_select",
+      "action_id": "cg_channel_settings_runtime_engine",
+      "placeholder": {
+       "type": "plain_text",
+       "text": "harness",
+       "emoji": true
+      },
+      "options": [
+       {
+        "text": {
+         "type": "plain_text",
+         "text": "Inherited default (Claude Code) (default)",
+         "emoji": true
+        },
+        "value": "__default__"
+       },
+       {
+        "text": {
+         "type": "plain_text",
+         "text": "Claude Code",
+         "emoji": true
+        },
+        "value": "claude"
+       },
+       {
+        "text": {
+         "type": "plain_text",
+         "text": "Codex",
+         "emoji": true
+        },
+        "value": "codex"
+       }
+      ],
+      "initial_option": {
+       "text": {
+        "type": "plain_text",
+        "text": "Inherited default (Claude Code) (default)",
+        "emoji": true
+       },
+       "value": "__default__"
+      }
+     },
+     {
+      "type": "static_select",
+      "action_id": "cg_channel_settings_runtime_model",
+      "placeholder": {
+       "type": "plain_text",
+       "text": "model",
+       "emoji": true
+      },
+      "options": [
+       {
+        "text": {
+         "type": "plain_text",
+         "text": "Engine default (default)",
+         "emoji": true
+        },
+        "value": "__default__"
+       },
+       {
+        "text": {
+         "type": "plain_text",
+         "text": "Opus 5.5",
+         "emoji": true
+        },
+        "value": "claude-opus-5-5"
+       },
+       {
+        "text": {
+         "type": "plain_text",
+         "text": "Fable 5.2",
+         "emoji": true
+        },
+        "value": "claude-fable-5-2"
+       },
+       {
+        "text": {
+         "type": "plain_text",
+         "text": "Sonnet 5.5",
+         "emoji": true
+        },
+        "value": "claude-sonnet-5-5"
+       },
+       {
+        "text": {
+         "type": "plain_text",
+         "text": "Haiku 4.5",
+         "emoji": true
+        },
+        "value": "claude-haiku-4-5"
+       }
+      ],
+      "initial_option": {
+       "text": {
+        "type": "plain_text",
+        "text": "Engine default (default)",
+        "emoji": true
+       },
+       "value": "__default__"
+      }
+     },
+     {
+      "type": "static_select",
+      "action_id": "cg_channel_settings_runtime_effort",
+      "placeholder": {
+       "type": "plain_text",
+       "text": "effort",
+       "emoji": true
+      },
+      "options": [
+       {
+        "text": {
+         "type": "plain_text",
+         "text": "Engine default (default)",
+         "emoji": true
+        },
+        "value": "__default__"
+       },
+       {
+        "text": {
+         "type": "plain_text",
+         "text": "Low",
+         "emoji": true
+        },
+        "value": "low"
+       },
+       {
+        "text": {
+         "type": "plain_text",
+         "text": "Medium",
+         "emoji": true
+        },
+        "value": "medium"
+       },
+       {
+        "text": {
+         "type": "plain_text",
+         "text": "High",
+         "emoji": true
+        },
+        "value": "high"
+       },
+       {
+        "text": {
+         "type": "plain_text",
+         "text": "XHigh",
+         "emoji": true
+        },
+        "value": "xhigh"
+       }
+      ],
+      "initial_option": {
+       "text": {
+        "type": "plain_text",
+        "text": "Engine default (default)",
+        "emoji": true
+       },
+       "value": "__default__"
+      }
+     }
+    ]
+   },
+   {
+    "type": "context",
+    "elements": [
+     {
+      "type": "mrkdwn",
+      "text": "*Approved harnesses · Enterprise* · All harnesses"
+     }
+    ]
+   },
+   {
+    "type": "section",
+    "block_id": "cg_channel_settings_harnesses",
+    "text": {
+     "type": "mrkdwn",
+     "text": "*Approved harnesses*"
+    },
+    "accessory": {
+     "type": "multi_static_select",
+     "action_id": "cg_channel_settings_harnesses",
+     "placeholder": {
+      "type": "plain_text",
+      "text": "Approve one or more harnesses",
+      "emoji": true
+     },
+     "options": [
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "All harnesses",
+        "emoji": true
+       },
+       "value": "__default__"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "Claude Code (any license)",
+        "emoji": true
+       },
+       "value": "harness:claude"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "Codex (any license)",
+        "emoji": true
+       },
+       "value": "harness:codex"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "Claude Code · Default sign-in",
+        "emoji": true
+       },
+       "value": "claude"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "Codex · Default sign-in",
+        "emoji": true
+       },
+       "value": "codex"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "Codex · Codex (channel account)",
+        "emoji": true
+       },
+       "value": "codex-channel"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "Codex · Codex EU",
+        "emoji": true
+       },
+       "value": "codex-eu"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "Claude Code · Claude Extra",
+        "emoji": true
+       },
+       "value": "claude-bedrock"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "Claude Code · Qwen (Claude Code)",
+        "emoji": true
+       },
+       "value": "qwen"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "Claude Code · Qwen EU (Claude Code)",
+        "emoji": true
+       },
+       "value": "qwen-eu"
+      }
+     ],
+     "initial_options": [
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "All harnesses",
+        "emoji": true
+       },
+       "value": "__default__"
+      }
+     ]
+    }
+   },
+   {
+    "type": "context",
+    "elements": [
+     {
+      "type": "mrkdwn",
+      "text": "Choose one or more harnesses. Select All harnesses to remove the restriction. The channel default must be approved. Thread pins and automatic fallback follow this policy."
+     }
+    ]
+   },
+   {
+    "type": "divider"
+   },
+   {
+    "type": "context",
+    "elements": [
+     {
+      "type": "mrkdwn",
+      "text": "*Mode*"
+     }
+    ]
+   },
+   {
+    "type": "actions",
+    "block_id": "cg_mode_row",
+    "elements": [
+     {
+      "type": "static_select",
+      "action_id": "cg_channel_settings_access_field_mode",
+      "options": [
+       {
+        "text": {
+         "type": "plain_text",
+         "text": "Read-only",
+         "emoji": true
+        },
+        "value": "read"
+       },
+       {
+        "text": {
+         "type": "plain_text",
+         "text": "Worker",
+         "emoji": true
+        },
+        "value": "worker"
+       },
+       {
+        "text": {
+         "type": "plain_text",
+         "text": "Admin",
+         "emoji": true
+        },
+        "value": "admin"
+       }
+      ],
+      "initial_option": {
+       "text": {
+        "type": "plain_text",
+        "text": "Worker",
+        "emoji": true
+       },
+       "value": "worker"
+      }
+     }
+    ]
+   },
+   {
+    "type": "actions",
+    "block_id": "cg_mode_flags",
+    "elements": [
+     {
+      "type": "checkboxes",
+      "action_id": "cg_channel_settings_access_field_flags",
+      "options": [
+       {
+        "text": {
+         "type": "plain_text",
+         "text": "Auto-approve",
+         "emoji": true
+        },
+        "value": "autoMode"
+       },
+       {
+        "text": {
+         "type": "plain_text",
+         "text": "Lean",
+         "emoji": true
+        },
+        "value": "cleanMode"
+       },
+       {
+        "text": {
+         "type": "plain_text",
+         "text": "Internet",
+         "emoji": true
+        },
+        "value": "allowNetwork"
+       },
+       {
+        "text": {
+         "type": "plain_text",
+         "text": "Skill model swap",
+         "emoji": true
+        },
+        "value": "skillRuntimeSwap"
+       }
+      ],
+      "initial_options": [
+       {
+        "text": {
+         "type": "plain_text",
+         "text": "Auto-approve",
+         "emoji": true
+        },
+        "value": "autoMode"
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "type": "context",
+    "elements": [
+     {
+      "type": "mrkdwn",
+      "text": "VPN · Not configured"
+     }
+    ]
+   },
+   {
+    "type": "divider"
+   },
+   {
+    "type": "context",
+    "elements": [
+     {
+      "type": "mrkdwn",
+      "text": "*Workspace*"
+     }
+    ]
+   },
+   {
+    "type": "input",
+    "block_id": "cg_config_workDir_c9a02182",
+    "optional": true,
+    "label": {
+     "type": "plain_text",
+     "text": "Work folder",
+     "emoji": true
+    },
+    "element": {
+     "type": "plain_text_input",
+     "action_id": "v",
+     "max_length": 3000
+    },
+    "hint": {
+     "type": "plain_text",
+     "text": "Default gateway folder (~/ChannelGate/slack/views)",
+     "emoji": true
+    }
+   },
+   {
+    "type": "input",
+    "block_id": "cg_config_extraFolders_c9a02182",
+    "optional": true,
+    "label": {
+     "type": "plain_text",
+     "text": "Additional folders",
+     "emoji": true
+    },
+    "element": {
+     "type": "plain_text_input",
+     "action_id": "v",
+     "max_length": 3000,
+     "multiline": true
+    },
+    "hint": {
+     "type": "plain_text",
+     "text": "One rw /path or ro /path per line.",
+     "emoji": true
+    }
+   },
+   {
+    "type": "input",
+    "block_id": "cg_config_driveFolder_c9a02182",
+    "optional": true,
+    "label": {
+     "type": "plain_text",
+     "text": "Google Drive folder",
+     "emoji": true
+    },
+    "element": {
+     "type": "plain_text_input",
+     "action_id": "v",
+     "max_length": 3000
+    },
+    "hint": {
+     "type": "plain_text",
+     "text": "⚠️ Not syncing yet — the global switch is OFF and no service-account key is configured (an admin sets these in Settings → Google Drive sync).",
+     "emoji": true
+    }
+   },
+   {
+    "type": "context",
+    "elements": [
+     {
+      "type": "mrkdwn",
+      "text": "*Agent directory profile*"
+     }
+    ]
+   },
+   {
+    "type": "input",
+    "block_id": "cg_config_agentDescription_c9a02182",
+    "optional": true,
+    "label": {
+     "type": "plain_text",
+     "text": "Agent description",
+     "emoji": true
+    },
+    "element": {
+     "type": "plain_text_input",
+     "action_id": "v",
+     "max_length": 3000,
+     "multiline": true
+    }
+   },
+   {
+    "type": "input",
+    "block_id": "cg_config_agentExamples_c9a02182",
+    "optional": true,
+    "label": {
+     "type": "plain_text",
+     "text": "Agent examples",
+     "emoji": true
+    },
+    "element": {
+     "type": "plain_text_input",
+     "action_id": "v",
+     "max_length": 3000,
+     "multiline": true
+    },
+    "hint": {
+     "type": "plain_text",
+     "text": "One example per line.",
+     "emoji": true
+    }
+   },
+   {
+    "type": "input",
+    "block_id": "cg_config_agentHidden_11b44873",
+    "optional": true,
+    "label": {
+     "type": "plain_text",
+     "text": "Hidden from the agent directory",
+     "emoji": true
+    },
+    "element": {
+     "type": "checkboxes",
+     "action_id": "v",
+     "options": [
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "Hidden from search_agents",
+        "emoji": true
+       },
+       "value": "hidden"
+      }
+     ]
+    }
+   }
+  ]
+ },
+ "channel/member/agent": {
+  "type": "modal",
+  "callback_id": "cg_channel_settings_modal",
+  "private_metadata": "{\"c\":\"C0VIEWS\",\"s\":\"views\",\"t\":\"\",\"u\":\"U_VIEWS_MEMBER\",\"p\":\"agent\"}",
+  "title": {
+   "type": "plain_text",
+   "text": "Settings",
+   "emoji": true
+  },
+  "submit": {
+   "type": "plain_text",
+   "text": "Save",
+   "emoji": true
+  },
+  "close": {
+   "type": "plain_text",
+   "text": "Close",
+   "emoji": true
+  },
+  "blocks": [
+   {
+    "type": "section",
+    "block_id": "cg_channel_settings_tabs",
+    "text": {
+     "type": "mrkdwn",
+     "text": "<#C0VIEWS>"
+    },
+    "accessory": {
+     "type": "static_select",
+     "action_id": "cg_channel_settings_tab_select",
+     "options": [
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "Agent",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"agent\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "Access",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"access\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "MCP",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"mcp\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "Variables",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"variables\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "Skills",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"skills\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "Schedules",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"schedules\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "API tokens",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"api\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "Diagnostics",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"diagnostics\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "You",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"you\"}"
+      }
+     ],
+     "initial_option": {
+      "text": {
+       "type": "plain_text",
+       "text": "Agent",
+       "emoji": true
+      },
+      "value": "{\"o\":\"tab\",\"p\":\"agent\"}"
+     }
+    }
+   },
+   {
+    "type": "divider"
+   },
+   {
+    "type": "context",
+    "elements": [
+     {
+      "type": "mrkdwn",
+      "text": "*Channel default*"
+     }
+    ]
+   },
+   {
+    "type": "actions",
+    "block_id": "cg_runtime_channel",
+    "elements": [
+     {
+      "type": "static_select",
+      "action_id": "cg_channel_settings_runtime_engine",
+      "placeholder": {
+       "type": "plain_text",
+       "text": "harness",
+       "emoji": true
+      },
+      "options": [
+       {
+        "text": {
+         "type": "plain_text",
+         "text": "Inherited default (Claude Code) (default)",
+         "emoji": true
+        },
+        "value": "__default__"
+       },
+       {
+        "text": {
+         "type": "plain_text",
+         "text": "Claude Code",
+         "emoji": true
+        },
+        "value": "claude"
+       },
+       {
+        "text": {
+         "type": "plain_text",
+         "text": "Codex",
+         "emoji": true
+        },
+        "value": "codex"
+       }
+      ],
+      "initial_option": {
+       "text": {
+        "type": "plain_text",
+        "text": "Inherited default (Claude Code) (default)",
+        "emoji": true
+       },
+       "value": "__default__"
+      }
+     },
+     {
+      "type": "static_select",
+      "action_id": "cg_channel_settings_runtime_model",
+      "placeholder": {
+       "type": "plain_text",
+       "text": "model",
+       "emoji": true
+      },
+      "options": [
+       {
+        "text": {
+         "type": "plain_text",
+         "text": "Engine default (default)",
+         "emoji": true
+        },
+        "value": "__default__"
+       },
+       {
+        "text": {
+         "type": "plain_text",
+         "text": "Opus 5.5",
+         "emoji": true
+        },
+        "value": "claude-opus-5-5"
+       },
+       {
+        "text": {
+         "type": "plain_text",
+         "text": "Fable 5.2",
+         "emoji": true
+        },
+        "value": "claude-fable-5-2"
+       },
+       {
+        "text": {
+         "type": "plain_text",
+         "text": "Sonnet 5.5",
+         "emoji": true
+        },
+        "value": "claude-sonnet-5-5"
+       },
+       {
+        "text": {
+         "type": "plain_text",
+         "text": "Haiku 4.5",
+         "emoji": true
+        },
+        "value": "claude-haiku-4-5"
+       }
+      ],
+      "initial_option": {
+       "text": {
+        "type": "plain_text",
+        "text": "Engine default (default)",
+        "emoji": true
+       },
+       "value": "__default__"
+      }
+     },
+     {
+      "type": "static_select",
+      "action_id": "cg_channel_settings_runtime_effort",
+      "placeholder": {
+       "type": "plain_text",
+       "text": "effort",
+       "emoji": true
+      },
+      "options": [
+       {
+        "text": {
+         "type": "plain_text",
+         "text": "Engine default (default)",
+         "emoji": true
+        },
+        "value": "__default__"
+       },
+       {
+        "text": {
+         "type": "plain_text",
+         "text": "Low",
+         "emoji": true
+        },
+        "value": "low"
+       },
+       {
+        "text": {
+         "type": "plain_text",
+         "text": "Medium",
+         "emoji": true
+        },
+        "value": "medium"
+       },
+       {
+        "text": {
+         "type": "plain_text",
+         "text": "High",
+         "emoji": true
+        },
+        "value": "high"
+       },
+       {
+        "text": {
+         "type": "plain_text",
+         "text": "XHigh",
+         "emoji": true
+        },
+        "value": "xhigh"
+       }
+      ],
+      "initial_option": {
+       "text": {
+        "type": "plain_text",
+        "text": "Engine default (default)",
+        "emoji": true
+       },
+       "value": "__default__"
+      }
+     }
+    ]
+   },
+   {
+    "type": "context",
+    "elements": [
+     {
+      "type": "mrkdwn",
+      "text": "*Approved harnesses · Enterprise* · All harnesses · 🔒 Only organization admins can change that."
+     }
+    ]
+   },
+   {
+    "type": "divider"
+   },
+   {
+    "type": "context",
+    "elements": [
+     {
+      "type": "mrkdwn",
+      "text": "*Mode*"
+     }
+    ]
+   },
+   {
+    "type": "actions",
+    "block_id": "cg_mode_flags",
+    "elements": [
+     {
+      "type": "checkboxes",
+      "action_id": "cg_channel_settings_access_field_flags",
+      "options": [
+       {
+        "text": {
+         "type": "plain_text",
+         "text": "Skill model swap",
+         "emoji": true
+        },
+        "value": "skillRuntimeSwap"
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "type": "context",
+    "elements": [
+     {
+      "type": "mrkdwn",
+      "text": "*Mode* · Worker · *Auto-approve* · on · 🔒 Only organization admins change a shared conversation's mode, Auto and Lean."
+     }
+    ]
+   },
+   {
+    "type": "context",
+    "elements": [
+     {
+      "type": "mrkdwn",
+      "text": "*Lean* · off · *Internet* · off · 🔒 Only organization admins can change that."
+     }
+    ]
+   },
+   {
+    "type": "context",
+    "elements": [
+     {
+      "type": "mrkdwn",
+      "text": "VPN · Not configured"
+     }
+    ]
+   },
+   {
+    "type": "divider"
+   },
+   {
+    "type": "context",
+    "elements": [
+     {
+      "type": "mrkdwn",
+      "text": "*Workspace*"
+     }
+    ]
+   },
+   {
+    "type": "context",
+    "elements": [
+     {
+      "type": "mrkdwn",
+      "text": "*Work folder* · Default · 🔒 Only organization admins can change that."
+     },
+     {
+      "type": "mrkdwn",
+      "text": "Default gateway folder (~/ChannelGate/slack/views)"
+     }
+    ]
+   },
+   {
+    "type": "context",
+    "elements": [
+     {
+      "type": "mrkdwn",
+      "text": "*Additional folders* · Not set · 🔒 Only organization admins can change that."
+     }
+    ]
+   },
+   {
+    "type": "context",
+    "elements": [
+     {
+      "type": "mrkdwn",
+      "text": "*Google Drive folder* · Not set · 🔒 Only organization admins can change that."
+     },
+     {
+      "type": "mrkdwn",
+      "text": "⚠️ Not syncing yet — the global switch is OFF and no service-account key is configured (an admin sets these in Settings → Google Drive sync)."
+     }
+    ]
+   },
+   {
+    "type": "context",
+    "elements": [
+     {
+      "type": "mrkdwn",
+      "text": "*Agent directory profile*"
+     }
+    ]
+   },
+   {
+    "type": "input",
+    "block_id": "cg_config_agentDescription_c9a02182",
+    "optional": true,
+    "label": {
+     "type": "plain_text",
+     "text": "Agent description",
+     "emoji": true
+    },
+    "element": {
+     "type": "plain_text_input",
+     "action_id": "v",
+     "max_length": 3000,
+     "multiline": true
+    }
+   },
+   {
+    "type": "input",
+    "block_id": "cg_config_agentExamples_c9a02182",
+    "optional": true,
+    "label": {
+     "type": "plain_text",
+     "text": "Agent examples",
+     "emoji": true
+    },
+    "element": {
+     "type": "plain_text_input",
+     "action_id": "v",
+     "max_length": 3000,
+     "multiline": true
+    },
+    "hint": {
+     "type": "plain_text",
+     "text": "One example per line.",
+     "emoji": true
+    }
+   },
+   {
+    "type": "input",
+    "block_id": "cg_config_agentHidden_11b44873",
+    "optional": true,
+    "label": {
+     "type": "plain_text",
+     "text": "Hidden from the agent directory",
+     "emoji": true
+    },
+    "element": {
+     "type": "checkboxes",
+     "action_id": "v",
+     "options": [
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "Hidden from search_agents",
+        "emoji": true
+       },
+       "value": "hidden"
+      }
+     ]
+    }
+   }
+  ]
+ },
+ "dm/owner/agent": {
+  "type": "modal",
+  "callback_id": "cg_channel_settings_modal",
+  "private_metadata": "{\"c\":\"D0VIEWS\",\"s\":\"views-owner\",\"t\":\"\",\"u\":\"U_VIEWS_OWNER\",\"p\":\"agent\"}",
+  "title": {
+   "type": "plain_text",
+   "text": "Settings",
+   "emoji": true
+  },
+  "close": {
+   "type": "plain_text",
+   "text": "Done",
+   "emoji": true
+  },
+  "blocks": [
+   {
+    "type": "section",
+    "block_id": "cg_channel_settings_tabs",
+    "text": {
+     "type": "mrkdwn",
+     "text": "*Direct message*"
+    },
+    "accessory": {
+     "type": "static_select",
+     "action_id": "cg_channel_settings_tab_select",
+     "options": [
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "Agent",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"agent\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "MCP",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"mcp\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "Variables",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"variables\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "Skills",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"skills\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "Schedules",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"schedules\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "API tokens",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"api\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "Diagnostics",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"diagnostics\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "You",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"you\"}"
+      }
+     ],
+     "initial_option": {
+      "text": {
+       "type": "plain_text",
+       "text": "Agent",
+       "emoji": true
+      },
+      "value": "{\"o\":\"tab\",\"p\":\"agent\"}"
+     }
+    }
+   },
+   {
+    "type": "divider"
+   },
+   {
+    "type": "context",
+    "elements": [
+     {
+      "type": "mrkdwn",
+      "text": "*Channel default*"
+     }
+    ]
+   },
+   {
+    "type": "actions",
+    "block_id": "cg_runtime_channel",
+    "elements": [
+     {
+      "type": "static_select",
+      "action_id": "cg_channel_settings_runtime_engine",
+      "placeholder": {
+       "type": "plain_text",
+       "text": "harness",
+       "emoji": true
+      },
+      "options": [
+       {
+        "text": {
+         "type": "plain_text",
+         "text": "Inherited default (Claude Code) (default)",
+         "emoji": true
+        },
+        "value": "__default__"
+       },
+       {
+        "text": {
+         "type": "plain_text",
+         "text": "Claude Code",
+         "emoji": true
+        },
+        "value": "claude"
+       },
+       {
+        "text": {
+         "type": "plain_text",
+         "text": "Codex",
+         "emoji": true
+        },
+        "value": "codex"
+       }
+      ],
+      "initial_option": {
+       "text": {
+        "type": "plain_text",
+        "text": "Inherited default (Claude Code) (default)",
+        "emoji": true
+       },
+       "value": "__default__"
+      }
+     },
+     {
+      "type": "static_select",
+      "action_id": "cg_channel_settings_runtime_model",
+      "placeholder": {
+       "type": "plain_text",
+       "text": "model",
+       "emoji": true
+      },
+      "options": [
+       {
+        "text": {
+         "type": "plain_text",
+         "text": "Engine default (default)",
+         "emoji": true
+        },
+        "value": "__default__"
+       },
+       {
+        "text": {
+         "type": "plain_text",
+         "text": "Opus 5.5",
+         "emoji": true
+        },
+        "value": "claude-opus-5-5"
+       },
+       {
+        "text": {
+         "type": "plain_text",
+         "text": "Fable 5.2",
+         "emoji": true
+        },
+        "value": "claude-fable-5-2"
+       },
+       {
+        "text": {
+         "type": "plain_text",
+         "text": "Sonnet 5.5",
+         "emoji": true
+        },
+        "value": "claude-sonnet-5-5"
+       },
+       {
+        "text": {
+         "type": "plain_text",
+         "text": "Haiku 4.5",
+         "emoji": true
+        },
+        "value": "claude-haiku-4-5"
+       }
+      ],
+      "initial_option": {
+       "text": {
+        "type": "plain_text",
+        "text": "Engine default (default)",
+        "emoji": true
+       },
+       "value": "__default__"
+      }
+     },
+     {
+      "type": "static_select",
+      "action_id": "cg_channel_settings_runtime_effort",
+      "placeholder": {
+       "type": "plain_text",
+       "text": "effort",
+       "emoji": true
+      },
+      "options": [
+       {
+        "text": {
+         "type": "plain_text",
+         "text": "Engine default (default)",
+         "emoji": true
+        },
+        "value": "__default__"
+       },
+       {
+        "text": {
+         "type": "plain_text",
+         "text": "Low",
+         "emoji": true
+        },
+        "value": "low"
+       },
+       {
+        "text": {
+         "type": "plain_text",
+         "text": "Medium",
+         "emoji": true
+        },
+        "value": "medium"
+       },
+       {
+        "text": {
+         "type": "plain_text",
+         "text": "High",
+         "emoji": true
+        },
+        "value": "high"
+       },
+       {
+        "text": {
+         "type": "plain_text",
+         "text": "XHigh",
+         "emoji": true
+        },
+        "value": "xhigh"
+       }
+      ],
+      "initial_option": {
+       "text": {
+        "type": "plain_text",
+        "text": "Engine default (default)",
+        "emoji": true
+       },
+       "value": "__default__"
+      }
+     }
+    ]
+   },
+   {
+    "type": "context",
+    "elements": [
+     {
+      "type": "mrkdwn",
+      "text": "*Approved harnesses · Enterprise* · All harnesses · 🔒 Only organization admins can change that."
+     }
+    ]
+   },
+   {
+    "type": "divider"
+   },
+   {
+    "type": "context",
+    "elements": [
+     {
+      "type": "mrkdwn",
+      "text": "*Mode*"
+     }
+    ]
+   },
+   {
+    "type": "actions",
+    "block_id": "cg_mode_row",
+    "elements": [
+     {
+      "type": "static_select",
+      "action_id": "cg_channel_settings_dm_mode",
+      "options": [
+       {
+        "text": {
+         "type": "plain_text",
+         "text": "Read-only",
+         "emoji": true
+        },
+        "value": "read"
+       },
+       {
+        "text": {
+         "type": "plain_text",
+         "text": "Worker",
+         "emoji": true
+        },
+        "value": "worker"
+       }
+      ],
+      "initial_option": {
+       "text": {
+        "type": "plain_text",
+        "text": "Read-only",
+        "emoji": true
+       },
+       "value": "read"
+      }
+     }
+    ]
+   },
+   {
+    "type": "actions",
+    "block_id": "cg_mode_flags",
+    "elements": [
+     {
+      "type": "checkboxes",
+      "action_id": "cg_channel_settings_dm_flags",
+      "options": [
+       {
+        "text": {
+         "type": "plain_text",
+         "text": "Auto-approve",
+         "emoji": true
+        },
+        "value": "autoMode"
+       },
+       {
+        "text": {
+         "type": "plain_text",
+         "text": "Skill model swap",
+         "emoji": true
+        },
+        "value": "skillRuntimeSwap"
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "type": "context",
+    "elements": [
+     {
+      "type": "mrkdwn",
+      "text": "*Lean* · off · *Internet* · off · 🔒 Only organization admins can change that."
+     }
+    ]
+   },
+   {
+    "type": "context",
+    "elements": [
+     {
+      "type": "mrkdwn",
+      "text": "VPN · Not configured"
+     }
+    ]
+   },
+   {
+    "type": "divider"
+   },
+   {
+    "type": "context",
+    "elements": [
+     {
+      "type": "mrkdwn",
+      "text": "*Workspace*"
+     }
+    ]
+   },
+   {
+    "type": "context",
+    "elements": [
+     {
+      "type": "mrkdwn",
+      "text": "*Work folder* · Default · 🔒 Only organization admins can change that."
+     },
+     {
+      "type": "mrkdwn",
+      "text": "Default gateway folder (~/ChannelGate/slack/views-owner)"
+     }
+    ]
+   },
+   {
+    "type": "context",
+    "elements": [
+     {
+      "type": "mrkdwn",
+      "text": "*Additional folders* · Not set · 🔒 Only organization admins can change that."
+     }
+    ]
+   },
+   {
+    "type": "context",
+    "elements": [
+     {
+      "type": "mrkdwn",
+      "text": "*Google Drive folder* · Not set · 🔒 Only organization admins can change that."
+     },
+     {
+      "type": "mrkdwn",
+      "text": "⚠️ Not syncing yet — the global switch is OFF and no service-account key is configured (an admin sets these in Settings → Google Drive sync)."
+     }
+    ]
+   }
+  ]
+ },
+ "channel/admin/access": {
+  "type": "modal",
+  "callback_id": "cg_channel_settings_modal",
+  "private_metadata": "{\"c\":\"C0VIEWS\",\"s\":\"views\",\"t\":\"\",\"u\":\"U_VIEWS_ADMIN\",\"p\":\"access\"}",
+  "title": {
+   "type": "plain_text",
+   "text": "Settings",
+   "emoji": true
+  },
+  "close": {
+   "type": "plain_text",
+   "text": "Done",
+   "emoji": true
+  },
+  "blocks": [
+   {
+    "type": "section",
+    "block_id": "cg_channel_settings_tabs",
+    "text": {
+     "type": "mrkdwn",
+     "text": "<#C0VIEWS>"
+    },
+    "accessory": {
+     "type": "static_select",
+     "action_id": "cg_channel_settings_tab_select",
+     "options": [
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "Agent",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"agent\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "Access",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"access\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "MCP",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"mcp\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "Variables",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"variables\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "Skills",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"skills\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "Schedules",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"schedules\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "API tokens",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"api\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "Diagnostics",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"diagnostics\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "You",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"you\"}"
+      }
+     ],
+     "initial_option": {
+      "text": {
+       "type": "plain_text",
+       "text": "Access",
+       "emoji": true
+      },
+      "value": "{\"o\":\"tab\",\"p\":\"access\"}"
+     }
+    }
+   },
+   {
+    "type": "divider"
+   },
+   {
+    "type": "section",
+    "block_id": "cg_channel_settings_access_field_access_row",
+    "text": {
+     "type": "mrkdwn",
+     "text": "*Who can use it*"
+    },
+    "accessory": {
+     "type": "static_select",
+     "action_id": "cg_channel_settings_access_field_access",
+     "placeholder": {
+      "type": "plain_text",
+      "text": "Who can use it",
+      "emoji": true
+     },
+     "options": [
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "Approved members",
+        "emoji": true
+       },
+       "value": "approved"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "Admins only",
+        "emoji": true
+       },
+       "value": "admins"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "Locked — named members only",
+        "emoji": true
+       },
+       "value": "none"
+      }
+     ],
+     "initial_option": {
+      "text": {
+       "type": "plain_text",
+       "text": "Approved members",
+       "emoji": true
+      },
+      "value": "approved"
+     }
+    }
+   },
+   {
+    "type": "section",
+    "block_id": "cg_channel_settings_access_field_manageAccess_row",
+    "text": {
+     "type": "mrkdwn",
+     "text": "*Who can manage it*"
+    },
+    "accessory": {
+     "type": "static_select",
+     "action_id": "cg_channel_settings_access_field_manageAccess",
+     "placeholder": {
+      "type": "plain_text",
+      "text": "Who can manage it",
+      "emoji": true
+     },
+     "options": [
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "Org admins only",
+        "emoji": true
+       },
+       "value": "admins"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "Approved channel members",
+        "emoji": true
+       },
+       "value": "members"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "Named managers",
+        "emoji": true
+       },
+       "value": "custom"
+      }
+     ],
+     "initial_option": {
+      "text": {
+       "type": "plain_text",
+       "text": "Approved channel members",
+       "emoji": true
+      },
+      "value": "members"
+     }
+    }
+   },
+   {
+    "type": "header",
+    "text": {
+     "type": "plain_text",
+     "text": "People",
+     "emoji": true
+    }
+   },
+   {
+    "type": "actions",
+    "block_id": "cg_member_find",
+    "elements": [
+     {
+      "type": "users_select",
+      "action_id": "cg_channel_settings_member_find",
+      "placeholder": {
+       "type": "plain_text",
+       "text": "Find a person…",
+       "emoji": true
+      }
+     }
+    ]
+   },
+   {
+    "type": "section",
+    "block_id": "cg_member_U_VIEWS_GUEST",
+    "text": {
+     "type": "mrkdwn",
+     "text": "<@U_VIEWS_GUEST>  _named here_"
+    },
+    "accessory": {
+     "type": "checkboxes",
+     "action_id": "cg_channel_settings_member",
+     "options": [
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "Use",
+        "emoji": true
+       },
+       "value": "use"
+      }
+     ]
+    }
+   },
+   {
+    "type": "section",
+    "block_id": "cg_member_U_VIEWS_MEMBER",
+    "text": {
+     "type": "mrkdwn",
+     "text": "<@U_VIEWS_MEMBER>  _approved_"
+    },
+    "accessory": {
+     "type": "checkboxes",
+     "action_id": "cg_channel_settings_member",
+     "options": [
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "Use",
+        "emoji": true
+       },
+       "value": "use"
+      }
+     ],
+     "initial_options": [
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "Use",
+        "emoji": true
+       },
+       "value": "use"
+      }
+     ]
+    }
+   }
+  ]
+ },
+ "channel/member/access": {
+  "type": "modal",
+  "callback_id": "cg_channel_settings_modal",
+  "private_metadata": "{\"c\":\"C0VIEWS\",\"s\":\"views\",\"t\":\"\",\"u\":\"U_VIEWS_MEMBER\",\"p\":\"access\"}",
+  "title": {
+   "type": "plain_text",
+   "text": "Settings",
+   "emoji": true
+  },
+  "close": {
+   "type": "plain_text",
+   "text": "Done",
+   "emoji": true
+  },
+  "blocks": [
+   {
+    "type": "section",
+    "block_id": "cg_channel_settings_tabs",
+    "text": {
+     "type": "mrkdwn",
+     "text": "<#C0VIEWS>"
+    },
+    "accessory": {
+     "type": "static_select",
+     "action_id": "cg_channel_settings_tab_select",
+     "options": [
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "Agent",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"agent\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "Access",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"access\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "MCP",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"mcp\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "Variables",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"variables\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "Skills",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"skills\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "Schedules",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"schedules\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "API tokens",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"api\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "Diagnostics",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"diagnostics\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "You",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"you\"}"
+      }
+     ],
+     "initial_option": {
+      "text": {
+       "type": "plain_text",
+       "text": "Access",
+       "emoji": true
+      },
+      "value": "{\"o\":\"tab\",\"p\":\"access\"}"
+     }
+    }
+   },
+   {
+    "type": "divider"
+   },
+   {
+    "type": "section",
+    "block_id": "cg_channel_settings_access_field_access_row",
+    "text": {
+     "type": "mrkdwn",
+     "text": "*Who can use it*"
+    },
+    "accessory": {
+     "type": "static_select",
+     "action_id": "cg_channel_settings_access_field_access",
+     "placeholder": {
+      "type": "plain_text",
+      "text": "Who can use it",
+      "emoji": true
+     },
+     "options": [
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "Approved members",
+        "emoji": true
+       },
+       "value": "approved"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "Admins only",
+        "emoji": true
+       },
+       "value": "admins"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "Locked — named members only",
+        "emoji": true
+       },
+       "value": "none"
+      }
+     ],
+     "initial_option": {
+      "text": {
+       "type": "plain_text",
+       "text": "Approved members",
+       "emoji": true
+      },
+      "value": "approved"
+     }
+    }
+   },
+   {
+    "type": "section",
+    "block_id": "cg_channel_settings_access_field_manageAccess_row",
+    "text": {
+     "type": "mrkdwn",
+     "text": "*Who can manage it*"
+    },
+    "accessory": {
+     "type": "static_select",
+     "action_id": "cg_channel_settings_access_field_manageAccess",
+     "placeholder": {
+      "type": "plain_text",
+      "text": "Who can manage it",
+      "emoji": true
+     },
+     "options": [
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "Org admins only",
+        "emoji": true
+       },
+       "value": "admins"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "Approved channel members",
+        "emoji": true
+       },
+       "value": "members"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "Named managers",
+        "emoji": true
+       },
+       "value": "custom"
+      }
+     ],
+     "initial_option": {
+      "text": {
+       "type": "plain_text",
+       "text": "Approved channel members",
+       "emoji": true
+      },
+      "value": "members"
+     }
+    }
+   },
+   {
+    "type": "header",
+    "text": {
+     "type": "plain_text",
+     "text": "People",
+     "emoji": true
+    }
+   },
+   {
+    "type": "actions",
+    "block_id": "cg_member_find",
+    "elements": [
+     {
+      "type": "users_select",
+      "action_id": "cg_channel_settings_member_find",
+      "placeholder": {
+       "type": "plain_text",
+       "text": "Find a person…",
+       "emoji": true
+      }
+     }
+    ]
+   },
+   {
+    "type": "section",
+    "block_id": "cg_member_U_VIEWS_GUEST",
+    "text": {
+     "type": "mrkdwn",
+     "text": "<@U_VIEWS_GUEST>  _named here_"
+    },
+    "accessory": {
+     "type": "checkboxes",
+     "action_id": "cg_channel_settings_member",
+     "options": [
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "Use",
+        "emoji": true
+       },
+       "value": "use"
+      }
+     ]
+    }
+   },
+   {
+    "type": "section",
+    "block_id": "cg_member_U_VIEWS_MEMBER",
+    "text": {
+     "type": "mrkdwn",
+     "text": "<@U_VIEWS_MEMBER>  _approved_"
+    },
+    "accessory": {
+     "type": "checkboxes",
+     "action_id": "cg_channel_settings_member",
+     "options": [
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "Use",
+        "emoji": true
+       },
+       "value": "use"
+      }
+     ],
+     "initial_options": [
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "Use",
+        "emoji": true
+       },
+       "value": "use"
+      }
+     ]
+    }
+   }
+  ]
+ },
+ "channel/member/mcp": {
+  "type": "modal",
+  "callback_id": "cg_channel_settings_modal",
+  "private_metadata": "{\"c\":\"C0VIEWS\",\"s\":\"views\",\"t\":\"\",\"u\":\"U_VIEWS_MEMBER\",\"p\":\"mcp\"}",
+  "title": {
+   "type": "plain_text",
+   "text": "Settings",
+   "emoji": true
+  },
+  "close": {
+   "type": "plain_text",
+   "text": "Done",
+   "emoji": true
+  },
+  "blocks": [
+   {
+    "type": "section",
+    "block_id": "cg_channel_settings_tabs",
+    "text": {
+     "type": "mrkdwn",
+     "text": "<#C0VIEWS>"
+    },
+    "accessory": {
+     "type": "static_select",
+     "action_id": "cg_channel_settings_tab_select",
+     "options": [
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "Agent",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"agent\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "Access",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"access\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "MCP",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"mcp\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "Variables",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"variables\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "Skills",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"skills\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "Schedules",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"schedules\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "API tokens",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"api\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "Diagnostics",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"diagnostics\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "You",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"you\"}"
+      }
+     ],
+     "initial_option": {
+      "text": {
+       "type": "plain_text",
+       "text": "MCP",
+       "emoji": true
+      },
+      "value": "{\"o\":\"tab\",\"p\":\"mcp\"}"
+     }
+    }
+   },
+   {
+    "type": "divider"
+   },
+   {
+    "type": "header",
+    "text": {
+     "type": "plain_text",
+     "text": "Composio",
+     "emoji": true
+    }
+   },
+   {
+    "type": "section",
+    "text": {
+     "type": "mrkdwn",
+     "text": "*Shared account* `composio-agent`\n`••9999` · ops@example.test"
+    },
+    "accessory": {
+     "type": "button",
+     "action_id": "cg_channel_settings_form_open",
+     "text": {
+      "type": "plain_text",
+      "text": "Edit",
+      "emoji": true
+     },
+     "value": "{\"o\":\"form_open\",\"c\":\"C0VIEWS\",\"u\":\"U_VIEWS_MEMBER\",\"f\":\"composio:c\"}"
+    }
+   },
+   {
+    "type": "section",
+    "text": {
+     "type": "mrkdwn",
+     "text": "*Connected apps and accounts*\nLoading connections…"
+    },
+    "accessory": {
+     "type": "button",
+     "text": {
+      "type": "plain_text",
+      "text": "Refresh",
+      "emoji": false
+     },
+     "action_id": "cg_channel_settings_composio_inventory",
+     "value": "{\"o\":\"composio_refresh\",\"c\":\"C0VIEWS\",\"s\":\"views\",\"u\":\"U_VIEWS_MEMBER\"}"
+    }
+   },
+   {
+    "type": "context",
+    "elements": [
+     {
+      "type": "plain_text",
+      "text": "Loading the applications and accounts reported by Composio.",
+      "emoji": false
+     }
+    ]
+   },
+   {
+    "type": "header",
+    "text": {
+     "type": "plain_text",
+     "text": "Make toolbox",
+     "emoji": true
+    }
+   },
+   {
+    "type": "section",
+    "text": {
+     "type": "mrkdwn",
+     "text": "`make-toolbox`\neu1.make.com/mcp/api/v1/u/views/sse `••8888`"
+    },
+    "accessory": {
+     "type": "button",
+     "action_id": "cg_channel_settings_form_open",
+     "text": {
+      "type": "plain_text",
+      "text": "Edit",
+      "emoji": true
+     },
+     "value": "{\"o\":\"form_open\",\"c\":\"C0VIEWS\",\"u\":\"U_VIEWS_MEMBER\",\"f\":\"make:c\"}"
+    }
+   },
+   {
+    "type": "header",
+    "text": {
+     "type": "plain_text",
+     "text": "Custom MCP",
+     "emoji": true
+    }
+   },
+   {
+    "type": "actions",
+    "elements": [
+     {
+      "type": "button",
+      "action_id": "cg_channel_settings_form_open",
+      "text": {
+       "type": "plain_text",
+       "text": "+ Add custom MCP",
+       "emoji": true
+      },
+      "value": "{\"o\":\"form_open\",\"c\":\"C0VIEWS\",\"u\":\"U_VIEWS_MEMBER\",\"f\":\"cm-add:c\"}"
+     }
+    ]
+   }
+  ]
+ },
+ "dm/owner/mcp": {
+  "type": "modal",
+  "callback_id": "cg_channel_settings_modal",
+  "private_metadata": "{\"c\":\"D0VIEWS\",\"s\":\"views-owner\",\"t\":\"\",\"u\":\"U_VIEWS_OWNER\",\"p\":\"mcp\"}",
+  "title": {
+   "type": "plain_text",
+   "text": "Settings",
+   "emoji": true
+  },
+  "close": {
+   "type": "plain_text",
+   "text": "Done",
+   "emoji": true
+  },
+  "blocks": [
+   {
+    "type": "section",
+    "block_id": "cg_channel_settings_tabs",
+    "text": {
+     "type": "mrkdwn",
+     "text": "*Direct message*"
+    },
+    "accessory": {
+     "type": "static_select",
+     "action_id": "cg_channel_settings_tab_select",
+     "options": [
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "Agent",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"agent\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "MCP",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"mcp\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "Variables",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"variables\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "Skills",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"skills\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "Schedules",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"schedules\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "API tokens",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"api\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "Diagnostics",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"diagnostics\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "You",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"you\"}"
+      }
+     ],
+     "initial_option": {
+      "text": {
+       "type": "plain_text",
+       "text": "MCP",
+       "emoji": true
+      },
+      "value": "{\"o\":\"tab\",\"p\":\"mcp\"}"
+     }
+    }
+   },
+   {
+    "type": "divider"
+   },
+   {
+    "type": "header",
+    "text": {
+     "type": "plain_text",
+     "text": "Composio",
+     "emoji": true
+    }
+   },
+   {
+    "type": "section",
+    "text": {
+     "type": "mrkdwn",
+     "text": "*Shared account* `composio-agent`\n_not connected_"
+    },
+    "accessory": {
+     "type": "button",
+     "action_id": "cg_channel_settings_form_open",
+     "text": {
+      "type": "plain_text",
+      "text": "Connect",
+      "emoji": true
+     },
+     "value": "{\"o\":\"form_open\",\"c\":\"D0VIEWS\",\"u\":\"U_VIEWS_OWNER\",\"f\":\"composio:c\"}"
+    }
+   },
+   {
+    "type": "section",
+    "text": {
+     "type": "mrkdwn",
+     "text": "*Connected apps and accounts*\nLoading connections…"
+    },
+    "accessory": {
+     "type": "button",
+     "text": {
+      "type": "plain_text",
+      "text": "Refresh",
+      "emoji": false
+     },
+     "action_id": "cg_channel_settings_composio_inventory",
+     "value": "{\"o\":\"composio_refresh\",\"c\":\"D0VIEWS\",\"s\":\"views-owner\",\"u\":\"U_VIEWS_OWNER\"}"
+    }
+   },
+   {
+    "type": "context",
+    "elements": [
+     {
+      "type": "plain_text",
+      "text": "Loading the applications and accounts reported by Composio.",
+      "emoji": false
+     }
+    ]
+   },
+   {
+    "type": "header",
+    "text": {
+     "type": "plain_text",
+     "text": "Make toolbox",
+     "emoji": true
+    }
+   },
+   {
+    "type": "section",
+    "text": {
+     "type": "mrkdwn",
+     "text": "`make-toolbox`\n_not connected_"
+    },
+    "accessory": {
+     "type": "button",
+     "action_id": "cg_channel_settings_form_open",
+     "text": {
+      "type": "plain_text",
+      "text": "Connect",
+      "emoji": true
+     },
+     "value": "{\"o\":\"form_open\",\"c\":\"D0VIEWS\",\"u\":\"U_VIEWS_OWNER\",\"f\":\"make:c\"}"
+    }
+   },
+   {
+    "type": "header",
+    "text": {
+     "type": "plain_text",
+     "text": "Custom MCP",
+     "emoji": true
+    }
+   },
+   {
+    "type": "actions",
+    "elements": [
+     {
+      "type": "button",
+      "action_id": "cg_channel_settings_form_open",
+      "text": {
+       "type": "plain_text",
+       "text": "+ Add custom MCP",
+       "emoji": true
+      },
+      "value": "{\"o\":\"form_open\",\"c\":\"D0VIEWS\",\"u\":\"U_VIEWS_OWNER\",\"f\":\"cm-add:c\"}"
+     }
+    ]
+   }
+  ]
+ },
+ "channel/admin/variables": {
+  "type": "modal",
+  "callback_id": "cg_channel_settings_modal",
+  "private_metadata": "{\"c\":\"C0VIEWS\",\"s\":\"views\",\"t\":\"\",\"u\":\"U_VIEWS_ADMIN\",\"p\":\"variables\"}",
+  "title": {
+   "type": "plain_text",
+   "text": "Settings",
+   "emoji": true
+  },
+  "close": {
+   "type": "plain_text",
+   "text": "Done",
+   "emoji": true
+  },
+  "blocks": [
+   {
+    "type": "section",
+    "block_id": "cg_channel_settings_tabs",
+    "text": {
+     "type": "mrkdwn",
+     "text": "<#C0VIEWS>"
+    },
+    "accessory": {
+     "type": "static_select",
+     "action_id": "cg_channel_settings_tab_select",
+     "options": [
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "Agent",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"agent\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "Access",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"access\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "MCP",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"mcp\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "Variables",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"variables\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "Skills",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"skills\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "Schedules",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"schedules\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "API tokens",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"api\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "Diagnostics",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"diagnostics\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "You",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"you\"}"
+      }
+     ],
+     "initial_option": {
+      "text": {
+       "type": "plain_text",
+       "text": "Variables",
+       "emoji": true
+      },
+      "value": "{\"o\":\"tab\",\"p\":\"variables\"}"
+     }
+    }
+   },
+   {
+    "type": "divider"
+   },
+   {
+    "type": "header",
+    "text": {
+     "type": "plain_text",
+     "text": "Channel · 1",
+     "emoji": true
+    }
+   },
+   {
+    "type": "section",
+    "text": {
+     "type": "mrkdwn",
+     "text": "*DEPLOY_TOKEN* `••1234`\n🔒 secret · an admin approves each server"
+    },
+    "accessory": {
+     "type": "overflow",
+     "action_id": "cg_channel_settings_var_menu",
+     "options": [
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "Replace value",
+        "emoji": true
+       },
+       "value": "{\"o\":\"var\",\"s\":\"c\",\"n\":\"DEPLOY_TOKEN\",\"a\":\"value\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "Allowed servers",
+        "emoji": true
+       },
+       "value": "{\"o\":\"var\",\"s\":\"c\",\"n\":\"DEPLOY_TOKEN\",\"a\":\"hosts\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "Make readable",
+        "emoji": true
+       },
+       "value": "{\"o\":\"var\",\"s\":\"c\",\"n\":\"DEPLOY_TOKEN\",\"a\":\"readable\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "Remove",
+        "emoji": true
+       },
+       "value": "{\"o\":\"var\",\"s\":\"c\",\"n\":\"DEPLOY_TOKEN\",\"a\":\"remove\"}"
+      }
+     ]
+    }
+   },
+   {
+    "type": "actions",
+    "elements": [
+     {
+      "type": "button",
+      "action_id": "cg_channel_settings_form_open",
+      "text": {
+       "type": "plain_text",
+       "text": "+ Add variable",
+       "emoji": true
+      },
+      "value": "{\"o\":\"form_open\",\"c\":\"C0VIEWS\",\"u\":\"U_VIEWS_ADMIN\",\"f\":\"var-add:c\"}"
+     }
+    ]
+   },
+   {
+    "type": "header",
+    "text": {
+     "type": "plain_text",
+     "text": "Organization · 0",
+     "emoji": true
+    }
+   },
+   {
+    "type": "context",
+    "elements": [
+     {
+      "type": "mrkdwn",
+      "text": "_None._"
+     }
+    ]
+   },
+   {
+    "type": "actions",
+    "elements": [
+     {
+      "type": "button",
+      "action_id": "cg_channel_settings_form_open",
+      "text": {
+       "type": "plain_text",
+       "text": "+ Add variable",
+       "emoji": true
+      },
+      "value": "{\"o\":\"form_open\",\"c\":\"C0VIEWS\",\"u\":\"U_VIEWS_ADMIN\",\"f\":\"var-add:o\"}"
+     }
+    ]
+   },
+   {
+    "type": "context",
+    "elements": [
+     {
+      "type": "mrkdwn",
+      "text": "Your personal variables are under *You*."
+     }
+    ]
+   }
+  ]
+ },
+ "channel/member/variables": {
+  "type": "modal",
+  "callback_id": "cg_channel_settings_modal",
+  "private_metadata": "{\"c\":\"C0VIEWS\",\"s\":\"views\",\"t\":\"\",\"u\":\"U_VIEWS_MEMBER\",\"p\":\"variables\"}",
+  "title": {
+   "type": "plain_text",
+   "text": "Settings",
+   "emoji": true
+  },
+  "close": {
+   "type": "plain_text",
+   "text": "Done",
+   "emoji": true
+  },
+  "blocks": [
+   {
+    "type": "section",
+    "block_id": "cg_channel_settings_tabs",
+    "text": {
+     "type": "mrkdwn",
+     "text": "<#C0VIEWS>"
+    },
+    "accessory": {
+     "type": "static_select",
+     "action_id": "cg_channel_settings_tab_select",
+     "options": [
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "Agent",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"agent\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "Access",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"access\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "MCP",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"mcp\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "Variables",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"variables\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "Skills",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"skills\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "Schedules",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"schedules\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "API tokens",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"api\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "Diagnostics",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"diagnostics\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "You",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"you\"}"
+      }
+     ],
+     "initial_option": {
+      "text": {
+       "type": "plain_text",
+       "text": "Variables",
+       "emoji": true
+      },
+      "value": "{\"o\":\"tab\",\"p\":\"variables\"}"
+     }
+    }
+   },
+   {
+    "type": "divider"
+   },
+   {
+    "type": "header",
+    "text": {
+     "type": "plain_text",
+     "text": "Channel · 1",
+     "emoji": true
+    }
+   },
+   {
+    "type": "section",
+    "text": {
+     "type": "mrkdwn",
+     "text": "*DEPLOY_TOKEN* `••1234`\n🔒 secret · an admin approves each server"
+    },
+    "accessory": {
+     "type": "overflow",
+     "action_id": "cg_channel_settings_var_menu",
+     "options": [
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "Replace value",
+        "emoji": true
+       },
+       "value": "{\"o\":\"var\",\"s\":\"c\",\"n\":\"DEPLOY_TOKEN\",\"a\":\"value\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "Allowed servers",
+        "emoji": true
+       },
+       "value": "{\"o\":\"var\",\"s\":\"c\",\"n\":\"DEPLOY_TOKEN\",\"a\":\"hosts\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "Make readable",
+        "emoji": true
+       },
+       "value": "{\"o\":\"var\",\"s\":\"c\",\"n\":\"DEPLOY_TOKEN\",\"a\":\"readable\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "Remove",
+        "emoji": true
+       },
+       "value": "{\"o\":\"var\",\"s\":\"c\",\"n\":\"DEPLOY_TOKEN\",\"a\":\"remove\"}"
+      }
+     ]
+    }
+   },
+   {
+    "type": "actions",
+    "elements": [
+     {
+      "type": "button",
+      "action_id": "cg_channel_settings_form_open",
+      "text": {
+       "type": "plain_text",
+       "text": "+ Add variable",
+       "emoji": true
+      },
+      "value": "{\"o\":\"form_open\",\"c\":\"C0VIEWS\",\"u\":\"U_VIEWS_MEMBER\",\"f\":\"var-add:c\"}"
+     }
+    ]
+   },
+   {
+    "type": "header",
+    "text": {
+     "type": "plain_text",
+     "text": "Organization · 0",
+     "emoji": true
+    }
+   },
+   {
+    "type": "context",
+    "elements": [
+     {
+      "type": "mrkdwn",
+      "text": "_None._"
+     }
+    ]
+   },
+   {
+    "type": "context",
+    "elements": [
+     {
+      "type": "mrkdwn",
+      "text": "🔒 Admins manage organization variables."
+     }
+    ]
+   },
+   {
+    "type": "context",
+    "elements": [
+     {
+      "type": "mrkdwn",
+      "text": "Your personal variables are under *You*."
+     }
+    ]
+   }
+  ]
+ },
+ "dm/owner/variables": {
+  "type": "modal",
+  "callback_id": "cg_channel_settings_modal",
+  "private_metadata": "{\"c\":\"D0VIEWS\",\"s\":\"views-owner\",\"t\":\"\",\"u\":\"U_VIEWS_OWNER\",\"p\":\"variables\"}",
+  "title": {
+   "type": "plain_text",
+   "text": "Settings",
+   "emoji": true
+  },
+  "close": {
+   "type": "plain_text",
+   "text": "Done",
+   "emoji": true
+  },
+  "blocks": [
+   {
+    "type": "section",
+    "block_id": "cg_channel_settings_tabs",
+    "text": {
+     "type": "mrkdwn",
+     "text": "*Direct message*"
+    },
+    "accessory": {
+     "type": "static_select",
+     "action_id": "cg_channel_settings_tab_select",
+     "options": [
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "Agent",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"agent\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "MCP",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"mcp\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "Variables",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"variables\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "Skills",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"skills\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "Schedules",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"schedules\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "API tokens",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"api\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "Diagnostics",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"diagnostics\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "You",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"you\"}"
+      }
+     ],
+     "initial_option": {
+      "text": {
+       "type": "plain_text",
+       "text": "Variables",
+       "emoji": true
+      },
+      "value": "{\"o\":\"tab\",\"p\":\"variables\"}"
+     }
+    }
+   },
+   {
+    "type": "divider"
+   },
+   {
+    "type": "header",
+    "text": {
+     "type": "plain_text",
+     "text": "Channel · 0",
+     "emoji": true
+    }
+   },
+   {
+    "type": "context",
+    "elements": [
+     {
+      "type": "mrkdwn",
+      "text": "_None._"
+     }
+    ]
+   },
+   {
+    "type": "actions",
+    "elements": [
+     {
+      "type": "button",
+      "action_id": "cg_channel_settings_form_open",
+      "text": {
+       "type": "plain_text",
+       "text": "+ Add variable",
+       "emoji": true
+      },
+      "value": "{\"o\":\"form_open\",\"c\":\"D0VIEWS\",\"u\":\"U_VIEWS_OWNER\",\"f\":\"var-add:c\"}"
+     }
+    ]
+   },
+   {
+    "type": "header",
+    "text": {
+     "type": "plain_text",
+     "text": "Organization · 0",
+     "emoji": true
+    }
+   },
+   {
+    "type": "context",
+    "elements": [
+     {
+      "type": "mrkdwn",
+      "text": "_None._"
+     }
+    ]
+   },
+   {
+    "type": "context",
+    "elements": [
+     {
+      "type": "mrkdwn",
+      "text": "🔒 Admins manage organization variables."
+     }
+    ]
+   },
+   {
+    "type": "context",
+    "elements": [
+     {
+      "type": "mrkdwn",
+      "text": "Your personal variables are under *You*."
+     }
+    ]
+   }
+  ]
+ },
+ "channel/admin/skills": {
+  "type": "modal",
+  "callback_id": "cg_channel_settings_modal",
+  "private_metadata": "{\"c\":\"C0VIEWS\",\"s\":\"views\",\"t\":\"\",\"u\":\"U_VIEWS_ADMIN\",\"p\":\"skills\"}",
+  "title": {
+   "type": "plain_text",
+   "text": "Settings",
+   "emoji": true
+  },
+  "close": {
+   "type": "plain_text",
+   "text": "Done",
+   "emoji": true
+  },
+  "blocks": [
+   {
+    "type": "section",
+    "block_id": "cg_channel_settings_tabs",
+    "text": {
+     "type": "mrkdwn",
+     "text": "<#C0VIEWS>"
+    },
+    "accessory": {
+     "type": "static_select",
+     "action_id": "cg_channel_settings_tab_select",
+     "options": [
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "Agent",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"agent\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "Access",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"access\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "MCP",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"mcp\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "Variables",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"variables\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "Skills",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"skills\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "Schedules",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"schedules\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "API tokens",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"api\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "Diagnostics",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"diagnostics\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "You",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"you\"}"
+      }
+     ],
+     "initial_option": {
+      "text": {
+       "type": "plain_text",
+       "text": "Skills",
+       "emoji": true
+      },
+      "value": "{\"o\":\"tab\",\"p\":\"skills\"}"
+     }
+    }
+   },
+   {
+    "type": "divider"
+   },
+   {
+    "type": "section",
+    "text": {
+     "type": "mrkdwn",
+     "text": "*Template*\n_none defined_"
+    }
+   },
+   {
+    "type": "context",
+    "elements": [
+     {
+      "type": "mrkdwn",
+      "text": "*Channel skills* · 0"
+     }
+    ]
+   },
+   {
+    "type": "context",
+    "elements": [
+     {
+      "type": "mrkdwn",
+      "text": "_No skills available in the catalog._"
+     }
+    ]
+   }
+  ]
+ },
+ "channel/member/skills": {
+  "type": "modal",
+  "callback_id": "cg_channel_settings_modal",
+  "private_metadata": "{\"c\":\"C0VIEWS\",\"s\":\"views\",\"t\":\"\",\"u\":\"U_VIEWS_MEMBER\",\"p\":\"skills\"}",
+  "title": {
+   "type": "plain_text",
+   "text": "Settings",
+   "emoji": true
+  },
+  "close": {
+   "type": "plain_text",
+   "text": "Done",
+   "emoji": true
+  },
+  "blocks": [
+   {
+    "type": "section",
+    "block_id": "cg_channel_settings_tabs",
+    "text": {
+     "type": "mrkdwn",
+     "text": "<#C0VIEWS>"
+    },
+    "accessory": {
+     "type": "static_select",
+     "action_id": "cg_channel_settings_tab_select",
+     "options": [
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "Agent",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"agent\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "Access",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"access\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "MCP",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"mcp\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "Variables",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"variables\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "Skills",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"skills\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "Schedules",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"schedules\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "API tokens",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"api\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "Diagnostics",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"diagnostics\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "You",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"you\"}"
+      }
+     ],
+     "initial_option": {
+      "text": {
+       "type": "plain_text",
+       "text": "Skills",
+       "emoji": true
+      },
+      "value": "{\"o\":\"tab\",\"p\":\"skills\"}"
+     }
+    }
+   },
+   {
+    "type": "divider"
+   },
+   {
+    "type": "section",
+    "text": {
+     "type": "mrkdwn",
+     "text": "*Template*\n_none defined_"
+    }
+   },
+   {
+    "type": "context",
+    "elements": [
+     {
+      "type": "mrkdwn",
+      "text": "*Channel skills* · 0"
+     }
+    ]
+   },
+   {
+    "type": "context",
+    "elements": [
+     {
+      "type": "mrkdwn",
+      "text": "_No skills available in the catalog._"
+     }
+    ]
+   }
+  ]
+ },
+ "dm/owner/skills": {
+  "type": "modal",
+  "callback_id": "cg_channel_settings_modal",
+  "private_metadata": "{\"c\":\"D0VIEWS\",\"s\":\"views-owner\",\"t\":\"\",\"u\":\"U_VIEWS_OWNER\",\"p\":\"skills\"}",
+  "title": {
+   "type": "plain_text",
+   "text": "Settings",
+   "emoji": true
+  },
+  "close": {
+   "type": "plain_text",
+   "text": "Done",
+   "emoji": true
+  },
+  "blocks": [
+   {
+    "type": "section",
+    "block_id": "cg_channel_settings_tabs",
+    "text": {
+     "type": "mrkdwn",
+     "text": "*Direct message*"
+    },
+    "accessory": {
+     "type": "static_select",
+     "action_id": "cg_channel_settings_tab_select",
+     "options": [
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "Agent",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"agent\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "MCP",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"mcp\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "Variables",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"variables\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "Skills",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"skills\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "Schedules",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"schedules\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "API tokens",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"api\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "Diagnostics",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"diagnostics\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "You",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"you\"}"
+      }
+     ],
+     "initial_option": {
+      "text": {
+       "type": "plain_text",
+       "text": "Skills",
+       "emoji": true
+      },
+      "value": "{\"o\":\"tab\",\"p\":\"skills\"}"
+     }
+    }
+   },
+   {
+    "type": "divider"
+   },
+   {
+    "type": "section",
+    "text": {
+     "type": "mrkdwn",
+     "text": "*Template*\n_none defined_"
+    }
+   },
+   {
+    "type": "context",
+    "elements": [
+     {
+      "type": "mrkdwn",
+      "text": "*Channel skills* · 0"
+     }
+    ]
+   },
+   {
+    "type": "context",
+    "elements": [
+     {
+      "type": "mrkdwn",
+      "text": "_No skills available in the catalog._"
+     }
+    ]
+   }
+  ]
+ },
+ "channel/admin/schedules": {
+  "type": "modal",
+  "callback_id": "cg_channel_settings_modal",
+  "private_metadata": "{\"c\":\"C0VIEWS\",\"s\":\"views\",\"t\":\"\",\"u\":\"U_VIEWS_ADMIN\",\"p\":\"schedules\"}",
+  "title": {
+   "type": "plain_text",
+   "text": "Settings",
+   "emoji": true
+  },
+  "close": {
+   "type": "plain_text",
+   "text": "Done",
+   "emoji": true
+  },
+  "blocks": [
+   {
+    "type": "section",
+    "block_id": "cg_channel_settings_tabs",
+    "text": {
+     "type": "mrkdwn",
+     "text": "<#C0VIEWS>"
+    },
+    "accessory": {
+     "type": "static_select",
+     "action_id": "cg_channel_settings_tab_select",
+     "options": [
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "Agent",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"agent\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "Access",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"access\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "MCP",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"mcp\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "Variables",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"variables\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "Skills",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"skills\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "Schedules",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"schedules\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "API tokens",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"api\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "Diagnostics",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"diagnostics\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "You",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"you\"}"
+      }
+     ],
+     "initial_option": {
+      "text": {
+       "type": "plain_text",
+       "text": "Schedules",
+       "emoji": true
+      },
+      "value": "{\"o\":\"tab\",\"p\":\"schedules\"}"
+     }
+    }
+   },
+   {
+    "type": "divider"
+   },
+   {
+    "type": "context",
+    "elements": [
+     {
+      "type": "mrkdwn",
+      "text": "_No schedules here._ Ask the agent, e.g. “every weekday at 9 summarize new issues”."
+     }
+    ]
+   }
+  ]
+ },
+ "channel/member/schedules": {
+  "type": "modal",
+  "callback_id": "cg_channel_settings_modal",
+  "private_metadata": "{\"c\":\"C0VIEWS\",\"s\":\"views\",\"t\":\"\",\"u\":\"U_VIEWS_MEMBER\",\"p\":\"schedules\"}",
+  "title": {
+   "type": "plain_text",
+   "text": "Settings",
+   "emoji": true
+  },
+  "close": {
+   "type": "plain_text",
+   "text": "Done",
+   "emoji": true
+  },
+  "blocks": [
+   {
+    "type": "section",
+    "block_id": "cg_channel_settings_tabs",
+    "text": {
+     "type": "mrkdwn",
+     "text": "<#C0VIEWS>"
+    },
+    "accessory": {
+     "type": "static_select",
+     "action_id": "cg_channel_settings_tab_select",
+     "options": [
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "Agent",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"agent\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "Access",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"access\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "MCP",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"mcp\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "Variables",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"variables\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "Skills",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"skills\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "Schedules",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"schedules\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "API tokens",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"api\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "Diagnostics",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"diagnostics\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "You",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"you\"}"
+      }
+     ],
+     "initial_option": {
+      "text": {
+       "type": "plain_text",
+       "text": "Schedules",
+       "emoji": true
+      },
+      "value": "{\"o\":\"tab\",\"p\":\"schedules\"}"
+     }
+    }
+   },
+   {
+    "type": "divider"
+   },
+   {
+    "type": "context",
+    "elements": [
+     {
+      "type": "mrkdwn",
+      "text": "_No schedules here._ Ask the agent, e.g. “every weekday at 9 summarize new issues”."
+     }
+    ]
+   }
+  ]
+ },
+ "dm/owner/schedules": {
+  "type": "modal",
+  "callback_id": "cg_channel_settings_modal",
+  "private_metadata": "{\"c\":\"D0VIEWS\",\"s\":\"views-owner\",\"t\":\"\",\"u\":\"U_VIEWS_OWNER\",\"p\":\"schedules\"}",
+  "title": {
+   "type": "plain_text",
+   "text": "Settings",
+   "emoji": true
+  },
+  "close": {
+   "type": "plain_text",
+   "text": "Done",
+   "emoji": true
+  },
+  "blocks": [
+   {
+    "type": "section",
+    "block_id": "cg_channel_settings_tabs",
+    "text": {
+     "type": "mrkdwn",
+     "text": "*Direct message*"
+    },
+    "accessory": {
+     "type": "static_select",
+     "action_id": "cg_channel_settings_tab_select",
+     "options": [
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "Agent",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"agent\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "MCP",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"mcp\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "Variables",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"variables\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "Skills",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"skills\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "Schedules",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"schedules\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "API tokens",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"api\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "Diagnostics",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"diagnostics\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "You",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"you\"}"
+      }
+     ],
+     "initial_option": {
+      "text": {
+       "type": "plain_text",
+       "text": "Schedules",
+       "emoji": true
+      },
+      "value": "{\"o\":\"tab\",\"p\":\"schedules\"}"
+     }
+    }
+   },
+   {
+    "type": "divider"
+   },
+   {
+    "type": "context",
+    "elements": [
+     {
+      "type": "mrkdwn",
+      "text": "_No schedules here._ Ask the agent, e.g. “every weekday at 9 summarize new issues”."
+     }
+    ]
+   }
+  ]
+ },
+ "channel/admin/api": {
+  "type": "modal",
+  "callback_id": "cg_channel_settings_modal",
+  "private_metadata": "{\"c\":\"C0VIEWS\",\"s\":\"views\",\"t\":\"\",\"u\":\"U_VIEWS_ADMIN\",\"p\":\"api\"}",
+  "title": {
+   "type": "plain_text",
+   "text": "Settings",
+   "emoji": true
+  },
+  "close": {
+   "type": "plain_text",
+   "text": "Done",
+   "emoji": true
+  },
+  "blocks": [
+   {
+    "type": "section",
+    "block_id": "cg_channel_settings_tabs",
+    "text": {
+     "type": "mrkdwn",
+     "text": "<#C0VIEWS>"
+    },
+    "accessory": {
+     "type": "static_select",
+     "action_id": "cg_channel_settings_tab_select",
+     "options": [
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "Agent",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"agent\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "Access",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"access\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "MCP",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"mcp\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "Variables",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"variables\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "Skills",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"skills\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "Schedules",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"schedules\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "API tokens",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"api\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "Diagnostics",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"diagnostics\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "You",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"you\"}"
+      }
+     ],
+     "initial_option": {
+      "text": {
+       "type": "plain_text",
+       "text": "API tokens",
+       "emoji": true
+      },
+      "value": "{\"o\":\"tab\",\"p\":\"api\"}"
+     }
+    }
+   },
+   {
+    "type": "divider"
+   },
+   {
+    "type": "context",
+    "elements": [
+     {
+      "type": "mrkdwn",
+      "text": "A token lets an automation (Make.com, a script, a CI job) start runs *in this conversation* over the HTTP run API. Runs act as the person who created it, with their current access, and stop working when it is revoked or they lose access here."
+     }
+    ]
+   },
+   {
+    "type": "header",
+    "text": {
+     "type": "plain_text",
+     "text": "Tokens here · 0",
+     "emoji": true
+    }
+   },
+   {
+    "type": "context",
+    "elements": [
+     {
+      "type": "mrkdwn",
+      "text": "_No tokens in this conversation._"
+     }
+    ]
+   },
+   {
+    "type": "actions",
+    "elements": [
+     {
+      "type": "button",
+      "action_id": "cg_channel_settings_form_open",
+      "text": {
+       "type": "plain_text",
+       "text": "+ New token",
+       "emoji": true
+      },
+      "value": "{\"o\":\"form_open\",\"c\":\"C0VIEWS\",\"u\":\"U_VIEWS_ADMIN\",\"f\":\"tok-add:c\"}"
+     }
+    ]
+   },
+   {
+    "type": "context",
+    "elements": [
+     {
+      "type": "mrkdwn",
+      "text": "You see every token of this conversation because you manage it."
+     }
+    ]
+   }
+  ]
+ },
+ "channel/member/api": {
+  "type": "modal",
+  "callback_id": "cg_channel_settings_modal",
+  "private_metadata": "{\"c\":\"C0VIEWS\",\"s\":\"views\",\"t\":\"\",\"u\":\"U_VIEWS_MEMBER\",\"p\":\"api\"}",
+  "title": {
+   "type": "plain_text",
+   "text": "Settings",
+   "emoji": true
+  },
+  "close": {
+   "type": "plain_text",
+   "text": "Done",
+   "emoji": true
+  },
+  "blocks": [
+   {
+    "type": "section",
+    "block_id": "cg_channel_settings_tabs",
+    "text": {
+     "type": "mrkdwn",
+     "text": "<#C0VIEWS>"
+    },
+    "accessory": {
+     "type": "static_select",
+     "action_id": "cg_channel_settings_tab_select",
+     "options": [
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "Agent",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"agent\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "Access",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"access\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "MCP",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"mcp\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "Variables",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"variables\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "Skills",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"skills\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "Schedules",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"schedules\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "API tokens",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"api\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "Diagnostics",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"diagnostics\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "You",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"you\"}"
+      }
+     ],
+     "initial_option": {
+      "text": {
+       "type": "plain_text",
+       "text": "API tokens",
+       "emoji": true
+      },
+      "value": "{\"o\":\"tab\",\"p\":\"api\"}"
+     }
+    }
+   },
+   {
+    "type": "divider"
+   },
+   {
+    "type": "context",
+    "elements": [
+     {
+      "type": "mrkdwn",
+      "text": "A token lets an automation (Make.com, a script, a CI job) start runs *in this conversation* over the HTTP run API. Runs act as the person who created it, with their current access, and stop working when it is revoked or they lose access here."
+     }
+    ]
+   },
+   {
+    "type": "header",
+    "text": {
+     "type": "plain_text",
+     "text": "Tokens here · 0",
+     "emoji": true
+    }
+   },
+   {
+    "type": "context",
+    "elements": [
+     {
+      "type": "mrkdwn",
+      "text": "_No tokens in this conversation._"
+     }
+    ]
+   },
+   {
+    "type": "actions",
+    "elements": [
+     {
+      "type": "button",
+      "action_id": "cg_channel_settings_form_open",
+      "text": {
+       "type": "plain_text",
+       "text": "+ New token",
+       "emoji": true
+      },
+      "value": "{\"o\":\"form_open\",\"c\":\"C0VIEWS\",\"u\":\"U_VIEWS_MEMBER\",\"f\":\"tok-add:c\"}"
+     }
+    ]
+   },
+   {
+    "type": "context",
+    "elements": [
+     {
+      "type": "mrkdwn",
+      "text": "You see every token of this conversation because you manage it."
+     }
+    ]
+   }
+  ]
+ },
+ "dm/owner/api": {
+  "type": "modal",
+  "callback_id": "cg_channel_settings_modal",
+  "private_metadata": "{\"c\":\"D0VIEWS\",\"s\":\"views-owner\",\"t\":\"\",\"u\":\"U_VIEWS_OWNER\",\"p\":\"api\"}",
+  "title": {
+   "type": "plain_text",
+   "text": "Settings",
+   "emoji": true
+  },
+  "close": {
+   "type": "plain_text",
+   "text": "Done",
+   "emoji": true
+  },
+  "blocks": [
+   {
+    "type": "section",
+    "block_id": "cg_channel_settings_tabs",
+    "text": {
+     "type": "mrkdwn",
+     "text": "*Direct message*"
+    },
+    "accessory": {
+     "type": "static_select",
+     "action_id": "cg_channel_settings_tab_select",
+     "options": [
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "Agent",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"agent\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "MCP",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"mcp\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "Variables",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"variables\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "Skills",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"skills\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "Schedules",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"schedules\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "API tokens",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"api\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "Diagnostics",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"diagnostics\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "You",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"you\"}"
+      }
+     ],
+     "initial_option": {
+      "text": {
+       "type": "plain_text",
+       "text": "API tokens",
+       "emoji": true
+      },
+      "value": "{\"o\":\"tab\",\"p\":\"api\"}"
+     }
+    }
+   },
+   {
+    "type": "divider"
+   },
+   {
+    "type": "context",
+    "elements": [
+     {
+      "type": "mrkdwn",
+      "text": "A token lets an automation (Make.com, a script, a CI job) start runs *in this conversation* over the HTTP run API. Runs act as the person who created it, with their current access, and stop working when it is revoked or they lose access here."
+     }
+    ]
+   },
+   {
+    "type": "header",
+    "text": {
+     "type": "plain_text",
+     "text": "Tokens here · 0",
+     "emoji": true
+    }
+   },
+   {
+    "type": "context",
+    "elements": [
+     {
+      "type": "mrkdwn",
+      "text": "_No tokens in this conversation._"
+     }
+    ]
+   },
+   {
+    "type": "actions",
+    "elements": [
+     {
+      "type": "button",
+      "action_id": "cg_channel_settings_form_open",
+      "text": {
+       "type": "plain_text",
+       "text": "+ New token",
+       "emoji": true
+      },
+      "value": "{\"o\":\"form_open\",\"c\":\"D0VIEWS\",\"u\":\"U_VIEWS_OWNER\",\"f\":\"tok-add:c\"}"
+     }
+    ]
+   },
+   {
+    "type": "context",
+    "elements": [
+     {
+      "type": "mrkdwn",
+      "text": "You see every token of this conversation because you manage it."
+     }
+    ]
+   }
+  ]
+ },
+ "channel/admin/diagnostics": {
+  "type": "modal",
+  "callback_id": "cg_channel_settings_modal",
+  "private_metadata": "{\"c\":\"C0VIEWS\",\"s\":\"views\",\"t\":\"\",\"u\":\"U_VIEWS_ADMIN\",\"p\":\"diagnostics\"}",
+  "title": {
+   "type": "plain_text",
+   "text": "Settings",
+   "emoji": true
+  },
+  "close": {
+   "type": "plain_text",
+   "text": "Done",
+   "emoji": true
+  },
+  "blocks": [
+   {
+    "type": "section",
+    "block_id": "cg_channel_settings_tabs",
+    "text": {
+     "type": "mrkdwn",
+     "text": "<#C0VIEWS>"
+    },
+    "accessory": {
+     "type": "static_select",
+     "action_id": "cg_channel_settings_tab_select",
+     "options": [
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "Agent",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"agent\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "Access",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"access\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "MCP",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"mcp\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "Variables",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"variables\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "Skills",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"skills\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "Schedules",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"schedules\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "API tokens",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"api\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "Diagnostics",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"diagnostics\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "You",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"you\"}"
+      }
+     ],
+     "initial_option": {
+      "text": {
+       "type": "plain_text",
+       "text": "Diagnostics",
+       "emoji": true
+      },
+      "value": "{\"o\":\"tab\",\"p\":\"diagnostics\"}"
+     }
+    }
+   },
+   {
+    "type": "divider"
+   },
+   {
+    "type": "header",
+    "text": {
+     "type": "plain_text",
+     "text": "Resume this thread",
+     "emoji": true
+    }
+   },
+   {
+    "type": "context",
+    "elements": [
+     {
+      "type": "mrkdwn",
+      "text": "Open Settings from a reply inside a thread to see how to resume its session in a terminal."
+     }
+    ]
+   }
+  ]
+ },
+ "channel/member/diagnostics": {
+  "type": "modal",
+  "callback_id": "cg_channel_settings_modal",
+  "private_metadata": "{\"c\":\"C0VIEWS\",\"s\":\"views\",\"t\":\"\",\"u\":\"U_VIEWS_MEMBER\",\"p\":\"diagnostics\"}",
+  "title": {
+   "type": "plain_text",
+   "text": "Settings",
+   "emoji": true
+  },
+  "close": {
+   "type": "plain_text",
+   "text": "Done",
+   "emoji": true
+  },
+  "blocks": [
+   {
+    "type": "section",
+    "block_id": "cg_channel_settings_tabs",
+    "text": {
+     "type": "mrkdwn",
+     "text": "<#C0VIEWS>"
+    },
+    "accessory": {
+     "type": "static_select",
+     "action_id": "cg_channel_settings_tab_select",
+     "options": [
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "Agent",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"agent\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "Access",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"access\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "MCP",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"mcp\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "Variables",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"variables\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "Skills",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"skills\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "Schedules",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"schedules\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "API tokens",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"api\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "Diagnostics",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"diagnostics\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "You",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"you\"}"
+      }
+     ],
+     "initial_option": {
+      "text": {
+       "type": "plain_text",
+       "text": "Diagnostics",
+       "emoji": true
+      },
+      "value": "{\"o\":\"tab\",\"p\":\"diagnostics\"}"
+     }
+    }
+   },
+   {
+    "type": "divider"
+   },
+   {
+    "type": "header",
+    "text": {
+     "type": "plain_text",
+     "text": "Resume this thread",
+     "emoji": true
+    }
+   },
+   {
+    "type": "context",
+    "elements": [
+     {
+      "type": "mrkdwn",
+      "text": "Open Settings from a reply inside a thread to see how to resume its session in a terminal."
+     }
+    ]
+   }
+  ]
+ },
+ "dm/owner/diagnostics": {
+  "type": "modal",
+  "callback_id": "cg_channel_settings_modal",
+  "private_metadata": "{\"c\":\"D0VIEWS\",\"s\":\"views-owner\",\"t\":\"\",\"u\":\"U_VIEWS_OWNER\",\"p\":\"diagnostics\"}",
+  "title": {
+   "type": "plain_text",
+   "text": "Settings",
+   "emoji": true
+  },
+  "close": {
+   "type": "plain_text",
+   "text": "Done",
+   "emoji": true
+  },
+  "blocks": [
+   {
+    "type": "section",
+    "block_id": "cg_channel_settings_tabs",
+    "text": {
+     "type": "mrkdwn",
+     "text": "*Direct message*"
+    },
+    "accessory": {
+     "type": "static_select",
+     "action_id": "cg_channel_settings_tab_select",
+     "options": [
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "Agent",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"agent\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "MCP",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"mcp\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "Variables",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"variables\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "Skills",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"skills\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "Schedules",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"schedules\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "API tokens",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"api\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "Diagnostics",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"diagnostics\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "You",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"you\"}"
+      }
+     ],
+     "initial_option": {
+      "text": {
+       "type": "plain_text",
+       "text": "Diagnostics",
+       "emoji": true
+      },
+      "value": "{\"o\":\"tab\",\"p\":\"diagnostics\"}"
+     }
+    }
+   },
+   {
+    "type": "divider"
+   },
+   {
+    "type": "header",
+    "text": {
+     "type": "plain_text",
+     "text": "Resume this thread",
+     "emoji": true
+    }
+   },
+   {
+    "type": "context",
+    "elements": [
+     {
+      "type": "mrkdwn",
+      "text": "Open Settings from a reply inside a thread to see how to resume its session in a terminal."
+     }
+    ]
+   }
+  ]
+ },
+ "channel/admin/you": {
+  "type": "modal",
+  "callback_id": "cg_channel_settings_modal",
+  "private_metadata": "{\"c\":\"C0VIEWS\",\"s\":\"views\",\"t\":\"\",\"u\":\"U_VIEWS_ADMIN\",\"p\":\"you\"}",
+  "title": {
+   "type": "plain_text",
+   "text": "Settings",
+   "emoji": true
+  },
+  "close": {
+   "type": "plain_text",
+   "text": "Done",
+   "emoji": true
+  },
+  "blocks": [
+   {
+    "type": "section",
+    "block_id": "cg_channel_settings_tabs",
+    "text": {
+     "type": "mrkdwn",
+     "text": "<#C0VIEWS>"
+    },
+    "accessory": {
+     "type": "static_select",
+     "action_id": "cg_channel_settings_tab_select",
+     "options": [
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "Agent",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"agent\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "Access",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"access\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "MCP",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"mcp\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "Variables",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"variables\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "Skills",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"skills\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "Schedules",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"schedules\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "API tokens",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"api\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "Diagnostics",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"diagnostics\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "You",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"you\"}"
+      }
+     ],
+     "initial_option": {
+      "text": {
+       "type": "plain_text",
+       "text": "You",
+       "emoji": true
+      },
+      "value": "{\"o\":\"tab\",\"p\":\"you\"}"
+     }
+    }
+   },
+   {
+    "type": "divider"
+   },
+   {
+    "type": "context",
+    "elements": [
+     {
+      "type": "mrkdwn",
+      "text": "Only *your* runs use these, in every conversation."
+     }
+    ]
+   },
+   {
+    "type": "header",
+    "text": {
+     "type": "plain_text",
+     "text": "Composio",
+     "emoji": true
+    }
+   },
+   {
+    "type": "section",
+    "text": {
+     "type": "mrkdwn",
+     "text": "*Your account* `composio-user`\n_not connected_"
+    },
+    "accessory": {
+     "type": "button",
+     "action_id": "cg_channel_settings_form_open",
+     "text": {
+      "type": "plain_text",
+      "text": "Connect",
+      "emoji": true
+     },
+     "value": "{\"o\":\"form_open\",\"c\":\"C0VIEWS\",\"u\":\"U_VIEWS_ADMIN\",\"f\":\"composio:p\"}"
+    }
+   },
+   {
+    "type": "section",
+    "text": {
+     "type": "mrkdwn",
+     "text": "*Connected apps and accounts*\nLoading connections…"
+    },
+    "accessory": {
+     "type": "button",
+     "text": {
+      "type": "plain_text",
+      "text": "Refresh",
+      "emoji": false
+     },
+     "action_id": "cg_channel_settings_composio_inventory",
+     "value": "{\"o\":\"composio_refresh\",\"c\":\"C0VIEWS\",\"s\":\"views\",\"u\":\"U_VIEWS_ADMIN\"}"
+    }
+   },
+   {
+    "type": "context",
+    "elements": [
+     {
+      "type": "plain_text",
+      "text": "Loading the applications and accounts reported by Composio.",
+      "emoji": false
+     }
+    ]
+   },
+   {
+    "type": "header",
+    "text": {
+     "type": "plain_text",
+     "text": "Custom MCP",
+     "emoji": true
+    }
+   },
+   {
+    "type": "actions",
+    "elements": [
+     {
+      "type": "button",
+      "action_id": "cg_channel_settings_form_open",
+      "text": {
+       "type": "plain_text",
+       "text": "+ Add custom MCP",
+       "emoji": true
+      },
+      "value": "{\"o\":\"form_open\",\"c\":\"C0VIEWS\",\"u\":\"U_VIEWS_ADMIN\",\"f\":\"cm-add:p\"}"
+     }
+    ]
+   },
+   {
+    "type": "header",
+    "text": {
+     "type": "plain_text",
+     "text": "Variables · 0",
+     "emoji": true
+    }
+   },
+   {
+    "type": "context",
+    "elements": [
+     {
+      "type": "mrkdwn",
+      "text": "_None._"
+     }
+    ]
+   },
+   {
+    "type": "actions",
+    "elements": [
+     {
+      "type": "button",
+      "action_id": "cg_channel_settings_form_open",
+      "text": {
+       "type": "plain_text",
+       "text": "+ Add variable",
+       "emoji": true
+      },
+      "value": "{\"o\":\"form_open\",\"c\":\"C0VIEWS\",\"u\":\"U_VIEWS_ADMIN\",\"f\":\"var-add:p\"}"
+     }
+    ]
+   },
+   {
+    "type": "header",
+    "text": {
+     "type": "plain_text",
+     "text": "Skills",
+     "emoji": true
+    }
+   },
+   {
+    "type": "context",
+    "elements": [
+     {
+      "type": "mrkdwn",
+      "text": "_No skills available in the catalog._"
+     }
+    ]
+   }
+  ]
+ },
+ "channel/member/you": {
+  "type": "modal",
+  "callback_id": "cg_channel_settings_modal",
+  "private_metadata": "{\"c\":\"C0VIEWS\",\"s\":\"views\",\"t\":\"\",\"u\":\"U_VIEWS_MEMBER\",\"p\":\"you\"}",
+  "title": {
+   "type": "plain_text",
+   "text": "Settings",
+   "emoji": true
+  },
+  "close": {
+   "type": "plain_text",
+   "text": "Done",
+   "emoji": true
+  },
+  "blocks": [
+   {
+    "type": "section",
+    "block_id": "cg_channel_settings_tabs",
+    "text": {
+     "type": "mrkdwn",
+     "text": "<#C0VIEWS>"
+    },
+    "accessory": {
+     "type": "static_select",
+     "action_id": "cg_channel_settings_tab_select",
+     "options": [
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "Agent",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"agent\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "Access",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"access\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "MCP",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"mcp\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "Variables",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"variables\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "Skills",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"skills\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "Schedules",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"schedules\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "API tokens",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"api\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "Diagnostics",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"diagnostics\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "You",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"you\"}"
+      }
+     ],
+     "initial_option": {
+      "text": {
+       "type": "plain_text",
+       "text": "You",
+       "emoji": true
+      },
+      "value": "{\"o\":\"tab\",\"p\":\"you\"}"
+     }
+    }
+   },
+   {
+    "type": "divider"
+   },
+   {
+    "type": "context",
+    "elements": [
+     {
+      "type": "mrkdwn",
+      "text": "Only *your* runs use these, in every conversation."
+     }
+    ]
+   },
+   {
+    "type": "header",
+    "text": {
+     "type": "plain_text",
+     "text": "Composio",
+     "emoji": true
+    }
+   },
+   {
+    "type": "section",
+    "text": {
+     "type": "mrkdwn",
+     "text": "*Your account* `composio-user`\n_not connected_"
+    },
+    "accessory": {
+     "type": "button",
+     "action_id": "cg_channel_settings_form_open",
+     "text": {
+      "type": "plain_text",
+      "text": "Connect",
+      "emoji": true
+     },
+     "value": "{\"o\":\"form_open\",\"c\":\"C0VIEWS\",\"u\":\"U_VIEWS_MEMBER\",\"f\":\"composio:p\"}"
+    }
+   },
+   {
+    "type": "section",
+    "text": {
+     "type": "mrkdwn",
+     "text": "*Connected apps and accounts*\nLoading connections…"
+    },
+    "accessory": {
+     "type": "button",
+     "text": {
+      "type": "plain_text",
+      "text": "Refresh",
+      "emoji": false
+     },
+     "action_id": "cg_channel_settings_composio_inventory",
+     "value": "{\"o\":\"composio_refresh\",\"c\":\"C0VIEWS\",\"s\":\"views\",\"u\":\"U_VIEWS_MEMBER\"}"
+    }
+   },
+   {
+    "type": "context",
+    "elements": [
+     {
+      "type": "plain_text",
+      "text": "Loading the applications and accounts reported by Composio.",
+      "emoji": false
+     }
+    ]
+   },
+   {
+    "type": "header",
+    "text": {
+     "type": "plain_text",
+     "text": "Custom MCP",
+     "emoji": true
+    }
+   },
+   {
+    "type": "actions",
+    "elements": [
+     {
+      "type": "button",
+      "action_id": "cg_channel_settings_form_open",
+      "text": {
+       "type": "plain_text",
+       "text": "+ Add custom MCP",
+       "emoji": true
+      },
+      "value": "{\"o\":\"form_open\",\"c\":\"C0VIEWS\",\"u\":\"U_VIEWS_MEMBER\",\"f\":\"cm-add:p\"}"
+     }
+    ]
+   },
+   {
+    "type": "header",
+    "text": {
+     "type": "plain_text",
+     "text": "Variables · 0",
+     "emoji": true
+    }
+   },
+   {
+    "type": "context",
+    "elements": [
+     {
+      "type": "mrkdwn",
+      "text": "_None._"
+     }
+    ]
+   },
+   {
+    "type": "actions",
+    "elements": [
+     {
+      "type": "button",
+      "action_id": "cg_channel_settings_form_open",
+      "text": {
+       "type": "plain_text",
+       "text": "+ Add variable",
+       "emoji": true
+      },
+      "value": "{\"o\":\"form_open\",\"c\":\"C0VIEWS\",\"u\":\"U_VIEWS_MEMBER\",\"f\":\"var-add:p\"}"
+     }
+    ]
+   },
+   {
+    "type": "header",
+    "text": {
+     "type": "plain_text",
+     "text": "Skills",
+     "emoji": true
+    }
+   },
+   {
+    "type": "context",
+    "elements": [
+     {
+      "type": "mrkdwn",
+      "text": "_No skills available in the catalog._"
+     }
+    ]
+   }
+  ]
+ },
+ "dm/owner/you": {
+  "type": "modal",
+  "callback_id": "cg_channel_settings_modal",
+  "private_metadata": "{\"c\":\"D0VIEWS\",\"s\":\"views-owner\",\"t\":\"\",\"u\":\"U_VIEWS_OWNER\",\"p\":\"you\"}",
+  "title": {
+   "type": "plain_text",
+   "text": "Settings",
+   "emoji": true
+  },
+  "close": {
+   "type": "plain_text",
+   "text": "Done",
+   "emoji": true
+  },
+  "blocks": [
+   {
+    "type": "section",
+    "block_id": "cg_channel_settings_tabs",
+    "text": {
+     "type": "mrkdwn",
+     "text": "*Direct message*"
+    },
+    "accessory": {
+     "type": "static_select",
+     "action_id": "cg_channel_settings_tab_select",
+     "options": [
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "Agent",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"agent\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "MCP",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"mcp\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "Variables",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"variables\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "Skills",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"skills\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "Schedules",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"schedules\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "API tokens",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"api\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "Diagnostics",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"diagnostics\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "You",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"you\"}"
+      }
+     ],
+     "initial_option": {
+      "text": {
+       "type": "plain_text",
+       "text": "You",
+       "emoji": true
+      },
+      "value": "{\"o\":\"tab\",\"p\":\"you\"}"
+     }
+    }
+   },
+   {
+    "type": "divider"
+   },
+   {
+    "type": "context",
+    "elements": [
+     {
+      "type": "mrkdwn",
+      "text": "Only *your* runs use these, in every conversation."
+     }
+    ]
+   },
+   {
+    "type": "header",
+    "text": {
+     "type": "plain_text",
+     "text": "Composio",
+     "emoji": true
+    }
+   },
+   {
+    "type": "section",
+    "text": {
+     "type": "mrkdwn",
+     "text": "*Your account* `composio-user`\n_not connected_"
+    },
+    "accessory": {
+     "type": "button",
+     "action_id": "cg_channel_settings_form_open",
+     "text": {
+      "type": "plain_text",
+      "text": "Connect",
+      "emoji": true
+     },
+     "value": "{\"o\":\"form_open\",\"c\":\"D0VIEWS\",\"u\":\"U_VIEWS_OWNER\",\"f\":\"composio:p\"}"
+    }
+   },
+   {
+    "type": "section",
+    "text": {
+     "type": "mrkdwn",
+     "text": "*Connected apps and accounts*\nLoading connections…"
+    },
+    "accessory": {
+     "type": "button",
+     "text": {
+      "type": "plain_text",
+      "text": "Refresh",
+      "emoji": false
+     },
+     "action_id": "cg_channel_settings_composio_inventory",
+     "value": "{\"o\":\"composio_refresh\",\"c\":\"D0VIEWS\",\"s\":\"views-owner\",\"u\":\"U_VIEWS_OWNER\"}"
+    }
+   },
+   {
+    "type": "context",
+    "elements": [
+     {
+      "type": "plain_text",
+      "text": "Loading the applications and accounts reported by Composio.",
+      "emoji": false
+     }
+    ]
+   },
+   {
+    "type": "header",
+    "text": {
+     "type": "plain_text",
+     "text": "Custom MCP",
+     "emoji": true
+    }
+   },
+   {
+    "type": "actions",
+    "elements": [
+     {
+      "type": "button",
+      "action_id": "cg_channel_settings_form_open",
+      "text": {
+       "type": "plain_text",
+       "text": "+ Add custom MCP",
+       "emoji": true
+      },
+      "value": "{\"o\":\"form_open\",\"c\":\"D0VIEWS\",\"u\":\"U_VIEWS_OWNER\",\"f\":\"cm-add:p\"}"
+     }
+    ]
+   },
+   {
+    "type": "header",
+    "text": {
+     "type": "plain_text",
+     "text": "Variables · 0",
+     "emoji": true
+    }
+   },
+   {
+    "type": "context",
+    "elements": [
+     {
+      "type": "mrkdwn",
+      "text": "_None._"
+     }
+    ]
+   },
+   {
+    "type": "actions",
+    "elements": [
+     {
+      "type": "button",
+      "action_id": "cg_channel_settings_form_open",
+      "text": {
+       "type": "plain_text",
+       "text": "+ Add variable",
+       "emoji": true
+      },
+      "value": "{\"o\":\"form_open\",\"c\":\"D0VIEWS\",\"u\":\"U_VIEWS_OWNER\",\"f\":\"var-add:p\"}"
+     }
+    ]
+   },
+   {
+    "type": "header",
+    "text": {
+     "type": "plain_text",
+     "text": "Skills",
+     "emoji": true
+    }
+   },
+   {
+    "type": "context",
+    "elements": [
+     {
+      "type": "mrkdwn",
+      "text": "_No skills available in the catalog._"
+     }
+    ]
+   }
+  ]
+ },
+ "channel/member/agent/thread": {
+  "type": "modal",
+  "callback_id": "cg_channel_settings_modal",
+  "private_metadata": "{\"c\":\"C0VIEWS\",\"s\":\"views\",\"t\":\"1767312000.000100\",\"u\":\"U_VIEWS_MEMBER\",\"p\":\"agent\"}",
+  "title": {
+   "type": "plain_text",
+   "text": "Settings",
+   "emoji": true
+  },
+  "submit": {
+   "type": "plain_text",
+   "text": "Save",
+   "emoji": true
+  },
+  "close": {
+   "type": "plain_text",
+   "text": "Close",
+   "emoji": true
+  },
+  "blocks": [
+   {
+    "type": "section",
+    "block_id": "cg_channel_settings_tabs",
+    "text": {
+     "type": "mrkdwn",
+     "text": "<#C0VIEWS>"
+    },
+    "accessory": {
+     "type": "static_select",
+     "action_id": "cg_channel_settings_tab_select",
+     "options": [
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "Agent",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"agent\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "Access",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"access\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "MCP",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"mcp\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "Variables",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"variables\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "Skills",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"skills\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "Schedules",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"schedules\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "API tokens",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"api\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "Diagnostics",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"diagnostics\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "You",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"you\"}"
+      }
+     ],
+     "initial_option": {
+      "text": {
+       "type": "plain_text",
+       "text": "Agent",
+       "emoji": true
+      },
+      "value": "{\"o\":\"tab\",\"p\":\"agent\"}"
+     }
+    }
+   },
+   {
+    "type": "divider"
+   },
+   {
+    "type": "context",
+    "elements": [
+     {
+      "type": "mrkdwn",
+      "text": "*This thread*"
+     }
+    ]
+   },
+   {
+    "type": "actions",
+    "block_id": "cg_runtime_thread",
+    "elements": [
+     {
+      "type": "static_select",
+      "action_id": "cg_channel_settings_thread_engine",
+      "placeholder": {
+       "type": "plain_text",
+       "text": "harness",
+       "emoji": true
+      },
+      "options": [
+       {
+        "text": {
+         "type": "plain_text",
+         "text": "Follow channel (Claude Code) (default)",
+         "emoji": true
+        },
+        "value": "__default__"
+       },
+       {
+        "text": {
+         "type": "plain_text",
+         "text": "Claude Code",
+         "emoji": true
+        },
+        "value": "claude"
+       },
+       {
+        "text": {
+         "type": "plain_text",
+         "text": "Codex",
+         "emoji": true
+        },
+        "value": "codex"
+       }
+      ],
+      "initial_option": {
+       "text": {
+        "type": "plain_text",
+        "text": "Follow channel (Claude Code) (default)",
+        "emoji": true
+       },
+       "value": "__default__"
+      }
+     },
+     {
+      "type": "static_select",
+      "action_id": "cg_channel_settings_thread_model",
+      "placeholder": {
+       "type": "plain_text",
+       "text": "model",
+       "emoji": true
+      },
+      "options": [
+       {
+        "text": {
+         "type": "plain_text",
+         "text": "Follow channel (engine default) (default)",
+         "emoji": true
+        },
+        "value": "__default__"
+       },
+       {
+        "text": {
+         "type": "plain_text",
+         "text": "Opus 5.5",
+         "emoji": true
+        },
+        "value": "claude-opus-5-5"
+       },
+       {
+        "text": {
+         "type": "plain_text",
+         "text": "Fable 5.2",
+         "emoji": true
+        },
+        "value": "claude-fable-5-2"
+       },
+       {
+        "text": {
+         "type": "plain_text",
+         "text": "Sonnet 5.5",
+         "emoji": true
+        },
+        "value": "claude-sonnet-5-5"
+       },
+       {
+        "text": {
+         "type": "plain_text",
+         "text": "Haiku 4.5",
+         "emoji": true
+        },
+        "value": "claude-haiku-4-5"
+       }
+      ],
+      "initial_option": {
+       "text": {
+        "type": "plain_text",
+        "text": "Follow channel (engine default) (default)",
+        "emoji": true
+       },
+       "value": "__default__"
+      }
+     },
+     {
+      "type": "static_select",
+      "action_id": "cg_channel_settings_thread_effort",
+      "placeholder": {
+       "type": "plain_text",
+       "text": "effort",
+       "emoji": true
+      },
+      "options": [
+       {
+        "text": {
+         "type": "plain_text",
+         "text": "Follow channel (engine default) (default)",
+         "emoji": true
+        },
+        "value": "__default__"
+       },
+       {
+        "text": {
+         "type": "plain_text",
+         "text": "Low",
+         "emoji": true
+        },
+        "value": "low"
+       },
+       {
+        "text": {
+         "type": "plain_text",
+         "text": "Medium",
+         "emoji": true
+        },
+        "value": "medium"
+       },
+       {
+        "text": {
+         "type": "plain_text",
+         "text": "High",
+         "emoji": true
+        },
+        "value": "high"
+       },
+       {
+        "text": {
+         "type": "plain_text",
+         "text": "XHigh",
+         "emoji": true
+        },
+        "value": "xhigh"
+       }
+      ],
+      "initial_option": {
+       "text": {
+        "type": "plain_text",
+        "text": "Follow channel (engine default) (default)",
+        "emoji": true
+       },
+       "value": "__default__"
+      }
+     }
+    ]
+   },
+   {
+    "type": "context",
+    "elements": [
+     {
+      "type": "mrkdwn",
+      "text": "*Channel default*"
+     }
+    ]
+   },
+   {
+    "type": "actions",
+    "block_id": "cg_runtime_channel",
+    "elements": [
+     {
+      "type": "static_select",
+      "action_id": "cg_channel_settings_runtime_engine",
+      "placeholder": {
+       "type": "plain_text",
+       "text": "harness",
+       "emoji": true
+      },
+      "options": [
+       {
+        "text": {
+         "type": "plain_text",
+         "text": "Inherited default (Claude Code) (default)",
+         "emoji": true
+        },
+        "value": "__default__"
+       },
+       {
+        "text": {
+         "type": "plain_text",
+         "text": "Claude Code",
+         "emoji": true
+        },
+        "value": "claude"
+       },
+       {
+        "text": {
+         "type": "plain_text",
+         "text": "Codex",
+         "emoji": true
+        },
+        "value": "codex"
+       }
+      ],
+      "initial_option": {
+       "text": {
+        "type": "plain_text",
+        "text": "Inherited default (Claude Code) (default)",
+        "emoji": true
+       },
+       "value": "__default__"
+      }
+     },
+     {
+      "type": "static_select",
+      "action_id": "cg_channel_settings_runtime_model",
+      "placeholder": {
+       "type": "plain_text",
+       "text": "model",
+       "emoji": true
+      },
+      "options": [
+       {
+        "text": {
+         "type": "plain_text",
+         "text": "Engine default (default)",
+         "emoji": true
+        },
+        "value": "__default__"
+       },
+       {
+        "text": {
+         "type": "plain_text",
+         "text": "Opus 5.5",
+         "emoji": true
+        },
+        "value": "claude-opus-5-5"
+       },
+       {
+        "text": {
+         "type": "plain_text",
+         "text": "Fable 5.2",
+         "emoji": true
+        },
+        "value": "claude-fable-5-2"
+       },
+       {
+        "text": {
+         "type": "plain_text",
+         "text": "Sonnet 5.5",
+         "emoji": true
+        },
+        "value": "claude-sonnet-5-5"
+       },
+       {
+        "text": {
+         "type": "plain_text",
+         "text": "Haiku 4.5",
+         "emoji": true
+        },
+        "value": "claude-haiku-4-5"
+       }
+      ],
+      "initial_option": {
+       "text": {
+        "type": "plain_text",
+        "text": "Engine default (default)",
+        "emoji": true
+       },
+       "value": "__default__"
+      }
+     },
+     {
+      "type": "static_select",
+      "action_id": "cg_channel_settings_runtime_effort",
+      "placeholder": {
+       "type": "plain_text",
+       "text": "effort",
+       "emoji": true
+      },
+      "options": [
+       {
+        "text": {
+         "type": "plain_text",
+         "text": "Engine default (default)",
+         "emoji": true
+        },
+        "value": "__default__"
+       },
+       {
+        "text": {
+         "type": "plain_text",
+         "text": "Low",
+         "emoji": true
+        },
+        "value": "low"
+       },
+       {
+        "text": {
+         "type": "plain_text",
+         "text": "Medium",
+         "emoji": true
+        },
+        "value": "medium"
+       },
+       {
+        "text": {
+         "type": "plain_text",
+         "text": "High",
+         "emoji": true
+        },
+        "value": "high"
+       },
+       {
+        "text": {
+         "type": "plain_text",
+         "text": "XHigh",
+         "emoji": true
+        },
+        "value": "xhigh"
+       }
+      ],
+      "initial_option": {
+       "text": {
+        "type": "plain_text",
+        "text": "Engine default (default)",
+        "emoji": true
+       },
+       "value": "__default__"
+      }
+     }
+    ]
+   },
+   {
+    "type": "context",
+    "elements": [
+     {
+      "type": "mrkdwn",
+      "text": "*Approved harnesses · Enterprise* · All harnesses · 🔒 Only organization admins can change that."
+     }
+    ]
+   },
+   {
+    "type": "divider"
+   },
+   {
+    "type": "context",
+    "elements": [
+     {
+      "type": "mrkdwn",
+      "text": "*Mode*"
+     }
+    ]
+   },
+   {
+    "type": "actions",
+    "block_id": "cg_mode_flags",
+    "elements": [
+     {
+      "type": "checkboxes",
+      "action_id": "cg_channel_settings_access_field_flags",
+      "options": [
+       {
+        "text": {
+         "type": "plain_text",
+         "text": "Skill model swap",
+         "emoji": true
+        },
+        "value": "skillRuntimeSwap"
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "type": "context",
+    "elements": [
+     {
+      "type": "mrkdwn",
+      "text": "*Mode* · Worker · *Auto-approve* · on · 🔒 Only organization admins change a shared conversation's mode, Auto and Lean."
+     }
+    ]
+   },
+   {
+    "type": "context",
+    "elements": [
+     {
+      "type": "mrkdwn",
+      "text": "*Lean* · off · *Internet* · off · 🔒 Only organization admins can change that."
+     }
+    ]
+   },
+   {
+    "type": "context",
+    "elements": [
+     {
+      "type": "mrkdwn",
+      "text": "VPN · Not configured"
+     }
+    ]
+   },
+   {
+    "type": "divider"
+   },
+   {
+    "type": "context",
+    "elements": [
+     {
+      "type": "mrkdwn",
+      "text": "*Workspace*"
+     }
+    ]
+   },
+   {
+    "type": "context",
+    "elements": [
+     {
+      "type": "mrkdwn",
+      "text": "*Work folder* · Default · 🔒 Only organization admins can change that."
+     },
+     {
+      "type": "mrkdwn",
+      "text": "Default gateway folder (~/ChannelGate/slack/views)"
+     }
+    ]
+   },
+   {
+    "type": "context",
+    "elements": [
+     {
+      "type": "mrkdwn",
+      "text": "*Additional folders* · Not set · 🔒 Only organization admins can change that."
+     }
+    ]
+   },
+   {
+    "type": "context",
+    "elements": [
+     {
+      "type": "mrkdwn",
+      "text": "*Google Drive folder* · Not set · 🔒 Only organization admins can change that."
+     },
+     {
+      "type": "mrkdwn",
+      "text": "⚠️ Not syncing yet — the global switch is OFF and no service-account key is configured (an admin sets these in Settings → Google Drive sync)."
+     }
+    ]
+   },
+   {
+    "type": "context",
+    "elements": [
+     {
+      "type": "mrkdwn",
+      "text": "*Agent directory profile*"
+     }
+    ]
+   },
+   {
+    "type": "input",
+    "block_id": "cg_config_agentDescription_c9a02182",
+    "optional": true,
+    "label": {
+     "type": "plain_text",
+     "text": "Agent description",
+     "emoji": true
+    },
+    "element": {
+     "type": "plain_text_input",
+     "action_id": "v",
+     "max_length": 3000,
+     "multiline": true
+    }
+   },
+   {
+    "type": "input",
+    "block_id": "cg_config_agentExamples_c9a02182",
+    "optional": true,
+    "label": {
+     "type": "plain_text",
+     "text": "Agent examples",
+     "emoji": true
+    },
+    "element": {
+     "type": "plain_text_input",
+     "action_id": "v",
+     "max_length": 3000,
+     "multiline": true
+    },
+    "hint": {
+     "type": "plain_text",
+     "text": "One example per line.",
+     "emoji": true
+    }
+   },
+   {
+    "type": "input",
+    "block_id": "cg_config_agentHidden_11b44873",
+    "optional": true,
+    "label": {
+     "type": "plain_text",
+     "text": "Hidden from the agent directory",
+     "emoji": true
+    },
+    "element": {
+     "type": "checkboxes",
+     "action_id": "v",
+     "options": [
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "Hidden from search_agents",
+        "emoji": true
+       },
+       "value": "hidden"
+      }
+     ]
+    }
+   }
+  ]
+ }
+}

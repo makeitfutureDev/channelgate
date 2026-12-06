@@ -1691,7 +1691,7 @@ export async function saveAccessSettings(client, state, userId, form) {
 // The VPN row is the one fact a subprocess owns: a conversation with no provisioned service is
 // answered here and now, and only a provisioned one is left saying "Checking status…" for the
 // hydration pass to fill in.
-async function settingsRootView(entry, meta, state, userIsAdmin, { tab = state.tab, notice = "", vpn, quick = false } = {}) {
+export async function settingsRootView(entry, meta, state, userIsAdmin, { tab = state.tab, notice = "", vpn, quick = false } = {}) {
   const snapshot = channelSettingsSnapshot(meta);
   const threadTs = state.threadTs || "";
   const [scopes, resume, secretScopes, settings] = await Promise.all([
