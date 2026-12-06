@@ -5,7 +5,7 @@
 Automated:
 
 ```sh
-node scripts/run-tests.mjs test/settings-workspace-directory.test.ts test/settings-layer.test.ts test/settings-api.test.ts test/command-registry.test.ts test/command-text-identity.test.ts test/shared-commands.test.ts test/activity-thread-settings.test.ts test/help-text.test.js test/googlechat-help.test.js test/extra-folders.test.js test/workdir-boundary.test.js test/agent-directory-tools.test.js test/channel-drive-status.test.js test/settings-tool.test.ts
+node scripts/run-tests.mjs test/settings-workspace-directory.test.ts test/slack-typed-setting-text.test.ts test/settings-layer.test.ts test/settings-api.test.ts test/command-registry.test.ts test/command-text-identity.test.ts test/shared-commands.test.ts test/activity-thread-settings.test.ts test/help-text.test.js test/googlechat-help.test.js test/extra-folders.test.js test/workdir-boundary.test.js test/agent-directory-tools.test.js test/channel-drive-status.test.js test/settings-tool.test.ts
 npm run check:types
 npm run check:static
 npm run test:security-coverage
@@ -19,11 +19,17 @@ npm run test:security-coverage
   refused, a link stored as its target, `none`/`off` back to the default; a manager or member
   refused before any host lookup (fs stubbed, nothing touched); folders added with a mode and a
   path holding two spaces, removed, replaced as a list, read-only to read-write, duplicate,
-  inside the work folder, the daemon tree, 16 at most; two additions prepared on one record both
-  landing; the agent's card refusal and the approved card; the Drive link forms, a bad link, the
-  Enterprise gate (403 `withheld` through the JSON routes, unlinking accepted); the directory
+  inside the work folder, the daemon tree, 16 at most; folders submitted with a new work folder
+  checked against that new folder (refused inside it, accepted where the old one was, back to the
+  default); two additions prepared on one record both landing; the agent's card refusal and the approved card; the Drive link forms, a bad link, the
+  Enterprise gate (403 `withheld` through the JSON routes, unlinking accepted), a link in Slack's
+  `<…>` stored without it; the directory
   writer's merge, bounds and `agent_directory_profile_changed` rows; the six typed commands on
   both intakes; the help wording per authority rule; `/mode` and `/network` unchanged.
+- [x] `slack-typed-setting-text`: through Slack's own message pipeline, `/workdir` with a path
+  holding two spaces stores that folder (not its one-space sibling), a two-line `/folders` list
+  stores two entries, a two-line `/agent-examples` two examples, and a `/drive <link>` in Slack's
+  markup the bare link; `/fork` still reads collapsed text.
 - [x] `extra-folders`, `workdir-boundary`, `agent-directory-tools`, `channel-drive-status`: green
   unchanged (the older tools and the spawn-time checks).
 - [ ] Live, Claude Code AND Codex, on Slack (testing gateway, a private test channel with a
@@ -48,9 +54,10 @@ npm run test:security-coverage
      license." With Enterprise: "✅ Google Drive folder is now …", and `@agent /drive` adds whether
      sync is armed. Then `@agent /drive off`. Pass: the folder is unlinked in both cases.
   e. The named manager types `@agent /agent-description Answers questions about the test project.`
-     and `@agent /agent-examples Summarize the open issues; Draft a release note`. From another
+     and `@agent /agent-examples` followed by "Summarize the open issues" and "Draft a release note"
+     on two lines (Shift+Enter). From another
      test channel, a member asks the agent "find an agent that knows the test project". Expected:
-     the first channel is found with that description and its examples; after
+     the first channel is found with that description and its two examples; after
      `@agent /agent-hidden on` it is not. Pass: one `agent_directory_profile_changed` row per
      change naming the manager; the approved member's `@agent /agent-hidden off` is refused.
   f. A voice call in the test channel: "change this channel's work folder to <a folder>".

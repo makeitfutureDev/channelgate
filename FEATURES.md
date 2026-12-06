@@ -26,14 +26,16 @@ not write through the layer yet.
   `forbiddenWorkDirReason`); `none` or `off` goes back to the default folder. An additional folder
   goes through `validateExtraFolder` (allowed root, daemon trees, no overlap with the work folder
   or another entry, at most 16); `add <path> [ro|rw]` (read-write unless the LAST word is `ro`),
-  `remove <path>`, `none`, or the whole list (lines or `;` separated, a bare path read-write). Two
+  `remove <path>`, `none`, or the whole list (lines or `;` separated, a bare path read-write).
+  Submitted together with a new work folder (one request on the settings routes), the folders are
+  checked against the work folder that request ends up with, as the admin dashboard does. Two
   additions prepared on the same record both land: the writer applies an add or a remove again to
   what is stored at the write. A path is looked up on the host only for a person who may change
   the setting (`parseReadsHost` in `src/gateway/settings/types.ts`): anybody else is refused for
   authority first and never learns whether a path exists. The runtime resolver still checks every
   stored entry at every spawn.
 - **Google Drive.** A folder link (`…/folders/<id>`), an `?id=<id>` link or a bare folder id; `off`
-  unlinks. Linking needs the Enterprise entitlement whoever asks ("Google Drive synchronization
+  unlinks. The `<…>` Slack wraps around a pasted link is not stored. Linking needs the Enterprise entitlement whoever asks ("Google Drive synchronization
   requires an active Enterprise license.", 403 `withheld` through the JSON settings routes);
   unlinking never does.
 - **What a value does not say** (`detail` on the view): the default folder a blank work folder
@@ -54,7 +56,10 @@ not write through the layer yet.
   `/workdir [path|none]`, `/folders [add <path> [ro|rw]|remove <path>|none]`, `/drive [link|off]`,
   `/agent-description <text>`, `/agent-examples <one; two; three>`, `/agent-hidden [on|off]`. With
   no value each shows the setting (its value, what applies, the detail line); the value is kept as
-  typed (two spaces in a path survive), and a description may begin with "Channel". Slack's `/help`
+  typed (two spaces in a path and one entry per line survive; on Slack too: its pipeline hands
+  every command of the registry what follows the name as typed, `typedCommandArg` in
+  `src/slack/message-normalize.js`, while Slack's own commands such as `/fork` read the text as
+  before), and a description may begin with "Channel". Slack's `/help`
   line says who changes each by the setting's own rule ("Only an organization admin changes it",
   "Whoever manages the conversation changes it"); the Microsoft Teams and Google Chat guides list
   them.

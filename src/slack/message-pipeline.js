@@ -82,7 +82,7 @@ import { getDirectory } from "./directory.js";
 import { listConversationMemberIds } from "./members.js";
 
 import { buildMenuCard } from "./menu.js";
-import { isIgnorable, isPendingCommand, isStopCommand, mentionsBot, parseNextCommand, parseSlashCommand, parseSudoCommand, stripMentions } from "./message-normalize.js";
+import { isIgnorable, isPendingCommand, isStopCommand, mentionsBot, parseNextCommand, parseSlashCommand, parseSudoCommand, stripMentions, typedCommandArg } from "./message-normalize.js";
 export { isIgnorable, isStopCommand, mentionsBot, parseSlashCommand, stripMentions } from "./message-normalize.js";
 import { slackTurnRequestId, turnReceipt } from "../gateway/thread-turn-owner.ts";
 import { claimMessageTrigger, runQueue } from "./message-lifecycle.js";
@@ -230,10 +230,13 @@ export function threadLane(client, { channelId, slug, threadKey, actor }) {
 }
 
 // A typed command of this thread. Text the registry declines for a name it serves (`/loop 5m
-// <task>` asks the harness for its own loop) is an ordinary message, not a command.
+// <task>` asks the harness for its own loop) is an ordinary message, not a command. `typed` is
+// what follows the name as typed (spaces and line breaks kept): what the registry reads.
 function threadSlashCommand(text) {
   const command = parseSlashCommand(text);
-  return command && !COMMANDS.declines({ name: command.cmd, arg: command.arg }, "slack-pipeline") ? command : null;
+  if (!command) return null;
+  const typed = typedCommandArg(text);
+  return COMMANDS.declines({ name: command.cmd, arg: typed }, "slack-pipeline") ? null : { ...command, typed };
 }
 
 // Abort in-flight runs in a channel/DM. When `threadKey` is given, only the run in that one thread
@@ -847,7 +850,7 @@ const slackMessages = {
     // answers (command-replies.ts). The registry reads the argument as the characters a person
     // typed, so Slack's entities for `&`, `<` and `>` are undone on the way in.
     const reply = (t) => client.chat.postMessage({ channel: event.channel, ...threadOpts, text: t });
-    if (sc && await COMMANDS.dispatch({ name: sc.cmd, arg: typedText(sc.arg) }, { intake: "slack-pipeline", channelId: event.channel, slug: entry.slug,
+    if (sc && await COMMANDS.dispatch({ name: sc.cmd, arg: typedText(sc.typed) }, { intake: "slack-pipeline", channelId: event.channel, slug: entry.slug,
       sessionKey: threadKey, actor: event.user, isAdmin: authorIsAdmin, meta, nativeRuntimePicker: true,
       lane: threadLane(client, { channelId: event.channel, slug: entry.slug, threadKey, actor: event.user }) },
     async (described) => {

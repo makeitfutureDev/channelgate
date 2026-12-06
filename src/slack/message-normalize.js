@@ -35,6 +35,15 @@ export function parseSlashCommand(text) {
   return { cmd, arg: parts.slice(1).join(" ").trim() };
 }
 
+// What follows a command's name exactly as typed, trimmed: runs of spaces and line breaks are
+// kept (the registry's own rule, gateway/commands.ts parseCommandText). The registry's commands
+// read this, as they do on every other chat system — a folder whose name holds two spaces, a list
+// of one entry per line. `arg` above stays the collapsed text Slack's own commands always read.
+export function typedCommandArg(text) {
+  const match = /^\/\S+(?:\s+([\s\S]*))?$/.exec((text || "").trim());
+  return match ? (match[1] || "").trim() : "";
+}
+
 // Unlike generic controls, sudo carries a free-form prompt whose whitespace is significant.
 // Reserve off/status for controls; `on` may optionally precede the prompt.
 export function parseSudoCommand(text) {

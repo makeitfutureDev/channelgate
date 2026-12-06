@@ -35,6 +35,10 @@
   one to read-write that way is refused until the approval card for it ships, and the older tools
   are unchanged. A workflow or custom skill that sends a message starting with one of these six
   words as a slash command now runs the command instead of reaching the agent.
+- Changed: on Slack, the shared typed commands (`/loop`, `/harnesses`, `/model`, the six above and
+  the others of `/help`) read what follows the command as typed, runs of spaces and line breaks
+  included, as Microsoft Teams and Google Chat already did; Slack's own commands (`/fork`, `/sudo`,
+  `/resume` and the rest) read their text as before.
 - Changed: the agent creates, lists and revokes a person's own HTTP run API tokens, skill
   catalog tokens and SSH keys with three tools: `add_credential`, `list_credentials` and
   `remove_credential`, each with a `type` (`api_token`, `skill_token`, `ssh_key`);
