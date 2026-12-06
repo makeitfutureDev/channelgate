@@ -4027,6 +4027,16 @@ tab's release (`X-CG-UI-Client`); no answer it reads carries a secret value. Dif
   is coloured by a class, never an inline style.
 - When the lists cannot be read the list says "Could not load conversations: …" and the rest of
   the dashboard still opens (before, the dashboard's start failed with the read).
+- When the page itself cannot be loaded (a release file that answers with an error once), the
+  section says so beside the editor pane, which stays; the next visit, or the dashboard's own
+  retry at start, mounts the list there and removes the notice, and its rows open in the editor.
+- The Templates segment lists the templates the shell's editors open (`public/admin-conversation-templates.js`
+  hands them to the page), so the two cannot drift.
+
+Follow-up: the Source filter's chat systems are still named by the shell (`public/app.js`), as the
+legacy section named them; `/api/dms` rows carry no chat-system label. A server-declared list of
+chat systems (in the boot facts or the settings answer) is left to a later change, so a new chat
+system appears in the filter without editing the shell.
 
 The same on Slack, Microsoft Teams and Google Chat: a channel and a direct message of each render
 the same row, and the Source filter offers each. Engine-independent: the list only reads

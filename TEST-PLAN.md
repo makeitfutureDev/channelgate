@@ -5875,7 +5875,10 @@ Ctrl-click opening a new tab; unsaved edits asking before switching (Cancel keep
 edit, Discard moves), Back reopening the previous conversation; a channel save reading only the
 two lists again; a direct message's template saved in the editor repainting its row; a
 conversation's own address opening with its row active; a failed list read said in the list with
-the rest of the dashboard usable. Every request the page makes and every write of the tab carries
+the rest of the dashboard usable; a page that fails to load once (its release manifest answering
+503 at start, and while the dashboard starts on another view) keeping the shell's editor pane, the
+retried list replacing the notice and its rows opening in the editor and marking the active row.
+Every request the page makes and every write of the tab carries
 `X-CG-Request: 1`; the costs are read once per page load; no secret (the run API key, a
 channel's Composio and Make toolbox keys) is in the page or in an answer it read; no inline style
 in the list; zero CSP violations and no page error.
