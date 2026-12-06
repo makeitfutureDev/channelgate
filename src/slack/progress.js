@@ -163,10 +163,13 @@ function activeMarkdownFence(text) {
 // - inside a code line: the tail starts in the reopened fence with the rest of that line;
 // - inside an opening fence line: the tail starts with the whole opener (the head showed only a
 //   fragment of it);
-// - inside a closing fence line: the head already closed the block, so the rest of that fence
-//   line is dropped and the tail starts on the next line.
-// Code characters are never repeated or lost; only fence markup is.
-export function continueOverflowFence(head, tail) {
+// - inside or right before a closing fence line: the head already closed the block, so that fence
+//   line is dropped and the tail starts on the next line. When nothing follows it the remainder is
+//   empty, nothing is posted below, and the head's "continued below" note is left without a
+//   follow-up (the head is not rewritten after the cap).
+// Code characters are never repeated or lost; only fence markup is. Returns the remainder as
+// Markdown and the fence it reopens (null when it reopens none).
+function reopenOverflowFence(head, tail) {
   const text = String(head || "").replace(/\r\n/g, "\n");
   const rest = String(tail || "");
   const lineStart = text.lastIndexOf("\n") + 1;
@@ -176,14 +179,48 @@ export function continueOverflowFence(head, tail) {
   const afterLine = eol === -1 ? "" : rest.slice(eol + 1);
   const before = activeMarkdownFence(text.slice(0, lineStart));
   const after = activeMarkdownFence(text.slice(0, lineStart) + partial + restOfLine);
-  if (partial && before?.opener !== after?.opener) {
-    return after ? `${partial}${restOfLine}\n${afterLine}` : afterLine;
+  if (before?.opener !== after?.opener) {
+    if (!after) return { text: afterLine, fence: null };
+    if (partial) return { text: `${partial}${restOfLine}\n${afterLine}`, fence: after };
   }
-  if (!before) return rest;
+  if (!before) return { text: rest, fence: null };
   // The head judged its partial line on its own: when that fragment looked like a closing fence
   // (e.g. "```" of a "```js" content line), the head showed it as markup, so it is code here.
   const shownAsMarkup = partial && activeMarkdownFence(text)?.opener !== before.opener;
-  return `${before.opener}\n${shownAsMarkup ? partial : ""}${rest}`;
+  return { text: `${before.opener}\n${shownAsMarkup ? partial : ""}${rest}`, fence: before };
+}
+
+export function continueOverflowFence(head, tail) {
+  return reopenOverflowFence(head, tail).text;
+}
+
+// The remainder is posted through mdToMrkdwn and chunkMrkdwn, and Slack's mrkdwn knows only ```
+// blocks: any ``` line toggles one, any ``` run closes one, and blocks cannot nest. A reopened
+// block that mrkdwn would misread — a ~~~ fence, a longer backtick fence, or a body holding ```
+// runs (a ``` block nested in a ~~~ block) — is rewritten for it: a ``` opener with the same
+// info string, every ``` run inside broken with zero-width spaces (as ui-render's fencedPreview
+// does, so it still reads as ```), and a ``` closer. A plain ``` block is left as it is.
+const MRKDWN_FENCE = "```";
+const defuseFences = (line) => line.replaceAll(MRKDWN_FENCE, "`​`​`");
+
+export function continueOverflowForSlack(head, tail) {
+  const { text, fence } = reopenOverflowFence(head, tail);
+  if (!fence) return text;
+  const lines = text.split("\n");
+  const closes = (line) => {
+    const match = /^ {0,3}(`{3,}|~{3,})\s*$/.exec(line);
+    return Boolean(match) && match[1][0] === fence.marker[0] && match[1].length >= fence.marker.length;
+  };
+  const found = lines.findIndex((line, i) => i > 0 && closes(line));
+  const end = found === -1 ? lines.length : found;
+  const body = lines.slice(1, end);
+  if (fence.marker === MRKDWN_FENCE && !body.some((line) => line.includes(MRKDWN_FENCE))) return text;
+  const info = lines[0].replace(/^ {0,3}(?:`{3,}|~{3,})/, "");
+  return [
+    MRKDWN_FENCE + defuseFences(info),
+    ...body.map(defuseFences),
+    ...(found === -1 ? [] : [MRKDWN_FENCE, ...lines.slice(end + 1)]),
+  ].join("\n");
 }
 
 // Drives ONLY the native Slack assistant status animation (the shimmering line) while a run is
@@ -1366,7 +1403,7 @@ function startStreamingProgress(client, { channel, threadTs, reactionThreadTs = 
           // answer below instead of a mis-sliced tail.
           // A head cut inside a code block closed it; the remainder reopens it.
           overflow = pending.startsWith(streamed)
-            ? continueOverflowFence(streamed, pending.slice(streamed.length))
+            ? continueOverflowForSlack(streamed, pending.slice(streamed.length))
             : "_(the live stream above was truncated — full answer:)_\n\n" + pending;
         }
         // The requester @-mention rides the LAST message of the reply so they get a notification even
