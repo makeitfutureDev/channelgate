@@ -12,7 +12,9 @@
 //   3. the after-save effects (run slots, sessions, the license hand-off, the Slack reconnect, the
 //      workspace skill sync, the default-license move) and the environment the settings feed,
 //      each observed in a child process: module mocks need their own loader;
-//   4. the compare-and-swap refusal of a stale settingsVersion.
+//   4. the compare-and-swap refusal of a stale settingsVersion;
+//   5. what changes once passkeys are enrolled: the shared password is refused and a new gateway
+//      URL needs a recently verified passkey.
 //
 // The price tables and the voice option lists are DATA the gateway ships (and a weekly audit
 // reprices), so the golden takes their defaults from the exported constants and pins only what
@@ -79,15 +81,25 @@ else await parentTests();
 // Each effect is replaced by a recorder that (except the license hand-off, which would start a
 // verification, and the workspace sync, which is answered by a stub) still calls the real one.
 // Every scenario CHANGES the values it sends, so a later "effects of changed keys only" rule
-// keeps these answers.
+// keeps these answers. The environment (SESSION_KEEPALIVE, an environment-mapped key) is recorded
+// for every scenario but pinned by the parent only where it means something under such a rule:
+// a save that changes that key, and the saves that store nothing.
 async function effectsChild(): Promise<void> {
   const calls: string[] = [];
   let failSync = false;
+  // Runs between the current-password check and the save: another session changing the password.
+  let duringPasswordCheck: (() => void) | null = null;
   const run = await import("../src/gateway/run.js");
   const auth = await import("../src/web/auth.js");
   const license = await import("../src/ee/license.js");
   const sync = await import("../src/gateway/skills/workspace-sync.js");
   const defaults = await import("../src/gateway/default-license.ts");
+  const security = await import("../src/web/security.js");
+  mock.module("../src/web/security.js", { namedExports: { ...security, verifyPassword: async (...args: unknown[]) => {
+    const verified = await (security.verifyPassword as (...values: unknown[]) => Promise<boolean>)(...args);
+    duringPasswordCheck?.();
+    return verified;
+  } } });
   mock.module("../src/gateway/run.js", { namedExports: { ...run, refreshRunSlots: () => { calls.push("refreshRunSlots"); return run.refreshRunSlots(); } } });
   mock.module("../src/web/auth.js", { namedExports: { ...auth, invalidateAllSessions: () => { calls.push("invalidateAllSessions"); return auth.invalidateAllSessions(); } } });
   mock.module("../src/ee/license.js", { namedExports: { ...license, onLicenseKeyChanged: () => { calls.push("onLicenseKeyChanged"); return {}; } } });
@@ -101,15 +113,17 @@ async function effectsChild(): Promise<void> {
     return (defaults.makeDefaultLicense as (engine: string, options: Json) => Promise<Json>)(engine, options);
   } } });
   const { createSettingsRouter } = await import("../src/web/routes/settings.js");
-  const { saveSettings, getSettingsVersion } = await import("../src/config/settings.js");
+  const { saveSettings, getSettings, getSettingsVersion } = await import("../src/config/settings.js");
   const slack = {
     snapshot: () => ({ status: "disconnected", connected: false }),
     connect: async () => { calls.push("slack.connect"); return { status: "connected", connected: true }; },
   };
   const { base, close } = await listen((createSettingsRouter as (options: Json) => express.Router)({ slack }));
   const { seed } = await seedSettings();
-  const scenarios: Array<[string, Json, { failSync?: boolean; stale?: boolean }?]> = [
+  const concurrentHash = await (security.hashPassword as (value: string) => Promise<string>)("a-concurrent-admin-password");
+  const scenarios: Array<[string, Json, { failSync?: boolean; stale?: boolean; passwordRace?: boolean }?]> = [
     ["nothing with an effect", { logoColor: "#abcdef", connectSlack: false }],
+    ["sessionKeepalive (environment-mapped)", { sessionKeepalive: "5m", connectSlack: false }],
     ["Slack reconnect (connectSlack omitted)", { logoColor: "#abcdef" }],
     ["Slack reconnect (connectSlack true)", { logoColor: "#abcdef", connectSlack: true }],
     ["maxConcurrentRuns", { maxConcurrentRuns: 21, connectSlack: false }],
@@ -127,26 +141,32 @@ async function effectsChild(): Promise<void> {
     }],
     ["a refused save", { maxConcurrentRuns: 0, licenseKey: "a-new-license-key", connectSlack: true }],
     ["a stale version", { maxConcurrentRuns: 21, licenseKey: "a-new-license-key", connectSlack: true }, { stale: true }],
+    // Another session changes the admin password while this save checks the current one.
+    ["the password changed during the save", { adminPassword: "a-new-admin-password", currentAdminPassword: SEED_ADMIN_PASSWORD, maxConcurrentRuns: 21, connectSlack: true },
+      { passwordRace: true }],
   ];
   const out: Json = {};
   for (const [name, body, options = {}] of scenarios) {
     saveSettings(seed);
     calls.length = 0;
     failSync = options.failSync === true;
-    // applySettingsToEnv rewrites every mapped variable from the stored settings after a save.
+    duringPasswordCheck = options.passwordRace ? () => saveSettings({ adminPassword: concurrentHash }) : null;
+    // A save rewrites the mapped variables from the stored settings (applySettingsToEnv).
     process.env.SESSION_KEEPALIVE = "env-sentinel";
     const sent = options.stale ? { ...body, settingsVersion: String(Number(getSettingsVersion()) - 1) } : body;
     const answer = await call(base, "PUT", sent);
     out[name] = {
       status: answer.status,
       calls: [...calls],
-      env: process.env.SESSION_KEEPALIVE !== "env-sentinel",
+      env: process.env.SESSION_KEEPALIVE ?? null,
       ok: answer.body.ok ?? null,
       defaultLicense: answer.body.defaultLicense ?? null,
       workspaceSync: answer.body.workspaceSync ?? null,
       ...(answer.status >= 400 ? { error: answer.body.error, code: answer.body.code ?? null, saved: answer.body.saved ?? null } : {}),
+      ...(options.passwordRace ? { concurrentPasswordKept: (getSettings() as Json).adminPassword === concurrentHash, maxConcurrentRuns: (getSettings() as Json).maxConcurrentRuns } : {}),
     };
   }
+  duringPasswordCheck = null;
   close();
   process.stdout.write(`${JSON.stringify(out)}\n`);
 }
@@ -190,7 +210,8 @@ async function parentTests(): Promise<void> {
   const { settingsFile } = await import("../src/config/paths.js");
   const { verifyPassword } = await import("../src/web/security.js");
   const { createSettingsRouter } = await import("../src/web/routes/settings.js");
-  const { ENGINE_IDS, requireAdapter } = await import("../src/engines/registry.js");
+  const { ENGINE_IDS, requireAdapter, isRemovedLicense } = await import("../src/engines/registry.js");
+  const { QWEN_PROVIDERS } = await import("../src/engines/qwen.js");
   const { DEFAULT_CODEX_RATES, DEFAULT_CLAUDE_RATES, DEFAULT_ASSUMED_MODELS, VOICE_CALL_MODELS, VOICE_CALL_VOICES } = settings;
   const { CHATGPT_VOICE_MODELS, VOICE_PROVIDERS } = await import("../src/gateway/voice/providers.ts");
   const { MAX_ALLOWANCE_MINUTES } = await import("../src/gateway/voice/voice-minutes.ts");
@@ -755,7 +776,10 @@ async function parentTests(): Promise<void> {
         bad400({ modelShortcuts: { high: { engine: "codex", model: "gpt-6.2-astra" } } }, 'model shortcut "high" is reserved for effort (:low, :mid, :medium, :high)'),
         bad400({ modelShortcuts: { quick: { engine: "codex", model: "claude-opus-5-5" } } }, 'invalid model target for shortcut "quick"')] },
     { key: "engineFallback", accept: [{ body: { engineFallback: true }, stored: { engineFallback: true } }, { body: { engineFallback: true, codexFallback: false }, stored: { engineFallback: true } }], ignore: [{ engineFallback: "true" }] },
-    { key: "codexFallback", accept: [{ body: { codexFallback: true }, stored: { engineFallback: true, codexFallback: true } }], ignore: [{ codexFallback: "true" }] },
+    // The pre-rename name is read into engineFallback and never written itself: the stored legacy
+    // value (true in the seed) stays as it was, even when the body sends the opposite.
+    { key: "codexFallback", accept: [{ body: { codexFallback: true }, stored: { engineFallback: true, codexFallback: seed.codexFallback } },
+      { before: { engineFallback: true }, body: { codexFallback: false }, stored: { engineFallback: false, codexFallback: true } }], ignore: [{ codexFallback: "true" }] },
     choice("engineFallbackMode", "auto", "never"),
     boolIgnored("showMessageCost"),
     boolIgnored("whisperEnabled"),
@@ -879,7 +903,10 @@ async function parentTests(): Promise<void> {
   }
   for (const key of effortKeys) {
     const label = MODEL_ROWS[key.replace("Effort", "Model")]?.[2] ?? "?";
-    MATRIX.push({ key, accept: [{ body: { [key]: " XHIGH " }, stored: { [key]: "xhigh" } }],
+    // A value other than the seed's, so the row proves the write.
+    const value = seed[key] === "xhigh" ? "high" : "xhigh";
+    assert.notEqual(seed[key], value, key);
+    MATRIX.push({ key, accept: [{ body: { [key]: ` ${value.toUpperCase()} ` }, stored: { [key]: value } }],
       refuse: [bad400({ [key]: 42 }, `${key} must be a string`), bad400({ [key]: "bogus" }, `effort "bogus" is not supported by the selected ${label} model`)] });
   }
 
@@ -926,7 +953,26 @@ async function parentTests(): Promise<void> {
     for (const pattern of [/\bbody\.([A-Za-z]\w*)/g, /Object\.hasOwn\(body, "([A-Za-z]\w*)"\)/g, /\bpatch\.([A-Za-z]\w*) =/g]) {
       for (const match of handler.matchAll(pattern)) named.add(match[1]);
     }
+    // Keys read through a literal list in a loop that reads body[<the loop variable>]:
+    // `for (const field of ["a", "b"])` and `for (const [key, min, max] of [["a", 1, 2], …])`.
+    for (const match of handler.matchAll(/for \(const (?:(\w+)|\[(\w+)[^\]]*\]) of (\[[^\n]*\])\) \{/g)) {
+      const variable = match[1] ?? match[2];
+      if (!handler.slice(match.index, match.index + 400).includes(`body[${variable}]`)) continue;
+      let list: unknown[];
+      try { list = JSON.parse(match[3]) as unknown[]; } catch { assert.fail(`the guard cannot read the key list ${match[3]}`); }
+      for (const item of list) {
+        const name = Array.isArray(item) ? item[0] : item;
+        assert.equal(typeof name, "string", `a key in ${match[3]}`);
+        named.add(name as string);
+      }
+    }
+    // The Anthropic-compatible providers' key, clear flag and base URL come from the provider table
+    // the handler loops over, so their rows are checked against it.
+    const qwenKeys = (QWEN_PROVIDERS as Array<{ id: string; settings: { apiKey: string; baseUrl: string } }>).filter((entry) => !isRemovedLicense(entry.id))
+      .flatMap(({ settings: { apiKey, baseUrl } }) => [apiKey, `clear${apiKey[0].toUpperCase()}${apiKey.slice(1)}`, baseUrl]);
+    for (const key of qwenKeys) named.add(key);
     const rows = new Set(MATRIX.map((row) => row.key));
+    assert.deepEqual([...rows].filter((key) => /^(clearQ|q)wen/.test(key)).sort(), [...qwenKeys].sort(), "the hand-written provider rows are the provider table's");
     assert.deepEqual([...named].filter((key) => !rows.has(key)).sort(), []);
     // The per-engine keys come from the adapters, one pair per license.
     for (const key of [...modelKeys, ...effortKeys]) assert.ok(rows.has(key), key);
@@ -961,11 +1007,23 @@ async function parentTests(): Promise<void> {
 
   // ── 3. Effects and environment, observed in child processes ───────────────────────────────────
   test("after a save: which body triggers which effect, in which order", () => {
-    const record = runChild("effects");
-    const ok = (calls: string[], extra: Json = {}): Json => ({ status: 200, calls, env: true, ok: true, defaultLicense: null, workspaceSync: null, ...extra });
+    const effects = runChild("effects");
+    // The environment is pinned where a save changes an environment-mapped key and where nothing
+    // is stored; elsewhere today's unconditional rewrite is an implementation detail, so a rule
+    // that rewrites it only for changed keys keeps this record.
+    const ENV_PINNED = new Set(["sessionKeepalive (environment-mapped)", "a refused save", "a stale version", "the password changed during the save"]);
+    const record = Object.fromEntries(Object.entries(effects).map(([name, entry]) => {
+      assert.ok(Object.hasOwn(entry, "env"), `${name} recorded the environment`);
+      if (ENV_PINNED.has(name)) return [name, entry];
+      const { env: _env, ...rest } = entry as Json;
+      return [name, rest];
+    }));
+    const ok = (calls: string[], extra: Json = {}): Json => ({ status: 200, calls, ok: true, defaultLicense: null, workspaceSync: null, ...extra });
     const moved = { previous: "codex", threadsMoving: 0 };
+    const conflict = "These settings changed elsewhere since this page loaded — nothing was saved. The latest values are shown; re-apply your change and save again.";
     assert.deepEqual(record, {
       "nothing with an effect": ok([]),
+      "sessionKeepalive (environment-mapped)": ok([], { env: "5m" }),
       "Slack reconnect (connectSlack omitted)": ok(["slack.connect"]),
       "Slack reconnect (connectSlack true)": ok(["slack.connect"]),
       maxConcurrentRuns: ok(["refreshRunSlots"]),
@@ -975,14 +1033,17 @@ async function parentTests(): Promise<void> {
       licenseKey: ok(["onLicenseKeyChanged"]),
       clearLicenseKey: ok(["onLicenseKeyChanged"]),
       accessGrants: ok(["syncWorkspaceSkillsOrThrow"], { workspaceSync: { ok: true, stub: true } }),
-      "accessGrants, sync fails": { status: 503, calls: ["syncWorkspaceSkillsOrThrow"], env: true, ok: null, defaultLicense: null, workspaceSync: { ok: false, stub: true },
+      "accessGrants, sync fails": { status: 503, calls: ["syncWorkspaceSkillsOrThrow"], ok: null, defaultLicense: null, workspaceSync: { ok: false, stub: true },
         error: "Saved, but workspace skills could not be synchronized: stub: refused", code: "workspace_sync_failed", saved: true },
       engine: ok(["makeDefaultLicense:claude"], { defaultLicense: moved }),
       "every effect at once": ok(["makeDefaultLicense:claude", "refreshRunSlots", "invalidateAllSessions", "onLicenseKeyChanged", "slack.connect", "syncWorkspaceSkillsOrThrow"],
         { defaultLicense: moved, workspaceSync: { ok: true, stub: true } }),
-      "a refused save": { status: 400, calls: [], env: false, ok: null, defaultLicense: null, workspaceSync: null, error: "maxConcurrentRuns must be an integer between 1 and 500", code: null, saved: null },
-      "a stale version": { status: 409, calls: [], env: false, ok: null, defaultLicense: null, workspaceSync: null,
-        error: "These settings changed elsewhere since this page loaded — nothing was saved. The latest values are shown; re-apply your change and save again.", code: "settings_version_conflict", saved: null },
+      "a refused save": { status: 400, calls: [], env: "env-sentinel", ok: null, defaultLicense: null, workspaceSync: null, error: "maxConcurrentRuns must be an integer between 1 and 500", code: null, saved: null },
+      "a stale version": { status: 409, calls: [], env: "env-sentinel", ok: null, defaultLicense: null, workspaceSync: null, error: conflict, code: "settings_version_conflict", saved: null },
+      // The current password checked out, but the stored one is no longer the one it was checked
+      // against: nothing of this save is stored, the other session's password stays.
+      "the password changed during the save": { status: 409, calls: [], env: "env-sentinel", ok: null, defaultLicense: null, workspaceSync: null,
+        error: "Admin authentication changed. Authenticate again before retrying.", code: null, saved: null, concurrentPasswordKept: true, maxConcurrentRuns: 13 },
     });
   });
 
@@ -996,5 +1057,74 @@ async function parentTests(): Promise<void> {
     assert.deepEqual(record.cleared, Object.fromEntries(ENV_MAP_PAIRS.map(([, name]) => [name, record.boot[name] ?? null])));
     assert.equal(Object.values(record.cleared).filter((value) => value !== null).length, 4, "half the variables had a boot value");
     assert.deepEqual(record.otherChanges, [], "no other settings key reaches the environment");
+  });
+
+  // ── 5. Once passkeys are enrolled (last: the enrollment is removed again afterwards) ──────────
+  // The password checks of the matrix are the passkey-less gateway's. With a passkey enrolled the
+  // shared password can no longer be changed here at all, and a new gateway URL needs a passkey
+  // verified in the last five minutes. (The 409 for a password changed DURING a save is pinned
+  // with the effects, where the check can be interleaved.)
+  test("with passkeys enrolled: the password is refused and a new gateway URL needs a recent passkey", async () => {
+    const { setUser } = await import("../src/config/store.js");
+    const { ensureUserAdminAccount, saveAdminPasskey } = await import("../src/config/admin-accounts.js");
+    const { createAdminSession, invalidateAllSessions } = await import("../src/web/auth.js");
+    const { getDb } = await import("../src/db/index.js");
+    const userId = "U_GWSET_PASSKEY";
+    await setUser(userId, { name: "Gateway settings passkey fixture", isAdmin: true });
+    const account = ensureUserAdminAccount(userId) as Json;
+    assert.ok(account, "an admin account for the fixture user");
+    const realNow = Date.now;
+    try {
+      // Storage-only credential: the browser suite verifies real WebAuthn signatures.
+      const linked = saveAdminPasskey({ accountId: account.id, authVersion: account.authVersion,
+        credential: { id: "Z3dzZXQtcGFzc2tleS1maXh0dXJl", publicKey: new Uint8Array([1]), counter: 0, transports: ["internal"] },
+        deviceType: "multiDevice", backedUp: true, name: "Gateway settings fixture key", enrollmentDigest: undefined });
+      let cookie = "";
+      createAdminSession({ headers: {} }, { setHeader: (_name: string, value: string) => { cookie = value.split(";")[0]; } }, linked);
+      assert.ok(cookie.startsWith("cg_session="), "a session for the passkey account");
+      const put = async (body: Json, withCookie = false): Promise<{ status: number; body: Json }> => {
+        const response = await fetch(`${base}/settings`, { method: "PUT",
+          headers: { "content-type": "application/json", ...(withCookie ? { cookie } : {}) }, body: JSON.stringify({ connectSlack: false, ...body }) });
+        return { status: response.status, body: await response.json() as Json };
+      };
+      const refused = async (body: Json, status: number, expected: Json, withCookie = false): Promise<void> => {
+        saveSettings(seed);
+        const file = readFileSync(settingsFile(), "utf8");
+        const answer = await put(body, withCookie);
+        assert.equal(answer.status, status, JSON.stringify(body));
+        assert.deepEqual(answer.body, expected, JSON.stringify(body));
+        assert.equal(readFileSync(settingsFile(), "utf8"), file, "a refused save writes nothing");
+      };
+      const disabled = { error: "Password login is disabled. Manage individual accounts and passkeys in Admin access." };
+      await refused({ adminPassword: "a-new-admin-password", currentAdminPassword: SEED_ADMIN_PASSWORD }, 409, disabled);
+      await refused({ clearAdminPassword: true, currentAdminPassword: SEED_ADMIN_PASSWORD }, 409, disabled, true);
+      // Refused before the current password is even checked.
+      await refused({ adminPassword: "a-new-admin-password", currentAdminPassword: "wrong" }, 409, disabled);
+      const reauth = { error: "Verify your passkey before changing the gateway URL.", code: "reauth_required" };
+      await refused({ publicUrl: "https://other.example.test" }, 403, reauth);
+      await refused({ publicUrl: "", logoColor: "#abcdef" }, 403, reauth);
+      // A session verified more than five minutes ago is not recent.
+      Date.now = () => realNow() + 6 * 60_000;
+      await refused({ publicUrl: "https://other.example.test" }, 403, reauth, true);
+      Date.now = realNow;
+      // The same URL, however typed, is no change: saved without a session.
+      saveSettings(seed);
+      const same = await put({ publicUrl: " golden.example.test/ ", logoColor: "#abcdef" });
+      assert.equal(same.status, 200, JSON.stringify(same.body.error));
+      assert.equal((getSettings() as Json).publicUrl, "https://golden.example.test");
+      assert.equal((getSettings() as Json).logoColor, "#abcdef");
+      // A recent passkey session may change it.
+      saveSettings(seed);
+      const changed = await put({ publicUrl: "https://other.example.test" }, true);
+      assert.equal(changed.status, 200, JSON.stringify(changed.body.error));
+      assert.equal((getSettings() as Json).publicUrl, "https://other.example.test");
+    } finally {
+      Date.now = realNow;
+      invalidateAllSessions();
+      getDb().prepare("DELETE FROM admin_accounts WHERE id = ?").run(account.id);
+      getDb().prepare("DELETE FROM _meta WHERE key = 'admin_passkeys_enrolled'").run();
+      getDb().prepare("DELETE FROM users WHERE user_id = ?").run(userId);
+      saveSettings(seed);
+    }
   });
 }
