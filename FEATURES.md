@@ -3416,6 +3416,34 @@ gateway whose served release lacks the page (a rollback) serves the server's own
 page again. This is the same on Slack, Microsoft Teams and Google Chat and does not depend on the
 engine. → TEST-PLAN: Activity Subscriptions on the dashboard release.
 
+## The voice-call panel is in the dashboard release (0.7.3, 2026-12-06)
+
+The Activity dashboard's voice-call panel and its microphone capture are now modules of the
+versioned dashboard release: `ui/activity/call-overlay.ts`
+(`mountCallOverlay(host, surface)` → `{ panel, button, open(target), toggle(), active(), unmount() }`)
+and the AudioWorklet `ui/activity/call-worklet.ts`, with their stylesheet
+`public/ui/activity/call-overlay.css` and the call routes' answers and events typed in
+`ui/contracts/voice.ts`. A change to either ships on the dashboard-only update path with no gateway
+restart once the Activity page that composes the panel is a release page (a later slice); until
+then the server-rendered Activity page keeps its own panel (`src/web/call-overlay.js`) and its
+worklet at `/activity/call-worklet.js`, and nothing a person sees changes.
+
+The release panel works as the server's: Start asks for the microphone, then starts the call
+(bound to a conversation of any chat system, or to none), Mute and Unmute (a mute said by voice is
+lifted at the gateway), switching the conversation during a call, Hang up, hiding the panel
+without ending the call, the header's Call button as the call indicator, the transcript, the
+tasks sent to the agent with their state and summary, reconnects, and the page-hide notice as a
+keepalive request whose CSRF token is only in its header. The calls use the session's
+`/activity/<session>/call/*` routes with `X-CG-CSRF` and the release the tab runs
+(`X-CG-UI-Client`); the voice facts (the worklet's release path and the sample rates) come from
+the boot block's `voice`, and the worklet is loaded from the tab's own `/ui/<revision>/`, which
+the release page's policy admits without `'self'`. Its words fit every chat system: the footer
+reads "Everything said is logged into the conversation the call is in." and a hang-up says "The
+transcript is in the conversation the call is in." (the server's panel names Slack). The panel's
+behaviour does not depend on the engine; the tasks a call sends run as ordinary turns on the
+conversation's own engine. It is the same on Slack, Microsoft Teams and Google Chat.
+→ TEST-PLAN: The voice-call panel on the dashboard release.
+
 ## Running Slack threads
 
 Slack shows the agent’s ▶️ reaction on the thread root while it processes a turn. It removes its reaction when the last active turn finishes, fails or stops. The marker also follows visible API turns and agent-mail hops in real Slack threads. A lost connection or daemon restart queues unfinished reaction cleanup for retry.

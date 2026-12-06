@@ -24,6 +24,9 @@
     "pages": []
   },
   "files": {
+    "activity/call-overlay.css": "c6a076297a939136408f8ace19c98ffa22a9942b73b963a0c106b05237e1bd3a",
+    "activity/call-overlay.js": "996a8a4799b06f93edb5718ba353bc3c37e9a9e2ad3207e674dcf6e0b9ea7416",
+    "activity/call-worklet.js": "52cd1c681e63056b2b3617222fc29d6203d9854e88818004a995ade27e9ecf7d",
     "activity/chrome.css": "2ab76dfdc18a49f4ba0daced05b5563478a0dc7290a1795f2c7b79691c89e63e",
     "activity/chrome.js": "326ea2c1bddc633df3573af77f0b22274bb8f40633a034aef42c7867fab7fc47",
     "activity/layout.css": "380a6970e86483bf48dbb355fc2c3ceccca03213891c3a355cd5204ed8b6b28d",
@@ -33,6 +36,7 @@
     "contracts/boot.js": "f35f2ad8da44190f14abd6162bb5655f4c2ba2e27dc18c6c5677bc460f9faa5a",
     "contracts/feed.js": "453bf44c2c38ca3fb401781d6dc5f63f6e3f4ab4ce8abc2edd25a8caeba69aaa",
     "contracts/subscriptions.js": "2afd5a0dcddf95e3ccbd179fe35d1028b2c82c7e65f85fc82dffc2e3da42fc1e",
+    "contracts/voice.js": "b0b06ebd39effe18e6d6be9569ca8a290791b87136593de564d7a2182a22c6c0",
     "kit/actions.js": "ffe4f9eabbccce6deb93917132c6d5ffe78463693389f7c281ab74f9d732423f",
     "kit/api.js": "4b0fa0fc45e91ed5854ab0cbf87d7c4d0ae65302dbefd16ca1da9421a2ce3078",
     "kit/boot.js": "7dc030a30819a2c98944cfa2bf44cd6da7c65ce8d152501a826f9ff4925da1ff",
