@@ -182,7 +182,9 @@ test("every key of the characterization seed is declared", () => {
 test("every `patch.<name> =` key of the settings form is declared and owned or co-written by it", () => {
   const src = read("src/web/routes/settings.js");
   const keys = new Set([...src.matchAll(/\bpatch\.([A-Za-z_$][\w$]*)\s*=(?!=)/g)].map((m) => m[1]));
-  assert.ok(keys.size > 100, `the scan found the form's keys (${keys.size})`);
+  // The plain keys are stored by src/web/settings-write.ts from their own `write` declarations;
+  // test/gateway-settings-write.test.ts proves only a key the form writes declares one.
+  for (const field of FIELDS) if (field.write && field.write.kind !== "custom" && !field.family) keys.add(field.name);
   for (const key of keys) {
     const field = declared(key, "PUT /api/settings");
     assert.ok(field.writer === "form" || field.alsoWrittenBy?.includes("form"), `${key}: written by the form`);
@@ -200,7 +202,7 @@ test("every literal key passed to saveSettings( anywhere in src/ is declared und
     }
   }
   // The scan reaches the writers' keys (a broken scan would pass vacuously).
-  assert.ok((found.get("src/web/routes/settings.js")?.size ?? 0) > 100);
+  assert.ok((found.get("src/web/routes/settings.js")?.size ?? 0) > 40); // the custom keys (the plain ones: settings-write.ts)
   assert.ok(found.get("src/gateway/default-license.ts")?.has("enginePool"));
   assert.ok(found.get("src/config/settings.js")?.has("containerPidsLimitRev"));
   assert.ok(found.get("src/web/admin-auth.js")?.has("adminPasswordSlackEnabled"));

@@ -14,12 +14,13 @@ test("local Whisper defaults on and a stored false round-trips to the Admin API"
   assert.equal(settings.settingsForApi().whisperEnabled, false);
 });
 
-test("Admin settings accept only a boolean and the UI loads and saves the toggle", () => {
-  const route = readFileSync(new URL("../src/web/routes/settings.js", import.meta.url), "utf8");
+test("Admin settings accept only a boolean and the UI loads and saves the toggle", async () => {
+  const { planPlainWrite } = await import("../src/web/settings-write.ts");
   const html = readFileSync(new URL("../public/index.html", import.meta.url), "utf8");
   const client = readFileSync(new URL("../public/app.js", import.meta.url), "utf8");
 
-  assert.match(route, /typeof body\.whisperEnabled === "boolean"/);
+  assert.deepEqual(planPlainWrite({ whisperEnabled: false }), { patch: { whisperEnabled: false } });
+  assert.deepEqual(planPlainWrite({ whisperEnabled: "false" }), { patch: {} });
   if (settingsReleased()) {
     // The Settings page of the dashboard release (ui/admin-pages/settings/general.ts).
     const page = settingsPageSource();

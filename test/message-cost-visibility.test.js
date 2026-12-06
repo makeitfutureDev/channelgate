@@ -98,9 +98,10 @@ test("a result without a stamped turn cost shows its own reported figure", () =>
   assert.equal(resumed, "Opus 4.8 · high · $0.42");
 });
 
-test("Admin settings accept message-cost visibility only as a boolean", () => {
-  const route = readFileSync(new URL("../src/web/routes/settings.js", import.meta.url), "utf8");
-  assert.match(route, /typeof body\.showMessageCost === "boolean"/);
+test("Admin settings accept message-cost visibility only as a boolean", async () => {
+  const { planPlainWrite } = await import("../src/web/settings-write.ts");
+  assert.deepEqual(planPlainWrite({ showMessageCost: false }), { patch: { showMessageCost: false } });
+  assert.deepEqual(planPlainWrite({ showMessageCost: "false" }), { patch: {} });
 });
 
 test("Admin UI exposes, loads, and saves the global message-cost checkbox", () => {
