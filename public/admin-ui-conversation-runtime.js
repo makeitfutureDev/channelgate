@@ -13,8 +13,10 @@
 //
 // What stays the page's own, and why:
 //   - the harness and license controls and every stored value. The picker offers what the
-//     approved-harness lock ON THE CARD admits, saved or not, and the layer reads the stored
-//     record only; Save sends the same body as before;
+//     approved-harness lock ON THE CARD admits, saved or not; a conversation's editor then asks
+//     the layer for the harness and license choices under that lock (the `policy.approvedHarnesses`
+//     draft) and withdraws what it did not list (the picker's `limit`). The model and effort
+//     choices asked here read the stored lock; Save sends the same body as before;
 //   - the efforts of "no model of its own". The layer answers for the model that would run (the
 //     stored or default one); the editor has always shown the harness's whole list there;
 //   - a conversation the layer does not answer for (an older gateway behind a newer page, a

@@ -22,8 +22,8 @@ import {
   managementPolicy, type McpEntry, MODE_PREVIEW_FLAGS, type Profile, PROFILE_HELP, readSkillTemplates, reconcileChannelMeta, type RosterMember, withoutLinkedFields,
 } from "./detail-model.ts";
 import {
-  capCard, checkboxList, type EditorContext, errorText, explicitCheckedValues, fillSkillTemplateSelect, type LicensePicker, mcpBox, type RuntimeControls,
-  SELF_SAVING_CONTROLS, savebar, showBudgetStatus, toggleRow, wireChecksTools,
+  capCard, checkboxList, type EditorContext, errorText, explicitCheckedValues, fillSkillTemplateSelect, layerOptions, layerViews, type LicensePicker, mcpBox,
+  type RuntimeControls, SELF_SAVING_CONTROLS, savebar, showBudgetStatus, toggleRow, wireChecksTools,
 } from "./editor.ts";
 import { capKey, capLabel, type ChannelRow, type ConversationMeta, profileOf } from "./model.ts";
 
@@ -37,6 +37,10 @@ const TABS: readonly [string, string][] = [
 // Panes a linked folder setup owns: their controls follow the source conversation.
 const LINKED_PANES = ["access", "connections", "mcps", "environment", "skills"];
 const LINKED_CONTROLS = [".ch-memory", ".ch-syncdrive", ".ch-synctest", ".ch-profile", ".ch-network", ".ch-admin", ".ch-bash", ".ch-auto", ".ch-clean", ".ch-skillswap"];
+
+// The settings layer's keys this editor draws from (src/gateway/settings/).
+const POSTURE_MODE = "posture.mode", SKILL_SWAP = "posture.skillSwap", APPROVED_HARNESSES = "policy.approvedHarnesses";
+const RUNTIME_HARNESS = "runtime.harness", RUNTIME_LICENSE = "runtime.license";
 
 const field = (label: string, ...children: (Node | string | null)[]) => h("label", { class: "field" }, h("span", null, label), ...children);
 const stateLine = (className: string, text = "") => h("em", { class: `state ${className}` }, text);
@@ -467,34 +471,94 @@ export function renderChannelEditor(context: EditorContext, ch: ChannelRow, rere
     engine.repaint();
     if (engine.value !== shownEngine) syncRuntime();
   };
-  harnessPolicy.addEventListener("change", () => { harnessPolicyDirty = true; paintHarnessPolicy(); });
+  // The harnesses and licenses the settings layer offers here under the lock as the card shows it,
+  // saved or not (the `policy.approvedHarnesses` draft): the picker withdraws what it did not list.
+  // Asked once the layer answered with its choices (`layerLists`); an older gateway is not asked.
+  let layerLists = false, limitAsked = 0;
+  const limitToLayer = async () => {
+    if (!layerLists || !engine.limit) return;
+    const mine = ++limitAsked;
+    const draft = { [APPROVED_HARNESSES]: approvedHarnesses() };
+    const harnesses = await layerOptions(api, ch.channelId, RUNTIME_HARNESS, draft);
+    // No list is no answer: the picker's own choices stand.
+    if (mine !== limitAsked || !card.isConnected || !harnesses?.length) return;
+    const licenseSteps = await Promise.all(harnesses.map(id => layerOptions(api, ch.channelId, RUNTIME_LICENSE, { ...draft, [RUNTIME_HARNESS]: id })));
+    if (mine !== limitAsked || !card.isConnected) return;
+    engine.limit([...harnesses.map(id => `harness:${id}`), ...licenseSteps.flatMap(values => values ?? [])]);
+    if (engine.value !== shownEngine) syncRuntime();
+  };
+  // A lock edit or a license change: the picker offers what it finds itself until the layer answers again.
+  const relimit = () => {
+    if (!layerLists) return;
+    limitAsked++;
+    engine.limit?.(null);
+    void limitToLayer();
+  };
+  harnessPolicy.addEventListener("change", () => { harnessPolicyDirty = true; relimit(); paintHarnessPolicy(); });
   paintHarnessPolicy();
-  api.get<License>("/api/license").then(license => {
+  const LOCK_HELP = "Lock this channel to whole harnesses or to single licenses, then choose an approved channel default. A whole harness includes licenses added to it later. Thread pins and automatic fallback must also stay inside the approved set. Uncheck to allow everything.";
+  // The Enterprise features that are not settings of the layer (the skill template, Drive sync and
+  // licenses limited to this channel) read the license; skill swapping, the lock and the mode read
+  // the layer's views, and fall back to the license against a gateway that sends none.
+  Promise.all([
+    api.get<License>("/api/license").catch(() => null),
+    Promise.all(["posture", "policy"].map(group => layerViews(api, ch.channelId, group))).then(groups => new Map(groups.flatMap(views => [...views]))),
+  ]).then(([license, views]) => {
     if (!harnessPolicy.isConnected) return;
-    for (const [control, key] of [[skillSwap, "skillModelRouting"], [templateSelect, "skillTemplates"], [drive.input, "driveSync"]] as const) {
-      const entitled = license.features?.[key] === true;
-      control.title = entitled ? "" : "Requires Enterprise; existing configuration can be cleared";
-      if (control.localName === "select") for (const option of (control as HTMLSelectElement).options) option.disabled = !entitled && Boolean(option.value);
-      else if ((control as HTMLInputElement).type === "checkbox") (control as HTMLInputElement).disabled = !entitled && !(control as HTMLInputElement).checked;
-      else (control as HTMLInputElement).readOnly = !entitled && !(control as HTMLInputElement).value;
+    const swapView = views.get(SKILL_SWAP), policyView = views.get(APPROVED_HARNESSES), modeView = views.get(POSTURE_MODE);
+    if (license) {
+      const entitlements: [HTMLInputElement | HTMLSelectElement, string][] = [[templateSelect, "skillTemplates"], [drive.input, "driveSync"]];
+      if (!swapView) entitlements.unshift([skillSwap, "skillModelRouting"]);
+      for (const [control, key] of entitlements) {
+        const entitled = license.features?.[key] === true;
+        control.title = entitled ? "" : "Requires Enterprise; existing configuration can be cleared";
+        if (control.localName === "select") for (const option of (control as HTMLSelectElement).options) option.disabled = !entitled && Boolean(option.value);
+        else if ((control as HTMLInputElement).type === "checkbox") (control as HTMLInputElement).disabled = !entitled && !(control as HTMLInputElement).checked;
+        else (control as HTMLInputElement).readOnly = !entitled && !(control as HTMLInputElement).value;
+      }
+      const addLicense = licensesRoot.querySelector<HTMLButtonElement>(".lic-add");
+      if (license.features?.channelCodexLogin !== true) {
+        licensesEnterprise.hidden = false;
+        if (addLicense) addLicense.disabled = true;
+      }
     }
-    const addLicense = licensesRoot.querySelector<HTMLButtonElement>(".lic-add");
-    if (license.features?.channelCodexLogin !== true) {
-      licensesEnterprise.hidden = false;
-      if (addLicense) addLicense.disabled = true;
+    // Skill swapping: open while the layer accepts the value other than the stored one.
+    if (swapView && !link && !meta.archived) {
+      const open = swapView.accepts?.includes(!swapView.value) === true;
+      skillSwap.disabled = !open;
+      skillSwap.title = open ? "" : swapView.reason;
     }
-    harnessPolicy.disabled = license.features?.channelHarnessPolicy !== true;
-    harnessHelp.textContent = harnessPolicy.disabled
-      ? "Enterprise is required to change approvals. Any saved restriction remains enforced."
-      : "Lock this channel to whole harnesses or to single licenses, then choose an approved channel default. A whole harness includes licenses added to it later. Thread pins and automatic fallback must also stay inside the approved set. Uncheck to allow everything.";
-  }).catch(() => { harnessHelp.textContent = "Could not verify Enterprise access. Reopen this channel to retry; saved approvals are preserved."; });
+    // The lock: open while the layer says the console may change it, else its reason.
+    if (policyView) {
+      harnessPolicy.disabled = !policyView.editable;
+      harnessPolicy.title = policyView.editable ? "" : policyView.reason;
+      harnessHelp.textContent = policyView.editable ? LOCK_HELP : policyView.reason;
+    } else if (license) {
+      harnessPolicy.disabled = license.features?.channelHarnessPolicy !== true;
+      harnessHelp.textContent = harnessPolicy.disabled ? "Enterprise is required to change approvals. Any saved restriction remains enforced." : LOCK_HELP;
+    } else {
+      harnessHelp.textContent = "Could not verify Enterprise access. Reopen this channel to retry; saved approvals are preserved.";
+    }
+    // The modes the layer lists; one it lists but does not accept (save the stored one) is greyed.
+    if (modeView?.options && modeView.accepts && !link && !meta.archived) {
+      for (const cap of caps) {
+        const value = cap.dataset.cap ?? "";
+        const listed = modeView.options.some(option => option.value === value);
+        const open = listed && (modeView.accepts.includes(value) || value === modeView.value);
+        cap.hidden = !listed;
+        cap.disabled = !open;
+        cap.title = open ? "" : modeView.reason || "This mode cannot be chosen here.";
+      }
+    }
+    if (views.size) { layerLists = true; void limitToLayer(); }
+  });
 
   // "Licenses for this channel": the Settings → Engine licenses manager for this conversation only;
   // a change reloads the engine list so the picker above offers the new license at once.
   const licenses = host.licensesManager?.(licensesRoot, {
     channelId: ch.channelId,
     label: context.channelName(ch) || ch.name || ch.slug || ch.channelId,
-    changed: () => { if (card.isConnected) { engine.repaint(); syncRuntime(); } },
+    changed: () => { if (card.isConnected) { relimit(); engine.repaint(); syncRuntime(); } },
   });
   void licenses?.load();
   orgGrants.addEventListener("click", event => {

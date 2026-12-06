@@ -1423,9 +1423,22 @@ and starts no harness.
   rest of it. **Owner decision owed:** the form asks no confirmation and shows no hint, although
   a plain Save now restarts every unpinned thread that follows the default on the other license;
   **Make default** asks first and says exactly that.
-- **Recorded limits.** The harness and license controls and every stored value are still drawn
-  from the page's own data: the picker offers what the approved-harness lock *on the card*
-  admits, saved or not, and the layer reads the stored record only. With no model chosen the
+- **The editor offers what the layer accepts (0.7.3).** The Access and Runtime controls of a
+  channel's editor read the layer's posture and policy views through the same door: the mode
+  cards are the mode view's options (one listed but not accepted is greyed with the reason), the
+  *Allow skill engine and model swapping* box can be ticked or unticked only when the view accepts
+  the other value (without Enterprise a box that is off stays off, with the layer's reason as its
+  tooltip), and the approved-harness lock is open only while the policy view is editable (else its
+  reason is the lock's help line). The skill template, Drive sync and channel licenses still read
+  the product license (`/api/license`), as they are not settings of the layer. Once the shell's
+  harness → license picker painted, the editor asks the layer for the harness and license choices
+  under the lock as the card shows it, saved or not (the `policy.approvedHarnesses` draft), and
+  the picker withdraws what the layer did not list (`limit` in `public/admin-licenses.js`); a lock
+  edit or a license added or removed asks again. Against a gateway whose views carry no `accepts`
+  the editor keeps its own rules and asks nothing more. Save sends the same body as before.
+- **Recorded limits.** Every stored value is still drawn from the page's own data, and the
+  harness and license controls start from it: the picker offers what the approved-harness lock
+  *on the card* admits, then withdraws what the layer does not list. With no model chosen the
   effort control still shows the harness's whole list from the page's data. The SAVE no longer
   judges against that list (since the one-rule section above): an effort is judged against the
   model that will run (the template's model, else the license's default), so with a Settings

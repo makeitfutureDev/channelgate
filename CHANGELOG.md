@@ -299,6 +299,14 @@
   model and effort choices the settings layer lists for the person (`settingOptions`), under the
   picks made so far. The wizard's effort step for a scope with no model of its own now offers the
   efforts of the model it follows rather than the harness's whole list.
+- Changed (admin dashboard): a channel's conversation editor offers what the settings layer
+  accepts through the admin door. The mode cards are the mode view's options, the skill model
+  swap box opens only when the layer accepts the other value (its reason as the tooltip, replacing
+  "Requires Enterprise; existing configuration can be cleared" there), and the approved-harness
+  lock opens only while the layer says it is editable, with the layer's reason as its help line.
+  The harness and license picker asks the layer for its choices under the lock as the card shows
+  it, saved or not, and withdraws what the layer does not list; a lock edit asks again. An older
+  gateway's answer keeps the editor's own rules. The save request is unchanged.
 - Changed: the Teams and Google Chat settings card's Harness, License, Model and Effort rows list
   the choices the settings layer lists for the person (`settingOptions`), under the row's picks.
   The Effort row offers the efforts of the model shown rather than every effort of the harness (a

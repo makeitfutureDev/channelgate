@@ -81,6 +81,18 @@ export function pickerEnv(env) {
   return { ...env, enabled: {} };
 }
 
+// `env` narrowed to what a conversation's settings layer listed (a picker's `limit`): `values`
+// names each harness it offers as `harness:<id>` and the licenses of its license step. A harness
+// it does not name is withdrawn; one whose licenses it names keeps only those, and one it names no
+// license of (no license step there) keeps the licenses found here. Null: no narrowing.
+export function limitedEnv(env, values) {
+  if (!Array.isArray(values)) return env;
+  const named = new Set(values.map(String));
+  const manifests = list(env?.manifests);
+  const narrowed = new Set(manifests.filter((m) => named.has(m.id)).map(harnessOf));
+  return { ...env, manifests: manifests.filter((m) => named.has(harnessPolicyEntry(harnessOf(m))) && (!narrowed.has(harnessOf(m)) || named.has(m.id))) };
+}
+
 // The license a bare harness pick runs on: the harness's own sign-in when usable, else the first.
 export function primaryLicense(env, harness) {
   const ids = usableLicenses(env, harness);
@@ -209,6 +221,10 @@ export function parseModelList(text) {
 //                    the choice stays visible, greyed
 //   allowPool        false where only one license can be stored (the settings templates)
 //   onChange(handle) after any of the three controls changed
+//
+// `handle.limit(values)` withdraws what a conversation's settings layer did not list (see
+// limitedEnv) and repaints; `limit(null)` lifts it. Optional: a picker never limited (Settings →
+// Engine licenses, the templates) offers what `env()` admits, as before.
 export function mountLicensePicker({
   harnessSelect,
   after = null,
@@ -248,13 +264,16 @@ export function mountLicensePicker({
   // being edited does not admit it yet) — the intent comes back when it can be again.
   let intent = { harness: "", engine: "", pool: "" };
   let current = { harness: "", engine: "", licensePool: "" };
+  // What the settings layer listed (handle.limit); null while nothing is withdrawn.
+  let limited = null;
+  const shownEnv = () => limitedEnv(pickerEnv(env()), limited);
   const intend = (id, nextPool) => {
     const manifest = manifestOf(env(), id);
     intent = { harness: manifest ? harnessOf(manifest) : "", engine: manifest ? id : "", pool: manifest ? nextPool || "" : "" };
   };
 
   const paint = () => {
-    const e = pickerEnv(env());
+    const e = shownEnv();
     const harnesses = selectableHarnesses(e);
     const inherit = includeDefault ? option("", defaultLabel) : null;
     if (inherit) inherit.disabled = !defaultAllowed();
@@ -291,6 +310,7 @@ export function mountLicensePicker({
     get pool() { return current.licensePool; },
     get harness() { return current.harness; },
     set(nextEngine, nextPool = "") { intend(nextEngine, nextPool); paint(); },
+    limit(values) { limited = Array.isArray(values) ? values.map(String) : null; paint(); },
     repaint: paint,
     harnessSelect,
     licenseSelect,
@@ -306,7 +326,7 @@ export function mountLicensePicker({
   licenseSelect.addEventListener("change", () => {
     const picked = licenseSelect.value;
     intent = picked === LICENSE_POOL_ANY
-      ? { harness: current.harness, engine: primaryLicense(pickerEnv(env()), current.harness), pool: LICENSE_POOL_ANY }
+      ? { harness: current.harness, engine: primaryLicense(shownEnv(), current.harness), pool: LICENSE_POOL_ANY }
       : { harness: current.harness, engine: picked, pool: list(current.licensePool).filter((id) => id !== picked) };
     paint();
     onChange(handle);

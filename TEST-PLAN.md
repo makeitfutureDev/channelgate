@@ -1349,6 +1349,37 @@ npm run check:static
      saves, and the row then reads "*Skill model swap* · off · 🔒 Skill-specific engine and model
      switching requires an active Enterprise license.".
 
+## The admin conversation editor offers what the settings layer accepts (0.7.3, 2026-12-06)
+
+Engine-independent: opening a channel's editor and saving it starts no harness; which harness and
+license a saved choice runs on is covered by the runtime cases of the admin dashboard above. A
+channel on Slack, Microsoft Teams and Google Chat is edited the same way.
+
+Automated:
+
+```sh
+CG_BROWSER_MODULE=<playwright index.mjs> node scripts/run-browser-tests.ts test/admin-conversation-settings-screens-browser.test.ts test/admin-conversation-runtime-browser.test.ts test/channel-engine-picker-browser.test.js test/channel-licenses-browser.test.js
+npm run check:types
+npm run check:static
+```
+
+- [x] `admin-conversation-settings-screens-browser`: without Enterprise the real layer closes the
+  skill model swap box (its reason as the tooltip) and the approved-harness lock (its reason as
+  the help line); stubbed answers that accept open both although the license read entitles
+  neither, hide a mode the mode view does not list, withdraw a harness the layer does not list
+  though the card's lock admits it, and after unticking a harness in the lock ask the license
+  choices again with the unsaved lock as the `policy.approvedHarnesses` draft and withdraw the
+  license the answer leaves out; views without `accepts` (an older gateway) keep the editor's own
+  rules and no harness or license choices are asked.
+- [ ] Live, engine-independent — **not yet executed**, on the test gateway without an Enterprise
+  license: an organization admin opens Conversations → a private test channel whose skill model
+  swap is off → Runtime. Expected: the *Allow skill engine and model swapping* box is greyed and
+  its tooltip reads "Skill-specific engine and model switching requires an active Enterprise
+  license."; the *Approved harnesses* lock is greyed and its help line reads "Changing a
+  channel's approved harnesses requires an active Enterprise license.". Pass: Save sends no
+  change to either (the stored switch and lock stay as they were).
+
+
 ## The Teams and Google Chat settings card offers what the settings layer accepts (0.7.3, 2026-12-06)
 
 Automated:
