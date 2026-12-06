@@ -5,8 +5,10 @@
 //
 // The paths are found in the source: `path.join(gatewayRoot(), "<name>", …)` anywhere under src/
 // and scripts/, `path.join(root, "<name>", …)` in a module that resolves the runtime root (or is
-// handed it, ROOT_PARAMETER_MODULES), and `$GW_HOME/<name>` in the operator shell scripts. A name
-// found there and missing below fails; a name below that the source no longer writes fails too, so
+// handed it, ROOT_PARAMETER_MODULES), `$GW_HOME/<name>` in the operator shell scripts, and what the
+// systemd installer writes into the service account's home, which is also its runtime root
+// (scripts/install-systemd.sh sets CHANNELGATE_DIR and HOME to $SERVICE_HOME): `$SERVICE_HOME/<name>`
+// and the `dir("<name>…")` calls of SERVICE_HOME_MODULES. A name found there and missing below fails; a name below that the source no longer writes fails too, so
 // the table only holds real paths. The backed-up set must equal scripts/backup-config.sh TAR_ITEMS.
 //
 // It also runs the backup and the restore drill against a scratch runtime root the gateway's own
@@ -31,8 +33,9 @@ const REPO = path.resolve(import.meta.dirname, "..");
 type Kind = "backed-up" | "excluded" | "regenerable";
 interface Entry { kind: Kind; why: string; derived?: true }
 
-// The runtime root's top-level entries. `derived` marks a name no source line spells out (SQLite's
-// own sidecars of gateway.db).
+// The runtime root's top-level entries. `derived` marks a name no source line spells out under the
+// runtime root (SQLite's own sidecars of gateway.db; the default workspace, which lands there only
+// because a systemd install's HOME is the runtime root).
 const RUNTIME_ROOT: Readonly<Record<string, Entry>> = Object.freeze({
   // Backed up: scripts/backup-config.sh TAR_ITEMS.
   "gateway.db": { kind: "backed-up", why: "every operational record; archived as a VACUUM INTO snapshot" },
@@ -47,7 +50,11 @@ const RUNTIME_ROOT: Readonly<Record<string, Entry>> = Object.freeze({
   "clean-workspaces": { kind: "excluded", why: "Lean runs' bare work folders: work files, like the visible workspace" },
   "skill-backups": { kind: "excluded", why: "local skill files archived on this machine before the gateway replaced them" },
   services: { kind: "excluded", why: "channel VPN service state bound to this host (profile revisions, fingerprint key, supervisor bundle); configure the service again after a restore" },
-  // Regenerable: recreated at boot or on first use.
+  // A systemd install (HOME = the runtime root).
+  "service.env": { kind: "excluded", why: "the unit's EnvironmentFile: engine API keys; a secrets file, copied off-host on its own like .backup-key" },
+  ".local": { kind: "excluded", why: "the service account's Podman storage (the runtime image and every channel's HOME and temporary volumes) and ~/.local/bin; rebuild the image after a restore, HOME volumes start empty" },
+  ChannelGate: { kind: "excluded", why: "the default visible workspace (~/ChannelGate): work folders, preserved separately", derived: true },
+  // Regenerable: recreated at boot, on first use, or by the installer or updater.
   "gateway.db-wal": { kind: "regenerable", why: "SQLite sidecar; the snapshot holds its committed pages and restore removes the stale one", derived: true },
   "gateway.db-shm": { kind: "regenerable", why: "SQLite sidecar; restore removes the stale one", derived: true },
   "gateway.lock": { kind: "regenerable", why: "the single-instance lock, taken at boot" },
@@ -57,8 +64,8 @@ const RUNTIME_ROOT: Readonly<Record<string, Entry>> = Object.freeze({
   tmp: { kind: "regenerable", why: "working directories of sign-in and token-refresh turns" },
   runtime: { kind: "regenerable", why: "editor attach leases" },
   drivesync: { kind: "regenerable", why: "Drive bisync listing state; a missing listing makes the next pass a resync" },
-  tools: { kind: "regenerable", why: "the Whisper binaries the installer builds" },
-  models: { kind: "regenerable", why: "the Whisper models the installer downloads" },
+  tools: { kind: "regenerable", why: "the Whisper binaries `npm run whisper:install`, the installer or the next update builds" },
+  models: { kind: "regenerable", why: "the Whisper models `npm run whisper:install`, the installer or the next update downloads" },
   "update-state.json": { kind: "regenerable", why: "this machine's last update transaction" },
   "update.lock": { kind: "regenerable", why: "the update transaction lock" },
   "update-pending.json": { kind: "regenerable", why: "a restart marker of an update in flight" },
@@ -66,15 +73,22 @@ const RUNTIME_ROOT: Readonly<Record<string, Entry>> = Object.freeze({
   "service-reload-required.json": { kind: "regenerable", why: "a marker asking the operator to reload the service unit" },
   "dashboard-anchors.json": { kind: "regenerable", why: "the dashboard versions served before, kept so open tabs reload less; missing means none" },
   "activity-calls-release.json": { kind: "regenerable", why: "the dashboard pin of one process; missing means the daemon serves its boot commit" },
+  "service-tmp": { kind: "regenerable", why: "the systemd unit's /tmp backing, created by the installer" },
+  "service-var-tmp": { kind: "regenerable", why: "the systemd unit's /var/tmp backing, created by the installer" },
+  ".config": { kind: "regenerable", why: "the service account's Podman configuration (containers.conf.d), written by the installer" },
 });
 
 // Modules handed the runtime root as a parameter without resolving it themselves.
 const ROOT_PARAMETER_MODULES = new Set(["src/util/singleton.js"]);
+// Modules handed the service account's home (the runtime root of a systemd install) that create
+// entries in it through a local `dir(relative)`.
+const SERVICE_HOME_MODULES = new Set(["scripts/configure-service-podman.mjs"]);
 
 const NAME = String.raw`["'\x60]([A-Za-z0-9._-]+)["'\x60]`;
 const DIRECT = new RegExp(String.raw`path\.(?:join|resolve)\(\s*(?:paths\.)?gatewayRoot\(\)\s*,\s*${NAME}`, "g");
 const VIA_ROOT = new RegExp(String.raw`path\.(?:join|resolve)\(\s*root\s*,\s*${NAME}`, "g");
-const SHELL = /(?:\$GW_HOME|\$\{CHANNELGATE_DIR:-[^}]*\}\})\/([A-Za-z0-9._-]+)/g;
+const SHELL = /(?:\$GW_HOME|\$SERVICE_HOME|\$\{CHANNELGATE_DIR:-[^}]*\}\})\/([A-Za-z0-9._-]+)/g;
+const SERVICE_DIR = /\bdir\(\s*["'\x60]([A-Za-z0-9._-]+)/g;
 
 function sourceFiles(dir: string): string[] {
   return (readdirSync(path.join(REPO, dir), { recursive: true }) as string[])
@@ -98,6 +112,7 @@ function runtimeRootNames(): Map<string, Set<string>> {
       continue;
     }
     for (const match of text.matchAll(DIRECT)) add(match[1], file);
+    if (SERVICE_HOME_MODULES.has(file)) for (const match of text.matchAll(SERVICE_DIR)) add(match[1], file);
     if (/gatewayRoot|CHANNELGATE_DIR/.test(text) || ROOT_PARAMETER_MODULES.has(file)) {
       for (const match of text.matchAll(VIA_ROOT)) add(match[1], file);
     }
@@ -112,6 +127,16 @@ test("every runtime-root path the source writes is classified, and every classif
   assert.deepEqual(unclassified, [], "classify each new runtime-root path in test/backup-coverage.test.ts and docs/OPERATIONS.md");
   const stale = Object.entries(RUNTIME_ROOT).filter(([name, entry]) => !entry.derived && !found.has(name)).map(([name]) => name);
   assert.deepEqual(stale, [], "these classified paths are no longer written; remove them here and in docs/OPERATIONS.md");
+});
+
+test("a systemd install's runtime root is its HOME, so the default workspace and the installer's files land in it", () => {
+  const installer = readFileSync(path.join(REPO, "scripts/install-systemd.sh"), "utf8");
+  assert.match(installer, /^Environment=CHANNELGATE_DIR=\$SERVICE_HOME$/m);
+  assert.match(installer, /^Environment=HOME=\$SERVICE_HOME$/m);
+  const found = runtimeRootNames();
+  for (const name of ["service.env", "service-tmp", "service-var-tmp", ".local", ".config"]) assert.ok(found.has(name), name);
+  // The default workspace is HOME/ChannelGate (CG_WORKSPACE_DIR unset), i.e. <runtime root>/ChannelGate.
+  assert.match(readFileSync(path.join(REPO, "src/config/paths.js"), "utf8"), /path\.join\(os\.homedir\(\), "ChannelGate"\)/);
 });
 
 test("the backed-up set is exactly what scripts/backup-config.sh archives", () => {

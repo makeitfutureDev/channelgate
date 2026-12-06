@@ -235,8 +235,9 @@ channel workspaces (`~/ChannelGate/<platform>/<slug>/` or per-channel custom fol
 directories, usually git repositories with their own remotes. Back them up separately if their
 contents aren't pushed anywhere.
 
-**What a backup contains.** Every entry of the runtime root is one of three kinds
-(`test/backup-coverage.test.ts` holds the list and fails when a new entry appears unclassified):
+**What a backup contains.** Every entry the gateway and its systemd installer write directly under
+the runtime root is one of three kinds (`test/backup-coverage.test.ts` holds the list and fails when
+a new entry appears unclassified):
 
 - **Backed up:** `gateway.db` (as a snapshot), `config/` (settings, MCP catalog, egress CA, the
   admin-saved manual pages under `config/gateway-usage/` with their shipped bases `.base.json` and
@@ -245,13 +246,24 @@ contents aren't pushed anywhere.
 - **Deliberately excluded:** `.backup-key` (copy it off-host on its own), `engine-state/` (engine
   homes and license sign-ins: sign in again after a restore), `backups/`, `update-backups/`,
   `logs/`, `clean-workspaces/`, `skill-backups/`, and `services/` (a channel VPN service's host
-  state: run its `configure` step again after a restore).
-- **Regenerable** (recreated at boot or on first use): the `gateway.db-wal`/`-shm` sidecars,
-  `gateway.lock`, `run/`, `eg/`, `run-tmp/`, `tmp/`, `runtime/`, `drivesync/` (the next pass
-  resyncs), `tools/` and `models/` (the Whisper install), the update transaction files
-  (`update-state.json`, `update.lock`, `update-pending.json`, `update-smoke/`,
-  `service-reload-required.json`), and the dashboard pins `dashboard-anchors.json` and
-  `activity-calls-release.json`: without them the daemon serves its boot commit.
+  state: run its `configure` step again after a restore). On a `scripts/install-systemd.sh`
+  install the runtime root is also the service account's HOME, so three more excluded entries sit
+  there: `service.env` (the unit's engine API keys: a secrets file, copy it off-host on its own
+  like `.backup-key`), `.local/` (the service account's Podman storage, which holds the runtime
+  image and every channel's HOME volume: rebuild the image after a restore, and the HOME volumes
+  start empty) and the default workspace `ChannelGate/` (see **Backup scope** above). Anything
+  else a process puts under that HOME (an engine sign-in under `.claude/` or `.codex/`, say) is
+  not in the backup either.
+- **Regenerable** (recreated at boot, on first use, or by the installer or updater): the
+  `gateway.db-wal`/`-shm` sidecars, `gateway.lock`, `run/`, `eg/`, `run-tmp/`, `tmp/`, `runtime/`,
+  `drivesync/` (the next pass resyncs), the update transaction files (`update-state.json`,
+  `update.lock`, `update-pending.json`, `update-smoke/`, `service-reload-required.json`), the
+  dashboard pins `dashboard-anchors.json` and `activity-calls-release.json` (without them the
+  daemon serves its boot commit), and, on a systemd install, `service-tmp/`, `service-var-tmp/` and
+  `.config/` (the unit's temporary backing and Podman configuration, written by the installer).
+  `tools/` and `models/` (the local Whisper install) come back only through
+  `npm run whisper:install`, the systemd installer or the next update: until then voice notes and
+  the voice-call listener have no local transcription.
 
 ## Service identities
 
