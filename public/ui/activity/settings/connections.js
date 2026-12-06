@@ -403,9 +403,10 @@ export const connections = {
             if (s.posting || s.ended || !app)
                 return;
             const alias = value(action, "alias").trim();
+            // A refused create answers false, so the form keeps the alias the person typed.
             if (s.inventory?.policy?.multiAccount !== false && !alias) {
                 set(page, { connectError: "Enter an account alias." });
-                return;
+                return false;
             }
             const generation = listGeneration;
             set(page, { posting: true, connectError: "" });
@@ -424,6 +425,7 @@ export const connections = {
                     return;
                 }
                 set(page, { posting: false, connectError: reason(error, "The connection link could not be created. Please try again.") });
+                return false;
             }
         },
         "connections-delete": (page, action) => {

@@ -272,3 +272,58 @@ test("the authorization page's return opens Connections for every owner: account
     await context.close();
   }
 });
+
+test("a refused new account keeps its alias unsaved, and a 403 on a connections route ends only Connections, for every owner", { skip: !process.env.CG_BROWSER_MODULE, timeout: 180_000 }, async (t) => {
+  const f = await activityApp(t, { source: overlaySource(), options: { connectionServices } });
+  const browser = await launchBrowser(t);
+  const refuseCreate = (page: any, status: number, error: string) => page.route("**/api/connections", (route: any) => route.request().method() === "POST"
+    ? route.fulfill({ status, contentType: "application/json", body: JSON.stringify({ error }) })
+    : route.continue());
+  const connectForm = async (page: any, home: string) => {
+    await page.goto(`${home}/settings/connections/new`);
+    await appCard(page, "Gmail").click();
+    await page.getByRole("button", { name: "Connect new", exact: true }).click();
+    await page.getByLabel("Account alias", { exact: false }).fill("kept-alias");
+  };
+  for (const owner of OWNER_LIST) {
+    // A refused create: the form keeps the alias and stays unsaved, so a revoked release blocks
+    // with the banner instead of reloading the tab under it.
+    {
+      const { context, page, errors, csp, home } = await signedIn(browser, f, owner);
+      await connectForm(page, home);
+      await refuseCreate(page, 503, "Provider temporarily unavailable");
+      await page.getByRole("button", { name: "Create connection link", exact: true }).click();
+      await page.getByText("Provider temporarily unavailable", { exact: true }).waitFor();
+      assert.equal(await page.getByLabel("Account alias", { exact: false }).inputValue(), "kept-alias", `${owner}: the alias is kept`);
+      await page.evaluate(() => { (globalThis as any).__sameTab = true; });
+      await page.route("**/api/theme", (route: any) => route.fulfill({ status: 409, contentType: "application/json", body: JSON.stringify({ error: "Reload the page.", code: "ui_reload_required" }) }));
+      await page.locator("#theme-toggle").click();
+      await page.locator("#cg-reload-banner").waitFor();
+      assert.equal(await page.evaluate(() => (globalThis as any).__sameTab === true), true, `${owner}: the tab was not reloaded under the refused form`);
+      assert.equal(await page.getByLabel("Account alias", { exact: false }).inputValue(), "kept-alias", `${owner}: what was typed is still there`);
+      await page.unroute("**/api/theme");
+      await page.unroute("**/api/connections");
+      assert.deepEqual(await csp.violations(), [], `${owner}: no violation`);
+      assert.deepEqual(errors, [], owner);
+      await context.close();
+    }
+    // A 403 on a connections route (the CSRF refusal) ends the Connections section; the rest of
+    // Settings stays usable. Only a 401 ends the page.
+    {
+      const { context, page, errors, csp, home } = await signedIn(browser, f, owner);
+      await connectForm(page, home);
+      await refuseCreate(page, 403, "Refresh your Activity session and try again.");
+      await page.getByRole("button", { name: "Create connection link", exact: true }).click();
+      await page.locator("#settings-panel", { hasText: SESSION_ENDED }).waitFor();
+      assert.equal(await page.locator(".connection-app-card").count(), 0, `${owner}: nothing of the accounts stays on screen`);
+      assert.equal(provider.created.length, 0, "the refused create reached no provider");
+      await page.unroute("**/api/connections");
+      await page.locator("#settings-nav a", { hasText: "Variables" }).click();
+      await page.waitForFunction(() => globalThis.document.querySelector("#settings-panel .settings-card h2")?.textContent === "Your variables");
+      assert.equal(await page.getByText(SESSION_ENDED).count(), 0, `${owner}: the page itself did not end`);
+      assert.deepEqual(await csp.violations(), [], `${owner}: no violation`);
+      assert.deepEqual(errors, [], owner);
+      await context.close();
+    }
+  }
+});
