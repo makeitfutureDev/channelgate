@@ -56,6 +56,11 @@ test("(b) a release source loads only relative literal specifiers that resolve t
   assert.equal(one('import { x } from "./missing.ts";\n').length, 1);
   assert.deepEqual(one('import { h } from "../kit/dom.ts";\nimport { m } from "../kit/dom.js";\nimport type { Boot } from "../contracts/boot.ts";\n'), []);
   assert.deepEqual(one("export const loadModule = (spec: string) => import(spec);\n", "ui/kit/modules.ts"), [], "the kit's own loader");
+  // A template literal is never a string literal, with or without substitutions, as the release
+  // validator reads it (test/ui-assets.test.ts): computed everywhere but in the kit's loader.
+  assert.match(one("export const load = () => import(`../kit/dom.js`);\n")[0], /import\(\) must name its module with a string literal/);
+  assert.match(one("export const load = (x: string) => import(`../kit/${x}.js`);\n")[0], /import\(\) must name its module with a string literal/);
+  assert.deepEqual(one("export const loadModule = () => import(`../kit/dom.js`);\n", "ui/kit/modules.ts"), []);
 });
 
 test("(b) passes: the admin dashboard names a release module through the cg-ui/ prefix; a missing one fails", () => {
