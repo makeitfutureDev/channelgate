@@ -12,7 +12,7 @@ const store = await import("../src/config/store.js") as unknown as { setUser(id:
 const { saveSettings } = await import("../src/config/settings.js") as unknown as { saveSettings(patch: Loose): void };
 const { getDb } = await import("../src/db/index.js") as unknown as { getDb(): { prepare(sql: string): { all(...args: unknown[]): Loose[] } } };
 const { describeSettings, changeSettings } = await import("../src/gateway/settings/service.ts");
-const { PERSONAL_SETTINGS, PERSONAL_TOGGLES, NOT_BY_VOICE, NOT_HANDED_ON } = await import("../src/gateway/settings/personal.ts");
+const { PERSONAL_SETTINGS, PERSONAL_TOGGLES, NOT_BY_VOICE, NOT_HANDED_ON, VOICE_PROVIDER_NOT_SET_UP } = await import("../src/gateway/settings/personal.ts");
 const { personalDoor } = await import("../src/gateway/personal-settings.ts");
 const { myCommandText, MY_SETTING_NAMES } = await import("../src/gateway/my-command.ts");
 const { dispatchPersonalCommand } = await import("../src/gateway/chat-home.ts");
@@ -281,6 +281,50 @@ test("Microsoft Teams and Google Chat cards show the four preferences from the l
   // A key is still refused on that card.
   await assert.rejects(handleCatalogAction("settings.personal.save", { personalComposioToken: TOKEN }, context, ui), /private browser settings/);
   assert.equal((await store.getUser(MINE))?.composioToken, "");
+});
+
+test("the voice providers offered are the ones this gateway set up: another is withheld, a stored one stays locked", async () => {
+  const activity = door("activity", { accountId: MINE });
+  const provider = async () => (await describeSettings({}, activity, { scope: "person", keys: ["personal.voice.provider"] }))[0];
+  const stored = async () => (await store.getUser(MINE))?.voicePreferences?.provider;
+  try {
+    // Gemini set up, ChatGPT voice not: ChatGPT is neither offered nor accepted.
+    saveSettings({ voiceCallsEnabled: true, geminiApiKey: "AIzaTestKey_0123456789abc", voiceChatgptEnabled: false });
+    let view = await provider();
+    assert.deepEqual(view.options!.map((option) => option.value), ["default", "gemini"]);
+    assert.deepEqual(view.accepts, ["default", "gemini"]);
+    assert.equal(view.editable, true);
+    const refused = await change(activity, { "personal.voice.provider": "chatgpt" });
+    assert.equal(refused.ok, false);
+    if (!refused.ok) assert.deepEqual([refused.refusal.code, refused.refusal.key, refused.refusal.text], ["withheld", "personal.voice.provider", VOICE_PROVIDER_NOT_SET_UP]);
+    assert.equal(await stored(), undefined, "nothing was stored");
+    // Every door refuses it the same way: /my too.
+    assert.match(await myCommandText({ actor: MINE, text: "/my voice-provider chatgpt" }), /not set up on this gateway/);
+    // Once ChatGPT voice is set up it is offered and chosen.
+    saveSettings({ voiceChatgptEnabled: true });
+    assert.deepEqual((await provider()).options!.map((option) => option.value), ["default", "gemini", "chatgpt"]);
+    assert.equal((await change(activity, { "personal.voice.provider": "chatgpt" })).ok, true);
+    assert.equal(await stored(), "chatgpt");
+    // Turned off again: the stored choice stays shown, locked, and is not offered as a choice.
+    saveSettings({ voiceChatgptEnabled: false });
+    view = await provider();
+    assert.equal(view.value, "chatgpt");
+    assert.deepEqual(view.options, [{ value: "default", label: "the gateway default" }, { value: "gemini", label: "gemini" }, { value: "chatgpt", label: "chatgpt", locked: true }]);
+    assert.deepEqual(view.accepts, ["default", "gemini"]);
+    assert.equal(view.editable, true, "the person may still move to a provider that is set up");
+    // Saving the other voice preferences keeps it: resending the stored provider is no change.
+    assert.equal((await change(activity, { "personal.voice.provider": "chatgpt", "personal.voice.style": "conversational" })).ok, true);
+    assert.equal(await stored(), "chatgpt");
+    // No provider set up at all: only the gateway default may be chosen.
+    saveSettings({ voiceCallsEnabled: false });
+    view = await provider();
+    assert.deepEqual(view.options!.map((option) => [option.value, Boolean(option.locked)]), [["default", false], ["chatgpt", true]]);
+    assert.deepEqual(view.accepts, ["default"]);
+    assert.equal((await change(activity, { "personal.voice.provider": "default" })).ok, true);
+    assert.equal(await stored(), "");
+  } finally {
+    saveSettings({ voiceCallsEnabled: false, geminiApiKey: "", voiceChatgptEnabled: false });
+  }
 });
 
 test("the admin page saves a person's own settings with the rest of the record, or nothing at all", async () => {

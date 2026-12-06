@@ -13,6 +13,7 @@ import { MIN_MASKABLE_LENGTH, assertValidEnvName, assertValidEnvValue } from "..
 import { listUserEnv, patchUserEnv } from "../config/scoped-env.js";
 import { changePersonalSettings, personalDoor } from "./personal-settings.ts";
 import { COMPOSIO_SDK_REFUSAL } from "./settings/personal.ts";
+import { describeSettings } from "./settings/service.ts";
 import { CUSTOM_MCP_LIMIT } from "./custom-mcps.js";
 import { listUserCustomMcps, removeUserCustomMcp, saveUserCustomMcp } from "./custom-mcp-store.js";
 import { listUserEmailAccounts, removeUserEmailAccount, saveUserEmailAccount } from "./email-account-store.js";
@@ -84,16 +85,30 @@ export async function savePersonalSkills(userId, isAdmin, selected, { authorize 
   return { added, removed };
 }
 
+// The page's door of the settings layer, as applyUserSettingsChange writes through it.
+const activityDoor = (userId, via, admission) => personalDoor({ door: "activity", source: via, accountId: userId, surface: "private", ...(admission ? { admission } : {}) });
+
+/**
+ * The layer's views of `userId`'s own settings on this page: which choices they may pick and which
+ * toggles they may flip, and why not. A secret's view says only whether one is set (its last four
+ * characters are the connections' own, masked as they always were).
+ */
+async function personalViews(userId) {
+  const views = await describeSettings({}, activityDoor(userId, "activity_settings"), { scope: "person" });
+  return views.map(({ last4: _last4, ...view }) => view);
+}
+
 /** Everything the Settings page shows for `userId`, masked. */
 export async function userSettingsSnapshot(userId) {
   const user = (await getUser(userId)) || {};
   const isAdmin = Boolean(user.isAdmin);
-  const [variables, mcps, email, skills, keys] = await Promise.all([
+  const [variables, mcps, email, skills, keys, settings] = await Promise.all([
     listUserEnv(userId).catch(() => []),
     listUserCustomMcps(userId).catch(() => []),
     listUserEmailAccounts(userId).catch(() => []),
     personalSkillPicker(userId, isAdmin).catch(() => ({ options: [], selected: [], foreign: [] })),
     listSshKeys(userId).catch(() => []),
+    personalViews(userId).catch(() => []),
   ]);
   return {
     account: { id: userId, name: str(user.name, 120), role: isAdmin ? "admin" : user.approved ? "member" : "unapproved" },
@@ -104,7 +119,7 @@ export async function userSettingsSnapshot(userId) {
       // Where starting on voice clips works, said from the chat systems' declared capabilities.
       voiceAutoStartReach: voiceAutoStartReach() },
     // How the voice talks to this person on a call (gateway/voice/calls.js). Plain preferences,
-    // nothing secret; the closed sets travel with the values so the page offers exactly them.
+    // nothing secret. The closed sets stay for a page opened before `settings` (below) existed.
     voice: { ...userVoicePreferences(user), styles: [...VOICE_STYLES], patience_options: [...VOICE_PATIENCE], task_speeds: [...VOICE_TASK_SPEED_CHOICES], providers: voiceProvidersView(), minutes: voiceProviderState().chatgpt ? voiceMinutesView({ ownerId: userId }) : null, limits: { language: VOICE_LANGUAGE_MAX, instructions: VOICE_INSTRUCTIONS_MAX, phrases: VOICE_PHRASES_MAX }, defaultPhrases: { mute: [...DEFAULT_MUTE_PHRASES], unmute: [...DEFAULT_UNMUTE_PHRASES] }, unmuteListener: unmuteListenerAvailable() },
     connections: {
       composioMode: getComposioMode() === "sdk" ? "sdk" : "personal",
@@ -122,6 +137,9 @@ export async function userSettingsSnapshot(userId) {
     skills,
     ssh: { max: MAX_KEYS_PER_USER, keys: keys.map((key) => ({ id: key.id, fingerprint: key.fingerprint, type: key.type,
       label: key.label || "", createdAt: key.createdAt || 0, lastUsedAt: key.lastUsedAt ?? null })) },
+    // The settings layer's views (src/gateway/settings/personal.ts): the page draws its choices and
+    // each toggle's lock from these, so it offers exactly what a change would be accepted for.
+    settings,
   };
 }
 
@@ -159,8 +177,7 @@ export async function applyUserSettingsChange(userId, input = {}, { authorize = 
   // A refusal of the page's own session is thrown as it was; the layer's refusals as a field error.
   const personal = async (changes) => {
     let refusedSession = null;
-    const door = personalDoor({ door: "activity", source: via, accountId: userId, surface: "private",
-      admission: async () => { try { await authorize(); } catch (error) { refusedSession = error; throw error; } } });
+    const door = activityDoor(userId, via, async () => { try { await authorize(); } catch (error) { refusedSession = error; throw error; } });
     const result = await changePersonalSettings(door, changes);
     if (result.ok) return result;
     if (refusedSession) throw refusedSession;

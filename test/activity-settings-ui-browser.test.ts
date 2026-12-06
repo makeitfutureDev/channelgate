@@ -13,6 +13,9 @@
 //   - the page holds no live stream (it shows no feed);
 //   - starting on voice clips is offered to each owner with the chat systems where it works named
 //     by their declared labels, and nothing names a chat system the person does not have;
+//   - the voice choices and each switch's lock come from the settings layer's views: only the
+//     voice providers the gateway set up are offered (a stored one that is not stays shown as the
+//     current choice), and a switch the layer holds is disabled with its words;
 //   - no policy violation, no page error.
 // Needs a browser: CG_BROWSER_MODULE=<playwright index.mjs>.
 import assert from "node:assert/strict";
@@ -25,6 +28,7 @@ const { saveChannelMeta, upsertChannelEntry } = await import("../src/config/stor
 const { saveSettings } = await import("../src/config/settings.js");
 const { forgetListMemberships } = await import("../src/gateway/dashboard-viewers.ts");
 const { saveUserCustomMcp } = await import("../src/gateway/custom-mcp-store.js");
+const { setUser } = await import("../src/config/store.js");
 const { activityApp, cspCollector, launchBrowser, OWNERS, overlaySource } = await import("./ui-browser-fixture.ts");
 
 type Owner = "slack" | "teams" | "gchat";
@@ -218,6 +222,67 @@ test("Settings is a release page for every owner: the same sections, each render
 
     assert.deepEqual(await csp.violations(), [], `${owner}: no violation`);
     assert.deepEqual(csp.console, [], `${owner}: no policy message`);
+    assert.deepEqual(errors, [], owner);
+    await context.close();
+  }
+});
+
+test("the voice choices and each switch's lock are the settings layer's: only providers the gateway set up, a held switch disabled with its words, for every owner", { skip: !process.env.CG_BROWSER_MODULE, timeout: 120_000 }, async (t) => {
+  // Gemini voice set up, ChatGPT voice not.
+  saveSettings({ voiceCallsEnabled: true, geminiApiKey: "AIzaTestKey_0123456789abc", voiceChatgptEnabled: false });
+  t.after(() => saveSettings({ voiceCallsEnabled: false, geminiApiKey: "", voiceChatgptEnabled: false }));
+  const f = await activityApp(t, { source: overlaySource() });
+  const browser = await launchBrowser(t);
+  const providerOptions = (page: any) => page.locator('select[name="provider"] option').evaluateAll((options: any[]) => options.map(option => [option.value, option.textContent]));
+  for (const owner of OWNER_LIST) {
+    const { context, page, errors, csp, home } = await signedIn(browser, f, owner);
+    await page.goto(`${home}/settings#voice`);
+    await page.waitForFunction(() => globalThis.document.querySelector("#settings-panel .settings-card h2")?.textContent === "How the agent talks to you on a call");
+    assert.deepEqual((await providerOptions(page)).map(([value]: string[]) => value), ["", "gemini"], `${owner}: only the providers the gateway set up`);
+    assert.equal(await page.locator('select[name="provider"]').isDisabled(), false);
+
+    // A provider chosen before ChatGPT voice was turned off stays shown, as the current choice, and
+    // saving the other preferences keeps it.
+    await setUser(OWNER_IDS[owner], { voicePreferences: { provider: "chatgpt", style: "brief", patience: "normal", taskSpeed: "normal" } });
+    await page.reload();
+    await page.waitForFunction(() => globalThis.document.querySelector("#settings-panel .settings-card h2")?.textContent === "How the agent talks to you on a call");
+    const listed = await providerOptions(page);
+    assert.deepEqual(listed.map(([value]: string[]) => value), ["", "gemini", "chatgpt"], owner);
+    assert.match(listed[2][1], /\(current, no longer offered\)$/, owner);
+    assert.equal(await page.locator('select[name="provider"]').inputValue(), "chatgpt");
+    await page.locator('select[name="style"]').selectOption("conversational");
+    const [kept] = await Promise.all([
+      page.waitForResponse((r: any) => r.url().endsWith("/api/settings") && r.request().method() === "POST"),
+      page.locator('form[data-form="voice"] button[type="submit"]').click(),
+    ]);
+    assert.equal(kept.status(), 200, `${owner}: ${await kept.text()}`);
+    assert.equal(JSON.parse(kept.request().postData()).provider, "chatgpt");
+    // Moving to ChatGPT is refused by the gateway itself, whatever the page sent.
+    const refused = await page.evaluate(async ([base, csrf]: string[]) => {
+      const response = await fetch(`${base}/api/settings`, { method: "POST", headers: { "Content-Type": "application/json", "X-CG-CSRF": csrf },
+        body: JSON.stringify({ action: "voice.save", language: "", style: "brief", patience: "normal", instructions: "", provider: "gemini", taskSpeed: "normal" }) });
+      const back = await fetch(`${base}/api/settings`, { method: "POST", headers: { "Content-Type": "application/json", "X-CG-CSRF": csrf },
+        body: JSON.stringify({ action: "voice.save", language: "", style: "brief", patience: "normal", instructions: "", provider: "chatgpt", taskSpeed: "normal" }) });
+      return [response.status, back.status, (await back.json()).error];
+    }, [(await bootOf(page)).base, (await bootOf(page)).csrf]);
+    assert.deepEqual(refused, [200, 400, "That voice provider is not set up on this gateway."], owner);
+
+    // A switch the layer holds (as it would for a rule of the gateway's) is disabled, with its words.
+    await page.route("**/api/settings", async (route: any) => {
+      if (route.request().method() !== "GET") return route.continue();
+      const response = await route.fetch();
+      const data = await response.json();
+      data.settings = data.settings.map((view: any) => (view.key === "personal.replyMentions" ? { ...view, editable: false, accepts: [view.value], reason: "Held by this test." } : view));
+      return route.fulfill({ response, json: data });
+    });
+    await page.goto(`${home}/settings`);
+    await firstCard(page).waitFor();
+    const mentions = page.locator(".settings-card", { hasText: "Mention me in replies" });
+    assert.equal(await mentions.locator("button").isDisabled(), true, `${owner}: the held switch is disabled`);
+    assert.equal(await mentions.locator('[data-held="replyMentions"]').textContent(), "Held by this test.");
+    assert.equal(await page.locator(".settings-card", { hasText: "Quiet-thread reminders" }).locator("button").isDisabled(), false, `${owner}: the others are not`);
+    await page.unroute("**/api/settings");
+    assert.deepEqual(await csp.violations(), [], owner);
     assert.deepEqual(errors, [], owner);
     await context.close();
   }

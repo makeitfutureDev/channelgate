@@ -2,6 +2,9 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import vm from "node:vm";
 import { activityPage } from "../src/web/activity-page.js";
+import { ensureTestEnv } from "./helpers.js";
+
+ensureTestEnv();
 
 // Runs the exact script the Settings view serves against a minimal DOM.
 class Element {
@@ -256,4 +259,37 @@ test("Email page preserves edit/save/remove actions without exposing saved passw
   find(panel, "button", "Remove").listeners.click(); await flush();
   assert.deepEqual(JSON.parse(requests.at(-1).options.body), { action: "email.remove", name: "work" });
   assert.match(panel.textContent, /No email accounts/);
+});
+
+test("the snapshot carries the settings layer's views of the person's own settings and never a secret value", async () => {
+  const { setUser } = await import("../src/config/store.js");
+  const { saveSettings } = await import("../src/config/settings.js");
+  const { userSettingsSnapshot } = await import("../src/gateway/user-settings.js");
+  const token = "ak_snapshot_secret_token_7342";
+  try {
+    saveSettings({ composioMode: "personal", voiceCallsEnabled: true, geminiApiKey: "AIzaTestKey_0123456789abc", voiceChatgptEnabled: false });
+    await setUser("U_SNAP", { name: "Snap", approved: true, composioToken: token, composioTokenLabel: "Work", voicePreferences: { provider: "chatgpt" } });
+    const data = await userSettingsSnapshot("U_SNAP");
+    const view = (key) => data.settings.find((entry) => entry.key === key);
+    for (const key of ["personal.nudges", "personal.followupDigests", "personal.replyMentions", "personal.voiceAutoStart", "personal.voice.style", "personal.voice.patience", "personal.voice.provider", "personal.voice.taskSpeed", "personal.voice.commands"]) {
+      assert.ok(view(key), key);
+      assert.equal(typeof view(key).editable, "boolean", key);
+    }
+    assert.equal(view("personal.replyMentions").editable, true);
+    assert.deepEqual(view("personal.replyMentions").accepts, [true, false]);
+    // Only providers the gateway set up are offered; the stored one that is not stays, locked.
+    assert.deepEqual(view("personal.voice.provider").options.map((option) => [option.value, Boolean(option.locked)]), [["default", false], ["gemini", false], ["chatgpt", true]]);
+    assert.deepEqual(view("personal.voice.style").options.map((option) => option.value), ["brief", "conversational", "thinking-partner"]);
+    // A key's view says only that one is set: no value and no last four beyond the connection's own.
+    assert.deepEqual(view("personal.composioToken").value, { configured: true });
+    assert.equal(Object.hasOwn(view("personal.composioToken"), "last4"), false);
+    assert.equal(JSON.stringify(data).includes(token), false);
+    assert.equal(JSON.stringify(data.settings).includes(token.slice(-4)), false);
+    assert.equal(data.connections.composio.last4, token.slice(-4), "the connection keeps its masked last four");
+    // The closed sets stay for a page opened before the views existed.
+    assert.deepEqual(data.voice.styles, ["brief", "conversational", "thinking-partner"]);
+    assert.deepEqual(data.voice.providers, { gemini: true, chatgpt: false, defaultProvider: "gemini" });
+  } finally {
+    saveSettings({ voiceCallsEnabled: false, geminiApiKey: "", voiceChatgptEnabled: false });
+  }
 });

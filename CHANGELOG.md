@@ -295,6 +295,12 @@
   box; a channel manager gets the skill model swap box; without Enterprise a skill model swap
   that is on can only be unticked. The approved-harness picker and the Access page's dropdowns
   follow the same answer and say why when they are read-only.
+- Changed: a person can choose only the voice providers an administrator set up (Activity →
+  Settings → Voice calls, `/my` and the agent's `change_setting`); choosing another is refused
+  with "That voice provider is not set up on this gateway.". A provider chosen before it was turned off stays the person's choice until they
+  change it, and the Activity page shows it as their current one. Activity → Settings now takes its
+  voice choices and the locks on its switches from the settings layer, with the layer's reason
+  beside a switch it holds.
 - Changed: Slack's Settings runtime rows and every `/model` wizard step list the harness, license,
   model and effort choices the settings layer lists for the person (`settingOptions`), under the
   picks made so far. The wizard's effort step for a scope with no model of its own now offers the

@@ -854,6 +854,19 @@ settings alone.
   why. The Access page's two policy dropdowns list the layer's choices, or show the value with the
   reason, and the member ticks follow the named-members setting. A box the page did not offer is
   left as stored when the others are saved.
+- **Activity Settings draws a person's own choices from the layer** (0.7.3, 2026-12-06,
+  `src/gateway/user-settings.js`, `ui/activity/settings/voice.ts` and `general.ts`). The page's
+  answer carries the layer's views of the person's own settings (`settings`, through the
+  page's own door; a key's view says only that one is set). Voice calls lists the style, patience,
+  voice engine and task speed the layer lists, and General's four switches and the mute-by-voice
+  switch are disabled, with the layer's words, when the layer holds them. The layer lists as voice
+  providers the gateway default and those an administrator set up (`voiceProviderState`), and a
+  provider that is not set up is refused on every door that changes it (Activity, `/my`, the
+  agent's `change_setting`) whoever asks ("That voice provider is not set up on this gateway.",
+  code `withheld`); one a person chose before it was turned off stays shown as their current
+  choice, marked no longer offered, and saving the other voice preferences keeps it. The
+  answer's older closed sets (`styles`, `patience_options`, `task_speeds`, `providers`) stay for one
+  release, for a page opened before the update.
 - **Slack's runtime choices are the layer's** (0.7.3, 2026-12-06, `src/slack/app.js`
   `runtimeScopes`, `src/slack/model-wizard.js`, `src/slack/license-controls.js`). The Settings
   page's Harness, License, Model and Effort rows (the conversation's and the thread's) and every

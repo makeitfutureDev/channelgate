@@ -14,7 +14,7 @@
 // SDK mode, a removal takes the label with the token and drops the person's live relays at once,
 // and the audit events are `user_connection_updated` / `user_connection_removed` with the door
 // named. The token is a secret: the layer never lets its value leave (see ./service.ts).
-import { getComposioMode, userNudgesEnabled } from "../../config/settings.js";
+import { getComposioMode, userNudgesEnabled, voiceProviderState } from "../../config/settings.js";
 import { getUser } from "../../config/store.js";
 import {
   VOICE_INSTRUCTIONS_MAX, VOICE_LANGUAGE_MAX, VOICE_PATIENCE, VOICE_PHRASES_MAX, VOICE_PROVIDER_CHOICES, VOICE_STYLES, VOICE_TASK_SPEED_CHOICES,
@@ -124,12 +124,33 @@ export function composioTokenProblem(token: string): string {
 }
 export const COMPOSIO_SDK_REFUSAL = "Composio runs in SDK mode on this gateway; your session is created automatically.";
 
+// ── Voice providers ───────────────────────────────────────────────────────────────────────────
+export const VOICE_PROVIDER_NOT_SET_UP = "That voice provider is not set up on this gateway.";
+/** Whether the gateway has `provider` set up; the gateway default ("") always is. */
+function providerConfigured(provider: SettingValue): boolean {
+  if (provider === "") return true;
+  const state = (voiceProviderState as () => Record<string, unknown>)();
+  return typeof provider === "string" && (VOICE_PROVIDER_CHOICES as readonly string[]).includes(provider) && state[provider] === true;
+}
+/**
+ * The gateway default and the providers an admin set up. A stored provider that is no longer set
+ * up is listed too, so the layer shows it as the person's current choice, locked (it is withheld).
+ */
+async function voiceProviderOptions(ctx: ReadContext): Promise<SettingOption[]> {
+  const stored = storedValue(await userOf(ctx), "personal.voice.provider");
+  const listed = (VOICE_PROVIDER_CHOICES as readonly string[]).filter((provider) => provider && (providerConfigured(provider) || provider === stored));
+  return [{ value: "default", label: "the gateway default" }, ...choicesOf(listed)];
+}
+
 // ── Definitions ───────────────────────────────────────────────────────────────────────────────
 type Kind = SettingView["kind"];
 interface Spec {
   key: string; label: string; description: string; kind: Kind; doors: Record<SettingDoor, DoorEntry>;
   parse(raw: unknown): SettingValue;
-  options?: SettingOption[];
+  /** A fixed list, or one read per view (the voice providers this gateway has set up). */
+  options?: SettingOption[] | ((ctx: ReadContext) => Promise<SettingOption[]>);
+  /** A deployment fact refusing a value whoever asks (./types.ts SettingDefinition.withheld). */
+  withheld?(ctx: ReadContext, change: { from: SettingValue; to: SettingValue }): string | null;
   /** Reminders follow the gateway's default until the person chose. */
   inherits?: boolean;
   /** A secret whose removal a shared surface accepts (./types.ts). */
@@ -137,7 +158,7 @@ interface Spec {
 }
 const self = () => "self" as const;
 function definition(spec: Spec): SettingDefinition {
-  const { key, label, description, kind, doors, options, inherits, removableOnShared } = spec;
+  const { key, label, description, kind, doors, options, inherits, removableOnShared, withheld } = spec;
   return Object.freeze({
     ...(removableOnShared ? { removableOnShared } : {}),
     key, group: "personal", scopes: Object.freeze(["person"]), label, description, kind, writer: "person", doors: Object.freeze({ ...doors }),
@@ -148,7 +169,8 @@ function definition(spec: Spec): SettingDefinition {
       if (inherits && value === "") return { value, effective: (userNudgesEnabled as (user: unknown) => boolean)(user), inheritedFrom: "gateway" as const };
       return { value, effective: value, inheritedFrom: null };
     },
-    ...(options ? { options: async () => options.map((option) => ({ ...option })) } : {}),
+    ...(typeof options === "function" ? { options: (ctx: ReadContext) => options(ctx) } : options ? { options: async () => options.map((option) => ({ ...option })) } : {}),
+    ...(withheld ? { withheld } : {}),
     parse: (raw: unknown) => spec.parse(raw),
   }) as SettingDefinition;
 }
@@ -176,7 +198,9 @@ export const PERSONAL_SETTINGS: readonly SettingDefinition[] = Object.freeze([
   definition({ key: "personal.voice.patience", label: "Voice patience", kind: "choice", doors: OPEN, options: choicesOf(VOICE_PATIENCE),
     description: "How long the voice waits before it answers.", parse: closed(VOICE_PATIENCE, `Choose how long to wait: ${VOICE_PATIENCE.join(", ")}.`) }),
   definition({ key: "personal.voice.provider", label: "Voice provider", kind: "choice", doors: OPEN,
-    options: [{ value: "default", label: "the gateway default" }, ...choicesOf((VOICE_PROVIDER_CHOICES as readonly string[]).filter(Boolean))],
+    options: voiceProviderOptions,
+    // A provider the gateway has not set up is refused whoever asks; keeping a stored one is no change.
+    withheld: (_ctx, { to }) => (providerConfigured(to) ? null : VOICE_PROVIDER_NOT_SET_UP),
     description: "Which voice you call with.",
     parse(raw) {
       const value = text(raw).toLowerCase();

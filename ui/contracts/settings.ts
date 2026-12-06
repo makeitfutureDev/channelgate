@@ -99,6 +99,26 @@ export interface SshKey {
   lastUsedAt: number | string | null;
 }
 
+// One of the person's own settings as the settings layer shows it on this page
+// (src/gateway/settings/types.ts SettingView): its value, the choices this person may pick here
+// (a stored value they could not choose again is listed `locked`) and why it cannot be changed.
+// A secret's view says only whether one is set.
+export interface PersonalSettingOption { value: string; label: string; note?: string; locked?: true; card?: true }
+
+export interface PersonalSettingView {
+  key: string;
+  label: string;
+  kind?: string;
+  value: unknown;
+  effective?: unknown;
+  options: PersonalSettingOption[] | null;
+  /** The values a change here would be accepted for now; null where the layer judges no list. */
+  accepts?: unknown[] | null;
+  editable: boolean;
+  /** Why it cannot be changed, in words; "" when it can. */
+  reason: string;
+}
+
 export interface UserSettings {
   account: SettingsAccount;
   general: GeneralSettings;
@@ -108,6 +128,9 @@ export interface UserSettings {
   variables: UserVariable[];
   skills?: { selected?: unknown[] };
   ssh: { max: number; keys: SshKey[] };
+  // The settings layer's views; absent in an answer from an older server, where the page draws
+  // the closed sets above instead.
+  settings?: PersonalSettingView[];
 }
 
 // One change: `action` picks it from the server's closed set; the other fields are the action's.
