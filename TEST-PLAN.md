@@ -203,12 +203,13 @@ npm run check:static
      events topic), setting on, a clip in the agent's thread. Pass: no answer; a mention with the
      clip still works.
   7. **Activity → Settings:** the *Start on voice clips in agent threads* card names no single chat
-     system in its description and lists where it works (Slack in any thread; Microsoft Teams and
-     Google Chat once an administrator turned on delivery of messages that do not mention the
-     app). `/my voice-clips` answers privately on each chat system.
-- QA registry (owed, not yet done): cases 1 to 7 (case 4 with its other-app mention and video
-  steps) exist only here. Whoever lands the wave adds
-  them to the QA registry for Claude Code and for Codex, once per chat system.
+     system in its description and says where it works. On a build that serves Settings from the
+     dashboard release (see "Activity Settings on the dashboard release") the line is "Works on
+     <labels>.", naming exactly the person's own chat systems; on an older build it lists every
+     chat system with the administrator condition (Slack in any thread; Microsoft Teams and Google
+     Chat once an administrator turned on delivery of messages that do not mention the app).
+     `/my voice-clips` answers privately on each chat system.
+- QA registry: VOICE-AUTOSTART-01 to 07.
 
 ## A person's own settings: one writer on every door (0.7.1, 2026-12-05)
 
