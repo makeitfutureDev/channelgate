@@ -10,7 +10,8 @@
 // JavaScript objects, typed loosely on purpose, like in run-stages/types.ts.
 import type { AttemptTurnFacts } from "../attempt-context.ts";
 import type { RunContext, RunTarget, TurnStart } from "../run-stages/types.ts";
-import type { FailoverPlan } from "./failover.ts";
+import type { HandOver } from "./attempt.ts";
+import type { FailoverPlan, ModelPin } from "./failover.ts";
 
 /** What a harness runner returned for one attempt, with the orchestrator's own additions. */
 export type AttemptResult = Record<string, any>;
@@ -42,6 +43,50 @@ export interface OwnMcpPayload {
   gatewayCapability: string;
   pluginServers: unknown;
   managedServers: unknown;
+}
+
+/**
+ * What a takeover decided for one candidate before anything is minted for it (./takeover.ts
+ * `takeoverPlan`): the license, its view of the runtime, the model it starts on and its session key.
+ */
+export interface TakeoverPlan {
+  /** The license that takes the turn over. */
+  engine: string;
+  adapter: Record<string, any>;
+  /** The turn's machine boundary with the credential facts re-pointed at that license. */
+  target: RunTarget;
+  /** Another license of the turn's own harness, as opposed to the other harness. */
+  sameHarnessMove: boolean;
+  /** It runs on the model the turn was running on (and so on the turn's effort for it). */
+  keepsTurnModel: boolean;
+  /** The model it starts on; a retry on its gateway default may still move it. */
+  model: string;
+  /** Its own gateway default model, "" when it has none it still lists. */
+  gatewayDefaultModel: string;
+  /** The turn's model, and whether a person picked it (./failover.ts `mayRunOnModel`). */
+  modelPin: ModelPin;
+  /** Its own session key beside the thread's: `${threadKey}::${engine}-fallback`. */
+  sessionKey: string;
+}
+
+/** The MCP payload reminted for a takeover's license, and the note on what it dropped. */
+export interface TakeoverMcp {
+  runtime: Record<string, any>;
+  dropNote: string;
+}
+
+/** What a takeover's attempts start from, once every check that could refuse it passed. */
+export interface TakeoverLaunch {
+  /** The session the license kept for this thread from an earlier takeover, or null. */
+  prior: string | null;
+  /** The hand-over a fresh session is told first, read once. */
+  handOver(): Promise<HandOver | null>;
+  /** The effort for a model: the turn's or the license's default when it fits, else its fallback. */
+  effortFor(model: string): string;
+  confinement: Record<string, any>;
+  claudeOauthToken: string;
+  claudeTokenFingerprint: string;
+  mcp: OwnMcpPayload;
 }
 
 /**
