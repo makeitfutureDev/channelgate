@@ -37,7 +37,7 @@ For example: “Every weekday at 9, publish the report at top level without a pi
 
 **Automations** shows execution and delivery status. The scheduler saves completed task results before delivery so a delivery retry can send the saved result rather than rerun external actions. An interrupted running task can have unknown external effects; inspect before re-enabling it.
 
-Ask the agent to inspect `get_schedule_runs` for this conversation's recent outcomes, connection evidence and bounded event trail, including completed one-time or deleted schedules. Completed history is retained for 90 days without backfill. Engine completion, task outcome and delivery status are separate facts; a failed delivery can coexist with completed work, and a suppressed message does not mean a run never happened.
+Ask the agent to inspect the `schedules` tool's `runs` action for this conversation's recent outcomes, connection evidence and bounded event trail, including completed one-time or deleted schedules. Completed history is retained for 90 days without backfill. Engine completion, task outcome and delivery status are separate facts; a failed delivery can coexist with completed work, and a suppressed message does not mean a run never happened.
 
 Scheduled, background, API, and recovery posts have an unbound Slack reply menu: each person who opens it is checked under their own current conversation access. Ordinary reply controls are bound to the original requester, with the documented admin exception for files. An automation menu grants no extra authority.
 

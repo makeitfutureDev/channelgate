@@ -179,6 +179,24 @@ export const GATEWAY_ACTION_TOOL_BASES = Object.freeze({
     grant: { basis: "gateway-gated", why: "One's own access: automatic for an admin, a manager or a direct message's owner, else a manager's durable card; another person's: managers only." },
     revoke: { basis: "gateway-gated", why: "One's own access, or a manager's for another person; only takes access away." },
   }),
+  // This channel's schedules (src/mcp/tools/schedules.js), merged in 0.7.3 from create_schedule,
+  // list_schedules, get_schedule_runs, update_schedule and delete_schedule. An ordinary schedule is
+  // automatic at the gate by the operator's decision of 2026-08-19 (see buildControlPlane); it fires
+  // in this channel as its creator, never escalated.
+  schedules: Object.freeze({
+    create: { basis: "gateway-gated", why: "Ordinary tasks are automatic at the gate; a sudo task is an organization admin's, behind an admin's durable card." },
+    list: { basis: "read-only", why: "This channel's schedules and their next-run previews; changes nothing." },
+    runs: { basis: "read-only", why: "This channel's run history; an HTTP API run only for an admin or its token's creator. Changes nothing." },
+    update: { basis: "gateway-gated", why: "Content edits are the creator's or an admin's (handler); enabling sudo or editing a sudo task is an admin's, behind an admin's durable card." },
+    delete: { basis: "gateway-gated", why: "Automatic at the gate for this channel's own schedules; the handler refuses a run the gateway did not vouch for." },
+  }),
+  // This conversation's code channel or code space (src/mcp/tools/code-channels.js, code-spaces.ts),
+  // merged in 0.7.3 from open_code_channel, update_code_channel and archive_code_channel.
+  code_channel: Object.freeze({
+    open: { basis: "gateway-gated", why: "The requester's own durable card decides before anything is created; a surface that cannot open one is refused before the card." },
+    update: { basis: "gateway-gated", why: "Automatic at the gate; only inside a code channel, where its tabs, context bar and title land visibly." },
+    archive: { basis: "gateway-gated", why: "A durable card anyone working in the code channel may approve; history and the task branch stay." },
+  }),
 });
 
 export const GATEWAY_TOOL_NAMES = [
@@ -188,12 +206,9 @@ export const GATEWAY_TOOL_NAMES = [
   // ── Agent directory (src/mcp/tools/agent-directory.js).
   "search_agents",
   "set_channel_agent_profile",
-  // ── Schedules (src/mcp/tools/schedules.js).
-  "create_schedule",
-  "list_schedules",
-  "get_schedule_runs",
-  "update_schedule",
-  "delete_schedule",
+  // ── Schedules (src/mcp/tools/schedules.js). It has actions: its basis per action is
+  // GATEWAY_ACTION_TOOL_BASES.
+  "schedules",
   // ── Background work, approvals and questions: what a turn uses to work at all.
   "run_in_background",
   "run_agent_in_background",
@@ -308,10 +323,9 @@ export const GATEWAY_TOOL_NAMES = [
   "conversation_history",
   "conversation_download_file",
   // ── Code channels and thread forks (src/mcp/tools/code-channels.js, code-spaces.ts, thread-forks.js).
-  "open_code_channel",
+  // `code_channel` has actions: its basis per action is GATEWAY_ACTION_TOOL_BASES.
+  "code_channel",
   "propose_thread_forks",
-  "update_code_channel",
-  "archive_code_channel",
   // ── The permission card Claude Code asks through (--permission-prompt-tool).
   "permission_prompt",
   ...Object.keys(GATEWAY_TOOLS_REVIEWED_ALLOWED),

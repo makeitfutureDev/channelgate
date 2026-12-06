@@ -61,8 +61,9 @@ test("every gateway tool registration declares its audience, in the source", () 
   // and Composio key into change_setting, nine credential tools into three, and the public file
   // link and secret tools into those three plus change_credential, and Slack's four history, file
   // and share tools into the neutral ones: about 101 registrations remain; the egress destination
-  // and SSH access tools into channel_hosts and channel_ssh: about 97.
-  assert.ok(total >= 95, `the scan found the registrations (${total})`);
+  // and SSH access tools into channel_hosts and channel_ssh: about 97; the five schedule tools and
+  // the three code channel tools (registered by two modules) into schedules and code_channel: about 89.
+  assert.ok(total >= 87, `the scan found the registrations (${total})`);
 });
 
 test("a registration without an audience, or with an unknown one, fails", async () => {
@@ -223,7 +224,7 @@ test("each caller is offered the tools of the audiences they belong to, on every
         assert.ok(view.registered.includes(name) && !view.listed.includes(name), `${place.platform}: ${name} is registered and not offered to a member`);
       }
       // What a member's turn works with is untouched.
-      for (const name of ["permission_prompt", "report_progress", "update_channel_memory", "create_schedule", "list_credentials", "get_license_status", "list_my_conversations", "send_to_my_conversation", "list_settings", "change_setting"]) {
+      for (const name of ["permission_prompt", "report_progress", "update_channel_memory", "schedules", "list_credentials", "get_license_status", "list_my_conversations", "send_to_my_conversation", "list_settings", "change_setting"]) {
         assert.ok(view.listed.includes(name), `${place.platform}: ${name} is offered to a member`);
       }
     }

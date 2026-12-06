@@ -209,9 +209,9 @@ test("a session that does not offer the new tool says so; a registered name and 
     });
   }
   // A registered name is never answered as retired, even when a table names it.
-  await withRetired({ list_schedules: { tool: "restart_gateway", retiredIn: "0.7.3" } }, () => withGatewayClient({ ...places[0].channel, authorId: LISTING_MEMBER }, async (client) => {
-    const schedules = await client.callTool({ name: "list_schedules", arguments: {} });
-    assert.doesNotMatch(bodyText(schedules), /restart|not a gateway tool/i, "the registered tool answers its own name");
+  await withRetired({ list_channel_mcps: { tool: "restart_gateway", retiredIn: "0.7.3" } }, () => withGatewayClient({ ...places[0].channel, authorId: LISTING_MEMBER }, async (client) => {
+    const mcps = await client.callTool({ name: "list_channel_mcps", arguments: {} });
+    assert.doesNotMatch(bodyText(mcps), /restart|not a gateway tool/i, "the registered tool answers its own name");
     const unknown = await client.callTool({ name: "no_such_gateway_tool", arguments: {} });
     assert.equal(unknown.isError, true);
     assert.match(bodyText(unknown), /Tool no_such_gateway_tool not found/, "an unknown name keeps the SDK's own answer");
@@ -231,7 +231,7 @@ test("the shipped table: every retired name is unregistered, absent from the all
       for (const tool of (await client.listTools()).tools) if (!schemas.has(tool.name)) schemas.set(tool.name, tool.inputSchema);
     });
   }
-  assert.equal(Object.keys(RETIRED_TOOLS).length, 68, "the names merged in 0.7.3 so far");
+  assert.equal(Object.keys(RETIRED_TOOLS).length, 76, "the names merged in 0.7.3 so far");
   for (const [name, entry] of Object.entries(RETIRED_TOOLS) as [string, any][]) {
     assert.ok(!registered.has(name), `${name} is still registered: a retired name is one nothing registers`);
     assert.ok(registered.has(entry.tool), `${name} → ${entry.tool}, which nothing registers`);

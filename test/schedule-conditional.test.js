@@ -59,7 +59,7 @@ test("create_schedule accepts a 14-day conditional DM task", async () => {
   const tools = new Map();
   register({ registerTool: (name, _spec, handler) => tools.set(name, handler) },
     { channelId: "C_QUIET_TOOL", slug: "quiet-tool", createdBy: "U_CREATOR", text: (s) => ({ content: [{ type: "text", text: s }] }) });
-  const result = await tools.get("create_schedule")({ interval_days: 14, delivery: "dm-on-match",
+  const result = await tools.get("schedules")({ action: "create", interval_days: 14, delivery: "dm-on-match",
     match_prefix: "FOUND:", prompt: "Check official docs", description: "Huddle API check" });
   const reply = result.content[0].text;
   assert.match(reply, /every 14 days/);

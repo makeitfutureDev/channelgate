@@ -112,7 +112,7 @@ users it admits whatever the setting.
   conversation gets one notice. A schedule is also **paused**: disabled, with the status
   `paused: its creator is no longer allowed to use the agent here` and a `schedule_paused` event
   (`reason: creator_not_allowed`). It stays paused when its creator is approved again; resume it
-  on the Automations page (or `update_schedule`), or have a current user create it again. A
+  on the Automations page (or the `schedules` tool's `update` action), or have a current user create it again. A
   one-time schedule is cancelled instead (its row removed; `schedule_paused` has
   `retired: true`). A schedule with failure notices off, or one that only sends a direct message
   on a match, is paused without a notice in the conversation: the event and the run record are
@@ -977,7 +977,7 @@ Admin channel mode or the operator-home mount: it removes the container process/
 Treat it as root-equivalent to the daemon account and use it only in trusted operational threads.
 
 **Sudo task schedules.** An organization admin can explicitly opt an ordinary task into host
-execution using `create_schedule`/`update_schedule` with `sudo:true`, or the Automations editor's
+execution using the `schedules` tool (`create` or `update`) with `sudo:true`, or the Automations editor's
 sudo checkbox. MCP creation and edits that retain sudo require an admin approval of the exact
 request. The scheduler reloads the enabled task and rechecks its creator's current admin role
 before each host spawn. The task keeps its owner; reminders, loops and synthetic API owners

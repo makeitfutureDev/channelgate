@@ -287,7 +287,7 @@ test("the guide names the harness's own backgrounding as a dead end and forbids 
   assert.match(loops, /burns the turn's silence budget/i);
 
   // The only three things that actually survive the turn.
-  for (const durable of [/run_shell_in_background|run_in_background/, /run_agent_in_background/, /create_schedule/]) {
+  for (const durable of [/run_shell_in_background|run_in_background/, /run_agent_in_background/, /`schedules` `create`/]) {
     assert.match(jobs, durable);
   }
   // And the honest fallback when the channel's mode allows none of them.

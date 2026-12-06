@@ -1,10 +1,10 @@
 # Reminders & scheduled tasks
 
-Use the gateway tool **`create_schedule`** (always available) to run something later — once or on
+Use the gateway tool **`schedules`** with action `create` (always available) to run something later — once or on
 a repeating schedule — in THIS channel. It runs as **you** (your tokens, your mode) in this
 channel's folder, and posts back here. Creating and deleting ordinary schedules needs NO approval click —
 just call the tool. Say what you scheduled (and when it will fire) in your reply so the channel
-can see it, and use `list_schedules` / `delete_schedule` to show or undo it.
+can see it, and use its actions `list` / `delete` to show or undo it.
 
 **Every schedule time is the gateway's own local zone** — never assume UTC. The tool reply names
 that zone and the next fire time; quote the zone back to the user exactly as given instead of
@@ -33,8 +33,8 @@ converting or relabelling it.
   execution. It runs an ordinary task directly as the daemon OS account with host HOME/network
   and permission bypass, after an admin approval of the exact MCP request. The original creator
   must currently be an admin at creation, update and every fire. Reminders and loops cannot use
-  it. `update_schedule` can enable/disable it; every edit leaving sudo enabled needs the exact
-  `expected_prompt` read from `list_schedules`. Sudo is never inherited from a source `/sudo`
+  it. Action `update` can enable/disable it; every edit leaving sudo enabled needs the exact
+  `expected_prompt` read from action `list`. Sudo is never inherited from a source `/sudo`
   thread, and `sudo:false` restores the container for future fires.
 - `description` — short title shown in the "Running:" announcement.
 - `notify` — who gets pinged: `"channel"` (@channel, default), `"user"` (pass the person's user id
@@ -60,39 +60,39 @@ converting or relabelling it.
 ## Quiet execution, outcome tracking and existing threads
 - `execution_visibility:"silent"` omits startup announcements. This is independent of destination and notification mentions. Runs still appear in Admin UI → Automations → Runs.
 - `result_policy:"on-result"` omits only an explicit healthy empty check (`no-op`). The scheduler appends outcome-report instructions automatically; do not require users to hand-write them. Failed, blocked and unreported work is never interpreted as an empty success.
-- ROI: when the person says what a run is worth ("each run saves me 20 minutes", "my rate is 80 USD an hour"), pass `roi_minutes_saved` and `roi_hourly_rate` to `create_schedule` / `update_schedule` (0 clears). Use only their numbers — never estimate or invent them. The Automations and ROI pages turn them into time saved, value and ROI against the run's AI cost; without an hourly rate the organization's default rate applies.
+- ROI: when the person says what a run is worth ("each run saves me 20 minutes", "my rate is 80 USD an hour"), pass `roi_minutes_saved` and `roi_hourly_rate` to `schedules` `create` / `update` (0 clears). Use only their numbers — never estimate or invent them. The Automations and ROI pages turn them into time saved, value and ROI against the run's AI cost; without an hourly rate the organization's default rate applies.
 - `failure_notify:false` also hides failure/unreported notices; durable run history still records the problem. Default true keeps actionable failures visible.
 - `delivery:"thread"` sends results into `delivery_thread`, defaulting to the current real thread. The destination stays in THIS conversation. Every fire starts a fresh agent session. Use daily-thread to group each day; with silent execution the first useful report creates the day’s anchor.
 - These controls apply to agent tasks, not reminder messages. Keep existing defaults unless the user asks for silence or another destination.
-- `get_schedule_runs` reads this conversation’s health metrics and bounded logs, including
+- `schedules` action `runs` reads this conversation’s health metrics and bounded logs, including
   one-time/deleted automations. Supply `schedule_id` for one automation or `run_id` for one attempt.
   History lasts 90 days and starts with the feature; it does not backfill past runs. Engine
   execution/delivery are gateway facts; task results and connection checks are agent-reported
   evidence.
-- `update_schedule` changes existing tasks’ prompt/title, visibility, result filtering, failure notifications and delivery destination. Updates retain the creator; changing sudo requires an admin and explicit authorization. They do not recreate a task under another identity.
+- `schedules` action `update` changes existing tasks’ prompt/title, visibility, result filtering, failure notifications and delivery destination. Updates retain the creator; changing sudo requires an admin and explicit authorization. They do not recreate a task under another identity.
 
 ## Change an existing task's instructions
 
 When a user changes what an ongoing job should do, update that job instead of creating another
-schedule or adding a channel-wide rule. First call `list_schedules`, identify the intended job,
-then call `list_schedules` with `id` to read its full prompt, creator, account instructions,
+schedule or adding a channel-wide rule. First call `schedules` action `list`, identify the intended job,
+then call action `list` with `id` to read its full prompt, creator, account instructions,
 cadence, enabled state and delivery settings. Ask only if the target is still ambiguous.
 
-Call `update_schedule` with the same `id`, the complete revised `prompt`, and `expected_prompt`
+Call `schedules` action `update` with the same `id`, the complete revised `prompt`, and `expected_prompt`
 set to the exact prompt you just read. Optional `description` changes the title. Content edits
 require the schedule creator or a gateway admin. Preserve unrelated prompt instructions and
 account scope. The task retains its ID, creator, cadence, enabled state, delivery and history;
 the new prompt applies to future fires. A changed/deleted row is refused; re-read and reconcile.
-Read back with `list_schedules` and `id` before claiming completion. Do not delete/recreate a job
+Read back with action `list` and `id` before claiming completion. Do not delete/recreate a job
 as an editing workaround. If this run lacks prompt editing, report the limitation.
 
 Reusable procedures belong in the relevant skill; the schedule should invoke that skill rather
 than duplicate its entire procedure. See `references/memory-and-rules.md` and `references/skills.md`.
 
 ## Manage existing schedules
-- `list_schedules` — list this channel's schedules (id, on/off, cron, description, who it
+- `schedules` action `list` — list this channel's schedules (id, on/off, cron, description, who it
   notifies).
-- `delete_schedule` — delete one by `id`.
+- `schedules` action `delete` — delete one by `id`.
 
 There's a per-channel cap on enabled schedules (a runaway backstop); if you hit it, delete an old
 one first.
@@ -104,13 +104,13 @@ minute, three times"): never emulate it with a series of one-time `in_minutes` s
 no native pacing tools, say so and OFFER a schedule; create it only after the user accepts.
 
 ## Examples
-- "Remind me in 2 hours to call the client" → `create_schedule` with `in_minutes:120`,
+- "Remind me in 2 hours to call the client" → `schedules` with `action:"create"`, `in_minutes:120`,
   `kind:"reminder"`, `prompt:"Call the client"`, `notify:"user"`, `notify_user:<their id>`.
-- "Every weekday at 9am, summarize new messages" → `create_schedule` with `cron:"0 9 * * 1-5"`,
+- "Every weekday at 9am, summarize new messages" → `schedules` with `action:"create"`, `cron:"0 9 * * 1-5"`,
   `kind:"task"`, `prompt:"Summarize what's new in this channel since yesterday"`.
-- "Monitor hourly, but group today's runs in one thread" → `create_schedule` with
+- "Monitor hourly, but group today's runs in one thread" → `schedules` with `action:"create"`,
   `cron:"0 * * * *"`, `kind:"task"`, `delivery:"daily-thread"`, and the monitoring prompt.
-- "Post a standup reminder at 10:00 daily and make people ack it" → `create_schedule` with
+- "Post a standup reminder at 10:00 daily and make people ack it" → `schedules` with `action:"create"`,
   `cron:"0 10 * * *"`, `kind:"reminder"`, `ack:true`.
 
 For a message that Slack itself sends at a set time (not a gateway-driven run), use the selected

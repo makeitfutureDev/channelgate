@@ -203,11 +203,11 @@ test("both engines keep ordinary schedules automatic and persist sudo work only 
     approvalRequests.length = 0;
     approvalResponse = { allow: false, pending: true, approvalId: `sudo-schedule-${engine}` };
     await withGateway({ engine }, async (client) => {
-      const plain = await client.callTool({ name: "create_schedule", arguments: { in_minutes: 60, prompt: "Ordinary scheduled check" } });
+      const plain = await client.callTool({ name: "schedules", arguments: { action: "create", in_minutes: 60, prompt: "Ordinary scheduled check" } });
       assert.match(resultText(plain), /scheduled/);
       assert.equal(approvalRequests.length, 0, "ordinary schedules remain automatic");
       const count = listForChannel(CHANNEL).length;
-      const sudo = await client.callTool({ name: "create_schedule", arguments: { in_minutes: 60, prompt: "Explicit host check", sudo: true } });
+      const sudo = await client.callTool({ name: "schedules", arguments: { action: "create", in_minutes: 60, prompt: "Explicit host check", sudo: true } });
       assert.match(resultText(sudo), awaitingCard);
       assert.equal(listForChannel(CHANNEL).length, count, "pending approval cannot create host work");
     });
@@ -224,12 +224,12 @@ test("both engines keep ordinary schedules automatic and persist sudo work only 
     assert.equal(schedule.createdBy, "U_CTRL_ADMIN");
     approvalRequests.length = 0;
     await withGateway({ engine, author: "U_CTRL_MEMBER" }, async (client) => {
-      const denied = await client.callTool({ name: "update_schedule", arguments: { id: schedule.id, execution_visibility: "silent", expected_prompt: schedule.prompt } });
+      const denied = await client.callTool({ name: "schedules", arguments: { action: "update", id: schedule.id, execution_visibility: "silent", expected_prompt: schedule.prompt } });
       assert.match(resultText(denied), /Only admins/);
     });
     assert.equal(approvalRequests.length, 0, "non-admin sudo edits never post approval cards");
     await withGateway({ engine }, async (client) => {
-      const pending = await client.callTool({ name: "update_schedule", arguments: { id: schedule.id, execution_visibility: "silent", expected_prompt: schedule.prompt } });
+      const pending = await client.callTool({ name: "schedules", arguments: { action: "update", id: schedule.id, execution_visibility: "silent", expected_prompt: schedule.prompt } });
       assert.match(resultText(pending), awaitingCard);
     });
     assert.equal(approvalRequests.length, 1);
@@ -238,13 +238,13 @@ test("both engines keep ordinary schedules automatic and persist sudo work only 
     assert.equal(listForChannel(CHANNEL).at(-1).executionVisibility, "silent");
     approvalRequests.length = 0;
     await withGateway({ engine }, async (client) => {
-      const reduced = await client.callTool({ name: "update_schedule", arguments: { id: schedule.id, sudo: false } });
+      const reduced = await client.callTool({ name: "schedules", arguments: { action: "update", id: schedule.id, sudo: false } });
       assert.match(resultText(reduced), /^Updated/);
     });
     assert.equal(approvalRequests.length, 0, "returning to the container needs no approval");
     assert.equal(listForChannel(CHANNEL).at(-1).sudo, false);
     await withGateway({ engine }, async (client) => {
-      const pending = await client.callTool({ name: "update_schedule", arguments: { id: schedule.id, sudo: true, expected_prompt: schedule.prompt } });
+      const pending = await client.callTool({ name: "schedules", arguments: { action: "update", id: schedule.id, sudo: true, expected_prompt: schedule.prompt } });
       assert.match(resultText(pending), awaitingCard);
     });
     const { updateSchedule } = await import("../src/config/schedules.js");
@@ -471,7 +471,7 @@ test("a saved control-plane approval is applied on the click, as the requester, 
   const tampered = await executeControlPlaneApproval({ id: "x", status: "executing", channelId: CHANNEL, slug: SLUG, authorId: "U_CTRL_MEMBER", decidedBy: "U_CTRL_ADMIN", action: { ...req.body.durableAction } });
   assert.equal(tampered.ok, false);
   assert.match(tampered.error, /Invalid saved control-plane approval/);
-  const notControlPlane = await executeControlPlaneApproval({ id: "y", status: "executing", channelId: CHANNEL, slug: SLUG, authorId: "U_CTRL_ADMIN", decidedBy: "U_CTRL_ADMIN", action: { ...req.body.durableAction, tool: "list_schedules" } });
+  const notControlPlane = await executeControlPlaneApproval({ id: "y", status: "executing", channelId: CHANNEL, slug: SLUG, authorId: "U_CTRL_ADMIN", decidedBy: "U_CTRL_ADMIN", action: { ...req.body.durableAction, tool: "list_channel_mcps" } });
   assert.equal(notControlPlane.ok, false);
   assert.match(notControlPlane.error, /not a control-plane tool/);
 });
@@ -640,7 +640,7 @@ test("read-only tools and memory writes in default or custom workdirs never hit 
   try {
     await saveChannelMeta(SLUG, { ...original, workDir: "" });
     await withGateway({}, async (client) => {
-      await client.callTool({ name: "list_schedules", arguments: {} });
+      await client.callTool({ name: "schedules", arguments: { action: "list" } });
       await client.callTool({ name: "list_channel_mcps", arguments: {} });
       await client.callTool({ name: "get_channel_workdir", arguments: {} });
       const result = await client.callTool({ name: "update_channel_memory", arguments: { action: "add", text: "- default-workdir fact" } });
@@ -813,7 +813,7 @@ test("every registered gateway tool is consciously classified as gated or open (
   // unclassified tool fails here until it is added to exactly one of these lists.
   const GATED = new Set([
     "propose_thread_forks",
-    "create_schedule", "update_schedule", // ordinary schedules return null; sudo work keeps an admin card
+    "schedules", // ordinary schedules return null; sudo creation and sudo edits keep an admin card; list, runs and delete are automatic
     "set_channel_vpn", "channel_hosts", // a public SSH host: a write-access member's card; a private one: an admin's; removing one narrows
     "set_channel_workdir", "clear_channel_workdir", "set_channel_drive_folder", "clear_channel_drive_folder",
     "add_channel_folder", "remove_channel_folder", // an extra mount keeps a card; removing one narrows and is automatic
@@ -852,13 +852,14 @@ test("every registered gateway tool is consciously classified as gated or open (
     // skill_templates: list/preview/apply are open; update is an admin's, with a card when adding.
     // skill_sources: every action an admin's; add keeps its card.
     "skill_grants", "skill", "skill_proposals", "skill_templates", "skill_sources",
-    // Slack code channels: opening one creates a channel people are invited into and starts a
-    // turn there (the requester confirms); archiving is a card anyone working there can approve.
-    "open_code_channel", "archive_code_channel",
+    // code_channel: opening one creates a channel people are invited into and starts a turn there
+    // (the requester confirms); archiving is a card anyone working there can approve; `update`
+    // (artifact tabs, context bar and title of the code channel the run is IN) is automatic.
+    "code_channel",
   ]);
   const OPEN = new Set([
     // read-only
-    "get_channel_vpn_status", "query_channel_database", "list_available_mcps", "list_channel_mcps", "list_schedules", "get_schedule_runs", "list_folders",
+    "get_channel_vpn_status", "query_channel_database", "list_available_mcps", "list_channel_mcps", "list_folders",
     "get_channel_workdir", "list_channel_folders", "get_channel_drive_folder", "get_gateway_guide",
     "list_settings", // read-only: this thread, the person and the conversation; approvable licenses shown to admins only
     "workspace_list", "workspace_read", "workspace_search", // confined reads; listed only to a harness without file tools of its own (nativeFileRead false)
@@ -881,12 +882,9 @@ test("every registered gateway tool is consciously classified as gated or open (
     "slack_list_create", "slack_list_add_item", "slack_list_update_item", "slack_list_info", "slack_list_items",
     "conversation_history",
     "conversation_download_file", // this conversation's files only, into this thread's uploads/ folder
-    "update_code_channel", // artifact tabs, context bar and title of the code channel the run is IN; refuses elsewhere
     "run_in_background", "run_agent_in_background", // shell kind has its own admin-click gate in background.js
     "request_approval", "permission_prompt", "report_progress", "ask_questions",
     "update_channel_memory", // operator decision 2026-08-07: memory is agent-owned, never approval-gated
-    // Deleting work is a reduction; ordinary create/update calls conditionally skip their gate.
-    "delete_schedule",
     // skills platform reads (skill_templates list/preview and skill_proposals propose/list are
     // open actions of the gated tools above)
     "skill_catalog",

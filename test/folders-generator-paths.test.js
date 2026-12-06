@@ -405,14 +405,14 @@ test("the managed block carries the hard rules a run must never get wrong", () =
     assert.match(block, /`run_in_background`/);
     assert.match(block, /When asked to start a background agent, call the gateway's `run_agent_in_background`/);
     assert.match(block, /nested background agent, instruct the outer agent to call that same gateway tool/);
-    assert.match(block, /`create_schedule`/);
+    assert.match(block, /`run_agent_in_background` or `schedules`;/);
     // …and a FINITE repeat-check ("every 10 minutes, 6 times") is a native thread loop, never an
     //  in-turn poll the turn would have to stay alive for. ART-005 (fire82): the old wording
     //  ("also uses a schedule/watcher") was the only always-loaded guidance, and both Claude and
     //  Codex followed it into a chain of one-time `create_schedule` calls instead of arming
     //  ScheduleWakeup (Claude) or only OFFERING a schedule (Codex, no pacing tools).
     assert.match(block, /Unasked, "check every <1h, K times" is a loop \(`ScheduleWakeup`/);
-    assert.match(block, /else say so, only offer\s+`create_schedule`/);
+    assert.match(block, /else say so, only offer\s+`schedules` `create`/);
     assert.match(block, /never one-time schedule chains, in-turn polls, `Monitor`/);
     assert.doesNotMatch(block, /also uses a schedule\/watcher/);
 

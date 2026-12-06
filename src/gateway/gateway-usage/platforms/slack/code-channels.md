@@ -13,7 +13,7 @@ Open a code channel ONLY when the requester explicitly asks for one ("open a cod
 this", "let's do this in a code channel", "work on it in its own channel"). Never open one on your
 own initiative, and never from a DM or from inside another code channel.
 
-- `gateway` → `open_code_channel` with `task` (one or two sentences — it becomes the session's
+- `gateway` → `code_channel` with `action:"open"` and `task` (one or two sentences — it becomes the session's
   purpose and the first turn's brief), optionally `name`, `mode` and `private`.
 - The call posts an **approval card** in this thread; the requester (or an admin) confirms. Say
   that you asked and end your turn. Nothing is created until the click.
@@ -42,8 +42,8 @@ files you work on. Then:
   itself goes into the tabs.
 - **The Code tab refreshes itself** after each of your turns with the worktree's diff against the
   base (committed and uncommitted tracked changes; new files once `git add`ed). Force it with
-  `update_code_channel {refresh_diff:true}`.
-- **Publish artifacts** with `gateway` → `update_code_channel`:
+  `code_channel {action:"update", refresh_diff:true}`.
+- **Publish artifacts** with `gateway` → `code_channel`, action `update`:
   - `view: {type:"html", key:"preview.html", content:"<!doctype html>…", name:"Preview"}` — a
     complete, self-contained HTML document (rendered sandboxed; external resources are blocked).
   - `view: {type:"block_kit", key:"plan", blocks:[…]}` — an interactive Block Kit view.
@@ -65,7 +65,7 @@ files you work on. Then:
 
 When the task is complete, post a wrap-up (what was done, where the branch or PR is, what is left)
 and ask whether to archive. Only when the requester agrees call `gateway` →
-`archive_code_channel` with `summary` (the wrap-up text; Slack shares it back into the origin
+`code_channel` with `action:"archive"` and `summary` (the wrap-up text; Slack shares it back into the origin
 thread). That posts an approval card anyone working in the channel can confirm. The task branch
 and worktree stay on disk — archiving never deletes work. Do not open a new code channel from an
 archived one; ask in the origin channel.

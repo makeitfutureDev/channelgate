@@ -377,7 +377,7 @@ function vpnRows(snapshot, state, { canManageVpn }) {
 
 
 // This channel's schedules, one-time reminders and /loop wake-ups — the rows the agent's own
-// create_schedule and the harness's loop calls write — so what will fire here unattended is visible
+// `schedules` create and the harness's loop calls write — so what will fire here unattended is visible
 // without asking the agent. The controls are the ones the agent's tools already give any
 // authorized user: pause/resume a recurring schedule, delete any row. A one-time row is only ever
 // cancelled (resuming one whose time has passed would fire it at once), and a loop is stopped, not

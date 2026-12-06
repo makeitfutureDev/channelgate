@@ -123,7 +123,7 @@ export const googleChatAdapter = validatePlatformAdapter({
     // `/fork :shortcut …` onto another license or harness replays the source thread through the
     // admin-approved history scope (src/platforms/channel-forks.ts); unapproved = refused with why.
     forkShortcuts: true,
-    // `open_code_channel` creates a NEW named space with app authentication (spaces.create +
+    // `code_channel` `open` creates a NEW named space with app authentication (spaces.create +
     // spaces.members.create), adds the requester and runs the task's one session there. Needs the
     // Workspace administrator's approval of extra app scopes, so it also stays off until the
     // operator declares that approval (Settings → Google Chat → Code spaces); off = refused with

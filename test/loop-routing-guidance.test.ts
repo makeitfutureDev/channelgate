@@ -23,8 +23,9 @@ function createScheduleDescription(): string {
     { registerTool: (name: string, definition: ToolDefinition) => { definitions.set(name, definition); } },
     { channelId: "C0LOOPROUTE", slug: "loop-route", createdBy: "U0LOOPROUTE", text: (value: string) => value },
   );
-  const description = definitions.get("create_schedule")?.description;
-  assert.ok(description, "create_schedule is registered with a description");
+  // `create_schedule` became the `schedules` tool's `create` action in 0.7.3: its line is in the tool's description.
+  const description = definitions.get("schedules")?.description;
+  assert.ok(description, "schedules is registered with a description");
   return description;
 }
 
@@ -35,7 +36,7 @@ test("the always-loaded managed block routes a counted repeat to the native loop
     const block = gatewayInstructionsBlock(meta);
     assert.doesNotMatch(block, /also uses a schedule\/watcher/);
     assert.match(block, /"check every <1h, K times" is a loop \(`ScheduleWakeup`/);
-    assert.match(block, /only offer\s+`create_schedule`/);
+    assert.match(block, /only offer\s+`schedules` `create`/);
     // Scoped: only an UNASKED repeat faster than an hour is a loop. ScheduleWakeup caps a delay at
     // 3600 s, so "every 3 hours, 4 times" and an explicit "schedule a task…" stay create_schedule.
     assert.match(block, /Unasked, "check every <1h/);
@@ -66,7 +67,7 @@ test("loops.md and reminders.md tell a harness without pacing tools to offer, no
   // ART-005 Codex (fire87): reading only SKILL.md, Codex offered a schedule naming the fresh session
   // and the floor but not the engine change. The routing row itself names all three differences.
   const row = skill.split("\n").find((line) => line.includes('counted short check ("every minute, 3 times")')) || "";
-  assert.match(row, /only OFFER `create_schedule`/);
+  assert.match(row, /only OFFER `schedules` `create`/);
   assert.match(row, /fresh session without this thread/);
   assert.match(row, /runs on the channel's default engine \(not this thread's harness\)/);
   assert.match(row, /recurring floor/);

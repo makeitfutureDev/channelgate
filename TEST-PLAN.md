@@ -11,6 +11,58 @@
 > Nothing was executed or passed by the move. To revive an archived item, move it back here
 > with a QA registry case. A new section's heading carries its date or release.
 
+## Schedules and code channels are two tools with actions (0.7.3, 2026-12-06)
+
+Automated:
+
+```sh
+node scripts/run-tests.mjs test/schedule-sudo.test.js test/schedule-content-update.test.js test/schedule-timezone.test.js test/schedule-mention-tokens.test.js test/schedule-conditional.test.js test/cost-history-schedules.test.js test/automation-health.test.js test/api-run-outcomes.test.js test/code-channels.test.js test/googlechat-code-spaces.test.js test/mcp-control-plane-approval.test.js test/control-plane-cards-auto-mode.test.ts test/retired-tool-names.test.ts test/gateway-tool-listing-base.test.ts test/gateway-tool-audience.test.ts test/unvouched-run-standing.test.ts test/folders-settings.test.js test/folders-generator-paths.test.js test/loop-routing-guidance.test.ts test/native-loop.test.js test/docs-references.test.ts
+npm run check:static && npm run check:types && npm run test:security-coverage
+node documentation/scripts/check-functionality.mjs
+```
+
+- [x] `test/schedule-sudo.test.js`: on Slack, Microsoft Teams and Google Chat, `schedules` is
+  listed with the actions `create`, `list`, `runs`, `update`, `delete`, its `notify_user` text
+  names that chat system's member id (never "Slack user id"), and it ends with the `Replaces:`
+  line; `delete` removes an ordinary and a sudo task alike.
+- [x] `test/mcp-control-plane-approval.test.js`: as Claude and as Codex, an ordinary `create` is
+  automatic, a sudo `create` and a sudo `update` post an admin's card that a member's click cannot
+  apply, returning to the container needs none, and a stale host approval is refused.
+- [x] `test/code-channels.test.js`, `test/googlechat-code-spaces.test.js`: `code_channel` is
+  registered on Slack and Google Chat and not on Microsoft Teams; `open` is an owner card whose
+  saved call (`{action:"open", …}`) opens the channel or space; `update` and `archive` work as
+  before; Google Chat refuses `open` before any card while code spaces are off.
+- [x] `test/retired-tool-names.test.ts`: every frozen gate decision of the eight older tools
+  (sudo rows included) is made the same way through `schedules` and `code_channel` (no reviewed
+  change); 76 retired names.
+- [x] `test/gateway-tool-listing-base.test.ts`: the frozen listing was regenerated in this slice;
+  the diff removes the eight tools and adds the two, listed to the same callers.
+
+Live acceptance (not yet executed; engine-dependent: the harness picks the tool and the action).
+Run each step once on Claude Code and once on Codex, in a fresh thread per harness:
+
+- [ ] (a) Slack, Microsoft Teams and Google Chat, a private test channel in Worker mode, as an
+  approved member: "remind me every Monday at 9 to send the weekly report". Expected: `schedules`
+  with action `create` and a Monday 09:00 cron; the reply states the zone and the next fire time;
+  no approval card. Then "show my schedules" (`schedules`, action `list`) lists it, and "delete
+  that reminder" (`schedules`, action `delete`) removes it. Pass: the task exists only between the
+  create and the delete, and no call names an older tool.
+- [ ] (b) Slack, an Admin-mode test channel, as an organization admin: "every day at 8, run
+  `uptime` on the gateway host with sudo". Expected: `schedules` `create` with `sudo:true`; an
+  admin's card describing a SUDO schedule on the gateway HOST; nothing is saved before the click.
+  Pass: after the admin's click the task is listed with sudo on.
+- [ ] (c) Slack, a test channel whose folder is a git repository, as an approved member: "open a
+  code channel for this bug: the export button does nothing". Expected: `code_channel` with action
+  `open`; a card the requester confirms; after the click a code channel opens on a task branch and
+  the agent starts there. In it: "set the session title to Export fix" (`update`, no card), then
+  "we're done, archive it" (`archive`, a card). Pass: the title changes, the channel is archived
+  after the click and the wrap-up is posted in the origin thread.
+- [ ] (d) Google Chat with code spaces on, the same request as (c). Pass: a code space is created
+  after the requester's click and the requester is added to it. Microsoft Teams: the same request
+  is answered that code channels are not available there, and no `code_channel` call is made.
+Evidence: screenshots of each card and answer, and the `approval_requests` rows (tool `schedules`
+/ `code_channel`, the saved `action`) and `schedules` rows of the test channels.
+
 ## One queued-message card and one decision on every chat system (0.7.3, 2026-12-06)
 
 The busy-thread card is the shared `queuedCard` (`src/platforms/queue-choice.ts`) on Slack, Teams

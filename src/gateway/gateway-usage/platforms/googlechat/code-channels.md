@@ -12,7 +12,7 @@ Open a code space ONLY when the requester explicitly asks for one ("open a code 
 "let's do this in its own space"). Never on your own initiative, and never from a DM, a group chat
 or from inside another code space.
 
-- `gateway` → `open_code_channel` with `task` (one or two sentences — it becomes the space's
+- `gateway` → `code_channel` with `action:"open"` and `task` (one or two sentences — it becomes the space's
   description and the first turn's brief), optionally `name` and `mode`.
 - The call posts an **approval card** in this thread; the requester (or an admin) confirms. Say
   that you asked and end your turn. Nothing is created until the click. (The card's buttons need
@@ -38,7 +38,7 @@ Your run preamble says `[Google Chat code space]` and names the task and the fil
 - **Replies go into the thread of the message you answer.** Google Chat delivers an app only the
   messages that mention it, so people @-mention the app in any thread to reach you; all threads
   are the same session.
-- **No artifact tabs or context bar.** Use `gateway` → `update_code_channel`:
+- **No artifact tabs or context bar.** Use `gateway` → `code_channel`, action `update`:
   - `pr_url: "https://github.com/…/pull/123"` — posts the pull request in the space.
   - `refresh_diff: true` — posts the task branch's changed files (+/− lines) against its base.
   - `title` — renames the space.
@@ -49,7 +49,7 @@ Your run preamble says `[Google Chat code space]` and names the task and the fil
 
 When the task is complete, post a wrap-up (what was done, where the branch or PR is, what is
 left) and ask whether to archive. Only when the requester agrees call `gateway` →
-`archive_code_channel` with `summary`. That posts an approval card anyone working in the space can
+`code_channel` with `action:"archive"` and `summary`. That posts an approval card anyone working in the space can
 confirm; on approval the wrap-up is posted here and in the origin thread and the space is renamed
 `Archived: …`. The task branch and worktree stay on disk — archiving never deletes work, and the
 space is never deleted. Do not open a new code space from an archived one; ask in the origin space.

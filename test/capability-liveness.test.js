@@ -187,8 +187,8 @@ test("the host stdio control server applies the same liveness rule through the d
   const cap = mint();
 
   // The daemon route: idle → the fixed sentence; live → ok; a wrong IPC secret → forbidden.
-  assert.deepEqual(await daemon.call("capability", { capability: cap, tool: "list_schedules" }), { ok: false, reason: CAPABILITY_IDLE_REASON });
-  const audit = readEvents({ limit: 20 }).find((e) => e.event === "capability_refused_idle" && e.tool === "list_schedules");
+  assert.deepEqual(await daemon.call("capability", { capability: cap, tool: "schedules" }), { ok: false, reason: CAPABILITY_IDLE_REASON });
+  const audit = readEvents({ limit: 20 }).find((e) => e.event === "capability_refused_idle" && e.tool === "schedules");
   assert.ok(audit, "the refusal is audited by the daemon");
   assert.equal(JSON.stringify(audit).includes(cap), false, "never the token");
   const stranger = createHttpDaemonIpc({ port, secret: () => "not-the-secret" });
@@ -202,7 +202,7 @@ test("the host stdio control server applies the same liveness rule through the d
   await server.connect(serverTransport);
   await client.connect(clientTransport);
   t.after(async () => { await client.close(); await server.close(); });
-  const call = async () => (await client.callTool({ name: "list_schedules", arguments: {} })).content.map((c) => c.text || "").join("\n");
+  const call = async () => (await client.callTool({ name: "schedules", arguments: { action: "list" } })).content.map((c) => c.text || "").join("\n");
 
   assert.match(await call(), new RegExp(CAPABILITY_IDLE_REASON.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")), "idle channel: refused with the same sentence");
   const releaseTurn = markLive({ channelId: CHANNEL, ownerId: AUTHOR, kind: "turn", id: "sudo-turn" });

@@ -422,7 +422,7 @@ const SETTINGS_CONNECTIONS = [
         { type: "text", id: "set-gchat-project-number", label: "Google Cloud project number (recommended for a standalone Chat app: set its authentication audience to the project number, so the endpoint accepts only your app)", write: "googleChatProjectNumber", read: "googleChat.projectNumber", placeholder: "123456789012" },
         { type: "text", id: "set-gchat-bot", label: ["Bot user id ", { code: "users/…" }, " (optional — learned automatically when the app is added to a space or mentioned, and remembered)"], write: "googleChatBotUserId", read: "googleChat.botUserId", placeholder: "users/1234567890" },
       ] },
-      { field: { type: "check", id: "set-gchat-code-spaces", label: ["Code spaces: let agents open a new space for one task (", { code: "open_code_channel" }, ")"], write: "googleChatCodeSpaces", read: "googleChat.codeSpaces" } },
+      { field: { type: "check", id: "set-gchat-code-spaces", label: ["Code spaces: let agents open a new space for one task (", { code: "code_channel" }, ")"], write: "googleChatCodeSpaces", read: "googleChat.codeSpaces" } },
       { desc: ["Turn on only after a Google Workspace administrator approved the Chat app's app-authentication scopes ", { code: "chat.app.spaces" }, " and ", { code: "chat.app.memberships" }, " (the same approval procedure as reactions). Off, requests are refused with this remedy. Applies at once."] },
       platformActions("googlechat", "gchat"),
     ],

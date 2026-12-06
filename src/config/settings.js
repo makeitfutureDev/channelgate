@@ -336,7 +336,7 @@ export function resolveGoogleChatConfig() {
     appServiceAccount: String(s.googleChatAppServiceAccount || process.env.GOOGLE_CHAT_APP_SERVICE_ACCOUNT || "").trim().toLowerCase(),
     projectNumber: String(s.googleChatProjectNumber || process.env.GOOGLE_CHAT_PROJECT_NUMBER || "").trim(),
     endpointUrl: googleChatEventsEndpoint(),
-    // Code spaces (`open_code_channel` on Google Chat) create spaces with app authentication, which
+    // Code spaces (`code_channel` `open` on Google Chat) create spaces with app authentication, which
     // needs a Workspace administrator's approval of extra scopes. Off until the operator says that
     // approval exists; off refuses the request with the remedy (platforms/googlechat/code-spaces.ts).
     codeSpaces: typeof s.googleChatCodeSpaces === "boolean" ? s.googleChatCodeSpaces : /^(1|true|yes|on)$/i.test(String(process.env.GOOGLE_CHAT_CODE_SPACES || "").trim()),

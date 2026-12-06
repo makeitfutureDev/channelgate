@@ -1,6 +1,8 @@
-// Scheduling tools for the gateway control MCP server: create/list/delete this channel's
-// recurring (cron) and one-time schedules. Split out of gateway-server.js — registered via
-// register(server, ctx); the tool contracts are unchanged.
+// This channel's recurring (cron), interval and one-time schedules as one gateway tool,
+// `schedules`, whose `action` creates, lists, reads the run history of, updates or deletes one
+// (src/mcp/tool-actions.ts). The gate (buildControlPlane in ../gateway-server.js) decides per
+// action: a sudo task keeps its organization admin's card; the older names are retired
+// (../tool-names.ts).
 import { z } from "zod";
 import { addSchedule, listForChannel, updateSchedule, deleteSchedule, countEnabledForChannel } from "../../config/schedules.js";
 import { costHistoryStart } from "../../ee/cost-history.js";
@@ -13,7 +15,9 @@ import { daemonTimeZone, isUtcZone, zonedStamp } from "../../util/timezone.js";
 import { getScheduleMinIntervalMinutes, getScheduleMaxPerChannel } from "../../config/settings.js";
 import { roiMinutes, roiRate, ROI_MAX_MINUTES, ROI_MAX_RATE } from "../../gateway/roi.js";
 import { nameConversationMentions } from "../../platforms/automation-mentions.ts";
-import { audience } from "../tool-audience.ts";
+import { platformOfConversation } from "../../platforms/ids.js";
+import { platformOr } from "../../platforms/registry.js";
+import { actionTool } from "../tool-actions.ts";
 
 // Every schedule time in this file is the DAEMON's wall clock (the scheduler tick evaluates crons
 // against it). The zone has to travel WITH the time or it gets relabelled on the way to the user:
@@ -39,6 +43,18 @@ export function scheduleNextRun(schedule, now) {
   return next && Number.isFinite(next.getTime()) ? next : null;
 }
 
+// One schema per field, shared by the actions that take it (optional where an action may omit it),
+// so the flat listing schema holds one entry per field.
+const ID = z.string();
+const PROMPT = z.string();
+const TITLE = z.string();
+const SUCCESS_CRITERIA = z.string().max(2000);
+const ROI_MINUTES = z.number().min(0).max(ROI_MAX_MINUTES);
+const ROI_RATE = z.number().min(0).max(ROI_MAX_RATE);
+const VISIBILITY = z.enum(["visible", "silent"]);
+const RESULT_POLICY = z.enum(["always", "on-result", "on-failure"]);
+const DELIVERY = z.enum(["standard", "daily-thread", "channel", "dm-on-match", "thread"]);
+
 export function register(server, ctx) {
   const { channelId, slug, createdBy, text } = ctx;
   // A run the gateway did not vouch for (ctxFromClaims `unvouchedPrincipal`) names a person who
@@ -47,182 +63,112 @@ export function register(server, ctx) {
   // such a run; this is the second refusal behind that.
   const unvouched = ctx.unvouchedPrincipal === true;
   const UNVOUCHED = "Schedules can only be created or changed from a message a person wrote in this conversation; this turn was started by the gateway.";
+  // Whom `notify:'user'` pings: a member of this conversation's own chat system.
+  const memberId = `the person's ${platformOr(platformOfConversation(channelId)).label} member id`;
 
   // ── Scheduling (any allowed user) ──────────────────────────────────────────────
-  server.registerTool(
-    "create_schedule",
-    audience("everyone", {
-      description:
-        "Schedule a task in THIS channel — either RECURRING (cron) or ONE-TIME (run once, then it " +
-        "auto-deletes). For a fixed interval, pass `interval_days` (1–365; first run after that many days). " +
-        "For recurring cron, pass `cron`, a 5-field expression 'minute hour day-of-month " +
-        "month day-of-week' (e.g. '0 9 * * *' = every day 09:00; '0 9 * * 1' = Mondays 09:00). Times are " +
-        "the GATEWAY's local zone — never assume UTC: the reply names the zone and the next fire " +
-        "time, and that is what you quote to the user. For a one-time reminder/task, pass " +
-        "`in_minutes` (run N minutes from now — e.g. " +
-        "120 for 'in 2 hours') OR `run_at` (an ISO-8601 local datetime like '2026-06-26T15:30'); leave " +
-        "`cron` empty. `prompt` is what to do; `description` is the title in the 'Running:' " +
-        "announcement. It runs as YOU (your tokens/mode) in this channel's folder. LEAVE `notify` AND " +
-        "`delivery` UNSET unless the user explicitly asked for them: the defaults (`notify:'channel'` = " +
-        "@channel in the run's own thread; `delivery:'standard'` = a 'Running:' announcement with the " +
-        "result threaded beneath it) are what a plain 'remind me' / 'every morning do X' means. " +
-        "`notify:'user'` (pass a Slack user id in `notify_user`) or `notify:'none'` only when the user " +
-        "asked for that person or for silence. `delivery:'channel'` (result posted top-level, no thread) " +
-        "and `delivery:'daily-thread'` (one top-level Running message per server-local day, every run " +
-        "threaded beneath it; recurring tasks only) are opt-in, only when the user asked for them. " +
-        "`delivery:'dm-on-match'` needs `match_prefix`: no routine messages or failure posts; only a result beginning with that prefix is DM'd to the creator, then the schedule stops. Failures remain visible in schedule status. " +
-        "Use execution_visibility:'silent' to omit startup announcements, independently of the destination. " +
-        "Use result_policy:'on-result' to suppress only explicitly reported healthy no-op checks; unreported outcomes are never success. " +
-        "Use result_policy:'on-failure' (usually with execution_visibility:'silent') to post NOTHING while runs succeed and only a failed, blocked, interrupted or unreported run. " +
-        "failure_notify:false hides failure posts but keeps errors in run history. delivery:'thread' sends results to delivery_thread (defaults to THIS thread), with a fresh agent session per fire. " +
-        "When the user says what a run is worth, pass `roi_minutes_saved` (minutes of manual work ONE successful run saves) and `roi_hourly_rate` (what an hour of that work costs, USD; omit to use the gateway default) — the Automations and ROI dashboards compute time saved, value and ROI from them; never invent these numbers. " +
-        "Every task receives a structured outcome-report instruction automatically; pass `success_criteria` (optional goal, e.g. 'a draft reply exists in Gmail for every unread client email') when the user states what a successful run must produce — the agent then checks and reports against it; history exposes engine completion separately from agent-reported task success and connections. " +
-        "schedules must fire no more often than the configured minimum interval (default 60 min). " +
-        "NOT for a short repeat in THIS thread ('check every minute, three times', 'keep checking until X'): that is a loop — " +
-        "Claude Code's native pacing tools (`ScheduleWakeup`/`CronCreate`), which the gateway re-arms in this thread. Never chain " +
-        "one-time `in_minutes` schedules to emulate a repeat. Without pacing tools, say so and only OFFER a schedule (fresh " +
-        "context-less session per fire, the channel's engine, the configured recurring floor); create it only after the user accepts. " +
-        "Only when the user explicitly requests host execution, set `sudo:true`: an organization admin can create an ordinary task that runs directly on the gateway host with permission bypass. It needs an admin approval and the creator must still be an admin at every fire; sudo is never inherited from this thread. " +
-        "Set `kind:'reminder'` to post a SINGLE reminder message instead of running a Claude session " +
-        "(no token cost, no restatement). With `ack:true` the reminder requires a ✅: if nobody reacts " +
-        "within `ack_escalate_minutes` (default 120) a 2nd notice is posted, then after `ack_dm_minutes` " +
-        "(default 60) more the creator is DM'd and the chain closes; a ✅ at any time closes it.",
-      inputSchema: {
-        execution_visibility: z.enum(["visible", "silent"]).optional(),
-        result_policy: z.enum(["always", "on-result", "on-failure"]).optional(),
-        failure_notify: z.boolean().optional(),
-        sudo: z.boolean().optional(),
-        delivery_thread: z.string().optional(),
-        cron: z.string().optional(),
-        interval_days: z.number().int().positive().optional(),
-        in_minutes: z.number().optional(),
-        run_at: z.string().optional(),
-        prompt: z.string(),
-        description: z.string().optional(),
-        success_criteria: z.string().max(2000).optional(),
-        roi_minutes_saved: z.number().min(0).max(ROI_MAX_MINUTES).optional(),
-        roi_hourly_rate: z.number().min(0).max(ROI_MAX_RATE).optional(),
-        notify: z.enum(["channel", "user", "none"]).optional(),
-        notify_user: z.string().optional(),
-        delivery: z.enum(["standard", "daily-thread", "channel", "dm-on-match", "thread"]).optional(),
-        match_prefix: z.string().optional(),
-        kind: z.enum(["task", "reminder"]).optional(),
-        ack: z.boolean().optional(),
-        ack_escalate_minutes: z.number().optional(),
-        ack_dm_minutes: z.number().optional(),
-      },
-    }),
-    async ({ execution_visibility, result_policy, failure_notify, sudo, delivery_thread, cron, interval_days, in_minutes, run_at, prompt, description, success_criteria, roi_minutes_saved, roi_hourly_rate, notify, notify_user, delivery, match_prefix, kind, ack, ack_escalate_minutes, ack_dm_minutes }) => {
-      if (!channelId) return text("No channel context — cannot schedule here.");
-      if (unvouched) return text(UNVOUCHED);
-      // A raw provider mention token saved here would be replayed verbatim by the run and posted
-      // as escaped text; save the sanctioned "@Name" form the outbound resolver turns into a ping.
-      prompt = await nameConversationMentions(prompt, channelId);
-      if (description) description = await nameConversationMentions(description, channelId);
-      if (sudo === true && (!(await ctx.requireAdmin?.()) || !(await isAdmin(createdBy)))) return text("Only organization admins can create sudo schedules under their own admin identity.");
-      const deliveryThread = delivery === "thread" ? String(delivery_thread || ctx.threadKey || "").trim() : "";
-      const optionError = validateTaskOptions({ ...argumentsToOptions({ execution_visibility, result_policy, failure_notify, sudo, delivery_thread: deliveryThread }), delivery }, kind || "task", channelId);
-      if (optionError) return text(optionError);
-      const taskOptions = { executionVisibility: execution_visibility, resultPolicy: result_policy, failureNotify: failure_notify, deliveryThread, sudo, successCriteria: String(success_criteria || "").trim(), roiMinutes: roiMinutes(roi_minutes_saved), roiHourlyRate: roiRate(roi_hourly_rate) };
-      const mode = notify || "channel";
-      // The HTTP run API principal is not a person to ping: an API-created user-mode schedule must
-      // name its recipient.
-      const notifyUserId = mode === "user" ? String(notify_user || "").replace(/[<@>]/g, "").trim() || (ctx.apiPrincipal ? "" : createdBy) : "";
-      if (mode === "user" && !notifyUserId) return text("notify \"user\" needs notify_user (a Slack user id) when the schedule is created from an HTTP API run.");
-      const who = mode === "channel" ? "@channel" : mode === "user" ? `<@${notifyUserId}>` : "(quiet, no ping)";
+  const create = async ({ execution_visibility, result_policy, failure_notify, sudo, delivery_thread, cron, interval_days, in_minutes, run_at, prompt, description, success_criteria, roi_minutes_saved, roi_hourly_rate, notify, notify_user, delivery, match_prefix, kind, ack, ack_escalate_minutes, ack_dm_minutes }) => {
+    if (!channelId) return text("No channel context — cannot schedule here.");
+    if (unvouched) return text(UNVOUCHED);
+    // A raw provider mention token saved here would be replayed verbatim by the run and posted
+    // as escaped text; save the sanctioned "@Name" form the outbound resolver turns into a ping.
+    prompt = await nameConversationMentions(prompt, channelId);
+    if (description) description = await nameConversationMentions(description, channelId);
+    if (sudo === true && (!(await ctx.requireAdmin?.()) || !(await isAdmin(createdBy)))) return text("Only organization admins can create sudo schedules under their own admin identity.");
+    const deliveryThread = delivery === "thread" ? String(delivery_thread || ctx.threadKey || "").trim() : "";
+    const optionError = validateTaskOptions({ ...argumentsToOptions({ execution_visibility, result_policy, failure_notify, sudo, delivery_thread: deliveryThread }), delivery }, kind || "task", channelId);
+    if (optionError) return text(optionError);
+    const taskOptions = { executionVisibility: execution_visibility, resultPolicy: result_policy, failureNotify: failure_notify, deliveryThread, sudo, successCriteria: String(success_criteria || "").trim(), roiMinutes: roiMinutes(roi_minutes_saved), roiHourlyRate: roiRate(roi_hourly_rate) };
+    const mode = notify || "channel";
+    // The HTTP run API principal is not a person to ping: an API-created user-mode schedule must
+    // name its recipient.
+    const notifyUserId = mode === "user" ? String(notify_user || "").replace(/[<@>]/g, "").trim() || (ctx.apiPrincipal ? "" : createdBy) : "";
+    if (mode === "user" && !notifyUserId) return text(`notify "user" needs notify_user (${memberId}) when the schedule is created from an HTTP API run.`);
+    const who = mode === "channel" ? "@channel" : mode === "user" ? `<@${notifyUserId}>` : "(quiet, no ping)";
 
-      // Reminder-kind fields (no-op for a plain task): a single posted message + optional ✅ chain.
-      const reminderFields = {
-        kind: kind || "task",
-        ack: kind === "reminder" ? Boolean(ack) : false,
-        escalateAfterMin: ack_escalate_minutes ?? 120,
-        dmAfterMin: ack_dm_minutes ?? 60,
-        escalationStyle: "thread",
-      };
+    // Reminder-kind fields (no-op for a plain task): a single posted message + optional ✅ chain.
+    const reminderFields = {
+      kind: kind || "task",
+      ack: kind === "reminder" ? Boolean(ack) : false,
+      escalateAfterMin: ack_escalate_minutes ?? 120,
+      dmAfterMin: ack_dm_minutes ?? 60,
+      escalationStyle: "thread",
+    };
 
-      // Per-channel ceiling on enabled schedules (runaway backstop).
-      const maxPer = getScheduleMaxPerChannel();
-      if (countEnabledForChannel(channelId) >= maxPer) {
-        return text(`This channel already has ${maxPer} enabled schedules (the limit). Delete one first with delete_schedule.`);
-      }
-
-      if (delivery === "dm-on-match" && (kind === "reminder" || !createdBy || !String(match_prefix || "").trim())) {
-        return text("dm-on-match requires a task, a requesting user, and a nonempty match_prefix. Only matching results are DM'd; routine checks and errors stay in the schedule status.");
-      }
-      if (interval_days !== undefined) {
-        if (!Number.isInteger(interval_days) || interval_days < 1 || interval_days > 365 || cron || in_minutes || run_at || kind === "reminder" || delivery === "daily-thread") {
-          return text("interval_days requires 1–365 days, a task, and no cron, in_minutes, run_at, or daily-thread delivery.");
-        }
-        const when = new Date(Date.now() + interval_days * 24 * 60 * 60_000);
-        const s = addSchedule({ channelId, slug, prompt, description, createdBy, notify: mode, notifyUserId, delivery,
-          matchPrefix: String(match_prefix || "").trim(), intervalDays: interval_days, runAt: when.toISOString(), ...reminderFields, ...taskOptions });
-        return text(`${optionsHint(s)}✅ Scheduled (id ${s.id}): "${description || prompt}" — every ${interval_days} days, next run ${zonedStamp(when)}${delivery === "dm-on-match" ? `; only results beginning with ${JSON.stringify(s.matchPrefix)} are DM'd to the creator, then checks stop` : `, notifies ${who}`}.${zoneHint()}`);
-      }
-
-      // One-time mode: in_minutes or run_at given → fire once, then auto-delete.
-      const oneTime = (typeof in_minutes === "number" && in_minutes > 0) || (typeof run_at === "string" && run_at.trim());
-      if (oneTime) {
-        if (delivery === "daily-thread") return text("Daily-thread delivery is only available for recurring task schedules.");
-        let when;
-        if (typeof in_minutes === "number" && in_minutes > 0) when = new Date(Date.now() + in_minutes * 60_000);
-        else when = new Date(run_at);
-        if (!Number.isFinite(when.getTime())) return text(`Couldn't parse the time. Use \`in_minutes\` (e.g. 120) or \`run_at\` ISO like "2026-06-26T15:30".`);
-        if (when.getTime() <= Date.now() - 60_000) return text("That time is in the past — pick a future time.");
-        const s = addSchedule({ channelId, slug, prompt, description, createdBy, notify: mode, notifyUserId, delivery, matchPrefix: String(match_prefix || "").trim(), runAt: when.toISOString(), once: true, ...reminderFields, ...taskOptions });
-        const what = reminderFields.kind === "reminder" ? "One-time reminder" : "One-time task";
-        // The stamp NAMES the zone and gives the UTC equivalent, so the reply cannot be relabelled
-        // by an agent that formats the instant against some other clock (QA ART-002).
-        return text(`${optionsHint(s)}✅ ${what} scheduled (id ${s.id}) for ${zonedStamp(when)}: "${description || prompt}", notifies ${who}${reminderFields.ack ? " · requires ✅" : ""}.${zoneHint()}`);
-      }
-
-      // Recurring mode: require a valid cron and enforce the minimum-interval floor.
-      if (!cron || !cronValid(cron)) return text(`Invalid cron "${cron || ""}". Use 5 fields (e.g. "0 9 * * *"), or pass in_minutes/run_at for a one-time task.`);
-      if (delivery === "daily-thread" && kind === "reminder") return text("Daily-thread delivery is only available for task schedules, not reminders.");
-      const floor = getScheduleMinIntervalMinutes();
-      const gap = minIntervalMinutes(cron);
-      if (gap !== null && gap < floor) {
-        return text(`That cron fires every ~${gap} min, which is more often than the ${floor}-min minimum for gateway schedules. For a short-interval check that stays in THIS thread ("every few minutes until X"), use your harness's own loop pacing (the /loop skill: ScheduleWakeup or CronCreate — the gateway re-arms the thread; see the gateway-usage reference loops.md). Otherwise use a less frequent schedule (e.g. hourly "0 * * * *") or a one-time task.`);
-      }
-      const s = addSchedule({ channelId, slug, cron, prompt, description, createdBy, notify: mode, notifyUserId, delivery, matchPrefix: String(match_prefix || "").trim(), ...reminderFields, ...taskOptions });
-      const what = reminderFields.kind === "reminder" ? "Reminder" : "Scheduled";
-      const next = nextCronRun(cron);
-      const nextText = next ? ` · next run ${zonedStamp(next)}` : "";
-      return text(`${optionsHint(s)}✅ ${what} (id ${s.id}): "${description || prompt}" — cron \`${cron}\`${nextText}, notifies ${who}${s.delivery === "daily-thread" ? " · one thread per day" : s.delivery === "channel" ? " · posts directly in channel" : ""}${reminderFields.ack ? " · requires ✅" : ""}.${zoneHint()}`);
+    // Per-channel ceiling on enabled schedules (runaway backstop).
+    const maxPer = getScheduleMaxPerChannel();
+    if (countEnabledForChannel(channelId) >= maxPer) {
+      return text(`This channel already has ${maxPer} enabled schedules (the limit). Delete one first with \`schedules\` action \`delete\`.`);
     }
-  );
 
-  server.registerTool(
-    "list_schedules",
-    audience("everyone", { description: "List the scheduled tasks in this channel, with read-time next-run previews in the gateway timezone. Pass id to read one task's complete prompt and configuration before updating it; nextRun (UTC ISO) and nextRunLocal are derived, not stored. Disabled or unresolvable schedules have null previews; one-time/interval previews retain the stored due time, including overdue times. A preview is not a delivery guarantee.", inputSchema: { id: z.string().optional() } }),
-    async ({ id } = {}) => {
-      const list = listForChannel(channelId);
-      const now = new Date();
-      if (id) {
-        const schedule = list.find((s) => s.id === id);
-        if (!schedule) return text("No schedule in this channel.");
-        const keys = ["id", "prompt", "description", "successCriteria", "roiMinutes", "roiHourlyRate", "createdBy", "kind", "cron", "runAt", "once", "intervalDays", "enabled", "notify", "notifyUserId", "delivery", "deliveryThread", "executionVisibility", "resultPolicy", "failureNotify", "matchPrefix", "loop", "sudo"];
-        const next = scheduleNextRun(schedule, now);
-        return text(JSON.stringify({ ...Object.fromEntries(keys.map((key) => [key, schedule[key]])),
-          nextRun: next?.toISOString() ?? null, nextRunLocal: next ? zonedStamp(next) : null }));
-      }
-      if (!list.length) return text("No schedules in this channel.");
-      return text(
-        list
-          .map((s) => {
-            const next = scheduleNextRun(s, now);
-            const cadence = s.intervalDays ? `every ${s.intervalDays} days` : s.once ? "one-time" : `cron \`${s.cron}\``;
-            return `• ${s.id} [${s.enabled ? "on" : "off"}]${s.sudo ? " [sudo · gateway host]" : ""} ${cadence} · next run ${next ? zonedStamp(next) : "unavailable"} — ${s.description || s.prompt} (${s.executionVisibility || "visible"}; ${s.resultPolicy || "always"}; last ${s.lastStatus || "not run"}; ${s.delivery === "dm-on-match" ? `DM creator only on ${JSON.stringify(s.matchPrefix)}` : `notifies ${s.notify === "user" ? `<@${s.notifyUserId}>` : s.notify || "channel"}${s.delivery === "daily-thread" ? ", one thread/day" : s.delivery === "channel" ? ", direct in channel" : ""}`})`;
-          })
-          .join("\n") + (zoneHint() ? `\n${zoneHint().trim()}` : "")
-      );
+    if (delivery === "dm-on-match" && (kind === "reminder" || !createdBy || !String(match_prefix || "").trim())) {
+      return text("dm-on-match requires a task, a requesting user, and a nonempty match_prefix. Only matching results are DM'd; routine checks and errors stay in the schedule status.");
     }
-  );
+    if (interval_days !== undefined) {
+      if (!Number.isInteger(interval_days) || interval_days < 1 || interval_days > 365 || cron || in_minutes || run_at || kind === "reminder" || delivery === "daily-thread") {
+        return text("interval_days requires 1–365 days, a task, and no cron, in_minutes, run_at, or daily-thread delivery.");
+      }
+      const when = new Date(Date.now() + interval_days * 24 * 60 * 60_000);
+      const s = addSchedule({ channelId, slug, prompt, description, createdBy, notify: mode, notifyUserId, delivery,
+        matchPrefix: String(match_prefix || "").trim(), intervalDays: interval_days, runAt: when.toISOString(), ...reminderFields, ...taskOptions });
+      return text(`${optionsHint(s)}✅ Scheduled (id ${s.id}): "${description || prompt}" — every ${interval_days} days, next run ${zonedStamp(when)}${delivery === "dm-on-match" ? `; only results beginning with ${JSON.stringify(s.matchPrefix)} are DM'd to the creator, then checks stop` : `, notifies ${who}`}.${zoneHint()}`);
+    }
 
+    // One-time mode: in_minutes or run_at given → fire once, then auto-delete.
+    const oneTime = (typeof in_minutes === "number" && in_minutes > 0) || (typeof run_at === "string" && run_at.trim());
+    if (oneTime) {
+      if (delivery === "daily-thread") return text("Daily-thread delivery is only available for recurring task schedules.");
+      let when;
+      if (typeof in_minutes === "number" && in_minutes > 0) when = new Date(Date.now() + in_minutes * 60_000);
+      else when = new Date(run_at);
+      if (!Number.isFinite(when.getTime())) return text(`Couldn't parse the time. Use \`in_minutes\` (e.g. 120) or \`run_at\` ISO like "2026-06-26T15:30".`);
+      if (when.getTime() <= Date.now() - 60_000) return text("That time is in the past — pick a future time.");
+      const s = addSchedule({ channelId, slug, prompt, description, createdBy, notify: mode, notifyUserId, delivery, matchPrefix: String(match_prefix || "").trim(), runAt: when.toISOString(), once: true, ...reminderFields, ...taskOptions });
+      const what = reminderFields.kind === "reminder" ? "One-time reminder" : "One-time task";
+      // The stamp NAMES the zone and gives the UTC equivalent, so the reply cannot be relabelled
+      // by an agent that formats the instant against some other clock (QA ART-002).
+      return text(`${optionsHint(s)}✅ ${what} scheduled (id ${s.id}) for ${zonedStamp(when)}: "${description || prompt}", notifies ${who}${reminderFields.ack ? " · requires ✅" : ""}.${zoneHint()}`);
+    }
 
-  server.registerTool("get_schedule_runs", audience("everyone", {
-    description: "Read this channel's automation health history and logs (including deleted/one-time schedules). Engine facts and agent-reported task/connection outcomes are separate. Operational history is retained for 90 days; structured costs follow the plan cost-history window. No historical backfill.",
-    inputSchema: { schedule_id: z.string().optional(), run_id: z.string().optional(), limit: z.number().int().min(1).max(100).optional(), before: z.string().optional() },
-  }), async ({ schedule_id, run_id, limit, before }) => {
+    // Recurring mode: require a valid cron and enforce the minimum-interval floor.
+    if (!cron || !cronValid(cron)) return text(`Invalid cron "${cron || ""}". Use 5 fields (e.g. "0 9 * * *"), or pass in_minutes/run_at for a one-time task.`);
+    if (delivery === "daily-thread" && kind === "reminder") return text("Daily-thread delivery is only available for task schedules, not reminders.");
+    const floor = getScheduleMinIntervalMinutes();
+    const gap = minIntervalMinutes(cron);
+    if (gap !== null && gap < floor) {
+      return text(`That cron fires every ~${gap} min, which is more often than the ${floor}-min minimum for gateway schedules. For a short-interval check that stays in THIS thread ("every few minutes until X"), use your harness's own loop pacing (the /loop skill: ScheduleWakeup or CronCreate — the gateway re-arms the thread; see the gateway-usage reference loops.md). Otherwise use a less frequent schedule (e.g. hourly "0 * * * *") or a one-time task.`);
+    }
+    const s = addSchedule({ channelId, slug, cron, prompt, description, createdBy, notify: mode, notifyUserId, delivery, matchPrefix: String(match_prefix || "").trim(), ...reminderFields, ...taskOptions });
+    const what = reminderFields.kind === "reminder" ? "Reminder" : "Scheduled";
+    const next = nextCronRun(cron);
+    const nextText = next ? ` · next run ${zonedStamp(next)}` : "";
+    return text(`${optionsHint(s)}✅ ${what} (id ${s.id}): "${description || prompt}" — cron \`${cron}\`${nextText}, notifies ${who}${s.delivery === "daily-thread" ? " · one thread per day" : s.delivery === "channel" ? " · posts directly in channel" : ""}${reminderFields.ack ? " · requires ✅" : ""}.${zoneHint()}`);
+  };
+
+  const show = async ({ id } = {}) => {
+    const list = listForChannel(channelId);
+    const now = new Date();
+    if (id) {
+      const schedule = list.find((s) => s.id === id);
+      if (!schedule) return text("No schedule in this channel.");
+      const keys = ["id", "prompt", "description", "successCriteria", "roiMinutes", "roiHourlyRate", "createdBy", "kind", "cron", "runAt", "once", "intervalDays", "enabled", "notify", "notifyUserId", "delivery", "deliveryThread", "executionVisibility", "resultPolicy", "failureNotify", "matchPrefix", "loop", "sudo"];
+      const next = scheduleNextRun(schedule, now);
+      return text(JSON.stringify({ ...Object.fromEntries(keys.map((key) => [key, schedule[key]])),
+        nextRun: next?.toISOString() ?? null, nextRunLocal: next ? zonedStamp(next) : null }));
+    }
+    if (!list.length) return text("No schedules in this channel.");
+    return text(
+      list
+        .map((s) => {
+          const next = scheduleNextRun(s, now);
+          const cadence = s.intervalDays ? `every ${s.intervalDays} days` : s.once ? "one-time" : `cron \`${s.cron}\``;
+          return `• ${s.id} [${s.enabled ? "on" : "off"}]${s.sudo ? " [sudo · gateway host]" : ""} ${cadence} · next run ${next ? zonedStamp(next) : "unavailable"} — ${s.description || s.prompt} (${s.executionVisibility || "visible"}; ${s.resultPolicy || "always"}; last ${s.lastStatus || "not run"}; ${s.delivery === "dm-on-match" ? `DM creator only on ${JSON.stringify(s.matchPrefix)}` : `notifies ${s.notify === "user" ? `<@${s.notifyUserId}>` : s.notify || "channel"}${s.delivery === "daily-thread" ? ", one thread/day" : s.delivery === "channel" ? ", direct in channel" : ""}`})`;
+        })
+        .join("\n") + (zoneHint() ? `\n${zoneHint().trim()}` : "")
+    );
+  };
+
+  const runs = async ({ schedule_id, run_id, limit, before }) => {
     if (!channelId) return text("No channel context.");
     const historyStart = costHistoryStart();
     // HTTP API runs share this ledger but keep their own visibility rule: an organization
@@ -237,13 +183,9 @@ export function register(server, ctx) {
     if (schedule_id && await apiDenied(schedule_id)) return text(JSON.stringify({ summary: null, runs: [] }));
     const scheduledOnly = !schedule_id;
     return text(JSON.stringify({ summary: scheduleRunSummary(schedule_id, channelId, historyStart, { scheduledOnly }), runs: listScheduleRuns({ scheduleId: schedule_id, channelId, limit, before, scheduledOnly }).map((run) => visibleScheduleRun(run, historyStart)) }));
-  });
+  };
 
-  server.registerTool("update_schedule", audience("everyone", {
-    description: "Update an existing task in THIS channel. To change its instructions, first read list_schedules with id, then pass the complete replacement prompt and expected_prompt (the exact old prompt); preserve unrelated instructions. Prompt/title/success_criteria changes require the creator or a gateway admin and apply to future fires. Never delete/recreate the task to edit its prompt. Visibility, result filtering, error notifications and delivery can also be changed. roi_minutes_saved / roi_hourly_rate set the ROI inputs (creator or admin; 0 clears). sudo:true opts an admin-owned ordinary task into gateway-host execution with permission bypass and an admin approval; sudo:false returns it to the container. Sudo configuration and edits require an admin. Supply expected_prompt for every edit that leaves sudo enabled. Sessions remain fresh per fire.",
-    inputSchema: { id: z.string(), prompt: z.string().optional(), expected_prompt: z.string().optional(), description: z.string().optional(), success_criteria: z.string().max(2000).optional(), roi_minutes_saved: z.number().min(0).max(ROI_MAX_MINUTES).optional(), roi_hourly_rate: z.number().min(0).max(ROI_MAX_RATE).optional(), execution_visibility: z.enum(["visible", "silent"]).optional(), result_policy: z.enum(["always", "on-result", "on-failure"]).optional(), failure_notify: z.boolean().optional(),
-      delivery: z.enum(["standard", "daily-thread", "channel", "dm-on-match", "thread"]).optional(), delivery_thread: z.string().optional(), sudo: z.boolean().optional() },
-  }), async ({ id, prompt, expected_prompt, description, success_criteria, roi_minutes_saved, roi_hourly_rate, ...options }) => {
+  const update = async ({ id, prompt, expected_prompt, description, success_criteria, roi_minutes_saved, roi_hourly_rate, ...options }) => {
     if (unvouched) return text(UNVOUCHED);
     const current = listForChannel(channelId).find((s) => s.id === id);
     if (!channelId || !current) return text("No schedule in this channel.");
@@ -251,12 +193,12 @@ export function register(server, ctx) {
     if (editingSudo && !(await ctx.requireAdmin?.())) return text("Only organization admins can configure or edit sudo schedules.");
     const nextSudo = options.sudo ?? current.sudo;
     if (nextSudo && !(await isAdmin(current.createdBy))) return text("Couldn't change this task: its creator must currently be an organization admin to own a sudo schedule.");
-    if (nextSudo && expected_prompt === undefined) return text("Couldn't change this sudo schedule. Read list_schedules with id and pass its exact prompt as expected_prompt before retrying.");
+    if (nextSudo && expected_prompt === undefined) return text("Couldn't change this sudo schedule. Read `schedules` action `list` with id and pass its exact prompt as expected_prompt before retrying.");
     const editingContent = prompt !== undefined || description !== undefined || success_criteria !== undefined;
     if (editingContent) {
       if (!createdBy || (current.createdBy !== createdBy && !(await ctx.requireAdmin?.()))) return text("Only the schedule creator or a gateway admin can change its instructions, title or success criteria.");
       if (current.loop) return text("Use the thread loop controls to change a loop; this tool edits ordinary schedules.");
-      if (expected_prompt === undefined) return text("Read list_schedules with id and pass its exact prompt as expected_prompt before editing instructions or title.");
+      if (expected_prompt === undefined) return text("Read `schedules` action `list` with id and pass its exact prompt as expected_prompt before editing instructions or title.");
       if (prompt !== undefined && !prompt.trim()) return text("The task prompt cannot be empty.");
     }
     const patch = argumentsToOptions(options);
@@ -277,19 +219,108 @@ export function register(server, ctx) {
     if (next.delivery === "dm-on-match" && (!current.createdBy || !current.matchPrefix)) return text("DM on match requires a creator and match prefix.");
     if (patch.delivery && patch.delivery !== current.delivery) Object.assign(patch, { dailyThreadDate: "", dailyThreadTs: "" });
     const updated = updateSchedule(id, patch, { ...current, ...((editingContent || nextSudo) ? { prompt: expected_prompt } : {}) });
-    if (!updated) return text("Couldn't update the schedule: it changed or was deleted. Read list_schedules with id again and retry without dropping other changes.");
+    if (!updated) return text("Couldn't update the schedule: it changed or was deleted. Read `schedules` action `list` with id again and retry without dropping other changes.");
     return text(`Updated ${id}: ${editingContent ? "instructions/title saved for future fires; " : ""}${patch.roiMinutes !== undefined || patch.roiHourlyRate !== undefined ? `ROI ${updated.roiMinutes || 0} min/run at ${updated.roiHourlyRate ? `$${updated.roiHourlyRate}/h` : "the default rate"}; ` : ""}${updated.sudo ? "sudo on gateway host; " : ""}${updated.executionVisibility || "visible"}, ${updated.resultPolicy || "always"}, delivery ${updated.delivery}, failure messages ${updated.failureNotify !== false ? "on" : "off"}.`);
-  });
+  };
 
-  server.registerTool(
-    "delete_schedule",
-    audience("everyone", { description: "Delete a scheduled task in this channel by its id.", inputSchema: { id: z.string() } }),
-    async ({ id }) => {
-      if (unvouched) return text(UNVOUCHED);
-      const ok = deleteSchedule(id, channelId);
-      return text(ok ? `🗑️ Deleted schedule ${id}.` : `No schedule ${id} in this channel.`);
-    }
-  );
+  const remove = async ({ id }) => {
+    if (unvouched) return text(UNVOUCHED);
+    const ok = deleteSchedule(id, channelId);
+    return text(ok ? `🗑️ Deleted schedule ${id}.` : `No schedule ${id} in this channel.`);
+  };
+
+  actionTool(server, ctx, {
+    name: "schedules",
+    header: "This channel's scheduled tasks — RECURRING (cron), every N days, or ONE-TIME — and their run history. "
+      + "Times are the GATEWAY's local zone — never assume UTC.",
+    actions: {
+      create: {
+        audience: "everyone",
+        fields: {
+          execution_visibility: VISIBILITY.optional(), result_policy: RESULT_POLICY.optional(), failure_notify: z.boolean().optional(), sudo: z.boolean().optional(),
+          delivery_thread: z.string().optional(), cron: z.string().optional(), interval_days: z.number().int().positive().optional(), in_minutes: z.number().optional(),
+          run_at: z.string().optional(), prompt: PROMPT, description: TITLE.optional(), success_criteria: SUCCESS_CRITERIA.optional(),
+          roi_minutes_saved: ROI_MINUTES.optional(), roi_hourly_rate: ROI_RATE.optional(), notify: z.enum(["channel", "user", "none"]).optional(),
+          notify_user: z.string().optional(), delivery: DELIVERY.optional(), match_prefix: z.string().optional(), kind: z.enum(["task", "reminder"]).optional(),
+          ack: z.boolean().optional(), ack_escalate_minutes: z.number().optional(), ack_dm_minutes: z.number().optional(),
+        },
+        line:
+          "schedule a task in THIS channel — either RECURRING (cron) or ONE-TIME (run once, then it " +
+          "auto-deletes). For a fixed interval, pass `interval_days` (1–365; first run after that many days). " +
+          "For recurring cron, pass `cron`, a 5-field expression 'minute hour day-of-month " +
+          "month day-of-week' (e.g. '0 9 * * *' = every day 09:00; '0 9 * * 1' = Mondays 09:00). Times are " +
+          "the GATEWAY's local zone — never assume UTC: the reply names the zone and the next fire " +
+          "time, and that is what you quote to the user. For a one-time reminder/task, pass " +
+          "`in_minutes` (run N minutes from now — e.g. " +
+          "120 for 'in 2 hours') OR `run_at` (an ISO-8601 local datetime like '2026-06-26T15:30'); leave " +
+          "`cron` empty. `prompt` is what to do; `description` is the title in the 'Running:' " +
+          "announcement. It runs as YOU (your tokens/mode) in this channel's folder. LEAVE `notify` AND " +
+          "`delivery` UNSET unless the user explicitly asked for them: the defaults (`notify:'channel'` = " +
+          "@channel in the run's own thread; `delivery:'standard'` = a 'Running:' announcement with the " +
+          "result threaded beneath it) are what a plain 'remind me' / 'every morning do X' means. " +
+          `\`notify:'user'\` (pass ${memberId} in \`notify_user\`) or \`notify:'none'\` only when the user ` +
+          "asked for that person or for silence. `delivery:'channel'` (result posted top-level, no thread) " +
+          "and `delivery:'daily-thread'` (one top-level Running message per server-local day, every run " +
+          "threaded beneath it; recurring tasks only) are opt-in, only when the user asked for them. " +
+          "`delivery:'dm-on-match'` needs `match_prefix`: no routine messages or failure posts; only a result beginning with that prefix is DM'd to the creator, then the schedule stops. Failures remain visible in schedule status. " +
+          "Use execution_visibility:'silent' to omit startup announcements, independently of the destination. " +
+          "Use result_policy:'on-result' to suppress only explicitly reported healthy no-op checks; unreported outcomes are never success. " +
+          "Use result_policy:'on-failure' (usually with execution_visibility:'silent') to post NOTHING while runs succeed and only a failed, blocked, interrupted or unreported run. " +
+          "failure_notify:false hides failure posts but keeps errors in run history. delivery:'thread' sends results to delivery_thread (defaults to THIS thread), with a fresh agent session per fire. " +
+          "When the user says what a run is worth, pass `roi_minutes_saved` (minutes of manual work ONE successful run saves) and `roi_hourly_rate` (what an hour of that work costs, USD; omit to use the gateway default) — the Automations and ROI dashboards compute time saved, value and ROI from them; never invent these numbers. " +
+          "Every task receives a structured outcome-report instruction automatically; pass `success_criteria` (optional goal, e.g. 'a draft reply exists in Gmail for every unread client email') when the user states what a successful run must produce — the agent then checks and reports against it; history exposes engine completion separately from agent-reported task success and connections. " +
+          "schedules must fire no more often than the configured minimum interval (default 60 min). " +
+          "NOT for a short repeat in THIS thread ('check every minute, three times', 'keep checking until X'): that is a loop — " +
+          "Claude Code's native pacing tools (`ScheduleWakeup`/`CronCreate`), which the gateway re-arms in this thread. Never chain " +
+          "one-time `in_minutes` schedules to emulate a repeat. Without pacing tools, say so and only OFFER a schedule (fresh " +
+          "context-less session per fire, the channel's engine, the configured recurring floor); create it only after the user accepts. " +
+          "Only when the user explicitly requests host execution, set `sudo:true`: an organization admin can create an ordinary task that runs directly on the gateway host with permission bypass. It needs an admin approval and the creator must still be an admin at every fire; sudo is never inherited from this thread. " +
+          "Set `kind:'reminder'` to post a SINGLE reminder message instead of running a Claude session " +
+          "(no token cost, no restatement). With `ack:true` the reminder requires a ✅: if nobody reacts " +
+          "within `ack_escalate_minutes` (default 120) a 2nd notice is posted, then after `ack_dm_minutes` " +
+          "(default 60) more the creator is DM'd and the chain closes; a ✅ at any time closes it",
+        handler: create,
+      },
+      list: {
+        audience: "everyone",
+        fields: { id: ID.optional() },
+        line: "list the scheduled tasks in this channel, with read-time next-run previews in the gateway timezone. "
+          + "Pass `id` to read one task's complete prompt and configuration before updating it; nextRun (UTC ISO) and nextRunLocal are derived, not stored. "
+          + "Disabled or unresolvable schedules have null previews; one-time/interval previews retain the stored due time, including overdue times. "
+          + "A preview is not a delivery guarantee",
+        handler: show,
+      },
+      runs: {
+        audience: "everyone",
+        fields: { schedule_id: z.string().optional(), run_id: z.string().optional(), limit: z.number().int().min(1).max(100).optional(), before: z.string().optional() },
+        line: "read this channel's automation health history and logs (including deleted/one-time schedules); narrow it with `schedule_id`, read one run with `run_id`, page with `limit` and `before`. "
+          + "Engine facts and agent-reported task/connection outcomes are separate. "
+          + "Operational history is retained for 90 days; structured costs follow the plan cost-history window. No historical backfill",
+        handler: runs,
+      },
+      update: {
+        audience: "everyone",
+        fields: {
+          id: ID, prompt: PROMPT.optional(), expected_prompt: z.string().optional(), description: TITLE.optional(), success_criteria: SUCCESS_CRITERIA.optional(),
+          roi_minutes_saved: ROI_MINUTES.optional(), roi_hourly_rate: ROI_RATE.optional(), execution_visibility: VISIBILITY.optional(),
+          result_policy: RESULT_POLICY.optional(), failure_notify: z.boolean().optional(), delivery: DELIVERY.optional(), delivery_thread: z.string().optional(), sudo: z.boolean().optional(),
+        },
+        line: "update an existing task (`id`) in THIS channel. To change its instructions, first read action `list` with `id`, then pass the complete replacement prompt and expected_prompt (the exact old prompt); preserve unrelated instructions. "
+          + "Prompt/title/success_criteria changes require the creator or a gateway admin and apply to future fires. Never delete/recreate the task to edit its prompt. "
+          + "Visibility, result filtering, error notifications and delivery can also be changed. roi_minutes_saved / roi_hourly_rate set the ROI inputs (creator or admin; 0 clears). "
+          + "sudo:true opts an admin-owned ordinary task into gateway-host execution with permission bypass and an admin approval; sudo:false returns it to the container. "
+          + "Sudo configuration and edits require an admin. Supply expected_prompt for every edit that leaves sudo enabled. Sessions remain fresh per fire",
+        handler: update,
+      },
+      delete: {
+        audience: "everyone",
+        fields: { id: ID },
+        line: "delete a scheduled task in this channel by its `id`",
+        handler: remove,
+      },
+    },
+    replaces: ["create_schedule", "list_schedules", "get_schedule_runs", "update_schedule", "delete_schedule"],
+  });
 }
 
 function argumentsToOptions(o) {

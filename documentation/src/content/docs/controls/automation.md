@@ -3,9 +3,13 @@ title: Automation controls
 description: Create, update, inspect, and delete conversation schedules and their execution history.
 ---
 
-Scheduling is available to authorized conversation participants. These tools are inspectable and reversible, and do not add a separate persistent-control approval click. Execution still checks the creator, conversation access, runtime, and license. Schedules are bound to this conversation.
+Scheduling is available to authorized conversation participants. Ordinary schedules are inspectable and reversible, and do not add a separate persistent-control approval click; a sudo task (host execution, organization admins only) needs an admin's approval card. Execution still checks the creator, conversation access, runtime, and license. Schedules are bound to this conversation.
 
-## create_schedule
+## schedules
+
+Create, list, inspect the run history of, update and delete this conversation's schedules: one tool with an `action` (`create`, `list`, `runs`, `update`, `delete`). It replaces `create_schedule`, `list_schedules`, `get_schedule_runs`, `update_schedule` and `delete_schedule`. The older names no longer work: a call by one runs nothing and is answered with the tool, action and fields to use now, and an approval card saved under one before the upgrade is refused when clicked (ask again).
+
+### `create` (was `create_schedule`)
 
 **Required:** `prompt` (string). Also provide a valid timing choice below. **Authority:** authorized participant. The schedule executes as its creator; an HTTP API principal has no implicit personal identity.
 
@@ -17,7 +21,7 @@ Scheduling is available to authorized conversation participants. These tools are
 | `run_at` | Alternative timing | Parseable ISO datetime; one-time execution |
 | `description` | Optional | Announcement/title; otherwise prompt |
 | `notify` | Optional | `channel` (default), `user`, `none` |
-| `notify_user` | Optional | User ID; defaults to creator for user notification outside HTTP API runs |
+| `notify_user` | Optional | The person's member ID on this conversation's chat system; defaults to creator for user notification outside HTTP API runs |
 | `delivery` | Optional | `standard` (default), `daily-thread`, `channel`, `dm-on-match`, `thread` |
 | `delivery_thread` | Conditional | Existing thread ID in this conversation for `thread`; defaults to the current thread when available |
 | `execution_visibility` | Optional | `visible` (default) or `silent`; silent is for agent tasks only |
@@ -42,28 +46,28 @@ The result returns an ID and next time/notification choice. It is confirmation o
 Example recurring task:
 
 ```json
-{"cron":"0 9 * * 1-5","prompt":"Summarize the release status using the linked sources","description":"Weekday release status"}
+{"action":"create","cron":"0 9 * * 1-5","prompt":"Summarize the release status using the linked sources","description":"Weekday release status"}
 ```
 
 Example direct reminder:
 
 ```json
-{"in_minutes":120,"prompt":"Check the deployment","kind":"reminder","ack":true}
+{"action":"create","in_minutes":120,"prompt":"Check the deployment","kind":"reminder","ack":true}
 ```
 
-## list_schedules
+### `list` (was `list_schedules`)
 
-**Arguments:** none. **Authority:** authorized participant.
+**Optional:** `id` (string) to read one schedule's complete prompt and configuration. **Authority:** authorized participant.
 
 Lists this conversation's schedules, IDs, enabled state, timing, descriptions, notification, and applicable delivery notes. It does not expose another conversation or constitute a full execution log. The authenticated **Automations** page provides richer operational status.
 
 Example arguments:
 
 ```json
-{}
+{"action":"list"}
 ```
 
-## get_schedule_runs
+### `runs` (was `get_schedule_runs`)
 
 **Arguments:** all optional. **Authority:** authorized participant; results are scoped to this conversation.
 
@@ -81,10 +85,10 @@ History retains completed runs for 90 days, without historical backfill. Free st
 The bounded event trail records lifecycle events, tool names and completion/failure statuses, with a dropped-event count when truncated. It does not retain tool arguments, raw outputs, reasoning or credential payloads. Deleting a schedule preserves its run history within retention.
 
 ```json
-{"schedule_id":"schedule-id","limit":20}
+{"action":"runs","schedule_id":"schedule-id","limit":20}
 ```
 
-## update_schedule
+### `update` (was `update_schedule`)
 
 **Required:** `id` (string). **Authority:** authorized participant; only schedules in this conversation can change.
 
@@ -99,10 +103,10 @@ The bounded event trail records lifecycle events, tool names and completion/fail
 Changes only the supplied options. The same task/reminder and thread validation as creation applies. Daily-thread requires a recurring task; switching to DM-on-match requires the schedule's existing creator and match prefix. Timing, prompt, enabled state, recipient and match prefix are not arguments to this control; use the admin Automations editor for those changes. A delivery change keeps execution fresh per fire and does not replay earlier actions.
 
 ```json
-{"id":"schedule-id","execution_visibility":"silent","result_policy":"on-result","failure_notify":true}
+{"action":"update","id":"schedule-id","execution_visibility":"silent","result_policy":"on-result","failure_notify":true}
 ```
 
-## delete_schedule
+### `delete` (was `delete_schedule`)
 
 **Required:** `id` (string). **Optional:** none. **Authority:** authorized participant.
 
@@ -111,7 +115,7 @@ Deletes only a schedule belonging to this conversation. A missing or foreign ID 
 Example arguments:
 
 ```json
-{"id":"schedule-id"}
+{"action":"delete","id":"schedule-id"}
 ```
 
 ## Related guides

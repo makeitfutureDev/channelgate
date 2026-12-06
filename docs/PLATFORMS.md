@@ -283,7 +283,7 @@ short-circuit that.
    (`pushCard` / `endNavigation: CLOSE_DIALOG`) for a Workspace add-on. They never enter the
    durable inbox, so a dialog's form (which may hold a credential) is never stored.
 
-10. **Optional — code spaces (`open_code_channel`).** Google Chat has no code-channel product, so
+10. **Optional — code spaces (`code_channel`, action `open`).** Google Chat has no code-channel product, so
     a code space is a NEW named space the app creates for one task with **app authentication**
     ([`spaces.create`](https://developers.google.com/workspace/chat/api/reference/rest/v1/spaces/create),
     [`spaces.members.create`](https://developers.google.com/workspace/chat/api/reference/rest/v1/spaces.members/create)).
@@ -306,7 +306,7 @@ short-circuit that.
 ### Notes and limits
 
 - **Code spaces** (with Setup step 10): in a thread of a named space, a requester's explicit ask
-  makes the agent call `open_code_channel`; the requester (or an admin) approves the card. The
+  makes the agent call `code_channel` (action `open`); the requester (or an admin) approves the card. The
   gateway then creates the space (named after the task unless a name was given; a name already used
   in the organization gets a numeric suffix), adds the requester — as a space manager when Google
   accepts the role, else as a member; the app itself is never a manager of a space it creates —
@@ -316,8 +316,8 @@ short-circuit that.
   the origin thread's earlier messages when the history scope of step 8 is approved). The whole
   space is one engine session; replies go into the thread of the message answered, and people must
   @-mention the app there like in any space. There are no artifact tabs or context bar:
-  `update_code_channel` renames the space, posts the pull-request link or a per-file summary of the
-  branch's changes. `archive_code_channel` (a card anyone working there approves) posts the wrap-up
+  `code_channel` action `update` renames the space, posts the pull-request link or a per-file summary of the
+  branch's changes. Action `archive` (a card anyone working there approves) posts the wrap-up
   in the space and in the origin thread, renames the space `Archived: …` and makes the gateway
   refuse further work there; the space is never deleted (that would need `chat.app.delete` and
   destroys history) and the task branch stays. The app cannot add people outside the organization;
@@ -868,8 +868,8 @@ Native settings dialogs are available; broadcast mentions remain unavailable.
 - Agents use `share_file` to deliver **Open file** in the current Teams conversation. No
   Composio connection or public link is needed; the gateway Public URL is required for its
   authenticated browser downloads. Slack-only tools are not exposed to Teams or Google Chat.
-- **No code channels on Teams.** `open_code_channel`, `update_code_channel` and
-  `archive_code_channel` register where the `codeChannels` capability is declared: `native` on
+- **No code channels on Teams.** `code_channel` (actions `open`, `update` and
+  `archive`) registers where the `codeChannels` capability is declared: `native` on
   Slack (the Slack app needs `features.code_channels.enabled` and the `code_channels:manage` scope
   from `slack-app-manifest.json`; Slack decides eligibility per workspace and account at creation
   time) and `space` on Google Chat (Setup step 10). Teams declares `none`: creating a channel or a
@@ -1079,7 +1079,7 @@ request's thread or quote it):
 | Reaction controls (start / stop / acknowledge) | ✅ | with Workspace Events (setup step 8) | with event delivery |
 | Composio SDK identities (Enterprise) | ✅ | ✅ | ✅ |
 | Native tables / charts / Lists / canvases | ✅ | ❌ | ❌ |
-| Code channels (`open_code_channel`) | ✅ Slack Code (tabs, context bar) | a new space per task, after admin scope approval (setup step 10) | ❌ |
+| Code channels (`code_channel`) | ✅ Slack Code (tabs, context bar) | a new space per task, after admin scope approval (setup step 10) | ❌ |
 | An admin's own turn in an admin-mode channel without tool-permission cards | ✅ | ✅ | ✅ |
 | Escalation to full-access (permission bypass) in an admin-mode channel | ✅ | ✅ (recorded limit below) | ✅ (recorded limit below) |
 

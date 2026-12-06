@@ -250,8 +250,8 @@ export function codeChannelPreamble(meta) {
   return `[Slack code channel] You are working in the Slack code channel <#${meta.channelId}> (${meta.name || "code channel"}), opened by <@${cc.createdBy}> from <#${cc.originChannelId}> for ONE task:\n` +
     `Task: ${cc.task || "(see the opening message)"}\n` +
     `${where}\n` +
-    `Replies here are posted top-level in the channel (not in a thread) and everyone in it can read and answer you without @-mentioning; keep channel messages for questions, decisions and short progress notes, and put the work itself in the channel's artifact tabs with the gateway tool \`update_code_channel\` (an HTML preview, a Block Kit view, a pull-request link, extra context-bar items, a session title). ` +
-    `When the task is complete, post a wrap-up and ask whether to archive the channel; call \`archive_code_channel\` only when the requester agrees. Do not open another code channel from here.\n`;
+    `Replies here are posted top-level in the channel (not in a thread) and everyone in it can read and answer you without @-mentioning; keep channel messages for questions, decisions and short progress notes, and put the work itself in the channel's artifact tabs with the gateway tool \`code_channel\` action \`update\` (an HTML preview, a Block Kit view, a pull-request link, extra context-bar items, a session title). ` +
+    `When the task is complete, post a wrap-up and ask whether to archive the channel; call \`code_channel\` action \`archive\` only when the requester agrees. Do not open another code channel from here.\n`;
 }
 
 // The same facts for a code channel that is an ordinary conversation the app created ("space"
@@ -261,7 +261,7 @@ function codeSpacePreamble(meta) {
   const cc = meta.codeChannel;
   const surface = platformLabel(platformOfConversation(meta.channelId));
   const where = cc.mode === "worktree" && cc.worktree
-    ? `Work ONLY inside the task worktree \`${cc.worktree}\` (branch \`${cc.branch}\`, branched from \`${cc.baseRef || "HEAD"}\`); use paths under it, commit there, and never edit the checkout root. Its changes are not published automatically: \`update_code_channel\` with \`refresh_diff:true\` posts a summary of the branch's changes to the space.`
+    ? `Work ONLY inside the task worktree \`${cc.worktree}\` (branch \`${cc.branch}\`, branched from \`${cc.baseRef || "HEAD"}\`); use paths under it, commit there, and never edit the checkout root. Its changes are not published automatically: \`code_channel\` action \`update\` with \`refresh_diff:true\` posts a summary of the branch's changes to the space.`
     : cc.mode === "worktree"
       ? `The task was meant to run on its own branch, but the worktree could not be created (${cc.worktreeError || "unknown reason"}). Follow the git-repos guide: open \`.worktrees/<slug>\` on branch \`${CODE_CHANNEL_BRANCH_PREFIX}<slug>\` yourself before the first edit, then tell the user.`
       : "Work in this channel's normal files (the folder is not a git repository, or the requester asked for in-place work).";
@@ -269,8 +269,8 @@ function codeSpacePreamble(meta) {
     `Task: ${cc.task || "(see the opening message)"}\n` +
     `${where}\n` +
     `The whole space is ONE session: every thread here shares your context. Your reply goes into the thread of the message you answer. ${surface} delivers only messages that mention the app, so people here @-mention it to reach you. Keep messages for questions, decisions and short progress notes. ` +
-    `There are no artifact tabs or context bar here: share files with \`share_file\`, and use the gateway tool \`update_code_channel\` to post the pull-request link (\`pr_url\`), a summary of the branch's changes (\`refresh_diff\`) or a new space name (\`title\`). ` +
-    `When the task is complete, post a wrap-up and ask whether to archive the space; call \`archive_code_channel\` only when the requester agrees. Do not open another code space from here.\n`;
+    `There are no artifact tabs or context bar here: share files with \`share_file\`, and use the gateway tool \`code_channel\` action \`update\` to post the pull-request link (\`pr_url\`), a summary of the branch's changes (\`refresh_diff\`) or a new space name (\`title\`). ` +
+    `When the task is complete, post a wrap-up and ask whether to archive the space; call \`code_channel\` action \`archive\` only when the requester agrees. Do not open another code space from here.\n`;
 }
 
 // The prompt that starts the first turn in a new code channel.

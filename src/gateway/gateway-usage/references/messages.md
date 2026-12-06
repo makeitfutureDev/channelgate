@@ -62,7 +62,7 @@ identity rules in `SKILL.md` → “Tool identities”:
   exposes — don't assume a fixed tool name; discover it.
 - To schedule a message that **Slack itself** sends at a set time, use Composio's Slack
   "schedule message" action. For "remind me / run a task later" that the **gateway** drives (and
-  that runs as you, in this channel), use `create_schedule` instead — see `references/reminders.md`.
+  that runs as you, in this channel), use `schedules` (`create`) instead — see `references/reminders.md`.
 
 ## Prerequisite: the selected account has Slack connected
 An account exposes Slack actions only if Slack is connected inside it — call that account's

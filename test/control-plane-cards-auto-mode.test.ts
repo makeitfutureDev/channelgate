@@ -41,8 +41,10 @@ function minimal(schema: any): any {
 
 // Entries whose card depends on the arguments: what to add to the minimal call so the card is asked for.
 const CARD_ARGUMENTS: Record<string, Row> = {
-  create_schedule: { sudo: true },
-  update_schedule: { sudo: true },
+  // Host work (0.7.3: the `schedules` tool's `create` action; `update` with sudo carries the same tier).
+  schedules: { action: "create", prompt: "Check the host", in_minutes: 60, sudo: true },
+  // Opening a code channel (its `archive` action is a card too; one action per tool is proved here).
+  code_channel: { action: "open", task: "Fix the export bug" },
   // A secret made readable (change_credential's `secret` type).
   change_credential: { type: "secret", name: "SOME_SECRET", mode: "readable" },
   // A tool with actions: the action and scope whose entry carries the card (an organization grant).

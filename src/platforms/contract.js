@@ -176,7 +176,7 @@ export const CAPABILITY_SPEC = Object.freeze({
   // (src/config/named-members.ts), and a list stored before seeds were marked is read as a seed
   // only where this is true.
   namedMemberSeed: { default: false },
-  // Dedicated one-task conversations opened from a channel thread (`open_code_channel`):
+  // Dedicated one-task conversations opened from a channel thread (the `code_channel` tool):
   //   "none"   — not available (the tools do not register)
   //   "native" — the platform's own code-channel API: a channel-wide session that answers without
   //              a mention, artifact tabs, a context bar, archive (Slack Code)
