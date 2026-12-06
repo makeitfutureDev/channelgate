@@ -19,6 +19,12 @@
 //
 // The `cg_bgjob_status` button of a background job's started message (posted before the card model)
 // stays registered and is answered by the router's `bgjob.status`, so posted messages keep working.
+//
+// A feature may give its action a Slack look (setSlackCardLook): Slack's own words for a click it
+// refuses before the router is asked, its dialog's own checks, and what the clicker is told after
+// the decision. A look decides nothing: the router's handler re-checks everything. The approval card
+// (./approvals.js) has one; its buttons posted before the card model enter the same pipeline
+// (decideSlackClick).
 import {
   routeCardAction, type CardActionResult, type CardActionTransport, type CardClick,
 } from "../gateway/card-actions.ts";
@@ -77,6 +83,41 @@ export interface SlackUiActionOptions {
 }
 
 const text = (value: unknown): string => (typeof value === "string" ? value : "");
+
+/** One click, as a look sees it before the router is asked. */
+export interface SlackLookClick {
+  client: SlackUiClient;
+  envelope: SlackClickEnvelope;
+  // The record the card names (`r`) and the card's own data.
+  ref: string;
+  data: Record<string, unknown>;
+  // Opens this card's dialog for the clicker (renderUiDialog); false when no dialog could open.
+  openDialog: (card: UiCard) => Promise<boolean>;
+}
+/** A dialog's submission, as a look sees it: it acks the view itself. */
+export interface SlackLookSubmission {
+  ack: Ack;
+  envelope: SlackClickEnvelope;
+  ref: string;
+  data: Record<string, unknown>;
+  values: Record<string, unknown>;
+  // The ack that shows `message` under the dialog's input `id`.
+  fieldError: (id: string, message: string) => Record<string, unknown>;
+}
+export interface SlackCardLook {
+  // Slack's own checks, answered in Slack's words. False: the click was answered here, nothing is routed.
+  before?: (click: SlackLookClick) => Promise<boolean>;
+  // The dialog submission's own checks. The values to route, or null: answered here.
+  submit?: (submission: SlackLookSubmission) => Promise<Record<string, unknown> | null>;
+  // What follows the decision, in Slack's words (the decision repaints its own card).
+  after?: (result: CardActionResult, click: { client: SlackUiClient; envelope: SlackClickEnvelope }) => Promise<unknown>;
+}
+const looks = new Map<string, SlackCardLook>();
+/** Registers (or, with null, removes) the Slack look of one card action. */
+export function setSlackCardLook(action: string, look: SlackCardLook | null) {
+  if (look) looks.set(action, look);
+  else looks.delete(action);
+}
 
 /** The click's envelope from Bolt's signed body, or null when it names no person or conversation. */
 export function slackClickEnvelope(body: unknown): SlackClickEnvelope | null {
@@ -228,10 +269,35 @@ export async function handleSlackUiAction({ ack, body, client, respond }: { ack:
   if (!decoded) return;
   // The record the button names; without one, the action's own pattern refuses the click.
   const data: Record<string, unknown> = { ...decoded.data, ...(decoded.ref ? { r: decoded.ref } : {}) };
+  return decideSlackClick(client, envelope, { action: decoded.action, data, values: decoded.values },
+    { respond, triggerId: text((body as any)?.trigger_id) }, options);
+}
+
+/**
+ * One click on a message, already acked: its action's look first (Slack's own refusals), then the
+ * router, then the answer. A button posted before the card model enters here with the action and
+ * data its card model twin carries.
+ */
+export async function decideSlackClick(client: SlackUiClient, envelope: SlackClickEnvelope,
+  click: { action: string; data: Record<string, unknown>; values: Record<string, unknown> },
+  { respond, triggerId = "" }: { respond?: Respond; triggerId?: string } = {}, options: SlackUiActionOptions = {}) {
+  const log = options.log || console.warn;
+  const dialogs = options.dialogs || defaultDialogs;
+  const look = looks.get(click.action);
   try {
-    const result = await routeClick(client, decoded.action, envelope, data, decoded.values, options);
-    return await applySlackCardResult(client, envelope, result, { respond, triggerId: text((body as any)?.trigger_id),
-      dialogs: options.dialogs, log });
+    const openDialog = async (card: UiCard): Promise<boolean> => {
+      if (!triggerId) return false;
+      const opened = await client.views.open({ trigger_id: triggerId, view: renderUiDialog(card, { action: click.action }) }) as { view?: { id?: string } };
+      dialogs.remember(text(opened?.view?.id), envelope, click.action);
+      return true;
+    };
+    if (look?.before && !(await look.before({ client, envelope, ref: text(click.data.r), data: click.data, openDialog }))) return;
+    const result = await routeClick(client, click.action, envelope, click.data, click.values, options);
+    if (look?.after) {
+      if (result.failed) return answerPrivately(client, envelope, { text: CLICK_FAILED }, { respond, log });
+      return await look.after(result, { client, envelope });
+    }
+    return await applySlackCardResult(client, envelope, result, { respond, triggerId, dialogs, log });
   } catch (error) {
     log(`[slack] card click failed: ${(error as Error)?.message || error}`);
     return answerPrivately(client, envelope, { text: CLICK_FAILED }, { respond, log });
@@ -272,6 +338,25 @@ export async function handleSlackUiView({ ack, body, client }: { ack: Ack; body:
     return ack({ response_action: "update", view: noticeView(title, error instanceof UiSubmissionError ? error.message : UNREADABLE) });
   }
   if (!session || !decoded || decoded.action !== session.action) return ack({ response_action: "update", view: noticeView(title, DIALOG_EXPIRED) });
+  const look = looks.get(decoded.action);
+  if (look?.submit) {
+    // The look checks the submission and acks the dialog itself (its errors, or closing it).
+    const data: Record<string, unknown> = { ...decoded.data, ...(decoded.ref ? { r: decoded.ref } : {}) };
+    let acked = false;
+    const once: Ack = (response) => { acked = true; return ack(response); };
+    let values: Record<string, unknown> | null;
+    try {
+      values = await look.submit({ ack: once, envelope: session.envelope, ref: decoded.ref, data, values: decoded.values as Record<string, unknown>,
+        fieldError: (id, message) => ({ response_action: "errors", errors: { [`${SLACK_UI_ACTION_PREFIX}in:${id}`]: message } }) });
+    } catch (error) {
+      log(`[slack] card dialog failed: ${(error as Error)?.message || error}`);
+      if (!acked) await ack({ response_action: "update", view: noticeView(title, CLICK_FAILED) });
+      return;
+    }
+    if (!values) return;
+    dialogs.forget(viewId);
+    return decideSlackSubmission(client, session.envelope, { action: decoded.action, data, values }, options);
+  }
   await ack({ response_action: "update", view: noticeView(title, "Checking your answers…") });
   const show = (view: Record<string, unknown>) => client.views.update({ view_id: viewId, view })
     .catch((error) => log(`[slack] card dialog update failed: ${(error as any)?.data?.error || (error as Error)?.message}`));
@@ -281,6 +366,26 @@ export async function handleSlackUiView({ ack, body, client }: { ack: Ack; body:
     // The dialog says "Checking your answers…" until this line replaces it.
     log(`[slack] card dialog failed: ${(error as Error)?.message || error}`);
     return show(noticeView(title, CLICK_FAILED));
+  }
+}
+
+/**
+ * A dialog submission its action's look has already checked and acked: the router decides, and the
+ * look says what follows (or, without one, the clicker is told the outcome privately). A dialog
+ * opened before the card model enters here too.
+ */
+export async function decideSlackSubmission(client: SlackUiClient, envelope: SlackClickEnvelope,
+  click: { action: string; data: Record<string, unknown>; values: Record<string, unknown> }, options: SlackUiActionOptions = {}) {
+  const log = options.log || console.warn;
+  const look = looks.get(click.action);
+  try {
+    const result = await routeClick(client, click.action, envelope, click.data, click.values, options);
+    if (result.failed) return answerPrivately(client, envelope, { text: CLICK_FAILED }, { log });
+    if (look?.after) return await look.after(result, { client, envelope });
+    return await applySlackCardResult(client, envelope, result, { dialogs: options.dialogs, log });
+  } catch (error) {
+    log(`[slack] card dialog failed: ${(error as Error)?.message || error}`);
+    return answerPrivately(client, envelope, { text: CLICK_FAILED }, { log });
   }
 }
 

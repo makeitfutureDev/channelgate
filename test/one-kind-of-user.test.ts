@@ -188,7 +188,7 @@ test("Slack: one card per person across the gateway; a manager who is no admin c
   assert.equal(posted[0].channel, one.id);
   assert.equal(posted[0].thread_ts, "1700.1");
   assert.match(JSON.stringify(posted[0].blocks), /Approve New Person \(U_OKU_NEW\) as a ChannelGate user\?/);
-  assert.match(JSON.stringify(posted[0].blocks), /Only a gateway \*admin\* can approve this/);
+  assert.match(JSON.stringify(posted[0].blocks), /Only a gateway admin can approve this/);
   const record = pendingFor(NEW);
   assert.equal(record.requiredTier, "admin");
   assert.equal(record.channelId, one.id);
@@ -244,7 +244,55 @@ test("Slack: one card per person across the gateway; a manager who is no admin c
   assert.deepEqual(await refuse(locked, NEW), { kind: "channel", posted: true });
   assert.equal(posted.length, before + 1);
   assert.match(JSON.stringify(posted.at(-1).blocks), /Allow New Person \(U_OKU_NEW\) to use the agent in this channel\?/);
-  assert.match(JSON.stringify(posted.at(-1).blocks), /Only a channel \*manager\* \(or a gateway admin\) can approve this/);
+  assert.match(JSON.stringify(posted.at(-1).blocks), /Only a channel manager \(or a gateway admin\) can approve this/);
+});
+
+test("Slack: an organization admin a locked channel does not name decides its access card and an admin-tier sign-off there; a bystander is told privately", async () => {
+  const { handleSlackUiAction } = await import("../src/slack/ui-actions.ts");
+  const posted: any[] = [], updates: any[] = [], whispers: any[] = [];
+  const client: any = {
+    chat: {
+      postMessage: async (payload: any) => { const record = { ...payload, ts: `1950.${posted.length + 1}` }; posted.push(record); return { ts: record.ts }; },
+      postEphemeral: async (payload: any) => { whispers.push(payload); },
+      update: async (payload: any) => { updates.push(payload); },
+    },
+    views: { open: async () => ({}), update: async () => ({}) },
+  };
+  setApprovalClient(client);
+  const ADMIN = "U_LOCKS_ADMIN", NAMED = "U_LOCKS_NAMED", ASKER = "U_LOCKS_ASKER", BYSTANDER = "U_LOCKS_BYSTANDER";
+  await store.setUser(ADMIN, { name: "Admin", approved: true, isAdmin: true });
+  for (const id of [NAMED, ASKER, BYSTANDER]) await store.setUser(id, { name: id, approved: true });
+  const entry = await store.upsertChannelEntry("C_LOCKS", { name: "locks", type: "channel", isDM: false });
+  await store.saveChannelMeta(entry.slug, { channelId: "C_LOCKS", access: "none", allowedUsers: [NAMED] });
+  const meta = await store.getChannelMeta(entry.slug);
+  assert.equal(isAuthorized(meta, ADMIN, false, roles(true, true)), false, "the locked channel does not admit the admin to talk");
+
+  // The access card, clicked on its new button.
+  assert.deepEqual(await requestAccessOnRefusal({ channelId: "C_LOCKS", slug: entry.slug, meta, isDM: false, requesterId: ASKER, requesterName: "Asker", threadKey: "1700.7" }), { kind: "channel", posted: true });
+  const card = posted.at(-1);
+  const approve = card.blocks.find((block: any) => block.type === "actions").elements[0];
+  assert.equal(approve.action_id, "cgui:approval.respond:0");
+  const click = (user: string) => handleSlackUiAction({ ack: async () => {}, client,
+    body: { type: "block_actions", user: { id: user }, channel: { id: "C_LOCKS" }, container: { type: "message", channel_id: "C_LOCKS", message_ts: card.ts }, actions: [{ action_id: approve.action_id, value: approve.value }] } });
+  const record = findPendingApproval(approvalActionKey(channelAccessAction({ channelId: "C_LOCKS", slug: entry.slug, requesterId: ASKER })));
+  await click(BYSTANDER);
+  assert.equal(whispers.at(-1).text, "You're not allowed to approve actions for this run.");
+  assert.equal(getApprovalRequest(record.id).status, "pending");
+  await click(ADMIN);
+  assert.equal(getApprovalRequest(record.id).status, "consumed");
+  assert.deepEqual((await store.getChannelMeta(entry.slug)).allowedUsers, [NAMED, ASKER]);
+  assert.equal(whispers.length, 1, "the admin is told nothing privately: the card repaints");
+
+  // An admin-tier sign-off the named member's run asked for, clicked on a card posted before the card model.
+  const pending = requestApproval(null, { channelId: "C_LOCKS", slug: entry.slug, authorId: NAMED, threadKey: "1700.8", toolName: "Review plan", toolInput: { details: "Exact plan" }, approvalType: "agent", requiredTier: "admin" } as any);
+  await new Promise((resolve) => setImmediate(resolve));
+  const signOff = posted.at(-1);
+  const id = JSON.parse(signOff.blocks.find((block: any) => block.type === "actions").elements[0].value).r;
+  await handleApprovalClick({ ack: async () => {}, client, body: { user: { id: ADMIN }, channel: { id: "C_LOCKS" }, message: { ts: signOff.ts } }, action: { action_id: "cg_approve", value: id } });
+  const answer: any = await pending;
+  assert.deepEqual([answer.allow, answer.reason], [true, `Approved by <@${ADMIN}>`]);
+  assert.equal(updates.at(-1).text, "Resolved");
+  assert.equal(whispers.length, 1);
 });
 
 test("the executor trusts only its saved record and the live user store", async () => {
@@ -537,7 +585,7 @@ test("Google Chat without card clicks: the request is saved and announced once, 
 
 // ── A locked conversation that names a former guest and no admin ────────────────────────────────
 for (const surface of SURFACES) {
-  test(`${surface.label}: an organization admin decides the user card in a locked conversation that does not name them; nothing else there`, async (t) => {
+  test(`${surface.label}: an organization admin decides the cards of a locked conversation that does not name them, as on Slack; a named member only the conversation's own`, async (t) => {
     const cards: any[] = [];
     const connector: any = {
       platform: surface.platform, ready: () => true, ...(surface.capabilities ? { capabilities: surface.capabilities } : {}),
@@ -569,13 +617,20 @@ for (const surface of SURFACES) {
     assert.equal(approved.ok, true, approved.error);
     assert.equal((await store.getUser(GUEST)).approved, true);
 
-    // Only that card: the conversation's own decisions still belong to people who may talk in it.
+    // The conversation's own card too (Slack's rule: an organization admin decides a card wherever
+    // it was posted; the access executor admits an admin's decision the same way). Someone who may
+    // not talk here decides nothing.
     assert.deepEqual(await refuse(OUTSIDER), { kind: "channel", posted: true });
     const access = findPendingApproval(approvalActionKey(channelAccessAction({ channelId, slug: entry.slug, requesterId: OUTSIDER })));
-    const refused = await decide(access.id, access.msgTs, ADMIN);
+    const STRANGER = surface.person("lock-stranger");
+    await store.setUser(STRANGER, { approved: true });
+    const refused = await decide(access.id, access.msgTs, STRANGER);
     assert.equal(refused.code, 403);
     assert.match(String(refused.error), /not authorized for this conversation/);
     assert.deepEqual((await store.getChannelMeta(entry.slug)).allowedUsers, [GUEST, NAMED]);
+    const admitted = await decide(access.id, access.msgTs, ADMIN);
+    assert.equal(admitted.ok, true, admitted.error);
+    assert.deepEqual((await store.getChannelMeta(entry.slug)).allowedUsers, [GUEST, NAMED, OUTSIDER]);
   });
 }
 

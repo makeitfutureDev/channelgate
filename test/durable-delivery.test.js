@@ -19,7 +19,7 @@ const [
   { BackgroundJobs, pidIdentityAlive, recoveredWatchAction },
   { processStartTime },
   { requestApproval },
-  { handleApprovalClick },
+  { handleApprovalClick, setApprovalClient },
   { isSlackTs, slackThreadFor },
   scheduler,
   { addSchedule, getSchedules },
@@ -527,6 +527,8 @@ test("an approval from a synthetic session key posts a real thread and validates
   await saveChannelMeta(entry.slug, { channelId: CHANNEL, access: "approved" });
 
   const { client } = fakeSlack();
+  // A click is decided through the card action router, which repaints the card with the app's live client.
+  setApprovalClient(client);
   const ask = {
     channelId: CHANNEL,
     slug: entry.slug,
@@ -544,7 +546,8 @@ test("an approval from a synthetic session key posts a real thread and validates
   assert.equal(card.thread_ts, undefined, "a synthetic key can't be a thread_ts, so the card posts top-level");
   assert.ok(isSlackTs(card.ts), "…which creates a REAL thread the decision can be anchored to");
 
-  const id = card.blocks.find((block) => block.type === "actions").elements[0].value;
+  // The card model's button names its request (`r`); the legacy cg_approve button carried the bare id.
+  const id = JSON.parse(card.blocks.find((block) => block.type === "actions").elements[0].value).r;
   await handleApprovalClick({
     ack: async () => {},
     body: { user: { id: APPROVER }, channel: { id: CHANNEL }, message: { ts: card.ts } },

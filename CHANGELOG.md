@@ -86,6 +86,13 @@
   access to the conversation is now re-checked before each read or share, as on Teams and Google
   Chat. Update custom skills or guide overrides that name the old tools.
   Chat. Update custom skills or guide overrides that name the old tools before 0.7.4.
+- Changed: Slack's approval card is drawn from the same definition as on Teams and Google Chat. It
+  says the same things (its title is now a header line), its buttons and refusals behave as before,
+  and **Comment** opens a dialog showing the request. Cards posted before the update keep working.
+  On Microsoft Teams and Google Chat an approval card now follows Slack's rules: an organization
+  admin decides it in a conversation restricted to named members that does not name them, and a
+  durable card whose message was never recorded (a restart between posting and saving it) is
+  decided from its own conversation.
 - Changed: Microsoft Teams and Google Chat approval cards name the person who asked, say who may
   approve ("Only a gateway admin can approve this; …"), and offer one button per scope (**Approve
   once**, **Approve for this thread**, **Approve forever** where allowed) plus **Deny**, as on Slack:

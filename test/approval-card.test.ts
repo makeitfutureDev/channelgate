@@ -4,7 +4,8 @@
 // real approvals core (requestApproval → platforms/approval-delivery.js) and decided with the card's
 // own click data, so what a button carries is what decides. Cards posted before the card model keep
 // deciding as they always did (test/platform-approvals.test.js, test/teams-ui-actions.test.ts,
-// test/googlechat-ui-actions.test.ts).
+// test/googlechat-ui-actions.test.ts). Slack draws the same card (its golden against the Block Kit
+// card it had, its clicks through the router, and its legacy buttons are at the end of this file).
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
 import { ensureTestEnv } from "./helpers.js";
@@ -164,7 +165,7 @@ test("Google Chat: per-scope buttons carry their answer; beside a comment box Ap
   assert.ok(!pubsub || chatButtons(pubsub).length === 0);
 });
 
-test("Slack's renderer carries each button's answer too (the Block Kit card moves onto the model next)", () => {
+test("Slack's renderer carries each button's answer too", () => {
   const { blocks } = renderUiBlocks(approvalRequestCard({ id: ID, toolName: "Bash", authorId: "U0CARD", approvalType: "permission" }, { scopes: ["once", "thread"] }));
   const elements = blocks.find((block: Json) => block.type === "actions")!.elements as Json[];
   assert.deepEqual(elements.map((item) => JSON.parse(item.value)), [{ r: ID, scope: "once" }, { r: ID, scope: "thread" }, { r: ID, decision: "deny" }]);
@@ -316,4 +317,283 @@ test("Google Chat: a click leaves the decision's own outcome card (the router do
   const shown = JSON.stringify(after[0].card);
   assert.match(shown, /Approved by Someone Else — won(?:'|&#39;)t ask again for Write in this thread\./);
   assert.doesNotMatch(shown, /Approval recorded/);
+});
+
+// ── Slack: the same card, its words, its clicks through the router, and its legacy buttons ─────────
+
+const { handleSlackUiAction, handleSlackUiView } = await import("../src/slack/ui-actions.ts");
+const { handleApprovalClick, handleApprovalCommentSubmit, setApprovalClient, fencedPreview: slackPreview, requesterLabel: slackRequester } = await load("../src/slack/approvals.js");
+const { API_PRINCIPAL, agentPrincipal, isApiPrincipal, isAgentPrincipal } = await load("../src/config/api-principal.js");
+const { getDb } = await load("../src/db/index.js");
+
+// The Block Kit card before the card model (src/slack/approvals.js approvalBlocks), verbatim: the
+// oracle of what a Slack card says.
+function legacyTierNotice(requiredTier = "") {
+  if (requiredTier === "worker") return " Any authorized channel member with *write access* may approve this; no admin is required.";
+  if (requiredTier === "admin") return " Only a gateway *admin* can approve this; anyone eligible may Deny or Comment.";
+  if (requiredTier === "manage") return " Only a channel *manager* (or a gateway admin) can approve this; anyone eligible may Deny or Comment.";
+  if (requiredTier === "owner") return " Only the requester (or a gateway admin) can approve this; anyone eligible may Deny or Comment.";
+  return "";
+}
+function legacyApprovalBlocks(id: string, toolName: string, target: string, authorId: string, { approvalType = "permission", approveText = "Approve", denyText = "Deny", durable = false, requiredTier = "", modelRequested = false } = {}): Json[] {
+  const preview = slackPreview(target);
+  if (approvalType === "agent") {
+    return [
+      { type: "section", text: { type: "mrkdwn", text: `*${toolName}*${preview}\n${slackRequester(authorId)} asked for approval${durable ? ". This exact request remains actionable across gateway restarts until handled." : " before continuing."}${legacyTierNotice(requiredTier)}` } },
+      { type: "actions", elements: [
+        { type: "button", style: "primary", text: { type: "plain_text", text: approveText.slice(0, 75) || "Approve" }, action_id: "cg_approve", value: id },
+        { type: "button", style: "danger", text: { type: "plain_text", text: denyText.slice(0, 75) || "Deny" }, action_id: "cg_deny", value: id },
+        { type: "button", text: { type: "plain_text", text: "Comment" }, action_id: "cg_approval_comment", value: id },
+      ] },
+    ];
+  }
+  const requester = isApiPrincipal(authorId) || isAgentPrincipal(authorId) ? slackRequester(authorId) : `<@${authorId}>'s request`;
+  if (modelRequested) {
+    return [
+      { type: "section", text: { type: "mrkdwn", text: `🔒 *Permission asked for by the model* — \`${toolName}\`${preview}\n${requester}: ${MODEL_REQUESTED_NOTE}` } },
+      { type: "actions", elements: [
+        { type: "button", style: "primary", text: { type: "plain_text", text: "Approve once" }, action_id: "cg_approve_once", value: id },
+        { type: "button", style: "danger", text: { type: "plain_text", text: "Deny" }, action_id: "cg_deny", value: id },
+      ] },
+    ];
+  }
+  return [
+    { type: "section", text: { type: "mrkdwn", text: `🔒 *Permission needed* — \`${toolName}\`${preview}\n${requester} wants to do this. Approve?` } },
+    { type: "actions", elements: [
+      { type: "button", style: "primary", text: { type: "plain_text", text: "Approve once" }, action_id: "cg_approve_once", value: id },
+      { type: "button", text: { type: "plain_text", text: "Approve for this thread" }, action_id: "cg_approve_thread", value: id },
+      { type: "button", text: { type: "plain_text", text: "Approve forever" }, action_id: "cg_approve_always", value: id },
+      { type: "button", style: "danger", text: { type: "plain_text", text: "Deny" }, action_id: "cg_deny", value: id },
+    ] },
+  ];
+}
+// What a person reads on a card: every line and every button, Slack's escapes undone and its
+// emphasis and inline-code marks (formatting, not words) dropped, whitespace collapsed.
+function visibleText(blocks: Json[]): string {
+  const parts: string[] = [];
+  for (const block of blocks) {
+    if (block.type === "header" || block.type === "section") parts.push(block.text.text);
+    if (block.type === "actions") for (const element of block.elements) parts.push(`[${element.text.text}]`);
+  }
+  return parts.join("\n").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&")
+    .replace(/(?<!`)`(?!`)/g, "").replace(/\*/g, "").replace(/\s+/g, " ").trim();
+}
+const buttonLooks = (blocks: Json[]) => blocks.find((block) => block.type === "actions")!.elements.map((element: Json) => [element.text.text, element.style || ""]);
+
+const GOLDEN = [
+  { kind: "permission, the requester mentioned, a preview with Slack's control characters", request: { toolName: "Bash", target: "touch fixture.txt && echo <done> > out", authorId: "U0REQUEST", approvalType: "permission" } },
+  { kind: "permission, the preview cut with its notice", request: { toolName: "Write", target: "x".repeat(3000), authorId: "U0REQUEST", approvalType: "permission" } },
+  { kind: "permission, an embedded fence broken", request: { toolName: "Bash", target: "echo ```done```", authorId: "U0REQUEST", approvalType: "permission" } },
+  { kind: "the model's own request", request: { toolName: "deploy", target: "deploy the site", authorId: "U0REQUEST", approvalType: "permission", modelRequested: true } },
+  { kind: "the HTTP API run's request", request: { toolName: "Bash", target: "ls", authorId: API_PRINCIPAL, approvalType: "permission" } },
+  { kind: "a sign-off with the worker tier notice", request: { toolName: "Review plan", target: "Exact plan", authorId: "U0REQUEST", approvalType: "agent", requiredTier: "worker" } },
+  { kind: "a durable sign-off with the admin tier notice", request: { toolName: "Background shell", target: "$ make build", authorId: "U0REQUEST", approvalType: "agent", requiredTier: "admin", durable: true } },
+  { kind: "a durable sign-off with the manager tier notice", request: { toolName: "Channel instructions", target: "Answer briefly.", authorId: "U0REQUEST", approvalType: "agent", requiredTier: "manage", durable: true } },
+  { kind: "a sign-off with its own button words and the owner tier", request: { toolName: "Create 2 forks", target: "Fork twice", authorId: "U0REQUEST", approvalType: "agent", requiredTier: "owner", approveText: "Create 2 forks", denyText: "Cancel", durable: true } },
+  { kind: "another channel's agent asking", request: { toolName: "Plan", target: "", authorId: agentPrincipal("ops-room"), approvalType: "agent" } },
+] as const;
+
+for (const { kind, request } of GOLDEN) {
+  test(`Slack golden, ${kind}: the card reads exactly as the Block Kit card did, and its buttons answer through the router`, () => {
+    const options = request as Json;
+    const scopes = approvalScopesFor({ approvalType: options.approvalType, durable: options.durable === true, modelRequested: options.modelRequested === true });
+    const { blocks } = renderUiBlocks(approvalRequestCard({ id: ID, ...options } as any, { scopes, commentDialog: true }));
+    const legacy = legacyApprovalBlocks(ID, options.toolName, options.target, options.authorId, options);
+    assert.equal(visibleText(blocks as Json[]), visibleText(legacy));
+    assert.deepEqual(buttonLooks(blocks as Json[]), buttonLooks(legacy), "the same buttons, in the same order and colours");
+    const elements = (blocks as Json[]).find((block) => block.type === "actions")!.elements as Json[];
+    assert.deepEqual(elements.map((element) => element.action_id), elements.map((_element, index) => `cgui:${APPROVAL_ACTION}:${index}`));
+    const legacyAnswers: Record<string, Json> = { cg_approve: { scope: "once" }, cg_approve_once: { scope: "once" }, cg_approve_thread: { scope: "thread" },
+      cg_approve_always: { scope: "forever" }, cg_deny: { decision: "deny" }, cg_approval_comment: { decision: "comment" } };
+    // Each new button carries what its old twin meant.
+    assert.deepEqual(elements.map((element) => JSON.parse(element.value)),
+      legacy.find((block) => block.type === "actions")!.elements.map((element: Json) => ({ r: ID, ...legacyAnswers[element.action_id] })));
+    if (options.target.length > 2800) assert.match(JSON.stringify(blocks), /\+200 more characters NOT shown above\./);
+  });
+}
+
+// ── A Slack conversation, through the real core ─────────────────────────────────────────────────
+
+const SLACK = "C0APPROVALCARD", SLACK_SLUG = "approval-card-slack";
+const S_AUTHOR = "U0CARDAUTHOR", S_ADMIN = "U0CARDADMIN", S_MEMBER = "U0CARDMEMBER", S_STRANGER = "U0CARDSTRANGER";
+for (const [id, role] of [[S_AUTHOR, {}], [S_ADMIN, { isAdmin: true }], [S_MEMBER, {}]] as const) await setUser(id, { name: id, approved: true, ...role });
+await saveChannelMeta(SLACK_SLUG, { channelId: SLACK, access: "approved", adminMode: false, autoMode: false, allowBash: true });
+
+function slackClient() {
+  const calls: { method: string; args: Json }[] = [];
+  const record = (method: string, answer: (args: Json) => unknown = () => ({ ok: true })) => async (args: Json) => { calls.push({ method, args }); return answer(args); };
+  let posts = 0;
+  return {
+    calls, of: (method: string): any[] => calls.filter((call) => call.method === method).map((call) => call.args),
+    chat: { postMessage: record("chat.postMessage", () => ({ ok: true, ts: `1765000000.${String(++posts).padStart(6, "0")}` })),
+      update: record("chat.update"), postEphemeral: record("chat.postEphemeral") },
+    views: { open: record("views.open", () => ({ ok: true, view: { id: `V0COMMENT${posts}` } })), update: record("views.update") },
+  };
+}
+const slackPosted = (client: Json) => { const args = client.of("chat.postMessage").at(-1); return { ...args, ts: `1765000000.${String(client.of("chat.postMessage").length).padStart(6, "0")}` }; };
+const slackButton = (card: Json, label: string) => card.blocks.find((block: Json) => block.type === "actions").elements.find((element: Json) => element.text.text === label);
+const slackClick = (client: any, card: Json, label: string, user: string, at: Json = {}) => handleSlackUiAction({
+  ack: async () => {}, client, body: { type: "block_actions", user: { id: user }, channel: { id: at.channel || SLACK }, trigger_id: "T0TRIGGER",
+    container: { type: "message", channel_id: at.channel || SLACK, message_ts: at.ts || card.ts }, message: { ts: at.ts || card.ts },
+    actions: [{ action_id: slackButton(card, label).action_id, value: slackButton(card, label).value }] } });
+const slackAsk = (threadKey: string, ask: Json) => requestApproval(null, { channelId: SLACK, slug: SLACK_SLUG, authorId: S_AUTHOR, threadKey, ...ask } as any);
+
+test("Slack: the card is posted with the core's line; its buttons decide through the router with Slack's own refusals; the decided card mentions the decider", async () => {
+  const client = slackClient();
+  setApprovalClient(client);
+  const pending = slackAsk("1765.100", { toolName: "Bash", toolInput: { command: "touch fixture.txt" }, approvalType: "permission" });
+  await tick();
+  const card = slackPosted(client);
+  assert.equal(card.text, "🔒 Permission needed: Bash", "the message's own line is unchanged");
+  assert.equal(card.channel, SLACK);
+  const whispers = () => client.of("chat.postEphemeral").map((args: Json) => args.text);
+
+  // Someone who may not decide, a forever click by a member, and the card's id on another message: Slack's words.
+  await slackClick(client, card, "Approve once", S_STRANGER);
+  await slackClick(client, card, "Approve forever", S_MEMBER);
+  await slackClick(client, card, "Approve once", S_ADMIN, { ts: "1765000000.999999" });
+  assert.deepEqual(whispers(), [
+    "You're not allowed to approve actions for this run.",
+    "Only this channel's managers (or an admin) can approve a tool forever — use *Approve once* or *Approve for this thread*.",
+    "This button is not on the card this approval was posted as, so it decides nothing. Use the approval card in the conversation where it was requested.",
+  ]);
+  assert.deepEqual(client.of("chat.postEphemeral").map((args: Json) => [args.user, args.thread_ts]),
+    [[S_STRANGER, card.ts], [S_MEMBER, card.ts], [S_ADMIN, "1765000000.999999"]], "each told privately, under the card it clicked");
+  assert.equal(client.of("chat.update").length, 0, "a refusal never repaints the card");
+  const audited = (getDb().prepare("SELECT data FROM events WHERE event = 'approval_click_mismatch'").all() as Json[]).map((row) => JSON.parse(row.data).user);
+  assert.ok(audited.includes(S_ADMIN), "the stray click is an audit row");
+
+  // The member's thread approval decides, and the decided card is the decision's own, mentioning them.
+  await slackClick(client, card, "Approve for this thread", S_MEMBER);
+  const answer = await pending as Json;
+  assert.deepEqual([answer.allow, answer.reason, answer.decidedBy], [true, `Approved by <@${S_MEMBER}>`, S_MEMBER], "the run hears the Slack mention, as it always has");
+  const repaints = client.of("chat.update");
+  assert.equal(repaints.length, 1, "one repaint: the decision's own (no router notice over it)");
+  assert.deepEqual([repaints[0].channel, repaints[0].ts, repaints[0].text], [SLACK, card.ts, "Resolved"]);
+  assert.equal(visibleText(repaints[0].blocks), `🔒 Bash ✅ Approved by <@${S_MEMBER}> — won't ask again for Bash in this thread.`);
+  assert.ok(repaints[0].blocks.some((block: Json) => block.text?.type === "mrkdwn" && block.text.text.includes(`<@${S_MEMBER}>`)), "a live mention, not markup shown as text");
+
+  // A second click finds it decided: the card says so, nobody is whispered to.
+  await slackClick(client, card, "Approve once", S_ADMIN);
+  assert.equal(whispers().length, 3);
+  assert.equal(client.of("chat.update").at(-1).text, "Approval handled");
+  assert.match(visibleText(client.of("chat.update").at(-1).blocks), /This approval expired or was already handled\./);
+});
+
+test("Slack: a sign-off's tier is stated and enforced in Slack's words; Deny stays open to the eligible", async () => {
+  const client = slackClient();
+  setApprovalClient(client);
+  const pending = slackAsk("1765.200", { toolName: "Review plan", toolInput: { details: "Exact plan" }, approvalType: "agent", requiredTier: "admin" });
+  await tick();
+  const card = slackPosted(client);
+  assert.match(visibleText(card.blocks), /Only a gateway admin can approve this; anyone eligible may Deny or Comment\./);
+  await slackClick(client, card, "Approve", S_AUTHOR);
+  assert.deepEqual(client.of("chat.postEphemeral").map((args: Json) => args.text), ["This approval needs a gateway *admin* to click Approve — you can still Deny or Comment."]);
+  await slackClick(client, card, "Deny", S_MEMBER);
+  const answer = await pending as Json;
+  assert.deepEqual([answer.allow, answer.reason], [false, `Denied by <@${S_MEMBER}>`]);
+  assert.equal(visibleText(client.of("chat.update").at(-1).blocks), `🔒 Review plan 🚫 Denied by <@${S_MEMBER}>.`);
+});
+
+test("Slack: Comment opens the card's dialog, checks the comment as the modal did, and refuses with the comment", async () => {
+  const client = slackClient();
+  setApprovalClient(client);
+  const pending = slackAsk("1765.300", { toolName: "Review plan", toolInput: { details: "Exact plan" }, approvalType: "agent" });
+  await tick();
+  const card = slackPosted(client);
+  await slackClick(client, card, "Comment", S_MEMBER);
+  const opened = client.of("views.open").at(-1);
+  assert.equal(opened.trigger_id, "T0TRIGGER");
+  assert.equal(opened.view.callback_id, `cgui:${APPROVAL_ACTION}:2`);
+  assert.deepEqual(JSON.parse(opened.view.private_metadata), { r: JSON.parse(slackButton(card, "Comment").value).r, decision: "comment" });
+  assert.ok(opened.view.blocks.some((block: Json) => block.type === "input" && block.block_id === "cgui:in:comment"), "the comment box");
+  assert.ok(lookupApproval(JSON.parse(slackButton(card, "Comment").value).r).entry, "opening the dialog decides nothing");
+
+  const acks: unknown[] = [];
+  const submit = (user: string, value: string) => handleSlackUiView({ ack: async (response?: unknown) => { acks.push(response ?? null); }, client,
+    body: { type: "view_submission", user: { id: user }, view: { id: "V0COMMENT1", callback_id: opened.view.callback_id, private_metadata: opened.view.private_metadata,
+      title: opened.view.title, state: { values: { "cgui:in:comment": { comment: { type: "plain_text_input", value } } } } } } });
+  // Another person's submission of this dialog is not theirs to make; blank words are not a comment.
+  await submit(S_ADMIN, "Smaller");
+  await submit(S_MEMBER, "   ");
+  assert.deepEqual(acks.slice(1), [{ response_action: "errors", errors: { "cgui:in:comment": "Add a comment first." } }]);
+  assert.ok(lookupApproval(JSON.parse(slackButton(card, "Comment").value).r).entry, "still pending");
+  await submit(S_MEMBER, "  Smaller, please  ");
+  assert.equal(acks.at(-1), null, "the dialog closes, as the modal did");
+  const answer = await pending as Json;
+  assert.deepEqual([answer.allow, answer.comment], [false, "Smaller, please"]);
+  assert.equal(visibleText(client.of("chat.update").at(-1).blocks), `💬 Review plan Changes requested by <@${S_MEMBER}>: Smaller, please`);
+});
+
+test("Slack: the buttons and the comment modal of a card posted before the card model decide exactly as before", async () => {
+  const client = slackClient();
+  setApprovalClient(client);
+  const legacyClick = (card: Json, action_id: string, user: string, id: string) => handleApprovalClick({ ack: async () => {}, client,
+    body: { user: { id: user }, channel: { id: SLACK }, message: { ts: card.ts }, trigger_id: "T0LEGACY" }, action: { action_id, value: id } });
+  const idOf = (card: Json) => JSON.parse(card.blocks.find((block: Json) => block.type === "actions").elements[0].value).r;
+
+  // cg_approve_thread: the thread scope, remembered for the run's thread, as its twin.
+  const thread = slackAsk("1765.400", { toolName: "Read", toolInput: { file_path: "a.txt" }, approvalType: "permission" });
+  await tick();
+  const first = slackPosted(client);
+  await legacyClick(first, "cg_approve_always", S_MEMBER, idOf(first));
+  assert.match(client.of("chat.postEphemeral").at(-1).text, /Only this channel's managers \(or an admin\) can approve a tool forever/);
+  await legacyClick(first, "cg_approve_thread", S_MEMBER, idOf(first));
+  assert.deepEqual([(await thread as Json).allow, (await thread as Json).reason], [true, `Approved by <@${S_MEMBER}>`]);
+  assert.equal((await slackAsk("1765.400", { toolName: "Read", toolInput: { file_path: "b.txt" }, approvalType: "permission" }) as Json).reason, "pre-approved for this thread");
+
+  // cg_deny and cg_approval_comment on a sign-off; the comment opens the card's dialog.
+  const signOff = slackAsk("1765.401", { toolName: "Plan", toolInput: { details: "Plan" }, approvalType: "agent" });
+  await tick();
+  const second = slackPosted(client);
+  await legacyClick(second, "cg_approval_comment", S_MEMBER, idOf(second));
+  assert.equal(client.of("views.open").at(-1).view.callback_id, `cgui:${APPROVAL_ACTION}:2`, "the neutral dialog");
+  assert.equal(client.of("views.open").at(-1).trigger_id, "T0LEGACY");
+  // The modal opened before the upgrade: its own checks, then the same decision.
+  const acks: unknown[] = [];
+  const modal = (value: string) => handleApprovalCommentSubmit({ ack: async (response?: unknown) => { acks.push(response ?? null); }, client,
+    body: { user: { id: S_MEMBER } }, view: { private_metadata: idOf(second), state: { values: { comment: { text: { value } } } } } });
+  await modal(" ");
+  assert.deepEqual(acks, [{ response_action: "errors", errors: { comment: "Add a comment first." } }]);
+  await modal("Not now");
+  assert.deepEqual([(await signOff as Json).allow, (await signOff as Json).comment], [false, "Not now"]);
+  assert.equal(visibleText(client.of("chat.update").at(-1).blocks), `💬 Plan Changes requested by <@${S_MEMBER}>: Not now`);
+
+  const denied = slackAsk("1765.402", { toolName: "Plan B", toolInput: { details: "Plan" }, approvalType: "agent" });
+  await tick();
+  const third = slackPosted(client);
+  await legacyClick(third, "cg_deny", S_MEMBER, idOf(third));
+  assert.deepEqual([(await denied as Json).allow, (await denied as Json).reason], [false, `Denied by <@${S_MEMBER}>`]);
+});
+
+test("a durable card whose message was never recorded is decided from its own conversation only: Slack's comment modal and a Teams click", async () => {
+  const { createApprovalRequest, getApprovalRequest } = await load("../src/gateway/approval-requests.js");
+  const client = slackClient();
+  setApprovalClient(client);
+  // A crash between posting the card and saving its id leaves a pending row with no msgTs.
+  const unrecorded = (id: string, channelId: string, slug: string) => createApprovalRequest({ id, actionKey: `unrecorded:${id}`, status: "pending", channelId, msgTs: "", slug,
+    toolName: "Background shell", authorId: S_AUTHOR, approvalType: "agent", requiredTier: "admin", target: "$ make build", action: { kind: "background_shell" } });
+
+  // Slack: the comment modal opened before the upgrade carries no message; the comment still decides.
+  const slackId = "0d5e2b8c-1111-4c2a-9f00-000000000001";
+  unrecorded(slackId, SLACK, SLACK_SLUG);
+  const acks: unknown[] = [];
+  await handleApprovalCommentSubmit({ ack: async (response?: unknown) => { acks.push(response ?? null); }, client,
+    body: { user: { id: S_MEMBER } }, view: { private_metadata: slackId, state: { values: { comment: { text: { value: "Not this build" } } } } } });
+  assert.deepEqual(acks, [null], "the modal closes");
+  assert.deepEqual([getApprovalRequest(slackId).status, getApprovalRequest(slackId).comment], ["denied", "Not this build"]);
+  assert.deepEqual(client.of("chat.postEphemeral"), [], "nobody is left with a refusal");
+
+  // Teams: the same rule, through the shared decision. Another conversation decides nothing.
+  const TEAMS = "teams:19:unrecorded@thread.tacv2", TEAMS_SLUG = "approval-card-unrecorded-teams", TEAMS_MEMBER = "29:unrecorded-member";
+  await setUser(TEAMS_MEMBER, { name: "Unrecorded Member", approved: true });
+  await saveChannelMeta(TEAMS_SLUG, { channelId: TEAMS, platform: "msteams", access: "approved" });
+  const teamsId = "0d5e2b8c-1111-4c2a-9f00-000000000002";
+  unrecorded(teamsId, TEAMS, TEAMS_SLUG);
+  const elsewhere = await handlePlatformApproval({ id: teamsId, conversationId: "teams:19:other@thread.tacv2", messageId: "1765000000001", actorId: TEAMS_MEMBER, decision: "deny" });
+  assert.deepEqual([elsewhere.ok, elsewhere.code, elsewhere.error], [false, 403, "Approval does not belong to this message"]);
+  assert.equal(getApprovalRequest(teamsId).status, "pending");
+  const decided = await handlePlatformApproval({ id: teamsId, conversationId: TEAMS, messageId: "1765000000002", actorId: TEAMS_MEMBER, decision: "deny" });
+  assert.equal(decided.ok, true, decided.error);
+  assert.equal(getApprovalRequest(teamsId).status, "denied");
 });

@@ -1,11 +1,12 @@
-// Approval cards in an Admin-mode conversation on Microsoft Teams and Google Chat.
+// Approval cards in an Admin-mode conversation on Microsoft Teams, Google Chat and Slack.
 //
 // An organization admin's own live turn there runs with the permission bypass like on Slack
 // (gateway/run.js mayEscalate; test/admin-turn-spawn-flags.test.ts), so it raises no permission
 // prompt. The admin's runs that may not escalate (a restart replay, a background agent, a
 // schedule) run at the admin tier (gateway/run.js adminUnattendedTier): a permission prompt one
 // raises is answered by the daemon without a card. Everyone else in the same conversation keeps
-// the card path (platforms/approval-delivery.js), and a card decides once.
+// the card path (platforms/approval-delivery.js; on Slack the card the core defines, drawn by
+// src/slack/approvals.js and clicked through the card action router), and a card decides once.
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
 import { ensureTestEnv } from "./helpers.js";
@@ -146,4 +147,40 @@ test("Google Chat: a member in the same Admin-mode conversation gets a card, and
   await click({ email: CHAT_MEMBER, name: "users/member" });
   assert.match(JSON.stringify(chatCards.at(-1)!.card), /expired or already handled/, "a second click is refused");
   assert.equal(chatRepaints.length, painted, "and changes nothing");
+});
+
+// ── Slack ───────────────────────────────────────────────────────────────────────────────────────
+const { handleSlackUiAction } = await import("../src/slack/ui-actions.ts");
+const { setApprovalClient } = await load("../src/slack/approvals.js");
+const SLACK = "C0ATCCARDS", SLACK_SLUG = "admin-turn-cards-slack", SLACK_ADMIN = "U0ATCADMIN", SLACK_MEMBER = "U0ATCMEMBER";
+await setUser(SLACK_ADMIN, { approved: true, isAdmin: true });
+await setUser(SLACK_MEMBER, { approved: true });
+await saveChannelMeta(SLACK_SLUG, { channelId: SLACK, access: "approved", adminMode: true, autoMode: false, allowBash: true });
+const slackCards: Payload[] = [], slackUpdates: Payload[] = [], slackWhispers: Payload[] = [];
+setApprovalClient({ chat: {
+  postMessage: async (payload: Payload) => { slackCards.push(payload); return { ok: true, ts: `1766000000.00000${slackCards.length}` }; },
+  update: async (payload: Payload) => { slackUpdates.push(payload); return { ok: true }; },
+  postEphemeral: async (payload: Payload) => { slackWhispers.push(payload); return { ok: true }; },
+} });
+
+test("Slack: the admin's admin-tier prompt needs no card; a member's card decides once through the router", async () => {
+  const before = slackCards.length;
+  const own = await ask(SLACK, SLACK_SLUG, SLACK_ADMIN, "1766.1", ADMIN_TIER);
+  assert.equal(own.allow, true);
+  assert.equal(slackCards.length, before, "no card for the admin's own run");
+
+  const pending = ask(SLACK, SLACK_SLUG, SLACK_MEMBER, "1766.2", MEMBER_RUN);
+  await tick();
+  assert.equal(slackCards.length, before + 1, "the member's prompt posts a card");
+  const ts = `1766000000.00000${slackCards.length}`;
+  const once = slackCards.at(-1)!.blocks.find((block: Payload) => block.type === "actions").elements[0];
+  assert.equal(once.action_id, "cgui:approval.respond:0");
+  const click = (user: string) => handleSlackUiAction({ ack: async () => {}, client: { chat: { update: async (payload: Payload) => { slackUpdates.push(payload); }, postEphemeral: async (payload: Payload) => { slackWhispers.push(payload); }, postMessage: async () => ({}) }, views: { open: async () => ({}), update: async () => ({}) } },
+    body: { type: "block_actions", user: { id: user }, channel: { id: SLACK }, container: { type: "message", channel_id: SLACK, message_ts: ts }, actions: [{ action_id: once.action_id, value: once.value }] } });
+  await click("U0ATCSTRANGER");
+  assert.ok(lookupApproval(JSON.parse(once.value).r).entry, "a stranger's click decides nothing");
+  assert.equal(slackWhispers.at(-1)!.text, "You're not allowed to approve actions for this run.");
+  await Promise.all([click(SLACK_MEMBER), click(SLACK_MEMBER)]);
+  assert.equal((await pending).allow, true);
+  assert.equal(slackUpdates.filter((payload) => payload.text === "Resolved").length, 1, "one decision wins");
 });

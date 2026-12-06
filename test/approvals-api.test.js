@@ -74,7 +74,7 @@ const post = (path, body, headers = {}) =>
 const admin = (path, body) => post(path, body, { cookie, "x-cg-request": "1" });
 
 const tick = () => new Promise((r) => setImmediate(r));
-const cardId = () => posted.at(-1).blocks.find((b) => b.type === "actions").elements[0].value;
+const cardId = () => JSON.parse(posted.at(-1).blocks.find((b) => b.type === "actions").elements[0].value).r;
 
 // Raise one real permission approval and return its id (the card is posted, the promise pends).
 async function raise(threadKey, toolName = "Bash", toolInput = { command: "npm test" }) {
