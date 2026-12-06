@@ -67,6 +67,20 @@ export type GatewaySettingSection =
   | "automation" | "access" | "admin-access" | "license" | "system"
   | `page:${string}` | "internal";
 
+/**
+ * How GET /api/settings lists the key (./settings.js settingsForApi), its value read through the
+ * key's getter (./settings.js GATEWAY_SETTING_READERS):
+ *   { path }        — the value at this dotted path. Unset on a plain key: `{ path: name }`;
+ *   { has, last4? } — a secret: `has` is whether a value exists, `last4` its last four characters,
+ *                     and the value itself never leaves. Unset on a secret: `has<Name>` and
+ *                     `<name>Last4` at the top level, so a new secret is masked by default;
+ *   "omitted"       — not listed: a stamp, a key another page lists, or a family (its keys are
+ *                     listed by the hand-written derived part: the per-engine defaults, the
+ *                     provider cards). A family is always omitted.
+ * A secret is listed as has/last4 only: this module refuses a secret with a `path` when it loads.
+ */
+export type GatewaySettingListing = { path: string } | { has: string; last4?: string } | "omitted";
+
 /** A declaration that stands for every key of one shape. */
 export interface GatewaySettingFamily {
   /** Keys made of this text followed by an engine license id. */
@@ -96,6 +110,8 @@ export interface GatewaySettingField {
   entitlement?: string;
   applies: GatewaySettingApplies;
   section: GatewaySettingSection;
+  /** How GET /api/settings lists it; see GatewaySettingListing for the default. */
+  listing?: GatewaySettingListing;
 }
 
 // The argv-bound container values (`--memory 2g`, `--cpus 1.5`, the image ref) are validated at
@@ -114,11 +130,11 @@ const admin = "admin" as const;
 // (applySettingsToEnv walks them in table order).
 export const GATEWAY_SETTINGS_FIELDS: readonly Readonly<Field>[] = Object.freeze(([
   // ── Slack connection ──
-  { name: "slackBotToken", type: "string", env: "SLACK_BOT_TOKEN", secret: "revealable", writer: "form", authority: admin, applies: "reconnect", section: "connection" },
-  { name: "slackAppToken", type: "string", env: "SLACK_APP_TOKEN", secret: "revealable", writer: "form", authority: admin, applies: "reconnect", section: "connection" },
-  { name: "slackSigningSecret", type: "string", env: "SLACK_SIGNING_SECRET", secret: "revealable", writer: "form", authority: admin, applies: "reconnect", section: "connection" },
+  { name: "slackBotToken", type: "string", env: "SLACK_BOT_TOKEN", secret: "revealable", writer: "form", authority: admin, applies: "reconnect", section: "connection", listing: { has: "tokens.hasBotToken", last4: "tokens.botTokenLast4" } },
+  { name: "slackAppToken", type: "string", env: "SLACK_APP_TOKEN", secret: "revealable", writer: "form", authority: admin, applies: "reconnect", section: "connection", listing: { has: "tokens.hasAppToken", last4: "tokens.appTokenLast4" } },
+  { name: "slackSigningSecret", type: "string", env: "SLACK_SIGNING_SECRET", secret: "revealable", writer: "form", authority: admin, applies: "reconnect", section: "connection", listing: { has: "tokens.hasSigningSecret" } },
   // Read on each /delete, never handed to a run.
-  { name: "slackAdminUserToken", type: "string", secret: "revealable", writer: "form", authority: admin, applies: "live", section: "connection" },
+  { name: "slackAdminUserToken", type: "string", secret: "revealable", writer: "form", authority: admin, applies: "live", section: "connection", listing: { has: "tokens.hasAdminUserToken", last4: "tokens.adminUserTokenLast4" } },
 
   // ── Agent defaults ──
   // How long a warm session stays idle; read when one goes idle (gateway/run.js keepAliveMs).
@@ -136,7 +152,7 @@ export const GATEWAY_SETTINGS_FIELDS: readonly Readonly<Field>[] = Object.freeze
   { name: "engineFallback", type: "boolean", default: true, writer: "form", authority: admin, applies: "next-turn", section: "agent" },
   { name: "engineFallbackMode", type: "string", default: "auto", writer: "form", authority: admin, applies: "next-turn", section: "agent" },
   // The pre-rename failover switch: read only while engineFallback was never written.
-  { name: "codexFallback", type: "boolean", writer: "legacy", authority: admin, applies: "next-turn", section: "internal" },
+  { name: "codexFallback", type: "boolean", writer: "legacy", authority: admin, applies: "next-turn", section: "internal", listing: "omitted" },
   // Run slots are resized at once after a save (gateway/run.js refreshRunSlots).
   { name: "maxConcurrentRuns", type: "integer", default: 8, envFallback: "MAX_CONCURRENT_RUNS", writer: "form", authority: admin, applies: "live", section: "agent" },
   { name: "reservedInteractiveRuns", type: "integer", default: 2, envFallback: "RESERVED_INTERACTIVE_RUNS", writer: "form", authority: admin, applies: "live", section: "agent" },
@@ -153,15 +169,15 @@ export const GATEWAY_SETTINGS_FIELDS: readonly Readonly<Field>[] = Object.freeze
   { name: "composioMode", type: "string", default: "personal", writer: "form", authority: admin, applies: "next-turn", section: "integrations" },
   { name: "composioSdkApiKey", type: "string", secret: "revealable", writer: "form", authority: admin, applies: "next-turn", section: "integrations" },
   { name: "composioSdkPolicy", type: "record", writer: "form", authority: admin, applies: "next-turn", section: "integrations" },
-  { name: "perplexityResearchEnabled", type: "boolean", default: false, writer: "form", authority: admin, applies: "next-turn", section: "integrations" },
+  { name: "perplexityResearchEnabled", type: "boolean", default: false, writer: "form", authority: admin, applies: "next-turn", section: "integrations", listing: { path: "perplexityResearch.enabled" } },
   // A subscription session cookie: listed as presence only, never revealable.
-  { name: "perplexitySessionToken", type: "string", secret: "write-only", writer: "form", authority: admin, applies: "next-turn", section: "integrations" },
+  { name: "perplexitySessionToken", type: "string", secret: "write-only", writer: "form", authority: admin, applies: "next-turn", section: "integrations", listing: { has: "perplexityResearch.hasSessionToken" } },
   { name: "emailAccountsEnabled", type: "boolean", default: false, writer: "form", authority: admin, applies: "live", section: "integrations" },
   { name: "publicFileLinksEnabled", type: "boolean", default: false, writer: "form", authority: admin, applies: "live", section: "integrations" },
   // Google Drive sync: every sweep re-reads them, the interval included (gateway/drivesync.js).
   { name: "driveSyncEnabled", type: "boolean", default: false, writer: "form", authority: admin, entitlement: "driveSync", applies: "live", section: "integrations" },
   { name: "driveSyncKeyFile", type: "string", default: "", writer: "form", authority: admin, entitlement: "driveSync", applies: "live", section: "integrations" },
-  { name: "driveSyncKeyJson", type: "string", secret: "revealable", writer: "form", authority: admin, entitlement: "driveSync", applies: "live", section: "integrations" },
+  { name: "driveSyncKeyJson", type: "string", secret: "revealable", writer: "form", authority: admin, entitlement: "driveSync", applies: "live", section: "integrations", listing: { has: "hasDriveSyncKeyJson" } },
   { name: "driveSyncSubject", type: "string", default: "", writer: "form", authority: admin, entitlement: "driveSync", applies: "live", section: "integrations" },
   { name: "driveSyncRclonePath", type: "string", default: "rclone", writer: "form", authority: admin, entitlement: "driveSync", applies: "live", section: "integrations" },
   { name: "driveSyncIntervalMinutes", type: "integer", default: 15, writer: "form", authority: admin, entitlement: "driveSync", applies: "live", section: "integrations" },
@@ -187,43 +203,43 @@ export const GATEWAY_SETTINGS_FIELDS: readonly Readonly<Field>[] = Object.freeze
   { name: "progressView", type: "string", writer: "legacy", authority: admin, applies: "live", section: "internal" },
 
   // ── Google Chat connection ──
-  { name: "googleChatServiceAccountJson", type: "string", envFallback: "GOOGLE_CHAT_SERVICE_ACCOUNT_JSON", secret: "revealable", writer: "form", authority: admin, applies: "reconnect", section: "connection" },
-  { name: "googleChatConnection", type: "string", envFallback: "GOOGLE_CHAT_CONNECTION", writer: "form", authority: admin, applies: "reconnect", section: "connection" },
-  { name: "googleChatSubscription", type: "string", envFallback: "GOOGLE_CHAT_SUBSCRIPTION", writer: "form", authority: admin, applies: "reconnect", section: "connection" },
-  { name: "googleChatReactionTopic", type: "string", envFallback: "GOOGLE_CHAT_REACTION_TOPIC", writer: "form", authority: admin, applies: "reconnect", section: "connection" },
+  { name: "googleChatServiceAccountJson", type: "string", envFallback: "GOOGLE_CHAT_SERVICE_ACCOUNT_JSON", secret: "revealable", writer: "form", authority: admin, applies: "reconnect", section: "connection", listing: { has: "googleChat.hasServiceAccount" } },
+  { name: "googleChatConnection", type: "string", envFallback: "GOOGLE_CHAT_CONNECTION", writer: "form", authority: admin, applies: "reconnect", section: "connection", listing: { path: "googleChat.connection" } },
+  { name: "googleChatSubscription", type: "string", envFallback: "GOOGLE_CHAT_SUBSCRIPTION", writer: "form", authority: admin, applies: "reconnect", section: "connection", listing: { path: "googleChat.subscription" } },
+  { name: "googleChatReactionTopic", type: "string", envFallback: "GOOGLE_CHAT_REACTION_TOPIC", writer: "form", authority: admin, applies: "reconnect", section: "connection", listing: { path: "googleChat.reactionTopic" } },
   // Read through a callback on every message (platforms/boot.js).
-  { name: "googleChatTextTriggers", type: "string", envFallback: "GOOGLE_CHAT_TEXT_TRIGGERS", writer: "form", authority: admin, applies: "live", section: "connection" },
-  { name: "googleChatAppServiceAccount", type: "string", envFallback: "GOOGLE_CHAT_APP_SERVICE_ACCOUNT", writer: "form", authority: admin, applies: "reconnect", section: "connection" },
-  { name: "googleChatCodeSpaces", type: "boolean", default: false, envFallback: "GOOGLE_CHAT_CODE_SPACES", writer: "form", authority: admin, applies: "live", section: "connection" },
-  { name: "googleChatProjectNumber", type: "string", envFallback: "GOOGLE_CHAT_PROJECT_NUMBER", writer: "form", authority: admin, applies: "reconnect", section: "connection" },
-  { name: "googleChatBotUserId", type: "string", envFallback: "GOOGLE_CHAT_BOT_USER_ID", writer: "form", authority: admin, applies: "reconnect", section: "connection" },
+  { name: "googleChatTextTriggers", type: "string", envFallback: "GOOGLE_CHAT_TEXT_TRIGGERS", writer: "form", authority: admin, applies: "live", section: "connection", listing: { path: "googleChat.textTriggers" } },
+  { name: "googleChatAppServiceAccount", type: "string", envFallback: "GOOGLE_CHAT_APP_SERVICE_ACCOUNT", writer: "form", authority: admin, applies: "reconnect", section: "connection", listing: { path: "googleChat.appServiceAccount" } },
+  { name: "googleChatCodeSpaces", type: "boolean", default: false, envFallback: "GOOGLE_CHAT_CODE_SPACES", writer: "form", authority: admin, applies: "live", section: "connection", listing: { path: "googleChat.codeSpaces" } },
+  { name: "googleChatProjectNumber", type: "string", envFallback: "GOOGLE_CHAT_PROJECT_NUMBER", writer: "form", authority: admin, applies: "reconnect", section: "connection", listing: { path: "googleChat.projectNumber" } },
+  { name: "googleChatBotUserId", type: "string", envFallback: "GOOGLE_CHAT_BOT_USER_ID", writer: "form", authority: admin, applies: "reconnect", section: "connection", listing: { path: "googleChat.botUserId" } },
 
   // ── Microsoft Teams connection ──
-  { name: "teamsAppId", type: "string", envFallback: "TEAMS_APP_ID", writer: "form", authority: admin, applies: "reconnect", section: "connection" },
-  { name: "teamsAppPassword", type: "string", envFallback: "TEAMS_APP_PASSWORD", secret: "revealable", writer: "form", authority: admin, applies: "reconnect", section: "connection" },
-  { name: "teamsTenantId", type: "string", envFallback: "TEAMS_TENANT_ID", writer: "form", authority: admin, applies: "reconnect", section: "connection" },
-  { name: "teamsAllMessageEvents", type: "boolean", default: false, writer: "form", authority: admin, applies: "reconnect", section: "connection" },
+  { name: "teamsAppId", type: "string", envFallback: "TEAMS_APP_ID", writer: "form", authority: admin, applies: "reconnect", section: "connection", listing: { path: "teams.appId" } },
+  { name: "teamsAppPassword", type: "string", envFallback: "TEAMS_APP_PASSWORD", secret: "revealable", writer: "form", authority: admin, applies: "reconnect", section: "connection", listing: { has: "teams.hasAppPassword", last4: "teams.appPasswordLast4" } },
+  { name: "teamsTenantId", type: "string", envFallback: "TEAMS_TENANT_ID", writer: "form", authority: admin, applies: "reconnect", section: "connection", listing: { path: "teams.tenantId" } },
+  { name: "teamsAllMessageEvents", type: "boolean", default: false, writer: "form", authority: admin, applies: "reconnect", section: "connection", listing: { path: "teams.allMessageEvents" } },
   // Read through a callback for each meeting (platforms/boot.js).
-  { name: "teamsMeetingTranscripts", type: "record", writer: "form", authority: admin, applies: "live", section: "connection" },
-  { name: "teamsFilesEnabled", type: "boolean", default: false, writer: "form", authority: admin, applies: "reconnect", section: "connection" },
-  { name: "teamsFileDriveIds", type: "list", writer: "form", authority: admin, applies: "reconnect", section: "connection" },
+  { name: "teamsMeetingTranscripts", type: "record", writer: "form", authority: admin, applies: "live", section: "connection", listing: { path: "teams.meetingTranscripts" } },
+  { name: "teamsFilesEnabled", type: "boolean", default: false, writer: "form", authority: admin, applies: "reconnect", section: "connection", listing: { path: "teams.filesEnabled" } },
+  { name: "teamsFileDriveIds", type: "list", writer: "form", authority: admin, applies: "reconnect", section: "connection", listing: { path: "teams.fileDriveIds" } },
 
   // ── Calls ──
-  { name: "voiceCallsEnabled", type: "boolean", default: false, writer: "form", authority: admin, applies: "live", section: "calls" },
-  { name: "geminiApiKey", type: "string", envFallback: "GEMINI_API_KEY", secret: "revealable", writer: "form", authority: admin, applies: "live", section: "calls" },
-  { name: "voiceCallModel", type: "string", writer: "form", authority: admin, applies: "live", section: "calls" },
-  { name: "voiceCallVoice", type: "string", writer: "form", authority: admin, applies: "live", section: "calls" },
-  { name: "voiceDefaultProvider", type: "string", writer: "form", authority: admin, applies: "live", section: "calls" },
-  { name: "voiceChatgptEnabled", type: "boolean", default: false, writer: "form", authority: admin, applies: "live", section: "calls" },
-  { name: "voiceChatgptLogin", type: "string", writer: "form", authority: admin, applies: "live", section: "calls" },
-  { name: "voiceChatgptModel", type: "string", writer: "form", authority: admin, applies: "live", section: "calls" },
-  { name: "voiceChatgptAllowanceMinutes", type: "integer", default: 0, writer: "form", authority: admin, applies: "live", section: "calls" },
-  { name: "iosCallsEnabled", type: "boolean", default: false, writer: "form", authority: admin, applies: "live", section: "calls" },
-  { name: "apnsTeamId", type: "string", default: "", writer: "form", authority: admin, applies: "live", section: "calls" },
-  { name: "apnsKeyId", type: "string", default: "", writer: "form", authority: admin, applies: "live", section: "calls" },
-  { name: "apnsBundleId", type: "string", default: "com.makeitfuture.channelgate", writer: "form", authority: admin, applies: "live", section: "calls" },
+  { name: "voiceCallsEnabled", type: "boolean", default: false, writer: "form", authority: admin, applies: "live", section: "calls", listing: { path: "voiceCalls.enabled" } },
+  { name: "geminiApiKey", type: "string", envFallback: "GEMINI_API_KEY", secret: "revealable", writer: "form", authority: admin, applies: "live", section: "calls", listing: { has: "voiceCalls.hasApiKey", last4: "voiceCalls.apiKeyLast4" } },
+  { name: "voiceCallModel", type: "string", writer: "form", authority: admin, applies: "live", section: "calls", listing: { path: "voiceCalls.model" } },
+  { name: "voiceCallVoice", type: "string", writer: "form", authority: admin, applies: "live", section: "calls", listing: { path: "voiceCalls.voice" } },
+  { name: "voiceDefaultProvider", type: "string", writer: "form", authority: admin, applies: "live", section: "calls", listing: { path: "voiceCalls.defaultProvider" } },
+  { name: "voiceChatgptEnabled", type: "boolean", default: false, writer: "form", authority: admin, applies: "live", section: "calls", listing: { path: "voiceCalls.chatgpt.enabled" } },
+  { name: "voiceChatgptLogin", type: "string", writer: "form", authority: admin, applies: "live", section: "calls", listing: { path: "voiceCalls.chatgpt.login" } },
+  { name: "voiceChatgptModel", type: "string", writer: "form", authority: admin, applies: "live", section: "calls", listing: { path: "voiceCalls.chatgpt.model" } },
+  { name: "voiceChatgptAllowanceMinutes", type: "integer", default: 0, writer: "form", authority: admin, applies: "live", section: "calls", listing: { path: "voiceCalls.chatgpt.allowanceMinutes" } },
+  { name: "iosCallsEnabled", type: "boolean", default: false, writer: "form", authority: admin, applies: "live", section: "calls", listing: { path: "iosCalls.enabled" } },
+  { name: "apnsTeamId", type: "string", default: "", writer: "form", authority: admin, applies: "live", section: "calls", listing: { path: "iosCalls.teamId" } },
+  { name: "apnsKeyId", type: "string", default: "", writer: "form", authority: admin, applies: "live", section: "calls", listing: { path: "iosCalls.keyId" } },
+  { name: "apnsBundleId", type: "string", default: "com.makeitfuture.channelgate", writer: "form", authority: admin, applies: "live", section: "calls", listing: { path: "iosCalls.bundleId" } },
   // The APNs signing key: listed as presence only, never revealable.
-  { name: "apnsPrivateKey", type: "string", secret: "write-only", writer: "form", authority: admin, applies: "live", section: "calls" },
+  { name: "apnsPrivateKey", type: "string", secret: "write-only", writer: "form", authority: admin, applies: "live", section: "calls", listing: { has: "iosCalls.hasPrivateKey" } },
 
   // ── Appearance ──
   { name: "logoColor", type: "string", writer: "form", authority: admin, applies: "live", section: "appearance" },
@@ -237,9 +253,9 @@ export const GATEWAY_SETTINGS_FIELDS: readonly Readonly<Field>[] = Object.freeze
   { name: "licenseDefaultModel:<license id>", family: { prefix: "licenseDefaultModel:" }, type: "string", writer: "engine-licenses", authority: admin, applies: "next-turn", section: "engine-licenses" },
   { name: "licenseDefaultEffort:<license id>", family: { prefix: "licenseDefaultEffort:" }, type: "string", writer: "engine-licenses", authority: admin, applies: "next-turn", section: "engine-licenses" },
   // The added licenses (their own credentials inside: listed by /api/engine-licenses as presence only).
-  { name: "engineLicenses", type: "list", secret: "write-only", writer: "engine-licenses", alsoWrittenBy: ["channel-codex-migration"], authority: admin, applies: "live", section: "engine-licenses" },
-  { name: "licenseNames", type: "record", writer: "engine-licenses", authority: admin, applies: "live", section: "engine-licenses" },
-  { name: "removedLicenses", type: "list", writer: "engine-licenses", authority: admin, applies: "live", section: "engine-licenses" },
+  { name: "engineLicenses", type: "list", secret: "write-only", writer: "engine-licenses", alsoWrittenBy: ["channel-codex-migration"], authority: admin, applies: "live", section: "engine-licenses", listing: "omitted" },
+  { name: "licenseNames", type: "record", writer: "engine-licenses", authority: admin, applies: "live", section: "engine-licenses", listing: "omitted" },
+  { name: "removedLicenses", type: "list", writer: "engine-licenses", authority: admin, applies: "live", section: "engine-licenses", listing: "omitted" },
 
   // ── Schedules and reminders ──
   { name: "scheduleMinIntervalMinutes", type: "integer", default: 60, writer: "form", authority: admin, applies: "live", section: "automation" },
@@ -251,7 +267,7 @@ export const GATEWAY_SETTINGS_FIELDS: readonly Readonly<Field>[] = Object.freeze
   { name: "followupDigestHours", type: "list", default: Object.freeze([8, 14]), writer: "form", authority: admin, applies: "live", section: "internal" },
   { name: "followupTimeZone", type: "string", default: "Europe/Bucharest", writer: "form", authority: admin, applies: "live", section: "internal" },
   { name: "followupDoneReactions", type: "list", default: Object.freeze(["white_check_mark", "heavy_check_mark"]), writer: "form", authority: admin, applies: "live", section: "internal" },
-  { name: "errorDiagnosisChannel", type: "string", envFallback: "ERROR_DIAGNOSIS_CHANNEL", writer: "form", authority: admin, applies: "live", section: "internal" },
+  { name: "errorDiagnosisChannel", type: "string", envFallback: "ERROR_DIAGNOSIS_CHANNEL", writer: "form", authority: admin, applies: "live", section: "internal", listing: "omitted" },
 
   // ── Access ──
   { name: "trustedBotApps", type: "list", writer: "form", authority: admin, applies: "live", section: "access" },
@@ -261,10 +277,10 @@ export const GATEWAY_SETTINGS_FIELDS: readonly Readonly<Field>[] = Object.freeze
   // ── Admin access ──
   // The shared admin password, as a scrypt hash. Changing it needs the current one (or, with
   // passkeys, is refused); the boot writes the first one, a login upgrades a legacy cleartext one.
-  { name: "adminPassword", type: "string", envFallback: "ADMIN_PASSWORD", secret: "hash", writer: "form", alsoWrittenBy: ["admin-auth", "server-boot"], authority: "admin-recent-auth", applies: "live", section: "admin-access" },
-  { name: "adminPasswordSlackEnabled", type: "boolean", writer: "admin-auth", authority: "admin-recent-auth", applies: "live", section: "admin-access" },
+  { name: "adminPassword", type: "string", envFallback: "ADMIN_PASSWORD", secret: "hash", writer: "form", alsoWrittenBy: ["admin-auth", "server-boot"], authority: "admin-recent-auth", applies: "live", section: "admin-access", listing: { has: "hasAdminPassword" } },
+  { name: "adminPasswordSlackEnabled", type: "boolean", writer: "admin-auth", authority: "admin-recent-auth", applies: "live", section: "admin-access", listing: "omitted" },
   // Bumped by saveSettings whenever the password or the switch above changes.
-  { name: "adminPasswordSlackVersion", type: "integer", writer: "internal", authority: admin, applies: "live", section: "internal" },
+  { name: "adminPasswordSlackVersion", type: "integer", writer: "internal", authority: admin, applies: "live", section: "internal", listing: "omitted" },
 
   // ── License and usage pricing ──
   { name: "licenseKey", type: "string", envFallback: "CHANNELGATE_LICENSE_KEY", secret: "revealable", writer: "form", alsoWrittenBy: ["ee-license"], authority: admin, applies: "live", section: "license" },
@@ -287,7 +303,7 @@ export const GATEWAY_SETTINGS_FIELDS: readonly Readonly<Field>[] = Object.freeze
   { name: "containerFullAccessHome", type: "boolean", default: false, writer: "form", authority: admin, applies: "container", section: "system" },
   // The one root the admin API may browse and point a work folder at (web/security.js
   // allowedFsRoot, read on each check); unset is the daemon user's home. Hand-edited only.
-  { name: "fsRoot", type: "string", envFallback: "CG_FS_ROOT", writer: "operator", authority: admin, applies: "live", section: "internal" },
+  { name: "fsRoot", type: "string", envFallback: "CG_FS_ROOT", writer: "operator", authority: admin, applies: "live", section: "internal", listing: "omitted" },
   { name: "fsRoots", type: "list", writer: "form", authority: admin, applies: "live", section: "system" },
   { name: "privateMcpHosts", type: "list", writer: "form", authority: admin, applies: "live", section: "system" },
   { name: "containerEgressMode", type: "string", default: "proxy", writer: "form", authority: admin, applies: "container", section: "system" },
@@ -295,12 +311,12 @@ export const GATEWAY_SETTINGS_FIELDS: readonly Readonly<Field>[] = Object.freeze
   { name: "containerEgressSecretsStrict", type: "boolean", default: true, writer: "form", alsoWrittenBy: ["server-boot"], authority: admin, applies: "next-turn", section: "system" },
   { name: "containerClaudeOauthToken", type: "string", secret: "revealable", writer: "form", authority: admin, applies: "next-turn", section: "system" },
   // restart: read only by the boot-time upgrade of a stored legacy process limit (raiseLegacyPidsLimitDefault).
-  { name: "containerPidsLimitRev", type: "integer", writer: "server-boot", authority: admin, applies: "restart", section: "internal" },
+  { name: "containerPidsLimitRev", type: "integer", writer: "server-boot", authority: admin, applies: "restart", section: "internal", listing: "omitted" },
 
   // ── Admin web server ──
   // The Host guard (web/security.js allowedHosts) reads it on each request. Hand-edited only.
   // restart: the admin web server binds once, at boot (server.js getBindHost → app.listen).
-  { name: "bindHost", type: "string", default: "127.0.0.1", envFallback: "CG_BIND_HOST", writer: "operator", authority: admin, applies: "restart", section: "internal" },
+  { name: "bindHost", type: "string", default: "127.0.0.1", envFallback: "CG_BIND_HOST", writer: "operator", authority: admin, applies: "restart", section: "internal", listing: "omitted" },
 
   // ── Run API (Admin → API) ──
   { name: "apiKey", type: "string", envFallback: "CG_API_KEY", secret: "revealable", writer: "form", authority: admin, applies: "live", section: "page:api" },
@@ -326,16 +342,16 @@ export const GATEWAY_SETTINGS_FIELDS: readonly Readonly<Field>[] = Object.freeze
   { name: "channelTemplate", type: "record", writer: "form", alsoWrittenBy: ["skills"], authority: admin, entitlement: "skillTemplates", applies: "live", section: "page:channels" },
 
   // ── People (Admin → Users) and organization variables (Admin → Variables) ──
-  { name: "userAutoApprovalEnabled", type: "boolean", writer: "user-auto-approval", authority: admin, entitlement: "companyDomainApproval", applies: "live", section: "page:users" },
-  { name: "userAutoApprovalDomains", type: "list", writer: "user-auto-approval", authority: admin, applies: "live", section: "page:users" },
+  { name: "userAutoApprovalEnabled", type: "boolean", writer: "user-auto-approval", authority: admin, entitlement: "companyDomainApproval", applies: "live", section: "page:users", listing: "omitted" },
+  { name: "userAutoApprovalDomains", type: "list", writer: "user-auto-approval", authority: admin, applies: "live", section: "page:users", listing: "omitted" },
   // Organization-wide environment secrets: name, provider and last four only, never revealable.
-  { name: "orgEnv", type: "record", secret: "write-only", writer: "scoped-env", authority: admin, applies: "next-turn", section: "page:variables" },
+  { name: "orgEnv", type: "record", secret: "write-only", writer: "scoped-env", authority: admin, applies: "next-turn", section: "page:variables", listing: "omitted" },
 
   // ── Stamps saveSettings writes ──
   // The settings version a compare-and-swap save checks.
-  { name: "settingsRev", type: "integer", writer: "internal", authority: admin, applies: "live", section: "internal" },
+  { name: "settingsRev", type: "integer", writer: "internal", authority: admin, applies: "live", section: "internal", listing: "omitted" },
   // When the Teams activation reactions last changed (the Graph subscription refresh compares it).
-  { name: "teamsMentionReactionsUpdatedAt", type: "string", writer: "internal", authority: admin, applies: "live", section: "internal" },
+  { name: "teamsMentionReactionsUpdatedAt", type: "string", writer: "internal", authority: admin, applies: "live", section: "internal", listing: "omitted" },
 ] satisfies Field[]).map((field) => Object.freeze(field)));
 
 /** The declaration a settings.json key belongs to: its own entry, or the family that matches it. */
@@ -345,6 +361,91 @@ export function gatewaySettingField(key: string): Readonly<GatewaySettingField> 
   return GATEWAY_SETTINGS_FIELDS.find(({ family }) => family
     && ((family.prefix !== undefined && key.startsWith(family.prefix) && key.length > family.prefix.length)
       || (family.pattern !== undefined && family.pattern.test(key))));
+}
+
+/** A key's listing with the defaults applied: where its value goes, or where its presence goes. */
+export type ResolvedGatewaySettingListing = { path: string } | { has: string; last4: string | undefined } | "omitted";
+
+const LISTING_PATH_RE = /^[A-Za-z][A-Za-z0-9]*(?:\.[A-Za-z][A-Za-z0-9]*)*$/;
+
+/**
+ * How GET /api/settings lists this declaration, defaults applied. Throws on a declaration that
+ * could put a secret value into the listing (a secret with a `path`) or that is malformed, which
+ * is why every entry of the table is passed through it when this module loads.
+ */
+export function gatewaySettingListing(field: Readonly<GatewaySettingField>): ResolvedGatewaySettingListing {
+  const listing = field.listing;
+  const refuse = (why: string): never => { throw new Error(`gateway setting ${field.name}: ${why}`); };
+  if (listing === "omitted") return "omitted";
+  if (field.family) return listing === undefined ? "omitted" : refuse("a family is listed by the derived part, never by a path");
+  if (listing !== undefined && (typeof listing !== "object" || listing === null)) return refuse("listing must be { path }, { has, last4? } or \"omitted\"");
+  const checkPath = (at: unknown, what: string): string => (typeof at === "string" && LISTING_PATH_RE.test(at) ? at : refuse(`${what} is not a dotted path`));
+  if (field.secret) {
+    if (listing && Object.hasOwn(listing, "path")) return refuse("a secret is listed as has/last4 only, never at a path");
+    if (!listing) return { has: `has${field.name[0].toUpperCase()}${field.name.slice(1)}`, last4: `${field.name}Last4` };
+    const { has, last4 } = listing as { has?: unknown; last4?: unknown };
+    return { has: checkPath(has, "has"), last4: last4 === undefined ? undefined : checkPath(last4, "last4") };
+  }
+  if (listing && (Object.hasOwn(listing, "has") || Object.hasOwn(listing, "last4"))) return refuse("only a secret is listed as has/last4");
+  return { path: listing ? checkPath((listing as { path?: unknown }).path, "path") : checkPath(field.name, "name") };
+}
+
+/**
+ * The order GET /api/settings lists its values in, at every level: the admin page diffs nested
+ * objects by JSON.stringify, so the order is part of the answer. Each entry is a listing path
+ * (a declared one above, or one of the derived values ./settings.js derivedListing() computes);
+ * a `...name` entry splices the members of a derived object in its place (the per-engine default
+ * model and effort keys, whose names come from the live engine list). A nested object sits where
+ * its first member is listed. A listed path missing here lands after the others of its level.
+ */
+export const GATEWAY_SETTINGS_LISTING_ORDER: readonly string[] = Object.freeze([
+  "settingsVersion",
+  "tokens.hasBotToken", "tokens.botTokenLast4", "tokens.hasAppToken", "tokens.appTokenLast4",
+  "tokens.hasSigningSecret", "tokens.hasAdminUserToken", "tokens.adminUserTokenLast4",
+  "sessionKeepalive", "composioMode", "composioSdkPolicy", "hasComposioSdkApiKey", "composioSdkApiKeyLast4",
+  "composioMcpUrl", "publicUrl", "appleAppIds", "logoColor", "trustProxy", "approvalLinks", "aiTestingUsers",
+  "progressView", "mentionReactions", "teamsMentionReactions", "googleChatMentionReactions", "trustedBotApps",
+  "defaultChannelAccess", "hasSkillsGithubToken", "skillsGithubTokenLast4", "hasSkillsPublishGithubToken",
+  "skillsPublishGithubTokenLast4", "skillsSyncIntervalMinutes", "skillsContextWarnTokens", "skillsPublishRepo",
+  "skillsPublishBranch", "skillsPublishSubpath", "skillsPublishMode", "hasSkillsWebhookSecret", "skillsWebhookSecretLast4",
+  "googleChat.hasServiceAccount", "googleChat.serviceAccountEmail", "googleChat.subscription", "googleChat.botUserId",
+  "googleChat.reactionTopic", "googleChat.textTriggers", "googleChat.appServiceAccount", "googleChat.projectNumber",
+  "googleChat.codeSpaces", "googleChat.eventsEndpoint", "googleChat.connection", "googleChat.interactive",
+  "googleChat.connectionSummary", "googleChat.configured", "googleChat.missing",
+  "teams.appId", "teams.hasAppPassword", "teams.appPasswordLast4", "teams.tenantId", "teams.allMessageEvents",
+  "teams.meetingTranscripts", "teams.filesEnabled", "teams.fileDriveIds", "teams.configured", "teams.messagingEndpoint",
+  "accessGrants", "engine", "...engineDefaultModels", "...engineDefaultEfforts", "qwenProviders", "terminalHarnesses",
+  "perplexityResearch.enabled", "perplexityResearch.hasSessionToken",
+  "iosCalls.enabled", "iosCalls.teamId", "iosCalls.keyId", "iosCalls.bundleId", "iosCalls.hasPrivateKey",
+  "voiceCalls.enabled", "voiceCalls.hasApiKey", "voiceCalls.apiKeyLast4", "voiceCalls.model", "voiceCalls.voice",
+  "voiceCalls.models", "voiceCalls.voices", "voiceCalls.defaultProvider",
+  "voiceCalls.chatgpt.enabled", "voiceCalls.chatgpt.login", "voiceCalls.chatgpt.model", "voiceCalls.chatgpt.allowanceMinutes",
+  "voiceCalls.chatgpt.models", "voiceCalls.chatgpt.logins", "voiceCalls.chatgpt.meter",
+  "modelShortcuts", "engineEnabled", "enginePool", "engineFallback", "engineFallbackMode", "codexFallback",
+  "showMessageCost", "whisperEnabled", "maxConcurrentRuns", "reservedInteractiveRuns",
+  "containerCli", "containerImage", "containerIdleMinutes", "containerMaxRunning", "containerPidsLimit", "containerMemory",
+  "containerCpus", "containerFullAccessHome", "fsRoots", "privateMcpHosts", "containerEgressMode",
+  "containerEgressSecretsStrict", "hasContainerClaudeOauthToken", "containerClaudeOauthTokenLast4",
+  "agentsFile", "agentsInstructions", "agentMemory", "memoryReviewEvery", "memoryReviewModel", "memoryReviewCodexModel",
+  "memoryReviewNotify", "publicFileLinksEnabled", "emailAccountsEnabled",
+  "driveSyncEnabled", "driveSyncKeyFile", "hasDriveSyncKeyJson", "driveSyncKeyEmail", "driveSyncSubject",
+  "driveSyncIntervalMinutes", "driveSyncConflict", "driveSyncRclonePath",
+  "codexRatePer1MTokens", "codexModelRates", "claudeModelRates", "assumedModels",
+  "scheduleMinIntervalMinutes", "scheduleMaxPerChannel", "noResponseReminderHours", "defaultNudges",
+  "followupRemindersEnabled", "followupDigestHours", "followupTimeZone", "followupDoneReactions",
+  "contextWindow", "channelTemplate", "dmTemplates",
+  "hasAdminPassword", "hasApiKey", "hasStoredApiKey", "apiKeyLast4", "hasLicenseKey", "licenseKeyLast4", "platformUrl",
+]);
+
+// Refuse, at load, a declaration that could list a secret's value, and a listing order that names
+// one path twice.
+for (const field of GATEWAY_SETTINGS_FIELDS) gatewaySettingListing(field);
+{
+  const seen = new Set<string>();
+  for (const at of GATEWAY_SETTINGS_LISTING_ORDER) {
+    if (seen.has(at)) throw new Error(`gateway settings listing order names ${at} twice`);
+    seen.add(at);
+  }
 }
 
 /** settings.json key → the environment variable it feeds, in table order (./settings.js ENV_MAP). */
