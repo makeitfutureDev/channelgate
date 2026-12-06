@@ -12,16 +12,16 @@ import { getPublicUrl, getLogoColor } from "../config/settings.js";
 import { getChannelEntry, getUser, setUser } from "../config/store.js";
 import { licenseDefaultFacts, makeDefaultLicense, previewDefaultLicense } from "../gateway/default-license.ts";
 import { onConfigChange } from "../config/change-events.js";
-import { getSlackThread, slackThreadRootOwner, isSlackThreadEligible, isSlackThreadParticipant, setSlackThreadHidden, setSlackThreadLater, setSlackThreadDone, slackThreadIsLive } from "../gateway/slack-threads.js";
+import { getSlackThread, slackThreadRootOwner, isSlackThreadEligible, isSlackThreadParticipant, setSlackThreadHidden, setSlackThreadLater, setSlackThreadDone } from "../gateway/slack-threads.js";
 import { pendingActivityTurns } from "../platforms/pending-activity.ts";
 import { activityTurnProjection } from "../gateway/thread-turn-view.ts";
 import { onThreadChanged } from "../gateway/thread-changes.js";
 import { onActiveRunsChanged } from "../gateway/active-runs.js";
 import { syncThreadDoneMarker } from "../slack/thread-done-marker.js";
 import { clearDone, markDone } from "../gateway/followups.js";
-import { activityChannelName, discoverSlackThreadHistory, homeThreadsRefreshKey, markAllSlackThreadsDone, openOwnedSlackThreads } from "../slack/home-threads.js";
+import { markAllSlackThreadsDone, openOwnedSlackThreads } from "../slack/home-threads.js";
+import { activityChannelName } from "../gateway/activity-names.ts";
 import { conversationSurface, hasConversationSurface } from "../platforms/conversation-surface.ts";
-import { createHomeThreadReader } from "../slack/home-thread-reader.js";
 import { isSlackTs } from "../platforms/thread-keys.ts";
 import { isLoopbackHost, timingSafeEqualStr } from "./security.js";
 import { readSubscriptionUsage } from "../gateway/subscription-usage.js";
@@ -67,7 +67,11 @@ import { listPlatformThreadsForUser, isPlatformThreadParticipant, setPlatformThr
 // The list of a person's own conversations is the one a voice call and the direct-message
 // conversation tools use (src/gateway/conversations.ts): one registered surface. Resolved per
 // call: this module is loaded while the surface registry is still being built.
-const activityThreadSnapshot = (...args) => conversationSurface("slack").snapshot(...args);
+const activityThreadSnapshot = (...args) => conversationSurface(DEFAULT_PLATFORM).snapshot(...args);
+// A chat system's conversation surface, or null when it has none.
+const surfaceOf = (platform) => (hasConversationSurface(platform) ? conversationSurface(platform) : null);
+// The default chat system's refresh key for its own per-account thread index; "" without one.
+const nativeRefreshKey = (userId) => { const surface = surfaceOf(DEFAULT_PLATFORM); return typeof surface?.refreshKey === "function" ? surface.refreshKey(userId) : ""; };
 
 export const ACTIVITY_GRANT_TTL_MS = 10 * 60_000;
 export { ACTIVITY_SESSION_TTL_MS, ACTIVITY_PASSKEY_SESSION_TTL_MS } from "./activity-sessions.js";
@@ -258,7 +262,7 @@ export function createActivityRouter({
   // The gateway's live connection to a chat system other than the default one, or null while it is down.
   connectionFor = /** @type {(platform: string) => any} */ ((platform) => { try { return conversationSurface(platform).connection(); } catch { return null; } }),
   identities = personIdentities,
-  snapshot = activityThreadSnapshot, refreshKey = homeThreadsRefreshKey, readSubscriptions = readSubscriptionUsage,
+  snapshot = activityThreadSnapshot, refreshKey = nativeRefreshKey, readSubscriptions = readSubscriptionUsage,
   now = Date.now, pollMs = 1000, accessRefreshMs = 15_000, maxStreams = 100, drainTimeoutMs = 30_000,
   calls = /** @type {object | null} */ (null), voiceAvailable = voiceCallsAvailable, incoming = /** @type {ReturnType<typeof incomingCalls> | null} */ (null),
   connectionServices = {},
@@ -303,7 +307,9 @@ export function createActivityRouter({
     return platform === DEFAULT_PLATFORM ? getTeamId() : accountBinding(platform);
   };
   const router = express.Router({ caseSensitive: true });
-  const reader = createHomeThreadReader();
+  // The default chat system's cached thread evidence (message links) for this router; null when
+  // its surface keeps none.
+  const reader = surfaceOf(DEFAULT_PLATFORM)?.threadReader?.() ?? null;
   router.use((req, res, next) => {
     // /activity itself is the existing administrator history page; it retains admin auth.
     if (req.path === "/") return next("router");
@@ -516,7 +522,7 @@ export function createActivityRouter({
     const external = await platformActivitySnapshot(session.ownerId);
     data.rows.push(...external.rows);
     const turnProjection = activityTurnProjection(await pendingActivityTurns(external.rows));
-    const all = data.rows.map((row) => ({ platform: row.platform || 'slack', channelId: row.channel_id, threadTs: row.thread_ts,
+    const all = data.rows.map((row) => ({ platform: row.platform || DEFAULT_PLATFORM, channelId: row.channel_id, threadTs: row.thread_ts,
         hidden: row.hidden_ms > 0, dismissed: row.dismissed_ms > 0, canComplete: row.canComplete ?? row.starter_id === own?.userId,
         pinned: pins.has(JSON.stringify([row.channel_id, row.thread_ts])), channelPinned: channelPins.has(row.channel_id),
         comment: Object.hasOwn(comments, JSON.stringify([row.channel_id, row.thread_ts])) ? comments[JSON.stringify([row.channel_id, row.thread_ts])] : "",
@@ -1162,6 +1168,7 @@ export function createActivityRouter({
       };
       const version = configVersion;
       await check();
+      if (!reader) return unavailable(res, 404);
       const link = await reader.permalink(client, thread.channelId, thread.messageTs || thread.threadTs);
       const target = new URL(link.permalink);
       if (target.protocol !== "https:" || target.username || target.password || !target.hostname.endsWith(".slack.com") || !target.pathname.startsWith("/archives/")) return unavailable(res, 403);
@@ -1278,12 +1285,13 @@ export function createActivityRouter({
     try {
       const { session, client } = await context(req);
       if (req.headers.origin !== req.activityOrigin || !timingSafeEqualStr(String(req.headers["x-cg-csrf"] || ""), session.csrf)) return unavailable(res, 403);
-      // Only the default chat system keeps history beyond the gateway's own index, read for the
-      // person's account there while it is connected.
+      // Only the default chat system can keep history beyond the gateway's own index (its
+      // surface's discoverHistory), read for the person's account there while it is connected.
       const own = await nativeSide(session, client);
-      const history = own?.client ? await discoverSlackThreadHistory(own.client, own.userId, {
-        beforeWrite: async () => { await context(req); },
-      }) : { scanned: 0, moreHistory: false, incomplete: Boolean(own) };
+      const discover = surfaceOf(DEFAULT_PLATFORM)?.discoverHistory;
+      const history = typeof discover !== "function" ? { scanned: 0, moreHistory: false, incomplete: false }
+        : own?.client ? await discover(own.client, own.userId, { beforeWrite: async () => { await context(req); } })
+        : { scanned: 0, moreHistory: false, incomplete: Boolean(own) };
       await context(req);
       const version = configVersion;
       const data = await browserSnapshot(client, session, req.params.id);
@@ -1312,6 +1320,7 @@ export function createActivityRouter({
       const root = page?.ok !== false && page?.messages?.find((message) => message.ts === req.params.threadTs);
       if (slackThreadRootOwner(req.params.channelId, root) !== getSlackThread(req.params.channelId, req.params.threadTs)?.starter_id) return unavailable(res, 403);
       const latest = await latestMessageTs(own.client, req.params.channelId, root);
+      if (!reader) return unavailable(res, 404);
       const link = await reader.permalink(own.client, req.params.channelId, latest);
       const target = new URL(link.permalink);
       if (target.protocol !== "https:" || target.username || target.password || !target.hostname.endsWith(".slack.com") || !target.pathname.startsWith("/archives/")) return unavailable(res, 403);
@@ -1543,7 +1552,9 @@ export function createActivityRouter({
       if (typeof channelId !== "string" || typeof threadTs !== "string" || typeof value !== "boolean") return unavailable(res, 400);
       const row = await participatingThread(client, session, channelId, threadTs);
       // A running thread cannot be done; the person marks it done after the work stops.
-      if (operation === "completion" && value && (platformOfConversation(channelId) === "slack" ? slackThreadIsLive(channelId, threadTs) : platformThreadIsLive(channelId, threadTs))) {
+      // Whether it runs is its chat system's answer (the surface's isLive), else the gateway's index.
+      const surface = surfaceOf(platformOfConversation(channelId));
+      if (operation === "completion" && value && (typeof surface?.isLive === "function" ? surface.isLive(channelId, threadTs) : platformThreadIsLive(channelId, threadTs))) {
         return res.status(409).json({ error: "still running", running: true });
       }
       if (platformOfConversation(channelId) !== 'slack') {

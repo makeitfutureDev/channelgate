@@ -442,6 +442,14 @@
   which conversation or thread is unchanged (`test/activity-access-matrix.test.ts`: every chat
   system against the starter, a member, a non-member, a linked and a revoked identity, an admin
   and a `/sudo` thread).
+- Contributors: the Activity dashboard's reads ask the conversation surface instead of Slack's
+  modules: the optional `refreshKey(userId)` (the live page's change key), `discoverHistory`
+  (the older-history pass), `threadReader()` (cached message links) and `isLive(channelId,
+  threadKey)` (Done refused while a thread runs). Slack's surface wraps its own functions; the
+  thread surface (Google Chat, Teams) answers `isLive` from the gateway's index and has nothing
+  to discover or cache. One fewer recorded layer crossing and one fewer chat-system comparison;
+  the feed, its paging, the history pass and the stream's refresh are unchanged
+  (`test/activity-reads-snapshot.test.ts`, recorded per chat system before the change).
 - Contributors: the chat systems' configuration shapes moved out of their folders into
   `src/config/chat-config/` (`teams-reactions.ts`, `teams-meeting-transcripts.ts`,
   `googlechat-connection.ts`, and `googlechat-names.ts` with `parseServiceAccount`,

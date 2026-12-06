@@ -2,7 +2,8 @@
 // src/platforms/conversation-surface.ts. Everything here is a thin name for a Slack module that
 // already owns the behavior, so the gateway core (voice calls, the direct-message conversation
 // tools) never imports a Slack file itself.
-import { accessContext, activityThreadSnapshot } from "./home-threads.js";
+import { accessContext, activityThreadSnapshot, discoverSlackThreadHistory, homeThreadsRefreshKey } from "./home-threads.js";
+import { createHomeThreadReader } from "./home-thread-reader.js";
 import { setAssistantStatus, startProgress } from "./progress.js";
 import { deliverResult } from "../platforms/deliver.ts";
 import { getDirectory } from "./directory.js";
@@ -11,7 +12,7 @@ import { footerButtons } from "./footer.js";
 import { postChunkedReply } from "./util.js";
 import { forkPermalink } from "./fork-thread.js";
 import { completeThreadForCaller, recordVoiceThreadRequest } from "./thread-done-action.js";
-import { indexSlackVoiceThread, slackThreadsInChannel } from "../gateway/slack-threads.js";
+import { indexSlackVoiceThread, slackThreadIsLive, slackThreadsInChannel } from "../gateway/slack-threads.js";
 import { getChannelEntry } from "../config/store.js";
 import { getThreadSudo } from "../gateway/thread-engine.js";
 import { transportManager } from "../platforms/live.js";
@@ -163,6 +164,12 @@ export const slackConversationSurface = {
   access: accessContext,
   activityAccess,
   snapshot: activityThreadSnapshot,
+  // Slack's threads are indexed per account from Slack itself: the Activity page's refresh key,
+  // its older-history pass and its cached root and permalink reads are Slack's own.
+  refreshKey: homeThreadsRefreshKey,
+  discoverHistory: discoverSlackThreadHistory,
+  threadReader: () => createHomeThreadReader(),
+  isLive: slackThreadIsLive,
   channelThreads,
   readThread,
   // mrkdwn escapes every Slack control sequence in prose; the defang also covers what it leaves

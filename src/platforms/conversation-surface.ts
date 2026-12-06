@@ -48,6 +48,12 @@ export interface ConversationRow {
 /** `from` is "agent" or a person id; `name` is the sender's display name where the chat system gives one. */
 export interface ThreadMessage { ts: string; from: string; text: string; name?: string }
 
+/** A per-router cache of a chat system's thread evidence (see `threadReader`). */
+export interface ActivityThreadReader {
+  permalink(client: SurfaceClient, channelId: string, threadKey: string): Promise<{ permalink: string }>;
+  inspect?(client: SurfaceClient, channelId: string, threadKey: string, options?: { force?: boolean }): Promise<unknown>;
+}
+
 export interface DoneResult { done: boolean; alreadyDone?: boolean; markerPending?: boolean; title?: string }
 
 export interface ConversationSurface {
@@ -104,6 +110,21 @@ export interface ConversationSurface {
    *  system — for lists of many threads (the Automations board's runs). "" when it cannot be
    *  derived. The caller has already checked that the person may see the thread. */
   threadLink?(channelId: string, threadKey: string, options?: { workspaceId?: string }): string;
+  /** Optional: a string that changes whenever this account's Activity list on this chat system
+   *  would, read from local state only (the live page polls it). Without it the page refreshes
+   *  this chat system's rows from the gateway's own thread index and thread-change events. */
+  refreshKey?(userId: string): string;
+  /** Optional: one bounded pass over older history this chat system holds beyond the index,
+   *  indexing what this account may see; `beforeWrite` re-checks the caller before each write.
+   *  Without it there is no history beyond the index to find (the gateway's own index holds it). */
+  discoverHistory?(client: SurfaceClient, userId: string, options?: { beforeWrite?: () => Promise<void> }): Promise<{ scanned: number; moreHistory: boolean; incomplete: boolean; [fact: string]: unknown }>;
+  /** Optional: a new cached reader of this chat system's thread evidence for one Activity router
+   *  (`permalink` a thread message's link, `inspect` its completion). Without it a route that needs
+   *  one has no link to give. */
+  threadReader?(): ActivityThreadReader;
+  /** Optional: is a turn, job or pending question running in this thread right now? Without it the
+   *  gateway's own thread index answers. */
+  isLive?(channelId: string, threadKey: string): boolean;
   /** Optional: the name and picture a request posted for this person is shown under, or null
    *  when the chat system cannot post under a person's name (then the plain line names them). */
   persona?(client: SurfaceClient, userId: string, name: string): Promise<{ username: string; iconUrl?: string } | null>;

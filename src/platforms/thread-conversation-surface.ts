@@ -323,6 +323,9 @@ export function createThreadConversationSurface({ platform, workspaceContext, co
   return {
     connection() { const connector = live(); return connector ? { client: connector } : null; },
     channelLink,
+    // The gateway's own index holds every thread, so there is no older history to discover and
+    // no evidence to cache; whether a thread is running is that index's answer.
+    isLive: (channelId: string, threadKey: string) => platformThreadIsLive(channelId, threadKey),
     access, activityAccess, snapshot, channelThreads, readThread, format, parseId, progress, deliver, recordRequest, indexOpenedThread, markDone,
     directory: async () => null,
     deliveryIdentity: (connection: SurfaceConnection | null) => String((connection?.client as Connector | undefined)?.deliveryIdentity || ""),

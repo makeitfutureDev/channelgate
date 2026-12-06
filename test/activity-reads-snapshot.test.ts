@@ -91,7 +91,7 @@ async function seed() {
   return roots;
 }
 
-async function recordActivityReads(t: any, { refreshKey }: { refreshKey?: (userId: string) => string } = {}) {
+async function recordActivityReads(t: any, { refresh = true }: { refresh?: boolean } = {}) {
   const roots = await seed();
   const connectors: Record<string, Json> = {};
   for (const s of SYSTEMS.slice(1)) {
@@ -110,7 +110,7 @@ async function recordActivityReads(t: any, { refreshKey }: { refreshKey?: (userI
   const app = express();
   app.use("/activity", createActivityRouter({ getClient: () => client, getTeamId: () => "T_READS", getBaseUrl: () => base, pollMs: 20,
     connectionFor: (platform: string) => (connectors[platform] ? { client: connectors[platform] } : null),
-    incoming: { start() {}, stop() {} }, readSubscriptions: async () => ({ subscriptions: [] }), ...(refreshKey ? { refreshKey } : {}) }));
+    incoming: { start() {}, stop() {} }, readSubscriptions: async () => ({ subscriptions: [] }) }));
   const server = await new Promise<Server>((resolve) => { const started = app.listen(0, "127.0.0.1", () => resolve(started)); });
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   t.after(() => new Promise((resolve) => { resetActivityStateForTests(); server.closeAllConnections(); server.close(resolve); }));
@@ -148,6 +148,11 @@ async function recordActivityReads(t: any, { refreshKey }: { refreshKey?: (userI
     const reader = response.body!.getReader(), state = { buffer: "", decoder: new TextDecoder() };
     const first = normalize(await nextEvent(reader, state));
     const entry = await getChannelEntry(s.channel);
+    if (!refresh) {
+      await reader.cancel();
+      observed[s.platform] = { threads, more, history, doneWhileRunning, open, stream: { first } };
+      continue;
+    }
     if (s.platform === "slack") {
       const root = { ts: s.added, user: s.owner, text: `Reads ${s.added}`, latest_reply: s.added };
       roots.set(`${s.channel}:${s.added}`, root);
@@ -178,4 +183,62 @@ test("the Activity reads answer every chat system's owner with the recorded JSON
   // Each read's liveness is the chat system's own index answer.
   assert.equal(slackThreadIsLive(SYSTEMS[0].channel, SYSTEMS[0].live), true);
   for (const s of SYSTEMS.slice(1)) assert.equal(platformThreadIsLive(s.channel, s.live), true);
+});
+
+test("each conversation surface answers the Activity reads it holds", async () => {
+  const { conversationSurface } = await load("../src/platforms/conversation-surface.ts");
+  const homeThreads = await load("../src/slack/home-threads.js");
+  const slack = conversationSurface("slack");
+  // Slack's index is per account, read from Slack: its own refresh key, history pass, cached
+  // evidence reader and running state.
+  assert.equal(slack.refreshKey, homeThreads.homeThreadsRefreshKey);
+  assert.equal(slack.discoverHistory, homeThreads.discoverSlackThreadHistory);
+  assert.equal(slack.isLive, slackThreadIsLive);
+  const reader = slack.threadReader();
+  assert.equal(typeof reader.permalink, "function");
+  assert.equal(typeof reader.inspect, "function");
+  assert.notEqual(slack.threadReader(), reader, "every router gets its own cache");
+  // The gateway's own index holds every thread of the other chat systems: nothing to discover or
+  // cache, and its own running state.
+  recordActiveRun("reads-unit", { channelId: "teams:19:unit@thread.tacv2", slug: "unit", threadKey: "1800000009001", authorId: "29:x", text: "work", startedAt: T0 });
+  try {
+    for (const platform of ["googlechat", "msteams"]) {
+      const surface = conversationSurface(platform);
+      assert.equal(surface.refreshKey, undefined, platform);
+      assert.equal(surface.discoverHistory, undefined, platform);
+      assert.equal(surface.threadReader, undefined, platform);
+      assert.equal(surface.isLive("teams:19:unit@thread.tacv2", "1800000009001"), true, platform);
+      assert.equal(surface.isLive("teams:19:unit@thread.tacv2", "1800000009002"), false, platform);
+    }
+  } finally { clearActiveRun("reads-unit"); }
+});
+
+test("a surface without the optional Activity reads keeps the gateway index's answers", { timeout: 60_000 }, async (t) => {
+  const { conversationSurface, registerConversationSurface } = await load("../src/platforms/conversation-surface.ts");
+  const originals = Object.fromEntries(SYSTEMS.map((s) => [s.platform, conversationSurface(s.platform)]));
+  t.after(() => { for (const [platform, surface] of Object.entries(originals)) registerConversationSurface(platform, surface); });
+  for (const s of SYSTEMS) {
+    const { refreshKey: _key, discoverHistory: _history, threadReader: _reader, isLive: _live, ...rest } = originals[s.platform];
+    registerConversationSurface(s.platform, rest);
+  }
+  const observed = await recordActivityReads(t, { refresh: false });
+  const recorded = JSON.parse(readFileSync(FIXTURE, "utf8"));
+  for (const s of SYSTEMS) {
+    // The list itself is the same: only the reads a surface may hold change their answer.
+    assert.deepEqual(observed[s.platform].threads, recorded[s.platform].threads, s.platform);
+    assert.deepEqual(observed[s.platform].more, recorded[s.platform].more, s.platform);
+    // Without isLive the gateway's index still knows the thread is running.
+    assert.deepEqual(observed[s.platform].doneWhileRunning, recorded[s.platform].doneWhileRunning, s.platform);
+    // Without discoverHistory there is no older history: nothing scanned, nothing missing.
+    assert.deepEqual(observed[s.platform].history.body.history, { scanned: 0, moreHistory: false, unavailable: false }, s.platform);
+  }
+  // Teams and Google Chat had none of these to begin with: everything else is as recorded.
+  for (const s of SYSTEMS.slice(1)) {
+    assert.deepEqual(observed[s.platform].open, recorded[s.platform].open, s.platform);
+    assert.deepEqual(observed[s.platform].stream.first, recorded[s.platform].stream.first, s.platform);
+  }
+  // Slack's stream still pushes its list, without the older thread no history pass found.
+  assert.deepEqual(observed.slack.stream.first.rows.map((row: Json) => row.threadTs), [SYSTEMS[0].live, SYSTEMS[0].idle]);
+  // Without a thread reader Slack has no message link to open.
+  assert.equal(observed.slack.open.status, 404);
 });
