@@ -155,9 +155,10 @@ function refusalText(refusal: SettingRefusal, scope: SettingScope): string {
  * person only deliberate guidance keeps it to itself, as it did when the error arrived whole.
  */
 function refusalError(refusal: SettingRefusal, scope: SettingScope, refused: { error: unknown } | null): unknown {
-  if (refusal.detail?.kind !== "worded") return new Error(refusalText(refusal, scope));
+  // `setting`: the setting the refusal is about, so a card can name its field.
+  if (refusal.detail?.kind !== "worded") return Object.assign(new Error(refusalText(refusal, scope)), { setting: refusal.key });
   if (refused && refusal.code === "authority") return refused.error;
-  return Object.assign(new Error(refusal.text), { code: "settings_write_failed" });
+  return Object.assign(new Error(refusal.text), { code: "settings_write_failed", setting: refusal.key });
 }
 
 /**
@@ -196,8 +197,8 @@ export async function prepareChannelRuntime(ctx: SettingsDoorContext, changes: S
 }
 /**
  * A conversation's posture or access settings from the General card (mode, Auto, Lean, network,
- * skill model swap, who may use and manage it), prepared through the layer for this door's own
- * write: fold `channelRuntimePatch(prepared, current)` into it, then `prepared.settled(after)`.
+ * skill model swap, who may use and manage it) and its configuration (work folder, additional
+ * folders, Drive folder, agent profile), prepared through the layer for this door's own write: fold `channelRuntimePatch(prepared, current)` into it, then `prepared.settled(after)`.
  * `members`: the current human members among the requested ids, from the roster the engine read.
  */
 export async function prepareChannelSettings(ctx: SettingsDoorContext, changes: SettingChange[], members?: (ids: string[]) => Promise<string[]>): Promise<PreparedChange> {
@@ -205,6 +206,17 @@ export async function prepareChannelSettings(ctx: SettingsDoorContext, changes: 
   const prepared = await prepareSettingsChange({ scope: "channel", target: { channelId: ctx.channelId, slug: ctx.entry.slug, meta: ctx.meta }, changes }, { ...door, ...(members ? { members } : {}) });
   if ("refusal" in prepared) throw refusalError(prepared.refusal, "channel", refused());
   return prepared;
+}
+
+/**
+ * Change settings of the conversation through the layer's own write, on this door: the VPN (kept
+ * outside the record, so it changes alone) and the card's single-field Applies. Throws the refusal,
+ * which names the setting it is about (`setting`).
+ */
+export async function changeConversationSettings(ctx: SettingsDoorContext, changes: SettingChange[]): Promise<void> {
+  const { door, refused } = admittedDoor(ctx);
+  const result = await changeSettings({ scope: "channel", target: { channelId: ctx.channelId, slug: ctx.entry.slug, meta: ctx.meta }, changes }, door);
+  if (!result.ok) throw refusalError(result.refusal, "channel", refused());
 }
 
 /**

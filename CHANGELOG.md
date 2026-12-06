@@ -456,6 +456,14 @@
   The harness and license picker asks the layer for its choices under the lock as the card shows
   it, saved or not, and withdraws what the layer does not list; a lock edit asks again. An older
   gateway's answer keeps the editor's own rules. The save request is unchanged.
+- Changed: the Teams and Google Chat settings card shows and changes a conversation's work
+  folder, additional folders (one `rw /path` or `ro /path` per line), Google Drive folder and, in a
+  shared conversation, its agent-directory description, examples and *Hidden* switch through the
+  settings layer: a control only where the person may change it, else a line with the value and
+  the layer's reason. Teams' settings window saves them with *Apply to channel*; a Google Chat card
+  has one Apply each. A refusal names the field. The card's VPN button now switches through the
+  settings layer too and is offered only when the layer accepts the change, else its reason
+  ("Turn on Network for this channel before enabling VPN."); its audit source is unchanged.
 - Changed: the Teams and Google Chat settings card's Harness, License, Model and Effort rows list
   the choices the settings layer lists for the person (`settingOptions`), under the row's picks.
   The Effort row offers the efforts of the model shown rather than every effort of the harness (a

@@ -11,6 +11,74 @@
 > Nothing was executed or passed by the move. To revive an archived item, move it back here
 > with a QA registry case. A new section's heading carries its date or release.
 
+## The Teams and Google Chat settings card sets the VPN, the folders and the agent profile (0.7.3, 2026-12-06)
+
+Automated:
+
+```sh
+node scripts/run-tests.mjs test/chat-settings-screens.test.ts test/teams-settings-general.test.js test/teams-settings-batch.test.js test/googlechat-settings.test.js test/googlechat-private-settings.test.js test/googlechat-ui-render.test.ts test/googlechat-controls.test.js test/chat-runtime-choices.test.ts test/admin-posture-door.test.ts test/engine-licenses-platforms.test.js test/platform-runtime-doors.test.ts test/platform-runtime-doors-characterization.test.ts test/posture-access-characterization.test.ts test/settings-vpn.test.ts test/settings-workspace-directory.test.ts
+npm run check:types
+npm run check:static
+```
+
+- [x] `chat-settings-screens`, for a Teams context and a Google Chat context built by each chat
+  system's own factory: an organization admin in a channel gets the six `config_` controls
+  (additional folders and examples multiline, *Hidden* On/Off, the work folder's default-folder
+  line and the Drive detail line), applies each through its own Apply (`settings.config`) and every
+  value is stored and shown again; applying what is shown says "Work folder is unchanged."; an
+  outside-root work folder, a relative additional folder, seven examples and a non-Drive link are
+  refused with the field named in the layer's words (Teams also through the batch Save), nothing
+  stored, and a field the card did not draw is refused; a manager (approved, *Approved channel
+  members* manage) edits the profile (Teams also through the batch Save) and reads the three
+  folders as lines with the layer's reason, and cannot submit the work folder; an approved member
+  gets no control and six lines with reasons; a person's own direct message has no profile and a
+  read-only work folder. A Teams batch card keeps a changed control pending across pages,
+  saves it with *Apply to channel* ("Channel configuration saved."), never hands an unchanged
+  out-of-root work folder to the layer again, refuses a configuration change with *Apply to
+  thread*, and refuses a value somebody changed after the card showed it. A Google Chat card
+  draws the folders as `MULTIPLE_LINE` / `SINGLE_LINE` text inputs, and its click reader
+  (`googleChatActionData`) reads `config_extraFolders` back with its lines; the Apply stores both
+  entries. The VPN section (child process, the VPN control replaced; no host helper runs), on
+  both chat systems: a conversation without a prepared VPN shows "VPN is not configured. …" and
+  never asks for status; a manager sees the status and *Enable VPN* (Teams' window also the note
+  that VPN buttons act immediately), the click is made by the control with the card's source
+  (`teams_settings` / `googlechat_settings`) and an `authorize` that passes, the notice is
+  unchanged, the card then offers *Disable VPN*; with Network off the button is replaced by "Turn
+  on Network for this channel before enabling VPN."; a member reads the status and "Only someone
+  who manages this conversation can change that.", and their click is refused before the control.
+  The card makes two reads per render (the form's and the VPN's) and no longer calls the VPN
+  control's status or switch functions itself.
+- [x] The other listed files: green unchanged.
+- [ ] Live, Claude Code AND Codex, on Microsoft Teams and on Google Chat — **pending** (owner
+  decision 12: the testing gateway is Slack-only for now); the same fixtures as the Slack Settings
+  cases: a shared private test conversation with an organization admin, a non-admin manager and an
+  approved member; the `qa-projects` folders (`workdir-a`, a second folder) inside the allowed
+  root; the VPN fixture conversation provisioned per docs/CHANNEL-VPN.md (Network on, its channel
+  secrets set).
+  a. The admin opens Settings (Teams: the settings window, General; Google Chat: Settings →
+     Agent), types the `workdir-a` path into *Work folder* and saves (Teams: *Apply to channel*;
+     Google Chat: *Apply Work folder*). Then `@agent run pwd`, once on Claude Code and once on
+     Codex (`/model` between them). Pass: the card says it saved, and both answers print the
+     `workdir-a` path.
+  b. The admin enters `/outside/the/root` as the work folder and saves. Pass: "Work folder: That
+     path doesn't exist or is outside the allowed root …" and the folder is unchanged.
+  c. The approved member opens Settings. Pass: *Work folder*, *Additional folders*, *Google Drive
+     folder* and the three agent-profile rows are lines with the reason, no input and no Apply.
+  d. The manager opens Settings in the VPN fixture conversation and clicks *Enable VPN*. Pass:
+     "VPN request completed. Status reflects the current service state.", the status then reads
+     connecting, later connected; a `channel_vpn_requested` event names the manager and the card's
+     source. With Network off, the button is replaced by "Turn on Network for this channel before
+     enabling VPN.".
+  e. The manager edits *Agent description* and *Agent examples* (two lines) and saves. Then, from
+     another conversation, ask "which agent can help with <the description's topic>?", once on
+     Claude Code and once on Codex. Pass: both answers find this conversation through
+     `search_agents` with the new description.
+  The settings window opened from a private browser link is the credentials window
+  (`src/web/conversation-settings.js`) and draws no General page; Teams' settings window and the
+  Google Chat dialog are the private windows that do, covered by a and c above.
+- QA registry (owed, not yet done): cases a to e exist only here; whoever lands the wave adds them
+  (through the ohmyho.st route) for Claude Code and Codex, once per chat system.
+
 ## A channel's raw network destinations and its SSH access are two tools with actions (0.7.3, 2026-12-06)
 
 Automated:

@@ -8,6 +8,8 @@ import { assertEngineSelectable } from "../../engines/selection.js";
 // stored is unchanged: the first license as `engine`, the rest as `licensePool` beside it.
 // Every list the runtime rows offer is the settings layer's answer for the person this card
 // answers to (settingOptions, read through ./settings-door.ts on the door the rows write through).
+// So are the mode, access and configuration controls and the VPN switch (describeSettings, and
+// changeSettings through the same door).
 import { getEngine, getEnginePool, getDefaultModel } from '../../config/settings.js';
 import { channelAccessOf, manageAccessOf } from '../../config/channel-settings.ts';
 import { notApprovedUserIds } from '../../config/store.js';
@@ -23,13 +25,15 @@ import { getThreadEngine, getThreadModel, getThreadEffort, getThreadLicensePool,
 import { getSessionEngine } from '../../gateway/sessions.js';
 import { RUNTIME_DEFAULT_VALUE, RUNTIME_EFFORT, RUNTIME_FIELDS, RUNTIME_HARNESS, RUNTIME_LICENSE, RUNTIME_MODEL, nextRuntimeTriple, runtimeSettingsPatch } from '../../gateway/settings/runtime.ts';
 import { MODEL_REFRESH_BUDGET_MS } from '../../engines/model-refresh.ts';
-import { assertCurrentAuthorized, channelRuntimePatch, conversationSettingsReader, prepareChannelRuntime, prepareChannelSettings, runtimeChanges, storeThreadRuntime } from './settings-door.ts';
+import { assertCurrentAuthorized, changeConversationSettings, channelRuntimePatch, conversationSettingsReader, prepareChannelRuntime, prepareChannelSettings, runtimeChanges, storeThreadRuntime } from './settings-door.ts';
 import { ACCESS_MANAGERS, ACCESS_MANAGE_POLICY, ACCESS_NAMED_USERS, ACCESS_WHO } from '../../gateway/settings/access.ts';
 import { authorityRefusal } from '../../gateway/settings/authority.ts';
 import { ALL_HARNESSES, POLICY_APPROVED_HARNESSES } from '../../gateway/settings/policy.ts';
 import { POSTURE_AUTO, POSTURE_LEAN, POSTURE_MODE, POSTURE_NETWORK, POSTURE_SKILL_SWAP } from '../../gateway/settings/posture.ts';
 import { channelCodexLoginStatus } from '../../gateway/channel-codex-login.js';
-import { unconfiguredChannelVpnStatus, getChannelVpnStatus, setChannelVpnEnabled } from '../../gateway/channel-vpn-control.js';
+import { VPN_ENABLED } from '../../gateway/settings/vpn.ts';
+import { WORKSPACE_DRIVE_FOLDER, WORKSPACE_EXTRA_FOLDERS, WORKSPACE_SETTINGS, WORKSPACE_WORK_DIR, workspaceOutcomes } from '../../gateway/settings/workspace.ts';
+import { DIRECTORY_DESCRIPTION, DIRECTORY_EXAMPLES, DIRECTORY_HIDDEN, DIRECTORY_SETTINGS, directoryOutcomes } from '../../gateway/settings/directory.ts';
 import { toConversationId } from './connector.js';
 import { acquireKeyedLock } from '../../util/keyed-lock.js';
 import { withChannelMembershipLock } from '../membership-lock.ts';
@@ -72,6 +76,44 @@ function inCardWords(error, field) {
   return error;
 }
 const worded = async (field, work) => { try { return await work(); } catch (error) { throw inCardWords(error, field); } };
+
+// ── The conversation's configuration: work folder, additional folders, Drive folder, agent profile ──
+// Drawn from the settings layer's views of groups workspace and directory (src/gateway/settings/
+// workspace.ts, directory.ts), asked in the same read as the mode and access controls. Each control's
+// input id is `config_<field>`; a text whose value is one entry per line is a multiline input on
+// both chat systems (Teams `isMultiline`, Google Chat MULTIPLE_LINE), and the layer also takes `;`.
+const CONFIG_OF = Object.freeze({ workDir: WORKSPACE_WORK_DIR, extraFolders: WORKSPACE_EXTRA_FOLDERS, driveFolder: WORKSPACE_DRIVE_FOLDER,
+  agentDescription: DIRECTORY_DESCRIPTION, agentExamples: DIRECTORY_EXAMPLES, agentHidden: DIRECTORY_HIDDEN });
+const CONFIG_FIELD_OF = Object.freeze(Object.fromEntries(Object.entries(CONFIG_OF).map(([field, key]) => [key, field])));
+const CONFIG_KEYS = Object.freeze(Object.values(CONFIG_OF));
+const CONFIG_GROUPS = [['Workspace', ['workDir', 'extraFolders', 'driveFolder']], ['Agent directory', ['agentDescription', 'agentExamples', 'agentHidden']]];
+const CONFIG_TOGGLES = ['agentHidden'];
+const CONFIG_HINTS = { extraFolders: 'one rw /path or ro /path per line', agentExamples: 'one per line' };
+const CONFIG_INPUT_CHARS = 8000;
+const CONFIG_MOVED = 'These settings changed while you were editing. Discard General changes to load the current values.';
+const settingLabel = key => [...WORKSPACE_SETTINGS, ...DIRECTORY_SETTINGS].find(definition => definition.key === key)?.label || key;
+// A configuration value as its control carries it: a toggle as on/off, a text as it is.
+const configCardValue = (field, value) => CONFIG_TOGGLES.includes(field) ? (value === true ? 'on' : 'off') : String(value ?? '');
+// A configuration value as the setting takes it.
+const configSettingValue = (field, value) => CONFIG_TOGGLES.includes(field) ? value === 'on' : value;
+// What a configuration setting holds in a stored record, read the way its view reads it.
+const storedConfig = (meta, field) => [...workspaceOutcomes(meta, meta), ...directoryOutcomes(meta, meta)].find(item => item.key === CONFIG_OF[field])?.from;
+function readConfigInput(field, raw) {
+  if (typeof raw !== 'string' || raw.length > CONFIG_INPUT_CHARS) throw new Error(`${settingLabel(CONFIG_OF[field])}: enter at most ${CONFIG_INPUT_CHARS} characters.`);
+  if (CONFIG_TOGGLES.includes(field)) {
+    if (!['on', 'off'].includes(raw)) throw new Error('Invalid setting value.');
+    return raw;
+  }
+  return raw.replace(/\r\n?/g, '\n');
+}
+// A refusal of the settings layer about one of these settings names its field, in the layer's words.
+function namedRefusal(error) {
+  const key = error?.setting;
+  if (!(error instanceof Error) || !Object.hasOwn(CONFIG_FIELD_OF, key || '')) return error;
+  const named = new Error(`${settingLabel(key)}: ${error.message.replace(/\s+/g, ' ').trim()}`);
+  return error.code ? Object.assign(named, { code: error.code }) : named;
+}
+const naming = async work => { try { return await work(); } catch (error) { throw namedRefusal(error); } };
 
 // The human members among the requested ids, by the roster the engine read for this write.
 const humanMembers = (fresh, members) => async ids => ids.filter(id => members.some(member => member.id === id
@@ -304,15 +346,40 @@ function submittedAccessChanges(ctx, data) {
   }
   return changes;
 }
+// Configuration controls submitted with a batch Apply that differ from what the card showed: an
+// unchanged value is never handed to the layer, so a stored value no longer accepted (a work folder
+// from before a root was narrowed) is not checked again by an unrelated save.
+function submittedConfigChanges(ctx, data) {
+  const baseline = ctx.state.configBaseline || {};
+  const changes = {};
+  for (const key of Object.keys(data).filter(item => item.startsWith('config_'))) {
+    const field = key.slice('config_'.length);
+    if (!Object.hasOwn(CONFIG_OF, field) || !Object.hasOwn(baseline, field)) throw new Error('That setting was not on this card. Reopen General.');
+    const value = readConfigInput(field, data[key]);
+    if (value !== baseline[field]) changes[field] = value;
+  }
+  return changes;
+}
+// The layer's changes for submitted configuration controls.
+const configChanges = config => Object.entries(config).map(([field, value]) => ({ key: CONFIG_OF[field], value: configSettingValue(field, value) }));
+// Inside the write: a configuration setting somebody changed since the card showed it is refused as moved.
+function assertConfigBaseline(ctx, current, config) {
+  for (const field of Object.keys(config)) {
+    if (configCardValue(field, storedConfig(current, field)) !== ctx.state.configBaseline?.[field]) throw new Error(CONFIG_MOVED);
+  }
+}
 // The channel-meta patch for a batch of access changes, built against the record being replaced.
 // `after`: `current` with the same Apply's runtime keys on it, which the layer's patch is built on.
+// `prepared` also carries the same Apply's configuration changes (the layer checks who may make them).
 function accessBatchPatch(ctx, fresh, current, changes, members, prepared, after = current) {
   const fields = Object.keys(changes);
-  if (!fields.length || !prepared) return {};
-  if (current.isDM) {
-    assertCurrentAuthorized(fresh, current);
-    if (fields.some(field => !DM_FIELDS.includes(field))) throw new Error('This setting is managed by the DM template.');
-  } else assertManager(fresh, current);
+  if (!prepared) return {};
+  if (fields.length) {
+    if (current.isDM) {
+      assertCurrentAuthorized(fresh, current);
+      if (fields.some(field => !DM_FIELDS.includes(field))) throw new Error('This setting is managed by the DM template.');
+    } else assertManager(fresh, current);
+  }
   for (const field of fields) {
     if (accessValueOf(current, field, namedFields.includes(field) ? members : null) !== ctx.state.accessBaseline[field]) {
       throw new Error('These access settings changed while you were editing. Discard General changes to load the current values.');
@@ -364,9 +431,16 @@ export async function captureGeneralDraft(data, ctx) {
     try { value = readAccessInput(field, data[key]); } catch { continue; }
     if (value !== ctx.state.accessBaseline[field]) inputs[key] = value;
   }
+  for (const key of Object.keys(data).filter(item => item.startsWith('config_'))) {
+    const field = key.slice('config_'.length);
+    if (!Object.hasOwn(ctx.state.configBaseline || {}, field)) continue;
+    let value;
+    try { value = readConfigInput(field, data[key]); } catch { continue; }
+    if (value !== ctx.state.configBaseline[field]) inputs[key] = value;
+  }
   const runtimeKept = Object.keys(ctx.state.runtimeDrafts || {}).length;
   if (!Object.keys(inputs).length && !runtimeKept) { delete ctx.state.generalDraft; return; }
-  ctx.state.generalDraft = { inputs, baseline: { runtime: structuredClone(ctx.state.runtimeBaseline || {}), access: { ...(ctx.state.accessBaseline || {}) } } };
+  ctx.state.generalDraft = { inputs, baseline: { runtime: structuredClone(ctx.state.runtimeBaseline || {}), access: { ...(ctx.state.accessBaseline || {}) }, config: { ...(ctx.state.configBaseline || {}) } } };
 }
 export function generalPending(ctx) {
   return Object.keys(ctx.state.generalDraft?.inputs || {}).length + Object.keys(ctx.state.runtimeDrafts || {}).length;
@@ -376,15 +450,16 @@ function clearGeneralDraft(ctx, scope = '') {
   if (ctx.state.runtimeDrafts) delete ctx.state.runtimeDrafts[scope];
   const inputs = ctx.state.generalDraft?.inputs;
   if (!inputs) return;
-  for (const key of Object.keys(inputs)) if (key.startsWith(`${scope}_`) || (scope === 'channel' && key.startsWith('access_'))) delete inputs[key];
+  for (const key of Object.keys(inputs)) if (key.startsWith(`${scope}_`) || (scope === 'channel' && (key.startsWith('access_') || key.startsWith('config_')))) delete inputs[key];
   if (!Object.keys(inputs).length) delete ctx.state.generalDraft;
 }
 
 // The settings layer's views of the conversation's mode, options, approved harnesses and access
-// policies for the person this card answers to, asked once per card through the door its controls
-// write through (./settings-door.ts). A read that fails leaves those settings shown read-only.
-async function generalViews(ctx, reader) {
-  try { return await reader.describe({ keys: GENERAL_SETTING_KEYS }); } catch (error) {
+// policies — and, on a page with the agent's settings, its configuration — for the person this card
+// answers to, asked once per card through the door its controls write through (./settings-door.ts).
+// A read that fails leaves the mode and access settings shown read-only and draws no configuration.
+async function generalViews(ctx, reader, keys) {
+  try { return await reader.describe({ keys }); } catch (error) {
     console.warn(`[settings] settings views for ${ctx.entry?.slug}: ${error?.message || error}`);
     return null;
   }
@@ -421,13 +496,61 @@ function settingChoices(field, view, value) {
   return choices.length > 1 ? choices : null;
 }
 
+// How a read-only configuration line shows a value: a toggle as On/Off, a list as its entries.
+function configText(field, value) {
+  if (CONFIG_TOGGLES.includes(field)) return value === 'on' ? 'On' : 'Off';
+  const entries = value.split('\n').map(entry => entry.trim()).filter(Boolean);
+  return entries.length ? entries.join('; ') : 'Not set';
+}
+// The configuration controls, by the layer's views: a control where the view is editable (with its
+// own Apply on a card that saves each control), else one line with the value and the view's
+// reason; the view's detail line under either. What each control showed is recorded for Apply.
+function configRows(ctx, ui, views, batch) {
+  ctx.state.configBaseline = {};
+  const rows = [];
+  for (const [heading, fields] of views ? CONFIG_GROUPS : []) {
+    const group = [];
+    for (const field of fields) {
+      const view = views.find(item => item.key === CONFIG_OF[field]);
+      if (!view) continue;
+      const value = configCardValue(field, view.value);
+      const choices = view.kind === 'toggle' ? settingChoices(field, view, value) : null;
+      if (!view.editable || (view.kind === 'toggle' && !choices)) {
+        group.push(ui.text(`${view.label}: ${configText(field, value)}${view.reason ? ` — ${view.reason}` : ''}`));
+        if (view.detail) group.push(ui.text(view.detail));
+        continue;
+      }
+      ctx.state.configBaseline[field] = value;
+      const shown = batch ? ctx.state.generalDraft?.inputs?.[`config_${field}`] ?? value : value;
+      const label = CONFIG_HINTS[field] ? `${view.label} (${CONFIG_HINTS[field]})` : view.label;
+      group.push(choices ? ui.choice(`config_${field}`, label, shown, choices)
+        : { type: 'Input.Text', id: `config_${field}`, label, value: shown, maxLength: CONFIG_INPUT_CHARS, ...(view.multiline ? { isMultiline: true } : {}) });
+      if (view.detail) group.push(ui.text(view.detail));
+      if (!batch) group.push(ui.buttons([ui.execute(`Apply ${view.label}`, 'settings.config', { field })]));
+    }
+    if (group.length) rows.push(ui.heading(heading), ...group);
+  }
+  return rows;
+}
+// The layer's view of the conversation's VPN, read on its own (the status helper is slow, so it is
+// never part of the card's other read): null when the conversation has no VPN service (nothing is
+// run then), undefined when the read failed.
+async function vpnView(ctx, reader) {
+  try { return (await reader.describe({ keys: [VPN_ENABLED] })).find(view => view.key === VPN_ENABLED) || null; } catch (error) {
+    console.warn(`[settings] VPN view for ${ctx.entry?.slug}: ${error?.message || error}`);
+    return undefined;
+  }
+}
+const VPN_UNCONFIGURED = 'VPN is not configured. An administrator must import the profile and prepare the service first.';
+
 // `part` slices the page the way Slack's modal does: 'agent' is the runtime, the mode with its
 // options, the network line and the VPN; 'access' is who may use and manage the conversation and
 // the named people. Without one (Teams) the page is everything, as before.
 export async function renderGeneral(ctx, ui, { part = '', batch = false } = {}) {
   // One budget for every model list this card waits for (engines/model-refresh.ts).
   const reader = conversationSettingsReader(ctx), deadline = Date.now() + MODEL_REFRESH_BUDGET_MS;
-  const [{ channel, thread, locked }, views] = await Promise.all([generalRuntimeScopes(ctx), generalViews(ctx, reader)]);
+  const agent = part !== 'access', access = part !== 'agent';
+  const [{ channel, thread, locked }, views] = await Promise.all([generalRuntimeScopes(ctx), generalViews(ctx, reader, agent ? [...GENERAL_SETTING_KEYS, ...CONFIG_KEYS] : GENERAL_SETTING_KEYS)]);
   const runtimeNow = { channel: { ...channel.values, locked }, ...(thread ? { thread: { ...thread.values, locked } } : {}) };
   // A kept draft was staged against what the card showed then. Anything changed since (another
   // person, card or turn) drops it rather than letting Apply overwrite the newer value.
@@ -438,7 +561,6 @@ export async function renderGeneral(ctx, ui, { part = '', batch = false } = {}) 
   ctx.state.runtimeBaseline = runtimeNow;
   if (batch) ctx.state.accessBaseline = {};
   const meta = effectiveMeta(ctx.meta), manager = managed(ctx.meta, ctx);
-  const agent = part !== 'access', access = part !== 'agent';
   // The runtime rows (and a batch card's record of what they showed) list the settings layer's
   // choices; a page without them (Google Chat's access part) reads none.
   const rows = agent || batch;
@@ -487,6 +609,8 @@ export async function renderGeneral(ctx, ui, { part = '', batch = false } = {}) 
         : ui.choice(`access_${field}`, labels[field], shown, choices));
       if (!batch) body.push(ui.buttons([ui.execute(`Apply ${labels[field].split(' — ')[0]}`, 'settings.access', { field })]));
     }
+    // The configuration follows the people, and counts toward the room the member selectors have.
+    const config = agent ? configRows(ctx, ui, views, batch) : [];
     if (manager && !ctx.meta.isDM && access) {
       if (part) body.push(ui.heading('People'));
       try {
@@ -510,13 +634,14 @@ export async function renderGeneral(ctx, ui, { part = '', batch = false } = {}) 
           namedRows.push({ type: 'Input.ChoiceSet', id: `access_${field}`, label: labels[field], isMultiSelect: true, style: 'compact', value: (batch && ctx.state.generalDraft?.inputs?.[`access_${field}`]) ?? current, choices: offered.map(member => ({ title: String(member.name || member.email || member.id).slice(0, 80), value: member.id })) });
           if (!batch) namedRows.push(ui.buttons([ui.execute(`Apply ${labels[field]}`, 'settings.access', { field })]));
         }
-        if (Buffer.byteLength(JSON.stringify([...body, ...namedRows])) <= MAX_GENERAL_BODY_BYTES) body.push(...namedRows);
+        if (Buffer.byteLength(JSON.stringify([...body, ...config, ...namedRows])) <= MAX_GENERAL_BODY_BYTES) body.push(...namedRows);
         else if (batch) {
           for (const field of namedFields) delete ctx.state.accessBaseline[field];
           body.push(ui.text('The complete member selectors are too large for this conversation card. Edit named members and named managers in the authenticated channel settings website. All saved selections remain unchanged.'));
         } else body.push(ui.text('The complete member selectors are too large for this conversation card. Edit named members and named managers in the authenticated channel settings website. All saved selections remain unchanged.'));
       } catch { body.push(ui.text('Named users cannot be edited until current conversation membership is available.')); }
     }
+    body.push(...config);
   }
   if (batch) {
     // A kept access draft whose field changed since it was staged is dropped, like runtime above.
@@ -524,6 +649,13 @@ export async function renderGeneral(ctx, ui, { part = '', batch = false } = {}) 
     if (Object.keys(ctx.state.generalDraft?.inputs || {}).some(key => key.startsWith('access_') && baseline[key.slice(7)] !== ctx.state.accessBaseline[key.slice(7)])) {
       clearGeneralDraft(ctx);
       ctx.state.notice = 'Access settings changed meanwhile, so your pending General changes were discarded. Nothing was saved.';
+      return renderGeneral(ctx, ui, { part, batch });
+    }
+    // So is a kept configuration draft (a control now read-only has no baseline at all).
+    const configBaseline = ctx.state.generalDraft?.baseline?.config || {};
+    if (Object.keys(ctx.state.generalDraft?.inputs || {}).some(key => key.startsWith('config_') && configBaseline[key.slice(7)] !== ctx.state.configBaseline?.[key.slice(7)])) {
+      clearGeneralDraft(ctx);
+      ctx.state.notice = 'General settings changed meanwhile, so your pending General changes were discarded. Nothing was saved.';
       return renderGeneral(ctx, ui, { part, batch });
     }
     const rendered = scope => scope && { engine: scope.values.engine ? harnessOf(scope.values.engine) : RUNTIME_DEFAULT_VALUE, license: '', also: '',
@@ -538,13 +670,16 @@ export async function renderGeneral(ctx, ui, { part = '', batch = false } = {}) 
   const save = batch ? { title: 'General', verb: 'settings.runtime.apply', discard: 'settings.general.discard', data: {}, pending: generalPending(ctx), thread: Boolean(thread), follow: false } : undefined;
   if (!agent) return { body, actions: [], ...(save ? { save } : {}) };
   body.push(ui.text(networkLabel(meta, { detail: true })));
-  let vpn = unconfiguredChannelVpnStatus(ctx.meta);
-  if (!vpn) { try { vpn = await getChannelVpnStatus(ctx.channelId); } catch { vpn = { state: 'unavailable', message: 'VPN status is unavailable for this conversation.' }; } }
-  body.push(ui.heading('VPN'), ui.text(vpn.message || `VPN: ${vpn.state}`));
-  if (vpn.configured && manager && !vpn.busy && vpn.state !== 'unavailable') {
-    const enabled = !(vpn.enabled || vpn.running || ['on', 'starting'].includes(vpn.state));
-    if (!enabled || (vpn.allowNetwork && !vpn.missingSecrets?.length && vpn.state !== 'stopping')) body.push(ui.buttons([ui.execute(enabled ? 'Enable VPN' : 'Disable VPN', 'settings.vpn', { enabled }, 'none')]));
-    if (batch) body.push(ui.text('VPN buttons act immediately; they are not part of the pending General changes.'));
+  // The VPN as the settings layer shows it to this person: its status, and the one switch it
+  // accepts from them now, else why not.
+  const vpn = await vpnView(ctx, reader);
+  body.push(ui.heading('VPN'), ui.text(vpn === undefined ? 'VPN status is unavailable for this conversation.' : !vpn ? VPN_UNCONFIGURED : vpn.detail || `VPN: ${vpn.value ? 'On' : 'Off'}`));
+  if (vpn) {
+    const enabled = vpn.value !== true;
+    if (vpn.editable && Array.isArray(vpn.accepts) && vpn.accepts.includes(enabled)) {
+      body.push(ui.buttons([ui.execute(enabled ? 'Enable VPN' : 'Disable VPN', 'settings.vpn', { enabled }, 'none')]));
+      if (batch) body.push(ui.text('VPN buttons act immediately; they are not part of the pending General changes.'));
+    } else if (vpn.reason) body.push(ui.text(vpn.reason));
   }
   return { body, actions: [], ...(save ? { save } : {}) };
 }
@@ -716,8 +851,8 @@ async function applyThreadRuntime(ctx, data, input) {
   } finally { release(); }
 }
 
-// Apply to channel: the channel runtime and the access controls in one write.
-async function applyChannelBatch(ctx, data, input, access, runtime) {
+// Apply to channel: the channel runtime, the access controls and the configuration in one write.
+async function applyChannelBatch(ctx, data, input, access, runtime, config = {}) {
   let members = [];
   if (namedFields.some(field => Object.hasOwn(access, field))) {
     const fresh = await ctx.authorize(); assertManager(fresh, fresh.meta);
@@ -726,10 +861,12 @@ async function applyChannelBatch(ctx, data, input, access, runtime) {
   const planned = runtime ? await planChannelRuntime(ctx, data, input) : null;
   // The access controls go through the settings layer: the one mode function, a direct message
   // made custom when it followed a template, and who may change each (src/gateway/settings/).
-  const accessChanges = Object.entries(access).map(([field, value]) => ({ key: SETTING_OF[field], value: settingValue(field, value) }));
-  const preparedAccess = accessChanges.length ? await worded(accessChanges.some(change => change.key === POSTURE_MODE) ? 'mode' : '', () => prepareChannelSettings(ctx, accessChanges, async ids => humanMembers(await ctx.authorize(), members)(ids))) : null;
+  // The configuration joins the same prepared change, so the Apply stays one write.
+  const accessChanges = [...Object.entries(access).map(([field, value]) => ({ key: SETTING_OF[field], value: settingValue(field, value) })), ...configChanges(config)];
+  const preparedAccess = accessChanges.length ? await worded(accessChanges.some(change => change.key === POSTURE_MODE) ? 'mode' : '', () => naming(() => prepareChannelSettings(ctx, accessChanges, async ids => humanMembers(await ctx.authorize(), members)(ids)))) : null;
   ctx.meta = await worded(Object.hasOwn(access, 'mode') ? 'mode' : '', () => ctx.patch((current, fresh) => {
     assertCurrentAuthorized(fresh, current);
+    assertConfigBaseline(ctx, current, config);
     // The access keys are written over the record with this Apply's runtime already on it, so a
     // harness lock narrowed to the harness chosen beside it is checked against that harness.
     const runtimePatch = planned ? plannedChannelPatch(ctx, planned, current) : {};
@@ -746,13 +883,13 @@ async function applyChannelBatch(ctx, data, input, access, runtime) {
 async function applyGeneralBatch(data, ctx) {
   const { scope } = data;
   if (!['channel', 'thread'].includes(scope)) throw new Error('Unknown runtime control.');
-  const access = submittedAccessChanges(ctx, data);
+  const access = submittedAccessChanges(ctx, data), config = submittedConfigChanges(ctx, data);
   const runtime = runtimeChanged(ctx, scope, data);
   if (scope === 'thread') {
     requireSession(ctx);
-    if (Object.keys(access).length) throw new Error('Access settings apply to the whole conversation. Use Apply to channel, or discard General changes before applying to the thread.');
+    if (Object.keys(access).length || Object.keys(config).length) throw new Error('Access settings apply to the whole conversation. Use Apply to channel, or discard General changes before applying to the thread.');
   }
-  if (!runtime && !Object.keys(access).length) {
+  if (!runtime && !Object.keys(access).length && !Object.keys(config).length) {
     ctx.state.tab = 'general'; ctx.state.notice = `No General changes for ${scope === 'thread' ? 'this thread' : 'the channel'}.`;
     return true;
   }
@@ -763,11 +900,12 @@ async function applyGeneralBatch(data, ctx) {
   if (scope === 'thread') await applyThreadRuntime(ctx, data, input);
   // An Apply that changes access settings runs inside the conversation's membership lock, from
   // the roster read to the write, as every door's access write does (../membership-lock.ts).
-  else if (Object.keys(access).length) await withChannelMembershipLock(ctx.channelId, () => applyChannelBatch(ctx, data, input, access, runtime));
-  else await applyChannelBatch(ctx, data, input, access, runtime);
+  else if (Object.keys(access).length) await withChannelMembershipLock(ctx.channelId, () => applyChannelBatch(ctx, data, input, access, runtime, config));
+  else await applyChannelBatch(ctx, data, input, access, runtime, config);
   clearGeneralDraft(ctx, scope);
   ctx.state.tab = 'general';
-  ctx.state.notice = `${scope === 'channel' ? `Channel ${[runtime ? 'defaults' : '', Object.keys(access).length ? 'access' : ''].filter(Boolean).join(' and ')}` : 'Thread overrides'} saved. Applies to the next turn.${scope === 'channel' ? ctx.namedMembersNote || '' : ''}`;
+  const saved = [runtime ? 'defaults' : '', Object.keys(access).length ? 'access' : '', Object.keys(config).length ? 'configuration' : ''].filter(Boolean);
+  ctx.state.notice = `${scope === 'channel' ? `Channel ${saved.length > 2 ? `${saved.slice(0, -1).join(', ')} and ${saved.at(-1)}` : saved.join(' and ')}` : 'Thread overrides'} saved. Applies to the next turn.${scope === 'channel' ? ctx.namedMembersNote || '' : ''}`;
   // The audit rows are the store's (`channel_meta_changed`) and the settings layer's
   // (`thread_setting_changed`), as for every door: this engine writes none of its own.
   return true;
@@ -906,9 +1044,28 @@ export async function handleGeneral(action, data, ctx, _ui) {
     ctx.state.notice = `Access setting saved. Applies to this conversation’s next runs.${ctx.namedMembersNote || ''}`;
     return true;
   }
+  if (action === 'settings.config') {
+    // One configuration control, from a card that saves each control on its own (Google Chat).
+    const field = data.field;
+    if (!Object.hasOwn(CONFIG_OF, field)) throw new Error('Unknown setting.');
+    if (!Object.hasOwn(ctx.state.configBaseline || {}, field)) throw new Error('That setting was not on this card. Reopen General.');
+    // An emptied text input may not be submitted at all.
+    const value = readConfigInput(field, data[`config_${field}`] ?? (CONFIG_TOGGLES.includes(field) ? undefined : ''));
+    const label = settingLabel(CONFIG_OF[field]);
+    // What the card showed is not handed to the layer again (a stored value is not re-checked).
+    if (value === ctx.state.configBaseline[field]) { ctx.state.notice = `${label} is unchanged.`; return true; }
+    await naming(() => changeConversationSettings(ctx, configChanges({ [field]: value })));
+    ctx.state.notice = `${label} saved. Applies to this conversation’s next runs.`;
+    return true;
+  }
   if (action === 'settings.vpn') {
     if (typeof data.enabled !== 'boolean') throw new Error('Invalid VPN setting.');
-    await setChannelVpnEnabled(ctx.channelId, data.enabled, { actor: ctx.ownerId, source: ctx.source || 'teams-settings', authorize: async () => { const fresh = await ctx.authorize(); return managed(fresh.meta, fresh); } });
+    // Through the settings layer, which hands the change to the VPN control with an authorize
+    // judged again at that instant. The control's own refusals carry its words, as from this card
+    // before: they are guidance, not a failed write to keep to itself.
+    try { await changeConversationSettings(ctx, [{ key: VPN_ENABLED, value: data.enabled }]); } catch (error) {
+      throw error?.code === 'settings_write_failed' && error.setting === VPN_ENABLED ? new Error(error.message) : error;
+    }
     ctx.state.notice = 'VPN request completed. Status reflects the current service state.';
     return true;
   }
