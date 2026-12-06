@@ -186,7 +186,17 @@ test("run.js signs the RESOLVED posture into both the primary and the fallback M
   const mints = [...read("src/gateway/run.js"), ...read("src/gateway/run-attempts/turn-shell.ts"), ...read("src/gateway/run-attempts/takeover.ts")];
   assert.equal(mints.length, 2, "the primary mint and the cross-harness fallback mint");
   assert.equal(read("src/gateway/run-attempts/turn-shell.ts").length, 1);
+  assert.equal(read("src/gateway/run-attempts/takeover.ts").length, 1, "a takeover mints once, in mintTakeoverMcp");
   for (const call of mints) assert.match(call, /approvalPosture: approvalPostureFor\(meta\)/);
+  // A takeover mints after its plan passed and its license can authenticate, and before the last
+  // checks that write its config file: the steps of `takeOver`, in that order.
+  const takeover = readFileSync(new URL("../src/gateway/run-attempts/takeover.ts", import.meta.url), "utf8");
+  const body = takeover.slice(takeover.indexOf("async function takeOver("), takeover.indexOf("async function takeoverPlan("));
+  const steps = ["await takeoverPlan(", "assertRuntimeCredentials(", "await mintTakeoverMcp(", "await launchTakeover(", "await runTakeoverAttempt(", "settleTakeover("].map((step) => body.indexOf(step));
+  assert.ok(steps.every((at) => at > 0), "every step of a takeover is called from takeOver");
+  assert.deepEqual([...steps].sort((a, b) => a - b), steps, "plan, credential check, mint, launch, attempt, settle");
+  const mintStep = takeover.slice(takeover.indexOf("async function mintTakeoverMcp("), takeover.indexOf("async function launchTakeover("));
+  assert.equal(read("src/gateway/run-attempts/takeover.ts")[0], mintStep.split("\n").find((line) => line.includes("buildEngineMcpRuntime")));
   // Minted lazily, after the admin unattended tier set autoMode on the run's meta. That line is in
   // the posture stage, so the position is read in the turn's execution order.
   const turn = orchestratorSource();
