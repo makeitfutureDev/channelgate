@@ -34,7 +34,6 @@ import { slackRuntimeDoor, storeSlackRuntime } from "./runtime-door.ts";
 import { clearUpdateMarker, formatUpdateResult, readTerminalUpdateMarker } from "../gateway/updater.js";
 
 import { recordActivity, markDone, clearDone, applyDigestDoneReaction, removeDigestDoneReaction } from "../gateway/followups.js";
-import { getActiveBackgroundJobs } from "../gateway/background.js";
 import { findAckByMessage, deleteAck } from "../config/acks.js";
 
 import { resolveSlackConfig, getContextWindow, getEngine, getEnginePool, getDefaultModel, getMentionReactions, getDefaultChannelAccess, applyChannelTemplate, userNudgesEnabled, getFollowupDoneReactions, getFollowupRemindersEnabled, getComposioMode, getComposioSdkApiKey, getOrgAccessGrants, getPublicUrl, getScheduleMaxPerChannel } from "../config/settings.js";
@@ -134,7 +133,7 @@ import path from "node:path";
 
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { gatewayRoot } from "../config/paths.js";
+import { registerSlackUiActions } from "./ui-actions.ts";
 
 import { buildResumeCommand, filesButton, secretsButton, settingsButton, menuButtons, menuBlocks, footerButtons, footerText, footerBlocks } from "./footer.js";
 import { setAssistantStatus, startProgress } from "./progress.js";
@@ -3147,58 +3146,9 @@ async function connectAndWire(app) {
       .catch((e) => console.warn("[slack] resume modal failed:", e.message));
   });
 
-  // "Check status" button on a background job/agent's started message → ephemeral live status
-  // (runtime + recent activity) for whoever clicked, without touching the thread for everyone.
-  app.action("cg_bgjob_status", async ({ ack, body, action, client }) => {
-    await ack();
-    const channel = body?.channel?.id || body?.container?.channel_id;
-    const userId = body?.user?.id;
-    if (!channel || !userId) return;
-    const threadTs = body?.message?.thread_ts;
-    const inThread = threadTs ? { thread_ts: threadTs } : {};
-    // The card is visible to every member of the channel; the status (label + recent output) is
-    // not. Same gate as /status: an admin or approved user THIS channel admits — and the
-    // job must belong to this channel, so a job id lifted from another conversation reads nothing.
-    const authorized = await authorizedControlEntry(channel, userId);
-    if (!authorized) return;
-    const jobId = String(action?.value || "");
-    const live = getActiveBackgroundJobs?.()?.status(jobId);
-    const st = live && live.slug === authorized.slug ? live : null;
-    const fmtSpan = (ms) => (ms < 60_000 ? "under a minute" : ms < 3_600_000 ? `${Math.round(ms / 60_000)}m` : ms < 86_400_000 ? `${(ms / 3_600_000).toFixed(1)}h` : `${(ms / 86_400_000).toFixed(1)}d`);
-    let text;
-    if (!st) {
-      // The in-memory record is deleted the moment the job finishes, but its log file survives —
-      // keep the button useful after completion instead of a bare "not running".
-      let tail = "";
-      try {
-        if (/^[a-f0-9-]{4,40}$/i.test(jobId)) tail = readFileSync(path.join(gatewayRoot(), "logs", "bg", `${authorized.slug}__${jobId}.log`), "utf8").trim().slice(-600);
-      } catch {
-        /* no log — fall through to the generic line */
-      }
-      text = tail
-        ? `🏁 This job already finished — its result was posted in this thread.\nLast activity:\n\`\`\`${tail}\`\`\``
-        : "This job is no longer running — it finished (or was interrupted). Its result is posted in this thread.";
-    } else {
-      const what = st.kind === "agent" ? "Background agent" : "Background job";
-      // Last few activity lines only — enough to see it's alive, not a log dump.
-      const recent = (st.tail || "").trim().split("\n").filter(Boolean).slice(-6).join("\n").slice(-600);
-      // A finished job keeps its record until its continuation is actually delivered, so don't
-      // report "still running" for work that is already done and only waiting on Slack.
-      text =
-        (st.finished
-          ? `🏁 *${what}* \`${st.label}\` finished after ${fmtSpan(st.runtimeMs)} — I'm posting the follow-up in this thread now.`
-          : `⏳ *${what}* \`${st.label}\` is still running — ${fmtSpan(st.runtimeMs)} elapsed (cap ${fmtSpan(st.maxMs)}).`) +
-        (recent ? `\nRecent activity:\n\`\`\`${recent}\`\`\`` : "\nNo output yet.");
-    }
-    try {
-      await client.chat.postEphemeral({ channel, user: userId, ...inThread, text });
-    } catch (e) {
-      // Ephemeral delivery can fail (scope/membership quirks). A dead-looking button is the bug —
-      // fall back to a visible thread reply and log the real error instead of swallowing it.
-      console.warn("[slack] bgjob status ephemeral failed:", e?.data?.error || e.message);
-      if (threadTs) await client.chat.postMessage({ channel, thread_ts: threadTs, text: `<@${userId}> ${text}` }).catch(() => {});
-    }
-  });
+  // Every neutral card button (`cgui:`) and dialog goes through the one card action router, and so
+  // does the "Check status" button of a background job's started message (cg_bgjob_status).
+  registerSlackUiActions(app);
 
   // Agent split-pane context changes are metadata only: no registration, authorization, Slack
   // reads, or engine work happens here. The inner event identifies the viewer; installation

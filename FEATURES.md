@@ -10655,8 +10655,11 @@ A categorized catalog of what's shipped. Cross-linked to `TEST-PLAN.md` checks.
   Allowed in every channel mode
   (the run enforces the channel's own permissions; approval prompts still surface in-thread).
   Both job kinds post a "started" note in-thread with a *Check status* button (ephemeral live
-  status: runtime + recent activity; finished jobs answer with the persisted log tail, and a
-  failed ephemeral falls back to a visible thread reply); `/status` marks agent jobs with 🤖.
+  status: runtime + recent activity, with a *Refresh* button while the job runs; finished jobs
+  answer with the persisted log tail, and a failed ephemeral falls back to a visible thread reply;
+  on Slack the click is answered by the card action router's `bgjob.status` through
+  `src/slack/ui-actions.ts`, as on Teams and Google Chat, and a clicker this conversation does not
+  admit is told so privately); `/status` marks agent jobs with 🤖.
   Agent jobs may run up to ONE WEEK (shell jobs keep a 60-minute default — they run unsandboxed);
   the cap is a runaway backstop, not a budget, matching the never-kill-quiet-turns watchdog rule.
   Jobs persist in `bg_jobs` and recover across daemon restarts (agent jobs finish as

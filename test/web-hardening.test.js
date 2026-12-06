@@ -181,12 +181,18 @@ test("the internal IPC secret is compared in constant time", () => {
 
 // ── Slack: background-job status, file explorer ─────────────────────────────────
 test("the background-job status button runs through the run-control gate and stays in its channel", () => {
-  const src = read("src/slack/app.js");
-  const handler = src.match(/app\.action\("cg_bgjob_status",[\s\S]*?\n  \}\);/)?.[0] || "";
-  assert.ok(handler, "handler present");
-  assert.match(handler, /await authorizedControlEntry\(channel, userId\)/);
-  assert.match(handler, /live\.slug === authorized\.slug/);
-  assert.doesNotMatch(handler, /getChannelEntry\(/);
+  // Slack's legacy button is answered by the card action router's bgjob.status (src/slack/ui-actions.ts),
+  // with the conversation and the clicker from Bolt's signed body; behaviour in test/slack-ui-actions.test.ts.
+  assert.doesNotMatch(read("src/slack/app.js"), /app\.action\("cg_bgjob_status"/);
+  const slack = read("src/slack/ui-actions.ts");
+  assert.match(slack, /app\.action\(LEGACY_BGJOB_STATUS_ACTION_ID, /);
+  assert.match(slack, /routeClick\(BACKGROUND_STATUS_ACTION, envelope, \{ id: text\(\(action as any\)\?\.value\) \}/);
+  // The handler admits the clicker to the envelope's conversation (the same gate as /status) and
+  // reads the job only for that conversation's slug.
+  const handler = read("src/gateway/card-action-handlers.ts");
+  assert.match(handler, /await access\(click\.conversationId, click\.actorId\)/);
+  assert.match(handler, /backgroundJobStatus\(\{ jobId: click\.ref, slug: entry\.slug/);
+  assert.match(read("src/gateway/background-status.js"), /if \(live && live\.slug === slug\)/);
   // status() reports the owning slug so the handler can compare it.
   assert.match(read("src/gateway/background.js"), /return \{ id: j\.id, slug: j\.slug \|\| "", kind:/);
 });
