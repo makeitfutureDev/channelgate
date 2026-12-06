@@ -16,8 +16,10 @@ test("admin UI exposes Personal and SDK Composio modes with a write-only SDK key
     assert.match(page, /h\("select", \{ attrs: \{ id: "set-composio-mode" \} \}/);
     assert.match(page, /value: "personal"/);
     assert.match(page, /value: "sdk"/);
-    assert.match(page, /id: "set-composio-sdk-key", type: "password"/);
-    assert.match(page, /id: "clear-composio-sdk-key"/);
+    // A write-only password input with its clear button: written out, or a declared secret
+    // (ui/admin-pages/settings/fields.ts).
+    assert.match(page, /id: "set-composio-sdk-key", (?:type: "password"|label: "Composio SDK API key · Enterprise · Beta")/);
+    assert.match(page, /(?:id|clearId): "clear-composio-sdk-key"/);
     assert.match(page, /Switching modes never deletes saved personal or channel tokens/);
     assert.doesNotMatch(page + html, /set-default-composio|ch-nodefaulttokens|Org-default tokens/);
     return;
@@ -34,11 +36,13 @@ test("admin UI exposes Personal and SDK Composio modes with a write-only SDK key
 test("admin UI loads masked SDK-key state and saves mode independently from credentials", () => {
   if (!shell) {
     assert.match(page, /mode\.value = s\.composioMode === "sdk"/);
-    assert.match(page, /tokenState\(s\.hasComposioSdkApiKey, s\.composioSdkApiKeyLast4\)/);
-    assert.match(page, /sdkKey\.set\(\{ has: false, last4: "", fetch: null \}\)/);
+    // The key's stored state is its has/last-four pair, never its value.
+    assert.match(page, /tokenState\(s\.hasComposioSdkApiKey, s\.composioSdkApiKeyLast4\)|\{ has: "hasComposioSdkApiKey", last4: "composioSdkApiKeyLast4" \}/);
     assert.match(page, /composioMode: mode\.value/);
-    assert.match(page, /form\.composioSdkApiKey = sdkKey\.value\(\)/);
-    assert.match(page, /form\.clearComposioSdkApiKey = true/);
+    // Mode and credentials are separate fields of one form: the key is sent only when typed, and
+    // its clear flag only when armed (written out, or a declared secret's).
+    assert.match(page, /form\.composioSdkApiKey = sdkKey\.value\(\)|setting\("composioSdkApiKey", \{ kind: "secret", clear: "clearComposioSdkApiKey" \}/);
+    assert.match(page, /form\.clearComposioSdkApiKey = true|clear: "clearComposioSdkApiKey"/);
     return;
   }
   assert.match(client, /set-composio-mode"\)\.value = s\.composioMode/);
