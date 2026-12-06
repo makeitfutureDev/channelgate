@@ -343,6 +343,10 @@
   The Effort row offers the efforts of the model shown rather than every effort of the harness (a
   changed model is loaded with *Load models*, as a changed harness is), and a stored effort the
   model does not list stays shown as *Current: …*.
+- Changed: the Teams `/model` card and the Google Chat `/model` dialog list the harness, license,
+  model and effort choices the settings layer lists for the person (`settingOptions`), under the
+  picks made so far. The Teams card's Effort control offers the efforts of the model shown rather
+  than every effort of the harness's models (a changed model is loaded with *Load models*).
 - Changed: the Teams and Google Chat settings card offers only the modes, options and access
   policies the settings layer accepts from the person it answers to (a direct message's owner who
   is no organization admin is no longer offered "Admin (full access)"), and shows each setting

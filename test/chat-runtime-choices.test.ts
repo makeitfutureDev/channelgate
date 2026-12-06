@@ -4,6 +4,10 @@
 // settingOptions lists for runtime.harness, runtime.license, runtime.model and runtime.effort, for
 // the same conversation, person, door (./settings-door.ts settingsDoor) and draft
 // (src/gateway/settings/service.ts). Nothing on the card decides a list of its own.
+//
+// The /model menus too: the Teams model card (src/platforms/msteams/controls.js) and each step of
+// the Google Chat /model dialog (src/platforms/googlechat/model-dialog.ts) list exactly what
+// settingOptions lists on the door each one's save goes through, under the picks made so far.
 import assert from "node:assert/strict";
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -26,6 +30,11 @@ const { renderGeneral, handleGeneral } = await load("../src/platforms/msteams/se
 const { settingsDoor } = await load("../src/platforms/msteams/settings-door.ts");
 const { createTeamsSettingsContext } = await load("../src/platforms/msteams/settings.js");
 const { createGoogleChatSettingsContext } = await load("../src/platforms/googlechat/settings.js");
+const { generalRuntimeScopes } = await load("../src/platforms/msteams/settings-general.js");
+const { createTeamsControls } = await load("../src/platforms/msteams/controls.js");
+const { createConversationControls } = await load("../src/platforms/conversation-controls.js");
+const { createGoogleChatModelDialog } = await load("../src/platforms/googlechat/model-dialog.ts");
+const { makeInbound } = await load("../src/platforms/inbound.js");
 
 type Json = Record<string, any>;
 type Choice = { title: string; value: string };
@@ -62,15 +71,15 @@ async function conversation(platform: Platform, meta: Json = {}) {
   await store.saveChannelMeta(entry.slug, { channelId, platform: kind, isDM: false, template: "custom", access: "approved", engine: "claude", model: "", effort: "", ...meta });
   await store.setUser(viewer, { approved: true, isAdmin: true });
   const members = [{ id: viewer, name: "Viewer", email: viewer }];
-  const context = async (): Promise<Ctx> => {
-    const state = { message: { userId: viewer, conversationId: channelId }, entry, meta: await store.getChannelMeta(entry.slug), sessionKey: SESSION };
-    const authorize = async () => ({ entry, meta: await store.getChannelMeta(entry.slug), members });
-    const connector = platform === "teams" ? { botId: "28:bot", api: { listMembers: async () => members } } : { botUserId: "users/bot", api: { listMembers: async () => members } };
-    const ctx = platform === "teams" ? createTeamsSettingsContext(state, { connector, authorize, batch: true }) : createGoogleChatSettingsContext(state, { connector, authorize });
+  const authorize = async () => ({ entry, meta: await store.getChannelMeta(entry.slug), members });
+  const connector = platform === "teams" ? { botId: "28:bot", api: { listMembers: async () => members } } : { botUserId: "users/bot", api: { listMembers: async () => members } };
+  const state = async (extra: Json = {}): Promise<Json> => ({ message: { userId: viewer, conversationId: channelId }, entry, meta: await store.getChannelMeta(entry.slug), sessionKey: SESSION, ...extra });
+  const context = async (extra: Json = {}): Promise<Ctx> => {
+    const ctx = platform === "teams" ? createTeamsSettingsContext(await state(extra), { connector, authorize, batch: true }) : createGoogleChatSettingsContext(await state(extra), { connector, authorize });
     await ctx.authorize();
     return ctx;
   };
-  return { channelId, entry, context };
+  return { channelId, entry, context, state, connector, authorize };
 }
 
 /** The card's General page as the chat system draws it: the runtime rows by input id. */
@@ -185,3 +194,161 @@ for (const platform of PLATFORMS) {
     assert.ok(rows.channel_model, "the model row is still drawn");
   });
 }
+
+// ── The /model menus ───────────────────────────────────────────────────────────────────────────
+
+const values = (listed: { value: string; card?: true; locked?: true }[]): string[] => listed.filter((entry) => !entry.card && !entry.locked).map((entry) => entry.value);
+
+/**
+ * A Teams /model card opened in a session by an approved member who is not an administrator, and
+ * the settings layer's own list on the door its Apply writes through: the typed /model and /effort
+ * commands (gateway/runtime-commands.ts), at the session's scope.
+ */
+async function teamsModelCard(meta: Json = {}) {
+  const n = ++counter;
+  const message = makeInbound({ platform: "msteams", kind: "group", conversationId: `19:model-menu-${n}@thread.v2`, messageId: "root", userId: `29:model-menu-${n}`, text: "/model", mentionsBot: true }) as Json;
+  const entry = await store.upsertChannelEntry(message.conversationId, { name: `model menu ${n}`, platform: "msteams", type: "channel", isDM: false });
+  await store.saveChannelMeta(entry.slug, { channelId: message.conversationId, platform: "msteams", isDM: false, template: "custom", access: "approved", engine: "claude", model: "", effort: "", ...meta });
+  await store.setUser(message.userId, { approved: true, isAdmin: false });
+  const sent: Json[] = [];
+  const connector = { platform: "msteams", api: { sendActivity: async () => assert.fail("the model card sends no file") },
+    postCard: async (payload: Json) => { sent.push(payload); return { messageId: `card-${sent.length}` }; }, updateCard: async (payload: Json) => { sent.push(payload); } };
+  const native = createTeamsControls({ connector, authorize: async () => ({ entry, meta: await store.getChannelMeta(entry.slug), userIsAdmin: false }) });
+  assert.equal(await native.onCommand({ message, sessionKey: SESSION, entry, meta: await store.getChannelMeta(entry.slug), authorIsAdmin: false, reply: async (text: string) => assert.fail(text), controls: createConversationControls() }), true);
+  const shown = (): Row[] => sent.at(-1)!.card.body;
+  const input = (id: string): Row | undefined => shown().find((row) => row.id === id);
+  const offered = (id: string): string[] => (input(id)?.choices || []).map((item) => item.value).filter((value) => value !== "default");
+  const click = async (verb: string, data: Json) => {
+    const action = [...sent.at(-1)!.card.actions, ...shown().filter((row) => row.type === "ActionSet").flatMap((row) => (row as Json).actions)].find((item: Json) => item.verb === verb);
+    assert.ok(action, verb);
+    return native.onInvoke({ type: "invoke", name: "adaptiveCard/action", serviceUrl: "https://smba.trafficmanager.net/teams/", from: { id: message.userId }, conversation: { id: message.rawConversationId },
+      value: { action: { type: "Action.Execute", verb, data: { ...action.data, ...data } } } });
+  };
+  const door = { door: "command", source: "chat-command", surface: "shared", actor: { accountId: message.userId, principal: "person", trusted: true }, admission: async () => {} };
+  const core = async (key: string, draft: Json = {}): Promise<string[]> =>
+    values(await settingOptions(key, "thread", { channelId: message.conversationId, slug: entry.slug, sessionKey: SESSION, meta: effectiveMeta(await store.getChannelMeta(entry.slug)) }, door, draft));
+  return { entry, shown, input, offered, click, core };
+}
+
+test("teams /model card: an approved-harness lock leaves the Harness the layer's one harness", async () => {
+  reset();
+  const card = await teamsModelCard({ engine: "codex", approvedEngines: ["harness:codex"] });
+  const listed = await card.core(RUNTIME_HARNESS);
+  assert.deepEqual(listed, ["codex"]);
+  assert.deepEqual(card.offered("engine"), listed);
+  // A harness the layer does not list is not loaded.
+  const refused = await card.click("model.load", { engine: "claude", model: "default", effort: "default" }) as Json;
+  assert.equal(refused.body.value.body[0].text, "Action could not be completed");
+  assert.deepEqual(card.offered("engine"), listed);
+});
+
+test("teams /model card: one usable license is no license step; the models and efforts are the layer's", async () => {
+  reset();
+  const card = await teamsModelCard({ engine: "codex" });
+  assert.deepEqual(await card.core(RUNTIME_LICENSE, { [RUNTIME_HARNESS]: "codex" }), []);
+  assert.equal(card.input("license"), undefined);
+  const loads = card.shown().filter((row) => row.type === "ActionSet").flatMap((row) => (row as Json).actions);
+  assert.deepEqual(loads.map((action: Json) => action.title), ["Load models"]);
+  assert.deepEqual(card.offered("engine"), await card.core(RUNTIME_HARNESS));
+  assert.deepEqual(card.offered("model"), await card.core(RUNTIME_MODEL, onLicense("codex")));
+  // The session follows the conversation's model: Default shows the efforts of that model.
+  assert.deepEqual(card.offered("effort"), await card.core(RUNTIME_EFFORT, onLicense("codex", "")));
+});
+
+test("teams /model card: the license step is the layer's license list for the harness", async () => {
+  reset();
+  const work = createLicense({ kind: "codex-login", label: "Work seat", type: "business" }) as Json;
+  const second = createLicense({ kind: "codex-login", label: "Second seat", type: "business" }) as Json;
+  const elsewhere = createLicense({ kind: "codex-login", label: "Elsewhere seat", type: "business", channelId: "teams:19:somewhere-else@thread.v2" }) as Json;
+  for (const license of [work, second, elsewhere]) signIn(license.id);
+  try {
+    const card = await teamsModelCard({ engine: work.id, licensePool: [second.id] });
+    const listed = await card.core(RUNTIME_LICENSE, { [RUNTIME_HARNESS]: "codex" });
+    assert.deepEqual(listed, ["any", "codex", work.id, second.id]);
+    assert.deepEqual(card.offered("license"), listed);
+    assert.equal(card.input("license")!.value, work.id, "the conversation's license is what the step holds");
+    assert.doesNotMatch(JSON.stringify(card.shown()), /Elsewhere seat/);
+    const loads = card.shown().filter((row) => row.type === "ActionSet").flatMap((row) => (row as Json).actions);
+    assert.deepEqual(loads.map((action: Json) => action.title), ["Load licenses and models"]);
+    assert.deepEqual(card.offered("model"), await card.core(RUNTIME_MODEL, onLicense(work.id)));
+  } finally { reset(); }
+});
+
+test("teams /model card: the efforts are the layer's for the model shown, and a loaded model narrows them", async () => {
+  reset();
+  const { wide, narrow } = narrowing();
+  const card = await teamsModelCard({ engine: "codex", model: wide });
+  assert.deepEqual(card.offered("effort"), await card.core(RUNTIME_EFFORT, onLicense("codex", "")));
+  assert.deepEqual(card.offered("effort"), [...effortsForModel("codex", wide)], "Default: the conversation's model");
+  await card.click("model.load", { engine: "codex", model: narrow, effort: "default" });
+  assert.equal(card.input("model")!.value, narrow, "the loaded model is drafted, nothing saved");
+  assert.equal((await store.getChannelMeta(card.entry.slug)).model, wide);
+  const listed = await card.core(RUNTIME_EFFORT, onLicense("codex", narrow));
+  assert.deepEqual(card.offered("effort"), listed);
+  assert.ok(listed.length < effortsForModel("codex", wide).length, "the narrower model offers fewer efforts");
+});
+
+/**
+ * A Google Chat /model dialog opened in a session by an organization admin, and the settings
+ * layer's own list on the door its save goes through (the General settings' door, with the
+ * dialog's source), at the session's scope.
+ */
+async function chatModelDialog(meta: Json = {}) {
+  const c = await conversation("googlechat", meta);
+  const view = createGoogleChatModelDialog({ connector: c.connector, authorize: c.authorize, runtimeScopes: generalRuntimeScopes, handleGeneral });
+  const state = await c.state({ dialog: true });
+  const buttons = (card: Json, action: string, key: string): string[] => card.sections.flatMap((section: Json) => section.widgets)
+    .flatMap((widget: Json) => widget.buttonList?.buttons || []).map((button: Json) => button.onClick.action)
+    .filter((clicked: Json) => clicked.function === action).map((clicked: Json) => JSON.parse(clicked.parameters.find((item: Json) => item.key === key).value));
+  return {
+    open: () => view.open(state, "dialog") as Promise<Json>,
+    act: (action: string, data: Json) => view.handle(action, data, state, "dialog") as Promise<Json>,
+    // What a step offers: its buttons but the default one (the level above, not a value of the list).
+    harnesses: (card: Json) => buttons(card, "model.harness", "harness"),
+    models: (card: Json) => buttons(card, "model.pick", "model").filter(Boolean),
+    efforts: (card: Json) => buttons(card, "model.effort", "effort").filter(Boolean),
+    core: async (key: string, draft: Json = {}): Promise<string[]> => core(await c.context({ dialog: true }), key, "thread", draft),
+  };
+}
+
+test("googlechat /model dialog: the harness row is the layer's harnesses, and a lock leaves no row to choose from", async () => {
+  reset();
+  const open = await chatModelDialog({ engine: "codex" });
+  const listed = await open.core(RUNTIME_HARNESS);
+  assert.deepEqual(listed, ["claude", "codex"]);
+  assert.deepEqual(open.harnesses(await open.open()), listed);
+
+  const locked = await chatModelDialog({ engine: "codex", approvedEngines: ["harness:codex"] });
+  assert.deepEqual(await locked.core(RUNTIME_HARNESS), ["codex"]);
+  const card = await locked.open();
+  assert.deepEqual(locked.harnesses(card), [], "one harness: no row");
+  assert.deepEqual(locked.models(card), await locked.core(RUNTIME_MODEL, onLicense("codex")));
+  await assert.rejects(locked.act("model.harness", { harness: "claude" }), /not available/);
+});
+
+test("googlechat /model dialog: the model step lists the layer's models of the harness's license", async () => {
+  reset();
+  const dialog = await chatModelDialog({ engine: "claude" });
+  assert.deepEqual(dialog.models(await dialog.open()), await dialog.core(RUNTIME_MODEL, onLicense("claude")));
+  // Choosing the other harness lists its license's models.
+  assert.deepEqual(dialog.models(await dialog.act("model.harness", { harness: "codex" })), await dialog.core(RUNTIME_MODEL, onLicense("codex")));
+  await assert.rejects(dialog.act("model.pick", { model: "no-such-model" }), /Choose a model from the list/);
+});
+
+test("googlechat /model dialog: the effort step lists the layer's efforts for the model picked", async () => {
+  reset();
+  const { wide, narrow } = narrowing();
+  const dialog = await chatModelDialog({ engine: "codex" });
+  await dialog.open();
+  const wideListed = await dialog.core(RUNTIME_EFFORT, onLicense("codex", wide));
+  assert.deepEqual(dialog.efforts(await dialog.act("model.pick", { model: wide })), wideListed);
+  await dialog.act("model.back", { step: "model" });
+  const narrowListed = await dialog.core(RUNTIME_EFFORT, onLicense("codex", narrow));
+  assert.deepEqual(dialog.efforts(await dialog.act("model.pick", { model: narrow })), narrowListed);
+  assert.ok(narrowListed.length < wideListed.length, "the narrower model offers fewer efforts");
+  const refused = wideListed.find((value) => !narrowListed.includes(value))!;
+  await assert.rejects(dialog.act("model.effort", { effort: refused }), /Choose an effort from the list/);
+  // Default model: the efforts of the model the session then follows.
+  await dialog.act("model.back", { step: "model" });
+  assert.deepEqual(dialog.efforts(await dialog.act("model.pick", { model: "" })), await dialog.core(RUNTIME_EFFORT, onLicense("codex", "")));
+});

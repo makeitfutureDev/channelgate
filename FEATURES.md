@@ -944,8 +944,20 @@ settings alone.
   within the card's budget the row offers the list the gateway already holds, as before. A list
   the layer cannot give at all (its roster check fails) leaves the rows drawn with the stored
   values and nothing more to choose, as the other settings are then shown read-only; a save is
-  still judged by the layer. The Teams model card and the Google Chat `/model` dialog still read
-  their own lists.
+  still judged by the layer.
+- **The Teams model card and the Google Chat `/model` dialog list the layer's choices too** (0.7.3,
+  2026-12-06, `src/platforms/runtime-menu-choices.ts`, shared with the settings card's rows). Each
+  asks `settingOptions` on the door its save goes through, at the session's scope (the dialog
+  opened outside a session: the conversation's), under the picks made so far: the Teams card on
+  the typed `/model` and `/effort` commands' door, the dialog on the General settings' door with
+  its own source. The Teams card's Harness, License, Model and Effort controls and the dialog's
+  harness row, model step and effort step offer exactly those lists, and a click naming a value
+  the list does not hold is refused as before. The Teams card's Effort control now offers the
+  efforts of the model shown (*Default*: the model the session follows), not every effort of the
+  harness's models; a changed model is loaded with *Load models*, and the card's steps say so.
+  The dialog's effort step lists the layer's efforts for the model picked, and skips to the scope
+  step when the layer lists none. Opaque state ids, expiry, the step order, Back and *Change
+  again*, the scope step, the write path and its audit rows are unchanged.
 - **One mode function.** Every door stores one coherent set of flags: Read-only clears Auto, Auto
   selects Worker, a direct message following a template becomes custom when its posture is
   changed. A run's tools write through it too, with the caller's real authority and the existing
@@ -1315,16 +1327,12 @@ Code and with Codex (no harness starts for a settings change).
   - **Not yet one rule: a NEW effort picked in a chat menu.** The rules above cover what a
     level keeps and which new model is accepted. A new effort is judged against the model that
     will run when it is typed (`/effort`), chosen on the Activity page, said in a call or
-    saved on the admin page. Slack's wizard and Settings page and the Teams and Google Chat
-    settings card offer the layer's effort list (since 0.7.3), but the Teams model card and the
-    Google Chat `/model` dialog still offer effort lists of their own and judge the pick on the
-    model their own form resolves, and the layer stores what every chat menu hands over without
-    judging it again. Where a model takes fewer
-    efforts than its harness lists, such a menu can therefore store an effort that `/effort`
-    typed in the same thread refuses; a stored effort the model does not take is left out when
-    the thread runs. Closing it means these menus read their effort choices from the layer;
-    until then judging the handed-over effort in the layer would refuse what a menu had just
-    offered (an open item for the owner).
+    saved on the admin page. Every chat menu — Slack's wizard and Settings page, the Teams and
+    Google Chat settings card, the Teams model card and the Google Chat `/model` dialog — offers
+    the layer's effort list (since 0.7.3), but each still judges the pick on the model its own
+    form resolves, and the layer stores what a chat menu hands over without judging it again. A
+    stored effort the model does not take is left out when the thread runs. Judging the
+    handed-over effort in the layer as well is the remaining step (an open item for the owner).
 - **"Any license" keeps the license it had first.** A thread or a conversation that stores a
   license and is changed to *Any license* of the same harness keeps that license as the first
   one to try (`/license any` on a thread pinned to *Work* stores *Work*, then any). Before, the

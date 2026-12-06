@@ -2,8 +2,10 @@
 // an opaque, expiring state ID; editing the card payload cannot select another user's workspace.
 import { randomUUID } from 'node:crypto';
 import { getPublicUrl, getDefaultModel, getMentionReactions } from '../../config/settings.js';
-import { harnessOf, modelsForEngine, effortsForModel, modelBelongsToEngine } from '../../engines/registry.js';
-import { describeSelectionText, harnessSelection, licensePicker, resolveLicensePick } from '../../gateway/license-pool.js';
+import { harnessOf, effortsForModel, modelBelongsToEngine } from '../../engines/registry.js';
+import { describeSelectionText, harnessSelection, resolveLicensePick } from '../../gateway/license-pool.js';
+import { settingOptions } from '../../gateway/settings/service.ts';
+import { menuRuntimeChoices } from '../runtime-menu-choices.ts';
 import { SESSION_RUNTIME_SAVED, createConversationControls } from '../conversation-controls.js';
 import { createTeamsQueueControls } from './queue-controls.js';
 import { createTeamsHarnessSwitchControls } from './harness-switch-controls.ts';
@@ -23,7 +25,7 @@ import { routeCardAction } from '../../gateway/card-actions.ts';
 import { routeTeamsCardClick } from './ui-actions.ts';
 import { acquireKeyedLock } from '../../util/keyed-lock.js';
 import { buildTeamsSettings, createTeamsSettingsContext, handleTeamsSettings, teamsSettingsUi } from './settings.js';
-import { generalRuntimeScopes, hasLicenseStep, licenseStepRows, loadLabel, staleLicenseStep } from './settings-general.js';
+import { generalRuntimeScopes, licenseStepRows, loadText, staleLicenseStep } from './settings-general.js';
 import { effectiveMeta } from '../../gateway/run.js';
 import { teamsHelpText, teamsHelpTopicText, createTeamsHelpCard, TEAMS_HELP_TOPICS } from './help.js';
 import { settingsLauncher, filesLauncher, settingsDialogResponse } from './settings-dialog.js';
@@ -78,6 +80,16 @@ export function createTeamsControls({ connector, conversation = createConversati
     state.meta = context.meta; state.authorIsAdmin = context.userIsAdmin;
     return generalRuntimeScopes({ meta: state.meta, entry: state.entry, sessionKey: state.sessionKey });
   }
+  // What the card offers is the settings layer's answer for the person who opened it, for this
+  // session, on the door its Apply writes through: the typed /model and /effort commands
+  // (gateway/runtime-commands.ts). The lists are read right after the card authorized the person
+  // (modelRuntime, or the click's own check); a repaint only shows them, and the save asks again.
+  const modelChoices = state => {
+    const door = { door: 'command', source: 'chat-command', surface: 'shared',
+      actor: { accountId: state.message.userId, principal: 'person', trusted: true }, admission: async () => {} };
+    const target = { channelId: state.message.conversationId, slug: state.entry.slug, sessionKey: state.sessionKey, meta: effectiveMeta(state.meta) };
+    return menuRuntimeChoices((key, draft) => settingOptions(key, 'thread', target, door, draft));
+  };
   // The license step as submitted: the License control and the "also use" multi-select (Teams
   // sends its values as one comma-separated string). Both are absent when the step was not shown.
   const licenseInput = data => {
@@ -91,30 +103,33 @@ export function createTeamsControls({ connector, conversation = createConversati
   // conversation's selection for it.
   async function modelCard(state, stateId, { harness: requested = state.loadedHarness, pick = null, draft = null, notice = '' } = {}) {
     const { thread: current } = await modelRuntime(state);
+    const choices = modelChoices(state), harnesses = await choices.harnesses();
     const summary = text(`Current harness: ${describeSelectionText({ engine: current.engine, pool: current.pool, meta: state.meta }) || current.engine}; model: ${current.model || 'engine default'}; effort: ${current.values.effort || 'inherited default'}.`);
-    const offered = value => current.harnesses.some(item => item.value === value);
-    const harness = [requested, harnessOf(current.engine)].find(offered) || current.harnesses[0]?.value;
+    const offered = value => harnesses.some(item => item.value === value);
+    const harness = [requested, harnessOf(current.engine)].find(offered) || harnesses[0]?.value;
     if (!harness) return card('Session model', [summary, text('No harness has a license this conversation can use.')]);
     const stored = pick || (harness === harnessOf(current.engine) ? { engine: current.engine, licensePool: current.pool } : harnessSelection(harness, effectiveMeta(state.meta)));
-    const picker = licensePicker({ harness, meta: state.meta, engine: stored.engine, pool: stored.licensePool });
+    const picker = await choices.licenseStep(harness, { meta: state.meta, engine: stored.engine, pool: stored.licensePool });
     // The license whose models the card shows: the one a turn would run on.
     const engine = resolveLicensePick({ harness, meta: state.meta, license: picker.selected }).engine;
     const previous = state.loadedEngine;
     state.loadedHarness = harness; state.loadedEngine = engine;
     const ui = teamsSettingsUi(stateId);
-    const models = [...modelsForEngine(engine)];
+    const models = await choices.models(engine);
     // Keep the saved model and effort, or the ones chosen before the reload, while they still fit.
     const wanted = draft ? (engine === previous ? draft : {}) : engine === current.engine ? current.values : {};
     const savedModel = wanted.model && wanted.model !== 'default' && modelBelongsToEngine(wanted.model, engine) ? wanted.model : '';
     if (savedModel && !models.some(item => item.value === savedModel)) models.push({ value: savedModel, label: `Current: ${savedModel}` });
-    const efforts = [...new Set([...effortsForModel(engine), ...models.flatMap(item => effortsForModel(engine, item.value))])];
+    // The efforts of the model the card shows (Default: the model this session then follows).
+    const efforts = await choices.efforts(engine, savedModel);
     const savedEffort = efforts.includes(wanted.effort) ? wanted.effort : '';
-    const steps = hasLicenseStep(state.meta)
-      ? 'Licenses and models are shown only for the selected harness. After changing Harness or License, use Load licenses and models, then choose model and effort and Apply to this session.'
-      : 'Models are shown only for the selected harness. After changing Harness, use Load models, then choose model and effort and Apply to this session.';
+    const licenses = await choices.anyLicenseStep(harnesses);
+    const steps = licenses
+      ? 'Licenses and models are shown only for the selected harness, efforts only for the selected model. After changing Harness, License or Model, use Load licenses and models, then choose model and effort and Apply to this session.'
+      : 'Models are shown only for the selected harness, efforts only for the selected model. After changing Harness or Model, use Load models, then choose model and effort and Apply to this session.';
     const body = [summary, ...(notice ? [text(notice)] : []),
       text(`${steps} Changes apply to the next turn. Use /settings → General for conversation defaults.`),
-      ui.choice('engine', 'Harness', harness, current.harnesses), ...licenseStepRows(ui, '', picker), ui.buttons([ui.execute(loadLabel(state.meta), 'model.load')]),
+      ui.choice('engine', 'Harness', harness, harnesses), ...licenseStepRows(ui, '', picker), ui.buttons([ui.execute(loadText(licenses), 'model.load')]),
       ui.choice('model', 'Model', savedModel || 'default', [{ label: 'Default model for selected engine', value: 'default' }, ...models]),
       ui.choice('effort', 'Effort', savedEffort || 'default', [{ label: 'Inherited default', value: 'default' }, ...efforts.map(value => ({ label: value, value }))])];
     // Apply names the same harness whose licenses and models were loaded into this card.
@@ -416,9 +431,7 @@ export function createTeamsControls({ connector, conversation = createConversati
     };
     const offeredHarness = async harness => {
       if (typeof harness !== 'string' || !harness || harness.length > 64) throw new Error('Choose a harness first.');
-      const scopes = await generalRuntimeScopes({ meta: state.meta, entry: state.entry, sessionKey: state.sessionKey });
-      if (!scopes.thread.harnesses.some(item => item.value === harness)) throw new Error('Choose an enabled harness.');
-      return scopes.thread;
+      if (!(await modelChoices(state).harnesses()).some(item => item.value === harness)) throw new Error('Choose an enabled harness.');
     };
     if (interaction.action === 'model.load') {
       const { engine: harness, model: draftModel, effort } = interaction.data;
@@ -434,8 +447,9 @@ export function createTeamsControls({ connector, conversation = createConversati
       // without a reload loads them instead of saving a choice made from the other harness's lists.
       if (harness !== state.loadedHarness) {
         await offeredHarness(harness);
+        const choices = modelChoices(state), licenses = await choices.anyLicenseStep(await choices.harnesses());
         return repaintModel(await modelCard(state, interaction.data.stateId, { harness, draft: {},
-          notice: `Harness changed, so its ${hasLicenseStep(state.meta) ? 'licenses and ' : ''}models were loaded and nothing was saved. Choose a model and effort, then Apply.` }));
+          notice: `Harness changed, so its ${licenses ? 'licenses and ' : ''}models were loaded and nothing was saved. Choose a model and effort, then Apply.` }));
       }
       if (['model', 'effort'].some(field => typeof interaction.data[field] !== 'string' || !interaction.data[field] || interaction.data[field].length > 128)) throw new Error('Select a model and effort before applying.');
       const input = licenseInput(interaction.data), pick = pickOf(input, state.meta);

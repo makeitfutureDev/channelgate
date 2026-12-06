@@ -1534,6 +1534,48 @@ npm run check:static
      Pass: Apply to thread saves, and the next reply in that thread runs on the picked Claude
      model and effort.
 
+## The Teams /model card and the Google Chat /model dialog list the settings layer's choices (0.7.3, 2026-12-06)
+
+Automated:
+
+```sh
+node scripts/run-tests.mjs test/chat-runtime-choices.test.ts test/teams-model-command.test.js test/teams-model-card-audit.test.ts test/teams-controls.test.js test/googlechat-controls.test.js test/platform-runtime-doors-characterization.test.ts test/teams-settings-general.test.js test/engine-licenses-platforms.test.js test/model-refresh.test.ts
+npm run check:types
+npm run check:static
+```
+
+- [x] `chat-runtime-choices`, the Teams `/model` card opened in a session by an approved member
+  who is no administrator, compared with `settingOptions` at the session's scope on the typed
+  commands' door: an approved-harness lock (`harness:codex`) leaves the Harness control the
+  layer's one harness and a Load naming Claude Code is refused; one usable license shows no
+  License control, *Load models*, and the layer's models and efforts (*Default*: the efforts of
+  the model the session follows); two usable Codex licenses and a third limited to another
+  conversation give the layer's License list (*Any license*, Codex, the two), holding the stored
+  license, *Load licenses and models*, the limited license nowhere; loading a model that takes
+  fewer efforts narrows the Effort control to the layer's list for it, nothing saved.
+- [x] `chat-runtime-choices`, the Google Chat `/model` dialog opened in a session by an
+  organization admin, compared with `settingOptions` on the General settings' door with the
+  dialog's source: the harness row is the layer's harnesses; a lock leaves no row and a click on
+  the locked-out harness is refused; the model step lists the layer's models for the harness
+  picked; the effort step lists the layer's efforts for each model picked (fewer for the narrower
+  model) and for *Default model*; an effort or model the list does not hold is refused.
+- [x] The Teams model card, model-card audit, Teams and Google Chat controls and the Google Chat
+  dialog characterization suites pass unchanged.
+- [ ] Live (a turn runs on what was picked, so once with Claude and once with Codex) — **not yet
+  executed**, on the test gateway, in a private Teams test chat and a private Google Chat test
+  space (HTTP endpoint connection), each with two Codex licenses usable there:
+  1. Teams: send `/model` in a thread. Choose Harness *Codex*, press *Load licenses and models*,
+     pick a model that takes fewer efforts than another Codex model and press *Load licenses and
+     models* again. Pass: the Effort control lists only that model's efforts. Pick one and
+     *Apply to this session*; reply in the thread "Which model and effort are you running on?"
+     and the answer and the reply footer name that model and effort on Codex.
+  2. Teams: repeat with Harness *Claude Code* (one license: no License control, *Load models*).
+     Pass: the next reply in the thread runs on the picked Claude model and effort.
+  3. Google Chat: send `/model` in a thread. Pass: the harness row offers Claude Code and Codex;
+     choosing Codex lists its models; picking the narrower model lists only its efforts. Pick
+     one, then *Just this thread*; the next reply runs on that Codex model and effort. Repeat
+     with Claude Code and *Whole conversation*; a new thread runs on the picked Claude model.
+
 ## Lean in a person's own direct message is an organization admin's (0.7.3, 2026-12-06)
 
 Automated:
