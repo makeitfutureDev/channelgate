@@ -1,0 +1,162 @@
+// Who may switch a direct message's VPN (`vpn.enabled`, src/gateway/settings/vpn.ts) when the
+// direct message is an OLDER one: stored before a conversation's manager rule was recorded, so its
+// record has no `manageAccess` and reads as admins-only (config/channel-settings.ts
+// LEGACY_MANAGE_ACCESS). Every door reads the same settings-layer rule, so the matrix is judged
+// once through the service and the decisive row again through each door, the typed /vpn included
+// (in a child process: replacing the control the built-in command uses needs a module mock).
+// The VPN control is a fake throughout: no host helper runs.
+import test from "node:test";
+import { mock } from "node:test";
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
+import { ensureTestEnv } from "./helpers.js";
+import { testEnvironment } from "../scripts/test-env.mjs";
+import type { DoorContext, SettingActor, SettingsChangeResult, SettingTarget } from "../src/gateway/settings/types.ts";
+import type { VpnControl, VpnStatus } from "../src/gateway/settings/vpn.ts";
+
+type Loose = Record<string, unknown>;
+const SELF = fileURLToPath(import.meta.url);
+const CHILD = process.env.CG_SETTINGS_VPN_LEGACY_CHILD || "";
+
+ensureTestEnv();
+
+function fakeControl(): VpnControl & { status: VpnStatus; setCalls: { enabled: boolean; actor: string }[] } {
+  const control = {
+    status: { configured: true, allowNetwork: true, missingSecrets: [], enabled: false, running: false, busy: false, state: "off", message: "VPN is off." } as VpnStatus,
+    setCalls: [] as { enabled: boolean; actor: string }[],
+    async getStatus(): Promise<VpnStatus> { return { ...control.status }; },
+    async setEnabled(_channelId: string, enabled: boolean, options: { actor: string; authorize(): Promise<boolean> }): Promise<VpnStatus> {
+      if (!await options.authorize()) throw Object.assign(new Error("Only this channel's managers or an administrator can control its VPN."), { statusCode: 403 });
+      control.setCalls.push({ enabled, actor: options.actor });
+      control.status = { ...control.status, enabled, state: enabled ? "on" : "off", message: enabled ? "VPN connected." : "VPN is off." };
+      return { ...control.status };
+    },
+  };
+  return control;
+}
+
+/** The conversations of the matrix, each with a prepared VPN service and Network on. */
+async function conversations(fx: typeof import("./fixtures/settings-fixture.ts"), patch: (slug: string, fields: Loose) => Promise<unknown>) {
+  const vpn = { vpnService: { version: 1 }, allowNetwork: true };
+  const make = async (owner: string, fields: Loose = {}) => { const dm = await fx.directMessage(owner); await patch(dm.slug, { ...vpn, ...fields }); return dm; };
+  return {
+    channel: await fx.channel(vpn),
+    // A direct message created today: its record says who manages it ("members": its owner).
+    dm: await make(fx.PEOPLE.owner),
+    // The same, stored before the manager rule was recorded.
+    legacyDm: await make(fx.PEOPLE.owner, { manageAccess: "" }),
+    adminLegacyDm: await make(fx.PEOPLE.admin, { manageAccess: "" }),
+    // Older still: no stored owner either (Slack fills it in at the next message; Teams and Google Chat do not).
+    ownerlessLegacyDm: await make(fx.PEOPLE.owner, { manageAccess: "", dmUserId: "" }),
+  };
+}
+
+if (CHILD === "commands") await commandsChild();
+else await parentTests();
+
+// ── The typed /vpn, in a child process with the built-in control replaced ────────────────────
+async function commandsChild(): Promise<void> {
+  const control = fakeControl();
+  const real = await import("../src/gateway/channel-vpn-control.js");
+  mock.module("../src/gateway/channel-vpn-control.js", { namedExports: { ...real, getChannelVpnStatus: control.getStatus, setChannelVpnEnabled: control.setEnabled } });
+  const { COMMANDS } = await import("../src/gateway/commands.ts");
+  const { getChannelMeta, patchChannelMeta } = await import("../src/config/store.js");
+  const fx = await import("./fixtures/settings-fixture.ts");
+  await fx.seedPeople();
+  const at = await conversations(fx, patchChannelMeta as unknown as (slug: string, fields: Loose) => Promise<unknown>);
+  const say = async (where: { channelId: string; slug: string }, actor: string, arg: string): Promise<string> => {
+    const said: string[] = [];
+    control.status = { ...control.status, enabled: false, state: "off", message: "VPN is off." };
+    const parsed = COMMANDS.parse(`/vpn ${arg}`, "slack-pipeline");
+    const handled = await COMMANDS.dispatch(parsed!, { intake: "slack-pipeline", channelId: where.channelId, slug: where.slug, sessionKey: "1.0", actor, isAdmin: actor === fx.PEOPLE.admin, meta: await getChannelMeta(where.slug) },
+      async (reply) => { said.push((reply as { text?: string }).text || ""); });
+    return handled ? said.join("\n") : "not handled";
+  };
+  const out = {
+    ownerOn: await say(at.legacyDm, fx.PEOPLE.owner, "on"),
+    adminOn: await say(at.adminLegacyDm, fx.PEOPLE.admin, "on"),
+    setCalls: control.setCalls,
+  };
+  process.stdout.write(`${JSON.stringify(out)}\n`);
+}
+
+function runChild(mode: string): Loose {
+  const env = { ...testEnvironment(process.env), CG_SETTINGS_VPN_LEGACY_CHILD: mode };
+  const out = execFileSync(process.execPath, ["--experimental-test-module-mocks", "--no-warnings", SELF], { env, encoding: "utf8", timeout: 120_000, stdio: ["ignore", "pipe", "pipe"] });
+  const line = out.trim().split("\n").filter((text) => text.startsWith("{")).at(-1);
+  assert.ok(line, `the ${mode} child printed its record:\n${out}`);
+  return JSON.parse(line) as Loose;
+}
+
+async function parentTests(): Promise<void> {
+  const { createSettingsRegistry } = await import("../src/gateway/settings/registry.ts");
+  const { createSettingsService } = await import("../src/gateway/settings/service.ts");
+  const { createVpnSetting, VPN_ENABLED } = await import("../src/gateway/settings/vpn.ts");
+  const { patchChannelMeta } = await import("../src/config/store.js");
+  const fx = await import("./fixtures/settings-fixture.ts");
+  const { PEOPLE, doorOf, person } = fx;
+  await fx.seedPeople();
+  const patch = patchChannelMeta as unknown as (slug: string, fields: Loose) => Promise<unknown>;
+  const at = await conversations(fx, patch);
+
+  function serviceWith(control: VpnControl) {
+    const vpn = createVpnSetting(control);
+    return createSettingsService(createSettingsRegistry(vpn.settings), { writers: { vpn: vpn.writer } });
+  }
+  const change = (service: ReturnType<typeof serviceWith>, target: SettingTarget, value: boolean, door: DoorContext): Promise<SettingsChangeResult> =>
+    service.changeSettings({ scope: "channel", target, changes: [{ key: VPN_ENABLED, value }] }, door);
+  /** "ok", or the refusal's code and words. */
+  const outcome = (result: SettingsChangeResult): string => (result.ok ? "ok" : `${result.refusal.code}: ${result.refusal.text}`);
+  const menu = (account: string) => doorOf("menu", person(account));
+  const CONSOLE: SettingActor = { accountId: "admin-ui", principal: "admin-console", trusted: true };
+
+  const OWNER_TEXT = "authority: Only the owner of this direct message, or someone who manages this conversation, can change that.";
+  const MANAGER_TEXT = "authority: Only someone who manages this conversation can change that.";
+
+  test("who may switch the VPN: the conversation matrix", async () => {
+    const rows: [string, { channelId: string; slug: string }, DoorContext, string][] = [
+      ["a channel's manager", at.channel, menu(PEOPLE.manager), "ok"],
+      ["a channel's member", at.channel, menu(PEOPLE.member), MANAGER_TEXT],
+      ["an organization admin in a channel", at.channel, menu(PEOPLE.admin), "ok"],
+      ["a direct message's owner", at.dm, menu(PEOPLE.owner), "ok"],
+      ["somebody else in a direct message", at.dm, menu(PEOPLE.member), OWNER_TEXT],
+      ["an organization admin in somebody's direct message", at.dm, menu(PEOPLE.admin), OWNER_TEXT],
+      ["an older direct message's non-admin owner", at.legacyDm, menu(PEOPLE.owner), "ok"],
+      ["somebody else in an older direct message", at.legacyDm, menu(PEOPLE.member), OWNER_TEXT],
+      ["an organization admin in somebody's older direct message", at.legacyDm, menu(PEOPLE.admin), OWNER_TEXT],
+      ["an organization admin in their own older direct message", at.adminLegacyDm, menu(PEOPLE.admin), "ok"],
+      ["a person in an older direct message without a stored owner", at.ownerlessLegacyDm, menu(PEOPLE.owner), OWNER_TEXT],
+      ["an organization admin in an older direct message without a stored owner", at.ownerlessLegacyDm, menu(PEOPLE.admin), OWNER_TEXT],
+      ["the admin console in an older direct message", at.legacyDm, doorOf("admin", CONSOLE), "ok"],
+    ];
+    const seen: string[] = [];
+    for (const [who, where, door] of rows) seen.push(`${who} -> ${outcome(await change(serviceWith(fakeControl()), where, true, door))}`);
+    assert.deepEqual(seen, rows.map(([who, , , expected]) => `${who} -> ${expected}`));
+  });
+
+  test("an older direct message's non-admin owner: the same answer on every door, and the view says so", async () => {
+    const tool = doorOf("tool", person(PEOPLE.owner, { origin: "slack_foreground" }));
+    const doors: [string, DoorContext][] = [["command", doorOf("command", person(PEOPLE.owner))], ["menu", menu(PEOPLE.owner)],
+      ["activity", doorOf("activity", person(PEOPLE.owner))], ["tool", tool]];
+    for (const [name, door] of doors) {
+      const control = fakeControl();
+      assert.equal(outcome(await change(serviceWith(control), at.legacyDm, true, door)), "ok", name);
+      assert.deepEqual(control.setCalls, [{ enabled: true, actor: PEOPLE.owner }], name);
+    }
+    // Never by voice, whoever asks.
+    const voice = await change(serviceWith(fakeControl()), at.legacyDm, true, doorOf("voice", person(PEOPLE.owner, { origin: "voice_call" })));
+    assert.equal(voice.ok ? "ok" : voice.refusal.code, "door");
+    const [view] = await serviceWith(fakeControl()).describeSettings(at.legacyDm, menu(PEOPLE.owner), { scope: "channel", group: "vpn" });
+    assert.deepEqual({ editable: view.editable, reason: view.reason || "", accepts: view.accepts }, { editable: true, reason: "", accepts: [true, false] });
+  });
+
+  test("the typed /vpn in an older direct message", () => {
+    const out = runChild("commands");
+    assert.deepEqual(out, {
+      ownerOn: "✅ VPN is now on for this conversation. VPN connected.",
+      adminOn: "✅ VPN is now on for this conversation. VPN connected.",
+      setCalls: [{ enabled: true, actor: PEOPLE.owner }, { enabled: true, actor: PEOPLE.admin }],
+    });
+  });
+}
