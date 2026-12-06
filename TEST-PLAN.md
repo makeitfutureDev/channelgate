@@ -4578,10 +4578,12 @@ channel on Microsoft Teams and one on Google Chat (fresh thread), and a Slack te
   and questions." Pass: the question arrives as a form card, and the agent reports a questions
   page and no tables page; `.claude/skills/gateway-usage/SKILL.md` in the channel folder has no
   row naming `references/tables.md`, `charts.md` or `canvases.md`.
-- Google Chat over the Pub/Sub connection (no clicks), same prompt. Pass: the agent asks in plain
-  text in the conversation, does not attempt `ask_questions`, and reports no tables or questions
-  page; `references/` in the channel folder holds no `questions.md`, and `SKILL.md` there has no
-  row naming it.
+- Google Chat over the Pub/Sub connection (no clicks), same prompt. Pass (since 0.7.3, the card
+  link rung, approval links on): the form arrives as private browser links ("Answer the
+  questions") in the person's direct message, and the agent reports a questions page and no
+  tables page; `references/questions.md` is in the channel folder. With approval links off the
+  agent asks in plain text, does not attempt `ask_questions`, `references/` holds no
+  `questions.md` and `SKILL.md` has no row naming it (CLR-GCHAT-05).
 - Slack prompt: the same. Pass: the question arrives as an interactive card, and the manual has
   both pages.
 - Not executed in this change: record as pending.
@@ -23395,8 +23397,11 @@ with Codex (the card offers Claude).
   HTTP endpoint. Repeat HSA-TEAMS-01, -02 and -04. Pass: the same, with a Cards v2 card; a
   settled card becomes its outcome line; a refusal is a private message to the clicker.
 - [ ] HSA-GCHAT-02 (Claude and Codex). Fixture: a Google Chat connection over Pub/Sub (no click
-  delivery). Same message and failure. Pass: no card; the other harness answers with the usual
-  "hit its usage limit … using <Other>" note, exactly as with the setting on Auto.
+  delivery), approval links on. Same message and failure. Pass (since 0.7.3, the card link rung):
+  no card in the space; the sender gets "Switch to <other>" / "Try <failed> again" as private
+  browser links in their direct message, and opening "Switch to <other>" answers on the other
+  harness. With approval links off: no links, and the other harness answers with the usual "hit
+  its usage limit … using <Other>" note, exactly as with the setting on Auto.
 - [ ] HSA-PIN-01 (Claude and Codex). In the Teams fixture send `claude summarise …` (or
   `codex …`) so the thread is pinned to the limited harness. Pass: the harness's own limit
   message with the pinned hint; no card and no answer from the other harness.
@@ -23464,8 +23469,9 @@ Run every case once with Claude as the conversation's harness and once with Code
   runs and the card is removed as before.
 - [ ] HSC-ALL-01 (Claude and Codex). Post the same failure on Teams (private Teams QA channel) and
   on Google Chat over the HTTP endpoint. Pass: both cards show the same title, sentence and button
-  order as Slack's; a settled card becomes its outcome line on each. Over Pub/Sub nothing changes:
-  no card, automatic failover.
+  order as Slack's; a settled card becomes its outcome line on each. Over Pub/Sub (since 0.7.3) no
+  card in the space: the choice arrives as private browser links in the sender's direct message
+  (with approval links off: automatic failover).
 - These cases are defined, not claimed as executed.
 
 ## Question forms on Teams and Google Chat (RC-1, RC-6, 2026-12-05)

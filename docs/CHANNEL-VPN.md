@@ -19,6 +19,9 @@ tunnel traffic, and blocks tunnel IPv6. Public traffic retains the rootless inte
 
 After the operator completes setup below, use any of these controls:
 
+- Type `/vpn` (status), `/vpn on` or `/vpn off` in the conversation (on Slack after mentioning
+  the bot), or change **VPN** in any settings screen; since 0.7.3 VPN is a conversation setting
+  (`vpn.enabled`), refused while Network is off, a needed secret is missing or the service is busy.
 - Ask the channel agent to “turn VPN on”, “turn VPN off”, or “check VPN status”. Claude and Codex
   use `set_channel_vpn({enabled:true|false})` and `get_channel_vpn_status` for the current channel.
 - In the admin web UI, open the channel and use **VPN** beside **Network**. Changes save immediately.
