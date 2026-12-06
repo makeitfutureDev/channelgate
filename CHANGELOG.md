@@ -42,6 +42,24 @@
   `[local_smtp]`): check scripts kept in channel work folders. `--linked`/`--project-ref` still
   work with a warning until Supabase CLI 4.
 
+- Changed: every settings screen offers only what the gateway would accept from the person using
+  it, on Slack, Microsoft Teams and Google Chat: Slack's Settings page and `/model`, the Teams and
+  Google Chat settings card, the Teams `/model` card and the Google Chat `/model` dialog, the admin
+  dashboard's conversation editor, the Activity thread Settings dialog and Activity Settings. A
+  setting you cannot change shows its value and the reason; a stored value you could not choose
+  again stays shown as current. Values the deployment does not allow are offered to nobody
+  (skill model swap and the approved harnesses without Enterprise, a voice provider that is not
+  set up, a Drive folder without Enterprise). The work folder, additional folders, Google Drive
+  folder, VPN and agent profile are changed the same way from every screen and with `/workdir`,
+  `/folders`, `/drive`, `/vpn`, `/agent-description`, `/agent-examples` and `/agent-hidden`. The
+  lines below give each screen's details.
+- Changed (admin dashboard): saving another *Default license* on the Settings form now asks first,
+  "Change the default license?", with the number of threads that follow the default and move with
+  their next message (*Change default* or Cancel, which saves nothing), and after the save the
+  Save bar says how many moved ("✓ saved · 1 thread moves on its next message"). **Make default**
+  on the admin Subscriptions page and on an administrator's Activity Subscriptions tab asks with
+  the same count. A license the gateway would refuse as the default says why and nothing is
+  saved.
 - Changed: older gateway tool names no longer work. The 74 tool names merged in 0.7.3 (for
   example `set_channel_network`, `list_skills`, `set_secret`, `slack_thread_replies`) are not
   translated any more: a call by one runs nothing and is answered with the tool, action and fields
@@ -345,7 +363,8 @@
   `GET /api/engine-licenses/:id/default-preview` and, for an organization-admin Activity owner,
   `GET /activity/:id/api/subscriptions/:engine/default-preview`. It writes and logs nothing, and
   the move reads the same threads (`threadsToFollow`) inside its own transaction, so the count
-  and the move agree. No page uses it yet; Make default and the Settings save are unchanged.
+  and the move agree. The Settings save and every Make default ask with it (see the Changed line
+  above).
 - Contributors: the Codex event and failure mapping (what a `codex exec --json` line becomes, and
   how a provider error, a stderr line or a process log is classified) moved out of
   `src/engines/codex.js` into `src/engines/codex-events.ts`, with types for the stream shapes it
@@ -542,8 +561,8 @@
   refused with the new code `withheld` before the store's own gate, in the same words; the
   settings API and the admin conversation editor answer it with 403. `settingOptions` applies the
   same filter, and the harness and license lists follow an unsaved approved-harness list in the
-  draft (`policy.approvedHarnesses`). No screen reads the new fields yet
-  (`test/settings-acceptable-choices.test.ts` proves them against the change path).
+  draft (`policy.approvedHarnesses`); `test/settings-acceptable-choices.test.ts` proves them
+  against the change path. Every settings screen reads them (the Changed lines below).
 - Changed: Slack's Settings page offers only the modes and options the settings layer accepts from
   the person who opened it, and shows each setting they may not change with its value and the
   reason (replacing "🔒 Organization admins change the mode and its options." and "Skill model
@@ -1188,9 +1207,9 @@
   moves what follows the default, as **Make default** does: the unpinned threads of every
   conversation without a license of its own move on their next message, and
   `engine_default_changed` is logged. Before, such a save moved only new threads. The form
-  asks no confirmation before it (**Make default** does). The move is made right after the
-  form's own write and never writes the default a second time: when somebody changed the default
-  again in between, theirs stands and nothing moves. The answer carries `defaultLicense`
+  asked no confirmation before it (it asks since 0.7.3; see above). The move is made right
+  after the form's own write and never writes the default a second time: when somebody changed
+  the default again in between, theirs stands and nothing moves. The answer carries `defaultLicense`
   (`previous`, `threadsMoving`, and `notMoved` with the reason when the threads did not move);
   a move that cannot be made never fails the stored save.
 - Fixed (Slack): `/help` names the slash commands the Slack app really registers. It called

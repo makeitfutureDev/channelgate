@@ -1,5 +1,60 @@
 # ChannelGate — Features
 
+## Every settings screen offers what the settings layer accepts (0.7.3, 2026-12-06)
+
+One rule for every form that changes a setting: it offers only the choices the settings layer
+(`src/gateway/settings/`) would accept from the person looking at it, through the door the form
+writes with, and it takes them from the layer's own answer (`describeSettings` views with
+`accepts`, `locked` and `card`; `settingOptions` for harness, license, model and effort under the
+picks made so far), never from a list of its own. The same on Slack, Microsoft Teams and Google
+Chat. Showing and changing a setting starts no harness; what Claude Code or Codex then runs on or
+in is the stored value. This entry ties the item together; each screen's own entry below holds
+its details and its test plan.
+
+- **The screens.** Slack's Settings page and every `/model` wizard step; the Teams and Google Chat
+  settings card (the Teams settings window, Google Chat's Agent and Access pages on a card and in
+  its settings dialog); the Teams `/model` card and the Google Chat `/model` dialog; the admin
+  dashboard's conversation editor; the Activity thread Settings dialog (runtime rows and its "This
+  conversation" section); Activity Settings (a person's own settings). Slack's App Home and the
+  Teams personal card already drew from the layer.
+- **What a person sees.** A choice they may make is a control listing only the accepted values. A
+  setting they may not change is shown read-only with its value and the layer's reason ("Only
+  organization admins can change that.", "Only someone who manages this conversation can change
+  that.", "Only organization admins change a shared conversation's mode, Auto and Lean."). A
+  stored value they could not choose again stays shown as the current one (marked locked,
+  "(current)" or "no longer offered") and is kept by a save of the other settings; once moved off
+  it, they cannot pick it back. In the Activity thread dialog a value only an approval card
+  accepts reads "(needs an approval)".
+- **Withheld whoever asks** (the deployment, not the person, refuses it: code `withheld`, 403
+  through the settings JSON routes; the admin dashboard's VPN switch keeps the control's 409):
+  turning skill model swap on and changing the approved harnesses without Enterprise (a swap
+  that is on can still be turned off); a voice provider an administrator has not set up; linking
+  a Google Drive folder without Enterprise (unlinking always works); turning the VPN on while
+  Network is off or channel secrets are missing, and any VPN change while its service is changing
+  state or unavailable.
+- **The conversation's configuration is part of it** (owner decision 3, 2026-12-06): the work
+  folder, the additional folders, the Google Drive folder, the VPN and, in a shared conversation,
+  the agent-directory profile (description, examples, hidden) are settings of the layer, changed
+  from Slack's Settings page, the Teams and Google Chat settings card, the admin editor, the
+  Activity thread dialog's "This conversation" section and the typed commands `/workdir`,
+  `/folders`, `/drive`, `/vpn`, `/agent-description`, `/agent-examples` and `/agent-hidden`. A
+  typed command with no value shows the setting; a change by someone who may not make it is
+  refused with the layer's reason and nothing is stored. The folders and the Drive folder are an
+  organization admin's, the VPN whoever manages the conversation (in a direct message its owner),
+  the profile whoever manages it. The private browser window a Teams or Google Chat person reaches
+  by link is the credentials window and draws none of these; Teams' settings window and the Google
+  Chat dialog are the private windows that do.
+- **A new default license asks first.** The admin Settings form's Save, Make default on the admin
+  Subscriptions page and on Settings → Licenses, and an organization-admin owner's Activity
+  Subscriptions page preview the move and ask with the number of threads that follow the default
+  and will move; the Settings form then reports what moved (see "Make a license the default").
+- **Recorded limits** (no approved limit; the owner decides): the Activity thread dialog shows no
+  posture or access rows (mode, Auto, Lean, network, who may use or manage); the admin editor's
+  access settings are written by its own audited route; a conversation template and the gateway
+  Settings form have no conversation to ask about and keep the page's lists; the Teams and Google
+  Chat live cases wait for their test conversations (owner decision 12).
+  → TEST-PLAN: Every settings screen offers what the settings layer accepts.
+
 ## The agent reaches the work folder, folders, Drive folder, VPN and agent profile through the settings tools (0.7.3, 2026-12-06)
 
 Twelve gateway tools are folded into `list_settings` and `change_setting`, the same on Slack,
@@ -574,15 +629,16 @@ Claude Code or Codex runs in the folders saved.
 Turning a conversation's prepared VPN on or off is a setting of the settings layer, `vpn.enabled`
 (`src/gateway/settings/vpn.ts`, group `vpn`), the same on Slack, Microsoft Teams and Google Chat,
 with Claude Code and with Codex (no harness starts for the change). Its value lives in the host VPN
-service the operator prepared (docs/CHANNEL-VPN.md), not in the conversation's record. The chat
-menus' VPN buttons (the Teams and Google Chat settings card's moved onto the setting, see above), `PUT /api/channels/:id/vpn`, the agent's older
-`get_channel_vpn_status` and `set_channel_vpn` tools (retired names of `list_settings` and
-`change_setting` since "The agent reaches the work folder, folders, Drive folder, VPN and agent
-profile through the settings tools") and the VPN control itself (`src/gateway/channel-vpn-control.js`: its
-helper, keyed lock, two permission checks and `channel_vpn_requested` / `channel_vpn_controlled` /
-`channel_vpn_control_failed` audit events) are unchanged; the doors move onto the setting in their
-own slices (the admin dashboard's switch has: see "The admin dashboard changes a conversation's
-folders, Drive folder, agent profile and VPN through the settings layer").
+service the operator prepared (docs/CHANNEL-VPN.md), not in the conversation's record. The VPN
+control itself (`src/gateway/channel-vpn-control.js`: its helper, keyed lock, two permission
+checks and `channel_vpn_requested` / `channel_vpn_controlled` / `channel_vpn_control_failed` audit
+events) is unchanged. Every door now changes it through the setting: Slack's Settings page and the
+Teams and Google Chat settings card (see above), the admin dashboard's switch (`PUT
+/api/channels/:id/vpn`, see "The admin dashboard changes a conversation's folders, Drive folder,
+agent profile and VPN through the settings layer"), the Activity thread dialog's "This
+conversation" section, and the agent (`get_channel_vpn_status` and `set_channel_vpn` are retired
+names of `list_settings` and `change_setting` since "The agent reaches the work folder, folders,
+Drive folder, VPN and agent profile through the settings tools").
 
 - **Exists only where a VPN is prepared.** A conversation without a prepared service (no
   `vpnService` version 1) has no VPN setting: it is not listed, a change is refused with "VPN is not
@@ -634,9 +690,10 @@ Chat, with Claude Code and with Codex (no harness starts for a settings change).
 tools (`set_channel_workdir`, `add_channel_folder`, `remove_channel_folder`,
 `set_channel_drive_folder`, `set_channel_agent_profile` and their readers) are retired names of
 `change_setting` and `list_settings` since "The agent reaches the work folder, folders, Drive
-folder, VPN and agent profile through the settings tools"; the chat menus and the containment
-checks a spawn runs are unchanged (the admin dashboard's conversation editor writes through the
-layer too: see the next section).
+folder, VPN and agent profile through the settings tools". The containment checks a spawn runs
+are unchanged. Every settings screen writes them through the layer too: Slack's Settings page and
+the Teams and Google Chat settings card (see above), the admin dashboard's conversation editor
+(next section) and the Activity thread dialog's "This conversation" section.
 
 - **Six settings, scope conversation.** `workspace.workDir` (Work folder), `workspace.extraFolders`
   (Additional folders, one entry per line as `rw <path>` or `ro <path>`), `workspace.driveFolder`
@@ -1478,8 +1535,8 @@ dashboard's conversation editor writes the mode (and the legacy presets), Auto, 
 switch, skill model swap and the approved harnesses through the layer too (since 2026-12-06, see
 below); its access settings (who may use and manage a conversation, the named lists) are still
 written by its own audited route, inside the membership lock. The Activity page reaches these
-settings through its settings API only: its thread Settings panel still shows the runtime
-settings alone.
+settings through its settings API only: its thread Settings dialog shows the runtime settings and
+the conversation's configuration ("This conversation"), not these.
 
 - **A shared conversation's mode, Auto, Lean and network are an organization admin's.** On every
   door of every chat system. A channel manager no longer changes them (Slack's Agent page and the
@@ -1505,8 +1562,9 @@ settings alone.
   stored moves: a direct message whose Lean is already on stays on until an organization admin
   turns it off, the owner still changes its mode and Auto beside it, and the settings layer shows
   Lean to the owner as not editable with that reason. Slack's Settings page and the Teams and
-  Google Chat card still offer the owner the Lean checkbox until those screens draw from the
-  layer; a click on it is refused in the same words. `/help` on Slack and Google Chat says so.
+  Google Chat card draw from the layer, so they show the owner Lean as a line with that reason
+  (see below); a click from a page opened earlier is refused in the same words. `/help` on Slack
+  and Google Chat says so.
   Engine-independent: no harness starts for a settings change.
 - **Access settings stay a manager's** (`canManage()`), and the people a manager names must be
   current human members of the conversation, checked by each chat system's own roster at the
@@ -3777,7 +3835,15 @@ Subscriptions page and Make default on the admin Settings → Licenses card ask 
 default changes (0.7.3). Settings → Licenses asks in the Subscriptions page's words (loaded from
 the dashboard release, `makeDefaultQuestion`): a refusal, or a 403, is shown and nothing is
 posted; a gateway without the preview (404) is asked about without a count; one question at a
-time.
+time. The Settings form's question is "Change the default license?" with the count ("1 thread
+that follows the default moves to <license> with its next message, with its history carried
+over. Channels with their own license and pinned threads keep theirs.", "No existing thread
+moves." when none does) and *Change default*; Cancel leaves the form edited with "Not saved". A
+preview refusal stops a save that changes only the default; otherwise the save's own check
+decides. After the save the Save bar says what moved ("✓ saved · 1 thread moves on its next
+message", "· no existing thread moves", or the reason the threads did not move). Make default
+on a Subscriptions page reports "<license> is now the default license. 1 existing thread moves to
+it on the next message.".
 
 **Hard-coded** (`licenseDefaultFacts`): each card and row says *Hard-coded in N channels · M
 pinned threads* (or *Not hard-coded to any channel or thread*). A channel counts when its own
