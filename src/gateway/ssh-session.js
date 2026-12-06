@@ -48,7 +48,7 @@ import { containerClaudeCredential, resolveEgressRunEnv } from "./egress/grants.
 import { claudeProviderEnvStrip } from "../engines/claude.js";
 import { buildCodexArgs, codexLoginEnvStrip, codexSecretBundle, headerHelperSource, installRelayedCodexLogin, OPENAI_ROUTING_NAMES } from "../engines/codex.js";
 import { containerPaths, isIsolatedTarget } from "../engines/runtime-target.js";
-import { adapterFor, isEngineId, licenseLabel, modelBelongsToEngine } from "../engines/registry.js";
+import { adapterFor, isDefaultLicense, isEngineId, licenseLabel, modelBelongsToEngine } from "../engines/registry.js";
 import { isProviderKind, licenseContainerDir, licenseKindOfId } from "../engines/license-state.js";
 import { getDefaultModel, getEngine } from "../config/settings.js";
 import { isChannelCodex, isDedicatedCodex } from "./channel-codex-paths.js";
@@ -332,7 +332,7 @@ export function sshCodexModel(license, meta = {}) {
 // an added Claude license it may use (a sign-in before a keyed one, as for Codex), else "" — no
 // Claude license at all, and `claude` there is signed out and says why.
 export function sshClaudeLicense(meta = {}, { gatewayEngine = getEngine() } = {}) {
-  const placeable = selectableLicenses("claude", meta).filter((id) => id !== "claude" && typeof adapterFor(id)?.terminalAccess === "function");
+  const placeable = selectableLicenses("claude", meta).filter((id) => !isDefaultLicense(id) && typeof adapterFor(id)?.terminalAccess === "function");
   const selected = [meta?.engine, gatewayEngine].find((id) => isEngineId(id)) || "";
   if (placeable.includes(selected)) return selected;
   if (isChannelEngineApproved(meta, "claude")) return "claude";
@@ -538,7 +538,7 @@ export async function prepareSshSession({ target, entry, meta = {}, user, cliBin
   const claudeSeat = { home: "", access: null, reason: "" };
   let relay = {};
   let claude;
-  if (claudeLicense === "claude") {
+  if (isDefaultLicense(claudeLicense)) {
     const relayed = await installRelay(target, cliBin, { usersDir, channelId: entry.channelId, ...(runCommand ? { runCommand } : {}) });
     relay = relayed.relay?.token ? containerClaudeCredential({ target, relay: relayed.relay, channelId: entry.channelId }) : (relayed.relay || {});
     claude = { relayed: true, source: relayed.source || "", reason: "", account: false, license: "claude" };
@@ -571,7 +571,7 @@ export async function prepareSshSession({ target, entry, meta = {}, user, cliBin
   }
   const writeClaudeLogin = () => {
     const file = path.join(userDir, "claude-login.sh");
-    if (claudeLicense === "claude") return removeSharedPath(base, file);
+    if (isDefaultLicense(claudeLicense)) return removeSharedPath(base, file);
     const strip = claudeProviderEnvStrip(claudeSeat.access?.env || null);
     writePrivate(base, file, renderClaudeLoginScript({
       home: claudeSeat.home, env: claudeSeat.access?.env || {}, unset: strip.names, unsetPrefixes: strip.prefixes,

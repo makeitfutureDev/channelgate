@@ -2,7 +2,7 @@ import { BUILTIN_ENGINE_ADAPTERS, licenseAdaptersFor } from "./adapters.js";
 import { createAdapterRegistry } from "./contract.js";
 import {
   DEFAULT_LICENSE_NAME, LICENSE_POOL_ANY, builtinLicenseName, harnessLabel, harnessOfLicenseId, isHarnessId, isRemovedLicenseId,
-  licenseChannelOf, normalizeLicenseRecords, readLicensePool, removedLicenseIds, setLicenseRecords,
+  licenseChannelOf, licenseKindOfId, normalizeLicenseRecords, readLicensePool, removedLicenseIds, setLicenseRecords,
 } from "./license-state.js";
 
 export const engineRegistry = createAdapterRegistry(BUILTIN_ENGINE_ADAPTERS);
@@ -337,6 +337,29 @@ export function capacityAlternativeModels(current) {
 // True only for the built-in Codex sign-in itself, never one of its variants or licenses: the
 // meaning of the original Claude→Codex fallback flag a run result still carries (`fellBackToCodex`).
 export function isBuiltinCodex(engine) { return engine === "codex"; }
+// True only for the gateway's own Claude sign-in, never a variant or a license.
+export function isBuiltinClaude(engine) { return engine === "claude"; }
+// Which gateway-managed sign-in the container credential gate checks before an engine spawns
+// (src/runtimes/container/credentials.js credentialError): the relay of the gateway's own Claude
+// login, the channel's own Codex account, Codex EU's isolated login, an admin-added ChatGPT
+// sign-in license (a removed one included, so it is refused as one), or the shared Codex sign-in.
+// "" for every other engine: its credential is not one of these sign-ins (a provider key, a
+// Claude license's own login), so the gate has nothing to check for it.
+const BUILTIN_SIGN_IN_KINDS = Object.freeze({ claude: "claude-relay", "codex-channel": "codex-channel", "codex-eu": "codex-eu", codex: "codex-shared" });
+const LICENSE_SIGN_IN_KINDS = Object.freeze({ "codex-login": "codex-license" });
+export function signInKindOf(engine) {
+  if (typeof engine !== "string") return "";
+  if (Object.hasOwn(BUILTIN_SIGN_IN_KINDS, engine)) return BUILTIN_SIGN_IN_KINDS[engine];
+  const kind = licenseKindOfId(engine)?.id;
+  return kind && Object.hasOwn(LICENSE_SIGN_IN_KINDS, kind) ? LICENSE_SIGN_IN_KINDS[kind] : "";
+}
+// The directory that replaces a container's shared Codex home (`container.codexHome`) for this
+// engine — a Codex variant's or license's own — or "" when the engine keeps the shared one.
+export function engineCodexHome(engine, container) {
+  const state = adapterFor(engine)?.cli === "codex" ? adapterFor(engine).sessionState : null;
+  const dir = typeof state?.containerDir === "function" ? state.containerDir(container) : container[state?.containerDirKey || ""];
+  return dir || "";
+}
 // The effort a run uses when nobody chose one: the model catalog's declared default (Codex reports
 // one per model), else the harness's own fallback. Claude Code takes its default from the provider
 // per account, which the gateway cannot read, so a Claude run is given this level explicitly — the

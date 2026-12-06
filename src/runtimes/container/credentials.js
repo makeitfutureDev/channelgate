@@ -41,7 +41,8 @@ import { egressActive, egressErrorFor } from "./egress-hook.js";
 import { engineKeyRelayApplies, isCanonicalAnthropicEndpoint } from "./engine-key-env.ts";
 import { codexLoginCandidatesFor } from "../../gateway/channel-codex-auth.js";
 import { codexEuLoginHome, codexEuLoginHint } from "../../gateway/channel-codex-paths.js";
-import { licenseKindOfId, licenseLoginCommand, licenseLoginHome, licenseRecord } from "../../engines/license-state.js";
+import { licenseLoginCommand, licenseLoginHome, licenseRecord } from "../../engines/license-state.js";
+import { signInKindOf } from "../../engines/registry.js";
 
 export const AGENT_HOME = CONTAINER_HOME;
 export const CLAUDE_CONTAINER_CONFIG_DIR = CONTAINER_CLAUDE_CONFIG_DIR;
@@ -198,7 +199,8 @@ export function credentialError(target, engineId, env = process.env) {
   const egress = egressErrorFor(target);
   if (egress) return new Error(egress);
   const modes = target?.container?.credentialMode || {};
-  if (engineId === "claude") {
+  const signIn = signInKindOf(engineId);
+  if (signIn === "claude-relay") {
     // A setup-token, or a RELAY of the daemon's own access token — never a copy of the login file:
     // Claude Code rotates the refresh token on every refresh, so a second copy that refreshes
     // invalidates the first (a container copy logged the daemon out on 2026-09-02). An access
@@ -212,24 +214,24 @@ export function credentialError(target, engineId, env = process.env) {
     if (hasClaudeApiKey(env)) return null;
     return new Error(CLAUDE_MISSING_MESSAGE);
   }
-  if (engineId === "codex-channel") {
+  if (signIn === "codex-channel") {
     if (!egressActive(target)) return new Error("Codex (channel account) requires the container egress proxy. Enable proxy egress or use an authorized /sudo host thread.");
     const file = codexLoginCandidatesFor({ ...target?.meta, engine: engineId })?.[0];
     return file && readable(file) ? null : new Error("Connect this channel’s Codex account in channel Settings before selecting Codex (channel account).");
   }
-  if (engineId === "codex-eu") {
+  if (signIn === "codex-eu") {
     if (!egressActive(target)) return new Error("Codex EU requires the container egress proxy to relay its isolated ChatGPT login. Enable proxy egress or use an authorized /sudo host thread.");
     const file = readable(path.join(codexEuLoginHome(), "auth.json"));
     return file ? null : new Error(`Codex EU is not signed in — run \`${codexEuLoginHint()}\` on the gateway host.`);
   }
   // An admin-added Codex license: an isolated ChatGPT sign-in, relayed like Codex EU's.
-  if (licenseKindOfId(engineId)?.id === "codex-login") {
+  if (signIn === "codex-license") {
     const record = licenseRecord(engineId);
     if (!record) return new Error("This Codex license no longer exists. Choose another license for this conversation.");
     if (!egressActive(target)) return new Error(`${record.label} requires the container egress proxy to relay its isolated ChatGPT login. Enable proxy egress or use an authorized /sudo host thread.`);
     return readable(path.join(licenseLoginHome(engineId), "auth.json")) ? null : new Error(`${record.label} is not signed in — run \`${licenseLoginCommand(record)}\` on the gateway host.`);
   }
-  if (engineId === "codex") {
+  if (signIn === "codex-shared") {
     const candidates = codexLoginCandidatesFor(target?.meta);
     const liveFile = candidates ? readable(candidates[0]) : resolveCodexAuthFile(env);
     if (modes.codex === "missing") return new Error(codexMissingMessage(target));
@@ -240,6 +242,8 @@ export function credentialError(target, engineId, env = process.env) {
     const file = target?.container?.codexAuthFile || liveFile;
     return file ? null : new Error(codexMissingMessage(target));
   }
+  // A sign-in kind this gate does not know is refused in words, never waved through.
+  if (signIn) return new Error(`The ${engineId} engine uses a ${signIn} sign-in this gateway cannot check in a container. Choose another engine for this conversation.`);
   return null;
 }
 
