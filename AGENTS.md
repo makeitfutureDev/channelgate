@@ -23,7 +23,9 @@ MCP connections, skills, per-channel secrets, schedules, usage and the license. 
 proprietary licensing plane (see the rules).
 
 Project records: `FEATURES.md` (shipped behavior), `TEST-PLAN.md` (the cumulative regression and
-the live acceptance gates) and `CHANGELOG.md` (user-visible changes). There is no `TASKS.md` and no
+the live acceptance gates) and `CHANGELOG.md` (user-visible changes). `TEST-PLAN-ARCHIVE.md` holds
+the open items that predate 0.7.1, moved out of `TEST-PLAN.md` unexecuted (the rule is in its
+header); an item comes back only with a QA registry case. There is no `TASKS.md` and no
 mandatory planning phase (rule below). Operator and design references: `README.md`, `INSTALL.md`,
 `docs/OPERATIONS.md`, `docs/PLATFORMS.md`, `docs/SKILLS.md`, `docs/ENGINE-CAPABILITIES.md`,
 `docs/COMPATIBILITY.md`, `docs/LICENSE-KEYS.md`. The bundled skills
