@@ -16,9 +16,10 @@ import {
 } from "../gateway/platform-threads.js";
 import { footerText } from "../gateway/reply-stats.js";
 import { getThreadSudo } from "../gateway/thread-engine.js";
+import { personIdentities } from "../gateway/person-identities.ts";
 import { deliverConversationAnswer } from "./answer-delivery.js";
 import { createConversationProgress } from "./conversation-progress.js";
-import type { ConversationRow, ConversationSurface, PersonAccess } from "./conversation-surface.ts";
+import type { ActivityAccess, ActivityPerson, ConversationRow, ConversationSurface, PersonAccess } from "./conversation-surface.ts";
 import { parseConversationId, platformOfConversation } from "./ids.js";
 import { liveConnector } from "./live.js";
 import { formatOutboundFor, platformLabel, platformOr } from "./registry.js";
@@ -94,6 +95,33 @@ export function createThreadConversationSurface({ platform, workspaceContext, co
         return true;
       },
     };
+  }
+
+  /** The Activity page's rule for a PERSON: any of their accounts on this chat system (linked by an
+   *  administrator, read from either side) that took part in the thread, when one is given, and is
+   *  a member of the conversation right now. Only the explicit link grants nothing more: each
+   *  account keeps its own admission, roster and `/sudo` rule, and the link is read again after
+   *  the roster request, which it can be revoked during. */
+  async function activityAccess({ ownerId, accountId = "" }: ActivityPerson, channelId: string, threadKey = ""): Promise<ActivityAccess> {
+    const refused: ActivityAccess = { allowed: false };
+    if (platformOfConversation(channelId) !== platform) return refused;
+    const entry = await getChannelEntry(channelId);
+    if (!entry || entry.disabled || entry.archived || entry.deleted) return refused;
+    const meta = await getChannelMeta(entry.slug);
+    if (!meta || meta.disabled || meta.archived || meta.deleted || meta.botMembership && meta.botMembership !== "member") return refused;
+    for (const { userId, platform: accountOn } of await personIdentities(ownerId)) {
+      // Only an account of this conversation's own chat system can be a member of it.
+      if (accountOn !== platform || (accountId && userId !== accountId)) continue;
+      if (threadKey && !isPlatformThreadParticipant(channelId, threadKey, userId)) continue;
+      try {
+        const context = await workspaceContext({ channelId, ownerId: userId, slug: entry.slug }, { connector: connectorOf() });
+        if (threadKey && !context.userIsAdmin && await getThreadSudo(entry.slug, threadKey)) continue;
+        // Linking can be revoked while the native roster request is in flight.
+        if (!(await personIdentities(ownerId)).some((identity) => identity.userId === userId)) continue;
+        return { ...context, allowed: true, userId, platform };
+      } catch { /* Missing membership and disconnected transports fail closed. */ }
+    }
+    return refused;
   }
 
   async function snapshot(_client: unknown, userId: string, requested: { filter?: string; search?: string; pageSize?: number } = {}) {
@@ -284,7 +312,7 @@ export function createThreadConversationSurface({ platform, workspaceContext, co
   return {
     connection() { const connector = live(); return connector ? { client: connector } : null; },
     channelLink,
-    access, snapshot, channelThreads, readThread, format, parseId, progress, deliver, recordRequest, indexOpenedThread, markDone,
+    access, activityAccess, snapshot, channelThreads, readThread, format, parseId, progress, deliver, recordRequest, indexOpenedThread, markDone,
     directory: async () => null,
     link: async (_client: unknown, channelId: string, threadKey: string) => platformThreadUrl(getPlatformThread(channelId, threadKey)),
     answer: ({ client, access: answerAccess, channelId, threadKey, authorId, slug, isDM, preview, placeholder, text, footer }) => {

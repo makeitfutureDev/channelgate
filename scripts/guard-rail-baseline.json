@@ -7,8 +7,7 @@
     "src/gateway/turn-answer-recovery.ts": 1,
     "src/mcp/tools/slack-native.js": 1,
     "src/web/activity-page.js": 3,
-    "src/web/activity-platforms.js": 1,
-    "src/web/activity.js": 7
+    "src/web/activity.js": 3
   },
   "harnessLiterals": {
     "src/db/migrations.js": 2,

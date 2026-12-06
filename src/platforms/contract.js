@@ -220,6 +220,13 @@ export const CAPABILITY_SPEC = Object.freeze({
   //                (src/slack/thread-done-marker.js). Not `reactions`: every surface can react,
   //                but only this one marks completion with one.
   completionMark: { default: "none", values: ["none", "reaction"] },
+  // Where the Activity dashboard finds a person's threads of this chat system:
+  //   "gateway" — the gateway records them itself as messages arrive, for every account
+  //               (src/gateway/platform-threads.js); the conversation surface decides access
+  //               for any of the person's linked accounts (`activityAccess`)
+  //   "native"  — the default chat system's own index, read per account through its client
+  //               (src/gateway/slack-threads.js)
+  threadIndex: { default: "gateway", values: ["gateway", "native"] },
 
   // ── Identity (who a person or conversation is, beyond this chat system) ──
   // The workspace half of a Composio SDK identity for this chat system's people and conversations

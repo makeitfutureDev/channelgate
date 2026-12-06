@@ -16,6 +16,7 @@ import { transportManager } from "../platforms/live.js";
 import { slackAnswer, slackDeliveryIdentity } from "../gateway/turn-answer.ts";
 import { slackPersonRequestAuthor } from "./person-requests.ts";
 import { rememberSlackBot, slackBotIdInMessages } from "../gateway/slack-own-posts.ts";
+import type { ActivityAccess, ActivityPerson } from "../platforms/conversation-surface.ts";
 
 const MESSAGE_CHARS = 600;
 const clean = (value: unknown, max: number) => String(value ?? "").replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, " ").trim().slice(0, max);
@@ -107,6 +108,17 @@ async function channelThreads(client: unknown, userId: string, channelId: string
   return { rows, unavailable: Boolean(ctx.unavailable) };
 }
 
+// The Activity page's rule for the person's Slack account: Slack's threads are indexed per account,
+// so the caller names that account and the client to read its memberships with; without either
+// nothing is admitted.
+async function activityAccess({ accountId = "", client = null }: ActivityPerson, channelId: string, threadKey = ""): Promise<ActivityAccess> {
+  if (!accountId || !client) return { allowed: false };
+  const entry = await getChannelEntry(channelId);
+  const ctx = await accessContext(client, accountId);
+  if (!await ctx.allows(entry && { ...entry, channelId }, threadKey)) return { allowed: false, unavailable: Boolean(ctx.unavailable) };
+  return { allowed: true, userId: accountId, entry };
+}
+
 // The workspace's live client, as boot registered it (src/platforms/boot.js).
 function connection() {
   const manager = transportManager("slack");
@@ -140,6 +152,7 @@ function threadLink(channelId: string, threadKey: string, { workspaceId = "" }: 
 export const slackConversationSurface = {
   connection,
   access: accessContext,
+  activityAccess,
   snapshot: activityThreadSnapshot,
   channelThreads,
   readThread,

@@ -28,6 +28,17 @@ export interface PersonAccess {
   allows(entry: { channelId: string; [field: string]: unknown } | null | undefined, threadKey?: string): Promise<boolean> | boolean;
 }
 
+/** Who asks the Activity page's question of a chat system: `ownerId` is the signed-in account (any
+ *  of the person's accounts, src/gateway/person-identities.ts); `accountId` and `client`, when the
+ *  caller holds them, are the person's account on THIS chat system and the live client to check it
+ *  with. `accountId` alone narrows the check to that one account. */
+export type ActivityPerson = { ownerId: string; accountId?: string; client?: SurfaceClient };
+/** The admitted account and what the check read, or a refusal; `unavailable` says the chat system
+ *  could not be asked right now (a refusal all the same). */
+export type ActivityAccess =
+  | { allowed: true; userId: string; entry?: Record<string, any>; [fact: string]: unknown }
+  | { allowed: false; unavailable?: boolean };
+
 export interface ConversationRow {
   channel_id: string; thread_ts: string; title?: string; channelName?: string; status?: string;
   last_message_ms?: number; isDM?: boolean;
@@ -43,6 +54,13 @@ export interface ConversationSurface {
   connection(): SurfaceConnection | null;
   /** The Activity page's access rule for one account of this chat system. */
   access(client: SurfaceClient, userId: string): Promise<PersonAccess>;
+  /** Optional: may this person open the conversation (and, when given, that thread) on the
+   *  Activity page right now, as an account of theirs on this chat system? The one rule every
+   *  Activity route asks (src/web/activity.js conversationAccess). A chat system whose threads the
+   *  gateway indexes itself finds the person's linked accounts here and re-reads the links after
+   *  its roster read; one indexed per account needs `accountId` and `client`. Without this method
+   *  the Activity page admits nobody to this chat system's conversations. */
+  activityAccess?(person: ActivityPerson, channelId: string, threadKey?: string): Promise<ActivityAccess>;
   /** The person's own conversations: the Activity page's list, never wider. */
   snapshot(client: SurfaceClient, userId: string, requested: { filter?: string; search?: string; pageSize?: number }): Promise<{ rows?: ConversationRow[]; unavailable?: boolean }>;
   /** Optional: every thread the agent took part in within ONE channel that this account may see

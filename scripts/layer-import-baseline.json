@@ -29,10 +29,6 @@
     "src/platforms/googlechat/settings.js": [
       "src/platforms/msteams/settings.js"
     ],
-    "src/web/activity-platforms.js": [
-      "src/platforms/googlechat/workspace-access.js",
-      "src/platforms/msteams/workspace-access.js"
-    ],
     "src/web/activity.js": [
       "src/slack/home-thread-reader.js",
       "src/slack/home-threads.js",
