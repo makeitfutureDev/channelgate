@@ -816,3 +816,19 @@ test("the runtime settings: the exact rule of every door at every scope", () => 
     }
   }
 });
+
+test("Lean shows locked to a direct message's owner who is no organization admin, keeping its value; Auto stays theirs", async () => {
+  const { describeSettings } = await import("../src/gateway/settings/service.ts");
+  const dm = await fx.directMessage(PEOPLE.owner);
+  await patchMeta(dm.slug, { template: "custom", cleanMode: true, autoMode: false });
+  const views = async (actor: string, door: "menu" | "activity" | "command") =>
+    Object.fromEntries((await describeSettings(dm, doorOf(door, person(actor)), { scope: "channel", group: "posture" })).map((view) => [view.key, view]));
+  for (const door of ["menu", "activity", "command"] as const) {
+    const owner = await views(PEOPLE.owner, door);
+    assert.deepEqual([owner["posture.lean"].value, owner["posture.lean"].editable, owner["posture.lean"].reason], [true, false, "Only organization admins can change that."], door);
+    assert.equal(owner["posture.auto"].editable, true, door);
+    const admin = await views(PEOPLE.admin, door);
+    assert.equal(admin["posture.lean"].editable, true, door);
+  }
+  assert.equal((await metaOf(dm.slug)).cleanMode, true);
+});

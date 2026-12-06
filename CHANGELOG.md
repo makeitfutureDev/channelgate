@@ -459,6 +459,10 @@
   message's mode is saved by name as a channel's is, and a legacy preset sent for a direct message
   is no longer ignored. A save from a session whose person is no longer an organization admin is
   refused ("Your admin session has ended …") and nothing is written.
+- Changed: Lean is an organization admin's on every door, a person's own direct message included.
+  A direct message's owner who is no organization admin is refused ("Only organization admins can
+  change that.") on Slack, Microsoft Teams and Google Chat; a direct message whose Lean is already
+  on stays on until an admin turns it off. The owner keeps their own mode and Auto.
 - Fixed: a change to who may use or manage a conversation from the Microsoft Teams or Google Chat
   settings card, the Activity page's settings API or the admin editor now waits for any other
   membership change of that conversation, as Slack's form did, so it is never checked against a
