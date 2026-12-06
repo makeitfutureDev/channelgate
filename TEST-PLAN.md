@@ -1,5 +1,76 @@
 # ChannelGate — Test Plan
 
+## A conversation's switches are `change_setting` keys (0.7.3, 2026-12-06)
+
+Automated:
+
+```sh
+node scripts/run-tests.mjs test/settings-tool.test.ts test/approved-harness-tool.test.js test/tool-aliases.test.ts test/channel-policy-audit.test.js test/posture-access-characterization.test.ts test/mcp-control-plane-approval.test.js test/control-plane-cards-auto-mode.test.ts test/gateway-tool-audience.test.ts test/gateway-tool-listing-base.test.ts test/gateway-mcp-authz.test.js test/mcp-socket-server.test.js test/unvouched-run-standing.test.ts test/skill-runtime.test.js test/folders-settings.test.js test/docs-references.test.ts test/modes.test.js test/ssh-session.test.js
+npm run check:static && npm run check:types && npm run test:security-coverage
+```
+
+- `test/settings-tool.test.ts` (section 6): the scope of each key; the conversation section of
+  `list_settings` for an admin (approvable entries, `[approval card]` beside `admin`), a manager
+  and a member (each refused key says why, no card offered); the caller table — admin, manager,
+  member, a direct message's owner, the run API principal — with the gate's exact refusals
+  ("🚫 Only admins can run `change_setting` for `posture.network`. Nothing was changed.") and an
+  audit row as the caller, source `mcp`, for every change; runtime keys write only the thread,
+  conversation keys never the thread; Lean refused in words for everyone; entering Admin mode
+  posts the admin card with the old words, the handler refuses it in the turn, the click (origin
+  `approval`) applies it, and a card saved under `set_channel_admin_mode` applies through its
+  alias (also when leaving Admin mode lands on Read-only: the answer still says "Admin mode OFF");
+  over SSH `list_settings` answers the approved harnesses as the older read did, under both names,
+  and no change tool is there; leaving Admin mode asks for the card, a request for the current
+  mode posts none; every
+  frozen gate row of the seven older tools decides the same authz, tier and precheck, and the card
+  differs only on the six reviewed no-change rows.
+- `test/approved-harness-tool.test.js`: ported to `change_setting` / `list_settings` over the
+  full server: the Enterprise refusal (also through the older name), the list that would leave
+  out the running license is refused, the audit row, the member's refusal at the gate and the
+  admin-only approvable list.
+- `test/posture-access-characterization.test.ts`: the older tool names, called through their
+  aliases on all eight flag combinations, store what the characterization pins; one reviewed
+  change: "admin mode off" on a legacy record in Worker by Auto alone settles its shell flag.
+- `test/tool-aliases.test.ts`: gate equivalence against `test/fixtures/gate-decisions-base.json`
+  with the six reviewed no-change rows; a saved `set_channel_admin_mode` card resolves to
+  `change_setting` on the click.
+- `test/gateway-tool-listing-base.test.ts`: the frozen listing was regenerated in this slice; the
+  diff removes the seven tools, updates the `list_settings` / `change_setting` descriptions and
+  lists the read-only SSH `list_settings` in the two SSH caller kinds on every chat system.
+- `test/folders-settings.test.js`: 133 allow-listed names.
+
+Live acceptance (not yet executed; run on Claude AND Codex, in a private test channel on each of
+Slack, Microsoft Teams and Google Chat, with an organization admin and an approved member who
+does not manage the channel; the channel starts in Worker with Auto and network off):
+
+1. As the admin, Claude: "turn the network on for this channel". Pass: the agent calls
+   `change_setting` with `posture.network` = `on`; the reply says network is on; no card; the
+   admin Observability page shows `channel_meta_changed` for `allowNetwork` with the admin as
+   actor and source `mcp`. Then "turn it off again" — same, off.
+2. As the member: "turn Auto on here". Pass: the agent says only an organization admin can (the
+   gate's "Only admins can run `change_setting` for `posture.auto`"); no card; Auto stays off.
+3. As the admin: "switch this channel to Admin mode". Pass: a durable organization-admin approval
+   card "Turn ADMIN MODE (no sandbox, no prompts for admin authors) ON for this channel."; the
+   agent ends its turn saying it waits for the click; after Approve the mode is Admin (Settings
+   shows it) and the audit row names `adminMode`. Then "switch it back to Worker": the card says
+   it turns Admin mode OFF; after Approve the mode is Worker. Then "make sure Admin mode is off":
+   the reply says nothing changed and no card is posted.
+4. As the admin: "which settings does this conversation have?" Pass: `list_settings` with the
+   section "Settings of this conversation", the approved-harness line listing the approvable
+   entries. As the member, the same question: each conversation line says it cannot be changed
+   from here and no harness entries are listed.
+5. Enterprise only, as the admin: "only allow Claude Code in this channel". Pass:
+   `change_setting` with `policy.approvedHarnesses` = `harness:claude`; the reply says "Approved
+   for this channel: Claude Code (any license)."; `/harnesses` shows the same.
+6. Repeat steps 1–5 on Codex (the channel's harness switched with `/model codex` first), and
+   steps 1–6 on each of the three chat systems.
+7. SSH (engine-independent for the read: no turn decides it), with SSH access set up for the
+   admin: in a terminal agent session in the channel's container, ask "which harnesses may this
+   channel use?". Pass: the agent calls `list_settings` and answers "Approved here: …" with the
+   approvable entries; asking it to turn the network on finds no tool that changes it.
+Evidence: the tool calls in the Activity timeline or run log, the reply texts, the cards, and
+`channel_meta_changed` rows; no `approval_requests` row except in step 3.
+
 ## The skill tools are `skill_catalog` and `skill_grants` (0.7.3, 2026-12-06)
 
 Automated:

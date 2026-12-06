@@ -13,7 +13,8 @@ await import("./fixtures/shipped-model-lists.ts");
 const { modeSettingsPatch, channelMode } = await import("../src/gateway/modes.js");
 const { accessSettingsPatch } = await import("../src/slack/access-settings.js");
 const { handleGeneral } = await import("../src/platforms/msteams/settings-general.js");
-const { register: registerChannelAdmin } = await import("../src/mcp/tools/channel-admin.js");
+const { register: registerSettings } = await import("../src/mcp/tools/settings.ts");
+const { resolveToolAlias } = await import("../src/mcp/tool-names.ts");
 const { ctxFromClaims } = await import("../src/mcp/gateway-server.js");
 const { defaultChannelMeta, getChannelMeta, saveChannelMeta, upsertChannelEntry, setUser } = await import("../src/config/store.js");
 
@@ -44,6 +45,9 @@ test("modeSettingsPatch: a mode is one canonical flag set; Read-only clears Auto
 });
 
 // ── The agent's posture tools ────────────────────────────────────────────────────────────────
+// Since 0.7.3 these are `change_setting` keys (posture.mode / posture.auto / posture.network /
+// posture.skillSwap); the older tool names below answer through their aliases (src/mcp/tool-names.ts),
+// and that is how they are called here, so the stored outcome of each old call stays pinned.
 // Before the settings layer each tool wrote its one raw flag whatever the other two held, so
 // `set_channel_bash(false)` left Auto on and the channel in Worker. They now write through the one
 // mode function (owner decision 12): shell access IS the mode, so off is Read-only (which clears
@@ -57,9 +61,16 @@ async function channelWith(flags: Meta, origin = "slack_foreground") {
   const channelId = `C_POSTURE_CHAR_${++channels}`;
   const entry = await upsertChannelEntry(channelId, { name: `posture-char-${channels}`, type: "channel", isDM: false });
   await saveChannelMeta(entry.slug, { ...defaultChannelMeta({ channelId, name: `posture-char-${channels}`, type: "channel", isDM: false, platform: "slack" }), ...flags });
-  const tools = new Map<string, (args: Record<string, unknown>) => Promise<{ content: { text: string }[] }>>();
+  type Handler = (args: Record<string, unknown>) => Promise<{ content: { text: string }[] }>;
+  const registered = new Map<string, Handler>();
   const ctx = ctxFromClaims({ channelId, slug: entry.slug, authorId: ADMIN, threadKey: "1700000000.000100", principalTrusted: true, engine: "claude", origin });
-  registerChannelAdmin({ registerTool: (name: string, _def: unknown, handler: never) => tools.set(name, handler) }, ctx);
+  registerSettings({ registerTool: (name: string, _def: unknown, handler: Handler) => registered.set(name, handler) } as never, ctx as never);
+  // An older name, called as the gateway answers it: through its alias, onto the settings tool.
+  const tools = new Map<string, Handler>(["set_channel_admin_mode", "set_channel_bash", "set_channel_auto_mode", "set_channel_network", "set_channel_skill_swap"].map((name) => [name, async (args) => {
+    const resolved = await resolveToolAlias(name, args, ctx);
+    assert.ok(resolved && registered.has(resolved.tool), `${name} answers through a registered tool`);
+    return registered.get(resolved!.tool)!(resolved!.args);
+  }]));
   return { slug: entry.slug, tools, stored: async () => flagsOf(await getChannelMeta(entry.slug) as Meta) };
 }
 
@@ -70,7 +81,10 @@ function expectedAfter(tool: string, enabled: boolean, flags: Flags): Flags | nu
   if (tool === "set_channel_admin_mode") {
     // A mode asked for by name is stored as its canonical flags (a legacy Admin record gains its shell flag).
     if (enabled) return { adminMode: true, allowBash: true, autoMode: flags.autoMode };
-    if (mode !== "admin") return flags;
+    // Outside Admin mode "off" asks for the mode the conversation already has (the alias, 0.7.3):
+    // that stores nothing, but a legacy record in Worker by Auto alone settles its shell flag, as
+    // naming that mode anywhere else does.
+    if (mode !== "admin") return mode === "worker" ? { adminMode: false, allowBash: true, autoMode: flags.autoMode } : flags;
     return flags.allowBash || flags.autoMode ? { adminMode: false, allowBash: true, autoMode: flags.autoMode } : READ;
   }
   if (tool === "set_channel_bash") {
@@ -95,7 +109,9 @@ test("the posture tools write one coherent mode through the settings layer", asy
       const answer = await channel.tools.get(tool)!({ enabled });
       const expected = expectedAfter(tool, enabled, flags);
       const label = `${tool}(${enabled}) on ${named(flags)}`;
-      assert.match(answer.content[0].text, expected ? /^✅/ : /^🚫 .*approval card.* Nothing was changed\.$/, `${label}: ${answer.content[0].text}`);
+      // A call that leaves the mode and Auto as a turn reads them is answered "Nothing changed".
+      const same = expected && channelMode(expected) === channelMode(flags) && expected.autoMode === flags.autoMode;
+      assert.match(answer.content[0].text, !expected ? /^🚫 .*approval card.* Nothing was changed\.$/ : same ? /^(✅|Nothing changed: this conversation already has that\.$)/ : /^✅/, `${label}: ${answer.content[0].text}`);
       assert.deepEqual(await channel.stored(), expected || flags, label);
     }
   }

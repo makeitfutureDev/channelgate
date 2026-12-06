@@ -227,7 +227,9 @@ test("the documents read are the manual, the bundled skills and the operator doc
   // The union is the whole assembly: the tools behind the email switch and a connected Teams or
   // Google Chat transport are in it, so a page about them is checked like any other.
   for (const name of ["list_settings", "slack_post_chart", "email_search", "conversation_history", "conversation_download_file", "send_agent_message"]) assert.ok(known.tools.has(name), name);
-  assert.ok(known.tools.size >= 140, `the listing found the tools (${known.tools.size})`);
+  // A floor just under the assembled count, so a listing that silently drops tools fails: lower
+  // it only by the number of tools a slice merges away.
+  assert.ok(known.tools.size >= 130, `the listing found the tools (${known.tools.size})`);
   const names = [...cited.values()].reduce((sum, found) => sum + found.names.length, 0);
   assert.ok(names >= 500, `the scan read the citations (${names})`);
 });

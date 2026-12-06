@@ -63,9 +63,13 @@ const BY_VOICE = "The voice agent changes only what a thread runs on (harness, l
 const ADMIN_CARD_WHY = "Switching a conversation into or out of Admin mode through the agent needs an organization admin's approval card.";
 const SKILL_SWAP_ENTERPRISE = `${(ENTERPRISE_FEATURES as Record<string, string>).skillModelRouting} requires an active Enterprise license.`;
 const LEAN_BY_AGENT = "Lean is changed by an organization admin, in the conversation's settings or by typing /lean channel.";
+// Through the agent (`change_setting`) the mode and Auto are an organization admin's everywhere,
+// a direct message included: the agent's tools never gave a direct message's owner more than that.
+const MODE_BY_AGENT = "Through the agent only an organization admin changes the mode.";
+const AUTO_BY_AGENT = "Through the agent only an organization admin changes Auto.";
 // The agent's tools change the mode with an organization admin's card whenever Admin mode is
 // entered or left: what every other approval card relies on is decided by a person.
-const toolMode: DoorEntry = ({ from, to }) => (from === "admin" || to === "admin" ? { card: "admin", needs: "admin", why: ADMIN_CARD_WHY } : "open");
+const toolMode: DoorEntry = ({ from, to }) => (from === "admin" || to === "admin" ? { card: "admin", needs: "admin", why: ADMIN_CARD_WHY } : { stricter: "admin", why: MODE_BY_AGENT });
 const everyDoor = (overrides: Partial<Record<SettingDoor, DoorEntry>>): Record<SettingDoor, DoorEntry> =>
   ({ command: "open", menu: "open", activity: "open", admin: "open", voice: { excluded: BY_VOICE }, tool: "open", ...overrides });
 
@@ -103,7 +107,8 @@ export function parseSwitch(raw: unknown): boolean {
   if (["off", "false", "no", "disable", "disabled"].includes(text)) return false;
   throw invalid("Use on or off.");
 }
-function parseMode(raw: unknown): string {
+/** A mode as typed or sent: read, worker or admin (`bash` and `full` are older names). */
+export function parseMode(raw: unknown): string {
   const text = typeof raw === "string" ? raw.trim().toLowerCase() : "";
   // `bash` and `full` are the names older surfaces used for Worker and Admin.
   const mode = text === "bash" ? "worker" : text === "full" ? "admin" : text;
@@ -134,7 +139,7 @@ const auto: SettingDefinition<boolean> = {
   description: "Approve the agent's tool requests automatically. Turning it on in Read-only selects Worker.",
   kind: "toggle",
   authority: ownerOrAdmin,
-  doors: everyDoor({}),
+  doors: everyDoor({ tool: { stricter: "admin", why: AUTO_BY_AGENT } }),
   read: async (ctx) => readPosture(ctx, flag("autoMode")),
   parse: parseSwitch,
   command: { name: "auto", usage: "/auto [on|off]" },

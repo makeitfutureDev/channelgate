@@ -324,23 +324,26 @@ test("instruction replacement is an admin's call and applies at once, quoted in 
   assert.equal(approvalRequests.length, 0);
 });
 
-test("shell access off in an Admin-mode channel leaves Admin mode only through an admin's card, and the applied card lands Read-only", async () => {
+test("leaving Admin mode for Read-only goes through an admin's card, under the new key and the older tool name alike, and the applied card lands Read-only", async () => {
   const original = await getChannelMeta(SLUG);
   try {
     await saveChannelMeta(SLUG, { ...original, adminMode: true, allowBash: true, autoMode: false });
     approvalRequests.length = 0;
     approvalResponse = { allow: false, pending: true, approvalId: "bash-off-1" };
     await withGateway({}, async (client) => {
-      const result = await client.callTool({ name: "set_channel_bash", arguments: { enabled: false } });
+      const result = await client.callTool({ name: "change_setting", arguments: { key: "posture.mode", value: "read" } });
       assert.match(resultText(result), awaitingCard);
       assert.match(resultText(result), /Nothing has changed yet/);
+      // The older name (shell access off) is the same change and the same card.
+      assert.match(resultText(await client.callTool({ name: "set_channel_bash", arguments: { enabled: false } })), awaitingCard);
     });
     assert.equal((await getChannelMeta(SLUG)).adminMode, true, "nothing changes before the click");
-    assert.equal(approvalRequests.length, 1, "the card is posted, not a refusal that names a card that never comes");
+    assert.equal(approvalRequests.length, 2, "the card is posted, not a refusal that names a card that never comes");
+    assert.deepEqual(approvalRequests[1].body.durableAction.args, approvalRequests[0].body.durableAction.args);
     const body = approvalRequests[0].body;
     assert.equal(body.requiredTier, "admin");
     assert.match(body.toolInput.details, /LEAVES Admin mode/);
-    assert.deepEqual([body.durableAction.tool, body.durableAction.args, body.durableAction.tier], ["set_channel_bash", { enabled: false }, "admin"]);
+    assert.deepEqual([body.durableAction.tool, body.durableAction.args, body.durableAction.tier], ["change_setting", { key: "posture.mode", value: "read" }, "admin"]);
     const applied = await applySaved(body, "U_CTRL_ADMIN");
     assert.equal(applied.ok, true, JSON.stringify(applied));
     const stored = await getChannelMeta(SLUG);
@@ -348,8 +351,10 @@ test("shell access off in an Admin-mode channel leaves Admin mode only through a
     // Outside Admin mode the same call is automatic: no card.
     approvalRequests.length = 0;
     await withGateway({}, async (client) => {
-      assert.match(resultText(await client.callTool({ name: "set_channel_bash", arguments: { enabled: true } })), /Bash \+ file edits ON/);
-      assert.match(resultText(await client.callTool({ name: "set_channel_bash", arguments: { enabled: false } })), /Bash preset OFF/);
+      assert.match(resultText(await client.callTool({ name: "change_setting", arguments: { key: "posture.mode", value: "worker" } })), /Bash \+ file edits ON/);
+      assert.match(resultText(await client.callTool({ name: "change_setting", arguments: { key: "posture.mode", value: "read" } })), /Bash preset OFF/);
+      // A request that changes nothing posts no card either, and says so.
+      assert.equal(resultText(await client.callTool({ name: "set_channel_admin_mode", arguments: { enabled: false } })), "Nothing changed: this conversation already has that.");
     });
     assert.equal(approvalRequests.length, 0);
   } finally {
@@ -368,8 +373,8 @@ test("a surviving card is durable: the exact call is saved, never applied inline
   approvalRequests.length = 0;
   approvalResponse = { allow: false, reason: "Denied by <@U_CTRL_ADMIN>" };
   await withGateway({}, async (client) => {
-    const result = await client.callTool({ name: "set_channel_admin_mode", arguments: { enabled: true } });
-    assert.match(resultText(result), /Couldn't save the approval for `set_channel_admin_mode`/);
+    const result = await client.callTool({ name: "change_setting", arguments: { key: "posture.mode", value: "admin" } });
+    assert.match(resultText(result), /Couldn't save the approval for `change_setting` for `posture.mode`/);
     assert.match(resultText(result), /Denied by <@U_CTRL_ADMIN>/);
     assert.doesNotMatch(resultText(result), approvalReceipt);
   });
@@ -378,17 +383,17 @@ test("a surviving card is durable: the exact call is saved, never applied inline
   const req = approvalRequests[0];
   assert.equal(req.secret, "ctrl-test-secret");
   assert.equal(req.body.approvalType, "agent"); // never auto-approved — auto mode can't bypass
-  assert.equal(req.body.toolName, "set_channel_admin_mode");
+  assert.equal(req.body.toolName, "change_setting");
   assert.match(req.body.toolInput.details, /ADMIN MODE/);
   assert.equal(req.body.requiredTier, "admin");
   assert.deepEqual({ kind: req.body.durableAction.kind, tool: req.body.durableAction.tool, args: req.body.durableAction.args, tier: req.body.durableAction.tier, authorId: req.body.durableAction.authorId },
-    { kind: CONTROL_PLANE_ACTION, tool: "set_channel_admin_mode", args: { enabled: true }, tier: "admin", authorId: "U_CTRL_ADMIN" });
+    { kind: CONTROL_PLANE_ACTION, tool: "change_setting", args: { key: "posture.mode", value: "admin" }, tier: "admin", authorId: "U_CTRL_ADMIN" });
 
   // A pending answer parks the call with no deadline and no change.
   approvalRequests.length = 0;
   approvalResponse = { allow: false, pending: true, approvalId: "admin-mode-1" };
   await withGateway({}, async (client) => {
-    const result = await client.callTool({ name: "set_channel_admin_mode", arguments: { enabled: true } });
+    const result = await client.callTool({ name: "change_setting", arguments: { key: "posture.mode", value: "admin" } });
     assert.match(resultText(result), awaitingCard);
     assert.match(resultText(result), /when a gateway admin clicks Approve/);
     assert.match(resultText(result), /Nothing has changed yet/);
@@ -403,26 +408,26 @@ test("channel settings are automatic for whoever holds their authority — admin
   const original = await getChannelMeta(SLUG);
   try {
     await withGateway({}, async (client) => {
-      const result = await client.callTool({ name: "set_channel_bash", arguments: { enabled: true } });
+      const result = await client.callTool({ name: "change_setting", arguments: { key: "posture.mode", value: "worker" } });
       assert.match(resultText(result), /Bash \+ file edits ON/i);
       assert.doesNotMatch(resultText(result), approvalReceipt);
-      assert.match(resultText(await client.callTool({ name: "set_channel_network", arguments: { enabled: true } })), /✅/);
-      assert.match(resultText(await client.callTool({ name: "set_channel_bash", arguments: { enabled: false } })), /✅/);
+      assert.match(resultText(await client.callTool({ name: "change_setting", arguments: { key: "posture.network", value: "on" } })), /✅/);
+      assert.match(resultText(await client.callTool({ name: "change_setting", arguments: { key: "posture.mode", value: "read" } })), /✅/);
       assert.match(resultText(await client.callTool({ name: "set_channel_network", arguments: { enabled: false } })), /✅/);
     });
     assert.equal(approvalRequests.length, 0, "an admin's channel settings post no card");
     // This fixture row predates the members default (no manageAccess stored → admins only).
     await withGateway({ author: "U_CTRL_MEMBER" }, async (client) => {
-      assert.match(resultText(await client.callTool({ name: "set_channel_bash", arguments: { enabled: true } })), /Only admins can run `set_channel_bash`/);
-      assert.match(resultText(await client.callTool({ name: "set_channel_network", arguments: { enabled: true } })), /Only admins/);
+      assert.match(resultText(await client.callTool({ name: "change_setting", arguments: { key: "posture.mode", value: "worker" } })), /Only admins can run `change_setting` for `posture.mode`/);
+      assert.match(resultText(await client.callTool({ name: "change_setting", arguments: { key: "posture.network", value: "on" } })), /Only admins/);
     });
     assert.equal((await getChannelMeta(SLUG))?.allowBash, false);
     await saveChannelMeta(SLUG, { ...(await getChannelMeta(SLUG)), manageAccess: "members" });
     // A channel manager no longer changes the mode or Auto (src/gateway/settings/posture.ts), and
     // the two tools are an organization admin's: the gate refuses them before anything else.
     await withGateway({ author: "U_CTRL_MEMBER" }, async (client) => {
-      assert.match(resultText(await client.callTool({ name: "set_channel_bash", arguments: { enabled: true } })), /Only admins can run `set_channel_bash`/);
-      assert.match(resultText(await client.callTool({ name: "set_channel_auto_mode", arguments: { enabled: true } })), /Only admins can run `set_channel_auto_mode`/);
+      assert.match(resultText(await client.callTool({ name: "change_setting", arguments: { key: "posture.mode", value: "worker" } })), /Only admins can run `change_setting` for `posture.mode`/);
+      assert.match(resultText(await client.callTool({ name: "change_setting", arguments: { key: "posture.auto", value: "on" } })), /Only admins can run `change_setting` for `posture.auto`/);
     });
     assert.equal((await getChannelMeta(SLUG))?.allowBash, false);
     assert.equal(Boolean((await getChannelMeta(SLUG))?.autoMode), false);
@@ -436,7 +441,7 @@ test("a saved control-plane approval is applied on the click, as the requester, 
   approvalRequests.length = 0;
   approvalResponse = { allow: false, pending: true, approvalId: "admin-mode-2" };
   await withGateway({}, async (client) => {
-    await client.callTool({ name: "set_channel_admin_mode", arguments: { enabled: true } });
+    await client.callTool({ name: "change_setting", arguments: { key: "posture.mode", value: "admin" } });
   });
   const [req] = approvalRequests;
   // A member's click does not count for an admin-tier card; neither does a lapsed admin.
@@ -460,7 +465,7 @@ test("a saved control-plane approval is applied on the click, as the requester, 
   assert.match(applied.message, /Admin mode ON/);
   assert.equal((await getChannelMeta(SLUG))?.adminMode, true);
   // The admin UI's session is an admin; a tampered row is refused.
-  assert.equal((await applySaved({ ...req.body, durableAction: { ...req.body.durableAction, args: { enabled: false } } }, "admin UI")).ok, true);
+  assert.equal((await applySaved({ ...req.body, durableAction: { ...req.body.durableAction, args: { key: "posture.mode", value: "read" } } }, "admin UI")).ok, true);
   assert.equal((await getChannelMeta(SLUG))?.adminMode, false);
   const tampered = await executeControlPlaneApproval({ id: "x", status: "executing", channelId: CHANNEL, slug: SLUG, authorId: "U_CTRL_MEMBER", decidedBy: "U_CTRL_ADMIN", action: { ...req.body.durableAction } });
   assert.equal(tampered.ok, false);
@@ -503,7 +508,7 @@ test("a member's own connector token is self-service: no card, and the value nev
 test("an unreachable approval endpoint fails closed", async () => {
   approvalRequests.length = 0;
   await withGateway({ port: 1 }, async (client) => {
-    const result = await client.callTool({ name: "set_channel_admin_mode", arguments: { enabled: true } });
+    const result = await client.callTool({ name: "change_setting", arguments: { key: "posture.mode", value: "admin" } });
     // An unreachable daemon now refuses one step EARLIER: the stdio server cannot confirm the
     // run's liveness (security audit batch 5), so the call never reaches the approval card.
     assert.match(resultText(result), /could not confirm that this run is still live/i);
@@ -523,7 +528,7 @@ test("an unreachable approval endpoint fails closed", async () => {
   await new Promise((resolve) => broken.listen(0, "127.0.0.1", resolve));
   try {
     await withGateway({ port: broken.address().port }, async (client) => {
-      const result = await client.callTool({ name: "set_channel_admin_mode", arguments: { enabled: true } });
+      const result = await client.callTool({ name: "change_setting", arguments: { key: "posture.mode", value: "admin" } });
       assert.match(resultText(result), /Couldn't save the approval/i);
       assert.doesNotMatch(resultText(result), approvalReceipt);
     });
@@ -660,7 +665,7 @@ test("read-only tools and memory writes in default or custom workdirs never hit 
 test("an unauthorized caller gets the handler refusal, not an approval card", async () => {
   approvalRequests.length = 0;
   await withGateway({ author: "U_CTRL_MEMBER" }, async (client) => {
-    const result = await client.callTool({ name: "set_channel_admin_mode", arguments: { enabled: true } });
+    const result = await client.callTool({ name: "change_setting", arguments: { key: "posture.mode", value: "admin" } });
     assert.match(resultText(result), /Only admins/i);
   });
   assert.equal(approvalRequests.length, 0, "no approval spam for callers who could never pass authz");
@@ -808,15 +813,17 @@ test("every registered gateway tool is consciously classified as gated or open (
   const GATED = new Set([
     "propose_thread_forks",
     "create_schedule", "update_schedule", // ordinary schedules return null; sudo work keeps an admin card
-    "set_channel_vpn", "set_channel_admin_mode", "allow_channel_ssh_host", "allow_channel_private_host", "revoke_channel_private_host", "set_channel_network", "set_channel_bash", "set_channel_auto_mode",
-    "set_channel_approved_harnesses", // which licenses the channel may run on: admins only, automatic, audited
-    "set_channel_skill_swap", // a channel switch like auto mode: managers, automatic, audited
+    "set_channel_vpn", "allow_channel_ssh_host", "allow_channel_private_host", "revoke_channel_private_host",
     "set_channel_workdir", "clear_channel_workdir", "set_channel_drive_folder", "clear_channel_drive_folder",
     "add_channel_folder", "remove_channel_folder", // an extra mount keeps a card; removing one narrows and is automatic
 
     "add_channel_mcps", "remove_channel_mcps", "update_channel_instructions",
     "update_gateway", "restart_gateway", "update_gateway_guide", "reset_gateway_guide",
-    "change_setting", // this thread's own harness, license, model and effort; automatic, the settings layer decides who may
+    // this thread's harness, license, model and effort, the person's own settings, and the
+    // conversation's mode, Auto, network, skill swapping and approved harnesses: the gate's authz is
+    // per key (admins for mode/Auto/network/approved harnesses, managers for skill swapping), a card
+    // only when the change enters or leaves Admin mode, and the settings layer decides the rest
+    "change_setting",
     "set_my_reply_mentions", // own verified preference; automatic, handler rejects untrusted principals
     "set_my_voice_auto_start", // own verified preference; same contract as reply mentions
     "set_my_composio_token", "clear_my_composio_token",
@@ -850,8 +857,7 @@ test("every registered gateway tool is consciously classified as gated or open (
     // read-only
     "get_channel_vpn_status", "query_channel_database", "list_available_mcps", "list_channel_mcps", "list_schedules", "get_schedule_runs", "list_folders",
     "get_channel_workdir", "list_channel_folders", "get_channel_drive_folder", "get_gateway_guide",
-    "get_channel_approved_harnesses", // read-only; the full list of approvable entries is shown to admins only
-    "list_settings", // read-only: what this thread runs on, for the person whose turn it is
+    "list_settings", // read-only: this thread, the person and the conversation; approvable licenses shown to admins only
     "workspace_list", "workspace_read", "workspace_search", "search_agents", "continue_agent_conversation", // continuing a human-started exchange: open, like answering in a thread
     "search_channel_memory", "read_channel_memory", // channel-scoped read-only retrieval
     // the person's own direct message or a channel thread (the daemon decides the reach from the

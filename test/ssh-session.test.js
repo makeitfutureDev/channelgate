@@ -304,13 +304,14 @@ test("the ssh toolset is the control plane minus the thread-bound tools; ssh_ses
   const threadBound = ["call_user", "run_in_background", "run_agent_in_background", "report_progress", "request_approval", "permission_prompt",
     // A direct message's own tools: they confirm on a card in, and report back into, the turn's thread.
     "list_my_conversations", "read_my_conversation", "send_to_my_conversation", "mark_my_conversation_done",
-    // What ONE thread runs on, for the person whose turn it is: a session over SSH is in no thread.
-    "list_settings", "change_setting"];
+    // A change of a setting is for the person whose turn it is: a session over SSH is in no thread.
+    // (`list_settings` stays, reading only the conversation's approved harnesses, below.)
+    "change_setting"];
   for (const name of threadBound) {
     assert.ok(full.includes(name) || name === "report_progress", `${name} is a turn's`);
     assert.ok(!ssh.includes(name), `${name} has no thread to speak into over SSH`);
   }
-  for (const name of ["update_channel_memory", "search_channel_memory", "list_schedules", "workspace_read", "skill_catalog", "show_channel_ssh", "list_secrets"]) {
+  for (const name of ["update_channel_memory", "search_channel_memory", "list_schedules", "workspace_read", "skill_catalog", "show_channel_ssh", "list_secrets", "list_settings"]) {
     assert.ok(ssh.includes(name), `${name} is available over SSH`);
   }
   assert.deepEqual(full.filter((n) => !ssh.includes(n)).sort(), threadBound.filter((n) => full.includes(n)).sort(), "nothing else differs");

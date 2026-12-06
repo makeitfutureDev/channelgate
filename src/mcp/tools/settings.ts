@@ -1,9 +1,15 @@
 // The agent's door to the settings layer (src/gateway/settings/): `list_settings` and
 // `change_setting`, for the settings of the thread the turn runs in (what the thread runs on:
-// harness, license, model and effort) and for the requester's OWN settings (`personal.*`:
-// reminders, summaries, reply mentions, voice auto-start and voice preferences). A personal
-// change always targets the capability's author; its surface is private only in their own
-// direct message, so a secret is never listed or accepted anywhere else.
+// harness, license, model and effort), for the settings of the CONVERSATION the turn runs in (its
+// mode, Auto, network switch, skill model swap and approved harnesses), and for the requester's
+// OWN settings (`personal.*`: reminders, summaries, reply mentions, voice auto-start and voice
+// preferences). A personal change always targets the capability's author; its surface is private
+// only in their own direct message, so a secret is never listed or accepted anywhere else.
+//
+// The scope of a change comes from the key's own definition (settingsToolScope): a setting a
+// thread can hold is changed for this thread only (a conversation's default is a person's, on
+// another door), `personal.*` for the author, and a setting only a conversation holds for this
+// conversation.
 //
 // This file is a DOOR and decides nothing. It hands the layer three facts and words the answer:
 //   - who is acting: the author of the signed capability, the principal kind the capability
@@ -19,20 +25,28 @@
 // every run a person did not start and is not watching: a schedule, a background agent, a loop
 // tick, a memory review, a meeting-transcript summary. None of that is decided again here.
 //
-// `change_setting` is in the control-plane gate (gateway-server.js) as automatic: no setting this
-// door offers needs an approval card. A setting whose door rule asks for one is refused by the
-// layer in the rule's own words and nothing is posted, because a saved card cannot be applied
-// here yet (the click is applied from a run with no origin of its own, which this door refuses).
+// `change_setting` is in the control-plane gate (gateway-server.js), per key: a conversation's
+// mode, Auto, network switch and approved harnesses are an organization admin's to ask for, skill
+// model swap a manager's, everything else anyone's (the layer decides who may). Entering or
+// leaving Admin mode posts an organization admin's approval card; the click is applied by the
+// daemon as a run with origin "approval", which this door hands to the layer as the approved card.
+// Older tools that changed one conversation switch each are aliases of this one (../tool-names.ts).
 import { z } from "zod";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { Origin } from "../../gateway/origins.ts";
+import { networkEnforcedFor } from "../../engines/network-policy.js";
+import { describeApprovedPolicy, describeChannelApprovedHarnesses } from "../../gateway/approved-harnesses.js";
 import { ownsDirectMessage } from "../../gateway/modes.js";
 import { toolDoorRefusal } from "../../gateway/settings/authority.ts";
 import { PERSONAL_COMPOSIO_LABEL } from "../../gateway/settings/personal.ts";
+import { POLICY_APPROVED_HARNESSES } from "../../gateway/settings/policy.ts";
+import { POSTURE_AUTO, POSTURE_MODE, POSTURE_NETWORK, POSTURE_SKILL_SWAP } from "../../gateway/settings/posture.ts";
+import { SETTINGS } from "../../gateway/settings/registry.ts";
 import { RUNTIME_HARNESS } from "../../gateway/settings/runtime.ts";
 import * as settings from "../../gateway/settings/service.ts";
-import type { DoorContext, SettingActor, SettingRefusal, SettingTarget, SettingView } from "../../gateway/settings/types.ts";
+import type { DoorContext, SettingActor, SettingOutcome, SettingRefusal, SettingScope, SettingTarget, SettingValue, SettingView } from "../../gateway/settings/types.ts";
 import { audience } from "../tool-audience.ts";
+import { replacesLine } from "../tool-names.ts";
 
 const PERSONAL_PREFIX = "personal.";
 
@@ -50,6 +64,9 @@ export interface SettingsToolContext {
   apiPrincipal?: boolean;
   agentPrincipal?: boolean;
   requireChannelAccess: () => Promise<boolean>;
+  /** The gate's own standing checks (gateway-server.js): who may ask for a conversation's setting at all. */
+  requireAdmin?: () => Promise<boolean>;
+  requireManage?: () => Promise<boolean>;
   /** The conversation's record: whether it is the author's own direct message decides the surface of a personal change. */
   loadMeta?: () => Promise<Record<string, unknown> | null>;
   text: (message: string) => Reply;
@@ -91,13 +108,105 @@ export async function personalToolDoor(ctx: SettingsToolContext): Promise<DoorCo
 
 const isPersonalKey = (key: string): boolean => key.startsWith(PERSONAL_PREFIX);
 
+/**
+ * The scope this door changes a key at, from the key's own definition: a setting a thread can
+ * hold is this thread's (the tool never changes a conversation's default of it), `personal.*` is
+ * the author's own, and a setting only a conversation holds (its mode, Auto, network, skill model
+ * swap, approved harnesses) is this conversation's. An unknown key is asked at thread scope and
+ * refused there as unknown.
+ */
+export function settingsToolScope(key: unknown): Extract<SettingScope, "thread" | "channel" | "person"> {
+  const name = String(key ?? "");
+  if (isPersonalKey(name)) return "person";
+  const scopes = SETTINGS.get(name)?.scopes || [];
+  return !scopes.includes("thread") && scopes.includes("channel") ? "channel" : "thread";
+}
+
+/**
+ * Who may ASK for a change of a conversation's setting through the agent: the control-plane gate's
+ * authz per key (gateway-server.js), the standing the single-switch tools these keys replace each
+ * required — an organization admin for the mode, Auto, the network and the approved harnesses, the
+ * channel's managers for skill swapping. "any" for every other key: the settings layer decides.
+ */
+const CONVERSATION_SETTING_AUTHZ: Readonly<Record<string, "admin" | "manage">> = Object.freeze({
+  [POSTURE_MODE]: "admin", [POSTURE_AUTO]: "admin", [POSTURE_NETWORK]: "admin", [POLICY_APPROVED_HARNESSES]: "admin", [POSTURE_SKILL_SWAP]: "manage",
+});
+export function conversationSettingAuthz(key: unknown): "admin" | "manage" | "any" {
+  const name = String(key ?? "");
+  return Object.hasOwn(CONVERSATION_SETTING_AUTHZ, name) ? CONVERSATION_SETTING_AUTHZ[name] : "any";
+}
+// The gate's words when its check fails, for the listing (the gate itself says them on a call).
+const NOT_YOURS_TO_ASK: Record<"admin" | "manage", string> = {
+  admin: "Only organization admins can change that.",
+  manage: "Only this channel's managers (or an admin) can change that.",
+};
+async function mayAsk(ctx: SettingsToolContext, key: string): Promise<"admin" | "manage" | null> {
+  const tier = conversationSettingAuthz(key);
+  if (tier === "any") return null;
+  const passes = tier === "admin" ? ctx.requireAdmin : ctx.requireManage;
+  return passes && (await passes()) ? null : tier;
+}
+
 /** The thread the capability was signed for, and nothing a caller chose. */
 export const settingsToolTarget = (ctx: SettingsToolContext): SettingTarget =>
   ({ channelId: ctx.channelId, slug: ctx.slug, sessionKey: ctx.settingsThreadKey || ctx.threadKey });
 
-function listed(view: SettingView): string {
-  const choices = (view.options || []).map((option) => (option.label && option.label !== option.value ? `${option.value} (${option.label})` : option.value));
-  return `- \`${view.key}\` — ${view.said}.${choices.length ? ` Choices: ${choices.join(", ")}.` : ""}${view.editable ? "" : ` Not changeable from here: ${view.reason}`}`;
+/** The conversation the capability was signed for, and nothing a caller chose. */
+export const settingsToolConversation = (ctx: SettingsToolContext): SettingTarget => ({ channelId: ctx.channelId, slug: ctx.slug });
+
+/**
+ * The tool door for a conversation's settings. A run with origin "approval" is the daemon applying
+ * a saved approval card after a person's click (src/server.js): that click is the card the layer
+ * asks for (entering or leaving Admin mode), and it is the only run this door says so of.
+ */
+export const conversationToolDoor = (ctx: SettingsToolContext): DoorContext =>
+  ({ ...settingsToolDoor(ctx), ...(ctx.origin === "approval" ? { cardApproved: true } : {}) });
+
+// What the list says of a setting in its own words, where the layer's line is only ids.
+const SAID: Record<string, (view: SettingView) => string> = {
+  [POLICY_APPROVED_HARNESSES]: (view) => `${view.label}: ${(describeApprovedPolicy as (policy: unknown) => string)(view.value === "all" ? null : view.value)}`,
+};
+
+function listed(view: SettingView, refusedByGate: "admin" | "manage" | null = null): string {
+  // Somebody the gate refuses for this key is offered nothing, not even a card to ask for.
+  if (refusedByGate) view = { ...view, editable: false, options: (view.options || []).filter((option) => !option.card), reason: view.editable || !view.reason ? NOT_YOURS_TO_ASK[refusedByGate] : view.reason };
+  // The stored value is said already; a value only an approval card accepts is marked.
+  const choices = (view.options || []).filter((option) => !option.locked)
+    .map((option) => `${option.label && option.label !== option.value ? `${option.value} (${option.label})` : option.value}${option.card ? " [approval card]" : ""}`);
+  // Nothing but a card would change it: that is how, not a refusal.
+  const byCard = !view.editable && (view.options || []).some((option) => option.card) && (view.options || []).every((option) => option.card || option.locked);
+  const said = SAID[view.key]?.(view) || view.said;
+  return `- \`${view.key}\` — ${said}.${choices.length ? ` Choices: ${choices.join(", ")}.` : ""}${view.editable ? "" : byCard ? ` ${view.reason}` : ` Not changeable from here: ${view.reason}`}`;
+}
+
+// What a conversation's change says, in the words the single-switch tools answered with.
+const MODE_SAID: Record<string, string> = {
+  admin: "Admin mode ON — admin authors bypass engine tool permission prompts inside this channel's container; non-admins retain restricted tools. Resolved mounts still apply, including the optional operator-home grant. Effective next message.",
+  "admin-off": "Admin mode OFF — this channel is back to the restricted tool allowlist (effective on the next message).",
+  worker: "Bash + file edits ON inside this channel's container; resolved mounts and separate network policy still apply. Effective next message.",
+  read: "Bash preset OFF — read-only tool policy applies when no other mode enables writes. Effective next message.",
+};
+const SWITCH_SAID: Record<string, [on: string, off: string]> = {
+  [POSTURE_AUTO]: ["Auto mode ON — engine tool prompts auto-approved and workspace writable inside the channel's container. Control-plane sign-offs still require a human decision. Effective next message.",
+    "Auto mode OFF — back to asking for approval on tool permissions (effective on the next message)."],
+  [POSTURE_SKILL_SWAP]: ["Skill engine/model swapping ON — a skill with a preferred model switches the turn to it when used (a person's pin still wins).",
+    "Skill engine/model swapping OFF — skills run on the conversation's configured model."],
+};
+function networkSaid(on: boolean, enforced: boolean): string {
+  if (on) return `Network ON — public internet allowed, with no domain allowlist${enforced ? " (through the egress proxy: private and loopback destinations require organization-admin approval for the exact host and port; cloud-metadata addresses stay blocked)" : ""}. Effective on the next request.`;
+  return enforced
+    ? "Network OFF — enforced by the egress proxy: only the engine endpoints and this channel's selected connectors are reachable. Effective on the next request."
+    : "Network OFF — policy instructs the engine not to use the network; for this channel it is advisory, not an egress cutoff (legacy bridge egress or rawNetwork). Effective next message.";
+}
+/** The sentence for the setting that was asked for, from where it ended up. */
+async function conversationSaid(outcome: SettingOutcome, ctx: SettingsToolContext): Promise<string> {
+  const to = outcome.to as SettingValue;
+  // Leaving Admin mode says so, whichever mode it lands on (Worker, or Read-only with no shell or Auto).
+  if (outcome.key === POSTURE_MODE) return MODE_SAID[outcome.from === "admin" && to !== "admin" ? "admin-off" : String(to)] || `${outcome.said}.`;
+  if (outcome.key === POSTURE_NETWORK) return networkSaid(to === true, (networkEnforcedFor as (target: unknown) => boolean)({ meta: (ctx.loadMeta ? await ctx.loadMeta() : null) || {} }));
+  if (outcome.key === POLICY_APPROVED_HARNESSES) return `Approved for this channel: ${(describeApprovedPolicy as (policy: unknown) => string)(to === "all" ? null : to)}. Applies to future engine launches, including fallback.`;
+  const words = SWITCH_SAID[outcome.key];
+  return words ? words[to === true ? 0 : 1] : `${outcome.said}.`;
 }
 
 function refusalText(refusal: SettingRefusal): string {
@@ -107,15 +216,43 @@ function refusalText(refusal: SettingRefusal): string {
   return `${refusal.text}${licenses}`;
 }
 
+// The older tools these two answer for (aliases in ../tool-names.ts).
+const LIST_REPLACES = ["get_channel_approved_harnesses"];
+const CHANGE_REPLACES = ["set_channel_admin_mode", "set_channel_bash", "set_channel_network", "set_channel_auto_mode", "set_channel_skill_swap", "set_channel_approved_harnesses"];
+const NOT_SET_UP = "Channel isn't set up yet — send a normal message first.";
+
+// The toolset of a session over SSH (SSH_TOOLSET in ../gateway-server.js, which imports this file).
+const SSH_TOOLSET = "ssh";
+
+/**
+ * A session over SSH has no thread a person is watching: the settings layer reads and changes
+ * nothing for it. What it could read before the single-switch tools merged stays readable under
+ * the new name: the conversation's approved harnesses (for an organization admin with every entry
+ * that can be approved), with no origin needed, as `get_channel_approved_harnesses` answered.
+ */
+function registerSshListing(server: McpServer, ctx: SettingsToolContext): void {
+  server.registerTool("list_settings", audience("everyone", {
+    description: "Show which harnesses and licenses THIS conversation may run on — its approved harnesses (for an organization admin also every entry that can be approved). "
+      + "In an SSH session settings are only read: they are changed from a chat turn in the conversation (`change_setting`) or its Settings. Changes nothing.\n"
+      + replacesLine(LIST_REPLACES),
+    inputSchema: {},
+  }), async () => ctx.text((describeChannelApprovedHarnesses as (meta: unknown, options: { isAdmin: boolean }) => string)(
+    ctx.loadMeta ? await ctx.loadMeta() : null, { isAdmin: ctx.requireAdmin ? await ctx.requireAdmin() : false })));
+}
+
 export function register(server: McpServer, ctx: SettingsToolContext, service: SettingsToolService = settings): void {
-  // A session over SSH and the reduced surfaces have no thread a person is watching.
+  if (ctx.toolset === SSH_TOOLSET) return registerSshListing(server, ctx);
+  // The reduced surfaces have no thread a person is watching.
   if (ctx.toolset !== "full") return;
   const refused = (message: string): Reply => ({ ...ctx.text(`🚫 ${message} Nothing was changed.`), isError: true });
 
   server.registerTool("list_settings", audience("everyone", {
-    description: "Show what THIS thread runs on: harness (the coding agent: Claude Code or Codex), license (only when the harness has several here), model and effort, then the requester's OWN settings (reminders, summaries, reply mentions, voice preferences) — "
-      + "each with its key, its current value, where an inherited value comes from, and the choices `change_setting` accepts. "
-      + "Use it when someone asks which model, harness or effort this thread uses, and before `change_setting` to read the exact choices. Changes nothing.",
+    description: "Show what THIS thread runs on: harness (the coding agent: Claude Code or Codex), license (only when the harness has several here), model and effort; "
+      + "then the settings of THIS conversation: its mode (read, worker, admin), Auto, network switch, skill model swap and approved harnesses (for an organization admin with every entry that can be approved); "
+      + "then the requester's OWN settings (reminders, summaries, reply mentions, voice preferences) — "
+      + "each with its key, its current value, where an inherited value comes from, the choices `change_setting` accepts, and why one cannot be changed by this requester. "
+      + "Use it when someone asks which model, harness or effort this thread uses, which mode or network this conversation has, and before `change_setting` to read the exact choices. Changes nothing.\n"
+      + replacesLine(LIST_REPLACES),
     inputSchema: {},
   }), async () => {
     if (!ctx.origin) return ctx.text(NO_ORIGIN);
@@ -130,6 +267,13 @@ export function register(server: McpServer, ctx: SettingsToolContext, service: S
     if (!views.length) return ctx.text(toolDoorRefusal(door) || "No setting of this thread can be shown to this run.");
     // A setting that lists no choice has nothing to choose here (the license of a harness with one license).
     const shown = views.filter((view) => !(view.options && !view.options.length));
+    // The conversation's own settings, each with what this requester may choose through the agent.
+    let conversation: SettingView[] = [];
+    try {
+      conversation = await service.describeSettings(settingsToolConversation(ctx), conversationToolDoor(ctx), { scope: "channel" });
+    } catch (error) {
+      if (!(error instanceof settings.SettingsReadRefused)) throw error;
+    }
     // The author's own settings: the layer lists only those this door may show (none for anyone
     // but a person the gateway vouched for; a secret only in their own direct message).
     let own: SettingView[] = [];
@@ -139,32 +283,55 @@ export function register(server: McpServer, ctx: SettingsToolContext, service: S
     } catch (error) {
       if (!(error instanceof settings.SettingsReadRefused)) throw error;
     }
-    return ctx.text(`Settings of this thread:\n${shown.map(listed).join("\n")}\n`
+    const conversationLines: string[] = [];
+    for (const view of conversation) conversationLines.push(listed(view, await mayAsk(ctx, view.key)));
+    return ctx.text(`Settings of this thread:\n${shown.map((view) => listed(view)).join("\n")}\n`
       + "Change one with `change_setting` (`key`, `value`); the value `default` removes this thread's own choice so it follows the conversation again. "
       + "A change applies from the next message in this thread."
-      + (own.length ? `\n\nYour own settings (yours only, in every conversation):\n${own.map(listed).join("\n")}\nChange one with \`change_setting\` too.` : ""));
+      + (conversation.length ? `\n\nSettings of this conversation (every thread here):\n${conversationLines.join("\n")}\nChange one with \`change_setting\` too (a switch takes on or off).` : "")
+      + (own.length ? `\n\nYour own settings (yours only, in every conversation):\n${own.map((view) => listed(view)).join("\n")}\nChange one with \`change_setting\` too.` : ""));
   });
 
   server.registerTool("change_setting", audience("everyone", {
-    description: "Change ONE setting of THIS thread when the person asked for it in their message: `runtime.harness` (claude, codex), `runtime.license` "
+    description: "Change ONE setting when the person asked for it in their message. For THIS thread: `runtime.harness` (claude, codex), `runtime.license` "
       + "(a license name or id from `list_settings`, several separated by commas, or `any`), `runtime.model` (a model name of the harness) or `runtime.effort` (a level). "
       + "The value `default` removes this thread's own choice. To move to another harness AND a model of it, change the harness first, then the model. "
       + "The change applies from the NEXT message in this thread (the running turn finishes on what it started with), and a harness set here is a pin: "
-      + "that thread is no longer answered by the other harness on failure. Works only in a turn a person started; it never changes another thread or the conversation's default. "
+      + "that thread is no longer answered by the other harness on failure. It never changes another thread or the conversation's default harness, license, model or effort. "
+      + "For THIS conversation (organization admins; skill model swap also the conversation's managers): `posture.mode` (read, worker, admin — entering or leaving admin posts an organization admin's approval card), "
+      + "`posture.auto`, `posture.network` (on/off) and `posture.skillSwap` (on/off), and `policy.approvedHarnesses` (Enterprise: `all`, or entries from `list_settings` separated by commas). "
+      + "Network: for ordinary proxy-mode containers on permits internet use (any public host, no domain allowlist) and off limits the conversation to the engine endpoints and its selected connectors; "
+      + "the gateway's egress proxy enforces it. Legacy open-bridge egress or rawNetwork makes it advisory, and in /sudo direct-host threads it is advisory, with no OS-level egress cutoff. "
+      + "Raw protocols tunnelled through the proxy remain subject to this policy. Private and loopback addresses are refused unless an organization admin approved that exact host and port for this channel; "
+      + "cloud-metadata addresses are always refused. It grants no host credential files or mounts. "
+      + "A conversation setting changes only the conversation this turn runs in: for another channel, tell the user to open /settings or send the request in that channel, or ask an admin. "
       + "It also changes ONE of the requester's OWN settings (`personal.*`, listed by `list_settings` under \"Your own settings\"; for example `personal.replyMentions` on/off): always theirs, never another person's. "
-      + "Say in your reply what was changed.",
+      + "Works only in a turn a person started. Say in your reply what was changed.\n"
+      + replacesLine(CHANGE_REPLACES),
     inputSchema: {
-      key: z.string().min(1).max(80).describe("The setting's key, exactly as `list_settings` prints it (for example runtime.model or personal.replyMentions)."),
-      value: z.string().max(2000).describe("The new value: one of the choices `list_settings` prints, or `default` to remove this thread's own choice."),
+      key: z.string().min(1).max(80).describe("The setting's key, exactly as `list_settings` prints it (for example runtime.model, posture.network or personal.replyMentions)."),
+      value: z.string().max(2000).describe("The new value: one of the choices `list_settings` prints, on or off for a switch, or `default` to remove this thread's own choice."),
     },
   }), async ({ key, value }) => {
     if (!ctx.origin) return refused(NO_ORIGIN);
-    if (isPersonalKey(key)) {
+    const scope = settingsToolScope(key);
+    if (scope === "person") {
       // One of the author's own settings: always their own record, whoever the text names.
       const own = await service.changeSettings({ target: {}, scope: "person", changes: [{ key, value }] }, await personalToolDoor(ctx));
       if (!own.ok) return refused(refusalText(own.refusal));
       if (!own.changed.length) return ctx.text("Nothing changed: that is already your setting.");
       return ctx.text([`Changed for you — ${own.changed.map((outcome) => outcome.said).join("; ")}.`, ...own.notes].join(" "));
+    }
+    if (scope === "channel") {
+      // One of the conversation's own settings: always the capability's conversation.
+      if (ctx.loadMeta && !(await ctx.loadMeta())) return ctx.text(NOT_SET_UP);
+      const result = await service.changeSettings({ target: settingsToolConversation(ctx), scope: "channel", changes: [{ key, value }] }, conversationToolDoor(ctx));
+      if (!result.ok) return refused(refusalText(result.refusal));
+      if (!result.changed.length) return ctx.text("Nothing changed: this conversation already has that.");
+      const asked = result.changed.find((outcome) => outcome.key === key);
+      const along = result.changed.filter((outcome) => outcome !== asked);
+      return ctx.text([`✅ ${asked ? await conversationSaid(asked, ctx) : `Changed for this conversation — ${along.map((outcome) => outcome.said).join("; ")}.`}`,
+        ...(asked && along.length ? [`Also changed with it — ${along.map((outcome) => outcome.said).join("; ")}.`] : []), ...result.notes].join(" "));
     }
     const result = await service.changeSettings({ target: settingsToolTarget(ctx), scope: "thread", changes: [{ key, value }] }, settingsToolDoor(ctx));
     if (!result.ok) return refused(refusalText(result.refusal));

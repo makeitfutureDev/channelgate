@@ -85,7 +85,8 @@ changing or leaving the catalog is filed with `propose_skill_change` for an admi
 (`references/skills.md`).
 
 These still post a card, because one unasked call would silently reach OTHER channels or
-leak a secret and no later message could undo it: `set_channel_admin_mode`,
+leak a secret and no later message could undo it: `change_setting` entering or leaving Admin
+mode (`posture.mode`),
 `update_gateway_guide`, `add_skill_source`, `skill_grants` `add` at organization scope, `update_skill_template` when it
 ADDS skills, `decide_skill_proposal` when it APPROVES (except a channel deciding an edit of its own
 skill), `allow_secret_host`, `set_secret_mode` to
@@ -175,7 +176,8 @@ These channel modes do not leave the container. The separate organization-admin-
 organization admin's, on every door (Settings, the typed `/mode`, `/auto`, `/lean` and
 `/network`, the tools below); a channel manager no longer changes them. The owner of a direct
 message changes their own mode and Auto, except that only an organization admin switches any
-conversation into Admin mode; Lean and the network switch are an organization admin's everywhere. Skill model swap stays with the owner or a channel manager. A run nobody started (a
+conversation into Admin mode; Lean and the network switch are an organization admin's everywhere. Through the agent (`change_setting`)
+the mode, Auto and the network switch are an organization admin's in every conversation, a direct message included. Skill model swap stays with the owner or a channel manager. A run nobody started (a
 schedule, a background agent, a loop tick, a memory review) never changes any of them, and a
 voice call refuses in words. A refusal ("Nothing was changed: …") is the answer: relay it, do not
 retry another way.
@@ -183,16 +185,22 @@ retry another way.
   typed by a person on Slack, Microsoft Teams or Google Chat: with no value, show it; with one,
   change it. Lean for one thread is not available through `/lean` (`/lean on` without `channel`
   changes nothing); on Slack `/clean` does that.
-- `set_channel_bash` (organization admins) — Bash + file-edit tools in the working folder. Off in
-  an Admin-mode conversation leaves Admin mode: that posts an admin approval card; end your turn.
-- `set_channel_auto_mode` (organization admins) — autonomous: permission prompts auto-approved, folder
+- The agent changes the conversation's switches with `change_setting` and reads them with
+  `list_settings` ("Settings of this conversation"; each line says whether this requester may
+  change it and, for an organization admin, the approved-harness entries there are). Say in your
+  reply what changed. The keys:
+- `posture.mode` (organization admins) — `read`, `worker` (Bash + file-edit tools in the working
+  folder) or `admin`. Entering or leaving Admin mode posts an admin approval card; end your turn.
+  Asking for the mode the conversation already has changes nothing and posts no card.
+- `posture.auto` on/off (organization admins) — autonomous: permission prompts auto-approved, folder
   writable. Needed for `run_in_background`.
-- `set_channel_skill_swap` (managers) — **Allow skill engine and model swapping**: a skill that
+- `posture.lean` is never the agent's: tell the person to use Settings or `/lean channel`.
+- `posture.skillSwap` on/off (managers) — **Allow skill engine and model swapping**: a skill that
   declares `model:` in its SKILL.md may take the turn over when it is USED. Its materialized copy
   asks you to call `use_skill` first; follow that reply literally — "stop" means the gateway resumes
   this same session on the preferred model (sticky for the thread, below a person's `/model` pin),
   "delegate" means `run_agent_in_background` with the given `engine`/`model`. Off by default.
-- `set_channel_admin_mode` (admin) — for **admin authors**, every tool without prompts
+- `posture.mode` `admin` — for **admin authors**, every tool without prompts
   (`--dangerously-skip-permissions`; Codex full access), on Slack, Teams and Google Chat alike: who
   is an admin is decided only by the gateway's user records. Non-admin authors get Worker with the selected Auto/Lean options. Still inside the
   container — see "Admin access & the container" below.
@@ -219,7 +227,7 @@ retry another way.
   Provisioning a VPN for THIS or any OTHER channel (profile import, image build, user unit,
   secrets, failure classes, rotation and retirement): `references/channel-vpn.md`. Those steps run
   on the gateway host as the operator account — a channel container cannot perform them.
-- `get_channel_approved_harnesses` / `set_channel_approved_harnesses` (admin, Enterprise) — which
+- `policy.approvedHarnesses` (admin, Enterprise; `list_settings` shows it, `change_setting` sets it) — which
   harnesses and licenses this channel may run on: the same **Approved harnesses** list as channel
   Settings. Anyone allowed to talk here picks among the approved entries (`/model`, `/license`,
   `/effort`: typed alone they are about the current session or thread, with `channel` as the
@@ -228,7 +236,7 @@ retry another way.
   resets that thread's own choice so it follows the new default, and the answer says so); only
   an organization admin decides what the entries are. `approved` is `"all"` (no
   restriction) or a list of `harness:claude` / `harness:codex` (every license of that harness,
-  including ones added later) and single license ids or names — call the `get` tool first, it lists
+  including ones added later) and single license ids or names, separated by commas — call `list_settings` first, it lists
   the exact entries for an admin. The list must keep the license the channel currently runs on:
   change that with `/model` first, then narrow. A refusal ("Nothing was changed: …") is the answer
   to relay; never work around it by editing files or settings. People can also type
@@ -262,7 +270,7 @@ retry another way.
   change.") or the note's spoken exchange shows the voice said that very change back and the
   caller then answered yes; otherwise change nothing and answer with the question to confirm,
   which is read to the caller.
-- `set_channel_network` (admin) — set whether this channel may use the network (needs Bash on to
+- `posture.network` on/off (admin) — set whether this channel may use the network (needs Bash on to
   be useful) so `git`/`gh`/`curl` and deploy CLIs work; the engines are told the answer (Codex read
   mode refuses network on its own). There is no per-domain allow-list to add to. The container has
   no network of its own: everything goes through the gateway's **egress proxy**, which applies the

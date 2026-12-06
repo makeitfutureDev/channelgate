@@ -47,6 +47,8 @@ const CARD_ARGUMENTS: Record<string, Row> = {
   set_secret_mode: { mode: "readable" },
   // A tool with actions: the action and scope whose entry carries the card (an organization grant).
   skill_grants: { action: "add", scope: "organization", slugs: ["some-skill"] },
+  // A conversation setting: only entering or leaving Admin mode carries the card (the fixture is in Worker).
+  change_setting: { key: "posture.mode", value: "admin" },
 };
 // Entries that need more than arguments before their card is posted. Each is named with where its
 // card is proved; a new name is added here only with such a reason.
@@ -57,7 +59,6 @@ const NEEDS_A_PREPARED_FIXTURE: Record<string, string> = {
   call_user: "needs a registered iPhone and a live call slot (incoming-call tests)",
   create_public_file_link: "the file must exist in the work folder; an inline card (public-file-links tests)",
   grant_channel_ssh: "only a member's request for their OWN access posts a card (ssh-self-grant.test.ts drives it)",
-  set_channel_bash: "only shell access off in an Admin-mode conversation posts a card: it leaves Admin mode (mcp-control-plane-approval.test.js drives it)",
 };
 
 let place: ListingPlace;
@@ -105,7 +106,7 @@ test("every card-bearing entry of the gate table asks for an agent-type approval
       assert.equal(request.toolName, name);
       assert.equal(request.requiredTier, gateCardTier(gate, args), `${name}: the card carries the entry's tier`);
       assert.deepEqual([request.channelId, request.slug, request.authorId], [place.channel.channelId, slug, LISTING_ADMIN], name);
-      assert.match(answer, new RegExp(`^⏳ \`${name}\`(?: with action \`${String(args.action ?? "")}\`)? is awaiting approval \\(request saved-${requests.length}\\)`), name);
+      assert.match(answer, new RegExp(`^⏳ \`${name}\`(?: with action \`${String(args.action ?? "")}\`| for \`${String(args.key ?? "")}\`)? is awaiting approval \\(request saved-${requests.length}\\)`), name);
       assert.deepEqual(reached, ["approval"], `${name}: no other daemon effect`);
       assert.equal(await state(), before, `${name}: nothing was applied`);
       proved.push(name);

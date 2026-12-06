@@ -1,7 +1,8 @@
 import { requireEnterpriseFeature } from "../../ee/feature-entitlements.js";
-// Channel-admin tools for the gateway control MCP server: the channel's MCP allowlist, the
-// mode switches (admin/bash/network/auto), working folder, Google Drive sync link, standing
-// instructions + memory, the gateway updater, and the gateway-usage guide. Split out of
+// Channel-admin tools for the gateway control MCP server: the channel's MCP allowlist, working
+// folder, Google Drive sync link, standing instructions + memory, the gateway updater, and the
+// gateway-usage guide. The conversation's mode, Auto, network, skill model swap and approved
+// harnesses are settings: `change_setting` / `list_settings` (./settings.ts). Split out of
 // gateway-server.js — registered via register(server, ctx); the tool contracts are unchanged.
 import { z } from "zod";
 import { getChannelVpnStatus, setChannelVpnEnabled } from "../../gateway/channel-vpn-control.js";
@@ -9,11 +10,7 @@ import { statSync } from "node:fs";
 import path from "node:path";
 import { getChannelMeta } from "../../config/store.js";
 import { effectiveWorkDir, updateChannelInstructions } from "../../gateway/folders.js";
-import { authorModeMeta, channelMode } from "../../gateway/modes.js";
-import { effectiveMeta } from "../../gateway/effective-meta.js";
-import { changeSettings } from "../../gateway/settings/service.ts";
-import { POSTURE_AUTO, POSTURE_MODE, POSTURE_NETWORK, POSTURE_SKILL_SWAP, followsTemplate } from "../../gateway/settings/posture.ts";
-import { settingsToolDoor } from "./settings.ts";
+import { authorModeMeta } from "../../gateway/modes.js";
 import { memoryEnabled, applyMemoryOperations, MEMORY_SECTIONS } from "../../gateway/channel-memory.js";
 import { searchChannelMemory, readChannelMemorySource } from "../../gateway/memory-search.js";
 import { logEvent } from "../../util/logger.js";
@@ -24,8 +21,6 @@ import { assertNewConnectionSelections, connectionListById, connectionListRows, 
 import { connectionStatusLine } from "../../gateway/connection-availability.ts";
 import { connectionName } from "../../config/connection-list.ts";
 import { engineLabel } from "../../engines/registry.js";
-import { describeChannelApprovedHarnesses, setChannelApprovedHarnesses } from "../../gateway/approved-harnesses.js";
-import { networkEnforcedFor } from "../../engines/network-policy.js";
 import { getDriveSyncEnabled, getDriveSyncKeyJson, getDriveSyncKeyFile, getDriveSyncKeyEmail, getOrgAccessGrants } from "../../config/settings.js";
 import { parseDriveFolderId, testChannelSync } from "../../gateway/drivesync.js";
 
@@ -71,26 +66,6 @@ export function register(server, ctx) {
   const listFor = () => connectionListById(activeEngine);
   const rowsFor = async (meta, choice) => connectionListRows(meta || {}, choice, { organization: getOrgAccessGrants(), channelId });
   const sameName = (row, name) => row.name.toLowerCase() === String(name).toLowerCase() || row.key.toLowerCase() === String(name).toLowerCase();
-  // The posture tools write through the settings layer (src/gateway/settings/posture.ts): the one
-  // mode function every door uses, the run's real authority, and the layer's tool-door rules — a
-  // run nobody started changes nothing, and entering or leaving Admin mode needs an organization
-  // admin's approval card. A saved card is applied by the daemon as a run with origin "approval"
-  // (server.js): that run carries the human click, so the layer is told the card was approved.
-  // Each tool's own role check stays first, so no tool is easier than it was.
-  // `change(meta)` → the changes to ask for, given the conversation as a turn reads it.
-  async function changePosture(change) {
-    const meta = await loadMeta();
-    if (!meta) return { missing: true };
-    if (!ctx.origin) return { ok: false, refusal: { text: "Settings can be changed only from a turn the gateway started: this run carries no origin." } };
-    const changes = change(followsTemplate(meta) ? effectiveMeta(meta) : meta);
-    if (!changes.length) return { ok: true, changed: [], notes: [] };
-    const door = { ...settingsToolDoor(ctx), ...(ctx.origin === "approval" ? { cardApproved: true } : {}) };
-    return changeSettings({ target: { channelId, slug }, scope: "channel", changes }, door);
-  }
-  const NOT_SET_UP = "Channel isn't set up yet — send a normal message first.";
-  // The answer to a posture change: `said` once it is stored (or was already so), the layer's own words otherwise.
-  const postureAnswer = (result, said) => (result.missing ? text(NOT_SET_UP) : result.ok ? text(said) : text(`🚫 ${result.refusal.text} Nothing was changed.`));
-
   server.registerTool(
     "list_available_mcps",
     audience("everyone", { description: "List the MCP servers available to allow in this channel (from the host's configured servers), with any harness that cannot open one.", inputSchema: {} }),
@@ -194,167 +169,6 @@ export function register(server, ctx) {
       });
       if (!next) return text("Channel isn't set up yet.");
       return text(`🗑️ Removed ${removed} server(s). Now allowed: ${selectedNames(next[choice.field]).join(", ") || "(none)"}.\nActive on the next message.`);
-    }
-  );
-
-  // ── Channel admin mode / full permissions (admins only) ─────────────────────────
-  server.registerTool(
-    "set_channel_admin_mode",
-    audience("admin", {
-      description:
-        "ADMIN ONLY. Turn this channel's Admin/Full-access tool preset on or off. Admin authors bypass " +
-        "engine tool permission prompts inside the channel's container; admitted non-admin authors retain " +
-        "restricted tools. The container remains the filesystem/process boundary. While the operator's " +
-        "separate gateway-wide Full-access home switch is on, qualifying channels also mount the operator's " +
-        "whole home read-write, except masked container-engine storage; use current resolved mount facts. " +
-        "This tool changes neither that global switch nor the network policy. Effective next message.",
-      inputSchema: { enabled: z.boolean() },
-    }),
-    async ({ enabled }) => {
-      if (!(await requireAdmin())) return text("Only admins can change this channel's admin mode.");
-      // Leaving Admin mode keeps Worker when the conversation had shell access or Auto, as before.
-      // Turning it off where it is not on changes nothing.
-      const result = await changePosture((meta) => (enabled ? [{ key: POSTURE_MODE, value: "admin" }]
-        : channelMode(meta) === "admin" ? [{ key: POSTURE_MODE, value: channelMode({ ...meta, adminMode: false }) }] : []));
-      return postureAnswer(result,
-        enabled
-          ? "✅ Admin mode ON — admin authors bypass engine tool permission prompts inside this channel's container; non-admins retain restricted tools. Resolved mounts still apply, including the optional operator-home grant. Effective next message."
-          : "✅ Admin mode OFF — this channel is back to the restricted tool allowlist (effective on the next message)."
-      );
-    }
-  );
-
-  server.registerTool(
-    "set_channel_bash",
-    audience("admin", {
-      description:
-        "ADMIN ONLY. Turn shell access on or off for this channel. With it ON, the agent can use Bash " +
-        "and file-edit tools inside this channel's container. The tool preset does not add host mounts; " +
-        "filesystem visibility follows the current resolved runtime, including any separately configured " +
-        "Admin/Full-access operator-home grant. Network policy is a separate channel setting. " +
-        "Takes effect on the next message.",
-      inputSchema: { enabled: z.boolean() },
-    }),
-    async ({ enabled }) => {
-      if (!(await requireAdmin())) return text("Only admins can change this channel's shell access.");
-      // Shell access is the mode: on is Worker (Admin already has it), off is Read-only (which clears Auto).
-      const result = await changePosture((meta) => (enabled && channelMode(meta) === "admin" ? [] : [{ key: POSTURE_MODE, value: enabled ? "worker" : "read" }]));
-      return postureAnswer(result,
-        enabled
-          ? "✅ Bash + file edits ON inside this channel's container; resolved mounts and separate network policy still apply. Effective next message."
-          : "✅ Bash preset OFF — read-only tool policy applies when no other mode enables writes. Effective next message."
-      );
-    }
-  );
-
-  server.registerTool(
-    "set_channel_network",
-    audience("admin", {
-      description:
-        "ADMIN ONLY. Set this channel's allowed network policy. This tool can change only the current channel. " +
-        "For another channel, tell the user to open /settings or send the request in that channel, or ask an admin. " +
-        "For ordinary proxy-mode containers, " +
-        "on permits internet use (any public host, " +
-        "no domain allowlist); off limits the channel to the engine endpoints and its selected connectors. " +
-        "The gateway's egress proxy enforces this policy; the container has no network of its own. " +
-        "Legacy open-bridge egress or rawNetwork (the open bridge beside the proxy) makes the policy advisory. In /sudo direct-host threads " +
-        "it is advisory, with no OS-level egress cutoff. " +
-        "Raw protocols tunnelled through the proxy remain subject to this policy. " +
-        "Private and loopback addresses are refused unless an organization admin approved that exact host and port for this channel. " +
-        "Cloud-metadata addresses are always refused. It grants no " +
-        "host credential files or mounts. Takes effect on the next request.",
-      inputSchema: { enabled: z.boolean() },
-    }),
-    async ({ enabled }) => {
-      if (!(await requireAdmin())) return text("Only admins can change this channel's network access. Ask an admin to change Allow network in this channel's /settings.");
-      const result = await changePosture(() => [{ key: POSTURE_NETWORK, value: Boolean(enabled) }]);
-      if (!result.ok) return postureAnswer(result, "");
-      const enforced = networkEnforcedFor({ meta: (await loadMeta()) || {} });
-      return text(
-        enabled
-          ? `✅ Network ON — public internet allowed, with no domain allowlist${enforced ? " (through the egress proxy: private and loopback destinations require organization-admin approval for the exact host and port; cloud-metadata addresses stay blocked)" : ""}. Effective on the next request.`
-          : enforced
-            ? "✅ Network OFF — enforced by the egress proxy: only the engine endpoints and this channel's selected connectors are reachable. Effective on the next request."
-            : "✅ Network OFF — policy instructs the engine not to use the network; for this channel it is advisory, not an egress cutoff (legacy bridge egress or rawNetwork). Effective next message."
-      );
-    }
-  );
-
-  server.registerTool(
-    "get_channel_approved_harnesses",
-    audience("everyone", {
-      description:
-        "Show which harnesses and licenses this channel may run on — its Approved harnesses list. " +
-        "Everyone in the channel can then pick among them with /model. For an admin the answer also " +
-        "lists every entry that can be approved, with the id to pass to set_channel_approved_harnesses.",
-      inputSchema: {},
-    }),
-    async () => {
-      return text(describeChannelApprovedHarnesses(await loadMeta(), { isAdmin: await requireAdmin() }));
-    }
-  );
-
-  server.registerTool(
-    "set_channel_approved_harnesses",
-    audience("admin", {
-      description:
-        "ADMIN ONLY (Enterprise). Set which harnesses and licenses this channel may run on — the same " +
-        "Approved harnesses list as channel Settings. `approved` is \"all\" (no restriction) or a list of " +
-        "entries: `harness:claude` / `harness:codex` (every license of that harness, including ones added " +
-        "later) and single license ids or names (see get_channel_approved_harnesses). The plain ids `claude` " +
-        "and `codex` mean that harness's default sign-in only. The list must keep the license the channel " +
-        "currently runs on. People in the channel choose among the approved entries with /model; a license " +
-        "outside the list is refused for every turn, pool move and fallback. Applies to the next engine launch.",
-      inputSchema: { approved: z.union([z.literal("all"), z.array(z.string().min(1).max(200)).min(1).max(100)]) },
-    }),
-    async ({ approved }) => {
-      if (!ctx.origin) return text("Settings can be changed only from a turn the gateway started: this run carries no origin.");
-      const door = { ...settingsToolDoor(ctx), ...(ctx.origin === "approval" ? { cardApproved: true } : {}) };
-      const result = await setChannelApprovedHarnesses({ slug, channelId, isAdmin: await requireAdmin(), approved, door });
-      return text(result.text);
-    }
-  );
-
-  server.registerTool(
-    "set_channel_auto_mode",
-    audience("admin", {
-      description:
-        "ADMIN ONLY. Turn AUTO MODE on or off for this channel. With it ON, the agent works " +
-        "autonomously: engine tool permission prompts are auto-approved and workspace writes are enabled. " +
-        "The channel's container remains the boundary; resolved mounts and network policy are separate. " +
-        "Explicit control-plane sign-offs still require their authorized human decision. Effective next message.",
-      inputSchema: { enabled: z.boolean() },
-    }),
-    async ({ enabled }) => {
-      if (!(await requireAdmin())) return text("Only admins can change this channel's auto mode.");
-      const result = await changePosture(() => [{ key: POSTURE_AUTO, value: Boolean(enabled) }]);
-      return postureAnswer(result,
-        enabled
-          ? "✅ Auto mode ON — engine tool prompts auto-approved and workspace writable inside the channel's container. Control-plane sign-offs still require a human decision. Effective next message."
-          : "✅ Auto mode OFF — back to asking for approval on tool permissions (effective on the next message)."
-      );
-    }
-  );
-
-  server.registerTool(
-    "set_channel_skill_swap",
-    audience("manager", {
-      description:
-        "ADMINS / CHANNEL MANAGERS. Allow or forbid skill engine and model swapping in this conversation. With it ON, " +
-        "a skill that declares a preferred model (its SKILL.md `model:` field) switches the turn to that model when the " +
-        "skill is used: the same session is resumed on it when the model belongs to the current engine, and a skill " +
-        "preferring the other engine is delegated to a background agent there. A person's /model pin always wins. " +
-        "OFF (the default) leaves every skill on the conversation's configured model. Effective on the next use_skill call.",
-      inputSchema: { enabled: z.boolean() },
-    }),
-    async ({ enabled }) => {
-      if (!(await requireManage())) return text("Only this channel's managers (or an admin) can change skill model swapping.");
-      const result = await changePosture(() => [{ key: POSTURE_SKILL_SWAP, value: Boolean(enabled) }]);
-      return postureAnswer(result,
-        enabled
-          ? "✅ Skill engine/model swapping ON — a skill with a preferred model switches the turn to it when used (a person's pin still wins)."
-          : "✅ Skill engine/model swapping OFF — skills run on the conversation's configured model."
-      );
     }
   );
 

@@ -15,8 +15,9 @@
 // Each entry names the release from which it must be gone (`removeAfter`); test/tool-aliases.test.ts
 // fails once package.json reaches it with the entry still here.
 //
-// This module imports nothing, so the gateway server, the approval executor, the guide and the
-// tests can all read it without closing a cycle.
+// This module imports nothing at load time (a mapper that must read the conversation loads what it
+// needs when it runs), so the gateway server, the approval executor, the guide and the tests can
+// all read it without closing a cycle.
 
 /** What an alias's argument mapper may read: the calling run's own context (never an argument). */
 export interface ToolAliasContext {
@@ -47,8 +48,50 @@ export const MERGED_IN_073 = "0.7.4";
 // The action and the fixed arguments come last, so an old call can never choose another action.
 const asAction = (action: string, fixed: ToolArgs = {}) => (args: ToolArgs): ToolArgs => ({ ...args, ...fixed, action });
 
+// A conversation's switches became `change_setting` keys (src/mcp/tools/settings.ts). An old call
+// is read against the conversation as a turn reads its posture, exactly as the old tool read it
+// (a direct message that follows a template reads the template's): the mode it asked for, or the
+// mode the conversation already has when the old call changed nothing.
+type PostureMeta = Record<string, unknown>;
+async function postureOf(ctx: ToolAliasContext): Promise<{ mode: (meta: PostureMeta) => string; meta: PostureMeta }> {
+  // Loaded here: this table imports nothing at load time (see above).
+  const [{ channelMode }, { effectiveMeta }, { followsTemplate }] = await Promise.all([
+    import("../gateway/modes.js"), import("../gateway/effective-meta.js"), import("../gateway/settings/posture.ts"),
+  ]);
+  const stored = ((ctx.loadMeta ? await ctx.loadMeta() : null) || {}) as PostureMeta;
+  return { mode: channelMode as (meta: PostureMeta) => string, meta: followsTemplate(stored) ? (effectiveMeta as (meta: PostureMeta) => PostureMeta)(stored) : stored };
+}
+const asSetting = (key: string, value: string): ToolArgs => ({ key, value });
+const onOff = (enabled: unknown): string => (enabled === true ? "on" : "off");
+/** `set_channel_admin_mode`: on is Admin; off leaves Admin for Worker or Read-only as before, and changes nothing elsewhere. */
+async function adminModeSetting(args: ToolArgs, ctx: ToolAliasContext): Promise<ToolArgs> {
+  const { mode, meta } = await postureOf(ctx);
+  if (args.enabled === true) return asSetting("posture.mode", "admin");
+  return asSetting("posture.mode", mode(meta) === "admin" ? mode({ ...meta, adminMode: false }) : mode(meta));
+}
+/** `set_channel_bash`: on is Worker (Admin already has a shell: no change), off is Read-only. */
+async function shellSetting(args: ToolArgs, ctx: ToolAliasContext): Promise<ToolArgs> {
+  const { mode, meta } = await postureOf(ctx);
+  if (args.enabled === true && mode(meta) === "admin") return asSetting("posture.mode", "admin");
+  return asSetting("posture.mode", args.enabled === true ? "worker" : "read");
+}
+const switchSetting = (key: string) => (args: ToolArgs): ToolArgs => asSetting(key, onOff(args.enabled));
+/** `set_channel_approved_harnesses`: "all", or the entries one per line (a license name may hold spaces). */
+const approvedSetting = (args: ToolArgs): ToolArgs =>
+  asSetting("policy.approvedHarnesses", Array.isArray(args.approved) ? args.approved.map(String).join("\n") : String(args.approved ?? ""));
+
 /** old name → the tool that answers it. */
 export const TOOL_ALIASES: ToolAliasTable = Object.freeze({
+  // ── A conversation's mode, Auto, network, skill model swap and approved harnesses
+  //    (src/mcp/tools/settings.ts), merged in 0.7.3.
+  set_channel_admin_mode: { tool: "change_setting", mapArgs: adminModeSetting, removeAfter: MERGED_IN_073 },
+  set_channel_bash: { tool: "change_setting", mapArgs: shellSetting, removeAfter: MERGED_IN_073 },
+  set_channel_network: { tool: "change_setting", mapArgs: switchSetting("posture.network"), removeAfter: MERGED_IN_073 },
+  set_channel_auto_mode: { tool: "change_setting", mapArgs: switchSetting("posture.auto"), removeAfter: MERGED_IN_073 },
+  set_channel_skill_swap: { tool: "change_setting", mapArgs: switchSetting("posture.skillSwap"), removeAfter: MERGED_IN_073 },
+  set_channel_approved_harnesses: { tool: "change_setting", mapArgs: approvedSetting, removeAfter: MERGED_IN_073 },
+  get_channel_approved_harnesses: { tool: "list_settings", mapArgs: () => ({}), removeAfter: MERGED_IN_073 },
+
   // ── Skills: the catalog and grants (src/mcp/tools/skills.js), merged in 0.7.3.
   list_skills: { tool: "skill_catalog", mapArgs: asAction("list"), removeAfter: MERGED_IN_073 },
   get_skill_info: { tool: "skill_catalog", mapArgs: asAction("info"), removeAfter: MERGED_IN_073 },

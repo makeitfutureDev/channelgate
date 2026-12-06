@@ -1,5 +1,55 @@
 # ChannelGate — Features
 
+## A conversation's switches are `change_setting` keys (0.7.3, 2026-12-06)
+
+Seven single-switch tools become keys of the settings tools, on every chat system (Slack,
+Microsoft Teams, Google Chat) and for both harnesses. Who may change what, the Enterprise
+entitlement, the audit row (`channel_meta_changed`, source `mcp`, the requester as actor) and the
+organization admin's card for entering or leaving Admin mode are unchanged.
+
+- **`change_setting`** (`src/mcp/tools/settings.ts`): the scope of a key comes from its
+  definition (`settingsToolScope`): `runtime.*` stays this thread's, `personal.*` the requester's,
+  and `posture.mode` (`read` / `worker` / `admin`), `posture.auto`, `posture.network`,
+  `posture.skillSwap` (on/off) and `policy.approvedHarnesses` (`all` or entries) are this
+  conversation's. The answer keeps the old tools' words ("✅ Network OFF — enforced by the egress
+  proxy …", "✅ Approved for this channel: …"); a refusal is "🚫 <why> Nothing was changed."; a
+  request for what the conversation already has is "Nothing changed: this conversation already has
+  that." with no card.
+- **`list_settings`** adds "Settings of this conversation (every thread here)": each key with its
+  value, the values this requester may choose, `[approval card]` beside a value only a card
+  accepts, and why the requester cannot change it. An organization admin also sees every harness
+  and license entry that can be approved; nobody else does. Lean is not listed (excluded on the
+  agent's door).
+- **SSH sessions** change no setting through the agent (they never could: a session over SSH is
+  no turn a person started). They keep the one read they had: `list_settings` there answers the
+  conversation's approved harnesses (with the approvable entries for an organization admin)
+  exactly as `get_channel_approved_harnesses` did, and that older name answers through it.
+- **The gate** (`src/mcp/gateway-server.js`): the `change_setting` entry is decided per key
+  (`conversationSettingAuthz` in `settings.ts`): an organization admin for the mode, Auto, the
+  network and the approved harnesses, a channel manager (or admin) for skill swapping, anyone for
+  thread and personal keys. A conversation key is refused before any card in a run nobody started
+  (`postureRun`). The card — tier admin, durable, type `agent` — is posted only when the change
+  enters or leaves Admin mode ("Turn ADMIN MODE (no sandbox, no prompts for admin authors) ON for
+  this channel." / "… LEAVES Admin mode …"). The click is applied as a run with origin `approval`,
+  which the tool door hands to the layer as the approved card (`conversationToolDoor`).
+- **The door rule** (`src/gateway/settings/posture.ts`): Auto on the agent's door is
+  `{stricter: 'admin'}`; the mode is a card on entering or leaving Admin, otherwise
+  `{stricter: 'admin'}`; the network stays admin, skill swap owner-or-manager, Lean excluded.
+- **Older names**: `set_channel_admin_mode`, `set_channel_bash`, `set_channel_network`,
+  `set_channel_auto_mode`, `set_channel_skill_swap`, `set_channel_approved_harnesses` (→
+  `change_setting`) and `get_channel_approved_harnesses` (→ `list_settings`) are aliases in
+  `TOOL_ALIASES` for 0.7.3 only (`removeAfter` 0.7.4), for calls and for approval cards saved under
+  them; their mappers read the conversation's current mode (shell access off from Admin mode is
+  Read-only; Admin mode off is Worker when the conversation had shell access or Auto).
+- **Reviewed difference**: the older admin-mode tool posted a card for every call; a call that
+  changes nothing (off outside Admin mode, on in Admin mode) now posts none (six rows of the frozen
+  gate base, listed in `test/tool-aliases.test.ts`).
+- **Allow-list**: `GATEWAY_TOOL_NAMES` drops the seven names (133 names). `setHint` in
+  `src/gateway/approved-harnesses.js` and the mode guidance in `src/gateway/modes.js` name the
+  new keys; the manual (`administration.md`, `background-jobs.md`), `docs/SKILLS.md`,
+  `docs/LICENSE-KEYS.md` and the documentation site's conversation controls page describe them.
+  → TEST-PLAN: A conversation's switches are `change_setting` keys.
+
 ## The skill tools are `skill_catalog` and `skill_grants` (0.7.3, 2026-12-06)
 
 The first family merged onto tools with an action (`src/mcp/tool-actions.ts`): eleven skill tools
@@ -374,11 +424,10 @@ settings alone.
 - **One mode function.** Every door stores one coherent set of flags: Read-only clears Auto, Auto
   selects Worker, a direct message following a template becomes custom when its posture is
   changed. A run's tools write through it too, with the caller's real authority and the existing
-  approval card for entering or leaving Admin mode. `set_channel_bash` and `set_channel_auto_mode`
-  are organization admin tools now (listed for and run by admins only; a channel manager is no
-  longer offered them). `set_channel_bash` off in an Admin-mode conversation leaves Admin mode, so
-  it posts the same admin approval card as `set_channel_admin_mode`; the approved card lands
-  Read-only.
+  approval card for entering or leaving Admin mode. Shell access and Auto through the agent are
+  an organization admin's (a channel manager is refused). Shell access off in an Admin-mode
+  conversation leaves Admin mode, so it posts the same admin approval card; the approved card
+  lands Read-only. (Since 0.7.3 these are `change_setting` keys: see the entry above.)
 - **Runs nobody started never change a setting.** A schedule, a background agent, a loop tick, a
   memory review, automation, agent mail and an unvouched run are refused before any card is
   posted. The voice agent changes none of these settings and says so. A request made through
@@ -1315,17 +1364,18 @@ is the list its requester can use. No tool was renamed, merged or removed.
   check (`list_folders`, `list_skill_sources`). A tool whose tier depends on the call stays
   listed for everyone: `create_schedule` (admin only with `sudo`), `set_secret` (admin only for
   the organization's), `decide_skill_proposal` (a channel decides edits of its own skill).
-  - admin (29): `set_channel_admin_mode`, `set_channel_network`, `set_channel_bash`,
-    `set_channel_auto_mode`, `set_channel_approved_harnesses`, `set_channel_workdir`, `clear_channel_workdir`,
+  - admin (22): `set_channel_workdir`, `clear_channel_workdir`,
     `add_channel_folder`, `remove_channel_folder`, `list_folders`, `set_channel_drive_folder`,
     `clear_channel_drive_folder`, `update_gateway`, `restart_gateway`, `update_gateway_guide`,
-    `reset_gateway_guide`, `update_skill_template`, `set_skill_scope`, `add_org_skills`,
-    `remove_org_skills`, `set_skill_governance`, `list_skill_sources`, `add_skill_source`,
-    `set_skill_source`, `remove_skill_source`, `set_skill_excluded`, `sync_skill_sources`,
-    `set_license_key`, `clear_license_key`;
-  - manager (6): `add_channel_mcps`, `remove_channel_mcps`, `set_channel_skill_swap`,
-    `set_channel_vpn`, `set_channel_agent_profile`, `publish_skill` (`set_channel_bash` and
-    `set_channel_auto_mode` became admin tools with 0.7.3's posture rule);
+    `reset_gateway_guide`, `update_skill_template`, `set_skill_scope`, `set_skill_governance`,
+    `list_skill_sources`, `add_skill_source`, `set_skill_source`, `remove_skill_source`,
+    `set_skill_excluded`, `sync_skill_sources`, `set_license_key`, `clear_license_key` (since
+    0.7.3 the conversation's mode, Auto, network and approved harnesses are `change_setting` keys,
+    and the organization skill grants actions of `skill_grants`, both listed for everyone and
+    decided per key or action);
+  - manager (5): `add_channel_mcps`, `remove_channel_mcps`, `set_channel_vpn`,
+    `set_channel_agent_profile`, `publish_skill` (skill swapping is the `change_setting` key
+    `posture.skillSwap` since 0.7.3);
   - dm-owner (0): no shipped tool. The four own-conversation tools (`list_my_conversations`,
     `read_my_conversation`, `send_to_my_conversation`, `mark_my_conversation_done`) also serve a
     thread of a channel, scoped to that channel (`src/gateway/dm-conversations.ts`), so hiding
@@ -1333,7 +1383,7 @@ is the list its requester can use. No tool was renamed, merged or removed.
 - **Listing is not authorization.** Only the `tools/list` answer is filtered. Every tool stays
   registered, and a call by name runs the same capability check, gate and handler as before:
   "🚫 Only admins can run `restart_gateway`. Nothing was changed.", "🚫 Only this channel's
-  managers (or an admin) can run `set_channel_skill_swap`. Nothing was changed.", "Only admins can
+  managers (or an admin) can run `change_setting` for `posture.skillSwap`. Nothing was changed.", "Only admins can
   browse the host filesystem." No handler and
   no gate entry was changed, and nothing reads an audience to decide a call. A saved approval is
   still applied through its tool when the requester is no longer offered it (the handler's own
@@ -3079,7 +3129,7 @@ An explicit `@Name` followed by sentence punctuation resolves to the same direct
 `slack_thread_replies` returns at most the requested message limit, counting the parent first and then the earliest replies. The default is 50 and the maximum is 200. Messages excluded by the limit do not trigger user-profile lookups.
 ## Network scope refusals include a next step
 
-The `set_channel_network` tool changes only the current channel. Its instructions direct requests about another channel to that channel’s `/settings`, a request posted there, or an admin. A non-admin refusal also points to an admin and the current channel’s controls.
+The `set_channel_network` tool (since 0.7.3 the `change_setting` key `posture.network`) changes only the current channel. Its instructions direct requests about another channel to that channel’s `/settings`, a request posted there, or an admin. A non-admin refusal also points to an admin and the current channel’s controls.
 
 ## SSH sessions repair a group-readable channel host key (2026-11-27)
 
@@ -5504,7 +5554,8 @@ split of authority is: anyone allowed to talk in a channel picks the license, mo
 among what the channel approves; only an organization admin decides what it approves. The second
 half had no tool, so an admin working in chat, a schedule or the run API could not set it.
 
-- `set_channel_approved_harnesses` (`src/mcp/tools/channel-admin.js`, control plane `authz:
+- `set_channel_approved_harnesses` (since 0.7.3 the `change_setting` key
+  `policy.approvedHarnesses`, `src/mcp/tools/settings.ts`; control plane `authz:
   "admin"`, automatic — no approval card): `approved` is `"all"` (no restriction) or a list of
   `harness:claude` / `harness:codex` and single licenses, each by id or by name ("Team seat" or
   "Codex · Team seat"). A name that matches nothing changes nothing and answers with the entries
@@ -5515,7 +5566,8 @@ half had no tool, so an admin working in chat, a schedule or the run API could n
   (`assertChannelEngineApproved`, answered with a pointer to `/model`), and one
   `channel_meta_changed` audit row naming `approvedEngines`, the admin and source `mcp`. An
   identical list is not a change and writes no row.
-- `get_channel_approved_harnesses` shows the channel's current list to anyone in it. For an admin
+- `get_channel_approved_harnesses` (since 0.7.3 `list_settings`, which in an SSH session reads
+  only this list) shows the channel's current list to anyone in it. For an admin
   it also lists every entry that can be approved with the value to pass; for everyone else it
   says only an organization admin can change the list (the gateway's full license inventory is
   not shown to non-admins).
@@ -7827,13 +7879,13 @@ under **Enterprise organization controls** in `TEST-PLAN.md`.
 
 - **Skill publication recovery.** Failed repository updates carry an explicit publication recovery pin, released after a successful publish retry or update (including identical-byte retries). Source sync cannot discard the protected edit; recovery resumes at the published revision. Manual, legacy and approved source-override pins remain intentional. Skill metadata reports current/effective revisions and the pin reason; the library labels publication recovery separately.
 
-- **Model-specific skills.** A skill may declare the model it works best with in its SKILL.md frontmatter (`model: gpt-6.1-sol`, `model: sonnet`); the engine is derived from the model and nothing else is declared. Every materialized copy of such a skill carries one instruction line asking the model to call the gateway tool `use_skill` when it starts FOLLOWING the skill (reading or comparing skills switches nothing). The live turn decides: with the per-channel switch **Allow skill engine and model swapping** (`skillRuntimeSwap`, off by default; admin UI Runtime pane, Slack Settings mode ticks, `set_channel_skill_swap` for managers, audited) on and no person's pin on the thread, a model of the SAME engine resumes the SAME session with the preferred model (the previous attempt ends on request, its spend is banked on its own model, the reply opens with a "Switched this thread to …" note, replaces the abandoned attempt's partial answer while keeping its tool timeline and usage row, and the footer names the new model) and sticks on the thread as a skill preference below the `/model` pin and above the channel default; a preferred model on the OTHER engine is delegated through `run_agent_in_background`, which now accepts `engine`/`model` overrides validated against the enabled, channel-approved engines; a second skill with another model in the same turn is advised to use a subagent. A pin, the switch being off, an unavailable engine or an unknown model all answer "continue with the current model". Thread runtime reset clears the preference with the pin. Events `run_skill_swap_decision` / `run_skill_swap`. Authoring: `create_skill` and `update_skill` take an optional `model` argument that writes (or, with `""`, clears) the `model:` frontmatter line — a model-only update needs no files — refusing a model no engine recognizes; the skill-authoring guide documents the key, and the library's skill detail and table, `/api/skills`, `list_skills` / `get_skill_info` / `show_channel_skills`, and the Slack Settings → Skills page show the preferred model. Microsoft Teams settings (Access rows, channels and DMs) and Google Chat (`/settings skillswap on|off`) expose the same switch through the shared guarded settings action.
+- **Model-specific skills.** A skill may declare the model it works best with in its SKILL.md frontmatter (`model: gpt-6.1-sol`, `model: sonnet`); the engine is derived from the model and nothing else is declared. Every materialized copy of such a skill carries one instruction line asking the model to call the gateway tool `use_skill` when it starts FOLLOWING the skill (reading or comparing skills switches nothing). The live turn decides: with the per-channel switch **Allow skill engine and model swapping** (`skillRuntimeSwap`, off by default; admin UI Runtime pane, Slack Settings mode ticks, `set_channel_skill_swap` for managers — since 0.7.3 the `change_setting` key `posture.skillSwap` — audited) on and no person's pin on the thread, a model of the SAME engine resumes the SAME session with the preferred model (the previous attempt ends on request, its spend is banked on its own model, the reply opens with a "Switched this thread to …" note, replaces the abandoned attempt's partial answer while keeping its tool timeline and usage row, and the footer names the new model) and sticks on the thread as a skill preference below the `/model` pin and above the channel default; a preferred model on the OTHER engine is delegated through `run_agent_in_background`, which now accepts `engine`/`model` overrides validated against the enabled, channel-approved engines; a second skill with another model in the same turn is advised to use a subagent. A pin, the switch being off, an unavailable engine or an unknown model all answer "continue with the current model". Thread runtime reset clears the preference with the pin. Events `run_skill_swap_decision` / `run_skill_swap`. Authoring: `create_skill` and `update_skill` take an optional `model` argument that writes (or, with `""`, clears) the `model:` frontmatter line — a model-only update needs no files — refusing a model no engine recognizes; the skill-authoring guide documents the key, and the library's skill detail and table, `/api/skills`, `list_skills` / `get_skill_info` / `show_channel_skills`, and the Slack Settings → Skills page show the preferred model. Microsoft Teams settings (Access rows, channels and DMs) and Google Chat (`/settings skillswap on|off`) expose the same switch through the shared guarded settings action.
 
 - SSH egress approval accepts exact public IPv4 and IPv6 addresses as well as DNS hostnames. Approved literals are retained by the proxy’s raw-tunnel filter; private/loopback/metadata addresses remain blocked, and secret-host declarations remain DNS-only.
 
 - The admin skill library includes read-only diagnostics for host folders without a root `SKILL.md`, including folder paths and personal grant owners. Skill file status filters isolate missing files. Native plugins remain valid, and diagnostic rows cannot be enabled or assigned as catalog skills.
 
-- **Network control guidance.** The `set_channel_network` description, confirmation and administration guide distinguish exact organization-admin-approved private/loopback host-and-port routes from always-refused cloud metadata. Proxy-tunnelled raw protocols remain subject to the network switch; only legacy bridge, `rawNetwork` and direct-host runs make it advisory.
+- **Network control guidance.** The `set_channel_network` description (since 0.7.3 `change_setting`'s), confirmation and administration guide distinguish exact organization-admin-approved private/loopback host-and-port routes from always-refused cloud metadata. Proxy-tunnelled raw protocols remain subject to the network switch; only legacy bridge, `rawNetwork` and direct-host runs make it advisory.
 
 - **Admin-approved private destinations.** `allow_channel_private_host({host, port})` lets a channel reach one exact PRIVATE or LOOPBACK `host:port` through the egress proxy — a LAN SSH/SFTP or FTP server, a NAS, an internal API, a local MCP server on the gateway host. Any channel worker may ask; the durable card is clicked only by an organization admin (the saved action carries a separate `requesterTier`, so the requester need not be an admin). The gateway resolves the host at request time and PINS its single address (multi-address and public answers are refused; public SSH stays `allow_channel_ssh_host`); the card names host, port and pinned address, applying it re-resolves and refuses if the answer moved. Entries live in `meta.egressPrivateHosts` as `host:port@address` (max 16, audited, admin API `PUT` accepts the same list). The proxy carries a matching CONNECT as a raw tunnel to the pinned address, or forwards plain `http://`, and refuses with `pin-mismatch` as soon as DNS answers anything else. The gateway host's own loopback is reached as `host.channelgate.internal:<port>` (container `127.0.0.1` is the container itself); that alias never resolves through DNS and admits only approved ports. Never approvable: link-local and cloud-metadata addresses (incl. `100.100.100.200`), unspecified/multicast/reserved ranges, and the gateway's own admin UI port on loopback. Network must be on. `revoke_channel_private_host` removes entries. Passive FTP needs its data ports approved too.
 
@@ -8222,7 +8274,8 @@ their normal streaming behavior.
 
 - **Admin mode is admin-only on every surface.** The Slack Settings mode control refuses to switch
   a channel into Admin mode unless the clicker is a current organization admin, the same rule
-  `/mode admin` and the `set_channel_admin_mode` tool already enforce. A channel manager keeps
+  `/mode admin` and the `set_channel_admin_mode` tool (since 0.7.3 the `change_setting` key
+  `posture.mode`) already enforce. A channel manager keeps
   every other control in a channel that is already in Admin mode (changing Auto, Lean or the
   network switch leaves the mode alone) and may step the channel down to Worker or Read-only; the
   "Admin" option is listed only for someone who may enable it or when it is the current mode.

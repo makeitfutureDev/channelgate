@@ -161,23 +161,17 @@ export const GATEWAY_TOOL_NAMES = [
   "list_channel_mcps",
   "add_channel_mcps",
   "remove_channel_mcps",
-  // ── Channel posture and policy (src/mcp/tools/channel-admin.js).
-  "set_channel_admin_mode",
-  "set_channel_bash",
-  "set_channel_network",
-  "get_channel_approved_harnesses",
-  "set_channel_approved_harnesses",
   // ── Channel VPN and its database reads (src/mcp/tools/channel-admin.js, src/mcp/tools/channel-database.js).
   "get_channel_vpn_status",
   "query_channel_database",
   "set_channel_vpn",
-  // ── Channel posture and policy, continued.
-  "set_channel_auto_mode",
-  "set_channel_skill_swap",
-  // The settings layer's tool door (src/mcp/tools/settings.ts). "own-scope": both act on the thread
-  // of the signed capability only (no argument names a conversation, a thread or a scope), for
-  // the verified author of a turn a person started; the layer refuses every other principal and
-  // origin. `list_settings` changes nothing.
+  // The settings layer's tool door (src/mcp/tools/settings.ts), the conversation's mode, Auto,
+  // network, skill model swap and approved harnesses included. "own-scope": both act on the thread
+  // and the conversation of the signed capability only (no argument names a conversation, a
+  // thread or a scope), for the verified author of a turn a person started; the layer refuses
+  // every other principal and origin. "gateway-gated": `change_setting` has a gate entry per key
+  // (an organization admin, or a manager for skill model swap, for a conversation's switches, and
+  // an organization admin's card for entering or leaving Admin mode). `list_settings` changes nothing.
   "list_settings",
   "change_setting",
   // ── Running a granted skill (src/mcp/tools/skills.js).

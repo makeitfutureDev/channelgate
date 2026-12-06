@@ -5,7 +5,7 @@
 // What this file holds the change to:
 //   1. the gate decides every sample call of test/fixtures/gate-decisions-base.json exactly as it
 //      did when the base was frozen — through the alias table when the tool was renamed since —
-//      and the base covers every gated tool;
+//      except the reviewed changes named below, and the base covers every gated tool;
 //   2. a call by an older name is translated, logged with ids only, and goes through the SAME
 //      gate and handler as a call by the new name (an alias of a carded tool still posts the card);
 //      an alias is never listed, never shadows a registered tool, and is never in the allow-list;
@@ -50,7 +50,7 @@ async function withAliases<T>(table: Record<string, any>, use: () => Promise<T>)
 const TEST_ALIASES = {
   grant_org_skills_v0: { tool: "skill_grants", mapArgs: (args: any) => ({ action: "add", scope: "organization", slugs: args.skills }), removeAfter: "99.0.0" },
   restart_gateway_v0: { tool: "restart_gateway", removeAfter: "99.0.0" },
-  admin_mode_v0: { tool: "set_channel_admin_mode", mapArgs: async (args: any, ctx: any) => ({ enabled: args.on === true, ...(ctx.slug ? {} : { missing: true }) }), removeAfter: "99.0.0" },
+  admin_mode_v0: { tool: "change_setting", mapArgs: async (args: any, ctx: any) => ({ key: "posture.mode", value: args.on === true ? "admin" : "read", ...(ctx.slug ? {} : { missing: true }) }), removeAfter: "99.0.0" },
   broken_alias_v0: { tool: "restart_gateway", mapArgs: () => { throw new Error("cannot map this call"); }, removeAfter: "99.0.0" },
   orphan_alias_v0: { tool: "no_such_gateway_tool", removeAfter: "99.0.0" },
   // A registered name is never translated, even when a table names it.
@@ -59,15 +59,39 @@ const TEST_ALIASES = {
 
 // ── 1. The frozen gate ───────────────────────────────────────────────────────────────────────
 
-test("every gate decision of the frozen base is made the same way today", async () => {
+// Reviewed decisions that changed since the base was frozen, each with why; every other row must
+// be decided exactly as frozen. `set_channel_admin_mode` posted an organization admin's card for
+// every call, also for one that changed nothing (off outside Admin mode, on inside it). Answered
+// by `change_setting` since 0.7.3, a card is posted only when Admin mode is really entered or left;
+// a call that changes nothing posts no card and is answered "Nothing changed"
+// (test/settings-tool.test.ts). Who may ask, the card's tier and the precheck are unchanged.
+const NO_CHANGE_NO_CARD = new Set([
+  'member in a channel | set_channel_admin_mode | {"enabled":false}',
+  'admin in a channel | set_channel_admin_mode | {"enabled":false}',
+  'member in their own direct message | set_channel_admin_mode | {"enabled":false}',
+  'admin in an Admin-mode channel | set_channel_admin_mode | {"enabled":true}',
+  'member\'s scheduled run | set_channel_admin_mode | {"enabled":false}',
+  'unvouched run naming a member | set_channel_admin_mode | {"enabled":false}',
+]);
+/** The decision a base row must get today: the frozen one, or its reviewed change. */
+function expectedToday(row: ReturnType<typeof readGateBase>[number]) {
+  if (!NO_CHANGE_NO_CARD.has(decisionKey(row))) return row;
+  const { save: _save, ...rest } = row;
+  return { ...rest, card: false };
+}
+
+test("every gate decision of the frozen base is made the same way today, but for the reviewed changes", async () => {
   if (process.env.WRITE_GATE_DECISIONS_BASE === "1") writeFileSync(GATE_BASE_FILE, `${JSON.stringify(await gateDecisions(), null, 1)}\n`);
   const base = readGateBase();
   assert.ok(base.length >= 600, `the base holds the matrix (${base.length} rows)`);
   assert.equal(new Set(base.map(decisionKey)).size, base.length, "one row per call");
+  const keys = new Set(base.map(decisionKey));
+  assert.deepEqual([...NO_CHANGE_NO_CARD].filter((key) => !keys.has(key)), [], "every reviewed change names a row of the base");
   const changed: string[] = [];
   for (const row of base) {
     const today = await decisionNow(row);
-    if (JSON.stringify(today) !== JSON.stringify(row)) changed.push(`${decisionKey(row)}\n  base:  ${JSON.stringify(row)}\n  today: ${JSON.stringify(today)}`);
+    const expected = expectedToday(row);
+    if (JSON.stringify(today) !== JSON.stringify(expected)) changed.push(`${decisionKey(row)}\n  expected: ${JSON.stringify(expected)}\n  today:    ${JSON.stringify(today)}`);
   }
   assert.deepEqual(changed, [], "a gate decision changed");
 });
@@ -190,13 +214,14 @@ test("server.invokeApproved applies a card saved under an older name through the
   await withAliases(TEST_ALIASES, async () => {
     const before = aliasEvents().length;
     await withGatewayClient({ ...places[0].channel, authorId: LISTING_MEMBER }, async (_client, server) => {
-      // The mapper reads the run's own context (its slug here); the handler then refuses a member.
+      // The mapper reads the run's own context (its slug here); the settings layer then refuses
+      // a turn's call that enters Admin mode without the card's click.
       const outcome = await server.invokeApproved("admin_mode_v0", { on: true });
-      assert.deepEqual(outcome, { ok: true, text: "Only admins can change this channel's admin mode." });
+      assert.deepEqual(outcome, { ok: false, text: "🚫 Switching a conversation into or out of Admin mode through the agent needs an organization admin's approval card. Nothing was changed." });
       await assert.rejects(server.invokeApproved("not_a_tool_or_alias", {}), /unknown gateway tool "not_a_tool_or_alias"/);
     });
     const logged = aliasEvents().slice(0, aliasEvents().length - before).find((event) => event.alias === "admin_mode_v0");
-    assert.deepEqual([logged?.tool, logged?.via], ["set_channel_admin_mode", "approval"]);
+    assert.deepEqual([logged?.tool, logged?.via], ["change_setting", "approval"]);
   });
 });
 
@@ -208,13 +233,13 @@ test("executeControlPlaneApproval translates an older name, with the saved call'
     await withAliases(TEST_ALIASES, async () => {
       const action = { kind: CONTROL_PLANE_ACTION, tool: "admin_mode_v0", args: { on: true }, tier: "admin", channelId: place.channel.channelId, slug: place.channel.slug, authorId: LISTING_ADMIN, threadKey: place.channel.threadKey };
       const done = await executeControlPlaneApproval({ id: "alias-saved-1", status: "executing", channelId: action.channelId, slug: action.slug, authorId: action.authorId, decidedBy: "admin UI", action });
-      assert.deepEqual(done, { ok: true, completed: true, label: "set_channel_admin_mode", message: "Applied in test." });
+      assert.deepEqual(done, { ok: true, completed: true, label: "change_setting", message: "Applied in test." });
       assert.equal(calls.length, 1);
-      assert.equal(calls[0].tool, "set_channel_admin_mode");
-      assert.deepEqual(calls[0].args, { enabled: true }, "mapped with the saved call's own slug");
+      assert.equal(calls[0].tool, "change_setting");
+      assert.deepEqual(calls[0].args, { key: "posture.mode", value: "admin" }, "mapped with the saved call's own slug");
       // The old name is on the record as still in use, ids only, as for a call by it.
       const logged = aliasEvents().find((event) => event.alias === "admin_mode_v0" && event.slug === place.channel.slug && event.via === "approval" && event.author === LISTING_ADMIN);
-      assert.deepEqual([logged?.tool, logged?.channel], ["set_channel_admin_mode", place.channel.channelId]);
+      assert.deepEqual([logged?.tool, logged?.channel], ["change_setting", place.channel.channelId]);
       assert.deepEqual(Object.keys(logged).sort(), ["alias", "author", "channel", "event", "slug", "tool", "ts", "via"], "ids only, never the arguments");
       const events = aliasEvents().length;
       // A name that is not an alias is invoked as saved.

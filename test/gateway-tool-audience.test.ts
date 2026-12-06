@@ -57,7 +57,7 @@ test("every gateway tool registration declares its audience, in the source", () 
     // refuses an action without one, and test/tool-actions.test.ts holds that rule.
     total += [...source.matchAll(/\bactionTool\(\s*[\w.]+\s*,\s*[\w.]+\s*,\s*\{\s*name:\s*"[^"]+"/g)].length;
   }
-  assert.ok(total >= 143, `the scan found the registrations (${total})`);
+  assert.ok(total >= 130, `the scan found the registrations (${total})`);
 });
 
 test("a registration without an audience, or with an unknown one, fails", async () => {
@@ -207,16 +207,16 @@ test("each caller is offered the tools of the audiences they belong to, on every
     const member = await of("member in a channel");
     const direct = await of("member in their own direct message");
     const restricted = (who: string) => admin.registered.filter((name) => admin.audiences.get(name) === who);
-    assert.ok(restricted("admin").length >= 27 && restricted("manager").length >= 6, `${place.platform}: the restricted tools are registered`);
+    assert.ok(restricted("admin").length >= 22 && restricted("manager").length >= 5, `${place.platform}: the restricted tools are registered`);
     assert.deepEqual(admin.listed, admin.registered, `${place.platform}: an admin is offered every tool`);
     assert.deepEqual(manager.listed, admin.registered.filter((name) => admin.audiences.get(name) !== "admin"), `${place.platform}: a manager loses the admin tools only`);
     for (const view of [member, direct]) {
       assert.deepEqual(view.listed, view.registered.filter((name) => !RESTRICTED.includes(view.audiences.get(name)!)), `${place.platform}: a member is offered no admin or manager tool`);
-      for (const name of ["restart_gateway", "update_gateway", "set_license_key", "clear_license_key", "set_channel_network", "set_channel_auto_mode"]) {
+      for (const name of ["restart_gateway", "update_gateway", "set_license_key", "clear_license_key", "set_channel_workdir", "update_gateway_guide"]) {
         assert.ok(view.registered.includes(name) && !view.listed.includes(name), `${place.platform}: ${name} is registered and not offered to a member`);
       }
       // What a member's turn works with is untouched.
-      for (const name of ["permission_prompt", "report_progress", "update_channel_memory", "create_schedule", "list_secrets", "get_license_status", "list_my_conversations", "send_to_my_conversation"]) {
+      for (const name of ["permission_prompt", "report_progress", "update_channel_memory", "create_schedule", "list_secrets", "get_license_status", "list_my_conversations", "send_to_my_conversation", "list_settings", "change_setting"]) {
         assert.ok(view.listed.includes(name), `${place.platform}: ${name} is offered to a member`);
       }
     }
@@ -254,9 +254,10 @@ test("every tool a caller is not offered refuses that caller when it is called b
     }
   }
   assert.deepEqual(reached, [], "no hidden tool reached the daemon");
-  // 35 restricted tools × (member in a channel, member in a direct message, the ssh member, the
-  // agent principal) + 27 admin tools for the manager, on each chat system.
-  assert.ok(proved >= places.length * 150, `refusals proved: ${proved}`);
+  // The restricted tools × (member in a channel, member in a direct message, the ssh member, the
+  // agent principal) + the admin tools for the manager: about 130 on each chat system since the
+  // conversation's switches became `change_setting` keys (0.7.3).
+  assert.ok(proved >= places.length * 125, `refusals proved: ${proved}`);
 });
 
 test("a hidden tool answers in words; only a name nothing registers gets the protocol's answer", async () => {
@@ -267,11 +268,15 @@ test("a hidden tool answers in words; only a name nothing registers gets the pro
     assert.equal(bodyText(restart), "🚫 Only admins can run `restart_gateway`. Nothing was changed.");
     const license = await client.callTool({ name: "set_license_key", arguments: { key: "cg_live_example" } });
     assert.equal(bodyText(license), "🚫 Only admins can run `set_license_key`. Nothing was changed.");
-    // A shared conversation's mode and Auto are an organization admin's (src/gateway/settings/posture.ts).
-    const auto = await client.callTool({ name: "set_channel_auto_mode", arguments: { enabled: true } });
-    assert.equal(bodyText(auto), "🚫 Only admins can run `set_channel_auto_mode`. Nothing was changed.");
-    const swap = await client.callTool({ name: "set_channel_skill_swap", arguments: { enabled: true } });
-    assert.equal(bodyText(swap), "🚫 Only this channel's managers (or an admin) can run `set_channel_skill_swap`. Nothing was changed.");
+    // A shared conversation's mode and Auto are an organization admin's (src/gateway/settings/posture.ts):
+    // `change_setting` is offered to everyone, and its gate refuses those keys to a member in words.
+    const auto = await client.callTool({ name: "change_setting", arguments: { key: "posture.auto", value: "on" } });
+    assert.equal(bodyText(auto), "🚫 Only admins can run `change_setting` for `posture.auto`. Nothing was changed.");
+    const swap = await client.callTool({ name: "change_setting", arguments: { key: "posture.skillSwap", value: "on" } });
+    assert.equal(bodyText(swap), "🚫 Only this channel's managers (or an admin) can run `change_setting` for `posture.skillSwap`. Nothing was changed.");
+    // The older name answers through its alias with the same refusal.
+    const older = await client.callTool({ name: "set_channel_auto_mode", arguments: { enabled: true } });
+    assert.equal(bodyText(older), bodyText(auto));
     const browse = await client.callTool({ name: "list_folders", arguments: {} });
     assert.equal(bodyText(browse), "Only admins can browse the host filesystem.");
     // What the MCP SDK itself says for a name with no registration: never the answer for a hidden tool.
@@ -311,8 +316,8 @@ test("a saved approval is still applied through a tool its requester is no longe
   // directly. Were a hidden tool unregistered, an admin demoted before the click would get
   // "unknown gateway tool" instead of the handler's own refusal.
   await withGatewayClient({ ...places[0].channel, authorId: LISTING_MEMBER }, async (_client, server) => {
-    const outcome = await server.invokeApproved("set_channel_admin_mode", { enabled: true });
-    assert.deepEqual(outcome, { ok: true, text: "Only admins can change this channel's admin mode." });
+    const outcome = await server.invokeApproved("set_channel_workdir", { path: "/srv/project" });
+    assert.deepEqual(outcome, { ok: true, text: "Only admins can change this channel's working folder." });
   });
 });
 

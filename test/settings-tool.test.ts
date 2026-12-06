@@ -5,7 +5,10 @@
 //   2. a person's turn reads and changes its own thread, on every chat system and both harnesses;
 //   3. who may: the table per principal and per origin — a run nobody started changes nothing;
 //   4. the thread comes from the capability: no argument aims the tool somewhere else;
-//   5. a refusal is worded, changes nothing and writes no audit row.
+//   5. a refusal is worded, changes nothing and writes no audit row;
+//   6. the conversation's own settings (mode, Auto, network, skill swapping, approved harnesses):
+//      listed per caller, changed by whoever may, Lean excluded, the Admin-mode card, the older
+//      tool names that answer through these, and the gate deciding as the older tools did.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { ensureTestEnv } from "./helpers.js";
@@ -17,9 +20,11 @@ const { saveSettings } = await load("../src/config/settings.js");
 const { setUser } = await load("../src/config/store.js");
 const { agentPrincipal, API_PRINCIPAL } = await load("../src/config/api-principal.js");
 const { GATEWAY_TOOL_NAMES } = await load("../src/gateway/mcp-catalog.js");
-const { AGENT_MESSAGE_TOOLSET, SSH_TOOLSET, buildControlPlane, ctxFromClaims } = await load("../src/mcp/gateway-server.js");
+const { AGENT_MESSAGE_TOOLSET, SSH_TOOLSET, buildControlPlane, ctxFromClaims, createGatewayMcpServer, gateAuthz, gateCardTier } = await load("../src/mcp/gateway-server.js");
 const { RUN_ORIGINS, INTERACTIVE_ORIGINS } = await import("../src/gateway/origins.ts");
-const { settingsToolActor, settingsToolDoor, settingsToolTarget } = await import("../src/mcp/tools/settings.ts");
+const { settingsToolActor, settingsToolDoor, settingsToolTarget, settingsToolScope, conversationToolDoor } = await import("../src/mcp/tools/settings.ts");
+const { getChannelMeta, patchChannelMeta } = await load("../src/config/store.js");
+const { decisionKey, decisionNow, readGateBase } = await import("./fixtures/gate-decision-matrix.ts");
 const fx = await import("./fixtures/settings-fixture.ts");
 
 type Loose = Record<string, unknown>;
@@ -56,10 +61,15 @@ test("both tools are registered on the full surface only, offered to everyone an
         assert.ok(GATEWAY_TOOL_NAMES.includes(name), `${name} runs without a second permission card`);
       }
     }
-    // A session over SSH, a delivered agent message and the memory reviewer have no thread a
-    // person is watching: the tools are not there at all.
+    // A session over SSH changes nothing through the agent: it lists only the read-only listing
+    // (section 6). A delivered agent message and the memory reviewer have no thread a person is
+    // watching: the tools are not there at all.
+    for (const who of [LISTING_ADMIN, LISTING_MEMBER]) {
+      const ssh = await toolListing({ ...place.channel, authorId: who, toolset: SSH_TOOLSET, origin: "ssh_session" });
+      assert.ok(ssh.listed.includes("list_settings") && !ssh.registered.includes("change_setting"), `${place.platform}: ssh, ${who}`);
+      assert.equal(ssh.audiences.get("list_settings"), "everyone");
+    }
     for (const claims of [
-      { ...place.channel, authorId: LISTING_ADMIN, toolset: SSH_TOOLSET, origin: "ssh_session" },
       { ...place.channel, authorId: agentPrincipal("other-channel"), toolset: AGENT_MESSAGE_TOOLSET, origin: "agent_message" },
       { ...place.channel, authorId: LISTING_MEMBER, toolset: "memory-review", origin: "memory_review" },
     ]) {
@@ -67,11 +77,14 @@ test("both tools are registered on the full surface only, offered to everyone an
       assert.ok(!reduced.registered.includes("list_settings") && !reduced.registered.includes("change_setting"), `${place.platform}: ${claims.toolset}`);
     }
   }
-  // The change is in the control-plane gate, open to every caller and automatic: the settings
-  // layer is the whole check, and no setting this door offers needs a card. Reading has no gate.
+  // The change is in the control-plane gate. For a thread or a person the gate is open to every
+  // caller and automatic: the settings layer is the whole check. A conversation's setting is
+  // gated per key, as the single-switch tools it replaces were (section 6). Reading has no gate.
   const plane = buildControlPlane({ loadMeta: async () => ({}) });
   const gate = plane.get("change_setting");
-  assert.deepEqual([gate.authz, gate.tier, gate.precheck, gate.details({ key: "runtime.harness", value: "codex" })], ["any", undefined, undefined, null]);
+  for (const args of [{ key: "runtime.harness", value: "codex" }, { key: "personal.replyMentions", value: "on" }, {}]) {
+    assert.deepEqual([gateAuthz(gate, args), gateCardTier(gate, args), await gate.precheck(args), await gate.details(args)], ["any", "", "", null], JSON.stringify(args));
+  }
   assert.equal(plane.has("list_settings"), false);
 });
 
@@ -302,4 +315,225 @@ test("no setting this door offers needs an approval card, and one that did is re
     assert.match((await asAuthor.get("list_settings")!({})).content[0].text, /`test\.guarded` — Guarded: off\. Not changeable from here: Turning the test switch on needs an organization admin's approval\./, author);
   }
   assert.deepEqual([posted, audits().length], [[], before]);
+});
+
+// ── 6. The conversation's own settings ───────────────────────────────────────────────────────
+// `set_channel_admin_mode`, `set_channel_bash`, `set_channel_network`, `set_channel_auto_mode`,
+// `set_channel_skill_swap` and `get/set_channel_approved_harnesses` became keys of these two tools
+// in 0.7.3; the older names answer through them until 0.7.4 (src/mcp/tool-names.ts).
+
+const MERGED = ["set_channel_admin_mode", "set_channel_bash", "set_channel_network", "set_channel_auto_mode", "set_channel_skill_swap", "set_channel_approved_harnesses", "get_channel_approved_harnesses"];
+const conversationAudits = (slug: string) => fx.events("channel_meta_changed").filter((row) => row.slug === slug);
+const flagsOf = async (slug: string) => {
+  const meta = await getChannelMeta(slug) as Loose;
+  return { adminMode: Boolean(meta.adminMode), allowBash: Boolean(meta.allowBash), autoMode: Boolean(meta.autoMode), allowNetwork: Boolean(meta.allowNetwork), cleanMode: Boolean(meta.cleanMode) };
+};
+/** A stored channel of its own (only fx.PEOPLE.manager manages it), and its turn's claims for `who`. */
+async function conversation(extra: Loose = {}) {
+  await fx.seedPeople();
+  const place = await fx.channel({ access: "approved", ...extra });
+  return { ...place, as: (who: string, more: Loose = {}): Loose => ({ ...place, threadKey: `17100${String(++sequence).padStart(5, "0")}.000100`, origin: "slack_foreground", engine: "claude", principalTrusted: true, toolset: "", authorId: who, ...more }) };
+}
+
+test("the scope of a key comes from its definition: runtime is a thread's, personal a person's, posture and policy the conversation's", () => {
+  assert.deepEqual(["runtime.harness", "runtime.license", "runtime.model", "runtime.effort"].map(settingsToolScope), ["thread", "thread", "thread", "thread"]);
+  assert.equal(settingsToolScope("personal.replyMentions"), "person");
+  assert.deepEqual(["posture.mode", "posture.auto", "posture.lean", "posture.network", "posture.skillSwap", "policy.approvedHarnesses"].map(settingsToolScope), Array(6).fill("channel"));
+  // A name the registry does not hold is answered as a thread's, where the layer refuses it in words.
+  assert.equal(settingsToolScope("no.such"), "thread");
+  // Only a click on a saved card is an approved card; every other origin is the plain door.
+  const claims = { ...slack.channel, authorId: LISTING_ADMIN };
+  assert.equal(conversationToolDoor(ctxFromClaims({ ...claims, origin: "approval" })).cardApproved, true);
+  for (const origin of ["slack_foreground", "api_foreground", "schedule"]) assert.equal(conversationToolDoor(ctxFromClaims({ ...claims, origin })).cardApproved, undefined, origin);
+});
+
+test("list_settings shows this conversation's settings with who may change them, and the approvable licenses to an admin only", async () => {
+  const place = await conversation();
+  const sections = async (who: string, more: Loose = {}) => {
+    const text = (await call(place.as(who, more), "list_settings")).text;
+    const [thread, conversationPart = ""] = text.split("Settings of this conversation (every thread here):");
+    return { thread, conversation: conversationPart, line: (key: string) => conversationPart.split("\n").find((line) => line.startsWith(`- \`${key}\``)) || "" };
+  };
+  const admin = await sections(fx.PEOPLE.admin);
+  // The thread's own settings stay in the thread section, the conversation's in their own.
+  assert.match(admin.thread, /`runtime\.effort` — Effort:/);
+  assert.doesNotMatch(admin.thread, /posture\.|policy\./);
+  assert.doesNotMatch(admin.conversation, /runtime\./);
+  assert.match(admin.line("posture.mode"), /— Mode: read\. Choices: read \(Read-only\), worker \(Worker\), admin \(Admin\) \[approval card\]\./);
+  assert.match(admin.line("posture.auto"), /— Auto: off\./);
+  assert.match(admin.line("posture.network"), /— Network: (on|off)\./);
+  assert.match(admin.line("policy.approvedHarnesses"), /— Approved harnesses: every harness and license \(no restriction\)\./);
+  assert.match(admin.line("policy.approvedHarnesses"), /harness:codex \(Codex \(any license\)\)/, "an admin sees what could be approved");
+  for (const key of ["posture.mode", "posture.auto", "posture.network", "policy.approvedHarnesses"]) assert.doesNotMatch(admin.line(key), /Not changeable/, key);
+  assert.match(admin.conversation, /Change one with `change_setting` too \(a switch takes on or off\)\./);
+  // Lean is excluded from this door: not offered at all, to anyone.
+  assert.equal(admin.line("posture.lean"), "");
+
+  const member = await sections(fx.PEOPLE.member);
+  for (const key of ["posture.mode", "posture.auto", "posture.network", "posture.skillSwap", "policy.approvedHarnesses"]) assert.match(member.line(key), /Not changeable from here: /, `member: ${key}`);
+  assert.doesNotMatch(member.line("policy.approvedHarnesses"), /harness:codex/, "what could be approved is an admin's list");
+  const manager = await sections(fx.PEOPLE.manager);
+  assert.match(manager.line("posture.mode"), /Not changeable from here: /, "a manager does not change the mode");
+  assert.doesNotMatch(manager.line("posture.skillSwap"), /Not changeable from here: Only/, "a manager changes skill swapping");
+  // The older read answers with this listing.
+  assert.equal((await call(place.as(fx.PEOPLE.admin), "get_channel_approved_harnesses")).text.includes("Settings of this conversation"), true);
+});
+
+test("a session over SSH still reads the conversation's approved harnesses, under the new name and the older one, and changes nothing", async () => {
+  const place = await conversation();
+  const ssh = { toolset: SSH_TOOLSET, origin: "ssh_session" };
+  const admin = await call(place.as(fx.PEOPLE.admin, ssh), "list_settings");
+  assert.equal(admin.error, false, admin.text);
+  assert.match(admin.text, /^Approved here: every harness and license \(no restriction\)\.\nEntries an admin can approve \(pass them to `change_setting` with key `policy\.approvedHarnesses`\):/);
+  assert.match(admin.text, /harness:codex/);
+  const member = await call(place.as(fx.PEOPLE.member, ssh), "list_settings");
+  assert.equal(member.text, "Approved here: every harness and license (no restriction).\nOnly an organization admin can change this list.");
+  // The older name answers through its alias exactly as the new one does.
+  for (const who of [fx.PEOPLE.admin, fx.PEOPLE.member]) {
+    assert.equal((await call(place.as(who, ssh), "get_channel_approved_harnesses")).text, (await call(place.as(who, ssh), "list_settings")).text, who);
+  }
+  // Nothing is changed over SSH: the change tool is not there, under either name.
+  const before = await flagsOf(place.slug);
+  for (const [name, args] of [["change_setting", { key: "posture.network", value: "on" }], ["set_channel_network", { enabled: true }]] as const) {
+    assert.match((await call(place.as(fx.PEOPLE.admin, ssh), name, args)).text, /not found/i, name);
+  }
+  assert.deepEqual(await flagsOf(place.slug), before);
+});
+
+test("who may change a conversation's setting: admin, manager, member, the owner of a direct message and the run API principal", async () => {
+  const place = await conversation();
+  const dm = await fx.directMessage(fx.PEOPLE.owner);
+  const dmTurn: Loose = { ...dm, threadKey: "1710000000.000200", origin: "slack_foreground", engine: "claude", principalTrusted: true, toolset: "", authorId: fx.PEOPLE.owner };
+  const ADMINS = (key: string) => `🚫 Only admins can run \`change_setting\` for \`${key}\`. Nothing was changed.`;
+  const MANAGERS = (key: string) => `🚫 Only this channel's managers (or an admin) can run \`change_setting\` for \`${key}\`. Nothing was changed.`;
+  type Row = { who: string; claims: Loose; key: string; value: string; said: RegExp | string };
+  const rows: Row[] = [
+    // An organization admin changes every switch at once, with the old tools' words.
+    { who: "admin", claims: place.as(fx.PEOPLE.admin), key: "posture.mode", value: "worker", said: /^✅ Bash \+ file edits ON inside this channel's container/ },
+    { who: "admin", claims: place.as(fx.PEOPLE.admin), key: "posture.auto", value: "on", said: /^✅ Auto mode ON — engine tool prompts auto-approved/ },
+    { who: "admin", claims: place.as(fx.PEOPLE.admin), key: "posture.network", value: "off", said: /^(✅ Network OFF|Nothing changed: this conversation already has that\.$)/ },
+    { who: "admin", claims: place.as(fx.PEOPLE.admin), key: "posture.auto", value: "off", said: /^✅ Auto mode OFF/ },
+    // A channel manager changes skill swapping and nothing else of the posture.
+    { who: "manager", claims: place.as(fx.PEOPLE.manager), key: "posture.mode", value: "read", said: ADMINS("posture.mode") },
+    { who: "manager", claims: place.as(fx.PEOPLE.manager), key: "posture.auto", value: "on", said: ADMINS("posture.auto") },
+    { who: "manager", claims: place.as(fx.PEOPLE.manager), key: "posture.network", value: "on", said: ADMINS("posture.network") },
+    { who: "manager", claims: place.as(fx.PEOPLE.manager), key: "policy.approvedHarnesses", value: "all", said: ADMINS("policy.approvedHarnesses") },
+    { who: "manager", claims: place.as(fx.PEOPLE.manager), key: "posture.skillSwap", value: "off", said: /^(✅ Skill engine\/model swapping OFF|Nothing changed: this conversation already has that\.$)/ },
+    // A member changes none of it.
+    ...["posture.mode", "posture.auto", "posture.network", "policy.approvedHarnesses"].map((key) => ({ who: "member", claims: place.as(fx.PEOPLE.member), key, value: key === "posture.mode" ? "worker" : key === "policy.approvedHarnesses" ? "all" : "on", said: ADMINS(key) })),
+    { who: "member", claims: place.as(fx.PEOPLE.member), key: "posture.skillSwap", value: "on", said: MANAGERS("posture.skillSwap") },
+    // The owner of a direct message who is no organization admin: the mode, Auto and network are an admin's there too.
+    { who: "DM owner", claims: dmTurn, key: "posture.mode", value: "worker", said: ADMINS("posture.mode") },
+    { who: "DM owner", claims: dmTurn, key: "posture.network", value: "on", said: ADMINS("posture.network") },
+    // The run API key is an admin credential.
+    { who: "API principal", claims: place.as(API_PRINCIPAL, { origin: "api_foreground" }), key: "posture.network", value: "on", said: /^✅ Network ON/ },
+    { who: "API principal", claims: place.as(API_PRINCIPAL, { origin: "api_foreground" }), key: "posture.network", value: "off", said: /^✅ Network OFF/ },
+  ];
+  const approvals: unknown[] = [];
+  for (const row of rows) {
+    const before = await flagsOf(String(row.claims.slug));
+    const audited = conversationAudits(String(row.claims.slug)).length;
+    const result = await withGatewayClient(row.claims, async (client) => bodyText(await client.callTool({ name: "change_setting", arguments: { key: row.key, value: row.value } })),
+      { handlers: { approval: (body: unknown) => { approvals.push(body); return { pending: true, approvalId: "never" }; } } });
+    const label = `${row.who}: ${row.key}=${row.value} — ${result}`;
+    if (typeof row.said === "string") assert.equal(result, row.said, label); else assert.match(result, row.said, label);
+    if (result.startsWith("🚫")) {
+      assert.deepEqual(await flagsOf(String(row.claims.slug)), before, `${label}: nothing changed`);
+      assert.equal(conversationAudits(String(row.claims.slug)).length, audited, `${label}: no audit row`);
+    } else if (result.startsWith("✅")) {
+      const row2 = conversationAudits(String(row.claims.slug)).at(-1)!;
+      assert.deepEqual([row2.author, (row2.data as Loose).source], [row.claims.authorId, "mcp"], `${label}: audited as the caller, source mcp`);
+    }
+  }
+  assert.deepEqual(approvals, [], "none of these changes posts a card");
+  assert.deepEqual(await flagsOf(place.slug), { adminMode: false, allowBash: true, autoMode: false, allowNetwork: false, cleanMode: false });
+});
+
+test("runtime keys stay a thread's, a conversation's key never writes a thread, and Lean is excluded", async () => {
+  const place = await conversation();
+  const claims = place.as(fx.PEOPLE.admin);
+  const before = await getChannelMeta(place.slug);
+  assert.equal((await call(claims, "change_setting", { key: "runtime.effort", value: "high" })).error, false);
+  assert.deepEqual(fx.threadRows(place.slug, String(claims.threadKey)), { effort: "high" });
+  assert.deepEqual(await getChannelMeta(place.slug), before, "a thread's setting is not the conversation's");
+  assert.match((await call(claims, "change_setting", { key: "posture.auto", value: "on" })).text, /^✅ Auto mode ON/);
+  assert.deepEqual(fx.threadRows(place.slug, String(claims.threadKey)), { effort: "high" }, "the conversation's switch is not the thread's");
+  // Lean: listed, never changed by the agent, for anyone.
+  for (const who of [fx.PEOPLE.admin, fx.PEOPLE.member]) {
+    const lean = await call(place.as(who), "change_setting", { key: "posture.lean", value: "on" });
+    assert.deepEqual([lean.error, lean.text], [true, "🚫 Lean is changed by an organization admin, in the conversation's settings or by typing /lean channel. Nothing was changed."], who);
+  }
+  assert.equal((await flagsOf(place.slug)).cleanMode, false);
+  // A value the switch cannot take, a mode that is no mode.
+  assert.match((await call(claims, "change_setting", { key: "posture.network", value: "sometimes" })).text, /^🚫 .*Nothing was changed\.$/);
+  assert.match((await call(claims, "change_setting", { key: "posture.mode", value: "superuser" })).text, /^🚫 .*Nothing was changed\.$/);
+});
+
+test("entering or leaving Admin mode is an admin's card: refused in the turn, applied from the click, and a card saved under the older name applies through it", async () => {
+  const place = await conversation({ allowBash: true });
+  const approvals: Loose[] = [];
+  const handlers = { approval: (body: Loose) => { approvals.push(body); return { pending: true, approvalId: `card-${approvals.length}` }; } };
+  // Through the gate: the card is posted, at the admin tier, with the words the older tool used.
+  const asked = await withGatewayClient(place.as(fx.PEOPLE.admin), async (client) => bodyText(await client.callTool({ name: "change_setting", arguments: { key: "posture.mode", value: "admin" } })), { handlers });
+  assert.match(asked, /^⏳ `change_setting` for `posture\.mode` is awaiting approval \(request card-1\)/);
+  assert.equal(approvals.length, 1);
+  assert.deepEqual([approvals[0].approvalType, approvals[0].requiredTier, (approvals[0].durableAction as Loose).tool, (approvals[0].durableAction as Loose).args],
+    ["agent", "admin", "change_setting", { key: "posture.mode", value: "admin" }]);
+  assert.equal((approvals[0].toolInput as Loose).details, "Turn ADMIN MODE (no sandbox, no prompts for admin authors) ON for this channel.");
+  assert.equal((await flagsOf(place.slug)).adminMode, false, "nothing changes before the click");
+  // The handler, reached without the gate in a person's turn, refuses: only the click applies it.
+  const inTurn = await createGatewayMcpServer(ctxFromClaims(place.as(fx.PEOPLE.admin))).invokeApproved("change_setting", { key: "posture.mode", value: "admin" });
+  assert.deepEqual(inTurn, { ok: false, text: "🚫 Switching a conversation into or out of Admin mode through the agent needs an organization admin's approval card. Nothing was changed." });
+  // The click: the run with origin "approval", as the requester.
+  const clicked = await createGatewayMcpServer(ctxFromClaims(place.as(fx.PEOPLE.admin, { origin: "approval" }))).invokeApproved("change_setting", { key: "posture.mode", value: "admin" });
+  assert.equal(clicked.ok, true, clicked.text);
+  assert.match(clicked.text, /^✅ Admin mode ON — admin authors bypass engine tool permission prompts/);
+  assert.equal((await flagsOf(place.slug)).adminMode, true);
+  const audit = conversationAudits(place.slug).at(-1)!;
+  assert.deepEqual([audit.author, (audit.data as Loose).source], [fx.PEOPLE.admin, "mcp"]);
+  assert.ok(((audit.data as Loose).keys as string[]).includes("adminMode"), "the audit row names the switch");
+  // A card saved before the upgrade, under the older name, applies through its alias on the click.
+  const older = await createGatewayMcpServer(ctxFromClaims(place.as(fx.PEOPLE.admin, { origin: "approval" }))).invokeApproved("set_channel_admin_mode", { enabled: false });
+  assert.equal(older.ok, true, older.text);
+  assert.match(older.text, /^✅ Admin mode OFF/);
+  assert.deepEqual(await flagsOf(place.slug), { adminMode: false, allowBash: true, autoMode: false, allowNetwork: false, cleanMode: false }, "leaving Admin mode keeps Worker where the channel had shell access");
+  // Where the channel had neither shell access nor Auto, leaving Admin mode lands on Read-only,
+  // and the answer still says Admin mode is off, as the older tool did.
+  await patchChannelMeta(place.slug, { adminMode: true, allowBash: false, autoMode: false });
+  const toRead = await createGatewayMcpServer(ctxFromClaims(place.as(fx.PEOPLE.admin, { origin: "approval" }))).invokeApproved("set_channel_admin_mode", { enabled: false });
+  assert.equal(toRead.ok, true, toRead.text);
+  assert.match(toRead.text, /^✅ Admin mode OFF — this channel is back to the restricted tool allowlist/);
+  assert.deepEqual(await flagsOf(place.slug), { adminMode: false, allowBash: false, autoMode: false, allowNetwork: false, cleanMode: false });
+  await patchChannelMeta(place.slug, { allowBash: true });
+  // Leaving Admin mode asks for the card too; asking for the mode it already has posts none.
+  await patchChannelMeta(place.slug, { adminMode: true });
+  approvals.length = 0;
+  const leave = await withGatewayClient(place.as(fx.PEOPLE.admin), async (client) => bodyText(await client.callTool({ name: "change_setting", arguments: { key: "posture.mode", value: "read" } })), { handlers });
+  assert.match(leave, /awaiting approval/);
+  assert.match(String((approvals[0].toolInput as Loose).details), /LEAVES Admin mode/);
+  const same = await withGatewayClient(place.as(fx.PEOPLE.admin), async (client) => bodyText(await client.callTool({ name: "change_setting", arguments: { key: "posture.mode", value: "admin" } })), { handlers });
+  assert.equal(same, "Nothing changed: this conversation already has that.");
+  assert.equal(approvals.length, 1, "a request that changes nothing posts no card");
+  // A member asking for Admin mode is refused before any card.
+  const member = await withGatewayClient(place.as(fx.PEOPLE.member), async (client) => bodyText(await client.callTool({ name: "change_setting", arguments: { key: "posture.mode", value: "admin" } })), { handlers });
+  assert.equal(member, "🚫 Only admins can run `change_setting` for `posture.mode`. Nothing was changed.");
+  assert.equal(approvals.length, 1);
+});
+
+test("the gate decides each older tool's calls as the frozen base recorded, but for a request that changes nothing", async () => {
+  // A request for the mode a conversation already has changes nothing, so it posts no card: the
+  // older admin-mode tool posted one for every call (reviewed in test/tool-aliases.test.ts too).
+  const rows = readGateBase().filter((row) => MERGED.includes(row.tool));
+  assert.ok(rows.length >= 40, `the base holds the merged tools' rows (${rows.length})`);
+  let cardless = 0;
+  for (const row of rows) {
+    const today = await decisionNow(row);
+    assert.ok(today, decisionKey(row));
+    assert.deepEqual([today!.authz, today!.tier, today!.precheck], [row.authz, row.tier, row.precheck], decisionKey(row));
+    if (today!.card === row.card) continue;
+    assert.equal(row.tool, "set_channel_admin_mode", decisionKey(row));
+    assert.equal(today!.card, false, decisionKey(row));
+    cardless += 1;
+  }
+  assert.equal(cardless, 6, "the six reviewed no-change rows");
 });

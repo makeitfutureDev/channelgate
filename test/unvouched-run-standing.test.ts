@@ -177,6 +177,11 @@ for (const engine of ENGINES) {
       const run = await connect(await transcriptClaims(organizer, engine));
       try {
         const baseline = await snapshot(slug, channelId);
+        // The conversation's switches are `change_setting` keys; the older names answer through it.
+        for (const [key, value] of [["posture.network", "on"], ["posture.auto", "on"], ["posture.mode", "worker"], ["posture.mode", "admin"]]) {
+          const result = await run.call("change_setting", { key, value });
+          assert.doesNotMatch(result.text, /✅/, `${key}=${value} must not be admitted for ${organizer}: ${result.text}`);
+        }
         for (const name of ["set_channel_network", "set_channel_auto_mode", "set_channel_bash", "set_channel_admin_mode"]) {
           const result = await run.call(name, { enabled: true });
           assert.doesNotMatch(result.text, /✅/, `${name} must not be admitted for ${organizer}: ${result.text}`);
@@ -249,8 +254,8 @@ test("a rejected capability keeps its tool list, and every call names why it was
     // The full surface as a caller with no standing is offered it (manager and admin tools are
     // listed only for managers and admins), not the delivered agent message's reduced one.
     assert.ok(names.length > 60 && names.includes("create_schedule") && names.includes("update_channel_memory"), `the full surface, not the reduced one (${names.length})`);
-    assert.ok(!names.includes("set_channel_network"), "a manager tool is not listed for a caller with no standing; called by name it still answers below");
-    for (const [name, args] of [["create_schedule", { cron: "0 9 * * *", prompt: "x" }], ["set_channel_network", { enabled: true }], ["update_channel_memory", { action: "add", text: "x" }]] as const) {
+    assert.ok(!names.includes("set_channel_workdir"), "an admin tool is not listed for a caller with no standing; called by name it still answers below");
+    for (const [name, args] of [["create_schedule", { cron: "0 9 * * *", prompt: "x" }], ["change_setting", { key: "posture.network", value: "on" }], ["set_channel_network", { enabled: true }], ["update_channel_memory", { action: "add", text: "x" }]] as const) {
       const result = await client.callTool({ name, arguments: args });
       assert.match(textOf(result), /Gateway capability rejected \(.+\)\. Start a fresh run and try again\./, name);
     }
@@ -365,7 +370,7 @@ for (const engine of ENGINES) {
       // Calling each of them anyway is refused and changes nothing.
       const baseline = await snapshot(slug, channelId);
       const refused = full.filter((tool: { name: string }) => !reachable.has(tool.name));
-      assert.ok(refused.length > 100, "the full surface was listed");
+      assert.ok(refused.length > 90, `the full surface was listed (${refused.length})`);
       for (const tool of refused) {
         const result = await run.call(tool.name, sampleArgs(tool));
         assert.equal(result.error, true, `${tool.name} must be refused: ${result.text}`);
@@ -385,7 +390,7 @@ for (const engine of ENGINES) {
     try {
       const tools = new Map<string, { name: string; inputSchema?: Record<string, any> }>((await admin.tools()).map((tool: { name: string }) => [tool.name, tool]));
       const offered = new Set<string>((await run.tools()).map((tool: { name: string }) => tool.name));
-      assert.ok(!offered.has("restart_gateway") && !offered.has("set_channel_network"), "an unvouched run is offered no admin or manager tool even on the full surface");
+      assert.ok(!offered.has("restart_gateway") && !offered.has("set_channel_workdir"), "an unvouched run is offered no admin or manager tool even on the full surface");
       const gate: Map<string, unknown> = buildControlPlane(run.ctx);
       const baseline = await snapshot(slug, channelId);
       const tiers: Record<string, RegExp> = {
@@ -519,20 +524,21 @@ for (const engine of ENGINES) {
         assert.deepEqual([run.ctx.createdBy, run.ctx.apiPrincipal, run.ctx.principalTrusted, run.ctx.unvouchedPrincipal === true, run.ctx.toolset], ["api", true, false, false, "full"], turn.origin);
         assert.deepEqual([await run.ctx.requireAdmin(), await run.ctx.requireManage(), await run.ctx.requireChannelAccess()], [true, true, true], turn.origin);
         const names = new Set<string>((await run.tools()).map((tool: { name: string }) => tool.name));
-        for (const name of ["create_schedule", "run_agent_in_background", "set_channel_network", "update_channel_memory", "permission_prompt"]) assert.ok(names.has(name), `${turn.origin}: ${name}`);
+        for (const name of ["create_schedule", "run_agent_in_background", "change_setting", "set_channel_workdir", "update_channel_memory", "permission_prompt"]) assert.ok(names.has(name), `${turn.origin}: ${name}`);
 
         if (turn.origin === "api_foreground") {
           // An admin-tier setting changes, audited as the principal.
-          assert.match((await run.call("set_channel_network", { enabled: true })).text, /✅ Network ON/, turn.origin);
+          assert.match((await run.call("change_setting", { key: "posture.network", value: "on" })).text, /✅ Network ON/, turn.origin);
           assert.equal((await getChannelMeta(slug)).allowNetwork, true);
           assert.match((await run.call("set_channel_network", { enabled: false })).text, /✅ Network OFF/, turn.origin);
           // A change that keeps its card still asks a person, crediting the principal.
-          assert.match((await run.call("set_channel_admin_mode", { enabled: true })).text, /Couldn't save the approval|awaiting approval/, turn.origin);
+          assert.match((await run.call("change_setting", { key: "posture.mode", value: "admin" })).text, /Couldn't save the approval|awaiting approval/, turn.origin);
           assert.equal(run.ipc.find((entry) => entry.kind === "approval")?.body.authorId, "api", turn.origin);
         } else {
           // A run nobody started changes no setting, and posts no card asking for one
           // (src/gateway/settings/authority.ts toolDoorRefusal).
-          assert.match((await run.call("set_channel_network", { enabled: true })).text, /Settings can be changed only from a turn a person started/, turn.origin);
+          assert.match((await run.call("change_setting", { key: "posture.network", value: "on" })).text, /Settings can be changed only from a turn a person started/, turn.origin);
+          assert.match((await run.call("change_setting", { key: "posture.mode", value: "admin" })).text, /Settings can be changed only from a turn a person started.*No approval card was posted/, turn.origin);
           assert.match((await run.call("set_channel_admin_mode", { enabled: true })).text, /Settings can be changed only from a turn a person started.*No approval card was posted/, turn.origin);
           assert.equal(run.ipc.some((entry) => entry.kind === "approval"), false, turn.origin);
         }

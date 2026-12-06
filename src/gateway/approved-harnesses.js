@@ -1,8 +1,8 @@
 // A channel's Approved harnesses list — which harnesses and licenses it may run on
-// (`meta.approvedEngines`, Enterprise) — changed from chat. ONE implementation behind both chat
-// surfaces of it: the `set_channel_approved_harnesses` / `get_channel_approved_harnesses` control
-// tools (src/mcp/tools/channel-admin.js) and the typed `/harnesses` command (Slack's in-thread
-// commands, and the Teams / Google Chat text controls). The Settings controls keep their own
+// (`meta.approvedEngines`, Enterprise) — changed from chat. The typed `/harnesses` command (Slack's
+// in-thread commands, and the Teams / Google Chat text controls) is answered here; the agent
+// reaches the same setting, `policy.approvedHarnesses`, through `list_settings` / `change_setting`
+// (src/mcp/tools/settings.ts), whose answers use describeApprovedPolicy. The Settings controls keep their own
 // pickers, but every rule is the settings layer's (src/gateway/settings/policy.ts): the Enterprise
 // entitlement and the stored shape, never a list that excludes the license the channel runs on,
 // and one `channel_meta_changed` audit row naming the admin.
@@ -50,7 +50,7 @@ export function parseApprovedHarnessesArg(text) {
 
 // The read: the channel's current list for anyone allowed in it. Only an admin also sees every
 // entry that can be approved — the gateway's whole license inventory is not a member's business.
-export function describeChannelApprovedHarnesses(meta, { isAdmin = false, setHint = "set_channel_approved_harnesses" } = {}) {
+export function describeChannelApprovedHarnesses(meta, { isAdmin = false, setHint = "`change_setting` with key `policy.approvedHarnesses`" } = {}) {
   if (!meta) return "Channel isn't set up yet — send a normal message first.";
   const lines = [`Approved here: ${describeApprovedPolicy(meta.approvedEngines)}.`];
   if (isAdmin) lines.push(`Entries an admin can approve (pass them to ${setHint}):`, ...optionLines(approvedHarnessOptions(meta)));

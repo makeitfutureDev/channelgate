@@ -72,7 +72,7 @@ on the mode gate, say so plainly and ask an admin to enable auto mode
 shell job, no approval click. Run them in the working folder (use the project's ignore file, e.g.
 `.vercelignore`, instead of staging a copy elsewhere). If the command fails on a network error,
 check the channel's *Allow network* switch — there is no per-domain allow-list to add to; if it
-is off, ask an admin to turn it on (`set_channel_network`, effective on the NEXT message, so
+is off, ask an admin to turn it on (`change_setting` with `posture.network`, effective on the NEXT message, so
 finish the turn and retry then). If it fails on a missing credential, the channel needs that
 `/secrets` variable (see
 `references/administration.md`). Neither is fixed by `run_in_background`: a background job runs
