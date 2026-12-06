@@ -1141,6 +1141,41 @@ npm run check:static
      saves, and the row then reads "*Skill model swap* · off · 🔒 Skill-specific engine and model
      switching requires an active Enterprise license.".
 
+## Slack's runtime rows and the /model wizard list the settings layer's choices (0.7.3, 2026-12-06)
+
+Automated:
+
+```sh
+node scripts/run-tests.mjs test/slack-runtime-choices.test.ts test/model-wizard-buttons.test.js test/model-wizard-channel-scope-thread.test.js test/settings-runtime-characterization.test.ts test/slack-runtime-doors.test.ts test/slack-runtime-doors-characterization.test.ts test/engine-licenses-slack.test.js test/channel-settings-modal.test.js test/channel-engines-web.test.js test/model-refresh.test.ts
+npm run check:types
+npm run check:static
+```
+
+- [x] `slack-runtime-choices`: for the same conversation, person, door and draft, the Settings
+  page's rows (`runtimeScopes`) and each wizard step driven through `handleModelWizard` list
+  exactly `settingOptions`: an approved-harness lock (`harness:codex`) leaves one harness on the
+  page and in the wizard, at channel and thread scope; a harness with one usable license has no
+  license control and the wizard goes straight to the model step; a license limited to another
+  conversation is in neither the page's license list nor the wizard's license buttons; picking a
+  Codex model that takes fewer efforts narrows the wizard's effort buttons and the page's effort
+  rows to the layer's list for that model.
+- [x] The existing wizard, page, characterization and model-refresh suites pass unchanged: action
+  ids, steps, the 100-option caps and the writes are the same, and the page is still built within
+  the refresh budget while a provider hangs.
+- [ ] Live (a turn runs on what was picked, so once with Claude and once with Codex) — **not yet
+  executed**, on the test gateway's Slack app, in a private test channel with two Codex licenses
+  usable there and a third limited to another conversation:
+  1. Type `/model`, choose *This channel*, then *Codex*. Expected: the license step offers *Any
+     license*, *Codex* and the two usable licenses, never the limited one. Pick the first license,
+     *Continue*, pick a model, then an effort. Pass: the done card names that license, model and
+     effort; then mention the agent with "Which model and effort are you running on?" and the
+     answer and the reply footer name the same.
+  2. Repeat with *Claude Code* (one license: no license step). Pass: straight to the model step;
+     the next reply runs on the picked Claude model.
+  3. Open ⚙️ Settings from a reply in that channel. Expected: the Harness, License, Model and
+     Effort rows offer the same lists as the wizard for each scope. Pass: changing the thread's
+     effort there is saved and the next reply in that thread shows it.
+
 ## Lean in a person's own direct message is an organization admin's (0.7.3, 2026-12-06)
 
 Automated:
