@@ -12147,6 +12147,31 @@ A categorized catalog of what's shipped. Cross-linked to `TEST-PLAN.md` checks.
   asked about and never traded, as before. On Google Chat a turn started by a reaction (not a
   message) is not asked about either and fails over automatically: its re-run would have to
   resolve the reaction again. → TEST-PLAN: Ask before switching harness on Teams and Google Chat.
+- **One harness-switch card on every chat system (0.7.3).** Slack no longer keeps its own copy of
+  the "ask before switching harness" card: Slack, Teams and Google Chat post the same neutral card
+  (`harnessSwitchCard` in `src/platforms/harness-switch-choice.ts`: title "⚠️ Nothing ran for your
+  message", the sentence above, *Switch to <other>* first and primary, *Try <failed> again*), each
+  drawn by its own renderer of the card model, with one waiting record (`active_runs`, kind
+  `harness_switch`, 15 minutes), one authority rule and one answer. Every click goes through the
+  card action router (`harness.switch` / `harness.retry`; Slack's buttons are `cgui:harness.*`).
+  What each chat system supplies is only the replay of the waiting message: Teams and Google Chat
+  re-accept it into their durable inbox; Slack re-enters its message pipeline with the original
+  event (`src/slack/engine-switch-choice.js`), and the click is answered once the pipeline has
+  turned the waiting record into the turn's own durable row in one step, so a restart finds either
+  the card still waiting or the turn accepted. Slack's look follows the shared card: a settled
+  card keeps its one-line outcome ("↪️ Switching this thread to <Other>…" / "🔁 Trying <Harness>
+  again…") instead of being deleted; a refusal and the answer to a second click while the first
+  is still being handled ("could not be queued … try the button again") go only to the clicker,
+  and the card keeps its buttons. Unchanged: who may answer (the sender, or a current organization
+  admin the conversation admits; on Slack that admin must also be a live member of the
+  conversation, checked through the transport's `isMember`), the per-thread pin on *Switch*, the
+  restart behaviour, `/stop` dropping the waiting card ("Discarded 1 pending harness-switch
+  prompt"), and Google Chat over Pub/Sub staying automatic. Slack cards posted before 0.7.3
+  (`cg_engine_switch` / `cg_engine_retry`, record kind `engine_switch`) keep working until their
+  15 minutes have passed; that handler goes in the next release. Audit: an answered card is
+  `run_choice_switch` on every chat system (an admin's answer carries `admin: true` and the
+  requester; Slack's former `run_choice_admin_action` row is no longer written for it). → TEST-PLAN:
+  One harness-switch card on every chat system.
 - **A runtime the user PINNED is never traded away.** Failover exists so a DEFAULT never strands a
   thread; a thread someone pinned by hand — the `/model` wizard's "just this thread" scope, a
   `claude`/`codex` directive, or a per-run API engine/model override — is the opposite case, so it

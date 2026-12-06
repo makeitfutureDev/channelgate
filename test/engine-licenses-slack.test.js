@@ -37,7 +37,10 @@ const {
 const { clipLabel, harnessChoices, licenseChoices, namedSelection, nextLicenseSelection } = await import("../src/slack/license-controls.js");
 const { resolveForkSettings } = await import("../src/gateway/fork-settings.ts");
 const { createForkThread } = await import("../src/slack/fork-thread.js");
-const { engineSwitchChoiceText, engineSwitchChoiceBlocks } = await import("../src/slack/engine-switch-choice.js");
+const { harnessSwitchCard, harnessSwitchText } = await import("../src/platforms/harness-switch-choice.ts");
+const { renderUiBlocks } = await import("../src/slack/ui-render.ts");
+// The shared harness-switch card as Slack draws it: its button labels.
+const switchButtons = (ask) => renderUiBlocks(harnessSwitchCard("3f2a1b0c-4d5e-4f60-8a7b-9c0d1e2f3a4b", ask)).blocks.at(-1).elements.map((b) => b.text.text);
 const { processMessageEvent } = await import("../src/slack/message-pipeline.js");
 
 // A signed-in Codex sign-in license, as test/engine-licenses.test.js makes one.
@@ -585,18 +588,18 @@ test("a fork keeps the license selection of the thread it was forked from", asyn
 
 test("the ask card names every license that was tried and still offers only the other harness", () => {
   const { work, second } = twoLicenses();
-  const ask = { failedEngine: work, otherEngine: "claude", kind: "usage_limit", alsoFailed: [second, "codex"] };
+  const ask = { failedEngine: work, otherEngine: "claude", kind: "usage_limit", transientRetries: 0, bothFailed: false, fallbackError: "", alsoFailed: [second, "codex"] };
   assert.equal(
-    engineSwitchChoiceText(ask),
+    harnessSwitchText(ask),
     "⚠️ Work ChatGPT hit its usage limit, and Second seat and Codex could not answer either. Nothing ran for your message. Switch this thread to Claude, or try Work ChatGPT again?",
   );
-  assert.deepEqual(engineSwitchChoiceBlocks("ask-1", ask)[1].elements.map((b) => b.text.text), ["Switch to Claude", "Try Work ChatGPT again"]);
+  assert.deepEqual(switchButtons(ask), ["Switch to Claude", "Try Work ChatGPT again"]);
   // Everything failed, the other harness included: it is named once, last.
   const both = { ...ask, bothFailed: true, alsoFailed: [second, "claude"] };
-  assert.match(engineSwitchChoiceText(both), /Work ChatGPT hit its usage limit, and Second seat and Claude could not answer either/);
-  assert.deepEqual(engineSwitchChoiceBlocks("ask-2", both)[1].elements.map((b) => b.text.text), ["Try Work ChatGPT again", "Try Claude again"]);
+  assert.match(harnessSwitchText(both), /Work ChatGPT hit its usage limit, and Second seat and Claude could not answer either/);
+  assert.deepEqual(switchButtons(both), ["Try Work ChatGPT again", "Try Claude again"]);
   // No pool: the sentence is the one the card always had.
-  assert.equal(engineSwitchChoiceText({ failedEngine: "codex", otherEngine: "claude", kind: "usage_limit" }), "⚠️ Codex hit its usage limit. Nothing ran for your message. Switch this thread to Claude, or try Codex again?");
+  assert.equal(harnessSwitchText({ ...ask, failedEngine: "codex", alsoFailed: [] }), "⚠️ Codex hit its usage limit. Nothing ran for your message. Switch this thread to Claude, or try Codex again?");
 });
 
 test("labels typed by an admin are cut to what Slack accepts", () => {

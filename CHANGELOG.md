@@ -54,6 +54,15 @@
   author's mentions stay live); the ✅ reaction keeps working. A background job's started notice and a
   reminder's cards are now defined once and drawn by each chat system, so on Teams and Google Chat
   they show a title line above the body.
+- Changed: the "ask before switching harness" card (Settings → *How a failover happens* = Ask) is
+  one card on Slack, Microsoft Teams and Google Chat: the same title ("⚠️ Nothing ran for your
+  message"), sentence and two buttons, one waiting record and one decision. On Slack the buttons
+  now go through the shared card action router; after a click the card keeps a one-line outcome
+  ("↪️ Switching this thread to Claude…") instead of disappearing, and a second click while the
+  first is being handled is told privately to try again. Who may answer (the sender, or a current
+  admin who is a member the conversation admits), the per-thread pin on *Switch* and the restart
+  rules are unchanged. Slack cards posted before the update keep working until they expire
+  (15 minutes). An admin's answer is now audited as `run_choice_switch` (with `admin`) on Slack too.
 - Changed: on Slack, a background job's **Check status** button is answered by the shared card
   action router, so its status reads as on Teams and Google Chat, carries a **Refresh** button
   while the job runs, and a person the conversation does not admit is told so privately. Every

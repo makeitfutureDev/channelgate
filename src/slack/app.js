@@ -151,7 +151,7 @@ import { registerBusyThreadChoiceActions } from "./busy-thread-choice.js";
 import { registerAgentInterfaceHandlers } from "./agent-interface.js";
 import { isCodeChannelMeta } from "../gateway/code-channels.js";
 import { HOME_CONVERSATION_LIST_MAX, usableConversations, visibleConversations } from "../gateway/home-conversations.ts";
-import { registerEngineSwitchChoiceActions } from "./engine-switch-choice.js";
+import { registerEngineSwitchChoiceActions, slackHarnessTransport } from "./engine-switch-choice.js";
 import { composioHomeButtons } from "./home-composio.js";
 import { nudgeHomeBlocks } from "./home-nudges.js";
 import { replyMentionsHomeBlocks } from "./home-reply-mentions.js";
@@ -3164,6 +3164,7 @@ async function connectAndWire(app) {
   for (const a of APPROVAL_ACTIONS) app.action(a, handleApprovalClick);
   registerBusyThreadChoiceActions(app, processMessageEvent);
   registerQuestionActions(app, processMessageEvent, { botUserId, teamId });
+  // Harness-switch cards posted before the shared card (their 15-minute life spans the upgrade).
   registerEngineSwitchChoiceActions(app, processMessageEvent);
   // Slack's native Stop button, session renames, 👍/👎 answer feedback and the ack-only URL
   // buttons in composed replies / data-table rows.
@@ -3236,8 +3237,9 @@ async function connectAndWire(app) {
   });
 
   // Every neutral card button (`cgui:`) and dialog goes through the one card action router, and so
-  // does the "Check status" button of a background job's started message (cg_bgjob_status).
-  registerSlackUiActions(app);
+  // does the "Check status" button of a background job's started message (cg_bgjob_status). A
+  // harness choice's click re-runs the waiting message through the pipeline it came from.
+  registerSlackUiActions(app, { transport: slackHarnessTransport(processMessageEvent) });
 
   // Agent split-pane context changes are metadata only: no registration, authorization, Slack
   // reads, or engine work happens here. The inner event identifies the viewer; installation

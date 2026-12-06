@@ -28262,6 +28262,65 @@ with Codex (the card offers Claude).
   channel. Pass: Slack's own card and behaviour, unchanged.
 - These cases are defined, not claimed as executed.
 
+## One harness-switch card on every chat system (cards-harness-switch-one, 0.7.3)
+
+Automated: `node scripts/run-tests.mjs test/harness-switch-choice.test.js
+test/engine-switch-choice.test.js test/harness-switch-transport.test.js
+test/stop-card-engine.test.js test/turn-lifecycle-characterization.test.ts
+test/teams-ui-actions.test.ts test/googlechat-ui-actions.test.ts test/engine-licenses-slack.test.js`.
+`test/harness-switch-choice.test.js` asserts the shared card (ref = the waiting record, the title,
+the sentence as its text, *Switch* primary and first, the both-failed order), that Teams and
+Google Chat post it through their renderers (title block / Cards v2 header, the record as `r`),
+and that where a chat system supplies `isMember` an admin who is not a member (or whose lookup
+fails) is refused while the sender is never asked. `test/engine-switch-choice.test.js` drives the
+real Slack pipeline against the stub CLIs and clicks the way Slack delivers a click (one
+`block_actions` body through `handleSlackUiAction` with `slackHarnessTransport`): the card is the
+shared one drawn by Slack's renderer (`cgui:harness.switch:0`, `cgui:harness.retry:1`, value
+`{"r":<record>}`), its record has kind `harness_switch`, platform `slack`, the Slack thread as its
+session and the original event as its replay; *Switch* repaints the card to its outcome line with
+no buttons, runs the original message on the other harness, pins the thread and spends the record;
+*Try again* re-runs without a pin, a second failure posts a second card, and the first card's
+record is spent; a stranger is refused privately without touching the card; `/stop` discards the
+waiting card with "Discarded 1 pending harness-switch prompt."; Auto posts no card; a legacy
+`cg_engine_switch` card (record kind `engine_switch`) still re-runs its message; the replay answers
+only once the pipeline accepted the message (the waiting row is gone, replaced by the turn's row),
+refuses a second click on the same record while the first is handled (the second clicker is told
+to try again and nothing is consumed), and accepts nothing when the pipeline answered without
+running; an admin may answer another person's card only as a live member admitted by the access
+policy (refused when not an admin, departed, in another conversation, denied by access, when the
+member lookup fails, or demoted during it), and the admitted admin's answer runs the original
+event as its author and is audited as `run_choice_switch` with the requester.
+`test/turn-lifecycle-characterization.test.ts` records the Slack ask trace with the new card
+(header, section, `cgui:` actions).
+
+Live acceptance (not yet executed). Setup as in "Ask before switching harness on Teams and Google
+Chat" above (Ask set, failover on, both harnesses enabled, the primary sign-in usage-limited).
+Run every case once with Claude as the conversation's harness and once with Codex.
+- [ ] HSC-SLACK-01 (Claude and Codex). Fixture: a private Slack QA channel with the bot. In a new
+  thread send `@<bot> summarise this channel's purpose in one sentence`. Pass: one card titled
+  "⚠️ Nothing ran for your message" with the sentence "<Harness> hit its usage limit. Nothing ran
+  for your message. Switch this thread to <Other>, or try <Harness> again?" and *Switch to <Other>*
+  (highlighted) / *Try <Harness> again*; no answer from the other harness; Audit shows
+  `run_ask_switch`.
+- [ ] HSC-SLACK-02 (Claude and Codex). Continue HSC-SLACK-01 as the sender: press *Switch to
+  <Other>*. Pass: the card turns into "↪️ Switching this thread to <Other>…" with no buttons; the
+  answer follows on <Other>; the next message in the thread runs there without a card; Audit shows
+  `run_choice_switch` (choice `switch`, platform `slack`).
+- [ ] HSC-SLACK-03 (Claude and Codex). New thread, same failure, sent by Apps. As a non-admin member
+  press a button. Pass: only that person sees "This choice belongs to the person who sent that
+  message."; the card keeps its buttons. As Contact (admin and channel member) press *Try <Harness>
+  again*. Pass: it runs as Apps; Audit's `run_choice_switch` names Contact as author, Apps as
+  requester, `admin` true.
+- [ ] HSC-SLACK-04 (Claude and Codex). New thread, same failure; restart the gateway while the card
+  waits and press *Switch* within 15 minutes. Pass: it runs. With a card posted by the previous
+  release before the update (old buttons), press it within 15 minutes of posting. Pass: it still
+  runs and the card is removed as before.
+- [ ] HSC-ALL-01 (Claude and Codex). Post the same failure on Teams (private Teams QA channel) and
+  on Google Chat over the HTTP endpoint. Pass: both cards show the same title, sentence and button
+  order as Slack's; a settled card becomes its outcome line on each. Over Pub/Sub nothing changes:
+  no card, automatic failover.
+- These cases are defined, not claimed as executed.
+
 ## Question forms on Teams and Google Chat (RC-1, RC-6, 2026-12-05)
 
 Automated: `node scripts/run-tests.mjs test/question-forms.test.ts test/guide-dropped-pages.test.ts

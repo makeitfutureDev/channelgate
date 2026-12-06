@@ -186,7 +186,7 @@ test("the background-job status button runs through the run-control gate and sta
   assert.doesNotMatch(read("src/slack/app.js"), /app\.action\("cg_bgjob_status"/);
   const slack = read("src/slack/ui-actions.ts");
   assert.match(slack, /app\.action\(LEGACY_BGJOB_STATUS_ACTION_ID, /);
-  assert.match(slack, /routeClick\(BACKGROUND_STATUS_ACTION, envelope, \{ id: text\(\(action as any\)\?\.value\) \}/);
+  assert.match(slack, /routeClick\(client, BACKGROUND_STATUS_ACTION, envelope, \{ id: text\(\(action as any\)\?\.value\) \}/);
   // The handler admits the clicker to the envelope's conversation (the same gate as /status) and
   // reads the job only for that conversation's slug.
   const handler = read("src/gateway/card-action-handlers.ts");

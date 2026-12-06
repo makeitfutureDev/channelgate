@@ -123,7 +123,7 @@ test("Teams: Switch re-runs the waiting message through the durable inbox, attac
   const data = surface.cards[0].card.actions.find(action => action.verb === HARNESS_SWITCH_ACTION).data;
   assert.match(cardText(await controls.onInvoke(teamsClick(appId, native, data, "29:someone-else"))), /belongs to the person who sent that message/);
   assert.match(cardText(await controls.onInvoke(teamsClick(appId, native, data))), /Switching this thread to Codex/);
-  const rerun = rows(`msteams-bot:${appId}`).find(row => row.event_id === `harness:${data.h}`);
+  const rerun = rows(`msteams-bot:${appId}`).find(row => row.event_id === `harness:${data.r}`);
   assert.ok(rerun, "the re-run is a durable inbox event of its own, named after the choice");
   assert.match(cardText(await controls.onInvoke(teamsClick(appId, native, data))), /already been used, stopped, or expired/);
 

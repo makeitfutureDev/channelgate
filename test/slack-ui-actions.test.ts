@@ -271,7 +271,9 @@ test("one Bolt action and one view handler take every cgui: id; the legacy job b
 
 test("app.js registers the handler once and no longer answers the job button itself", () => {
   const src = readFileSync(new URL("../src/slack/app.js", import.meta.url), "utf8");
-  assert.equal(src.match(/registerSlackUiActions\(app\)/g)?.length, 1);
+  // Once, with the harness choice's replay hook as its transport (./engine-switch-choice.js).
+  assert.equal(src.match(/registerSlackUiActions\(app[,)]/g)?.length, 1);
+  assert.match(src, /registerSlackUiActions\(app, \{ transport: slackHarnessTransport\(processMessageEvent\) \}\)/);
   assert.doesNotMatch(src, /app\.action\("cg_bgjob_status"/);
   assert.doesNotMatch(src, /app\.(action|view)\(\/\^cgui/);
 });

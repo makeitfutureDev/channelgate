@@ -18,7 +18,7 @@
 import { logEvent } from "../util/logger.js";
 import { platformOfConversation } from "../platforms/ids.js";
 import type { UiCard, UiForm, UiNotice, UiRawSubmission } from "../platforms/ui-intent.ts";
-import type { AcceptHarnessRerun } from "../platforms/harness-switch-choice.ts";
+import type { AcceptHarnessRerun, ConversationMember } from "../platforms/harness-switch-choice.ts";
 import type { AcceptQuestionContinuation, QuestionSurface } from "../platforms/question-forms.ts";
 
 // The pattern every chat system's click normalizer accepts for an action (ui-intent.ts, interactions.js).
@@ -41,6 +41,9 @@ export interface CardQueuePort {
 export interface CardActionTransport {
   // The durable intake of a message re-run by an answered harness choice (platforms/harness-switch-choice.ts).
   rerunTurn?: AcceptHarnessRerun;
+  // Live membership of the conversation, where the chat system can tell it (Slack): an admin who
+  // answers another person's harness choice must be a member.
+  isMember?: ConversationMember;
   // The durable intake of a submitted question form, already shaped as the requester's message.
   continueWithAnswers?: AcceptQuestionContinuation;
   // A session key's native thread on this chat system, or null.
