@@ -9,6 +9,14 @@ import { uiNotice } from "./ui-intent.ts";
 import { approvalRequestCard } from "../gateway/approval-card.ts";
 import { getUser } from "../config/store.js";
 
+// Whether an approval's decision links may be sent privately to its requester: only where the chat
+// system declares `privateDecisionLinks`, and never beside a clickable card this connection posts,
+// whose own buttons decide (a second, bearer-link path would only widen who holds a decision).
+/** @param {Record<string, any>} capabilities the chat system's declared capabilities @param {boolean} clickableCard */
+export function privateDecisionLinksFor(capabilities, clickableCard) {
+  return capabilities?.privateDecisionLinks === true && !clickableCard;
+}
+
 export function approvalDeliveryFor(conversationId) {
   const adapter = platformOr(platformOfConversation(conversationId));
   if (adapter.capabilities.richCards === "block-kit") return null;
@@ -20,7 +28,7 @@ export function approvalDeliveryFor(conversationId) {
   const nativeCards = ['adaptive-cards', 'cards-v2'].includes(adapter.capabilities.richCards) && capabilities.buttons === true;
   const delivery = {
     requiresLinks: false,
-    supportsPrivateLinks: adapter.id !== "msteams" && !(nativeCards && connector.postCard),
+    supportsPrivateLinks: privateDecisionLinksFor(adapter.capabilities, Boolean(nativeCards && connector.postCard)),
     capabilities,
     async post({ threadKey, id, title, target, scopes, authorId, approvalType, approveText = "", denyText = "", requiredTier = "", durable = false, modelRequested = false, decidedElsewhere = "" }) {
       const text = `Approval requested: ${title}`;

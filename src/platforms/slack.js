@@ -188,6 +188,7 @@ export const slackAdapter = validatePlatformAdapter({
     richCards: "block-kit",
     buttons: true,
     modals: true,
+    privateDecisionLinks: true, // supplemental approval links arrive as an ephemeral in the thread
     questionForms: true, // Block Kit cards and paged modals (src/slack/questions.js)
     scheduledQuestionForms: true,
     nativeTables: true,

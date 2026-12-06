@@ -75,6 +75,9 @@ export const googleChatAdapter = validatePlatformAdapter({
     // The card link rung (./ui-plan.ts): live only over Pub/Sub, where no click arrives, so a
     // card's decision travels as a signed private browser link instead.
     cardLinks: true,
+    // Approval decision links reach the requester privately (a private message or their direct
+    // message) wherever the connection draws no clickable approval card.
+    privateDecisionLinks: true,
     // `ask_questions`: one Cards v2 card with the form's inputs over the HTTP endpoint, a private
     // link to the same form over Pub/Sub (googlechat/question-controls.ts). Live while connected.
     questionForms: true,

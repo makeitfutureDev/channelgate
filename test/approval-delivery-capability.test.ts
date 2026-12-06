@@ -61,6 +61,30 @@ test("truth table: supplemental private decision links per chat system and conne
   }
 });
 
+test("truth table: `privateDecisionLinks` is declared per chat system and least capable when undeclared", async () => {
+  const { validatePlatformAdapter, CAPABILITY_SPEC } = await import("../src/platforms/contract.js");
+  const { privateDecisionLinksFor } = await import("../src/platforms/approval-delivery.js");
+  const { capabilitiesFor } = await import("../src/platforms/registry.js");
+  assert.equal(CAPABILITY_SPEC.privateDecisionLinks.default, false);
+  const fake = validatePlatformAdapter({
+    id: "probe", label: "Probe", idPrefix: "probe:", folderName: "probe", transport: "test", status: "scaffold",
+    conversationKinds: ["channel"], capabilities: { richCards: "cards-v2", buttons: true },
+    formatOutbound: () => ({ text: "", chunks: [] }), createConnector: () => null, health: async () => ({ ready: false }),
+  });
+  const declared: [string, Json, boolean][] = [
+    ["slack", capabilitiesFor("slack"), true],
+    ["msteams", capabilitiesFor("msteams"), false],
+    ["googlechat", capabilitiesFor("googlechat"), true],
+    ["least-capable fake", fake.capabilities, false],
+  ];
+  for (const [name, capabilities, expected] of declared) {
+    assert.equal(capabilities.privateDecisionLinks, expected, `${name} declares`);
+    assert.equal(privateDecisionLinksFor(capabilities, false), expected, `${name} without a clickable card`);
+    assert.equal(privateDecisionLinksFor(capabilities, true), false, `${name} beside a clickable card`);
+  }
+  assert.equal(privateDecisionLinksFor(null as any, false), false, "no capabilities read as least capable");
+});
+
 const REQUESTS: [string, Json][] = [
   ["permission", { toolName: "Bash", target: "touch fixture.txt", authorId: "AUTHOR", approvalType: "permission" }],
   ["model-requested", { toolName: "Deploy", target: "npm run deploy", authorId: "AUTHOR", approvalType: "agent", modelRequested: true }],
@@ -75,7 +99,7 @@ test("golden: the approval card each chat system draws is unchanged", async () =
     drawn.slack[kind] = renderUiBlocks(approvalRequestCard({ id: ID, ...request, authorId: "U0DELIVERY" } as any, { scopes, commentDialog: true }));
     for (const [platform, conversationId, authorId] of [["msteams", TEAMS, "29:delivery-author"], ["googlechat", CHAT, "users/delivery-author"]]) {
       const { delivery, posted } = deliveryOn(platform, conversationId, { cards: true, capabilities: platform === "googlechat" ? { buttons: true, modals: true } : null });
-      await delivery!.post({ threadKey: "thread-1", id: ID, title: request.toolName, scopes, ...request, authorId });
+      await delivery!.post({ ...request, threadKey: "thread-1", id: ID, title: request.toolName, target: request.target, approvalType: request.approvalType, scopes, authorId });
       assert.equal(posted.length, 1, `${platform} ${kind}: one card post`);
       assert.ok(posted[0].postCard, `${platform} ${kind}: posted as a card`);
       drawn[platform][kind] = posted[0].postCard;
