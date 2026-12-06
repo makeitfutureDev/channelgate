@@ -2,15 +2,17 @@
 // reading the code ("this is announced before that is awaited").
 //
 // The part of a turn before its first attempt is the ordered stages of src/gateway/run-stages/,
-// listed in src/gateway/run.js; the order of everything after it (the run slot, the liveness mark,
-// the mint, the attempts) is `runMessageImpl` there, whose steps call src/gateway/run-attempts/.
+// listed in src/gateway/run.js; the order of everything after it is `runMessageImpl` there, whose
+// steps call src/gateway/run-attempts/. Its first step after opening the turn is
+// src/gateway/run-attempts/prepare.ts `prepareOwnAttempt` (the run slot, the credential gate, the
+// lease, the liveness mark, the runtime, the cooldown reroute, the mint); then come the attempts.
 // What surrounds those steps (the answer stream, the notes, the MCP files, the final sweep) is
 // src/gateway/run-attempts/turn-shell.ts: `runMessageImpl` calls `openTurn` before the run slot
 // and `closeTurn` in its `finally`.
 // `orchestratorSource()` returns each listed stage's function text in list order, followed by
-// `runMessageImpl`, then the turn shell, so a position in the returned text up to the end of
-// `runMessageImpl` is a position in the turn; the shell's text is appended for the pins that read
-// what an attempt is handed.
+// `runMessageImpl`, then prepare.ts, then the turn shell. A position in the stages comes before
+// any position after them; within prepare.ts positions are in the turn's order; the shell's text
+// is appended for the pins that read what an attempt is handed.
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -34,6 +36,7 @@ export function orchestratorSource(): string {
     throw new Error(`stage ${name} is listed in run.js but defined in no file of src/gateway/run-stages/`);
   };
   const body = run.slice(run.indexOf("async function runMessageImpl("));
+  const prepare = readFileSync(path.join(root, "src", "gateway", "run-attempts", "prepare.ts"), "utf8");
   const shell = readFileSync(path.join(root, "src", "gateway", "run-attempts", "turn-shell.ts"), "utf8");
-  return `${names.map(stage).join("\n")}\n${body}\n${shell}`;
+  return `${names.map(stage).join("\n")}\n${body}\n${prepare}\n${shell}`;
 }

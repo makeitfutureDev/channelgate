@@ -26,7 +26,7 @@ import {
 } from "./run-stages/index.ts";
 import {
   ownAttempt, runAttempt, askAfterFailedWalk, capacityContinuationModel, decideFailureAction, decideLimitedAnswer, failoverWording,
-  fallbackEndsTurn, labelList, assembleOwnResult, settleOwnSession, openTurn, failTurn, closeTurn,
+  fallbackEndsTurn, labelList, assembleOwnResult, settleOwnSession, openTurn, failTurn, closeTurn, prepareOwnAttempt,
   bringRuntimeUp as bringTurnRuntimeUp, walkFallbackQueue, parkForRetry, resumeFromRetry, transientRetryNote,
   withTransientRetry as retryTransient,
 } from "./run-attempts/index.ts";
@@ -37,21 +37,19 @@ import {
   forkFallbackNote, pinnedNoFailoverNote, parseDurationMs, parseTimeoutMs, sleepUnlessAborted,
   SKILL_SWAP_CONTINUATION_PROMPT, CAPACITY_CONTINUATION_PROMPT, FAILURE_CLASSIFIERS,
 } from "./run-attempts/classify.ts";
-import { LIMIT_COOLDOWN_MS, resetEngineCooldowns, noteCooldown, noteUsageLimit, authCooldownActive, usageLimitActive } from "./run-attempts/cooldowns.ts";
-import { INTERACTIVE_RUN_ORIGINS, refreshRunSlots, resetRunSlots, runSlotStats, acquireRunSlot, acquireRunSlotWithStatus } from "./run-slots.ts";
+import { LIMIT_COOLDOWN_MS, resetEngineCooldowns, noteCooldown, noteUsageLimit } from "./run-attempts/cooldowns.ts";
+import { INTERACTIVE_RUN_ORIGINS, refreshRunSlots, resetRunSlots, runSlotStats, acquireRunSlot } from "./run-slots.ts";
 import { isEngineEnabled } from "../config/settings.js";
 import { resolveContainerClaudeToken } from "./claude-token-relay.js";
 import { resolveRuntime } from "../runtimes/resolve.js";
-import { newRunId } from "../runtimes/contract.js";
 import { setThreadSkillModel } from "./thread-engine.js";
 import { decideSkillSwap, registerSkillSwapHandler, skillSwapKey, skillSwapReply } from "./skill-runtime.js";
 import { isApiPrincipal } from "./modes.js";
 import { containerClaudeCredential } from "./egress/grants.js";
-import { markLive } from "./egress/liveness.js";
 import { logEvent } from "../util/logger.js";
 import { getSkill } from "./skills/catalog.js";
 import { isForceStopping } from "./shutdown.js";
-import { assertChannelEngineApproved, isChannelEngineApproved } from "./channel-engines.js";
+import { isChannelEngineApproved } from "./channel-engines.js";
 import { redactSecretValues } from "../util/redact.js";
 
 // Kept as an export for existing settings and tool callers.
@@ -170,7 +168,8 @@ export async function runMessage(args) {
 // spawned or billed before the product license admitted the turn, and the license is asked only
 // about a turn that passed the origin gate, the live authority re-check, the harness approval and
 // the channel's own budget. test/run-stages.test.ts pins the list; test/run-pre-attempt-refusals
-// pins what each refusal returns. The run slot is acquired after the last stage, in runMessageImpl.
+// pins what each refusal returns. The run slot is acquired after the last stage, by
+// run-attempts/prepare.ts, which runMessageImpl calls once the turn is opened.
 export const PRE_ATTEMPT_STAGES = Object.freeze([
   originGate,                // a known origin and a settings thread that is the run's own, or throw
   resolvePrincipal,          // the API principal, a daemon that may start runs, the channel entry
@@ -254,22 +253,21 @@ async function runMessageImpl({ channelId, authorId, workspaceId = "", text, thr
   if ("refused" in prepared) return prepared.refused;
   const ctx = prepared.context;
   const {
-    settingsKey, entry, turnText, nativeCompact, channelMeta, meta,
-    engine, target, runtimeStampFor, runtimeSignal,
-    sessionId, isNew, switchedEngine, sessionGen, gatewayDefaultModel, effortForModel, heldCredentialError,
+    entry, turnText, nativeCompact, channelMeta, meta,
+    engine, runtimeStampFor, runtimeSignal,
+    sessionId, isNew, switchedEngine, sessionGen, gatewayDefaultModel, effortForModel,
     outputSecrets,
   } = ctx;
-  // The request fact a stage may have replaced.
-  ({ untrustedPrincipal } = ctx);
   // The turn as its attempts see it: the state they share, the redacted answer stream, the
   // gateway's notes, the MCP files, the failover plan (run-attempts/turn-shell.ts). Nothing is
-  // acquired or minted there: the run slot, the lease, the liveness mark and the mint come below.
+  // acquired or minted there: the run slot, the lease, the liveness mark and the mint come below
+  // (run-attempts/prepare.ts).
   const turn = openTurn(ctx, {
     channelId, authorId, threadKey, attachments, signal, onDelta, onEvent, onForkSessionResolved, getFallbackContext,
     progressReport, sudoScheduleId, seams: attemptSeams(),
   });
-  const { state, failover, io: { announceAnswerNote, providerFailureSummary, materializeMcpConfig }, shell: { mintOwnMcp, healedPrompt } } = turn;
-  const { modelPinnedByUser, runtimePinned, poolEngines, askEngine, fallbackEngine, fallbackOn } = failover;
+  const { state, failover, io: { announceAnswerNote, providerFailureSummary }, shell: { healedPrompt } } = turn;
+  const { modelPinnedByUser, runtimePinned, poolEngines, askEngine, fallbackEngine } = failover;
   // One attempt of the turn's own license (run-attempts/attempt.ts), and the same again after a
   // transient provider failure (run-attempts/transient-retry.ts).
   const runOnce = async (sid, fresh, promptOverride = null, modelOverride = state.model) => runAttempt(turn, ownAttempt(turn, { sessionId: sid, fresh, promptOverride, model: modelOverride }));
@@ -280,89 +278,13 @@ async function runMessageImpl({ channelId, authorId, workspaceId = "", text, thr
   // Called once per turn, and again after a retry pause handed the lease back (run-attempts/runtime-up.ts).
   const bringRuntimeUp = () => bringTurnRuntimeUp(turn);
 
-  // Park for a global run slot. Reports honestly (only if it actually queues) and stays
-  // cancellable, so a stop while queued never burns the slot it was waiting for.
   try {
-    state.releaseRunSlot = await acquireRunSlotWithStatus({ signal, onEvent, origin });
-    // A stop that landed while this turn was parked on the semaphore must win BEFORE any side
-    // effects — the caller already marked the handle aborted and posted "🛑 Stopped.".
-    if (signal?.aborted) throw Object.assign(new Error("Run aborted while queued"), { name: "AbortError" });
-    assertRuntimeCanStart();
-
-    // ── Make the run environment ready ────────────────────────────────────────────────────────
-    // Credentials first: a container with no engine token can never answer, and warming one up to
-    // discover that wastes seconds and leaves the operator reading an engine error instead of the
-    // configuration message. Then the LEASE (so the idle reaper cannot stop the environment out
-    // from under a turn that is about to spawn in it), then ensureUp. Daemon-internal turns never come
-    // through here (they spawn on the local runtime directly), which is why there is no branch.
-    // A license that cannot authenticate here is a configuration problem, never a provider outage:
-    // it does not fail over to the other harness. The OTHER LICENSES of this selection are a
-    // different matter — the person who chose them chose them for exactly this — so a selection
-    // that has one hands the turn to it (below, once the environment is up) instead of ending on
-    // the first license's missing sign-in while another approved one sits idle.
-    let credentialGateError = heldCredentialError;
-    if (!credentialGateError) {
-      try { assertRuntimeCredentials(target, engine); } catch (error) {
-        if (!error?.details?.runtimeCredential || !poolEngines.length) throw error;
-        credentialGateError = error;
-      }
-    }
-    if (credentialGateError && !poolEngines.length) throw credentialGateError;
-    state.runtimeLease = target.runtime.acquireLease(target, { kind: "run", id: newRunId("run") });
-    // The turn is live work in this channel from here to the finally: the egress proxy swaps this
-    // channel's (and, for this author, their personal) placeholders only while it is.
-    turn.shell.releaseEgressLive = markLive({ channelId, ownerId: untrustedPrincipal ? "" : authorId, kind: "turn", id: threadKey, threadKey: settingsKey });
-    await bringRuntimeUp();
-    // Every gateway note below is part of `content` for surfaces with no stream — and ANNOUNCED, so a
-    // surface that writes its answer from the live stream delivers it too (see announceAnswerNote).
-    // License and unavailable-skill warnings apply whichever engine answers this turn.
-    if (state.runWarning) announceAnswerNote(state.runWarning);
-
-    if (credentialGateError) {
-      console.warn(`[gateway] ${engine} has no usable sign-in in ${entry.slug} (${credentialGateError.message}) — trying the selection's other licenses`);
-      try {
-        return await runFallbackEngine(
-          (label) => `⚠️ _${engineLabel(engine)} has no usable sign-in right now — using ${label}._\n\n`,
-          "its sign-in was unavailable before it could start",
-          poolEngines,
-        );
-      } catch (poolError) {
-        if (fallbackEndsTurn(poolError)) throw poolError;
-        // No license of the selection could take over. The first license's own configuration
-        // message stays authoritative (and unclassified as a provider failure); it says the rest
-        // in one sentence, like a failed failover does.
-        const tried = poolError?.fallbackTried?.length ? poolError.fallbackTried : poolEngines.map((id) => ({ engine: id, label: engineLabel(id) }));
-        credentialGateError.details = { ...(credentialGateError.details || {}), fallbackError: poolError.message, alsoFailed: tried.map((t) => t.engine) };
-        credentialGateError.message = `${credentialGateError.message} — ${labelList(tried.map((t) => t.label))} could not answer either: ${poolError.message}`;
-        throw credentialGateError;
-      }
-    }
-
-    // If THIS engine was recently limited in THIS channel (or its credential failed gateway-wide),
-    // skip it and use the fallback harness for the cooldown window instead of re-probing it.
-    // An expired cooldown, or one whose credential was replaced, is dropped on the way (run-attempts/cooldowns.ts).
-    if (fallbackOn) {
-      if (await authCooldownActive(engine)) {
-        return await runFallbackEngine(
-          (label) => `⚠️ _${engineLabel(engine)} authentication is unavailable right now — using ${label}._\n\n`,
-          "its authentication was unavailable before any tool call",
-        );
-      }
-      if (usageLimitActive(engine, entry.slug)) {
-        return await runFallbackEngine((label) => `⚠️ _${engineLabel(engine)} is at its usage limit right now — using ${label}._\n\n`);
-      }
-    }
-
-    // An engine will actually spawn now — mint the signed gateway capability (its TTL starts here,
-    // not at the head of a queue this turn may have sat in for hours) and materialize the
-    // token-bearing config file built around it (see above). From here on the session row is the
-    // engine's: a later failure keeps it (resume-heal, failover and /clear own that story).
-    // Minted BEFORE `engineStarted` flips: a failure in here is still a turn whose engine never
-    // spawned, so the session row this turn minted must not survive it (see dropUnusedSession).
-    assertChannelEngineApproved((await getChannelMeta(entry.slug)) ?? channelMeta, engine);
-    const mcpDropNote = await mintOwnMcp();
-    if (mcpDropNote) announceAnswerNote(mcpDropNote);
-    state.ownMcp.configFile = await materializeMcpConfig(engine, state.ownMcp.configJson);
+    // The run slot, the credential gate, the lease, the liveness mark, the runtime, the cooldown
+    // reroute and the mint, in that order (run-attempts/prepare.ts). The selection's other licenses
+    // or the fallback harness may already have answered; otherwise the turn's own license spawns.
+    const ready = await prepareOwnAttempt(turn);
+    if ("answeredBy" in ready) return ready.answeredBy;
+    const { mcpDropNote } = ready;
 
     // Resume by default; if the thread's stored session no longer exists, mint a fresh one and retry
     // once — so a deleted/expired session never hard-fails, it just starts a new conversation.

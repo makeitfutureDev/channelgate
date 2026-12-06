@@ -18,6 +18,7 @@ import { fileURLToPath } from "node:url";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { ensureTestEnv } from "./helpers.js";
+import { orchestratorSource } from "./run-source.ts";
 
 ensureTestEnv();
 const root = fileURLToPath(new URL("..", import.meta.url));
@@ -88,8 +89,45 @@ test("the stages run before the run slot is acquired, and nothing in the orchest
   assert.equal(calls.length, 1, "the stages are executed once");
   assert.match(body, /^async function runMessageImpl\(\{[^\n]*\}\) \{\n(?:\s*\/\/[^\n]*\n)*\s*const prepared = await runPreAttemptStages\(PRE_ATTEMPT_STAGES, \{/, "the first statement of a turn is the ordered list");
   assert.match(body, /\n  if \("refused" in prepared\) return prepared\.refused;\n/, "a refusal ends the turn before anything else");
-  const slot = body.indexOf("acquireRunSlotWithStatus(");
-  assert.ok(slot > (calls[0].index as number), "the run slot is acquired after the stages: a refused turn never queues for one");
+  // The run slot is taken in run-attempts/prepare.ts, which the turn calls once, after the stages.
+  const turn = orchestratorSource();
+  const stagesRun = turn.indexOf("const prepared = await runPreAttemptStages(PRE_ATTEMPT_STAGES, {");
+  const slot = turn.indexOf("acquireRunSlotWithStatus(");
+  assert.ok(stagesRun > 0 && slot > stagesRun, "the run slot is acquired after the stages: a refused turn never queues for one");
+  assert.doesNotMatch(code(body), /acquireRunSlotWithStatus\(/, "the orchestrator takes no run slot of its own");
+  const prepare = [...code(body).matchAll(/await prepareOwnAttempt\(turn\)/g)];
+  assert.equal(prepare.length, 1, "the turn's own license is made ready once");
+  assert.ok((prepare[0].index as number) > code(body).indexOf("runPreAttemptStages("), "after the stages");
+});
+
+test("the steps before the first spawn run in their fixed order", () => {
+  // run-attempts/prepare.ts: the slot after the stages; the credential gate before anything is
+  // warmed up; the lease before the runtime comes up; the liveness mark before anything the egress
+  // proxy could swap; the channel's harness approval re-read before the capability is minted.
+  const prepare = code(read("src/gateway/run-attempts/prepare.ts"));
+  const own = prepare.slice(prepare.indexOf("export async function prepareOwnAttempt("), prepare.indexOf("async function walkPoolAfterCredentialGate("));
+  const steps = [
+    "state.releaseRunSlot = await acquireRunSlotWithStatus({ signal, onEvent, origin });",
+    "if (signal?.aborted) throw",
+    "seams.assertRuntimeCanStart();",
+    "seams.assertRuntimeCredentials(target, engine);",
+    "if (credentialGateError && !poolEngines.length) throw credentialGateError;",
+    "state.runtimeLease = target.runtime.acquireLease(",
+    "shell.releaseEgressLive = (markLive as Untyped)({ channelId, ownerId: untrustedPrincipal ? \"\" : authorId, kind: \"turn\", id: threadKey, threadKey: settingsKey });",
+    "await bringRuntimeUp(turn);",
+    "if (state.runWarning) io.announceAnswerNote(state.runWarning);",
+    "if (credentialGateError) return { answeredBy: await walkPoolAfterCredentialGate(turn, credentialGateError) };",
+    "if (await authCooldownActive(engine))",
+    "if (usageLimitActive(engine, entry.slug))",
+    "assertChannelEngineApproved((await getChannelMeta(entry.slug)) ?? channelMeta, engine);",
+    "const mcpDropNote = await mintOwnMcp();",
+    "if (mcpDropNote) io.announceAnswerNote(mcpDropNote);",
+    "state.ownMcp.configFile = await io.materializeMcpConfig(engine, state.ownMcp.configJson);",
+    "return { mcpDropNote };",
+  ];
+  const at = steps.map((step) => own.indexOf(step));
+  for (const [index, position] of at.entries()) assert.ok(position > 0, `prepareOwnAttempt still does: ${steps[index]}`);
+  assert.deepEqual([...at].sort((a, b) => a - b), at, "prepareOwnAttempt's steps run in their fixed order");
 });
 
 test("the turn's shell opens before the run slot, mints after it, and sweeps in a fixed order", () => {
@@ -97,10 +135,14 @@ test("the turn's shell opens before the run slot, mints after it, and sweeps in 
   // `finally` of runMessageImpl, each on its own, in this order. A reordered step leaks a lease,
   // a slot or a 0600 MCP file, or misses the license's refund of an unstarted turn.
   const body = runSource.slice(runSource.indexOf("async function runMessageImpl("));
-  const opened = body.indexOf("const turn = openTurn(ctx, {");
-  const slot = body.indexOf("acquireRunSlotWithStatus(");
-  const mint = body.indexOf("await mintOwnMcp();");
-  assert.ok(opened > 0 && opened < slot, "the turn is opened before the run slot is acquired");
+  // The slot and the mint are run-attempts/prepare.ts's, called after the turn is opened.
+  const turn = orchestratorSource();
+  const opened = turn.indexOf("const turn = openTurn(ctx, {");
+  const prepared = turn.indexOf("await prepareOwnAttempt(turn);");
+  const slot = turn.indexOf("acquireRunSlotWithStatus(");
+  const mint = turn.indexOf("await mintOwnMcp();");
+  assert.ok(opened > 0 && opened < prepared, "the turn is opened before the run slot is acquired");
+  assert.ok(prepared < slot, "prepare.ts follows runMessageImpl in the orchestrator's source");
   assert.ok(slot < mint, "the capability is minted after the run slot, never while queued");
   assert.match(body, /\} catch \(error\) \{\n(?:\s*\/\/[^\n]*\n)*\s*await failTurn\(turn, error\);\n\s*throw error;\n\s*\} finally \{\n(?:\s*\/\/[^\n]*\n)*\s*await closeTurn\(turn\);\n\s*\}\n\}\n/);
   const shell = code(read("src/gateway/run-attempts/turn-shell.ts"));
