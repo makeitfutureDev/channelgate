@@ -24,6 +24,8 @@ import { resolveSkillProfile, checkCompatibility, skillGrantContextChange } from
 import { listTemplateSummaries, previewTemplate, assignTemplateToChannel, withTemplateSkills, templateOfMeta, channelScopedSkills } from "../../gateway/skills/templates.js";
 import { skillUsageReport, formatSkillUsageReport } from "../../gateway/skills/usage.js";
 import { fileToApi } from "../../gateway/skills/files.js";
+import { listDisplacedSkills, readDisplacedSkill } from "../../gateway/skills/displaced.ts";
+import { conversationSkillBackupDirs } from "../../gateway/folders.js";
 import {
   createLocalSkill,
   updateLocalSkill,
@@ -586,9 +588,35 @@ export function register(server, ctx) {
   // delete_skill, publish_skill, set_skill_scope, set_skill_governance), and still checks who the
   // author is itself.
 
+  // `from_displaced`: the files of a skill written straight into this conversation's skill folder
+  // and moved aside by the workspace reconciliation (gateway/skills/displaced.ts). Read by the
+  // daemon from its own archive of THIS conversation's workspaces; the archive stays, so a refused
+  // create can be retried. Returns { files, skippedLine } or { refusal }.
+  const displacedFiles = async (name) => {
+    const dirs = slug ? await conversationSkillBackupDirs(slug, await loadMeta()) : [];
+    const found = dirs.length ? await readDisplacedSkill(dirs, name) : null;
+    if (!found) {
+      const available = dirs.length ? await listDisplacedSkills(dirs) : [];
+      return { refusal: `🚫 No skill named \`${name}\` was moved out of this conversation's skill folder. ${available.length ? `Moved skills here, newest first: ${available.map((n) => `\`${n}\``).join(", ")}.` : "No skill has been moved out of it."} Nothing was changed.` };
+    }
+    const skippedLine = found.skipped.length ? `\nSkipped ${found.skipped.length === 1 ? "a symbolic link" : "symbolic links"} in the moved copy (not part of the skill): ${found.skipped.map((p) => `\`${p}\``).join(", ")}.` : "";
+    return { files: found.files, skippedLine };
+  };
+
   const createSkillAction = async (args) => {
-    const { slug: wanted = "", files: inputFiles, model, note = "", grant_here = true, personal = false, scope } = args;
+    const { slug: requested = "", files: givenFiles, from_displaced: displacedName, model, note = "", grant_here = true, personal = false, scope } = args;
+    if ((givenFiles === undefined) === (displacedName === undefined)) return text("🚫 Could not create the skill: pass exactly one of `files` (the new skill's files) or `from_displaced` (the name of a skill moved out of this conversation's skill folder). Nothing was changed.");
     if (!(await approvedAuthor())) return text("Only approved members can add skills.");
+    let inputFiles = givenFiles;
+    let wanted = requested;
+    let skippedLine = "";
+    if (displacedName !== undefined) {
+      const loaded = await displacedFiles(displacedName);
+      if (loaded.refusal) return text(loaded.refusal);
+      inputFiles = loaded.files;
+      skippedLine = loaded.skippedLine;
+      wanted = requested || displacedName;
+    }
     let files;
     try {
       if (!inputFiles?.length) throw new Error("files must include at least SKILL.md");
@@ -641,7 +669,7 @@ export function register(server, ctx) {
       }
       const label = tier === "personal" ? "personal skill" : tier === "channel" ? "channel skill" : "organization skill";
       const where = tier === "personal" ? "active in your own runs" : tier === "channel" ? "active in this conversation automatically; any member here can edit or deactivate it" : r.granted ? `in the shared library and active here${r.granted.dependencies?.length ? ` (it requires ${r.granted.dependencies.map((d) => d.slug).join(", ")}, which load with it)` : ""}` : "in the shared library, not active anywhere yet";
-      return text(`✅ Created ${label} \`${r.skill.slug}\` (revision ${r.revision.revisionNo}, ${r.revision.fileCount} file(s)) — ${where}. Takes effect on the next message.${publishLine(r.published)}${roiLine}${proposalLine}${retiredNamesLine(files)}\n${ANNOUNCE}`);
+      return text(`✅ Created ${label} \`${r.skill.slug}\` (revision ${r.revision.revisionNo}, ${r.revision.fileCount} file(s)) — ${where}. Takes effect on the next message.${publishLine(r.published)}${skippedLine}${roiLine}${proposalLine}${retiredNamesLine(files)}\n${ANNOUNCE}`);
     } catch (err) {
       return text(`🚫 Could not create the skill: ${err?.message || err}`);
     }
@@ -804,8 +832,9 @@ export function register(server, ctx) {
       create: {
         audience: "everyone",
         fields: {
-          slug: z.string().optional().describe("Folder name; defaults to the frontmatter name, slugified"),
-          files: FILES,
+          slug: z.string().optional().describe("Folder name; defaults to the frontmatter name, slugified (with from_displaced, the moved folder's name)"),
+          files: FILES.optional(),
+          from_displaced: z.string().optional().describe("Instead of `files`: the name of a skill folder that was written straight into this conversation's skill folder and moved aside (a gateway note names it); the gateway reads the moved copy. Exactly one of `files` / `from_displaced`"),
           model: MODEL,
           note: NOTE,
           grant_here: z.boolean().optional().describe("For an organization skill an admin creates, also activate it in this conversation (default true). Channel and personal skills are active automatically."),
@@ -813,7 +842,7 @@ export function register(server, ctx) {
           scope: z.enum(["channel", "organization", "library"]).optional().describe("Omit unless the user said where it belongs. channel (the default in a channel): this conversation's own skill. organization (alias library): the shared library for every conversation — only when the user explicitly asked for an organization-level skill."),
           ...ROI_INPUT,
         },
-        line: "create a NEW skill from `files` (SKILL.md with name + description frontmatter is required; add references/*, scripts/* as needed). By default a channel skill of this conversation (in a direct message, a personal skill); `personal: true` keeps it private to you; `scope: \"organization\"` only when the user explicitly asked for an organization-wide skill (an admin's goes straight into the shared library, anyone else's is created here and an admin is asked to promote it). Optional `model` writes the preferred model into the SKILL.md frontmatter. Optional `roi_minutes_saved` / `roi_hourly_rate` feed the ROI board — ask the user for them BEFORE creating and wait for the answer, unless the request already gave them or declined",
+        line: "create a NEW skill from `files` (SKILL.md with name + description frontmatter is required; add references/*, scripts/* as needed), or from `from_displaced`: a skill written straight into this conversation's skill folder and moved aside, which the gateway reads from the moved copy. By default a channel skill of this conversation (in a direct message, a personal skill); `personal: true` keeps it private to you; `scope: \"organization\"` only when the user explicitly asked for an organization-wide skill (an admin's goes straight into the shared library, anyone else's is created here and an admin is asked to promote it). Optional `model` writes the preferred model into the SKILL.md frontmatter. Optional `roi_minutes_saved` / `roi_hourly_rate` feed the ROI board — ask the user for them BEFORE creating and wait for the answer, unless the request already gave them or declined",
         handler: createSkillAction,
       },
       update: {

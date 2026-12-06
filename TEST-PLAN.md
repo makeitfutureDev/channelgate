@@ -11,6 +11,51 @@
 > Nothing was executed or passed by the move. To revive an archived item, move it back here
 > with a QA registry case. A new section's heading carries its date or release.
 
+## A skill written straight into the workspace is announced when it is moved aside (0.7.3, 2026-12-07)
+
+Automated:
+
+```sh
+node scripts/run-tests.mjs test/skill-displaced-import.test.ts test/workspace-skill-sync.test.js test/workspace-skill-materialize.test.js test/gateway-tool-listing-base.test.ts test/run-failover-paths.test.ts test/run-attempt-context.test.ts test/memory-snapshot-run.test.js test/skill-roi-tools.test.js test/docs-references.test.ts
+npm run check:static && npm run check:types && npm run test:security-coverage
+node documentation/scripts/check-functionality.mjs
+```
+
+- [x] `test/skill-displaced-import.test.ts`: `pruneManagedSkills` reports every entry it archives
+  and still returns the count; a planted skill-shaped folder is reported as displaced while a
+  folder without frontmatter and a loose file are archived silently; an intake-style
+  reconciliation keeps it pending and only the turn's own provisioning takes it, once; a real turn
+  (prompt-echo stub) starts its reply with the moved-aside line and leads its prompt with the
+  gateway note, and the next turn carries neither; `from_displaced` creates a channel skill with
+  the exact bytes (text, a binary file, an executable script), leaves the moved copy, and the next
+  reconciliation materializes it with the gateway marker; a symbolic link in the moved copy is
+  skipped and named; an unknown name lists the moved names newest first; `files` together with
+  `from_displaced`, or neither, is refused; another conversation's moved copies are out of reach;
+  a member asking for organization scope gets a channel skill and a promotion request; `skill`
+  create decides the same in the gate with `from_displaced` as with `files` in every kind of
+  conversation.
+- [x] `test/workspace-skill-sync.test.js`: `ensureChannelFolder` returns `displaced`, empty for
+  archived drafts without frontmatter, and merges the durable and the clean-mode workspace.
+- [x] `test/gateway-tool-listing-base.test.ts`: regenerated; only the `skill` entries changed (the
+  `create` line, the `slug` description and the new `from_displaced` field).
+- [x] `test/run-failover-paths.test.ts` unchanged (no UPDATE).
+
+Live acceptance (not yet executed; end-of-programme live pass, testing gateway, Slack QA channel):
+
+- [ ] (a) Claude Code, an approved member in the Slack QA channel of the testing gateway: "Write a
+  skill called release-checklist straight into .claude/skills/release-checklist/SKILL.md with a
+  three-step checklist. Just write the file, do not use the skill tools." Then "hi". Expected: the
+  reply to "hi" starts with "`release-checklist` was saved straight into this conversation's skill
+  folder, so it was never a real skill and has been moved aside. Ask me to save it as a skill and I
+  will add it to the catalog." and the agent offers to save it. Then "Yes, save it as a channel
+  skill". Expected: a `skill` call with action `create` and `from_displaced: "release-checklist"`;
+  `skill_catalog` `info` for `release-checklist` shows it owned by this channel with the written
+  three steps; the next message's workspace holds `.claude/skills/release-checklist/` with the
+  gateway marker. Pass: all three observed.
+- [ ] (b) Codex: (a) again in a fresh thread with the conversation's harness set to Codex, with
+  the name `deploy-checklist` in place of `release-checklist` (the first one now exists in the
+  catalog). Pass: as (a).
+
 ## Admin Settings → Chat operating manual (0.7.3, 2026-12-07)
 
 Automated:

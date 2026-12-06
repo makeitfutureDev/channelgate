@@ -122,6 +122,7 @@ import { getAgentsFile, getAgentsInstructions, getComposioMode, getOrgAccessGran
 import { memoryEnabled, MEM_FILE, applyChannelMemory } from "./channel-memory.js";
 import { isLibraryStub, splitFavorites, ensureCodexSkillsLink, pruneLegacyLibraryStubs } from "./library-skills.js";
 import { MANAGED_SKILL_MARKER, materializeSkill, pruneManagedSkills } from "./skills/materialize.js";
+import { displacedSkillsOf, settleDisplacedSkills } from "./skills/displaced.ts";
 import { getSkill as getCatalogSkill, listSkills as listCatalogSkills } from "./skills/catalog.js";
 import { withDependencies } from "./skills/resolve.js";
 import { channelSkillGrants } from "./skills/templates.js";
@@ -919,6 +920,21 @@ export function workspaceSkillBackupDir(cwd) {
   return path.join(gatewayRoot(), "skill-backups", createHash("sha256").update(path.resolve(cwd)).digest("hex").slice(0, 24));
 }
 
+// The backup folders of the workspaces this conversation's turns reconcile, resolved as
+// ensureChannelFolder resolves them: its durable work folder (a linked workspace's owner respected)
+// and its clean-mode workspace. `skill` create `from_displaced` reads moved skills from these only,
+// so another conversation's archives are out of reach.
+export async function conversationSkillBackupDirs(slug, meta) {
+  const { getChannelMeta } = await import("../config/store.js");
+  const { workspaceSetup } = await import("../config/workspace-links.js");
+  const storedMeta = await getChannelMeta(slug);
+  let current = meta || storedMeta || {};
+  if (storedMeta?.workspaceLink) current = { ...current, ...storedMeta };
+  current = workspaceSetup(current);
+  const dirs = [effectiveWorkDir(slug, { ...current, cleanMode: false }), effectiveWorkDir(slug, { ...current, cleanMode: true })];
+  return [...new Set(dirs.map(workspaceSkillBackupDir))];
+}
+
 async function entryInfo(file) {
   try { return await lstat(file); } catch (error) {
     if (error?.code === "ENOENT") return null;
@@ -953,7 +969,11 @@ async function prepareWorkspaceSkills(cwd, backupDir) {
 // `renamedFrom`: the stored name this message replaced (adoptConversationName in
 // conversation-name.ts), so the channel's own untouched seed can follow the rename. Applies only to
 // the channel's OWN default folder, never a linked owner's workspace.
-export async function ensureChannelFolder(slug, meta, { runMeta = meta, target = null, workspaceConflictsChecked = false, renamedFrom = /** @type {string | undefined} */ (undefined) } = {}) {
+// `takeDisplaced`: set by the turn's own provisioning (run-stages/runtime.ts) only. The returned
+// `displaced` then lists every skill moved out of these workspaces that no turn has announced yet
+// (an earlier call — intake, a settings save, the sync pass — may have moved it), and clears that
+// list; any other caller gets the skills it moved itself, kept pending for the next turn.
+export async function ensureChannelFolder(slug, meta, { runMeta = meta, target = null, workspaceConflictsChecked = false, renamedFrom = /** @type {string | undefined} */ (undefined), takeDisplaced = false } = {}) {
   const { assertWorkspaceSkillsCompatible } = await import("./skills/workspace-sync.js");
   const { getChannelMeta } = await import("../config/store.js");
   const { workspaceSetup } = await import("../config/workspace-links.js");
@@ -1021,7 +1041,7 @@ export async function ensureChannelFolder(slug, meta, { runMeta = meta, target =
       await ensureInstructionFiles(cwd, workspaceSlug, workspaceMeta, seedRenamedFrom);
       await applyChannelMemory(cwd, { ...workspaceMeta, _slug: slug });
       if (skillSync.missing.length) console.warn(`[skills] ${slug}: unavailable selected skills: ${skillSync.missing.join(", ")}`);
-      return skillSync;
+      return { ...skillSync, displaced: await settleDisplacedSkills(backupDir, skillSync.displaced, { take: takeDisplaced }) };
     } finally { release(); }
   };
 
@@ -1039,13 +1059,16 @@ export async function ensureChannelFolder(slug, meta, { runMeta = meta, target =
   const skillSync = await configureWorkspace(durableCwd, durableMeta, channelSkills, meta.workspaceLink?.slug || slug, meta.workspaceLink ? undefined : renamedFrom);
 
   const cwd = effectiveWorkDir(slug, runMeta);
+  let displaced = skillSync.displaced;
   if (cwd !== durableCwd) {
-    await configureWorkspace(cwd, runMeta, runMeta.cleanMode ? [] : channelSkills);
+    const runSync = await configureWorkspace(cwd, runMeta, runMeta.cleanMode ? [] : channelSkills);
+    displaced = [...displaced, ...runSync.displaced];
   }
 
   return {
     cwd,
     skillSync,
+    displaced,
     settingsFile: channelSettingsFile(slug, platform),
     // Present only for adminMode channels; run.js swaps it in for admin-author runs.
     adminSettingsFile: meta.adminMode ? adminSettingsFile : "",
@@ -1211,6 +1234,10 @@ export async function enableSkills(skillsDir, skillNames, { authoritative = fals
   // remove only copies bearing our marker. Reserved injected protocols are managed separately.
   // Runs AFTER materialization so a skill whose catalog slug differs from its grant name (a name
   // grant resolving to a slug) is kept under the slug it was written to.
-  await pruneManagedSkills(skillsDir, authoritative ? [...enabled, ...reserved] : enabled, { authoritative, backupDir });
-  return { enabled, missing, states };
+  // The archived entries that were skills come back as `displaced` (skills/displaced.ts), so the
+  // turn can say they were moved instead of letting them vanish silently.
+  const archived = [];
+  await pruneManagedSkills(skillsDir, authoritative ? [...enabled, ...reserved] : enabled, { authoritative, backupDir, onArchived: (entry) => archived.push(entry) });
+  const displaced = archived.length ? await displacedSkillsOf(archived) : [];
+  return { enabled, missing, states, displaced };
 }

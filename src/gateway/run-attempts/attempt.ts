@@ -123,7 +123,7 @@ async function assemblePrompt(turn: AttemptLoopTurn, plan: AttemptPlan): Promise
   // One rule for every attempt: a fresh session leads with the memory catalog, unless it forks
   // natively and so continues a source session that has the catalog already.
   const memoryCatalog = plan.session.fresh && !plan.forkSourceSessionId;
-  return (memoryCatalog ? ctx.memoryPrefix : "") + ctx.composioIdentityPrefix + (clean ? "" : await io.composioScriptPrefix()) + ctx.channelCredentialsPrefix + ctx.linkedGuidePrefix
+  return (memoryCatalog ? ctx.memoryPrefix : "") + ctx.composioIdentityPrefix + (clean ? "" : await io.composioScriptPrefix()) + ctx.channelCredentialsPrefix + ctx.linkedGuidePrefix + ctx.displacedSkillPrefix
     + threadLoopPreamble(ctx.channelId, ctx.threadKey)
     + runtimeIdentityPreamble({ engine: plan.engine, model: plan.model, effort: plan.effort, fresh: plan.session.fresh })
     + runtimeAccessPreamble(plan.target, { clean, allowNetwork: Boolean(meta.allowNetwork), dangerouslySkip })

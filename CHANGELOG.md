@@ -42,6 +42,13 @@
   `[local_smtp]`): check scripts kept in channel work folders. `--linked`/`--project-ref` still
   work with a warning until Supabase CLI 4.
 
+- Added: a skill written straight into a conversation's skill folder no longer vanishes silently.
+  The turn after it was moved aside says so ("`<name>` was saved straight into this conversation's
+  skill folder, so it was never a real skill and has been moved aside…") and tells the agent, and
+  `skill` action `create` takes `from_displaced: "<name>"` instead of `files` to save it to the
+  catalog from the gateway's moved copy (this conversation's only; symbolic links skipped and
+  named; the usual scope rules). The same on every chat system and harness; skills still belong in
+  the catalog, never on disk.
 - Changed: every settings screen offers only what the gateway would accept from the person using
   it, on Slack, Microsoft Teams and Google Chat: Slack's Settings page and `/model`, the Teams and
   Google Chat settings card, the Teams `/model` card and the Google Chat `/model` dialog, the admin
