@@ -72,6 +72,13 @@ export function validateEngineAdapter(adapter) {
   if (adapter.transientKinds !== undefined && (!Array.isArray(adapter.transientKinds) || adapter.transientKinds.some((k) => typeof k !== "string" || !k))) {
     throw new TypeError(`EngineAdapter ${adapter.id || "?"} declares a malformed transientKinds fact`);
   }
+  // OPTIONAL: `capacityContinuation` says a "selected model is at capacity" refusal AFTER tools ran
+  // may continue in a NEW turn of the same session, because the CLI saved those tool results there
+  // (gateway/run.js). Declared → a boolean; a license built by spreading a base adapter inherits
+  // it, so a license whose session is not that harness's own must set it false.
+  if (adapter.capacityContinuation !== undefined && typeof adapter.capacityContinuation !== "boolean") {
+    throw new TypeError(`EngineAdapter ${adapter.id || "?"} declares a malformed capacityContinuation fact`);
+  }
   // OPTIONAL: `ownCredential` names what this license stores for ITSELF — settings keys, or a
   // sign-in directory on the gateway host — so removing a shipped license (config/engine-licenses.js)
   // deletes its credential without a per-engine branch. Declared → a kind plus at least one of the
