@@ -4595,7 +4595,10 @@ Google Chat person's own session.
 
 Automated: `node scripts/run-tests.mjs test/ui-kit-format.test.ts`, then
 `npm run test:browser -- test/ui-kit-browser.test.ts`, `npm run check:types` and
-`npm run check:static`. Pass: every file and command passes. Covered: the clocks and ages read
+`npm run check:static`. Pass: every file and command passes. Not yet passing on this branch alone:
+the build must emit the kit loader's one computed `import()` without TypeScript's
+extension-rewrite helper and the release validator must accept it in `kit/modules.js`; until
+then `check:static` and `check:types` fail and the release is refused. Covered: the clocks and ages read
 like the server's Activity pages, money keeps sub-cent costs, lists join without repeats, and
 chat-system copy joins the declared labels of the accounts whose fact holds, never an id, and
 says nothing when none does; the page contract (`ui/contracts/boot.ts`) accepts what the server
@@ -4612,14 +4615,21 @@ re-renders, and a controlled one keeps the caret while each keystroke re-renders
 its data), change, and a prevented submit with its values are delegated, an open `<details>`
 survives, a running action is busy and ignores a second trigger, and a re-render keeps the busy
 state; a 1,000-row keyed re-render has a median under 16 ms and a reorder moves the same row
-elements; polling runs while visible, stops while hidden, resumes with a fetch when shown and stops
+elements; moving one keyed row to the end touches only that row and a focused field in a row that
+stays keeps focus and selection (and, where the browser has `moveBefore`, a focused row that moves
+keeps focus too); a checkbox rendered with `checked: false` is unchecked again after a click and a
+re-render while one the view says nothing about keeps the click; polling runs while visible, stops while hidden, resumes with a fetch when shown and stops
 when the page is left; every Activity request carries `X-CG-UI-Client` and `X-CG-CSRF`, an admin
 request `X-CG-UI-Client` and `X-CG-Request: 1` and no CSRF header, and a page cannot override
 them; `loadModule` loads a module the manifest lists (plain or `cg-ui/`), refuses another origin,
 an absolute or climbing path and an unlisted module before importing, and a failing import shows
 the Reload notice; `ensureStyles` adds a listed stylesheet once (reusing the shell's links) and
-refuses a path outside the release, an unlisted one and a script; zero policy violations and no
-page error. Across three tabs: a same-epoch release reaches the stream-only tab through its stream
+refuses a path outside the release, an unlisted one and a script; on the admin surface an answer
+with the same `X-CG-UI` and `X-CG-API: 1` shows no notice and another `X-CG-UI` shows it; a
+revoked tab with input in both a page form and a modal dialog's form shows the banner in the
+dialog, in the page once the dialog is cancelled, and reloads when the page form is saved, and a
+revoked tab whose only input is in a dialog's form reloads when that dialog is cancelled; zero
+policy violations and no page error. Across three tabs: a same-epoch release reaches the stream-only tab through its stream
 and the others through the headers of their next answer, as a dismissable notice, with no reload;
 a raised epoch reloads the stream tab and the idle tab whose save answered 409, while the tab with
 an open modal dialog keeps it with the blocking banner inside, keeps the banner through a

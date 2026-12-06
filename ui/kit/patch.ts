@@ -5,12 +5,13 @@
 //
 // Lists whose children all carry `data-key` take a keyed fast path: elements are matched by key,
 // an unchanged row (isEqualNode, native and deep) is not visited at all, and moves touch only the
-// rows that are out of place, so a 1,000-row table re-renders within a frame.
+// rows that are out of place (all but one longest run already in order), so a 1,000-row table
+// re-renders within a frame.
 //
 // What the user owns is never overwritten by an unchanged render: a focused field's caret, an open
 // dialog's `open` (set by show()/showModal()), a <details> the user opened when the view does not
 // say, and the kit's own nodes (`data-cg-kit`, such as the reload notice) and busy markers.
-import type { Child } from "./dom.ts";
+import { declaresChecked, type Child } from "./dom.ts";
 
 const KIT_NODE = "data-cg-kit";
 const BUSY = "data-cg-busy";
@@ -68,14 +69,15 @@ function syncAttributes(from: Element, to: Element): void {
 }
 
 // Form state lives in properties, not attributes. A field the view controls (it declares a value,
-// a checked state or a selected option, now or in the previous render) gets the view's state; a
-// field it does not control keeps what the person entered. Read before the attributes are synced.
+// a checked state — `checked: false` included — or a selected option, now or in the previous
+// render) gets the view's state; a field it does not control keeps what the person entered. Read
+// before the attributes are synced.
 function formState(from: Element, to: Element): (() => void) | null {
   if (to.localName === "input") {
     const field = to as HTMLInputElement;
     if (field.type === "file") return null;
     if (field.type === "checkbox" || field.type === "radio") {
-      if (!from.hasAttribute("checked") && !to.hasAttribute("checked")) return null;
+      if (!declaresChecked(from) && !from.hasAttribute("checked") && !to.hasAttribute("checked")) return null;
       const checked = from.hasAttribute("checked");
       return () => { if (field.checked !== checked) field.checked = checked; };
     }
@@ -151,15 +153,49 @@ function indexedPatch(parent: Element, current: Node[], next: Node[]): void {
   placeInOrder(parent, order);
 }
 
-// Puts `order` in place among the parent's children, moving only what is out of place and leaving
-// the kit's own nodes where they are.
+// The positions in `values` of one longest strictly increasing subsequence (-1 entries skipped).
+function longestIncreasing(values: readonly number[]): Set<number> {
+  const tails: number[] = []; // tails[k]: the position of the smallest tail of a run of length k + 1
+  const previous = new Array<number>(values.length).fill(-1);
+  for (let i = 0; i < values.length; i++) {
+    if (values[i] < 0) continue;
+    let low = 0, high = tails.length;
+    while (low < high) {
+      const middle = (low + high) >> 1;
+      if (values[tails[middle]] < values[i]) low = middle + 1; else high = middle;
+    }
+    if (low > 0) previous[i] = tails[low - 1];
+    tails[low] = i;
+  }
+  const out = new Set<number>();
+  for (let i = tails.length ? tails[tails.length - 1] : -1; i >= 0; i = previous[i]) out.add(i);
+  return out;
+}
+
+// Moves a child the parent already holds without detaching it where the browser can
+// (Element.moveBefore keeps focus, selection and running state), else inserts it.
+function place(parent: Element, node: Node, before: Node | null): void {
+  const move = (parent as Element & { moveBefore?: (node: Node, child: Node | null) => void }).moveBefore;
+  if (typeof move === "function" && node.parentNode === parent) {
+    try { move.call(parent, node, before); return; } catch { /* a node moveBefore cannot move */ }
+  }
+  parent.insertBefore(node, before);
+}
+
+// Puts `order` in place among the parent's children. The children that are already in the right
+// relative order (one longest increasing run of their current positions) stay where they are; only
+// the others move, so a row that moves past others is the only row touched, and a focused field in
+// a row that stays keeps its focus. The kit's own nodes stay where they are.
 function placeInOrder(parent: Element, order: Node[]): void {
-  let cursor: Node | null = parent.firstChild;
-  const skipKit = () => { while (cursor && isKitNode(cursor)) cursor = cursor.nextSibling; };
-  for (const node of order) {
-    skipKit();
-    if (cursor === node) { cursor = node.nextSibling; continue; }
-    parent.insertBefore(node, cursor);
+  const position = new Map<Node, number>();
+  let index = 0;
+  for (let child = parent.firstChild; child; child = child.nextSibling) position.set(child, index++);
+  const stays = longestIncreasing(order.map(node => position.get(node) ?? -1));
+  let before: Node | null = null;
+  for (let i = order.length - 1; i >= 0; i--) {
+    const node = order[i];
+    if (!stays.has(i)) place(parent, node, before);
+    before = node;
   }
 }
 

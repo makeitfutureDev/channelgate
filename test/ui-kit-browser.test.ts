@@ -223,6 +223,58 @@ test("the kit builds safe DOM, patches in place, delegates actions, polls only w
     assert.equal(perf.count, 1000);
     assert.ok(perf.median < 16, `${owner}: a 1,000-row keyed re-render takes ${perf.median.toFixed(1)} ms (median), within a 16 ms frame`);
 
+    // A keyed move touches only the row that moved: a focused field in a row that stays keeps its
+    // focus and caret; where the browser has moveBefore, so does a focused field in the moved row.
+    await page.evaluate(() => {
+      const { h } = (globalThis as any).__kit.dom, { patch } = (globalThis as any).__kit.patch;
+      const host = h("ul", { attrs: { id: "moves" } });
+      globalThis.document.getElementById("cg-app")!.append(host);
+      (globalThis as any).__rows = (order: number[]) => patch(host, order.map((i) => h("li", { dataset: { key: `m${i}` } }, h("input", { attrs: { id: `move-${i}`, type: "text" } }))));
+      (globalThis as any).__rows([0, 1, 2, 3, 4, 5]);
+    });
+    await page.locator("#move-3").click();
+    await page.keyboard.type("typed");
+    const moved = await page.evaluate(() => {
+      const doc = globalThis.document, host = doc.getElementById("moves")!, field = doc.getElementById("move-3") as HTMLInputElement;
+      field.setSelectionRange(1, 3);
+      const observer = new (globalThis as any).MutationObserver(() => {});
+      observer.observe(host, { childList: true });
+      (globalThis as any).__rows([1, 2, 3, 4, 5, 0]);
+      const touched = observer.takeRecords().flatMap((record: MutationRecord) => [...record.addedNodes, ...record.removedNodes].map((node) => (node as Element).getAttribute("data-key")));
+      const stays = { touched: [...new Set(touched)],
+        order: Array.from(host.children).map((row) => row.getAttribute("data-key")).join(), focused: doc.activeElement === field, value: field.value, selection: [field.selectionStart, field.selectionEnd] };
+      // Now the focused row itself moves up.
+      (globalThis as any).__rows([3, 1, 2, 4, 5, 0]);
+      observer.disconnect();
+      const movesItself = { order: Array.from(host.children).map((row) => row.getAttribute("data-key")).join(), same: doc.getElementById("move-3") === field, focused: doc.activeElement === field,
+        moveBefore: typeof (host as any).moveBefore === "function" };
+      host.remove();
+      return { stays, movesItself };
+    });
+    assert.deepEqual(moved.stays, { touched: ["m0"], order: "m1,m2,m3,m4,m5,m0", focused: true, value: "typed", selection: [1, 3] }, `${owner}: only the moved row is touched; focus stays`);
+    assert.equal(moved.movesItself.order, "m3,m1,m2,m4,m5,m0");
+    assert.equal(moved.movesItself.same, true);
+    if (moved.movesItself.moveBefore) assert.equal(moved.movesItself.focused, true, `${owner}: moveBefore keeps a moved row's focus`);
+    else t.diagnostic(`${owner}: this browser has no moveBefore; a moved row's own focus is not kept`);
+
+    // checked: false is a state the view controls, like a value; a box the view says nothing about keeps the click.
+    const boxes = await page.evaluate(() => {
+      const { h } = (globalThis as any).__kit.dom, { patch } = (globalThis as any).__kit.patch;
+      const host = h("div");
+      globalThis.document.getElementById("cg-app")!.append(host);
+      const render = () => patch(host, [h("input", { attrs: { id: "box-controlled", type: "checkbox", checked: false } }), h("input", { attrs: { id: "box-free", type: "checkbox" } })]);
+      render();
+      const controlled = globalThis.document.getElementById("box-controlled") as HTMLInputElement, free = globalThis.document.getElementById("box-free") as HTMLInputElement;
+      controlled.click();
+      free.click();
+      const clicked = [controlled.checked, free.checked];
+      render();
+      const result = { clicked, rendered: [controlled.checked, free.checked], same: globalThis.document.getElementById("box-controlled") === controlled };
+      host.remove();
+      return result;
+    });
+    assert.deepEqual(boxes, { clicked: [true, true], rendered: [false, true], same: true }, `${owner}: the view's checked: false wins on the next render`);
+
     // Polling pauses while the tab is hidden and resumes with a fetch when it is shown.
     await page.evaluate(() => {
       const kit = (globalThis as any).__kit;
@@ -313,6 +365,75 @@ test("the kit builds safe DOM, patches in place, delegates actions, polls only w
         surface: kit.surface.kind, release: kit.release.ownRelease() };
     });
     assert.deepEqual(facts, { ui: rev, view: "kit-lab", platforms: true, copy: "", surface: "activity", release: { ui: rev, api: 1, epoch: 0 } });
+
+    // The admin surface names no page API version, so an answer's X-CG-API is not a new release;
+    // another X-CG-UI is.
+    let adminRelease = rev;
+    await page.route("**/api/kit-admin-release", (route: any) => route.fulfill({ status: 200, contentType: "application/json", body: "{}",
+      headers: { "X-CG-UI": adminRelease, "X-CG-API": "1", "X-CG-UI-Epoch": "0" } }));
+    // The admin shell's release block as readAdminRelease returns it (this page is under Trusted
+    // Types, so the test hands the block over rather than writing a data block into the page).
+    const adminNotice = async () => page.evaluate(async (ui: string) => {
+      const kit = (globalThis as any).__kit;
+      (globalThis as any).__admin ??= kit.page.adminSurface({ rev: ui, epoch: 0, adminPages: [] });
+      await (globalThis as any).__admin.api.get("/api/kit-admin-release");
+      return { notice: Boolean(globalThis.document.getElementById("cg-reload-notice")), release: kit.release.ownRelease() };
+    }, rev);
+    await page.evaluate(() => globalThis.document.getElementById("cg-reload-notice")?.remove());
+    assert.deepEqual(await adminNotice(), { notice: false, release: { ui: rev, api: 0, epoch: 0 } }, `${owner}: an unchanged admin release shows no notice`);
+    adminRelease = "f".repeat(64);
+    assert.equal((await adminNotice()).notice, true, `${owner}: another admin revision shows the notice`);
+    await page.evaluate(() => globalThis.document.getElementById("cg-reload-notice")?.remove());
+    assert.deepEqual(await csp.violations(), [], `${owner}: no policy violation before the reloads`);
+
+    // A revoked tab with unsaved input: a cancelled dialog's form no longer counts, and the banner
+    // leaves a dialog that closes while the tab still holds something.
+    const mountEditor = () => page.evaluate(() => {
+      (globalThis as any).__loaded = "before";
+      const kit = (globalThis as any).__kit, { h } = kit.dom;
+      const host = h("div");
+      globalThis.document.getElementById("cg-app")!.append(host);
+      kit.page.mountPage(host, kit.page.definePage({
+        id: "revoke", data: {}, initial: {},
+        view: () => h("div", null,
+          h("form", { attrs: { id: "page-form" }, dataset: { action: "keep" } }, h("input", { attrs: { id: "page-field", name: "note" } }), h("button", { attrs: { id: "page-submit", type: "submit" } }, "Save")),
+          h("button", { attrs: { id: "open-dialog", type: "button" }, dataset: { action: "open" } }, "Edit"),
+          h("dialog", { attrs: { id: "edit-dialog" } },
+            h("form", { attrs: { id: "dialog-form" }, dataset: { action: "keep" } }, h("input", { attrs: { id: "dialog-field", name: "title" } }),
+              h("button", { attrs: { id: "cancel", type: "button" }, dataset: { action: "cancel" } }, "Cancel")))),
+        actions: {
+          keep: () => undefined,
+          open: () => (globalThis.document.getElementById("edit-dialog") as HTMLDialogElement).showModal(),
+          cancel: () => (globalThis.document.getElementById("edit-dialog") as HTMLDialogElement).close(),
+        },
+      }), kit.surface);
+    });
+    const reloaded = () => page.waitForFunction((expected: string) => (globalThis as any).__loaded === undefined && globalThis.document.documentElement.dataset.ready === expected, rev);
+    const bannerPlace = () => page.evaluate(() => {
+      const banner = globalThis.document.getElementById("cg-reload-banner");
+      return { loaded: (globalThis as any).__loaded ?? null, inDialog: Boolean(banner?.closest("dialog")), visible: Boolean(banner && banner.getClientRects().length > 0), idle: (globalThis as any).__kit.release.isIdle() };
+    });
+    // The page form and the dialog form both hold input: the banner shows in the dialog, then in
+    // the page once the dialog is cancelled, and the tab reloads when the page form is saved.
+    await mountEditor();
+    await page.locator("#page-field").fill("kept");
+    await page.locator("#open-dialog").click();
+    await page.locator("#dialog-field").fill("draft");
+    await page.evaluate(() => (globalThis as any).__kit.release.reloadRequired());
+    assert.deepEqual(await bannerPlace(), { loaded: "before", inDialog: true, visible: true, idle: false }, `${owner}: blocked inside the dialog`);
+    await page.locator("#cancel").click();
+    await page.waitForFunction(() => !globalThis.document.getElementById("cg-reload-banner")?.closest("dialog"));
+    assert.deepEqual(await bannerPlace(), { loaded: "before", inDialog: false, visible: true, idle: false }, `${owner}: the banner leaves the closed dialog`);
+    await page.locator("#page-submit").click();
+    await reloaded();
+    // Only the dialog form holds input: cancelling the dialog reloads the revoked tab.
+    await mountEditor();
+    await page.locator("#open-dialog").click();
+    await page.locator("#dialog-field").fill("draft");
+    await page.evaluate(() => (globalThis as any).__kit.release.reloadRequired());
+    assert.deepEqual(await bannerPlace(), { loaded: "before", inDialog: true, visible: true, idle: false });
+    await page.locator("#cancel").click();
+    await reloaded();
 
     assert.deepEqual(await csp.violations(), [], `${owner}: no policy violation`);
     assert.deepEqual(csp.console, [], `${owner}: no policy message`);

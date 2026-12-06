@@ -3221,14 +3221,18 @@ style, template or SVG `use`, `image`, `foreignObject`, `a` or animation element
 `attributeName`, `is` and namespaced attribute, accept a link or source only as a relative path,
 a same-origin path or an `https:` URL, always add `noopener noreferrer` to a `target`, and turn
 every string into text, never markup. Re-rendering morphs the page in place (a keyed list takes a
-fast path: a 1,000-row table re-renders within a frame), so focus, the caret, an open dialog or
-`<details>` and scroll positions survive. Every API call is same-origin JSON that names the
+fast path: a 1,000-row table re-renders within a frame, and a reorder moves only the rows out of
+place), so focus, the caret, an open dialog or `<details>` and scroll positions survive, and a
+checkbox the page says is unchecked is unchecked again on the next render. Every API call is same-origin JSON that names the
 release the tab runs (`X-CG-UI-Client`), with the session's CSRF token on Activity and the
 request marker on the admin dashboard. When the server serves a newer release of the same
-security epoch, the tab shows a dismissable Reload notice and keeps working; when the release it
+security epoch, the tab shows a dismissable Reload notice and keeps working (the admin dashboard
+compares the revision, not the page API version); when the release it
 runs was revoked (409 `ui_reload_required`, `reload-required` on its stream, or a higher epoch),
 an idle tab reloads at once, and a tab with an open dialog or unsaved form input shows a blocking
-banner (inside the dialog) and reloads as soon as that is closed or submitted. Polling pauses
+banner (inside the dialog) and reloads as soon as that is closed or submitted; input in a dialog
+that was cancelled does not count, and the banner moves out of a dialog that closes while the
+tab still holds something. Polling pauses
 while the tab is hidden; a lazily loaded module or stylesheet must be a file the release's own
 manifest lists, and a failed load shows the Reload notice. Copy that differs between chat
 systems is built from the labels and capability facts the server declares for the person's

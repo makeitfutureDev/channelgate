@@ -7,8 +7,8 @@
 // - A raised epoch (the revision this tab runs was revoked), learned from a `reload-required`
 //   stream event, a 409 `ui_reload_required` answer or a release whose epoch is above this tab's:
 //   an idle tab reloads at once; a tab that holds something the person would lose (an open
-//   dialog, a form with unsaved input) shows a blocking banner instead and reloads as soon as it
-//   is idle. The server refuses its requests either way, so a request still running is no reason
+//   dialog, a form with unsaved input outside a closed dialog) shows a blocking banner instead and
+//   reloads as soon as it is idle. The server refuses its requests either way, so a request still running is no reason
 //   to wait.
 import { h } from "./dom.ts";
 
@@ -37,9 +37,15 @@ export function ownRelease(): ReleaseFacts | null {
 export function markDirty(form: Element): void { dirty.add(form); }
 export function markClean(form: Element): void { dirty.delete(form); recheck(); }
 
+// A form inside a dialog that is closed again was cancelled: what it held is not kept.
+const inClosedDialog = (form: Element) => {
+  const dialog = form.closest("dialog");
+  return dialog !== null && !dialog.hasAttribute("open");
+};
+
 // Nothing the person would lose by a reload: no open dialog and no form with unsaved input.
 export function isIdle(): boolean {
-  for (const form of [...dirty]) if (!form.isConnected) dirty.delete(form);
+  for (const form of [...dirty]) if (!form.isConnected || inClosedDialog(form)) dirty.delete(form);
   if (dirty.size) return false;
   return !Array.from(document.querySelectorAll("dialog[open]")).some(dialog => !dialog.hasAttribute("data-cg-kit"));
 }
@@ -83,13 +89,21 @@ export function reloadRequired(): void {
   message(BANNER_ID, "cg-release-banner", "alert", BANNER_TEXT, false);
 }
 
-// Reload a revoked tab as soon as nothing would be lost.
+// Reload a revoked tab as soon as nothing would be lost; until then keep the banner where the
+// person can see it (it moves out of a dialog that closed).
 function recheck(): void {
-  if (revoked && isIdle()) reload();
+  if (!revoked) return;
+  if (isIdle()) { reload(); return; }
+  message(BANNER_ID, "cg-release-banner", "alert", BANNER_TEXT, false);
 }
 if (typeof document !== "undefined") {
-  // A dialog's `close` does not bubble; listen in the capture phase.
+  // A dialog's `close` and a form's `reset` do not bubble; listen in the capture phase. A reset
+  // form holds nothing unsaved any more.
   document.addEventListener("close", () => queueMicrotask(recheck), true);
+  document.addEventListener("reset", event => {
+    dirty.delete(event.target as Element);
+    queueMicrotask(recheck);
+  }, true);
 }
 
 // What the server says it serves now. Only facts that differ from this tab's matter.
@@ -97,7 +111,8 @@ export function observeRelease(facts: Partial<ReleaseFacts>): void {
   if (!own) return;
   if (typeof facts.epoch === "number" && facts.epoch > own.epoch) { reloadRequired(); return; }
   const otherUi = typeof facts.ui === "string" && facts.ui !== "" && facts.ui !== own.ui;
-  const otherApi = typeof facts.api === "number" && facts.api !== own.api;
+  // A tab that names no page API version (0, the admin shell) does not compare it.
+  const otherApi = own.api !== 0 && typeof facts.api === "number" && facts.api !== own.api;
   if (otherUi || otherApi) showReloadNotice();
 }
 

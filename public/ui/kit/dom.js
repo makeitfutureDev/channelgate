@@ -128,6 +128,11 @@ function applyProps(element, props) {
         element.setAttribute("rel", [...rel].join(" "));
     }
 }
+// Checkboxes and radios whose view declared `checked` (true or false): ./patch.ts gives them the
+// view's state on every render, as it does a field whose view declared a value. An unchecked box
+// carries no attribute, so this is the only record that the view said false.
+const declaredChecked = new WeakSet();
+export function declaresChecked(element) { return declaredChecked.has(element); }
 function appendChildren(parent, children) {
     for (const child of children) {
         if (child === null || child === undefined || child === false || child === true)
@@ -146,6 +151,8 @@ export function h(tag, props, ...children) {
         throw new TypeError(`Refused element ${JSON.stringify(String(tag))}`);
     const element = document.createElement(tag);
     applyProps(element, props);
+    if (tag === "input" && props?.attrs && Object.hasOwn(props.attrs, "checked") && typeof props.attrs.checked === "boolean")
+        declaredChecked.add(element);
     appendChildren(element, children);
     return element;
 }

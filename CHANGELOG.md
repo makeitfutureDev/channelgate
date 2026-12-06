@@ -72,7 +72,7 @@
   `mountPage` with validated, polled and live resources, delegated `data-action` events, one API
   client per dashboard that names the tab's release (`X-CG-UI-Client`), the Reload notice and the
   revoked-release reload (idle tabs reload, a tab with an open dialog or unsaved input is blocked
-  until it closes), manifest-checked `loadModule` and `ensureStyles`, the boot readers, formatting
+  until it closes; a cancelled dialog's input does not count), manifest-checked `loadModule` and `ensureStyles`, the boot readers, formatting
   and chat-system copy from declared facts. A dashboard-only release; no page uses it yet.
 
 - Added: updates check a candidate in a real browser when the host can. After `npm test`, both
