@@ -57,6 +57,8 @@ export interface ChatCardLook {
   repaintsItself?: boolean;
   // A failed repaint is the click's failure, reported by controls.js as every failed control is (approvals).
   strictRepaint?: boolean;
+  // When a repaint fails, a failed private line is the click's failure too, reported by controls.js (the queue).
+  strictReply?: boolean;
   // The shared card is repainted through the record's own message, not the clicked one (question forms).
   repaint?: (event: ChatCardEvent, result: CardActionResult, data: CardData) => Promise<unknown>;
   // Told once the card's question is settled, before any repaint. True: the clicked card is already settled.
@@ -126,7 +128,11 @@ export async function applyCardResult(event: ChatCardEvent, result: CardActionRe
         card: line ? null : renderSettled(replace, connector.capabilities), text: line ? result.text : replace.title });
     if (look.strictRepaint) { await repaint(); return; }
     try { await repaint(); }
-    catch (error) { warn(error); await privately(result.text).catch(() => {}); }
+    catch (error) {
+      warn(error);
+      const sent = privately(result.text);
+      await (look.strictReply ? sent : Promise.resolve(sent).catch(() => {}));
+    }
     return;
   }
   const card = look.answer?.(event, result, data);

@@ -2,10 +2,9 @@
 
 ## Google Chat card clicks go through the one card action router (0.7.3, 2026-12-06)
 
-Regression only, engine-independent (a card click reaches no engine before its decision): every
-Google Chat card looks and decides as before. The click of an approval, queued message, harness
-switch, question form, background job status and reminder Acknowledge card is now one
-`routeCardAction` call in `src/platforms/googlechat/controls.js` (through
+Regression only: every Google Chat card looks and decides as before. The click of an approval,
+queued message, harness switch, question form, background job status and reminder Acknowledge
+card is now one `routeCardAction` call in `src/platforms/googlechat/controls.js` (through
 `src/platforms/googlechat/ui-actions.ts`), after the unchanged checks of the event's space,
 message and thread names. Menu, settings, files and dialog clicks are unchanged, and so is
 everything over Pub/Sub (no click arrives there). A click arrives through the durable control
@@ -20,7 +19,9 @@ values such as `q: "controls"` or `e: "../../etc"`, a store error) now answers w
 instead of the decision's own words, which stay in the `card_action_failed` audit row; a malformed
 record reference and an action no Chat card offers get the router's private sentence "This button
 is no longer available. Use the latest card, or send your request again." (audited as
-`card_action_refused`) instead of "These controls expired or belong to another requester".
+`card_action_refused`) instead of "These controls expired or belong to another requester". These
+forged-click differences are engine-independent (no turn produces such a click); the cards
+themselves come from turns each harness runs, hence the live steps below.
 
 Automated:
 
@@ -38,9 +39,42 @@ npm run check:static && npm run check:types
   every card and never edits the shared one; each look equals the card the per-feature code wrote
   (job status in the running, finishing, finished and unknown states and its Refresh repaint, the
   approval outcome and refusal, the still-queued card with both buttons, the settled queue line,
-  the reminder's own repaint and its private refusal).
+  the reminder's own repaint and its private refusal); a queue card that can be neither repainted
+  nor answered privately still ends in the private "Action unavailable" card.
 - `test/googlechat-queue-controls.test.js`: forged queue values get the generic advice; the
   decision's reason ("Invalid queue control.") is in the `card_action_failed` audit row.
+
+Live acceptance (not yet executed; run on Claude AND Codex in a private Google Chat test space
+connected over the HTTP endpoint, with an approved member who sent the request and a second
+approved member; the decisions are the core's, but the cards come from turns each harness runs):
+
+1. Approval: in a Worker space without Auto, ask "run `ls` in the work folder". Pass: the approval
+   card; the second member's Approve answers privately with "Action unavailable" and the reason,
+   and the card stays; the requester's Approve (with a scope and a comment where the card asks
+   for them) repaints the card as "Approval recorded" for everyone and the turn continues.
+2. Queued message: while a long turn runs ("count slowly to 200, one number per line"), send a
+   second message. Pass: the "⏳ Your message is queued (position 1)." card; the second member's
+   Cancel answers privately that the choice belongs to the sender; the sender's Steer interrupts
+   and answers it next, the card replaced by the "↪️ Steering — …" line without buttons.
+3. Harness switch, with the gateway's fallback set to ask and the first harness out of quota (as
+   in "Ask before switching harness"): Switch on the card runs the message on the other harness
+   and the card is replaced by the outcome line without buttons.
+4. Question form: "Ask me with a form which environment to deploy to (staging or production)".
+   Pass: Submit without a choice draws the form again on the same card and the reason arrives
+   privately; a choice submits, the card shows "Answers submitted" for everyone and the answers
+   continue the turn ("✅ Answers submitted. Continuing with them…").
+5. Background job: "start a background job that sleeps 120 seconds". Pass: Check status posts the
+   running status card privately with Refresh; Refresh repaints that private card; a person in the
+   space who is not an approved user gets the not-authorized line privately.
+6. Reminder with acknowledgement: "remind this space in 1 minute to rotate the keys, ask for an
+   acknowledgement". Pass: Acknowledge repaints every notice with "✅ Acknowledged by <name> —
+   reminder closed."; a refused clicker gets the reason privately and the notices stay.
+7. Pub/Sub (engine-independent: no click arrives over Pub/Sub): switch the test space's app to the
+   Pub/Sub connection and repeat step 1. Pass: as before, the space gets "Approval requested: … Check
+   your private chat for decision links." with no buttons, and the requester decides through the
+   private link.
+Evidence: card screenshots before and after each click, and the `card_action_refused` /
+`card_action_failed` events, of which there must be none for steps 1–6.
 
 ## A person's own settings are `change_setting` keys (0.7.3, 2026-12-06)
 

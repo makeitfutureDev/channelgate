@@ -307,6 +307,18 @@ test("the queue looks: the still-queued card with both buttons for the sender, t
   assert.deepEqual(c.updates, [{ conversationId: SPACE, messageId: MESSAGE, card: null, text: "❌ Cancelled." }]);
 });
 
+test("a queue card that cannot be repainted nor answered privately ends in the private Action unavailable card, as before", async () => {
+  const router = createCardActionRouter({ audit: () => {} });
+  router.define({ ...neutralCardActions().find((definition: any) => definition.name === "queue.cancel"),
+    handle: () => ({ final: true, text: "❌ Cancelled.", replace: uiNotice("Queued message", "❌ Cancelled.") }) });
+  const c = chat({
+    async updateCard() { throw new Error("quota"); },
+    async post() { throw new Error("quota"); },
+  });
+  await controlsWith(router, c.connector).onCard(click(CAPTURED[4].parameters));
+  assert.deepEqual(c.cards.map((card) => [card.privateTo, card.text]), [[ACTOR_RESOURCE, "Action unavailable"]]);
+});
+
 test("the reminder look: the decision closes every notice itself; a refusal is the clicker's quiet private line", async () => {
   const ack = { id: ACK, channelId: CONVERSATION, messageTs: MESSAGE, messageTsList: [MESSAGE, `${SPACE}/messages/other`], title: "rotate the keys" };
   let allowed = true;

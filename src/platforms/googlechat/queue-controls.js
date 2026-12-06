@@ -68,6 +68,9 @@ export function createGoogleChatQueueControls({ connector, conversation, log = c
     look: {
       label: "queue card",
       lineWhenSettled: true,
+      // The clicker's line after a failed repaint was always awaited bare: if it fails too, onCard's
+      // private "Action unavailable" card says so.
+      strictReply: true,
       // The shared card this process posted is settled first; the clicked one after it, unless it is
       // that same card (it may be a private "still queued" copy, or — after a restart — a card this
       // process never saw).
