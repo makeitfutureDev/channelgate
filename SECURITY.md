@@ -26,7 +26,8 @@ with the production audit command above and record any accepted exception in thi
 |---|---|---|---|---|
 | None | — | The committed production lockfile has no reported vulnerabilities in the 2026-11-06 npm audit. Re-run the audit for each candidate; this is not a future guarantee. | Gateway maintainers | Next dependency update |
 
-The supported runtime is Node 24.0.0 or newer. The current Composio SDK and other locked
+The supported runtime is Node 24.22.3 or newer (a High-rated security release); the daemon
+refuses to start on an older Node. The current Composio SDK and other locked
 dependencies are validated against this baseline; package engine declarations are checked
 separately from exercised API compatibility. Re-run the production audit for every candidate.
 

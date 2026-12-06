@@ -12816,7 +12816,7 @@ A categorized catalog of what's shipped. Cross-linked to `TEST-PLAN.md` checks.
   application-code change is needed.
   → TEST-PLAN: ChannelGate skill package.
 - **Trustworthy release gate** (the macOS leg retired 2026-09-03 — Linux only): every pull request
-  runs the complete coverage-gated suite on Ubuntu at the exact Node 24.0.0 minimum and current Node 24, plus dependency-free syntax /
+  runs the complete coverage-gated suite on Ubuntu at the exact Node 24.22.3 minimum and current Node 24, plus dependency-free syntax /
   whitespace checks, tracked-file secret scanning, production dependency audit, and independent
   coverage floors for authorization, access-grant isolation, sandbox policy, secret handling, and
   updater state. Claude
@@ -15577,10 +15577,21 @@ required.
 
 ## Node 24 runtime baseline
 
-The daemon, installer, transactional updater and documentation build require Node 24.0.0 or
-newer. The runtime image and release workflow use Node 24; CI exercises both the exact minimum
-and the current 24.x release. `.nvmrc` selects the Node 24 development line. Existing operators
-upgrade host Node before updating; rebuilding the image alone does not upgrade the daemon.
+The daemon, installer and transactional updater require Node 24.22.3 or newer (a High-rated
+security release; the documentation build keeps its own engines line). The floor is declared once
+in `src/config/node-floor.ts` (`NODE_FLOOR`); `src/start.js` repeats it as a literal because it
+runs before any import. Below the floor the daemon prints one line
+(`ChannelGate requires Node >= 24.22.3; running on <found>. Upgrade Node and restart.`) and exits
+1 before touching the runtime root, and `scripts/install.sh` stops at step 1. The updater's
+preflight reads the new version's `engines.node` (`git show <target>:package.json`; a candidate
+without a simple `>=` range is held to the legacy 24.0.0) and, before anything is installed,
+refuses when its own Node or the Node the systemd service's `ExecStart` names is below it, naming
+the floor, the Node found, its binary and the remedy; when `ExecStart` is not a direct `node`
+binary it logs that only its own Node was checked. The runtime image and release workflow use
+Node 24; CI exercises both the exact minimum and the current 24.x release. `.nvmrc` selects the
+Node 24 development line. An updater older than 0.7.3 does not check the new version's floor, so
+operators of older gateways upgrade host Node before updating; rebuilding the image alone does not
+upgrade the daemon.
 
 ## Agent-proposed bulk thread forks
 

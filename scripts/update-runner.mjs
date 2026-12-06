@@ -33,6 +33,7 @@ import {
 } from "../src/gateway/update-state.js";
 import { gatewayRoot, whisperModelPath } from "../src/config/runtime-root.ts";
 import { isDashboardOnlyUpdate } from "../src/gateway/dashboard-diff.ts";
+import { floorFromEnginesRange, nodeAtLeast, parseNodeVersion } from "../src/config/node-floor.ts";
 import { CONTAINER_DEFAULT_IMAGE, needsImageBuild, expectedImageBuild, IMAGE_INSPECT_FORMAT, parseImageBuild } from "../src/runtimes/container/image.js";
 import { processFailureMessage } from "../src/util/process-outcome.js";
 import { resolveBrowserEnvironment } from "./run-browser-tests.ts";
@@ -298,6 +299,60 @@ function freeBytes(folder) {
   return Number(stats.bavail) * Number(stats.bsize);
 }
 
+// The floor a candidate revision's package.json declares in engines.node. A candidate without a
+// package.json or without a simple `>=X.Y.Z` range is held to the legacy ">=24.0.0", which is what
+// every gateway before 0.7.3 required, so old candidates and fixtures behave as they always did.
+export const LEGACY_NODE_FLOOR = "24.0.0";
+
+export async function candidateNodeFloor({ repoRoot, revision, run = runCommand, log = logStep }) {
+  const shown = await run("git", ["show", `${revision}:package.json`], { cwd: repoRoot, allowFailure: true, quiet: true });
+  let range;
+  if (shown.code === 0) {
+    try {
+      range = JSON.parse(shown.stdout)?.engines?.node;
+    } catch {
+      range = undefined;
+    }
+  }
+  const floor = floorFromEnginesRange(range);
+  if (floor) return floor;
+  log(`→ The new version declares no simple Node.js floor (engines.node ${range === undefined ? "is absent" : `is ${JSON.stringify(range)}`}); checking the legacy >=${LEGACY_NODE_FLOOR}.`);
+  return LEGACY_NODE_FLOOR;
+}
+
+export function nodeFloorRefusal({ floor, version, binary }) {
+  return `the new version requires Node.js >= ${floor}, but this gateway runs Node.js ${version} (${binary}). Install Node.js ${floor} or newer, point the service at it, restart the gateway, then run the update again.`;
+}
+
+// The Node.js this updater runs on. The daemon launches the runner with its own process.execPath,
+// so on an update started from the gateway this is the daemon's Node too.
+function runnerNode() {
+  return { version: process.versions.node, binary: process.execPath };
+}
+
+// The node binary a systemd ExecStart= names, from `systemctl show -p ExecStart --value`
+// (`{ path=/usr/bin/node ; argv[]=/usr/bin/node …/src/start.js ; … }`), or "".
+export function execStartBinary(text) {
+  const match = /(?:^|[\s{;])path=([^\s;]+)/.exec(String(text || ""));
+  return match ? match[1] : "";
+}
+
+// The Node.js the detected service starts with: asked in the SAME systemd scope detectService
+// found the unit in, and only when ExecStart runs a node binary directly. Anything else (a wrapper
+// script, `env node`, a failed probe) answers { reason } and the caller checks only its own Node.
+export async function defaultServiceNode(service, { run = runCommand } = {}) {
+  if (service?.kind !== "systemd") return { reason: `the service manager ${service?.kind || "(unknown)"} is not systemd` };
+  const scope = service.scope === "user" ? ["--user"] : [];
+  const shown = await run("systemctl", [...scope, "show", service.unit, "-p", "ExecStart", "--value"], { allowFailure: true, quiet: true, timeoutMs: 10_000 });
+  if (shown.code !== 0) return { reason: `systemctl show ${service.unit} failed` };
+  const binary = execStartBinary(shown.stdout);
+  if (!binary || path.basename(binary) !== "node") return { reason: `ExecStart of ${service.unit} is not a direct node binary` };
+  const probe = await run(binary, ["--version"], { allowFailure: true, quiet: true, timeoutMs: 10_000 });
+  const version = probe.stdout.trim().replace(/^v/, "");
+  if (probe.code !== 0 || !parseNodeVersion(version)) return { reason: `${binary} --version gave no Node.js version` };
+  return { version, binary };
+}
+
 // The dashboard-only update path (src/gateway/dashboard-update.ts) builds the served web assets,
 // so its imports reach the web layer and npm packages. It is loaded on demand: when the install
 // is missing or partial (a failed `npm ci`, a rollback's included), the runner still starts and
@@ -311,15 +366,23 @@ export async function loadDashboardUpdate({ load = () => import("../src/gateway/
   }
 }
 
-// `deps` replaces the service probe, the health fetch and the free-space reading in tests; every
+// `deps` replaces the service probe, the health fetch, the free-space reading, the two Node.js
+// probes (this runner's own and the service's) and the Node.js floor's log lines in tests; every
 // Git, configuration and dashboard check runs as in production.
-export async function defaultPreflight({ root, repoRoot }, { detect = detectService, health = healthAt, free = freeBytes } = {}) {
+export async function defaultPreflight({ root, repoRoot }, {
+  detect = detectService,
+  health = healthAt,
+  free = freeBytes,
+  nodeVersion = runnerNode,
+  serviceNode = defaultServiceNode,
+  log = logStep,
+} = {}) {
   logStep("→ Preflight: Git, runtime, configuration, service, disk, and daemon health…");
   await runCommand("git", ["--version"], { cwd: repoRoot, quiet: true });
   await runCommand("npm", ["--version"], { cwd: repoRoot, quiet: true });
   const nodeMajor = Number(process.versions.node.split(".")[0]);
   if (!Number.isInteger(nodeMajor) || nodeMajor < 24) {
-    throw refusal(`Node.js >=24.0.0 is required (found ${process.version})`); // matches package.json engines.node / src/start.js
+    throw refusal(`Node.js >=24.0.0 is required (found ${process.version})`); // this runner's own baseline; the candidate's floor is checked below
   }
   if (!existsSync(path.join(repoRoot, "package-lock.json"))) throw refusal("package-lock.json is required for an exact update");
 
@@ -337,6 +400,11 @@ export async function defaultPreflight({ root, repoRoot }, { detect = detectServ
   if (ancestor.code !== 0) throw refusal(`local ${branch} has diverged from ${upstream}; automatic fast-forward is unsafe`);
   const targetLock = await runCommand("git", ["cat-file", "-e", `${targetRevision}:package-lock.json`], { cwd: repoRoot, allowFailure: true, quiet: true });
   if (targetLock.code !== 0) throw refusal("candidate revision has no package-lock.json");
+  // The new version's Node.js floor, checked before anything is installed: an update onto a
+  // version the daemon then refuses to start on would restart into that refusal and roll back.
+  const nodeFloor = await candidateNodeFloor({ repoRoot, revision: targetRevision, log });
+  const ownNode = nodeVersion();
+  if (!nodeAtLeast(ownNode.version, nodeFloor)) throw refusal(nodeFloorRefusal({ floor: nodeFloor, ...ownNode }));
 
   const settingsFile = path.join(root, "config", "settings.json");
   let settings = {};
@@ -348,6 +416,12 @@ export async function defaultPreflight({ root, repoRoot }, { detect = detectServ
     }
   }
   const service = await detect();
+  const serviceRuntime = await serviceNode(service).catch((error) => ({ reason: safeMessage(error) }));
+  if (serviceRuntime?.binary && parseNodeVersion(serviceRuntime.version)) {
+    if (!nodeAtLeast(serviceRuntime.version, nodeFloor)) throw refusal(nodeFloorRefusal({ floor: nodeFloor, ...serviceRuntime }));
+  } else {
+    log(`→ Only the updater's own Node.js was checked against the new version's floor (${serviceRuntime?.reason || "the service's Node.js is unknown"}).`);
+  }
   const auth = internalAuth(root);
   const baselineHealth = await health(auth).catch((error) => {
     throw refusal(`gateway health preflight failed: ${safeMessage(error)}`);

@@ -5,12 +5,13 @@ import { runApprovedThreadForks } from "./platforms/thread-fork-dispatch.js";
 // server, and (if Slack tokens are present) start the Socket Mode gateway. Built up across
 // slices — Slice 1 wires the root + web server; Slack is wired in Slice 4.
 
-// Require the supported Node 24 baseline. The authoritative gate in src/start.js runs before
-// the import graph; this second gate also rejects direct server.js invocations on older Node
-// versions whose builtins happen to load successfully.
-const major = Number(process.versions.node.split(".")[0]);
-if (!Number.isInteger(major) || major < 24) {
-  console.error(`ChannelGate requires Node >= 24.0.0; running on ${process.versions.node}. Upgrade Node and restart.`);
+// Require the supported Node floor (src/config/node-floor.ts). The authoritative gate in
+// src/start.js runs before the import graph; this second gate also rejects direct server.js
+// invocations on older Node versions whose builtins happen to load successfully.
+import { startRefusal } from "./config/node-floor.ts";
+const nodeRefusal = startRefusal(process.versions.node);
+if (nodeRefusal) {
+  console.error(nodeRefusal);
   process.exit(1);
 }
 

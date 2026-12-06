@@ -31,6 +31,8 @@ import {
   serviceReloadMarkerFile,
   fetchUiAsset,
   defaultPreflight,
+  defaultServiceNode,
+  execStartBinary,
   candidateChecks,
   probeBrowserLaunch,
 } from "../scripts/update-runner.mjs";
@@ -874,6 +876,8 @@ test("the real preflight turns a refused dashboard release into a full update, n
       detect: async () => ({ kind: "systemd", scope: "user", unit: "channelgate.service" }),
       health: async () => baseline,
       free: () => 1e15,
+      nodeVersion: () => ({ version: "24.22.3", binary: "/opt/node/bin/node" }),
+      serviceNode: async () => ({ version: "24.22.3", binary: "/opt/node/bin/node" }),
     });
     assert.equal(context.oldRevision, boot);
     assert.equal(context.targetRevision, next);
@@ -888,6 +892,152 @@ test("the real preflight turns a refused dashboard release into a full update, n
     rmSync(root, { recursive: true, force: true });
     rmSync(repo, { recursive: true, force: true });
   }
+});
+
+// ── The new version's Node.js floor ──────────────────────────────────────────────────────────
+// The preflight reads the candidate's package.json engines.node and refuses, before anything is
+// installed, when this runner's Node or the service's Node is below it. Both probes are injected,
+// so these tests never depend on the Node this host runs.
+
+// A deployment branch one commit behind its upstream; the upstream commit writes `candidatePackage`
+// as package.json when one is given.
+async function nodeFloorFixture(candidatePackage) {
+  const { execFileSync } = await import("node:child_process");
+  const root = tempRoot();
+  const repo = tempDir("cg-update-runner-node-floor-");
+  const git = (...args) => execFileSync("git", args, { cwd: repo, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
+  git("init", "-q", "-b", "deployment"); git("config", "user.name", "Fixture"); git("config", "user.email", "fixture@example.invalid");
+  writeFileSync(path.join(repo, "package-lock.json"), "{}\n");
+  git("add", "-A"); git("commit", "-qm", "boot");
+  const boot = git("rev-parse", "HEAD");
+  git("checkout", "-q", "-b", "upstream");
+  writeFileSync(path.join(repo, "server.js"), "// next\n");
+  if (candidatePackage) writeFileSync(path.join(repo, "package.json"), `${JSON.stringify(candidatePackage)}\n`);
+  git("add", "-A"); git("commit", "-qm", "next");
+  git("checkout", "-q", "deployment");
+  git("remote", "add", "origin", repo);
+  git("config", "branch.deployment.remote", "origin"); git("config", "branch.deployment.merge", "refs/heads/upstream");
+  git("fetch", "-q", "origin");
+  mkdirSync(path.join(root, "config"), { recursive: true });
+  writeFileSync(path.join(root, "config", "settings.json"), JSON.stringify({ whisperEnabled: false }));
+  writeFileSync(path.join(root, "config", "internal-auth.json"), JSON.stringify({ port: 1, secret: "unused" }));
+  const deps = {
+    detect: async () => ({ kind: "systemd", scope: "user", unit: "channelgate.service" }),
+    health: async () => ({ ok: true, instanceId: "instance", revision: boot }),
+    free: () => 1e15,
+  };
+  const gitState = () => ({ head: git("rev-parse", "HEAD"), branch: git("symbolic-ref", "--short", "HEAD"), status: git("status", "--porcelain") });
+  const cleanup = () => { rmSync(root, { recursive: true, force: true }); rmSync(repo, { recursive: true, force: true }); };
+  return { root, repo, boot, deps, gitState, cleanup };
+}
+
+// Runs the preflight with the fixture's deps and collects its Node.js floor log lines.
+async function preflightWith(fx, deps) {
+  const lines = [];
+  try {
+    return { result: await defaultPreflight({ root: fx.root, repoRoot: fx.repo }, { ...fx.deps, log: (line) => lines.push(line), ...deps }), output: lines.join("\n") };
+  } catch (error) {
+    return { error, output: lines.join("\n") };
+  }
+}
+
+test("the preflight refuses a new version that needs a newer Node.js than the updater runs, before anything changes", async () => {
+  const fx = await nodeFloorFixture({ name: "candidate", engines: { node: ">=99.0.0" } });
+  try {
+    const before = fx.gitState();
+    let detected = false;
+    const { error } = await preflightWith(fx, {
+      detect: async () => { detected = true; return fx.deps.detect(); },
+      nodeVersion: () => ({ version: "24.22.3", binary: "/opt/node/bin/node" }),
+      serviceNode: async () => assert.fail("the service is not probed once the updater's own Node is refused"),
+    });
+    assert.equal(error?.code, "EUPDATE_REFUSED");
+    assert.equal(error.message, "the new version requires Node.js >= 99.0.0, but this gateway runs Node.js 24.22.3 (/opt/node/bin/node). Install Node.js 99.0.0 or newer, point the service at it, restart the gateway, then run the update again.");
+    assert.equal(detected, false, "refused before the service is looked at");
+    assert.deepEqual(fx.gitState(), before, "Git untouched: same revision, branch and clean tree");
+    assert.equal(fx.gitState().head, fx.boot);
+  } finally { fx.cleanup(); }
+});
+
+test("a new version without an engines floor is held to the legacy Node.js 24 rule", async () => {
+  const fx = await nodeFloorFixture(null);
+  try {
+    const accepted = await preflightWith(fx, {
+      nodeVersion: () => ({ version: "24.0.0", binary: "/opt/node/bin/node" }),
+      serviceNode: async () => ({ version: "24.0.0", binary: "/opt/node/bin/node" }),
+    });
+    assert.equal(accepted.error, undefined);
+    assert.equal(accepted.result.oldRevision, fx.boot);
+    assert.match(accepted.output, /engines\.node is absent\); checking the legacy >=24\.0\.0/);
+    const refused = await preflightWith(fx, {
+      nodeVersion: () => ({ version: "23.11.0", binary: "/opt/old/bin/node" }),
+      serviceNode: async () => assert.fail("not reached"),
+    });
+    assert.equal(refused.error?.code, "EUPDATE_REFUSED");
+    assert.match(refused.error.message, /^the new version requires Node\.js >= 24\.0\.0, but this gateway runs Node\.js 23\.11\.0 \(\/opt\/old\/bin\/node\)\./);
+  } finally { fx.cleanup(); }
+});
+
+test("the preflight refuses a new version whose floor the service's own Node.js is below", async () => {
+  const fx = await nodeFloorFixture({ name: "candidate", engines: { node: ">=24.22.3" } });
+  try {
+    const before = fx.gitState();
+    let asked;
+    const { error } = await preflightWith(fx, {
+      nodeVersion: () => ({ version: "24.22.3", binary: "/opt/new/bin/node" }),
+      serviceNode: async (service) => { asked = service; return { version: "24.22.2", binary: "/home/op/.local/node/bin/node" }; },
+    });
+    assert.deepEqual(asked, { kind: "systemd", scope: "user", unit: "channelgate.service" }, "the service detectService found");
+    assert.equal(error?.code, "EUPDATE_REFUSED");
+    assert.equal(error.message, "the new version requires Node.js >= 24.22.3, but this gateway runs Node.js 24.22.2 (/home/op/.local/node/bin/node). Install Node.js 24.22.3 or newer, point the service at it, restart the gateway, then run the update again.");
+    assert.deepEqual(fx.gitState(), before);
+  } finally { fx.cleanup(); }
+});
+
+test("a service whose ExecStart is not a direct node binary is not probed; the preflight continues and says so", async () => {
+  const fx = await nodeFloorFixture({ name: "candidate", engines: { node: ">=24.22.3" } });
+  try {
+    const calls = [];
+    const run = async (command, args) => {
+      calls.push([command, ...args].join(" "));
+      return { code: 0, stdout: "{ path=/usr/bin/env ; argv[]=/usr/bin/env node src/start.js ; ignore_errors=no ; start_time=[n/a] ; stop_time=[n/a] ; pid=0 ; code=(null) ; status=0/0 }\n", stderr: "" };
+    };
+    const { result, error, output } = await preflightWith(fx, {
+      nodeVersion: () => ({ version: "24.22.3", binary: "/opt/new/bin/node" }),
+      serviceNode: (service) => defaultServiceNode(service, { run }),
+    });
+    assert.equal(error, undefined);
+    assert.equal(result.oldRevision, fx.boot);
+    assert.deepEqual(calls, ["systemctl --user show channelgate.service -p ExecStart --value"]);
+    assert.match(output, /Only the updater's own Node\.js was checked against the new version's floor \(ExecStart of channelgate\.service is not a direct node binary\)/);
+  } finally { fx.cleanup(); }
+});
+
+test("the service's Node.js is read from its ExecStart binary in the scope the service was found in", async () => {
+  assert.equal(execStartBinary("{ path=/home/op/.local/node/bin/node ; argv[]=/home/op/.local/node/bin/node src/start.js ; ignore_errors=no }"), "/home/op/.local/node/bin/node");
+  assert.equal(execStartBinary(""), "");
+  assert.equal(execStartBinary("garbage"), "");
+  const calls = [];
+  const answers = {
+    systemctl: { code: 0, stdout: "{ path=/usr/local/bin/node ; argv[]=/usr/local/bin/node src/start.js ; ignore_errors=no }\n" },
+    "/usr/local/bin/node": { code: 0, stdout: "v24.22.2\n" },
+  };
+  const run = async (command, args, options) => {
+    calls.push({ command, args, timeoutMs: options.timeoutMs, allowFailure: options.allowFailure });
+    return { stderr: "", ...answers[command] };
+  };
+  assert.deepEqual(await defaultServiceNode({ kind: "systemd", scope: "system", unit: "channelgate.service" }, { run }),
+    { version: "24.22.2", binary: "/usr/local/bin/node" });
+  assert.deepEqual(calls, [
+    { command: "systemctl", args: ["show", "channelgate.service", "-p", "ExecStart", "--value"], timeoutMs: 10_000, allowFailure: true },
+    { command: "/usr/local/bin/node", args: ["--version"], timeoutMs: 10_000, allowFailure: true },
+  ]);
+  // A failed probe answers a reason, never a version.
+  answers["/usr/local/bin/node"] = { code: 127, stdout: "" };
+  assert.match((await defaultServiceNode({ kind: "systemd", scope: "user", unit: "channelgate.service" }, { run })).reason, /--version gave no Node\.js version/);
+  assert.deepEqual(calls.at(-2).args.slice(0, 1), ["--user"]);
+  answers.systemctl = { code: 1, stdout: "" };
+  assert.match((await defaultServiceNode({ kind: "systemd", scope: "user", unit: "channelgate.service" }, { run })).reason, /systemctl show channelgate\.service failed/);
 });
 
 function repairOps(context) {

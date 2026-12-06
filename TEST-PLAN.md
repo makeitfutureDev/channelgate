@@ -27176,9 +27176,36 @@ Enterprise deployment without deleting saved data. Never record a live pass from
 
 ## Node 24 runtime alignment
 
-- Automated startup-gate checks reject Node 22/23 before importing the server and accept Node
-  24.0.0 and newer. Installer, updater, package engines and documentation advertise the same floor.
-- CI runs the full regression suite at 24.0.0 and current 24.x; release evidence uses Node 24.
+- Automated startup-gate checks (`test/operations-readiness.test.js`, `test/node-floor.test.ts`)
+  reject Node 20/22/23, 24.0.0 and 24.22.2 before importing the server with the exact line
+  `ChannelGate requires Node >= 24.22.3; running on <found>. Upgrade Node and restart.` and accept
+  24.22.3, 24.22.10, 24.23.0, 24.100.0, 25.0.0-pre and 26.0.0. `test/node-floor.test.ts` keeps the
+  start.js literal, server.js, package.json, the lockfile root, install.sh, the CI minimum, the
+  README badge and requirements, INSTALL.md and COMPATIBILITY.md on `NODE_FLOOR`.
+- `test/update-runner.test.js` runs the real preflight on a fixture repository with injected Node
+  probes: a candidate with `engines.node` `>=99.0.0` is refused naming the floor, the Node found and
+  its binary, with Git untouched; a candidate without engines is held to the legacy 24.0.0; a
+  service Node below the floor is refused; an ExecStart that is not a direct node binary continues
+  with a log line.
+- CI runs the full regression suite at 24.22.3 and current 24.x; release evidence uses Node 24.
+- Live acceptance (NOT YET EXECUTED; run in the end-of-programme live pass on the testing gateway
+  once 0.7.3 is deployed). Engine-independent: no engine runs before or during these gates, so the
+  same steps cover Claude and Codex.
+  (a) In the testing gateway's checkout run
+  `/home/channelgate-testing/.local/opt/node-v24.22.2-linux-x64/bin/node src/start.js`. Expected:
+  exactly one line `ChannelGate requires Node >= 24.22.3; running on 24.22.2. Upgrade Node and
+  restart.`, exit status 1, the runtime root's and `gateway.db`'s mtimes unchanged.
+  (b) The same with the upgraded Node and a scratch `CHANNELGATE_DIR`. Expected: no refusal line;
+  stop it after boot.
+  (c) `PATH=<old node bin>:$PATH bash scripts/install.sh`. Expected: it stops at step 1 with
+  `Node.js >= 24.22.3 required (found v24.22.2) — install Node.js 24.22.3 or newer …` and changes
+  nothing.
+  (d) Updater: a fixture commit raising `engines.node` to `">=99.0.0"` (the
+  install-live-dashboard-update procedure runs it). Expected: the transaction result is refused in
+  preflight with `the new version requires Node.js >= 99.0.0, but this gateway runs Node.js <found>
+  (<binary>). Install Node.js 99.0.0 or newer, …`; the revision, the service's MainPID and the
+  health instanceId are unchanged.
+  Pass: all four as stated.
 - Reuse the dependency-refresh CLI and dual-engine acceptance definitions for runtime adoption;
   pending provider-account checks remain pending. After a safe restart, verify the actual service
   process executable is Node 24 and the health endpoint responds.

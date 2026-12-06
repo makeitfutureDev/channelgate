@@ -207,7 +207,8 @@ test("the service entry point gates the Node version before any src module is im
   assert.doesNotMatch(entry, /^\s*import\s+[^(]/m, "src/start.js must not use a static import");
   assert.doesNotMatch(entry, /^\s*(?:export|require\()/m);
   assert.match(entry, /process\.versions\.node/);
-  assert.match(entry, /major < 24/);
+  assert.match(entry, /const NODE_FLOOR = "24\.22\.3";/);
+  assert.match(entry, /if \(nodeBelowFloor\)/);
   assert.match(entry, /await import\("\.\/server\.js"\)/);
   // Everything that launches the daemon must exec the gate, not the server directly.
   const pkg = JSON.parse(readFileSync(path.join(root, "package.json"), "utf8"));
@@ -260,25 +261,26 @@ test("every operations shell script parses", () => {
 });
 
 
-test("startup rejects older Node before imports and accepts the Node 24 baseline", () => {
+test("startup rejects Node below the 24.22.3 floor before imports and accepts the floor and newer", () => {
   const entry = readFileSync(path.join(root, "src/start.js"), "utf8");
   const gate = entry.slice(0, entry.indexOf('const { platformRefusal }'));
-  for (const version of ["20.19.0", "22.23.3", "23.11.0", "24.0.0", "24.22.2", "26.0.0"]) {
+  const refusedVersions = ["20.19.0", "22.23.3", "23.11.0", "24.0.0", "24.22.2"];
+  for (const version of [...refusedVersions, "24.22.3", "24.23.0", "26.0.0"]) {
     const errors = [];
     const refused = new Error("refused");
     const context = {
       process: { versions: { node: version }, exit(code) { assert.equal(code, 1); throw refused; } },
       console: { error(message) { errors.push(message); } },
     };
-    if (Number(version.split(".")[0]) < 24) {
-      assert.throws(() => runInNewContext(gate, context), (error) => error === refused);
-      assert.deepEqual(errors, [`ChannelGate requires Node >= 24.0.0; running on ${version}. Upgrade Node and restart.`]);
+    if (refusedVersions.includes(version)) {
+      assert.throws(() => runInNewContext(gate, context), (error) => error === refused, version);
+      assert.deepEqual(errors, [`ChannelGate requires Node >= 24.22.3; running on ${version}. Upgrade Node and restart.`]);
     } else {
       runInNewContext(gate, context);
-      assert.deepEqual(errors, []);
+      assert.deepEqual(errors, [], version);
     }
   }
   const pkg = JSON.parse(readFileSync(path.join(root, "package.json"), "utf8"));
-  assert.equal(pkg.engines.node, ">=24.0.0");
+  assert.equal(pkg.engines.node, ">=24.22.3");
   assert.equal(readFileSync(path.join(root, ".nvmrc"), "utf8").trim(), "24");
 });
