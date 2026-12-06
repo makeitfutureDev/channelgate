@@ -78,6 +78,17 @@ async function signedIn(browser: any, f: Awaited<ReturnType<typeof activityApp>>
   return { context, page, errors, csp, scripts, home: page.url() };
 }
 
+// Routes installed before the page loads and kept for the whole test, answering as `answers` says
+// at the time (null: the server answers). A test never removes a route while the page runs: in the
+// full Chromium, a request the interception has paused when the page's last route is removed
+// (page.unroute) can stay unsent for good. That is how the change's list read once never reached
+// the server and Make default looked busy forever.
+async function steadyRoutes(page: any, answers: Record<string, unknown | null>) {
+  for (const pattern of Object.keys(answers)) {
+    await page.route(pattern, (route: any) => (answers[pattern] ? route.fulfill(answers[pattern]) : route.continue()));
+  }
+}
+
 const bootOf = (page: any) => page.evaluate(() => JSON.parse(globalThis.document.getElementById("cg-boot")!.textContent!));
 
 test("Subscriptions is a release page for every owner: served from /ui/<rev>/, no violation, cards, admin-only Make default with CSRF, the release navigation, no session in any release file", { skip: !process.env.CG_BROWSER_MODULE, timeout: 120_000 }, async (t) => {
@@ -207,9 +218,11 @@ test("Make default without a usable preview: a refusal is shown and nothing is a
   const f = await activityApp(t, { source: switchableSource(), options: { readSubscriptions: subscriptions } });
   const browser = await launchBrowser(t);
   const owner: Owner = "slack";
-  const PREVIEW = "**/api/subscriptions/*/default-preview";
+  const PREVIEW = "**/api/subscriptions/*/default-preview", LIST = "**/api/subscriptions";
   await setUser(OWNER_IDS[owner], { isAdmin: true });
   const { context, page, errors, home } = await signedIn(browser, f, owner);
+  const answers: Record<string, unknown | null> = { [PREVIEW]: null, [LIST]: null };
+  await steadyRoutes(page, answers);
   const questions: string[] = [];
   page.on("dialog", (dialog: any) => { questions.push(dialog.message()); });
   const posts: string[] = [];
@@ -221,31 +234,29 @@ test("Make default without a usable preview: a refusal is shown and nothing is a
   const notice = page.locator(".subscriptions-default-notice");
 
   // The preview's refusal: said, nothing asked, nothing posted.
-  await page.route(PREVIEW, (route: any) => route.fulfill({ json: { ok: true, threadsMoving: 0, conversationsFollowing: 0, refusal: "That license cannot be selected." } }));
+  answers[PREVIEW] = { json: { ok: true, threadsMoving: 0, conversationsFollowing: 0, refusal: "That license cannot be selected." } };
   await target.click();
   await page.waitForFunction((expected: string) => globalThis.document.querySelector(".subscriptions-default-notice")!.textContent === expected, `${name} could not be made the default: That license cannot be selected.`);
   assert.deepEqual(questions, []);
   assert.deepEqual(posts, []);
-  await page.unroute(PREVIEW);
 
   // A preview that fails: the question without a count, as before the preview (signedIn's dialog
   // handler accepts it, so the change goes out).
-  await page.route(PREVIEW, (route: any) => route.fulfill({ status: 500, json: { error: "boom" } }));
+  answers[PREVIEW] = { status: 500, json: { error: "boom" } };
   await Promise.all([
-    page.waitForResponse((r: any) => /\/api\/subscriptions\/[a-z]+\/default$/.test(r.url()) && r.request().method() === "POST", { timeout: 30_000 }),
+    page.waitForResponse((r: any) => /\/api\/subscriptions\/[a-z]+\/default$/.test(r.url()) && r.request().method() === "POST"),
     target.click(),
   ]);
   assert.equal(questions.length, 1);
   assert.match(questions[0], /Existing threads that are not pinned start a fresh session on it with their next message/);
   assert.doesNotMatch(questions[0], /\d+ existing thread/);
-  await page.unroute(PREVIEW);
+  answers[PREVIEW] = null;
   await page.waitForFunction((expected: string) => globalThis.document.querySelector(".subscriptions-default-notice")!.textContent!.startsWith(expected), `${name} is now the default license.`);
 
   // No longer an administrator: the preview's 403 is said, nothing is asked or posted, and the list
   // read again drops Make default while the page stays up.
-  // The change has finished (its list read included) once Make default is no longer busy. The
-  // list read can take longer than the 10 s default on a loaded host, so this wait allows 30 s.
-  await page.locator(".subscription-make-default:not([aria-busy])").waitFor({ timeout: 30_000 });
+  // The change has finished (its list read included) once Make default is no longer busy.
+  await page.locator(".subscription-make-default:not([aria-busy])").waitFor();
   await setUser(OWNER_IDS[owner], { isAdmin: false });
   await page.locator(".subscription-make-default").click();
   await page.waitForFunction(() => !globalThis.document.querySelector(".subscription-make-default"));
@@ -260,13 +271,78 @@ test("Make default without a usable preview: a refusal is shown and nothing is a
   await page.locator("#subscriptions-refresh").click();
   await page.locator(".subscription-make-default:not([aria-busy])").waitFor();
   const gone = { status: 403, json: { error: "Activity is unavailable. Open a new dashboard link from your chat with the agent." } };
-  await page.route(PREVIEW, (route: any) => route.fulfill(gone));
-  await page.route("**/api/subscriptions", (route: any) => route.fulfill(gone));
+  answers[PREVIEW] = gone;
+  answers[LIST] = gone;
   await page.locator(".subscription-make-default").click();
   await page.locator("#subscriptions-notice.ended").waitFor();
   assert.equal(await page.locator(".subscription-card").count(), 0);
   assert.equal(questions.length, 1, "nothing asked once access ended");
   assert.equal(posts.length, 1);
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+test("Make default is busy exactly while the change and its own list read run: it clears when that read answers late and when it fails", { skip: !process.env.CG_BROWSER_MODULE, timeout: 90_000 }, async (t) => {
+  const f = await activityApp(t, { source: switchableSource(), options: { readSubscriptions: subscriptions } });
+  const browser = await launchBrowser(t);
+  const owner: Owner = "slack";
+  await setUser(OWNER_IDS[owner], { isAdmin: true });
+  const { context, page, errors, home } = await signedIn(browser, f, owner);
+  // The list reads, held on demand by one route kept for the whole test (see steadyRoutes).
+  let hold = false;
+  const held: any[] = [];
+  await page.route("**/api/subscriptions", (route: any) => { if (hold) held.push(route); else return route.continue(); });
+  const nextHeld = async () => {
+    for (const started = Date.now(); !held.length; await new Promise(resolve => setTimeout(resolve, 10))) {
+      assert.ok(Date.now() - started < 10_000, "the change reads the list again");
+    }
+    hold = false;
+    return held.shift();
+  };
+  await page.goto(`${home}/subscriptions`);
+  const notice = page.locator(".subscriptions-default-notice");
+  const refresh = page.locator("#subscriptions-refresh");
+
+  // The change's list read answers late: Make default stays busy until it does, then the new
+  // default shows and the other license's Make default is not busy.
+  const first = page.locator(".subscription-make-default");
+  await first.waitFor();
+  const [engine, name] = [await first.getAttribute("data-engine"), await first.getAttribute("data-license-name")];
+  hold = true;
+  await first.click();
+  const late = await nextHeld();
+  await page.waitForFunction((expected: string) => globalThis.document.querySelector(".subscriptions-default-notice")!.textContent!.startsWith(expected), `${name} is now the default license.`);
+  const clicked = page.locator(`.subscription-make-default[data-engine="${engine}"]`);
+  assert.equal(await clicked.getAttribute("aria-busy"), "true", "busy while its list read runs");
+  assert.equal(await clicked.isDisabled(), true);
+  assert.equal(await refresh.textContent(), "Refreshing…");
+  await late.continue();
+  await page.locator(`[data-license="${engine}"] .subscription-default-badge`).waitFor();
+  const other = page.locator(".subscription-make-default:not([aria-busy])");
+  await other.waitFor();
+  assert.notEqual(await other.getAttribute("data-engine"), engine);
+  assert.equal(await page.locator(".subscription-make-default[aria-busy], .subscription-make-default:disabled").count(), 0);
+  assert.equal(await refresh.textContent(), "Refresh");
+
+  // The change's list read fails: the change itself went through, the page says it could not
+  // refresh, and the Make default shown from the previous list is usable again at once.
+  const [otherEngine, otherName] = [await other.getAttribute("data-engine"), await other.getAttribute("data-license-name")];
+  hold = true;
+  await other.click();
+  const failing = await nextHeld();
+  await page.waitForFunction((expected: string) => globalThis.document.querySelector(".subscriptions-default-notice")!.textContent!.startsWith(expected), `${otherName} is now the default license.`);
+  await failing.fulfill({ status: 503, json: { error: "Activity is unavailable. Open a new dashboard link from your chat with the agent." } });
+  await page.waitForFunction(() => globalThis.document.querySelector("#subscriptions-notice")!.textContent === "Couldn’t refresh. Showing previous usage; limits may have changed.");
+  const stale = page.locator(`.subscription-make-default[data-engine="${otherEngine}"]:not([aria-busy])`);
+  await stale.waitFor();
+  assert.equal(await stale.isEnabled(), true, "usable again once its read failed");
+  assert.equal(await refresh.isEnabled(), true);
+  assert.match(await notice.textContent(), new RegExp(`^${otherName} is now the default license\\.`));
+  // Refresh shows where the default went.
+  await refresh.click();
+  await page.locator(`[data-license="${otherEngine}"] .subscription-default-badge`).waitFor();
+  await page.locator(`.subscription-make-default[data-engine="${engine}"]:not([aria-busy])`).waitFor();
+  assert.equal(await page.locator("#subscriptions-notice").textContent(), "");
   assert.deepEqual(errors, []);
   await context.close();
 });
