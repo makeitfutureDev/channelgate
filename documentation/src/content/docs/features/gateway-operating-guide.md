@@ -21,6 +21,16 @@ An administrator supplies the complete new Markdown with `gateway_guide` action 
 
 Keep the guide general: how the agent should operate on supported chat surfaces. Customer facts belong in [memory](/docs/features/memory); local behavioral rules belong in [channel instructions](/docs/features/channel-instructions); specialized procedures belong in [skills](/docs/features/skill-authoring).
 
+## Find pages that fell behind the shipped guide
+
+An administrator's saved page keeps winning after a gateway update, so it also hides every later change to the shipped page, such as a renamed tool. Each saved page therefore records the shipped version it was based on. `gateway_guide` action `get` flags a saved page that is older than today's shipped page, with the save date, when the shipped page changed and, when known, the older shipped version it is identical to; the gateway also logs one `[guide]` warning per such page when it starts. Pages saved before this record existed are matched against the gateway's git history once when the installation is a git checkout, and otherwise by file dates.
+
+Anyone can see the difference with action `compare`: against `shipped` (the default) it shows how the saved page differs from today's shipped page; against `base` it shows what the shipped page changed since the version the saved page was based on. An administrator then either restores the shipped page with `reset` or marks the saved page as reviewed with action `keep`, which stops the flag until the shipped page changes again. Nothing is reset automatically, and the flag never changes what conversations receive.
+
+```text
+Is our operating manual customized, and is any customized page out of date? Show me what changed in the shipped page.
+```
+
 ## Restore the baseline
 
 `gateway_guide` action `reset` with a file removes that override. With no file it removes all guide customizations and restores the shipped baseline. Administrator changes follow the gateway's administration/approval policy.

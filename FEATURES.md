@@ -1,5 +1,52 @@
 # ChannelGate — Features
 
+## Admin-saved manual pages that fall behind the shipped manual are flagged (0.7.3, 2026-12-07)
+
+Owner decision 17: an admin's override of a page of the chat operating manual (`gateway_guide`
+`update`) wins in every channel for good, so it also hides every later shipped change to that
+page, renamed tools included. The gateway now records what each override was based on and says
+when the shipped page has moved past it, gateway-wide (shared pages and every `platforms/<id>/`
+page, named with its chat system's label), the same on Slack, Microsoft Teams and Google Chat and
+for Claude Code and Codex. It only reports: which pages a conversation receives, and their
+content, are unchanged, and nothing is ever reset automatically (`src/gateway/guide-overrides.ts`).
+
+- **The record:** the first save of a page records today's shipped page as its base (its sha256,
+  its last commit when git knows it, the saver); saving over an existing override keeps its base;
+  `keep` re-bases it; a reset forgets it. The record is `.base.json` plus a copy of the base's
+  shipped bytes under `.base/` in the override directory (files 0600, written by rename); both
+  are dot names the guide's lister never reads, so neither reaches a channel.
+- **States:** `current` (based on today's shipped page), `stale` (the shipped page changed since),
+  `redundant` (the same bytes as the shipped page), `new-page` (no shipped page has that name:
+  never stale) and `unknown`.
+- **Overrides saved before this:** inferred once, when the install is a git checkout, and
+  recorded: the shipped version whose blob is the override's bytes (shown as "identical to the
+  shipped version of <date>"), else the version committed last before the override was written.
+  Every git call is time-boxed and a failure is "no answer". Without git nothing is recorded and
+  the files' modification times decide between stale and unknown. A save over such a page infers
+  first, while its modification time is still the evidence.
+- **`gateway_guide` `get`:** the list starts with "⚠️ N admin-saved pages are older than the
+  shipped page" and each overridden page says when it was saved and its state, with the shipped
+  page's last change; reading a flagged page shows the flag under its title. An admin is told to
+  `compare`, then `reset` or `keep`; anyone else that an admin can keep or reset it.
+- **New action `compare`** (everyone, read-only, no card): `file`, `against` `shipped` (default:
+  the saved page against today's shipped page) or `base` (what the shipped page changed since the
+  saved page's base; refused in words when no base is known). A unified line diff with three
+  lines of context (`src/gateway/line-diff.ts`: inputs capped at 5000 lines each, output clipped
+  at about 12000 characters with the number of changes left out).
+- **New action `keep`** (admins, automatic like `reset`): marks a saved page as reviewed against
+  today's shipped page (base source `kept`); the answer names the shipped version. A member's
+  call is refused by the gate in words. An admin's `update` of a page that is still stale repeats
+  the warning.
+- **Startup:** after the skills catalog boot, one `console.warn` per stale, redundant or unknown
+  page, e.g. `[guide] references/skills.md: admin-saved page (2026-11-03) is identical to an older
+  shipped version and hides later shipped changes (last 2026-12-04). Compare: gateway_guide
+  compare; restore: gateway_guide reset; keep as reviewed: gateway_guide keep.` Nothing when every
+  override is current; it never delays or fails the boot.
+- **Gate and listing:** `compare` and `keep` have their own `gateByAction` entries; the frozen gate
+  base keeps its 630 rows byte-identical and appends the twelve rows of the two new actions.
+  `GATEWAY_ACTION_TOOL_BASES` gives `compare` read-only and `keep` gateway-gated.
+  → TEST-PLAN: Admin-saved manual pages that fall behind the shipped manual are flagged.
+
 ## Gateway tools name the conversation's own chat system, not Slack (0.7.3, 2026-12-07)
 
 The gateway control tools every chat system shares describe themselves and answer in the words of

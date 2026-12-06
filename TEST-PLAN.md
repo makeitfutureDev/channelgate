@@ -11,6 +11,65 @@
 > Nothing was executed or passed by the move. To revive an archived item, move it back here
 > with a QA registry case. A new section's heading carries its date or release.
 
+## Admin-saved manual pages that fall behind the shipped manual are flagged (0.7.3, 2026-12-07)
+
+Automated:
+
+```sh
+node scripts/run-tests.mjs test/guide-override-staleness.test.ts test/gateway-guide-tool.test.ts test/retired-tool-names.test.ts test/gateway-tool-listing-base.test.ts test/unvouched-run-standing.test.ts test/folders-settings.test.js test/mcp-control-plane-approval.test.js test/docs-references.test.ts
+npm run check:static && npm run check:types && npm run test:security-coverage
+node documentation/scripts/check-functionality.mjs
+```
+
+- [x] `test/guide-override-staleness.test.ts` (temporary git repository with dated commits of a
+  page): the first save records the shipped base and a 0600 copy; a shipped commit makes it
+  stale; a save over a stale page keeps its base; keep makes it current; reset forgets the record
+  and the copy; redundant and new-page states; a pre-record override identical to the first commit
+  is stale with `identicalTo`, recorded once (`inferred`), and one saved between two commits is
+  based on the earlier one; an admin's save of other text over the identical page keeps that base
+  but is no longer called identical (list flag and boot line); without git (or with a git that
+  throws) modification times decide and nothing is recorded, and an admin's save over a page that
+  was stale by that rule still answers with a warning (through the saved card's apply path); `.base.json` and `.base/` are never listed nor materialized by
+  `applyGatewayGuide`; the line diff (hunk headers equal to `diff -u`, clipping with the count of
+  changes left out, a bounded whole-text replacement); `compare` against shipped and base and its
+  refusals; the boot logger prints one line per flagged page, none when all are current, and
+  resolves when git, the lister or the logger throws.
+- [x] Same file, over a real MCP connection on Slack, Microsoft Teams and Google Chat: a member
+  sees the "older than the shipped page" flag in the list and under a page's title, may
+  `compare`, and is refused `keep` by the gate with no card; an admin compares, keeps (current),
+  and resets. The frozen gate base keeps its 630 rows byte-identical (sha256 pinned) and appends
+  twelve rows: `compare` anyone and `keep` admins, both automatic, in each kind of conversation.
+- [x] `test/gateway-tool-listing-base.test.ts`: regenerated; only the `gateway_guide` entries
+  changed (header sentence, the `compare` and `keep` actions and the `against` field).
+
+Live acceptance (not yet executed; end-of-programme live pass, testing gateway, Slack):
+
+- Setup, as `channelgate-testing`: pick a commit that changed the shipped reminders page
+  (`git -C ~/channelgate log --format='%h %cI' -- src/gateway/gateway-usage/references/reminders.md`),
+  create the override directory (`mkdir -p ~/.channelgate/config/gateway-usage/references`: it
+  does not exist until an admin saves a page, and the last reset removes it again), copy that OLD
+  version into it
+  (`git -C ~/channelgate show <old commit>:src/gateway/gateway-usage/references/reminders.md >
+  ~/.channelgate/config/gateway-usage/references/reminders.md`), set its date to the commit's
+  (`touch -d <commit date> …/references/reminders.md`) and restart the testing gateway.
+- [ ] (a) Engine-independent (the gateway logs it before any turn): the testing gateway's journal
+  shows `[guide] references/reminders.md: admin-saved page (<commit date>) is identical to an
+  older shipped version and hides later shipped changes (last <date>)`. Pass: that one line.
+- [ ] (b) Claude Code, in the admin's direct message with the testing bot: "Is our operating
+  manual customized, and is any customized page out of date?" Expected: a `gateway_guide` `get`
+  call; the answer names `references/reminders.md` as older than the shipped page and identical
+  to an older shipped version. "Show me what changed in the shipped page" → a `gateway_guide`
+  `compare` call and a diff. "Reset that page" → `gateway_guide` `reset`; asked again, `get`
+  lists no customization. Pass: each step's tool call and answer as stated.
+- [ ] (c) Codex: re-plant the page as in the setup (`mkdir -p`, `git show`, `touch -d`; no
+  restart needed for the turns), then (b) again with the conversation's harness set to Codex.
+  Pass: as (b).
+- [ ] (d) Claude Code, then Codex, an approved member in a test channel with the page planted:
+  "Is the manual customized?" → the answer mentions the flag; "keep the admin version" → the
+  agent says only an admin can keep it (`keep` is not offered to a member; a call by name is
+  refused: "Only admins can run `gateway_guide` with action `keep`"), and the flag stays. Pass:
+  the flag is shown and nothing changes.
+
 ## Gateway tools name the conversation's own chat system, not Slack (0.7.3, 2026-12-07)
 
 Automated:

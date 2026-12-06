@@ -2,7 +2,8 @@
 // one tool with an `action` (get, update, reset), merged in 0.7.3 from get_gateway_guide,
 // update_gateway_guide and reset_gateway_guide (src/mcp/tools/channel-admin.js):
 //   - every caller of a turn is offered it, on Slack, Microsoft Teams and Google Chat; a member and
-//     a channel manager see the action `get`, an admin all three;
+//     a channel manager see the actions `get` and `compare`, an admin also `update`, `reset` and
+//     `keep` (compare and keep: test/guide-override-staleness.test.ts);
 //   - the description keeps every statement of the three tools it replaces, and calls the guide the
 //     chat operating manual for each chat system, never the Slack one;
 //   - `update` and `reset` called by a member are refused by the gate in words and change nothing;
@@ -30,9 +31,9 @@ let places: ListingPlace[] = [];
 test.before(async () => { places = await seedToolListing(); });
 test.after(async () => { await resetGatewayGuide({ file: FILE }).catch(() => {}); });
 
-test("every caller is offered gateway_guide; a member and a manager see get, an admin all three", async () => {
+test("every caller is offered gateway_guide; a member and a manager see get and compare, an admin every action", async () => {
   for (const place of places) {
-    for (const [authorId, actions] of [[LISTING_ADMIN, ["get", "update", "reset"]], [LISTING_MANAGER, ["get"]], [LISTING_MEMBER, ["get"]]] as const) {
+    for (const [authorId, actions] of [[LISTING_ADMIN, ["get", "compare", "update", "reset", "keep"]], [LISTING_MANAGER, ["get", "compare"]], [LISTING_MEMBER, ["get", "compare"]]] as const) {
       await withGatewayClient({ ...place.channel, authorId }, async (client) => {
         const tools = (await client.listTools()).tools as { name: string; description: string; inputSchema: any }[];
         const tool = tools.find((candidate) => candidate.name === "gateway_guide");

@@ -144,7 +144,10 @@ post/edit the reply in the thread (degraded to the surface's capabilities) → u
   restorable baseline); admins override any file live via `gateway_guide` (actions `update` /
   `reset` / `get`), stored per file under
   `~/.channelgate/config/gateway-usage/` (override wins per file, so a `git pull` still surfaces
-  new default files).
+  new default files). `guide-overrides.ts` records the shipped page each override was based on
+  (`.base.json` + `.base/` there, never materialized; inferred once from git for older ones) and
+  flags an override the shipped page has moved past in `get`, the startup log, `compare` (diff
+  from `line-diff.ts`) and `keep`; it only reports, never resets.
 - `src/gateway/mcp-plan.ts` + `mcp.js` + `run-engine-mcp.js` + `mcp-catalog.js` + `mcp-discovery.js` +
   `mcp-capability.js` — the per-run MCP payload. `mcp-plan.ts` decides ONCE which built-in servers
   a run receives and whether the daemon relays each; `mcp.js` (JSON for Claude Code and Qwen) and

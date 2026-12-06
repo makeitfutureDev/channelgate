@@ -113,18 +113,30 @@ Example arguments:
 
 ## gateway_guide
 
-Read and customize the gateway operating guide (the `gateway-usage` skill: the chat operating manual every conversation receives, resolved for its chat system): one tool with an `action` (`get`, `update`, `reset`). Everyone may use `get`; `update` and `reset` are offered to administrators only. It replaces `get_gateway_guide`, `update_gateway_guide` and `reset_gateway_guide`. The older names no longer work: a call by one runs nothing and is answered with the tool, action and fields to use now.
+Read and customize the gateway operating guide (the `gateway-usage` skill: the chat operating manual every conversation receives, resolved for its chat system): one tool with an `action` (`get`, `compare`, `update`, `reset`, `keep`). Everyone may use `get` and `compare`; `update`, `reset` and `keep` are offered to administrators only. Each administrator-saved page records the shipped page it was based on, and `get` flags a saved page that is older than today's shipped page. It replaces `get_gateway_guide`, `update_gateway_guide` and `reset_gateway_guide`. The older names no longer work: a call by one runs nothing and is answered with the tool, action and fields to use now.
 
 ### `get` (was `get_gateway_guide`)
 
 **Optional:** `file` (path inside the guide). **Required:** none besides the action. **Default:** list guide files. **Authority:** authorized participant.
 
-With no file, lists built-in and overridden operating-guide files. With a file such as `references/reminders.md`, returns its current content and origin. This is the gateway-wide operating guide, distinct from a conversation's standing instructions.
+With no file, lists built-in and overridden operating-guide files. With a file such as `references/reminders.md`, returns its current content and origin. This is the gateway-wide operating guide, distinct from a conversation's standing instructions. An overridden page is flagged when it is older than the shipped page (with its save date, when the shipped page changed and, when known, the older shipped version it is identical to), and the list starts with the number of such pages.
 
 Example arguments:
 
 ```json
 {"action":"get","file":"SKILL.md"}
+```
+
+### `compare`
+
+**Required:** `file` (guide-relative path of an overridden page). **Optional:** `against` (`shipped` or `base`). **Default:** `shipped`. **Authority:** authorized participant; read-only.
+
+Answers a unified line diff with three lines of context, clipped when long. `shipped` turns the administrator-saved page into today's shipped page; `base` shows what the shipped page changed since the version the saved page was based on, and is refused in words when that version is not known. A page that is not overridden, or an added page with no shipped counterpart, is answered in words.
+
+Example arguments:
+
+```json
+{"action":"compare","file":"references/reminders.md","against":"base"}
 ```
 
 ### `update` (was `update_gateway_guide`)
@@ -149,6 +161,18 @@ Example arguments:
 
 ```json
 {"action":"reset","file":"references/reporting.md"}
+```
+
+### `keep`
+
+**Required:** `file` (guide-relative path of an overridden page). **Authority:** admin; applies without an approval card.
+
+Marks the administrator-saved page as reviewed against today's shipped page: the page stays as saved in every conversation and is flagged again only when the shipped page changes. Changes no page. Refused for a page that is not overridden or has no shipped counterpart.
+
+Example arguments:
+
+```json
+{"action":"keep","file":"references/reminders.md"}
 ```
 
 ## Related guides
