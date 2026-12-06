@@ -146,7 +146,7 @@ test("a card renders as Cards v2: the header, escaped blocks, action buttons nam
   assert.equal(plain.onClick.action.interaction, undefined);
 });
 
-test("over Pub/Sub the action buttons and inputs disappear and links remain; a card left with nothing is no card", () => {
+test("over Pub/Sub the action buttons and inputs disappear and links remain; the plain text stands in for the inputs", () => {
   const card = renderUiCard(general(), { capabilities: { buttons: false } }) as any;
   const buttons = widgetsOf(card).flatMap((widget: any) => widget.buttonList?.buttons || []);
   assert.deepEqual(buttons, [{ text: "Open the dashboard", onClick: { openLink: { url: "https://gateway.example/activity" } } }]);
@@ -154,8 +154,16 @@ test("over Pub/Sub the action buttons and inputs disappear and links remain; a c
   assert.equal(JSON.stringify(renderUiCard(general(), { capabilities: undefined })), JSON.stringify(card));
   const onlyInputs = uiCard({ ref: REF, title: "Pick", text: "Pick one", fields: [uiTextField({ id: "c0", label: "Say" })],
     actions: [uiActionButton({ action: "pick.send", label: "Send", submitsInputs: true })] });
-  assert.equal(renderUiCard(onlyInputs, { capabilities: { buttons: false } }), null, "the caller sends the text rung instead");
-  assert.ok(renderUiCard(onlyInputs, { capabilities: LIVE }));
+  assert.deepEqual(renderUiCard(onlyInputs, { capabilities: { buttons: false } }), chatCard("Pick", [chatText("Pick one")]),
+    "without blocks, the text the inputs would have asked for");
+  assert.doesNotMatch(JSON.stringify(renderUiCard(onlyInputs, { capabilities: LIVE })), /Pick one/, "where a click arrives the inputs ask instead");
+  // Inputs with no blocks beside a link or an error: the question text stays with them, never a card of a link alone.
+  const asked = uiCard({ ref: REF, title: "Pick", text: "Please pick the environment to deploy", fields: [uiTextField({ id: "c0", label: "Say" })],
+    actions: [uiActionButton({ action: "pick.send", label: "Send", submitsInputs: true }), uiLinkButton({ label: "Open", url: "https://example.com/pick" })] });
+  assert.deepEqual(renderUiCard(asked, { capabilities: { buttons: false } }), { header: { title: "Pick" }, sections: [{ widgets: [
+    { textParagraph: { text: "Please pick the environment to deploy" } }, { buttonList: { buttons: [{ text: "Open", onClick: { openLink: { url: "https://example.com/pick" } } }] } }] }] });
+  assert.deepEqual(widgetsOf(renderUiCard(asked, { capabilities: { buttons: false }, error: "Nope" })).map((item: any) => item.textParagraph?.text),
+    ["⚠️ Nope", "Please pick the environment to deploy", undefined]);
   // Blocks stay; the inputs go with the question above each, which only a click could answer.
   const mixed = uiCard({ ref: REF, title: "Pick", text: "Pick one", body: [{ kind: "text", md: "Context" }], fields: [uiTextField({ id: "c0", label: "Say" })],
     actions: [uiActionButton({ action: "pick.send", label: "Send", submitsInputs: true }), uiLinkButton({ label: "Open", url: "https://example.com/pick" })] });
@@ -177,6 +185,9 @@ test("a click's parameters name the card's ref and the sealed fields only, and t
     assert.throws(() => renderUiCard(general(), { capabilities: LIVE, sealed: { [key]: "x" } }), TypeError, key);
   }
   assert.throws(() => renderUiCard(general(), { capabilities: LIVE, sealed: { v: { nested: true } as any } }), TypeError);
+  for (const value of [NaN, Infinity, -Infinity]) {
+    assert.throws(() => renderUiCard(general(), { capabilities: LIVE, sealed: { n: value } }), TypeError, `${value} would be read back as null`);
+  }
   assert.throws(() => renderUiCard(general(), { capabilities: LIVE, sealed: { v: "y".repeat(7999) } }), TypeError, "its JSON is over 8000 characters");
   assert.throws(() => renderUiCard(general(), { capabilities: LIVE, sealed: { a: "y".repeat(7000), b: "y".repeat(7000), c: "y".repeat(7000) } }), TypeError, "over 16 KiB together");
   const inputs = uiCard({ ref: REF, title: "T", text: "T", fields: [uiTextField({ id: "c0", label: "Comment" })], actions: [uiActionButton({ action: "x.send", label: "Send", submitsInputs: true })] });
@@ -190,6 +201,38 @@ test("a click's parameters name the card's ref and the sealed fields only, and t
   }
   const noRef = renderUiCard(uiCard({ title: "T", text: "T", actions: [uiActionButton({ action: "x.go", label: "Go" })] }), { capabilities: LIVE }) as any;
   assert.deepEqual(params(widgetsOf(noRef)[1].buttonList.buttons[0]).map((item: any) => item.key), ["cgAction", "stateId"], "a card without a ref names none");
+});
+
+test("a sealed field never takes a name the click reader fills from a card's inputs or a dialog's", () => {
+  // Every name the reader's form lists accept (controls.js FORMS and DIALOG_FORMS), each proved against the reader itself.
+  const formNames = ["channel_engine", "thread_effort", "access_mode", "access_allowedUsers", "skillTemplate", "resumeCommand", "scope", "comment", "settingsPage"];
+  const dialogNames = ["variableScope", "variableName", "variableValue", "variableHostsMode", "variableHosts", "composioToken", "composioTokenLabel", "makeToolboxUrl",
+    "makeToolboxKey", "personalComposioToken", "emailScope", "name", "address", "displayName", "imapHost", "imapPort", "imapUser", "imapPassword", "smtpHost", "smtpPort",
+    "smtpUser", "smtpPassword"];
+  for (const key of [...formNames, ...dialogNames]) {
+    const read = googleChatActionData({ action: { function: "x.go", parameters: [{ key, value: JSON.stringify("sealed") }] },
+      formInputs: { [key]: { stringInputs: { value: ["typed"] } } } }, { dialog: true });
+    assert.equal(read.data[key], "typed", `${key}: the reader fills it from the inputs`);
+    assert.throws(() => renderUiCard(general(), { capabilities: LIVE, sealed: { [key]: "x" } }), TypeError, key);
+    assert.throws(() => renderUiCard(general(), { capabilities: LIVE, refKey: key }), TypeError, `${key} as the ref`);
+  }
+  // A name the reader leaves alone is sealed and read back as it was.
+  const read = googleChatActionData({ action: { function: "x.go", parameters: [{ key: "named", value: JSON.stringify("sealed") }] },
+    formInputs: { named: { stringInputs: { value: ["typed"] } } } }, { dialog: true });
+  assert.equal(read.data.named, "sealed");
+  assert.ok(renderUiCard(general(), { capabilities: LIVE, sealed: { named: "x" } }));
+});
+
+test("a long text block is cut on a character and says how many it hid, never silently", () => {
+  const text = (md: string) => widgetsOf(renderUiCard(uiCard({ title: "T", text: "t", body: [{ kind: "text", md }] }), { capabilities: LIVE }));
+  assert.deepEqual(text("a".repeat(2400)), [chatText("a".repeat(2400))], "up to cards.js chatText's own cut, the same widget as every Chat card");
+  assert.deepEqual(text("a<".repeat(1750)), [{ textParagraph: { text: "a&lt;".repeat(1200) } }, { textParagraph: { text: "[Text truncated — 1100 more characters not shown]" } }]);
+  assert.deepEqual(text("a".repeat(2399) + "💡💡"), [{ textParagraph: { text: "a".repeat(2399) + "💡" } }, { textParagraph: { text: "[Text truncated — 1 more characters not shown]" } }],
+    "counted in characters; a cut never splits one");
+  assert.deepEqual(text("💡".repeat(1300)), [{ textParagraph: { text: "💡".repeat(1300) } }], "under the limit in characters, whole");
+  // The plain-text fallback of a card without blocks is cut the same way.
+  const fallback = widgetsOf(renderUiCard(uiCard({ title: "T", text: "b".repeat(3500) }), { capabilities: LIVE }));
+  assert.deepEqual(fallback.map((item: any) => item.textParagraph.text.length), [2400, "[Text truncated — 1100 more characters not shown]".length]);
 });
 
 test("a card with no blocks and no inputs shows its plain text; an error leads; a notice has nothing to click", () => {

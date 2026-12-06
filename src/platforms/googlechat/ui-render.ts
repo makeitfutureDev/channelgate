@@ -4,8 +4,10 @@
 //
 // - The title is the card header; an optional error line, the card's blocks, then its inputs (each
 //   question a paragraph above its input: Chat cuts a long input label short). A card with no blocks
-//   and no inputs shows its plain-text fallback, as the text rung (../ui-text.ts) does. Every piece
-//   of text is escaped before Chat reads it as HTML (cards.js chatText).
+//   shows its plain-text fallback in place of inputs no click could answer (and when it has none), as
+//   the text rung (../ui-text.ts) does. Every piece of text is escaped before Chat reads it as HTML
+//   (cards.js chatText); a text block or fallback over TEXT_CHARS characters is cut there and says
+//   how many characters it hid, never silently.
 // - An action button is cards.js chatAction: its parameters are `cgAction`, `stateId` and
 //   `{ r: ref, ...sealed }` and nothing else, so a click names the card's durable record and never
 //   an identity, session or harness. A button that opens a dialog is chatDialogAction where the
@@ -14,11 +16,16 @@
 // - A preview is model-written text the card model shows fenced: escaped in a monospace block, cut
 //   at its `max` characters, then the truncation notice saying how many it hid. A person is the
 //   Chat mention `<users/ID>` for a Chat user resource name (never `users/all`); anyone else is
-//   their display name when the caller knows it, otherwise "someone". The raw id never shows as text.
+//   their display name when the caller knows it, otherwise "someone". The raw id never shows as text:
+//   a gateway record usually keeps a Chat person by e-mail, so a caller passes the record's resource
+//   name (`users/N`) as the block's userId, or `personName`.
 // - It always ends with card-controls.ts finalizeChatCard for THIS connection: without click
 //   delivery (Pub/Sub, `buttons: false`) the action buttons and the inputs (with the question above
 //   each) disappear and links remain; a card left with nothing is `null`, and the caller sends the
 //   text rung instead.
+// - A card over Chat's size limit (cards.js validateChatCard: escaping can grow model-written text
+//   several times over) THROWS, as the Teams renderer does: a caller showing model-controlled text
+//   catches it and sends the text rung (../ui-text.ts renderUiText) instead.
 //
 // Who may click, and what a click does, is the feature's; this module renders and decodes only.
 import {
@@ -38,15 +45,21 @@ export interface ChatUiRenderOptions {
   sealed?: Record<string, string | number | boolean>;
   /** The parameter that carries the ref. Cards posted before this renderer name theirs differently (questions: `q`). */
   refKey?: string;
-  /** A person's display name, for one who is not a Chat user resource. Without one they show as "someone". */
+  /** A person's display name, for one who is not a Chat user resource (`users/N`, which is mentioned):
+   *  an e-mail or any other id is never shown, so without a name such a person shows as "someone". */
   personName?: (userId: string) => string | null | undefined;
 }
 export interface ChatUiClick { action: string; ref: string; values: UiSubmission }
 
-// The parameter names the click reader (controls.js googleChatActionData) drops, owns or fills from
-// the card's form inputs; a sealed field must not use one, or its click would not read it back.
+// The parameter names the click reader (controls.js googleChatActionData) drops or owns, and the
+// form-input names it fills from a card's inputs or a dialog's (controls.js FORMS and DIALOG_FORMS,
+// mirrored here; test/googlechat-ui-render.test.ts checks them against the reader): a sealed field
+// must not use one, or its click would not read it back.
 const RESERVED = new Set(["__proto__", "prototype", "constructor", "actorId", "userId", "ownerId", "channelId", "conversationId", "threadKey",
-  "cgAction", "stateId", "cgInputs", "scope", "comment", "settingsPage"]);
+  "cgAction", "stateId", "cgInputs"]);
+const READER_FORMS = /^(?:(?:channel|thread)_(?:engine|license|also|model|effort)|access_(?:mode|access|manageAccess|autoMode|cleanMode|allowNetwork|skillRuntimeSwap|allowedUsers|managers)|skillTemplate|resumeCommand|scope|comment|settingsPage)$/;
+const READER_DIALOG_FORMS = /^(?:variable(?:Scope|Name|Value|HostsMode|Hosts)|composioToken(?:Label)?|makeToolbox(?:Url|Key)|personalComposioToken|emailScope|name|address|displayName|(?:imap|smtp)(?:Host|Port|User|Password))$/;
+const readerOwns = (key: string): boolean => RESERVED.has(key) || READER_FORMS.test(key) || READER_DIALOG_FORMS.test(key);
 // The click reader refuses a parameter value over 8000 characters and parameters over 16 KiB
 // (JSON): a card holding either would render a button whose every click is refused.
 const PARAMETER_CHARS = 8000;
@@ -54,6 +67,8 @@ const PARAMETERS_BYTES = 16_384;
 const DATA_KEY = /^[A-Za-z][A-Za-z0-9_]{0,31}$/;
 // A Chat user resource name, the only id a `<users/…>` mention addresses; `all` and `app` are not people.
 const CHAT_USER = /^users\/([A-Za-z0-9_-]{1,128})$/;
+// cards.js chatText's own cut: a longer text block says what it hid instead.
+const TEXT_CHARS = 2400;
 
 function fieldWidgets(field: UiField): Json[] {
   if (field.kind === "text") {
@@ -67,6 +82,14 @@ function fieldWidgets(field: UiField): Json[] {
 
 const paragraph = (html: string): Json => ({ textParagraph: { text: html } });
 
+// chatText, except that text over TEXT_CHARS characters is cut on a character and says how many it hid.
+function textWidgets(value: string): Json[] {
+  if (value.length <= TEXT_CHARS) return [chatText(value)];
+  const { shown, hidden } = uiPreviewCut({ kind: "preview", text: value, max: TEXT_CHARS });
+  const kept = paragraph(escapeCardText(shown).replace(/\r?\n/g, "<br>"));
+  return hidden > 0 ? [kept, chatText(`[Text truncated — ${hidden} more characters not shown]`)] : [kept];
+}
+
 function personText(userId: string, personName: ChatUiRenderOptions["personName"]): string {
   const resource = CHAT_USER.exec(userId);
   if (resource && !/^(?:all|app)$/i.test(resource[1])) return `<users/${resource[1]}>`;
@@ -76,7 +99,7 @@ function personText(userId: string, personName: ChatUiRenderOptions["personName"
 
 function blockWidgets(item: UiBlock, personName: ChatUiRenderOptions["personName"]): Json[] {
   switch (item.kind) {
-    case "text": return [chatText(item.md)];
+    case "text": return textWidgets(item.md);
     case "preview": {
       const { shown, hidden } = uiPreviewCut(item);
       const literal = paragraph(`<pre><code>${escapeCardText(shown).replace(/\r?\n/g, "<br>")}</code></pre>`);
@@ -92,11 +115,14 @@ function blockWidgets(item: UiBlock, personName: ChatUiRenderOptions["personName
 function sealedData(card: UiCard, refKey: string, sealed: ChatUiRenderOptions["sealed"]): Record<string, string | number | boolean> {
   const inputs = new Set((card.fields || []).map((field) => field.id));
   const data: Record<string, string | number | boolean> = {};
-  if (!DATA_KEY.test(refKey) || RESERVED.has(refKey) || inputs.has(refKey)) throw new TypeError(`A card cannot carry its ref as ${refKey}.`);
+  if (!DATA_KEY.test(refKey) || readerOwns(refKey) || inputs.has(refKey)) throw new TypeError(`A card cannot carry its ref as ${refKey}.`);
   if (card.ref !== undefined) data[refKey] = card.ref;
   for (const [key, value] of Object.entries(sealed || {})) {
-    if (!DATA_KEY.test(key) || RESERVED.has(key) || key === refKey || inputs.has(key)) throw new TypeError(`A card cannot seal the field ${key}.`);
-    if (!["string", "number", "boolean"].includes(typeof value)) throw new TypeError(`A sealed card field must be a scalar (${key}).`);
+    if (!DATA_KEY.test(key) || readerOwns(key) || key === refKey || inputs.has(key)) throw new TypeError(`A card cannot seal the field ${key}.`);
+    // A number that is not finite would travel as JSON `null` and be read back as one.
+    if (!["string", "number", "boolean"].includes(typeof value) || (typeof value === "number" && !Number.isFinite(value))) {
+      throw new TypeError(`A sealed card field must be a scalar (${key}).`);
+    }
     if (JSON.stringify(value).length > PARAMETER_CHARS) throw new TypeError(`A sealed card field is too long (${key}).`);
     data[key] = value;
   }
@@ -115,12 +141,12 @@ function buttonOf(button: UiCard["actions"][number], data: Record<string, string
 export function renderUiCard(card: UiCard, { capabilities, error = "", sealed, refKey = "r", personName }: ChatUiRenderOptions): Json | null {
   const clicks = capabilities?.buttons === true;
   const fields = card.fields || [];
-  const shown = card.body.length ? card.body.flatMap((item) => blockWidgets(item, personName)) : fields.length ? [] : [chatText(card.text)];
+  // Without blocks the plain text stands in for the inputs, unless a click could answer them here.
+  const shown = card.body.length ? card.body.flatMap((item) => blockWidgets(item, personName)) : fields.length && clicks ? [] : textWidgets(card.text);
   const data = sealedData(card, refKey, sealed);
   const buttons = card.actions.map((button) => buttonOf(button, data, capabilities?.modals === true));
   // An input (and the question above it) only matters to a click; where none arrives it is left out.
   const kept = [...(error ? [chatText(`⚠️ ${error}`)] : []), ...shown, ...(clicks ? fields.flatMap(fieldWidgets) : [])];
-  if (!kept.length && !buttons.length) return null;
   const finished = finalizeChatCard(chatCard(card.title, [...kept, ...(buttons.length ? [chatButtons(buttons)] : [])]), { buttons: clicks });
   return finished ? validateChatCard(finished) : null;
 }
