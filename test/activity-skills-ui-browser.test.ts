@@ -1,10 +1,10 @@
 // Activity → Skills built on the dashboard kit (ui/activity/pages/skills.ts), in a real Chromium
 // under the shell's exact policy, for a Slack person with a linked Teams account, a Teams-only and
 // a Google-Chat-only person, each signed in through the real link exchange, against the real
-// skills routes and catalog. The checkout's release does not claim `skills` yet (FEATURES.md), so
-// the test serves the page from the same release with a page declaration added in memory.
+// skills routes and catalog, served from the checkout's own release (ui/activity/pages/skills.page.json).
 //   - the conversations: "Only me" first, then the person's own conversation, with its count and
-//     the requests waiting for approval; the Settings sections around it, Skills current;
+//     the requests waiting for approval; the Settings sections around it, Skills current, and no
+//     Skills entry in the top navigation;
 //   - ticking a skill under "Only me" and saving it, with the CSRF token: the save bar counts it,
 //     the server keeps it, the picker's count follows, and it is still ticked after a reload;
 //   - search and the On/Off filter; a conversation's organization skill is on and locked;
@@ -34,8 +34,6 @@ const OWNER_IDS: Record<Owner, string> = { slack: OWNERS.slack, teams: OWNERS.te
 const CHANNELS: Record<Owner, [string, string]> = { slack: ["CSKILLSUI", "slack"], teams: ["teams:19:skills@thread.tacv2", "msteams"], gchat: ["gchat:spaces/SKILLSUI", "googlechat"] };
 const SECTIONS = ["General", "Voice calls", "Connections", "MCP servers", "Variables", "Skills", "SSH keys", "API tokens"];
 const SESSION_ENDED = "Your session has ended. Sign in with a passkey or open the Dashboard again from your chat with the agent.";
-// The page as a page declaration will claim it.
-const SKILLS_PAGE = { view: "skills", label: "Skills", order: 61, paths: ["skills"], entry: "activity/pages/skills.js", styles: ["kit/kit.css", "activity/chrome.css", "activity/pages/skills.css"] };
 
 const md = (name: string, description: string) => ({ path: "SKILL.md", content: `---\nname: ${name}\ndescription: ${description}\n---\n\n# ${name}\n` });
 catalog.putSkillRevision({ files: [md("Deploy Helper", "ships the app to production")], ownerKind: "local", createdBy: "U_ADMIN" });
@@ -93,7 +91,7 @@ const row = (page: any, name: string) => page.locator(".skills-row", { hasText: 
 const shownRows = (page: any) => page.locator(".skills-row:not([hidden])");
 
 test("Skills on the kit for every owner: the conversations, saving 'Only me', search and filters, the requests waiting for approval, unsaved ticks, the end of the session, and no violation", { skip: !process.env.CG_BROWSER_MODULE, timeout: 180_000 }, async (t) => {
-  const f = await activityApp(t, { source: overlaySource({ activity: [SKILLS_PAGE] }) });
+  const f = await activityApp(t, { source: overlaySource() });
   const rev = f.store.current()!.revision;
   const browser = await launchBrowser(t);
   for (const owner of OWNER_LIST) {
@@ -115,6 +113,7 @@ test("Skills on the kit for every owner: the conversations, saving 'Only me', se
     assert.equal(await page.locator('.settings-nav a[aria-current="page"]').textContent(), "Skills");
     assert.equal(await page.locator('.settings-nav a[data-section="connections"]').getAttribute("href"), `${new URL(home).pathname}/settings/connections`);
     assert.equal(await page.locator('.page-nav a[aria-current="page"]').textContent(), "Settings");
+    assert.ok(!(await page.locator(".page-nav a").allTextContents()).includes("Skills"), `${owner}: Skills is not a top navigation entry`);
 
     // The conversations: Only me first, then the person's own, with what waits there.
     const options = page.locator("#skills-channel option");

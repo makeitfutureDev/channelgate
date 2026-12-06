@@ -1,0 +1,7 @@
+{
+  "view": "skills",
+  "label": "Skills",
+  "order": 61,
+  "paths": ["skills"],
+  "requires": []
+}

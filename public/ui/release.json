@@ -37,6 +37,21 @@
           "activity/settings/api-tokens.css",
           "activity/settings/connections.css"
         ]
+      },
+      {
+        "view": "skills",
+        "label": "Skills",
+        "order": 61,
+        "paths": [
+          "skills"
+        ],
+        "requires": [],
+        "entry": "activity/pages/skills.js",
+        "styles": [
+          "kit/kit.css",
+          "activity/chrome.css",
+          "activity/pages/skills.css"
+        ]
       }
     ]
   },
