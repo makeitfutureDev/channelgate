@@ -229,6 +229,13 @@
   outcome changes: `test/codex-event-streams.test.js` replays recorded streams (the e2e stubs, a
   collaboration/sub-agent stream, credential failures before and after a tool) through the runner
   and compares them with a copy recorded before the move.
+- Contributors: the `codex exec` argument builder (`buildCodexArgs`: sandbox mode, approval
+  policy, the `-c mcp_servers.*`/`apps.*` overrides, the prompt and image flags) and the per-run
+  `http_headers_helper` source moved out of `src/engines/codex.js` into
+  `src/engines/codex-args.ts`, with types; the runner still re-exports the names. No argv changes:
+  `test/codex-args.test.js` compares the whole argv for a matrix of modes, Auto, network,
+  fresh/resumed/forked/ephemeral, Lean, Composio, Make, custom and optional MCPs, on a container
+  and on a sudo host, with `test/fixtures/codex-args-argv.json` recorded before the move.
 - Contributors: the platform contract declares the optional adapter services the core may call
   (`ADAPTER_SERVICES` in `src/platforms/contract.js`: `workspaceAccess`, `postQuestionForm`,
   `health`), reached through `platformService(platform, name)` in `src/platforms/registry.js`,
