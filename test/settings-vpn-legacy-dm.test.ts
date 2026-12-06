@@ -52,6 +52,11 @@ async function conversations(fx: typeof import("./fixtures/settings-fixture.ts")
     adminLegacyDm: await make(fx.PEOPLE.admin, { manageAccess: "" }),
     // Older still: no stored owner either (Slack fills it in at the next message; Teams and Google Chat do not).
     ownerlessLegacyDm: await make(fx.PEOPLE.owner, { manageAccess: "", dmUserId: "" }),
+    // A stored rule that leaves the owner out: "admins" (an older record saved from the admin
+    // dashboard stores it), or named managers without the owner.
+    adminsDm: await make(fx.PEOPLE.owner, { manageAccess: "admins" }),
+    customDm: await make(fx.PEOPLE.owner, { manageAccess: "custom", managers: [fx.PEOPLE.member] }),
+    customOwnerDm: await make(fx.PEOPLE.owner, { manageAccess: "custom", managers: [fx.PEOPLE.owner] }),
   };
 }
 
@@ -117,6 +122,7 @@ async function parentTests(): Promise<void> {
   const OWNER_TEXT = "authority: Only the owner of this direct message, or an organization admin, can change that.";
   const OLDER_TEXT = "authority: Only an organization admin can change that in this older direct message.";
   const MANAGER_TEXT = "authority: Only someone who manages this conversation can change that.";
+  const ADMIN_TEXT = "authority: Only organization admins can change that.";
 
   test("who may switch the VPN: the conversation matrix", async () => {
     const rows: [string, { channelId: string; slug: string }, DoorContext, string][] = [
@@ -137,6 +143,14 @@ async function parentTests(): Promise<void> {
       // Was refused, as above.
       ["an organization admin in an older direct message without a stored owner", at.ownerlessLegacyDm, menu(PEOPLE.admin), "ok"],
       ["the admin console in an older direct message", at.legacyDm, doorOf("admin", CONSOLE), "ok"],
+      // Was "ok" (owner-or-manager ignored the stored rule in a direct message): the rule matches canManage.
+      ["the owner of a direct message storing \"admins\"", at.adminsDm, menu(PEOPLE.owner), ADMIN_TEXT],
+      ["an organization admin in a direct message storing \"admins\"", at.adminsDm, menu(PEOPLE.admin), "ok"],
+      ["the owner of a direct message naming other managers", at.customDm, menu(PEOPLE.owner), ADMIN_TEXT],
+      // A named manager who is not the owner: a direct message is its owner's.
+      ["a named manager of somebody's direct message", at.customDm, menu(PEOPLE.member), ADMIN_TEXT],
+      ["an organization admin in a direct message naming other managers", at.customDm, menu(PEOPLE.admin), "ok"],
+      ["the owner of a direct message naming its owner", at.customOwnerDm, menu(PEOPLE.owner), "ok"],
     ];
     const seen: string[] = [];
     for (const [who, where, door] of rows) seen.push(`${who} -> ${outcome(await change(serviceWith(fakeControl()), where, true, door))}`);
@@ -163,6 +177,25 @@ async function parentTests(): Promise<void> {
     try {
       assert.equal(outcome(await change(serviceWith(fakeControl()), at.legacyDm, true, menu(PEOPLE.owner))), "ok");
     } finally { await patch(at.legacyDm.slug, { manageAccess: "" }); }
+  });
+
+  test("the refusal names why, judged on the record it was read from", async () => {
+    const { authorityRefusal, LINKED_DM_REFUSAL, OLDER_DM_ADMIN_REFUSAL } = await import("../src/gateway/settings/authority.ts");
+    const dm = { isDM: true, dmUserId: "U_OWNER" };
+    const rows: [string, Loose, string][] = [
+      ["no stored manager rule", { ...dm }, OLDER_DM_ADMIN_REFUSAL],
+      ["no stored owner", { ...dm, dmUserId: "", manageAccess: "members" }, OLDER_DM_ADMIN_REFUSAL],
+      ["stored \"admins\"", { ...dm, manageAccess: "admins" }, ADMIN_TEXT.replace("authority: ", "")],
+      ["named managers without the owner", { ...dm, manageAccess: "custom", managers: ["U_OTHER"] }, ADMIN_TEXT.replace("authority: ", "")],
+      ["named managers with the owner", { ...dm, manageAccess: "custom", managers: ["U_OWNER"] }, OWNER_TEXT.replace("authority: ", "")],
+      ["stored \"members\"", { ...dm, manageAccess: "members" }, OWNER_TEXT.replace("authority: ", "")],
+      // A direct message created today whose work folder an admin linked to an older conversation's:
+      // the projected record carries that conversation's (missing) rule, and the refusal says so.
+      ["a linked work folder", { ...dm, workspaceOwnerSlug: "older", workspaceLink: { slug: "older" } }, LINKED_DM_REFUSAL],
+      ["a channel", { manageAccess: "admins" }, MANAGER_TEXT.replace("authority: ", "")],
+    ];
+    assert.deepEqual(rows.map(([why, meta]) => `${why} -> ${authorityRefusal("owner-or-manager-strict", meta as never)}`),
+      rows.map(([why, , text]) => `${why} -> ${text}`));
   });
 
   test("the typed /vpn in an older direct message", () => {

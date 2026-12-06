@@ -4,7 +4,7 @@
 //
 // The layer never asks "may this account talk here" (modes.js isAuthorized): that is the door's
 // `admission`, and for the `participant` rule it is the whole check.
-import { LEGACY_MANAGE_ACCESS, type ChannelSettings } from "../../config/channel-settings.ts";
+import type { ChannelSettings } from "../../config/channel-settings.ts";
 import { userRolesNow } from "../../config/store.js";
 import { canManage, ownsDirectMessage } from "../modes.js";
 import { isInteractiveOrigin, originFacts } from "../origins.ts";
@@ -102,6 +102,11 @@ const NEEDS: Record<AuthorityRule, string> = {
 export const SHARED_ADMIN_REFUSAL = "Only organization admins change a shared conversation's mode, Auto and Lean.";
 /** `owner-or-manager-strict` in a direct message stored before its manager rule was recorded. */
 export const OLDER_DM_ADMIN_REFUSAL = "Only an organization admin can change that in this older direct message.";
+/** `owner-or-manager-strict` in a direct message whose work folder is another conversation's: that one's rule decides. */
+export const LINKED_DM_REFUSAL = "This direct message shares another conversation's work folder: only an organization admin, or this direct message's owner when they manage that conversation, can change that.";
+/** Whether a direct message's stored manager rule admits its own owner ("members", or a named list holding them). */
+const ruleAdmitsOwner = (meta: ChannelSettings): boolean => meta.manageAccess === "members"
+  || (meta.manageAccess === "custom" && Boolean(meta.dmUserId) && Array.isArray(meta.managers) && meta.managers.includes(String(meta.dmUserId)));
 /**
  * Why `rule` refused, worded for where it was judged: `meta` is the stored conversation record,
  * so a shared conversation is never told about a direct message's owner.
@@ -111,9 +116,14 @@ export const authorityRefusal = (rule: AuthorityRule, meta?: Meta): string => {
   if (shared && rule === "owner-or-admin") return SHARED_ADMIN_REFUSAL;
   // Nobody owns a shared conversation: only its managers are left.
   if (shared && (rule === "owner-or-manager" || rule === "owner-or-manager-strict")) return NEEDS.manager;
-  // A direct message whose stored manager rule admits no owner: an older record holds none.
-  if (meta && rule === "owner-or-manager-strict" && !meta.manageAccess) return OLDER_DM_ADMIN_REFUSAL;
-  if (meta && rule === "owner-or-manager-strict" && meta.manageAccess === LEGACY_MANAGE_ACCESS) return NEEDS.admin;
+  if (meta && rule === "owner-or-manager-strict") {
+    // The record was projected from the work folder's owner: its manager rule is that conversation's.
+    if (meta.workspaceLink) return LINKED_DM_REFUSAL;
+    // An older record holds no manager rule, or no owner.
+    if (!meta.manageAccess || !meta.dmUserId) return OLDER_DM_ADMIN_REFUSAL;
+    // A stored rule that leaves the owner out ("admins", a named list without them): admins only.
+    if (!ruleAdmitsOwner(meta)) return NEEDS.admin;
+  }
   return NEEDS[rule];
 };
 

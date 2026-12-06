@@ -191,9 +191,12 @@
   owner; it is refused with the reason while Network is off, channel secrets are missing or the
   service is changing state, and a conversation without a prepared VPN has no such setting. The
   agent's `list_settings` and `change_setting` show and change it as `vpn.enabled`; the VPN
-  buttons and tools are unchanged. As with them, in a direct message created before conversations
-  recorded who may manage them only an organization admin changes its VPN; its owner is told "Only
-  an organization admin can change that in this older direct message." A workflow or
+  buttons and tools are unchanged. As with them, a direct message's owner changes its VPN only when its
+  stored manager rule admits them ("members", as every direct message created today stores, or a
+  named list holding them); in one created before conversations recorded who may manage them only
+  an organization admin does, and its owner is told "Only an organization admin can change that in
+  this older direct message." One storing "admins" (for example an older one saved from the admin
+  dashboard) or a named list without its owner is an organization admin's too. A workflow or
   custom skill that sends a message starting with `/vpn` now runs the command instead of reaching
   the agent.
 - Added: six typed commands, in every chat system: `/workdir [path|none]` (the conversation's work

@@ -31,7 +31,13 @@ npm run check:static && npm run check:types && npm run test:security-coverage
   command, menu, Activity and tool doors before the VPN control is asked, voice is refused as
   before, the view is read-only with that reason, and the owner may again once the record names
   "members"; the typed `/vpn on` answers "Nothing was changed: Only an organization admin can
-  change that in this older direct message." to the owner and turns it on for an admin.
+  change that in this older direct message." to the owner and turns it on for an admin. A direct
+  message storing "admins", and one naming managers without its owner, refuse its owner (and a
+  named manager who is not the owner) with "Only organization admins can change that." and let an
+  organization admin; one naming its owner lets the owner. The refusal is judged on the record it
+  was read from: no stored rule or no stored owner → the older-direct-message words, "admins" or a
+  list without the owner → admins only, a work folder linked to another conversation's → "This
+  direct message shares another conversation's work folder: …", a channel → its managers.
 - [x] `test/settings-layer.test.ts`: the authority matrix has the `owner-or-manager-strict` column;
   `test/settings-vpn.test.ts`: the definition's rule and the legacy direct-message case;
   `test/command-text-identity.test.ts`: the `/vpn` help line names the older direct message.
@@ -52,6 +58,10 @@ with Claude Code and once with Codex as the direct message's harness, in a fresh
   own older direct message with an admin account: `/vpn on`, then `/vpn off`. Expected: "✅ VPN is
   now on for this conversation." then off; with "members" restored the non-admin owner succeeds
   too. Pass: the status follows each change and the `channel_vpn_*` audit events name the actor.
+- [ ] (c) Set that record's `manageAccess` to "admins" (or save the direct message once from the
+  admin dashboard's conversation editor while the field is missing, which stores "admins"). As the
+  non-admin owner type `/vpn on`. Expected: "Nothing was changed: Only organization admins can
+  change that."; an admin's `/vpn on` succeeds. Pass: the owner's attempt leaves the VPN off.
 
 ## The dashboards read engine facts, not harness names (0.7.3, 2026-12-06)
 
