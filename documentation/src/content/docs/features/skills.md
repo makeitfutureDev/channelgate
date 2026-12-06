@@ -43,7 +43,8 @@ Lean removes optional skill grants. Related: [skill sources](/docs/configuration
 Ask “Which agent can help me create a presentation?” or “List the agents and their skills.” The
 gateway guide checks `search_agents` and recommends a relevant channel with its purpose, link and
 active shared skills. It continues helping here if preferred; discovery does not send your request
-elsewhere. Managers can describe or hide their own channel with `set_channel_agent_profile`.
+elsewhere. Managers can describe or hide their own channel with `change_setting` (`directory.description`,
+`directory.examples`, `directory.hidden`).
 
 The directory protects everyone reading the reply as well as the requester. Private specialists
 are not advertised to public/shared channels, and personal skills stay private. Metadata refreshes

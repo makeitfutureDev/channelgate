@@ -12,7 +12,7 @@ import { ensureTestEnv, tempDir } from "./helpers.js";
 
 ensureTestEnv();
 
-// The admin UI's workDir field (and set_channel_workdir) only accept a directory inside the
+// The admin UI's workDir field (and the setting workspace.workDir) only accept a directory inside the
 // allowlisted root, so pin the root at a scratch dir before anything reads it.
 const FS_ROOT = tempDir("cg-audit-root-");
 process.env.CG_FS_ROOT = FS_ROOT;
@@ -23,7 +23,6 @@ const { policyDiff, ADMIN_UI_ACTOR } = await import("../src/config/channel-audit
 const { readEvents } = await import("../src/util/logger.js");
 const { createAdminRouter } = await import("../src/web/routes/admin.js");
 const { defaultChannelMeta, getChannelMeta, saveChannelMeta, upsertChannelEntry, setUser } = await import("../src/config/store.js");
-const { register: registerChannelAdmin } = await import("../src/mcp/tools/channel-admin.js");
 const { register: registerSettings } = await import("../src/mcp/tools/settings.ts");
 const { egressProvider, setEgressProvider } = await import("../src/runtimes/container/egress-hook.js");
 const { ctxFromClaims } = await import("../src/mcp/gateway-server.js");
@@ -244,9 +243,9 @@ test("a saved admin-mode card and the workdir twin are audited too", async () =>
   assert.deepEqual(policyEvents()[0].changes.adminMode, { from: true, to: false });
   assert.equal(policyEvents()[0].source, "mcp");
 
-  const tools = new Map();
-  registerChannelAdmin({ registerTool: (name, _def, handler) => tools.set(name, handler) }, ctx);
-  await tools.get("clear_channel_workdir")({});
+  // The work folder is a setting since 0.7.3: clearing it from a chat turn audits the same row.
+  const { change } = settingsTools(claimsOf(ADMIN_ID));
+  assert.match(await change("workspace.workDir", "none"), /^✅ Reverted to the default gateway working folder \(on the next message\)\./);
   const e = policyEvents()[0];
   assert.deepEqual(e.keys, ["workDir"]);
   assert.deepEqual(e.changes.workDir, { from: PROJECT_DIR, to: "" });

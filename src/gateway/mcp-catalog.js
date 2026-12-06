@@ -205,7 +205,6 @@ export const GATEWAY_TOOL_NAMES = [
   // tool names (src/mcp/tool-names.ts) are never named here: only registered tools are.
   // ── Agent directory (src/mcp/tools/agent-directory.js).
   "search_agents",
-  "set_channel_agent_profile",
   // ── Schedules (src/mcp/tools/schedules.js). It has actions: its basis per action is
   // GATEWAY_ACTION_TOOL_BASES.
   "schedules",
@@ -219,33 +218,24 @@ export const GATEWAY_TOOL_NAMES = [
   "list_channel_mcps",
   "add_channel_mcps",
   "remove_channel_mcps",
-  // ── Channel VPN and its database reads (src/mcp/tools/channel-admin.js, src/mcp/tools/channel-database.js).
-  "get_channel_vpn_status",
+  // ── The channel database reads (src/mcp/tools/channel-database.js).
   "query_channel_database",
-  "set_channel_vpn",
   // The settings layer's tool door (src/mcp/tools/settings.ts), the conversation's mode, Auto,
-  // network, skill model swap and approved harnesses included, and the requester's own
+  // network, skill model swap, approved harnesses, work folder, additional folders, Drive folder,
+  // VPN and agent directory profile included, and the requester's own
   // preferences and personal Composio key (the older set_my_* tools are retired names of it). "own-scope": both act on the thread
   // and the conversation of the signed capability only (no argument names a conversation, a
   // thread or a scope), for the verified author of a turn a person started; the layer refuses
   // every other principal and origin. "gateway-gated": `change_setting` has a gate entry per key
   // (an organization admin, or a manager for skill model swap, for a conversation's switches, and
-  // an organization admin's card for entering or leaving Admin mode). `list_settings` changes nothing.
+  // an organization admin's card for entering or leaving Admin mode and for adding or widening an
+  // additional folder). `list_settings` changes nothing.
   "list_settings",
   "change_setting",
   // ── Running a granted skill (src/mcp/tools/skills.js).
   "use_skill",
-  // ── Work folder, additional folders and Google Drive (src/mcp/tools/channel-admin.js).
-  "get_channel_workdir",
-  "set_channel_workdir",
-  "clear_channel_workdir",
-  "list_channel_folders",
-  "add_channel_folder",
-  "remove_channel_folder",
+  // ── The host folder browser and a Google Drive sync now (src/mcp/tools/channel-admin.js).
   "list_folders",
-  "get_channel_drive_folder",
-  "set_channel_drive_folder",
-  "clear_channel_drive_folder",
   "sync_channel_drive",
   // ── Standing instructions and channel memory (src/mcp/tools/channel-admin.js).
   "update_channel_instructions",

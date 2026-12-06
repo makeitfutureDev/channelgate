@@ -33,8 +33,12 @@ import { adapterFor, harnessOf } from "../engines/registry.js";
 import { register as registerSchedules } from "./tools/schedules.js";
 import { register as registerBackground, registerPermissionPrompt } from "./tools/background.js";
 import { register as registerChannelAdmin, registerMemoryTool, registerMemoryReadTools } from "./tools/channel-admin.js";
-import { conversationSettingAuthz, register as registerSettings, settingsToolScope } from "./tools/settings.ts";
+import { conversationSettingAuthz, conversationToolDoor, register as registerSettings, settingsToolScope } from "./tools/settings.ts";
+import { doorRuleOf } from "../gateway/settings/authority.ts";
+import { SETTINGS } from "../gateway/settings/registry.ts";
 import { POSTURE_MODE, parseMode } from "../gateway/settings/posture.ts";
+import { DIRECTORY_DESCRIPTION, DIRECTORY_EXAMPLES, DIRECTORY_HIDDEN } from "../gateway/settings/directory.ts";
+import { WORKSPACE_EXTRA_FOLDERS, extraFoldersRequestWidens } from "../gateway/settings/workspace.ts";
 import { checkCredentialArgs, register as registerCredentials } from "./tools/credentials.ts";
 import { register as registerSlackNative } from "./tools/slack-native.js";
 import { register as registerTeamsNative } from "./tools/teams-native.js";
@@ -355,8 +359,9 @@ const summarize = (v, n = 200) => {
 };
 
 // `change_setting` (./tools/settings.ts) asks per key: who may ask for a conversation setting
-// through the agent, as the single-switch tools it replaced asked (an organization admin for the
-// mode, Auto, network and approved harnesses; the conversation's managers for skill model swap).
+// through the agent, as the single-setting tools it replaced asked (an organization admin for the
+// mode, Auto, network, approved harnesses, work folder, additional folders and Drive folder; the
+// conversation's managers for skill model swap, the VPN and the agent directory profile).
 // A thread's and a person's own settings are anyone's to ask for: the settings layer decides.
 const changeSettingAuthz = ({ key } = {}) => conversationSettingAuthz(key);
 
@@ -499,6 +504,32 @@ export function buildControlPlane(ctx) {
       ? "Switch this channel to Read-only: this LEAVES Admin mode (no sandbox, no prompts for admin authors) and turns shell access off."
       : "Turn ADMIN MODE (no sandbox, no prompts for admin authors) OFF for this channel: it runs in Worker mode.";
   };
+  // An additional folder through the agent WIDENS what the container mounts (same containment as
+  // the work folder, but beside it rather than instead of it), so adding one, or turning one
+  // read-write, keeps the organization admin's card `add_channel_folder` posted (the settings layer
+  // asks for the same card, src/gateway/settings/workspace.ts); removing one only narrows. Read
+  // from the stored list without the host: the path is checked when the change is applied.
+  // A request this run's door never admits (a spoken task or a request through the person's direct
+  // message, for a setting the voice door excludes) posts no card: a click runs as the plain tool
+  // door and would apply what the intermediary could not ask for. The handler refuses it in words.
+  const doorExcludes = (key) => {
+    const definition = SETTINGS.get(key);
+    if (!definition) return false;
+    try {
+      const rule = doorRuleOf(definition, conversationToolDoor(ctx), { scope: "channel", from: "", to: "" });
+      return rule !== "open" && "excluded" in rule;
+    } catch { return false; }
+  };
+  const extraFoldersCard = async (value) => {
+    if (doorExcludes(WORKSPACE_EXTRA_FOLDERS)) return null;
+    const widened = extraFoldersRequestWidens(await loadMeta(), value);
+    if (!widened.length) return null;
+    return widened.map((entry) => `Mount the host folder ${summarize(entry.path)} into THIS channel's container at the same path, ${entry.mode === "ro" ? "read-only" : "read-write"}, beside its working folder? Every run here (turns, background jobs, schedules, memory reviews) will see it until an admin removes it.`).join("\n");
+  };
+  // The agent directory profile was never the run API's or another conversation's agent's to edit
+  // (set_channel_agent_profile): the settings layer would admit the run API as an admin.
+  const profileCaller = () => (apiPrincipal || agentPrincipal ? "Only this channel's authenticated managers or admins with current channel access can edit its agent profile." : "");
+  const PROFILE_KEYS = new Set([DIRECTORY_DESCRIPTION, DIRECTORY_EXAMPLES, DIRECTORY_HIDDEN]);
   // Appending a standing rule: the card shows the exact text the saved action will append.
   const instructionDetails = ({ mode, text: t }) => mode === "replace" ? null : `Append to this channel's standing instructions:\n${t}`;
   return new Map([
@@ -515,20 +546,9 @@ export function buildControlPlane(ctx) {
       delete: { authz: "any", details: AUTOMATIC },
     })],
 
-    // ── Channel configuration: VPN, folders, Drive, MCP connections (./tools/channel-admin.js) ─
-    ["set_channel_vpn", { authz: "manage", details: AUTOMATIC }],
-    // The folder is contained to the allowlisted root (web/security.js), so it cannot point at
-    // the operator home, the gateway root or another channel; a wrong change is one message away.
-    ["set_channel_workdir", { authz: "admin", details: AUTOMATIC }],
-    ["clear_channel_workdir", { authz: "admin", details: AUTOMATIC }],
-    // An additional folder WIDENS what the container mounts (same containment as the work folder,
-    // but beside it rather than instead of it), so adding one keeps a card; removing one narrows.
-    ["add_channel_folder", { authz: "admin", details: ({ path: dir, mode }) => `Mount the host folder ${summarize(dir)} into THIS channel's container at the same path, ${mode === "ro" ? "read-only" : "read-write"}, beside its working folder? Every run here (turns, background jobs, schedules, memory reviews) will see it until an admin removes it.` }],
-    ["remove_channel_folder", { authz: "admin", details: AUTOMATIC }],
-    // With network on the agent can already upload the same files anywhere; a Drive link adds no
-    // reach a card would withhold.
-    ["set_channel_drive_folder", { authz: "admin", details: AUTOMATIC }],
-    ["clear_channel_drive_folder", { authz: "admin", details: AUTOMATIC }],
+    // ── Channel configuration: MCP connections (./tools/channel-admin.js) ──────────────────────
+    // The VPN, the work folder, the additional folders and the Drive folder are `change_setting`
+    // keys since 0.7.3 (below).
     ["add_channel_mcps", { authz: "manage", details: AUTOMATIC }],
     ["remove_channel_mcps", { authz: "manage", details: AUTOMATIC }],
 
@@ -574,8 +594,8 @@ export function buildControlPlane(ctx) {
       revoke: { authz: args => ownSsh(args) ? "any" : "manage", details: AUTOMATIC },
     })],
 
-    // ── Agent directory and agent mail (./tools/agent-directory.js, ./tools/agent-mail.js) ────
-    ["set_channel_agent_profile", { authz: "manage", details: AUTOMATIC }],
+    // ── Agent mail (./tools/agent-mail.js) ─────────────────────────────────────────────────────
+    // The agent directory profile is `change_setting` keys since 0.7.3 (below).
     // Agent mail (gateway/agent-mail.js): the message lands in ANOTHER channel, attributed to the
     // requester and answered on their access, so the requester (or an admin) confirms the exact text
     // on a card first. The daemon re-runs the access gate itself; the click is the human factor
@@ -697,11 +717,13 @@ export function buildControlPlane(ctx) {
     // refused a conversation switch with no card. A conversation's settings change only from a
     // turn a person started (postureRun), before any card. They are automatic for whoever holds
     // their authority, announced in the thread and audited (channel_meta_changed, source mcp) —
-    // except entering or leaving Admin mode, which keeps its organization admin's card.
+    // except entering or leaving Admin mode, and adding or widening an additional folder, which
+    // keep their organization admin's card. The work folder, the Drive folder and the VPN stay
+    // open to the run API principal (an admin credential); the agent directory profile does not.
     ["change_setting", {
       authz: changeSettingAuthz,
-      precheck: ({ key } = {}) => (settingsToolScope(key) === "channel" ? postureRun() : ""),
-      details: async ({ key, value } = {}) => (key === POSTURE_MODE ? adminModeCard(value) : null),
+      precheck: ({ key } = {}) => (settingsToolScope(key) === "channel" ? postureRun() || (PROFILE_KEYS.has(key) ? profileCaller() : "") : ""),
+      details: async ({ key, value } = {}) => (key === POSTURE_MODE ? (doorExcludes(key) ? null : adminModeCard(value)) : key === WORKSPACE_EXTRA_FOLDERS ? extraFoldersCard(value) : null),
       subject: ({ key } = {}) => (typeof key === "string" && key ? `\`change_setting\` for \`${summarize(key, 80)}\`` : "`change_setting`"),
     }],
 
@@ -1168,7 +1190,8 @@ export function createGatewayMcpServer(ctx) {
     registerSchedules(server, ctx);
     if (ctx.toolset === "full") { registerBackground(server, ctx); registerIncomingCallTool(server, ctx); }
     registerChannelAdmin(server, ctx);
-    registerSettings(server, ctx);
+    // ctx.settingsService is a test's own settings service (ctxFromClaims never sets it): the built-in one otherwise.
+    registerSettings(server, ctx, ctx.settingsService);
     registerEgressHosts(server, ctx);
     registerChannelDatabase(server, ctx);
     registerCredentials(server, ctx);

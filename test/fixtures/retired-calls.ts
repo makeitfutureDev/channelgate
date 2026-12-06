@@ -12,6 +12,11 @@
 //     it read the conversation;
 //   • set_channel_approved_harnesses: the old list became the setting's one-entry-per-line value
 //     (`change_setting` takes a string).
+// Three names folded into the settings tools in 0.7.3 never had a mapper, because the retired
+// answer only tells the caller the key: the new value is composed from the old fields here.
+//   • add_channel_folder: `path` and `mode` became the value `add <path> <mode>` (rw by default);
+//   • remove_channel_folder: `path` became the value `remove <path>`;
+//   • set_channel_agent_profile: one field per call; the frozen samples set the description.
 // Call ensureTestEnv() before importing this module (tool-names.ts itself imports nothing).
 import { retiredCall } from "../../src/mcp/tool-names.ts";
 
@@ -57,6 +62,9 @@ const OVERRIDES: Record<string, { tool: string; args: (args: ToolArgs, ctx: Reti
   set_channel_admin_mode: { tool: "change_setting", args: adminModeSetting },
   set_channel_bash: { tool: "change_setting", args: shellSetting },
   set_channel_approved_harnesses: { tool: "change_setting", args: approvedSetting },
+  add_channel_folder: { tool: "change_setting", args: (args) => asSetting("workspace.extraFolders", `add ${String(args.path ?? "")} ${args.mode === "ro" ? "ro" : "rw"}`) },
+  remove_channel_folder: { tool: "change_setting", args: (args) => asSetting("workspace.extraFolders", `remove ${String(args.path ?? "")}`) },
+  set_channel_agent_profile: { tool: "change_setting", args: (args) => asSetting("directory.description", String(args.description ?? "")) },
 };
 
 /** The new call an older name stands for: an override above, or retiredCall. Null when the name is not retired. */

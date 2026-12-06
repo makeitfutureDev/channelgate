@@ -15,8 +15,9 @@ for the installed deployment's exact interface.
 The supported service uses an isolated OpenVPN container and a separate MySQL
 extractor, restricted to one database IPv4 address and TCP port. Provisioning is a
 host-operator action. Once provisioned, admitted members can inspect status with
-`get_channel_vpn_status`; channel managers/admins can switch it with
-`set_channel_vpn`; admitted members can make bounded reads through
+`list_settings` (the setting `vpn.enabled` and its status); channel managers/admins can switch it
+with `change_setting` (`vpn.enabled` on or off, from a turn a person started) or `/vpn on`/`off`;
+admitted members can make bounded reads through
 `query_channel_database` when Network is on and the service is connected.
 Discover the tools actually exposed in the current run before using them.
 
@@ -205,7 +206,7 @@ environments and remain with the protected service. Do not try to extract them.
 
 Enabling the service also configures supervised automatic startup. When a
 task-specific service is no longer needed, a manager/admin can turn it off with
-`set_channel_vpn({enabled:false})`, or the operator can run:
+`change_setting` (`vpn.enabled` off) or `/vpn off`, or the operator can run:
 
 ```sh
 npm run vpn -- disable --channel C_EXAMPLE

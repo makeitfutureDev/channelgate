@@ -1,12 +1,10 @@
-import { requireEnterpriseFeature } from "../../ee/feature-entitlements.js";
-// Channel-admin tools for the gateway control MCP server: the channel's MCP allowlist, working
-// folder, Google Drive sync link, standing instructions + memory, the gateway updater, and the
-// gateway-usage guide. The conversation's mode, Auto, network, skill model swap and approved
-// harnesses are settings: `change_setting` / `list_settings` (./settings.ts). Split out of
-// gateway-server.js — registered via register(server, ctx); the tool contracts are unchanged.
+// Channel-admin tools for the gateway control MCP server: the channel's MCP allowlist, the host
+// folder browser, a Google Drive sync now, standing instructions + memory, the gateway updater,
+// and the gateway-usage guide. The conversation's mode, Auto, network, skill model swap, approved
+// harnesses, work folder, additional folders, Drive folder and VPN are settings: `change_setting`
+// / `list_settings` (./settings.ts). Split out of gateway-server.js — registered via
+// register(server, ctx); the tool contracts are unchanged.
 import { z } from "zod";
-import { getChannelVpnStatus, setChannelVpnEnabled } from "../../gateway/channel-vpn-control.js";
-import { statSync } from "node:fs";
 import path from "node:path";
 import { getChannelMeta } from "../../config/store.js";
 import { effectiveWorkDir, updateChannelInstructions } from "../../gateway/folders.js";
@@ -14,20 +12,17 @@ import { authorModeMeta } from "../../gateway/modes.js";
 import { memoryEnabled, applyMemoryOperations, MEMORY_SECTIONS } from "../../gateway/channel-memory.js";
 import { searchChannelMemory, readChannelMemorySource } from "../../gateway/memory-search.js";
 import { logEvent } from "../../util/logger.js";
-// Every switch below rewrites the channel's security posture, so every successful one leaves an
-// audit row naming the chat author who flipped it (config/channel-audit.js).
+// Every connection change below rewrites the channel's policy, so every successful one leaves an
+// audit row naming the chat author who made it (config/channel-audit.js).
 import { changeChannelSettings } from "../../config/channel-settings-service.ts";
 import { assertNewConnectionSelections, connectionListById, connectionListRows, listAfterToggle, reselectedEntry, sameStoredSelection, selectedNames, selectionKeyFor } from "../../gateway/connection-selection.ts";
 import { connectionStatusLine } from "../../gateway/connection-availability.ts";
 import { connectionName } from "../../config/connection-list.ts";
 import { engineLabel } from "../../engines/registry.js";
-import { getDriveSyncKeyEmail, getOrgAccessGrants } from "../../config/settings.js";
-import { parseDriveFolderId, testChannelSync } from "../../gateway/drivesync.js";
-import { describeDriveSyncStatus, driveSyncStatusLine } from "../../gateway/drive-status.ts";
+import { getOrgAccessGrants } from "../../config/settings.js";
+import { describeDriveSyncStatus } from "../../gateway/drive-status.ts";
 
 import { allowedFsRoots, allowedRootFor, listSubfolderNames, resolveWithinRoots } from "../../web/security.js";
-import { forbiddenWorkDirReason } from "../../gateway/workdir-boundary.js";
-import { EXTRA_FOLDER_MODES, MAX_EXTRA_FOLDERS, normalizeExtraFolders, validateExtraFolder } from "../../gateway/extra-folders.js";
 import { formatUpdateResult, startUpdate } from "../../gateway/updater.js";
 import { updateGatewayGuide, resetGatewayGuide, readGatewayGuide } from "../../gateway/guide.js";
 import { slackThreadFor } from "../../platforms/thread-keys.ts";
@@ -41,8 +36,8 @@ export function register(server, ctx) {
   // replaced record is captured inside the store's write transaction, so the diff is against what
   // this call really overwrote even when another writer lands between the read and the commit.
   // Returns exactly what patchChannelMeta returns (null = channel not set up yet → nothing written,
-  // and nothing audited). Every set_channel_* tool goes through here; a bare patchChannelMeta in
-  // this file would be a posture change with no trail.
+  // and nothing audited). Every MCP connection change here goes through it; a bare patchChannelMeta
+  // in this file would be a policy change with no trail.
   // The write itself is the shared audited one (config/channel-settings-service.ts).
   async function patchAuditedMeta(patch) {
     return changeChannelSettings({ channelId, slug, actor: createdBy, source: "mcp", patch });
@@ -161,160 +156,14 @@ export function register(server, ctx) {
     }
   );
 
-  // A run can act only on its capability-bound channel. The daemon controls the host
-  // helper; no container gains a shell, Podman socket, NET_ADMIN or credential mount.
-  const vpnControl = ctx.vpnControl || { getStatus: getChannelVpnStatus, setEnabled: setChannelVpnEnabled };
-  const vpnAccess = async () => (await ctx.verifyCapability?.())?.ok === true && await ctx.requireChannelAccess?.();
-  server.registerTool("get_channel_vpn_status", audience("everyone", {
-    description: "Read this channel's configured VPN status and missing secret names. Distinguishes connecting, connected, off and failed. Never returns secrets or profiles.",
-    inputSchema: {},
-  }), async () => {
-    if (!await vpnAccess()) return text("You no longer have access to this channel's VPN status.");
-    try { return text(JSON.stringify(await vpnControl.getStatus(channelId))); }
-    catch { return text("VPN status is unavailable. Ask an administrator to check the service."); }
-  });
-  server.registerTool("set_channel_vpn", audience("manager", {
-    description: "ADMINS / CHANNEL MANAGERS. Enable or disable this channel's already configured isolated VPN service, including automatic startup. Use when the user asks to turn VPN on/off. Does not configure profiles, change routes or grant container rights. A starting result is NOT a connected VPN; check get_channel_vpn_status for readiness and safe errors.",
-    inputSchema: { enabled: z.boolean() },
-  }), async ({ enabled }) => {
-    const authorize = async () => await vpnAccess() && await requireManage();
-    if (!await authorize()) return text("Only this channel's current managers or an administrator can control its VPN.");
-    try { return text(JSON.stringify(await vpnControl.setEnabled(channelId, enabled, { actor: createdBy, source: "mcp", authorize }))); }
-    catch (error) { return text(error.statusCode ? error.message : "VPN control failed. Refresh its status before retrying."); }
-  });
-
-  // ── Channel working folder (admins only) ────────────────────────────────────────
-  server.registerTool(
-    "get_channel_workdir",
-    audience("everyone", { description: "Show the working folder this channel's agent runs in (or the default if none is set).", inputSchema: {} }),
-    async () => {
-      const meta = await loadMeta();
-      const wd = (meta?.workDir || "").trim();
-      return text(wd ? `This channel runs in: ${wd}` : "This channel uses the default gateway working folder (~/ChannelGate/<platform>/<channel>).");
-    }
-  );
-
-  server.registerTool(
-    "set_channel_workdir",
-    audience("admin", {
-      description:
-        "ADMIN ONLY. Set the working folder this channel's agent runs in — an ABSOLUTE path to an " +
-        "existing directory (e.g. a real project at /Users/me/Code/my-project). The agent reads/writes " +
-        "there instead of the default gateway folder. Takes effect on the next message. Use " +
-        "clear_channel_workdir to revert to the default.",
-      inputSchema: { path: z.string() },
-    }),
-    async ({ path: dir }) => {
-      if (!(await requireAdmin())) return text("Only admins can change this channel's working folder.");
-      const p = (dir || "").trim();
-      if (!p || !path.isAbsolute(p)) return text("Provide an ABSOLUTE path, e.g. /Users/me/Code/my-project.");
-      // Same containment as the admin UI's workDir field (src/web/security.js): the sandbox and
-      // admin-mode runs execute in this folder, so it must realpath-resolve (symlinks followed)
-      // inside the allowlisted root — an out-of-root or nonexistent path is refused.
-      const roots = allowedFsRoots();
-      const real = resolveWithinRoots(p, roots);
-      if (!real) return text(`That path doesn't exist or is outside the allowed root${roots.length > 1 ? "s" : ""} (${roots.join(", ")}).`);
-      // Existence was proven by resolveWithinRoot; the catch only guards a delete race.
-      let isDir = false;
-      try {
-        isDir = statSync(real).isDirectory();
-      } catch {
-        isDir = false;
-      }
-      if (!isDir) return text(`That path is not a directory:\n${real}`);
-      // Never the daemon's own trees or a parent exposing multiple conversations.
-      // Exact workspace sharing is an explicit admin choice and inherits its existing setup.
-      const forbidden = forbiddenWorkDirReason(real, { slug, allowSharedFolder: true });
-      if (forbidden) return text(`Refused: ${real} is ${forbidden}. Choose a project directory instead.`);
-      if (!(await patchAuditedMeta((meta) => (meta ? { workDir: real } : null)))) {
-        return text("Channel isn't set up yet — send a normal message first.");
-      }
-      const linked = (await getChannelMeta(slug))?.workspaceLink;
-      return text(`✅ This channel now runs in:\n${real}\n${linked ? `Shared setup is linked to ${linked.name}; edit shared settings there. Harness and model remain independent.\n` : ""}Active on the next message. (Dangerous tools still also require admin mode + an admin author.)`);
-    }
-  );
-
-  server.registerTool(
-    "clear_channel_workdir",
-    audience("admin", { description: "ADMIN ONLY. Revert this channel to the default gateway working folder.", inputSchema: {} }),
-    async () => {
-      if (!(await requireAdmin())) return text("Only admins can change this channel's working folder.");
-      if (!(await patchAuditedMeta((meta) => (meta ? { workDir: "" } : null)))) {
-        return text("Channel isn't set up yet.");
-      }
-      return text("✅ Reverted to the default gateway working folder (on the next message).");
-    }
-  );
-
-  // ── Additional folders (admins only) ─────────────────────────────────────────────
-  // Host directories mounted beside the work folder at their identical paths, so one directory
-  // can be shared by several channels that each keep their own work folder
-  // (src/gateway/extra-folders.js). Validated like the work folder; a symlink in the work folder
-  // pointing at a mounted entry then resolves inside the container.
-  server.registerTool(
-    "list_channel_folders",
-    audience("everyone", { description: "Show the additional host folders mounted into this channel's container beside its working folder, with each one's read-write/read-only mode.", inputSchema: {} }),
-    async () => {
-      const meta = await loadMeta();
-      const entries = normalizeExtraFolders(meta?.extraFolders);
-      if (!entries.length) return text("This channel mounts no additional folders. Its container sees only its working folder, clean workspace and artifacts.");
-      return text(`Additional folders mounted into this channel's container:\n${entries.map((entry) => `• ${entry.path} — ${entry.mode === "ro" ? "read-only" : "read-write"}`).join("\n")}`);
-    }
-  );
-
-  server.registerTool(
-    "add_channel_folder",
-    audience("admin", {
-      description:
-        "ADMIN ONLY. Mount an additional host folder into this channel's container at its identical ABSOLUTE path, " +
-        "beside the working folder (e.g. a project several channels share, or a mounted file server). `mode` is " +
-        "\"rw\" (default) or \"ro\". The folder must be an existing directory inside the allowed root, outside the " +
-        "daemon's own trees (runtime root, SSH and engine logins, container storage), and must not overlap the working " +
-        "folder or another entry. Another conversation's folder is allowed: this channel's members then see its files, " +
-        "instructions and memory. Takes effect on the next " +
-        "message (the container is recreated). Once mounted, a symlink in the working folder pointing at it resolves.",
-      inputSchema: { path: z.string(), mode: z.enum(EXTRA_FOLDER_MODES).optional() },
-    }),
-    async ({ path: dir, mode }) => {
-      if (!(await requireAdmin())) return text("Only admins can change this channel's additional folders.");
-      const meta = await loadMeta();
-      if (!meta) return text("Channel isn't set up yet — send a normal message first.");
-      const current = normalizeExtraFolders(meta.extraFolders);
-      if (current.length >= MAX_EXTRA_FOLDERS) return text(`This channel already mounts ${MAX_EXTRA_FOLDERS} additional folders, the maximum. Remove one first.`);
-      const checked = validateExtraFolder(dir, { slug, workDir: effectiveWorkDir(slug, { ...meta, cleanMode: false }), others: current });
-      if (checked.error) return text(checked.error);
-      const entry = { path: checked.path, mode: mode === "ro" ? "ro" : "rw" };
-      if (!(await patchAuditedMeta((m) => (m ? { extraFolders: [...normalizeExtraFolders(m.extraFolders), entry] } : null)))) {
-        return text("Channel isn't set up yet — send a normal message first.");
-      }
-      return text(`✅ ${entry.path} is now mounted into this channel's container (${entry.mode === "ro" ? "read-only" : "read-write"}) at the same path. Active on the next message, which recreates the container.`);
-    }
-  );
-
-  server.registerTool(
-    "remove_channel_folder",
-    audience("admin", { description: "ADMIN ONLY. Stop mounting an additional host folder into this channel's container (pass the exact path shown by list_channel_folders).", inputSchema: { path: z.string() } }),
-    async ({ path: dir }) => {
-      if (!(await requireAdmin())) return text("Only admins can change this channel's additional folders.");
-      const wanted = path.resolve(String(dir || "").trim());
-      let removed = false;
-      const next = await patchAuditedMeta((m) => {
-        if (!m) return null;
-        const current = normalizeExtraFolders(m.extraFolders);
-        const kept = current.filter((entry) => entry.path !== wanted);
-        removed = kept.length !== current.length;
-        return removed ? { extraFolders: kept } : null;
-      });
-      if (!next) return text(removed ? "Channel isn't set up yet." : `${wanted} is not one of this channel's additional folders. Use list_channel_folders to see them.`);
-      return text(`✅ ${wanted} is no longer mounted into this channel's container (on the next message).`);
-    }
-  );
-
+  // The conversation's VPN, work folder and additional folders are settings since 0.7.3: read
+  // with `list_settings`, changed with `change_setting` (./settings.ts). Browsing the host for a
+  // folder stays a tool of its own.
   server.registerTool(
     "list_folders",
     audience("admin", {
       description:
-        "ADMIN ONLY. Browse folders on the host machine to find one to use with set_channel_workdir or add_channel_folder. " +
+        "ADMIN ONLY. Browse folders on the host machine to find one to use with change_setting `workspace.workDir` or `workspace.extraFolders`. " +
         "Pass an absolute `path` to list its sub-folders (defaults to the primary allowed root). Returns the " +
         "resolved path, its parent (to go up), each sub-folder's full path (to go down or to set), and — at the " +
         "primary root — the other allowed roots an admin configured (Settings → Container runtime).",
@@ -322,7 +171,7 @@ export function register(server, ctx) {
     }),
     async ({ path: dir }) => {
       if (!(await requireAdmin())) return text("Only admins can browse the host filesystem.");
-      // Browsing is confined to the same allowlisted root as set_channel_workdir / the admin UI.
+      // Browsing is confined to the same allowlisted root as the work folder setting / the admin UI.
       const roots = allowedFsRoots();
       const target = resolveWithinRoots(dir && dir.trim() ? dir.trim() : roots[0], roots);
       if (!target) return text(`That path doesn't exist or is outside the allowed root${roots.length > 1 ? "s" : ""} (${roots.join(", ")}).`);
@@ -341,28 +190,10 @@ export function register(server, ctx) {
     }
   );
 
-  // ── Channel Google Drive sync link (get: anyone; set/clear: admins only) ────────
-  // A per-channel Drive folder link (meta.syncDriveFolder) two-way-syncs into the folder's Drive/
-  // subdir on a timer (src/gateway/drivesync.js). Until now it was settable only from the admin UI;
-  // these tools let an admin wire it up by asking. The global enable switch and the service-account
-  // key are separate admin-only Settings — the folder link alone does nothing until those are set.
-
-  server.registerTool(
-    "get_channel_drive_folder",
-    audience("everyone", { description: "Show this channel's Google Drive sync folder link (the Drive folder two-way-synced with the channel's whole working folder, minus agent instructions, memory and secrets), or that none is set.", inputSchema: {} }),
-    async () => {
-      const meta = await loadMeta();
-      const link = (meta?.syncDriveFolder || "").trim();
-      if (!link) return text(`No Google Drive folder is linked to this channel (sync off).\n${driveSyncStatusLine({ linked: false })}`);
-      const id = parseDriveFolderId(link);
-      let last = "";
-      try {
-        if (daemon.available("drivesync")) last = describeDriveSyncStatus((await daemon.call("drivesync", { action: "status", slug }))?.status);
-      } catch {}
-      return text(`This channel syncs with: ${link}${id ? ` (folder id ${id})` : ""}\nSynced with the whole channel folder (agent instructions, memory, secrets and anything in .driveignore stay local).\n${driveSyncStatusLine()}${last ? `\n${last}` : ""}`);
-    }
-  );
-
+  // ── Sync the channel's Google Drive folder now (anyone) ──────────────────────────────────────
+  // The Drive folder link itself (meta.syncDriveFolder) is the setting `workspace.driveFolder`
+  // (./settings.ts): read with `list_settings`, linked and unlinked with `change_setting`. It
+  // two-way-syncs into the channel folder on a timer (src/gateway/drivesync.js); this starts a pass now.
   server.registerTool(
     "sync_channel_drive",
     audience("everyone", {
@@ -370,9 +201,9 @@ export function register(server, ctx) {
         "Sync THIS channel's linked Google Drive folder NOW (two-way rclone bisync into the channel " +
         "folder, minus agent instructions, memory and secrets) instead of waiting for the next scheduled sweep. Use when someone " +
         "asks to 'sync Drive', 'pull the latest from Drive' or 'push my files to Drive'. Only syncs the " +
-        "folder already linked to this channel (see get_channel_drive_folder); it cannot target another " +
-        "channel. Waits up to ~40s for the result; a longer pass keeps running in the gateway — check it " +
-        "later with get_channel_drive_folder. Needs Drive sync enabled and a service-account key in Settings.",
+        "folder already linked to this channel (the setting `workspace.driveFolder`, shown by list_settings); it cannot target another " +
+        "channel. Waits up to ~40s for the result; a longer pass keeps running in the gateway — check the outcome " +
+        "later with list_settings. Needs Drive sync enabled and a service-account key in Settings.",
       inputSchema: {},
     }),
     async () => {
@@ -385,59 +216,8 @@ export function register(server, ctx) {
       }
       if (!result?.ok) return text(`⚠️ Drive sync not started: ${result?.error || "unknown error"}`);
       if (result.busy) return text(`A sync pass for this channel is already running — no second one was started.\n${describeDriveSyncStatus(result.status)}`);
-      if (!result.done) return text("⏳ Drive sync started and is still running in the gateway (large folders or the first full resync can take minutes). Check the outcome later with get_channel_drive_folder.");
+      if (!result.done) return text("⏳ Drive sync started and is still running in the gateway (large folders or the first full resync can take minutes). Check the outcome later with list_settings.");
       return text(describeDriveSyncStatus(result.status) || "Drive sync finished.");
-    }
-  );
-
-  server.registerTool(
-    "set_channel_drive_folder",
-    audience("admin", {
-      description:
-        "ADMIN ONLY. Link a Google Drive folder to THIS channel so it two-way-syncs (rclone bisync) on a " +
-        "timer with the channel's WHOLE working folder. Agent instructions and skills (CLAUDE.md, AGENTS.md, " +
-        ".claude/, …), MEMORY.md/memory/, secrets (.env, keys), .git and dependency trees never cross, " +
-        "and a .driveignore file at the folder root adds exclusions. Pass `link` as a Drive folder URL " +
-        "(https://drive.google.com/drive/folders/<id>), an ?id=<id> open link, or a bare folder id. " +
-        "Runs a read-only connection test and reports the result. NOTE: also needs Drive sync enabled " +
-        "globally + a service-account key configured in Settings, and the folder shared with the service " +
-        "account. Takes effect on the next sync. Use clear_channel_drive_folder to turn it off.",
-      inputSchema: { link: z.string() },
-    }),
-    async ({ link }) => {
-      if (!(await requireAdmin())) return text("Only admins can set this channel's Google Drive sync folder.");
-      requireEnterpriseFeature("driveSync");
-      const raw = (link || "").trim();
-      const folderId = parseDriveFolderId(raw);
-      if (!folderId) return text("That doesn't look like a Google Drive folder link. Paste the folder URL (…/folders/<id>), an ?id=<id> link, or the bare folder id.");
-      if (!(await patchAuditedMeta((meta) => (meta ? { syncDriveFolder: raw } : null)))) {
-        return text("Channel isn't set up yet — send a normal message first.");
-      }
-      const lines = [`✅ Linked this channel to Google Drive folder id ${folderId}. It syncs with the whole channel folder on the next sweep (agent instructions, memory and secrets stay local; add exclusions in .driveignore).`];
-      const email = (getDriveSyncKeyEmail() || "").trim();
-      if (email) lines.push(`Make sure the folder is shared (Editor) with the service account: ${email}`);
-      // Same read-only `rclone lsf` check the admin UI's Test button uses — proves the service account
-      // authenticates AND can see the folder. Never throws; returns a clean message when no key/rclone.
-      try {
-        const t = await testChannelSync({ syncDriveFolder: raw });
-        lines.push(t.ok ? "✔️ Connection test passed — the service account can see the folder." : `⚠️ Connection test failed:\n${t.output}`);
-      } catch (e) {
-        lines.push(`⚠️ Couldn't run the connection test: ${e.message}`);
-      }
-      lines.push(driveSyncStatusLine());
-      return text(lines.join("\n"));
-    }
-  );
-
-  server.registerTool(
-    "clear_channel_drive_folder",
-    audience("admin", { description: "ADMIN ONLY. Unlink this channel's Google Drive folder (turns the scheduled two-way sync off). Already-synced files are left in place on both sides.", inputSchema: {} }),
-    async () => {
-      if (!(await requireAdmin())) return text("Only admins can change this channel's Google Drive sync folder.");
-      if (!(await patchAuditedMeta((meta) => (meta ? { syncDriveFolder: "" } : null)))) {
-        return text("Channel isn't set up yet.");
-      }
-      return text("✅ Unlinked — this channel's Google Drive sync is off (on the next sweep). The existing Drive/ folder is left as-is.");
     }
   );
 

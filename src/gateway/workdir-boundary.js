@@ -173,6 +173,6 @@ export function forbiddenWorkDirReason(candidate, { slug = "", channels, home, b
 /** The sentence a refused run or a refused setting shows, with the remedy. */
 export function forbiddenWorkDirMessage(slug, dir, reason) {
   return `This conversation's work folder is ${dir}, which is ${reason}. ChannelGate never mounts that into a container: ` +
-    "an admin must point the conversation at a project directory (set_channel_workdir, or Settings → Working folder) " +
-    `or clear it back to the default folder (clear_channel_workdir).${slug ? ` [${slug}]` : ""}`;
+    "an admin must point the conversation at a project directory (/workdir <path>, the setting workspace.workDir, or Settings → Working folder) " +
+    `or clear it back to the default folder (/workdir none).${slug ? ` [${slug}]` : ""}`;
 }

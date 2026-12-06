@@ -390,7 +390,17 @@ test("a session over SSH still reads the conversation's approved harnesses under
   assert.match(admin.text, /^Approved here: every harness and license \(no restriction\)\.\nEntries an admin can approve \(pass them to `change_setting` with key `policy\.approvedHarnesses`\):/);
   assert.match(admin.text, /harness:codex/);
   const member = await call(place.as(fx.PEOPLE.member, ssh), "list_settings");
-  assert.equal(member.text, "Approved here: every harness and license (no restriction).\nOnly an organization admin can change this list.");
+  // Since 0.7.3 it also reads the work folder, the additional folders, the Drive folder (in the
+  // words of the older readers) and, with current access, the VPN status; and says where to change them.
+  assert.equal(member.text, [
+    "Approved here: every harness and license (no restriction).\nOnly an organization admin can change this list.",
+    "This channel uses the default gateway working folder (~/ChannelGate/<platform>/<channel>).",
+    "This channel mounts no additional folders. Its container sees only its working folder, clean workspace and artifacts.",
+    /^No Google Drive folder is linked to this channel \(sync off\)\.\n/,
+    'VPN: {"configured":false,"allowNetwork":false,"missingSecrets":[],"enabled":false,"running":false,"busy":false,"state":"unconfigured","message":"VPN is not configured. An administrator must import the profile and prepare the service first."}',
+    "Settings are only read in an SSH session: change them from a chat turn in this conversation (`change_setting`) or in its Settings.",
+  ].map((part, index) => (typeof part === "string" ? part : member.text.split("\n\n")[index])).join("\n\n"));
+  assert.match(member.text.split("\n\n")[3], /^No Google Drive folder is linked to this channel \(sync off\)\.\n/);
   // The older name is refused with the call to use now: list_settings is offered here.
   for (const who of [fx.PEOPLE.admin, fx.PEOPLE.member]) {
     const older = await call(place.as(who, ssh), "get_channel_approved_harnesses");
@@ -544,4 +554,259 @@ test("the gate decides each older tool's calls as the frozen base recorded, but 
     cardless += 1;
   }
   assert.equal(cardless, 6, "the six reviewed no-change rows");
+});
+
+// ── 6. The work folder, additional folders, Drive folder, VPN and agent profile (0.7.3) ────────
+// The twelve older tools that read or changed these are retired names of the two settings tools.
+// The answers keep their words; who may ask is as before, but only a turn a person started.
+
+const FOLDED = ["get_channel_workdir", "set_channel_workdir", "clear_channel_workdir", "list_channel_folders", "add_channel_folder", "remove_channel_folder",
+  "get_channel_drive_folder", "set_channel_drive_folder", "clear_channel_drive_folder", "get_channel_vpn_status", "set_channel_vpn", "set_channel_agent_profile"];
+const { tempDir: folderTemp, testLicenseEnv } = await load("./helpers.js");
+const { workspaceFolder } = await load("../src/config/paths.js");
+const { realpathSync, mkdirSync } = await import("node:fs");
+const pathModule = await import("node:path");
+const FOLD_ROOT = realpathSync(folderTemp("cg-settings-tool-root-"));
+const folder = (...parts: string[]) => { const at = pathModule.join(FOLD_ROOT, ...parts); mkdirSync(at, { recursive: true }); return realpathSync(at); };
+const FOLD_PROJECT = folder("Code", "project");
+const FOLD_SHARED = folder("Shared", "data");
+const SERVICE_ACCOUNT = "drive-sync@example.iam.gserviceaccount.com";
+/** One change_setting through the gate, as `claims` make the caller; approvals are recorded, never decided. */
+async function folded(claims: Loose, key: string, value: string, { overrides = {}, handlers = {}, approvals = [] as Loose[] }: { overrides?: Loose; handlers?: Loose; approvals?: Loose[] } = {}): Promise<string> {
+  return withGatewayClient(claims, async (client) => bodyText(await client.callTool({ name: "change_setting", arguments: { key, value } })),
+    { overrides, handlers: { approval: (body: Loose) => { approvals.push(body); return { pending: true, approvalId: `fold-${approvals.length}` }; }, ...handlers } });
+}
+/** The saved call applied as the daemon applies a click: a run with origin `approval`, as the requester. */
+const clicked = (claims: Loose, args: Loose) => createGatewayMcpServer(ctxFromClaims({ ...claims, origin: "approval" })).invokeApproved("change_setting", args);
+const folderCard = (dir: string, mode: "ro" | "rw") =>
+  `Mount the host folder ${dir} into THIS channel's container at the same path, ${mode === "ro" ? "read-only" : "read-write"}, beside its working folder? Every run here (turns, background jobs, schedules, memory reviews) will see it until an admin removes it.`;
+const metaOf = async (slug: string) => (await getChannelMeta(slug)) as Loose;
+
+test("the twelve folded tools are retired names: each answers with the call to use now and changes nothing", async () => {
+  saveSettings({ fsRoots: [FOLD_ROOT] });
+  const place = await conversation();
+  const before = JSON.stringify(await metaOf(place.slug));
+  for (const name of FOLDED) {
+    assert.equal(GATEWAY_TOOL_NAMES.includes(name), false, name);
+    const older = await call(place.as(fx.PEOPLE.admin), name, name === "set_channel_workdir" ? { path: FOLD_PROJECT } : {});
+    assert.equal(older.error, true, name);
+    assert.match(older.text, new RegExp(`^\`${name}\` is not a gateway tool any more .*nothing was run\\. Call \`(list_settings|change_setting)\``), name);
+  }
+  assert.equal(JSON.stringify(await metaOf(place.slug)), before, "no older name changed the conversation");
+});
+
+test("who may change the work folder, folders, Drive folder, VPN and profile: admin, manager, member, DM owner, run API and agent", async () => {
+  saveSettings({ fsRoots: [FOLD_ROOT] });
+  const place = await conversation();
+  const dm = await fx.directMessage(fx.PEOPLE.owner);
+  const dmTurn: Loose = { ...dm, threadKey: "1710000000.000300", origin: "slack_foreground", engine: "claude", principalTrusted: true, toolset: "", authorId: fx.PEOPLE.owner };
+  const ADMINS = (key: string) => `🚫 Only admins can run \`change_setting\` for \`${key}\`. Nothing was changed.`;
+  const MANAGERS = (key: string) => `🚫 Only this channel's managers (or an admin) can run \`change_setting\` for \`${key}\`. Nothing was changed.`;
+  const PROFILE_CALLER = (key: string) => `Couldn't request \`change_setting\` for \`${key}\`: Only this channel's authenticated managers or admins with current channel access can edit its agent profile. No approval card was posted and nothing was changed.`;
+  const api = place.as(API_PRINCIPAL, { origin: "api_foreground" });
+  const rows: { who: string; claims: Loose; key: string; value: string; said: RegExp | string }[] = [
+    // An organization admin: the work folder, and the profile as a manager would.
+    { who: "admin", claims: place.as(fx.PEOPLE.admin), key: "workspace.workDir", value: FOLD_PROJECT, said: new RegExp(`^✅ This channel now runs in:\\n${FOLD_PROJECT.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\nActive on the next message\\. \\(Dangerous tools still also require admin mode \\+ an admin author\\.\\)$`) },
+    { who: "admin", claims: place.as(fx.PEOPLE.admin), key: "workspace.workDir", value: "none", said: "✅ Reverted to the default gateway working folder (on the next message)." },
+    { who: "admin", claims: place.as(fx.PEOPLE.admin), key: "directory.hidden", value: "on", said: /^✅ Agent profile saved for this channel\. Discovery uses it on the next lookup\.\n\{.*"hidden":true\}$/ },
+    // A channel manager: the profile, never the folders.
+    { who: "manager", claims: place.as(fx.PEOPLE.manager), key: "directory.description", value: "Answers billing questions.", said: /^✅ Agent profile saved for this channel\..*\n\{"description":"Answers billing questions\.","examples":\[\],"hidden":true\}$/ },
+    { who: "manager", claims: place.as(fx.PEOPLE.manager), key: "workspace.workDir", value: FOLD_PROJECT, said: ADMINS("workspace.workDir") },
+    { who: "manager", claims: place.as(fx.PEOPLE.manager), key: "workspace.extraFolders", value: `add ${FOLD_SHARED} ro`, said: ADMINS("workspace.extraFolders") },
+    { who: "manager", claims: place.as(fx.PEOPLE.manager), key: "workspace.driveFolder", value: "https://drive.google.com/drive/folders/abc", said: ADMINS("workspace.driveFolder") },
+    // A member: none of it.
+    { who: "member", claims: place.as(fx.PEOPLE.member), key: "workspace.workDir", value: FOLD_PROJECT, said: ADMINS("workspace.workDir") },
+    { who: "member", claims: place.as(fx.PEOPLE.member), key: "workspace.extraFolders", value: `remove ${FOLD_SHARED}`, said: ADMINS("workspace.extraFolders") },
+    { who: "member", claims: place.as(fx.PEOPLE.member), key: "workspace.driveFolder", value: "off", said: ADMINS("workspace.driveFolder") },
+    { who: "member", claims: place.as(fx.PEOPLE.member), key: "vpn.enabled", value: "on", said: MANAGERS("vpn.enabled") },
+    { who: "member", claims: place.as(fx.PEOPLE.member), key: "directory.description", value: "x", said: MANAGERS("directory.description") },
+    // The owner of a direct message who is no organization admin: the folders are an admin's there too.
+    { who: "DM owner", claims: dmTurn, key: "workspace.workDir", value: FOLD_PROJECT, said: ADMINS("workspace.workDir") },
+    { who: "DM owner", claims: dmTurn, key: "workspace.extraFolders", value: `add ${FOLD_SHARED} ro`, said: ADMINS("workspace.extraFolders") },
+    // The run API key is an admin credential: the work folder is open to it, the profile is not.
+    { who: "API principal", claims: api, key: "workspace.workDir", value: FOLD_PROJECT, said: /^✅ This channel now runs in:\n/ },
+    { who: "API principal", claims: api, key: "workspace.workDir", value: "none", said: /^✅ Reverted to the default gateway working folder/ },
+    ...["directory.description", "directory.examples", "directory.hidden"].map((key) => ({ who: "API principal", claims: api, key, value: key === "directory.hidden" ? "off" : "From the API", said: PROFILE_CALLER(key) })),
+    // Another conversation's agent: refused before anything is written.
+    ...["workspace.workDir", "directory.description"].map((key) => ({ who: "agent", claims: place.as(agentPrincipal("other-channel")), key, value: key === "workspace.workDir" ? FOLD_PROJECT : "x", said: /^🚫 / })),
+  ];
+  for (const row of rows) {
+    const slug = String(row.claims.slug);
+    const before = JSON.stringify(await metaOf(slug));
+    const audited = conversationAudits(slug).length;
+    const result = await folded(row.claims, row.key, row.value);
+    const label = `${row.who}: ${row.key}=${row.value} — ${result}`;
+    if (typeof row.said === "string") assert.equal(result, row.said, label); else assert.match(result, row.said, label);
+    if (!result.startsWith("✅")) {
+      assert.equal(JSON.stringify(await metaOf(slug)), before, `${label}: nothing changed`);
+      assert.equal(conversationAudits(slug).length, audited, `${label}: no audit row`);
+    }
+  }
+  const stored = await metaOf(place.slug);
+  assert.equal(stored.workDir || "", "");
+  assert.deepEqual(stored.agentDirectory, { description: "Answers billing questions.", examples: [], hidden: true });
+});
+
+test("only a turn a person started changes them: schedules, background work, loops and a voice call are refused", async () => {
+  saveSettings({ fsRoots: [FOLD_ROOT] });
+  const place = await conversation();
+  const before = JSON.stringify(await metaOf(place.slug));
+  const changes: [string, string][] = [["workspace.workDir", FOLD_PROJECT], ["workspace.extraFolders", `add ${FOLD_SHARED} ro`], ["workspace.extraFolders", `remove ${FOLD_SHARED}`],
+    ["workspace.driveFolder", "https://drive.google.com/drive/folders/abc"], ["workspace.driveFolder", "off"], ["vpn.enabled", "on"],
+    ["directory.description", "From a schedule"], ["directory.examples", "one"], ["directory.hidden", "on"]];
+  for (const origin of ["schedule", "background_agent", "continuation"]) {
+    for (const [key, value] of changes) {
+      assert.match(await folded(place.as(fx.PEOPLE.admin, { origin }), key, value), STARTED_BY_A_PERSON, `${origin}: ${key}`);
+    }
+  }
+  // A spoken task is a person's turn, but a call changes none of these (the voice door's
+  // exclusion), and posts no card a click could apply as the plain tool door: not for a folder,
+  // and not for Admin mode either.
+  const approvals: Loose[] = [];
+  for (const [key, value] of [...changes.filter(([key]) => key !== "vpn.enabled"), ["posture.mode", "admin"] as [string, string]]) {
+    assert.equal(await folded(place.as(fx.PEOPLE.admin, { origin: "voice_call" }), key, value, { approvals }),
+      "🚫 A request made through another conversation or a call cannot change this setting. Change it in the conversation itself. Nothing was changed.", `voice_call: ${key}`);
+  }
+  assert.deepEqual(approvals, [], "no card was posted for a call");
+  assert.equal(JSON.stringify(await metaOf(place.slug)), before);
+});
+
+test("adding an additional folder posts the older tool's admin card; a saved card applies once on the click and fails when the requester lost the authority", async () => {
+  saveSettings({ fsRoots: [FOLD_ROOT] });
+  const place = await conversation();
+  const requester = "U0SETFOLDREQ";
+  await setUser(requester, { name: "Folder requester", approved: true, isAdmin: true });
+  const turn = place.as(requester);
+  const approvals: Loose[] = [];
+  // Widening: a card per new entry, in the older tool's words, at the admin tier; nothing stored yet.
+  const asked = await folded(turn, "workspace.extraFolders", `add ${FOLD_SHARED} ro`, { approvals });
+  assert.match(asked, /^⏳ `change_setting` for `workspace\.extraFolders` is awaiting approval \(request fold-1\)/);
+  assert.equal(approvals.length, 1);
+  assert.deepEqual([approvals[0].approvalType, approvals[0].requiredTier, (approvals[0].durableAction as Loose).tool, (approvals[0].durableAction as Loose).args],
+    ["agent", "admin", "change_setting", { key: "workspace.extraFolders", value: `add ${FOLD_SHARED} ro` }]);
+  assert.equal((approvals[0].toolInput as Loose).details, folderCard(FOLD_SHARED, "ro"));
+  assert.deepEqual((await metaOf(place.slug)).extraFolders || [], [], "nothing is mounted before the click");
+  // The click applies it once.
+  const first = await clicked(turn, { key: "workspace.extraFolders", value: `add ${FOLD_SHARED} ro` });
+  assert.equal(first.ok, true, first.text);
+  assert.equal(first.text, `✅ ${FOLD_SHARED} is now mounted into this channel's container (read-only) at the same path. Active on the next message, which recreates the container.`);
+  assert.deepEqual((await metaOf(place.slug)).extraFolders, [{ path: FOLD_SHARED, mode: "ro" }]);
+  const again = await clicked(turn, { key: "workspace.extraFolders", value: `add ${FOLD_SHARED} ro` });
+  assert.match(again.text, /^(Nothing changed|🚫)/, "a second click mounts nothing more");
+  assert.deepEqual((await metaOf(place.slug)).extraFolders, [{ path: FOLD_SHARED, mode: "ro" }]);
+  // Turning it read-write widens again: a card; removing it only narrows: none, in the turn.
+  approvals.length = 0;
+  assert.match(await folded(turn, "workspace.extraFolders", `add ${FOLD_SHARED} rw`, { approvals }), /awaiting approval/);
+  assert.equal((approvals[0].toolInput as Loose).details, folderCard(FOLD_SHARED, "rw"));
+  approvals.length = 0;
+  assert.equal(await folded(turn, "workspace.extraFolders", `remove ${FOLD_SHARED}`, { approvals }), `✅ ${FOLD_SHARED} is no longer mounted into this channel's container (on the next message).`);
+  assert.equal(approvals.length, 0, "removing posts no card");
+  // A card the requester could ask for, clicked after they lost the authority, changes nothing.
+  await setUser(requester, { name: "Folder requester", approved: true, isAdmin: false });
+  const lost = await clicked(turn, { key: "workspace.extraFolders", value: `add ${FOLD_SHARED} ro` });
+  assert.match(lost.text, /^🚫 /, lost.text);
+  assert.deepEqual((await metaOf(place.slug)).extraFolders, []);
+  // A card saved under the older name before the upgrade is refused at the click.
+  await setUser(requester, { name: "Folder requester", approved: true, isAdmin: true });
+  await assert.rejects(createGatewayMcpServer(ctxFromClaims({ ...turn, origin: "approval" })).invokeApproved("add_channel_folder", { path: FOLD_SHARED, mode: "ro" }),
+    /unknown gateway tool "add_channel_folder"/);
+  assert.deepEqual((await metaOf(place.slug)).extraFolders, []);
+  // A refused path is refused in the turn with its reason, before any card.
+  approvals.length = 0;
+  assert.match(await folded(turn, "workspace.extraFolders", "add relative/path ro", { approvals }), /^🚫 /);
+  assert.equal(approvals.length, 0);
+});
+
+test("the work folder is stored as its real path, and a linked default folder says so", async () => {
+  saveSettings({ fsRoots: [FOLD_ROOT] });
+  const place = await conversation();
+  const { symlinkSync } = await import("node:fs");
+  const link = pathModule.join(FOLD_ROOT, "project-link");
+  symlinkSync(FOLD_PROJECT, link);
+  assert.match(await folded(place.as(fx.PEOPLE.admin), "workspace.workDir", link), new RegExp(`^✅ This channel now runs in:\\n${FOLD_PROJECT.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\n`));
+  assert.equal((await metaOf(place.slug)).workDir, FOLD_PROJECT, "the link's real target");
+  // Another conversation's default folder is shared setup: the answer names the conversation.
+  // (The visible workspace is moved under the allowed root for this one check.)
+  const previousWorkspace = process.env.CG_WORKSPACE_DIR;
+  process.env.CG_WORKSPACE_DIR = folder("ChannelGate");
+  try {
+    const other = await conversation();
+    const otherDefault = workspaceFolder(other.slug, "slack");
+    mkdirSync(otherDefault, { recursive: true });
+    const linked = await folded(place.as(fx.PEOPLE.admin), "workspace.workDir", otherDefault);
+    assert.match(linked, new RegExp(`^✅ This channel now runs in:\\n${realpathSync(otherDefault).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\nShared setup is linked to .+; edit shared settings there\\. Harness and model remain independent\\.\\nActive on the next message\\.`));
+    assert.equal(((await metaOf(place.slug)).workspaceLink as Loose).slug, other.slug);
+    assert.match(await folded(place.as(fx.PEOPLE.admin), "workspace.workDir", "none"), /^✅ Reverted/);
+  } finally {
+    if (previousWorkspace === undefined) delete process.env.CG_WORKSPACE_DIR; else process.env.CG_WORKSPACE_DIR = previousWorkspace;
+  }
+  saveSettings({ fsRoots: [FOLD_ROOT] });
+});
+
+test("linking a Drive folder answers with the service account, a connection test and the last pass; unlinking keeps the files", async () => {
+  testLicenseEnv({ tier: "enterprise" });
+  saveSettings({ fsRoots: [FOLD_ROOT], driveSyncEnabled: true, driveSyncKeyFile: "", driveSyncKeyJson: JSON.stringify({ client_email: SERVICE_ACCOUNT }) });
+  const place = await conversation();
+  const tests: Loose[] = [];
+  const statusAsked: Loose[] = [];
+  const overrides = { testDriveSync: async (link: Loose) => { tests.push(link); return { ok: false, output: "fixture: folder not shared" }; } };
+  const handlers = { drivesync: (body: Loose) => { statusAsked.push(body); return { ok: true, status: { running: false, last: { ok: true, at: Date.UTC(2026, 11, 1, 9, 0, 0) } } }; } };
+  const link = "https://drive.google.com/drive/folders/fixturefolder123";
+  const linked = await folded(place.as(fx.PEOPLE.admin), "workspace.driveFolder", link, { overrides, handlers });
+  assert.match(linked, /^✅ Linked this channel to Google Drive folder id fixturefolder123\. It syncs with the whole channel folder on the next sweep/);
+  assert.ok(linked.includes(`Make sure the folder is shared (Editor) with the service account: ${SERVICE_ACCOUNT}`), linked);
+  assert.match(linked, /⚠️ Connection test failed:\nfixture: folder not shared/);
+  assert.deepEqual(tests, [{ syncDriveFolder: link }]);
+  // list_settings shows the link and, through the daemon, the last pass.
+  const listed = (await withGatewayClient(place.as(fx.PEOPLE.member), async (client) => bodyText(await client.callTool({ name: "list_settings", arguments: {} })), { handlers }));
+  const line = listed.split("\n").find((entry) => entry.startsWith("- `workspace.driveFolder`")) || "";
+  assert.match(line, /fixturefolder123/);
+  assert.ok(listed.includes("✔️ Last sync succeeded at 2026-12-01T09:00:00Z."), listed);
+  assert.ok(statusAsked.some((body) => body.action === "status" && body.slug === place.slug), "the daemon was asked for this conversation's status");
+  // Without the daemon the line is still listed, without the pass.
+  const offline = await call(place.as(fx.PEOPLE.member), "list_settings");
+  assert.doesNotMatch(offline.text, /Last sync/);
+  assert.match(offline.text, /- `workspace\.driveFolder`/);
+  assert.equal(await folded(place.as(fx.PEOPLE.admin), "workspace.driveFolder", "off"), "✅ Unlinked — this channel's Google Drive sync is off (on the next sweep). The existing Drive/ folder is left as-is.");
+  assert.equal((await metaOf(place.slug)).syncDriveFolder || "", "");
+  saveSettings({ driveSyncEnabled: false, driveSyncKeyJson: "" });
+});
+
+test("the VPN answers with its status JSON, bound to this channel, with the control's authorize re-checking", async () => {
+  const { SETTINGS: REGISTRY, createSettingsRegistry } = await load("../src/gateway/settings/registry.ts");
+  const { createSettingsService } = await load("../src/gateway/settings/service.ts");
+  const { createVpnSetting, VPN_ENABLED } = await load("../src/gateway/settings/vpn.ts");
+  const place = await conversation({ vpnService: { version: 1 }, allowNetwork: true });
+  const calls: unknown[][] = [];
+  let status: Loose = { configured: true, allowNetwork: true, missingSecrets: [], enabled: false, running: false, busy: false, state: "off", message: "VPN is off." };
+  const control = {
+    getStatus: async (channelId: string) => { calls.push(["read", channelId]); return { ...status }; },
+    setEnabled: async (channelId: string, enabled: boolean, options: { authorize(): Promise<boolean> }) => {
+      if (!(await options.authorize())) throw Object.assign(new Error("Only this channel's managers or an administrator can control its VPN."), { statusCode: 403 });
+      calls.push(["write", channelId, enabled]);
+      status = enabled ? { ...status, enabled: true, state: "starting", message: "VPN is connecting. The connection is not ready yet." } : { ...status, enabled: false, state: "off", message: "VPN is off." };
+      return { ...status };
+    },
+  };
+  const vpn = createVpnSetting(control);
+  const settingsService = createSettingsService(createSettingsRegistry([...REGISTRY.all().filter((definition: { key: string }) => definition.key !== VPN_ENABLED), ...vpn.settings]),
+    { writers: { vpn: vpn.writer }, post: async () => {} });
+  const overrides = { settingsService, vpnControl: control };
+  const on = await folded(place.as(fx.PEOPLE.manager), "vpn.enabled", "on", { overrides });
+  assert.match(on, /^✅ VPN on requested\./);
+  const json = on.slice(on.lastIndexOf("\n") + 1);
+  assert.deepEqual(JSON.parse(json), status, "the status the control reports after the change");
+  assert.ok(calls.some((entry) => entry[0] === "write" && entry[1] === place.channelId && entry[2] === true), "the control acted on THIS channel");
+  assert.ok(calls.every((entry) => entry[1] === place.channelId), "never another channel");
+  // A member cannot; a manager who lost the authority is refused by the gate before the control is asked.
+  const writes = () => calls.filter((entry) => entry[0] === "write").length;
+  const before = writes();
+  assert.match(await folded(place.as(fx.PEOPLE.member), "vpn.enabled", "off", { overrides }), /^🚫 Only this channel's managers/);
+  assert.equal(writes(), before);
+  // The listing carries the status words.
+  const listed = await withGatewayClient(place.as(fx.PEOPLE.member), async (client) => bodyText(await client.callTool({ name: "list_settings", arguments: {} })), { overrides });
+  assert.match(listed.split("\n").find((line) => line.startsWith("- `vpn.enabled`")) || "", /VPN is connecting/);
+  const off = await folded(place.as(fx.PEOPLE.admin), "vpn.enabled", "off", { overrides });
+  assert.match(off, /^✅ VPN off requested\./);
+  assert.equal(JSON.parse(off.slice(off.lastIndexOf("\n") + 1)).state, "off");
 });

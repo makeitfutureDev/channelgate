@@ -427,140 +427,9 @@
     "taskSupport": "forbidden"
    }
   },
-  "get_channel_vpn_status": {
-   "name": "get_channel_vpn_status",
-   "description": "Read this channel's configured VPN status and missing secret names. Distinguishes connecting, connected, off and failed. Never returns secrets or profiles.",
-   "inputSchema": {
-    "type": "object",
-    "properties": {},
-    "$schema": "http://json-schema.org/draft-07/schema#"
-   },
-   "execution": {
-    "taskSupport": "forbidden"
-   }
-  },
-  "set_channel_vpn": {
-   "name": "set_channel_vpn",
-   "description": "ADMINS / CHANNEL MANAGERS. Enable or disable this channel's already configured isolated VPN service, including automatic startup. Use when the user asks to turn VPN on/off. Does not configure profiles, change routes or grant container rights. A starting result is NOT a connected VPN; check get_channel_vpn_status for readiness and safe errors.",
-   "inputSchema": {
-    "type": "object",
-    "properties": {
-     "enabled": {
-      "type": "boolean"
-     }
-    },
-    "required": [
-     "enabled"
-    ],
-    "$schema": "http://json-schema.org/draft-07/schema#"
-   },
-   "execution": {
-    "taskSupport": "forbidden"
-   }
-  },
-  "get_channel_workdir": {
-   "name": "get_channel_workdir",
-   "description": "Show the working folder this channel's agent runs in (or the default if none is set).",
-   "inputSchema": {
-    "type": "object",
-    "properties": {},
-    "$schema": "http://json-schema.org/draft-07/schema#"
-   },
-   "execution": {
-    "taskSupport": "forbidden"
-   }
-  },
-  "set_channel_workdir": {
-   "name": "set_channel_workdir",
-   "description": "ADMIN ONLY. Set the working folder this channel's agent runs in — an ABSOLUTE path to an existing directory (e.g. a real project at /Users/me/Code/my-project). The agent reads/writes there instead of the default gateway folder. Takes effect on the next message. Use clear_channel_workdir to revert to the default.",
-   "inputSchema": {
-    "type": "object",
-    "properties": {
-     "path": {
-      "type": "string"
-     }
-    },
-    "required": [
-     "path"
-    ],
-    "$schema": "http://json-schema.org/draft-07/schema#"
-   },
-   "execution": {
-    "taskSupport": "forbidden"
-   }
-  },
-  "clear_channel_workdir": {
-   "name": "clear_channel_workdir",
-   "description": "ADMIN ONLY. Revert this channel to the default gateway working folder.",
-   "inputSchema": {
-    "type": "object",
-    "properties": {},
-    "$schema": "http://json-schema.org/draft-07/schema#"
-   },
-   "execution": {
-    "taskSupport": "forbidden"
-   }
-  },
-  "list_channel_folders": {
-   "name": "list_channel_folders",
-   "description": "Show the additional host folders mounted into this channel's container beside its working folder, with each one's read-write/read-only mode.",
-   "inputSchema": {
-    "type": "object",
-    "properties": {},
-    "$schema": "http://json-schema.org/draft-07/schema#"
-   },
-   "execution": {
-    "taskSupport": "forbidden"
-   }
-  },
-  "add_channel_folder": {
-   "name": "add_channel_folder",
-   "description": "ADMIN ONLY. Mount an additional host folder into this channel's container at its identical ABSOLUTE path, beside the working folder (e.g. a project several channels share, or a mounted file server). `mode` is \"rw\" (default) or \"ro\". The folder must be an existing directory inside the allowed root, outside the daemon's own trees (runtime root, SSH and engine logins, container storage), and must not overlap the working folder or another entry. Another conversation's folder is allowed: this channel's members then see its files, instructions and memory. Takes effect on the next message (the container is recreated). Once mounted, a symlink in the working folder pointing at it resolves.",
-   "inputSchema": {
-    "type": "object",
-    "properties": {
-     "path": {
-      "type": "string"
-     },
-     "mode": {
-      "type": "string",
-      "enum": [
-       "rw",
-       "ro"
-      ]
-     }
-    },
-    "required": [
-     "path"
-    ],
-    "$schema": "http://json-schema.org/draft-07/schema#"
-   },
-   "execution": {
-    "taskSupport": "forbidden"
-   }
-  },
-  "remove_channel_folder": {
-   "name": "remove_channel_folder",
-   "description": "ADMIN ONLY. Stop mounting an additional host folder into this channel's container (pass the exact path shown by list_channel_folders).",
-   "inputSchema": {
-    "type": "object",
-    "properties": {
-     "path": {
-      "type": "string"
-     }
-    },
-    "required": [
-     "path"
-    ],
-    "$schema": "http://json-schema.org/draft-07/schema#"
-   },
-   "execution": {
-    "taskSupport": "forbidden"
-   }
-  },
   "list_folders": {
    "name": "list_folders",
-   "description": "ADMIN ONLY. Browse folders on the host machine to find one to use with set_channel_workdir or add_channel_folder. Pass an absolute `path` to list its sub-folders (defaults to the primary allowed root). Returns the resolved path, its parent (to go up), each sub-folder's full path (to go down or to set), and — at the primary root — the other allowed roots an admin configured (Settings → Container runtime).",
+   "description": "ADMIN ONLY. Browse folders on the host machine to find one to use with change_setting `workspace.workDir` or `workspace.extraFolders`. Pass an absolute `path` to list its sub-folders (defaults to the primary allowed root). Returns the resolved path, its parent (to go up), each sub-folder's full path (to go down or to set), and — at the primary root — the other allowed roots an admin configured (Settings → Container runtime).",
    "inputSchema": {
     "type": "object",
     "properties": {
@@ -568,18 +437,6 @@
       "type": "string"
      }
     },
-    "$schema": "http://json-schema.org/draft-07/schema#"
-   },
-   "execution": {
-    "taskSupport": "forbidden"
-   }
-  },
-  "get_channel_drive_folder": {
-   "name": "get_channel_drive_folder",
-   "description": "Show this channel's Google Drive sync folder link (the Drive folder two-way-synced with the channel's whole working folder, minus agent instructions, memory and secrets), or that none is set.",
-   "inputSchema": {
-    "type": "object",
-    "properties": {},
     "$schema": "http://json-schema.org/draft-07/schema#"
    },
    "execution": {
@@ -588,38 +445,7 @@
   },
   "sync_channel_drive": {
    "name": "sync_channel_drive",
-   "description": "Sync THIS channel's linked Google Drive folder NOW (two-way rclone bisync into the channel folder, minus agent instructions, memory and secrets) instead of waiting for the next scheduled sweep. Use when someone asks to 'sync Drive', 'pull the latest from Drive' or 'push my files to Drive'. Only syncs the folder already linked to this channel (see get_channel_drive_folder); it cannot target another channel. Waits up to ~40s for the result; a longer pass keeps running in the gateway — check it later with get_channel_drive_folder. Needs Drive sync enabled and a service-account key in Settings.",
-   "inputSchema": {
-    "type": "object",
-    "properties": {},
-    "$schema": "http://json-schema.org/draft-07/schema#"
-   },
-   "execution": {
-    "taskSupport": "forbidden"
-   }
-  },
-  "set_channel_drive_folder": {
-   "name": "set_channel_drive_folder",
-   "description": "ADMIN ONLY. Link a Google Drive folder to THIS channel so it two-way-syncs (rclone bisync) on a timer with the channel's WHOLE working folder. Agent instructions and skills (CLAUDE.md, AGENTS.md, .claude/, …), MEMORY.md/memory/, secrets (.env, keys), .git and dependency trees never cross, and a .driveignore file at the folder root adds exclusions. Pass `link` as a Drive folder URL (https://drive.google.com/drive/folders/<id>), an ?id=<id> open link, or a bare folder id. Runs a read-only connection test and reports the result. NOTE: also needs Drive sync enabled globally + a service-account key configured in Settings, and the folder shared with the service account. Takes effect on the next sync. Use clear_channel_drive_folder to turn it off.",
-   "inputSchema": {
-    "type": "object",
-    "properties": {
-     "link": {
-      "type": "string"
-     }
-    },
-    "required": [
-     "link"
-    ],
-    "$schema": "http://json-schema.org/draft-07/schema#"
-   },
-   "execution": {
-    "taskSupport": "forbidden"
-   }
-  },
-  "clear_channel_drive_folder": {
-   "name": "clear_channel_drive_folder",
-   "description": "ADMIN ONLY. Unlink this channel's Google Drive folder (turns the scheduled two-way sync off). Already-synced files are left in place on both sides.",
+   "description": "Sync THIS channel's linked Google Drive folder NOW (two-way rclone bisync into the channel folder, minus agent instructions, memory and secrets) instead of waiting for the next scheduled sweep. Use when someone asks to 'sync Drive', 'pull the latest from Drive' or 'push my files to Drive'. Only syncs the folder already linked to this channel (the setting `workspace.driveFolder`, shown by list_settings); it cannot target another channel. Waits up to ~40s for the result; a longer pass keeps running in the gateway — check the outcome later with list_settings. Needs Drive sync enabled and a service-account key in Settings.",
    "inputSchema": {
     "type": "object",
     "properties": {},
@@ -850,7 +676,7 @@
   },
   "list_settings": {
    "name": "list_settings",
-   "description": "Show what THIS thread runs on: harness (the coding agent: Claude Code or Codex), license (only when the harness has several here), model and effort; then the settings of THIS conversation: its mode (read, worker, admin), Auto, network switch, skill model swap and approved harnesses (for an organization admin with every entry that can be approved); then the requester's OWN settings (reminders, summaries, reply mentions, voice auto-start and preferences, and only in their own direct message whether their personal Composio key is set) — each with its key, its current value, where an inherited value comes from, the choices `change_setting` accepts, and why one cannot be changed by this requester. Use it when someone asks which model, harness or effort this thread uses, which mode or network this conversation has, and before `change_setting` to read the exact choices. Changes nothing.\nReplaces: get_channel_approved_harnesses",
+   "description": "Show what THIS thread runs on: harness (the coding agent: Claude Code or Codex), license (only when the harness has several here), model and effort; then the settings of THIS conversation: its mode (read, worker, admin), Auto, network switch, skill model swap and approved harnesses (for an organization admin with every entry that can be approved), its work folder (`workspace.workDir`), the additional host folders mounted beside it with read-write or read-only (`workspace.extraFolders`), the Google Drive folder synced with it and the last sync pass (`workspace.driveFolder`), where a VPN service is prepared for it its VPN with its status and missing secret names, never secrets or profiles (`vpn.enabled`), and its agent directory profile (`directory.description`, `directory.examples`, `directory.hidden`); then the requester's OWN settings (reminders, summaries, reply mentions, voice auto-start and preferences, and only in their own direct message whether their personal Composio key is set) — each with its key, its current value, where an inherited value comes from, the choices `change_setting` accepts, and why one cannot be changed by this requester. Use it when someone asks which model, harness or effort this thread uses, which mode, network, folders, Drive folder or VPN this conversation has, and before `change_setting` to read the exact choices. Changes nothing.\nReplaces: get_channel_approved_harnesses, get_channel_workdir, list_channel_folders, get_channel_drive_folder, get_channel_vpn_status",
    "inputSchema": {
     "type": "object",
     "properties": {},
@@ -862,7 +688,7 @@
   },
   "change_setting": {
    "name": "change_setting",
-   "description": "Change ONE setting when the person asked for it in their message. For THIS thread: `runtime.harness` (claude, codex), `runtime.license` (a license name or id from `list_settings`, several separated by commas, or `any`), `runtime.model` (a model name of the harness) or `runtime.effort` (a level). The value `default` removes this thread's own choice. To move to another harness AND a model of it, change the harness first, then the model. The change applies from the NEXT message in this thread (the running turn finishes on what it started with), and a harness set here is a pin: that thread is no longer answered by the other harness on failure. It never changes another thread or the conversation's default harness, license, model or effort. For THIS conversation (organization admins; skill model swap also the conversation's managers): `posture.mode` (read, worker, admin — entering or leaving admin posts an organization admin's approval card), `posture.auto`, `posture.network` (on/off) and `posture.skillSwap` (on/off), and `policy.approvedHarnesses` (Enterprise: `all`, or entries from `list_settings` separated by commas). Network: for ordinary proxy-mode containers on permits internet use (any public host, no domain allowlist) and off limits the conversation to the engine endpoints and its selected connectors; the gateway's egress proxy enforces it. Legacy open-bridge egress or rawNetwork makes it advisory, and in /sudo direct-host threads it is advisory, with no OS-level egress cutoff. Raw protocols tunnelled through the proxy remain subject to this policy. Private and loopback addresses are refused unless an organization admin approved that exact host and port for this channel; cloud-metadata addresses are always refused. It grants no host credential files or mounts. Mode and Auto: admin lets admin authors bypass engine tool permission prompts inside this conversation's container while non-admins keep restricted tools; Auto auto-approves engine tool prompts and enables workspace writes. Neither adds a mount: the container stays the filesystem and process boundary, and while the operator's separate gateway-wide Full-access home switch is on, qualifying Admin-mode channels also mount the operator's home (masked credential stores; use the current resolved mount facts). Explicit control-plane sign-offs (approval cards) still need their authorized human decision under Auto. A conversation setting changes only the conversation this turn runs in: for another channel, tell the user to open /settings or send the request in that channel, or ask an admin. It also changes ONE of the requester's OWN settings (`personal.*`, listed by `list_settings` under \"Your own settings\"): always the verified requester's, never another person's. `personal.replyMentions` (on/off): automatic mentions at the end of their replies across channels — new users start off, existing users keep on until they opt out, and direct messages never add an automatic mention. `personal.voiceAutoStart` (on/off, off by default): a voice clip they reply with in a thread where this agent answered last starts the agent without an @mention or reaction — never for top-level messages, direct messages, a clip that mentions someone, or a thread where another agent spoke after this one; it works in every thread on chat systems that deliver unmentioned thread replies, and on some an administrator must turn that delivery on. `personal.composioToken`: their own personal Composio key (x-consumer-api-key, their `composio-user` identity) so their messages can use their Composio tools. IMPORTANT: it is accepted only in their own direct message with you, never in a shared conversation; tell them to DELETE the message containing the key right after — it stays readable in the chat history until they do. An empty value removes their key (anywhere). The key is never shown back. Works only in a turn a person started. Say in your reply what was changed.\nReplaces: set_channel_admin_mode, set_channel_bash, set_channel_network, set_channel_auto_mode, set_channel_skill_swap, set_channel_approved_harnesses, set_my_reply_mentions, set_my_voice_auto_start, set_my_composio_token, clear_my_composio_token",
+   "description": "Change ONE setting when the person asked for it in their message. For THIS thread: `runtime.harness` (claude, codex), `runtime.license` (a license name or id from `list_settings`, several separated by commas, or `any`), `runtime.model` (a model name of the harness) or `runtime.effort` (a level). The value `default` removes this thread's own choice. To move to another harness AND a model of it, change the harness first, then the model. The change applies from the NEXT message in this thread (the running turn finishes on what it started with), and a harness set here is a pin: that thread is no longer answered by the other harness on failure. It never changes another thread or the conversation's default harness, license, model or effort. For THIS conversation (organization admins; skill model swap also the conversation's managers): `posture.mode` (read, worker, admin — entering or leaving admin posts an organization admin's approval card), `posture.auto`, `posture.network` (on/off) and `posture.skillSwap` (on/off), and `policy.approvedHarnesses` (Enterprise: `all`, or entries from `list_settings` separated by commas). Network: for ordinary proxy-mode containers on permits internet use (any public host, no domain allowlist) and off limits the conversation to the engine endpoints and its selected connectors; the gateway's egress proxy enforces it. Legacy open-bridge egress or rawNetwork makes it advisory, and in /sudo direct-host threads it is advisory, with no OS-level egress cutoff. Raw protocols tunnelled through the proxy remain subject to this policy. Private and loopback addresses are refused unless an organization admin approved that exact host and port for this channel; cloud-metadata addresses are always refused. It grants no host credential files or mounts. Mode and Auto: admin lets admin authors bypass engine tool permission prompts inside this conversation's container while non-admins keep restricted tools; Auto auto-approves engine tool prompts and enables workspace writes. Neither adds a mount: the container stays the filesystem and process boundary, and while the operator's separate gateway-wide Full-access home switch is on, qualifying Admin-mode channels also mount the operator's home (masked credential stores; use the current resolved mount facts). Explicit control-plane sign-offs (approval cards) still need their authorized human decision under Auto. Where this conversation's agent works (organization admins): `workspace.workDir` is an ABSOLUTE path to an existing directory inside the allowed root, never one of the gateway's own trees, that the agent reads and writes instead of the default gateway folder (`none` goes back to the default); it takes effect on the next message, and dangerous tools still also need Admin mode and an admin author. `workspace.extraFolders`: host folders mounted into this conversation's container beside the work folder at their identical absolute paths, read-write or read-only. The value is `add <path> rw`, `add <path> ro` (read-write when no mode is given), `remove <path>`, or `none`. Each must be an existing directory inside the allowed root, outside the daemon's own trees (runtime root, SSH and engine logins, container storage), and overlap neither the work folder nor another entry; another conversation's folder is allowed, and this conversation's members then see its files, instructions and memory. Adding a folder or widening one to read-write posts an organization admin's approval card. It applies on the next message, which recreates the container; once mounted, a symlink in the work folder pointing at it resolves. `workspace.driveFolder`: a Google Drive folder two-way-synced (rclone bisync) on a timer with the conversation's WHOLE work folder. Agent instructions and skills (CLAUDE.md, AGENTS.md, .claude/), MEMORY.md and memory/, secrets (.env, keys), .git and dependency trees never cross, and a .driveignore file at the folder root adds exclusions. Give a folder URL (https://drive.google.com/drive/folders/<id>), an ?id=<id> link or a bare folder id, or `off` to unlink it (already-synced files stay on both sides). Linking needs an Enterprise license, Drive sync switched on with a service-account key in Settings, and the folder shared with that service account; the answer reports a read-only connection test. It takes effect on the next sync (`sync_channel_drive` syncs now). `vpn.enabled` (on/off; the conversation's managers): this conversation's already configured isolated VPN service, with its automatic startup. It does not configure profiles, change routes or grant container rights; a starting VPN is NOT connected yet (read its status with `list_settings`); secrets and profiles are never returned. The agent directory profile (the conversation's managers; never in a direct message), one call per field: `directory.description` (a short purpose for specialist recommendations), `directory.examples` (example tasks, one per line) and `directory.hidden` (on/off: kept out of discovery); `none` clears a text. It does not publish private channels to a wider audience or change skills or access. Announce the saved profile in your reply. A conversation setting changes only the conversation this turn runs in: for another channel, tell the user to open /settings or send the request in that channel, or ask an admin. It also changes ONE of the requester's OWN settings (`personal.*`, listed by `list_settings` under \"Your own settings\"): always the verified requester's, never another person's. `personal.replyMentions` (on/off): automatic mentions at the end of their replies across channels — new users start off, existing users keep on until they opt out, and direct messages never add an automatic mention. `personal.voiceAutoStart` (on/off, off by default): a voice clip they reply with in a thread where this agent answered last starts the agent without an @mention or reaction — never for top-level messages, direct messages, a clip that mentions someone, or a thread where another agent spoke after this one; it works in every thread on chat systems that deliver unmentioned thread replies, and on some an administrator must turn that delivery on. `personal.composioToken`: their own personal Composio key (x-consumer-api-key, their `composio-user` identity) so their messages can use their Composio tools. IMPORTANT: it is accepted only in their own direct message with you, never in a shared conversation; tell them to DELETE the message containing the key right after — it stays readable in the chat history until they do. An empty value removes their key (anywhere). The key is never shown back. Works only in a turn a person started. Say in your reply what was changed.\nReplaces: set_channel_admin_mode, set_channel_bash, set_channel_network, set_channel_auto_mode, set_channel_skill_swap, set_channel_approved_harnesses, set_channel_workdir, clear_channel_workdir, add_channel_folder, remove_channel_folder, set_channel_drive_folder, clear_channel_drive_folder, set_channel_vpn, set_channel_agent_profile, set_my_reply_mentions, set_my_voice_auto_start, set_my_composio_token, clear_my_composio_token",
    "inputSchema": {
     "type": "object",
     "properties": {
@@ -2626,34 +2452,6 @@
     "taskSupport": "forbidden"
    }
   },
-  "set_channel_agent_profile": {
-   "name": "set_channel_agent_profile",
-   "description": "CHANNEL MANAGERS / ADMINS. Describe THIS channel's agent for specialist recommendations: a short purpose, example tasks, and whether to hide it from discovery. Omitted fields stay unchanged; empty text/array clears that field. Does not publish private channels to a wider audience or change skills/access. Announce the saved profile in your reply.",
-   "inputSchema": {
-    "type": "object",
-    "properties": {
-     "description": {
-      "type": "string",
-      "maxLength": 600
-     },
-     "examples": {
-      "maxItems": 6,
-      "type": "array",
-      "items": {
-       "type": "string",
-       "maxLength": 160
-      }
-     },
-     "hidden": {
-      "type": "boolean"
-     }
-    },
-    "$schema": "http://json-schema.org/draft-07/schema#"
-   },
-   "execution": {
-    "taskSupport": "forbidden"
-   }
-  },
   "send_agent_message": {
    "name": "send_agent_message",
    "description": "Send a question or request to ANOTHER channel's agent, on behalf of the person who asked you. Agent-to-agent mail: use when YOU need another channel's agent's answer for the task you are doing here (its knowledge, memory, files or skills), or when the user explicitly asks you to consult that channel's agent for you (\"check with the agent in #sales and tell me …\"). NOT for the person's own request: in their OWN direct message, \"ask #sales …\" / \"tell the <channel> channel to …\" is their request to post there — use send_to_my_conversation with `channel` instead (no card). A channel the directory did not list may still accept: call this tool anyway when the user named it; a refusal states the exact failed check, which you relay. Calling it posts a card in THIS thread for the requesting person to confirm the exact text; on their click the gateway delivers the message as a new thread in that channel, its agent answers there with its own tools and permissions, and the reply is brought back into THIS thread as a new turn. So: call it once, tell the user what you asked and that they need to approve the card, then END YOUR TURN — never wait or poll. Allowed only where the requesting person could post themselves: they must be authorized in that channel and a current member of it and of this conversation. One message in flight per thread and channel, a few per hour. Text only (≤ 8000 characters): say what you need, the context, and the shape of the answer you want.",
@@ -3505,7 +3303,7 @@
   },
   "list_settings~2": {
    "name": "list_settings",
-   "description": "Show which harnesses and licenses THIS conversation may run on — its approved harnesses (for an organization admin also every entry that can be approved). In an SSH session settings are only read: they are changed from a chat turn in the conversation (`change_setting`) or its Settings. Changes nothing.\nReplaces: get_channel_approved_harnesses",
+   "description": "Show which harnesses and licenses THIS conversation may run on — its approved harnesses (for an organization admin also every entry that can be approved) — then its work folder, the additional host folders mounted beside it, its Google Drive sync folder and its VPN status (never secrets or profiles). In an SSH session settings are only read: they are changed from a chat turn in the conversation (`change_setting`) or its Settings. Changes nothing.\nReplaces: get_channel_approved_harnesses, get_channel_workdir, list_channel_folders, get_channel_drive_folder, get_channel_vpn_status",
    "inputSchema": {
     "type": "object",
     "properties": {},
@@ -4002,19 +3800,8 @@
    "list_channel_mcps",
    "add_channel_mcps",
    "remove_channel_mcps",
-   "get_channel_vpn_status",
-   "set_channel_vpn",
-   "get_channel_workdir",
-   "set_channel_workdir",
-   "clear_channel_workdir",
-   "list_channel_folders",
-   "add_channel_folder",
-   "remove_channel_folder",
    "list_folders",
-   "get_channel_drive_folder",
    "sync_channel_drive",
-   "set_channel_drive_folder",
-   "clear_channel_drive_folder",
    "update_channel_instructions",
    "update_channel_memory",
    "search_channel_memory",
@@ -4055,7 +3842,6 @@
    "skill_proposals",
    "skill_sources",
    "search_agents",
-   "set_channel_agent_profile",
    "send_agent_message",
    "continue_agent_conversation",
    "list_my_conversations",
@@ -4080,11 +3866,6 @@
    "list_channel_mcps",
    "add_channel_mcps",
    "remove_channel_mcps",
-   "get_channel_vpn_status",
-   "set_channel_vpn",
-   "get_channel_workdir",
-   "list_channel_folders",
-   "get_channel_drive_folder",
    "sync_channel_drive",
    "update_channel_instructions",
    "update_channel_memory",
@@ -4119,7 +3900,6 @@
    "skill~2",
    "skill_proposals",
    "search_agents",
-   "set_channel_agent_profile",
    "send_agent_message",
    "continue_agent_conversation",
    "list_my_conversations",
@@ -4142,10 +3922,6 @@
    "call_user",
    "list_available_mcps",
    "list_channel_mcps",
-   "get_channel_vpn_status",
-   "get_channel_workdir",
-   "list_channel_folders",
-   "get_channel_drive_folder",
    "sync_channel_drive",
    "update_channel_instructions",
    "update_channel_memory",
@@ -4202,10 +3978,6 @@
    "call_user",
    "list_available_mcps",
    "list_channel_mcps",
-   "get_channel_vpn_status",
-   "get_channel_workdir",
-   "list_channel_folders",
-   "get_channel_drive_folder",
    "sync_channel_drive",
    "update_channel_instructions",
    "update_channel_memory",
@@ -4258,19 +4030,8 @@
    "list_channel_mcps",
    "add_channel_mcps",
    "remove_channel_mcps",
-   "get_channel_vpn_status",
-   "set_channel_vpn",
-   "get_channel_workdir",
-   "set_channel_workdir",
-   "clear_channel_workdir",
-   "list_channel_folders",
-   "add_channel_folder",
-   "remove_channel_folder",
    "list_folders",
-   "get_channel_drive_folder",
    "sync_channel_drive",
-   "set_channel_drive_folder",
-   "clear_channel_drive_folder",
    "update_channel_instructions",
    "update_channel_memory",
    "search_channel_memory",
@@ -4310,7 +4071,6 @@
    "skill_proposals",
    "skill_sources",
    "search_agents",
-   "set_channel_agent_profile",
    "send_agent_message",
    "continue_agent_conversation",
    "channel_ssh",
@@ -4321,10 +4081,6 @@
    "schedules",
    "list_available_mcps",
    "list_channel_mcps",
-   "get_channel_vpn_status",
-   "get_channel_workdir",
-   "list_channel_folders",
-   "get_channel_drive_folder",
    "sync_channel_drive",
    "update_channel_instructions",
    "update_channel_memory",
@@ -4376,19 +4132,8 @@
    "list_channel_mcps",
    "add_channel_mcps",
    "remove_channel_mcps",
-   "get_channel_vpn_status",
-   "set_channel_vpn",
-   "get_channel_workdir",
-   "set_channel_workdir",
-   "clear_channel_workdir",
-   "list_channel_folders",
-   "add_channel_folder",
-   "remove_channel_folder",
    "list_folders",
-   "get_channel_drive_folder",
    "sync_channel_drive",
-   "set_channel_drive_folder",
-   "clear_channel_drive_folder",
    "update_channel_instructions",
    "update_channel_memory",
    "search_channel_memory",
@@ -4429,7 +4174,6 @@
    "skill_proposals",
    "skill_sources",
    "search_agents",
-   "set_channel_agent_profile",
    "send_agent_message",
    "continue_agent_conversation",
    "list_my_conversations",
@@ -4491,19 +4235,8 @@
    "list_channel_mcps",
    "add_channel_mcps",
    "remove_channel_mcps",
-   "get_channel_vpn_status",
-   "set_channel_vpn",
-   "get_channel_workdir",
-   "set_channel_workdir",
-   "clear_channel_workdir",
-   "list_channel_folders",
-   "add_channel_folder",
-   "remove_channel_folder",
    "list_folders",
-   "get_channel_drive_folder",
    "sync_channel_drive",
-   "set_channel_drive_folder",
-   "clear_channel_drive_folder",
    "update_channel_instructions",
    "update_channel_memory",
    "search_channel_memory",
@@ -4533,7 +4266,6 @@
    "skill_proposals",
    "skill_sources",
    "search_agents",
-   "set_channel_agent_profile",
    "send_agent_message",
    "continue_agent_conversation",
    "list_my_conversations",
@@ -4557,11 +4289,6 @@
    "list_channel_mcps",
    "add_channel_mcps",
    "remove_channel_mcps",
-   "get_channel_vpn_status",
-   "set_channel_vpn",
-   "get_channel_workdir",
-   "list_channel_folders",
-   "get_channel_drive_folder",
    "sync_channel_drive",
    "update_channel_instructions",
    "update_channel_memory",
@@ -4585,7 +4312,6 @@
    "skill~2",
    "skill_proposals",
    "search_agents",
-   "set_channel_agent_profile",
    "send_agent_message",
    "continue_agent_conversation",
    "list_my_conversations",
@@ -4607,10 +4333,6 @@
    "call_user",
    "list_available_mcps",
    "list_channel_mcps",
-   "get_channel_vpn_status",
-   "get_channel_workdir",
-   "list_channel_folders",
-   "get_channel_drive_folder",
    "sync_channel_drive",
    "update_channel_instructions",
    "update_channel_memory",
@@ -4655,10 +4377,6 @@
    "call_user",
    "list_available_mcps",
    "list_channel_mcps",
-   "get_channel_vpn_status",
-   "get_channel_workdir",
-   "list_channel_folders",
-   "get_channel_drive_folder",
    "sync_channel_drive",
    "update_channel_instructions",
    "update_channel_memory",
@@ -4699,19 +4417,8 @@
    "list_channel_mcps",
    "add_channel_mcps",
    "remove_channel_mcps",
-   "get_channel_vpn_status",
-   "set_channel_vpn",
-   "get_channel_workdir",
-   "set_channel_workdir",
-   "clear_channel_workdir",
-   "list_channel_folders",
-   "add_channel_folder",
-   "remove_channel_folder",
    "list_folders",
-   "get_channel_drive_folder",
    "sync_channel_drive",
-   "set_channel_drive_folder",
-   "clear_channel_drive_folder",
    "update_channel_instructions",
    "update_channel_memory",
    "search_channel_memory",
@@ -4740,7 +4447,6 @@
    "skill_proposals",
    "skill_sources",
    "search_agents",
-   "set_channel_agent_profile",
    "send_agent_message",
    "continue_agent_conversation",
    "channel_ssh",
@@ -4751,10 +4457,6 @@
    "schedules~2",
    "list_available_mcps",
    "list_channel_mcps",
-   "get_channel_vpn_status",
-   "get_channel_workdir",
-   "list_channel_folders",
-   "get_channel_drive_folder",
    "sync_channel_drive",
    "update_channel_instructions",
    "update_channel_memory",
@@ -4795,19 +4497,8 @@
    "list_channel_mcps",
    "add_channel_mcps",
    "remove_channel_mcps",
-   "get_channel_vpn_status",
-   "set_channel_vpn",
-   "get_channel_workdir",
-   "set_channel_workdir",
-   "clear_channel_workdir",
-   "list_channel_folders",
-   "add_channel_folder",
-   "remove_channel_folder",
    "list_folders",
-   "get_channel_drive_folder",
    "sync_channel_drive",
-   "set_channel_drive_folder",
-   "clear_channel_drive_folder",
    "update_channel_instructions",
    "update_channel_memory",
    "search_channel_memory",
@@ -4837,7 +4528,6 @@
    "skill_proposals",
    "skill_sources",
    "search_agents",
-   "set_channel_agent_profile",
    "send_agent_message",
    "continue_agent_conversation",
    "list_my_conversations",
@@ -4877,19 +4567,8 @@
    "list_channel_mcps",
    "add_channel_mcps",
    "remove_channel_mcps",
-   "get_channel_vpn_status",
-   "set_channel_vpn",
-   "get_channel_workdir",
-   "set_channel_workdir",
-   "clear_channel_workdir",
-   "list_channel_folders",
-   "add_channel_folder",
-   "remove_channel_folder",
    "list_folders",
-   "get_channel_drive_folder",
    "sync_channel_drive",
-   "set_channel_drive_folder",
-   "clear_channel_drive_folder",
    "update_channel_instructions",
    "update_channel_memory",
    "search_channel_memory",
@@ -4919,7 +4598,6 @@
    "skill_proposals",
    "skill_sources",
    "search_agents",
-   "set_channel_agent_profile",
    "send_agent_message",
    "continue_agent_conversation",
    "list_my_conversations",
@@ -4943,11 +4621,6 @@
    "list_channel_mcps",
    "add_channel_mcps",
    "remove_channel_mcps",
-   "get_channel_vpn_status",
-   "set_channel_vpn",
-   "get_channel_workdir",
-   "list_channel_folders",
-   "get_channel_drive_folder",
    "sync_channel_drive",
    "update_channel_instructions",
    "update_channel_memory",
@@ -4971,7 +4644,6 @@
    "skill~2",
    "skill_proposals",
    "search_agents",
-   "set_channel_agent_profile",
    "send_agent_message",
    "continue_agent_conversation",
    "list_my_conversations",
@@ -4993,10 +4665,6 @@
    "call_user",
    "list_available_mcps",
    "list_channel_mcps",
-   "get_channel_vpn_status",
-   "get_channel_workdir",
-   "list_channel_folders",
-   "get_channel_drive_folder",
    "sync_channel_drive",
    "update_channel_instructions",
    "update_channel_memory",
@@ -5041,10 +4709,6 @@
    "call_user",
    "list_available_mcps",
    "list_channel_mcps",
-   "get_channel_vpn_status",
-   "get_channel_workdir",
-   "list_channel_folders",
-   "get_channel_drive_folder",
    "sync_channel_drive",
    "update_channel_instructions",
    "update_channel_memory",
@@ -5085,19 +4749,8 @@
    "list_channel_mcps",
    "add_channel_mcps",
    "remove_channel_mcps",
-   "get_channel_vpn_status",
-   "set_channel_vpn",
-   "get_channel_workdir",
-   "set_channel_workdir",
-   "clear_channel_workdir",
-   "list_channel_folders",
-   "add_channel_folder",
-   "remove_channel_folder",
    "list_folders",
-   "get_channel_drive_folder",
    "sync_channel_drive",
-   "set_channel_drive_folder",
-   "clear_channel_drive_folder",
    "update_channel_instructions",
    "update_channel_memory",
    "search_channel_memory",
@@ -5126,7 +4779,6 @@
    "skill_proposals",
    "skill_sources",
    "search_agents",
-   "set_channel_agent_profile",
    "send_agent_message",
    "continue_agent_conversation",
    "channel_ssh",
@@ -5136,10 +4788,6 @@
    "schedules~3",
    "list_available_mcps",
    "list_channel_mcps",
-   "get_channel_vpn_status",
-   "get_channel_workdir",
-   "list_channel_folders",
-   "get_channel_drive_folder",
    "sync_channel_drive",
    "update_channel_instructions",
    "update_channel_memory",
@@ -5179,19 +4827,8 @@
    "list_channel_mcps",
    "add_channel_mcps",
    "remove_channel_mcps",
-   "get_channel_vpn_status",
-   "set_channel_vpn",
-   "get_channel_workdir",
-   "set_channel_workdir",
-   "clear_channel_workdir",
-   "list_channel_folders",
-   "add_channel_folder",
-   "remove_channel_folder",
    "list_folders",
-   "get_channel_drive_folder",
    "sync_channel_drive",
-   "set_channel_drive_folder",
-   "clear_channel_drive_folder",
    "update_channel_instructions",
    "update_channel_memory",
    "search_channel_memory",
@@ -5221,7 +4858,6 @@
    "skill_proposals",
    "skill_sources",
    "search_agents",
-   "set_channel_agent_profile",
    "send_agent_message",
    "continue_agent_conversation",
    "list_my_conversations",

@@ -23,7 +23,8 @@ After the operator completes setup below, use any of these controls:
   the bot), or change **VPN** in any settings screen; since 0.7.3 VPN is a conversation setting
   (`vpn.enabled`), refused while Network is off, a needed secret is missing or the service is busy.
 - Ask the channel agent to “turn VPN on”, “turn VPN off”, or “check VPN status”. Claude and Codex
-  use `set_channel_vpn({enabled:true|false})` and `get_channel_vpn_status` for the current channel.
+  use `change_setting` (key `vpn.enabled`, value on or off) and `list_settings` for the current
+  channel, only in a turn a person started (never from a schedule, background work or a loop).
 - In the admin web UI, open the channel and use **VPN** beside **Network**. Changes save immediately.
 - In Slack, open the channel's **⚙️ Settings → General Settings**; the **VPN** row sits under the
   Auto/Lean/Network switches, with **Turn on** / **Turn off** / **Refresh**.

@@ -88,7 +88,7 @@ async function auditStoredWorkDirs() {
     const stored = String(channel.meta?.workDir || "").trim();
     if (!stored) continue;
     const reason = forbiddenWorkDirReason(stored, { slug: channel.slug });
-    if (reason) console.warn(`[workdir] ${channel.slug}: stored work folder ${stored} is ${reason} — runs are refused until an admin changes it (set_channel_workdir / Settings → Working folder, or clear_channel_workdir)`);
+    if (reason) console.warn(`[workdir] ${channel.slug}: stored work folder ${stored} is ${reason} — runs are refused until an admin changes it (change_setting workspace.workDir / Settings → Working folder, or /workdir none)`);
   }
 }
 

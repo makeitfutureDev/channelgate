@@ -583,8 +583,8 @@ runs two daemons against one runtime root.
 **This is the runtime — required, Linux-only.** Every channel's engine processes run inside a
 long-lived container of that channel's own: its own HOME volume, its own CLI logins, its own
 process namespace, and none of the host's files reachable beyond the channel's work folder and the
-additional folders an admin declared for it (Settings → Additional folders, or the
-`add_channel_folder` tool: existing directories inside an allowed root — the gateway user's home or
+additional folders an admin declared for it (Settings → Additional folders, `/folders add`, or
+the agent's `change_setting` key `workspace.extraFolders` behind an admin's approval card: existing directories inside an allowed root — the gateway user's home or
 the *Additional allowed roots* listed under Settings → Container runtime — mounted at their identical
 paths read-write or read-only, so one host folder — a shared project, a mounted file server — can
 serve several conversations that each keep their own working folder). There
