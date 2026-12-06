@@ -152,6 +152,19 @@
   dashboard-only release, after a full-path test change that lets the route tests follow the
   release's Calls page.
 
+- Changed: the Activity dashboard's home is served from the dashboard release, built on the kit
+  (`ui/activity/pages/activity.ts`, composing the feed modules below), so its next changes ship on
+  the dashboard-only path with no restart. It works as before on Slack, Microsoft Teams and Google
+  Chat: columns, comments, Completed, cards, pins, Done, Later, Hide, Mark All Done, live updates,
+  the subscription meters, and the Call panel a `/call` link opens. A gateway whose release lacks
+  the page (a rollback) serves the server-rendered page again. A dashboard-only release, after a
+  full-path test change that keeps the server-rendered page's tests on a release without the page.
+
+- Fixed: Activity → Calls no longer ends the session when the server answers 403, which it also
+  does while a chat system is briefly disconnected: the page says call history is unavailable
+  right now, keeps the calls it shows, and Refresh or Retry summary tries again. Only an expired
+  or missing session (401) ends the page. A dashboard-only release.
+
 - Contributors: the Activity feed's table ships in the release as modules (`ui/activity/feed/`
   table, rows, groups, columns, filters; no page mounts them yet): the filters and search, status
   and conversation groups with the saved group order, the Columns dialog with header drag, edge

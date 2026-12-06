@@ -3511,8 +3511,10 @@ thread is a link (a new tab, `noopener noreferrer`) only when the server says th
 it now, and the link is the server's redirect, which decides again on the click and opens the
 thread on its own chat system — Slack, Microsoft Teams or Google Chat; any other thread is shown
 as "no longer accessible", never linked. Like the server's own page it holds no live stream; a
-401, or a read refused for the session, ends the page with "Your session has ended…" and a Sign
-in link, and no call stays on screen.
+401 ends the page with "Your session has ended…" and a Sign in link, and no call stays on screen.
+A 403 does not end it, because the server answers 403 both when the person's access ended and
+while their chat system is briefly disconnected: the page says "Call history is unavailable right
+now…", keeps what it shows, and Refresh or Retry summary tries again.
 
 The server's own page and its calls surface (`public/activity/call-history.*`,
 `src/web/calls-view-assets.ts`) stay until the legacy pages retire: a gateway whose served release
@@ -3642,8 +3644,10 @@ The rest of the Activity feed is rebuilt on the kit as release modules (`ui/acti
 `stream.ts` (`feedStream(surface, { onStatus?, onEnded? })`, a part of the feed table),
 `quick-meters.ts` (`mountQuickMeters({ api, list })`) and `compose.ts`
 (`mountFeed(chrome, surface)` → `{ table, stream, meters, call, unmount() }`, with
-`rowToolsPart`), plus `public/ui/activity/feed/live.css`. No page mounts them yet: the Activity
-page keeps its server-rendered feed until the feed's page entry ships, so nothing visible changes.
+`rowToolsPart`), plus the module's own stylesheet `public/ui/activity/feed/compose.css` (listed
+in the styles of every release page that imports `compose.ts`, so the shell links it up front;
+`ensureStyles` adds it only for a page that loads the module later). The release's Activity page
+(next section) mounts them.
 
 - Live updates: the session's stream (`/activity/<id>/stream`, opened once by the kit's surface)
   feeds the table. A `threads` snapshot replaces the rows (a change still being saved stays shown
@@ -3674,6 +3678,37 @@ page keeps its server-rendered feed until the feed's page entry ships, so nothin
 Nothing names a chat system: what a row offers comes from its facts. The same on Slack, Microsoft
 Teams and Google Chat, and engine-independent (the feed lists threads and runs no engine turn).
 → TEST-PLAN: Activity feed live updates and composition in the dashboard release.
+
+## The Activity page is a page of the dashboard release (0.7.3, 2026-12-06)
+
+The Activity dashboard's home (`/activity/<session>`) is now a page of the versioned dashboard
+release: `ui/activity/pages/activity.ts` + `activity.page.json` (view `activity`, label Activity,
+order 10, path `""`, `requires: []`), which mounts the Activity chrome and composes the feed
+(`mountFeed`, the modules of the three sections above: the table with its filters, groups,
+columns, pins, comments, completion and paging, the live stream, the subscription meters and,
+when voice calls are on, the Call panel and its button). Its next changes ship on the
+dashboard-only update path with no gateway restart. The page and every module and stylesheet come
+from `/ui/<revision>/` under the release shell's policy, the feed's stylesheet linked by the shell
+up front. A launch link that names a conversation (`?call=<conversation>[&thread=<thread>]`, the
+chat systems' `/call` answer) opens the Call panel for it: the target is the server's
+`boot.voice.callTarget` (only when voice calls are on and the target is well formed), Start sends
+it, and nothing starts by itself.
+
+It works as the server-rendered page did, for the same person's threads on every chat system they
+use: the column order, widths and comments saved to the person's account; Completed as one list,
+newest completion first; the conversation cards; a participant's Hide, Hidden and Show and a shared
+Done that stays visible to participants while closing and hiding stay personal; the open link (the
+chat system's app in place with a browser alternative where the row has one, a new tab
+otherwise); Later; the group order; Mark All Done; pins; the meters and the header. A 1,000-row
+feed renders, filters and takes a live update within the test's budget (4 s, 1.5 s and 1.5 s; about
+0.7 s, 0.14 s and 0.25 s measured in headless Chromium).
+
+This page is the one switch between the two: a gateway whose served release lacks the page (a
+rollback of the dashboard release) serves the server-rendered Activity page again at the same
+address (`src/web/activity-page.js`, which stays until the legacy pages retire), and the release
+page comes back with the release. The same on Slack, Microsoft Teams and Google Chat, and
+engine-independent (the feed lists threads and runs no engine turn). → TEST-PLAN: The Activity
+page on the dashboard release.
 
 ## Automations and ROI are one view of the dashboard release (0.7.3, 2026-12-06)
 

@@ -5060,8 +5060,12 @@ accessible thread as a link to `/activity/<session>/calls/<call>/thread/0` (`tar
 `noopener`) and a lost one as text with "no longer accessible"; reopening reads nothing again; a
 503 on Load older calls keeps the 30 cards and says "Couldn’t load call history…", the next try
 shows 31 and hides the button, an open call stays open; Refresh shows 30 closed cards; no
-sideways scroll at 390 px; when access is removed Refresh ends the page with "Your session has
-ended…", a Sign in link, no card and Refresh disabled. A Teams and a Google Chat person's call
+sideways scroll at 390 px; with the person's approval removed (the server answers 403, as it does
+while a chat system is briefly disconnected) Refresh says "Call history is unavailable right
+now…", keeps the 30 cards and leaves Refresh enabled with no Sign in link, and with the approval
+back Refresh clears the notice; with the session cookie gone (401) Refresh ends the page with "Your
+session has ended…", a Sign in link, no card and Refresh disabled. Reopening a loaded call waits
+for the card's toggle event before checking that nothing was read again. A Teams and a Google Chat person's call
 into a thread they wrote in on their own chat system shows that thread as a link, and the link
 answers 303 to `https://teams.microsoft.com/…` or `https://chat.google.com/…`. Zero policy
 violations and no page error for every owner. The server's own Calls page and its calls surface
@@ -5088,6 +5092,10 @@ to be added, which this change could not do):
    link.
 5. With a Calls tab open, let the session expire, then choose Refresh. Pass: the page says "Your
    session has ended…" with a Sign in link and no call stays visible.
+6. With a Calls tab open, disconnect the gateway's connection to your chat system (or have an
+   admin briefly disable it), choose Refresh, then reconnect it and choose Refresh again. Pass: the
+   first Refresh says "Call history is unavailable right now…" and keeps the calls on screen with
+   no Sign in link; the second shows the calls with no notice.
 
 ### Activity feed table in the dashboard release
 
@@ -5191,7 +5199,7 @@ Live, on the testing gateway (not yet executed):
    testing gateway, port 4749). Pass: the dashboard-only path is taken, `/api/health` shows the
    same `instanceId` before and after, `uiView.revision` changes, and the Activity page still
    shows its server-rendered feed (no page mounts the modules yet).
-2. After the feed's page entry ships, on Slack, Microsoft Teams and Google Chat, pin and unpin a
+2. After the feed's page entry ships ("The Activity page on the dashboard release"), on Slack, Microsoft Teams and Google Chat, pin and unpin a
    thread and a conversation, comment, hide and show, delay and resume, mark done and reopen,
    Close all a conversation, Mark All Done, Load more and Load older threads. Pass: each change is
    kept after a reload; a Slack thread marked done gets ✅ on its main message, a Teams or Google
@@ -5336,7 +5344,7 @@ Live, on the testing gateway (not yet executed):
    testing gateway, port 4749). Pass: the dashboard-only path is taken, `/api/health` shows the
    same `instanceId` before and after, `uiView.revision` changes, and the Activity page still
    shows its server-rendered feed (no page mounts the modules yet).
-2. After the feed's page entry ships, on Slack, Microsoft Teams and Google Chat: keep the
+2. After the feed's page entry ships ("The Activity page on the dashboard release"), on Slack, Microsoft Teams and Google Chat: keep the
    dashboard open while a message to the agent runs in one of your threads, with text in the
    search field; restart nothing. Pass: the row's status changes live and the search field keeps
    its text and focus; stopping the network for a few seconds shows "Reconnecting…" and then "Live
@@ -5346,6 +5354,104 @@ Live, on the testing gateway (not yet executed):
 
 QA registry (owed, not yet done): the automated cases and live cases 1 and 2 exist only here
 (engine-independent, once per chat system for case 2). The slice was built under a rule that
+forbids writing to the registry; whoever lands the wave adds them there.
+
+### The Activity page on the dashboard release
+
+Engine-independent: the page lists the person's own threads, saves their own display choices and
+opens the Call panel and a thread's Settings; it runs no engine turn, and which engine answered a
+thread changes none of it. It is the same for a Slack, Microsoft Teams or Google Chat person's own
+session, and each is covered. (A call's tasks and a Settings change reach an engine only through
+the cases of "The voice-call panel on the dashboard release" and "A thread's Settings dialog on the
+dashboard release".)
+
+Automated: `CG_BROWSER_MODULE=<playwright index.mjs> npm run test:browser --
+test/activity-feed-parity-browser.test.ts test/activity-access-launch-browser.test.ts
+test/activity-feed-live-ui-browser.test.ts test/activity-calls-ui-browser.test.ts
+test/activity-columns-browser.test.js test/activity-cards-layout-browser.test.js
+test/activity-participants-browser.test.js test/activity-shared-done-browser.test.js
+test/activity-reuse-browser.test.js test/historical-completion-browser.test.js
+test/call-history-browser.test.js test/call-overlay-ui-browser.test.ts
+test/admin-ui-bridge-browser.test.ts test/activity-shell-browser.test.ts`, then
+`node scripts/run-tests.mjs test/activity.test.js test/voice-calls.test.js
+test/activity-shell.test.ts test/ui-build.test.ts test/ui-assets.test.ts test/ui-route.test.ts`,
+`npm run check:types`, `npm run check:static` and `node scripts/check-ui-only.mjs <base>`. Pass:
+every file and command passes and the last prints `ui-only: yes`. The parity suite covers, in
+Chromium under the release's exact policy, for a Slack person with a linked Teams account, a
+Teams-only and a Google-Chat-only person each signed in through the real link exchange, over the
+real routes, stream and stores (the Slack index and the other chat systems' thread records), with
+a second person of the same chat system in the same conversations:
+
+- The release lists the page as `{ view: "activity", label: "Activity", order: 10, paths: [""],
+  requires: [], entry: "activity/pages/activity.js" }` with `activity/feed/compose.css` among its
+  styles; the home answers the shell whose `script-src` names `/ui/<revision>/` and links every
+  style up front; every script and stylesheet comes from there; the title is "Activity ·
+  ChannelGate", the navigation is Activity, Calls, Automations, ROI, Subscriptions, Settings with
+  Activity current, and only the person's own threads show. `?call=<conversation>&thread=<thread>`
+  opens the Call panel with that target in the boot block and no `/call/start` request; a
+  malformed `?call=` opens nothing. With the page omitted from the release the same address
+  answers the server-rendered page (a nonce policy, no boot block) with the same rows, and with it
+  back the release page again.
+- Columns: the default order, every cell under its header, the seven row actions on one line; a
+  drag widens Actions and narrows Conversation by the dragged distance, a header dropped on another
+  reorders, each saved to the person's account and restored on reload; Shift+Arrow cannot take
+  Actions below 220 px, Home and a double-click reset a width, the Columns dialog resets
+  everything; a comment saved with Enter survives a reload; no sideways scroll at 390 px.
+- Completed: one ungrouped list, newest completion first, pinned threads included, at 1440 and 390
+  px; a later completion from the server moves its row to the top live; a grouping chosen there is
+  Active's and survives a reload.
+- Conversation cards at default widths, a column wider than the window, narrow resized columns, a
+  760 px window, a phone and status grouping: every cell inside its card and under its header, the
+  heading band spanning the card, and a heading that is a link opens its conversation over the
+  whole band (Slack's always are).
+- A participant: no Done; Pin, Hide (Active 0), Hidden → Show on desktop and phone; a reload
+  keeps the Hide; their own new message brings the thread back live.
+- Shared Done at 1440 and 390 px: the starter's Done leaves the participant's row visible, green,
+  Active and without Reopen; the participant's Pin and Hide stay theirs and leave the starter's
+  Completed count at 1; Reopen keeps the participant's Hide; the starter's own new message does
+  not undo it and the participant's does.
+- The open link: one per row, `target` from the row's facts; the redirect answers 303 to
+  `slack://…` with the team and thread (and `?browser=1` to `https://…`) for Slack, to
+  `https://teams.microsoft.com/…` and `https://chat.google.com/…` for the others. Later at 390,
+  768 and 1440 px keeps every control inside the action cell without overlap, counts 1, and
+  Resume counts 0. Pin moves a thread to its own table and saves it; the group order saved for the
+  person only and kept on reload; two subscription meters (no API-key meter) and the way to
+  Subscriptions and back; the header's agent, meters, navigation, Call and theme switch on one row
+  from 2400 to 1240 px; Mark All Done's Cancel closes nothing on a phone, and confirmed on desktop
+  it closes every thread the person started, one outside the search included.
+- A title holding markup stays text and runs nothing; status groups are named on their first row
+  and a running thread's clock moves; the theme switch saves the opposite theme with the session's
+  token; a Done the server refuses puts the row back and says so.
+- A 1,000-row feed (834 shown in Active) renders in under 4 s, a search keystroke over it applies
+  in under 1.5 s, and a live snapshot that renames a row and changes every running row applies in
+  under 1.5 s (about 0.7 s, 0.14 s and 0.25 s measured).
+- Zero policy violations, no policy message and no page error in every case.
+
+The server-rendered page's own browser tests (columns, cards, participants, shared Done, reuse,
+historical completion, the call history and voice tests) now run against a release without the
+page, so they keep testing the page a rollback serves.
+
+Live, on the testing gateway (not yet executed; the QA registry cases are still to be added,
+which this change could not do):
+
+1. Ship the full-path test commit first with the real updater (`scripts/update.sh` on the testing
+   gateway, port 4749; a restart is expected), then the page's commit. Pass: for the page's commit
+   the dashboard-only path is taken, `/api/health` shows the same `instanceId` before and after,
+   and `uiView.revision` changes.
+2. On Slack, Microsoft Teams and Google Chat, open the Activity dashboard from your chat with the
+   agent. Pass: your threads show as before; the browser's network panel shows the page, its
+   scripts and its stylesheets coming from `/ui/<revision>/`; the console shows no
+   Content-Security-Policy message.
+3. Resize and reorder a column, write a comment, pin a thread, mark one Done and delay one for
+   Later, then reload. Pass: everything is kept; Completed lists the closed thread first.
+4. Ask the agent to `/call` about one of your threads and open the link. Pass: the Call panel is
+   open; pressing Start calls into that thread.
+5. Roll the dashboard release back to the previous revision. Pass: the same address shows the
+   server-rendered Activity page with the same threads; rolling forward shows the release page
+   again.
+
+QA registry (owed, not yet done): the automated cases and live cases 1 to 5 exist only here
+(engine-independent, once per chat system for cases 2 to 4). The slice was built under a rule that
 forbids writing to the registry; whoever lands the wave adds them there.
 
 ### Automations and ROI on the dashboard release

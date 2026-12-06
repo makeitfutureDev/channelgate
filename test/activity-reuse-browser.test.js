@@ -10,13 +10,18 @@ const { getDb } = await import("../src/db/index.js");
 const { indexSlackThread, getSlackThread, setSlackThreadDone } = await import("../src/gateway/slack-threads.js");
 const { recordActiveRun, clearActiveRun } = await import("../src/gateway/active-runs.js");
 const { createActivityRouter, createActivityGrantUrl, resetActivityStateForTests, ACTIVITY_GRANT_TTL_MS, ACTIVITY_SESSION_TTL_MS } = await import("../src/web/activity.js");
-const { serveUiRelease, uiAssets } = await import("../src/web/ui-assets.ts");
+// The server-rendered Activity page: it answers a release that lacks the release's own Activity
+// page (ui/activity/pages/activity.ts, whose parity suite is activity-feed-parity-browser.test.ts).
+const { releaseStore } = await import("./ui-browser-fixture.ts");
+const legacyUi = releaseStore({ omit: ["activity"] });
+const { serveUiRelease } = await import("../src/web/ui-assets.ts");
 
 function serveBrandAssets(app) {
   app.use("/fonts", express.static(fileURLToPath(new URL("../public/fonts", import.meta.url))));
   app.get("/favicon.svg", (_req, res) => res.sendFile("favicon.svg", { root: fileURLToPath(new URL("../public", import.meta.url)) }));
-  // The checkout's own dashboard release, for the views it provides (as the web app mounts it).
-  app.use("/ui", serveUiRelease(uiAssets()));
+  // The checkout's own dashboard release (without its Activity page), for the views it provides,
+  // as the web app mounts it.
+  app.use("/ui", serveUiRelease(legacyUi));
 }
 
 test("Activity hands off to native Slack without a new tab; Ctrl/⌘-click opens the browser alternative", { skip: !process.env.CG_BROWSER_MODULE, timeout: 30_000 }, async (t) => {
@@ -42,7 +47,7 @@ test("Activity hands off to native Slack without a new tab; Ctrl/⌘-click opens
     });
     next();
   });
-  app.use("/activity", createActivityRouter({ getClient: () => client, getTeamId: () => "TAPP", getBaseUrl: () => base,
+  app.use("/activity", createActivityRouter({ ui: legacyUi, getClient: () => client, getTeamId: () => "TAPP", getBaseUrl: () => base,
     snapshot: async () => ({ rows: [{ channel_id: channelId, thread_ts: root.ts, title: root.text,
       channelName: "App fixture", status: "idle", last_message_ms: Date.now() }], total: 1 }) }));
   const server = await new Promise((resolve) => { const s = app.listen(0, "127.0.0.1", () => resolve(s)); });
@@ -97,7 +102,7 @@ test("browser reopens the same launch within ten minutes and uses its session fo
   const issuedAt = currentTime;
   const app = express();
   serveBrandAssets(app);
-  app.use("/activity", createActivityRouter({ getClient: () => ({}), getTeamId: () => "TFIXTURE", getBaseUrl: () => base,
+  app.use("/activity", createActivityRouter({ ui: legacyUi, getClient: () => ({}), getTeamId: () => "TFIXTURE", getBaseUrl: () => base,
     now: () => currentTime, pollMs: 25, snapshot: async () => ({ rows: [], total: 0 }), refreshKey: () => "fixture" }));
   const server = await new Promise((resolve) => { const s = app.listen(0, "127.0.0.1", () => resolve(s)); });
   base = `http://127.0.0.1:${server.address().port}`;
@@ -140,7 +145,7 @@ test("Activity group order works on desktop and mobile and persists for only its
     last_message_ms: Date.now() - i * 1000,
   }));
   const app = express(); serveBrandAssets(app);
-  app.use("/activity", createActivityRouter({ getClient: () => ({}), getTeamId: () => "TORDER", getBaseUrl: () => base,
+  app.use("/activity", createActivityRouter({ ui: legacyUi, getClient: () => ({}), getTeamId: () => "TORDER", getBaseUrl: () => base,
     snapshot: async () => ({ rows, total: rows.length }), refreshKey: () => "fixture" }));
   const server = await new Promise((resolve) => { const s = app.listen(0, "127.0.0.1", () => resolve(s)); });
   base = `http://127.0.0.1:${server.address().port}`;
@@ -198,7 +203,7 @@ test("mobile Activity counts a stored Done as live work while it runs and restor
   let base;
   const app = express();
   serveBrandAssets(app);
-  app.use("/activity", createActivityRouter({ getClient: () => ({}), getTeamId: () => "TFIXTURE", getBaseUrl: () => base,
+  app.use("/activity", createActivityRouter({ ui: legacyUi, getClient: () => ({}), getTeamId: () => "TFIXTURE", getBaseUrl: () => base,
     pollMs: 60_000, accessRefreshMs: 60_000 }));
   const server = await new Promise((resolve) => { const s = app.listen(0, "127.0.0.1", () => resolve(s)); });
   base = `http://127.0.0.1:${server.address().port}`;
@@ -286,7 +291,7 @@ test("Activity Mark All Done confirms on desktop and mobile and completes owned 
     return { messages: [roots.get(`${channel}:${ts}`)].filter(Boolean) };
   } } };
   const app = express(); serveBrandAssets(app);
-  app.use("/activity", createActivityRouter({ getClient: () => client, getTeamId: () => "TBULK", getBaseUrl: () => base }));
+  app.use("/activity", createActivityRouter({ ui: legacyUi, getClient: () => client, getTeamId: () => "TBULK", getBaseUrl: () => base }));
   const server = await new Promise((resolve) => { const s = app.listen(0, "127.0.0.1", () => resolve(s)); });
   base = `http://127.0.0.1:${server.address().port}`;
   t.after(() => new Promise((resolve) => { resetActivityStateForTests(); server.closeAllConnections(); server.close(resolve); }));
@@ -337,7 +342,7 @@ test("Activity viewers see only subscription quick bars and can navigate to full
   await setUser("USUBSUSER", { approved: true, isAdmin: false });
   let base, reads = 0, currentTime = Date.now();
   const app = express(); serveBrandAssets(app);
-  app.use("/activity", createActivityRouter({ getClient: () => ({}), getTeamId: () => "TSUBS", getBaseUrl: () => base,
+  app.use("/activity", createActivityRouter({ ui: legacyUi, getClient: () => ({}), getTeamId: () => "TSUBS", getBaseUrl: () => base,
     now: () => currentTime, snapshot: async () => ({ rows: [], total: 0 }), refreshKey: () => "fixture",
     readSubscriptions: async () => {
       reads++;
@@ -416,7 +421,7 @@ test("Later controls work in a real browser at desktop and mobile widths", { ski
     conversations: { replies: async () => ({ messages: [root] }) } };
   let base;
   const app = express(); serveBrandAssets(app);
-  app.use("/activity", createActivityRouter({ getClient: () => client, getTeamId: () => "T_LATER", getBaseUrl: () => base }));
+  app.use("/activity", createActivityRouter({ ui: legacyUi, getClient: () => client, getTeamId: () => "T_LATER", getBaseUrl: () => base }));
   const server = await new Promise((resolve) => { const s = app.listen(0, "127.0.0.1", () => resolve(s)); });
   base = `http://127.0.0.1:${server.address().port}`;
   t.after(() => new Promise((resolve) => { resetActivityStateForTests(); server.closeAllConnections(); server.close(resolve); }));
@@ -485,7 +490,7 @@ test("Chromium reports the Activity dashboard and its sign-in page as one instal
   await setUser(ownerId, { approved: true });
   let base;
   const app = express(); serveBrandAssets(app);
-  app.use("/activity", createActivityRouter({ getClient: () => ({}), getTeamId: () => "TPWA", getBaseUrl: () => base,
+  app.use("/activity", createActivityRouter({ ui: legacyUi, getClient: () => ({}), getTeamId: () => "TPWA", getBaseUrl: () => base,
     getBotIdentity: () => ({ handle: "xavier" }), snapshot: async () => ({ rows: [], total: 0 }) }));
   const server = await new Promise((resolve) => { const s = app.listen(0, "127.0.0.1", () => resolve(s)); });
   base = `http://127.0.0.1:${server.address().port}`;
@@ -539,7 +544,7 @@ test("Activity channel grouping persists and stays usable on desktop and mobile 
     { channel_id: "C_ALPHA", thread_ts: "102", title: "Alpha error", channelName: "Alpha", status: "error", last_message_ms: 2000 },
   ];
   const app = express(); serveBrandAssets(app);
-  app.use("/activity", createActivityRouter({ getClient: () => ({}), getTeamId: () => "TCHANNEL", getBaseUrl: () => base,
+  app.use("/activity", createActivityRouter({ ui: legacyUi, getClient: () => ({}), getTeamId: () => "TCHANNEL", getBaseUrl: () => base,
     snapshot: async () => ({ rows, total: rows.length }), refreshKey: () => "fixture" }));
   const server = await new Promise((resolve) => { const s = app.listen(0, "127.0.0.1", () => resolve(s)); });
   base = `http://127.0.0.1:${server.address().port}`;
@@ -595,7 +600,7 @@ test("Activity pins persist in a matching top table and work on desktop/mobile i
     reactions: { add: async () => ({ ok: true }), remove: async () => ({ ok: true }) } };
   let base;
   const app = express(); serveBrandAssets(app);
-  app.use("/activity", createActivityRouter({ getClient: () => client, getTeamId: () => "TPINFIXTURE", getBaseUrl: () => base, pollMs: 25 }));
+  app.use("/activity", createActivityRouter({ ui: legacyUi, getClient: () => client, getTeamId: () => "TPINFIXTURE", getBaseUrl: () => base, pollMs: 25 }));
   const server = await new Promise((resolve) => { const s = app.listen(0, "127.0.0.1", () => resolve(s)); });
   base = `http://127.0.0.1:${server.address().port}`;
   t.after(() => new Promise((resolve) => { resetActivityStateForTests(); server.closeAllConnections(); server.close(resolve); }));
@@ -691,7 +696,7 @@ test("pinned conversations group by channel on desktop and mobile and follow sea
   }
   let base;
   const app = express(); serveBrandAssets(app);
-  app.use("/activity", createActivityRouter({ getClient: () => ({}), getTeamId: () => "TPINGROUP", getBaseUrl: () => base }));
+  app.use("/activity", createActivityRouter({ ui: legacyUi, getClient: () => ({}), getTeamId: () => "TPINGROUP", getBaseUrl: () => base }));
   const server = await new Promise((resolve) => { const s = app.listen(0, "127.0.0.1", () => resolve(s)); });
   base = `http://127.0.0.1:${server.address().port}`;
   t.after(() => new Promise((resolve) => { resetActivityStateForTests(); server.closeAllConnections(); server.close(resolve); }));
@@ -753,7 +758,7 @@ test("Activity channel pins collect future open threads, retain empty channels a
     reactions: { add: async () => ({ ok: true }), remove: async () => ({ ok: true }) } };
   let base;
   const app = express(); serveBrandAssets(app);
-  app.use("/activity", createActivityRouter({ getClient: () => client, getTeamId: () => "TCHANNELPIN", getBaseUrl: () => base, pollMs: 25 }));
+  app.use("/activity", createActivityRouter({ ui: legacyUi, getClient: () => client, getTeamId: () => "TCHANNELPIN", getBaseUrl: () => base, pollMs: 25 }));
   const server = await new Promise((resolve) => { const s = app.listen(0, "127.0.0.1", () => resolve(s)); });
   base = `http://127.0.0.1:${server.address().port}`;
   t.after(() => new Promise((resolve) => { resetActivityStateForTests(); server.closeAllConnections(); server.close(resolve); }));
@@ -842,7 +847,7 @@ test("Activity header never wraps the theme switch while the subscription strip 
   const meter = (name, email, used) => ({ name, account: { email, workspace: name }, kind: "subscription", status: "ok", plan: "Pro", windows: [{ label: "Weekly", usedPercent: used }] });
   let base;
   const app = express(); serveBrandAssets(app);
-  app.use("/activity", createActivityRouter({ getClient: () => ({}), getTeamId: () => "THEAD", getBaseUrl: () => base, voiceAvailable: () => true,
+  app.use("/activity", createActivityRouter({ ui: legacyUi, getClient: () => ({}), getTeamId: () => "THEAD", getBaseUrl: () => base, voiceAvailable: () => true,
     snapshot: async () => ({ rows: [], total: 0 }), refreshKey: () => "fixture",
     readSubscriptions: async () => ({ refreshAfterSeconds: 600, subscriptions: [
       meter("Claude Code", "contact@example-company.com", 48), meter("Claude Code", "someone@example-company.com", 57),

@@ -743,7 +743,7 @@ test("the call memory line goes to the caller's own DM folder only", async () =>
 });
 
 // ── Browser routes and the Slack button ─────────────────────────────────────────
-async function webFixture(t, { manager } = {}) {
+async function webFixture(t, { manager, ui } = {}) {
   let base;
   const started = [], audio = [], ended = [], suspended = [], listeners = new Map();
   const calls = manager || {
@@ -757,7 +757,7 @@ async function webFixture(t, { manager } = {}) {
     conversations: { replies: async () => ({ messages: [] }), members: async () => ({ members: ["U_MINE"] }) }, users: { info: async () => ({ user: { profile: { display_name: "Atlas" } } }) } };
   const app = express();
   app.use("/activity", createActivityRouter({ getClient: () => client, getTeamId: () => "T_WORK", getBaseUrl: () => base, getBotIdentity: () => ({ userId: "B_GATEWAY", handle: "atlas" }), calls, voiceAvailable: () => true, pollMs: 20,
-    snapshot: async () => ({ rows: ROWS, total: ROWS.length }) }));
+    snapshot: async () => ({ rows: ROWS, total: ROWS.length }), ...(ui ? { ui } : {}) }));
   const server = await new Promise((resolve) => { const listener = app.listen(0, "127.0.0.1", () => resolve(listener)); });
   base = `http://127.0.0.1:${server.address().port}`;
   t.after(async () => { resetActivityStateForTests(); server.closeAllConnections(); await new Promise((resolve) => server.close(resolve)); });
@@ -775,9 +775,14 @@ async function webFixture(t, { manager } = {}) {
   return { base, client, request, login, started, audio, ended, suspended, listeners, calls };
 }
 
+// The server-rendered dashboard and its inline call overlay answer a release that lacks the
+// release's own Activity page (ui/activity/pages/activity.ts and ui/activity/call-overlay.ts, tested
+// in activity-feed-parity-browser.test.ts and call-overlay-ui-browser.test.ts).
+const legacyUi = async () => (await import("./ui-browser-fixture.ts")).releaseStore({ omit: ["activity"] });
+
 test("a launch may carry the call destination, and the dashboard serves the overlay, its worklet and the auto-open target", async (t) => {
   await channel();
-  const f = await webFixture(t);
+  const f = await webFixture(t, { ui: await legacyUi() });
   assert.equal(activityCallPath("C_WORK", "100.000001"), "?call=C_WORK&thread=100.000001");
   assert.equal(activityCallPath("C_WORK"), "?call=C_WORK");
   assert.equal(activityCallPath("../etc", "1.1"), "");
@@ -1619,7 +1624,7 @@ test("a ChatGPT call with no offer is dropped, and a failed offer ends the call 
 test("the offer and alive routes are the session owner's, CSRF-protected, and take a full-size SDP offer", async (t) => {
   await channel();
   const offers = [], beats = [];
-  const f = await webFixture(t);
+  const f = await webFixture(t, { ui: await legacyUi() });
   f.calls.offer = async (id, ownerId, sdp) => { offers.push([id, ownerId, sdp.length]); return { sdp: "v=0\r\nanswer" }; };
   f.calls.heartbeat = (id, ownerId) => { beats.push([id, ownerId]); return true; };
   const s = await f.login();

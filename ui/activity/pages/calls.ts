@@ -9,8 +9,10 @@
 //   the server's own redirect (/calls/<id>/thread/<index>), which decides again on the click and
 //   opens the thread on whichever chat system it lives. Any other thread is shown, without a link,
 //   as no longer accessible.
-// - When the session ends (an API call answers 401, or a read is refused) the page stops, shows
-//   nothing of the person's calls and says how to sign in again.
+// - When the session ends (an API call answers 401) the page stops, shows nothing of the person's
+//   calls and says how to sign in again. A refused read (403) does not end it: the server also
+//   answers so while the session's own chat system is briefly disconnected, so the page says the
+//   history is unavailable for now and Refresh (or Retry summary) tries again.
 import type { CallDetail, CallList, CallListEntry, CallThread } from "../../contracts/calls.ts";
 import { ApiError, type Api } from "../../kit/api.ts";
 import { type Child, h } from "../../kit/dom.ts";
@@ -23,14 +25,14 @@ const app = document.getElementById("cg-app");
 if (!app) throw new Error("The page has no #cg-app");
 const chrome = mountChrome(app, surface, { connection: false });
 
-// The session's API, watched: any 401, or a read refused, ends the page.
-const ended = (method: string, error: unknown) => error instanceof ApiError
-  && (error.status === 401 || (method === "GET" && error.status === 403));
+// The session's API, watched: a 401 (the session is gone) ends the page. A 403 does not: the
+// server answers it both when access ended and while the session's chat system is disconnected.
+const ended = (error: unknown) => error instanceof ApiError && error.status === 401;
 const request: Api["request"] = async (method, path, body, options) => {
   try {
     return await surface.api.request(method, path, body, options);
   } catch (error) {
-    if (ended(method, error)) chrome.end();
+    if (ended(error)) chrome.end();
     throw error;
   }
 };
@@ -46,7 +48,7 @@ const api: Api = {
 const watched: Surface = { kind: surface.kind, release: surface.release, boot: surface.boot, api, listen: surface.listen };
 
 const LOAD_FAILED = "Couldn’t load call history. Please try again.";
-const ACCESS_ENDED = "Your session or access has ended. Sign in again.";
+const UNAVAILABLE = "Call history is unavailable right now: your chat system may be briefly disconnected, or your access may have changed. Please try again in a moment.";
 const EMPTY = "No calls recorded yet. Calls completed after this update will appear here.";
 
 type Detail =
@@ -106,8 +108,8 @@ function duration(ms: number): string {
 
 const cost = (value: number | null) => (value === null ? "Cost outside your plan’s history window" : `~$${value.toFixed(4)} voice`);
 
-// Why a read failed, in words for the person.
-const refusal = (error: unknown) => (error instanceof ApiError && (error.status === 401 || error.status === 403) ? ACCESS_ENDED : LOAD_FAILED);
+// Why a read failed, in words for the person (an ended session says so on its own).
+const refusal = (error: unknown) => (error instanceof ApiError && error.status === 403 ? UNAVAILABLE : LOAD_FAILED);
 const aborted = (error: unknown) => (error as Error)?.name === "AbortError";
 
 // ---------------------------------------------------------------------------------------------

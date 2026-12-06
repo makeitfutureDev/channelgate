@@ -59,7 +59,7 @@ const harnessSource = () => overlaySource({
   files: { "activity/pages/feed-live-harness.js": HARNESS },
   activity: [{ view: "feed-live-harness", label: "Feed live harness", order: 92, paths: ["feed-live-harness"], entry: "activity/pages/feed-live-harness.js",
     styles: ["kit/kit.css", "activity/chrome.css", "views/subscriptions.css", "views/thread-settings.css", "activity/call-overlay.css",
-      "activity/feed/table.css", "activity/feed/dialogs.css", "activity/feed/live.css"] }],
+      "activity/feed/table.css", "activity/feed/dialogs.css", "activity/feed/compose.css"] }],
 });
 
 const subscriptions = async () => ({
@@ -297,7 +297,7 @@ const drivenSource = () => overlaySource({
   files: { "activity/pages/feed-driven-harness.js": DRIVEN },
   activity: [{ view: "feed-driven-harness", label: "Feed driven harness", order: 93, paths: ["feed-driven-harness"], entry: "activity/pages/feed-driven-harness.js",
     styles: ["kit/kit.css", "activity/chrome.css", "views/subscriptions.css", "views/thread-settings.css", "activity/call-overlay.css",
-      "activity/feed/table.css", "activity/feed/dialogs.css", "activity/feed/live.css"] }],
+      "activity/feed/table.css", "activity/feed/dialogs.css", "activity/feed/compose.css"] }],
 });
 
 test("the stream has the last word on the badge: Updates delayed survives a failed reconnect and a stale reopen; the stream alone ends the page; leaving stops it", { skip: !process.env.CG_BROWSER_MODULE, timeout: 180_000 }, async (t) => {

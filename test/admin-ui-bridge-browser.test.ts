@@ -59,7 +59,7 @@ test("cg-ui/ resolves to the served release, and a ui-only release moves only th
     const specifier = "cg-ui/kit/dom.js";
     const module = await import(specifier);
     const entries = globalThis.performance.getEntriesByType("resource").map((entry) => entry.name).filter((name) => name.endsWith("/kit/dom.js"));
-    return { exported: typeof module.el, url: new URL(entries.at(-1)!).pathname };
+    return { exported: typeof module.h, url: new URL(entries.at(-1)!).pathname };
   });
 
   let before: Awaited<ReturnType<typeof health>> | undefined;

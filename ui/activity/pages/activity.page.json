@@ -1,0 +1,7 @@
+{
+  "view": "activity",
+  "label": "Activity",
+  "order": 10,
+  "paths": [""],
+  "requires": []
+}

@@ -7,6 +7,10 @@ ensureTestEnv();
 const { setUser, upsertChannelEntry, getChannelEntry, saveChannelMeta } = await import("../src/config/store.js");
 const { indexSlackThread, recordSlackThreadParticipation } = await import("../src/gateway/slack-threads.js");
 const { createActivityRouter, createActivityGrantUrl, resetActivityStateForTests } = await import("../src/web/activity.js");
+// The server-rendered Activity page: it answers a release that lacks the release's own Activity
+// page (ui/activity/pages/activity.ts, whose parity suite is activity-feed-parity-browser.test.ts).
+const { releaseStore } = await import("./ui-browser-fixture.ts");
+const legacyUi = releaseStore({ omit: ["activity"] });
 
 for (const width of [1440, 390]) {
   test(`shared Done remains visible to participants and dismissal stays personal at ${width}px`, { skip: !process.env.CG_BROWSER_MODULE, timeout: 40_000 }, async (t) => {
@@ -21,7 +25,7 @@ for (const width of [1440, 390]) {
     recordSlackThreadParticipation(channelId, threadTs, participant, "101.000001");
     const client = { conversations: { replies: async () => ({ messages: [root] }) } };
     const app = express(); let base;
-    app.use("/activity", createActivityRouter({ getClient: () => client, getTeamId: () => "TSHAREDDONE", getBaseUrl: () => base }));
+    app.use("/activity", createActivityRouter({ ui: legacyUi, getClient: () => client, getTeamId: () => "TSHAREDDONE", getBaseUrl: () => base }));
     const server = await new Promise((resolve) => { const s = app.listen(0, "127.0.0.1", () => resolve(s)); });
     base = `http://127.0.0.1:${server.address().port}`;
     t.after(() => new Promise((resolve) => { resetActivityStateForTests(); server.closeAllConnections(); server.close(resolve); }));
