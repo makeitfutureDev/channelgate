@@ -116,7 +116,7 @@ npm run check:static
   (removed between two opens), an unknown conversation, or a chat system declaring no links; 401
   without the session cookie, 403 once the account is no longer approved; pinned conversations
   carry the facts and one the person cannot open is left out; no new field carries a token,
-  placeholder, tenant or team id; `X-CG-API` reads 2; boot's `platforms` lists the person's chat
+  placeholder, tenant or team id; `X-CG-API` reads `UI_API_VERSION`; boot's `platforms` lists the person's chat
   systems, and a stand-in capability reader flips a fact with no code change.
 - [ ] Live, engine-independent (no engine runs: these are dashboard reads and a redirect) —
   **not yet executed**. The testing gateway after a full update to this commit; one approved
@@ -128,7 +128,8 @@ npm run check:static
   1. Open the Activity dashboard from Slack; in the browser's developer tools read
      `/activity/<session>/api/threads`. Pass: the Slack row says `Open in Slack` with
      `canOpenInBrowser: true`, the Teams row `Open in Microsoft Teams` with `false`, both carry a
-     `channelHref`, and the response header `X-CG-API` is `2`.
+     `channelHref`, and the response header `X-CG-API` is the served build's page API version
+     (`3` since the board preferences).
   2. Open each row's `channelHref`, and the Slack one again with `?browser=1`. Pass: the Slack app
      opens the channel; the second opens `app.slack.com` in the browser; Teams opens the channel.
      The Teams person's personal chat with the agent has no `channelHref`.
@@ -4713,7 +4714,8 @@ Live, on the testing gateway (not yet executed):
 1. After the full update that installs this support, open the Activity dashboard from a private
    link on Slack, on Microsoft Teams and on Google Chat. Pass: each loads the server's own pages
    with the usual navigation, `GET /activity/<session>/api/threads` carries `X-CG-UI` equal to
-   health's `uiView.revision`, `X-CG-API: 1` and `X-CG-UI-Epoch: 0`, and a signed-out request
+   health's `uiView.revision`, `X-CG-API` the served build's page API version (`3` since the board
+   preferences) and `X-CG-UI-Epoch: 0`, and a signed-out request
    to the same URL is 401 with none of them.
 2. Land a release that adds one fixture page (`ui/activity/pages/…` with its page declaration)
    and run the updater. Pass: the dashboard path is taken, the page opens at its path with the
