@@ -11,6 +11,39 @@
 > Nothing was executed or passed by the move. To revive an archived item, move it back here
 > with a QA registry case. A new section's heading carries its date or release.
 
+## Gateway tools name the conversation's own chat system, not Slack (0.7.3, 2026-12-07)
+
+Automated:
+
+```sh
+node scripts/run-tests.mjs test/gateway-tool-audience.test.ts test/gateway-tool-listing-base.test.ts test/gateway-guide-tool.test.ts test/progress-report-guide.test.js test/progress-report-mcp.test.js test/folders-settings.test.js test/rich-reply-tools.test.ts test/slack-native-channel-binding.test.ts test/slack-reply-blocks.test.js test/docs-references.test.ts
+npm run check:static && npm run check:types && npm run test:security-coverage
+node documentation/scripts/check-functionality.mjs
+```
+
+- [x] `test/gateway-tool-audience.test.ts`: on Microsoft Teams and Google Chat no tool listed to an
+  admin or member in a channel, a member in their direct message, an SSH session or an agent
+  message names Slack (description or schema), nor do the server instructions; on every chat
+  system `request_approval` and `permission_prompt` name that chat system; a permission request
+  denied without a reason answers `Denied in <chat system>` on each.
+- [x] `test/gateway-tool-listing-base.test.ts`: the frozen listing was regenerated in this slice;
+  the diff changes only descriptions: `run_in_background`, `run_agent_in_background`,
+  `report_progress`, `permission_prompt`, `update_gateway` and `restart_gateway` on Teams and
+  Google Chat, `request_approval` and `gateway_guide` on all three.
+- [x] `test/progress-report-guide.test.js`: the delivered `progress-report.md` is the reference
+  with `{{PLATFORM}}` filled in with each chat system's label.
+
+Live acceptance (not yet executed):
+
+- [ ] (a) Engine-independent (the card's wording comes from the gateway, not the harness):
+  Microsoft Teams, then Google Chat, a test conversation in Worker mode, as an approved member:
+  "ask me to approve a plan before you rename the file notes.txt". Expected: a `request_approval`
+  card in the thread; asked "what did that tool say it would post?", the agent names a Microsoft
+  Teams (or Google Chat) approval, never Slack. Pass: the card arrives and nothing in the agent's
+  account of the tool says Slack.
+- [ ] (b) Claude Code, then Codex, Slack, a test channel in Worker mode: the same request. Pass:
+  the card arrives and is described as a Slack approval, as before.
+
 ## Saved approval cards and forever grants under older tool names are migrated (0.7.3, 2026-12-06)
 
 Migration 71 translates or closes every pending control-plane card saved under a gateway tool name

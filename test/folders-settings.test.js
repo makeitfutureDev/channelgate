@@ -433,7 +433,7 @@ test("the permission tool, the turn's own tools and every tool the manual names 
   // file: everything they register must be named too, or an unattended run stalls on a card.
   // (Their memory tools are in the list above.)
   const toolsDir = new URL("../src/mcp/tools/", import.meta.url);
-  for (const module of ["workspace-read.js", "slack-native.js", "teams-native.js", "conversation-history.js"]) {
+  for (const module of ["workspace-read.js", "chat-replies.ts", "teams-native.js", "conversation-history.js"]) {
     for (const [, name] of readFileSync(new URL(module, toolsDir), "utf8").matchAll(/\.registerTool\(\s*"([^"]+)"/g)) {
       assert.ok(!unnamed.has(name), `${name} (${module}) is registered in a reduced toolset and must be pre-approved`);
     }
@@ -462,7 +462,7 @@ test("progress report registration uses the shared contract and remains ack-only
   assert.match(source, /if \(ctx\.progressReport\)/); // the ctx field, not a process-wide env side channel
   assert.match(reportTool, /before substantive work/);
   assert.match(reportTool, /inputSchema: progressReportInputSchema/);
-  assert.match(reportTool, /async \(\) => text\("Foreground Slack Plan accepted\."\)/);
+  assert.match(reportTool, /async \(\) => text\("Foreground progress plan accepted\."\)/);
 });
 
 test("gateway MCP channel controls use the list the active engine reads", () => {

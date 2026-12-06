@@ -45,7 +45,7 @@ work that must report after this turn; that process has no durable route back to
 Use for long-running commands — builds, transcription/ASR, test suites, data jobs.
 
 - `command` — the shell command to run (bash, in this channel's working folder).
-- `label` — a short human name shown in Slack.
+- `label` — a short human name shown in {{PLATFORM}}.
 
 The channel must be in **auto mode**, or in **admin mode with an admin author**. In Auto mode the
 job runs inside this channel's container and **starts directly, with no approval card** — the
@@ -97,7 +97,7 @@ this thread when it finishes. No second parent-model turn is required.
 
 - `task` — a complete, self-contained brief. The agent starts with NO context from this
   conversation, so include everything it needs (goal, inputs, file paths, expected output).
-- `label` — a short human name shown in Slack.
+- `label` — a short human name shown in {{PLATFORM}}.
 
 Works in **every channel mode** — the agent obeys the channel's own permissions exactly like a
 normal turn (its permission prompts surface as approval buttons in this thread). Mode mapping for

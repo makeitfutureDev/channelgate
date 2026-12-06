@@ -9,7 +9,7 @@
 // changed through `change_setting` (./settings.ts); the older tools that set them are retired
 // names (../tool-names.ts).
 //
-// The channel's own secrets are WRITTEN where they were: the Slack Secrets modal and the admin UI.
+// The channel's own secrets are WRITTEN where they were: the chat system's Secrets form and the admin UI.
 import { z } from "zod";
 import { listOrgEnv, listUserEnv, patchOrgEnv, patchSecretEntry, patchUserEnv } from "../../config/scoped-env.js";
 import { engineHostsFor } from "../../gateway/egress/engine-hosts.js";
@@ -19,6 +19,8 @@ import { listChannelEnv, normalizeEnvName } from "../../config/channel-env.js";
 import { logEvent } from "../../util/logger.js";
 import { setterMention } from "../../config/setter-identity.ts";
 import { getContainerRuntime } from "../../config/settings.js";
+import { platformOfConversation } from "../../platforms/ids.js";
+import { platformOr } from "../../platforms/registry.js";
 
 // Masked, never valued — the same write-only shape every other secret surface returns.
 // The egress proxy's view of one secret (config/channel-env.js listEnvVars): protected = a proxy-mode
@@ -154,8 +156,9 @@ export function secretHandlers(ctx) {
   // A secret value arrives inside a chat message, so it sits in that history (and search) until
   // the author deletes the message: the saved value is NEVER echoed back and the reply tells the
   // user to delete the source message NOW.
+  const chatLabel = platformOr(platformOfConversation(channelId)).label;
   const DELETE_MSG_WARNING =
-    "\n⚠️ Now DELETE the Slack message that contained the token — it stays readable in Slack " +
+    `\n⚠️ Now DELETE the ${chatLabel} message that contained the token — it stays readable in ${chatLabel} ` +
     "history (and search) for everyone in this conversation until you do.";
 
   // ── YOUR OWN environment secrets ──────────────────────────────────────────────

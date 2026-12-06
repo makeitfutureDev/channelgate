@@ -430,7 +430,7 @@ export function register(server, ctx) {
   };
 
   const removePersonalGrants = async ({ slugs }) => {
-    if (!createdBy || ctx.apiPrincipal || ctx.unvouchedPrincipal) return text("No verified user context — personal skill grants can only be changed from your own Slack message.");
+    if (!createdBy || ctx.apiPrincipal || ctx.unvouchedPrincipal) return text("No verified user context — personal skill grants can only be changed from your own message.");
     const r = await revokeSkillsFromUser(createdBy, slugs);
     if (r.removed.length) await logEvent("user_skills_updated", { user: createdBy, author: createdBy, channel: channelId, slug, source: "gateway-mcp", added: [], removed: r.removed });
     return text(`🗑️ Removed ${r.removed.length} of your grant(s)${r.removed.length ? `: ${r.removed.join(", ")}` : ""}. Yours now: ${r.names.join(", ") || "(none)"}.${stillRequiredLine(r.stillRequired)}`);

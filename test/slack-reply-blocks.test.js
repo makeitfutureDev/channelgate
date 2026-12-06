@@ -69,7 +69,7 @@ test("card copy is defanged like any reply text, and two tables never share a ro
 });
 
 test("composed blocks are only offered to, and only rendered for, runs with a live progress writer", async () => {
-  const { register } = await import("../src/mcp/tools/slack-native.js");
+  const { register } = await import("../src/mcp/tools/chat-replies.ts");
   const { ctxFromClaims } = await import("../src/mcp/gateway-server.js");
   const { createScopedRunEventHandler } = await import("../src/gateway/run.js");
   const registered = (progressReport) => {

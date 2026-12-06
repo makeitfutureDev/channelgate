@@ -1,5 +1,5 @@
 // post_table, post_chart, upload_snippet and compose_reply are offered by a chat system's declared
-// capability and its connector's method, never by comparing its name (src/mcp/tools/slack-native.js
+// capability and its connector's method, never by comparing its name (src/mcp/tools/chat-replies.ts
 // registerRichReplies):
 //   - on Slack all four are listed (compose_reply only to a run with a live progress writer) and
 //     reach the Slack connector's methods with the signed conversation and the run's session key;
@@ -14,7 +14,7 @@ import { LISTING_ADMIN, LISTING_MEMBER, seedToolListing, withGatewayClient, type
 
 ensureTestEnv();
 const load = (name: string) => import(name);
-const { registerRichReplies } = await load("../src/mcp/tools/slack-native.js");
+const { registerRichReplies } = await load("../src/mcp/tools/chat-replies.ts");
 const { validatePlatformAdapter } = await load("../src/platforms/contract.js");
 const { retiredToolAnswer } = await import("../src/mcp/tool-names.ts");
 

@@ -538,3 +538,48 @@ test("the operating manual says who a restricted tool is for wherever it names o
     assert.doesNotMatch(paragraph, /another\s+way/i, `${page}: the rule forbids working around a rank, not asking`);
   }
 });
+
+// ── 5. The chat system the words name ────────────────────────────────────────────────────────
+
+test("on Microsoft Teams and Google Chat no tool a caller is offered says Slack; each names its own chat system", async () => {
+  const slackWord = /\bSlack\b/;
+  for (const place of places) {
+    const callers: [string, Record<string, unknown>][] = [
+      ["admin in a channel", { ...place.channel, authorId: LISTING_ADMIN }],
+      ["member in a channel", { ...place.channel, authorId: LISTING_MEMBER }],
+      ["member in their own direct message", { ...place.dm, authorId: LISTING_MEMBER }],
+      ["ssh session, admin", { ...place.channel, authorId: LISTING_ADMIN, toolset: SSH_TOOLSET, origin: "ssh_session" }],
+      ["agent message", { ...place.channel, authorId: agentPrincipal("other-channel"), toolset: AGENT_MESSAGE_TOOLSET, origin: "agent_message" }],
+    ];
+    for (const [who, claims] of callers) {
+      await withGatewayClient(claims, async (client, _server, ctx) => {
+        const tools = (await client.listTools()).tools as any[];
+        assert.ok(tools.length > 0, `${place.platform} / ${who}: tools are listed`);
+        // A tool offered only by a Slack-only capability (a native List, table, chart, snippet,
+        // composed reply, Slack code channel) is not registered on the other two at all, so on
+        // them every listed tool is one every chat system shares, and none may name Slack.
+        if (place.label !== "Slack") {
+          const naming = tools.filter((tool) => slackWord.test(JSON.stringify(tool))).map((tool) => tool.name);
+          assert.deepEqual(naming, [], `${place.platform} / ${who}: these tools say Slack`);
+          assert.doesNotMatch(gatewayServerInstructions(ctx), slackWord, `${place.platform} / ${who}: the server instructions say Slack`);
+        }
+        const byName = new Map(tools.map((tool) => [tool.name, tool]));
+        if (byName.has("permission_prompt")) {
+          assert.match(byName.get("permission_prompt").description, new RegExp(`${place.label} approval buttons`), `${place.platform} / ${who}: permission_prompt`);
+        }
+        if (byName.has("request_approval")) {
+          assert.match(byName.get("request_approval").description, new RegExp(`visual ${place.label} approval`), `${place.platform} / ${who}: request_approval`);
+        }
+      });
+    }
+  }
+});
+
+test("a permission request denied without a reason says which chat system denied it", async () => {
+  for (const place of places) {
+    const answer = await withGatewayClient({ ...place.channel, authorId: LISTING_MEMBER }, async (client) =>
+      client.callTool({ name: "permission_prompt", arguments: { tool_name: "Bash", input: { command: "ls" } } }),
+    { handlers: { approval: () => ({ allow: false }) } });
+    assert.deepEqual(JSON.parse(bodyText(answer)), { behavior: "deny", message: `Denied in ${place.label}` }, place.platform);
+  }
+});

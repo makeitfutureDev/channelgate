@@ -198,7 +198,7 @@
   },
   "request_approval": {
    "name": "request_approval",
-   "description": "Ask the Slack user to approve a plan or proposed action before continuing. Use this instead of ending your reply with a plain approval question. The gateway posts a visual Slack approval object in this thread with Approve, Deny, and Comment/request-changes controls, waits for the decision, and returns JSON: { approved, feedback, decided_by }. If approved, continue. If denied or feedback is present, incorporate the feedback before proceeding.",
+   "description": "Ask the user to approve a plan or proposed action before continuing. Use this instead of ending your reply with a plain approval question. The gateway posts a visual Slack approval object in this thread with Approve, Deny, and Comment/request-changes controls, waits for the decision, and returns JSON: { approved, feedback, decided_by }. If approved, continue. If denied or feedback is present, incorporate the feedback before proceeding.",
    "inputSchema": {
     "type": "object",
     "properties": {
@@ -585,7 +585,7 @@
   },
   "gateway_guide": {
    "name": "gateway_guide",
-   "description": "The gateway-usage guide: the chat operating manual injected into every channel, resolved for each conversation's chat system (Slack, Microsoft Teams, Google Chat). Its built-in default ships with the gateway; an admin's override of a file applies in every channel on the next message.\nActions:\n- `get`: Show the guide. With no `file`, lists its files and flags whether the active version is the built-in default or a customized override. Pass `file` (e.g. \"SKILL.md\" or \"references/reminders.md\") to read that file's current content.\n- `update`: ADMIN ONLY. Customize the guide. Replaces one file's content in the override overlay on top of the built-in default; it propagates to every channel on the next message. `file` is the path within the skill — \"SKILL.md\" (the always-on overview; default) or \"references/<name>.md\" (a reference page; creating a new reference name is allowed). `content` is the full new Markdown for that file. Keep it GENERAL (how to operate the gateway in chat) — org-specific facts belong in channel memory/instructions. An admin approves the change on a card before the file is written. Use action `reset` to restore the built-in default.\n- `reset`: ADMIN ONLY. Restore the guide to its built-in default (the version shipped in the repo). Pass `file` (e.g. \"SKILL.md\" or \"references/reminders.md\") to reset just that file; omit `file` to drop ALL customizations and restore the entire guide. Takes effect in every channel on the next message.\nReplaces: get_gateway_guide, update_gateway_guide, reset_gateway_guide",
+   "description": "The gateway-usage guide: the chat operating manual injected into every channel, resolved for each conversation's chat system. Its built-in default ships with the gateway; an admin's override of a file applies in every channel on the next message.\nActions:\n- `get`: Show the guide. With no `file`, lists its files and flags whether the active version is the built-in default or a customized override. Pass `file` (e.g. \"SKILL.md\" or \"references/reminders.md\") to read that file's current content.\n- `update`: ADMIN ONLY. Customize the guide. Replaces one file's content in the override overlay on top of the built-in default; it propagates to every channel on the next message. `file` is the path within the skill — \"SKILL.md\" (the always-on overview; default) or \"references/<name>.md\" (a reference page; creating a new reference name is allowed). `content` is the full new Markdown for that file. Keep it GENERAL (how to operate the gateway in chat) — org-specific facts belong in channel memory/instructions. An admin approves the change on a card before the file is written. Use action `reset` to restore the built-in default.\n- `reset`: ADMIN ONLY. Restore the guide to its built-in default (the version shipped in the repo). Pass `file` (e.g. \"SKILL.md\" or \"references/reminders.md\") to reset just that file; omit `file` to drop ALL customizations and restore the entire guide. Takes effect in every channel on the next message.\nReplaces: get_gateway_guide, update_gateway_guide, reset_gateway_guide",
    "inputSchema": {
     "type": "object",
     "properties": {
@@ -2764,7 +2764,7 @@
   },
   "gateway_guide~2": {
    "name": "gateway_guide",
-   "description": "The gateway-usage guide: the chat operating manual injected into every channel, resolved for each conversation's chat system (Slack, Microsoft Teams, Google Chat). Its built-in default ships with the gateway; an admin's override of a file applies in every channel on the next message.\nActions:\n- `get`: Show the guide. With no `file`, lists its files and flags whether the active version is the built-in default or a customized override. Pass `file` (e.g. \"SKILL.md\" or \"references/reminders.md\") to read that file's current content.\nReplaces: get_gateway_guide, update_gateway_guide, reset_gateway_guide",
+   "description": "The gateway-usage guide: the chat operating manual injected into every channel, resolved for each conversation's chat system. Its built-in default ships with the gateway; an admin's override of a file applies in every channel on the next message.\nActions:\n- `get`: Show the guide. With no `file`, lists its files and flags whether the active version is the built-in default or a customized override. Pass `file` (e.g. \"SKILL.md\" or \"references/reminders.md\") to read that file's current content.\nReplaces: get_gateway_guide, update_gateway_guide, reset_gateway_guide",
    "inputSchema": {
     "type": "object",
     "properties": {
@@ -3337,6 +3337,217 @@
     "taskSupport": "forbidden"
    }
   },
+  "run_in_background~2": {
+   "name": "run_in_background",
+   "description": "Run a long-running shell COMMAND in the background and CONTINUE AUTOMATICALLY when it finishes. The gateway daemon owns the job (not your turn), so you MUST end your turn right after calling this — do NOT poll, sleep, tail logs, or wait. When the job exits, you will be re-invoked in THIS thread with a plain-language outcome + output tail, and your session resumes with full context so you can pick up where you left off. The command runs with bash in this channel's working folder. `label` is a short human name shown in Google Chat. Use this for builds, long transcriptions/ASR, test suites, data jobs — anything over a minute. Requires the channel to be in auto mode (or admin mode with an admin author). In auto mode the job runs inside this channel's container and starts directly, with no approval card — the same confinement and auto-approval your own Bash calls have. Admin mode starts directly only for an admin author. Only a job outside a container (plain bash on the daemon account) posts a durable approval with the exact command that a gateway admin must click; then the tool returns immediately after saving the request, and the Run it button remains valid across daemon/engine restarts and directly starts that one exact command once. run_agent_in_background is the alternative when the work can run as a normal confined agent (every mode). In either case, STOP and end your turn.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "command": {
+      "type": "string"
+     },
+     "label": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "command"
+    ],
+    "$schema": "http://json-schema.org/draft-07/schema#"
+   },
+   "execution": {
+    "taskSupport": "forbidden"
+   }
+  },
+  "run_agent_in_background~2": {
+   "name": "run_agent_in_background",
+   "description": "Launch a BACKGROUND AGENT: the gateway daemon runs a separate engine session (Claude or Codex, same channel folder/lockdown/mode) on the given TASK and POSTS ITS FINAL REPORT DIRECTLY into this thread when it finishes. Use this INSTEAD of the built-in Agent/Task background option whenever delegated work should outlive your current turn (long research, big builds/analyses, multi-step side quests). The daemon owns the job, so you MUST end your turn right after calling this — do NOT poll or wait. Write `task` as a complete, self-contained brief (the agent starts with no context from this conversation); `label` is a short human name shown in Google Chat. Works in every channel mode — the agent obeys the channel's own permissions exactly like a normal turn; in an ADMIN channel an admin's agent runs at the auto tier (writable + auto-approved, still sandboxed — never sandbox-off). Agents may run up to a week. The report uses the normal sanitized/chunked reply pipeline and does not depend on a second parent-model turn. Returns a job id; after that, STOP and end your turn.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "task": {
+      "type": "string"
+     },
+     "label": {
+      "type": "string"
+     },
+     "engine": {
+      "description": "Run the agent on this engine (e.g. \"claude\", \"codex\") instead of the conversation's",
+      "type": "string"
+     },
+     "model": {
+      "description": "Run the agent with this model (must belong to the chosen/current engine)",
+      "type": "string"
+     }
+    },
+    "required": [
+     "task"
+    ],
+    "$schema": "http://json-schema.org/draft-07/schema#"
+   },
+   "execution": {
+    "taskSupport": "forbidden"
+   }
+  },
+  "request_approval~2": {
+   "name": "request_approval",
+   "description": "Ask the user to approve a plan or proposed action before continuing. Use this instead of ending your reply with a plain approval question. The gateway posts a visual Google Chat approval object in this thread with Approve, Deny, and Comment/request-changes controls, waits for the decision, and returns JSON: { approved, feedback, decided_by }. If approved, continue. If denied or feedback is present, incorporate the feedback before proceeding.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "title": {
+      "type": "string"
+     },
+     "details": {
+      "type": "string"
+     },
+     "approve_label": {
+      "type": "string"
+     },
+     "deny_label": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "details"
+    ],
+    "$schema": "http://json-schema.org/draft-07/schema#"
+   },
+   "execution": {
+    "taskSupport": "forbidden"
+   }
+  },
+  "report_progress~2": {
+   "name": "report_progress",
+   "description": "Publish a progress-report snapshot for long work with known stages. Call this before substantive work, then send the full authoritative snapshot at stage boundaries. Preserve stable step IDs and order across updates, keep at most one step in_progress, and use semantic user-facing stages rather than Read, Bash, or other internal tool calls. Mark failed stages as error. This is distinct from the automatic tool-call trace: it communicates the work's meaningful stages, while the daemon renders the snapshot in Google Chat.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "title": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 80
+     },
+     "steps": {
+      "minItems": 1,
+      "maxItems": 20,
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "id": {
+         "type": "string",
+         "minLength": 1,
+         "maxLength": 80
+        },
+        "title": {
+         "type": "string",
+         "minLength": 1,
+         "maxLength": 240
+        },
+        "status": {
+         "type": "string",
+         "enum": [
+          "pending",
+          "in_progress",
+          "complete",
+          "error"
+         ]
+        },
+        "details": {
+         "type": "string",
+         "maxLength": 2000
+        },
+        "output": {
+         "type": "string",
+         "maxLength": 2000
+        },
+        "sources": {
+         "maxItems": 10,
+         "type": "array",
+         "items": {
+          "type": "object",
+          "properties": {
+           "url": {
+            "type": "string",
+            "maxLength": 2000
+           },
+           "text": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 240
+           }
+          },
+          "required": [
+           "url",
+           "text"
+          ]
+         }
+        }
+       },
+       "required": [
+        "id",
+        "title",
+        "status"
+       ]
+      }
+     }
+    },
+    "required": [
+     "title",
+     "steps"
+    ],
+    "$schema": "http://json-schema.org/draft-07/schema#"
+   },
+   "execution": {
+    "taskSupport": "forbidden"
+   }
+  },
+  "permission_prompt~2": {
+   "name": "permission_prompt",
+   "description": "Internal — Claude Code's permission-prompt target. Routes a tool-permission request to Google Chat approval buttons and returns allow/deny. Not meant to be called directly.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "tool_name": {
+      "type": "string"
+     },
+     "input": {},
+     "tool_input": {},
+     "tool_use_id": {
+      "type": "string"
+     }
+    },
+    "$schema": "http://json-schema.org/draft-07/schema#"
+   },
+   "execution": {
+    "taskSupport": "forbidden"
+   }
+  },
+  "update_gateway~2": {
+   "name": "update_gateway",
+   "description": "ENTERPRISE ADMIN ONLY. Update the gateway to the latest version: git pull, install deps, migrate working folders, and restart the service. The bot goes offline for a few seconds while it restarts. Runs detached so it survives the restart; progress is logged to ~/.channelgate/logs/update.log. Auto/Admin channels start immediately; Read/Worker channels require a Google Chat approval click.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {},
+    "$schema": "http://json-schema.org/draft-07/schema#"
+   },
+   "execution": {
+    "taskSupport": "forbidden"
+   }
+  },
+  "restart_gateway~2": {
+   "name": "restart_gateway",
+   "description": "ADMIN ONLY. Safely restart the gateway daemon. The daemon lets this requesting turn finish, checks foreground turns, background jobs, API runs, and update transactions, then rechecks every 30 seconds for up to five minutes. It restarts only after work is idle; if work remains, the restart is cancelled and reported in this thread. Admin mode starts without another click; Auto/Read/Worker modes require a Google Chat approval.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {},
+    "$schema": "http://json-schema.org/draft-07/schema#"
+   },
+   "execution": {
+    "taskSupport": "forbidden"
+   }
+  },
   "share_file~2": {
    "name": "share_file",
    "description": "Send a workspace file into THIS Google Chat conversation as native private file controls. The requester can preview text and download the complete file from these controls. Use when asked to send or attach a file here. No Composio account or public file link is needed. Requires the gateway Public URL for authenticated browser downloads. Does not upload to OneDrive.",
@@ -3598,6 +3809,217 @@
     "required": [
      "action"
     ],
+    "$schema": "http://json-schema.org/draft-07/schema#"
+   },
+   "execution": {
+    "taskSupport": "forbidden"
+   }
+  },
+  "run_in_background~3": {
+   "name": "run_in_background",
+   "description": "Run a long-running shell COMMAND in the background and CONTINUE AUTOMATICALLY when it finishes. The gateway daemon owns the job (not your turn), so you MUST end your turn right after calling this — do NOT poll, sleep, tail logs, or wait. When the job exits, you will be re-invoked in THIS thread with a plain-language outcome + output tail, and your session resumes with full context so you can pick up where you left off. The command runs with bash in this channel's working folder. `label` is a short human name shown in Microsoft Teams. Use this for builds, long transcriptions/ASR, test suites, data jobs — anything over a minute. Requires the channel to be in auto mode (or admin mode with an admin author). In auto mode the job runs inside this channel's container and starts directly, with no approval card — the same confinement and auto-approval your own Bash calls have. Admin mode starts directly only for an admin author. Only a job outside a container (plain bash on the daemon account) posts a durable approval with the exact command that a gateway admin must click; then the tool returns immediately after saving the request, and the Run it button remains valid across daemon/engine restarts and directly starts that one exact command once. run_agent_in_background is the alternative when the work can run as a normal confined agent (every mode). In either case, STOP and end your turn.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "command": {
+      "type": "string"
+     },
+     "label": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "command"
+    ],
+    "$schema": "http://json-schema.org/draft-07/schema#"
+   },
+   "execution": {
+    "taskSupport": "forbidden"
+   }
+  },
+  "run_agent_in_background~3": {
+   "name": "run_agent_in_background",
+   "description": "Launch a BACKGROUND AGENT: the gateway daemon runs a separate engine session (Claude or Codex, same channel folder/lockdown/mode) on the given TASK and POSTS ITS FINAL REPORT DIRECTLY into this thread when it finishes. Use this INSTEAD of the built-in Agent/Task background option whenever delegated work should outlive your current turn (long research, big builds/analyses, multi-step side quests). The daemon owns the job, so you MUST end your turn right after calling this — do NOT poll or wait. Write `task` as a complete, self-contained brief (the agent starts with no context from this conversation); `label` is a short human name shown in Microsoft Teams. Works in every channel mode — the agent obeys the channel's own permissions exactly like a normal turn; in an ADMIN channel an admin's agent runs at the auto tier (writable + auto-approved, still sandboxed — never sandbox-off). Agents may run up to a week. The report uses the normal sanitized/chunked reply pipeline and does not depend on a second parent-model turn. Returns a job id; after that, STOP and end your turn.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "task": {
+      "type": "string"
+     },
+     "label": {
+      "type": "string"
+     },
+     "engine": {
+      "description": "Run the agent on this engine (e.g. \"claude\", \"codex\") instead of the conversation's",
+      "type": "string"
+     },
+     "model": {
+      "description": "Run the agent with this model (must belong to the chosen/current engine)",
+      "type": "string"
+     }
+    },
+    "required": [
+     "task"
+    ],
+    "$schema": "http://json-schema.org/draft-07/schema#"
+   },
+   "execution": {
+    "taskSupport": "forbidden"
+   }
+  },
+  "request_approval~3": {
+   "name": "request_approval",
+   "description": "Ask the user to approve a plan or proposed action before continuing. Use this instead of ending your reply with a plain approval question. The gateway posts a visual Microsoft Teams approval object in this thread with Approve, Deny, and Comment/request-changes controls, waits for the decision, and returns JSON: { approved, feedback, decided_by }. If approved, continue. If denied or feedback is present, incorporate the feedback before proceeding.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "title": {
+      "type": "string"
+     },
+     "details": {
+      "type": "string"
+     },
+     "approve_label": {
+      "type": "string"
+     },
+     "deny_label": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "details"
+    ],
+    "$schema": "http://json-schema.org/draft-07/schema#"
+   },
+   "execution": {
+    "taskSupport": "forbidden"
+   }
+  },
+  "report_progress~3": {
+   "name": "report_progress",
+   "description": "Publish a progress-report snapshot for long work with known stages. Call this before substantive work, then send the full authoritative snapshot at stage boundaries. Preserve stable step IDs and order across updates, keep at most one step in_progress, and use semantic user-facing stages rather than Read, Bash, or other internal tool calls. Mark failed stages as error. This is distinct from the automatic tool-call trace: it communicates the work's meaningful stages, while the daemon renders the snapshot in Microsoft Teams.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "title": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 80
+     },
+     "steps": {
+      "minItems": 1,
+      "maxItems": 20,
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "id": {
+         "type": "string",
+         "minLength": 1,
+         "maxLength": 80
+        },
+        "title": {
+         "type": "string",
+         "minLength": 1,
+         "maxLength": 240
+        },
+        "status": {
+         "type": "string",
+         "enum": [
+          "pending",
+          "in_progress",
+          "complete",
+          "error"
+         ]
+        },
+        "details": {
+         "type": "string",
+         "maxLength": 2000
+        },
+        "output": {
+         "type": "string",
+         "maxLength": 2000
+        },
+        "sources": {
+         "maxItems": 10,
+         "type": "array",
+         "items": {
+          "type": "object",
+          "properties": {
+           "url": {
+            "type": "string",
+            "maxLength": 2000
+           },
+           "text": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 240
+           }
+          },
+          "required": [
+           "url",
+           "text"
+          ]
+         }
+        }
+       },
+       "required": [
+        "id",
+        "title",
+        "status"
+       ]
+      }
+     }
+    },
+    "required": [
+     "title",
+     "steps"
+    ],
+    "$schema": "http://json-schema.org/draft-07/schema#"
+   },
+   "execution": {
+    "taskSupport": "forbidden"
+   }
+  },
+  "permission_prompt~3": {
+   "name": "permission_prompt",
+   "description": "Internal — Claude Code's permission-prompt target. Routes a tool-permission request to Microsoft Teams approval buttons and returns allow/deny. Not meant to be called directly.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "tool_name": {
+      "type": "string"
+     },
+     "input": {},
+     "tool_input": {},
+     "tool_use_id": {
+      "type": "string"
+     }
+    },
+    "$schema": "http://json-schema.org/draft-07/schema#"
+   },
+   "execution": {
+    "taskSupport": "forbidden"
+   }
+  },
+  "update_gateway~3": {
+   "name": "update_gateway",
+   "description": "ENTERPRISE ADMIN ONLY. Update the gateway to the latest version: git pull, install deps, migrate working folders, and restart the service. The bot goes offline for a few seconds while it restarts. Runs detached so it survives the restart; progress is logged to ~/.channelgate/logs/update.log. Auto/Admin channels start immediately; Read/Worker channels require a Microsoft Teams approval click.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {},
+    "$schema": "http://json-schema.org/draft-07/schema#"
+   },
+   "execution": {
+    "taskSupport": "forbidden"
+   }
+  },
+  "restart_gateway~3": {
+   "name": "restart_gateway",
+   "description": "ADMIN ONLY. Safely restart the gateway daemon. The daemon lets this requesting turn finish, checks foreground turns, background jobs, API runs, and update transactions, then rechecks every 30 seconds for up to five minutes. It restarts only after work is idle; if work remains, the restart is cancelled and reported in this thread. Admin mode starts without another click; Auto/Read/Worker modes require a Microsoft Teams approval.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {},
     "$schema": "http://json-schema.org/draft-07/schema#"
    },
    "execution": {
@@ -4027,11 +4449,11 @@
   ],
   "googlechat / admin in a channel": [
    "schedules~2",
-   "run_in_background",
-   "run_agent_in_background",
-   "request_approval",
-   "report_progress",
-   "permission_prompt",
+   "run_in_background~2",
+   "run_agent_in_background~2",
+   "request_approval~2",
+   "report_progress~2",
+   "permission_prompt~2",
    "call_user",
    "channel_connections",
    "list_folders",
@@ -4040,8 +4462,8 @@
    "update_channel_memory",
    "search_channel_memory",
    "read_channel_memory",
-   "update_gateway",
-   "restart_gateway",
+   "update_gateway~2",
+   "restart_gateway~2",
    "gateway_guide",
    "list_settings",
    "change_setting",
@@ -4071,11 +4493,11 @@
   ],
   "googlechat / manager in a channel": [
    "schedules~2",
-   "run_in_background",
-   "run_agent_in_background",
-   "request_approval",
-   "report_progress",
-   "permission_prompt",
+   "run_in_background~2",
+   "run_agent_in_background~2",
+   "request_approval~2",
+   "report_progress~2",
+   "permission_prompt~2",
    "call_user",
    "channel_connections",
    "sync_channel_drive",
@@ -4111,11 +4533,11 @@
   ],
   "googlechat / member in a channel": [
    "schedules~2",
-   "run_in_background",
-   "run_agent_in_background",
-   "request_approval",
-   "report_progress",
-   "permission_prompt",
+   "run_in_background~2",
+   "run_agent_in_background~2",
+   "request_approval~2",
+   "report_progress~2",
+   "permission_prompt~2",
    "call_user",
    "channel_connections~2",
    "sync_channel_drive",
@@ -4151,11 +4573,11 @@
   ],
   "googlechat / member in their own direct message": [
    "schedules~2",
-   "run_in_background",
-   "run_agent_in_background",
-   "request_approval",
-   "report_progress",
-   "permission_prompt",
+   "run_in_background~2",
+   "run_agent_in_background~2",
+   "request_approval~2",
+   "report_progress~2",
+   "permission_prompt~2",
    "call_user",
    "channel_connections~2",
    "sync_channel_drive",
@@ -4198,8 +4620,8 @@
    "update_channel_memory",
    "search_channel_memory",
    "read_channel_memory",
-   "update_gateway",
-   "restart_gateway",
+   "update_gateway~2",
+   "restart_gateway~2",
    "gateway_guide",
    "list_settings~2",
    "channel_hosts",
@@ -4257,11 +4679,11 @@
   ],
   "googlechat / run API principal": [
    "schedules~2",
-   "run_in_background",
-   "run_agent_in_background",
-   "request_approval",
-   "report_progress",
-   "permission_prompt",
+   "run_in_background~2",
+   "run_agent_in_background~2",
+   "request_approval~2",
+   "report_progress~2",
+   "permission_prompt~2",
    "call_user",
    "channel_connections",
    "list_folders",
@@ -4270,8 +4692,8 @@
    "update_channel_memory",
    "search_channel_memory",
    "read_channel_memory",
-   "update_gateway",
-   "restart_gateway",
+   "update_gateway~2",
+   "restart_gateway~2",
    "gateway_guide",
    "list_settings",
    "change_setting",
@@ -4303,25 +4725,25 @@
    "read_channel_memory",
    "update_channel_memory",
    "share_file~2",
-   "permission_prompt"
+   "permission_prompt~2"
   ],
   "googlechat / agent message": [
    "search_channel_memory",
    "read_channel_memory",
    "update_channel_memory",
    "share_file~2",
-   "permission_prompt"
+   "permission_prompt~2"
   ],
   "googlechat / memory review": [
    "update_channel_memory"
   ],
   "msteams / admin in a channel": [
    "schedules~3",
-   "run_in_background",
-   "run_agent_in_background",
-   "request_approval",
-   "report_progress",
-   "permission_prompt",
+   "run_in_background~3",
+   "run_agent_in_background~3",
+   "request_approval~3",
+   "report_progress~3",
+   "permission_prompt~3",
    "call_user",
    "channel_connections",
    "list_folders",
@@ -4330,8 +4752,8 @@
    "update_channel_memory",
    "search_channel_memory",
    "read_channel_memory",
-   "update_gateway",
-   "restart_gateway",
+   "update_gateway~3",
+   "restart_gateway~3",
    "gateway_guide",
    "list_settings",
    "change_setting",
@@ -4361,11 +4783,11 @@
   ],
   "msteams / manager in a channel": [
    "schedules~3",
-   "run_in_background",
-   "run_agent_in_background",
-   "request_approval",
-   "report_progress",
-   "permission_prompt",
+   "run_in_background~3",
+   "run_agent_in_background~3",
+   "request_approval~3",
+   "report_progress~3",
+   "permission_prompt~3",
    "call_user",
    "channel_connections",
    "sync_channel_drive",
@@ -4401,11 +4823,11 @@
   ],
   "msteams / member in a channel": [
    "schedules~3",
-   "run_in_background",
-   "run_agent_in_background",
-   "request_approval",
-   "report_progress",
-   "permission_prompt",
+   "run_in_background~3",
+   "run_agent_in_background~3",
+   "request_approval~3",
+   "report_progress~3",
+   "permission_prompt~3",
    "call_user",
    "channel_connections~2",
    "sync_channel_drive",
@@ -4441,11 +4863,11 @@
   ],
   "msteams / member in their own direct message": [
    "schedules~3",
-   "run_in_background",
-   "run_agent_in_background",
-   "request_approval",
-   "report_progress",
-   "permission_prompt",
+   "run_in_background~3",
+   "run_agent_in_background~3",
+   "request_approval~3",
+   "report_progress~3",
+   "permission_prompt~3",
    "call_user",
    "channel_connections~2",
    "sync_channel_drive",
@@ -4488,8 +4910,8 @@
    "update_channel_memory",
    "search_channel_memory",
    "read_channel_memory",
-   "update_gateway",
-   "restart_gateway",
+   "update_gateway~3",
+   "restart_gateway~3",
    "gateway_guide",
    "list_settings~2",
    "channel_hosts",
@@ -4545,11 +4967,11 @@
   ],
   "msteams / run API principal": [
    "schedules~3",
-   "run_in_background",
-   "run_agent_in_background",
-   "request_approval",
-   "report_progress",
-   "permission_prompt",
+   "run_in_background~3",
+   "run_agent_in_background~3",
+   "request_approval~3",
+   "report_progress~3",
+   "permission_prompt~3",
    "call_user",
    "channel_connections",
    "list_folders",
@@ -4558,8 +4980,8 @@
    "update_channel_memory",
    "search_channel_memory",
    "read_channel_memory",
-   "update_gateway",
-   "restart_gateway",
+   "update_gateway~3",
+   "restart_gateway~3",
    "gateway_guide",
    "list_settings",
    "change_setting",
@@ -4590,14 +5012,14 @@
    "read_channel_memory",
    "update_channel_memory",
    "share_file~3",
-   "permission_prompt"
+   "permission_prompt~3"
   ],
   "msteams / agent message": [
    "search_channel_memory",
    "read_channel_memory",
    "update_channel_memory",
    "share_file~3",
-   "permission_prompt"
+   "permission_prompt~3"
   ],
   "msteams / memory review": [
    "update_channel_memory"

@@ -1,6 +1,6 @@
 // The gateway's own bot-token Slack tools act as the BOT, so they are hard-scoped to the signed
 // conversation: none of them may take a destination. Two of the registrations had their schema
-// pinned (gateway-mcp-authz.test.js); this reads EVERY registration of src/mcp/tools/slack-native.js
+// pinned (gateway-mcp-authz.test.js); this reads EVERY registration of src/mcp/tools/chat-replies.ts
 // from the module itself, plus the neutral history, earlier-file and share tools that the Slack
 // connector answers on Slack, so a tool added there later is held to the same rule:
 //   - no input property, at any depth, names a channel, a conversation, a workspace or a user to
@@ -14,7 +14,7 @@ import { LISTING_ADMIN, LISTING_MEMBER, seedToolListing, withGatewayClient, type
 
 ensureTestEnv();
 const load = (name: string) => import(name);
-const slackNative = await load("../src/mcp/tools/slack-native.js");
+const slackNative = await load("../src/mcp/tools/chat-replies.ts");
 const { readSlackHistory } = await load("../src/slack/read.js");
 const { slackHistoryFile } = await load("../src/slack/download.js");
 // The neutral tools registered on Slack too (conversation-history.js, teams-native.js), answered by

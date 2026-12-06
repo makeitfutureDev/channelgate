@@ -1,5 +1,34 @@
 # ChannelGate — Features
 
+## Gateway tools name the conversation's own chat system, not Slack (0.7.3, 2026-12-07)
+
+The gateway control tools every chat system shares describe themselves and answer in the words of
+the conversation they run in, for Claude Code and Codex alike; nothing else changes (same tools,
+fields, gates and results):
+
+- **From the adapter's label** (`platformOr(platformOfConversation(channelId)).label`): the
+  approval wording of `request_approval` ("posts a visual Microsoft Teams approval object") and
+  `permission_prompt` (its buttons, and the `Denied in <chat system>` answer when a decision
+  carries no reason), where `report_progress` renders its snapshot, where the `label` of
+  `run_in_background` and `run_agent_in_background` is shown, the approval `update_gateway` and
+  `restart_gateway` wait for outside Admin mode (and the safe restart's recorded reason), the
+  "delete the message that contained the token" warning of a pasted secret, and where
+  `list_email_accounts` says accounts are connected (that chat system's Settings → MCPs, or your
+  personal settings).
+- **Neutral words** where one sentence serves every chat system: `request_approval` asks "the
+  user"; `report_progress` answers `Foreground progress plan accepted.`; `gateway_guide` says the
+  guide is resolved for each conversation's chat system; the server instructions say "chat
+  posting"; an API token's owner is "an author the chat system verified"; a personal skill grant
+  is changed "from your own message"; an update's start notice names chat connection and isolated
+  engine health checks.
+- **Manual**: `approvals.md`, `progress-report.md`, `background-jobs.md` and the restart passage
+  of `administration.md` use `{{PLATFORM}}`, filled in with the conversation's chat system.
+- Tools a Slack-only capability registers (native Lists, tables, charts, snippets, composed
+  replies, Slack code channels) still say Slack; they are not offered elsewhere. The module that
+  registers the rich replies and `chat_list` is now `src/mcp/tools/chat-replies.ts` (was
+  `slack-native.js`).
+  → TEST-PLAN: Gateway tools name the conversation's own chat system, not Slack.
+
 ## Saved approval cards and forever grants under older tool names are migrated (0.7.3, 2026-12-06)
 
 Owner decision 2026-12-06: stored approvals naming an older gateway tool are migrated, not

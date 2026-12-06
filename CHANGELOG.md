@@ -135,6 +135,12 @@
   waits for an admin's card; the rest stays automatic, and the license key is never echoed. The
   older names are refused (see above), and so is a guide update card saved under the old name
   before the upgrade: ask again. Update custom skills or guide overrides that name them.
+- Changed: the gateway tools every chat system shares name the conversation's own chat system,
+  not Slack, in their descriptions and answers (approval requests and permission prompts, the
+  progress plan, background job labels, the update and restart approvals, the pasted-secret
+  warning, where email accounts are connected), and the server instructions say "chat posting".
+  `report_progress` now answers `Foreground progress plan accepted.`. Tools, fields and gates are
+  unchanged. Contributors: `src/mcp/tools/slack-native.js` is now `src/mcp/tools/chat-replies.ts`.
 - Changed: the four tools that work with a person's own conversations are one tool,
   `my_conversations`, with an `action` (`list`, `read`, `send`, `done`) and the same fields,
   replacing `list_my_conversations`, `read_my_conversation`, `send_to_my_conversation` and

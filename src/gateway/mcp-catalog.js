@@ -334,7 +334,7 @@ export const GATEWAY_TOOL_NAMES = [
   "report_progress",
   // ── Chat-system tools: the native List and the rich replies a chat system with the capability
   //    offers, and the neutral ones every chat system offers (src/mcp/tools/chat-lists.ts,
-  //    slack-native.js, teams-native.js, conversation-history.js). `chat_list` has actions: its
+  //    chat-replies.ts, teams-native.js, conversation-history.js). `chat_list` has actions: its
   //    basis per action is GATEWAY_ACTION_TOOL_BASES.
   "chat_list",
   "upload_snippet",

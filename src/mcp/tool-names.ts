@@ -206,7 +206,7 @@ export const RETIRED_TOOLS: RetiredToolTable = Object.freeze({
   slack_share_file: r("share_file"),
 
   // ── Slack's native table, chart, file snippet and composed-reply tools became the tools a chat
-  //    system with the capability offers (src/mcp/tools/slack-native.js registerRichReplies), in
+  //    system with the capability offers (src/mcp/tools/chat-replies.ts registerRichReplies), in
   //    0.7.3. Same fields.
   slack_compose_reply: r("compose_reply"),
   slack_post_table: r("post_table"),
