@@ -1,7 +1,9 @@
-// Secret tools for the gateway control MCP server: the ENVIRONMENT secrets — one listing across
-// all three scopes and one setter/remover for the two that have no channel to hang a modal off (a
-// personal secret is set from the author's DM, an organization one belongs to the deployment).
-// Split out of gateway-server.js — registered via register(server, ctx).
+// Environment secrets for the gateway control MCP server: the handlers of the credential tools'
+// `secret` type (./credentials.ts) — one listing across all three scopes, one setter and remover
+// for the two scopes that have no channel to hang a modal off (a personal secret is set from the
+// author's DM, an organization one belongs to the deployment), and `change_credential`'s hidden or
+// readable choice and approved servers. The older tools (list_secrets, set_secret, remove_secret,
+// set_secret_mode, allow_secret_host) are aliases (../tool-names.ts) until 0.7.4.
 //
 // The author's own preferences and personal Composio key are settings of the settings layer,
 // changed through `change_setting` (./settings.ts); the older tools that set them are aliases
@@ -17,7 +19,6 @@ import { listChannelEnv, normalizeEnvName } from "../../config/channel-env.js";
 import { logEvent } from "../../util/logger.js";
 import { setterMention } from "../../config/setter-identity.ts";
 import { getContainerRuntime } from "../../config/settings.js";
-import { audience } from "../tool-audience.ts";
 
 // Masked, never valued — the same write-only shape every other secret surface returns.
 // The egress proxy's view of one secret (config/channel-env.js listEnvVars): protected = a proxy-mode
@@ -38,7 +39,7 @@ function egressNote(v, { bridge = false, strict = false } = {}) {
 function protectionNote(saved) {
   if (!saved) return "";
   if (saved.approval) return ` (hidden: containers get a placeholder; its first use on each new server asks an admin${saved.hosts.length ? ` — approved so far: ${saved.hosts.join(", ")}` : ""})`;
-  return saved.protected ? ` (protected via egress proxy on ${saved.hosts.join(", ")})` : " (readable: containers receive the raw value, because it looks like a password, connection string or signing key — set_secret_mode hidden if it is a web API token)";
+  return saved.protected ? ` (protected via egress proxy on ${saved.hosts.join(", ")})` : " (readable: containers receive the raw value, because it looks like a password, connection string or signing key — change_credential (type secret, mode hidden) if it is a web API token)";
 }
 
 // The remaining raw (unruled) secrets as a FINDING, not a state: what happens to each one in a
@@ -51,7 +52,7 @@ export function unruledFinding(names = [], { bridge = false, strict = true, expl
   const list = names.sort().map((name) => `\`${name}\``).join(", ");
   const underProxy = strict ? "WITHHELD from containers (strict mode)" : "injected RAW into containers";
   const effect = bridge ? `injected raw today (the LEGACY bridge mode), and ${underProxy.replace(/^WITHHELD/, "withheld").replace(/^injected RAW/, "raw")} once the egress proxy is on` : underProxy;
-  return `\n\n**Finding:** ${names.length} secret${names.length === 1 ? " is" : "s are"} READABLE — ${list}: ${effect}. For a mail or database password, a connection string or a signing key that needs the real value, explicitly choose \`set_secret_mode\` readable; for a web API token, \`set_secret_mode\` hidden gives containers a placeholder instead.${explicit}`;
+  return `\n\n**Finding:** ${names.length} secret${names.length === 1 ? " is" : "s are"} READABLE — ${list}: ${effect}. For a mail or database password, a connection string or a signing key that needs the real value, explicitly choose readable with \`change_credential\` (type \`secret\`, mode \`readable\`); for a web API token, mode \`hidden\` gives containers a placeholder instead.${explicit}`;
 }
 
 function renderVars(vars, empty, runtime = {}) {
@@ -61,7 +62,72 @@ function renderVars(vars, empty, runtime = {}) {
     .join("\n");
 }
 
-export function register(server, ctx) {
+
+// The `secret` type's own arguments per credential tool (checked strictly by ./credentials.ts) and
+// its description lines. Every boundary each older tool stated is stated here.
+const SECRET_SCOPE = z.enum(["personal", "organization", "my", "org"]);
+const SECRET_ANY_SCOPE = z.enum(["personal", "organization", "conversation", "my", "org", "channel"]);
+export const SECRET_FIELDS = Object.freeze({
+  list: { scope: z.enum(["all", "organization", "personal", "conversation", "org", "channel", "my"]).optional() },
+  add: {
+    name: z.string(),
+    value: z.string(),
+    scope: SECRET_SCOPE.optional(),
+    hosts: z.array(z.string()).max(16).optional(),
+    mode: z.enum(["auto", "hidden", "readable"]).optional(),
+    headers: z.array(z.string()).max(8).optional(),
+    format: z.enum(["bearer", "raw", "basic-password", "basic-user"]).optional(),
+  },
+  remove: { name: z.string(), scope: SECRET_SCOPE.optional() },
+  change: { name: z.string(), scope: SECRET_ANY_SCOPE.optional(), mode: z.enum(["hidden", "readable", "auto"]).optional(), allow_host: z.string().optional() },
+});
+
+export const SECRET_LINES = Object.freeze({
+  list:
+    "the environment secrets a run in this conversation receives — NAMES only, with the " +
+    "provider, a masked tail and who set them; values are never returned by anything. `scope` " +
+    "filters: `organization` (shared by every conversation), `personal` (yours, injected only " +
+    "into runs you author), `conversation` (this conversation's own), or `all` (default). Live: " +
+    "a secret added a moment ago is listed at once, even though a process that already started " +
+    "keeps the environment it started with. Ends with a Finding naming every secret containers receive readable.",
+  add:
+    "Set an environment secret (`name`, `value`). `scope`: `personal` (default) = YOUR OWN, injected into every " +
+    "run you author in any conversation and never into anyone else's; `organization` (ADMINS) = " +
+    "shared by EVERY conversation's runs — for a credential the whole deployment uses, not one " +
+    "team's account. A conversation's own secret of the same name still wins there. Write-only: " +
+    "nothing can read the value back. IMPORTANT: send it in a DM with the bot, never in a shared " +
+    "channel, and DELETE the message containing it immediately after. A conversation's own " +
+    "secrets are set in its Secrets modal or the admin UI, not here. Optional `hosts` (with " +
+    "`headers`, `format`) declares where the gateway's egress proxy may use it: a container then " +
+    "holds only a placeholder, swapped for the real value on those hosts alone. Well-known names " +
+    "(GitHub, Vercel, Supabase, Make, Composio tokens) are protected without it. Never declare a " +
+    "multi-tenant suffix such as *.vercel.app or *.github.io — it covers other customers' sites. " +
+    "Optional `mode`: auto (default) / hidden / readable — how containers receive it; hidden without " +
+    "`hosts` stays readable if the name or value shows it is used outside HTTPS (SMTP, database, " +
+    "signing key). Left out on an update, the stored choice is kept.",
+  remove: "Remove an environment secret by `name`. `scope`: `personal` (default) = YOUR OWN; `organization` (ADMINS) = the organization-wide one — every conversation stops receiving it.",
+  change:
+    "Give exactly one of `mode` or `allow_host` with the secret's `name`. " +
+    "`mode`: choose whether a secret is HIDDEN or READABLE in containers. hidden = containers get a placeholder the " +
+    "gateway's egress proxy swaps for the real value in HTTPS requests (on its known servers, or on servers an " +
+    "admin approves the first time it is used there); readable = containers get the raw value — needed when it is " +
+    "used outside an HTTPS request (a mail or database password, a connection string, a signing key). auto = let " +
+    "the gateway decide from the name and value (the default). Making one readable needs a human Approve click; " +
+    "the value is not touched. " +
+    "`allow_host`: approve a server for a HIDDEN secret without waiting for its first-use card — for work that posted no card " +
+    "(an SSH session or a background job with no chat thread): run it from this conversation's chat. The request " +
+    "is saved as a durable card the secret's tier approves (an admin for the organization's, anyone working here " +
+    "for this conversation's, you for your own). After approval the egress proxy swaps the secret's placeholder " +
+    "for the real value on that exact host. A single host name, never a wildcard; model APIs are refused. " +
+    "`scope`: personal (yours, default), organization (admins) or conversation (this conversation's managers choose " +
+    "its `mode`; anyone working here may ask for an `allow_host`).",
+});
+
+/**
+ * The `secret` type's handlers (./credentials.ts): list, add, remove, and change's `mode` and
+ * `allow_host`, each answering for the verified author of the run's signed capability.
+ */
+export function secretHandlers(ctx) {
   const { createdBy, text, requireAdmin, requireManage, principalTrusted, loadMeta, slug, channelId } = ctx;
 
   // Every secret mutation made here is audited: the set/remove kinds are the SAME ones the admin
@@ -99,7 +165,7 @@ export function register(server, ctx) {
   // rule that withholds the personal Composio token.
   const requireSelf = () => (principalTrusted && createdBy ? "" : "No verified user context — personal secrets can only be changed from your own message.");
 
-  // ── Environment secrets: ONE tool per verb, the scope is an argument ─────────────
+  // ── Environment secrets: ONE handler per verb, the scope is an argument ──────────
   // Three scopes (organization → personal → conversation, most specific wins) but one mental
   // model, so the listing is one call that shows everything a run receives, filterable. Values
   // never come back through any of these — a secret is what a run's PROCESS gets, never what the
@@ -116,138 +182,89 @@ export function register(server, ctx) {
   };
   const requireOrgAdmin = async () => ((await requireAdmin()) ? "" : "Only organization admins can change the organization's secrets.");
 
-  server.registerTool(
-    "list_secrets",
-    audience("everyone", {
-      description:
-        "List the environment secrets a run in this conversation receives — NAMES only, with the " +
-        "provider, a masked tail and who set them; values are never returned by anything. `scope` " +
-        "filters: `organization` (shared by every conversation), `personal` (yours, injected only " +
-        "into runs you author), `conversation` (this conversation's own), or `all` (default). Live: " +
-        "a secret added a moment ago is listed at once, even though a process that already started " +
-        "keeps the environment it started with.",
-      inputSchema: { scope: z.enum(["all", "organization", "personal", "conversation", "org", "channel", "my"]).optional() },
-    }),
-    async ({ scope } = {}) => {
-      const wanted = scopeOf(scope, "all");
-      const sections = [];
-      const runtime = getContainerRuntime();
-      const bridge = runtime.egressMode === "bridge";
-      const strict = runtime.egressSecretsStrict !== false;
-      // Keep the most specific listed row for each name, just as the spawn resolver does.
-      // Explicit readable choices are injected even under strict; automatic ones are withheld.
-      const effective = new Map();
-      const noteUnruled = (vars) => { for (const v of vars || []) effective.set(v.name, v); return vars; };
-      const admin = await requireAdmin();
-      if (wanted === "all" || wanted === "organization") {
-        // Every run is told the organization NAMES in its prompt already; the tails and authors
-        // are the admin surface's, like the UI.
-        // Protection is a rule fact, not a secret: shown to everyone who sees the names.
-        const vars = noteUnruled(listOrgEnv().map((v) => (admin ? v : { name: v.name, provider: v.provider, resolvable: v.resolvable, protected: v.protected, hosts: v.hosts, exposure: v.exposure, approval: v.approval, exposureChoice: v.exposureChoice, exposureReason: v.exposureReason })));
-        sections.push(`**Organization** (every conversation)\n${renderVars(vars, "_None set._", { bridge, strict })}`);
-      }
-      if (wanted === "all" || wanted === "personal") {
-        const refusal = requireSelf();
-        sections.push(`**Personal** (yours; only runs you author)\n${refusal ? `_${refusal}_` : renderVars(noteUnruled(await listUserEnv(createdBy)), "_None set._", { bridge, strict })}`);
-      }
-      if (wanted === "all" || wanted === "conversation") {
-        const meta = (await loadMeta?.()) || {};
-        sections.push(`**This conversation**\n${renderVars(noteUnruled(listChannelEnv(meta)), "_None set — the Secrets modal (/secrets) or the admin UI adds one._", { bridge, strict })}`);
-      }
-      if (!sections.length) return text(`Unknown scope \`${scope}\`. Use one of: all, ${SCOPES.join(", ")}.`);
-      const egressFootnote = bridge
-        ? " The gateway runs the LEGACY open-bridge egress mode, so every value — protected or not — is injected raw into containers."
-        : strict
-          ? " In a container a protected secret is a placeholder that only works through the gateway's egress proxy on its hosts; an automatically readable one is withheld (strict mode), while an explicitly readable one is injected raw."
-          : " In a container a protected secret is a placeholder that only works through the gateway's egress proxy on its hosts; an unprotected one is the raw value (set `hosts` with set_secret to protect it).";
-      const unruled = [...effective.values()].filter((v) => v.protected === false);
-      const automatic = unruled.filter((v) => v.exposureChoice !== "readable").map((v) => v.name);
-      const explicitReadable = unruled.filter((v) => v.exposureChoice === "readable").map((v) => v.name);
-      return text(`${sections.join("\n\n")}${unruledFinding(automatic, { bridge, strict, explicitReadable })}\n\n_Most specific wins when names collide: conversation over personal over organization. A process that already started keeps its environment; a new one has these.${egressFootnote}_`);
+  const list = async ({ scope } = {}) => {
+    const wanted = scopeOf(scope, "all");
+    const sections = [];
+    const runtime = getContainerRuntime();
+    const bridge = runtime.egressMode === "bridge";
+    const strict = runtime.egressSecretsStrict !== false;
+    // Keep the most specific listed row for each name, just as the spawn resolver does.
+    // Explicit readable choices are injected even under strict; automatic ones are withheld.
+    const effective = new Map();
+    const noteUnruled = (vars) => { for (const v of vars || []) effective.set(v.name, v); return vars; };
+    const admin = await requireAdmin();
+    if (wanted === "all" || wanted === "organization") {
+      // Every run is told the organization NAMES in its prompt already; the tails and authors
+      // are the admin surface's, like the UI.
+      // Protection is a rule fact, not a secret: shown to everyone who sees the names.
+      const vars = noteUnruled(listOrgEnv().map((v) => (admin ? v : { name: v.name, provider: v.provider, resolvable: v.resolvable, protected: v.protected, hosts: v.hosts, exposure: v.exposure, approval: v.approval, exposureChoice: v.exposureChoice, exposureReason: v.exposureReason })));
+      sections.push(`**Organization** (every conversation)\n${renderVars(vars, "_None set._", { bridge, strict })}`);
     }
-  );
+    if (wanted === "all" || wanted === "personal") {
+      const refusal = requireSelf();
+      sections.push(`**Personal** (yours; only runs you author)\n${refusal ? `_${refusal}_` : renderVars(noteUnruled(await listUserEnv(createdBy)), "_None set._", { bridge, strict })}`);
+    }
+    if (wanted === "all" || wanted === "conversation") {
+      const meta = (await loadMeta?.()) || {};
+      sections.push(`**This conversation**\n${renderVars(noteUnruled(listChannelEnv(meta)), "_None set — the Secrets modal (/secrets) or the admin UI adds one._", { bridge, strict })}`);
+    }
+    if (!sections.length) return text(`Unknown scope \`${scope}\`. Use one of: all, ${SCOPES.join(", ")}.`);
+    const egressFootnote = bridge
+      ? " The gateway runs the LEGACY open-bridge egress mode, so every value — protected or not — is injected raw into containers."
+      : strict
+        ? " In a container a protected secret is a placeholder that only works through the gateway's egress proxy on its hosts; an automatically readable one is withheld (strict mode), while an explicitly readable one is injected raw."
+        : " In a container a protected secret is a placeholder that only works through the gateway's egress proxy on its hosts; an unprotected one is the raw value (set `hosts` with add_credential, type `secret`, to protect it).";
+    const unruled = [...effective.values()].filter((v) => v.protected === false);
+    const automatic = unruled.filter((v) => v.exposureChoice !== "readable").map((v) => v.name);
+    const explicitReadable = unruled.filter((v) => v.exposureChoice === "readable").map((v) => v.name);
+    return text(`${sections.join("\n\n")}${unruledFinding(automatic, { bridge, strict, explicitReadable })}\n\n_Most specific wins when names collide: conversation over personal over organization. A process that already started keeps its environment; a new one has these.${egressFootnote}_`);
+  };
 
-  server.registerTool(
-    "set_secret",
-    audience("everyone", {
-      description:
-        "Set an environment secret. `scope`: `personal` (default) = YOUR OWN, injected into every " +
-        "run you author in any conversation and never into anyone else's; `organization` (ADMINS) = " +
-        "shared by EVERY conversation's runs — for a credential the whole deployment uses, not one " +
-        "team's account. A conversation's own secret of the same name still wins there. Write-only: " +
-        "nothing can read the value back. IMPORTANT: send it in a DM with the bot, never in a shared " +
-        "channel, and DELETE the message containing it immediately after. A conversation's own " +
-        "secrets are set in its Secrets modal or the admin UI, not here. Optional `hosts` (with " +
-        "`headers`, `format`) declares where the gateway's egress proxy may use it: a container then " +
-        "holds only a placeholder, swapped for the real value on those hosts alone. Well-known names " +
-        "(GitHub, Vercel, Supabase, Make, Composio tokens) are protected without it. Never declare a " +
-        "multi-tenant suffix such as *.vercel.app or *.github.io — it covers other customers' sites. " +
-        "Optional `mode`: auto (default) / hidden / readable — how containers receive it; hidden without " +
-        "`hosts` stays readable if the name or value shows it is used outside HTTPS (SMTP, database, " +
-        "signing key). Left out on an update, the stored choice is kept.",
-      inputSchema: {
-        name: z.string(),
-        value: z.string(),
-        scope: z.enum(["personal", "organization", "my", "org"]).optional(),
-        hosts: z.array(z.string()).max(16).optional(),
-        mode: z.enum(["auto", "hidden", "readable"]).optional(),
-        headers: z.array(z.string()).max(8).optional(),
-        format: z.enum(["bearer", "raw", "basic-password", "basic-user"]).optional(),
-      },
-    }),
-    async ({ name, value, scope, hosts, headers, format, mode }) => {
-      const rules = { ...(hosts !== undefined ? { hosts } : {}), ...(headers !== undefined ? { headers } : {}), ...(format !== undefined ? { format } : {}), ...(mode !== undefined ? { exposure: mode } : {}) };
-      const target = scopeOf(scope, "personal");
-      try {
-        if (target === "organization") {
-          const refusal = await requireOrgAdmin();
-          if (refusal) return text(refusal);
-          const vars = patchOrgEnv({ set: { name, value, ...rules }, actor: createdBy });
-          await auditSecret("org_env_set", { scope: "organization", name });
-          const saved = vars.find((v) => v.name === String(name || "").trim().toUpperCase());
-          return text(`✅ Saved the organization secret \`${saved?.name || name}\`${protectionNote(saved)}. Every conversation's next run receives it.${DELETE_MSG_WARNING}`);
-        }
-        if (target !== "personal") return text(`\`set_secret\` writes the personal or organization scope; a conversation's own secrets are set in its Secrets modal or the admin UI.`);
-        const refusal = requireSelf();
+  const add = async ({ name, value, scope, hosts, headers, format, mode }) => {
+    const rules = { ...(hosts !== undefined ? { hosts } : {}), ...(headers !== undefined ? { headers } : {}), ...(format !== undefined ? { format } : {}), ...(mode !== undefined ? { exposure: mode } : {}) };
+    const target = scopeOf(scope, "personal");
+    try {
+      if (target === "organization") {
+        const refusal = await requireOrgAdmin();
         if (refusal) return text(refusal);
-        const vars = await patchUserEnv(createdBy, { set: { name, value, ...rules } });
-        await auditSecret("user_env_set", { scope: "personal", name });
+        const vars = patchOrgEnv({ set: { name, value, ...rules }, actor: createdBy });
+        await auditSecret("org_env_set", { scope: "organization", name });
         const saved = vars.find((v) => v.name === String(name || "").trim().toUpperCase());
-        return text(`✅ Saved your personal secret \`${saved?.name || name}\`${protectionNote(saved)}. It'll be injected into runs you author.${DELETE_MSG_WARNING}`);
-      } catch (e) {
-        return text(`❌ ${e.message}`);
+        return text(`✅ Saved the organization secret \`${saved?.name || name}\`${protectionNote(saved)}. Every conversation's next run receives it.${DELETE_MSG_WARNING}`);
       }
+      if (target !== "personal") return text(`\`add_credential\` with type \`secret\` writes the personal or organization scope; a conversation's own secrets are set in its Secrets modal or the admin UI.`);
+      const refusal = requireSelf();
+      if (refusal) return text(refusal);
+      const vars = await patchUserEnv(createdBy, { set: { name, value, ...rules } });
+      await auditSecret("user_env_set", { scope: "personal", name });
+      const saved = vars.find((v) => v.name === String(name || "").trim().toUpperCase());
+      return text(`✅ Saved your personal secret \`${saved?.name || name}\`${protectionNote(saved)}. It'll be injected into runs you author.${DELETE_MSG_WARNING}`);
+    } catch (e) {
+      return text(`❌ ${e.message}`);
     }
-  );
+  };
 
-  server.registerTool(
-    "remove_secret",
-    audience("everyone", {
-      description: "Remove an environment secret by name. `scope`: `personal` (default) = YOUR OWN; `organization` (ADMINS) = the organization-wide one — every conversation stops receiving it.",
-      inputSchema: { name: z.string(), scope: z.enum(["personal", "organization", "my", "org"]).optional() },
-    }),
-    async ({ name, scope }) => {
-      const target = scopeOf(scope, "personal");
-      const shown = String(name || "").trim().toUpperCase();
-      try {
-        if (target === "organization") {
-          const refusal = await requireOrgAdmin();
-          if (refusal) return text(refusal);
-          patchOrgEnv({ remove: name, actor: createdBy });
-          await auditSecret("org_env_removed", { scope: "organization", name });
-          return text(`🗑️ Removed the organization secret \`${shown}\`.`);
-        }
-        if (target !== "personal") return text(`\`remove_secret\` removes a personal or organization secret; a conversation's own are managed in its Secrets modal or the admin UI.`);
-        const refusal = requireSelf();
+  const remove = async ({ name, scope }) => {
+    const target = scopeOf(scope, "personal");
+    const shown = String(name || "").trim().toUpperCase();
+    try {
+      if (target === "organization") {
+        const refusal = await requireOrgAdmin();
         if (refusal) return text(refusal);
-        await patchUserEnv(createdBy, { remove: name });
-        await auditSecret("user_env_removed", { scope: "personal", name });
-        return text(`🗑️ Removed your personal secret \`${shown}\`.`);
-      } catch (e) {
-        return text(`❌ ${e.message}`);
+        patchOrgEnv({ remove: name, actor: createdBy });
+        await auditSecret("org_env_removed", { scope: "organization", name });
+        return text(`🗑️ Removed the organization secret \`${shown}\`.`);
       }
+      if (target !== "personal") return text(`\`remove_credential\` with type \`secret\` removes a personal or organization secret; a conversation's own are managed in its Secrets modal or the admin UI.`);
+      const refusal = requireSelf();
+      if (refusal) return text(refusal);
+      await patchUserEnv(createdBy, { remove: name });
+      await auditSecret("user_env_removed", { scope: "personal", name });
+      return text(`🗑️ Removed your personal secret \`${shown}\`.`);
+    } catch (e) {
+      return text(`❌ ${e.message}`);
     }
-  );
+  };
 
   // ── Hidden or readable, and approved servers (egress/catalog-rules.js secretExposure) ─────────
   // A secret with no known destination is HIDDEN by default (a placeholder; its first use on each
@@ -269,70 +286,46 @@ export function register(server, ctx) {
     return { refusal: `Unknown scope \`${scope}\`. Use one of: ${SCOPES.join(", ")}.` };
   };
 
-  server.registerTool(
-    "set_secret_mode",
-    audience("everyone", {
-      description:
-        "Choose whether a secret is HIDDEN or READABLE in containers. hidden = containers get a placeholder the " +
-        "gateway's egress proxy swaps for the real value in HTTPS requests (on its known servers, or on servers an " +
-        "admin approves the first time it is used there); readable = containers get the raw value — needed when it is " +
-        "used outside an HTTPS request (a mail or database password, a connection string, a signing key). auto = let " +
-        "the gateway decide from the name and value (the default). `scope`: personal (yours, default), organization " +
-        "(admins) or conversation (this conversation's managers). The value is not touched.",
-      inputSchema: { name: z.string(), mode: z.enum(["hidden", "readable", "auto"]), scope: z.enum(["personal", "organization", "conversation", "my", "org", "channel"]).optional() },
-    }),
-    async ({ name, mode, scope }) => {
-      const target = await scopeTarget(scope);
-      if (target.refusal) return text(target.refusal);
-      try {
-        const row = await patchSecretEntry({ ...target, name, exposure: mode });
-        await auditSecret("secret_mode_set", { scope: target.scope, name, exposure: mode });
-        const runtime = getContainerRuntime();
-        return text(`✅ \`${row?.name || name}\` is now ${row?.exposure === "hidden" ? "hidden" : "readable"}${mode === "auto" ? " (decided automatically)" : ""}${egressNote(row || {}, { bridge: runtime.egressMode === "bridge", strict: runtime.egressSecretsStrict !== false })}. A process that already started keeps its environment; the next one gets the change.`);
-      } catch (e) {
-        return text(`❌ ${e.message}`);
-      }
+  const setMode = async ({ name, mode, scope }) => {
+    const target = await scopeTarget(scope);
+    if (target.refusal) return text(target.refusal);
+    try {
+      const row = await patchSecretEntry({ ...target, name, exposure: mode });
+      await auditSecret("secret_mode_set", { scope: target.scope, name, exposure: mode });
+      const runtime = getContainerRuntime();
+      return text(`✅ \`${row?.name || name}\` is now ${row?.exposure === "hidden" ? "hidden" : "readable"}${mode === "auto" ? " (decided automatically)" : ""}${egressNote(row || {}, { bridge: runtime.egressMode === "bridge", strict: runtime.egressSecretsStrict !== false })}. A process that already started keeps its environment; the next one gets the change.`);
+    } catch (e) {
+      return text(`❌ ${e.message}`);
     }
-  );
+  };
 
-  server.registerTool(
-    "allow_secret_host",
-    audience("everyone", {
-      description:
-        "Approve a server for a HIDDEN secret without waiting for its first-use card — for work that posted no card " +
-        "(an SSH session or a background job with no chat thread): run it from this conversation's chat. The request " +
-        "is saved as a durable card the secret's tier approves (an admin for the organization's, anyone working here " +
-        "for this conversation's, you for your own). After approval the egress proxy swaps the secret's placeholder " +
-        "for the real value on that exact host. A single host name, never a wildcard; model APIs are refused. " +
-        "`scope`: organization (admins), personal (yours) or conversation (anyone working here).",
-      inputSchema: { name: z.string(), host: z.string(), scope: z.enum(["personal", "organization", "conversation", "my", "org", "channel"]).optional() },
-    }),
-    async ({ name, host, scope }) => {
-      // Who may ASK follows the secret's scope, like the first-use card's tier
-      // (gateway/secret-host-approvals.js secretHostTier): the organization's needs an admin, a
-      // conversation's anyone working in it, a personal one its owner.
-      const wantedScope = scopeOf(scope, "personal");
-      let target;
-      if (wantedScope === "conversation") {
-        const here = typeof ctx.requireChannelAccess === "function" ? await ctx.requireChannelAccess() : await requireManage();
-        if (!slug || !here) return text("Only someone working in this conversation (or an admin) can approve where its secret may be sent.");
-        target = { scope: "channel", slug };
-      } else {
-        target = await scopeTarget(scope);
-        if (target.refusal) return text(target.refusal);
-      }
-      const wanted = normalizeRuleHost(host);
-      let modelHosts = engineHostsFor();
-      try { modelHosts = (await import("../../gateway/egress/service.js")).modelApiHosts(); } catch { /* the fixed engine list */ }
-      if (modelHosts.some((pattern) => hostMatches(pattern, wanted))) return text(`❌ ${wanted} is a model API: a secret is never swapped there.`);
-      try {
-        const row = await patchSecretEntry({ ...target, name, addApprovedHost: wanted });
-        await auditSecret("secret_host_approved", { scope: target.scope, name, host: wanted });
-        if (row && !row.approval) return text(`ℹ️ Recorded, but \`${row.name}\` is not a hidden-with-approval secret${egressNote(row)} — its known or declared servers decide where it is swapped.`);
-        return text(`✅ \`${row?.name || name}\` may now be used on ${wanted}${egressNote(row || {})}.`);
-      } catch (e) {
-        return text(`❌ ${e.message}`);
-      }
+  const allowHost = async ({ name, host, scope }) => {
+    // Who may ASK follows the secret's scope, like the first-use card's tier
+    // (gateway/secret-host-approvals.js secretHostTier): the organization's needs an admin, a
+    // conversation's anyone working in it, a personal one its owner.
+    const wantedScope = scopeOf(scope, "personal");
+    let target;
+    if (wantedScope === "conversation") {
+      const here = typeof ctx.requireChannelAccess === "function" ? await ctx.requireChannelAccess() : await requireManage();
+      if (!slug || !here) return text("Only someone working in this conversation (or an admin) can approve where its secret may be sent.");
+      target = { scope: "channel", slug };
+    } else {
+      target = await scopeTarget(scope);
+      if (target.refusal) return text(target.refusal);
     }
-  );
+    const wanted = normalizeRuleHost(host);
+    let modelHosts = engineHostsFor();
+    try { modelHosts = (await import("../../gateway/egress/service.js")).modelApiHosts(); } catch { /* the fixed engine list */ }
+    if (modelHosts.some((pattern) => hostMatches(pattern, wanted))) return text(`❌ ${wanted} is a model API: a secret is never swapped there.`);
+    try {
+      const row = await patchSecretEntry({ ...target, name, addApprovedHost: wanted });
+      await auditSecret("secret_host_approved", { scope: target.scope, name, host: wanted });
+      if (row && !row.approval) return text(`ℹ️ Recorded, but \`${row.name}\` is not a hidden-with-approval secret${egressNote(row)} — its known or declared servers decide where it is swapped.`);
+      return text(`✅ \`${row?.name || name}\` may now be used on ${wanted}${egressNote(row || {})}.`);
+    } catch (e) {
+      return text(`❌ ${e.message}`);
+    }
+  };
+
+  return { list, add, remove, mode: setMode, allowHost };
 }

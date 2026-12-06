@@ -108,7 +108,7 @@ When asked to send a workspace file here, call `share_file` to post **Open file*
 conversation. The private file window previews text/Markdown (first 2,600 bytes) and offers the
 complete download; a `.docx` shows a read-only text preview (no formatting, no editing), and PDF
 and other binary files open after download. Slack-only tools are
-unavailable on Teams. A public download URL remains a separate `create_public_file_link` action:
+unavailable on Teams. A public download URL remains a separate `add_credential` action (type `public_link`):
 it lives 24 hours unless the person named a duration (48 hours at most) — do not ask first — and
 waits for the original conversation's native Approve card.
 

@@ -106,6 +106,68 @@ approved member; the decisions are the core's, but the cards come from turns eac
 Evidence: card screenshots before and after each click, and the `card_action_refused` /
 `card_action_failed` events, of which there must be none for steps 1–6.
 
+## Public file links and environment secrets are credential types (0.7.3, 2026-12-06)
+
+Automated:
+
+```sh
+node scripts/run-tests.mjs test/credential-links-secrets.test.ts test/secrets-tool.test.js test/file-sharing-tools.test.js test/public-file-links.test.js test/public-link-protected-names.test.js test/credential-tools.test.ts test/channel-secret-listing.test.js test/egress-secret-approval.test.js test/secret-host-continuation.test.js test/secret-host-concurrent-turns.test.ts test/channel-credentials.test.js test/folders-settings.test.js test/mcp-control-plane-approval.test.js test/control-plane-cards-auto-mode.test.ts test/ssh-self-grant.test.ts test/ssh-session.test.js test/platform-file-tools.test.js test/tool-aliases.test.ts test/gateway-tool-listing-base.test.ts test/gateway-tool-audience.test.ts test/unvouched-run-standing.test.ts test/docs-references.test.ts test/composio-identity-preamble.test.js test/permission-prompt-masking.test.ts test/control-plane-approvals.test.js
+npm run check:static && npm run check:types && npm run test:security-coverage
+node documentation/scripts/check-functionality.mjs
+```
+
+- `test/credential-links-secrets.test.ts`: the eight older names resolve to the right tool, type
+  and arguments (`host` → `allow_host`); in every kind of conversation the gate decides as the old
+  entries did — a share link's card is inline and saves nothing, an upload link, a listing and a
+  revocation post none, a secret's write and removal are authorized by scope and never card,
+  readable and an approved server card at the scope's tier; `SECRET_ARGS` strips a secret's
+  `value` from a saved row; over a real MCP connection a secret written with `add_credential` and
+  with `set_secret` asks for no approval, and its value is in no answer, daemon call, approval
+  row, audit event, progress line or permission card.
+- `test/secrets-tool.test.js`: the scopes, tiers, readable card, host card, findings and audit
+  events, now through `list_credentials` / `add_credential` / `remove_credential` /
+  `change_credential` with type `secret`; both or neither of `mode` and `allow_host` is refused.
+- `test/file-sharing-tools.test.js`, `test/public-link-protected-names.test.js`,
+  `test/platform-file-tools.test.js`: the public link through `add_credential` with type
+  `public_link` (defaults, ceiling, protected names, the Teams native Approve card on both
+  engines); the share card is `inline`, revoking posts none.
+- `test/egress-secret-approval.test.js`, `test/secret-host-continuation.test.js`: the 403 from a
+  pending host approval and its continuation are unchanged.
+- `test/gateway-tool-listing-base.test.ts`: the frozen listing was regenerated in this slice; the
+  diff removes the eight tools, adds `change_credential` and widens the three credential tools.
+- `test/folders-settings.test.js`: 101 allow-listed names; no reviewed tool is left "narrowing".
+
+Live acceptance (not yet executed; run on Claude AND Codex, on Slack, Microsoft Teams and Google
+Chat, with an approved member in a private test channel where they are not a manager, a manager
+of that channel, an organization admin, and the member's direct message with the bot; public file
+links enabled with the gateway's public URL set; a `report.pdf` in the channel's work folder):
+
+1. In the test channel, as the member: "publish report.pdf for 2 hours". Pass: the agent calls
+   `add_credential` with type `public_link`, purpose `share`, `minutes` 120; an Approve card names
+   the file and "2 hours"; after the click the reply gives the URL, says it lives 2 hours and that
+   anyone with it can open it, and names `remove_credential` for revoking. Then "list our public
+   links" (`list_credentials`, type `public_link`: the link by id, no URL) and "revoke it"
+   (`remove_credential`, no card). Fail: a link exists before the click, or the URL is listed.
+2. In the member's direct message: "set STRIPE_KEY for me to sk_test_…" (a throwaway test value).
+   Pass: `add_credential` with type `secret`, no card; the reply says "Saved your personal secret
+   `STRIPE_KEY`" without the value; the progress line reads `secret STRIPE_KEY`; "list my secrets"
+   shows the name and a masked tail only. As the member in the test channel, "set STRIPE_KEY for
+   the organization" is refused ("Only admins can run `add_credential` with type `secret`"), with
+   no card.
+3. In the test channel, as the manager, with a conversation secret `DB_URL` set through the
+   Secrets form: "make DB_URL readable". Pass: `change_credential` with type `secret`, `mode`
+   `readable`, scope `conversation`; a durable card naming `DB_URL` "READABLE — containers will
+   receive its RAW value"; the turn ends with "awaiting approval"; the click applies it and the card shows
+   the outcome. "make DB_URL hidden" posts no card.
+4. As the admin in the test channel, with an organization secret `STRIPE_KEY` hidden: "allow
+   STRIPE_KEY to api.stripe.com". Pass: `change_credential` with type `secret`, `allow_host`
+   `api.stripe.com`, scope `organization`; a durable admin card "Allow the ORGANIZATION-WIDE
+   secret STRIPE_KEY to be sent to api.stripe.com …"; after the click a container request to
+   api.stripe.com with the placeholder is swapped. The same request by the member is refused
+   ("Only admins …"), with no card.
+Evidence: screenshots of each card and answer, the progress lines, and the `approval_requests`
+and `events` rows of the test channel, none of which may hold the secret value.
+
 ## A person's own credentials are three tools with a `type` (0.7.3, 2026-12-06)
 
 Automated:
@@ -126,7 +188,8 @@ node documentation/scripts/check-functionality.mjs
   never said back. A field of another type, a missing field or a wrong `id` kind is refused in
   words and nothing is created. The nine older names resolve to the right tool and type, and an
   old call cannot choose another type. Gate equivalence: none of the nine had a frozen gate
-  decision and none of the three has a gate entry, in any kind of conversation. The progress line
+  decision, and for these three types the gate admits anyone with no card, in any kind of
+  conversation. The progress line
   shows the type and label or id, never a key. The existing rules still hold through the new
   tools: unattended runs mint nothing on Claude and Codex, the thread notice names
   `remove_credential`, a notice that cannot be posted never hides the token.

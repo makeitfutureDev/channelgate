@@ -24,7 +24,7 @@ const { register: registerSshTools } = await import("../src/mcp/tools/ssh-access
 const { register: registerCredentialTools } = await import("../src/mcp/tools/credentials.ts");
 // The channel's SSH tools and a person's own SSH keys (`ssh_key` of the credential tools).
 const register = (server, ctx) => { registerSshTools(server, ctx); registerCredentialTools(server, ctx); };
-const { ctxFromClaims, buildControlPlane, gateAuthz, gateCardTier, savedRequesterTier } = await import("../src/mcp/gateway-server.js");
+const { ctxFromClaims, buildControlPlane, gateAuthz, gateCardTier, gateEntryFor, savedRequesterTier } = await import("../src/mcp/gateway-server.js");
 const { GATEWAY_TOOL_NAMES } = await import("../src/gateway/mcp-catalog.js");
 
 // Throwaway public keys generated for this test file (public halves only; the private halves were discarded).
@@ -343,12 +343,16 @@ const reply = (result) => result.content[0].text;
 
 test("tools: registered names, permission list and control-plane gates line up", async () => {
   const names = [...toolsFor(DEV).keys()];
-  assert.deepEqual(names.sort(), ["add_credential", "grant_channel_ssh", "list_credentials", "remove_credential", "revoke_channel_ssh", "show_channel_ssh"]);
+  assert.deepEqual(names.sort(), ["add_credential", "change_credential", "grant_channel_ssh", "list_credentials", "remove_credential", "revoke_channel_ssh", "show_channel_ssh"]);
   for (const name of names) assert.ok(GATEWAY_TOOL_NAMES.includes(name), `${name} must be on the Claude permission allowlist`);
   // DEV is an approved member who does not manage this conversation (managed by admins).
   const plane = buildControlPlane({ loadMeta: async () => ({}), principalTrusted: true, createdBy: DEV });
-  assert.equal(plane.has("add_credential"), false);
-  assert.equal(plane.has("remove_credential"), false);
+  // A person's own SSH key: the credential tools' `ssh_key` type is admitted for anyone with no card.
+  for (const name of ["add_credential", "remove_credential"]) {
+    const args = { type: "ssh_key" };
+    assert.equal(gateAuthz(gateEntryFor(plane.get(name), args), args), "any");
+    assert.equal(await gateEntryFor(plane.get(name), args).details(args), null);
+  }
   for (const name of ["grant_channel_ssh", "revoke_channel_ssh"]) {
     for (const args of [{}, { user: DEV }, { user: `<@${DEV}|apps>` }]) assert.equal(gateAuthz(plane.get(name), args), "any");
     assert.equal(gateAuthz(plane.get(name), { user: ADMIN }), "manage");

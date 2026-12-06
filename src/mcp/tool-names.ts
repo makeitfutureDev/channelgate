@@ -164,6 +164,19 @@ export const TOOL_ALIASES: ToolAliasTable = Object.freeze({
   list_my_ssh_keys: { tool: "list_credentials", mapArgs: asType("ssh_key"), removeAfter: MERGED_IN_073 },
   // The key was named by fingerprint or id in `key`; the merged tool takes it as `id`.
   remove_my_ssh_key: { tool: "remove_credential", mapArgs: ({ key, ...args }) => ({ ...args, id: key, type: "ssh_key" }), removeAfter: MERGED_IN_073 },
+
+  // ── This channel's public file links and the environment secrets
+  //    (src/mcp/tools/credentials.ts), merged in 0.7.3. A card saved under set_secret_mode or
+  //    allow_secret_host before the upgrade is applied by change_credential.
+  create_public_file_link: { tool: "add_credential", mapArgs: asType("public_link"), removeAfter: MERGED_IN_073 },
+  list_public_file_links: { tool: "list_credentials", mapArgs: asType("public_link"), removeAfter: MERGED_IN_073 },
+  revoke_public_file_link: { tool: "remove_credential", mapArgs: asType("public_link"), removeAfter: MERGED_IN_073 },
+  list_secrets: { tool: "list_credentials", mapArgs: asType("secret"), removeAfter: MERGED_IN_073 },
+  set_secret: { tool: "add_credential", mapArgs: asType("secret"), removeAfter: MERGED_IN_073 },
+  remove_secret: { tool: "remove_credential", mapArgs: asType("secret"), removeAfter: MERGED_IN_073 },
+  set_secret_mode: { tool: "change_credential", mapArgs: ({ allow_host: _ignored, ...args }) => ({ ...args, type: "secret" }), removeAfter: MERGED_IN_073 },
+  // The server was named in `host`; the merged tool takes it as `allow_host` (and never a `mode`).
+  allow_secret_host: { tool: "change_credential", mapArgs: ({ host, mode: _ignored, ...args }) => ({ ...args, allow_host: host, type: "secret" }), removeAfter: MERGED_IN_073 },
 });
 
 let active: ToolAliasTable = TOOL_ALIASES;

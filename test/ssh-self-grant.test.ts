@@ -11,7 +11,7 @@ import { ensureTestEnv } from "./helpers.js";
 
 ensureTestEnv();
 const load = (name: string) => import(name);
-const { createGatewayMcpServer, ctxFromClaims, createDirectDaemonIpc, savedRequesterTier, gateAuthz, gateCardTier, buildControlPlane } = await load("../src/mcp/gateway-server.js");
+const { createGatewayMcpServer, ctxFromClaims, createDirectDaemonIpc, savedRequesterTier, gateAuthz, gateCardTier, gateEntryFor, buildControlPlane } = await load("../src/mcp/gateway-server.js");
 const store = await load("../src/config/store.js");
 const cp = await load("../src/gateway/control-plane-approvals.js");
 const { getDb } = await load("../src/db/index.js");
@@ -96,22 +96,27 @@ test("the rule: nothing to approve for an admin, a manager, a direct message's o
 
 test("what a saved call records about its requester: only where the card is stricter than who may ask", () => {
   const plane = buildControlPlane({ loadMeta: async () => ({}), principalTrusted: true, createdBy: "U_ANY", channelId: "C_ANY" });
-  const recorded = (name: string, args: Record<string, unknown> = {}) => savedRequesterTier(plane.get(name), gateAuthz(plane.get(name), args), gateCardTier(plane.get(name), args));
+  // The entry that decides the call (a type's own for the credential tools), as the gate reads it.
+  const recorded = (name: string, args: Record<string, unknown> = {}) => {
+    const entry = gateEntryFor(plane.get(name), args);
+    return savedRequesterTier(entry, gateAuthz(entry, args), gateCardTier(entry, args));
+  };
+  const secret = (args: Record<string, unknown>) => ({ type: "secret", name: "X", ...args });
   // Anyone admitted asks, a manager clicks: the requester is held to "still allowed here".
   assert.deepEqual(recorded("grant_channel_ssh"), { requesterTier: "" });
   // A worker asks, an admin clicks: unchanged.
   assert.deepEqual(recorded("allow_channel_private_host", { host: "10.0.0.5", port: 22, address: "10.0.0.5" }), { requesterTier: "worker" });
   assert.deepEqual(recorded("call_user", { reason: "x" }), { requesterTier: "worker" });
-  assert.deepEqual(recorded("set_secret_mode", { name: "X", mode: "readable", scope: "conversation" }), { requesterTier: "manage" });
+  assert.deepEqual(recorded("change_credential", secret({ mode: "readable", scope: "conversation" })), { requesterTier: "manage" });
   // Cards the requester or anyone working here clicks never asked a rank of the requester.
   for (const [name, args] of [["send_agent_message", { to: "#x", message: "y" }], ["open_code_channel", { task: "t" }], ["archive_code_channel", {}],
-    ["allow_secret_host", { name: "X", host: "h.example" }], ["allow_secret_host", { name: "X", host: "h.example", scope: "conversation" }], ["set_secret_mode", { name: "X", mode: "readable" }]] as [string, Record<string, unknown>][]) {
+    ["change_credential", secret({ allow_host: "h.example" })], ["change_credential", secret({ allow_host: "h.example", scope: "conversation" })], ["change_credential", secret({ mode: "readable" })]] as [string, Record<string, unknown>][]) {
     assert.deepEqual(recorded(name, args), {}, `${name} ${JSON.stringify(args)}`);
   }
   // A gate with no card tier of its own, and one whose asker already holds the card's tier.
   assert.deepEqual(recorded("set_channel_admin_mode", { enabled: true }), {});
   assert.deepEqual(recorded("grant_channel_ssh", { user: "U_SOMEONE_ELSE" }), {});
-  assert.deepEqual(recorded("allow_secret_host", { name: "X", host: "h.example", scope: "organization" }), {});
+  assert.deepEqual(recorded("change_credential", secret({ allow_host: "h.example", scope: "organization" })), {});
 });
 
 // Each chat system's own conversation id, foreground origin and the shape of a person's id there.

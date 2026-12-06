@@ -6,8 +6,9 @@
 //     composio-user must not be staged with the agent's key — and says so plainly when that
 //     identity has no key
 //   • it refuses a path outside the channel folder before any key is spent
-//   • `create_public_file_link` is refused entirely while the gateway switch is off or no Public
-//     URL is set, so the feature is dormant on a default install
+//   • a public link (`add_credential` with type `public_link`, src/mcp/tools/credentials.ts) is
+//     refused entirely while the gateway switch is off or no Public URL is set, so the feature is
+//     dormant on a default install
 //   • a share link with no duration is minted for 24 hours (no duration question first) and the
 //     tool text says so; a named duration is used as given; one over 48 hours is told the ceiling
 //   • the control-plane gate cards a `share` link (naming the file AND the duration) and
@@ -24,6 +25,7 @@ import { ensureTestEnv } from "./helpers.js";
 const scratch = ensureTestEnv();
 
 const { register, describeDuration } = await import("../src/mcp/tools/file-sharing.js");
+const { register: registerCredentials } = await import("../src/mcp/tools/credentials.ts");
 const { buildControlPlane } = await import("../src/mcp/gateway-server.js");
 const { saveSettings } = await import("../src/config/settings.js");
 const { setUser } = await import("../src/config/store.js");
@@ -84,14 +86,22 @@ test.after(() => composio.close());
 
 function tools({ author = "U_AUTHOR", meta = {}, stageFile } = {}) {
   const map = new Map();
-  register({ registerTool: (name, _schema, handler) => map.set(name, handler) }, {
+  const ctx = {
     channelId: CHANNEL,
     slug: SLUG,
     createdBy: author,
     text: (t) => t,
     loadMeta: async () => ({ platform: "slack", isDM: false, ...meta }),
     ...(stageFile ? { stageFile } : {}),
-  });
+  };
+  const server = { registerTool: (name, _schema, handler) => map.set(name, handler) };
+  register(server, ctx);
+  registerCredentials(server, ctx);
+  // The public link type of the credential tools, called as the model calls it.
+  const link = (tool) => (args = {}) => map.get(tool)({ type: "public_link", ...args });
+  map.set("public_link.add", link("add_credential"));
+  map.set("public_link.list", link("list_credentials"));
+  map.set("public_link.remove", link("remove_credential"));
   return map;
 }
 
@@ -203,21 +213,21 @@ test("staging refuses a path outside the channel folder before spending a key", 
 
 test("public links are refused while the gateway switch is off, and without a Public URL", async () => {
   await saveSettings({ publicFileLinksEnabled: false, publicUrl: "https://gw.example.test" });
-  const off = await tools().get("create_public_file_link")({ path: "work/PROPOSAL.pdf", purpose: "upload" });
+  const off = await tools().get("public_link.add")({ path: "work/PROPOSAL.pdf", purpose: "upload" });
   assert.match(off, /turned off on this gateway/);
   // The refusal points at the capability that needs no link at all.
   assert.match(off, /stage_file_for_composio/);
 
   await saveSettings({ publicFileLinksEnabled: true, publicUrl: "" });
   assert.match(
-    await tools().get("create_public_file_link")({ path: "work/PROPOSAL.pdf", purpose: "upload" }),
+    await tools().get("public_link.add")({ path: "work/PROPOSAL.pdf", purpose: "upload" }),
     /need the gateway's Public URL/,
   );
 });
 
 test("an upload link is short, capped and told not to be posted", async () => {
   await saveSettings({ publicFileLinksEnabled: true, publicUrl: "https://gw.example.test" });
-  const reply = await tools().get("create_public_file_link")({ path: "work/PROPOSAL.pdf", purpose: "upload" });
+  const reply = await tools().get("public_link.add")({ path: "work/PROPOSAL.pdf", purpose: "upload" });
 
   assert.match(reply, /live 5 minutes/);
   assert.match(reply, /https:\/\/gw\.example\.test\/f\/[A-Za-z0-9_-]{40,}/);
@@ -231,7 +241,7 @@ test("a share link defaults to 24 hours, uses a named duration as given, and 48 
 
   // No duration named: minted at once for 24 hours, not refused with "ask how long".
   const before = Date.now();
-  const noDuration = await t.get("create_public_file_link")({ path: "work/PROPOSAL.pdf", purpose: "share" });
+  const noDuration = await t.get("public_link.add")({ path: "work/PROPOSAL.pdf", purpose: "share" });
   assert.doesNotMatch(noDuration, /refused|ask how long/i);
   assert.match(noDuration, /live 24 hours/);
   assert.match(noDuration, /Anyone with this URL can download the file until it expires, with no login/);
@@ -242,25 +252,25 @@ test("a share link defaults to 24 hours, uses a named duration as given, and 48 
   const life = minted.expiresAt - minted.createdAt;
   assert.equal(life, 24 * 60 * 60 * 1000);
 
-  const tooLong = await t.get("create_public_file_link")({ path: "work/PROPOSAL.pdf", purpose: "share", minutes: 10080 });
+  const tooLong = await t.get("public_link.add")({ path: "work/PROPOSAL.pdf", purpose: "share", minutes: 10080 });
   assert.match(tooLong, /at most 2880 minutes \(48 hours\); 10080 was requested/);
 
-  const named = await t.get("create_public_file_link")({ path: "work/PROPOSAL.pdf", purpose: "share", minutes: 120 });
+  const named = await t.get("public_link.add")({ path: "work/PROPOSAL.pdf", purpose: "share", minutes: 120 });
   assert.match(named, /live 2 hours/);
-  assert.match(named, /revoke_public_file_link/);
+  assert.match(named, /remove_credential \(type `public_link`, id `[^`]+`\)/);
 });
 
 test("the share tool text tells the model to mint for 24 hours without asking first", () => {
   const defs = new Map();
-  register({ registerTool: (name, def) => defs.set(name, def) }, {
+  registerCredentials({ registerTool: (name, def) => defs.set(name, def) }, {
     channelId: CHANNEL,
     slug: SLUG,
     createdBy: "U_AUTHOR",
     text: (t) => t,
     loadMeta: async () => ({ platform: "slack", isDM: false }),
   });
-  const def = defs.get("create_public_file_link");
-  const description = def.description;
+  const def = defs.get("add_credential");
+  const description = def.description.split("\n").find((line) => line.startsWith("- `public_link`:"));
   assert.doesNotMatch(description, /ASK THEM|is required/);
   assert.match(description, /Do NOT ask how long it should stay live first/);
   assert.match(description, /1440 minutes \(24 hours\)/);
@@ -275,30 +285,39 @@ test("the share tool text tells the model to mint for 24 hours without asking fi
 test("links are listed and revoked within the channel only", async () => {
   await saveSettings({ publicFileLinksEnabled: true, publicUrl: "https://gw.example.test" });
   const t = tools();
-  await t.get("create_public_file_link")({ path: "work/PROPOSAL.pdf", purpose: "share", minutes: 60 });
+  await t.get("public_link.add")({ path: "work/PROPOSAL.pdf", purpose: "share", minutes: 60 });
 
-  const listed = await t.get("list_public_file_links")({});
+  const listed = await t.get("public_link.list")({});
   assert.match(listed, /work\/PROPOSAL\.pdf/);
   // The URL itself is unrecoverable once minted — only the id is.
   assert.ok(!/\/f\/[A-Za-z0-9_-]{40,}/.test(listed));
 
   const id = listPublicFileLinks(CHANNEL)[0].id;
-  assert.match(await t.get("revoke_public_file_link")({ id }), /Revoked `work\/PROPOSAL\.pdf`/);
-  assert.match(await t.get("revoke_public_file_link")({ id: "00000000-0000-0000-0000-000000000000" }), /No such link in this channel/);
+  assert.match(await t.get("public_link.remove")({ id }), /Revoked `work\/PROPOSAL\.pdf`/);
+  assert.match(await t.get("public_link.remove")({ id: "00000000-0000-0000-0000-000000000000" }), /No such link in this channel/);
 });
 
 test("a public path that escapes the channel folder never becomes a link", async () => {
   await saveSettings({ publicFileLinksEnabled: true, publicUrl: "https://gw.example.test" });
-  const reply = await tools().get("create_public_file_link")({ path: "../../elsewhere/secret.txt", purpose: "upload" });
+  const reply = await tools().get("public_link.add")({ path: "../../elsewhere/secret.txt", purpose: "upload" });
   assert.match(reply, /Public link refused/);
   assert.ok(!listPublicFileLinks(CHANNEL).some((l) => l.relative.includes("secret")));
 });
 
-test("the control plane cards a share link and lets an upload link through", async () => {
+test("the control plane cards a share link inline and lets an upload link through", async () => {
   const plane = buildControlPlane({ loadMeta: async () => ({}) });
-  const gate = plane.get("create_public_file_link");
-  assert.ok(gate, "create_public_file_link must be gated");
-  assert.equal(gate.authz, "any");
+  const { gateEntryFor, gateAuthz } = await import("../src/mcp/gateway-server.js");
+  const typed = plane.get("add_credential");
+  const gate = gateEntryFor(typed, { type: "public_link" });
+  assert.ok(gate && gate !== typed, "add_credential's public_link type must be gated");
+  assert.equal(gateAuthz(gate, { type: "public_link" }), "any");
+  // The card is answered inside the turn: the model needs the minted URL in the same turn, so
+  // nothing is saved for a later click.
+  assert.equal(gate.inline, true);
+  assert.equal(gate.durablePrepare, undefined);
+  // Listing and revoking a link post no card.
+  assert.equal(plane.has("list_credentials"), false);
+  assert.equal(gateEntryFor(plane.get("remove_credential"), { type: "public_link" }).details({ type: "public_link", id: "x" }), null);
 
   // An upload link is a build step inside work the user already asked for: no card.
   assert.equal(await gate.details({ path: "work/PROPOSAL.pdf", purpose: "upload" }), null);

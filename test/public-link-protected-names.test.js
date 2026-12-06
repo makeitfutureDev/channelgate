@@ -15,6 +15,7 @@ ensureTestEnv();
 const { isProtectedExportPath, isProtectedWritePath } = await import("../src/slack/file-explorer.js");
 const { openConfinedFile } = await import("../src/gateway/confined-file.js");
 const { register: registerSharing } = await import("../src/mcp/tools/file-sharing.js");
+const { register: registerCredentials } = await import("../src/mcp/tools/credentials.ts");
 const { register: registerSlack } = await import("../src/mcp/tools/slack-native.js");
 const { createPublicFileLink } = await import("../src/gateway/public-file-links.js");
 const { createPublicFileRouter } = await import("../src/web/public-files.js");
@@ -84,17 +85,21 @@ test("openConfinedFile refuses protected names by requested path AND by physical
 
 function sharingTools() {
   const map = new Map();
-  registerSharing({ registerTool: (name, _schema, handler) => map.set(name, handler) }, {
+  const server = { registerTool: (name, _schema, handler) => map.set(name, handler) };
+  const ctx = {
     channelId: CHANNEL, slug: SLUG, createdBy: "U_AUTHOR", text: (t) => ({ content: [{ type: "text", text: t }] }),
     loadMeta: async () => ({ platform: "slack", isDM: false, composioToken: "ck_test" }),
     stageFile: async () => { throw new Error("staging must not be reached for a protected file"); },
-  });
+  };
+  registerSharing(server, ctx);
+  registerCredentials(server, ctx);
   return map;
 }
 
-test("create_public_file_link refuses protected names for BOTH purposes; ordinary files still link", async () => {
+test("a public link (add_credential, type public_link) refuses protected names for BOTH purposes; ordinary files still link", async () => {
   saveSettings({ publicFileLinksEnabled: true, publicUrl: "https://gateway.example.com" });
-  const create = sharingTools().get("create_public_file_link");
+  const add = sharingTools().get("add_credential");
+  const create = (args) => add({ type: "public_link", ...args });
   for (const purpose of ["upload", "share"]) {
     for (const bad of [".env", ".claude/settings.json", "docs/cfg/settings.json", ".github/workflows/ci.yml", "work/service-account-credentials.json"]) {
       const result = await create({ path: bad, purpose, minutes: 10 });

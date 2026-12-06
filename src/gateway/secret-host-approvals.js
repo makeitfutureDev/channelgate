@@ -118,7 +118,8 @@ export async function requestSecretHostApprovals(refusals, { channelId, slug, ho
   // live turns, or one beside other work (another thread's job, a memory review, an SSH session,
   // an editor window): the proxy cannot tell who asked, so none is asked in — the card and its
   // automatic continuation would otherwise land in a thread that did not ask, under that person's
-  // name. The 403 says which case it is; an admin can approve with allow_secret_host.
+  // name. The 403 says which case it is; an admin can approve with change_credential (type
+  // `secret`, `allow_host`).
   if (!turn?.threadKey) return [];
   const out = [];
   for (const refusal of refusals) {
@@ -176,9 +177,9 @@ export async function executeSecretHostApproval(record, { enqueueContinuation } 
     if (!entry) throw new Error(`${action.secretName} no longer exists.`);
     if ((Number(entry.setAt) || 0) !== action.entrySetAt) throw new Error(`${action.secretName} was changed after this approval was requested. Retry the request to get a fresh card.`);
     const row = await patchSecretEntry({ scope: action.scope, slug: action.slug, userId: action.ownerId, name: action.secretName, addApprovedHost: host });
-    // The same event allow_secret_host records (mcp/tools/tokens.js), so the trail of where a
-    // secret may go does not depend on which path approved it: the approver is the actor ("admin
-    // UI", "link" or the clicker), the requester rides beside it. Never a value.
+    // The same event change_credential's `allow_host` records (mcp/tools/tokens.js), so the trail
+    // of where a secret may go does not depend on which path approved it: the approver is the
+    // actor ("admin UI", "link" or the clicker), the requester rides beside it. Never a value.
     await logEvent("secret_host_approved", {
       scope: action.scope,
       ...(action.scope === "personal" ? { user: action.ownerId } : {}),

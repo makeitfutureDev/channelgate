@@ -884,7 +884,7 @@ Config that stays as **files** (read wholesale / bootstrap, hand-editable):
   a 403 while a durable admin-only approval card is posted in the live thread
   (`src/gateway/secret-host-approvals.js`), never swapped into the engines' own APIs — while a
   password, connection string, signing key or configuration value stays READABLE: raw and listed
-  unprotected (withheld under `containerEgressSecretsStrict` — on for new installs, pinned off at boot for installs that predate it; `list_secrets` reports each such name as a finding). `set_secret_mode` forces hidden or readable; `allow_secret_host` (admin) approves a server without a card. Every spawn site resolves through
+  unprotected (withheld under `containerEgressSecretsStrict` — on for new installs, pinned off at boot for installs that predate it; `list_credentials` with type `secret` reports each such name as a finding). `change_credential` (type `secret`) forces hidden or readable with `mode`; with `allow_host` (admin) it approves a server without a card. Every spawn site resolves through
   `resolveEgressRunEnv`, never `resolveRunEnv` directly.
 - **The gateway uses the operator's own Claude login, and never copies a credential file.** Which
   login answers a turn is decided ONLY by `src/gateway/claude-login.js`; no other module may stat,

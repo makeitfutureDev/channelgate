@@ -43,7 +43,8 @@ function minimal(schema: any): any {
 const CARD_ARGUMENTS: Record<string, Row> = {
   create_schedule: { sudo: true },
   update_schedule: { sudo: true },
-  set_secret_mode: { mode: "readable" },
+  // A secret made readable (change_credential's `secret` type).
+  change_credential: { type: "secret", name: "SOME_SECRET", mode: "readable" },
   // A tool with actions: the action and scope whose entry carries the card (an organization grant).
   skill_grants: { action: "add", scope: "organization", slugs: ["some-skill"] },
   // Adding skills to a template, approving a proposal no channel decides, admitting a source.
@@ -60,7 +61,7 @@ const NEEDS_A_PREPARED_FIXTURE: Record<string, string> = {
   allow_channel_private_host: "the private address is validated before the card (egress-private-host tests)",
   propose_thread_forks: "needs a forkable source session (thread-forks tests)",
   call_user: "needs a registered iPhone and a live call slot (incoming-call tests)",
-  create_public_file_link: "the file must exist in the work folder; an inline card (public-file-links tests)",
+  add_credential: "only its public_link type cards, for a share link of a file that exists in the work folder; an inline card (public-file-links, file-sharing-tools tests)",
   grant_channel_ssh: "only a member's request for their OWN access posts a card (ssh-self-grant.test.ts drives it)",
 };
 
@@ -111,7 +112,7 @@ test("every card-bearing entry of the gate table asks for an agent-type approval
       assert.equal(request.toolName, name);
       assert.equal(request.requiredTier, gateCardTier(gate, args), `${name}: the card carries the entry's tier`);
       assert.deepEqual([request.channelId, request.slug, request.authorId], [place.channel.channelId, slug, LISTING_ADMIN], name);
-      assert.match(answer, new RegExp(`^⏳ \`${name}\`(?: with action \`${String(args.action ?? "")}\`| for \`${String(args.key ?? "")}\`)? is awaiting approval \\(request saved-${requests.length}\\)`), name);
+      assert.match(answer, new RegExp(`^⏳ \`${name}\`(?: with action \`${String(args.action ?? "")}\`| with type \`${String(args.type ?? "")}\`| for \`${String(args.key ?? "")}\`)? is awaiting approval \\(request saved-${requests.length}\\)`), name);
       assert.deepEqual(reached, ["approval"], `${name}: no other daemon effect`);
       assert.equal(await state(), before, `${name}: nothing was applied`);
       proved.push(name);

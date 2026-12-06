@@ -58,9 +58,9 @@ test("every gateway tool registration declares its audience, in the source", () 
     total += [...source.matchAll(/\bactionTool\(\s*[\w.]+\s*,\s*[\w.]+\s*,\s*\{\s*name:\s*"[^"]+"/g)].length;
   }
   // 0.7.3 merged the skill tools into six tools with actions, the requester's own preferences
-  // and Composio key into change_setting, and nine credential tools into three: about 112
-  // registrations remain.
-  assert.ok(total >= 110, `the scan found the registrations (${total})`);
+  // and Composio key into change_setting, nine credential tools into three, and the public file
+  // link and secret tools into those three plus change_credential: about 105 registrations remain.
+  assert.ok(total >= 103, `the scan found the registrations (${total})`);
 });
 
 test("a registration without an audience, or with an unknown one, fails", async () => {
@@ -221,7 +221,7 @@ test("each caller is offered the tools of the audiences they belong to, on every
         assert.ok(view.registered.includes(name) && !view.listed.includes(name), `${place.platform}: ${name} is registered and not offered to a member`);
       }
       // What a member's turn works with is untouched.
-      for (const name of ["permission_prompt", "report_progress", "update_channel_memory", "create_schedule", "list_secrets", "get_license_status", "list_my_conversations", "send_to_my_conversation", "list_settings", "change_setting"]) {
+      for (const name of ["permission_prompt", "report_progress", "update_channel_memory", "create_schedule", "list_credentials", "get_license_status", "list_my_conversations", "send_to_my_conversation", "list_settings", "change_setting"]) {
         assert.ok(view.listed.includes(name), `${place.platform}: ${name} is offered to a member`);
       }
     }

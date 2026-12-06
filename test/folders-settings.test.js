@@ -224,7 +224,7 @@ test("the allow list is exactly the mode's tools, the whole-server rules and the
   const shell = ["Bash", "Write", "Edit", "MultiEdit"];
   const read = ["Read", "Glob", "Grep"];
   const named = GATEWAY_TOOL_NAMES.map((name) => `mcp__gateway__${name}`);
-  assert.equal(named.length, 108);
+  assert.equal(named.length, 101);
   for (const [mode, flags] of Object.entries(MODE_FLAGS)) {
     for (const autoMode of [false, true]) for (const cleanMode of [false, true]) {
       const label = `${mode} auto=${autoMode} lean=${cleanMode}`;
@@ -361,14 +361,14 @@ test("every registered gateway tool is in exactly one of the two declared lists"
 test("the gateway tools reviewed on 2026-12-05 are named with a recorded basis, and none is left unnamed", async () => {
   assert.deepEqual(Object.keys(GATEWAY_TOOLS_REVIEWED_ALLOWED).sort(), [
     "allow_channel_private_host", "allow_channel_ssh_host", "call_user", "clear_license_key",
-    "continue_agent_conversation", "create_public_file_link", "get_license_status",
-    "list_my_conversations", "list_public_file_links", "mark_my_conversation_done",
-    "read_my_conversation", "revoke_channel_private_host", "revoke_public_file_link",
+    "continue_agent_conversation", "get_license_status",
+    "list_my_conversations", "mark_my_conversation_done",
+    "read_my_conversation", "revoke_channel_private_host",
     "send_agent_message", "send_to_my_conversation", "set_license_key", "stage_file_for_composio",
     "workspace_list", "workspace_read", "workspace_search",
   ]);
   assert.deepEqual(GATEWAY_TOOLS_NOT_INDIVIDUALLY_ALLOWED, []);
-  assert.equal(GATEWAY_TOOL_NAMES.length, 108);
+  assert.equal(GATEWAY_TOOL_NAMES.length, 101);
   const settings = await buildSettings({ _slug: "claude-reviewed-tools", allowedMcps: [] });
   const plane = buildControlPlane({ loadMeta: async () => ({}) });
   const basisOf = Object.fromEntries(Object.entries(GATEWAY_TOOLS_REVIEWED_ALLOWED).map(([name, entry]) => [name, entry.basis]));
@@ -380,7 +380,9 @@ test("the gateway tools reviewed on 2026-12-05 are named with a recorded basis, 
     // recorded on another basis must not silently depend on one.
     assert.equal(plane.has(name), entry.basis === "gateway-gated", `${name}: control-plane gate entry`);
   }
-  assert.deepEqual(Object.entries(basisOf).filter(([, basis]) => basis === "narrowing").map(([name]) => name), ["revoke_public_file_link"]);
+  // The one "narrowing" tool, revoke_public_file_link, is remove_credential's public_link type
+  // since 0.7.3 (its basis is recorded beside GATEWAY_TOOL_NAMES).
+  assert.deepEqual(Object.entries(basisOf).filter(([, basis]) => basis === "narrowing").map(([name]) => name), []);
 });
 
 // A tool with actions is admitted whole by Claude Code, whichever action is called: it is named only

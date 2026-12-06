@@ -75,8 +75,9 @@ export function gatewayRef() {
 //
 // The 23 tools below were registered without ever being named (the bare server rule admitted them
 // anyway). Each was read and decided on 2026-12-05; all 23 are named, so removing the bare rule
-// changed no existing tool's behavior. The three HTTP run API token tools among them were merged
-// into the credential tools in 0.7.3 and are named, on the same bases, under GATEWAY_TOOL_NAMES.
+// changed no existing tool's behavior. The three HTTP run API token tools and the three public file
+// link tools among them were merged into the credential tools in 0.7.3 and are named, on the same
+// bases, under GATEWAY_TOOL_NAMES.
 export const GATEWAY_TOOLS_REVIEWED_ALLOWED = Object.freeze({
   // Workspace browsing (src/mcp/tools/workspace-read.js): no write exists in the module; every
   // path is realpath-confined to the channel's work folder and its declared additional folders.
@@ -95,9 +96,6 @@ export const GATEWAY_TOOLS_REVIEWED_ALLOWED = Object.freeze({
   continue_agent_conversation: { basis: "own-scope", why: "Continues the conversation the gated send opened; only the person it is for, within its message and time limits. Its turns have nobody waiting to answer a card." },
   // Workspace files leaving the channel (src/mcp/tools/file-sharing.js).
   stage_file_for_composio: { basis: "own-scope", why: "Uploads one confined, non-credential file into the Composio account the run already acts as (those servers are admitted whole); nothing becomes public; audited." },
-  create_public_file_link: { basis: "gateway-gated", why: "A share link needs the gate's card; an upload link lives minutes for the machine the turn is talking to; off unless an operator enabled public links." },
-  list_public_file_links: { basis: "read-only", why: "Lists this channel's live links; a URL is never recoverable." },
-  revoke_public_file_link: { basis: "narrowing", why: "Ends one of this channel's own public links; audited." },
   // The product license (src/mcp/tools/license.js).
   get_license_status: { basis: "read-only", why: "Tier, limits and usage counts; never the key." },
   set_license_key: { basis: "gateway-gated", why: "Admins only, at the gate and again in the handler." },
@@ -232,12 +230,6 @@ export const GATEWAY_TOOL_NAMES = [
   "get_gateway_guide",
   "update_gateway_guide",
   "reset_gateway_guide",
-  // ── Environment secrets (src/mcp/tools/tokens.js).
-  "list_secrets",
-  "set_secret",
-  "remove_secret",
-  "set_secret_mode",
-  "allow_secret_host",
   // ── Email accounts (src/mcp/tools/email.js).
   "list_email_accounts",
   "email_mailboxes",
@@ -259,21 +251,34 @@ export const GATEWAY_TOOL_NAMES = [
   "skill",
   "skill_proposals",
   "skill_sources",
-  // ── A person's own credentials (src/mcp/tools/credentials.ts), merged in 0.7.3 from
-  // create_/list_/revoke_api_token, create_/list_/revoke_my_skill_token and
-  // add_/list_/remove_my_ssh_key. Every type's handler requires a verified person and acts for the
-  // author of the signed capability only; none has a gate entry.
-  //   list_credentials  — "read-only": names, prefixes or last four characters and fingerprints of
-  //                       the caller's own credentials (all of the conversation's API tokens for its
-  //                       managers); never a value.
-  //   add_credential    — "own-scope": a token acts as the author only, is refused outside the
-  //                       author's own foreground turn and announced in the thread; an SSH key is
-  //                       the author's own public key and opens nothing by itself.
-  //   remove_credential — "own-scope": revokes or removes the caller's own; another person's API
-  //                       token only for a channel manager or admin. Only takes access away.
+  // ── Credentials (src/mcp/tools/credentials.ts), merged in 0.7.3 from create_/list_/revoke_api_token,
+  // create_/list_/revoke_my_skill_token, add_/list_/remove_my_ssh_key,
+  // create_/list_/revoke_public_file_link and list_secrets, set_secret, remove_secret,
+  // set_secret_mode and allow_secret_host. The token and key types' handlers require a verified
+  // person and act for the author of the signed capability only. Per type:
+  //   list_credentials  — "read-only" for every type: names, prefixes or last four characters and
+  //                       fingerprints of the caller's own tokens and keys (all of the conversation's
+  //                       API tokens for its managers), this channel's live links (a URL is never
+  //                       recoverable), and secret names across the three scopes; never a value.
+  //   add_credential    — api_token, skill_token, ssh_key "own-scope": a token acts as the author
+  //                       only, is refused outside the author's own foreground turn and announced in
+  //                       the thread; an SSH key is the author's own public key and opens nothing by
+  //                       itself. public_link "gateway-gated": a share link needs the gate's inline
+  //                       card; an upload link lives minutes for the machine the turn is talking to;
+  //                       off unless an operator enabled public links. secret "gateway-gated": the
+  //                       gate's entry per scope (an organization secret is an admin's), the
+  //                       personal scope the verified author's own; never a card with the value.
+  //   remove_credential — api_token, skill_token, ssh_key "own-scope": revokes or removes the
+  //                       caller's own; another person's API token only for a channel manager or
+  //                       admin. public_link "narrowing": ends one of this channel's own links;
+  //                       audited. secret "gateway-gated": the gate's entry per scope. Each only
+  //                       takes access away.
+  //   change_credential — secret "gateway-gated": making one readable and approving a server for a
+  //                       hidden one post the gate's durable card; who may ask follows the scope.
   "list_credentials",
   "add_credential",
   "remove_credential",
+  "change_credential",
   // ── Progress reports (src/mcp/tools/background.js).
   "report_progress",
   // ── Chat-system tools: Slack's bot-token tools and their neutral twins (src/mcp/tools/slack-native.js, teams-native.js, conversation-history.js).

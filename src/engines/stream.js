@@ -101,7 +101,7 @@ function base(p) {
 }
 
 // An argument that may carry a credential is never shown on a progress line, whatever the tool:
-// a pasted token, key, password or secret value (set_secret's `value`, skill_sources add's
+// a pasted token, key, password or secret value (add_credential's `value`, skill_sources add's
 // `token`, a license `key`, an SSH `public_key` …), in any spelling a third-party tool uses
 // (`api_key`, `apiKey`, `api-key`, `APIKEY`): the name is compared with its case and separators
 // removed, so a name that merely ends like one (`monkey`) is hidden too — a missing progress
@@ -163,7 +163,7 @@ export function toolTarget(name, input) {
     default:
       if (/^mcp__gateway__/.test(String(name || "")) && typeof input.action === "string" && input.action.trim()) return gatewayActionTarget(input);
       // The credential tools (src/mcp/tools/credentials.ts) choose by `type`: "<type> <name|id>".
-      if (/^mcp__gateway__(?:list|add|remove)_credentials?$/.test(String(name || "")) && typeof input.type === "string" && input.type.trim()) return gatewayActionTarget(input);
+      if (/^mcp__gateway__(?:list|add|remove|change)_credentials?$/.test(String(name || "")) && typeof input.type === "string" && input.type.trim()) return gatewayActionTarget(input);
       return firstStringArg(input);
   }
 }

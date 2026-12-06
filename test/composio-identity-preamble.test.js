@@ -66,7 +66,7 @@ test("every identity variant routes a file handoff through the gateway's staging
     assert.match(line, /`gateway` → `stage_file_for_composio` with `identity: "user"` for tools run through `composio-user`/);
     assert.match(line, /`identity: "agent"` for `composio-agent`; these are the only accepted identity values/);
     assert.doesNotMatch(line, /identity: "composio-(?:user|agent)"/);
-    assert.match(line, /only ingests by URL takes a `create_public_file_link` upload link instead/);
+    assert.match(line, /only ingests by URL takes an `add_credential` upload link instead \(type `public_link`, purpose `upload`\)/);
     assert.match(line, /Never push a file's bytes as base64 or chunks through the workbench or another Composio tool to get around staging/);
     assert.equal(line.trim().split("\n").length, 1, "still one line");
   }

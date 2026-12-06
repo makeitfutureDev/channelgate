@@ -1234,13 +1234,24 @@
     "taskSupport": "forbidden"
    }
   },
-  "list_secrets": {
-   "name": "list_secrets",
-   "description": "List the environment secrets a run in this conversation receives — NAMES only, with the provider, a masked tail and who set them; values are never returned by anything. `scope` filters: `organization` (shared by every conversation), `personal` (yours, injected only into runs you author), `conversation` (this conversation's own), or `all` (default). Live: a secret added a moment ago is listed at once, even though a process that already started keeps the environment it started with.",
+  "list_credentials": {
+   "name": "list_credentials",
+   "description": "List credentials of one `type`, or of every type when `type` is omitted: YOUR OWN tokens and SSH keys, this channel's public file links and the environment secrets a run here receives. A list never shows a token's, a key's or a secret's value, nor a link's URL.\nTypes:\n- `api_token`: the HTTP run API tokens of this conversation: your own, or every token here when you manage the channel or are an admin. Names and last four characters only — never a value.\n- `skill_token`: YOUR personal skill catalog tokens (name, prefix, created, last used, revoked). Values are never shown again.\n- `ssh_key`: the SSH public keys registered for YOUR account (fingerprints, labels, last use). Never shows anyone else's.\n- `public_link`: READ ONLY: this channel's public file links that are still live, with their id, file, purpose, expiry and fetch count; a link's URL is never shown again.\n- `secret`: the environment secrets a run in this conversation receives — NAMES only, with the provider, a masked tail and who set them; values are never returned by anything. `scope` filters: `organization` (shared by every conversation), `personal` (yours, injected only into runs you author), `conversation` (this conversation's own), or `all` (default). Live: a secret added a moment ago is listed at once, even though a process that already started keeps the environment it started with. Ends with a Finding naming every secret containers receive readable.\nReplaces: list_api_tokens, list_my_skill_tokens, list_my_ssh_keys, list_public_file_links, list_secrets",
    "inputSchema": {
     "type": "object",
     "properties": {
+     "type": {
+      "type": "string",
+      "enum": [
+       "api_token",
+       "skill_token",
+       "ssh_key",
+       "public_link",
+       "secret"
+      ]
+     },
      "scope": {
+      "description": "secret: which scope to list (default `all`)",
       "type": "string",
       "enum": [
        "all",
@@ -1259,194 +1270,9 @@
     "taskSupport": "forbidden"
    }
   },
-  "set_secret": {
-   "name": "set_secret",
-   "description": "Set an environment secret. `scope`: `personal` (default) = YOUR OWN, injected into every run you author in any conversation and never into anyone else's; `organization` (ADMINS) = shared by EVERY conversation's runs — for a credential the whole deployment uses, not one team's account. A conversation's own secret of the same name still wins there. Write-only: nothing can read the value back. IMPORTANT: send it in a DM with the bot, never in a shared channel, and DELETE the message containing it immediately after. A conversation's own secrets are set in its Secrets modal or the admin UI, not here. Optional `hosts` (with `headers`, `format`) declares where the gateway's egress proxy may use it: a container then holds only a placeholder, swapped for the real value on those hosts alone. Well-known names (GitHub, Vercel, Supabase, Make, Composio tokens) are protected without it. Never declare a multi-tenant suffix such as *.vercel.app or *.github.io — it covers other customers' sites. Optional `mode`: auto (default) / hidden / readable — how containers receive it; hidden without `hosts` stays readable if the name or value shows it is used outside HTTPS (SMTP, database, signing key). Left out on an update, the stored choice is kept.",
-   "inputSchema": {
-    "type": "object",
-    "properties": {
-     "name": {
-      "type": "string"
-     },
-     "value": {
-      "type": "string"
-     },
-     "scope": {
-      "type": "string",
-      "enum": [
-       "personal",
-       "organization",
-       "my",
-       "org"
-      ]
-     },
-     "hosts": {
-      "maxItems": 16,
-      "type": "array",
-      "items": {
-       "type": "string"
-      }
-     },
-     "mode": {
-      "type": "string",
-      "enum": [
-       "auto",
-       "hidden",
-       "readable"
-      ]
-     },
-     "headers": {
-      "maxItems": 8,
-      "type": "array",
-      "items": {
-       "type": "string"
-      }
-     },
-     "format": {
-      "type": "string",
-      "enum": [
-       "bearer",
-       "raw",
-       "basic-password",
-       "basic-user"
-      ]
-     }
-    },
-    "required": [
-     "name",
-     "value"
-    ],
-    "$schema": "http://json-schema.org/draft-07/schema#"
-   },
-   "execution": {
-    "taskSupport": "forbidden"
-   }
-  },
-  "remove_secret": {
-   "name": "remove_secret",
-   "description": "Remove an environment secret by name. `scope`: `personal` (default) = YOUR OWN; `organization` (ADMINS) = the organization-wide one — every conversation stops receiving it.",
-   "inputSchema": {
-    "type": "object",
-    "properties": {
-     "name": {
-      "type": "string"
-     },
-     "scope": {
-      "type": "string",
-      "enum": [
-       "personal",
-       "organization",
-       "my",
-       "org"
-      ]
-     }
-    },
-    "required": [
-     "name"
-    ],
-    "$schema": "http://json-schema.org/draft-07/schema#"
-   },
-   "execution": {
-    "taskSupport": "forbidden"
-   }
-  },
-  "set_secret_mode": {
-   "name": "set_secret_mode",
-   "description": "Choose whether a secret is HIDDEN or READABLE in containers. hidden = containers get a placeholder the gateway's egress proxy swaps for the real value in HTTPS requests (on its known servers, or on servers an admin approves the first time it is used there); readable = containers get the raw value — needed when it is used outside an HTTPS request (a mail or database password, a connection string, a signing key). auto = let the gateway decide from the name and value (the default). `scope`: personal (yours, default), organization (admins) or conversation (this conversation's managers). The value is not touched.",
-   "inputSchema": {
-    "type": "object",
-    "properties": {
-     "name": {
-      "type": "string"
-     },
-     "mode": {
-      "type": "string",
-      "enum": [
-       "hidden",
-       "readable",
-       "auto"
-      ]
-     },
-     "scope": {
-      "type": "string",
-      "enum": [
-       "personal",
-       "organization",
-       "conversation",
-       "my",
-       "org",
-       "channel"
-      ]
-     }
-    },
-    "required": [
-     "name",
-     "mode"
-    ],
-    "$schema": "http://json-schema.org/draft-07/schema#"
-   },
-   "execution": {
-    "taskSupport": "forbidden"
-   }
-  },
-  "allow_secret_host": {
-   "name": "allow_secret_host",
-   "description": "Approve a server for a HIDDEN secret without waiting for its first-use card — for work that posted no card (an SSH session or a background job with no chat thread): run it from this conversation's chat. The request is saved as a durable card the secret's tier approves (an admin for the organization's, anyone working here for this conversation's, you for your own). After approval the egress proxy swaps the secret's placeholder for the real value on that exact host. A single host name, never a wildcard; model APIs are refused. `scope`: organization (admins), personal (yours) or conversation (anyone working here).",
-   "inputSchema": {
-    "type": "object",
-    "properties": {
-     "name": {
-      "type": "string"
-     },
-     "host": {
-      "type": "string"
-     },
-     "scope": {
-      "type": "string",
-      "enum": [
-       "personal",
-       "organization",
-       "conversation",
-       "my",
-       "org",
-       "channel"
-      ]
-     }
-    },
-    "required": [
-     "name",
-     "host"
-    ],
-    "$schema": "http://json-schema.org/draft-07/schema#"
-   },
-   "execution": {
-    "taskSupport": "forbidden"
-   }
-  },
-  "list_credentials": {
-   "name": "list_credentials",
-   "description": "List YOUR OWN credentials of one `type`, or of every type when `type` is omitted. A list never shows a token's or a key's value.\nTypes:\n- `api_token`: the HTTP run API tokens of this conversation: your own, or every token here when you manage the channel or are an admin. Names and last four characters only — never a value.\n- `skill_token`: YOUR personal skill catalog tokens (name, prefix, created, last used, revoked). Values are never shown again.\n- `ssh_key`: the SSH public keys registered for YOUR account (fingerprints, labels, last use). Never shows anyone else's.\nReplaces: list_api_tokens, list_my_skill_tokens, list_my_ssh_keys",
-   "inputSchema": {
-    "type": "object",
-    "properties": {
-     "type": {
-      "type": "string",
-      "enum": [
-       "api_token",
-       "skill_token",
-       "ssh_key"
-      ]
-     }
-    },
-    "$schema": "http://json-schema.org/draft-07/schema#"
-   },
-   "execution": {
-    "taskSupport": "forbidden"
-   }
-  },
   "add_credential": {
    "name": "add_credential",
-   "description": "Create or register one of YOUR OWN credentials, chosen by `type`.\nTypes:\n- `api_token`: Create a personal HTTP run API token for THIS conversation (`name`: a short label). Runs started with it act as YOU (your current role, your authorization here, your personal connections), are bound to this conversation, and stop working when you revoke the token or lose access. The value is shown ONCE.\n- `skill_token`: Create YOUR personal access token for the skill catalog's MCP endpoint (`name`: a label; laptop Claude Code, Codex, any MCP client). It reaches exactly what you reach: organization skills, the skills of channels that admit you, and your own personal skills; it can read, propose and edit within those rules, never export the library. Shown once; up to 5 active per person.\n- `ssh_key`: Register YOUR OWN SSH public key with the gateway (`public_key`, optional `label`), then ask for your own SSH access with grant_channel_ssh. Registering a key needs no approval and opens nothing by itself. An admin, a channel manager and the owner of a direct message get their own access at once; anyone else's request is saved and one of this channel's managers (or an admin) approves it on a card. Keys are per PERSON (one laptop key registered once), never per channel; the channel is chosen when connecting. Pass the single line of the .pub file exactly as pasted. Never accept a private key. Paste the single line of your PUBLIC key file (`~/.ssh/id_ed25519.pub`): it starts with ssh-ed25519, ecdsa-sha2-nistp256/384/521 or ssh-rsa.\nA token (`api_token`, `skill_token`) is created only in a turn the person started by writing here (never from a schedule, a background agent, a loop or an API run), and the gateway announces every new token in the thread.\nReplaces: create_api_token, create_my_skill_token, add_my_ssh_key",
+   "description": "Create or register a credential, chosen by `type`: one of YOUR OWN tokens or SSH keys, a public link to one of this channel's files, or an environment secret.\nTypes:\n- `api_token`: Create a personal HTTP run API token for THIS conversation (`name`: a short label). Runs started with it act as YOU (your current role, your authorization here, your personal connections), are bound to this conversation, and stop working when you revoke the token or lose access. The value is shown ONCE.\n- `skill_token`: Create YOUR personal access token for the skill catalog's MCP endpoint (`name`: a label; laptop Claude Code, Codex, any MCP client). It reaches exactly what you reach: organization skills, the skills of channels that admit you, and your own personal skills; it can read, propose and edit within those rules, never export the library. Shown once; up to 5 active per person.\n- `ssh_key`: Register YOUR OWN SSH public key with the gateway (`public_key`, optional `label`), then ask for your own SSH access with grant_channel_ssh. Registering a key needs no approval and opens nothing by itself. An admin, a channel manager and the owner of a direct message get their own access at once; anyone else's request is saved and one of this channel's managers (or an admin) approves it on a card. Keys are per PERSON (one laptop key registered once), never per channel; the channel is chosen when connecting. Pass the single line of the .pub file exactly as pasted. Never accept a private key. Paste the single line of your PUBLIC key file (`~/.ssh/id_ed25519.pub`): it starts with ssh-ed25519, ecdsa-sha2-nistp256/384/521 or ssh-rsa.\n- `public_link`: Mint a TEMPORARY public download URL for one file in this channel's working folder (`path`, `purpose`, optional `minutes`) — anyone holding the link can fetch it, with no login. Use it only when the destination cannot take the file any other way: for Composio destinations use stage_file_for_composio instead, which publishes nothing. purpose \"upload\": for an API that ingests by URL (e.g. GOOGLEDRIVE_UPLOAD_FROM_URL). Lives 5 minutes by default, 15 at most, and may be fetched 5 times. Hand it to the API and do NOT post it in the conversation. purpose \"share\": for a person who asked for a link. Do NOT ask how long it should stay live first: if they named a duration, pass it as \"minutes\" exactly as given; otherwise omit \"minutes\" and the link lives 1440 minutes (24 hours). The ceiling is 2880 minutes (48 hours). After minting, tell them how long it lasts and that anyone with the URL can open it, and — when they did not name a duration — offer to make one with a different duration. A share link also needs a human Approve click. Requires an admin to have enabled public file links and set the gateway's Public URL.\n- `secret`: Set an environment secret (`name`, `value`). `scope`: `personal` (default) = YOUR OWN, injected into every run you author in any conversation and never into anyone else's; `organization` (ADMINS) = shared by EVERY conversation's runs — for a credential the whole deployment uses, not one team's account. A conversation's own secret of the same name still wins there. Write-only: nothing can read the value back. IMPORTANT: send it in a DM with the bot, never in a shared channel, and DELETE the message containing it immediately after. A conversation's own secrets are set in its Secrets modal or the admin UI, not here. Optional `hosts` (with `headers`, `format`) declares where the gateway's egress proxy may use it: a container then holds only a placeholder, swapped for the real value on those hosts alone. Well-known names (GitHub, Vercel, Supabase, Make, Composio tokens) are protected without it. Never declare a multi-tenant suffix such as *.vercel.app or *.github.io — it covers other customers' sites. Optional `mode`: auto (default) / hidden / readable — how containers receive it; hidden without `hosts` stays readable if the name or value shows it is used outside HTTPS (SMTP, database, signing key). Left out on an update, the stored choice is kept.\nA token (`api_token`, `skill_token`) is created only in a turn the person started by writing here (never from a schedule, a background agent, a loop or an API run), and the gateway announces every new token in the thread.\nReplaces: create_api_token, create_my_skill_token, add_my_ssh_key, create_public_file_link, set_secret",
    "inputSchema": {
     "type": "object",
     "properties": {
@@ -1455,11 +1281,13 @@
       "enum": [
        "api_token",
        "skill_token",
-       "ssh_key"
+       "ssh_key",
+       "public_link",
+       "secret"
       ]
      },
      "name": {
-      "description": "api_token and skill_token: a short label, e.g. 'Make.com invoice flow' or 'work laptop'",
+      "description": "api_token and skill_token: a short label, e.g. 'Make.com invoice flow' or 'work laptop'; secret: the variable name, e.g. STRIPE_KEY",
       "type": "string"
      },
      "public_key": {
@@ -1469,6 +1297,73 @@
      "label": {
       "description": "ssh_key: an optional label for the key",
       "type": "string"
+     },
+     "path": {
+      "description": "public_link: the file path relative to this channel's working folder",
+      "type": "string"
+     },
+     "purpose": {
+      "description": "public_link: \"upload\" for a machine fetch, \"share\" for a person",
+      "type": "string",
+      "enum": [
+       "upload",
+       "share"
+      ]
+     },
+     "minutes": {
+      "description": "How long the link stays live. For \"share\": the duration the person named, as given; omit it when they named none (defaults to 1440 = 24h, max 2880 = 48h). For \"upload\": defaults to 5 (max 15).",
+      "type": "integer",
+      "exclusiveMinimum": 0,
+      "maximum": 9007199254740991
+     },
+     "value": {
+      "description": "secret: the value; write-only, never shown again",
+      "type": "string"
+     },
+     "scope": {
+      "description": "secret: `personal` (default) or `organization` (admins)",
+      "type": "string",
+      "enum": [
+       "personal",
+       "organization",
+       "my",
+       "org"
+      ]
+     },
+     "hosts": {
+      "description": "secret: the hosts the egress proxy may use it on",
+      "maxItems": 16,
+      "type": "array",
+      "items": {
+       "type": "string"
+      }
+     },
+     "mode": {
+      "description": "secret: how containers receive it (auto, hidden, readable)",
+      "type": "string",
+      "enum": [
+       "auto",
+       "hidden",
+       "readable"
+      ]
+     },
+     "headers": {
+      "description": "secret: the request headers it goes in",
+      "maxItems": 8,
+      "type": "array",
+      "items": {
+       "type": "string"
+      }
+     },
+     "format": {
+      "description": "secret: how it is written into a header",
+      "type": "string",
+      "enum": [
+       "bearer",
+       "raw",
+       "basic-password",
+       "basic-user"
+      ]
      }
     },
     "required": [
@@ -1482,7 +1377,7 @@
   },
   "remove_credential": {
    "name": "remove_credential",
-   "description": "Revoke or remove one of YOUR OWN credentials, chosen by `type` and `id`.\nTypes:\n- `api_token`: Revoke one of this conversation's HTTP run API tokens by `id` (a number from list_credentials; your own; a channel manager or admin may revoke any token of the conversation). The next call with it answers 401.\n- `skill_token`: Revoke one of YOUR personal skill catalog tokens by `id` (a number from list_credentials). Takes effect on its next request.\n- `ssh_key`: Remove one of YOUR registered SSH keys by fingerprint (SHA256:…) or id, given as `id`. New connections using that key are refused immediately; open sessions using it are closed on the next refresh.\nReplaces: revoke_api_token, revoke_my_skill_token, remove_my_ssh_key",
+   "description": "Revoke or remove a credential, chosen by `type`: one of YOUR OWN tokens or SSH keys (`id`), one of this channel's public file links (`id`), or an environment secret (`name`).\nTypes:\n- `api_token`: Revoke one of this conversation's HTTP run API tokens by `id` (a number from list_credentials; your own; a channel manager or admin may revoke any token of the conversation). The next call with it answers 401.\n- `skill_token`: Revoke one of YOUR personal skill catalog tokens by `id` (a number from list_credentials). Takes effect on its next request.\n- `ssh_key`: Remove one of YOUR registered SSH keys by fingerprint (SHA256:…) or id, given as `id`. New connections using that key are refused immediately; open sessions using it are closed on the next refresh.\n- `public_link`: Kill one of this channel's public file links immediately, by `id` (from list_credentials). Already-finished downloads cannot be recalled.\n- `secret`: Remove an environment secret by `name`. `scope`: `personal` (default) = YOUR OWN; `organization` (ADMINS) = the organization-wide one — every conversation stops receiving it.\nReplaces: revoke_api_token, revoke_my_skill_token, remove_my_ssh_key, revoke_public_file_link, remove_secret",
    "inputSchema": {
     "type": "object",
     "properties": {
@@ -1491,10 +1386,13 @@
       "enum": [
        "api_token",
        "skill_token",
-       "ssh_key"
+       "ssh_key",
+       "public_link",
+       "secret"
       ]
      },
      "id": {
+      "description": "api_token and skill_token: the token's number from list_credentials; ssh_key: the key's fingerprint (SHA256:…) or id; public_link: the link id from list_credentials",
       "anyOf": [
        {
         "type": "integer",
@@ -1504,13 +1402,77 @@
        {
         "type": "string"
        }
-      ],
-      "description": "api_token and skill_token: the token's number from list_credentials; ssh_key: the key's fingerprint (SHA256:…) or id"
+      ]
+     },
+     "name": {
+      "description": "secret: the variable name",
+      "type": "string"
+     },
+     "scope": {
+      "description": "secret: `personal` (default) or `organization` (admins)",
+      "type": "string",
+      "enum": [
+       "personal",
+       "organization",
+       "my",
+       "org"
+      ]
+     }
+    },
+    "required": [
+     "type"
+    ],
+    "$schema": "http://json-schema.org/draft-07/schema#"
+   },
+   "execution": {
+    "taskSupport": "forbidden"
+   }
+  },
+  "change_credential": {
+   "name": "change_credential",
+   "description": "Change how an environment secret is used, chosen by `type` (`secret`): hidden or readable in containers, or a server a hidden one may be sent to.\nTypes:\n- `secret`: Give exactly one of `mode` or `allow_host` with the secret's `name`. `mode`: choose whether a secret is HIDDEN or READABLE in containers. hidden = containers get a placeholder the gateway's egress proxy swaps for the real value in HTTPS requests (on its known servers, or on servers an admin approves the first time it is used there); readable = containers get the raw value — needed when it is used outside an HTTPS request (a mail or database password, a connection string, a signing key). auto = let the gateway decide from the name and value (the default). Making one readable needs a human Approve click; the value is not touched. `allow_host`: approve a server for a HIDDEN secret without waiting for its first-use card — for work that posted no card (an SSH session or a background job with no chat thread): run it from this conversation's chat. The request is saved as a durable card the secret's tier approves (an admin for the organization's, anyone working here for this conversation's, you for your own). After approval the egress proxy swaps the secret's placeholder for the real value on that exact host. A single host name, never a wildcard; model APIs are refused. `scope`: personal (yours, default), organization (admins) or conversation (this conversation's managers choose its `mode`; anyone working here may ask for an `allow_host`).\nReplaces: set_secret_mode, allow_secret_host",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "type": {
+      "type": "string",
+      "enum": [
+       "secret"
+      ]
+     },
+     "name": {
+      "type": "string",
+      "description": "secret: the variable name"
+     },
+     "scope": {
+      "description": "secret: `personal` (default), `organization` (admins) or `conversation`",
+      "type": "string",
+      "enum": [
+       "personal",
+       "organization",
+       "conversation",
+       "my",
+       "org",
+       "channel"
+      ]
+     },
+     "mode": {
+      "description": "secret: hidden, readable or auto",
+      "type": "string",
+      "enum": [
+       "hidden",
+       "readable",
+       "auto"
+      ]
+     },
+     "allow_host": {
+      "description": "secret: one host name (never a wildcard) the hidden secret may be sent to",
+      "type": "string"
      }
     },
     "required": [
      "type",
-     "id"
+     "name"
     ],
     "$schema": "http://json-schema.org/draft-07/schema#"
    },
@@ -3277,73 +3239,6 @@
     "taskSupport": "forbidden"
    }
   },
-  "create_public_file_link": {
-   "name": "create_public_file_link",
-   "description": "Mint a TEMPORARY public download URL for one file in this channel's working folder — anyone holding the link can fetch it, with no login. Use it only when the destination cannot take the file any other way: for Composio destinations use stage_file_for_composio instead, which publishes nothing.\npurpose \"upload\": for an API that ingests by URL (e.g. GOOGLEDRIVE_UPLOAD_FROM_URL). Lives 5 minutes by default, 15 at most, and may be fetched 5 times. Hand it to the API and do NOT post it in the conversation.\npurpose \"share\": for a person who asked for a link. Do NOT ask how long it should stay live first: if they named a duration, pass it as \"minutes\" exactly as given; otherwise omit \"minutes\" and the link lives 1440 minutes (24 hours). The ceiling is 2880 minutes (48 hours). After minting, tell them how long it lasts and that anyone with the URL can open it, and — when they did not name a duration — offer to make one with a different duration. A share link also needs a human Approve click.\nRequires an admin to have enabled public file links and set the gateway's Public URL.",
-   "inputSchema": {
-    "type": "object",
-    "properties": {
-     "path": {
-      "type": "string",
-      "description": "File path relative to this channel's working folder."
-     },
-     "purpose": {
-      "type": "string",
-      "enum": [
-       "upload",
-       "share"
-      ],
-      "description": "\"upload\" for a machine fetch, \"share\" for a person."
-     },
-     "minutes": {
-      "description": "How long the link stays live. For \"share\": the duration the person named, as given; omit it when they named none (defaults to 1440 = 24h, max 2880 = 48h). For \"upload\": defaults to 5 (max 15).",
-      "type": "integer",
-      "exclusiveMinimum": 0,
-      "maximum": 9007199254740991
-     }
-    },
-    "required": [
-     "path",
-     "purpose"
-    ],
-    "$schema": "http://json-schema.org/draft-07/schema#"
-   },
-   "execution": {
-    "taskSupport": "forbidden"
-   }
-  },
-  "list_public_file_links": {
-   "name": "list_public_file_links",
-   "description": "READ ONLY. List this channel's public file links that are still live, with their file, purpose, expiry and fetch count.",
-   "inputSchema": {
-    "type": "object",
-    "properties": {},
-    "$schema": "http://json-schema.org/draft-07/schema#"
-   },
-   "execution": {
-    "taskSupport": "forbidden"
-   }
-  },
-  "revoke_public_file_link": {
-   "name": "revoke_public_file_link",
-   "description": "Kill one of this channel's public file links immediately. Takes the id from list_public_file_links. Already-finished downloads cannot be recalled.",
-   "inputSchema": {
-    "type": "object",
-    "properties": {
-     "id": {
-      "type": "string",
-      "description": "The link id from list_public_file_links."
-     }
-    },
-    "required": [
-     "id"
-    ],
-    "$schema": "http://json-schema.org/draft-07/schema#"
-   },
-   "execution": {
-    "taskSupport": "forbidden"
-   }
-  },
   "open_code_channel": {
    "name": "open_code_channel",
    "description": "Open a Slack CODE CHANNEL for the task in this thread — a dedicated channel where this agent works on one task, with a Code tab (the task branch's diff), artifact tabs and a context bar, and where teammates can join. Call it ONLY when the requester explicitly asks for a code channel (\"open a code channel\", \"work on this in a code channel\"): a human must click Approve on the card before anything is created. The new channel inherits this channel's folder, access, secrets and skills; the work happens on a new branch in a git worktree inside the folder when it is a repository. Not available from a DM or from inside another code channel. `mode`: \"auto\" (default: a task branch in a git worktree when the folder is a repository, else the channel's own files), \"worktree\" or \"in_place\".",
@@ -4133,14 +4028,10 @@
    "allow_channel_private_host",
    "revoke_channel_private_host",
    "query_channel_database",
-   "list_secrets",
-   "set_secret",
-   "remove_secret",
-   "set_secret_mode",
-   "allow_secret_host",
    "list_credentials",
    "add_credential",
    "remove_credential",
+   "change_credential",
    "slack_list_create",
    "slack_list_add_item",
    "slack_list_update_item",
@@ -4177,9 +4068,6 @@
    "revoke_channel_ssh",
    "show_channel_ssh",
    "stage_file_for_composio",
-   "create_public_file_link",
-   "list_public_file_links",
-   "revoke_public_file_link",
    "open_code_channel",
    "update_code_channel",
    "archive_code_channel",
@@ -4221,14 +4109,10 @@
    "allow_channel_private_host",
    "revoke_channel_private_host",
    "query_channel_database",
-   "list_secrets",
-   "set_secret",
-   "remove_secret",
-   "set_secret_mode",
-   "allow_secret_host",
    "list_credentials",
    "add_credential",
    "remove_credential",
+   "change_credential",
    "slack_list_create",
    "slack_list_add_item",
    "slack_list_update_item",
@@ -4262,9 +4146,6 @@
    "revoke_channel_ssh",
    "show_channel_ssh",
    "stage_file_for_composio",
-   "create_public_file_link",
-   "list_public_file_links",
-   "revoke_public_file_link",
    "open_code_channel",
    "update_code_channel",
    "archive_code_channel",
@@ -4303,14 +4184,10 @@
    "allow_channel_private_host",
    "revoke_channel_private_host",
    "query_channel_database",
-   "list_secrets",
-   "set_secret",
-   "remove_secret",
-   "set_secret_mode",
-   "allow_secret_host",
    "list_credentials",
    "add_credential",
    "remove_credential",
+   "change_credential",
    "slack_list_create",
    "slack_list_add_item",
    "slack_list_update_item",
@@ -4343,9 +4220,6 @@
    "revoke_channel_ssh",
    "show_channel_ssh",
    "stage_file_for_composio",
-   "create_public_file_link",
-   "list_public_file_links",
-   "revoke_public_file_link",
    "open_code_channel",
    "update_code_channel",
    "archive_code_channel",
@@ -4384,14 +4258,10 @@
    "allow_channel_private_host",
    "revoke_channel_private_host",
    "query_channel_database",
-   "list_secrets",
-   "set_secret",
-   "remove_secret",
-   "set_secret_mode",
-   "allow_secret_host",
    "list_credentials",
    "add_credential",
    "remove_credential",
+   "change_credential",
    "slack_list_create",
    "slack_list_add_item",
    "slack_list_update_item",
@@ -4424,9 +4294,6 @@
    "revoke_channel_ssh",
    "show_channel_ssh",
    "stage_file_for_composio",
-   "create_public_file_link",
-   "list_public_file_links",
-   "revoke_public_file_link",
    "open_code_channel",
    "update_code_channel",
    "archive_code_channel",
@@ -4472,14 +4339,10 @@
    "allow_channel_private_host",
    "revoke_channel_private_host",
    "query_channel_database",
-   "list_secrets",
-   "set_secret",
-   "remove_secret",
-   "set_secret_mode",
-   "allow_secret_host",
    "list_credentials",
    "add_credential",
    "remove_credential",
+   "change_credential",
    "slack_list_create",
    "slack_list_add_item",
    "slack_list_update_item",
@@ -4511,9 +4374,6 @@
    "revoke_channel_ssh",
    "show_channel_ssh",
    "stage_file_for_composio",
-   "create_public_file_link",
-   "list_public_file_links",
-   "revoke_public_file_link",
    "open_code_channel",
    "update_code_channel",
    "archive_code_channel"
@@ -4544,14 +4404,10 @@
    "allow_channel_private_host",
    "revoke_channel_private_host",
    "query_channel_database",
-   "list_secrets",
-   "set_secret",
-   "remove_secret",
-   "set_secret_mode",
-   "allow_secret_host",
    "list_credentials",
    "add_credential",
    "remove_credential",
+   "change_credential",
    "slack_list_create",
    "slack_list_add_item",
    "slack_list_update_item",
@@ -4579,9 +4435,6 @@
    "revoke_channel_ssh",
    "show_channel_ssh",
    "stage_file_for_composio",
-   "create_public_file_link",
-   "list_public_file_links",
-   "revoke_public_file_link",
    "open_code_channel",
    "update_code_channel",
    "archive_code_channel"
@@ -4633,14 +4486,10 @@
    "allow_channel_private_host",
    "revoke_channel_private_host",
    "query_channel_database",
-   "list_secrets",
-   "set_secret",
-   "remove_secret",
-   "set_secret_mode",
-   "allow_secret_host",
    "list_credentials",
    "add_credential",
    "remove_credential",
+   "change_credential",
    "slack_list_create",
    "slack_list_add_item",
    "slack_list_update_item",
@@ -4676,9 +4525,6 @@
    "revoke_channel_ssh",
    "show_channel_ssh",
    "stage_file_for_composio",
-   "create_public_file_link",
-   "list_public_file_links",
-   "revoke_public_file_link",
    "open_code_channel",
    "update_code_channel",
    "archive_code_channel"
@@ -4777,14 +4623,10 @@
    "allow_channel_private_host",
    "revoke_channel_private_host",
    "query_channel_database",
-   "list_secrets",
-   "set_secret",
-   "remove_secret",
-   "set_secret_mode",
-   "allow_secret_host",
    "list_credentials",
    "add_credential",
    "remove_credential",
+   "change_credential",
    "share_file",
    "get_license_status",
    "set_license_key",
@@ -4808,9 +4650,6 @@
    "revoke_channel_ssh",
    "show_channel_ssh",
    "stage_file_for_composio~2",
-   "create_public_file_link",
-   "list_public_file_links",
-   "revoke_public_file_link",
    "open_code_channel~2",
    "update_code_channel~2",
    "archive_code_channel~2",
@@ -4852,14 +4691,10 @@
    "allow_channel_private_host",
    "revoke_channel_private_host",
    "query_channel_database",
-   "list_secrets",
-   "set_secret",
-   "remove_secret",
-   "set_secret_mode",
-   "allow_secret_host",
    "list_credentials",
    "add_credential",
    "remove_credential",
+   "change_credential",
    "share_file",
    "get_license_status",
    "use_skill",
@@ -4880,9 +4715,6 @@
    "revoke_channel_ssh",
    "show_channel_ssh",
    "stage_file_for_composio~2",
-   "create_public_file_link",
-   "list_public_file_links",
-   "revoke_public_file_link",
    "open_code_channel~2",
    "update_code_channel~2",
    "archive_code_channel~2",
@@ -4921,14 +4753,10 @@
    "allow_channel_private_host",
    "revoke_channel_private_host",
    "query_channel_database",
-   "list_secrets",
-   "set_secret",
-   "remove_secret",
-   "set_secret_mode",
-   "allow_secret_host",
    "list_credentials",
    "add_credential",
    "remove_credential",
+   "change_credential",
    "share_file",
    "get_license_status",
    "use_skill",
@@ -4948,9 +4776,6 @@
    "revoke_channel_ssh",
    "show_channel_ssh",
    "stage_file_for_composio~2",
-   "create_public_file_link",
-   "list_public_file_links",
-   "revoke_public_file_link",
    "open_code_channel~2",
    "update_code_channel~2",
    "archive_code_channel~2",
@@ -4989,14 +4814,10 @@
    "allow_channel_private_host",
    "revoke_channel_private_host",
    "query_channel_database",
-   "list_secrets",
-   "set_secret",
-   "remove_secret",
-   "set_secret_mode",
-   "allow_secret_host",
    "list_credentials",
    "add_credential",
    "remove_credential",
+   "change_credential",
    "share_file",
    "get_license_status",
    "use_skill",
@@ -5016,9 +4837,6 @@
    "revoke_channel_ssh",
    "show_channel_ssh",
    "stage_file_for_composio~2",
-   "create_public_file_link",
-   "list_public_file_links",
-   "revoke_public_file_link",
    "open_code_channel~2",
    "update_code_channel~2",
    "archive_code_channel~2",
@@ -5064,14 +4882,10 @@
    "allow_channel_private_host",
    "revoke_channel_private_host",
    "query_channel_database",
-   "list_secrets",
-   "set_secret",
-   "remove_secret",
-   "set_secret_mode",
-   "allow_secret_host",
    "list_credentials",
    "add_credential",
    "remove_credential",
+   "change_credential",
    "share_file",
    "get_license_status",
    "set_license_key",
@@ -5091,9 +4905,6 @@
    "revoke_channel_ssh",
    "show_channel_ssh",
    "stage_file_for_composio~2",
-   "create_public_file_link",
-   "list_public_file_links",
-   "revoke_public_file_link",
    "open_code_channel~2",
    "update_code_channel~2",
    "archive_code_channel~2"
@@ -5124,14 +4935,10 @@
    "allow_channel_private_host",
    "revoke_channel_private_host",
    "query_channel_database",
-   "list_secrets",
-   "set_secret",
-   "remove_secret",
-   "set_secret_mode",
-   "allow_secret_host",
    "list_credentials",
    "add_credential",
    "remove_credential",
+   "change_credential",
    "share_file",
    "get_license_status",
    "use_skill",
@@ -5147,9 +4954,6 @@
    "revoke_channel_ssh",
    "show_channel_ssh",
    "stage_file_for_composio~2",
-   "create_public_file_link",
-   "list_public_file_links",
-   "revoke_public_file_link",
    "open_code_channel~2",
    "update_code_channel~2",
    "archive_code_channel~2"
@@ -5201,14 +5005,10 @@
    "allow_channel_private_host",
    "revoke_channel_private_host",
    "query_channel_database",
-   "list_secrets",
-   "set_secret",
-   "remove_secret",
-   "set_secret_mode",
-   "allow_secret_host",
    "list_credentials",
    "add_credential",
    "remove_credential",
+   "change_credential",
    "share_file",
    "get_license_status",
    "set_license_key",
@@ -5232,9 +5032,6 @@
    "revoke_channel_ssh",
    "show_channel_ssh",
    "stage_file_for_composio~2",
-   "create_public_file_link",
-   "list_public_file_links",
-   "revoke_public_file_link",
    "open_code_channel~2",
    "update_code_channel~2",
    "archive_code_channel~2"
@@ -5309,14 +5106,10 @@
    "allow_channel_private_host",
    "revoke_channel_private_host",
    "query_channel_database",
-   "list_secrets",
-   "set_secret",
-   "remove_secret",
-   "set_secret_mode",
-   "allow_secret_host",
    "list_credentials",
    "add_credential",
    "remove_credential",
+   "change_credential",
    "share_file~2",
    "get_license_status",
    "set_license_key",
@@ -5341,9 +5134,6 @@
    "revoke_channel_ssh",
    "show_channel_ssh",
    "stage_file_for_composio~3",
-   "create_public_file_link",
-   "list_public_file_links",
-   "revoke_public_file_link",
    "propose_thread_forks"
   ],
   "msteams / manager in a channel": [
@@ -5382,14 +5172,10 @@
    "allow_channel_private_host",
    "revoke_channel_private_host",
    "query_channel_database",
-   "list_secrets",
-   "set_secret",
-   "remove_secret",
-   "set_secret_mode",
-   "allow_secret_host",
    "list_credentials",
    "add_credential",
    "remove_credential",
+   "change_credential",
    "share_file~2",
    "get_license_status",
    "use_skill",
@@ -5411,9 +5197,6 @@
    "revoke_channel_ssh",
    "show_channel_ssh",
    "stage_file_for_composio~3",
-   "create_public_file_link",
-   "list_public_file_links",
-   "revoke_public_file_link",
    "propose_thread_forks"
   ],
   "msteams / member in a channel": [
@@ -5449,14 +5232,10 @@
    "allow_channel_private_host",
    "revoke_channel_private_host",
    "query_channel_database",
-   "list_secrets",
-   "set_secret",
-   "remove_secret",
-   "set_secret_mode",
-   "allow_secret_host",
    "list_credentials",
    "add_credential",
    "remove_credential",
+   "change_credential",
    "share_file~2",
    "get_license_status",
    "use_skill",
@@ -5477,9 +5256,6 @@
    "revoke_channel_ssh",
    "show_channel_ssh",
    "stage_file_for_composio~3",
-   "create_public_file_link",
-   "list_public_file_links",
-   "revoke_public_file_link",
    "propose_thread_forks"
   ],
   "msteams / member in their own direct message": [
@@ -5515,14 +5291,10 @@
    "allow_channel_private_host",
    "revoke_channel_private_host",
    "query_channel_database",
-   "list_secrets",
-   "set_secret",
-   "remove_secret",
-   "set_secret_mode",
-   "allow_secret_host",
    "list_credentials",
    "add_credential",
    "remove_credential",
+   "change_credential",
    "share_file~2",
    "get_license_status",
    "use_skill",
@@ -5543,9 +5315,6 @@
    "revoke_channel_ssh",
    "show_channel_ssh",
    "stage_file_for_composio~3",
-   "create_public_file_link",
-   "list_public_file_links",
-   "revoke_public_file_link",
    "propose_thread_forks"
   ],
   "msteams / ssh session, admin": [
@@ -5588,14 +5357,10 @@
    "allow_channel_private_host",
    "revoke_channel_private_host",
    "query_channel_database",
-   "list_secrets",
-   "set_secret",
-   "remove_secret",
-   "set_secret_mode",
-   "allow_secret_host",
    "list_credentials",
    "add_credential",
    "remove_credential",
+   "change_credential",
    "share_file~2",
    "get_license_status",
    "set_license_key",
@@ -5614,10 +5379,7 @@
    "grant_channel_ssh",
    "revoke_channel_ssh",
    "show_channel_ssh",
-   "stage_file_for_composio~3",
-   "create_public_file_link",
-   "list_public_file_links",
-   "revoke_public_file_link"
+   "stage_file_for_composio~3"
   ],
   "msteams / ssh session, member": [
    "workspace_list",
@@ -5645,14 +5407,10 @@
    "allow_channel_private_host",
    "revoke_channel_private_host",
    "query_channel_database",
-   "list_secrets",
-   "set_secret",
-   "remove_secret",
-   "set_secret_mode",
-   "allow_secret_host",
    "list_credentials",
    "add_credential",
    "remove_credential",
+   "change_credential",
    "share_file~2",
    "get_license_status",
    "use_skill",
@@ -5667,10 +5425,7 @@
    "grant_channel_ssh",
    "revoke_channel_ssh",
    "show_channel_ssh",
-   "stage_file_for_composio~3",
-   "create_public_file_link",
-   "list_public_file_links",
-   "revoke_public_file_link"
+   "stage_file_for_composio~3"
   ],
   "msteams / run API principal": [
    "workspace_list",
@@ -5719,14 +5474,10 @@
    "allow_channel_private_host",
    "revoke_channel_private_host",
    "query_channel_database",
-   "list_secrets",
-   "set_secret",
-   "remove_secret",
-   "set_secret_mode",
-   "allow_secret_host",
    "list_credentials",
    "add_credential",
    "remove_credential",
+   "change_credential",
    "share_file~2",
    "get_license_status",
    "set_license_key",
@@ -5749,10 +5500,7 @@
    "grant_channel_ssh",
    "revoke_channel_ssh",
    "show_channel_ssh",
-   "stage_file_for_composio~3",
-   "create_public_file_link",
-   "list_public_file_links",
-   "revoke_public_file_link"
+   "stage_file_for_composio~3"
   ],
   "msteams / unvouched run naming a member": [
    "workspace_list",

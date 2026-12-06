@@ -1,19 +1,30 @@
-// A person's own long-lived credentials, from inside a conversation: `list_credentials`,
-// `add_credential` and `remove_credential`, each with a `type`:
+// Credentials, from inside a conversation: `list_credentials`, `add_credential`,
+// `remove_credential` and `change_credential`, each with a `type`:
 //   api_token   — an HTTP run API token for THIS conversation (./api-tokens.js);
 //   skill_token — a personal token for the skill catalog's MCP endpoint (./skills.js);
-//   ssh_key     — the requester's SSH public key (./ssh-access.js).
-// The handlers are those modules' own (apiTokenHandlers, skillTokenHandlers, sshKeyHandlers), so
-// every rule they enforce holds unchanged: who may mint, the person's own foreground turn for a
-// token (src/gateway/credential-tools.ts), the thread notice, a value shown once and never in a
-// list, revoking only one's own (another person's API token for a manager or an admin).
+//   ssh_key     — the requester's SSH public key (./ssh-access.js);
+//   public_link — a temporary public download URL for one of this channel's files (./file-sharing.js);
+//   secret      — an environment secret of the organization, the person or the conversation
+//                 (./tokens.js); `change_credential` takes only this type (hidden or readable, and
+//                 the servers a hidden one may be sent to).
+// The handlers are those modules' own (apiTokenHandlers, skillTokenHandlers, sshKeyHandlers,
+// publicLinkHandlers, secretHandlers), so every rule they enforce holds unchanged: who may mint,
+// the person's own foreground turn for a token (src/gateway/credential-tools.ts), the thread
+// notice, a value shown once and never in a list, revoking only one's own (another person's API
+// token for a manager or an admin), a secret's scope deciding who may write it.
 //
 // The input schema is ONE flat object: `type` plus every type's fields, each optional (an
 // OpenAI/Codex function schema must be an object at the top). The chosen type's own fields are
 // then checked strictly and a field that belongs to another type, or a missing one, is answered in
-// words; nothing is changed. None of these tools has a control-plane gate entry: each answers for
-// the verified author only, as the tools it replaces did. The older names are aliases
-// (../tool-names.ts) until 0.7.4.
+// words; nothing is changed. The gateway server's chokepoint runs that check BEFORE the
+// control-plane gate (checkCredentialArgs, beside the action tools' checkActionArgs), so a call
+// that could never apply posts no approval card, and the handler runs it again for a saved card's
+// executor, which reaches it directly. The control-plane gate (../gateway-server.js) decides `add_credential`,
+// `remove_credential` and `change_credential` per type, exactly as it decided the tools they
+// replace: a share link's inline card, a secret's scope (an organization secret is an admin's),
+// a card for making a secret readable or approving a server for it; the token and key types are
+// automatic for their author. A secret's `value` is never on a card, a listing or an answer. The
+// older names are aliases (../tool-names.ts) until 0.7.4.
 //
 // Register each tool with a string literal name: the source scans of the allow-list, the audience
 // tests and the documentation check find a tool by that literal.
@@ -24,37 +35,59 @@ import { apiTokenHandlers } from "./api-tokens.js";
 import { skillTokenHandlers } from "./skills.js";
 import { KEY_DOC, OWN_ACCESS_RULE, sshKeyHandlers } from "./ssh-access.js";
 import { SSH_PUBLIC_KEY_HELP } from "../../gateway/ssh-access.js";
+import { PUBLIC_LINK_FIELDS, PUBLIC_LINK_LINES, publicLinkHandlers } from "./file-sharing.js";
+import { SECRET_FIELDS, SECRET_LINES, secretHandlers } from "./tokens.js";
 
 type ToolResult = { content: { type: string; text?: string }[]; isError?: boolean; [key: string]: unknown };
 type Handler = (args: Record<string, unknown>) => Promise<ToolResult>;
 interface TypeHandlers { add: Handler; list: Handler; remove: Handler }
+interface SecretHandlers extends TypeHandlers { mode: Handler; allowHost: Handler }
 interface ServerLike {
   registerTool: (name: string, definition: object, handler: (args: Record<string, unknown>, extra: unknown) => Promise<ToolResult>) => unknown;
 }
 
-export const CREDENTIAL_TYPES = ["api_token", "skill_token", "ssh_key"] as const;
+export const CREDENTIAL_TYPES = ["api_token", "skill_token", "ssh_key", "public_link", "secret"] as const;
 export type CredentialType = typeof CREDENTIAL_TYPES[number];
+/** The types `change_credential` takes. */
+export const CHANGEABLE_TYPES = ["secret"] as const;
 
 const LABELS: Record<CredentialType, string> = {
   api_token: "HTTP run API tokens of this conversation",
   skill_token: "Personal skill catalog tokens",
   ssh_key: "SSH keys",
+  public_link: "Public file links of this channel",
+  secret: "Environment secrets",
 };
 
 // Each type's own fields, per tool, checked strictly on every call.
 const API_TOKEN_NAME = z.string().describe("A short label, e.g. 'Make.com invoice flow'");
 const SKILL_TOKEN_NAME = z.string().describe("A label, e.g. 'work laptop'");
 const TOKEN_ID = z.number().int();
-const FIELDS: Record<"add" | "remove", Record<CredentialType, z.ZodRawShape>> = {
+type TypeFields = Partial<Record<CredentialType, z.ZodRawShape>>;
+const FIELDS: Record<"list" | "add" | "remove" | "change", TypeFields> = {
+  list: {
+    api_token: {},
+    skill_token: {},
+    ssh_key: {},
+    public_link: PUBLIC_LINK_FIELDS.list,
+    secret: SECRET_FIELDS.list,
+  },
   add: {
     api_token: { name: API_TOKEN_NAME },
     skill_token: { name: SKILL_TOKEN_NAME },
     ssh_key: { public_key: z.string(), label: z.string().optional() },
+    public_link: PUBLIC_LINK_FIELDS.add,
+    secret: SECRET_FIELDS.add,
   },
   remove: {
     api_token: { id: TOKEN_ID },
     skill_token: { id: TOKEN_ID },
     ssh_key: { id: z.string() },
+    public_link: PUBLIC_LINK_FIELDS.remove,
+    secret: SECRET_FIELDS.remove,
+  },
+  change: {
+    secret: SECRET_FIELDS.change,
   },
 };
 
@@ -68,6 +101,8 @@ const ADD_LINES: Record<CredentialType, string> = {
   ssh_key: `Register YOUR OWN SSH public key with the gateway (\`public_key\`, optional \`label\`), then ask for your own SSH access with grant_channel_ssh. `
     + `Registering a key needs no approval and opens nothing by itself. ${OWN_ACCESS_RULE}. ${KEY_DOC} `
     + `Pass the single line of the .pub file exactly as pasted. Never accept a private key. ${SSH_PUBLIC_KEY_HELP}`,
+  public_link: PUBLIC_LINK_LINES.add,
+  secret: SECRET_LINES.add,
 };
 const ADD_TOKENS_RULE = "A token (`api_token`, `skill_token`) is created only in a turn the person started by writing here "
   + "(never from a schedule, a background agent, a loop or an API run), and the gateway announces every new token in the thread.";
@@ -77,6 +112,8 @@ const LIST_LINES: Record<CredentialType, string> = {
     + "Names and last four characters only — never a value.",
   skill_token: "YOUR personal skill catalog tokens (name, prefix, created, last used, revoked). Values are never shown again.",
   ssh_key: "the SSH public keys registered for YOUR account (fingerprints, labels, last use). Never shows anyone else's.",
+  public_link: PUBLIC_LINK_LINES.list,
+  secret: SECRET_LINES.list,
 };
 
 const REMOVE_LINES: Record<CredentialType, string> = {
@@ -85,28 +122,32 @@ const REMOVE_LINES: Record<CredentialType, string> = {
   skill_token: "Revoke one of YOUR personal skill catalog tokens by `id` (a number from list_credentials). Takes effect on its next request.",
   ssh_key: "Remove one of YOUR registered SSH keys by fingerprint (SHA256:…) or id, given as `id`. New connections using that key are refused "
     + "immediately; open sessions using it are closed on the next refresh.",
+  public_link: PUBLIC_LINK_LINES.remove,
+  secret: SECRET_LINES.remove,
 };
 
-function describe(header: string, lines: Record<CredentialType, string>, replaces: string[], footer = ""): string {
-  return [header, "Types:", ...CREDENTIAL_TYPES.map((type) => `- \`${type}\`: ${lines[type]}`), ...(footer ? [footer] : []), replacesLine(replaces)].join("\n");
+function describe(header: string, lines: Partial<Record<CredentialType, string>>, replaces: string[], footer = ""): string {
+  const types = CREDENTIAL_TYPES.filter((type) => lines[type]);
+  return [header, "Types:", ...types.map((type) => `- \`${type}\`: ${lines[type]}`), ...(footer ? [footer] : []), replacesLine(replaces)].join("\n");
 }
 
 const problem = (message: string): ToolResult => ({ content: [{ type: "text", text: message }], isError: true });
 const textOf = (result: ToolResult): string => (result?.content || []).map((part) => part?.text || "").join("\n");
 
 /** The chosen type's own fields, checked strictly: the call as the handler takes it, or the refusal in words. */
-function typedArgs(tool: string, fields: Record<CredentialType, z.ZodRawShape> | null, args: Record<string, unknown>, { optionalType = false } = {}):
+function typedArgs(tool: string, fields: TypeFields, args: Record<string, unknown>, { optionalType = false } = {}):
   { ok: true; type: CredentialType | ""; args: Record<string, unknown> } | { ok: false; result: ToolResult } {
   const { type, ...rest } = args || {};
   const given = Object.fromEntries(Object.entries(rest).filter(([, value]) => value !== undefined));
   if (type === undefined && optionalType) {
-    if (Object.keys(given).length) return { ok: false, result: problem(`\`${tool}\` takes only \`type\`. Nothing was changed.`) };
+    if (Object.keys(given).length) return { ok: false, result: problem(`\`${tool}\` takes only \`type\` when no type is given. Nothing was changed.`) };
     return { ok: true, type: "", args: {} };
   }
-  if (typeof type !== "string" || !(CREDENTIAL_TYPES as readonly string[]).includes(type)) {
-    return { ok: false, result: problem(`\`${tool}\` has no type \`${String(type)}\`. Its types: ${CREDENTIAL_TYPES.map((name) => `\`${name}\``).join(", ")}. Nothing was changed.`) };
+  const types = CREDENTIAL_TYPES.filter((name) => fields[name]);
+  if (typeof type !== "string" || !(types as readonly string[]).includes(type)) {
+    return { ok: false, result: problem(`\`${tool}\` has no type \`${String(type)}\`. Its types: ${types.map((name) => `\`${name}\``).join(", ")}. Nothing was changed.`) };
   }
-  const own = fields ? fields[type as CredentialType] : {};
+  const own = fields[type as CredentialType] || {};
   const parsed = z.object(own).strict().safeParse(given);
   if (parsed.success) return { ok: true, type: type as CredentialType, args: parsed.data as Record<string, unknown> };
   const allowed = Object.keys(own);
@@ -119,26 +160,59 @@ function typedArgs(tool: string, fields: Record<CredentialType, z.ZodRawShape> |
   return { ok: false, result: problem(`\`${tool}\` with type \`${type}\`: ${problems.join("; ")}. ${takes} Nothing was changed.`) };
 }
 
+type ArgsCheck = { ok: true; args: Record<string, unknown> } | { ok: false; result: ToolResult };
+// Beside the definition object, like the audience: the SDK receives the definition unchanged.
+const checks = new WeakMap<object, (args: Record<string, unknown>) => ArgsCheck>();
+
+/** Remember the strict per-type check of a credential tool's definition, for the chokepoint. */
+function withCheck<T extends object>(definition: T, tool: string, fields: TypeFields, options: { optionalType?: boolean } = {}): T {
+  checks.set(definition, (args) => {
+    const checked = typedArgs(tool, fields, args, options);
+    if (!checked.ok) return checked;
+    return { ok: true, args: checked.type ? { type: checked.type, ...checked.args } : {} };
+  });
+  return definition;
+}
+
+/**
+ * The arguments of a call to a credential tool, checked against the chosen type's own fields
+ * BEFORE the control-plane gate: the call as the gate and the handler take it (`type` plus its
+ * parsed fields, nothing else), or the refusal in words. Undefined for any other definition.
+ */
+export function checkCredentialArgs(definition: unknown, args: Record<string, unknown> | undefined): ArgsCheck | undefined {
+  const check = definition && typeof definition === "object" ? checks.get(definition) : undefined;
+  return check ? check(args || {}) : undefined;
+}
+
+// `change_credential`: the secret's hidden or readable choice, or a server it may be sent to — one
+// of the two per call, as the two older tools were.
+const CHANGE_LINES: Partial<Record<CredentialType, string>> = { secret: SECRET_LINES.change };
+const ONE_CHANGE = "`change_credential` with type `secret` takes exactly one of `mode` or `allow_host`. Nothing was changed.";
+
 export function register(server: ServerLike, ctx: Record<string, unknown>): void {
+  const secrets = secretHandlers(ctx) as unknown as SecretHandlers;
   const handlers: Record<CredentialType, TypeHandlers> = {
     api_token: apiTokenHandlers(ctx) as unknown as TypeHandlers,
     skill_token: skillTokenHandlers(ctx) as unknown as TypeHandlers,
     ssh_key: sshKeyHandlers(ctx) as unknown as TypeHandlers,
+    public_link: publicLinkHandlers(ctx) as unknown as TypeHandlers,
+    secret: secrets,
   };
   const type = z.enum(CREDENTIAL_TYPES);
 
   server.registerTool(
     "list_credentials",
-    audience("everyone", {
+    audience("everyone", withCheck({
       description: describe(
-        "List YOUR OWN credentials of one `type`, or of every type when `type` is omitted. A list never shows a token's or a key's value.",
-        LIST_LINES, ["list_api_tokens", "list_my_skill_tokens", "list_my_ssh_keys"]),
-      inputSchema: { type: type.optional() },
-    }),
+        "List credentials of one `type`, or of every type when `type` is omitted: YOUR OWN tokens and SSH keys, this channel's public file links "
+          + "and the environment secrets a run here receives. A list never shows a token's, a key's or a secret's value, nor a link's URL.",
+        LIST_LINES, ["list_api_tokens", "list_my_skill_tokens", "list_my_ssh_keys", "list_public_file_links", "list_secrets"]),
+      inputSchema: { type: type.optional(), scope: SECRET_FIELDS.list.scope.describe("secret: which scope to list (default `all`)") },
+    }, "list_credentials", FIELDS.list, { optionalType: true })),
     async (args = {}) => {
-      const checked = typedArgs("list_credentials", null, args, { optionalType: true });
+      const checked = typedArgs("list_credentials", FIELDS.list, args, { optionalType: true });
       if (!checked.ok) return checked.result;
-      if (checked.type) return handlers[checked.type].list({});
+      if (checked.type) return handlers[checked.type].list(checked.args);
       const sections: string[] = [];
       for (const each of CREDENTIAL_TYPES) sections.push(`**${LABELS[each]}** (\`${each}\`):\n${textOf(await handlers[each].list({}))}`);
       return { content: [{ type: "text", text: sections.join("\n\n") }] };
@@ -147,16 +221,26 @@ export function register(server: ServerLike, ctx: Record<string, unknown>): void
 
   server.registerTool(
     "add_credential",
-    audience("everyone", {
-      description: describe("Create or register one of YOUR OWN credentials, chosen by `type`.", ADD_LINES,
-        ["create_api_token", "create_my_skill_token", "add_my_ssh_key"], ADD_TOKENS_RULE),
+    audience("everyone", withCheck({
+      description: describe("Create or register a credential, chosen by `type`: one of YOUR OWN tokens or SSH keys, a public link to one of this channel's files, "
+        + "or an environment secret.", ADD_LINES,
+        ["create_api_token", "create_my_skill_token", "add_my_ssh_key", "create_public_file_link", "set_secret"], ADD_TOKENS_RULE),
       inputSchema: {
         type,
-        name: z.string().optional().describe("api_token and skill_token: a short label, e.g. 'Make.com invoice flow' or 'work laptop'"),
+        name: z.string().optional().describe("api_token and skill_token: a short label, e.g. 'Make.com invoice flow' or 'work laptop'; secret: the variable name, e.g. STRIPE_KEY"),
         public_key: z.string().optional().describe("ssh_key: the single line of the .pub file, exactly as pasted"),
         label: z.string().optional().describe("ssh_key: an optional label for the key"),
+        path: PUBLIC_LINK_FIELDS.add.path.optional().describe("public_link: the file path relative to this channel's working folder"),
+        purpose: PUBLIC_LINK_FIELDS.add.purpose.optional().describe("public_link: \"upload\" for a machine fetch, \"share\" for a person"),
+        minutes: PUBLIC_LINK_FIELDS.add.minutes,
+        value: SECRET_FIELDS.add.value.optional().describe("secret: the value; write-only, never shown again"),
+        scope: SECRET_FIELDS.add.scope.describe("secret: `personal` (default) or `organization` (admins)"),
+        hosts: SECRET_FIELDS.add.hosts.describe("secret: the hosts the egress proxy may use it on"),
+        mode: SECRET_FIELDS.add.mode.describe("secret: how containers receive it (auto, hidden, readable)"),
+        headers: SECRET_FIELDS.add.headers.describe("secret: the request headers it goes in"),
+        format: SECRET_FIELDS.add.format.describe("secret: how it is written into a header"),
       },
-    }),
+    }, "add_credential", FIELDS.add)),
     async (args = {}) => {
       const checked = typedArgs("add_credential", FIELDS.add, args);
       if (!checked.ok) return checked.result;
@@ -166,18 +250,43 @@ export function register(server: ServerLike, ctx: Record<string, unknown>): void
 
   server.registerTool(
     "remove_credential",
-    audience("everyone", {
-      description: describe("Revoke or remove one of YOUR OWN credentials, chosen by `type` and `id`.", REMOVE_LINES,
-        ["revoke_api_token", "revoke_my_skill_token", "remove_my_ssh_key"]),
+    audience("everyone", withCheck({
+      description: describe("Revoke or remove a credential, chosen by `type`: one of YOUR OWN tokens or SSH keys (`id`), one of this channel's public file links (`id`), "
+        + "or an environment secret (`name`).", REMOVE_LINES,
+        ["revoke_api_token", "revoke_my_skill_token", "remove_my_ssh_key", "revoke_public_file_link", "remove_secret"]),
       inputSchema: {
         type,
-        id: z.union([z.number().int(), z.string()]).describe("api_token and skill_token: the token's number from list_credentials; ssh_key: the key's fingerprint (SHA256:…) or id"),
+        id: z.union([z.number().int(), z.string()]).optional().describe("api_token and skill_token: the token's number from list_credentials; ssh_key: the key's fingerprint (SHA256:…) or id; public_link: the link id from list_credentials"),
+        name: z.string().optional().describe("secret: the variable name"),
+        scope: SECRET_FIELDS.remove.scope.describe("secret: `personal` (default) or `organization` (admins)"),
       },
-    }),
+    }, "remove_credential", FIELDS.remove)),
     async (args = {}) => {
       const checked = typedArgs("remove_credential", FIELDS.remove, args);
       if (!checked.ok) return checked.result;
       return handlers[checked.type as CredentialType].remove(checked.args);
+    },
+  );
+
+  server.registerTool(
+    "change_credential",
+    audience("everyone", withCheck({
+      description: describe("Change how an environment secret is used, chosen by `type` (`secret`): hidden or readable in containers, "
+        + "or a server a hidden one may be sent to.", CHANGE_LINES, ["set_secret_mode", "allow_secret_host"]),
+      inputSchema: {
+        type: z.enum(CHANGEABLE_TYPES),
+        name: SECRET_FIELDS.change.name.describe("secret: the variable name"),
+        scope: SECRET_FIELDS.change.scope.describe("secret: `personal` (default), `organization` (admins) or `conversation`"),
+        mode: SECRET_FIELDS.change.mode.describe("secret: hidden, readable or auto"),
+        allow_host: SECRET_FIELDS.change.allow_host.describe("secret: one host name (never a wildcard) the hidden secret may be sent to"),
+      },
+    }, "change_credential", FIELDS.change)),
+    async (args = {}) => {
+      const checked = typedArgs("change_credential", FIELDS.change, args);
+      if (!checked.ok) return checked.result;
+      const { mode, allow_host: host, ...rest } = checked.args;
+      if ((mode === undefined) === (host === undefined)) return problem(ONE_CHANGE);
+      return mode !== undefined ? secrets.mode({ ...rest, mode }) : secrets.allowHost({ ...rest, host });
     },
   );
 }
