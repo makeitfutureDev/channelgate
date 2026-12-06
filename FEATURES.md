@@ -1,5 +1,48 @@
 # ChannelGate — Features
 
+## Gateway-wide settings are declared once (0.7.3, 2026-12-06)
+
+Every key of `~/.channelgate/config/settings.json` has one declaration in
+`src/config/gateway-settings.ts` (`GATEWAY_SETTINGS_FIELDS`): its type, literal default, the
+environment variable it feeds or falls back to, its secret kind (revealable, write-only, hash), who
+writes it, who may change it, the Enterprise feature saveSettings checks, from when a change counts
+(`applies`: live, next turn, reconnect, container, restart), its admin section, how
+`GET /api/settings` lists it, how `PUT /api/settings` reads it, and what a save does afterwards.
+
+- Generated from the table: the environment map (`ENV_MAP`), the `GET /api/settings` listing (a
+  secret is masked as `has<Name>`/`<name>Last4` by default), the plain part of the save's
+  validation (`write`, applied by `src/web/settings-write.ts` in table order, every secret's
+  write-only box included) and the after-save effects (`effects`).
+- After-save effects are declared per key and run only for the keys whose STORED value the save
+  changed (compared with what was stored before the save, not with what the body sent), each once,
+  in one pinned order: `env` (the eight environment-fed keys), `default-license` (`engine`: the
+  threads that follow the default move; this one follows the default IN EFFECT before the save, as
+  it always did, so re-enabling a disabled stored default moves the threads although the stored key
+  is unchanged), `run-slots` (`maxConcurrentRuns`,
+  `reservedInteractiveRuns`), `sessions` (`adminPassword`: every admin session is signed out),
+  `license-key` (`licenseKey`: verified again), the Slack reconnect, then `workspace-skills`
+  (`accessGrants`; a failed sync still answers 503 with `saved: true`). The functions are a closed
+  map (`SETTINGS_EFFECTS`). A value sent again unchanged runs nothing: for example re-sending the
+  stored license key no longer starts a verification, and clearing an admin password already
+  cleared no longer signs every admin out.
+- **Restart notice:** every settings answer carries `restartNeeded`, the settings this save
+  changed that count only after the daemon restarts (`applies: "restart"`, in table order; today
+  the skills sync interval is the one such key the form writes). A `GET` and a refused stale save
+  (409) carry it empty, so the three answers keep one shape. The admin page does not show it yet,
+  and it does not yet ignore the key either: until `restartNeeded` joins `NON_VALUE_KEYS` in
+  `ui/admin-pages/settings.ts` (handed to the admin-page settings slice, together with
+  `workspaceSync` and `defaultLicense`, which already have the same gap), a stale-save message
+  after a save that needed a restart also names `restartNeeded` under "Changed elsewhere".
+- What stays custom, and why: keys whose rule needs runtime state, another module's validator or a
+  security decision (`write: { kind: "custom" }`: the default license and pool, the conversation
+  templates, the gateway address under passkeys, the admin password, the run API and license keys)
+  stay written out in `src/web/routes/settings.js`; the derived listing values (connection
+  summaries, option lists, per-engine defaults) stay hand-written in `settingsForApi`; the Slack
+  reconnect stays governed by `connectSlack` and complete tokens; the reveal allowlist
+  (`src/web/secrets.js`) stays hand-written with a parity test, so declaring a key never makes a
+  value revealable.
+  → TEST-PLAN: Gateway-wide settings are declared once.
+
 ## Notice cards are defined once; Slack reminders gain an Acknowledge button (0.7.3, 2026-12-06)
 
 A background job's started notice and status, and a reminder's notices and acknowledged state,

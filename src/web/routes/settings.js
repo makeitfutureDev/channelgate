@@ -15,7 +15,6 @@ import { hasComposioSdkEntitlement } from "../../ee/composio-entitlement.js";
 import { normalizeComposioSdkPolicy } from "../../config/composio-sdk-policy.js";
 import { hasAutomaticUpdateEntitlement, MANUAL_UPDATE_MESSAGE } from "../../ee/update-entitlement.js";
 import { Router } from "express";
-import { syncWorkspaceSkillsOrThrow } from "../../gateway/skills/workspace-sync.js";
 import { realpathSync, statSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -35,7 +34,6 @@ import {
   saveSettings,
   normalizePublicUrl,
   parseAppleAppIds,
-  applySettingsToEnv,
   resolveSlackConfig,
   hasSlackConfig,
   ENGINES,
@@ -75,14 +73,14 @@ import { MODEL_SHORTCUT_NAME_RE, MAX_MODEL_SHORTCUTS, effortShortcut } from "../
 import { listOrgEnv, patchOrgEnv, patchSecretEntry } from "../../config/scoped-env.js";
 import { normalizeEnvName, parseExposureChange, swapRuleFieldsFrom } from "../../config/channel-env.js";
 import { detectServiceManager, requestShutdown, restartExitCode } from "../../gateway/shutdown.js";
-import { invalidateAllSessions, authEnabled, adminSession, requireRecentAdminAuth, passkeysConfigured } from "../auth.js";
+import { authEnabled, adminSession, requireRecentAdminAuth, passkeysConfigured } from "../auth.js";
 import { readSecret } from "../secrets.js";
 // The shared admin principal — one password, no personal identity behind an admin-UI action.
 import { ADMIN_UI_ACTOR } from "../../config/channel-audit.js";
-import { DefaultLicenseError, makeDefaultLicense } from "../../gateway/default-license.ts";
 import { invalidModelOrEffort, cleanConversationTemplate, cleanDmTemplate, cleanAccessGrants } from "./helpers.js";
-// The plain keys of a save, read as the gateway settings table declares them.
-import { planPlainWrite, secretShapeChecks } from "../settings-write.ts";
+// The plain keys of a save, read as the gateway settings table declares them, and what a save does
+// afterwards (the effects the changed keys declare, the settings that need a restart).
+import { changedSettingKeys, planPlainWrite, restartNeededOf, runSettingsEffects, secretShapeChecks, settingsEffectsOf } from "../settings-write.ts";
 import { engineLabel, engineUiManifest, isGatewayWideLicense, isRemovedLicense, refreshEngineModels } from "../../engines/registry.js";
 // The Anthropic-compatible provider table — one settings card, one credential pair, per entry.
 import { QWEN_PROVIDERS } from "../../engines/qwen.js";
@@ -135,7 +133,9 @@ export function createSettingsRouter({
     stale: true,
     ...settingsPayload(),
   });
-  const settingsPayload = (slackSnap = null) => ({
+  // `restartNeeded` names the settings a save changed that count only after the daemon restarts
+  // (src/config/gateway-settings.ts `applies: "restart"`); a GET and a refused save carry it empty.
+  const settingsPayload = (slackSnap = null, restartNeeded = []) => ({
     ...settingsForApi(),
     engines: engineUiManifest(),
     composioSdk: { tier: "enterprise", status: "beta", entitled: hasComposioSdkEntitlement() },
@@ -149,6 +149,7 @@ export function createSettingsRouter({
       connection: transports?.[manifest.id]?.snapshot?.() ?? { status: "disconnected", connected: false },
     })),
     slack: slackSnap ?? slack?.snapshot?.() ?? { status: "disconnected", connected: false },
+    restartNeeded,
   });
 
   // ── Settings (Slack tokens + daemon options) ─────────────────────────────────
@@ -591,18 +592,11 @@ export function createSettingsRouter({
       if (typeof body.apiKey === "string" && body.apiKey.length > 0) patch.apiKey = body.apiKey.trim();
       if (body.clearApiKey === true) patch.apiKey = "";
       // ChannelGate license key (write-only, same shape as every other secret here) and the
-      // platform base URL. A key that CHANGES invalidates the cached verification below: the cache
-      // is bound to a key hash, and serving the previous tier under a new key is exactly the key
-      // pooling LICENSE.md §3.2 forbids.
-      let licenseKeyChanged = false;
-      if (typeof body.licenseKey === "string" && body.licenseKey.trim()) {
-        patch.licenseKey = body.licenseKey.trim();
-        licenseKeyChanged = true;
-      }
-      if (body.clearLicenseKey === true) {
-        patch.licenseKey = "";
-        licenseKeyChanged = true;
-      }
+      // platform base URL. A key that CHANGES invalidates the cached verification after the save
+      // (the `license-key` effect): the cache is bound to a key hash, and serving the previous
+      // tier under a new key is exactly the key pooling LICENSE.md §3.2 forbids.
+      if (typeof body.licenseKey === "string" && body.licenseKey.trim()) patch.licenseKey = body.licenseKey.trim();
+      if (body.clearLicenseKey === true) patch.licenseKey = "";
       // Empty = the compiled-in default (src/ee/tiers.js). Staging points it elsewhere, but only
       // over https (or http to a loopback address): the license key is sent to it.
       if (typeof body.platformUrl === "string") {
@@ -646,6 +640,7 @@ export function createSettingsRouter({
         return res.status(403).json({ error: "Verify your passkey before changing the gateway URL.", code: "reauth_required" });
       }
       const defaultBefore = getEngine();
+      const storedBefore = structuredClone(getSettings());
       try {
         saveSettings(patch, { expectVersion });
       } catch (e) {
@@ -653,33 +648,16 @@ export function createSettingsRouter({
         // Hand back the CURRENT settings so the page can show what it now has instead of guessing.
         return res.status(409).json(staleSettingsResponse());
       }
-      applySettingsToEnv();
-      // A new gateway default moves everything that follows it, as "Make default" does
-      // (gateway/default-license.ts): every unpinned thread of a conversation without a license
-      // of its own moves on its next turn, and the change is logged. The default itself was
-      // stored above, with the rest of this form, so this runs at once after that write — before
-      // the Slack reconnect below, which takes seconds — and writes no setting: a default somebody
-      // else changed in between is left as they set it. The save is stored either way, so a move
-      // that cannot be made is reported in the answer and never fails the save or skips the rest.
-      let defaultLicense;
-      if (patch.engine && patch.engine !== defaultBefore) {
-        try {
-          const moved = await makeDefaultLicense(patch.engine, { author: ADMIN_UI_ACTOR, replaced: defaultBefore });
-          defaultLicense = { previous: defaultBefore, threadsMoving: moved.threadsMoving, ...(moved.superseded ? { notMoved: "The default license was changed again before this save finished." } : {}) };
-        } catch (error) {
-          if (!(error instanceof DefaultLicenseError)) console.warn(`[settings] threads not moved to the new default license: ${error?.message || error}`);
-          defaultLicense = { previous: defaultBefore, threadsMoving: 0, notMoved: error instanceof DefaultLicenseError ? error.message : "The threads that follow the default could not be moved." };
-        }
-      }
-      if (patch.maxConcurrentRuns !== undefined || patch.reservedInteractiveRuns !== undefined) {
-        const { refreshRunSlots } = await import("../../gateway/run.js");
-        refreshRunSlots();
-      }
-      if (passwordChanged) invalidateAllSessions();
-      if (licenseKeyChanged) {
-        const { onLicenseKeyChanged } = await import("../../ee/license.js");
-        onLicenseKeyChanged();
-      }
+      // What the save changed decides what happens next: each changed key's declared effects
+      // (src/config/gateway-settings.ts `effects`; the default-license move follows the effective
+      // default, getEngine, rather than the stored key), run by src/web/settings-write.ts in one pinned
+      // order: the environment, the default-license move, run slots, sessions, the license
+      // hand-off, then the Slack reconnect below, then the workspace skill sync) and the settings
+      // the answer names as counting only after a restart.
+      const changed = changedSettingKeys(patch, storedBefore, getSettings());
+      const effectContext = { patch, defaultBefore, author: ADMIN_UI_ACTOR };
+      const effects = settingsEffectsOf(changed, effectContext);
+      const { defaultLicense } = await runSettingsEffects(effects, "before-reconnect", effectContext);
 
       // Reconnect Slack live if asked (or whenever tokens are now complete).
       let slackSnap = slack?.snapshot?.() ?? { status: "disconnected", connected: false };
@@ -688,10 +666,8 @@ export function createSettingsRouter({
         slackSnap = await slack.connect(resolveSlackConfig());
       }
 
-      const workspaceSync = patch.accessGrants
-        ? await syncWorkspaceSkillsOrThrow()
-        : undefined;
-      res.json({ ok: true, ...settingsPayload(slackSnap), ...(workspaceSync ? { workspaceSync } : {}), ...(defaultLicense ? { defaultLicense } : {}) });
+      const { workspaceSync } = await runSettingsEffects(effects, "after-reconnect", effectContext);
+      res.json({ ok: true, ...settingsPayload(slackSnap, restartNeededOf(changed)), ...(workspaceSync ? { workspaceSync } : {}), ...(defaultLicense ? { defaultLicense } : {}) });
     } catch (e) {
       if (e?.code === "workspace_sync_failed") return res.status(503).json({ error: e.message, code: e.code, saved: true, workspaceSync: e.workspaceSync });
       next(e);
