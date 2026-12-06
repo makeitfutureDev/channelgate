@@ -36,6 +36,8 @@ const PLATFORM = "slack";
 export const LEGACY_BGJOB_STATUS_ACTION_ID = "cg_bgjob_status";
 const UNREADABLE = "That card could not be read. Use the latest card.";
 const DIALOG_EXPIRED = "This dialog expired. Open it again from the card.";
+// A click whose answer could not be worked out or shown still gets a reply: never silence.
+const CLICK_FAILED = "That didn’t go through. Try the card again in a moment.";
 const VIEW_TITLE_MAX = 24;
 // A dialog is answered within minutes; one held longer than this (or past a restart) is opened again.
 const DIALOG_TTL_MS = 60 * 60_000;
@@ -225,9 +227,14 @@ export async function handleSlackUiAction({ ack, body, client, respond }: { ack:
   if (!decoded) return;
   // The record the button names; without one, the action's own pattern refuses the click.
   const data: Record<string, unknown> = { ...decoded.data, ...(decoded.ref ? { r: decoded.ref } : {}) };
-  const result = await routeClick(decoded.action, envelope, data, decoded.values, options);
-  return applySlackCardResult(client, envelope, result, { respond, triggerId: text((body as any)?.trigger_id),
-    dialogs: options.dialogs, log });
+  try {
+    const result = await routeClick(decoded.action, envelope, data, decoded.values, options);
+    return await applySlackCardResult(client, envelope, result, { respond, triggerId: text((body as any)?.trigger_id),
+      dialogs: options.dialogs, log });
+  } catch (error) {
+    log(`[slack] card click failed: ${(error as Error)?.message || error}`);
+    return answerPrivately(client, envelope, { text: CLICK_FAILED }, { respond, log });
+  }
 }
 
 /** The legacy "Check status" button of a background job: the job id is its value. */
@@ -236,8 +243,14 @@ export async function handleLegacyBgjobStatus({ ack, body, action, client, respo
   await ack();
   const envelope = slackClickEnvelope(body);
   if (!envelope) return;
-  const result = await routeClick(BACKGROUND_STATUS_ACTION, envelope, { id: text((action as any)?.value) }, {}, options);
-  return applySlackCardResult(client, envelope, result, { respond, dialogs: options.dialogs, log: options.log || console.warn });
+  const log = options.log || console.warn;
+  try {
+    const result = await routeClick(BACKGROUND_STATUS_ACTION, envelope, { id: text((action as any)?.value) }, {}, options);
+    return await applySlackCardResult(client, envelope, result, { respond, dialogs: options.dialogs, log });
+  } catch (error) {
+    log(`[slack] card click failed: ${(error as Error)?.message || error}`);
+    return answerPrivately(client, envelope, { text: CLICK_FAILED }, { respond, log });
+  }
 }
 
 /**
@@ -259,10 +272,22 @@ export async function handleSlackUiView({ ack, body, client }: { ack: Ack; body:
   }
   if (!session || !decoded || decoded.action !== session.action) return ack({ response_action: "update", view: noticeView(title, DIALOG_EXPIRED) });
   await ack({ response_action: "update", view: noticeView(title, "Checking your answers…") });
-  const data: Record<string, unknown> = { ...decoded.data, ...(decoded.ref ? { r: decoded.ref } : {}) };
-  const result = await routeClick(decoded.action, session.envelope, data, decoded.values, options);
   const show = (view: Record<string, unknown>) => client.views.update({ view_id: viewId, view })
     .catch((error) => log(`[slack] card dialog update failed: ${(error as any)?.data?.error || (error as Error)?.message}`));
+  try {
+    return await decideDialog(client, session, decoded, viewId, title, show, options, dialogs, log);
+  } catch (error) {
+    // The dialog says "Checking your answers…" until this line replaces it.
+    log(`[slack] card dialog failed: ${(error as Error)?.message || error}`);
+    return show(noticeView(title, CLICK_FAILED));
+  }
+}
+
+async function decideDialog(client: SlackUiClient, session: any, decoded: any, viewId: string, title: string,
+  show: (view: Record<string, unknown>) => Promise<unknown>, options: SlackUiActionOptions, dialogs: SlackDialogSessions,
+  log: (message: string) => void) {
+  const data: Record<string, unknown> = { ...decoded.data, ...(decoded.ref ? { r: decoded.ref } : {}) };
+  const result = await routeClick(decoded.action, session.envelope, data, decoded.values, options);
   if (result.form) {
     try { return await show(renderUiDialog(result.form.form, { action: decoded.action, error: result.form.error }) as unknown as Record<string, unknown>); }
     catch { return show(noticeView(title, result.form.error)); }

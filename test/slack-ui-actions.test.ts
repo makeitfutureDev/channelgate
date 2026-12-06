@@ -275,3 +275,34 @@ test("app.js registers the handler once and no longer answers the job button its
   assert.doesNotMatch(src, /app\.action\("cg_bgjob_status"/);
   assert.doesNotMatch(src, /app\.(action|view)\(\/\^cgui/);
 });
+
+test("a click or dialog whose answer cannot be worked out or shown is still answered, never left silent", async () => {
+  // The router (or its transport hook) throws: the clicker hears so, privately.
+  const client = fakeClient();
+  const t = tracker();
+  await handleSlackUiAction({ ack: t.ack, body: clickBody({ action_id: "cgui:demo.go:0", value: JSON.stringify({ r: "req-1" }) }), client },
+    { route: t.route(() => { throw new Error("store unavailable"); }), log: quiet });
+  assert.deepEqual(t.order, ["ack", "route"]);
+  assert.match(client.of("chat.postEphemeral").at(-1).text, /didn’t go through/);
+  // The router answers with something Slack cannot render: same private line.
+  await handleSlackUiAction({ ack: t.ack, body: clickBody({ action_id: "cgui:demo.go:0", value: JSON.stringify({ r: "req-1" }) }), client },
+    { route: async () => ({ final: false, text: "Broken", form: { form: null, error: "" } }), log: quiet });
+  assert.match(client.of("chat.postEphemeral").at(-1).text, /didn’t go through/);
+  // The legacy job button the same way.
+  await handleLegacyBgjobStatus({ ack: t.ack, body: clickBody({ action_id: LEGACY_BGJOB_STATUS_ACTION_ID, value: "job-1" }), action: { value: "job-1" }, client },
+    { route: async () => { throw new Error("boom"); }, log: quiet });
+  assert.match(client.of("chat.postEphemeral").at(-1).text, /didn’t go through/);
+
+  // A dialog: it said "Checking your answers…" in its ack, and that line is replaced, not left standing.
+  const dialogs = createSlackDialogSessions();
+  const card = uiCard({ ref: "q-8", title: "Your answer", text: "Pick one.",
+    fields: [uiChoiceField({ id: "a0", label: "Which?", required: true, options: [{ value: "0", label: "Red" }] })],
+    actions: [uiActionButton({ action: "questions.submit", label: "Answer", submitsInputs: true, opens: "dialog" })] });
+  await applySlackCardResult(client, envelope, { final: false, text: "Open", open: card }, { triggerId: "T0TRIGGER", dialogs, log: quiet });
+  const opened = client.of("views.open").at(-1);
+  const body = { type: "view_submission", user: { id: USER },
+    view: { id: "V0DIALOG1", callback_id: opened.view.callback_id, private_metadata: opened.view.private_metadata, title: { text: "Your answer" },
+      state: { values: { "cgui:in:a0": { a0: { type: "radio_buttons", selected_option: { value: "0" } } } } } } };
+  await handleSlackUiView({ ack: async () => {}, body, client }, { dialogs, route: async () => { throw new Error("boom"); }, log: quiet });
+  assert.match(JSON.stringify(client.of("views.update").at(-1).view.blocks), /didn’t go through/);
+});
