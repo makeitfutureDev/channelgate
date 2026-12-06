@@ -81,8 +81,13 @@ test("Admin save handlers repaint from their successful PUT responses", () => {
   assert.match(channelSave, /const result = await api\(/);
   assert.match(channelSave, /ch\.meta = reconcileChannelMeta\(ch\.meta, result\.meta\)/);
   assert.match(client, /function paintSettings\(s\)/);
-  // Variables uses its own masked endpoint. The Settings form still paints from one fetch.
-  const loadSettings = client.slice(client.indexOf("async function loadSettings()"), client.indexOf("async function loadOrgSecrets()"));
+  // Variables uses its own masked endpoint. The Settings form still paints from one fetch. The
+  // Variables view is the legacy one in app.js, or the admin page of the checkout's dashboard
+  // release once that release provides it (ui/admin-pages/variables.ts on ui/views/secret-editor.ts).
+  const release = JSON.parse(readFileSync(new URL("../public/ui/release.json", import.meta.url), "utf8"));
+  const releaseVariables = release.admin?.pages?.some((page) => page.view === "variables");
+  const settingsEnd = client.indexOf(releaseVariables ? "async function loadLicense()" : "async function loadOrgSecrets()");
+  const loadSettings = client.slice(client.indexOf("async function loadSettings()"), settingsEnd);
   assert.match(loadSettings, /api\("\/api\/settings"\)/);
   assert.match(loadSettings, /api\("\/api\/users"\)\.catch/);
   assert.match(loadSettings, /paintSettings\(settings\);\s*await Promise\.all\(\[loadLicense\(\), mountAdminAccess\(/);
@@ -90,8 +95,16 @@ test("Admin save handlers repaint from their successful PUT responses", () => {
   // The org-secrets card paints from ITS endpoint and from the full masked list every mutation
   // answers with — never from a locally patched copy.
   assert.doesNotMatch(loadSettings, /loadOrgSecrets\(\)/);
-  assert.match(client, /if \(name === "variables"\) loadOrgSecrets\(\)/);
-  assert.match(client, /api\("\/api\/org-secrets"\)/);
+  if (releaseVariables) {
+    const page = readFileSync(new URL("../ui/admin-pages/variables.ts", import.meta.url), "utf8");
+    const editor = readFileSync(new URL("../ui/views/secret-editor.ts", import.meta.url), "utf8");
+    assert.match(page, /"\/api\/org-secrets"/);
+    assert.match(editor, /readSecretVars\(result\)/);
+    assert.doesNotMatch(client, /loadOrgSecrets/);
+  } else {
+    assert.match(client, /if \(name === "variables"\) loadOrgSecrets\(\)/);
+    assert.match(client, /api\("\/api\/org-secrets"\)/);
+  }
   assert.match(settingsSave, /paintSettings\(r\)/);
   assert.doesNotMatch(settingsSave, /await loadSettings\(\)/);
 });

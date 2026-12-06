@@ -128,6 +128,23 @@ test("the server's shell predicate answers every address the browser router buil
 
 test("API docs preserve the verified Make Slack trigger requirements", () => {
   const html = readFileSync(new URL("../public/index.html", import.meta.url), "utf8");
+  // The legacy view in index.html, or the admin page of the checkout's dashboard release once that
+  // release provides the API view (ui/admin-pages/api/reference.ts), with the chat system's own
+  // names and the bot's member ID passed in by the admin shell (public/app.js apiDocsHost).
+  const release = JSON.parse(readFileSync(new URL("../public/ui/release.json", import.meta.url), "utf8"));
+  if (release.admin?.pages?.some((page) => page.view === "api")) {
+    const reference = readFileSync(new URL("../ui/admin-pages/api/reference.ts", import.meta.url), "utf8");
+    const shell = readFileSync(new URL("../public/app.js", import.meta.url), "utf8");
+    assert.match(shell, /messageModule: "slack:CreateMessage"/);
+    assert.match(shell, /botMemberId: typeof settings\?\.slack\?\.botUserId === "string"/, "the Make help names the connected bot's member ID dynamically");
+    assert.match(reference, /code\(botMemberId \|\| "your bot's member ID"\)/);
+    for (const source of [reference, shell]) assert.doesNotMatch(source, /U0BAQFWHNAK|U05ABGR1NSC/, "no workspace-specific member IDs are baked into the product");
+    assert.match(reference, /A0X0JM3SB/);
+    assert.match(reference, /B059F7J9QR4/);
+    assert.match(reference, /ifempty\(62\.thread_ts; 62\.ts\)/);
+    assert.match(reference, /Both the gateway bot and the Make app must be members/);
+    return;
+  }
   assert.match(html, /slack:CreateMessage/);
   assert.match(html, /data-bot-user-id/, "the Make help names the connected bot's member ID dynamically");
   assert.doesNotMatch(html, /U0BAQFWHNAK|U05ABGR1NSC/, "no workspace-specific member IDs are baked into the product");
