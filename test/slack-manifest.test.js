@@ -7,7 +7,8 @@ const manifest = JSON.parse(readFileSync(new URL("../slack-app-manifest.json", i
 test("installer manifest uses import-safe commands with runtime handlers", () => {
   const commands = manifest.features.slash_commands;
   assert.deepEqual(commands.map(c => c.command), ["/menu", "/stop", "/status-cg", "/secrets", "/model", "/license", "/effort", "/home"]);
-  const app = readFileSync(new URL("../src/slack/app.js", import.meta.url), "utf8");
+  // The slash command handlers are src/slack/handlers/commands.ts, registered from src/slack/app.js.
+  const app = readFileSync(new URL("../src/slack/handlers/commands.ts", import.meta.url), "utf8");
   for (const command of commands) {
     assert.ok(app.includes(`app.command("${command.command}"`), `${command.command} has a handler`);
     assert.equal(new URL(command.url).protocol, "https:");

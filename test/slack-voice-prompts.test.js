@@ -3,12 +3,12 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
 // The turn path lives in slack/message-pipeline.js, its attachment stage (downloads and voice) in
-// slack/turn/attachments.ts and its queue stage in slack/turn/queue.ts; slack/app.js keeps the
-// Bolt wiring (reaction handler and the processMessageEvent call sites).
+// slack/turn/attachments.ts and its queue stage in slack/turn/queue.ts; the reaction handler that
+// calls processMessageEvent is slack/handlers/reactions.ts.
 const pipeline = readFileSync(new URL("../src/slack/message-pipeline.js", import.meta.url), "utf8");
 const queue = readFileSync(new URL("../src/slack/turn/queue.ts", import.meta.url), "utf8");
 const source = readFileSync(new URL("../src/slack/turn/attachments.ts", import.meta.url), "utf8");
-const appSource = readFileSync(new URL("../src/slack/app.js", import.meta.url), "utf8");
+const appSource = readFileSync(new URL("../src/slack/handlers/reactions.ts", import.meta.url), "utf8");
 
 test("robot-face reactions reuse message files and explicitly bypass the mention gate", () => {
   assert.match(appSource, /const synthetic = \{[\s\S]*user: event\.user[\s\S]*files: msg\.files[\s\S]*\};/);
