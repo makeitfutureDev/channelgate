@@ -13,8 +13,7 @@
 import { getChannelEntry, getChannelMeta, isAdminPrincipal, isApproved } from "../config/store.js";
 import { isChannelWorker } from "./egress-hosts.js";
 import { canManage, isAuthorized } from "./modes.js";
-import { resolveToolAlias, toolAliasTarget } from "../mcp/tool-names.ts";
-import { logEvent } from "../util/logger.js";
+import { retiredTool } from "../mcp/tool-names.ts";
 
 export const CONTROL_PLANE_ACTION = "control_plane";
 // Who may click Approve: a gateway admin, a channel manager, the requester themself (a personal
@@ -25,12 +24,11 @@ export const CONTROL_PLANE_TIERS = Object.freeze(["admin", "manage", "owner", "w
 // under the approval id until the click; a restart in between loses them, and the executor then
 // says so instead of applying a half-formed call. A value is the list of argument names, or a
 // function of the call's arguments returning it, for a tool with actions (src/mcp/tool-actions.ts)
-// whose secret belongs to one action only. A merged tool keeps the old name's entry too, for a
-// call saved under it before the upgrade.
+// whose secret belongs to one action only. A retired tool name needs no entry: no card is saved
+// under one any more.
 export const SECRET_ARGS = Object.freeze({
   // A peer gateway's access token, given when a skill source is added (src/mcp/tools/skills.js).
   skill_sources: (args) => (args.action === "add" ? ["token"] : []),
-  add_skill_source: ["token"],
   // An environment secret's value (src/mcp/tools/credentials.ts, type `secret`). Its gate never
   // posts a card today; should one ever be added, the value still stays off the saved row.
   add_credential: (args) => (args.type === "secret" ? ["value"] : []),
@@ -125,6 +123,12 @@ export async function executeControlPlaneApproval(record) {
         || action.channelId !== record.channelId || action.slug !== record.slug || action.authorId !== record.authorId) {
       throw new Error("Invalid saved control-plane approval.");
     }
+    // A card saved under a tool name retired since (cards never expire) is never applied under
+    // the old name, nor translated: the record fails and nothing runs (src/mcp/tool-names.ts).
+    const retired = retiredTool(action.tool);
+    if (retired) {
+      throw new Error(`This request was saved under \`${action.tool}\`, which became \`${retired.tool}\` in ${retired.retiredIn}, and is no longer applied under the old name. Ask again; nothing was changed.`);
+    }
     if (typeof invoker !== "function") throw new Error("The gateway cannot apply saved control-plane approvals right now.");
     const entry = await getChannelEntry(action.channelId);
     const meta = await getChannelMeta(action.slug);
@@ -155,22 +159,13 @@ export async function executeControlPlaneApproval(record) {
     const secrets = takeControlPlaneSecrets(record.id) || {};
     for (const name of action.secretArgNames || []) {
       if (secrets[name] === undefined) {
-        const again = toolAliasTarget(action.tool) || action.tool;
-        throw new Error(`The \`${name}\` given with this request was not kept across a gateway restart. Call ${again}${typeof action.args?.action === "string" ? ` (action \`${action.args.action}\`)` : ""} again.`);
+        throw new Error(`The \`${name}\` given with this request was not kept across a gateway restart. Call ${action.tool}${typeof action.args?.action === "string" ? ` (action \`${action.args.action}\`)` : ""} again.`);
       }
     }
-    // A card saved under a tool name that was merged since (it never expires) is applied by the
-    // tool that answers that name now, with the arguments mapped as a call by the old name is.
-    const given = { ...action.args, ...secrets };
-    const resolved = await resolveToolAlias(action.tool, given, {
-      channelId: action.channelId, slug: action.slug, createdBy: action.authorId, threadKey: action.threadKey, loadMeta: async () => getChannelMeta(action.slug),
-    });
-    const tool = resolved?.tool || action.tool;
-    // Ids only, as for a call by the old name: a card saved under it is still in use.
-    if (resolved) await logEvent("tool_alias_called", { channel: action.channelId, slug: action.slug, author: action.authorId, alias: action.tool, tool, via: "approval" });
+    const tool = action.tool;
     const outcome = await invoker({
       tool,
-      args: resolved?.args || given,
+      args: { ...action.args, ...secrets },
       channelId: action.channelId,
       slug: action.slug,
       authorId: action.authorId,

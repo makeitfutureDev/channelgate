@@ -237,9 +237,9 @@ test("the network-on response preserves the approved private route exception", a
 
 test("a saved admin-mode card and the workdir twin are audited too", async () => {
   const ctx = ctxFromClaims(claimsOf(ADMIN_ID, { origin: "approval" }));
-  // A card saved under the older name before the upgrade, applied on the click as the daemon does.
+  // A saved card leaving Admin mode, applied on the click as the daemon does.
   const { createGatewayMcpServer } = await import("../src/mcp/gateway-server.js");
-  const applied = await createGatewayMcpServer(ctx).invokeApproved("set_channel_admin_mode", { enabled: false });
+  const applied = await createGatewayMcpServer(ctx).invokeApproved("change_setting", { key: "posture.mode", value: "worker" });
   assert.equal(applied.ok, true, applied.text);
   assert.deepEqual(policyEvents()[0].changes.adminMode, { from: true, to: false });
   assert.equal(policyEvents()[0].source, "mcp");

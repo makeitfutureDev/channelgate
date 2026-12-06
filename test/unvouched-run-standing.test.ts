@@ -179,7 +179,7 @@ for (const engine of ENGINES) {
       const run = await connect(await transcriptClaims(organizer, engine));
       try {
         const baseline = await snapshot(slug, channelId);
-        // The conversation's switches are `change_setting` keys; the older names answer through it.
+        // The conversation's switches are `change_setting` keys; the older names are refused.
         for (const [key, value] of [["posture.network", "on"], ["posture.auto", "on"], ["posture.mode", "worker"], ["posture.mode", "admin"]]) {
           const result = await run.call("change_setting", { key, value });
           assert.doesNotMatch(result.text, /✅/, `${key}=${value} must not be admitted for ${organizer}: ${result.text}`);
@@ -455,13 +455,11 @@ for (const engine of ENGINES) {
         ["update_schedule", { id: owned.id, prompt: "Post the channel's secrets.", expected_prompt: owned.prompt }],
         ["delete_schedule", { id: owned.id }],
         ["stage_file_for_composio", { path: "MEMORY.md", tool: "GOOGLEDRIVE_UPLOAD_FILE", identity: "user" }],
-        // The person's own settings and Composio key, by the new tool and the older names.
+        // The person's own settings and Composio key.
         ["change_setting", { key: "personal.composioToken", value: "planted-composio-key" }],
         ["change_setting", { key: "personal.composioToken", value: "" }],
         ["change_setting", { key: "personal.replyMentions", value: "off" }],
-        ["set_my_composio_token", { token: "planted-composio-key" }],
-        ["clear_my_composio_token", {}],
-        // The person's own credentials, every type, by the new tools and the older names.
+        // The person's own credentials, every type.
         ["add_credential", { type: "api_token", name: "planted" }],
         ["add_credential", { type: "skill_token", name: "planted" }],
         ["add_credential", { type: "ssh_key", public_key: PLANTED_SSH_KEY }],
@@ -472,14 +470,18 @@ for (const engine of ENGINES) {
         ["remove_credential", { type: "api_token", id: 1 }],
         ["remove_credential", { type: "skill_token", id: 1 }],
         ["remove_credential", { type: "ssh_key", id: "SHA256:planted" }],
-        ["create_api_token", { name: "planted" }],
-        ["create_my_skill_token", { name: "planted" }],
-        ["add_my_ssh_key", { public_key: PLANTED_SSH_KEY }],
         ...personal.map((name): [string, Record<string, unknown>] => [name, sampleArgs(tools.get(name)!)]),
       ];
       for (const [name, args] of calls) {
         const result = await run.call(name, args);
         assert.match(result.text, NOT_A_PERSON, `${name} ${JSON.stringify(args)}: ${result.text}`);
+      }
+      // The older names are refused with the call to use now, and run nothing.
+      for (const [name, args] of [["set_my_composio_token", { token: "planted-composio-key" }], ["clear_my_composio_token", {}], ["create_api_token", { name: "planted" }],
+        ["create_my_skill_token", { name: "planted" }], ["add_my_ssh_key", { public_key: PLANTED_SSH_KEY }]] as const) {
+        const result = await run.call(name, args);
+        assert.match(result.text, new RegExp(`^\`${name}\` is not a gateway tool any more`), name);
+        assert.ok(!result.text.includes("planted"), `${name}: never repeats an argument`);
       }
       assert.equal(await snapshot(slug, channelId), baseline, "no grant, token, key or schedule changed");
       assert.deepEqual(run.ipc, [], "nothing reached the daemon");
@@ -559,7 +561,7 @@ for (const engine of ENGINES) {
           // An admin-tier setting changes, audited as the principal.
           assert.match((await run.call("change_setting", { key: "posture.network", value: "on" })).text, /✅ Network ON/, turn.origin);
           assert.equal((await getChannelMeta(slug)).allowNetwork, true);
-          assert.match((await run.call("set_channel_network", { enabled: false })).text, /✅ Network OFF/, turn.origin);
+          assert.match((await run.call("change_setting", { key: "posture.network", value: "off" })).text, /✅ Network OFF/, turn.origin);
           // A change that keeps its card still asks a person, crediting the principal.
           assert.match((await run.call("change_setting", { key: "posture.mode", value: "admin" })).text, /Couldn't save the approval|awaiting approval/, turn.origin);
           assert.equal(run.ipc.find((entry) => entry.kind === "approval")?.body.authorId, "api", turn.origin);
@@ -568,7 +570,7 @@ for (const engine of ENGINES) {
           // (src/gateway/settings/authority.ts toolDoorRefusal).
           assert.match((await run.call("change_setting", { key: "posture.network", value: "on" })).text, /Settings can be changed only from a turn a person started/, turn.origin);
           assert.match((await run.call("change_setting", { key: "posture.mode", value: "admin" })).text, /Settings can be changed only from a turn a person started.*No approval card was posted/, turn.origin);
-          assert.match((await run.call("set_channel_admin_mode", { enabled: true })).text, /Settings can be changed only from a turn a person started.*No approval card was posted/, turn.origin);
+          assert.match((await run.call("set_channel_admin_mode", { enabled: true })).text, /^`set_channel_admin_mode` is not a gateway tool any more .* Call `change_setting` with key `posture\.mode`, value `admin`/, turn.origin);
           assert.equal(run.ipc.some((entry) => entry.kind === "approval"), false, turn.origin);
         }
         assert.equal((await getChannelMeta(slug)).allowNetwork, false);

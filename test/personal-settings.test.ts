@@ -20,7 +20,7 @@ const { MY_COMMAND, PERSONAL_COMMAND, SHARED_PERSONAL_COMMAND } = await import("
 const { createVoiceSettings, voiceSettingKeys, VOICE_SETTINGS_RULE } = await import("../src/gateway/voice/settings-tools.ts");
 const { personalSettingsCardRows } = await import("../src/platforms/personal-settings-card.ts");
 const { register: registerSettingsTools } = await import("../src/mcp/tools/settings.ts");
-const { resolveToolAlias } = await import("../src/mcp/tool-names.ts");
+const { retiredCall, retiredToolAnswer } = await import("../src/mcp/tool-names.ts");
 const { handleCatalogAction } = await import("../src/platforms/msteams/settings-catalog.js") as unknown as { handleCatalogAction(action: string, data: Loose, ctx: Loose, ui: unknown): Promise<unknown> };
 import type { DoorContext, SettingActor } from "../src/gateway/settings/types.ts";
 
@@ -246,19 +246,21 @@ test("the agent's settings tools list and change the requester's own settings, a
   assert.equal(await store.getUser("api"), null, "no personal record for the API principal");
 });
 
-test("the older personal tools are change_setting's aliases and keep their own argument checks", async () => {
-  const resolved = async (name: string, args: Loose) => (await resolveToolAlias(name, args))!;
-  assert.deepEqual(await resolved("set_my_reply_mentions", { enabled: true }), { alias: "set_my_reply_mentions", tool: "change_setting", args: { key: "personal.replyMentions", value: "on" } });
-  assert.deepEqual((await resolved("set_my_reply_mentions", { enabled: false })).args, { key: "personal.replyMentions", value: "off" });
-  assert.deepEqual((await resolved("set_my_voice_auto_start", { enabled: true })).args, { key: "personal.voiceAutoStart", value: "on" });
-  assert.deepEqual((await resolved("set_my_composio_token", { token: ` ${TOKEN}\n` })).args, { key: "personal.composioToken", value: TOKEN });
-  assert.deepEqual((await resolved("clear_my_composio_token", { token: TOKEN })).args, { key: "personal.composioToken", value: "" }, "a removal never takes a key");
-  // A switch that is not true or false, or an empty key, changes nothing (an empty value would remove the key).
-  await assert.rejects(resolveToolAlias("set_my_reply_mentions", { enabled: "true" }), /true or false/);
-  await assert.rejects(resolveToolAlias("set_my_voice_auto_start", {}), /true or false/);
-  await assert.rejects(resolveToolAlias("set_my_composio_token", { token: "  " }), /paste your Composio API key/);
+test("the older personal tools are retired names that stand for change_setting's personal keys", () => {
+  const call = (name: string, args: Loose) => retiredCall(name, args)!;
+  assert.deepEqual(call("set_my_reply_mentions", { enabled: true }), { tool: "change_setting", args: { key: "personal.replyMentions", value: "on" } });
+  assert.deepEqual(call("set_my_reply_mentions", { enabled: false }).args, { key: "personal.replyMentions", value: "off" });
+  assert.deepEqual(call("set_my_voice_auto_start", { enabled: true }).args, { key: "personal.voiceAutoStart", value: "on" });
+  // The key is a free-text argument: the new call carries it as given (change_setting checks it), and no answer repeats it.
+  assert.deepEqual(call("set_my_composio_token", { token: TOKEN }).args, { key: "personal.composioToken", value: TOKEN });
+  assert.ok(!retiredToolAnswer("set_my_composio_token", { args: { token: TOKEN } }).includes(TOKEN));
+  assert.equal(call("clear_my_composio_token", { token: TOKEN }).args.value, "", "a removal never takes a key");
+  // A switch that is not true or false gives no value, so the new call could not change anything.
+  assert.deepEqual(call("set_my_reply_mentions", { enabled: "true" }).args, { key: "personal.replyMentions" });
+  assert.deepEqual(call("set_my_voice_auto_start", {}).args, { key: "personal.voiceAutoStart" });
   // The fixed key comes last: an old call cannot aim at another setting.
-  assert.equal((await resolved("set_my_reply_mentions", { enabled: true, key: "posture.mode", value: "admin" })).args.key, "personal.replyMentions");
+  assert.equal(call("set_my_reply_mentions", { enabled: true, key: "posture.mode", value: "admin" }).args.key, "personal.replyMentions");
+  assert.equal(call("set_my_reply_mentions", { enabled: true, key: "posture.mode", value: "admin" }).args.value, "on");
 });
 
 test("Microsoft Teams and Google Chat cards show the four preferences from the layer and change the clicker's own", async () => {

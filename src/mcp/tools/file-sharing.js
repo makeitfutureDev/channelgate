@@ -13,8 +13,8 @@
 //     unless the person named another duration (48 hours at most) and needs a human Approve
 //     click. A link is a credential of the conversation: `add_credential`, `list_credentials` and
 //     `remove_credential` with type `public_link` (./credentials.ts) run the handlers below
-//     (publicLinkHandlers); the older create_/list_/revoke_public_file_link are aliases
-//     (../tool-names.ts) until 0.7.4.
+//     (publicLinkHandlers); the older create_/list_/revoke_public_file_link are retired names
+//     (../tool-names.ts), refused with the call to use now.
 //
 // Prefer the first. It is the narrower capability and it covers Drive, Gmail attachments, Slack
 // uploads, HubSpot and the rest of the Composio surface in one step.

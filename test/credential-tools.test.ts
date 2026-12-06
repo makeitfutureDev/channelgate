@@ -26,7 +26,7 @@ const { createWebApp } = await load("../src/web/app.js");
 const { CREDENTIAL_NOTICE_IPC, credentialOriginRefusal, isPersonForegroundTurn, postCredentialNotice } = await import("../src/gateway/credential-tools.ts");
 const { API_PRINCIPAL, agentPrincipal } = await load("../src/config/api-principal.js");
 const { GATEWAY_TOOL_NAMES } = await load("../src/gateway/mcp-catalog.js");
-const { resolveToolAlias, toolAliasTarget } = await import("../src/mcp/tool-names.ts");
+const { retiredCall, retiredTool } = await import("../src/mcp/tool-names.ts");
 const { GATE_CONTEXTS, gatePlaneFor, readGateBase } = await import("./fixtures/gate-decision-matrix.ts");
 
 await store.ensureRoot();
@@ -334,7 +334,7 @@ test("a call is checked against its type's own fields, in words, before anything
   assert.equal(apiTokens.listApiTokens({ channelId: MATRIX }).length, apiBefore, "nothing was created");
 });
 
-test("the three tools are named in the allow-list, automatic for these types, and answer for the nine older names", async () => {
+test("the three tools are named in the allow-list, automatic for these types, and stand for the nine retired names", async () => {
   const NEW = ["list_credentials", "add_credential", "remove_credential"];
   const OLD: Record<string, [string, Record<string, unknown>, Record<string, unknown>]> = {
     create_api_token: ["add_credential", { name: "n" }, { name: "n", type: "api_token" }],
@@ -350,10 +350,10 @@ test("the three tools are named in the allow-list, automatic for these types, an
   for (const name of NEW) assert.ok(GATEWAY_TOOL_NAMES.includes(name), `${name} is named`);
   for (const [old, [tool, args, mapped]] of Object.entries(OLD)) {
     assert.ok(!GATEWAY_TOOL_NAMES.includes(old), `${old} is no longer named`);
-    assert.equal(toolAliasTarget(old), tool);
-    assert.deepEqual((await resolveToolAlias(old, args))?.args, mapped, old);
+    assert.equal(retiredTool(old)?.tool, tool);
+    assert.deepEqual(retiredCall(old, args)?.args, mapped, old);
     // An old call can never choose another type.
-    assert.equal((await resolveToolAlias(old, { ...args, type: "api_token" }))?.args.type, mapped.type, `${old}: the type is fixed`);
+    assert.equal(retiredCall(old, { ...args, type: "api_token" })?.args.type, mapped.type, `${old}: the type is fixed`);
   }
   // Gate equivalence: none of the nine older tools had a gate entry or a frozen gate decision.
   // The new tools gate per type (for the public link and secret types); for these three types the
@@ -368,7 +368,7 @@ test("the three tools are named in the allow-list, automatic for these types, an
     for (const old of Object.keys(OLD)) assert.equal(plane.has(old), false, `${context.name}: ${old} has no entry`);
     for (const [old, [tool, args]] of Object.entries(OLD)) {
       if (tool === "list_credentials") continue;
-      const mapped = (await resolveToolAlias(old, args))!.args;
+      const mapped = retiredCall(old, args)!.args;
       const entry = gateEntryFor(plane.get(tool), mapped);
       assert.equal(gateAuthz(entry, mapped), "any", `${context.name}: ${old}`);
       assert.equal(await entry.details(mapped), null, `${context.name}: ${old} posts no card`);

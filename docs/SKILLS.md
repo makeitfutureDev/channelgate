@@ -95,8 +95,9 @@ HTTP API run; `organization` for every conversation, admins only and offered to 
 `skill_catalog` searches the catalog (`list`), shows one skill's metadata (`info`) or a file
 (`file`) without granting it, and reports usage (`usage`). The eleven tools they replace
 (`show_channel_skills`, `add_channel_skills`, `add_org_skills`, `list_skills`, `get_skill_file`, …)
-are still answered under their old names until 0.8.0, by these tools and their gate, and an
-approval card saved under an old name is applied the same way.
+no longer work under their old names: a call by one runs nothing and is answered with the tool,
+`action` and `scope` to use now, and an approval card saved under an old name is refused when
+clicked.
 
 Unavailable grants and dependencies are omitted from the run's instructions rather than blocking
 the whole turn. The reply warns which skills could not load; available skills still work in both
@@ -268,7 +269,8 @@ it can never reach the organization tier.
 
 Chat authoring is one tool, `skill`, with an `action` (`create`, `update`, `delete`, `publish`,
 `set_scope`, `set_governance`); requests are `skill_proposals` (`propose`, `list`, `decide`). The
-former names (`create_skill`, `propose_skill_change`, …) still answer until 0.7.4.
+former names (`create_skill`, `propose_skill_change`, …) no longer work: a call by one is answered
+with the tool and `action` to use now.
 
 - `skill` `create` — files (a `SKILL.md` with name + description, plus references/scripts) → a
   channel skill by default (personal in a DM, `scope: "organization"` for the shared library as

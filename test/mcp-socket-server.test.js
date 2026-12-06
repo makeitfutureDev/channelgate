@@ -246,9 +246,8 @@ test("tools run against the DAEMON's own handlers — no loopback port, no share
     // A control-plane tool that still carries a card: its durable approval ALSO goes through the
     // injected handler, which saves the exact call and answers pending.
     adminMode: await client.callTool({ name: "change_setting", arguments: { key: "posture.mode", value: "admin" } }),
-    // One that is automatic for an admin: applies with no handler call at all (here through the
-    // older tool name, which answers as the same setting).
-    bash: await client.callTool({ name: "set_channel_bash", arguments: { enabled: true } }),
+    // One that is automatic for an admin: applies with no handler call at all.
+    bash: await client.callTool({ name: "change_setting", arguments: { key: "posture.mode", value: "worker" } }),
   }));
   const textOf = (r) => r.content?.map((i) => i.text || "").join("\n") || "";
   assert.deepEqual(JSON.parse(textOf(answers.approval)), { approved: true, feedback: "Approved by test", decided_by: AUTHOR });
@@ -588,16 +587,22 @@ test("removing the personal Composio key drops every relay grant minted for that
   const socketPath = await serverOn(t, { approval: () => ({ allow: true, reason: "Approved by test", decidedBy: AUTHOR }) });
   const exp = Date.now() + 60_000;
   const servers = { "composio-user": RELAYED["composio-user"] };
-  // change_setting with an empty key, and the older name that is its alias.
-  for (const [tool, args] of [["change_setting", { key: "personal.composioToken", value: "" }], ["clear_my_composio_token", {}]]) {
-    registerRemoteMcps({ jti: `mine-${tool}`, exp, servers, meta: { authorId: AUTHOR, slug: SLUG, channelId: CHANNEL, origin: "slack_foreground" } });
-    registerRemoteMcps({ jti: `theirs-${tool}`, exp, servers, meta: { authorId: "U_SOMEONE_ELSE", slug: SLUG, channelId: CHANNEL, origin: "slack_foreground" } });
-    const answer = await withBridgeClient(socketPath, { CG_GATEWAY_CAPABILITY: capability() }, (client) => client.callTool({ name: tool, arguments: args }));
-    assert.match(answer.content[0].text, /Removed your/);
-    assert.ok(!hasRemoteMcps(`mine-${tool}`), `${tool}: the author's relayed token stops working now`);
-    assert.ok(hasRemoteMcps(`theirs-${tool}`), `${tool}: nobody else's grant`);
-    clearRemoteMcps(`theirs-${tool}`);
-  }
+  // change_setting with an empty key.
+  const tool = "change_setting";
+  registerRemoteMcps({ jti: `mine-${tool}`, exp, servers, meta: { authorId: AUTHOR, slug: SLUG, channelId: CHANNEL, origin: "slack_foreground" } });
+  registerRemoteMcps({ jti: `theirs-${tool}`, exp, servers, meta: { authorId: "U_SOMEONE_ELSE", slug: SLUG, channelId: CHANNEL, origin: "slack_foreground" } });
+  const answer = await withBridgeClient(socketPath, { CG_GATEWAY_CAPABILITY: capability() }, (client) => client.callTool({ name: tool, arguments: { key: "personal.composioToken", value: "" } }));
+  assert.match(answer.content[0].text, /Removed your/);
+  assert.ok(!hasRemoteMcps(`mine-${tool}`), "the author's relayed token stops working now");
+  assert.ok(hasRemoteMcps(`theirs-${tool}`), "nobody else's grant");
+  clearRemoteMcps(`theirs-${tool}`);
+  // The older name is refused over the socket too, and drops nothing.
+  registerRemoteMcps({ jti: "mine-retired", exp, servers, meta: { authorId: AUTHOR, slug: SLUG, channelId: CHANNEL, origin: "slack_foreground" } });
+  const older = await withBridgeClient(socketPath, { CG_GATEWAY_CAPABILITY: capability() }, (client) => client.callTool({ name: "clear_my_composio_token", arguments: {} }));
+  assert.equal(older.isError, true);
+  assert.match(older.content[0].text, /Call `change_setting` with key `personal\.composioToken`, an empty `value`\./);
+  assert.ok(hasRemoteMcps("mine-retired"), "a refused call drops no grant");
+  clearRemoteMcps("mine-retired");
 });
 
 test("Composio membership calls on the real socket require an exact agent approval even in Auto/Admin", async (t) => {

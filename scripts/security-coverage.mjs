@@ -135,7 +135,7 @@ const areas = [
     include: ["src/mcp/gateway-server.js", "src/mcp/tool-audience.ts", "src/gateway/control-plane-approvals.js"],
     tests: ["test/gateway-tool-audience.test.ts", "test/mcp-control-plane-approval.test.js", "test/control-plane-approvals.test.js", "test/gateway-mcp-authz.test.js", "test/unvouched-run-standing.test.ts",
       "test/control-plane-cards-auto-mode.test.ts", "test/skill-source-tools-refusal.test.ts", "test/mcp-socket-tool-listing.test.ts",
-      "test/tool-actions.test.ts", "test/tool-aliases.test.ts", "test/settings-tool.test.ts", "test/permission-prompt-masking.test.ts",
+      "test/tool-actions.test.ts", "test/retired-tool-names.test.ts", "test/settings-tool.test.ts", "test/permission-prompt-masking.test.ts",
       "test/credential-links-secrets.test.ts", "test/secrets-tool.test.js"],
   },
   // The egress proxy's decisions: the destination policy, the placeholder swap rules and grants,

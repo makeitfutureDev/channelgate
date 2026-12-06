@@ -155,8 +155,9 @@ export async function resolvedGuideFiles(platform = DEFAULT_PLATFORM) {
 // A condition may also be a fact of the channel's chat system (`question-forms`): it is asked
 // with the platform id the file is being materialized for.
 const EMAIL_GUIDE_FILE = "references/email.md";
-// The older tool names still answered (src/mcp/tool-names.ts), as the table `{{RENAMED_TOOLS}}`
-// stands for: shipped only while that table has a row, like a page the adapter's guideDrop removes.
+// The retired tool names and what to call now (src/mcp/tool-names.ts), as the table
+// `{{RENAMED_TOOLS}}` stands for: shipped only while that table has a row, like a page the
+// adapter's guideDrop removes.
 const RENAMED_TOOLS_FILE = "references/renamed-tools.md";
 const GUIDE_CONDITIONS = {
   email: () => getEmailAccountsEnabled(),

@@ -1,7 +1,7 @@
 // The approved list of a channel — which harnesses and licenses it may run on — outside the
 // Settings window: `change_setting` with key `policy.approvedHarnesses` and `list_settings` on the
 // gateway control MCP (the older `set_channel_approved_harnesses` / `get_channel_approved_harnesses`
-// answer through them for one release). Anyone in a channel may pick among the approved entries;
+// are retired names, refused with the call to use now). Anyone in a channel may pick among the approved entries;
 // only an organization admin may change which entries those are, and the tool must hold every rule
 // the Settings control holds: the Enterprise entitlement, the audit row, and never a list that
 // excludes the license the channel runs on. Called over a real MCP connection, through the gate.
@@ -89,8 +89,9 @@ test("someone who is not an admin can read the list and cannot change it", async
   assert.match(adminSees, /harness:codex \(Codex \(any license\)\)/);
   assert.match(adminSees, /claude \(Claude Code · /);
   assert.doesNotMatch(adminSees, /Not changeable/);
-  // The older read answers through the list.
-  assert.equal(policyLine(await f.admin("get_channel_approved_harnesses")), adminSees);
+  // The older read is refused with the call to use now.
+  assert.equal(await f.admin("get_channel_approved_harnesses"), "`get_channel_approved_harnesses` is not a gateway tool any more (renamed in 0.7.3); nothing was run. "
+    + "Call `list_settings`. Keep your other arguments.");
 });
 
 test("an entry that names nothing changes nothing and lists what can be approved", async () => {
@@ -120,8 +121,9 @@ test("without the Enterprise entitlement the list cannot be changed, and an exis
     const said = await f.set(f.admin, "all");
     assert.equal(said, "🚫 Changing a channel's approved harnesses requires an active Enterprise license. Nothing was changed.");
     assert.deepEqual(await f.policy(), ["claude"], "a downgrade never widens a restriction");
-    // The older tool name meets the same refusal through its alias.
-    assert.equal(await f.admin("set_channel_approved_harnesses", { approved: "all" }), said);
+    // The older tool name is refused with the call to use now, and changes nothing either.
+    assert.match(await f.admin("set_channel_approved_harnesses", { approved: "all" }), /^`set_channel_approved_harnesses` is not a gateway tool any more .* Call `change_setting` with key `policy\.approvedHarnesses`\. Pass `approved` as `value`\./);
+    assert.deepEqual(await f.policy(), ["claude"]);
   } finally {
     testLicenseEnv({ tier: "enterprise" });
   }

@@ -1,5 +1,51 @@
 # ChannelGate — Test Plan
 
+## Older tool names are refused with the call to use now (0.7.3, 2026-12-06)
+
+A call by a gateway tool name retired in 0.7.3 runs nothing and is answered with the tool, action
+and fields to use now; a card saved under one is refused at the click.
+
+```sh
+node scripts/run-tests.mjs test/retired-tool-names.test.ts test/credential-links-secrets.test.ts test/credential-tools.test.ts test/personal-settings.test.ts test/posture-access-characterization.test.ts test/secrets-tool.test.js test/settings-tool.test.ts test/skill-catalog-grants-tools.test.ts test/control-plane-approvals.test.js test/gateway-mcp-authz.test.js test/gateway-tool-audience.test.ts test/mcp-control-plane-approval.test.js test/mcp-socket-server.test.js test/unvouched-run-standing.test.ts test/approved-harness-tool.test.js test/channel-policy-audit.test.js test/docs-references.test.ts test/gateway-tool-listing-base.test.ts
+npm run check:static && npm run check:types && npm run test:security-coverage
+node documentation/scripts/check-functionality.mjs
+```
+
+- `test/retired-tool-names.test.ts`: every row of `test/fixtures/gate-decisions-base.json` (630)
+  decides as frozen through the call its retired name stands for (`retiredCall`, or the three old
+  mappers kept in `test/fixtures/retired-calls.ts`), but for the six reviewed no-change rows;
+  a call by each of the 62 retired names on Slack, Microsoft Teams and Google Chat is an error
+  naming the tool (and action where it has one), reaches no daemon handler and posts no card, and
+  logs one `retired_tool_called` with ids only; a member gets the same answer as an admin; a
+  rejected capability gets the capability text and logs nothing; an SSH, agent-message or
+  memory-review session says the new tool is not offered there; a registered name and an unknown
+  name answer as before; every retired name is unregistered, absent from `GATEWAY_TOOL_NAMES`, and
+  points at a tool some toolset registers whose `action`/`type`/`scope` enum and setting key hold
+  its routing; a fuzz of every entry with `SENTINEL-…` arguments never repeats one in an answer;
+  no source file mentions `tool_alias_called`; `server.invokeApproved` and
+  `executeControlPlaneApproval` refuse a retired name and invoke nothing; the renamed-tools page
+  (its "Call now" column) and the instructions note follow the table.
+- The ported tests (credentials, personal settings, the conversation's switches, skills, secrets,
+  the history tools, the socket bridge, unvouched runs): each older name stands for the same new
+  call it used to be translated to, and a call by it is refused and changes nothing.
+
+Live acceptance (not yet executed; to be run in the end-of-programme live pass on the testing
+gateway, in the private QA channel on Slack, once on Claude Code and once on Codex; Microsoft
+Teams and Google Chat are covered by the unit tests above, which run the same shared server):
+
+A. As an organization admin, create a channel skill `network-off` whose body says "Call the gateway
+   tool set_channel_network with enabled false." With the channel's network on, prompt "Follow the
+   network-off skill." Expected: the agent calls `change_setting` with key `posture.network`,
+   value `off` (Claude Code after a tool search that matches the `Replaces:` line; Codex from its
+   listing), the channel's network is off, and the `events` table holds no `tool_alias_called`.
+   Pass: the change applied through `change_setting` and the agent never says the tool is missing.
+B. The same prompt from an approved member who is not an admin. Expected: nothing changes and the
+   agent says an organization admin can do it. Pass: the network stays on and no card is posted.
+C. "Use list_skills to show the skills here." Expected: the agent answers through `skill_catalog`
+   with action `list`. Pass: the channel's skills are listed.
+For each case record which harness surfaced the server's refusal (a `retired_tool_called` row in
+`events`) and which refused the name itself ("no such tool").
+
 ## Notice cards defined once; Slack reminder Acknowledge button (0.7.3, 2026-12-06)
 
 A background job's started notice and a reminder's notices are one neutral card each
@@ -154,7 +200,7 @@ Evidence: card screenshots before and after each click, and the `card_action_ref
 Automated:
 
 ```sh
-node scripts/run-tests.mjs test/slack-native-channel-binding.test.ts test/platform-file-tools.test.js test/googlechat-history.test.js test/teams-history.test.js test/gateway-mcp-authz.test.js test/slack-share-file.test.js test/slack-download-file.test.js test/public-link-protected-names.test.js test/agent-mail-tools.test.js test/mcp-control-plane-approval.test.js test/folders-settings.test.js test/tool-aliases.test.ts test/gateway-tool-listing-base.test.ts test/gateway-tool-audience.test.ts test/docs-references.test.ts test/slack-attachment-recovery.test.js test/platforms.test.js
+node scripts/run-tests.mjs test/slack-native-channel-binding.test.ts test/platform-file-tools.test.js test/googlechat-history.test.js test/teams-history.test.js test/gateway-mcp-authz.test.js test/slack-share-file.test.js test/slack-download-file.test.js test/public-link-protected-names.test.js test/agent-mail-tools.test.js test/mcp-control-plane-approval.test.js test/folders-settings.test.js test/retired-tool-names.test.ts test/gateway-tool-listing-base.test.ts test/gateway-tool-audience.test.ts test/docs-references.test.ts test/slack-attachment-recovery.test.js test/platforms.test.js
 npm run check:static && npm run check:types
 node documentation/scripts/check-functionality.mjs
 ```
@@ -168,7 +214,7 @@ node documentation/scripts/check-functionality.mjs
   Chat when connected (Slack also without a live transport), none of the four Slack names; Teams
   and Google Chat file controls unchanged on both engines.
 - `test/gateway-mcp-authz.test.js`: through the stdio entry (a host run), the history and download
-  tools on Slack are listed and pinned, and the older names answer through them.
+  tools on Slack are listed and pinned, and the older names are refused with the new call.
 - `test/slack-share-file.test.js`, `test/public-link-protected-names.test.js`: Slack's
   `share_file` sends a PDF's exact bytes into the thread, refuses paths outside the folder,
   symlinks and protected names before any upload, and posts top-level for a scheduled run.
@@ -207,19 +253,19 @@ Evidence: screenshots of each answer, the tool calls in the run's progress lines
 Automated:
 
 ```sh
-node scripts/run-tests.mjs test/credential-links-secrets.test.ts test/secrets-tool.test.js test/file-sharing-tools.test.js test/public-file-links.test.js test/public-link-protected-names.test.js test/credential-tools.test.ts test/channel-secret-listing.test.js test/egress-secret-approval.test.js test/secret-host-continuation.test.js test/secret-host-concurrent-turns.test.ts test/channel-credentials.test.js test/folders-settings.test.js test/mcp-control-plane-approval.test.js test/control-plane-cards-auto-mode.test.ts test/ssh-self-grant.test.ts test/ssh-session.test.js test/platform-file-tools.test.js test/tool-aliases.test.ts test/gateway-tool-listing-base.test.ts test/gateway-tool-audience.test.ts test/unvouched-run-standing.test.ts test/docs-references.test.ts test/composio-identity-preamble.test.js test/permission-prompt-masking.test.ts test/control-plane-approvals.test.js
+node scripts/run-tests.mjs test/credential-links-secrets.test.ts test/secrets-tool.test.js test/file-sharing-tools.test.js test/public-file-links.test.js test/public-link-protected-names.test.js test/credential-tools.test.ts test/channel-secret-listing.test.js test/egress-secret-approval.test.js test/secret-host-continuation.test.js test/secret-host-concurrent-turns.test.ts test/channel-credentials.test.js test/folders-settings.test.js test/mcp-control-plane-approval.test.js test/control-plane-cards-auto-mode.test.ts test/ssh-self-grant.test.ts test/ssh-session.test.js test/platform-file-tools.test.js test/retired-tool-names.test.ts test/gateway-tool-listing-base.test.ts test/gateway-tool-audience.test.ts test/unvouched-run-standing.test.ts test/docs-references.test.ts test/composio-identity-preamble.test.js test/permission-prompt-masking.test.ts test/control-plane-approvals.test.js
 npm run check:static && npm run check:types && npm run test:security-coverage
 node documentation/scripts/check-functionality.mjs
 ```
 
-- `test/credential-links-secrets.test.ts`: the eight older names resolve to the right tool, type
+- `test/credential-links-secrets.test.ts`: the eight older names stand for the right tool, type
   and arguments (`host` → `allow_host`); in every kind of conversation the gate decides as the old
   entries did — a share link's card is inline and saves nothing, an upload link, a listing and a
   revocation post none, a secret's write and removal are authorized by scope and never card,
   readable and an approved server card at the scope's tier; `SECRET_ARGS` strips a secret's
-  `value` from a saved row; over a real MCP connection a secret written with `add_credential` and
-  with `set_secret` asks for no approval, and its value is in no answer, daemon call, approval
-  row, audit event, progress line or permission card.
+  `value` from a saved row; over a real MCP connection a secret written with `add_credential` asks
+  for no approval, `set_secret` is refused with the new call, and the value is in no answer,
+  daemon call, approval row, audit event, progress line or permission card.
 - `test/secrets-tool.test.js`: the scopes, tiers, readable card, host card, findings and audit
   events, now through `list_credentials` / `add_credential` / `remove_credential` /
   `change_credential` with type `secret`; both or neither of `mode` and `allow_host` is refused.
@@ -269,7 +315,7 @@ and `events` rows of the test channel, none of which may hold the secret value.
 Automated:
 
 ```sh
-node scripts/run-tests.mjs test/credential-tools.test.ts test/api-tokens.test.js test/user-skill-tokens.test.js test/ssh-access.test.js test/folders-settings.test.js test/mcp-control-plane-approval.test.js test/unvouched-run-standing.test.ts test/tool-aliases.test.ts test/tool-actions.test.ts test/gateway-tool-listing-base.test.ts test/gateway-tool-audience.test.ts test/docs-references.test.ts
+node scripts/run-tests.mjs test/credential-tools.test.ts test/api-tokens.test.js test/user-skill-tokens.test.js test/ssh-access.test.js test/folders-settings.test.js test/mcp-control-plane-approval.test.js test/unvouched-run-standing.test.ts test/retired-tool-names.test.ts test/tool-actions.test.ts test/gateway-tool-listing-base.test.ts test/gateway-tool-audience.test.ts test/docs-references.test.ts
 npm run check:static && npm run check:types && npm run test:security-coverage
 node documentation/scripts/check-functionality.mjs
 ```
@@ -282,7 +328,7 @@ node documentation/scripts/check-functionality.mjs
   and the agent are refused in words or find nothing. A minted value is in exactly one answer (the
   one that made it) and never in a list, `list_credentials` without a type included; a key body is
   never said back. A field of another type, a missing field or a wrong `id` kind is refused in
-  words and nothing is created. The nine older names resolve to the right tool and type, and an
+  words and nothing is created. The nine older names stand for the right tool and type, and an
   old call cannot choose another type. Gate equivalence: none of the nine had a frozen gate
   decision, and for these three types the gate admits anyone with no card, in any kind of
   conversation. The progress line
@@ -295,7 +341,8 @@ node documentation/scripts/check-functionality.mjs
   registers, lists and removes their SSH key with the credential tools and no card is asked for;
   the three tools are classified open.
 - `test/unvouched-run-standing.test.ts`: an unvouched run never reaches the three tools, and with
-  the full surface forced back every type (and the older names) refuses it or finds nothing.
+  the full surface forced back every type refuses it or finds nothing, and the older names are
+  refused with the new call.
 - `test/gateway-tool-listing-base.test.ts`: the frozen listing was regenerated in this slice; the
   diff removes the nine tools, adds the three and updates the SSH tools' descriptions.
 - `test/folders-settings.test.js`: 108 allow-listed names; the reviewed list no longer holds the
@@ -335,7 +382,7 @@ that channel, and the member's direct message with the bot; the gateway's public
 Automated:
 
 ```sh
-node scripts/run-tests.mjs test/personal-settings.test.ts test/personal-settings-characterization.test.ts test/gateway-mcp-authz.test.js test/mcp-control-plane-approval.test.js test/mcp-socket-server.test.js test/unvouched-run-standing.test.ts test/tool-aliases.test.ts test/settings-tool.test.ts test/gateway-tool-listing-base.test.ts test/gateway-tool-audience.test.ts test/folders-settings.test.js test/docs-references.test.ts test/file-sharing-tools.test.js test/agent-mail-tools.test.js test/composio-guide.test.js test/voice-settings-tools.test.ts
+node scripts/run-tests.mjs test/personal-settings.test.ts test/personal-settings-characterization.test.ts test/gateway-mcp-authz.test.js test/mcp-control-plane-approval.test.js test/mcp-socket-server.test.js test/unvouched-run-standing.test.ts test/retired-tool-names.test.ts test/settings-tool.test.ts test/gateway-tool-listing-base.test.ts test/gateway-tool-audience.test.ts test/folders-settings.test.js test/docs-references.test.ts test/file-sharing-tools.test.js test/agent-mail-tools.test.js test/composio-guide.test.js test/voice-settings-tools.test.ts
 npm run check:static && npm run check:types && npm run test:security-coverage
 node documentation/scripts/check-functionality.mjs
 ```
@@ -348,16 +395,17 @@ node documentation/scripts/check-functionality.mjs
   malformed key is refused with the warning; an empty value removes it, with its label, without
   the warning; the run API principal, another conversation's agent and an unvouched run are
   refused for every personal key with "No verified user context …" and nothing is written; the
-  four older names resolve to `change_setting` with the right key and value, a non-boolean
-  `enabled` and an empty `token` are refused, and an old call cannot aim at another key.
+  four older names stand for `change_setting` with the right key and value, a non-boolean
+  `enabled` gives no value, and an old call cannot aim at another key.
 - `test/personal-settings-characterization.test.ts`: the tool rows now drive `change_setting`;
   stored fields, audit events (`via` tool, `source` mcp) and the relay drop on removal unchanged.
 - `test/gateway-mcp-authz.test.js`, `test/mcp-socket-server.test.js`,
   `test/unvouched-run-standing.test.ts`: over a real MCP connection and the socket bridge, the new
-  tool and the older names (aliases) write only the signed principal's record, refuse the API
-  principal, agents and unvouched runs, and drop every relay grant of the author on removal.
-- `test/tool-aliases.test.ts`: every frozen gate row of the four older tools decides through the
-  alias as before (automatic, `any`).
+  tool writes only the signed principal's record, refuses the API principal, agents and
+  unvouched runs, and drops every relay grant of the author on removal; the older names are
+  refused, change nothing and drop no grant.
+- `test/retired-tool-names.test.ts`: every frozen gate row of the four older tools decides through
+  the call it stands for as before (automatic, `any`).
 - `test/gateway-tool-listing-base.test.ts`: the frozen listing was regenerated in this slice; the
   diff removes the four tools and updates the `change_setting` description.
 - `test/folders-settings.test.js`: 114 allow-listed names.
@@ -468,7 +516,7 @@ Evidence: card screenshots before and after each click, and the `card_action_ref
 Automated:
 
 ```sh
-node scripts/run-tests.mjs test/settings-tool.test.ts test/approved-harness-tool.test.js test/tool-aliases.test.ts test/channel-policy-audit.test.js test/posture-access-characterization.test.ts test/mcp-control-plane-approval.test.js test/control-plane-cards-auto-mode.test.ts test/gateway-tool-audience.test.ts test/gateway-tool-listing-base.test.ts test/gateway-mcp-authz.test.js test/mcp-socket-server.test.js test/unvouched-run-standing.test.ts test/skill-runtime.test.js test/folders-settings.test.js test/docs-references.test.ts test/modes.test.js test/ssh-session.test.js
+node scripts/run-tests.mjs test/settings-tool.test.ts test/approved-harness-tool.test.js test/retired-tool-names.test.ts test/channel-policy-audit.test.js test/posture-access-characterization.test.ts test/mcp-control-plane-approval.test.js test/control-plane-cards-auto-mode.test.ts test/gateway-tool-audience.test.ts test/gateway-tool-listing-base.test.ts test/gateway-mcp-authz.test.js test/mcp-socket-server.test.js test/unvouched-run-standing.test.ts test/skill-runtime.test.js test/folders-settings.test.js test/docs-references.test.ts test/modes.test.js test/ssh-session.test.js
 npm run check:static && npm run check:types && npm run test:security-coverage
 ```
 
@@ -480,23 +528,25 @@ npm run check:static && npm run check:types && npm run test:security-coverage
   audit row as the caller, source `mcp`, for every change; runtime keys write only the thread,
   conversation keys never the thread; Lean refused in words for everyone; entering Admin mode
   posts the admin card with the old words, the handler refuses it in the turn, the click (origin
-  `approval`) applies it, and a card saved under `set_channel_admin_mode` applies through its
-  alias (also when leaving Admin mode lands on Read-only: the answer still says "Admin mode OFF");
-  over SSH `list_settings` answers the approved harnesses as the older read did, under both names,
-  and no change tool is there; leaving Admin mode asks for the card, a request for the current
+  `approval`) applies it, and a card saved under `set_channel_admin_mode` is refused at the click
+  and changes nothing (leaving Admin mode for Worker or Read-only through `change_setting` still
+  answers "Admin mode OFF"); over SSH `list_settings` answers the approved harnesses as the older
+  read did, the older read's name is refused with `list_settings` named, and no change tool is
+  there (the older change name says this session does not offer `change_setting`); leaving Admin mode asks for the card, a request for the current
   mode posts none; every
   frozen gate row of the seven older tools decides the same authz, tier and precheck, and the card
   differs only on the six reviewed no-change rows.
 - `test/approved-harness-tool.test.js`: ported to `change_setting` / `list_settings` over the
-  full server: the Enterprise refusal (also through the older name), the list that would leave
+  full server: the Enterprise refusal (the older name refused with the new call), the list that would leave
   out the running license is refused, the audit row, the member's refusal at the gate and the
   admin-only approvable list.
-- `test/posture-access-characterization.test.ts`: the older tool names, called through their
-  aliases on all eight flag combinations, store what the characterization pins; one reviewed
+- `test/posture-access-characterization.test.ts`: the older tool names, called as the calls they
+  stand for (`test/fixtures/retired-calls.ts`) on all eight flag combinations, store what the
+  characterization pins; one reviewed
   change: "admin mode off" on a legacy record in Worker by Auto alone settles its shell flag.
-- `test/tool-aliases.test.ts`: gate equivalence against `test/fixtures/gate-decisions-base.json`
-  with the six reviewed no-change rows; a saved `set_channel_admin_mode` card resolves to
-  `change_setting` on the click.
+- `test/retired-tool-names.test.ts`: gate equivalence against `test/fixtures/gate-decisions-base.json`
+  with the six reviewed no-change rows; a saved `set_channel_admin_mode` card is refused on the
+  click.
 - `test/gateway-tool-listing-base.test.ts`: the frozen listing was regenerated in this slice; the
   diff removes the seven tools, updates the `list_settings` / `change_setting` descriptions and
   lists the read-only SSH `list_settings` in the two SSH caller kinds on every chat system.
@@ -539,18 +589,19 @@ Evidence: the tool calls in the Activity timeline or run log, the reply texts, t
 Automated:
 
 ```sh
-node scripts/run-tests.mjs test/tool-aliases.test.ts test/control-plane-approvals.test.js test/mcp-control-plane-approval.test.js test/skill-source-tools-refusal.test.ts test/control-plane-cards-auto-mode.test.ts test/gateway-tool-audience.test.ts test/gateway-tool-listing-base.test.ts test/folders-settings.test.js test/skills-platform.test.js test/skills-templates-assign.test.js test/skill-roi-tools.test.js test/skill-runtime.test.js test/skill-source-sync-text.test.js test/skills-publication-recovery.test.js test/enterprise-organization-policy.test.js test/unvouched-run-standing.test.ts test/approvals-layer.test.js test/docs-references.test.ts
+node scripts/run-tests.mjs test/retired-tool-names.test.ts test/control-plane-approvals.test.js test/mcp-control-plane-approval.test.js test/skill-source-tools-refusal.test.ts test/control-plane-cards-auto-mode.test.ts test/gateway-tool-audience.test.ts test/gateway-tool-listing-base.test.ts test/folders-settings.test.js test/skills-platform.test.js test/skills-templates-assign.test.js test/skill-roi-tools.test.js test/skill-runtime.test.js test/skill-source-sync-text.test.js test/skills-publication-recovery.test.js test/enterprise-organization-policy.test.js test/unvouched-run-standing.test.ts test/approvals-layer.test.js test/docs-references.test.ts
 npm run check:static && npm run check:types && npm run test:security-coverage
 node documentation/scripts/check-functionality.mjs
 ```
 
-- `test/tool-aliases.test.ts`: every one of the nineteen old names decides like its action in the
-  frozen gate table; a `skill_sources` `add` card, by the new or the old name, through the real
-  gate, saves no token (`secretArgNames: ["token"]`).
+- `test/retired-tool-names.test.ts`: every one of the nineteen old names decides like its action in the
+  frozen gate table; a `skill_sources` `add` card through the real gate saves no token
+  (`secretArgNames: ["token"]`), and the old name `add_skill_source` posts no card at all.
 - `test/control-plane-approvals.test.js`: the stored `skill_sources` `add` row holds no token; a
   click with an empty stash (after a restart) says "`token` given with this request was not kept
   across a gateway restart. Call skill_sources (action `add`) again" and invokes nothing; a card
-  saved as `add_skill_source` says the same and, before a restart, is applied by `skill_sources`.
+  saved as `add_skill_source` is refused at the click, with or without its token, and invokes
+  nothing.
 - `test/mcp-control-plane-approval.test.js`: a channel's members decide their own skill's change
   and feedback proposals with no card; every other approval posts the admin card
   (`skill_proposals`, tier admin); a member of another channel is refused.
@@ -586,18 +637,18 @@ Evidence: the tool calls in the Activity timeline or run log, the reply texts, t
 Automated:
 
 ```sh
-node scripts/run-tests.mjs test/skill-catalog-grants-tools.test.ts test/tool-aliases.test.ts test/tool-actions.test.ts test/gateway-tool-listing-base.test.ts test/gateway-tool-audience.test.ts test/folders-settings.test.js test/skills-platform.test.js test/skill-usage-report.test.js test/personal-skill-grants-routes.test.js test/mcp-control-plane-approval.test.js test/gateway-mcp-authz.test.js test/unvouched-run-standing.test.ts test/docs-references.test.ts test/approvals-layer.test.js
+node scripts/run-tests.mjs test/skill-catalog-grants-tools.test.ts test/retired-tool-names.test.ts test/tool-actions.test.ts test/gateway-tool-listing-base.test.ts test/gateway-tool-audience.test.ts test/folders-settings.test.js test/skills-platform.test.js test/skill-usage-report.test.js test/personal-skill-grants-routes.test.js test/mcp-control-plane-approval.test.js test/gateway-mcp-authz.test.js test/unvouched-run-standing.test.ts test/docs-references.test.ts test/approvals-layer.test.js
 npm run check:static && npm run check:types
 ```
 
-- `test/skill-catalog-grants-tools.test.ts`: every old name maps to its action and scope (an old
+- `test/skill-catalog-grants-tools.test.ts`: every old name stands for its action and scope (an old
   call cannot choose another action); the `add_org_skills` / `remove_org_skills` rows of
   `test/fixtures/gate-decisions-base.json` decide identically through `skill_grants` in all six
   kinds of conversation (adding: admin, admin card, saved; removing: admin, no card); channel and
   personal grants and `show` are automatic for anyone; the run API principal is refused a personal
-  grant on Slack, Teams and Google Chat (new and old name) and no record is written; a member adds,
-  shows and removes channel and personal grants and reads the catalog with no card; an old name
-  works and is logged as `tool_alias_called`; a field of another action is refused in words; an
+  grant on Slack, Teams and Google Chat (the old name is refused with the new call) and no record
+  is written; a member adds, shows and removes channel and personal grants and reads the catalog
+  with no card; an old name is refused, grants nothing and is logged as `retired_tool_called`; a field of another action is refused in words; an
   admin's organization grant posts the admin card with the saved call `{ action, scope, slugs }`;
   the `values` declaration is validated and narrowed per caller.
 - `test/gateway-tool-audience.test.ts`: the `scope` enum lists `organization` for an admin only
@@ -636,25 +687,21 @@ Evidence: the tool calls in the Activity timeline or run log, the reply texts, a
 Automated:
 
 ```sh
-node scripts/run-tests.mjs test/tool-actions.test.ts test/tool-aliases.test.ts test/gateway-tool-listing-base.test.ts test/gateway-tool-audience.test.ts test/folders-settings.test.js test/mcp-control-plane-approval.test.js test/control-plane-approvals.test.js test/progress-report-mcp.test.js test/guide-dropped-pages.test.ts test/docs-references.test.ts
+node scripts/run-tests.mjs test/tool-actions.test.ts test/retired-tool-names.test.ts test/gateway-tool-listing-base.test.ts test/gateway-tool-audience.test.ts test/folders-settings.test.js test/mcp-control-plane-approval.test.js test/control-plane-approvals.test.js test/progress-report-mcp.test.js test/guide-dropped-pages.test.ts test/docs-references.test.ts
 npm run check:static && npm run check:types
 ```
 
-- `test/tool-aliases.test.ts` re-asks every row of `test/fixtures/gate-decisions-base.json` (630
+- `test/retired-tool-names.test.ts` re-asks every row of `test/fixtures/gate-decisions-base.json` (630
   sample calls of every gated tool under six kinds of caller: a member and an admin in a channel,
   a member in their own direct message, an admin in an Admin-mode channel, a member's scheduled
   run, an unvouched run naming a member) and requires today's decision to be identical: authz, card
   tier, whether a card is posted, how the call is kept, the requester's held rank, prepared
   arguments and the precheck's refusal. It fails when a gated tool has no row. Regenerate the base
   only for a reviewed gate change: `WRITE_GATE_DECISIONS_BASE=1 node scripts/run-tests.mjs
-  test/tool-aliases.test.ts`.
-- The same file holds a call by an older name (test alias table): translated, logged with ids only,
-  posting the target's card (admin) or refused with the target's words (member), refused when the
-  capability no longer verifies, never listed, never shadowing a registered name; a saved card
-  under an older name applied through both paths; secrets split per action; every shipped alias
-  has a `removeAfter` and the suite fails once `package.json` reaches it; the renamed-tools page
-  and the instructions note appear only with a non-empty table, and the namespace-line window
-  still holds the critical clauses.
+  test/retired-tool-names.test.ts`.
+- The same file now holds the retired-name refusal (see "Older tool names are refused with the
+  call to use now"); the renamed-tools page and the instructions note appear only with a
+  non-empty table, and the namespace-line window still holds the critical clauses.
 - `test/tool-actions.test.ts`: the schema is a top-level object; strict per-action checks answered
   in words; a gated action with a missing field or another action's field answered before the
   gate, with no card and nothing saved; the enum and description narrowed for admin, manager,

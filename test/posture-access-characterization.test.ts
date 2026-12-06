@@ -14,7 +14,7 @@ const { modeSettingsPatch, channelMode } = await import("../src/gateway/modes.js
 const { accessSettingsPatch } = await import("../src/slack/access-settings.js");
 const { handleGeneral } = await import("../src/platforms/msteams/settings-general.js");
 const { register: registerSettings } = await import("../src/mcp/tools/settings.ts");
-const { resolveToolAlias } = await import("../src/mcp/tool-names.ts");
+const { retiredCallForTest } = await import("./fixtures/retired-calls.ts");
 const { ctxFromClaims } = await import("../src/mcp/gateway-server.js");
 const { defaultChannelMeta, getChannelMeta, saveChannelMeta, upsertChannelEntry, setUser } = await import("../src/config/store.js");
 
@@ -46,8 +46,8 @@ test("modeSettingsPatch: a mode is one canonical flag set; Read-only clears Auto
 
 // ── The agent's posture tools ────────────────────────────────────────────────────────────────
 // Since 0.7.3 these are `change_setting` keys (posture.mode / posture.auto / posture.network /
-// posture.skillSwap); the older tool names below answer through their aliases (src/mcp/tool-names.ts),
-// and that is how they are called here, so the stored outcome of each old call stays pinned.
+// posture.skillSwap); the older tool names below are retired (src/mcp/tool-names.ts) and are called
+// here as the calls they stand for, so the stored outcome of each old call stays pinned.
 // Before the settings layer each tool wrote its one raw flag whatever the other two held, so
 // `set_channel_bash(false)` left Auto on and the channel in Worker. They now write through the one
 // mode function (owner decision 12): shell access IS the mode, so off is Read-only (which clears
@@ -65,10 +65,11 @@ async function channelWith(flags: Meta, origin = "slack_foreground") {
   const registered = new Map<string, Handler>();
   const ctx = ctxFromClaims({ channelId, slug: entry.slug, authorId: ADMIN, threadKey: "1700000000.000100", principalTrusted: true, engine: "claude", origin });
   registerSettings({ registerTool: (name: string, _def: unknown, handler: Handler) => registered.set(name, handler) } as never, ctx as never);
-  // An older name, called as the gateway answers it: through its alias, onto the settings tool.
+  // An older name, as the call it stands for (the gateway refuses the name itself since 0.7.3;
+  // test/fixtures/retired-calls.ts keeps the old mappers), onto the settings tool.
   const tools = new Map<string, Handler>(["set_channel_admin_mode", "set_channel_bash", "set_channel_auto_mode", "set_channel_network", "set_channel_skill_swap"].map((name) => [name, async (args) => {
-    const resolved = await resolveToolAlias(name, args, ctx);
-    assert.ok(resolved && registered.has(resolved.tool), `${name} answers through a registered tool`);
+    const resolved = await retiredCallForTest(name, args, ctx);
+    assert.ok(resolved && registered.has(resolved.tool), `${name} stands for a registered tool`);
     return registered.get(resolved!.tool)!(resolved!.args);
   }]));
   return { slug: entry.slug, tools, stored: async () => flagsOf(await getChannelMeta(entry.slug) as Meta) };
@@ -81,7 +82,7 @@ function expectedAfter(tool: string, enabled: boolean, flags: Flags): Flags | nu
   if (tool === "set_channel_admin_mode") {
     // A mode asked for by name is stored as its canonical flags (a legacy Admin record gains its shell flag).
     if (enabled) return { adminMode: true, allowBash: true, autoMode: flags.autoMode };
-    // Outside Admin mode "off" asks for the mode the conversation already has (the alias, 0.7.3):
+    // Outside Admin mode "off" asks for the mode the conversation already has (the old mapper, 0.7.3):
     // that stores nothing, but a legacy record in Worker by Auto alone settles its shell flag, as
     // naming that mode anywhere else does.
     if (mode !== "admin") return mode === "worker" ? { adminMode: false, allowBash: true, autoMode: flags.autoMode } : flags;

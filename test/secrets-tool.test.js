@@ -33,8 +33,8 @@ function toolsFor(authorId, { trusted = true } = {}) {
 }
 const reply = async (tools, name, args = {}) => (await tools.get(name).handler(args)).content[0].text;
 
-test("a secret is a type of the four credential tools, each on the allowlist; the five older names are aliases", async () => {
-  const { toolAliasTarget } = await import("../src/mcp/tool-names.ts");
+test("a secret is a type of the four credential tools, each on the allowlist; the five older names are retired", async () => {
+  const { retiredTool } = await import("../src/mcp/tool-names.ts");
   const tools = toolsFor(DEV);
   assert.deepEqual([...tools.keys()].sort(), ["add_credential", "change_credential", "list_credentials", "remove_credential"]);
   for (const name of tools.keys()) {
@@ -42,7 +42,7 @@ test("a secret is a type of the four credential tools, each on the allowlist; th
     assert.match(tools.get(name).def.description, /`secret`/, `${name} describes the secret type`);
   }
   for (const [old, now] of [["list_secrets", "list_credentials"], ["set_secret", "add_credential"], ["remove_secret", "remove_credential"], ["set_secret_mode", "change_credential"], ["allow_secret_host", "change_credential"]]) {
-    assert.equal(toolAliasTarget(old), now, old);
+    assert.equal(retiredTool(old)?.tool, now, old);
     assert.ok(!GATEWAY_TOOL_NAMES.includes(old), `${old} is no longer named`);
   }
 });

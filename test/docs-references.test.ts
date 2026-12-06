@@ -7,8 +7,8 @@
 // someone followed one. This file holds every such citation to:
 //   1. a backticked snake_case name (`list_settings`, an elided `…_add_item` after a full name) is
 //      a gateway tool from the real server assembly, one of those tools' argument names or
-//      enumerated values, a declared tool alias (src/mcp/tool-names.ts `TOOL_ALIASES`, once it
-//      exists), or an entry of the reviewed allow-list test/docs-references-allowlist.json (an audit
+//      enumerated values, a retired tool name (src/mcp/tool-names.ts `RETIRED_TOOLS`: the
+//      manual's renamed-tools page names them), or an entry of the reviewed allow-list test/docs-references-allowlist.json (an audit
 //      event, a table, a column, another system's tool, an example, …) whose kind the code confirms
 //      where the code can. A name in a tool's place — `gateway` → `<name>` and the comma-separated
 //      names after it, single words included, or `mcp__gateway__<name>` — must be a tool, an alias
@@ -180,7 +180,7 @@ async function knownNames(): Promise<Known> {
   }
   const aliases = new Set<string>();
   if (existsSync(path.join(REPO, "src/mcp/tool-names.ts"))) {
-    const declared = (await load("../src/mcp/tool-names.ts")).TOOL_ALIASES;
+    const declared = (await load("../src/mcp/tool-names.ts")).RETIRED_TOOLS;
     const entries: unknown[] = declared instanceof Map ? [...declared.keys()] : Array.isArray(declared) ? declared : Object.keys(declared || {});
     for (const entry of entries) aliases.add(Array.isArray(entry) ? String(entry[0]) : typeof entry === "string" ? entry : String((entry as any)?.alias || (entry as any)?.name || ""));
   }

@@ -31,7 +31,7 @@
 // leaving Admin mode posts an organization admin's approval card; the click is applied by the
 // daemon as a run with origin "approval", which this door hands to the layer as the approved card.
 // Older tools that changed one conversation switch, or one of the requester's own preferences or
-// their personal Composio key, are aliases of this one (../tool-names.ts).
+// their personal Composio key, are retired names that point at this one (../tool-names.ts).
 import { z } from "zod";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { Origin } from "../../gateway/origins.ts";
@@ -232,7 +232,7 @@ function refusalText(refusal: SettingRefusal): string {
   return `${refusal.text}${licenses}`;
 }
 
-// The older tools these two answer for (aliases in ../tool-names.ts).
+// The older tools these two replace (retired names in ../tool-names.ts).
 const LIST_REPLACES = ["get_channel_approved_harnesses"];
 const CHANGE_REPLACES = ["set_channel_admin_mode", "set_channel_bash", "set_channel_network", "set_channel_auto_mode", "set_channel_skill_swap", "set_channel_approved_harnesses",
   "set_my_reply_mentions", "set_my_voice_auto_start", "set_my_composio_token", "clear_my_composio_token"];
