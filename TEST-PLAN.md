@@ -396,7 +396,8 @@ npm run check:static
   7. In a direct message, its non-admin owner types `/lean channel on`. Expected: saved, and a
      templated direct message becomes custom. Pass: `/lean` reads on. (Superseded (2026-12-06) by
      "Lean in a person's own direct message is an organization admin's (0.7.3)": the owner is now
-     refused; an organization admin runs this step. The rest of the case is unchanged.) Then
+     refused, and an organization admin makes the Lean change in their own direct message; the
+     owner still runs `/lean on` and `/network on` below.) Then
      `/lean on` (no `channel`). Expected: "Nothing was changed: Lean for this thread alone is not available
      yet. …". Then `/network on`. Expected: "Nothing was changed: Only organization admins can
      change that." Pass: the network switch is unchanged.
