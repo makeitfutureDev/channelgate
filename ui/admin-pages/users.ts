@@ -16,7 +16,8 @@
 // organization grants editor and tier navigation, its re-checked reveal and sign-in, the Composio
 // mode, the personal skill owners, and the chat systems' names. The page hands the shell the
 // directory it read, which the shell's own pickers use. Each visit calls shown(), which reads the
-// directory afresh.
+// directory and the table afresh but keeps an open editor as it is, unsaved input included (the
+// legacy view read its data once per tab, so a half-edited person was still there on return).
 //
 // Secrets: the listing carries has*/last4 only; a stored Composio token is shown as a mask and is
 // revealed only through the shell's re-check; every value box is a password field.
@@ -34,7 +35,7 @@ export type { AdminUsersHost } from "./users/model.ts";
 
 export interface MountedAdminUsers {
   refresh(): Promise<void>;
-  // The page is shown again: the directory read afresh.
+  // The page is shown again: the directory and the table read afresh; an open editor is kept.
   shown(): Promise<void>;
   unmount(): void;
 }
@@ -125,8 +126,9 @@ export function mountAdmin(root: Element, surface: Surface, host: AdminUsersHost
     return true;
   }
 
-  // Read the policy (once) and the directory, then the results; reopen the drawer that was open.
-  async function load(): Promise<void> {
+  // Read the policy (once) and the directory, then the results; reopen the drawer that was open
+  // (a save just changed it) or, on a return visit (`keepEditor`), leave it as the person left it.
+  async function load({ keepEditor = false } = {}): Promise<void> {
     await autoApproval.load();
     const listing = await api.get("/api/users", { signal: left.signal });
     if (left.signal.aborted) return;
@@ -134,7 +136,7 @@ export function mountAdmin(root: Element, surface: Surface, host: AdminUsersHost
     host.usersChanged?.((listing as { users: Record<string, unknown> }).users);
     if (!await loadResults()) return;
     // If a drawer was open (a save just refreshed the data), reopen it on the same person.
-    if (selected && results[selected]) openDrawer(selected);
+    if (selected && results[selected]) { if (!keepEditor || drawer.hidden) openDrawer(selected); }
     else if (selected) closeDrawer();
   }
 
@@ -192,15 +194,15 @@ export function mountAdmin(root: Element, surface: Surface, host: AdminUsersHost
     await load();
   }, { signal: left.signal });
 
-  const visit = () => load().catch(error => {
+  const visit = (options?: { keepEditor?: boolean }) => load(options).catch(error => {
     if (left.signal.aborted || (error as Error)?.name === "AbortError") return;
     // A first read that failed says so instead of leaving "Loading…".
     if (!Object.keys(users).length) table.textContent = `Could not load users: ${(error as Error)?.message || error}`;
   });
   void visit();
   return {
-    refresh: load,
-    shown: visit,
+    refresh: () => load(),
+    shown: () => visit({ keepEditor: true }),
     unmount() {
       if (left.signal.aborted) return;
       left.abort();

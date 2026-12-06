@@ -5870,7 +5870,15 @@ unticked, removed on save, the person's own offered; the auto-approval policy sa
 one member previewed and approved, revoked by hand and no longer eligible, a wildcard domain
 refused in words, no overflow at 390 px; Add user opening the new person; a Composio token typed
 into a password field, saved and shown again only as a mask with its last four characters; a
-personal variable saved from its password field, which is emptied, listed by name. Every request
+personal variable saved from its password field, which is emptied, listed by name; a person's
+editor left with a typed name, a ticked Admin and a typed label, the page left for Automations and
+opened again while the person's reminders changed elsewhere: the table shows the change, the
+editor still holds the typed input and saves it; a stored Composio token revealed only after the
+shell's sign-in check and password (`/api/auth/me`, then `/api/secrets/reveal`), into the field's
+value and never into markup, and masked again by Hide; an approved person named in a restricted
+conversation un-approved, Save saying "No longer a user, so removed from the named members of 1
+conversation: restricted-room."; another admin's dashboard sessions signed out only after the
+confirmation (Cancel sends nothing). Every request
 the page makes carries `X-CG-Request: 1`; no secret is in the page or in an answer it read; no
 inline style but CSS custom properties; zero CSP violations and no page error.
 
@@ -10423,7 +10431,8 @@ in a thread pinned to that engine (`/model claude` or `/model codex`).
   existing rows, preservation of explicit choices, legacy import, rollback and restart persistence.
   `test/home-reply-mentions.test.js` verifies actor-only self-service, invalid values and UI state;
   `test/user-reply-mentions-api.test.js` verifies masked admin read/save, boolean validation and
-  unrelated field preservation. `test/user-skills-browser.test.js` exercises the real admin drawer,
+  unrelated field preservation. `test/user-skills-browser.test.js` (since 0.7.3:
+  `test/admin-users-browser.test.ts`) exercises the real admin drawer,
   saving/reloading the checkbox and layouts at desktop and mobile widths when the browser fixture
   is configured. `test/gateway-mcp-authz.test.js` verifies the personal tool with signed capabilities,
   schema rejection and refusal of untrusted API attribution and agent principals.
@@ -11657,7 +11666,9 @@ Cases EE-POLICY-01 and EE-POLICY-02: for both Claude and Codex, on a disposable 
   runtime root via `ensureTestEnv()`, Express admin router, fake Slack `users.info` identities
   `UAUTO1`…`UAUTO6` with `example.com`/`elsewhere.com`; never change real user approvals.
 - Browser acceptance passed: `CG_BROWSER_MODULE=/usr/local/lib/node_modules/playwright/index.mjs
-  node --test test/user-auto-approval-browser.test.js` against a disposable admin app. Open
+  node --test test/user-auto-approval-browser.test.js` against a disposable admin app (since 0.7.3
+  these assertions are in `test/admin-users-browser.test.ts`: run `npm run test:browser --
+  test/admin-users-browser.test.ts` instead; the old file is gone). Open
   Users → Auto-approval, add `example.com`, enable and save, reload and confirm persistence.
   Preview known users, verify no approval changed, apply and verify eligible users become Approved
   without Admin. Revoke one in the drawer, repeat preview and confirm exclusion. Invalid wildcard
@@ -21643,7 +21654,9 @@ none` for its cases and live gates. Kept as history.
 - [x] Browser (engine-independent, disposable Chromium fixture): `test/user-skills-browser.test.js` uses the real admin UI/API
       and disposable users U_EMPTY (no skills) and U_SKILLS (alpha + offline-skill), with alpha/beta
       and 30 long names in the available catalog. Run with `CG_BROWSER_MODULE=/path/to/playwright/index.mjs
-      node --test test/user-skills-browser.test.js`. Expect counts 0/2; filter for beta, check it,
+      node --test test/user-skills-browser.test.js` (since 0.7.3 these assertions are in
+      `test/admin-users-browser.test.ts`: run `npm run test:browser -- test/admin-users-browser.test.ts`
+      instead; the old file is gone). Expect counts 0/2; filter for beta, check it,
       Save and reload: count 3, all three grants persisted, drawer stays editable. At 1600px the
       editor is at least 600px wide; at 1100/390px it stacks above the table without horizontal
       editor overflow, with reachable Save/Close. No browser exceptions. No engine is spawned;

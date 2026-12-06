@@ -1056,24 +1056,6 @@ function openOrganizationGrants() {
   setView("skills", { history: "none" });
 }
 
-function wireGrantTierNavigation(select, currentTier) {
-  if (!select) return;
-  select.value = currentTier;
-  select.onchange = (event) => {
-    // This selector navigates between grant scopes; it does not mutate a grant by itself.
-    event.stopPropagation();
-    const next = select.value;
-    if (next === "organization") {
-      openOrganizationGrants();
-    } else if (next === "channel") {
-      setView("channels");
-    } else if (next === "user") {
-      setView("users");
-    }
-    select.value = currentTier;
-  };
-}
-
 // Skills/connectors share one editor at each tier. Its MCP state keeps independent Claude/Codex
 // selections while the engine dropdown switches the visible catalog.
 function buildAccessGrantsEditor(cfg = {}, { tier = "organization", ownerId = "" } = {}) {

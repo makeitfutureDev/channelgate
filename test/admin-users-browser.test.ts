@@ -3,7 +3,7 @@
 // email-account-editor.ts, composio-inventory.ts, dashboard-access.ts, user-picker.ts and
 // token-field.ts), mounted by the admin shell (public/app.js usersHost) in a real Chromium on the
 // real admin web app with the working tree's release, under the narrowed admin script-src. The
-// legacy view's browser assertions are carried over (test/user-skills-browser.test.js,
+// legacy view's browser assertions are carried over (the former test/user-skills-browser.test.js,
 // user-auto-approval-browser.test.js and the Users half of ai-testing-picker-browser.test.js):
 //
 //   - the page is in the nav and opens from its address; every request it makes, reads and writes,
@@ -16,7 +16,11 @@
 //   - auto-approval by company domain saves, previews, approves, respects a manual revocation and
 //     refuses a wildcard domain; Add user adds and opens the person;
 //   - secrets: a typed Composio token and a personal variable value never reach the page or an
-//     answer it reads (a stored token is a mask with its last four characters);
+//     answer it reads (a stored token is a mask with its last four characters); a stored token is
+//     revealed only through the shell's re-check, into the field's value and never into markup;
+//   - leaving the page and coming back keeps an open editor's unsaved input;
+//   - a revoked approval says which restricted conversations no longer name the person, and
+//     signing out a person's dashboard sessions asks first;
 //   - no inline style attribute, no page error, zero CSP violations.
 // Needs a browser: CG_BROWSER_MODULE=<playwright index.mjs>.
 import assert from "node:assert/strict";
@@ -36,10 +40,12 @@ const { getUser, getUsers, setUser }: Record<string, any> = await import("../src
 const { ensureUserAdminAccount } = await import("../src/config/admin-accounts.js");
 const { createAdminSession } = await import("../src/web/auth.js");
 const { createWebApp }: Record<string, any> = await import("../src/web/app.js");
+const { saveChannelMeta, upsertChannelEntry }: Record<string, any> = await import("../src/config/store.js");
 const { putSkillRevision }: Record<string, any> = await import("../src/gateway/skills/catalog.js");
 const { cspCollector, launchBrowser, overlaySource } = await import("./ui-browser-fixture.ts");
 
 const ADMIN = "U_USERS_ADMIN";
+const PASSWORD = "disposable-admin-users-fixture";
 const RUN_KEY = "cg-run-key-never-shown-users-7a42";
 const COMPOSIO_TOKEN = "ck_users-composio-token-never-shown-3f9d";
 const VARIABLE_VALUE = "users-variable-value-never-shown-c51e";
@@ -61,7 +67,7 @@ skill("theirs-private", "U_AUTHOR", "personal");
 skill("own-private", "U_FOREIGN_GRANT", "personal");
 
 async function adminApp(t: any) {
-  saveSettings({ publicUrl: "", adminPassword: "disposable-admin-users-fixture", apiKey: RUN_KEY });
+  saveSettings({ publicUrl: "", adminPassword: PASSWORD, apiKey: RUN_KEY });
   await setUser(ADMIN, { name: "Fixture administrator", isAdmin: true, approved: true });
   let cookie = "";
   createAdminSession({ headers: {} }, { setHeader: (_name: string, value: string) => { cookie = value.split(";")[0]; } }, ensureUserAdminAccount(ADMIN));
@@ -337,5 +343,104 @@ test("Add user opens the new person; a typed Composio token and variable value n
   // The other personal editors render their empty states.
   await drawer.locator(".ud-custom-mcps").getByText("No personal MCP servers.").waitFor();
   await drawer.locator(".ud-email-accounts").getByText("No personal email accounts.").waitFor();
+  await clean(f);
+});
+
+test("coming back to Users keeps the open editor's unsaved input", { skip: !process.env.CG_BROWSER_MODULE }, async (t) => {
+  await setUser("U_USERS_REVISIT", { name: "Revisit Person", approved: true, nudges: false });
+  const f = await adminApp(t);
+  const { page } = f;
+  await open(f, "U_USERS_REVISIT");
+  await page.locator('#users tr[data-id="U_USERS_REVISIT"]').click();
+  const drawer = page.locator("#user-drawer");
+  await drawer.locator(".ud-name").fill("Unsaved new name");
+  await drawer.locator(".ud-admin").check();
+  await drawer.locator(".ud-composio-label").fill("unsaved label");
+  const reads = () => f.kit.filter((request) => request.method === "GET" && request.path === "/api/users").length;
+  const before = reads();
+  await page.locator('.nav-item[data-view="schedules"]').click();
+  await page.locator("#view-schedules.active").waitFor();
+  // Changed elsewhere meanwhile: the table shows it after the visit's fresh read.
+  await setUser("U_USERS_REVISIT", { nudges: true });
+  await page.locator('.nav-item[data-view="users"]').click();
+  await page.locator("#view-users.active").waitFor();
+  const row = page.locator('#users tr[data-id="U_USERS_REVISIT"]');
+  await row.locator("td").nth(4).getByText("On", { exact: true }).waitFor();
+  assert.equal(await row.getAttribute("class"), "sel", "the edited person stays selected");
+  assert.ok(reads() > before, "the directory is read again on the visit");
+  assert.equal(await drawer.locator(".ud-name").inputValue(), "Unsaved new name", "the typed name is still there");
+  assert.equal(await drawer.locator(".ud-admin").isChecked(), true);
+  assert.equal(await drawer.locator(".ud-composio-label").inputValue(), "unsaved label");
+  // The kept editor still saves.
+  await drawer.locator(".ud-save").click();
+  await drawer.locator(".ud-saved").getByText("✓ saved").waitFor();
+  const saved = await getUser("U_USERS_REVISIT");
+  assert.equal(saved.name, "Unsaved new name");
+  assert.equal(saved.isAdmin, true);
+  assert.equal(saved.composioTokenLabel, "unsaved label");
+  assert.equal(saved.nudges, false, "the kept editor's reminder setting is what it showed when opened");
+  await clean(f);
+});
+
+test("a revoked approval names the conversations it left; a stored token is revealed only through the re-check; signing out sessions asks first", { skip: !process.env.CG_BROWSER_MODULE }, async (t) => {
+  const STORED = "ck_users-stored-token-revealed-only-8d27";
+  await setUser("U_USERS_NAMED", { name: "Named Person", approved: true, composioToken: STORED });
+  const entry = await upsertChannelEntry("C_USERS_RESTRICTED", { name: "restricted-room", type: "channel", isDM: false, platform: "slack" });
+  await saveChannelMeta(entry.slug, { channelId: "C_USERS_RESTRICTED", access: "none", allowedUsers: ["U_USERS_NAMED"] });
+  await setUser("U_USERS_OTHER_ADMIN", { name: "Other Admin", approved: true, isAdmin: true });
+  ensureUserAdminAccount("U_USERS_OTHER_ADMIN");
+  const f = await adminApp(t);
+  const { page } = f;
+  await open(f, "U_USERS_NAMED");
+  assert.ok(!f.answers.some((answer) => answer.includes(STORED)), "the listing carries no stored token");
+  await page.locator('#users tr[data-id="U_USERS_NAMED"]').click();
+  const drawer = page.locator("#user-drawer");
+  const token = drawer.locator("input.ud-composio");
+  assert.equal(await token.inputValue(), `••••••••${STORED.slice(-4)}`);
+
+  // Reveal: the shell checks the sign-in, asks this password-only fixture for the password once,
+  // and the reveal route verifies it; the value lands in the field's value, never in markup.
+  const checks: string[] = [];
+  page.on("request", (request: any) => {
+    const path = new URL(request.url()).pathname;
+    if (path === "/api/secrets/reveal" || path === "/api/auth/me") checks.push(path);
+  });
+  await page.route("**/api/auth/me", async (route: any) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...(await response.json()), bootstrap: true } });
+  });
+  await drawer.locator(".ud-composio + .reveal-btn").click();
+  await page.locator("#confirm-password").fill(PASSWORD);
+  await page.locator("#confirm-ok").click();
+  await page.waitForFunction((value: string) => (globalThis.document.querySelector("#user-drawer input.ud-composio") as HTMLInputElement | null)?.value === value, STORED);
+  await page.unroute("**/api/auth/me");
+  assert.deepEqual(checks.slice(0, 2), ["/api/auth/me", "/api/secrets/reveal"], "the shell checks the sign-in before revealing");
+  assert.equal(await token.getAttribute("value"), null, "the value is never an attribute");
+  assert.ok(!(await page.content()).includes(STORED), "a revealed value is a property, never markup");
+  await drawer.locator(".ud-composio + .reveal-btn").click();
+  assert.equal(await token.inputValue(), `ck_${"•".repeat(12)}${STORED.slice(-4)}`);
+
+  // Revoking the approval takes the person off the restricted conversation's named members and
+  // the editor says so after Save.
+  await drawer.locator(".ud-approved").uncheck();
+  await drawer.locator(".ud-save").click();
+  await drawer.locator(".ud-saved").getByText("✓ saved. No longer a user, so removed from the named members of 1 conversation: restricted-room.").waitFor();
+  assert.equal((await getUser("U_USERS_NAMED")).approved, false);
+  assert.equal((await getUser("U_USERS_NAMED")).composioToken, STORED, "an untouched token is not rewritten");
+
+  // Dashboard access: signing out another admin's sessions asks first; Cancel sends nothing.
+  await page.locator('#users tr[data-id="U_USERS_OTHER_ADMIN"]').click();
+  const revoke = drawer.locator('[data-dashboard="revoke"]');
+  await revoke.waitFor();
+  const revokes = () => f.kit.filter((request) => request.method === "POST" && request.path.endsWith("/revoke-sessions")).length;
+  await revoke.click();
+  await page.locator("#confirm-title").getByText("Sign out dashboard sessions?").waitFor();
+  await page.locator("#confirm-cancel").click();
+  assert.equal(revokes(), 0, "a cancelled sign-out sends nothing");
+  await revoke.click();
+  await page.locator("#confirm-ok").click();
+  await drawer.locator('[data-dashboard="message"]').getByText("Dashboard sessions signed out.").waitFor();
+  assert.equal(revokes(), 1);
+  assert.ok(f.kit.some((request) => request.path === `/api/auth/users/U_USERS_OTHER_ADMIN/revoke-sessions`), "the sign-out goes through the page's client");
   await clean(f);
 });

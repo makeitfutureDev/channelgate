@@ -4040,6 +4040,9 @@ Differences:
   text: when the tab's dashboard version is revoked it shows the blocking banner instead of
   reloading over them.
 - The token dot is an `em`, not an `i` (it looks the same).
+- Each visit to the page reads the directory again, so the table follows changes made elsewhere
+  (the legacy view read it once per tab); an open editor is kept as the person left it, unsaved
+  input included.
 
 The same on Slack, Microsoft Teams and Google Chat: a person on any of them is listed, searched
 and edited the same way, and a Teams or Google Chat account is offered as a linked account with

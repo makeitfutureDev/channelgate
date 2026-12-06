@@ -17,7 +17,8 @@
 // organization grants editor and tier navigation, its re-checked reveal and sign-in, the Composio
 // mode, the personal skill owners, and the chat systems' names. The page hands the shell the
 // directory it read, which the shell's own pickers use. Each visit calls shown(), which reads the
-// directory afresh.
+// directory and the table afresh but keeps an open editor as it is, unsaved input included (the
+// legacy view read its data once per tab, so a half-edited person was still there on return).
 //
 // Secrets: the listing carries has*/last4 only; a stored Composio token is shown as a mask and is
 // revealed only through the shell's re-check; every value box is a password field.
@@ -102,8 +103,9 @@ export function mountAdmin(root, surface, host = {}) {
             closeDrawer();
         return true;
     }
-    // Read the policy (once) and the directory, then the results; reopen the drawer that was open.
-    async function load() {
+    // Read the policy (once) and the directory, then the results; reopen the drawer that was open
+    // (a save just changed it) or, on a return visit (`keepEditor`), leave it as the person left it.
+    async function load({ keepEditor = false } = {}) {
         await autoApproval.load();
         const listing = await api.get("/api/users", { signal: left.signal });
         if (left.signal.aborted)
@@ -113,8 +115,10 @@ export function mountAdmin(root, surface, host = {}) {
         if (!await loadResults())
             return;
         // If a drawer was open (a save just refreshed the data), reopen it on the same person.
-        if (selected && results[selected])
-            openDrawer(selected);
+        if (selected && results[selected]) {
+            if (!keepEditor || drawer.hidden)
+                openDrawer(selected);
+        }
         else if (selected)
             closeDrawer();
     }
@@ -174,7 +178,7 @@ export function mountAdmin(root, surface, host = {}) {
         selected = id; // open the new person's drawer after the refresh
         await load();
     }, { signal: left.signal });
-    const visit = () => load().catch(error => {
+    const visit = (options) => load(options).catch(error => {
         if (left.signal.aborted || error?.name === "AbortError")
             return;
         // A first read that failed says so instead of leaving "Loading…".
@@ -183,8 +187,8 @@ export function mountAdmin(root, surface, host = {}) {
     });
     void visit();
     return {
-        refresh: load,
-        shown: visit,
+        refresh: () => load(),
+        shown: () => visit({ keepEditor: true }),
         unmount() {
             if (left.signal.aborted)
                 return;
