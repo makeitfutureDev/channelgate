@@ -1,5 +1,81 @@
 # ChannelGate — Test Plan
 
+## Google Chat card clicks go through the one card action router (0.7.3, 2026-12-06)
+
+Regression only: every Google Chat card looks and decides as before. The click of an approval,
+queued message, harness switch, question form, background job status and reminder Acknowledge
+card is now one `routeCardAction` call in `src/platforms/googlechat/controls.js` (through
+`src/platforms/googlechat/ui-actions.ts`), after the unchanged checks of the event's space,
+message and thread names. Menu, settings, files and dialog clicks are unchanged, and so is
+everything over Pub/Sub (no click arrives there). A click arrives through the durable control
+inbox, so every answer is still written back through the Chat REST API: a settled card is
+repainted on the clicked message (the outcome line with the card removed for the queue and
+harness cards, "Approval recorded" for approvals, the record's own card for question forms, every
+notice by the decision itself for reminders), a refusal or a status goes privately to the clicker,
+and a form not yet submittable is drawn again on the clicked card with its reason sent privately.
+The reviewed differences, all clicks no current card sends: a decision that throws (forged queue
+values such as `q: "controls"` or `e: "../../etc"`, a store error) now answers with the private
+"Action unavailable" card's generic advice ("Reopen the controls or retry the original request …")
+instead of the decision's own words, which stay in the `card_action_failed` audit row; a malformed
+record reference and an action no Chat card offers get the router's private sentence "This button
+is no longer available. Use the latest card, or send your request again." (audited as
+`card_action_refused`) instead of "These controls expired or belong to another requester". These
+forged-click differences are engine-independent (no turn produces such a click); the cards
+themselves come from turns each harness runs, hence the live steps below.
+
+Automated:
+
+```sh
+node scripts/run-tests.mjs test/googlechat-ui-actions.test.ts test/googlechat-controls.test.js test/googlechat-card-routing.test.js test/googlechat-queue-controls.test.js test/googlechat-background-status.test.js test/harness-switch-transport.test.js test/question-interactions.test.js test/harness-switch-choice.test.js test/teams-reminder-ack.test.js test/platform-approvals.test.js test/admin-turn-approval-cards.test.ts test/question-forms.test.ts test/card-action-router.test.ts
+npm run check:static && npm run check:types
+```
+
+- `test/googlechat-ui-actions.test.ts`: the parameters captured from every current Chat card
+  (approval `id`/`scope`/`decision` with the typed scope and comment inputs, Deny's `cgInputs`,
+  queued message `q`/`e`, harness `h`, question form `q` plus its inputs, background job `id` on the
+  started, status and `/jobs` cards, reminder `a`) reach the same router action and record, with
+  the conversation, clicker, message and thread from the event only; the cards posted today still
+  carry exactly those parameters; a failed decision is the private "Action unavailable" card on
+  every card and never edits the shared one; each look equals the card the per-feature code wrote
+  (job status in the running, finishing, finished and unknown states and its Refresh repaint, the
+  approval outcome and refusal, the still-queued card with both buttons, the settled queue line,
+  the reminder's own repaint and its private refusal); a queue card that can be neither repainted
+  nor answered privately still ends in the private "Action unavailable" card.
+- `test/googlechat-queue-controls.test.js`: forged queue values get the generic advice; the
+  decision's reason ("Invalid queue control.") is in the `card_action_failed` audit row.
+
+Live acceptance (not yet executed; run on Claude AND Codex in a private Google Chat test space
+connected over the HTTP endpoint, with an approved member who sent the request and a second
+approved member; the decisions are the core's, but the cards come from turns each harness runs):
+
+1. Approval: in a Worker space without Auto, ask "run `ls` in the work folder". Pass: the approval
+   card; the second member's Approve answers privately with "Action unavailable" and the reason,
+   and the card stays; the requester's Approve (with a scope and a comment where the card asks
+   for them) repaints the card as "Approval recorded" for everyone and the turn continues.
+2. Queued message: while a long turn runs ("count slowly to 200, one number per line"), send a
+   second message. Pass: the "⏳ Your message is queued (position 1)." card; the second member's
+   Cancel answers privately that the choice belongs to the sender; the sender's Steer interrupts
+   and answers it next, the card replaced by the "↪️ Steering — …" line without buttons.
+3. Harness switch, with the gateway's fallback set to ask and the first harness out of quota (as
+   in "Ask before switching harness"): Switch on the card runs the message on the other harness
+   and the card is replaced by the outcome line without buttons.
+4. Question form: "Ask me with a form which environment to deploy to (staging or production)".
+   Pass: Submit without a choice draws the form again on the same card and the reason arrives
+   privately; a choice submits, the card shows "Answers submitted" for everyone and the answers
+   continue the turn ("✅ Answers submitted. Continuing with them…").
+5. Background job: "start a background job that sleeps 120 seconds". Pass: Check status posts the
+   running status card privately with Refresh; Refresh repaints that private card; a person in the
+   space who is not an approved user gets the not-authorized line privately.
+6. Reminder with acknowledgement: "remind this space in 1 minute to rotate the keys, ask for an
+   acknowledgement". Pass: Acknowledge repaints every notice with "✅ Acknowledged by <name> —
+   reminder closed."; a refused clicker gets the reason privately and the notices stay.
+7. Pub/Sub (engine-independent: no click arrives over Pub/Sub): switch the test space's app to the
+   Pub/Sub connection and repeat step 1. Pass: as before, the space gets "Approval requested: … Check
+   your private chat for decision links." with no buttons, and the requester decides through the
+   private link.
+Evidence: card screenshots before and after each click, and the `card_action_refused` /
+`card_action_failed` events, of which there must be none for steps 1–6.
+
 ## A person's own credentials are three tools with a `type` (0.7.3, 2026-12-06)
 
 Automated:
@@ -3148,6 +3224,7 @@ is visible.
   with a member's interrupted turn in a thread that B switched to sudo before the restart: the
   replay answers "⛔ This is a sudo thread. Only organization admins can send messages or run
   work here." and runs nothing (`sudo_thread_message_rejected` in the Audit feed).
+
 ## Typed commands declared once; `/tasks` and `/loop [status|stop]` in Slack threads (0.7.1, 2026-12-05)
 
 Automated:
@@ -4095,6 +4172,7 @@ isolated `node src/start.js` daemon with `CHANNELGATE_PLATFORM_URL=http://127.0.
 - [ ] Altered payload, no key: `payload_rejected` with the banner (not a silent `no_key`).
 - [ ] No license at all: `no_key`, no banner; boot log identical to the previous baseline.
 - [ ] Every fixture: tier `none`, no Enterprise feature, no-key limits (1 / 100 / 500 / 10 / 10).
+
 ## QA runtime fixes: subagent heartbeat aliases (SLK-203) and placeholder redaction (CTR-08) (0.7.1, 2026-12-03)
 
 Automated fixtures:
@@ -4993,16 +5071,19 @@ Live, engine-independent (rendering only; the tool output is the evidence, not t
 Automated: `node --test test/busy-thread-choice.test.js test/slack-stop-progress.test.js test/stop-card-engine.test.js`. Regressions cover thread and channel stops, two cancelled waiters, empty card blocks, invalid old choices and preservation outside the stop scope.
 
 Live, separately with Claude and Codex in private Worker fixtures (Auto off): start a foreground command that waits 30 seconds; send two unique follow-ups while it runs; wait for both queue cards, then send `stop`. Pass: the command and both waiters stop, neither follow-up executes, and both cards say cancelled with no Queue/Steer/Cancel controls. Repeat using channel `/stop`; for thread stop, verify a card in another thread stays usable. Live retests pending coordinator deployment.
+
 ## Explicit reply mentions preserve sentence punctuation
 
 Automated: `node --test test/format.test.js test/platform-format.test.js test/slack-reply-mentions-pipeline.test.js`. Check `. , ! ? ; : )` and ellipses, multiple-word and dotted names, every streaming split, exact dotted aliases, and unresolved prefixes/emails/code.
 
 Live, separately with Claude and Codex in a private Slack Worker fixture: with automatic requester tags off and one unambiguous member named Sample Member, request the exact sentence `Hello, @Sample Member.`; repeat with each punctuation mark. Pass: raw Slack has the correct user mention, punctuation immediately follows it, and the native client renders a member link. Verify ambiguous names, emails and inline code stay plain. Live retests pending coordinator deployment.
+
 ## Slack thread history limits include the parent
 
 Automated: `node --test test/slack-read.test.js test/slack-inbound-tables.test.js test/slack-attachment-recovery.test.js`. Simulated Slack pages include one parent beyond the reply limit; verify output sizes 1, 2, 3, default 50 and maximum 200, chronological parent-first ordering and no profile lookups for omitted messages.
 
 Live, separately with Claude and Codex in a private Slack Worker fixture: create a parent and at least three distinguishable replies. Ask the engine to call `slack_thread_replies` for that exact parent with `limit: 2` and report the tool output. Pass: the raw result contains exactly the parent and earliest reply, no third message; `limit: 1` returns only the parent. Live retests pending coordinator deployment.
+
 ## Network scope refusals include a next step
 
 Automated: `node --test test/channel-policy-audit.test.js test/mcp-control-plane-approval.test.js`. Assert current-channel-only scope and all three next steps in the tool description; a non-admin refusal names an admin and `/settings`, with unchanged metadata and no policy audit event.
@@ -7311,7 +7392,6 @@ fixture (Worker, Auto off). Pending live execution.
   changing either session. Attempt a transcript whose recorded cwd belongs to a different
   channel: refuse even if the pasted command claims the current folder. Live checks remain pending.
 
-
 ## Activity channel cards rank within their own pinned/ordinary section (2026-11-25)
 
 - Regression: `node --test test/activity-page.test.js` ("pinned and ordinary channel cards rank by
@@ -8204,6 +8284,7 @@ Live acceptance (engine-independent; run once per surface):
 3. A reacts ✅. Pass: "Marked done in your Activity"; A's Activity shows it under Done.
 4. A posts "@bot one more thing". Pass: the conversation is back in A's active list.
 5. Repeat 1–3 in a Google Chat space with reaction events (Setup step 8).
+
 ## Teams restart recovery presentation (2026-11-22)
 
 Automated:
@@ -8419,6 +8500,7 @@ run once with the channel on Claude and once on Codex):
 5. In a personal chat, "@bot what did we discuss earlier?". Pass: the agent says personal chats
    have no readable history (or uses the session it already has) and does not claim to have read it.
 6. Turn all-message events off and reconnect. Pass: the tools are no longer offered in a new turn.
+
 ## Teams background job status (2026-11-22)
 
 Automated:
@@ -8447,6 +8529,7 @@ Codex because the job is started by the engine):
    button. U sends "@bot /jobs" and clicks the card. Pass: "not authorized" both times, no output.
 4. After the job's result is posted, A clicks **Check status** again. Pass: "This job already
    finished" with the last `tick 90` lines.
+
 ## Teams queued-message Steer / Cancel (2026-11-22)
 
 Automated (scratch SQLite, signed Bot Framework envelopes, stubbed engine):
@@ -10117,6 +10200,7 @@ sudo schedules and may delete (b).
   old native history is not an acceptance claim. Native sign-in and voice dispatch to native
   platforms shipped later: their cases are in "The Activity dashboard opens from every chat
   system (0.7.1, 2026-12-05)".
+
 ## Historical personal completion repair (2026-11-18)
 
 Regression gate: historical reaction-only self-completion must dismiss the verified actor, including paginated reply reactions, while other participants stay visible. Verify bounded repair, failed/incomplete pagination retry, bot mirror exclusion, authorization changes and newer own messages/Reopen during a read; old evidence must never re-dismiss restored work. Include saved personal receipts and legacy gateway-only owner markers already complete at migration, with exact bot identity, sole-actor evidence, and exclusion of newly indexed/open-at-migration rows. Browser regression: `test/historical-completion-browser.test.js`. Private case: ACTIVITY-SHARED-DONE-01 (engine-independent control plane).
@@ -11726,7 +11810,6 @@ Slack icon, and the action buttons became icons.
   Use existing Claude and Codex thread rows as fixtures when available; no new model call is needed.
   Real Slack delivery and browser acceptance remain unexecuted until explicitly recorded.
 
-
 ## Compact fork posts
 
 - Automated: `test/slack-fork.test.js` checks the exact author/request root, absent source URL,
@@ -11924,7 +12007,6 @@ never alter production credentials or send real access tokens to fixture servers
 - Private acceptance definitions: `UI-SUBSCRIPTIONS-01` (navigation, quota display, auth/polling)
   and `UI-SUBSCRIPTIONS-02` (both provider formats, login/errors/cache isolation). Definition
   registration and offline fixture checks do not claim live provider acceptance.
-
 
 ## Private live Activity dashboard and agent-only discovery (2026-11-11)
 
@@ -12373,7 +12455,6 @@ Cases EE-POLICY-01 and EE-POLICY-02: for both Claude and Codex, on a disposable 
   remains a placeholder. Repeat after image recreate to verify the default CLI remains available.
   Missing credentials or unavailable Make fixtures are blocked live acceptance, never a pass.
 
-
 ## Monthly channel USD budget management
 
 - Automated: `node --test test/channel-budget.test.js test/channel-spending.test.js test/memory-review.test.js test/license-run-gate.test.js`. Covers unlimited/positive-limit validation, invalid/atomic saves, audit, unrelated-save preservation, canonical totals, UTC month/year boundaries, channel isolation, all task kinds, both engines/all origins, memory-review skip, Enterprise entitlement preservation and queued-policy recheck without an engine spawn.
@@ -12429,7 +12510,6 @@ Cases EE-POLICY-01 and EE-POLICY-02: for both Claude and Codex, on a disposable 
 - Claude and Codex live acceptance (`DM-EGRESS-TEMPLATE-01`): use Apps DM / Tiberiu DM on an isolated QA deployment, organization user then admin DM template, Worker + network ON; preserve prior settings. With saved DM network OFF and inherited ON, ask each engine: "Fetch https://www.google.com and report only the HTTP status." Require a real public response through the DM proxy. Flip only the assigned template OFF, repeat, and require proxy `network-off`; turn it back ON and require the next request to succeed without recreating the container. Repeat custom-DM ON/OFF and a linked-folder DM to ensure the source policy wins. Restore fixture settings; no disabling TLS or private-address checks.
 - Claude and Codex live acceptance (`SLK-HTML-FILE-01`): in the dedicated Attachment Fixture on `cg-testing-claude-bash` / `cg-testing-codex-bash`, upload a harmless HTML file containing marker HTML_ATTACHMENT_OK and the same bytes as `.txt`; ask "Read both attachments and report the marker and SHA-256 of each." Both local files must contain the exact uploaded bytes and equal digests, and no scope warning may appear. In an isolated HTTP fixture return Slack sign-in/error HTML or a Slack authentication landing URL: require a clear file-access refusal and no delivered marker/file. Ordinary documents mentioning Slack sign-in remain valid. UI rendering of HTML and customer re-upload are separate pending human checks; automated regressions are not a live engine pass.
 
-
 ## Skill publication recovery (2026-11-05)
 
 - Automated: `node --test test/skills-publication-recovery.test.js test/skills-platform.test.js test/skills-standalone.test.js test/skills-admin-api.test.js` covers successful unpinned updates, failed publication protection, retry through publication or update (including identical bytes), stale source sync, next source activation, manual/proposal preservation, legacy migration and concurrent operator/newer edit decisions. The new metadata is exercised through the registered gateway tools in both Claude and Codex contexts.
@@ -12451,7 +12531,6 @@ Cases EE-POLICY-01 and EE-POLICY-02: for both Claude and Codex, on a disposable 
 - Regression: `test/skills-admin-api.test.js` verifies missing host folders, path/user attribution, no token exposure, plugin exemption, read-only diagnostics and automatic disappearance after repair. `test/skills-catalog-filters.test.js` covers filter composition.
 - Browser: `CG_BROWSER_MODULE=<playwright/index.mjs> node --test test/skills-folder-issues-browser.test.js` opens a disposable admin app, verifies the default diagnostic row, missing/healthy filters, attribution and absence of governance controls at desktop and 390px width.
 - Fixture: Admin UI with disposable `synced/nested/SKILL.md` but no `synced/SKILL.md`, a valid catalog skill, and a user personally granted `synced`. Open Skills → Library and select Skill file status → Missing SKILL.md. Require the warning row and folder/user details; no native plugin false positives. Engine independent because no engine runs or grant writes occur. QA case `SKILL-FOLDER-LIBRARY`; existing dual-engine loader cases remain unchanged.
-
 
 ## Channel SSH egress approval (2026-11-04)
 
@@ -12500,7 +12579,6 @@ Cases EE-POLICY-01 and EE-POLICY-02: for both Claude and Codex, on a disposable 
 - Automated: `test/run-grant-isolation.test.js` covers personal/shared parent-folder grants, alone and alongside a valid skill; verifies warnings, source preservation, and exclusion from both Claude plugins and the Codex catalog.
 - Live Claude/Codex acceptance: use Apps in `cg-testing-{claude,codex}-bash` with a disposable personal grant `synced` containing a nested skill but no root `SKILL.md`, alongside a valid marker skill. Send “Reply SKILL_FOLDER_OK.” Require a normal answer plus a warning naming `synced` and the missing `SKILL.md`, no nested skill in delivered artifacts, and the valid skill retained. Repeat with only the invalid grant, then with the invalid grant at channel/shared scope. Require both engines to start and return the same normal answer/warning, with no provisioning error or nested-skill leakage. Restore fixture grants afterward. Live chat acceptance pending; remote artifact verification is separate from a human-visible engine run.
 
-
 ## Company domain auto-approval (2026-10-28)
 
 - Automated: `node --test test/user-auto-approval.test.js test/user-search.test.js` covers
@@ -12527,6 +12605,7 @@ Cases EE-POLICY-01 and EE-POLICY-02: for both Claude and Codex, on a disposable 
   for the approval pass rule; downstream engine release smoke remains a separate gate.
 - Beta integration (2026-11-03): 46 focused approval/ingest/user-search/code-channel/MCP-inventory checks passed, plus admin-role-race and personal skill-token regression checks. Static validation passed. The existing beta reply-target and MCP-selection safeguards are retained. Chromium acceptance also passed after adding the beta auth-identity bootstrap endpoint to the disposable UI fixture.
 - Private QA definitions and blocked Claude/Codex live runs are recorded. Host-side verification confirmed the deployed Slack bot lacks `users:read.email`; live positive acceptance remains blocked until the scope is granted and the app reinstalled. A scratch main pipeline using the real bot profile correctly denied the missing-email sender before engine execution.
+
 ## User-level skill catalog tokens (2026-11-03)
 
 - [x] Automated: `node scripts/run-tests.mjs test/user-skill-tokens.test.js` (then
@@ -12551,6 +12630,7 @@ Cases EE-POLICY-01 and EE-POLICY-02: for both Claude and Codex, on a disposable 
   `library_update_skill` on an organization skill answers “organization skills are changed by
   admins”. Then “Revoke my skill token laptop-test”: the next laptop call answers 401. PASS when
   both engines show the same, and the admin UI lists the token as kind user with Apps' id.
+
 ## Channel-level user API tokens (2026-11-03)
 
 - [x] Automated: `node scripts/run-tests.mjs test/api-tokens.test.js` (one file per invocation;
@@ -12572,6 +12652,7 @@ Cases EE-POLICY-01 and EE-POLICY-02: for both Claude and Codex, on a disposable 
   qa-member and `"channel":"cg-testing-<other-engine>-admin"` answers 403; a POST with the legacy
   organization key still starts a run and the daemon log shows the deprecation warning. PASS when
   every step holds for both engines.
+
 ## API tokens in Slack Settings and the dashboard (2026-11-22)
 
 - [x] Automated: `node scripts/run-tests.mjs test/api-tokens-ui.test.js` (then
@@ -12602,6 +12683,7 @@ Cases EE-POLICY-01 and EE-POLICY-02: for both Claude and Codex, on a disposable 
   tokens, picks the channel, creates qa-dash, copies it, runs step 2 with it, then revokes it on
   the dashboard; the next POST answers 401. (5) Apps cannot see contact's tokens on either
   surface. PASS when every step holds for both engines.
+
 ## Run capability liveness (2026-11-03)
 
 - [x] Automated: `node scripts/run-tests.mjs test/capability-liveness.test.js` (then
@@ -13045,6 +13127,7 @@ Running label acceptance (Claude and Codex; updated 2026-11-12): in a Slack agen
   `report.md`. Then: “Share .env here as a file.” Expected: `Sharing refused: … protected file`.
   Then: “Share MEMORY.md here as a file.” Expected: the file is posted in the thread (the lenient
   in-channel door). PASS when both engines show both refusals and the two successes.
+
 ## Access policy and runtime controls consistency (2026-10-25)
 
 - [x] Automated: `node scripts/run-tests.mjs test/access-settings.test.js
@@ -13071,6 +13154,7 @@ Running label acceptance (Claude and Codex; updated 2026-11-12): in a Slack agen
   default to the other engine from that page; the member's next turn in a fresh thread reports
   the new engine. PASS when both engines show the
   expected spawn evidence.
+
 ## Login backoff behind a reverse proxy (2026-10-25)
 
 - [x] Automated: `node scripts/run-tests.mjs test/web-security.test.js test/settings-save-version.test.js
@@ -13437,7 +13521,6 @@ Engine-independent: none of this is reachable from an engine turn.
   Ordinary foreign members, demoted/departed admins, dormant channels and wrong-channel cards
   must fail without consuming the pending choice. Repeat a successful click: no duplicate run.
   Capture Slack card, pending-choice id, run identity and audit events; no live pass claimed here.
-
 
 ## Explicit readable secrets in strict mode (2026-10-22)
 
@@ -13818,7 +13901,6 @@ inbox). Record the address and the servers; never the password.
   a second user/channel while a request is pending cannot paint the previous scope into it.
   Unauthenticated API requests are refused by the admin stack. Repeat in a narrow user drawer.
 
-
 ## Slack cancellation progress ordering (2026-10-16)
 
 - [x] Regression: `test/slack-stop-progress.test.js` holds actual pipeline runtime preparation
@@ -13919,7 +14001,6 @@ inbox). Record the address and the servers; never the password.
   personal connections where configured; host/container and SDK routing remain covered by
   existing transport/configuration tests. Live execution remains pending until daemon reload.
 
-
 ## Slack Settings redesign (2026-10-15)
 
 ### Regression
@@ -14017,6 +14098,7 @@ Fixture: a disposable channel; one admin, one approved non-manager member, one u
 - [ ] **Skills / Schedules / You:** add and remove a skill in the picker, and pause/resume a
   schedule from ⋯. On You, add a personal variable and a `my-` server. Pass: only your turns see
   them.
+
 ## Composio staging identity instructions (2026-10-14)
 
 The per-run identity preamble explicitly maps `composio-user` to the staging argument `"user"`
@@ -14823,6 +14905,7 @@ activation fallback deliberately excluded controls, so 🛑 and ✅ were silentl
   states configuration-only support and no reaction-trigger capability is advertised.
 - Private registry writes go to the QA registry.
   Definitions prepared; registration and live execution remain pending. These are not PASS cases.
+
 ## Perplexity research delegation acceptance (2026-10-07)
 
 - Automated coverage verifies settings validation/masking/explicit clear, channel-bound
@@ -17724,7 +17807,6 @@ For each live gate record candidate commit, engine/model, exact fixture and auth
 observed tool/process/filesystem evidence, and verdict. A missing, skipped, or blocked live case
 is not a pass. Maintain the private QA registry alongside these reusable public instructions.
 
-
 ## Shared-folder conflict detection and warnings (historical)
 
 Superseded by **Linked working-folder setup acceptance** at the top of this plan. The old rejection/red-warning expectations below describe historical behavior, not current acceptance gates.
@@ -18033,7 +18115,6 @@ The skipped/live cases below remain unverified; this branch is not a release can
   payloads/screenshots, session identity and event evidence. Card delivery is engine-independent;
   resume ownership/cwd requires both harness fixtures. Live cases remain unexecuted at development
   check time and are required before stable release.
-
 
 ## Network policy on resumed turns
 
@@ -25284,7 +25365,6 @@ channel/thread, author, harness/model and the exact prompt/action with filesyste
 QA registry case/run registration and live engine verdicts remain pending; automated results
 are not a substitute for live passes.
 
-
 ## Runtime reliability acceptance — September 2026
 
 Automated: `node --test test/container-lifecycle.test.js test/container-reaper.test.js
@@ -25428,7 +25508,6 @@ acceptance gates; no production restart or external message was performed by the
   both files successfully and returned the exact marker CG_PERSONAL_REFERENCE_OK_7319. The
   fixture was removed. This verifies catalog/reference readability in an existing container;
   the deployed author-grant, resume/revocation and Slack cases above remain unexecuted.
-
 
 ## Reviewed public fixtures in release artifacts (2026-09-08)
 
@@ -25903,7 +25982,6 @@ each case in the private registry. Any unexecuted, blocked or failed case remain
 - Final local validation: full regression **3,217 passed, 29 skipped, 0 failed**; static check,
   secret scan and security coverage passed. Live kernel enforcement remains unexecuted.
 
-
 ## Automation health, logs and silent execution
 
 - Public documentation regression (engine-independent): from `documentation/`, run `npm ci`,
@@ -26083,7 +26161,6 @@ The stable API conversation candidate includes the compatible lock refresh from 
       no automatic tag. Capture activity/entity payloads and client screenshots. Live checks and
       private QA registration remain pending; no requesting-user personal QA connection is exposed.
 
-
 ## Teams final replies omit detailed status (2026-10-13)
 
 - [x] Automated: `test/platform-run-details.test.js` covers Claude and Codex runtime/tool events,
@@ -26100,7 +26177,6 @@ The stable API conversation candidate includes the compatible lock refresh from 
       the answer remains and the old working activity is removed. Capture activity IDs, request
       order and desktop/mobile screenshots. Restart, live acceptance and private QA registration
       remain pending; no requesting-user personal QA connection is exposed in this run.
-
 
 ## Teams working and native typing indicator (2026-10-13)
 
@@ -26189,7 +26265,6 @@ Microsoft callback logs and client acceptance remain unverified.
       this run has no requester-side personal connector for the required registry writes.
       Synthetic timing tests prove callback behavior, not the root cause of a particular live
       screenshot; no host callback log was available in this container.
-
 
 ## Teams durable file launchers (2026-10-13)
 
@@ -26351,7 +26426,6 @@ Documentation-only, engine-independent: no gateway runtime or Microsoft grants c
   live search returns the article and its Outlook/file headings, with no browser errors.
   Rebuilt source: 152 checked routes and 27,179 internal links; website-preserving export
   passed with 86 baseline source files unchanged, plus the updated docs entry/sitemap.
-
 
 ## SSH runtime scope and history parity
 
@@ -26548,7 +26622,6 @@ Live acceptance pending (engine-independent configuration): import the shipped J
 - Engine-independent decision: all checks execute in the daemon against Slack messages, without
   invoking an engine. Both engine fixtures above exercise actual delivered bot replies.
 - Live acceptance is pending; automated success does not certify deployed behavior.
-
 
 ## Enterprise organization controls
 
@@ -26924,7 +26997,6 @@ approved member, B another approved member.
   machine-independent SLA. This runs before engine selection, so Claude/Codex turns are not
   required to prove migration admission; existing session repair tests cover both formats.
 
-
 ## Exact SSH port approvals (2026-11-18)
 
 - Automated: `test/egress-hosts.test.js`, `test/egress-service.test.js` and
@@ -27161,7 +27233,6 @@ contract):
 - [ ] As an approved non-admin, open `/secrets`. Pass: organization rows have no buttons, while
   the viewer's personal rows and the channel's rows (with edit rights) do.
 
-
 ## Slack native stream: fenced code keeps literal control sequences (2026-11-28)
 
 Regression (PL-02): the native `markdown_text` stream defanged each delta on its own, so a fence
@@ -27229,8 +27300,6 @@ Live acceptance for Claude and Codex (the engine decides only how long the turn 
 - [ ] HOME-THREADS-12: On the same Claude and Codex fixtures, leave the optional Steer/Cancel card for an accepted queued follow-up untouched. Pass: Activity and Home stay Working with the running clock. Home's two-line row includes a client-relative "started … ago" label from the accepted start time and a separate Last message date. Verify the queued follow-up executes once in FIFO order; after work ends, the row becomes Idle with no started label. A row without an accepted start timestamp must not invent one.
 - [ ] Mark the thread Done after it stops, then make a schedule or `/loop` tick run in that thread. Pass: the row goes back to Working, the ✅ root marker is removed, and after the tick ends the row stays open until Apps marks it Done again.
 - [ ] React ✅ on the root while a turn runs. Pass: the row shows Working until the run ends, then Done.
-
-
 
 ## Close all threads in one Activity channel card (2026-12-02)
 
@@ -27653,6 +27722,7 @@ off; Apps = approved member with a registered SSH key and no grant, Contact = ad
   is: an admin approves the request from the admin UI's pending approvals, or a manager sends
   "grant SSH access to @person", and the grant then appears in "show SSH access".
 - These cases are defined, not claimed as executed.
+
 ## Shared post-turn hooks: memory review and run audit events on every chat system (INTAKE-1, RUN-5, 2026-12-05)
 
 Automated: `node scripts/run-tests.mjs test/turn-hooks.test.ts test/memory-review.test.js`. The

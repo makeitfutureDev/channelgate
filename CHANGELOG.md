@@ -144,6 +144,12 @@
   computed `import()` is accepted in the kit's loader (`kit/modules.js`) alone, and a template
   literal counts as computed in both the build check and the release validator. Needs the full
   update once.
+- Contributors: Google Chat card clicks (approvals, queued messages, harness switch, question
+  forms, background job status, reminder Acknowledge) go through the one card action router
+  (`routeCardAction`) from `src/platforms/googlechat/controls.js`, applied by
+  `src/platforms/googlechat/ui-actions.ts`; each feature module keeps posting its card and hands
+  the router its transport hooks and its Chat look. Every card looks and decides as before; a
+  forged click now gets the router's sentence or the generic "Action unavailable" advice.
 - Contributors: a family of gateway tools can now be one tool chosen by its `action`
   (`actionTool` in `src/mcp/tool-actions.ts`), listed per caller action by action, gated per action
   (`gateByAction`), with older names kept callable for one release through `TOOL_ALIASES`
