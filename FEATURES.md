@@ -1,5 +1,56 @@
 # ChannelGate — Features
 
+## Notice cards are defined once; Slack reminders gain an Acknowledge button (0.7.3, 2026-12-06)
+
+A background job's started notice and status, and a reminder's notices and acknowledged state,
+were each built three times, once per chat system's card format, inside the gateway core. They are
+now one card in the neutral model (`src/platforms/ui-intent.ts`), rendered by each chat system.
+
+- `postNotice(target, { text, ui })` (`src/platforms/notify.js`): the connector's `renderUi(card)`
+  renders the card (Slack: Block Kit on an ordinary post, through `src/slack/ui-render.ts`, loaded
+  on first use by `src/platforms/slack.js`; Teams: an Adaptive Card; Google Chat: a Cards v2 card).
+  Where the renderer returns nothing or refuses the card, the card's text rung
+  (`src/platforms/ui-text.ts`, every link written out, a person as their mention tag) is posted
+  instead; a connector without a renderer keeps the caller's own line. A private notice is never a
+  shared card. The redactor covers the card and what was rendered from it. `blocks`, `card` and
+  `chatCard` stay for callers not yet on the model; `ui` wins over them.
+- `updateNoticeUi(target, { conversationId, messageId, ui, text })` repaints a posted card through
+  the connector's new `updateUi` (a card, or a settled `{ title, text }` notice), next to
+  `updateCard`.
+- Background work (`src/gateway/background-status.js`): `backgroundStartedUi` (Check status,
+  action `bgjob.status`) and `backgroundStatusUi` (Refresh while the job runs). The started notice
+  on Slack now carries the neutral button (`cgui:bgjob.status:0`); buttons on notices already posted
+  (`cg_bgjob_status` on Slack, `id` on Teams and Google Chat) keep working. `/jobs` keeps its
+  per-job buttons as each chat system's own list card (`backgroundJobsCard` in
+  `src/platforms/msteams/background-controls.js`, `backgroundJobsChatCard` in
+  `src/platforms/googlechat/background-controls.js`), because one neutral card names one record.
+- Reminders (`src/gateway/reminder-acks.ts`): `reminderAckUi` (Acknowledge, action `reminder.ack`)
+  and `reminderAckedUi`. Whether a reminder offers the button is the chat system's `buttons`
+  capability alone, so **Slack reminders now carry an Acknowledge button** on the first and second
+  notice. Slack hides a message's text once it has blocks, so the Slack reminder's own line is what
+  its card shows (`postNotice({ keepText: true })`, the Slack renderer's `lead`): the @channel or
+  @person ping and the author's own mentions stay live, the author's Slack formatting is kept, and
+  the card adds only its button; the line's hint now reads "Choose Acknowledge, or react
+  :white_check_mark:." and ✅ keeps working. A click acknowledges through the card action router and repaints every
+  notice of the reminder ("✅ Acknowledged by … — reminder closed.", no button) through the
+  clicked connection or, on Slack, the live one. Buttons on reminders already posted (`a` on Teams
+  and Google Chat) keep working; new cards name the record as `r`.
+- The Slack DM to a reminder's creator after two unacknowledged notices is a card titled "⏰ Reminder
+  not acknowledged" with **View conversation** when the reminder's link resolves, and its plain line
+  otherwise.
+- Known limit: acknowledging a Slack reminder with the ✅ reaction closes the reminder but leaves
+  its card's button in place until clicked (the repaint belongs in the Slack reaction handler,
+  `src/slack/app.js`, left to a follow-up); a later click answers "This reminder is no longer
+  waiting for an acknowledgement."
+- The look on Teams and Google Chat of the started notice and the reminder cards is now the generic
+  renderer's (a title line, the body, the button); the private status card and `/jobs` look as
+  before.
+- `npm run check:static` gains a sixth count that only shrinks, `nativeCardLiterals`
+  (`scripts/static-guard-rails.mjs`): Block Kit, Adaptive Card and Cards v2 markup outside the chat
+  folders and the card renderers. 15 at adoption, 0 now; the two `gateway → googlechat/cards.js`
+  imports left `scripts/layer-import-baseline.json`.
+  → TEST-PLAN: Notice cards defined once; Slack reminder Acknowledge button.
+
 ## Public file links and environment secrets are credential types (0.7.3, 2026-12-06)
 
 Eight gateway tools become types of the credential tools (`src/mcp/tools/credentials.ts`), plus
@@ -1081,6 +1132,7 @@ Code and with Codex (no harness starts for a settings change).
   license a pick means and words its refusals before the layer, and hands the result over
   through the layer's one hand-over.
   → TEST-PLAN: The Teams and Google Chat settings card through the settings layer.
+
 ## The admin dashboard changes what a conversation runs on through the settings layer (0.7.1, 2026-12-05)
 
 The conversation editor of the admin dashboard (a channel's and a direct message's **Runtime**
@@ -1287,6 +1339,7 @@ commands start no harness):
   a default changed from inside a session resets that session, and the Activity page and a
   voice call change a conversation's default. The agent's tool still does not.
   → TEST-PLAN: Typed /model, /license and /effort with the scope word.
+
 ## A voice call shows and changes what the thread it is in runs on, after the caller's own yes (0.7.1, 2026-12-05)
 
 - **Two tools for the Gemini voice: `read_settings` and `change_setting`.** On a call, "which
@@ -1988,6 +2041,7 @@ refusing a non-admin author inside the run; and the access checks the replay mak
 form's requester, a delegated request's account). The replay does not ask the channel's access
 policy about the stored author again, as before; it starts no follow-up digest record, memory
 review or `/loop` arming, as before.
+
 ## Typed commands are declared once; Slack threads gain `/tasks` and `/loop [status|stop]` (0.7.1, 2026-12-05)
 
 - **One declaration per command.** `/help`, `/status`, `/tasks`, `/context`, `/compact`,
@@ -3162,6 +3216,7 @@ Slack adopts, and their `/stop` and `/clear` left a loop's pending tick armed. T
   so its one-message guide (now ~2,600 characters) lists every command; the card still holds every
   topic. Google Chat help lists the new commands. Loops need Claude Code; `/tasks`, `/context`,
   `/compact` behave per engine. → TEST-PLAN: Teams and Google Chat in-session loops and controls.
+
 ## Google Chat HTTP endpoint (working card buttons)
 
 - A Chat app has one connection setting, and Google delivers card and button clicks only to an
@@ -3312,21 +3367,20 @@ stay defanged. The ping still comes only from the outbound resolver at delivery.
 ## Stopping retires discarded Slack queue cards
 
 Stopping a Slack thread or channel cancels its active and queued requests and changes every discarded busy-thread card to a plain cancelled message without Queue, Steer or Cancel controls. Durable cancellation completes before Slack cleanup; unrelated threads remain untouched by a thread stop.
+
 ## Explicit reply mentions preserve sentence punctuation
 
 An explicit `@Name` followed by sentence punctuation resolves to the same directory member as the bare name and keeps the punctuation after the mention. Final and streamed replies share this behavior across platforms. Exact dotted names take precedence; internal name punctuation, ambiguity checks, email and code exclusions still apply.
+
 ## Slack thread history limits include the parent
 
 `slack_thread_replies` returns at most the requested message limit, counting the parent first and then the earliest replies. The default is 50 and the maximum is 200. Messages excluded by the limit do not trigger user-profile lookups.
+
 ## Network scope refusals include a next step
 
 The `set_channel_network` tool (since 0.7.3 the `change_setting` key `posture.network`) changes only the current channel. Its instructions direct requests about another channel to that channel’s `/settings`, a request posted there, or an admin. A non-admin refusal also points to an admin and the current channel’s controls.
 
 ## SSH sessions repair a group-readable channel host key (2026-11-27)
-
-On first use, `cg-sshd` now sets a restrictive umask and explicitly changes the newly generated
-private key to `0600` before publishing it. This also covers bind-mount ACLs that leave a fresh key
-group-readable. Deploying this helper change requires a channel image rebuild.
 
 A channel's SSH host key (`<artifact dir>/ssh/host_key`, generated by `cg-sshd` on the first
 session) that arrived group-readable — `0640` after a copy, a restore or a permissive umask — made
@@ -4685,7 +4739,6 @@ from before shared history was enabled and silently starting over. The stamp use
 license's history capability; licenses with separate histories keep their separate namespace.
 The same-channel lookup and the guard that resets older private or unknown history are unchanged.
 
-
 ## Background reports from threaded Slack schedules (2026-11-25)
 
 When a scheduled task has a Slack delivery thread, its background agents and shell jobs post
@@ -5246,6 +5299,7 @@ maintainer's request; the entitlement, session policy, limits and usage reportin
   an owner whose id is a Google Chat address. Google Chat's Cards v2 settings and private browser
   forms are the Teams settings code and needed no change, as on Teams.
   → TEST-PLAN: Google Chat Composio SDK identities.
+
 ## Teams: Composio SDK identities (2026-11-22)
 
 In Composio SDK mode (Enterprise) a run gets session-scoped `composio-user` and `composio-agent`
@@ -5269,6 +5323,7 @@ Changed in `src/ee/` at the maintainer's request.
   manager/member access from `canManage`, no shared identity in personal chats, no per-thread
   Composio account in SDK mode, and the daemon-side relay that keeps session URLs out of containers.
   → TEST-PLAN: Teams Composio SDK identities.
+
 ## Engine licenses: review fixes — signed-out first license, honest key checks, switched-off keys (2026-11-22)
 
 A review of the harness/license implementation (two harnesses, each run on a sign-in or on a
@@ -5547,7 +5602,8 @@ queued behind running work with a bare "Queued in this session (position N)" lin
   Adaptive `card` still goes only to `adaptive-cards`, the text everywhere else and with every card).
   The background job's started notice passes `backgroundStartedChatCard(rec)`
   (`src/gateway/background-status.js`): a header naming the job and a **Check status** button whose
-  only value is the job id.
+  only value is the job id. (Since 0.7.3 the started notice is the neutral `backgroundStartedUi`;
+  see "Notice cards are defined once".)
 - **Check status** (`bgjob.status`, `src/platforms/googlechat/background-controls.js`) admits the
   clicker with the gate Teams and Slack use, now shared as `backgroundAccessEntry` (admin, approved,
   or an explicit guest of THAT conversation, read from Google's verified click envelope), and reports
@@ -5596,6 +5652,7 @@ A Teams run sees only the message addressed to it. Slack runs read their channel
 - Both tools re-check the requester's access to the conversation on every call and are open
   (no approval card), like Slack's reads. The Teams operating manual gains `reading.md`; the
   parity audit lists both as implemented. → TEST-PLAN: Teams history and earlier files.
+
 ## Teams: background job status (2026-11-22)
 
 Slack's background job notice has a **Check status** button; on Teams the same notice was plain
@@ -5605,7 +5662,8 @@ text, so the only way to know whether a job was alive was to wait or ask the age
   `richCards` capability is `adaptive-cards` gets the card with the text as its fallback; every
   other surface gets the text, Slack keeps its Block Kit `blocks`. The background job's started
   notice passes `backgroundStartedCard(rec)` (`src/gateway/background-status.js`), whose button
-  carries only the job id.
+  carries only the job id. (Since 0.7.3 the started notice is the neutral `backgroundStartedUi`;
+  see "Notice cards are defined once".)
 - **Check status** (`bgjob.status`, `src/platforms/msteams/background-controls.js`) admits the
   clicker by the same rule as Slack's button and `/status` — admin, approved, or an explicit guest
   of THAT conversation, read from Teams' verified envelope — and reports a job only when it belongs
@@ -5619,6 +5677,7 @@ text, so the only way to know whether a job was alive was to wait or ask the age
   without card support; "No background jobs are running in this conversation." when idle.
 - `/help` lists `/jobs`; the Teams operating manual describes both. Engine-independent: the status reads the
   job registry and logs, not an engine. → TEST-PLAN: Teams background job status.
+
 ## Teams: steer or cancel a queued message (2026-11-22)
 
 Slack asks what to do with a message sent while its thread is busy (Steer / Queue / Cancel). Teams
@@ -5653,6 +5712,7 @@ which drops the whole session's work — as the only control.
   answered). `/help` and the Teams operating manual describe the buttons.
 - Engine-independent in mechanism (the steer aborts the turn's signal for Claude and Codex alike);
   live acceptance covers both. → TEST-PLAN: Teams queued-message Steer / Cancel.
+
 ## `claude` in an SSH session runs on the channel's own Claude license (2026-11-22)
 
 An SSH session's `claude` was always the gateway's own Claude login. A channel **set to** a Claude
@@ -6669,6 +6729,7 @@ Tracking starts with original messages admitted to an agent turn after installat
 history is not backfilled or assigned an inferred owner. Login still uses the existing Activity
 account/session and its Slack connection; native-platform login and cross-platform voice calls are
 outside this change.
+
 ## Historical personal completion repair (2026-11-18)
 
 Historical Slack checkmark completion is reconciled to the person who added it, so pre-upgrade self-closed conversations leave their Active list while remaining in Completed. Checks by other people retain green visibility. Saved personal receipts also repair older bot-marked completions. A one-time compatibility path preserves the prior starter archive for already-completed legacy roots carrying only the authenticated gateway marker; it does not attribute human acceptance or change shared completion. New conversations and reopened work are excluded.
@@ -7759,7 +7820,6 @@ cannot replace a newer title; renames leave ownership, completion and last-messa
 Unknown/unindexed roots are not created from title metadata alone. Changes made before the app
 receives rename events are not backfilled; rename an existing indexed thread again to synchronize it.
 
-
 ## Provider subscription usage (2026-11-12)
 
 Admin → **Subscriptions** (`/subscriptions`) lists every license that is switched on, using the engine
@@ -7819,7 +7879,6 @@ provider Retry-After cooldowns (up to one hour). Manual refresh shares the cache
 stops when the page is hidden or left; direct entry, reload and Back/Forward are supported.
 Provider usage endpoints may change or reject setup-token scopes; the affected card explains
 unavailable data while the other provider remains usable. No additional provider login is stored.
-
 
 ## Private live Activity dashboard (2026-11-11)
 
@@ -8104,6 +8163,7 @@ under **Enterprise organization controls** in `TEST-PLAN.md`.
 - Existing known Slack users can be previewed and explicitly approved, with fresh identity,
   current policy and manual opt-out checks on apply. Up to 500 users per batch; lookup failures
   are reported and grant nothing. Policy changes and automatic approvals are audited.
+
 ## User-level skill catalog tokens
 
 - **Two kinds of token for `POST /mcp/skills`.** A **catalog** token (minted by an admin in the
@@ -8129,6 +8189,7 @@ under **Enterprise organization controls** in `TEST-PLAN.md`.
   off per client with the login limiter (429 + Retry-After), and `library_whoami` reports the kind
   and owner. The admin UI's token table shows both kinds with the owner of a user token; admins
   revoke any token there. Migration 39 adds `kind` and `owner_id` to `skill_access_tokens`.
+
 ## Channel-level user API tokens
 
 - **A token per conversation and per person.** Anyone authorized in a conversation asks the agent
@@ -8168,6 +8229,7 @@ under **Enterprise organization controls** in `TEST-PLAN.md`.
   the section or switch conversation) and revokes after a confirm. The agent tools, the Slack page
   and the dashboard all decide visibility and revocation through `conversationTokensFor` /
   `revokeConversationToken` in `src/gateway/api-tokens.js`.
+
 ## Run capability liveness
 
 - **A run's control-socket capability is authority only while its conversation has live work.**
@@ -8216,7 +8278,6 @@ Generated `gateway-usage` and `channel-memory` guides satisfy shared and persona
 
 
 Codex estimates include GPT-6.1 Terra ($1 / $0.05 / $5 per million input / cached / output tokens), request-level long-context pricing, an October 26, 2026 launch boundary, and a backed-up automatic historical refresh on upgrade.
-
 
 ## Linked working-folder setup
 
@@ -8405,6 +8466,7 @@ their normal streaming behavior.
   Browsing, reading and editing inside the channel are unchanged (`.env` stays editable in the
   file explorer; it simply cannot be exported), and the Teams and Google Chat file windows keep
   previewing every contained file for the authorized requester.
+
 ## Access policy and runtime controls consistency (security audit batch 4)
 
 - **"Admins only" and "Locked" lock the channel the moment they are saved.** Under the default
@@ -8425,6 +8487,7 @@ their normal streaming behavior.
   model-change policy that used to turn them read-only for non-admins was removed on 2026-11-21).
   A pick is checked against the channel's Approved harnesses before it is written, and only an
   organization administrator sees or may submit the Approved harnesses control.
+
 ## Login backoff behind a reverse proxy (security audit batch 3)
 
 - The admin login backoff and the approval-link token backoff key each client on the header of
@@ -8462,6 +8525,7 @@ their normal streaming behavior.
 - **The GitHub skills webhook refuses early.** With no webhook secret configured (404) or no
   well-formed `X-Hub-Signature-256` header (401) the request is answered before the 2 MB body
   parser runs. A well-formed signature is still verified over the raw body by the handler.
+
 ## Web and Slack surface hardening (security audit batch 1)
 
 - **Admin mode is admin-only on every surface.** The Slack Settings mode control refuses to switch
@@ -8603,7 +8667,6 @@ their normal streaming behavior.
   after current rank, membership and channel access checks. The stored incoming event retains its
   author, credentials and runtime permissions; accepted decisions audit the responding admin.
   Expiration, duplicate claims and the cross-author automatic steering guard still apply.
-
 
 ## Registered inventory limits and Enterprise harness approvals
 

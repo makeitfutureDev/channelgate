@@ -18,10 +18,12 @@ const { applyCardResult } = await load("../src/platforms/googlechat/ui-actions.t
 const { queuedMessageChatCard } = await load("../src/platforms/googlechat/queue-controls.js");
 const { harnessSwitchChatCard } = await load("../src/platforms/googlechat/harness-switch-controls.ts");
 const { questionFormChatCard } = await load("../src/platforms/googlechat/question-controls.ts");
-const { adaptiveSettingsToChat, chatCard, chatText } = await load("../src/platforms/googlechat/cards.js");
+const { adaptiveSettingsToChat, chatAction, chatButtons, chatCard, chatText } = await load("../src/platforms/googlechat/cards.js");
+const { renderUiCard } = await load("../src/platforms/googlechat/ui-render.ts");
+const { backgroundJobsChatCard } = await load("../src/platforms/googlechat/background-controls.js");
 const { approvalCard } = await load("../src/platforms/msteams/cards.js");
-const { backgroundStartedChatCard, backgroundJobsChatCard, backgroundStatusChatCard, backgroundJobStatus } = await load("../src/gateway/background-status.js");
-const { reminderAckChatCard, REMINDER_ACK_REASONS } = await load("../src/gateway/reminder-acks.ts");
+const { backgroundStartedUi, backgroundJobStatus, backgroundStatusLines } = await load("../src/gateway/background-status.js");
+const { reminderAckUi, REMINDER_ACK_REASONS } = await load("../src/gateway/reminder-acks.ts");
 const { uiActionButton, uiCard, uiChoiceField, uiForm, uiNotice } = await load("../src/platforms/ui-intent.ts");
 const { getDb } = await load("../src/db/index.js");
 const { gatewayRoot } = await load("../src/config/paths.js");
@@ -52,7 +54,21 @@ const CAPTURED = [
   { card: "question form (cancel)", parameters: p({ q: QUESTION }, { cgAction: "questions.cancel", stateId: "" }), action: "questions.cancel", ref: QUESTION },
   { card: "background job (started, status, /jobs)", parameters: p({ id: JOB }, { cgAction: "bgjob.status", stateId: "" }), action: "bgjob.status", ref: JOB },
   { card: "reminder", parameters: p({ a: ACK }, { cgAction: "reminder.ack", stateId: "" }), action: "reminder.ack", ref: ACK },
+  // Posted since the card model (background-status.js, reminder-acks.ts): the record as `r`.
+  { card: "background job (started, card model)", parameters: p({ r: JOB }, { cgAction: "bgjob.status", stateId: "" }), action: "bgjob.status", ref: JOB },
+  { card: "reminder (card model)", parameters: p({ r: ACK }, { cgAction: "reminder.ack", stateId: "" }), action: "reminder.ack", ref: ACK },
 ];
+
+// The job status card as Google Chat has always shown it (frozen from the builder it replaced): the
+// headline's own `**bold**` as <b>, each later line a paragraph, Refresh naming the job as `id`.
+function expectedStatusChatCard(status: any) {
+  const [headline, ...rest] = backgroundStatusLines(status);
+  const line = chatText(headline);
+  line.textParagraph.text = line.textParagraph.text.replace(/\*\*(.+?)\*\*/g, "<b>$1</b>");
+  const live = status.state === "running" || status.state === "finishing";
+  return chatCard("Background work status", [line, ...rest.map(chatText),
+    ...(live ? [chatButtons([chatAction("Refresh", "bgjob.status", "", { id: status.id })])] : [])]);
+}
 
 // A router with every real action's name, reference pattern and reference reader, whose handlers
 // only record what they were handed.
@@ -69,7 +85,9 @@ function chat(extra: Record<string, unknown> = {}) {
   return { posts, cards, updates, connector: { platform: "googlechat", capabilities: { buttons: true, modals: false, questionForms: true },
     async post(payload: any) { posts.push(payload); return { messageId: `${SPACE}/messages/post-${posts.length}` }; },
     async postCard(payload: any) { cards.push(payload); return { messageId: `${SPACE}/messages/private-${cards.length}` }; },
-    async updateCard(payload: any) { updates.push(payload); }, ...extra } };
+    async updateCard(payload: any) { updates.push(payload); },
+    // As the connector does: the card state rendered for this connection.
+    async updateUi({ ui, ...payload }: any) { updates.push({ ...payload, card: renderUiCard(ui, { capabilities: { buttons: true } }) }); }, ...extra } };
 }
 // The verified, normalized click as events.js hands it to controls.onCard.
 const click = (parameters: unknown[], { formInputs = {}, messageId = MESSAGE }: { formInputs?: unknown; messageId?: string } = {}) => ({
@@ -118,9 +136,10 @@ test("the cards posted today still carry exactly the parameters captured above",
   const form = uiForm({ ref: QUESTION, title: "Pick", text: "Pick one", fields: [uiChoiceField({ id: "c0", label: "Which?", options: [{ label: "A", value: "0" }, { label: "B", value: "1" }] })],
     actions: [{ id: "submit", label: "Submit answers", primary: true, submitsInputs: true }, { id: "cancel", label: "Cancel", submitsInputs: false }] });
   assert.deepEqual(actions(questionFormChatCard(form)), [CAPTURED[7].parameters, CAPTURED[8].parameters]);
-  assert.deepEqual(actions(backgroundStartedChatCard({ id: JOB, kind: "shell", label: "build" })), [CAPTURED[9].parameters]);
+  const rendered = (card: unknown) => renderUiCard(card, { capabilities: { buttons: true } });
+  assert.deepEqual(actions(rendered(backgroundStartedUi({ id: JOB, kind: "shell", label: "build" }))), [CAPTURED[11].parameters]);
   assert.deepEqual(actions(backgroundJobsChatCard([{ id: JOB, what: "Background job", label: "build", runtimeMs: 1000 }])), [CAPTURED[9].parameters]);
-  assert.deepEqual(actions(reminderAckChatCard({ ackId: ACK, heading: "⏰ Reminder", body: "rotate" })), [CAPTURED[10].parameters]);
+  assert.deepEqual(actions(rendered(reminderAckUi({ ackId: ACK, heading: "⏰ Reminder", body: "rotate" }))), [CAPTURED[12].parameters]);
 });
 
 test("card parameters naming a message or a platform never reach the handler; the event's do", async () => {
@@ -236,7 +255,7 @@ function lookRouter(deps: Record<string, unknown>) {
   return router;
 }
 
-test("the job status look equals backgroundStatusChatCard in the running, finishing, finished and unknown states", async () => {
+test("the job status look is the Chat status card it always was in the running, finishing, finished and unknown states", async () => {
   const slug = `chat-ui-actions-${randomUUID().slice(0, 8)}`;
   const live = new Map<string, any>([
     ["0f1e2d3c-aaaa-bbbb-cccc-000000000001", { slug, finished: false, kind: "shell", label: "npm test", runtimeMs: 125_000, maxMs: 3_600_000, tail: "  step 1\nstep 2\n\nok" }],
@@ -257,10 +276,10 @@ test("the job status look equals backgroundStatusChatCard in the running, finish
       states.push(status.state);
       await controls.onCard(click(p({ id }, { cgAction: "bgjob.status", stateId: "" })));
       const sent = c.cards.at(-1);
-      assert.deepEqual(sent, { conversationId: SPACE, threadKey: THREAD, privateTo: ACTOR_RESOURCE, card: backgroundStatusChatCard(status), text: "" }, `${status.state} (${id})`);
+      assert.deepEqual(sent, { conversationId: SPACE, threadKey: THREAD, privateTo: ACTOR_RESOURCE, card: expectedStatusChatCard(status), text: "" }, `${status.state} (${id})`);
       // Refresh on that private card repaints it instead of posting another.
       await controls.onCard(click(p({ id }, { cgAction: "bgjob.status", stateId: "" }), { messageId: c.cards.length ? `${SPACE}/messages/private-${c.cards.length}` : MESSAGE }));
-      assert.deepEqual(c.updates.at(-1), { conversationId: SPACE, messageId: `${SPACE}/messages/private-${c.cards.length}`, card: backgroundStatusChatCard(status), text: "" });
+      assert.deepEqual(c.updates.at(-1), { conversationId: SPACE, messageId: `${SPACE}/messages/private-${c.cards.length}`, card: expectedStatusChatCard(status), text: "" });
     }
     assert.deepEqual(states, ["running", "finishing", "running", "finished", "unknown"]);
     // Someone the conversation does not admit gets the reason only.
@@ -328,6 +347,7 @@ test("the reminder look: the decision closes every notice itself; a refusal is t
   await controls.onCard(click(CAPTURED[10].parameters));
   assert.equal(c.posts.length + c.cards.length, 0);
   assert.ok(c.updates.length >= 1 && c.updates.every((update) => /Acknowledged by Ada/.test(JSON.stringify(update.card))), "every notice names who acknowledged it");
+  assert.ok(c.updates.every((update) => !JSON.stringify(update.card).includes("buttonList")), "and offers no button any more");
   allowed = false;
   await controls.onCard(click(CAPTURED[10].parameters));
   assert.deepEqual(c.posts.map((post) => [post.ephemeralTo, post.text]), [[ACTOR_RESOURCE, REMINDER_ACK_REASONS.denied]]);

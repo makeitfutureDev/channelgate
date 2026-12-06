@@ -54,7 +54,8 @@ converting or relabelling it.
 - Reminder acknowledgement (only when `kind:"reminder"`): `ack:true` requires someone to react
   ✅. If nobody does within `ack_escalate_minutes` (default 120) a second notice is posted; after
   `ack_dm_minutes` (default 60) more the creator is DM'd and the chain closes. Any ✅ closes it;
-  on Teams and Google Chat the reminder card's Acknowledge button closes it too.
+  wherever the chat system's cards carry buttons (Slack, Teams, Google Chat) the reminder's
+  Acknowledge button closes it too.
 
 ## Quiet execution, outcome tracking and existing threads
 - `execution_visibility:"silent"` omits startup announcements. This is independent of destination and notification mentions. Runs still appear in Admin UI → Automations → Runs.

@@ -481,7 +481,7 @@ test("reminder.ack acknowledges as the Teams reminder card does, and closes ever
   const { conversationId } = await conversation();
   const other = await conversation();
   const updates: any[] = [];
-  const connector = { platform: "msteams", capabilities: teamsAdapter.capabilities, async updateCard(payload: unknown) { updates.push(payload); } };
+  const connector = { platform: "msteams", capabilities: teamsAdapter.capabilities, async updateUi(payload: unknown) { updates.push(payload); } };
   const teams = createTeamsReminderAckControls({ connector });
   const reminder = () => addAck({ channelId: conversationId, messageTs: "100", messageTsList: ["100", "101"], title: "rotate the keys",
     nextAt: new Date(Date.now() + 3_600_000).toISOString() });
@@ -507,6 +507,8 @@ test("reminder.ack acknowledges as the Teams reminder card does, and closes ever
   assert.match(acked.replace.text, /rotate the keys\n\n✅ Acknowledged by Router Other — reminder closed\./);
   assert.equal(getAck(a.id), null);
   assert.deepEqual(updates.map((item) => item.messageId), ["100", "101"], "every notice of the reminder was closed");
+  assert.deepEqual(updates.map((item) => [item.ui.actions.length, item.ui.body.at(-1).md]), [[0, "✅ Acknowledged by Router Other — reminder closed."],
+    [0, "✅ Acknowledged by Router Other — reminder closed."]], "with no button, naming who acknowledged it");
   const teamsAcked = await viaTeams(b.id, OTHER, conversationId, "101");
   assert.ok(teamsAcked.includes("✅ Acknowledged by Router Other — reminder closed."));
   assert.deepEqual(updates.map((item) => item.messageId), ["100", "101", "100", "101"]);

@@ -31,6 +31,8 @@ const slackMembers = () => import("../slack/members.js");
 // Slack's own rendering of an unattended result and of a notice that carries the reply menu, for
 // the shared delivery path (./deliver.ts). Loaded on first use for the same reason.
 export const slackDelivery = () => import("../slack/deliver.js");
+// Slack's renderer of the neutral card model (Block Kit), loaded on first use like the modules above.
+const slackUiRender = () => import("../slack/ui-render.ts");
 // Slack's cached workspace name → id directory, for the shared port (./mention-directory.ts).
 export const slackMentionDirectory = getDirectory;
 export function createSlackMemberRoster(client, { teamId = "" } = {}) {
@@ -97,6 +99,21 @@ export function createSlackConnector(client, { capabilities, teamId = "" } = {})
 
     async edit({ conversationId, messageId, text, blocks = null } = {}) {
       await client.chat.update({ channel: conversationId, ts: messageId, text, ...(blocks ? { blocks } : {}) });
+    },
+
+    // A card of the neutral model (../platforms/ui-intent.ts) as Block Kit blocks, which ride an
+    // ordinary post. A person is mentioned with Slack's own syntax, so no name is needed. `lead` is
+    // the notice's own line kept visible in place of the card's title and body (postNotice keepText).
+    async renderUi(ui, { lead = "" } = {}) {
+      const { renderUiBlocks } = await slackUiRender();
+      return { blocks: renderUiBlocks(ui, { lead }).blocks };
+    },
+
+    // Repaint a posted message with a new card state: a card, or a settled notice ({ title, text }).
+    async updateUi({ conversationId, messageId, ui, text = "" } = {}) {
+      const { renderUiBlocks, renderUiNoticeBlocks } = await slackUiRender();
+      const rendered = Array.isArray(ui?.body) ? renderUiBlocks(ui) : renderUiNoticeBlocks({ title: ui.title, text: ui.text });
+      await client.chat.update({ channel: conversationId, ts: messageId, text: text || rendered.text, blocks: rendered.blocks });
     },
 
     async remove({ conversationId, messageId } = {}) {

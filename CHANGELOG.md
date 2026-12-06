@@ -41,6 +41,11 @@
   in 0.7.3 and are gone in 0.7.4. Approval cards, who may do what and the answers are unchanged; a
   secret's value is never shown, saved or logged. Update custom skills or guide overrides that name
   the old tools before 0.7.4.
+- Changed: Slack reminders that ask for an acknowledgement carry an **Acknowledge** button, as on
+  Teams and Google Chat, under the reminder's usual line (its @channel or @person ping and the
+  author's mentions stay live); the ✅ reaction keeps working. A background job's started notice and a
+  reminder's cards are now defined once and drawn by each chat system, so on Teams and Google Chat
+  they show a title line above the body.
 - Changed: on Slack, a background job's **Check status** button is answered by the shared card
   action router, so its status reads as on Teams and Google Chat, carries a **Refresh** button
   while the job runs, and a person the conversation does not admit is told so privately. Every

@@ -17,6 +17,10 @@ const [status, { postNotice }, { createGoogleChatControls }, { ensureConversatio
   import("../src/platforms/googlechat/events.js"),
   import("../src/platforms/googlechat/help.js"),
 ]);
+const { renderUiCard: renderChatCard } = await import("../src/platforms/googlechat/ui-render.ts");
+const { renderUiCard: renderTeamsCard } = await import("../src/platforms/msteams/ui-render.ts");
+// The started notice as the Google Chat connector renders it.
+const startedChatCard = (rec) => renderChatCard(status.backgroundStartedUi(rec), { capabilities: { buttons: true } });
 
 const SPACE = "spaces/JOBS";
 const JOB = "0f1e2d3c-aaaa-bbbb-cccc-111122223333";
@@ -63,39 +67,42 @@ function chat() {
   return { controls, connector, posted, cards, updated, click };
 }
 
-test("postNotice sends the Cards v2 card on Google Chat, the Adaptive Card on Teams, and the text elsewhere", async () => {
+test("postNotice sends the one started notice as each connector renders it: Cards v2 on Google Chat, the Adaptive Card on Teams, text elsewhere", async () => {
   const rec = { id: JOB, kind: "shell", label: "build" };
-  const card = status.backgroundStartedCard(rec), chatCard = status.backgroundStartedChatCard(rec);
+  const ui = status.backgroundStartedUi(rec);
+  const chatCard = startedChatCard(rec), card = renderTeamsCard(ui).card;
   const calls = [];
-  const surface = richCards => ({ platform: "x", capabilities: { richCards }, openDm: async () => "",
-    post: async payload => { calls.push(["post", richCards, payload]); return {}; },
-    postCard: async payload => { calls.push(["card", richCards, payload]); return {}; } });
-  for (const richCards of ["adaptive-cards", "cards-v2", "block-kit", "none"]) {
-    await postNotice(surface(richCards), { conversationId: "c", text: "started", card, chatCard });
-  }
-  assert.deepEqual(calls.map(([kind, richCards]) => [kind, richCards]), [["card", "adaptive-cards"], ["card", "cards-v2"], ["post", "block-kit"], ["post", "none"]]);
-  assert.equal(calls[0][2].card, card);
-  assert.equal(calls[1][2].card, chatCard);
+  const surface = (name, renderUi) => ({ platform: "x", capabilities: {}, openDm: async () => "", ...(renderUi ? { renderUi } : {}),
+    post: async payload => { calls.push(["post", name, payload]); return {}; },
+    postCard: async payload => { calls.push(["card", name, payload]); return {}; } });
+  const surfaces = {
+    teams: (value) => ({ card: renderTeamsCard(value).card }),
+    googlechat: (value) => ({ card: renderChatCard(value, { capabilities: { buttons: true } }) }),
+    none: () => null,
+  };
+  for (const [name, renderUi] of Object.entries(surfaces)) await postNotice(surface(name, renderUi), { conversationId: "c", text: "started", ui });
+  assert.deepEqual(calls.map(([kind, name]) => [kind, name]), [["card", "teams"], ["card", "googlechat"], ["post", "none"]]);
+  assert.deepEqual(calls[0][2].card, card);
+  assert.deepEqual(calls[1][2].card, chatCard);
   assert.equal(calls[1][2].text, "started", "the card keeps its text line");
   const [button] = buttonsOf(chatCard);
   assert.equal(button.text, "Check status");
-  assert.deepEqual(button.onClick.action.parameters, [{ key: "cgAction", value: "bgjob.status" }, { key: "stateId", value: "" }, { key: "id", value: JSON.stringify(JOB) }],
+  assert.deepEqual(button.onClick.action.parameters, [{ key: "cgAction", value: "bgjob.status" }, { key: "stateId", value: "" }, { key: "r", value: JSON.stringify(JOB) }],
     "the button carries only the job id");
-  await postNotice(surface("cards-v2"), { conversationId: "c", text: "private", chatCard, ephemeralTo: "users/1" });
+  await postNotice(surface("private", surfaces.googlechat), { conversationId: "c", text: "private", ui, ephemeralTo: "users/1" });
   assert.equal(calls.at(-1)[0], "post", "a private notice is never a shared card");
 });
 
-test("the started notice of a background job carries the Chat status card", () => {
+test("the started notice of a background job carries the neutral status card", () => {
   const source = readFileSync(new URL("../src/gateway/background.js", import.meta.url), "utf8");
   const started = source.match(/async _postStarted\(rec\) \{[\s\S]*?\n  \}/)?.[0] || "";
-  assert.match(started, /card: backgroundStartedCard\(rec\)/);
-  assert.match(started, /chatCard: backgroundStartedChatCard\(rec\)/);
+  assert.match(started, /ui: backgroundStartedUi\(rec\)/);
 });
 
 test("Check status answers an admitted member privately, escaped, and refuses a stranger or another conversation's job", async () => {
   await withJobs(fakeJobs(), async () => {
     const h = chat();
-    const button = buttonsOf(status.backgroundStartedChatCard({ id: JOB, kind: "agent", label: "nightly" }))[0];
+    const button = buttonsOf(startedChatCard({ id: JOB, kind: "agent", label: "nightly" }))[0];
     await h.click(button.onClick.action);
     const mine = h.cards.at(-1);
     assert.equal(mine.privateTo, member.name, "only the clicker sees the status");
@@ -114,7 +121,7 @@ test("Check status answers an admitted member privately, escaped, and refuses a 
     assert.equal(h.posted.at(-1).ephemeralTo, stranger.name);
     assert.equal(h.cards.length, 1, "nothing about the job reaches a stranger");
 
-    const lifted = buttonsOf(status.backgroundStartedChatCard({ id: OTHER_JOB, kind: "shell", label: "x" }))[0];
+    const lifted = buttonsOf(startedChatCard({ id: OTHER_JOB, kind: "shell", label: "x" }))[0];
     await h.click(lifted.onClick.action);
     assert.doesNotMatch(JSON.stringify(h.cards.at(-1)), /secret build|TOKEN/);
     assert.match(textOf(h.cards.at(-1).card), /no longer running here/);

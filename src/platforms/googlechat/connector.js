@@ -5,6 +5,8 @@ import { createChatApi, isSpaceName, isThreadName, isUserName, isMessageName, is
 import { replyMenuCard } from "./reply-menu.js";
 import { validateChatCard, routeCardActions } from "./cards.js";
 import { finalizeChatCard, optionListText } from "./card-controls.ts";
+import { renderUiCard } from "./ui-render.ts";
+import { uiNotice } from "../ui-intent.ts";
 import { buildNameDirectory, normalizeName } from "../format/mentions.js";
 import { createGoogleChatAgentDirectory } from "./agent-directory.js";
 import { createGoogleChatMemberRoster } from "./member-roster.ts";
@@ -259,6 +261,20 @@ export function createGoogleChatConnector({ auth, capabilities, api = null, botU
     async updateCard({ conversationId, messageId, card, text = '' } = {}) {
       scopedMessage(toSpaceName(conversationId), messageId);
       await chat.patchMessage(messageId, { text: String(text), cardsV2: cardsFor(card) });
+    },
+
+    // A card of the neutral model (../ui-intent.ts) as this connection's Cards v2 card, or null
+    // when nothing on it can be shown here (the caller then sends its text rung).
+    renderUi: (ui, { personName } = {}) => {
+      const card = renderUiCard(ui, { capabilities, personName });
+      return card ? { card } : null;
+    },
+
+    // Repaint a posted card with a new state: a card, or a settled notice ({ title, text }).
+    async updateUi({ conversationId, messageId, ui, text = '' } = {}) {
+      scopedMessage(toSpaceName(conversationId), messageId);
+      const state = Array.isArray(ui?.body) ? ui : uiNotice(ui.title, ui.text);
+      await chat.patchMessage(messageId, { text: String(text || state.text), cardsV2: cardsFor(renderUiCard(state, { capabilities })) });
     },
 
     async edit({ conversationId, messageId, text, footer = "", menu = null } = {}) {

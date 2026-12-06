@@ -1,6 +1,7 @@
 // Reminder acknowledgements on Teams and Google Chat: an Acknowledge button on every notice (and
 // ✅ where the reaction reaches the gateway), the clicker admitted to the conversation, the click
-// bound to the reminder's own notices, and the unchanged escalation chain.
+// bound to the reminder's own notices, and the unchanged escalation chain. The cards are the neutral
+// model's (reminder-acks.ts), rendered here by each chat system's real renderer as its connector does.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -17,7 +18,9 @@ const { startScheduler, tick, resetSchedulerState } = await import("../src/gatew
 const { setUser, upsertChannelEntry, saveChannelMeta, defaultChannelMeta } = await import("../src/config/store.js");
 const { createTeamsReminderAckControls } = await import("../src/platforms/msteams/reminder-ack-controls.ts");
 const { createGoogleChatReminderAckControls } = await import("../src/platforms/googlechat/reminder-ack-controls.ts");
-const { REMINDER_ACK_ACTION, acknowledgeReminder, reminderAckCard } = await import("../src/gateway/reminder-acks.ts");
+const { REMINDER_ACK_ACTION, acknowledgeReminder, reminderAckUi, reminderAckedUi } = await import("../src/gateway/reminder-acks.ts");
+const { renderUiCard: renderTeamsCard } = await import("../src/platforms/msteams/ui-render.ts");
+const { renderUiCard: renderChatCard } = await import("../src/platforms/googlechat/ui-render.ts");
 const { normalizeTeamsInteraction } = await import("../src/platforms/msteams/interactions.js");
 const { createIngest } = await import("../src/platforms/ingest.js");
 
@@ -30,7 +33,11 @@ function fakeConnector(platform, capabilities) {
   const cards = [];
   const updates = [];
   let n = 0;
+  // What the connector's renderUi/updateUi send: the chat system's own rendering of the card.
+  const render = (ui, options = {}) => (platform === "msteams" ? renderTeamsCard(ui, options).card : renderChatCard(ui, { capabilities, ...options }));
   return {
+    renderUi: (ui, options) => ({ card: render(ui, options) }),
+    async updateUi({ ui, ...payload }) { updates.push({ ...payload, card: render(ui) }); },
     posts, cards, updates, platform, capabilities, botId: platform === "msteams" ? "28:ack-bot" : "",
     ready: () => true,
     async post(payload) { posts.push(payload); n++; return { messageId: `${platform}-m${n}`, conversationId: payload.conversationId, threadKey: payload.threadKey || "" }; },
@@ -78,7 +85,7 @@ test("a Teams reminder with acknowledgement posts an Acknowledge card naming its
   const action = posted.card.actions[0];
   assert.equal(action.type, "Action.Execute");
   assert.equal(action.verb, REMINDER_ACK_ACTION);
-  assert.equal(action.data.a, ack.id, "the button names the ack row the scheduler saved");
+  assert.equal(action.data.r, ack.id, "the button names the ack row the scheduler saved");
   assert.equal(action.fallback.type, "Action.Submit");
   assert.match(cardText(posted.card), /react ✅/);
 
@@ -89,7 +96,7 @@ test("a Teams reminder with acknowledgement posts an Acknowledge card naming its
   assert.equal(connector.cards.length, 2);
   assert.equal(second.threadKey, "msteams-c1");
   assert.match(second.text, /2nd notice: rotate the keys/);
-  assert.equal(second.card.actions[0].data.a, ack.id);
+  assert.equal(second.card.actions[0].data.r, ack.id);
   assert.deepEqual(getAck(ack.id).messageTsList, ["msteams-c1", "msteams-c2"]);
 });
 
@@ -124,7 +131,6 @@ test("the Teams Acknowledge button checks the clicker, the conversation and the 
 });
 
 test("a Teams reminder with a very long body still answers its clicker with the acknowledged card", async () => {
-  const { reminderAckedCard } = await import("../src/gateway/reminder-acks.ts");
   const connector = fakeConnector("msteams", teamsAdapter.capabilities);
   const controls = createTeamsReminderAckControls({ connector });
   const nativeId = `19:${randomUUID()}@thread.tacv2`;
@@ -134,7 +140,7 @@ test("a Teams reminder with a very long body still answers its clicker with the 
   assert.ok(body.length > 3950);
   const ack = addAck({ channelId: conversationId, messageTs: "200", messageTsList: ["200"], title: body, nextAt: new Date(Date.now() + 3_600_000).toISOString() });
   const done = await controls.onAction(invoke({ nativeId, actor: "29:ack-other", replyToId: "200", data: { a: ack.id } }), { respond });
-  assert.deepEqual(done, reminderAckedCard({ heading: "⏰ Reminder", body, by: "Ack Other" }), "the card Teams has always answered with");
+  assert.deepEqual(done, renderTeamsCard(reminderAckedUi({ heading: "⏰ Reminder", body, by: "Ack Other" })).card, "the card every notice now shows");
   assert.match(cardText(done), /✅ Acknowledged by Ack Other — reminder closed\./);
 });
 
@@ -183,6 +189,6 @@ test("acknowledgeReminder refuses a reminder of another conversation and never r
   assert.deepEqual(await acknowledgeReminder({ conversationId: "teams:19:a@thread.tacv2", ackId: ack.id, actorId: "" }), { ok: false, reason: "actor" });
   assert.deepEqual(await acknowledgeReminder({ conversationId: "teams:19:a@thread.tacv2", ackId: "not-an-id", actorId: "29:x" }), { ok: false, reason: "gone" });
   assert.ok(findAckByMessage("teams:19:a@thread.tacv2", "300"));
-  assert.throws(() => reminderAckCard({ ackId: "", heading: "x", body: "y" }));
+  assert.throws(() => reminderAckUi({ ackId: "", heading: "x", body: "y" }));
   deleteAck(ack.id);
 });

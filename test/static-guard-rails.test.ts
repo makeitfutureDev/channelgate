@@ -1,7 +1,8 @@
 // The guard rails (scripts/static-guard-rails.mjs, run by `npm run check:static`): comparisons
 // with a chat system's or a harness's name outside its layer, SQL statements in the chat folders
-// and front doors, JavaScript files under src/ and the files that prepare SQL outside a store
-// module are recorded once and may only shrink.
+// and front doors, a chat system's card markup outside the chat folders and the card renderers,
+// JavaScript files under src/ and the files that prepare SQL outside a store module are recorded
+// once and may only shrink.
 // Fixtures are source TEXT in a scratch tree; nothing here is executed.
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -12,7 +13,7 @@ import { fileURLToPath } from "node:url";
 import { stripTypeScriptTypes } from "node:module";
 
 const rule = await import("../scripts/static-guard-rails.mjs");
-const { BASELINE_FILE, COUNT_CHECKS, FILE_LIST_CHECKS, STORAGE_MODULES, isSqlHome, literalComparisons, prepareCalls, findGuardRailSites, emptyScan, addFile,
+const { BASELINE_FILE, COUNT_CHECKS, FILE_LIST_CHECKS, STORAGE_MODULES, isSqlHome, literalComparisons, prepareCalls, nativeCardLiterals, findGuardRailSites, emptyScan, addFile,
   readBaseline, formatBaseline, recordsOf, compareWithBaseline, prunedRecords, totalsOf, summaryLines, scanTree, runGuardRails, PLATFORM_IDS, HARNESS_IDS } = rule;
 const repoRoot = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const lines = (sites: { line: number }[]) => sites.map((site) => site.line);
@@ -82,6 +83,30 @@ test("a .prepare( call is any call of a member named prepare; the word in a comm
   assert.deepEqual(lines(prepareCalls(source)), [1, 2, 3]);
 });
 
+test("a native card literal is a Block Kit action_id or block type, an Adaptive card or action type, or a Cards v2 button, selector or click key", () => {
+  const source = [
+    'const a = { type: "section", text: { type: "mrkdwn", text: "x" } };',
+    'const b = { type: "actions", elements: [{ type: "button", action_id: "go", value: "1" }] };',
+    'const c = { type: "AdaptiveCard", actions: [{ type: "Action.Execute", fallback: { type: "Action.Submit" } }] };',
+    'const d = { buttonList: { buttons: [{ text: "x", onClick: { action: { function: "f" } } }] } };',
+    'const e = { "selectionInput": { name: "pick" } };',
+    '// type: "section", action_id: "commented out"',
+    'const f = { type: "button", class: "ab-btn", label: "Action.Execute is a word here", note: "AdaptiveCards" };',
+    'const g = ["section"].includes(kind) && { kind: "section", id: "action_id" };',
+  ].join("\n");
+  assert.deepEqual(nativeCardLiterals(source).map((site: { line: number; kind: string }) => [site.line, site.kind]), [
+    [1, "Block Kit"], [1, "Block Kit"], [2, "Block Kit"], [2, "Block Kit"],
+    [3, "Adaptive Card"], [3, "Adaptive Card"], [3, "Adaptive Card"],
+    [4, "Cards v2"], [4, "Cards v2"], [5, "Cards v2"],
+  ]);
+  assert.deepEqual(counts("src/gateway/feature.ts", source), { nativeCardLiterals: 10 });
+  for (const file of ["src/slack/footer.js", "src/platforms/msteams/cards.js", "src/platforms/googlechat/cards.js", "src/slack/ui-render.ts",
+    "src/platforms/msteams/ui-render.ts", "src/platforms/googlechat/ui-render.ts"]) {
+    assert.deepEqual(counts(file, source), {}, `${file} writes its own chat system's cards`);
+  }
+  assert.deepEqual(counts("src/platforms/notify.js", source), { nativeCardLiterals: 10 }, "the chat-surface layer outside the chat folders is checked");
+});
+
 test("each check covers its own files: chat folders and descriptors for chat-system names, src/engines for harness names, leaves and front doors for SQL", () => {
   const source = 'if (p === "slack" || e === "codex") db.prepare("SELECT 1");';
   assert.deepEqual(counts("src/gateway/feature.js", source), { platformLiterals: 1, harnessLiterals: 1 }, "the core may hold SQL in a store module; not counted here");
@@ -115,6 +140,7 @@ test("a recorded count passes; more sites in a file, or an unrecorded file, fail
     platformLiterals: { "src/gateway/old.js": 2, "src/gateway/gone.js": 3 },
     harnessLiterals: { "src/gateway/grew.js": 1 },
     sqlPrepare: { "src/web/shrunk.js": 4 },
+    nativeCardLiterals: {},
     javascriptFiles: ["src/gateway/old.js", "src/gateway/grew.js", "src/web/shrunk.js", "src/gateway/converted.js"],
     sqlCoreFiles: ["src/web/shrunk.js", "src/gateway/moved-out.js"],
   }));
@@ -141,6 +167,7 @@ test("pruning only lowers: counts drop to what exists, gone files leave, and not
     platformLiterals: { "src/gateway/b.js": 3, "src/gateway/grew.js": 1, "src/gateway/a.js": 2 },
     harnessLiterals: {},
     sqlPrepare: { "src/web/zero.js": 1 },
+    nativeCardLiterals: {},
     javascriptFiles: ["src/gateway/grew.js", "src/gateway/b.js", "src/gateway/a.js"],
     sqlCoreFiles: ["src/gateway/a.js", "src/gateway/b.js"],
   }));
@@ -150,13 +177,14 @@ test("pruning only lowers: counts drop to what exists, gone files leave, and not
     platformLiterals: { "src/gateway/b.js": 1, "src/gateway/grew.js": 1 },
     harnessLiterals: {},
     sqlPrepare: {},
+    nativeCardLiterals: {},
     javascriptFiles: ["src/gateway/b.js", "src/gateway/grew.js"],
     sqlCoreFiles: [],
   });
   assert.equal(formatBaseline(prunedRecords(scan, readBaseline(text))), text, "pruning twice changes nothing");
   assert.equal(compareWithBaseline(scan, readBaseline(text)).length, 3, "the growth and the unrecorded file still fail after a prune");
   assert.deepEqual(totalsOf(kept).platformLiterals, { total: 2, files: 2 });
-  const empty = '"platformLiterals":{},"harnessLiterals":{},"sqlPrepare":{},"javascriptFiles":[],"sqlCoreFiles":[]';
+  const empty = '"platformLiterals":{},"harnessLiterals":{},"sqlPrepare":{},"nativeCardLiterals":{},"javascriptFiles":[],"sqlCoreFiles":[]';
   for (const bad of ["[]", "{}", `{${empty.replace('"sqlPrepare":{},', "")}}`, `{${empty.replace('"harnessLiterals":{}', '"harnessLiterals":[]')}}`,
     `{${empty.replace('"platformLiterals":{}', '"platformLiterals":{"src/a.js":0}')}}`, `{${empty.replace('"platformLiterals":{}', '"platformLiterals":{"src/a.js":"2"}')}}`,
     `{${empty.replace('"javascriptFiles":[]', '"javascriptFiles":{}')}}`, `{${empty.replace('"javascriptFiles":[]', '"javascriptFiles":[1]')}}`,
@@ -179,6 +207,7 @@ test("a fixture tree: each check passes as recorded, fails on a new violation, a
       platformLiterals: { "src/gateway/feature.js": 1 },
       harnessLiterals: { "src/gateway/feature.js": 1 },
       sqlPrepare: { "src/web/routes/list.js": 2 },
+      nativeCardLiterals: {},
       javascriptFiles: ["src/engines/codex.js", "src/gateway/feature.js", "src/slack/app.js", "src/web/routes/list.js"],
       sqlCoreFiles: ["src/web/routes/list.js"],
     });
@@ -188,6 +217,7 @@ test("a fixture tree: each check passes as recorded, fails on a new violation, a
       "Chat-system literal check passed: 1 recorded comparisons with a chat system's id outside the chat folders in 1 file, none new.",
       "Harness literal check passed: 1 recorded comparisons with a harness name outside src/engines/ in 1 file, none new.",
       "SQL placement check passed: 2 recorded `.prepare(` calls in the chat folders, src/web/ and src/mcp/ in 1 file, none new.",
+      "Native card check passed: 0 recorded chat-system card literals outside the chat folders and the card renderers in 0 files, none new.",
       "JavaScript file check passed: 4 recorded JavaScript files under src/, none new.",
       "Core SQL file check passed: 1 recorded files under src/ that prepare SQL outside a store module, none new.",
     ]);
@@ -240,13 +270,15 @@ test("a fixture tree: each check passes as recorded, fails on a new violation, a
     ]);
     const pruned = runGuardRails(tree.root, { prune: true });
     assert.deepEqual(pruned, { code: 0, err: [], out: [
-      "platformLiterals: pruned 1; 0 remain.", "harnessLiterals: pruned 1; 0 remain.", "sqlPrepare: pruned 1; 1 remain.", "javascriptFiles: pruned 1; 3 remain.",
+      "platformLiterals: pruned 1; 0 remain.", "harnessLiterals: pruned 1; 0 remain.", "sqlPrepare: pruned 1; 1 remain.", "nativeCardLiterals: pruned 0; 0 remain.",
+      "javascriptFiles: pruned 1; 3 remain.",
       "sqlCoreFiles: pruned 0; 1 remain.",
     ] });
     assert.deepEqual(tree.baseline(), {
       platformLiterals: {},
       harnessLiterals: {},
       sqlPrepare: { "src/web/routes/list.js": 1 },
+      nativeCardLiterals: {},
       javascriptFiles: ["src/engines/codex.js", "src/gateway/feature.js", "src/web/routes/list.js"],
       sqlCoreFiles: ["src/web/routes/list.js"],
     });
@@ -279,7 +311,7 @@ test("a file is on the SQL file list when it prepares a statement and is not a s
     .filter((line: string) => !line.includes("JavaScript"));
   assert.equal(errors.length, 10, errors.join("\n"));
   assert.equal(errors[0], "src/config/thing.js:1: prepares a SQL statement outside a store module 2 times (lines 1, 3); the file is not recorded. "
-    + 'Put the statement in a store module next to it (`<module>-store.ts`) and call that (see "Five more counts only shrink" in AGENTS.md).');
+    + 'Put the statement in a store module next to it (`<module>-store.ts`) and call that (see "Six more counts only shrink" in AGENTS.md).');
   assert.equal(errors[9], `${BASELINE_FILE}: sqlCoreFiles: src/gateway/emptied.js prepares no SQL any more, or is gone. Remove the record (node scripts/static-guard-rails.mjs --prune).`);
 });
 
@@ -344,13 +376,14 @@ test("this repository: the recorded baseline is exactly today's tree, in canonic
   assert.equal(formatBaseline(recordsOf(scan)), baselineText, "the file is in the canonical sorted form");
   const totals = totalsOf(baseline);
   // Each count can only go down: lower these numbers when you remove sites, never raise them.
-  const adopted: Record<string, number> = { platformLiterals: 55, harnessLiterals: 59, sqlPrepare: 75, javascriptFiles: 552, sqlCoreFiles: 52 };
+  const adopted: Record<string, number> = { platformLiterals: 55, harnessLiterals: 59, sqlPrepare: 75, nativeCardLiterals: 15, javascriptFiles: 552, sqlCoreFiles: 52 };
   for (const [key, limit] of Object.entries(adopted)) {
     assert.ok(totals[key].total <= limit, `${key}: ${totals[key].total} recorded; the adoption count was ${limit}`);
   }
-  assert.equal(COUNT_CHECKS.length, 3);
+  assert.equal(COUNT_CHECKS.length, 4);
   assert.deepEqual(FILE_LIST_CHECKS.map((check: { key: string }) => check.key), ["javascriptFiles", "sqlCoreFiles"]);
-  assert.equal(summaryLines(scan).length, 5, "one summary line per check");
+  assert.equal(summaryLines(scan).length, 6, "one summary line per check");
+  assert.equal(baseline.nativeCardLiterals.size, 0, "the core builds no chat system's card: every card is the neutral model");
   assert.ok(!baseline.sqlPrepare.has("src/mcp/gateway-server.js") && ![...baseline.sqlPrepare.keys()].some((file) => String(file).startsWith("src/mcp/")),
     "the control MCP reaches data through store modules already");
 });

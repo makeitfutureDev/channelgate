@@ -2,6 +2,8 @@
 import { createTeamsConversationNameResolver } from "./conversation-name.js";
 import { adaptiveCardAttachment } from "./cards.js";
 import { replyMenuCard } from "./reply-menu.js";
+import { renderUiCard } from "./ui-render.ts";
+import { uiNotice } from "../ui-intent.ts";
 import { validateConnector } from "../connector.js";
 import { parseConversationId } from "../ids.js";
 import { createTeamsApi, isConversationId } from "./api.js";
@@ -130,6 +132,16 @@ export function createTeamsConnector({ auth, capabilities, api = null, apiForSer
 
     async updateCard({ conversationId, messageId, card, text = "" } = {}) {
       await teams.updateActivity(toConversationId(conversationId), messageId, { text: String(text), attachments: [adaptiveCardAttachment(card)] });
+    },
+
+    // A card of the neutral model (../ui-intent.ts) as this connection's Adaptive Card; `personName`
+    // names the people its person blocks mention (their entities ride the card).
+    renderUi: (ui, { personName } = {}) => ({ card: renderUiCard(ui, { personName }).card }),
+
+    // Repaint a posted card with a new state: a card, or a settled notice ({ title, text }).
+    async updateUi({ conversationId, messageId, ui, text = "" } = {}) {
+      const state = Array.isArray(ui?.body) ? ui : uiNotice(ui.title, ui.text);
+      await teams.updateActivity(toConversationId(conversationId), messageId, { text: String(text || state.text), attachments: [adaptiveCardAttachment(renderUiCard(state).card)] });
     },
 
     async edit({ conversationId, messageId, text, mentions = [], footer = "", menu = null, signal } = {}) {

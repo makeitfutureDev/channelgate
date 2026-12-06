@@ -19,12 +19,12 @@
 // changes no behaviour.
 import { getUser } from "../config/store.js";
 import { handlePlatformApproval } from "./approvals.ts";
-import { BACKGROUND_ACCESS_DENIED, BACKGROUND_STATUS_ACTION, backgroundAccessEntry, backgroundJobStatus, backgroundStatusLines } from "./background-status.js";
+import { BACKGROUND_ACCESS_DENIED, BACKGROUND_STATUS_ACTION, backgroundAccessEntry, backgroundJobStatus, backgroundStatusUi } from "./background-status.js";
 import { REMINDER_ACK_ACTION, REMINDER_ACK_REASONS, acknowledgeReminder, closeReminderCards } from "./reminder-acks.ts";
 import { QUEUE_CANCEL_ACTION, QUEUE_STEER_ACTION, answerQueueChoice } from "../platforms/queue-choice.js";
 import { HARNESS_CHOICE_ID, HARNESS_RETRY_ACTION, HARNESS_SWITCH_ACTION, answerHarnessSwitchChoice } from "../platforms/harness-switch-choice.ts";
 import { QUESTION_CANCEL_ACTION, QUESTION_ID, QUESTION_SUBMIT_ACTION, answerQuestionForm } from "../platforms/question-forms.ts";
-import { UI_CARD_LIMITS, uiActionButton, uiCard, uiNotice, type UiBlock } from "../platforms/ui-intent.ts";
+import { uiNotice, type UiCard } from "../platforms/ui-intent.ts";
 import { cardActions, type CardActionDefinition, type CardActionResult, type CardActionRouter, type RoutedCardClick } from "./card-actions.ts";
 
 // The reference shapes each decision itself accepts (queue-choice.js QUEUE_EVENT_ID behind a lane
@@ -133,14 +133,9 @@ export function neutralCardActions({ approve = handlePlatformApproval, access = 
       const entry = await access(click.conversationId, click.actorId) as { slug?: string } | null;
       if (!entry) return privately(BACKGROUND_ACCESS_DENIED, { denied: true });
       const status = backgroundJobStatus({ jobId: click.ref, slug: entry.slug, ...(jobs ? { jobs } : {}) } as Parameters<typeof backgroundJobStatus>[0]);
-      const [headline, ...rest] = backgroundStatusLines(status) as string[];
-      const text = [headline, ...rest].join("\n\n");
-      const live = status.state === "running" || status.state === "finishing";
-      const body: UiBlock[] = [{ kind: "text", md: headline }, ...rest.map((line): UiBlock => ({ kind: "preview", text: line, max: UI_CARD_LIMITS.preview }))];
-      const card = uiCard({ ref: click.ref, title: "Background work status", text, body,
-        actions: live ? [uiActionButton({ action: BACKGROUND_STATUS_ACTION, label: "Refresh" })] : [] });
+      const card = backgroundStatusUi(status) as UiCard;
       // The answer is the clicker's own; the started notice stays as it is.
-      return { final: false, text, reply: { text, privately: true, card } };
+      return { final: false, text: card.text, reply: { text: card.text, privately: true, card } };
     },
   };
 

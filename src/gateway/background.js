@@ -7,7 +7,7 @@ import { runAdmissionRefusalKind } from "./run-admission-result.js";
 // a turn into the SAME Slack thread (same threadKey → same Claude session resumes with full
 // context) and post the continuation. This is a local reimplementation of the interactive
 // harness's <task-notification> auto-continue.
-import { backgroundStartedCard, backgroundStartedChatCard } from "./background-status.js";
+import { backgroundStartedUi } from "./background-status.js";
 import { randomUUID } from "node:crypto";
 import { createWriteStream, mkdirSync } from "node:fs";
 import { ensureSharedDir, readSharedFile } from "./shared-files.ts";
@@ -750,22 +750,14 @@ export class BackgroundJobs {
     if (!client) return;
     const what = rec.kind === "agent" ? "🤖 Background agent" : "⚙️ Background job";
     try {
-      // The "Check status" button is Block Kit on Slack, an Adaptive Card on Teams and a Cards v2
-      // card on Google Chat; postNotice sends whichever the surface renders, and the plain `text`
-      // everywhere else — a job that starts silently is exactly what this notice exists to prevent.
+      // The "Check status" card is defined once (background-status.js) and rendered by each chat
+      // system; the plain `text` is its line everywhere — a job that starts silently is exactly what
+      // this notice exists to prevent.
       await postNotice(client, {
-        card: backgroundStartedCard(rec),
-        chatCard: backgroundStartedChatCard(rec),
+        ui: backgroundStartedUi(rec),
         conversationId: rec.channelId,
         threadKey: backgroundDeliveryThread(rec),
         text: `${what} *${rec.label}* started (id ${rec.id}) — the result will be posted in this thread when it finishes.`,
-        blocks: [
-          { type: "section", text: { type: "mrkdwn", text: `${what} *${rec.label}* is running — I'll post the result in this thread when it finishes.` } },
-          {
-            type: "actions",
-            elements: [{ type: "button", text: { type: "plain_text", text: "Check status" }, action_id: "cg_bgjob_status", value: rec.id }],
-          },
-        ],
       });
     } catch {
       /* visibility is best-effort — the finish notification still lands */

@@ -20,8 +20,9 @@ const { queuedMessageCard } = await load("../src/platforms/msteams/queue-control
 const { harnessSwitchCard } = await load("../src/platforms/msteams/harness-switch-controls.ts");
 const { questionFormCard } = await load("../src/platforms/msteams/question-controls.ts");
 const { approvalCard } = await load("../src/platforms/msteams/cards.js");
-const { backgroundStartedCard } = await load("../src/gateway/background-status.js");
-const { reminderAckCard } = await load("../src/gateway/reminder-acks.ts");
+const { backgroundStartedUi } = await load("../src/gateway/background-status.js");
+const { reminderAckUi } = await load("../src/gateway/reminder-acks.ts");
+const { renderUiCard } = await load("../src/platforms/msteams/ui-render.ts");
 const { uiActionButton, uiCard, uiChoiceField, uiForm, uiNotice } = await load("../src/platforms/ui-intent.ts");
 
 const NATIVE = "19:uiactions@thread.tacv2", CONVERSATION = `teams:${NATIVE}`, BOT = "28:ui-actions-bot", ACTOR = "29:clicker";
@@ -43,6 +44,9 @@ const CAPTURED = [
   { card: "background job", data: { cgAction: "bgjob.status", id: JOB }, action: "bgjob.status", ref: JOB },
   { card: "reminder", data: { cgAction: "reminder.ack", a: ACK }, action: "reminder.ack", ref: ACK },
   { card: "interrupted request", data: { cgAction: "recovery.retry", r: RETRY }, action: "recovery.retry", ref: RETRY },
+  // Posted since the card model (background-status.js, reminder-acks.ts): the record as `r`.
+  { card: "background job (card model)", data: { cgAction: "bgjob.status", r: JOB }, action: "bgjob.status", ref: JOB },
+  { card: "reminder (card model)", data: { cgAction: "reminder.ack", r: ACK }, action: "reminder.ack", ref: ACK },
 ];
 
 // A router with every real action's name, reference pattern and reference reader, whose handlers
@@ -93,8 +97,8 @@ test("the cards posted today still carry exactly the data captured above", () =>
     [{ cgAction: "harness.switch", h: CHOICE }, { cgAction: "harness.retry", h: CHOICE }]);
   assert.deepEqual(actionsOf(approvalCard({ id: APPROVAL, scopes: ["once"] })).map((data: any) => [data.cgAction, data.id, data.scope, data.decision]),
     [["approval.respond", APPROVAL, "once", "approve"], ["approval.respond", APPROVAL, "once", "deny"], ["approval.respond", APPROVAL, "once", "deny"]]);
-  assert.deepEqual(actionsOf(backgroundStartedCard({ id: JOB, kind: "shell", label: "build" })), [{ cgAction: "bgjob.status", id: JOB }]);
-  assert.deepEqual(actionsOf(reminderAckCard({ ackId: ACK, heading: "⏰ Reminder", body: "rotate" })), [{ cgAction: "reminder.ack", a: ACK }]);
+  assert.deepEqual(actionsOf(renderUiCard(backgroundStartedUi({ id: JOB, kind: "shell", label: "build" })).card), [CAPTURED[11].data]);
+  assert.deepEqual(actionsOf(renderUiCard(reminderAckUi({ ackId: ACK, heading: "⏰ Reminder", body: "rotate" })).card), [CAPTURED[12].data]);
   assert.deepEqual(actionsOf(interruptedCard("A request was interrupted.", RETRY)), [{ cgAction: RECOVERY_RETRY_ACTION, r: RETRY }]);
   const form = uiForm({ ref: QUESTION, title: "Pick", text: "Pick one", fields: [uiChoiceField({ id: "c0", label: "Which?", options: [{ label: "A", value: "0" }, { label: "B", value: "1" }] })],
     actions: [{ id: "submit", label: "Submit answers", primary: true, submitsInputs: true }, { id: "cancel", label: "Cancel", submitsInputs: false }] });
@@ -216,8 +220,19 @@ test("a settled queued-message card is forgotten before its repaint, so its mess
 // The real decisions on a router of their own, their stores stubbed, clicked through the real Teams
 // controls: what the clicker gets must be the card the old per-feature code answered with.
 const { registerNeutralCardActions } = await load("../src/gateway/card-action-handlers.ts");
-const { backgroundStatusCard, backgroundJobStatus } = await load("../src/gateway/background-status.js");
-const { reminderAckedCard } = await load("../src/gateway/reminder-acks.ts");
+const { backgroundJobStatus, backgroundStatusLines } = await load("../src/gateway/background-status.js");
+const { reminderAckedUi } = await load("../src/gateway/reminder-acks.ts");
+
+// The job status card as Teams has always shown it (frozen from the builder it replaced): no title,
+// the activity in monospace, Refresh naming the job as `id` while the job lives.
+function expectedStatusCard(status: any) {
+  const [headline, ...rest] = backgroundStatusLines(status);
+  const block = (text: string, extra = {}) => ({ type: "TextBlock", text, wrap: true, ...extra });
+  const data = { cgAction: "bgjob.status", id: status.id };
+  const live = status.state === "running" || status.state === "finishing";
+  return { type: "AdaptiveCard", version: "1.4", body: [block(headline), ...rest.map((text: string) => block(text, { fontType: "Monospace", isSubtle: true }))],
+    ...(live ? { actions: [{ type: "Action.Execute", title: "Refresh", verb: "bgjob.status", data, fallback: { type: "Action.Submit", title: "Refresh", data } }] } : {}) };
+}
 const { gatewayRoot } = await load("../src/config/paths.js");
 const { mkdirSync, writeFileSync, rmSync } = await import("node:fs");
 const pathModule = await import("node:path");
@@ -231,7 +246,7 @@ function lookRouter(deps: Record<string, unknown>, extra: any[] = []) {
 const clickThrough = async (router: any, data: Record<string, unknown>, teams: any = connector()) =>
   (await createTeamsControls({ connector: teams, route: router.route, authorize: async () => assert.fail("no workspace access") }).onInvoke(execute(data))).body.value;
 
-test("the job status look equals backgroundStatusCard in the running, finishing, finished and unknown states", async () => {
+test("the job status look is the Teams status card it always was in the running, finishing, finished and unknown states", async () => {
   const slug = `ui-actions-${randomUUID().slice(0, 8)}`;
   const live = new Map<string, any>([
     ["0f1e2d3c-aaaa-bbbb-cccc-000000000001", { slug, finished: false, kind: "shell", label: "npm test", runtimeMs: 125_000, maxMs: 3_600_000, tail: "  step 1\nstep 2\n\nok" }],
@@ -249,19 +264,21 @@ test("the job status look equals backgroundStatusCard in the running, finishing,
     for (const id of [...live.keys(), finished, unknown]) {
       const status = backgroundJobStatus({ jobId: id, slug, jobs });
       states.push(status.state);
-      assert.deepEqual(await clickThrough(router, { cgAction: "bgjob.status", id }), backgroundStatusCard(status), `${status.state} (${id})`);
+      assert.deepEqual(await clickThrough(router, { cgAction: "bgjob.status", id }), expectedStatusCard(status), `${status.state} (${id})`);
     }
     assert.deepEqual(states, ["running", "finishing", "running", "finished", "unknown"]);
   } finally { rmSync(pathModule.join(logs, `${slug}__${finished}.log`), { force: true }); }
 });
 
-test("the acknowledged reminder look equals reminderAckedCard, and a refusal stays one plain line", async () => {
+test("the acknowledged reminder look is the card model's acknowledged reminder, and a refusal stays one plain line", async () => {
   const ack = { id: ACK, channelId: CONVERSATION, messageTs: "card-7", messageTsList: ["card-7"], title: "rotate the keys" };
   let allowed = true;
   const router = lookRouter({ access: async () => allowed, acknowledge: async () => ({ ok: true, ack }), loadUser: async () => ({ name: "Ada" }) });
   const teams = { ...connector(), capabilities: { richCards: "adaptive-cards" } };
-  assert.deepEqual(await clickThrough(router, { cgAction: "reminder.ack", a: ACK }, teams),
-    reminderAckedCard({ heading: "⏰ Reminder", body: "rotate the keys", by: "Ada" }));
+  const acked = await clickThrough(router, { cgAction: "reminder.ack", a: ACK }, teams);
+  assert.deepEqual(acked, renderUiCard(reminderAckedUi({ heading: "⏰ Reminder", body: "rotate the keys", by: "Ada" })).card);
+  assert.deepEqual(acked.body.map((item: any) => item.text), ["⏰ Reminder", "rotate the keys", "✅ Acknowledged by Ada — reminder closed."]);
+  assert.equal(acked.actions, undefined, "nothing left to click");
   allowed = false;
   const { REMINDER_ACK_REASONS } = await load("../src/gateway/reminder-acks.ts");
   assert.deepEqual(await clickThrough(router, { cgAction: "reminder.ack", a: ACK }, teams),
