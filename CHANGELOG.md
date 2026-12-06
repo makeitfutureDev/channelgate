@@ -230,6 +230,17 @@
   Escape or a click outside closes. A dashboard-only release, after the test-only commit that
   lets the events-table check follow the admin release page.
 
+- Changed: the admin dashboard's Variables and HTTP run API views are pages of the dashboard
+  release, built on the kit, so their next changes ship on the dashboard-only path with no
+  restart. They work as before: organization variables stay write-only (name, last four
+  characters, who set them and when), the run API reference, the channel tokens and the
+  deprecated organization-wide token card keep their behaviour, and copying or revealing that
+  token still asks the shell's password or passkey re-check. Their confirmations are the
+  dashboard's own modal dialog, a failed channel-token revoke is reported in that dialog instead
+  of a browser alert, and leaving the API view empties the token card. A dashboard-only release,
+  after the test-only commit that lets the Variables and API source checks follow the admin
+  release pages.
+
 - Added: updates check a candidate in a real browser when the host can. After `npm test`, both
   the dashboard-only and the full path run `npm run test:browser` when a Playwright module and a
   Chromium are found; a failing browser run rolls the candidate back. Without them the update

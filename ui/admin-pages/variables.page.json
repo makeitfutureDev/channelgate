@@ -1,0 +1,7 @@
+{
+  "view": "variables",
+  "label": "Variables",
+  "order": 80,
+  "paths": ["variables"],
+  "requires": ["admin"]
+}

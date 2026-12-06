@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import express from "express";
-import { ensureTestEnv, tempDir, testLicenseEnv } from "./helpers.js";
+import { ensureTestEnv, tempDir } from "./helpers.js";
 import { openSetting } from "./settings-navigation-helper.js";
 import { ADMIN_VIEW_PATHS } from "../public/admin-routes.js";
 
@@ -88,20 +88,8 @@ test("organization grants and variables have independent routes, drafts and save
   await page.locator('#users tr[data-id="U_TEST"]').click();
   await page.locator(".ud-grant-tier").selectOption("organization");
   assert.equal(page.url(), base + "/skills#organization");
-  await nav("variables");
-  const secret = page.locator("#org-secrets-card");
-  await secret.locator(".secret-name").fill("EXAMPLE_TOKEN");
-  await secret.locator(".secret-value").fill("dummy-variable-fixture-abcd");
-  await secret.locator(".secret-save").click();
-  await secret.getByText("••••abcd", { exact: true }).waitFor();
-  assert.equal(await secret.locator(".secret-value").inputValue(), "");
-  await page.reload();
-  await secret.getByText("EXAMPLE_TOKEN", { exact: true }).waitFor();
-  assert.doesNotMatch(await secret.textContent(), /dummy-variable-fixture/);
-  testLicenseEnv({ tier: "free" });
-  await page.reload();
-  await secret.getByText("Enterprise is required", { exact: false }).waitFor();
-  assert.equal(await secret.locator(".secret-save").isDisabled(), true);
-  assert.equal(await secret.locator(".secret-remove").isEnabled(), true, "existing variables can be removed after a downgrade");
+  // Variables is a page of the dashboard release (ui/admin-pages/variables.ts), which this static
+  // shell does not serve: its save, reload and downgrade are in
+  // test/admin-variables-and-api-docs-browser.test.ts.
   assert.deepEqual(errors, []);
 });

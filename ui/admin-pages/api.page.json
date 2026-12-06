@@ -1,0 +1,7 @@
+{
+  "view": "api",
+  "label": "HTTP run API",
+  "order": 100,
+  "paths": ["api-docs"],
+  "requires": ["admin"]
+}

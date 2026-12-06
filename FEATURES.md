@@ -3844,6 +3844,50 @@ same row, and the status names each by the server's label. Engine-independent: t
 usage ledger, the event log and the host's telemetry; no engine turn runs. → TEST-PLAN: Admin
 System health and Activity on the dashboard release.
 
+## Admin Variables and HTTP run API are pages of the dashboard release (0.7.3, 2026-12-06)
+
+The admin dashboard's Variables (`/variables`, the organization-wide environment variables) and
+HTTP run API (`/api-docs`, the reference, the channel tokens and the deprecated organization-wide
+token) are admin pages of the versioned dashboard release, built on the kit:
+`ui/admin-pages/variables.ts` over the shared write-only editor `ui/views/secret-editor.ts`, and
+`ui/admin-pages/api.ts` with its reference cards in `ui/admin-pages/api/reference.ts`, declared by
+their `.page.json` files (admin only). Confirmations use the kit's modal dialog
+(`ui/views/confirm-dialog.ts`, a native `<dialog>` with the shell dialog's look). The shell lists
+both in the nav from the served release and mounts them there, so their next changes ship on the
+dashboard-only update path with no restart; `public/index.html` no longer carries their sections
+and `public/app.js` no longer renders them. The legacy helper modules (`public/admin-secrets.js`
+and its peers) stay in place for their other readers until the legacy admin pages retire. Every
+request goes through the admin surface's API client, so it carries `X-CG-Request: 1` and the
+tab's release (`X-CG-UI-Client`).
+
+Variables works as before. The list shows each variable's name, `••••` and its last four
+characters, whether it is secret or readable, its approved servers, who set it (by name from the
+user directory, the id as the tooltip, for a person on any chat system) and when. A value is
+written (`PUT /api/org-secrets/<NAME>`) and never read back: the box empties after a save. The
+name folds to UPPER_SNAKE as it is typed; a missing name or value is refused in place. Secret →
+readable and Remove each ask first. Without the Enterprise feature the add row is hidden and a
+stored variable can still be removed. Opening the view again reads the list afresh.
+
+HTTP run API works as before: the overview with the gateway's public address, the endpoints, the
+authentication with every channel token (name, last four, conversation, creator, dates, Revoke),
+start, status, list and stop, the webhook, and the Make quick start and message trigger. The
+organization-wide token card appears only when such a token exists: a stored one shows masked,
+Copy token and Reveal each go through the shell's password or passkey re-check
+(`POST /api/secrets/reveal`), and the value is put in the field as a property, never as markup;
+Revoke token asks first and a revoke against a token that changed since the page read it is
+refused with the current one shown ("Settings changed"); a token from the daemon environment
+(`CG_API_KEY`) shows its last four and how to remove it, with no buttons. Leaving the view empties
+the card; opening it again reads settings, then the tokens. Differences: a failed channel-token
+revoke is reported in the dashboard's dialog instead of a browser alert.
+
+The run API threads its answers in the default chat system. The release carries no chat system's
+name, so the admin shell passes the facts the reference needs (that system's name, Make's message
+module, a permalink example and the connected bot's member id); a release mounted without them
+says "chat" and leaves out the Make message trigger. The pages render the same for people and
+conversations on Slack, Microsoft Teams and Google Chat. Engine-independent: the pages read and
+write settings, variables and tokens; no engine turn runs. → TEST-PLAN: Admin Variables and HTTP
+run API on the dashboard release.
+
 ## Running Slack threads
 
 Slack shows the agent’s ▶️ reaction on the thread root while it processes a turn. It removes its reaction when the last active turn finishes, fails or stops. The marker also follows visible API turns and agent-mail hops in real Slack threads. A lost connection or daemon restart queues unfinished reaction cleanup for retry.
