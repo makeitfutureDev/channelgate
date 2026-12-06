@@ -1,0 +1,7 @@
+{
+  "view": "subscriptions",
+  "label": "Subscriptions",
+  "order": 50,
+  "paths": ["subscriptions"],
+  "requires": []
+}

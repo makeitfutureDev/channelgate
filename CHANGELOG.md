@@ -201,6 +201,13 @@
   `/automation-board.js`. A dashboard-only release, after the test-only commit that lets the
   shell test follow a release ROI page.
 
+- Changed: Admin → Subscriptions is served from the dashboard release on the same view as
+  Activity → Subscriptions, with the admin dashboard's own Renew and Sign in controls on each
+  card, so its next changes ship on the dashboard-only path with no restart. It works as before,
+  except that its title and Refresh are the shared view's and it reads nothing while another admin
+  view is shown (opening it reads afresh). An admin shell whose release lacks the page keeps the
+  legacy page. A dashboard-only release.
+
 - Added: updates check a candidate in a real browser when the host can. After `npm test`, both
   the dashboard-only and the full path run `npm run test:browser` when a Playwright module and a
   Chromium are found; a failing browser run rolls the candidate back. Without them the update

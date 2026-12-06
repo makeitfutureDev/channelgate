@@ -5412,6 +5412,48 @@ not complete until a maintainer adds them.
 6. On the admin dashboard open Automations and ROI. Pass: the same board, all conversations, the
    range kept on the administrator's linked user across a reload, no console policy message.
 
+### Admin Subscriptions on the dashboard release
+
+Engine-independent: the admin page reads subscription usage, changes the default license and
+signs a license in through the admin API and runs no engine turn; the default license a Make
+default sets is what later Claude and Codex turns use, which "Make default" (TEST-PLAN above)
+covers per engine. The admin dashboard is the same whichever chat systems the gateway serves.
+
+Automated: `npm run test:browser -- test/admin-kit-subscriptions-browser.test.ts
+test/admin-subscriptions-browser.test.js test/admin-shell-routing-browser.test.ts
+test/admin-ui-bridge-browser.test.ts`, `npm run check:types`, `npm run check:static` and
+`node scripts/check-ui-only.mjs <base>`. Pass: every file and command passes, and the last prints
+`ui-only: yes (admin, ui)` against the commit before the page's. Covered, in Chromium under the
+admin shell's narrowed `script-src`: `/subscriptions` loads `admin-pages/subscriptions.js`,
+`views/subscriptions.js`, `kit/page.js` and the page's stylesheets from `/ui/<revision>/`, not the
+legacy markup, titled "Subscriptions — ChannelGate" with the existing nav entry pointed at it;
+four cards and the no-quota notes as before; a license without sign-in facts has a hidden sign-in
+host and a Codex one shows Renew and Sign in again, whose device code survives a Refresh and
+whose Cancel closes it; Renew reads the list again and the card follows; Claude's pasted-code
+sign-in completes across a Refresh and closes its panel, as before; the hard-coded list reads "#sales",
+"#ops Teams", "#room Google Chat" and the declared label; Make default posts with `X-CG-Request`
+and the tab's `X-CG-UI-Client`, says how many threads move and the card shows the badge, an open
+hard-coded list staying open; with another view shown the page's 10-minute timer reads nothing,
+showing it again reads once, and its timer reads again; zero CSP violations and no page error; a
+release without the page keeps the legacy page.
+
+Live, on the testing gateway (not yet executed; the QA registry cases are still to be added,
+which this change could not do):
+
+1. Ship the page's commit with the real updater (`scripts/update.sh` on the testing gateway, port
+   4749). Pass: the dashboard-only path is taken and `/api/health` shows the same `instanceId`
+   before and after, with a new `uiView.revision`.
+2. Sign in to the admin dashboard and open Subscriptions. Pass: the cards show each license's
+   usage and reset times as before; the network panel shows the page and its scripts from
+   `/ui/<revision>/`; the console shows no Content-Security-Policy message.
+3. On a license whose login has expired (or any sign-in license), press Renew, then Sign in again
+   and complete the Claude pasted-code or Codex device sign-in. Pass: Renew says whether it
+   renewed; the sign-in panel stays open across Refresh; after the sign-in the card shows the
+   account's usage.
+4. Make a license that is not the default the default and confirm, then restore the original the
+   same way. Pass: "<license> is now the default license." and the badge move; with conversations
+   hard-coded on Slack, Microsoft Teams and Google Chat the list names the latter two.
+
 ### Updates run the real-browser suite when the host can
 
 Engine-independent: the update's checks run no engine turn and read no engine output; what they
