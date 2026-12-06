@@ -21,19 +21,16 @@ test("a running Slack turn survives active dashboard and UI release publication,
   // Modules resolve their assets against import.meta.url. Give this serving instance a real
   // private checkout: other test workers can continue to read their own UI throughout.
   const repo = tempDir("cg-live-ui-repo-");
-  for (const file of ["src", "public", "scripts", "containers", "package.json", "tsconfig.json", "test/runtime-fake.js"]) {
+  for (const file of ["src", "public", "scripts", "containers", "ui", "package.json", "tsconfig.json", "test/runtime-fake.js"]) {
     const target = path.join(repo, file);
     mkdirSync(path.dirname(target), { recursive: true });
     cpSync(path.join(here, file), target, { recursive: true });
   }
   symlinkSync(path.dirname(path.dirname(require.resolve("typescript/package.json"))), path.join(repo, "node_modules"));
-  // The boot commit's release is the checkout's own: no page, only the shared Activity theme and
-  // layout, which the server's own Activity pages inline.
-  const shared = Object.fromEntries(["activity/theme.css", "activity/layout.css"].map(name => [name, readFileSync(path.join(repo, "public/ui", name))]));
   const git = (...args: string[]) => execFileSync("git", args, { cwd: repo, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
   git("init", "-qb", "deployment");
   git("config", "user.email", "test@example.invalid"); git("config", "user.name", "Fixture");
-  git("add", "public"); git("commit", "-qm", "Initial dashboard");
+  git("add", "public", "ui"); git("commit", "-qm", "Initial dashboard");
   const previous = git("rev-parse", "HEAD");
   git("switch", "-qc", "candidate");
   const replace = (file: string, old: string, next: string) => {
@@ -46,9 +43,16 @@ test("a running Slack turn survives active dashboard and UI release publication,
   appendFileSync(path.join(repo, "public/styles.css"), "\n/* dashboard CSS release B */");
   // The first versioned release (public/ui) ships in the same dashboard-only update.
   const writeFile = (file: string, value: string | Uint8Array) => { mkdirSync(path.dirname(path.join(repo, file)), { recursive: true }); writeFileSync(path.join(repo, file), value); };
-  for (const [name, bytes] of Object.entries(uiReleaseFiles({ files: { ...fixtureModules, ...shared } }))) writeFile(`public/ui/${name}`, bytes);
-  writeFile("ui/kit/dom.ts", "export const el = (tag: string) => document.createElement(tag);\n");
-  writeFile("ui/activity/pages/x.ts", 'import { el } from "../../kit/dom.ts";\nexport const mount = (root: HTMLElement) => root.append(el("div"));\n');
+  // The candidate adds one page on the checkout's own kit; every file the boot commit's release
+  // has (the kit, the contracts, the shared styles) stays in it.
+  const own = Object.fromEntries(Object.keys(JSON.parse(readFileSync(path.join(repo, "public/ui/release.json"), "utf8")).files)
+    .map(name => [name, readFileSync(path.join(repo, "public/ui", name))]));
+  const page = {
+    "activity/pages/x.js": 'import { h } from "../../kit/dom.js";\nexport const mount = (root) => root.append(h("div"));\n',
+    "activity/x.css": fixtureModules["activity/x.css"],
+  };
+  for (const [name, bytes] of Object.entries(uiReleaseFiles({ files: { ...own, ...page } }))) writeFile(`public/ui/${name}`, bytes);
+  writeFile("ui/activity/pages/x.ts", 'import { h } from "../../kit/dom.ts";\nexport const mount = (root: HTMLElement) => root.append(h("div"));\n');
   git("add", "public", "ui");
   git("commit", "-qm", "Second dashboard"); const candidate = git("rev-parse", "HEAD");
   git("switch", "-q", "deployment");
@@ -99,7 +103,7 @@ test("a running Slack turn survives active dashboard and UI release publication,
   const baseline = await health();
   assert.equal(baseline.revision, previous);
   const bootUi = baseline.uiView.revision;
-  assert.match(String(bootUi), /^[0-9a-f]{64}$/, "the boot commit's release has the shared styles only");
+  assert.match(String(bootUi), /^[0-9a-f]{64}$/, "the boot commit carries the checkout's own release");
   const { chromium } = await import(process.env.CG_BROWSER_MODULE!);
   const browser = await chromium.launch({ headless: true, executablePath: process.env.CG_BROWSER_EXECUTABLE });
   t.after(() => browser.close());
