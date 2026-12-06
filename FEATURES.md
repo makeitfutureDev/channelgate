@@ -86,6 +86,54 @@ format). Slack's Block Kit card is unchanged in this step and moves onto the mod
 - Unchanged: who may decide (`canResolveApproval`), the scopes, the durable re-post after a
   restart, the browser-link paths (`requiresLinks`, `decidedElsewhere`, Pub/Sub) and Slack's card.
 
+## A conversation's VPN switch is a setting: `/vpn` (0.7.3, 2026-12-06)
+
+Turning a conversation's prepared VPN on or off is a setting of the settings layer, `vpn.enabled`
+(`src/gateway/settings/vpn.ts`, group `vpn`), the same on Slack, Microsoft Teams and Google Chat,
+with Claude Code and with Codex (no harness starts for the change). Its value lives in the host VPN
+service the operator prepared (docs/CHANNEL-VPN.md), not in the conversation's record. The chat
+menus' VPN buttons, `PUT /api/channels/:id/vpn`, the agent's `get_channel_vpn_status` and
+`set_channel_vpn` tools and the VPN control itself (`src/gateway/channel-vpn-control.js`: its
+helper, keyed lock, two permission checks and `channel_vpn_requested` / `channel_vpn_controlled` /
+`channel_vpn_control_failed` audit events) are unchanged; the doors move onto the setting in their
+own slices.
+
+- **Exists only where a VPN is prepared.** A conversation without a prepared service (no
+  `vpnService` version 1) has no VPN setting: it is not listed, a change is refused with "VPN is not
+  configured. An administrator must import the profile and prepare the service first.", and the
+  status helper never runs.
+- **Who.** Everybody taking part reads it, with the service's status words and the names of any
+  missing channel secrets (never a value). Whoever manages the conversation changes it, and in a
+  direct message its owner (`owner-or-manager`); the admin console and the run API's admin
+  principal too. The voice agent never does, in words. One difference from the older doors: the
+  owner of a direct message whose record predates the stored `manageAccess` (read as admins-only)
+  may now switch its VPN; the chat buttons and tools refused them.
+- **On** is what the chat menus already showed: enabled, running, or connecting.
+- **Refused whoever asks** (`withheld`, 403 through the JSON settings routes), mirroring the
+  control's own checks, which still run: turning it on with Network off ("Turn on Network for this
+  channel before enabling VPN.") or with channel secrets missing ("Missing channel Secrets: …");
+  any change while the service is unavailable (its status sentence) or changing state ("The VPN is
+  changing state. Refresh its status before retrying.").
+- **An external writer.** The settings service gained a writer whose value lives outside the
+  gateway's records (`WriterPlan.external` in `src/gateway/settings/service.ts`): at the commit the
+  door's admission and the actor's authority are judged again on the stored record, then the
+  control makes the change with an `authorize` that judges both again at that instant, so a
+  manager removed while the control waits for its lock changes nothing. No `channel_meta_changed`
+  row is written (the control writes its own events). The control's errors are refused in its own
+  words by status code (400 invalid, 403 authority, 409 withheld, others unavailable); an error
+  without one reads "VPN control failed. Refresh its status before retrying.". The VPN changes on
+  its own: a request naming it beside another setting is refused ("VPN changes on its own: change
+  it separately."), so no door folds it into a save of its own.
+- **Typed `/vpn [on|off]`, every chat system.** With no value it shows the switch and the status
+  sentence; `/vpn on` answers "✅ VPN is now on for this conversation." with the service's sentence
+  and, while it connects, "A starting VPN is not connected yet: check its status before relying on
+  it." The help on every chat system lists it.
+- **The agent.** `list_settings` lists `vpn.enabled` among the conversation's settings where a VPN
+  is prepared, and `change_setting` reaches it through the layer.
+- **Doors read it on its own.** Reading it runs the status helper (up to 45 seconds) for a
+  conversation with a prepared VPN, so a door asks for group `vpn` separately from the rest of its
+  form; a listing without a group filter runs it only where a VPN is prepared.
+
 ## A conversation's folders and agent-directory profile are settings (0.7.3, 2026-12-06)
 
 A conversation's work folder, its additional folders, its Google Drive folder and how its agent is

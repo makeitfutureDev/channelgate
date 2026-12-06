@@ -1,7 +1,7 @@
 // The typed commands the settings definitions declare (`command` on a definition), generated once
 // for every chat system: `/mode`, `/auto`, `/lean` and `/network` (./posture.ts), `/workdir`,
-// `/folders` and `/drive` (./workspace.ts), and `/agent-description`, `/agent-examples` and
-// `/agent-hidden` (./directory.ts). Grammar:
+// `/folders` and `/drive` (./workspace.ts), `/agent-description`, `/agent-examples` and
+// `/agent-hidden` (./directory.ts), and `/vpn` (./vpn.ts). Grammar:
 //
 //   /<name> [channel] [value]
 //
@@ -104,9 +104,10 @@ function settingCommand(definition: SettingDefinition): Command {
         return;
       }
       const moved = result.changed.find((outcome) => outcome.key === definition.key);
-      const [view] = await describeSettings(target, door, { scope: "channel", keys: [definition.key] });
-      const now = view ? valueText(view.effective, view.options) : value;
-      await emit({ kind: "said", text: moved ? `✅ ${label} is now ${now} for this conversation. Applies to the next turn.${result.notes.length ? ` ${result.notes.join(" ")}` : ""}` : `${label} is already ${now}.` });
+      // A change that applies at once answers what its control read after it: not read again.
+      const [view] = moved && declared.appliesNow ? [] : await describeSettings(target, door, { scope: "channel", keys: [definition.key] });
+      const now = view ? valueText(view.effective, view.options) : moved ? valueText(moved.effective, null) : value;
+      await emit({ kind: "said", text: moved ? `✅ ${label} is now ${now} for this conversation.${declared.appliesNow ? "" : " Applies to the next turn."}${result.notes.length ? ` ${result.notes.join(" ")}` : ""}` : `${label} is already ${now}.` });
     },
   };
 }

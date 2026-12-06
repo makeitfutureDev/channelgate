@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import { ensureTestEnv } from "./helpers.js";
 import type { AuthorityRule, DoorRule, PreparedChange, SettingActor, SettingDefinition, SettingRefusal, SettingsChangeResult } from "../src/gateway/settings/types.ts";
 import type { Origin } from "../src/gateway/origins.ts";
+import type { SettingWriter } from "../src/gateway/settings/service.ts";
 
 ensureTestEnv();
 const { authorityRefusal, mayChange, standingAt, stricterDoorRule } = await import("../src/gateway/settings/authority.ts");
@@ -285,6 +286,103 @@ test("a delegated origin: a card through a tool never lowers the authority the v
   assert.equal((await service.changeSettings(request, tool(PEOPLE.manager, "slack_foreground", { cardApproved: true }))).ok, true);
 });
 
+// ── A setting kept outside the record ───────────────────────────────────────────────────────
+test("an external writer: authority judged again and handed to the control, its errors worded by status, no record write", async () => {
+  // A switch whose value lives in a fake host service, changed by whoever manages the conversation.
+  const LAMP = "test.lamp";
+  const host = { on: false, calls: [] as { to: boolean; source: string; before: boolean; after: boolean }[], error: null as Error | null, revokeInside: null as (() => Promise<void>) | null };
+  const lamp = defineSetting<boolean>({
+    key: LAMP, group: "vpn", scopes: ["channel"], label: "Lamp", description: "A lamp kept outside the record.", kind: "toggle", writer: "vpn",
+    authority: () => "owner-or-manager",
+    readable: () => "participant",
+    doors: { command: "open", menu: "open", activity: "open", admin: "open", voice: { excluded: "Not by voice." }, tool: "open" },
+    read: async () => ({ value: host.on, effective: host.on, inheritedFrom: null }),
+    parse: (raw) => raw === true || raw === "on",
+  });
+  const external: SettingWriter = { plan: async ({ changes, door }) => ({
+    stored: [], comparesStored: false,
+    preview: changes.map((change) => ({ key: LAMP, from: change.from, to: change.value })),
+    external: {
+      failed: "Lamp control failed.",
+      async apply({ authorize }) {
+        if (!changes.length) return [];
+        const before = await authorize();
+        await host.revokeInside?.();
+        const after = await authorize();
+        host.calls.push({ to: changes[0].value === true, source: door.source, before, after });
+        if (host.error) throw host.error;
+        if (!before || !after) throw Object.assign(new Error("Your permission to switch the lamp has changed."), { statusCode: 403 });
+        const from = host.on;
+        host.on = changes[0].value === true;
+        return [{ key: LAMP, from, to: host.on }];
+      },
+    },
+  }) };
+  const posted: string[] = [];
+  const service = createSettingsService(createSettingsRegistry([lamp, fx.TEST_SETTINGS.find((definition) => definition.key === MEMORY)!]), {
+    writers: { vpn: external, policy: fx.channelFields({ [MEMORY]: "memory" }) },
+    post: async ({ text }) => { posted.push(text); },
+  });
+  const at = await fx.channel({ memory: false });
+  const before = fx.events("channel_meta_changed").length;
+  const change = (value: unknown, who: string = PEOPLE.manager, extra = {}) => service.changeSettings({ scope: "channel", target: at, changes: [{ key: LAMP, value }] }, doorOf("command", person(who), { source: "test-source", announce: true, ...extra }));
+
+  const stored = await change(true);
+  assert.ok(stored.ok);
+  assert.deepEqual(stored.changed.map(({ key, from, to, effective }) => ({ key, from, to, effective })), [{ key: LAMP, from: false, to: true, effective: true }]);
+  assert.deepEqual(host.calls, [{ to: true, source: "test-source", before: true, after: true }]);
+  assert.deepEqual(posted, ["Settings changed for this conversation: Lamp is now on."]);
+  // The control writes its own audit events: no record row.
+  assert.equal(fx.events("channel_meta_changed").length, before);
+  // A value it already has: nothing applied, nothing said.
+  host.calls.length = 0; posted.length = 0;
+  const same = await change(true);
+  assert.deepEqual([same.ok, same.ok && same.changed.length, host.calls.length, posted.length], [true, 0, 0, 0]);
+  // A member is refused before the control is asked.
+  assert.equal(refusalOf(await change(false, PEOPLE.member)).code, "authority");
+  assert.equal(host.calls.length, 0);
+
+  // Prepared by a manager, who is no longer one when it is made: refused at the commit, the control never asked.
+  const plan = prepared(await service.prepareSettingsChange({ scope: "channel", target: at, changes: [{ key: LAMP, value: false }] }, doorOf("menu", person(PEOPLE.manager))));
+  assert.equal(plan.channelPatch({ ...(await metaOf(at.slug)) } as never), null, "nothing to fold into a door's own write");
+  await patchMeta(at.slug, { managers: [] });
+  assert.equal(refusalOf(await plan.commit()).code, "authority");
+  assert.equal(host.calls.length, 0);
+  // Revoked while the control waits for its lock: its second check sees false.
+  await patchMeta(at.slug, { managers: [PEOPLE.manager] });
+  host.revokeInside = async () => { await patchMeta(at.slug, { managers: [] }); };
+  const revoked = refusalOf(await change(false));
+  assert.deepEqual([revoked.code, revoked.text], ["authority", "Your permission to switch the lamp has changed."]);
+  assert.deepEqual(host.calls.at(-1), { to: false, source: "test-source", before: true, after: false });
+  assert.equal(host.on, true);
+  host.revokeInside = null;
+  await patchMeta(at.slug, { managers: [PEOPLE.manager] });
+
+  // The control's errors, by status code.
+  const cases: [Error, string, string][] = [
+    [Object.assign(new Error("enabled must be a boolean."), { statusCode: 400 }), "invalid", "enabled must be a boolean."],
+    [Object.assign(new Error("Turn it on first."), { statusCode: 409 }), "withheld", "Turn it on first."],
+    [Object.assign(new Error("No."), { statusCode: 403 }), "authority", "No."],
+    [Object.assign(new Error("Could not control it."), { statusCode: 503 }), "unavailable", "Could not control it."],
+    [Object.assign(new Error("Channel is not registered."), { statusCode: 404 }), "unavailable", "Channel is not registered."],
+    [new Error("spawn EACCES /usr/bin/secret-path"), "unavailable", "Lamp control failed."],
+  ];
+  for (const [error, code, text] of cases) {
+    host.error = error;
+    const refusal = refusalOf(await change(false));
+    assert.deepEqual([refusal.code, refusal.text], [code, text], error.message);
+  }
+  host.error = null;
+
+  // Never beside another setting, in either order: no door folds it into a write of its own.
+  for (const changes of [[{ key: LAMP, value: false }, { key: MEMORY, value: true }], [{ key: MEMORY, value: true }, { key: LAMP, value: true }]]) {
+    const mixed = refusalOf(await service.changeSettings({ scope: "channel", target: at, changes }, doorOf("menu", person(PEOPLE.admin))));
+    assert.deepEqual([mixed.code, mixed.key, mixed.text], ["invalid", LAMP, "Lamp changes on its own: change it separately."]);
+  }
+  assert.equal((await metaOf(at.slug)).memory, false);
+  assert.equal(fx.events("channel_meta_changed").length, before);
+});
+
 // ── The registry ──────────────────────────────────────────────────────────────────────────────
 test("the registry fails closed", () => {
   const base = SETTINGS.get(RUNTIME_EFFORT)!;
@@ -307,17 +405,19 @@ test("the registry fails closed", () => {
     "posture.mode", "posture.auto", "posture.lean", "posture.network", "posture.skillSwap",
     "access.who", "access.managePolicy", "access.managers", "access.namedUsers", "access.excluded", "policy.approvedHarnesses",
     // The conversation's folders and its agent-directory profile (src/gateway/settings/workspace.ts, directory.ts).
-    "workspace.workDir", "workspace.extraFolders", "workspace.driveFolder", "directory.description", "directory.examples", "directory.hidden"]);
+    "workspace.workDir", "workspace.extraFolders", "workspace.driveFolder", "directory.description", "directory.examples", "directory.hidden",
+    // The VPN switch, whose value lives in the host service (src/gateway/settings/vpn.ts).
+    "vpn.enabled"]);
   assert.deepEqual(SETTINGS.inGroup("workspace").map((definition) => definition.writer), ["workspace", "workspace", "workspace"]);
   assert.deepEqual(SETTINGS.inGroup("directory").map((definition) => definition.writer), ["directory", "directory", "directory"]);
-  assert.deepEqual(SETTINGS.inGroup("vpn"), []);
+  assert.deepEqual(SETTINGS.inGroup("vpn").map((definition) => [definition.key, definition.writer]), [["vpn.enabled", "vpn"]]);
   // Beside them a person's own settings (src/gateway/settings/personal.ts).
   assert.equal(SETTINGS.all().filter((definition) => definition.group === "personal").length, 15);
   assert.deepEqual(SETTINGS.inGroup("runtime").length, 4);
   // The runtime commands stay declared in the command registry (src/gateway/commands.ts).
   assert.deepEqual(SETTINGS.commands().map((command) => [command.name, command.setting]), [["mode", "posture.mode"], ["auto", "posture.auto"], ["lean", "posture.lean"], ["network", "posture.network"],
     ["workdir", "workspace.workDir"], ["folders", "workspace.extraFolders"], ["drive", "workspace.driveFolder"],
-    ["agent-description", "directory.description"], ["agent-examples", "directory.examples"], ["agent-hidden", "directory.hidden"]]);
+    ["agent-description", "directory.description"], ["agent-examples", "directory.examples"], ["agent-hidden", "directory.hidden"], ["vpn", "vpn.enabled"]]);
   assert.deepEqual(layer.registry.commands(), [{ name: "memory", aliases: ["mem"], usage: "/memory on|off", setting: MEMORY }]);
   assert.deepEqual([...SETTING_DOORS], ["command", "menu", "activity", "admin", "voice", "tool"]);
 });

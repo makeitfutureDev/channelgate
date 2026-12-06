@@ -14,6 +14,9 @@ const { saveSettings } = await import("../src/config/settings.js");
 const { getChannelMeta } = await import("../src/config/store.js");
 const { settingsRoutes } = await import("../src/web/settings-api.ts");
 const { RUNTIME_EFFORT, RUNTIME_MODEL } = await import("../src/gateway/settings/runtime.ts");
+const { createVpnSetting, VPN_ENABLED } = await import("../src/gateway/settings/vpn.ts");
+const { createSettingsRegistry } = await import("../src/gateway/settings/registry.ts");
+const { createSettingsService } = await import("../src/gateway/settings/service.ts");
 const fx = await import("./fixtures/settings-fixture.ts");
 const { MEMORY, PEOPLE, TOOLBOX_KEY, doorOf, person } = fx;
 
@@ -24,11 +27,11 @@ await fx.seedPeople();
 const service = fx.testService();
 
 /** A page that mounted the routes: `who` is the page's whole contribution. */
-async function page(who: (req: Request) => { target: SettingTarget; door: DoorContext }, run: (call: Call) => Promise<void>, parent = false) {
+async function page(who: (req: Request) => { target: SettingTarget; door: DoorContext }, run: (call: Call) => Promise<void>, parent = false, over: Parameters<typeof settingsRoutes>[1] = service) {
   const app = express();
   // A page whose app already parses JSON, and one whose app does not: the routes work under both.
   if (parent) app.use(express.json());
-  app.use("/page", settingsRoutes(async (req) => who(req), service));
+  app.use("/page", settingsRoutes(async (req) => who(req), over));
   app.use((error: Error, _req: unknown, res: { status(code: number): { json(body: unknown): void } }, _next: unknown) => { res.status(500).json({ error: error.message }); });
   const server = app.listen(0, "127.0.0.1");
   await new Promise((resolve) => server.once("listening", resolve));
@@ -153,6 +156,47 @@ test("a value the deployment withholds whoever asks answers 403 'withheld', in t
     testLicenseEnv({ tier: "enterprise" });
     await new Promise((resolve) => server.close(resolve));
   }
+});
+
+test("a setting kept outside the record (an external writer): its refusals answer with their code's status, and it changes alone", async () => {
+  // The VPN switch over a fake control (src/gateway/settings/vpn.ts): the host service is never asked.
+  const state = { on: false, error: null as Error | null, allowNetwork: true };
+  const vpn = createVpnSetting({
+    getStatus: async () => ({ configured: true, allowNetwork: state.allowNetwork, missingSecrets: [], enabled: state.on, running: false, busy: false, state: state.on ? "on" : "off", message: state.on ? "VPN connected." : "VPN is off." }),
+    setEnabled: async (_channelId, enabled, { authorize }) => {
+      if (!(await authorize())) throw Object.assign(new Error("Only this channel's managers or an administrator can control its VPN."), { statusCode: 403 });
+      if (state.error) throw state.error;
+      state.on = enabled;
+      return { configured: true, allowNetwork: true, missingSecrets: [], enabled, running: enabled, busy: false, state: enabled ? "on" : "off", message: enabled ? "VPN connected." : "VPN is off." };
+    },
+  });
+  const withVpn = createSettingsService(createSettingsRegistry([...service.registry.all(), ...vpn.settings]), { writers: { ...fx.TEST_WRITERS, vpn: vpn.writer } });
+  const at = await fx.channel({ vpnService: { version: 1 }, allowNetwork: true, memory: true });
+  const vpnChange = (value: unknown) => ({ scope: "channel", changes: [{ key: VPN_ENABLED, value }] });
+  await page(() => ({ target: at, door: activity(PEOPLE.manager) }), async (call) => {
+    const listed = await call("GET", "/settings?group=vpn");
+    assert.deepEqual((listed.body.settings as Loose[]).map((view) => [view.key, view.value, view.editable]), [[VPN_ENABLED, false, true]]);
+    const stored = await call("POST", "/settings", vpnChange(true));
+    assert.deepEqual([stored.status, stored.body.ok, (stored.body.changed as Loose[]).map((outcome) => [outcome.key, outcome.to])], [200, true, [[VPN_ENABLED, true]]]);
+    assert.deepEqual(stored.body.notes, ["VPN connected."]);
+    const answers: [Error, number, string][] = [
+      [Object.assign(new Error("enabled must be a boolean."), { statusCode: 400 }), 400, "invalid"],
+      [Object.assign(new Error("No."), { statusCode: 403 }), 403, "authority"],
+      [Object.assign(new Error("Not configured."), { statusCode: 409 }), 403, "withheld"],
+      [Object.assign(new Error("Could not control it."), { statusCode: 503 }), 501, "unavailable"],
+      [new Error("spawn failed"), 501, "unavailable"],
+    ];
+    for (const [error, status, code] of answers) {
+      state.error = error;
+      const refused = await call("POST", "/settings", vpnChange(false));
+      assert.deepEqual([refused.status, (refused.body.refusal as Loose).code], [status, code], error.message);
+    }
+    state.error = null;
+    // Never beside another setting: 400, nothing applied, nothing written.
+    const mixed = await call("POST", "/settings", { scope: "channel", changes: [{ key: MEMORY, value: false }, { key: VPN_ENABLED, value: false }] });
+    assert.deepEqual([mixed.status, (mixed.body.refusal as Loose).code, (mixed.body.refusal as Loose).text], [400, "invalid", "VPN changes on its own: change it separately."]);
+    assert.deepEqual([state.on, (await metaOf(at.slug)).memory], [true, true]);
+  }, false, withVpn);
 });
 
 test("nothing in a request names who is asking or about what", async () => {

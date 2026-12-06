@@ -133,6 +133,58 @@ the tester a non-admin approved member unless stated:
 - [ ] Regression: an approval card posted on Teams before this release (scope dropdown) is still
   decided by its Approve button. Pass: the decision is recorded once.
 
+## A conversation's VPN switch is a setting: `/vpn` (0.7.3, 2026-12-06)
+
+Automated:
+
+```sh
+node scripts/run-tests.mjs test/settings-vpn.test.ts test/settings-layer.test.ts test/settings-api.test.ts test/command-registry.test.ts test/command-text-identity.test.ts test/shared-commands.test.ts test/channel-vpn-control.test.js test/slack-vpn-settings.test.js test/channel-vpn-web.test.js test/settings-tool.test.ts test/settings-workspace-directory.test.ts
+npm run check:types
+npm run check:static
+npm run test:security-coverage
+```
+
+- [x] `settings-vpn` (a fake control; no host helper runs): the definition and its door matrix
+  (voice excluded); an unconfigured conversation shows nothing, refuses a change in words and never
+  asks the control; a member's view is read-only with the manager's rule, the status sentence and
+  the missing secrets' names, one status read per call; a manager's `on` calls the control once
+  with the door's source and an `authorize` that passes twice, notes the connecting sentence, posts
+  one notice line and writes no `channel_meta_changed` row; the same value asks nothing; a manager
+  removed before the commit is refused without the control, removed while the control waits sees
+  its second check answer false (`authority`), a door whose admission fails by then likewise;
+  Network off, missing secrets, busy, stopping and an unavailable or unreadable service refused
+  `withheld` for an admin and a manager, turning off never held back; the control's 503, 409 and
+  400 in its own words, an error without a status code in the tool's words; a request with
+  `vpn.enabled` beside a workspace setting refused `invalid`; a direct message's owner, and the
+  owner of a legacy record (pinned difference: `canManage` refused them); 403 `withheld` and 200
+  through the JSON routes; typed `/vpn` on both intakes (child process, control mocked).
+- [x] `settings-layer`, `settings-api`: the external writer kind on a test setting (authorize
+  re-judged, revoked between prepare and commit, status codes, `channelPatch` null, mixed request
+  refused in either order, no record row) and its route statuses.
+- [x] `channel-vpn-control`, `slack-vpn-settings`, `channel-vpn-web`: green unchanged.
+- [ ] Live, Claude Code AND Codex, on Slack — **not yet executed**; Microsoft Teams and Google Chat
+  the same steps — **not yet executed** (pending, owner decision 12). Fixture: the testing
+  gateway's VPN fixture channel provisioned per docs/CHANNEL-VPN.md (`vpnService` version 1, its
+  channel secrets set, Network on), with a non-admin named manager and an approved member. If the
+  testing gateway has no such channel, record every case as **blocked**, never passed.
+  a. The manager types `@agent /vpn on`. Expected: "✅ VPN is now on for this conversation." with
+     "A starting VPN is not connected yet: check its status before relying on it." A minute later
+     `@agent /vpn`. Expected: "VPN: on. VPN connected. The isolated database service is ready. …".
+     Pass: one `channel_vpn_requested` and one `channel_vpn_controlled` event naming the manager
+     and source `slack-command`; no `channel_meta_changed` row.
+  b. The approved member types `@agent /vpn off`. Expected: "Nothing was changed: Only someone who
+     manages this conversation can change that." Pass: the service stays on.
+  c. An organization admin turns Network off (`@agent /network off`), then types `@agent /vpn on`
+     with the VPN off. Expected: "Nothing was changed: Turn on Network for this channel before
+     enabling VPN." Pass: the service stays off; turn Network and the VPN back on afterwards.
+  d. With the VPN on, ask the agent "query the private database for the row count of <the fixture
+     table>", once with Claude Code and once with Codex (`/model` between them). Expected: both
+     answer through `query_channel_database` with the row count. Pass: both harnesses answer.
+  e. In a conversation without a prepared VPN, type `@agent /vpn`. Expected: "VPN does not apply
+     here." Pass: no `channel_vpn_*` event and no helper run.
+- QA registry (owed, not yet done): cases a to e exist only here. Whoever lands the wave adds them
+  to the QA registry for Claude Code and for Codex, once per chat system.
+
 ## A conversation's folders and agent-directory profile are settings (0.7.3, 2026-12-06)
 
 Automated:

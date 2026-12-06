@@ -62,7 +62,7 @@ test("the shared ingest answers every migrated command exactly as before the reg
 const OLD_HELP_LINE = "Commands: /help, /home, /pending, /dashboard, /call, /my, /status, /tasks, /context, /compact, /loop [stop], /stop (or /cancel), /clear, /model [channel] [harness] [model|default], /license [channel] [any|name[, name…]|default], /effort [channel] [level|default], /harnesses [all|entry[, entry…]] (what this conversation may run on; admins change it). In a group chat, quote the message or bot reply to control its session and include the bot mention. A new unquoted group message starts a new session.";
 // The settings definitions' commands the registry serves since (src/gateway/settings/setting-commands.ts).
 const HELP_LINE = OLD_HELP_LINE.replace("admins change it).", "admins change it), /mode [read|worker|admin], /auto [on|off], /lean channel [on|off], /network [on|off], "
-  + "/workdir [path|none], /folders [add <path> [ro|rw]|remove <path>|none], /drive [link|off], /agent-description <text>, /agent-examples <one; two; three>, /agent-hidden [on|off].");
+  + "/workdir [path|none], /folders [add <path> [ro|rw]|remove <path>|none], /drive [link|off], /agent-description <text>, /agent-examples <one; two; three>, /agent-hidden [on|off], /vpn [on|off].");
 
 test("the shared /help line is generated from the registry and reads as it did", () => {
   const served = COMMANDS.help("platform-ingest");
@@ -70,7 +70,7 @@ test("the shared /help line is generated from the registry and reads as it did",
   assert.equal(sessionCommandReplyText({ kind: "help", commands: served }), HELP_LINE);
   // A command the ingest stops serving leaves the line; one it gains is on it without an edit here.
   assert.doesNotMatch(commandHelpLine(served.filter((command) => command.name !== "license")), /\/license/);
-  assert.match(commandHelpLine([...served, { name: "brandnew", summary: "test", line: null }]), /\/agent-hidden \[on\|off\], \/brandnew\. In a group chat/);
+  assert.match(commandHelpLine([...served, { name: "brandnew", summary: "test", line: null }]), /\/vpn \[on\|off\], \/brandnew\. In a group chat/);
   assert.match(commandHelpLine([...served, { name: "other", summary: "test", line: "/other <thing>" }]), /, \/other <thing>\. In a group chat/);
 });
 
@@ -119,6 +119,8 @@ const NEW_SLACK_LINES = [
   "• `/agent-description <text>` — Agent description: What this conversation's agent is for, in a sentence or two (at most 600 characters): other conversations' agents find it with search_agents when they look for a specialist. `none` clears it. Whoever manages the conversation changes it",
   "• `/agent-examples <one; two; three>` — Agent examples: Example tasks this conversation's agent handles, shown with its directory entry: one per line, or separated by `;` on one line (at most 6, each at most 160 characters). `none` clears them. Whoever manages the conversation changes it",
   "• `/agent-hidden [on|off]` — Hidden from the agent directory: Keep this conversation's agent out of agent discovery (search_agents). It does not change who may use the conversation. Whoever manages the conversation changes it",
+  // The VPN switch, whose value lives in the host VPN service (src/gateway/settings/vpn.ts).
+  "• `/vpn [on|off]` — VPN: This conversation's isolated VPN service, with its automatic startup, on or off. An administrator imports its profile and prepares the service first; turning it on needs Network on and the VPN's channel secrets. A VPN that is starting is not connected yet. Nothing here configures profiles, routes or container rights. Whoever manages the conversation (in a direct message, its owner) changes it",
   // A person's own settings, answered privately (src/gateway/my-command.ts).
   "• `/my` — your own settings, shown only to you: reminders, summaries, reply mentions, voice clips and your voice preferences; `/my reminders off` changes one. Type it after a mention, `@agent /my`, in the direct message too: it is not one of the app's Slack slash commands, so Slack refuses it bare",
 ];
