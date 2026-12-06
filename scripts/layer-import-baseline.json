@@ -85,11 +85,6 @@
       "src/platforms/googlechat/pubsub.js",
       "src/platforms/googlechat/workspace-events.js",
       "src/platforms/msteams/meeting-transcript-settings.ts"
-    ],
-    "src/web/routes/teams-doctor.ts": [
-      "src/platforms/msteams/auth.js",
-      "src/platforms/msteams/doctor.ts",
-      "src/platforms/msteams/membership.ts"
     ]
   }
 }

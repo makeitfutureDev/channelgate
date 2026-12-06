@@ -33,7 +33,7 @@ const FORMS = { buttons: true, richCards: "cards-v2", questionForms: true };
 
 test("the service table is closed, frozen and names real capability keys", () => {
   assert.ok(Object.isFrozen(ADAPTER_SERVICES));
-  assert.deepEqual(Object.keys(ADAPTER_SERVICES).sort(), ["health", "postQuestionForm", "workspaceAccess"]);
+  assert.deepEqual(Object.keys(ADAPTER_SERVICES).sort(), ["adminRouter", "health", "postQuestionForm", "workspaceAccess"]);
   for (const [name, entry] of Object.entries(ADAPTER_SERVICES) as [string, { capability: string | null; purpose: string }][]) {
     assert.ok(Object.isFrozen(entry), name);
     assert.ok(entry.capability === null || Object.hasOwn(CAPABILITY_SPEC, entry.capability), name);
@@ -54,9 +54,11 @@ test("validation fails closed for each service mismatch", () => {
   assert.equal(typeof paired.workspaceAccess, "function");
 });
 
+// adminRouter is the one service a chat system may leave out (only Teams has admin routes; see
+// test/admin-adapter-routes.test.ts).
 test("every built-in chat system offers every service, matching its capabilities", () => {
   for (const id of PLATFORM_IDS) {
-    for (const name of Object.keys(ADAPTER_SERVICES)) {
+    for (const name of Object.keys(ADAPTER_SERVICES).filter(name => name !== "adminRouter")) {
       assert.equal(typeof platformFor(id)[name], "function", `${id}.${name}`);
       assert.equal(typeof platformService(id, name), "function", `${id}.${name}`);
     }

@@ -3664,7 +3664,8 @@ of the bot secret, the public endpoint or the Graph consent was wrong.
   `teams_graph_subscription_orphaned`; a refused list is a status (`teams_graph_reconcile_failed`),
   never a throw. Each subscription row now keeps the status Graph last refused it with.
 - **Teams doctor** (`src/platforms/msteams/doctor.ts`, admin routes `GET /api/teams/doctor` and
-  `POST /api/teams/doctor/reconcile` in `src/web/routes/teams-doctor.ts`, page
+  `POST /api/teams/doctor/reconcile` in `src/platforms/msteams/doctor-route.ts`, the Teams adapter's
+  `adminRouter` service mounted by the admin router, page
   `public/admin-teams-doctor.js` under Settings → Microsoft Teams). Checks: configuration (a tenant
   ID where Graph features are on), the live connection, a fresh Bot Framework token, the Public URL
   (HTTPS; an unsigned POST to `/api/teams/messages` must come back 401 from this gateway, 503 means

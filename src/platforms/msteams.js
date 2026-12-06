@@ -15,6 +15,7 @@ import { createNullConnector } from "./connector.js";
 import { liveConnector, transportSnapshot } from "./live.js";
 import { formatTeamsOutbound, MAX_TEAMS_MESSAGE_CHARS } from "./format/teams.js";
 import { normalizeName } from "./format/mentions.js";
+import { createTeamsDoctorRouter } from "./msteams/doctor-route.ts";
 
 export const teamsAdapter = validatePlatformAdapter({
   id: "msteams",
@@ -163,6 +164,9 @@ export const teamsAdapter = validatePlatformAdapter({
     const { teamsWorkspaceContext } = await import("./msteams/workspace-access.js");
     return teamsWorkspaceContext(grant, options);
   },
+  // The Teams doctor (GET /api/teams/doctor, POST /api/teams/doctor/reconcile), mounted by the
+  // admin router behind admin authentication. Its module imports only Express statically.
+  adminRouter: ({ transports = null } = {}) => createTeamsDoctorRouter({ transports }),
   // Lazy settings import for the same reason as the Google Chat adapter: no static cycle from a
   // descriptor into the config/database stack.
   health: async () => {
