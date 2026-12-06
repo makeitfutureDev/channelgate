@@ -1,0 +1,13 @@
+/* One thread's Settings dialog (ui/views/thread-settings.ts), on the Activity layout's dialog
+   (.order-dialog). The same rules as the legacy page's copy in src/web/activity-settings-panel.ts,
+   which stays until that page retires. */
+.thread-settings{width:min(460px,calc(100% - 32px))}
+.thread-settings .thread-settings-thread{margin:0 0 6px;color:var(--ink);font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.thread-settings-form{display:grid;gap:12px;margin:14px 0 4px}
+.thread-settings-row{display:grid;gap:4px}
+.thread-settings-row label{font-size:12px;font-weight:600;color:var(--ink-2,var(--ink))}
+.thread-settings-row select{width:100%;min-height:36px;padding:6px 8px;border:1px solid var(--line-2,var(--line));border-radius:7px;background:var(--panel-2);color:var(--ink);font:inherit;font-size:13px}
+.thread-settings-row select:disabled{opacity:.55}
+.thread-settings .thread-settings-hint{margin:0;font-size:12px;line-height:1.45;color:var(--muted)}
+.thread-settings .thread-settings-status{min-height:1.6em;margin:8px 0 0;color:var(--ok)}
+.thread-settings-scope{margin:10px 0 0}

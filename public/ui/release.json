@@ -80,6 +80,7 @@
     "contracts/feed.js": "453bf44c2c38ca3fb401781d6dc5f63f6e3f4ab4ce8abc2edd25a8caeba69aaa",
     "contracts/settings.js": "d17bd1f766393ad8ff307016874d4b76f846117aa479f5f0e4bac576d42c263b",
     "contracts/subscriptions.js": "2afd5a0dcddf95e3ccbd179fe35d1028b2c82c7e65f85fc82dffc2e3da42fc1e",
+    "contracts/thread-settings.js": "10c33deb42e908e5e1c8fb79da88077fa11b3bad79f1edcfaa22b73d3918d487",
     "contracts/voice.js": "b0b06ebd39effe18e6d6be9569ca8a290791b87136593de564d7a2182a22c6c0",
     "kit/actions.js": "ffe4f9eabbccce6deb93917132c6d5ffe78463693389f7c281ab74f9d732423f",
     "kit/api.js": "4b0fa0fc45e91ed5854ab0cbf87d7c4d0ae65302dbefd16ca1da9421a2ce3078",
@@ -95,6 +96,8 @@
     "kit/store.js": "9f1dc17e25873e9d8f303baa4a5744be3365b5e7878c003756aebad26484bb4f",
     "kit/styles.js": "1490e7b38d748e5fc5bd54daf5281c28fe3c2a7e7ec8aded3c5a0141f73af1f7",
     "views/subscriptions.css": "06d7ab05265760def5b18b50ba13d80a66e263644e1616acf2e778364d4b580b",
-    "views/subscriptions.js": "4e4e6a1bd3aa109714aaf64cdc14b0ab4ce6b2bb0a7ce55f41a70dc58833040e"
+    "views/subscriptions.js": "4e4e6a1bd3aa109714aaf64cdc14b0ab4ce6b2bb0a7ce55f41a70dc58833040e",
+    "views/thread-settings.css": "7f861877d4486d7bc4550f64177f45fc02c1650453f4431196654cf6b2c962ec",
+    "views/thread-settings.js": "2a2795a0e35711edbd29a04f803f90e3d67de2472988348abbcf900465fe0edb"
   }
 }

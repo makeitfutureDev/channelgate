@@ -3546,6 +3546,32 @@ behaviour does not depend on the engine; the tasks a call sends run as ordinary 
 conversation's own engine. It is the same on Slack, Microsoft Teams and Google Chat.
 → TEST-PLAN: The voice-call panel on the dashboard release.
 
+## A thread's Settings dialog is in the dashboard release (0.7.3, 2026-12-06)
+
+The Activity dashboard's per-thread Settings dialog is now a shared view of the versioned
+dashboard release: `ui/views/thread-settings.ts`
+(`openThreadSettings(api, { channelId, threadTs, title? })` → `{ dialog, ready, close() }`), with
+its stylesheet `public/ui/views/thread-settings.css` and the routes' answers typed in
+`ui/contracts/thread-settings.ts`. It has no page of its own: the Activity feed composes it in a
+later slice, and until then the server-rendered Activity page keeps its own panel
+(`src/web/activity-settings-panel.ts`) and nothing a person sees changes. A change to it ships on
+the dashboard-only update path with no gateway restart.
+
+It works as the server's panel: the thread's harness, license (only where the harness has more
+than one), model and effort, each with where an inherited value comes from and why a locked one
+cannot be changed; the Change choice at the top shows and changes the conversation's default
+instead, in its own words; choosing a harness or a license loads the dependent choices again and
+drops one that no longer fits; a thread taken off its own harness locks what depends on it. A save
+sends only what the person moved, with the stored rows the form was filled from, through the
+caller's API client (the session's `X-CG-CSRF` and the release the tab runs); a form that went
+stale is refused by the server, filled again and said so; a thread the person no longer takes part
+in says how to get back. The dialog decides nothing: who may see or change either is the settings
+layer's rule over the existing routes (`/api/conversations/<conversation>/settings`, `/options`,
+`/shown`), and it draws only the four runtime settings, so no secret's value appears. The same on
+Slack, Microsoft Teams and Google Chat, and engine-independent (it lists and stores the choices;
+the next turn runs on whichever engine they name). → TEST-PLAN: A thread's Settings dialog on the
+dashboard release.
+
 ## Running Slack threads
 
 Slack shows the agent’s ▶️ reaction on the thread root while it processes a turn. It removes its reaction when the last active turn finishes, fails or stops. The marker also follows visible API turns and agent-mail hops in real Slack threads. A lost connection or daemon restart queues unfinished reaction cleanup for retry.

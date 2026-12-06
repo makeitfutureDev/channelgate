@@ -5127,6 +5127,42 @@ session allowed to write to the registry):
    stayed up and continues; Hang up ends it and says "The transcript is in the conversation the
    call is in."
 
+### A thread's Settings dialog on the dashboard release
+
+Automated, engine-independent (the dialog shows and stores the settings layer's choices and runs
+no engine turn): `CG_BROWSER_MODULE=<playwright index.mjs> npm run test:browser --
+test/thread-settings-ui-browser.test.ts`, then `npm run check:types`, `npm run check:static` and
+`node scripts/check-ui-only.mjs <base>`. Pass: every command passes, and the last prints
+`ui-only: yes` against the commit before the slice. Covered, in Chromium under the release page's
+exact policy, against the real Activity router and its thread settings routes over the real
+settings service, for a Slack (with a linked Teams account), a Teams-only and a Google-Chat-only
+person each signed in through the real link exchange, on a thread of their own chat system: a
+test page of the release opens the dialog through the surface's API client; the form shows
+Harness, Model and Effort (no license row with one license per harness), the model's default
+named "(from the gateway default)"; choosing effort "high" and Save posts only that change with
+the empty stored rows as `expected`, the session's `X-CG-CSRF` and `X-CG-UI-Client`, says "Saved.
+… It applies from the next message in this thread." and is stored; after the same thread is
+changed elsewhere to "low", a save is answered 409 and the dialog says the thread's settings were
+changed somewhere else and shows "low", which stays stored; Change → "The conversation's default"
+shows the conversation's own words; a thread of the same conversation the person does not take
+part in is answered 403 and the dialog says "You no longer have access to this thread. Reload the
+page, or open a new dashboard link from your chat with the agent." with no form; the page shows
+neither the conversation's stored secret nor the session's id or CSRF token outside the boot
+block; Close closes. Zero policy violations and no page error.
+
+Live, on the testing gateway (not yet executed; the QA registry cases are still to be added by a
+session allowed to write to the registry):
+
+1. Ship the slice's commit with the real updater (`scripts/update.sh` on the testing gateway,
+   port 4749). Pass: the dashboard-only path is taken, `/api/health` shows the same `instanceId`
+   before and after, and `uiView.revision` changes; the Activity page still shows its
+   server-rendered Settings panel (no page composes the view yet).
+2. Once the Activity feed composes the dialog: on Slack, Microsoft Teams and Google Chat, open the
+   dashboard from a private link, press a thread's Settings, choose Codex and a model, Save, then
+   ask the agent in that thread "which engine are you?". Pass: one line about the change is posted
+   in the thread and the next answer comes from Codex; set it back to Claude the same way and the
+   next answer comes from Claude. The console shows no Content-Security-Policy message.
+
 ### Updates run the real-browser suite when the host can
 
 Engine-independent: the update's checks run no engine turn and read no engine output; what they
