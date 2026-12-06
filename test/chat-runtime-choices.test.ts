@@ -173,3 +173,15 @@ for (const platform of PLATFORMS) {
     assert.ok(narrowListed.length < wideListed.length, "the narrower model offers fewer efforts");
   });
 }
+
+for (const platform of PLATFORMS) {
+  test(`${platform}: a settings read that fails leaves the runtime rows drawn with what is stored`, async () => {
+    reset();
+    const c = await conversation(platform, { engine: "codex" });
+    const ctx = await c.context();
+    ctx.authorize = async () => { throw new Error("roster unavailable"); };
+    const { rows } = await card(platform, ctx);
+    assert.equal(rows.channel_engine?.value, "codex", "the stored harness is still shown");
+    assert.ok(rows.channel_model, "the model row is still drawn");
+  });
+}

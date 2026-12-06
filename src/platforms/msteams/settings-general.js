@@ -212,8 +212,17 @@ function licenseStep(listed, { meta, engine, pool }) {
 // Whether a harness the conversation's row offers has a license step at all: it decides the
 // wording of the reload button and the card's steps.
 async function anyLicenseStep(reader, harnesses) {
-  for (const { value } of harnesses) if (choosable(await reader.options(RUNTIME_LICENSE, 'channel', { [RUNTIME_HARNESS]: value })).length) return true;
+  for (const { value } of harnesses) if (choosable(await listedOr([], reader.options(RUNTIME_LICENSE, 'channel', { [RUNTIME_HARNESS]: value }))).length) return true;
   return false;
+}
+// A list the settings layer could not give: the rows still draw what is stored, with nothing
+// more to choose (as generalViews leaves the other settings read-only); a save is still judged
+// by the layer itself.
+async function listedOr(fallback, pending) {
+  try { return await pending; } catch (error) {
+    console.warn(`[settings] runtime choices: ${error?.message || error}`);
+    return fallback;
+  }
 }
 
 /**
@@ -225,11 +234,11 @@ async function anyLicenseStep(reader, harnesses) {
  */
 async function runtimeView(ctx, reader, scope, snapshot, locked, deadline) {
   const shown = runtimeDisplay(ctx, scope, snapshot, locked);
-  const listed = (key, draft = {}) => reader.options(key, scope, draft);
+  const listed = (key, draft = {}, fallback = []) => listedOr(fallback, reader.options(key, scope, draft));
   const [harnesses, licenses, models] = await Promise.all([
     listed(RUNTIME_HARNESS),
     shown.values.engine && isHarnessId(harnessOf(shown.values.engine)) ? listed(RUNTIME_LICENSE, onLicense(shown.values.engine)) : [],
-    answeredWithin(deadline, listed(RUNTIME_MODEL, onLicense(shown.engine))),
+    answeredWithin(deadline, listed(RUNTIME_MODEL, onLicense(shown.engine), null)),
   ]);
   const modelChoices = models ? choosable(models).map(({ label, value }) => ({ label, value })) : modelsForEngine(shown.engine);
   const values = { ...shown.values }, inputs = ctx.state.generalDraft?.inputs || {};
