@@ -332,6 +332,11 @@ export function renderChannelEditor(context, ch, rerender) {
             try {
                 await api.put(channelPath("meta"), { approvedTools: [] });
                 ch.meta = { ...(ch.meta || {}), approvedTools: [] };
+                // A save may have read the lists again since this card painted: the repaint reads the
+                // list's current row, so that row is told too.
+                const row = context.channelRow(ch.channelId);
+                if (row && row !== ch)
+                    row.meta = { ...(row.meta || {}), approvedTools: [] };
                 rerender();
             }
             catch { /* ignore */ }

@@ -127,6 +127,11 @@ function loadCatalog(api, list, channelId) {
     }
     return load;
 }
+// A new gateway Codex sign-in can change what Codex opens: the one list's catalog is read again
+// the next time a box shows it (the shell says so with a "mcp-catalog-changed" document event).
+export function forgetMcpCatalog() {
+    catalogs.delete("connections");
+}
 export function mcpBox(api, box, count, saved) {
     let channelId = "";
     let painted = false;

@@ -326,6 +326,8 @@ function conversationsHost() {
       const choices = channelId ? followRuntimeChoices({ channelId, engineSelect, modelSelect, effortSelect, effortLabel }) : null;
       syncModelOptions({ engineSelect, modelSelect, value: model, blankLabel: "gateway default (Settings)" });
       syncEffortOptions({ engineSelect, modelSelect, effortSelect, label: effortLabel, value: effort });
+      // Once when the editor opens, as the license picker reports only a change.
+      void choices?.reload();
       return {
         engineChanged() {
           syncModelOptions({ engineSelect, modelSelect, blankLabel: "gateway default (Settings)" });
@@ -1617,6 +1619,7 @@ function paintEngineLicenses() {
       onComplete: () => {
         // A new sign-in can change what Codex opens: the one list's catalog is read again.
         delete AVAILABLE_MCPS.connections;
+        document.dispatchEvent(new CustomEvent("mcp-catalog-changed"));
       },
     },
   });

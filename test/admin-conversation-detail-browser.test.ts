@@ -61,9 +61,9 @@ writeFileSync(path.join(skillSource, "detail-picker-skill", "SKILL.md"), "---\nn
 // Composio token, a Make toolbox and (written through the editor's own endpoint) an environment
 // secret. A direct message per chat system, one custom.
 const CHANNELS = [
-  { id: "C_CD_SLACK", name: "detail-slack", platform: "slack", label: "Slack", meta: { allowBash: true, allowNetwork: true, workDir: project, composioToken: COMPOSIO_SECRET, makeToolboxUrl: "https://eu1.make.com/mcp/server/detail-fixture", makeToolboxKey: MAKE_SECRET } },
-  { id: "teams:19:cd-ops@thread.tacv2", name: "detail-teams", platform: "msteams", label: "Microsoft Teams", meta: { allowBash: true, allowNetwork: true } },
-  { id: "gchat:spaces/AAAACDGC", name: "detail-gchat", platform: "googlechat", label: "Google Chat", meta: { allowBash: true, allowNetwork: true } },
+  { id: "C_CD_SLACK", name: "detail-slack", platform: "slack", label: "Slack", meta: { allowBash: true, allowNetwork: true, workDir: project, composioToken: COMPOSIO_SECRET, makeToolboxUrl: "https://eu1.make.com/mcp/server/detail-fixture", makeToolboxKey: MAKE_SECRET, approvedTools: ["Bash"] } },
+  { id: "teams:19:cd-ops@thread.tacv2", name: "detail-teams", platform: "msteams", label: "Microsoft Teams", meta: { allowBash: true, allowNetwork: true, approvedTools: ["Bash"] } },
+  { id: "gchat:spaces/AAAACDGC", name: "detail-gchat", platform: "googlechat", label: "Google Chat", meta: { allowBash: true, allowNetwork: true, approvedTools: ["Bash"] } },
 ];
 const DMS = [
   { id: "D_CD_ANA", user: "U_CD_ANA", userName: "Ana Detail", platform: "slack", template: "user", meta: {} },
@@ -285,6 +285,37 @@ test("conversation editors are the release's: three chat systems, write-only sec
   await waitText(page, `${detail} .detail-savebar .msg`, "Saved");
   await page.locator(`${detail} .detail-savebar`).waitFor({ state: "hidden" });
 
+  // ── "Approved forever … clear" after the saves read the lists again ───────────────────────
+  // The card was painted from the row the saves replaced: the repaint must not bring it back.
+  await page.click(`${detail} .subtab[data-pane="access"]`);
+  assert.equal(await page.textContent(`${detail} .ch-approved`), "Approved forever: Bash — clear");
+  const approvalsCleared = page.waitForRequest((request: any) => request.url().endsWith("/api/channels/C_CD_SLACK/meta") && request.method() === "PUT");
+  await page.click(`${detail} .ch-clear-approved`);
+  assert.deepEqual(JSON.parse((await approvalsCleared).postData()), { approvedTools: [] });
+  await waitText(page, `${detail} .ch-approved`, "");
+  assert.equal(await page.locator(`${detail} .ch-clear-approved`).count(), 0);
+  assert.deepEqual((await getChannelMeta((await getChannelEntry(CHANNELS[0].id)).slug)).approvedTools, []);
+
+  // ── The Cloud MCP catalog is read once, and again after the gateway's Codex sign-in ────────
+  const catalogReads = () => f.all.filter((entry) => entry.method === "GET" && entry.path === "/api/mcp/available?engine=connections").length;
+  const catalogBefore = catalogReads();
+  assert.ok(catalogBefore > 0, "an editor read the catalog");
+  await open(page, `ch:${CHANNELS[1].id}`);
+  await waitText(page, `${detail} .ch-name`, `#${CHANNELS[1].name}`);
+  await page.waitForTimeout(300);
+  assert.equal(catalogReads(), catalogBefore, "another editor reuses it");
+  await page.evaluate(() => globalThis.document.dispatchEvent(new CustomEvent("mcp-catalog-changed")));
+  await open(page, `ch:${CHANNELS[0].id}`);
+  await waitText(page, `${detail} .ch-name`, "#detail-slack");
+  for (let i = 0; i < 50 && catalogReads() === catalogBefore; i++) await page.waitForTimeout(100);
+  assert.equal(catalogReads(), catalogBefore + 1, "the shell's sign-in signal drops the cached catalog");
+  await open(page, `ch:${CHANNELS[2].id}`);
+  await waitText(page, `${detail} .ch-name`, `#${CHANNELS[2].name}`);
+  await open(page, `ch:${CHANNELS[0].id}`);
+  await waitText(page, `${detail} .ch-name`, "#detail-slack");
+  await page.waitForTimeout(300);
+  assert.equal(catalogReads(), catalogBefore + 1, "and the new answer is kept");
+
   // ── Skills: the picker's own Add and Remove ────────────────────────────────────────────────
   await page.click(`${detail} .subtab[data-pane="skills"]`);
   await page.locator(`${detail} .ch-skills .skill-assignment`).waitFor();
@@ -351,6 +382,15 @@ test("conversation editors are the release's: three chat systems, write-only sec
   await waitText(page, `${detail} .detail-savebar .msg`, "Saved");
   await page.waitForFunction(() => globalThis.document.querySelector('#channel-list a[data-conv="dm:gchat:spaces/DMCDCY"] small')?.textContent === "Custom");
   assert.equal(await noInlineStyle(page), 0);
+  // A custom direct message's editor asks the settings layer for its runtime choices when it
+  // opens, before any license change.
+  const runtimeRead = `/api/channels/${encodeURIComponent(DMS[3].id)}/settings?scope=channel&group=runtime`;
+  assert.ok(!f.all.some((entry) => entry.path === runtimeRead));
+  await open(page, `dm:${DMS[3].id}`);
+  await waitText(page, `${detail} h2`, DMS[3].userName);
+  await page.locator(`${detail} .cfg-editor`).waitFor();
+  for (let i = 0; i < 50 && !f.all.some((entry) => entry.path === runtimeRead); i++) await page.waitForTimeout(100);
+  assert.ok(f.all.some((entry) => entry.method === "GET" && entry.path === runtimeRead), "the custom DM reads its runtime choices on open");
 
   // ── A conversation template saves only what changed, against its settings version ──────────
   await page.click('#conv-seg [data-seg="templates"]');

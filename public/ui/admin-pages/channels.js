@@ -30,6 +30,7 @@ import { patch } from "../kit/patch.js";
 import { createStore } from "../kit/store.js";
 import { capKey, capLabel, channelsShown, costFor, costText, dmCapMeta, dmsShown, dmTemplateName, FILTERS, isFilter, pathForKey, readChannels, readCosts, readDms, readDmTemplates, TEMPLATES, workDirConflictSummary, } from "./channels/model.js";
 import { conversationDetail } from "./channels/detail.js";
+import { forgetMcpCatalog } from "./channels/editor.js";
 export const LISTS = { channels: "/api/channels", dms: "/api/dms", settings: "/api/settings", costs: "/api/dashboard?range=last30" };
 const hashName = (name) => (String(name || "").startsWith("#") ? String(name) : `#${name}`);
 export function mountAdmin(root, surface, host = {}) {
@@ -196,6 +197,8 @@ export function mountAdmin(root, surface, host = {}) {
         if (Array.isArray(templates))
             detail.templatesLoaded(templates);
     }, { signal: left.signal });
+    // The gateway's Codex sign-in changed: the Cloud MCP catalog is read again when next shown.
+    document.addEventListener("mcp-catalog-changed", () => forgetMcpCatalog(), { signal: left.signal });
     async function refreshRows() {
         try {
             await read(false);

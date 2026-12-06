@@ -18,7 +18,7 @@ import {
   budgetText, type Budget, captureGrantMcpSelection, type CheckItem, type McpEntry, type McpList, mcpKeyFor, mcpEntryId, type PersonalSkill,
   type SkillTemplate,
 } from "./detail-model.ts";
-import type { DmTemplates } from "./model.ts";
+import type { ChannelRow, DmTemplates } from "./model.ts";
 
 // ── What the shell hands the editors ───────────────────────────────────────────────────────────
 // The harness → license picker on a `<select>` (public/admin-licenses.js mountLicensePicker): its
@@ -123,6 +123,8 @@ export interface EditorContext {
   open: (key: string) => void;
   // Whether a conversation id is a direct message (else a channel).
   isDm: (channelId: string) => boolean;
+  // The list's current row of a channel (a reread replaces the rows an editor was painted from).
+  channelRow: (channelId: string) => ChannelRow | undefined;
   // The conversation's display name.
   channelName: (row: { name?: string; slug?: string; [key: string]: unknown }) => string;
   // The skill templates as last read (a template read, the Skills page or the editor refreshes them).
@@ -264,6 +266,12 @@ function loadCatalog(api: Api, list: McpList, channelId: string): Promise<McpEnt
     catalogLoads.set(key, load);
   }
   return load;
+}
+
+// A new gateway Codex sign-in can change what Codex opens: the one list's catalog is read again
+// the next time a box shows it (the shell says so with a "mcp-catalog-changed" document event).
+export function forgetMcpCatalog(): void {
+  catalogs.delete("connections");
 }
 
 export interface McpBox {

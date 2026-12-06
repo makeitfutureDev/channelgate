@@ -35,7 +35,7 @@ import {
 } from "./channels/model.ts";
 import { conversationDetail } from "./channels/detail.ts";
 import type { SkillTemplate } from "./channels/detail-model.ts";
-import type { ConversationEditorsHost } from "./channels/editor.ts";
+import { type ConversationEditorsHost, forgetMcpCatalog } from "./channels/editor.ts";
 
 export type { ChannelRow, DmRow, DmTemplates } from "./channels/model.ts";
 
@@ -245,6 +245,9 @@ export function mountAdmin(root: Element, surface: Surface, host: AdminConversat
     const templates = (event as CustomEvent<unknown>).detail;
     if (Array.isArray(templates)) detail.templatesLoaded(templates as SkillTemplate[]);
   }, { signal: left.signal });
+
+  // The gateway's Codex sign-in changed: the Cloud MCP catalog is read again when next shown.
+  document.addEventListener("mcp-catalog-changed", () => forgetMcpCatalog(), { signal: left.signal });
 
   async function refreshRows(): Promise<boolean> {
     try { await read(false); return true; } catch { return false; }

@@ -46,6 +46,7 @@ export function conversationDetail(options: DetailOptions): ConversationDetail {
     confirm: confirmWith(host),
     open: options.open,
     isDm: channelId => options.dms().some(dm => dm.channelId === channelId),
+    channelRow: channelId => options.channels().find(row => row.channelId === channelId),
     channelName: row => options.channelName(row as ChannelRow),
     skillTemplates: () => templates ?? host.skillTemplates?.() ?? [],
     setSkillTemplates: next => { templates = next; },
