@@ -4385,6 +4385,17 @@ Automated:
   change the default, with the session's CSRF token, and a demoted admin loses both at once.
 - [x] `test/subscription-usage.test.js`: an Activity viewer who is not an admin never receives
   the facts.
+- [x] `test/settings-default-license.test.ts` (0.7.3): the preview of a new default counts exactly
+  the threads the Settings save and Make default then report moving (a following thread on the
+  old default and one on a third license move; a pinned thread, a thread already on the new
+  license and a hard-coded channel's thread do not), through the function and the admin route;
+  it writes no `thread_overrides` row, no event and no setting; a switched-off or unknown license
+  answers its refusal with no move counted.
+- [x] `test/activity-subscriptions-default-preview.test.ts` (0.7.3): on Activity a member owner
+  gets 403 and no count, an admin owner the same answer as the function, a missing session 401,
+  a demoted admin 403 at once; nothing moves or is logged.
+  Engine-independent: the preview reads stored sessions and settings and runs no turn; no page
+  shows it yet, so there is no live step until a confirmation dialog uses it.
 - [x] Chromium (`CG_BROWSER_MODULE=… CG_BROWSER_EXECUTABLE=…`):
   `test/admin-subscriptions-browser.test.js` (badge, "Hard-coded in 2 channels · 3 pinned
   threads" expanding to the channels with Teams marked, confirm text, Make default, the result

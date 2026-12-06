@@ -15,13 +15,17 @@ const { saveSettings, getEngine, getEnginePool, getSettingsVersion, isEngineEnab
 const { upsertChannelEntry, saveChannelMeta } = await import("../src/config/store.js");
 const { saveSession } = await import("../src/gateway/sessions.js");
 const { setThreadEngine } = await import("../src/gateway/thread-engine.js");
-const { takeFollowDefault, makeDefaultLicense } = await import("../src/gateway/default-license.ts");
+const { takeFollowDefault, makeDefaultLicense, previewDefaultLicense, threadsToFollow } = await import("../src/gateway/default-license.ts");
+const { createLicensesRouter } = await import("../src/web/routes/licenses.js");
+const { createLicense } = await import("../src/config/engine-licenses.js");
+const { getDb } = await import("../src/db/index.js");
 const { readEvents } = await import("../src/util/logger.js");
 
 type Json = Record<string, any>;
 const app = express();
 app.use(express.json());
 app.use("/api", (createSettingsRouter as (options: Json) => express.Router)({}));
+app.use("/api", (createLicensesRouter as (options?: Json) => express.Router)());
 app.use((error: { statusCode?: number; status?: number; message: string }, _req: express.Request, res: express.Response, _next: express.NextFunction) => { res.status(error.statusCode || error.status || 500).json({ error: error.message }); });
 const server = await new Promise<Server>((resolve) => { const started = app.listen(0, "127.0.0.1", () => resolve(started)); });
 after(() => { server.closeAllConnections(); server.close(); });
@@ -156,4 +160,79 @@ test("a default that was changed again before the move is left alone: nothing wr
   assert.equal(getSettingsVersion(), version);
   assert.equal(moves().length, before);
   assert.equal(taken(slug, "5005.001"), "");
+});
+
+const overrideRows = (): Json[] => getDb().prepare("SELECT slug, thread_key, kind, value FROM thread_overrides ORDER BY slug, thread_key, kind").all() as Json[];
+const previewOf = (engine: string) => (previewDefaultLicense as (engine: string) => Promise<Json>)(engine);
+const adminPreview = async (engine: string) => {
+  const response = await fetch(`http://127.0.0.1:${(server.address() as AddressInfo).port}/api/engine-licenses/${encodeURIComponent(engine)}/default-preview`);
+  return { status: response.status, body: await response.json() as Json };
+};
+
+test("the preview counts the threads a new default would move, and moves and logs nothing", async () => {
+  saveSettings({ engine: "claude", enginePool: "", engineEnabled: { claude: true, codex: true } });
+  // A seat of a third license: a thread whose session it minted follows the default too.
+  const other = (createLicense as unknown as (fields: Json) => { id: string })({ kind: "codex-login", label: "Preview seat", type: "business" });
+  const following = await conversation("C_SET_DEFAULT_PREVIEW");
+  const own = await conversation("C_SET_DEFAULT_PREVIEW_OWN", { engine: "claude" });
+  await session(following, "5006.001", "claude");      // follows, on the old default: moves
+  await session(following, "5006.002", "claude");      // pinned: stays
+  await setThreadEngine(following, "5006.002", "claude");
+  await session(following, "5006.003", "codex");       // already on the new license: stays
+  await session(following, "5006.004", other.id);      // follows, on another license: moves
+  await session(own, "5006.005", "claude");            // a hard-coded conversation: stays
+  const mine = (engine: string) => (threadsToFollow as (engine: string, following: Set<string>) => Json[])(engine, new Set([following]))
+    .filter((row) => row.slug === following || row.slug === own).map((row) => row.thread_key).sort();
+  assert.deepEqual(mine("codex"), ["5006.001", "5006.004"]);
+
+  const rows = overrideRows(), logged = moves().length, version = getSettingsVersion();
+  const preview = await previewOf("codex");
+  assert.equal(preview.engine, "codex");
+  assert.equal(preview.previous, "claude");
+  assert.equal(preview.refusal, undefined);
+  assert.ok(preview.threadsMoving >= 2);
+  assert.ok(preview.conversationsFollowing >= 1);
+  const viaAdmin = await adminPreview("codex");
+  assert.equal(viaAdmin.status, 200);
+  assert.deepEqual(viaAdmin.body, { ok: true, ...preview } as Json);
+  // Nothing was written: no pending move, no event, no settings change.
+  assert.deepEqual(overrideRows(), rows);
+  assert.equal(moves().length, logged);
+  assert.equal(getSettingsVersion(), version);
+  assert.equal(getEngine(), "claude");
+
+  // The Settings form's save then moves exactly the threads the preview counted.
+  const saved = await put({ engine: "codex", enginePool: "", settingsVersion: version });
+  assert.equal(saved.status, 200);
+  assert.equal(saved.body.defaultLicense.threadsMoving, preview.threadsMoving);
+  assert.equal(moves()[0].threadsMoving, preview.threadsMoving, "the newest event reports the same count");
+
+  // And so does Make default, on the same threads (their sessions did not change).
+  await (makeDefaultLicense as (engine: string, options?: Json) => Promise<Json>)("claude");
+  const again = await previewOf("codex");
+  const made = await (makeDefaultLicense as (engine: string, options?: Json) => Promise<Json>)("codex");
+  assert.equal(made.threadsMoving, again.threadsMoving);
+  assert.equal(again.threadsMoving, preview.threadsMoving);
+  assert.equal(taken(following, "5006.001"), "codex");
+  assert.equal(taken(following, "5006.004"), "codex");
+  for (const thread of ["5006.002", "5006.003"]) assert.equal(taken(following, thread), "");
+  assert.equal(taken(own, "5006.005"), "");
+});
+
+test("the preview of a license that cannot be the default answers its refusal and counts no move", async () => {
+  saveSettings({ engine: "claude", enginePool: "", engineEnabled: { claude: true, codex: false } });
+  const slug = await conversation("C_SET_DEFAULT_PREVIEW_REFUSED");
+  await session(slug, "5007.001", "claude");
+  const rows = overrideRows(), logged = moves().length;
+  const off = await previewOf("codex");
+  assert.match(String(off.refusal), /switched off/);
+  assert.equal(off.threadsMoving, 0);
+  assert.equal(off.previous, "claude");
+  const gone = await adminPreview("no-such-license");
+  assert.equal(gone.status, 200);
+  assert.match(String(gone.body.refusal), /no longer exists/);
+  assert.equal(gone.body.threadsMoving, 0);
+  assert.deepEqual(overrideRows(), rows);
+  assert.equal(moves().length, logged);
+  assert.equal(getEngine(), "claude");
 });

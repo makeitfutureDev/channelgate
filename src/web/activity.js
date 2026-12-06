@@ -10,7 +10,7 @@ import { activityIcon } from "./activity-icons.js";
 import express from "express";
 import { getPublicUrl, getLogoColor } from "../config/settings.js";
 import { getChannelEntry, getUser, setUser } from "../config/store.js";
-import { licenseDefaultFacts, makeDefaultLicense } from "../gateway/default-license.ts";
+import { licenseDefaultFacts, makeDefaultLicense, previewDefaultLicense } from "../gateway/default-license.ts";
 import { onConfigChange } from "../config/change-events.js";
 import { getSlackThread, slackThreadRootOwner, isSlackThreadEligible, isSlackThreadParticipant, setSlackThreadHidden, setSlackThreadLater, setSlackThreadDone, slackThreadIsLive } from "../gateway/slack-threads.js";
 import { pendingActivityTurns } from "../platforms/pending-activity.ts";
@@ -1207,6 +1207,23 @@ export function createActivityRouter({
       if ((await getUser(session.ownerId))?.isAdmin !== true) return res.json(data);
       const defaults = await licenseDefaultFacts();
       return res.json({ ...data, canManageDefaults: true, subscriptions: data.subscriptions.map((row) => ({ ...row, defaults: defaults.licenses[row.provider] || null })) });
+    } catch (error) { return unavailable(res, error.status || 503); }
+  });
+  // What Make default would move, for the confirmation before it. The same administrator check as
+  // the change itself, re-read live; the count is published only while this session still holds.
+  router.get("/:id/api/subscriptions/:engine/default-preview", async (req, res) => {
+    let session;
+    try {
+      ({ session } = await context(req));
+      if ((await getUser(session.ownerId))?.isAdmin !== true) return res.status(403).json({ error: "Only an organization administrator can change the default license." });
+    } catch (error) { return unavailable(res, error.status || 403); }
+    try {
+      const preview = await previewDefaultLicense(String(req.params.engine || ""));
+      const current = await context(req);
+      if (current.session !== session) return unavailable(res, 401);
+      if ((await getUser(session.ownerId))?.isAdmin !== true) return res.status(403).json({ error: "Only an organization administrator can change the default license." });
+      res.set("Cache-Control", "no-store");
+      return res.json({ ok: true, ...preview });
     } catch (error) { return unavailable(res, error.status || 503); }
   });
   router.post("/:id/api/subscriptions/:engine/default", async (req, res) => {
