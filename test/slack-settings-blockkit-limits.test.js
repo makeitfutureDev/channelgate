@@ -128,3 +128,33 @@ test("an empty or retired approved-harness policy renders the picker unselected 
   const select = all.blocks.map((b) => b.accessory).find((e) => e?.type === "multi_static_select");
   assert.equal(select.initial_options.length, 1);
 });
+
+// The worst case of the Agent page: an organization admin, opened from a pinned thread with
+// several licenses on each row, in a channel with a prepared VPN service whose switch is offered,
+// and every configuration setting (work folder, additional folders, Drive folder, agent profile)
+// an input with its value and status line.
+test("an admin's Agent page with the VPN row and every configuration input stays within Slack's limits", () => {
+  const licenses = { options: [{ value: "any", label: "Any license" }, { value: "claude-lic-1", label: "Team" }, { value: "claude-lic-2", label: "Backup" }], selected: "claude-lic-1", others: [{ value: "claude-lic-2", label: "Backup" }], also: ["claude-lic-2"] };
+  const row = (engine) => ({ values: { engine, model: "sonnet", effort: "high" }, license: licenses, selection: "Team", pinned: true, sessionEngineLabel: "Codex", inherited: {},
+    options: { engines: harnessOptions, models: Array.from({ length: 120 }, (_, i) => ({ label: `model-${i}`, value: `model-${i}` })), efforts: [{ label: "High", value: "high" }] } });
+  const text = (key, value, extra = {}) => ({ key, scope: "channel", group: key.split(".")[0], label: key, description: "", kind: "text", value, effective: value, inheritedFrom: null,
+    options: null, accepts: null, dependsOn: [], editable: true, reason: "", said: "", detail: "d".repeat(300), ...extra });
+  const config = [
+    text("workspace.workDir", "/srv/projects/app"),
+    text("workspace.extraFolders", Array.from({ length: 8 }, (_, i) => `ro /srv/projects/shared-${i}`).join("\n"), { multiline: true }),
+    text("workspace.driveFolder", "https://drive.google.com/drive/folders/abc"),
+    text("directory.description", "x".repeat(600)),
+    text("directory.examples", Array.from({ length: 6 }, (_, i) => `${i}`.repeat(160)).join("\n"), { multiline: true }),
+    { ...text("directory.hidden", false), kind: "toggle", accepts: [true, false] },
+  ];
+  const vpn = { key: "vpn.enabled", scope: "channel", group: "vpn", label: "VPN", description: "", kind: "toggle", value: false, effective: false, inheritedFrom: null,
+    options: null, accepts: [true, false], dependsOn: [], editable: true, reason: "", said: "", detail: "VPN is off. Missing channel Secrets: VPN_PASSWORD." };
+  const snapshot = { ...base, vpn, runtime: { ...base.runtime, channelLogin: true, channelLoginStatus: "Signed in", scopes: { channel: row("claude-lic-1"), thread: row("claude-lic-1") } } };
+  const view = buildChannelSettingsView(snapshot, { tab: "agent", channelId: "C1", ownerId: "U1", slug: "chan", threadTs: "1.1" },
+    { ...everything, settings: [...everything.settings, ...config], tab: "agent", notice: "✅ Saved." });
+  assert.deepEqual(blockKitProblems(view, "admin/vpn/agent"), []);
+  assert.ok(view.blocks.length < 100, `${view.blocks.length} blocks`);
+  assert.equal(view.blocks.filter((block) => block.type === "input").length, 6, "every configuration input is drawn, none cut by the block limit");
+  assert.equal(view.submit?.text, "Save");
+  assert.ok(view.blocks.some((block) => (block.elements || []).some((element) => element.action_id === "cg_channel_settings_vpn_toggle")), "the VPN switch is offered");
+});

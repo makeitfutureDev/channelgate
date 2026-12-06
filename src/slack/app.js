@@ -56,7 +56,8 @@ import { assertNewConnectionSelections, connectionListChoice, connectionListChoi
 import { channelCodexLoginStatus } from "../gateway/channel-codex-login.js";
 import { resolveMakeToolboxUpdate } from "../gateway/make-toolbox.js";
 import { assertCanManageChannelConnections, canManageChannelConnections } from "../gateway/channel-connections.ts";
-import { channelVpnConfigured, getChannelVpnStatus, setChannelVpnEnabled, unconfiguredChannelVpnStatus } from "../gateway/channel-vpn-control.js";
+import { channelVpnConfigured, unconfiguredChannelVpnStatus } from "../gateway/channel-vpn-control.js";
+import { VPN_ENABLED } from "../gateway/settings/vpn.ts";
 import { commitChannelSettingsChange } from "../config/channel-settings-service.ts";
 import { namedMembersNote, seedNamedMembers } from "../config/named-members.ts";
 import { channelAccessOf, manageAccessOf } from "../config/channel-settings.ts";
@@ -88,7 +89,7 @@ import {
   CHANNEL_SETTINGS_CONFIRM_ACTION_ID, CHANNEL_SETTINGS_CONFIRM_CANCEL_ACTION_ID, CHANNEL_SETTINGS_MEMBER_ACTION_ID,
   ACCESS_MEMBER_BLOCK_PREFIX, CHANNEL_SETTINGS_MEMBER_CLEAR_ACTION_ID, CHANNEL_SETTINGS_MEMBER_FIND_ACTION_ID, CHANNEL_SETTINGS_CLOUD_SELECT_PREFIX,
   CHANNEL_SETTINGS_SKILLS_SELECT_ACTION_ID, CHANNEL_SETTINGS_MY_SKILLS_SELECT_ACTION_ID, CHANNEL_SETTINGS_DM_MODE_ACTION_ID,
-  CHANNEL_SETTINGS_DM_FLAGS_ACTION_ID, offeredModeFlags, readSettingsForm, settingsFieldBlockId, SETTINGS_DRAFT_FIELDS,
+  CHANNEL_SETTINGS_DM_FLAGS_ACTION_ID, offeredModeFlags, readConfigSubmission, readSettingsForm, settingsFieldBlockId, SETTINGS_DRAFT_FIELDS,
   CHANNEL_SETTINGS_CLOUD_PAGE_PREFIX, CHANNEL_SETTINGS_CLOUD_TOGGLE_PREFIX,
   CHANNEL_SETTINGS_CONNECTIONS_CALLBACK_ID, CHANNEL_SETTINGS_CONNECTIONS_EDIT_ACTION_ID,
   CHANNEL_SETTINGS_THREAD_RESET_ACTION_ID,
@@ -771,6 +772,41 @@ export function localSettingsFormProblem(key, values = {}) {
   return null;
 }
 
+/**
+ * The Agent page's Save: the work folder, additional folders, Drive folder and agent profile inputs
+ * whose value differs from what they showed (channel-settings.js readConfigSubmission), written
+ * in ONE change of the settings layer through the page's door — the layer checks who may make
+ * each, reads each value (a path is resolved on disk only for whoever may change it) and writes
+ * them together or not at all. Slack needs the answer within three seconds and a refusal has to
+ * be that answer to land under its field, so the change is made before Slack is answered: the
+ * clicker's membership is checked first, and again by the layer right before it writes. A refusal
+ * is shown under the input it is about (else the first changed one), in the layer's words, and
+ * nothing is saved; a save closes the modal. The VPN is never part of it: its row switches on its own.
+ */
+export async function saveSettingsConfig({ ack, client, state, clicker, changes }, { context = channelSettingsContext, change = changeSettings } = {}) {
+  if (!changes.length) {
+    await ack();
+    return;
+  }
+  const refuse = (blockId, message) => ack({ response_action: "errors", errors: { [blockId]: String(message || "Couldn't save.").slice(0, 150) } });
+  const request = { channelId: state.channelId, userId: clicker, expectedSlug: state.slug, verifyMembership: true };
+  let result;
+  try {
+    const { entry } = await context(client, request);
+    const door = settingsRuntimeDoor(clicker, settingsClickAdmission(async () => { await context(client, request); }));
+    result = await change({ target: { channelId: state.channelId, slug: entry.slug }, scope: "channel",
+      changes: changes.map(({ key, value }) => ({ key, value })) }, door);
+  } catch (error) {
+    await refuse(changes[0].blockId, error?.message);
+    return;
+  }
+  if (!result.ok) {
+    await refuse((changes.find((item) => item.key === result.refusal.key) || changes[0]).blockId, result.refusal.text);
+    return;
+  }
+  await ack();
+}
+
 export const SETTINGS_FORM_TIMEOUT_MS = 15_000;
 // An email save logs in to the IMAP and SMTP servers first, which can take tens of seconds.
 export const EMAIL_SETTINGS_FORM_TIMEOUT_MS = 45_000;
@@ -782,9 +818,10 @@ export const EMAIL_SETTINGS_FORM_TIMEOUT_MS = 45_000;
 // its DNS check run under a 15-second budget that can never save late, with the editor's current
 // authority re-checked after the slow parts and right before the write. The outcome repaints the
 // same view — a remote refusal reopens the form with the error under its field and the token box
-// cleared. A submission with no form open just closes the modal.
+// cleared. A submission with no form open saves the Agent page's configuration inputs
+// (saveSettingsConfig) and closes the modal; with none changed it just closes it.
 export async function handleSettingsFormSubmission({ ack, body, view, client }, {
-  context = channelSettingsContext, rootView = settingsRootView, save = saveSettingsForm, timeoutMs,
+  context = channelSettingsContext, rootView = settingsRootView, save = saveSettingsForm, timeoutMs, change = changeSettings,
 } = {}) {
   const clicker = body?.user?.id;
   const firstField = (view?.blocks || []).find((block) => block.type === "input")?.block_id;
@@ -798,7 +835,7 @@ export async function handleSettingsFormSubmission({ ack, body, view, client }, 
     return;
   }
   if (!state.form) {
-    await ack();
+    await saveSettingsConfig({ ack, client, state, clicker, changes: readConfigSubmission(view) }, { context, change });
     return;
   }
   const values = readSettingsForm(view, state.form, state.formSecretId);
@@ -1151,8 +1188,8 @@ function channelSettingsSnapshot(meta = {}) {
 }
 
 // What the page lets this person change beyond the settings layer's own settings. The mode, its
-// options, the approved harnesses and who may use and manage the conversation are drawn from the
-// layer's views instead (settingsModalViews).
+// options, the approved harnesses, who may use and manage the conversation, its folders, its agent
+// profile and its VPN are drawn from the layer's views instead (settingsModalViews, settingsVpnView).
 export function channelSettingsEditOptions(meta, userIsAdmin, { authorId = "", isApprovedUser = false } = {}) {
   return {
     canEditSecrets: true,
@@ -1162,7 +1199,6 @@ export function channelSettingsEditOptions(meta, userIsAdmin, { authorId = "", i
     // Reaches every conversation, so admin-only even for someone who may edit this channel's own.
     canEditOrgSecrets: Boolean(userIsAdmin),
     canManageCloudMcp: Boolean(userIsAdmin),
-    canManageVpn: canManage(meta, { authorId, isAdminUser: userIsAdmin, isApprovedUser }),
     // The conversation's custom MCP servers reach every run here, so they are a manager's call;
     // a person's own (`my-<name>`) are always theirs to edit. The conversation's email accounts
     // follow the same gate (they read and send mail for every run here).
@@ -1171,8 +1207,9 @@ export function channelSettingsEditOptions(meta, userIsAdmin, { authorId = "", i
 }
 
 // The settings the page draws from the settings layer: a conversation's mode and options, who may
-// use and manage it, and its approved harnesses.
-const MODAL_SETTING_KEYS = Object.freeze(SETTINGS.all().filter((definition) => ["posture", "access", "policy"].includes(definition.group)).map((definition) => definition.key));
+// use and manage it, its approved harnesses, its work folder, additional folders and Drive folder,
+// and its agent-directory profile. Its VPN is read on its own (settingsVpnView).
+const MODAL_SETTING_KEYS = Object.freeze(SETTINGS.all().filter((definition) => ["posture", "access", "policy", "workspace", "directory"].includes(definition.group)).map((definition) => definition.key));
 
 /**
  * The settings layer's answer for one person's Settings page (src/gateway/settings/service.ts
@@ -1185,6 +1222,21 @@ const MODAL_SETTING_KEYS = Object.freeze(SETTINGS.all().filter((definition) => [
 export async function settingsModalViews(entry, meta, viewerId) {
   return describeSettings({ channelId: String(meta?.channelId || entry.channelId || ""), slug: entry.slug, ...(meta ? { meta } : {}) },
     settingsRuntimeDoor(viewerId, admittedByCaller), { scope: "channel", keys: MODAL_SETTING_KEYS });
+}
+
+/**
+ * The settings layer's view of the conversation's VPN for one person, through the page's door
+ * (src/gateway/settings/vpn.ts). Its status helper can take far longer than Slack's three seconds,
+ * so it is never part of a page build: the page opens saying "Checking status…" and the hydration
+ * pass (hydrateChannelVpnSettings) asks this. A conversation without a prepared service is answered
+ * from its record alone, and no helper runs. Its caller has just admitted the viewer.
+ */
+export async function settingsVpnView(entry, meta, viewerId, { describe = describeSettings } = {}) {
+  const unconfigured = unconfiguredChannelVpnStatus(meta);
+  if (unconfigured) return unconfigured;
+  const views = await describe({ channelId: String(meta?.channelId || entry.channelId || ""), slug: entry.slug, ...(meta ? { meta } : {}) },
+    settingsRuntimeDoor(viewerId, admittedByCaller), { scope: "channel", keys: [VPN_ENABLED] });
+  return views.find((view) => view.key === VPN_ENABLED) || { configured: false };
 }
 
 // What a channel field falls back to once its own value is cleared: a DM following an org template
@@ -1799,25 +1851,22 @@ export async function applyAutomationAction({ channelId, slug, actorId, actionId
 }
 
 // Membership is a live Slack request. Re-read both channel policy and global roles AFTER it
-// resolves, so revocation during that request cannot authorize a VPN mutation.
-export async function channelVpnSettingsContext(client, state, userId, { manage = false } = {}) {
+// resolves, so a revocation during that request is what the VPN row is built for. Who may switch
+// the VPN is the settings layer's call, made again when the switch is made.
+export async function channelVpnSettingsContext(client, state, userId) {
   if (!userId || state.ownerId !== userId) throw new Error("This channel settings view isn't yours. Open your own from a recent reply.");
   await channelSettingsContext(client, { channelId: state.channelId, userId, expectedSlug: state.slug, verifyMembership: true });
-  const fresh = await channelSettingsContext(client, { channelId: state.channelId, userId, expectedSlug: state.slug });
-  if (manage && !canManage(fresh.meta, { authorId: userId, isAdminUser: fresh.userIsAdmin, isApprovedUser: fresh.userIsApproved })) {
-    throw new Error("Only admins and current channel managers can turn the VPN on or off.");
-  }
-  return fresh;
+  return channelSettingsContext(client, { channelId: state.channelId, userId, expectedSlug: state.slug });
 }
 
 // Never spend a Slack trigger's lifetime on service subprocesses. Render first, then hydrate;
 // the returned view hash prevents a slow status response overwriting a newer tab selection.
 export async function hydrateChannelVpnSettings(client, view, state, {
-  status = getChannelVpnStatus, context = channelVpnSettingsContext, rootView = settingsRootView,
+  describe = describeSettings, context = channelVpnSettingsContext, rootView = settingsRootView,
 } = {}) {
   try {
-    await context(client, state, state.ownerId);
-    const vpn = await status(state.channelId);
+    const first = await context(client, state, state.ownerId);
+    const vpn = await settingsVpnView({ ...first.entry, channelId: state.channelId }, first.meta, state.ownerId, { describe });
     const { entry, meta, userIsAdmin } = await context(client, state, state.ownerId);
     await client.views.update({ view_id: view.id, ...(view.hash ? { hash: view.hash } : {}),
       view: await rootView(entry, meta, { ...state, tab: "agent" }, userIsAdmin, { vpn }),
@@ -1831,8 +1880,14 @@ export async function hydrateChannelVpnSettings(client, view, state, {
   }
 }
 
+// The VPN row's two buttons, each bound to this view's channel, slug and owner. Turn on / Turn off
+// is a change of the settings layer's `vpn.enabled` through the page's door: the layer checks who
+// may switch it — when it starts and again inside the control's lock — and hands the change to the
+// VPN control, whose audit rows name this door. Refresh reads the layer's view again. Either way
+// the row is drawn from what the layer answers afterwards; a refusal is the error view, in the
+// layer's words.
 export async function handleChannelVpnSettingsAction({ ack, body, action, client }, {
-  status = getChannelVpnStatus, setEnabled = setChannelVpnEnabled,
+  describe = describeSettings, change = changeSettings,
   context = channelVpnSettingsContext, rootView = settingsRootView,
 } = {}) {
   await ack();
@@ -1843,15 +1898,15 @@ export async function handleChannelVpnSettingsAction({ ack, body, action, client
     if (!userId || state.ownerId !== userId) throw new Error("This channel settings view isn't yours. Open your own from a recent reply.");
     const command = parseChannelSettingsActionValue(action?.value);
     assertVpnActionBinding(state, command, action?.action_id);
-    const manage = action.action_id === CHANNEL_SETTINGS_VPN_TOGGLE_ACTION_ID;
-    await context(client, state, userId, { manage });
-    const vpn = manage
-      ? await setEnabled(state.channelId, command.enabled, { actor: userId, source: "slack_settings", authorize: async () => {
-        await context(client, state, userId, { manage: true });
-        return true;
-      } })
-      : await status(state.channelId);
+    const current = await context(client, state, userId);
+    if (action.action_id === CHANNEL_SETTINGS_VPN_TOGGLE_ACTION_ID) {
+      const door = settingsRuntimeDoor(userId, settingsClickAdmission(async () => { await context(client, state, userId); }));
+      const result = await change({ target: { channelId: state.channelId, slug: current.entry.slug }, scope: "channel",
+        changes: [{ key: VPN_ENABLED, value: command.enabled }] }, door);
+      if (!result.ok) throw new Error(result.refusal.text);
+    }
     const { entry, meta, userIsAdmin } = await context(client, state, userId);
+    const vpn = await settingsVpnView({ ...entry, channelId: state.channelId }, meta, userId, { describe });
     await client.views.update({ view_id: body.view.id, ...(body.view.hash ? { hash: body.view.hash } : {}),
       view: await rootView(entry, meta, { ...state, tab: "agent" }, userIsAdmin, { vpn }),
     });

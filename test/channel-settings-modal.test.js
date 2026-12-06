@@ -200,7 +200,7 @@ test("a settings control's command is read from a button value or from the picke
 
 test("Agent holds this thread's and the channel's runtime rows, the mode and the VPN line", () => {
   // The mode and its options, for someone the settings layer lets change them all.
-  const view = buildChannelSettingsView(snapshot, state, { tab: "agent", settings: settingViews(), canManageVpn: true });
+  const view = buildChannelSettingsView(snapshot, state, { tab: "agent", settings: settingViews() });
   const text = rendered(view);
   assert.match(text, /\*This thread\* · 📌 pinned/);
   assert.match(text, /\*Channel default\*/);
@@ -578,10 +578,10 @@ test("Settings and secrets admit authorized members, never a listed person who i
     // that scope reaches every conversation in the deployment.
     // Nothing here gates the runtime pickers: any participant may pick the harness, license, model
     // and effort. What a member cannot do is change which harnesses the channel approves.
-    // The mode, its options, the approved harnesses and access are the settings layer's views
-    // (settingsModalViews), not flags of this page.
+    // The mode, its options, the approved harnesses, access, the folders and the VPN are the
+    // settings layer's views (settingsModalViews, settingsVpnView), not flags of this page.
     assert.deepEqual(channelSettingsEditOptions({ ...base, ...flags }, false), {
-      canEditSecrets: true, canManageConnections: false, canEditOrgSecrets: false, canManageCloudMcp: false, canManageVpn: false,
+      canEditSecrets: true, canManageConnections: false, canEditOrgSecrets: false, canManageCloudMcp: false,
       canManageCustomMcp: false,
     });
     // The shared Composio account and the Make toolbox follow the channel's managers: a listed

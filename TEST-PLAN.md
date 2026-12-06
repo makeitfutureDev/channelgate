@@ -178,6 +178,76 @@ queue**, **Steer Conversation**, **Cancel Request**, in that order.
   direct message holds *Steer Conversation* and *Cancel Request* links; *Cancel Request* cancels
   prompt 2 and the *Steer* link then says it was already used.
 
+## Slack's Settings page sets the VPN, the folders and the agent profile (0.7.3, 2026-12-06)
+
+Automated:
+
+```sh
+node scripts/run-tests.mjs test/slack-settings-screens.test.ts test/slack-vpn-settings.test.js test/slack-settings-blockkit-limits.test.js test/channel-settings-modal.test.js test/channel-settings-characterization.test.ts test/slack-app-registrations.test.ts test/access-settings.test.js test/settings-runtime-policy.test.js test/channel-engines-web.test.js test/slack-settings-redesign.test.js test/settings-vpn.test.ts
+npm run check:types
+npm run check:static
+```
+
+- [x] `slack-settings-screens`: an organization admin in a channel gets the six configuration
+  inputs (additional folders and examples multiline, the work folder's default-folder hint) and the
+  modal's *Save*; one submission through `handleSettingsFormSubmission` stores all six and closes
+  the modal; drawn again, the work folder input shows the new value under a new block id, and a
+  *Save* with nothing changed writes nothing. An outside-root work folder submitted beside a new
+  description answers `response_action: "errors"` under the work folder's block only, in the
+  layer's words, and nothing is stored; a non-Drive link lands under the Drive field. A stored
+  out-of-root work folder is prefilled and an unrelated *Save* (description only) is accepted with
+  the folder kept. A non-admin manager gets the three profile inputs and saves them, reads the
+  three folders as lines with "Only organization admins can change that.", and a forged
+  work-folder input added to the submission is refused by the layer under that block. An approved
+  member gets no input, no *Save* and lines with reasons; a non-admin direct-message owner has no
+  profile rows and a read-only work folder; an admin in their own direct message saves additional
+  folders. The source check: one `describeSettings` call per page build, the VPN read separate
+  (`settingsVpnView`, same door) and after `views.open`.
+- [x] `slack-vpn-settings` (a settings service built over a fake VPN control; no host helper
+  runs): the row draws the view (On/Off, status words, *Turn on* / *Turn off* only when the view
+  accepts the other value, else the reason; a reason the status words already say is not
+  repeated); the HMAC binding refuses a changed channel, slug, owner, operation or value; hydration
+  reads the view once after the modal opened and keeps the opened view's hash (a hash conflict
+  replaces nothing), and a conversation without a service is answered with no read; *Turn on*
+  reaches the control with `source: "slack-settings"` and the clicker, and the row then reads On,
+  connecting; with Network off the row offers no switch and says "Turn on Network for this channel
+  before enabling VPN.", and a click from an older view is refused in those words; a manager
+  demoted while the switch waits for the control's lock changes nothing; a member refreshes, is
+  offered no switch, and a forged switch is refused; a forged owner or metadata never reaches the
+  layer.
+- [x] `slack-settings-blockkit-limits`: the admin worst case (a pinned thread with license rows,
+  the channel's own login line, the VPN switch, all six inputs with long values and status lines)
+  passes every Block Kit limit at 32 blocks with all six inputs drawn.
+- [x] The other listed files: green, `slack-app-registrations` without UPDATE.
+- [ ] Live, Slack, Claude Code AND Codex — **not yet executed** (end-of-programme live pass).
+  Fixtures: the shared private Slack test channel with an organization admin, a non-admin manager
+  (*Named managers*) and an approved member; the `qa-projects` folders (`workdir-a`, a second
+  folder) inside the allowed root; the VPN fixture channel provisioned per docs/CHANNEL-VPN.md
+  (Network on, its channel secrets set).
+  a. The admin opens ⚙️ Settings from a reply, types the `workdir-a` path into *Work folder* and
+     presses *Save*. Then `@agent run pwd`, once on Claude Code and once on Codex (`/model`
+     between them). Pass: the modal closes, and both answers print the `workdir-a` path.
+  b. The admin adds `ro <second folder>` as a line in *Additional folders* and presses *Save* (no
+     approval card: an admin's own save is the decision, as on the admin dashboard). Then ask the
+     agent to list the second folder and to create a file in it, once on Claude Code and once on
+     Codex. Pass: both list it and both fail to write it.
+  c. The approved member opens Settings. Pass: *Work folder*, *Additional folders*, *Google Drive
+     folder* and the three profile rows are lines with 🔒 and the reason, no input, and the modal
+     shows *Done* (no *Save*).
+  d. The admin enters `/outside/the/root` as the work folder and presses *Save*. Pass: "That path
+     doesn't exist or is outside the allowed root …" appears under *Work folder*, the modal stays
+     open, and nothing is saved (reopen: the old value).
+  e. The manager opens Settings in the VPN fixture channel and presses *Turn on*. Pass: the row
+     reads *VPN* — On with "VPN is connecting. …", and after *Refresh* "VPN connected. …"; a
+     `channel_vpn_requested` event names the manager with source `slack-settings`. With Network
+     off, *Turn on* is replaced by "🔒 Turn on Network for this channel before enabling VPN.".
+  f. The manager edits *Agent description* and *Agent examples* (two lines) and presses *Save*.
+     Then, from another channel, ask "which agent can help with <the description's topic>?",
+     once on Claude Code and once on Codex. Pass: both answers find this channel through
+     `search_agents` with the new description.
+- QA registry (owed, not yet done): cases a to f exist only here; the coordinator adds them
+  (through the ohmyho.st route) for Claude Code and Codex.
+
 ## The Teams and Google Chat settings card sets the VPN, the folders and the agent profile (0.7.3, 2026-12-06)
 
 Automated:
