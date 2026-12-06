@@ -13664,8 +13664,8 @@ are retired, bullet by bullet; everything else stands.
   live turns NO card is posted (it used to go to the most recently started turn, so the card and
   the automatic continuation after Allow could land in another person's thread under their name),
   and the 403 says "Several conversations are active in this channel, so no approval card was
-  posted … An admin can approve <host> for this variable with allow_secret_host; retry the request
-  once it is approved." With one turn beside other live work — another thread's or another
+  posted … An admin can approve <host> for this variable with change_credential (type secret, allow_host); retry
+  the request once it is approved." (Before 0.7.3 the 403 named `allow_secret_host`.) With one turn beside other live work — another thread's or another
   person's background job, a memory review, any SSH session, an attached editor window — no card
   either, and the 403 says "Other work is running in this channel besides one conversation … so no
   approval card was posted" with the same advice. The proxy reads that decision once per refusal

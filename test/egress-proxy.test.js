@@ -383,7 +383,7 @@ test("a hidden secret swaps in any header on its approved server; any other serv
   const before = seen.length;
   const res = await fetchVia({ host: "other.test", port: portB, path: "/new-server", headers: { authorization: `Bearer ${APPROVAL_PH}` } });
   assert.equal(res.status, 403);
-  assert.deepEqual(JSON.parse(res.body), { error: "secret-refused", detail: "The variable PAY_API_TOKEN has not been approved for other.test yet, so nothing was sent. An admin approves it with the card posted in this conversation's active thread (or with allow_secret_host); retry once it is approved." });
+  assert.deepEqual(JSON.parse(res.body), { error: "secret-refused", detail: "The variable PAY_API_TOKEN has not been approved for other.test yet, so nothing was sent. An admin approves it with the card posted in this conversation's active thread (or with change_credential (type secret, allow_host)); retry once it is approved." });
   assert.equal(seen.length, before, "nothing reached the unapproved server");
   await waitFor(() => approvalAsks.length === 1, "the approval request");
   assert.equal(approvalAsks[0].hostname, "other.test");
@@ -394,10 +394,10 @@ test("a hidden secret swaps in any header on its approved server; any other serv
 
 test("a request refused for several reasons gets one accurate sentence per reason; each no-card reason has its own text", async () => {
   const PENDING = "The variable PAY_API_TOKEN has not been approved for other.test yet, so nothing was sent.";
-  const ADVICE = "An admin can approve other.test for this variable with allow_secret_host; retry the request once it is approved.";
+  const ADVICE = "An admin can approve other.test for this variable with change_credential (type secret, allow_host); retry the request once it is approved.";
   const OWNER = "The credential MY_OTHER_TOKEN may not be used right now (owner-not-live).";
   const expected = {
-    "": `${PENDING} An admin approves it with the card posted in this conversation's active thread (or with allow_secret_host); retry once it is approved. ${OWNER}`,
+    "": `${PENDING} An admin approves it with the card posted in this conversation's active thread (or with change_credential (type secret, allow_host)); retry once it is approved. ${OWNER}`,
     "concurrent-turns": `${PENDING} Several conversations are active in this channel, so no approval card was posted (the gateway cannot tell which one made this request). ${ADVICE} ${OWNER}`,
     "other-work": `${PENDING} Other work is running in this channel besides one conversation (a background job, a memory review, an SSH session or an editor window), so no approval card was posted (the gateway cannot tell which one made this request). ${ADVICE} ${OWNER}`,
     "no-turn": `${PENDING} No conversation is active in this channel to post an approval card in, so none was posted. ${ADVICE} ${OWNER}`,

@@ -400,8 +400,8 @@ export function createEgressProxy({
       const names = namesOf(pending);
       const noCard = unavailable ? NO_CARD[unavailable] || "No approval card was posted." : "";
       sentences.push(noCard
-        ? `The variable ${names} has not been approved for ${host} yet, so nothing was sent. ${noCard} An admin can approve ${host} for this variable with allow_secret_host; retry the request once it is approved.`
-        : `The variable ${names} has not been approved for ${host} yet, so nothing was sent. An admin approves it with the card posted in this conversation's active thread (or with allow_secret_host); retry once it is approved.`);
+        ? `The variable ${names} has not been approved for ${host} yet, so nothing was sent. ${noCard} An admin can approve ${host} for this variable with change_credential (type secret, allow_host); retry the request once it is approved.`
+        : `The variable ${names} has not been approved for ${host} yet, so nothing was sent. An admin approves it with the card posted in this conversation's active thread (or with change_credential (type secret, allow_host)); retry once it is approved.`);
     }
     const byReason = new Map();
     for (const r of denied) {
