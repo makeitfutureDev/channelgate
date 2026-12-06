@@ -324,7 +324,10 @@ test("Conversations list is a release page: three chat systems' channels and dir
   // per load; the editors' writes carry the marker too.
   assert.ok(f.kit.length > 0, "the page made its own requests");
   for (const request of f.kit) assert.equal(request.request, "1", `${request.method} ${request.path} carries X-CG-Request`);
-  assert.deepEqual([...new Set(f.kit.map((request) => request.path))].sort(), ["/api/channels", "/api/dashboard?range=last30", "/api/dms", "/api/settings"]);
+  // The list reads these; the Settings release page the shell also mounts reads its own three.
+  const kitPaths = new Set(f.kit.map((request) => request.path));
+  for (const path of ["/api/channels", "/api/dashboard?range=last30", "/api/dms", "/api/settings"]) assert.ok(kitPaths.has(path), `the list reads ${path}`);
+  assert.deepEqual([...kitPaths].filter((path) => !["/api/channels", "/api/dashboard?range=last30", "/api/dms", "/api/settings", "/api/health", "/api/license", "/api/users"].includes(path)), [], "no other read");
   assert.equal(f.kit.filter((request) => request.path === "/api/dashboard?range=last30").length, 2, "once per page load");
   for (const request of f.all.filter((entry) => entry.method !== "GET")) assert.equal(request.request, "1", `${request.method} ${request.path} carries X-CG-Request`);
 
