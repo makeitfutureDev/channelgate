@@ -188,6 +188,12 @@
   settings form, every `saveSettings(` caller, every `getSettings()` reader (the hand-edited
   `bindHost` and `fsRoot` included), the installer, the reveal allowlist, saveSettings'
   Enterprise checks and the live engine and provider keys.
+- Contributors: each key the Settings form writes also declares how `PUT /api/settings` reads it
+  (`write` in `src/config/gateway-settings.ts`): a data-only parser (boolean, integer, number,
+  choice, string, list, with today's refuse-or-ignore rule and 400 text) that
+  `src/web/settings-write.ts` applies in table order before the handler's `custom` keys. A
+  request with several invalid values may now name a different one first, and a voice default
+  provider is accepted only as text.
 - Contributors: the settings layer now says which values a person may choose through a door.
   Each choice and toggle view carries `accepts` (the values a change would be accepted for,
   without a card), its options mark the stored value `locked` when that person could not choose
