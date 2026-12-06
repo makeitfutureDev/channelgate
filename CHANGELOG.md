@@ -241,6 +241,14 @@
   after the test-only commit that lets the Variables and API source checks follow the admin
   release pages.
 
+- Changed: the admin Overview is a page of the dashboard release, built on the kit, so its next
+  changes ship on the dashboard-only path with no restart. It works as before: the harness,
+  source and range filters, the KPIs that drill into Activity, the stacked charts with their
+  tooltips, the model, conversation, people and skill lists, the running turns and the pending
+  approvals decided in place. The running turns now arrive over the admin stream the tab already
+  holds, instead of a second stream of their own. A dashboard-only release, after the test-only
+  commit that lets the legacy Overview source checks follow the release page.
+
 - Added: updates check a candidate in a real browser when the host can. After `npm test`, both
   the dashboard-only and the full path run `npm run test:browser` when a Playwright module and a
   Chromium are found; a failing browser run rolls the candidate back. Without them the update
