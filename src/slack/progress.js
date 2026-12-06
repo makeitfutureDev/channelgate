@@ -155,6 +155,37 @@ function activeMarkdownFence(text) {
   return active;
 }
 
+// The live stream stops at a whole-delta boundary, which can fall inside a fenced code block and
+// mid-line. The head closes that fence (activeMarkdownFence above); the remainder posted below it
+// must reopen it, or its code reads as prose and its closing fence opens a stray block running to
+// the end. `head` is what streamed, `tail` the rest of the same answer. The fence is judged on the
+// COMPLETE line the cut fell in, so a cut inside a fence line itself moves that line whole:
+// - inside a code line: the tail starts in the reopened fence with the rest of that line;
+// - inside an opening fence line: the tail starts with the whole opener (the head showed only a
+//   fragment of it);
+// - inside a closing fence line: the head already closed the block, so the rest of that fence
+//   line is dropped and the tail starts on the next line.
+// Code characters are never repeated or lost; only fence markup is.
+export function continueOverflowFence(head, tail) {
+  const text = String(head || "").replace(/\r\n/g, "\n");
+  const rest = String(tail || "");
+  const lineStart = text.lastIndexOf("\n") + 1;
+  const partial = text.slice(lineStart);
+  const eol = rest.indexOf("\n");
+  const restOfLine = eol === -1 ? rest : rest.slice(0, eol);
+  const afterLine = eol === -1 ? "" : rest.slice(eol + 1);
+  const before = activeMarkdownFence(text.slice(0, lineStart));
+  const after = activeMarkdownFence(text.slice(0, lineStart) + partial + restOfLine);
+  if (partial && before?.opener !== after?.opener) {
+    return after ? `${partial}${restOfLine}\n${afterLine}` : afterLine;
+  }
+  if (!before) return rest;
+  // The head judged its partial line on its own: when that fragment looked like a closing fence
+  // (e.g. "```" of a "```js" content line), the head showed it as markup, so it is code here.
+  const shownAsMarkup = partial && activeMarkdownFence(text)?.opener !== before.opener;
+  return `${before.opener}\n${shownAsMarkup ? partial : ""}${rest}`;
+}
+
 // Drives ONLY the native Slack assistant status animation (the shimmering line) while a run is
 // in progress — no placeholder message, no chat.update streaming. The phrase tracks progress:
 // thinking summaries carry the actual reasoning gist, tool phases the tool label. Once run.js
@@ -1333,8 +1364,9 @@ function startStreamingProgress(client, { channel, threadTs, reactionThreadTs = 
           // streamed deltas (true for Claude; Codex deltas are best-effort and the limit-fallback
           // prepends a notice that never streamed). On divergence, deliver the full authoritative
           // answer below instead of a mis-sliced tail.
+          // A head cut inside a code block closed it; the remainder reopens it.
           overflow = pending.startsWith(streamed)
-            ? pending.slice(streamed.length)
+            ? continueOverflowFence(streamed, pending.slice(streamed.length))
             : "_(the live stream above was truncated — full answer:)_\n\n" + pending;
         }
         // The requester @-mention rides the LAST message of the reply so they get a notification even

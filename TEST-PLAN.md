@@ -11,6 +11,38 @@
 > Nothing was executed or passed by the move. To revive an archived item, move it back here
 > with a QA registry case. A new section's heading carries its date or release.
 
+## A streamed Slack answer cut inside a code block keeps its code block (0.7.3, 2026-12-06)
+
+Automated:
+
+```sh
+node scripts/run-tests.mjs test/slack-stream-overflow.test.js test/slack-progress.test.js test/slack-requester-tag.test.js
+npm run check:static && npm run check:types
+```
+
+- [x] `test/slack-stream-overflow.test.js`: a 30,000-character fenced JSON answer streamed through
+  `startProgress` in 97-character deltas (cut mid-line) and one delta per line (cut at a newline):
+  the head closes its block, the first follow-up starts with ```` ```json ````, every follow-up
+  balances its fences, the closing prose stays prose, and the head's code plus the follow-ups'
+  code equals the original JSON. `continueOverflowFence` on its own: a cut mid-line, at a newline
+  (a ~~~~ fence reopens with four tildes), inside a ``` block nested in ~~~ (the outer ~~~ fence
+  reopens), inside an opening fence line (the whole opener moves) and inside a closing fence line
+  (the remainder starts on the next line) keeps every code character once; a cut outside any block
+  leaves the remainder unchanged. Without the fix the two streamed cases fail.
+
+Live acceptance (not yet executed; the answer comes from the harness). Setup: the testing
+gateway's private QA channel on Slack, Worker or Read-only mode, a fresh thread per harness. Run
+once on Claude Code and once on Codex:
+
+- [ ] "Write a JSON array of 150 objects describing made-up products, each with an id, name,
+  description, price, tags and stock fields, about 15,000 characters in total. Put it directly in
+  your reply as one json code block, not a file." Expected: the streamed message stops with
+  "…(long answer — continued below)" and closes its code block; the message below it starts as a
+  code block (no JSON shown as plain text), continues the JSON where the stream stopped, and ends
+  the block before any closing sentence, which shows as ordinary text. Pass: no part of the JSON
+  outside a code block in either message, no code block running past the JSON's end, and the
+  stats/menu under the last message.
+
 ## The channel image's CLIs move to current releases (0.7.3, 2026-12-06)
 
 `containers/versions.json` takes Claude Code 2.1.337, Codex 0.174.0, Vercel CLI 68.6.0, Supabase

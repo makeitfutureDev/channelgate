@@ -83,6 +83,11 @@
   where the chat system has one. The same on Slack, Microsoft Teams and Google Chat and for Claude
   Code and Codex. A gateway whose admin saved an override of the manual's `SKILL.md` keeps that
   override until it is reset (`reset_gateway_guide`).
+- Fixed (Slack): a streamed answer longer than one Slack message that is cut inside a code block
+  keeps its code block. The part posted below the streamed message now reopens the block with the
+  same fence and language tag (the line the cut fell in continues there), so its code no longer
+  reads as prose and the block's closing fence no longer opens a stray code block running to the
+  end. The same for Claude Code and Codex; the length at which the stream stops is unchanged.
 - Changed: Teams and Google Chat queued-message cards gain Added to queue and use Slack's wording.
   A message sent to a busy thread shows the same card on Slack, Microsoft Teams and Google Chat
   ("⏳ Your message is queued (position N).", Added to queue, Steer Conversation, Cancel Request);

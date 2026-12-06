@@ -1,5 +1,29 @@
 # ChannelGate — Features
 
+## A streamed Slack answer cut inside a code block keeps its code block (0.7.3, 2026-12-06)
+
+A streamed Slack answer stops streaming at `MAX_SLACK_CHARS` (11,900 characters,
+`src/slack/util.js`) on a whole-delta boundary; the streamed head closes a code block left open
+there, and the rest of the answer is posted below it as chunked follow-ups. That remainder now
+reopens the block (`continueOverflowFence` in `src/slack/progress.js`): it starts with the open
+fence's own opener line (same backtick or tilde count, same language tag), judged on the complete
+line the cut fell in.
+
+- **Cut inside a code line**: the remainder starts in the reopened block with the rest of that
+  line. **Cut inside an opening fence line**: the remainder starts with the whole opener.
+  **Cut inside a closing fence line**: the head already closed the block, so the remainder starts
+  on the next line. A ``` block nested in a ~~~ block reopens the outer ~~~ fence. Code characters
+  are never repeated or lost.
+- Unchanged: the cap, the streamed head (its "continued below" line and closing fence), a cut
+  outside any code block, the full-answer path when the final content does not continue the
+  streamed text, and every other chat system (none streams a capped head).
+- Engine-independent in code, but the answer comes from either harness: Claude Code and Codex
+  alike.
+- Known limit: Slack's classic message text has no tilde fences, so a remainder that reopens a
+  ~~~ block is correct Markdown but is drawn by Slack's `mrkdwn` converter (`mdToMrkdwn`), which
+  only knows ``` fences, as before.
+  → TEST-PLAN: A streamed Slack answer cut inside a code block keeps its code block.
+
 ## The channel image's CLIs move to current releases, including Vercel 68, Supabase 3 and OpenCV 5.1 (0.7.3, 2026-12-06)
 
 The channel image (`containers/versions.json`) now ships Claude Code 2.1.337 (the version the
