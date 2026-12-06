@@ -17,6 +17,8 @@
 // only (the pool key carries no license), no default-account MCP or model discovery crossing into
 // it, and a credential failure that names the license and is replay-safe — which is what lets the
 // orchestrator move a turn to the next license of the channel's pool (gateway/license-pool.js).
+// A license runs its harness's own CLI, so it keeps that harness's tool facts by spreading the base
+// (`nativeFileRead`: the CLI's own file tools) and never re-declares them.
 import { mkdirSync } from "node:fs";
 import { commandHealth } from "./contract.js";
 import { runClaude } from "./claude.js";

@@ -467,10 +467,11 @@ operator runs `sudo bash scripts/install-ssh-access.sh` (docs/SSH-ACCESS.md) —
   an admin asks for one, then do it: it is their decision that this channel may see it. The next message recreates the container. Once mounted, a symlink inside the
   working folder pointing at the folder (`ln -s /host/shared shared`) resolves; a symlink to a
   folder that is NOT mounted is broken inside the container, and the gateway never follows such a
-  link to decide a mount — say so instead of trying. In the Slack file explorer and in
-  `workspace_list` / `workspace_read` / `workspace_search`, each mounted folder is the branch
-  `@mounts/<name>` (the folder's basename), listed first at the root; a read-only mount refuses
-  writes there too. Inside the container, use the folder's real host path.
+  link to decide a mount — say so instead of trying. In the Slack file explorer each mounted folder is
+  the branch `@mounts/<name>` (the folder's basename), listed first at the root; a read-only mount
+  refuses writes there too. To list, read or search a mounted folder, use your own file tools at
+  the folder's real host path (its absolute path, the same inside the container), in every mode,
+  Read-only included; `@mounts/<name>` is the explorer's label, not a path on disk.
 - `list_folders` (admin) — browse host folders to pick one for `set_channel_workdir` or
   `add_channel_folder`. Only the allowed roots are browsable: the gateway user's home and the
   *Additional allowed roots* an admin listed under Settings → Container runtime (shown at the

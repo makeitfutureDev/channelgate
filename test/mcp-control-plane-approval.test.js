@@ -860,7 +860,8 @@ test("every registered gateway tool is consciously classified as gated or open (
     "get_channel_vpn_status", "query_channel_database", "list_available_mcps", "list_channel_mcps", "list_schedules", "get_schedule_runs", "list_folders",
     "get_channel_workdir", "list_channel_folders", "get_channel_drive_folder", "get_gateway_guide",
     "list_settings", // read-only: this thread, the person and the conversation; approvable licenses shown to admins only
-    "workspace_list", "workspace_read", "workspace_search", "search_agents", "continue_agent_conversation", // continuing a human-started exchange: open, like answering in a thread
+    "workspace_list", "workspace_read", "workspace_search", // confined reads; listed only to a harness without file tools of its own (nativeFileRead false)
+    "search_agents", "continue_agent_conversation", // continuing a human-started exchange: open, like answering in a thread
     "search_channel_memory", "read_channel_memory", // channel-scoped read-only retrieval
     // the person's own direct message or a channel thread (the daemon decides the reach from the
     // verified identity): what their Activity page shows them, its Done button, and their own

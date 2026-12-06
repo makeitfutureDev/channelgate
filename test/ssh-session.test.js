@@ -311,9 +311,11 @@ test("the ssh toolset is the control plane minus the thread-bound tools; ssh_ses
     assert.ok(full.includes(name) || name === "report_progress", `${name} is a turn's`);
     assert.ok(!ssh.includes(name), `${name} has no thread to speak into over SSH`);
   }
-  for (const name of ["update_channel_memory", "search_channel_memory", "list_schedules", "workspace_read", "skill_catalog", "show_channel_ssh", "list_credentials", "list_settings"]) {
+  for (const name of ["update_channel_memory", "search_channel_memory", "list_schedules", "skill_catalog", "show_channel_ssh", "list_credentials", "list_settings"]) {
     assert.ok(ssh.includes(name), `${name} is available over SSH`);
   }
+  // Claude Code in the session reads the channel's files with its own tools (nativeFileRead).
+  assert.ok(!ssh.some((name) => name.startsWith("workspace_")), "no workspace_* tools for a harness with file tools");
   assert.deepEqual(full.filter((n) => !ssh.includes(n)).sort(), threadBound.filter((n) => full.includes(n)).sort(), "nothing else differs");
   assert.ok(review.length < ssh.length && review.includes("update_channel_memory"), "the reviewer's surface stays the smallest");
   assert.ok(RUN_ORIGINS.includes(session.SSH_SESSION_ORIGIN));

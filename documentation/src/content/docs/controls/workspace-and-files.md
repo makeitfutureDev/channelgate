@@ -3,7 +3,7 @@ title: Workspace and file controls
 description: Reference for confined file listing, reading, search, Composio staging, and public links.
 ---
 
-Paths are relative to the current conversation’s effective workspace. A signed run capability is checked on each call; effective Clean runs omit these tools. Workspace reads are also available to the permitted interactive SSH toolset. Files cannot escape the workspace through traversal or symlinks. See [files and editor](/docs/features/files-and-editor), [file sharing](/docs/features/file-sharing), and [public links](/docs/features/public-file-links).
+Paths are relative to the current conversation’s effective workspace. A signed run capability is checked on each call; effective Clean runs omit these tools. The three workspace reads (`workspace_list`, `workspace_read`, `workspace_search`) are offered only to a harness without file tools of its own: Claude Code and Codex read the work folder and its additional folders with their own tools, in Read-only mode too, and are not offered them. Where they are offered, they are also available to the permitted interactive SSH toolset. Files cannot escape the workspace through traversal or symlinks. See [files and editor](/docs/features/files-and-editor), [file sharing](/docs/features/file-sharing), and [public links](/docs/features/public-file-links).
 
 ## workspace_list
 

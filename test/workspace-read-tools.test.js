@@ -76,8 +76,28 @@ test.before(async () => {
   await saveChannelMeta(slug, { channelId, platform: "slack", workDir: workdir, allowBash: false, autoMode: false, adminMode: false, extraFolders: [{ path: path.join(workspaceRoot, "shared"), mode: "ro" }] });
 });
 
-for (const engine of ["claude", "codex"]) {
-  test(`${engine} receives identical bounded workspace read tools`, async () => {
+// Every shipped harness reads files with tools of its own (engine fact `nativeFileRead`), so the
+// gateway does not offer it the workspace_* tools: Claude Code's Read/Glob/Grep, Codex's read
+// commands in its read-only sandbox, Qwen through Claude Code's CLI.
+for (const engine of ["claude", "codex", "qwen"]) {
+  test(`${engine} reads with its own file tools and is not offered the workspace read tools`, async () => {
+    for (const toolset of ["full", "ssh", "agent-message"]) {
+      await withGateway(engine, async (client) => {
+        const names = (await client.listTools()).tools.map((tool) => tool.name);
+        assert.ok(names.length > 0, `${engine} ${toolset}: the server lists tools`);
+        assert.deepEqual(names.filter((name) => name.startsWith("workspace_")), [], `${engine} ${toolset}: no workspace_* tools`);
+      }, { toolset });
+    }
+  });
+}
+
+// A harness the registry does not know is read as one without file tools: the run keeps the
+// confined read tools (fail open toward read-only tools, never toward a shell). The same tools a
+// harness declaring `nativeFileRead: false` gets, exercised end to end over the stdio entry.
+const FILELESS = "fileless-harness";
+{
+  const engine = FILELESS;
+  test("a harness without its own file tools receives the bounded workspace read tools", async () => {
     await withGateway(engine, async (client) => {
       const listedTools = await client.listTools();
       for (const name of ["workspace_list", "workspace_read", "workspace_search"]) {
@@ -127,7 +147,7 @@ for (const engine of ["claude", "codex"]) {
 }
 
 test("reduced memory-review toolset cannot read the workspace", async () => {
-  await withGateway("claude", async (client) => {
+  await withGateway(FILELESS, async (client) => {
     const listed = await client.listTools();
     assert.ok(!listed.tools.some((tool) => tool.name.startsWith("workspace_")));
   }, { toolset: "memory-review" });

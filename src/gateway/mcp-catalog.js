@@ -81,6 +81,8 @@ export function gatewayRef() {
 export const GATEWAY_TOOLS_REVIEWED_ALLOWED = Object.freeze({
   // Workspace browsing (src/mcp/tools/workspace-read.js): no write exists in the module; every
   // path is realpath-confined to the channel's work folder and its declared additional folders.
+  // Registered only for a harness without file tools of its own (engine fact `nativeFileRead`),
+  // and kept named here so such a harness never waits for a card to read.
   workspace_list: { basis: "read-only", why: "Lists files of the channel's own work folder." },
   workspace_read: { basis: "read-only", why: "Reads one confined file of the channel's own work folder, bounded." },
   workspace_search: { basis: "read-only", why: "Searches the channel's own work folder, bounded." },

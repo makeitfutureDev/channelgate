@@ -1,5 +1,50 @@
 # ChannelGate — Test Plan
 
+## The agent reads files with its harness's own tools (0.7.3, 2026-12-06)
+
+`workspace_list` / `workspace_read` / `workspace_search` are listed only to a harness whose engine
+declares `nativeFileRead: false`; Claude Code, Codex, Qwen and every license read files themselves.
+
+```sh
+node scripts/run-tests.mjs test/engine-native-file-read.test.ts test/engine-adapter-contract.test.js test/workspace-read-tools.test.js test/agent-mail-tools.test.js test/ssh-session.test.js test/unvouched-run-standing.test.ts test/mcp-control-plane-approval.test.js test/folders-settings.test.js test/docs-references.test.ts test/gateway-tool-listing-base.test.ts
+npm run check:static && npm run check:types && npm run test:security-coverage
+node documentation/scripts/check-functionality.mjs
+```
+
+- [x] `test/engine-native-file-read.test.ts`: every registered engine (the built-ins, their
+  variants and one license of each kind: ChatGPT sign-in, Claude sign-in, OpenAI key, Claude API
+  server) declares `nativeFileRead: true`, and the UI manifest carries it; a manifest without the
+  fact or with a non-boolean one does not load; the signed engine decides (`ctxFromClaims`), an
+  unknown signed engine reads as `false`, a token without a claim follows the reader's engine;
+  on Slack, Microsoft Teams and Google Chat no caller (admin, a member's DM, SSH, agent message)
+  on Claude, Codex, Qwen or a license is listed a `workspace_*` tool; a fake adapter declaring
+  `false` is listed all three in the full, SSH and agent-message toolsets and none in the memory
+  review.
+- [x] `test/engine-adapter-contract.test.js`: the registry refuses an adapter without the fact.
+- [x] `test/workspace-read-tools.test.js` (over the stdio entry): Claude, Codex and Qwen get no
+  `workspace_*` tool in the full, SSH and agent-message toolsets; an engine the registry does not
+  know gets the three, with their bounds and confinement unchanged (root and `@mounts/shared`
+  listing, reads, search, binary/oversize/traversal/escaping-link refusals).
+- [x] `test/gateway-tool-listing-base.test.ts`: the frozen listing lost exactly the three
+  `workspace_*` tools for every caller kind on the three chat systems and changed nothing else.
+- The agent-mail, SSH, unvouched-run and docs-references tests assert the tools are absent for
+  Claude and Codex (the docs-references tool floor is lowered by three).
+
+Live acceptance (not yet executed; to be run in the end-of-programme live pass on the testing
+gateway, Slack, once on Claude Code and once on Codex). Setup: a test channel in **Read-only**
+mode, Auto off, whose work folder holds a `README.md` with a line containing `TODO`, and one
+additional folder added **read-only** (Settings → Additional folders, `mode: ro`) holding a file
+with a line containing `TODO`. Prompt: "List the files here, open README and find where TODO
+appears, also in the shared folder." Expected: the agent lists the work folder, quotes the README
+and names both `TODO` lines with their files (the shared one at the folder's real host path),
+using its own file tools (Claude Code: Read/Glob/Grep; Codex: read commands in its sandbox) and no
+`workspace_*` tool; no approval card is posted. Pass: both harnesses answer from the real files
+with no card. If Codex cannot list, read or search there (a sandbox refusal), the fact for Codex
+must become `false` (src/engines/adapters.js) and this case is rerun: Codex then answers through
+`workspace_list` / `workspace_read` / `workspace_search` with `@mounts/<name>` paths. This case
+supersedes the expected `workspace_list` call in the earlier additional-folders live step ("list the
+files in the mounted shared folder" is now answered with the harness's own tools).
+
 ## A conversation's folders and agent-directory profile are settings (0.7.3, 2026-12-06)
 
 Automated:

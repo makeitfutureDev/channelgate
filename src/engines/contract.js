@@ -31,6 +31,7 @@ export function validateRunContext(context) {
 
 const REQUIRED_METHODS = ["compileConfinement", "run", "interrupt", "discoverMcps", "health"];
 const REQUIRED_MANIFEST = ["id", "label", "cli", "defaultModelKey", "defaultEffortKey", "mcpMetaKey", "instructionFile", "skillsDir", "mcpTransport", "contextWindow"];
+const REQUIRED_BOOLEAN_FACTS = ["nativeFileRead"];
 
 export function validateEngineAdapter(adapter) {
   if (!adapter || typeof adapter !== "object") throw new TypeError("EngineAdapter must be an object");
@@ -38,6 +39,15 @@ export function validateEngineAdapter(adapter) {
   for (const method of REQUIRED_METHODS) if (typeof adapter[method] !== "function") throw new TypeError(`EngineAdapter ${adapter.id || "?"} missing ${method}()`);
   if (!adapter.supports || !Array.isArray(adapter.efforts) || typeof adapter.modelBelongs !== "function") {
     throw new TypeError(`EngineAdapter ${adapter.id || "?"} has an incomplete capability manifest`);
+  }
+  // REQUIRED facts that are booleans, where `false` is a real answer (REQUIRED_MANIFEST above reads
+  // a missing and a false value alike). `nativeFileRead`: the harness lists, reads and searches the
+  // folders it was given with tools of its own in every mode, Read-only included — Claude Code's
+  // Read/Glob/Grep, Codex's read commands in its read-only sandbox. The gateway offers its confined
+  // workspace_* read tools only to a harness that declares false (src/mcp/gateway-server.js).
+  // Required, so a new harness answers the question instead of inheriting a guess.
+  for (const fact of REQUIRED_BOOLEAN_FACTS) {
+    if (typeof adapter[fact] !== "boolean") throw new TypeError(`EngineAdapter ${adapter.id || "?"} must declare ${fact} as true or false`);
   }
   if (adapter.discoverModels !== undefined && typeof adapter.discoverModels !== "function") {
     throw new TypeError(`EngineAdapter ${adapter.id || "?"} declares an invalid discoverModels hook`);
