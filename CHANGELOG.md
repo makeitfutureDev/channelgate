@@ -220,6 +220,10 @@
   box; a channel manager gets the skill model swap box; without Enterprise a skill model swap
   that is on can only be unticked. The approved-harness picker and the Access page's dropdowns
   follow the same answer and say why when they are read-only.
+- Changed: Slack's Settings runtime rows and every `/model` wizard step list the harness, license,
+  model and effort choices the settings layer lists for the person (`settingOptions`), under the
+  picks made so far. The wizard's effort step for a scope with no model of its own now offers the
+  efforts of the model it follows rather than the harness's whole list.
 - Contributors: dashboard pages are built with `npm run build:ui` from TypeScript under `ui/` into
   `public/ui` with a generated `release.json`; `npm run check:types` fails on a stale build and
   `npm run check:static` validates the release and enforces the dashboard boundary

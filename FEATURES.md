@@ -710,6 +710,20 @@ settings alone.
   why. The Access page's two policy dropdowns list the layer's choices, or show the value with the
   reason, and the member ticks follow the named-members setting. A box the page did not offer is
   left as stored when the others are saved.
+- **Slack's runtime choices are the layer's** (0.7.3, 2026-12-06, `src/slack/app.js`
+  `runtimeScopes`, `src/slack/model-wizard.js`, `src/slack/license-controls.js`). The Settings
+  page's Harness, License, Model and Effort rows (the conversation's and the thread's) and every
+  step of the `/model` wizard list what the layer lists for that person on the door the control
+  writes through (`settingOptions` for `runtime.harness`, `runtime.license`, `runtime.model` and
+  `runtime.effort`), under a draft holding the picks so far: the license a row or a step is on,
+  and for the effort step the model just picked. The license step is the layer's license list
+  (*Any license* first, then the licenses; the "if it fails, also use" list keeps its meaning) and
+  is absent when the layer lists none; a license limited to another conversation is never offered.
+  The wizard's effort step now offers the efforts of the model that will run: for a scope with no
+  model of its own, the model it follows (before, the harness's whole list). A stored value no
+  longer listed is still shown as it was. The Settings page builds inside Slack's three seconds:
+  when a provider's model list is not in within the page's budget the row offers the list the
+  gateway already holds, as before.
 - **One mode function.** Every door stores one coherent set of flags: Read-only clears Auto, Auto
   selects Worker, a direct message following a template becomes custom when its posture is
   changed. A run's tools write through it too, with the caller's real authority and the existing
@@ -1079,10 +1093,10 @@ Code and with Codex (no harness starts for a settings change).
   - **Not yet one rule: a NEW effort picked in a chat menu.** The rules above cover what a
     level keeps and which new model is accepted. A new effort is judged against the model that
     will run when it is typed (`/effort`), chosen on the Activity page, said in a call or
-    saved on the admin page. Slack's wizard and Settings page and the Teams and Google Chat
-    card still offer effort lists of their own and judge the pick on the model their own form
-    resolves (the wizard's effort step, for a thread with no model of its own, offers the
-    harness's whole list), and the layer stores what they hand over. Where a model takes fewer
+    saved on the admin page. Slack's wizard and Settings page offer the layer's effort list
+    (since 0.7.3), but the Teams and Google Chat card still offer effort lists of their own and
+    judge the pick on the model their own form resolves, and the layer stores what every chat
+    menu hands over without judging it again. Where a model takes fewer
     efforts than its harness lists, such a menu can therefore store an effort that `/effort`
     typed in the same thread refuses; a stored effort the model does not take is left out when
     the thread runs. Closing it means these menus read their effort choices from the layer;

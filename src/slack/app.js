@@ -26,7 +26,7 @@ import { getSessionMap } from "../gateway/sessions.js";
 import { getThreadEffort, getThreadEngine, getThreadLicensePool, getThreadModel, resolveThreadEngine } from "../gateway/thread-engine.js";
 
 import { logEvent } from "../util/logger.js";
-import { nextRuntimeTriple, runtimeSettingsPatch } from "../gateway/settings/runtime.ts";
+import { RUNTIME_EFFORT, RUNTIME_HARNESS, RUNTIME_LICENSE, RUNTIME_MODEL, nextRuntimeTriple, runtimeSettingsPatch } from "../gateway/settings/runtime.ts";
 export { nextRuntimeTriple, runtimeSettingsPatch } from "../gateway/settings/runtime.ts";
 import { slackRuntimeDoor, storeSlackRuntime } from "./runtime-door.ts";
 
@@ -49,10 +49,10 @@ import { personalSkillPicker } from "../gateway/user-settings.js";
 import { changePersonalSettings } from "../gateway/personal-settings.ts";
 import { slackSettingsYouDoor } from "./home-settings-door.ts";
 import { skillModelPreference } from "../gateway/skill-runtime.js";
-import { ENGINE_IDS, engineLabel, effortBelongsToModel, effortsForModel, harnessOf, isRemovedLicense, licenseLabel, modelBelongsToEngine, modelsForEngine } from "../engines/registry.js";
-import { modelRefreshWithin } from "../engines/model-refresh.ts";
-import { HARNESS_IDS, harnessLabel } from "../engines/license-state.js";
-import { harnessChoices, licenseChoices, namedSelection, nextLicenseSelection, samePool, selectionLabel } from "./license-controls.js";
+import { ENGINE_IDS, engineLabel, effortBelongsToModel, harnessOf, isRemovedLicense, licenseLabel, modelBelongsToEngine, modelsForEngine } from "../engines/registry.js";
+import { MODEL_REFRESH_BUDGET_MS } from "../engines/model-refresh.ts";
+import { HARNESS_IDS, harnessLabel, isHarnessId } from "../engines/license-state.js";
+import { choosable, harnessChoices, licenseChoices, namedSelection, nextLicenseSelection, samePool, selectionLabel } from "./license-controls.js";
 import { assertNewConnectionSelections, connectionListChoice, connectionListChoices, connectionListRows, listAfterToggle, oneConnectionList, selectedNames } from "../gateway/connection-selection.ts";
 import { channelCodexLoginStatus } from "../gateway/channel-codex-login.js";
 import { resolveMakeToolboxUpdate } from "../gateway/make-toolbox.js";
@@ -116,7 +116,7 @@ import { listEmailAccounts, normalizeEmailAccountInput } from "../gateway/email-
 import { listUserEmailAccounts, removeChannelEmailAccount, removeUserEmailAccount, saveChannelEmailAccount, saveUserEmailAccount } from "../gateway/email-account-store.js";
 import { ACCESS_EDIT_ACTION_ID, ACCESS_CALLBACK_ID, accessFieldForm, accessFieldTarget, accessFormChanges, accessSettingsPatch, assertAccessManager, memberAccessForm, memberCanUse } from "./access-settings.js";
 import { ACCESS_MANAGER_REFUSAL, namedMembersChange } from "../gateway/settings/access.ts";
-import { changeSettings, describeSettings } from "../gateway/settings/service.ts";
+import { changeSettings, describeSettings, settingOptions } from "../gateway/settings/service.ts";
 import { SETTINGS } from "../gateway/settings/registry.ts";
 import { POLICY_APPROVED_HARNESSES } from "../gateway/settings/policy.ts";
 import { POSTURE_AUTO, POSTURE_LEAN, POSTURE_MODE, POSTURE_NETWORK, POSTURE_SKILL_SWAP } from "../gateway/settings/posture.ts";
@@ -1461,8 +1461,9 @@ function inheritedChannelRuntime(meta = {}) {
   };
 }
 
-function effortChoices(engine, model) {
-  return effortsForModel(engine, model).map((value) => ({ label: value === "xhigh" ? "XHigh" : value[0].toUpperCase() + value.slice(1), value }));
+// The effort dropdown's entries for the settings layer's runtime.effort list.
+function effortChoices(listed) {
+  return choosable(listed).map(({ value }) => ({ label: value === "xhigh" ? "XHigh" : value[0].toUpperCase() + value.slice(1), value }));
 }
 
 // Which harness this thread's next turn actually starts on: its own pin, else the engine that
@@ -1474,26 +1475,62 @@ async function threadRuntimeEngine(slug, threadKey, meta) {
   return resolveThreadEngine(slug, threadKey, effectiveMeta(meta));
 }
 
+// The settings-layer draft that says which license a scope's row is on: its model and effort lists
+// are that license's (settings/runtime.ts draftEngine), and the effort list is under `model` when
+// the row has one of its own.
+const onLicense = (engine, model = "") => ({ [RUNTIME_HARNESS]: harnessOf(engine), [RUNTIME_LICENSE]: [engine], ...(model ? { [RUNTIME_MODEL]: model } : {}) });
+
+/**
+ * A model list the settings layer answers within what is left of the page's budget, else null.
+ * Its model list is the provider's current one (settings/runtime.ts refreshes it); this view is
+ * built inside the three seconds Slack gives a click's trigger_id, so the answer is waited for
+ * only until `deadline` (engines/model-refresh.ts: one budget shared by both scopes). A provider
+ * that answers later goes on refreshing behind the page; its answer is what the next open offers.
+ */
+async function modelsWithin(deadline, asked) {
+  let timer;
+  const late = new Promise((resolve) => { timer = setTimeout(() => resolve(null), Math.max(0, deadline - Date.now())); timer.unref?.(); });
+  // A late answer that then fails changes nothing: the page was built without it.
+  asked.catch(() => {});
+  try {
+    return await Promise.race([asked, late]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 // The two runtime scopes the Engine & model tab edits in place: the channel default, and — when
 // Settings was opened from a reply inside a thread — that thread's own pins (thread-engine.js).
 // Each scope's model/effort catalogs follow the engine THAT scope resolves to, so a Codex-pinned
 // thread inside a Claude channel offers Codex models rather than the channel's.
-export async function runtimeScopes(slug, meta, snapshot, threadKey) {
+// Every list the rows offer — harness, license, model, effort — is the settings layer's answer
+// (settingOptions) for `viewerId` on the door the page's runtime controls write through
+// (settingsRuntimeDoor), so the page offers what a pick is accepted for. A stored value the list
+// no longer holds is still shown by the row (channel-settings.js runtimeRow).
+export async function runtimeScopes(slug, meta, snapshot, threadKey, viewerId = "") {
   const runtime = snapshot.runtime;
-  // The first dropdown lists HARNESSES; the license step beside it comes from the one picker
-  // shape (license-pool.js) and is absent while the harness has a single license usable here.
   const effective = effectiveMeta(meta);
-  const engines = harnessChoices(effective);
+  // Its caller has admitted the viewer (channelSettingsContext); a read only decides what is shown.
+  const door = settingsRuntimeDoor(viewerId, admittedByCaller);
+  const channelId = String(meta?.channelId || "");
+  // A thread is read against what its conversation runs on, as its write is (runtime-door.ts).
+  const listed = (key, scope, draft = {}) => settingOptions(key, scope, scope === "thread"
+    ? { channelId, slug, sessionKey: threadKey, meta: effective } : { channelId, slug, meta }, door, draft);
+  // The license step of a row: the layer's license list for its stored harness, none without one.
+  const licenseOf = async (scope, engine, pool) => licenseChoices({
+    engine, pool, meta: effective, listed: engine && isHarnessId(harnessOf(engine)) ? await listed(RUNTIME_LICENSE, scope, onLicense(engine)) : [],
+  });
+  const deadline = Date.now() + MODEL_REFRESH_BUDGET_MS;
+  // What the registry holds for the license: the layer's own list before its refresh is in. The
+  // layer's entries are offered as the other rows' are: only those a pick here is accepted for.
+  const modelsOf = async (scope, engine) => {
+    const models = await modelsWithin(deadline, listed(RUNTIME_MODEL, scope, onLicense(engine)));
+    return models ? choosable(models).map(({ label, value }) => ({ label, value })) : modelsForEngine(engine);
+  };
   const channelPool = runtime.configuredEngineId ? effective.licensePool || "" : "";
   const channelEngine = runtime.effectiveEngineId;
   const channelModel = runtime.configuredModel || getDefaultModel(channelEngine) || "";
-  // The model lists the page offers are the provider's current ones, as on every door — as far
-  // as that can be had in time: this view is built inside the three seconds Slack gives a
-  // click's trigger_id, so the refresh is waited for only within a small budget shared by both
-  // scopes (engines/model-refresh.ts). A provider that answers later, or not at all, leaves the
-  // list the registry held; its answer is what the next open offers.
-  const refreshModels = modelRefreshWithin();
-  await refreshModels(channelEngine);
+  const channelModels = await modelsOf("channel", channelEngine);
   const parent = inheritedChannelRuntime(meta);
   // An unset MODEL falls back to what the harness that actually runs this channel would use: its
   // template's model when that belongs to it, else THAT harness's gateway default. `parent.model`
@@ -1504,7 +1541,7 @@ export async function runtimeScopes(slug, meta, snapshot, threadKey) {
   const parentEffort = parent.effort && effortBelongsToModel(parent.effort, channelEngine, runtime.configuredModel || parentModel) ? parent.effort : "";
   const channel = {
     values: { engine: runtime.configuredEngineId, model: runtime.configuredModel, effort: runtime.configuredEffort },
-    license: licenseChoices({ engine: runtime.configuredEngineId, pool: channelPool, meta: effective }),
+    license: await licenseOf("channel", runtime.configuredEngineId, channelPool),
     selection: runtime.configuredEngineId ? selectionLabel({ engine: runtime.configuredEngineId, pool: channelPool, meta: effective }) : "",
     inherited: {
       engine: `Inherited default (${selectionLabel({ engine: parent.engine, pool: parent.licensePool, meta: effective })})`,
@@ -1516,7 +1553,11 @@ export async function runtimeScopes(slug, meta, snapshot, threadKey) {
     // offer it as a choice either (QA LICENSE-30: "Inherited default (Claude Code)" offered under
     // a Codex-only policy).
     inheritedApproved: isChannelEngineApproved(meta, parent.engine),
-    options: { engines: engines, models: modelsForEngine(channelEngine), efforts: effortChoices(channelEngine, channelModel) },
+    options: {
+      engines: harnessChoices(effective, await listed(RUNTIME_HARNESS, "channel")),
+      models: channelModels,
+      efforts: effortChoices(await listed(RUNTIME_EFFORT, "channel", onLicense(channelEngine, channelModel))),
+    },
   };
   if (!slug || !threadKey) return { channel, thread: null };
   const [engine, licensePool, model, effort, activeEngine] = await Promise.all([
@@ -1528,14 +1569,14 @@ export async function runtimeScopes(slug, meta, snapshot, threadKey) {
   ]);
   // A pinned harness cannot inherit the channel's model: the stored value becomes that engine's
   // --model flag, and run.js drops one that belongs to the other harness.
-  if (activeEngine !== channelEngine) await refreshModels(activeEngine);
+  const threadModels = activeEngine === channelEngine ? channelModels : await modelsOf("thread", activeEngine);
   const inheritedModel = modelBelongsToEngine(channelModel, activeEngine) ? channelModel : getDefaultModel(activeEngine) || "";
   const inheritedEffort = effortBelongsToModel(runtime.configuredEffort, activeEngine, model || inheritedModel) ? runtime.configuredEffort : "";
   return {
     channel,
     thread: {
       values: { engine, model, effort },
-      license: licenseChoices({ engine, pool: licensePool, meta: effective }),
+      license: await licenseOf("thread", engine, licensePool),
       selection: engine ? selectionLabel({ engine, pool: licensePool, meta: effective }) : "",
       pinned: Boolean(engine || model || effort),
       // Named only when it is the reason this thread differs from the channel, so the tab explains
@@ -1546,7 +1587,11 @@ export async function runtimeScopes(slug, meta, snapshot, threadKey) {
         model: inheritedModel ? `Follow channel (${inheritedModel})` : "Follow channel (engine default)",
         effort: inheritedEffort ? `Follow channel (${inheritedEffort})` : "Follow channel (engine default)",
       },
-      options: { engines: engines, models: modelsForEngine(activeEngine), efforts: effortChoices(activeEngine, model || inheritedModel) },
+      options: {
+        engines: harnessChoices(effective, await listed(RUNTIME_HARNESS, "thread")),
+        models: threadModels,
+        efforts: effortChoices(await listed(RUNTIME_EFFORT, "thread", onLicense(activeEngine, model || inheritedModel))),
+      },
     },
   };
 }
@@ -1827,7 +1872,7 @@ async function settingsRootView(entry, meta, state, userIsAdmin, { tab = state.t
   const snapshot = channelSettingsSnapshot(meta);
   const threadTs = state.threadTs || "";
   const [scopes, resume, secretScopes, settings] = await Promise.all([
-    runtimeScopes(entry.slug, meta, snapshot, threadTs),
+    runtimeScopes(entry.slug, meta, snapshot, threadTs, state.ownerId),
     resolveResumeSession({ entry, meta: effectiveMeta(meta), isAdminAuthor: userIsAdmin }, threadTs)
       .catch(() => ({ inThread: Boolean(threadTs), sessionId: "", engine: "", workDir: "", command: "" })),
     // The other two credential scopes, so the Secrets tab shows what a run will ACTUALLY receive.

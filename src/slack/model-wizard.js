@@ -37,7 +37,11 @@ import { getThreadEngine, getThreadLicensePool, getThreadModel, getThreadEffort 
 import { getSessionEngine } from "../gateway/sessions.js";
 import { ENGINE_IDS, adapterFor, harnessOf, requireAdapter, isLicenseListedModel, modelBelongsToEngine, effortBelongsToModel, effortsForModel, modelsForEngine, refreshEngineModels } from "../engines/registry.js";
 import { HARNESS_IDS, LICENSE_POOL_ANY, harnessLabel, isHarnessId } from "../engines/license-state.js";
-import { ALSO_USE_LABEL, LICENSE_HELP_TEXT, clipLabel, harnessChoices, licenseChoices, namedSelection, nextLicenseSelection, selectionLabel, storedSelectionFor } from "./license-controls.js";
+import { ALSO_USE_LABEL, LICENSE_HELP_TEXT, choosable, clipLabel, harnessChoices, licenseChoices, namedSelection, nextLicenseSelection, selectionLabel, storedSelectionFor } from "./license-controls.js";
+// What each step offers is the settings layer's answer for this person on this wizard's door: the
+// harness, license, model and effort lists of settingOptions, under a draft holding the picks so far.
+import { settingOptions } from "../gateway/settings/service.ts";
+import { RUNTIME_EFFORT, RUNTIME_HARNESS, RUNTIME_LICENSE, RUNTIME_MODEL } from "../gateway/settings/runtime.ts";
 import { isValidModel } from "./util.js";
 
 // ONE command for the whole runtime (the old /engine and /effort are folded in): /model walks
@@ -130,8 +134,13 @@ function runtimeEngine(meta = {}) {
   return [meta.engine, getEngine()].map((id) => String(id || "").toLowerCase()).find((id) => adapterFor(id)) || ENGINE_IDS[0];
 }
 
-export function modelOptionsForEngine(engine, current = "") {
-  const options = [MODEL_DEFAULT_OPTION, ...modelsForEngine(engine)];
+// `listed`: the settings layer's runtime.model list (settingOptions) — what the wizard offers. A
+// direct caller without one gets the list the registry holds for the license.
+export function modelOptionsForEngine(engine, current = "", listed = null) {
+  const models = Array.isArray(listed)
+    ? choosable(listed).map((entry) => ({ label: entry.label, value: entry.value, ...(entry.note ? { description: entry.note } : {}) }))
+    : modelsForEngine(engine);
+  const options = [MODEL_DEFAULT_OPTION, ...models];
   // A saved alias or older full ID remains visible and selectable while this scope uses it.
   if (current && (isValidModel(current) || isLicenseListedModel(current, engine)) && modelBelongsToEngine(current, engine) && !options.some((option) => option.value === current)) {
     options.push({ label: `Current: ${current.slice(0, 66)}`, value: current, description: "Previously selected model." });
@@ -139,8 +148,10 @@ export function modelOptionsForEngine(engine, current = "") {
   return options;
 }
 
-function effortOptionsForEngine(engine, model = "") {
-  return [EFFORT_DEFAULT_OPTION, ...effortsForModel(engine, model).map(effortOption)];
+// `listed`: the settings layer's runtime.effort list (settingOptions) under the model the step is for.
+function effortOptionsForEngine(engine, model = "", listed = null) {
+  const efforts = Array.isArray(listed) ? choosable(listed).map((entry) => entry.value) : effortsForModel(engine, model);
+  return [EFFORT_DEFAULT_OPTION, ...efforts.map(effortOption)];
 }
 
 function decodePickerValue(value) {
@@ -152,13 +163,13 @@ function wizardScopeLabel(scope, isDM) {
   return scope === "thread" ? "just this thread" : isDM ? "this DM" : "this whole channel";
 }
 
-// Only harnesses with a license this conversation can run on are offered (license-pool.js: switched
-// on in Settings, approved for the channel, available here) — the wizard must not hand someone a
-// button that writes an override the orchestrator will immediately substitute away. The intro line
-// names both harnesses when a policy leaves none, so the sentence still reads.
-const OFFERED_HARNESSES = (meta = {}) => harnessChoices(meta);
+// The harness BUTTONS are the settings layer's list (the handler hands it to the harness step):
+// only harnesses with a license this conversation can run on, so the wizard never hands someone a
+// button that writes an override the orchestrator would substitute away. The intro line only
+// names them in words — those harnesses, or both when a policy leaves none, so the sentence still
+// reads — and is drawn synchronously where the wizard is first posted.
 const ENGINE_LABELS = (meta = {}) => {
-  const offered = OFFERED_HARNESSES(meta).map((choice) => choice.label);
+  const offered = harnessChoices(meta).map((choice) => choice.label);
   return (offered.length ? offered : HARNESS_IDS.map(harnessLabel)).join(" / ");
 };
 export const modelWizardText = (meta = {}) => `Change the model: pick scope, then harness (${ENGINE_LABELS(meta)}), then model, then effort.`;
@@ -205,8 +216,9 @@ export function modelWizardScopeBlocks({ threadTs, meta }) {
 }
 
 // `threadEngine` / `threadPool` are the thread's own pin (thread scope); the channel's selection
-// is read from `meta`. The "Current" line names the stored selection in words.
-export function modelWizardEngineBlocks({ scope, threadTs, meta, threadEngine = "", threadPool = "" }) {
+// is read from `meta`. The "Current" line names the stored selection in words. `harnesses`: the
+// settings layer's runtime.harness list for this scope (the handler always hands it over).
+export function modelWizardEngineBlocks({ scope, threadTs, meta, threadEngine = "", threadPool = "", harnesses = null }) {
   const button = (actionId, label) => wizardButton(actionId, label, encodeWizardState({ scope, threadTs }));
   const current = scope === "thread"
     ? (threadEngine ? selectionLabel({ engine: threadEngine, pool: threadPool, meta }) : "channel default")
@@ -220,7 +232,7 @@ export function modelWizardEngineBlocks({ scope, threadTs, meta, threadEngine = 
     {
       type: "actions",
       elements: [
-        ...OFFERED_HARNESSES(meta).map((choice) => button(`cg_mw_engine_${choice.value}`, choice.label)),
+        ...harnessChoices(meta, harnesses).map((choice) => button(`cg_mw_engine_${choice.value}`, choice.label)),
         ...(offerReset ? [button(MODEL_WIZARD_ENGINE_RESET_ACTION, "Use defaults")] : []),
         backButton(MODEL_WIZARD_BACK_SCOPE_ACTION, { scope, threadTs }),
       ],
@@ -230,11 +242,12 @@ export function modelWizardEngineBlocks({ scope, threadTs, meta, threadEngine = 
 }
 
 // The license step: which license of the chosen harness this scope runs on. Rendered only when
-// that harness has more than one license usable here (licenseChoices returns null otherwise).
+// the settings layer lists licenses for that harness (`listed`: its runtime.license list, empty
+// while the harness has a single license usable here; licenseChoices returns null then).
 // "Any license" moves on at once. A specific license stays on this card, which then also offers
 // the other licenses to move to when it fails; Continue goes on to the model.
-export function modelWizardLicenseBlocks({ scope, threadTs, meta, engine, pool = "" }) {
-  const license = licenseChoices({ engine, pool, meta });
+export function modelWizardLicenseBlocks({ scope, threadTs, meta, engine, pool = "", listed = null }) {
+  const license = licenseChoices({ engine, pool, meta, listed });
   if (!license) return null;
   const elements = license.options.map((o, i) => {
     const button = wizardButton(`${MODEL_WIZARD_LICENSE_ACTION}_${i}`, o.value === license.selected ? `✓ ${o.label}` : o.label, encodeWizardState({ scope, threadTs, value: o.value }));
@@ -286,13 +299,14 @@ function wizardChoiceBlocks({ scope, threadTs, actionId, options, current, heade
   ];
 }
 
-// `licenseStep`: the scope's harness has a license step, so Back returns there.
-export function modelWizardModelBlocks({ scope, threadTs, engine, current, isDM, locked = false, licenseStep = false }) {
+// `licenseStep`: the scope's harness has a license step, so Back returns there. `models`: the
+// settings layer's runtime.model list for this license (the handler always hands it over).
+export function modelWizardModelBlocks({ scope, threadTs, engine, current, isDM, locked = false, licenseStep = false, models = null }) {
   return wizardChoiceBlocks({
     scope,
     threadTs,
     actionId: MODEL_PICKER_ACTION,
-    options: modelOptionsForEngine(engine, current),
+    options: modelOptionsForEngine(engine, current, models),
     current,
     backActionId: locked ? MODEL_WIZARD_BACK_SCOPE_ACTION : licenseStep ? MODEL_WIZARD_BACK_LICENSE_ACTION : MODEL_WIZARD_BACK_ENGINE_ACTION,
     header: `*Choose a ${requireAdapter(engine).label} model* — for ${wizardScopeLabel(scope, isDM)}\nCurrent: \`${current || "default"}\``,
@@ -302,12 +316,13 @@ export function modelWizardModelBlocks({ scope, threadTs, engine, current, isDM,
   });
 }
 
-export function modelWizardEffortBlocks({ scope, threadTs, engine, model, current, isDM, locked = false }) {
+// `efforts`: the settings layer's runtime.effort list under `model` (the handler always hands it over).
+export function modelWizardEffortBlocks({ scope, threadTs, engine, model, current, isDM, locked = false, efforts = null }) {
   return wizardChoiceBlocks({
     scope,
     threadTs,
     actionId: EFFORT_PICKER_ACTION,
-    options: effortOptionsForEngine(engine, model),
+    options: effortOptionsForEngine(engine, model, efforts),
     current,
     backActionId: MODEL_WIZARD_BACK_MODEL_ACTION,
     header: `*Choose reasoning effort* — for ${wizardScopeLabel(scope, isDM)}\nModel: \`${model || "default"}\` · Current effort: \`${current || "default"}\``,
@@ -448,7 +463,21 @@ export async function handleModelWizard({ ack, body, action, client, respond }) 
     const storedSelection = async () => scope === "thread"
       ? { engine: await getThreadEngine(entry.slug, threadTs), licensePool: await getThreadLicensePool(entry.slug, threadTs) }
       : { engine: meta.engine || "", licensePool: meta.licensePool || "" };
-    const hasLicenseStep = (stored) => Boolean(licenseChoices({ engine: stored.engine, pool: stored.licensePool, meta: effective }));
+    // What a step offers: the settings layer's list for this scope on this wizard's door, under
+    // the picks made so far — the license a scope runs on once its harness (and license) step
+    // persisted, and for the effort step the model just picked. A thread is read against what its
+    // conversation runs on, as its write is (runtime-door.ts).
+    const targetOf = (at) => (at === "thread"
+      ? { channelId: channel, slug: entry.slug, sessionKey: threadTs, meta: effective }
+      : { channelId: channel, slug: entry.slug, meta });
+    // The lists are read for the person this click admitted above (mayChangeRuntimeHere): a
+    // repaint only shows them, and every write asks the door's admission again.
+    const reading = slackRuntimeDoor("wizard", { actor: userId, ephemeral: Boolean(body?.container?.is_ephemeral), admission: async () => {} });
+    const listed = (key, draft = {}, at = scope) => settingOptions(key, at, targetOf(at), reading, draft);
+    const onLicense = (engine) => ({ [RUNTIME_HARNESS]: harnessOf(engine), [RUNTIME_LICENSE]: [engine] });
+    // The layer's license list for a stored selection: none without a harness at this level.
+    const licensesFor = async (stored) => (stored.engine && isHarnessId(harnessOf(stored.engine)) ? listed(RUNTIME_LICENSE, onLicense(stored.engine)) : []);
+    const hasLicenseStep = async (stored) => Boolean(licenseChoices({ engine: stored.engine, pool: stored.licensePool, meta: effective, listed: await licensesFor(stored) }));
     // Persist a harness/license pick at the scope, clearing any stored model/effort that doesn't
     // belong to the new engine (they flow straight into --model / effort flags, so a leftover from
     // another harness would break every turn). Returns the model still in force there.
@@ -472,15 +501,19 @@ export async function handleModelWizard({ ack, body, action, client, respond }) 
         scope: chosen, threadTs, meta: effective,
         threadEngine: pinned ? await getThreadEngine(entry.slug, threadTs) : "",
         threadPool: pinned ? await getThreadLicensePool(entry.slug, threadTs) : "",
+        harnesses: await listed(RUNTIME_HARNESS, {}, chosen),
       }));
     };
-    // False when the stored harness has a single usable license here: there is no license step.
+    // False when the layer lists no license for the stored harness (it has a single usable
+    // license here): there is no license step.
     const paintLicenseStep = async (stored) => {
-      const blocks = modelWizardLicenseBlocks({ scope, threadTs, meta: effective, engine: stored.engine, pool: stored.licensePool });
+      const blocks = modelWizardLicenseBlocks({ scope, threadTs, meta: effective, engine: stored.engine, pool: stored.licensePool, listed: await licensesFor(stored) });
       if (blocks) await repaint(blocks);
       return Boolean(blocks);
     };
-    const paintModelStep = (stored, current) => repaint(modelWizardModelBlocks({ scope, threadTs, engine: stored.engine, current, isDM, licenseStep: hasLicenseStep(stored) }));
+    const paintModelStep = async (stored, current) => repaint(modelWizardModelBlocks({
+      scope, threadTs, engine: stored.engine, current, isDM, licenseStep: await hasLicenseStep(stored), models: await listed(RUNTIME_MODEL, onLicense(stored.engine)),
+    }));
 
     // "← Back" / "Change again": repaint an EARLIER step in this same message. Nothing is written
     // or unwritten here — each step already persisted when it was clicked, and re-picking there
@@ -503,7 +536,9 @@ export async function handleModelWizard({ ack, body, action, client, respond }) 
     if (actionId === MODEL_WIZARD_BACK_MODEL_ACTION) {
       const backEngine = (scope === "thread" ? await getThreadEngine(entry.slug, threadTs) : "") || runtimeEngine(effective);
       const backModel = (scope === "thread" ? await getThreadModel(entry.slug, threadTs) : meta.model) || "";
-      await repaint(modelWizardModelBlocks({ scope, threadTs, engine: backEngine, current: backModel, isDM, licenseStep: hasLicenseStep(await storedSelection()) }));
+      await repaint(modelWizardModelBlocks({
+        scope, threadTs, engine: backEngine, current: backModel, isDM, licenseStep: await hasLicenseStep(await storedSelection()), models: await listed(RUNTIME_MODEL, onLicense(backEngine)),
+      }));
       return;
     }
 
@@ -552,7 +587,7 @@ export async function handleModelWizard({ ack, body, action, client, respond }) 
       const stored = await storedSelection();
       // A card left on screen after the scope went back to its default, or after the other
       // licenses were removed: there is nothing to choose between any more.
-      if (!hasLicenseStep(stored)) {
+      if (!(await hasLicenseStep(stored))) {
         await ephemeral("That license choice is no longer available — pick the harness again.");
         await paintHarnessStep();
         return;
@@ -589,7 +624,7 @@ export async function handleModelWizard({ ack, body, action, client, respond }) 
     // Step 3 → 4: model picked.
     if (isPickerAction(actionId, MODEL_PICKER_ACTION)) {
       const currentModel = scope === "thread" ? await getThreadModel(entry.slug, threadTs) : meta.model || "";
-      const offered = modelOptionsForEngine(engine, currentModel).some((o) => o.value === (val || DEFAULT_PICKER_VALUE));
+      const offered = modelOptionsForEngine(engine, currentModel, await listed(RUNTIME_MODEL, onLicense(engine))).some((o) => o.value === (val || DEFAULT_PICKER_VALUE));
       if (!offered && !(harnessOf(engine) === "claude" && LEGACY_CLAUDE_PICKER_VALUES.has(val) && modelBelongsToEngine(val, engine))) {
         await ephemeral("That model does not belong to the chosen harness.");
         return;
@@ -608,16 +643,17 @@ export async function handleModelWizard({ ack, body, action, client, respond }) 
         // step is reachable on its own (← Back, or a pre-wizard dropdown still in Slack history).
         effortCurrent = (await storeChannelRuntime({ model: val, effort: effortCurrent })).effort || "";
       }
-      await repaint(modelWizardEffortBlocks({ scope, threadTs, engine, model: val, current: effortCurrent, isDM }));
+      await repaint(modelWizardEffortBlocks({ scope, threadTs, engine, model: val, current: effortCurrent, isDM, efforts: await listed(RUNTIME_EFFORT, { ...onLicense(engine), [RUNTIME_MODEL]: val }) }));
       return;
     }
 
     // Step 4 → done: effort picked.
     if (isPickerAction(actionId, EFFORT_PICKER_ACTION)) {
-      const currentModel = scope === "thread"
-        ? await getThreadModel(entry.slug, threadTs)
-        : effectiveMeta(meta).model || "";
-      if (!effortOptionsForEngine(engine, currentModel).some((o) => o.value === (val || DEFAULT_PICKER_VALUE))) {
+      // Judged on the list the effort step offered: the one under the model this scope stores
+      // (none: the model it then follows — the layer's reading of a cleared model).
+      const ownModel = scope === "thread" ? await getThreadModel(entry.slug, threadTs) : meta.model || "";
+      const efforts = await listed(RUNTIME_EFFORT, { ...onLicense(engine), [RUNTIME_MODEL]: ownModel || "" });
+      if (!effortOptionsForEngine(engine, ownModel, efforts).some((o) => o.value === (val || DEFAULT_PICKER_VALUE))) {
         await ephemeral("That effort value is not allowed.");
         return;
       }

@@ -1,8 +1,10 @@
 // The license step every Slack engine picker shares: the Settings modal's runtime rows, the /model
-// wizard and the engine words typed in a message. All of them ask the one picker shape in
-// src/gateway/license-pool.js — harness → license → model → effort — and store what it returns:
-// `engine` (the first license) plus the pool of further licenses of the same harness. Nothing here
-// lists licenses by hand; a harness with a single usable license has no license step at all.
+// wizard and the engine words typed in a message. All of them walk harness → license → model →
+// effort and store `engine` (the first license) plus the pool of further licenses of the same
+// harness. WHICH harnesses and licenses a control offers is the settings layer's answer
+// (src/gateway/settings/service.ts settingOptions for runtime.harness and runtime.license, asked
+// by app.js and model-wizard.js through the door they write with); this file only turns that
+// answer into Slack's controls. A harness with a single usable license has no license step at all.
 import { engineLabel, harnessOf } from "../engines/registry.js";
 import { harnessLabel, isHarnessId } from "../engines/license-state.js";
 import {
@@ -43,27 +45,42 @@ export function selectionLabel({ engine, pool = "", meta = {} } = {}) {
   return describeSelectionText({ engine, pool, meta }) || engineLabel(engine);
 }
 
-// The first control: the harnesses this conversation can run on.
-export function harnessChoices(meta = {}) {
+// The entries of a settings-layer list a control offers as choices: an option only an approval
+// card accepts is not one (no Slack runtime control posts a card), nor a stored value the person
+// could not choose again (`locked`) — each control keeps showing its stored value on its own.
+export const choosable = (listed = []) => (Array.isArray(listed) ? listed : []).filter((entry) => entry && !entry.card && !entry.locked);
+
+// The first control: the harnesses this conversation can run on. `listed` is the settings layer's
+// runtime.harness list for this person and door; without it (a line of words, a direct caller)
+// the harnesses this conversation can use.
+export function harnessChoices(meta = {}, listed = null) {
+  if (Array.isArray(listed)) return choosable(listed).map((entry) => ({ label: entry.label, value: entry.value }));
   return selectableHarnesses(meta).map((harness) => ({ label: harnessLabel(harness), value: harness }));
 }
 
 // The license step for the selection stored at one level, or null when there is nothing to choose
-// (no explicit harness at this level, or the harness has one usable license here). `selected` is
-// what the License control holds ("any" or a license id); `others` is what "also use" may offer
-// beside it — empty for "any" — and `also` its stored value.
-export function licenseChoices({ engine = "", pool = "", meta = {} } = {}) {
+// (no explicit harness at this level, or no license list). `listed` is the settings layer's
+// runtime.license list for this harness: "Any license" first, then the license ids; empty when the
+// harness has a single usable license here, and then there is no step. Without it (a direct
+// caller) the same list is read from the picker. `selected` is what the License control holds
+// ("any" or a license id); `others` is what "also use" may offer beside it — the listed licenses
+// but the selected one, empty for "any" — and `also` its stored value.
+export function licenseChoices({ engine = "", pool = "", meta = {}, listed = null } = {}) {
   const harness = harnessOf(engine);
   if (!engine || !isHarnessId(harness)) return null;
   const picker = licensePicker({ harness, meta, engine, pool });
-  if (!picker.show) return null;
-  const entry = ({ id, label }) => ({ label: clipLabel(label), value: id });
-  const also = picker.also.slice(0, MAX_OPTIONS);
+  const entries = Array.isArray(listed) ? choosable(listed)
+    : picker.show ? [{ label: ANY_LICENSE_LABEL, value: LICENSE_POOL_ANY }, ...picker.licenses.map(({ id, label }) => ({ label, value: id }))] : [];
+  const licenses = entries.filter((entry) => entry.value !== LICENSE_POOL_ANY).map(({ label, value }) => ({ label: clipLabel(label), value }));
+  if (!licenses.length) return null;
+  const ids = licenses.map((entry) => entry.value);
+  const selected = picker.selected === LICENSE_POOL_ANY || ids.includes(picker.selected) ? picker.selected : ids[0];
+  const also = picker.also.filter((id) => ids.includes(id) && id !== selected).slice(0, MAX_OPTIONS);
   return {
     harness,
-    options: [{ label: ANY_LICENSE_LABEL, value: LICENSE_POOL_ANY }, ...capped(picker.licenses.map(entry), [picker.selected], MAX_OPTIONS - 1)],
-    selected: picker.selected,
-    others: capped(picker.others.map(entry), also, MAX_OPTIONS),
+    options: [{ label: ANY_LICENSE_LABEL, value: LICENSE_POOL_ANY }, ...capped(licenses, [selected], MAX_OPTIONS - 1)],
+    selected,
+    others: selected === LICENSE_POOL_ANY ? [] : capped(licenses.filter((entry) => entry.value !== selected), also, MAX_OPTIONS),
     also,
   };
 }
