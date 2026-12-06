@@ -139,6 +139,22 @@
         ]
       },
       {
+        "view": "channels",
+        "label": "Conversations",
+        "order": 20,
+        "paths": [
+          "conversations"
+        ],
+        "requires": [
+          "admin"
+        ],
+        "entry": "admin-pages/channels.js",
+        "styles": [
+          "kit/kit.css",
+          "admin-pages/channels.css"
+        ]
+      },
+      {
         "view": "subscriptions",
         "label": "Subscriptions",
         "order": 50,
@@ -302,6 +318,9 @@
     "admin-pages/api/reference.js": "584ca629b6541736b834ceba64ff7bf2cb1adc02f3ca8961119c3f92d2a38363",
     "admin-pages/audit.css": "398db277d6d19592d980efadb550bffadfb827cf26d8903108f1af950495705e",
     "admin-pages/audit.js": "07fa69dafecd137ca3ee547faa8224d9e31c4ed4d8b1e3423e32dd98df2e1937",
+    "admin-pages/channels.css": "103e3067b57a1fde0cd2c2e2185cf20481b959c4ee4fab86d08a94fa586d08f3",
+    "admin-pages/channels.js": "66469d32a0f3cb62d48e62facd7b4ef9274b22f7a6156de1ff4ae997d2823475",
+    "admin-pages/channels/model.js": "816dcc397cc71248745f69a80fa2fd071ae074ca18f7840581c778b59402074a",
     "admin-pages/dashboard.css": "e2b0f6e90779e1eef395c4f3fa3667a08924ab8acae1bed91c1beb2f1ce30686",
     "admin-pages/dashboard.js": "86490098b98f3e63e86593808870c181c452222921cfea55418ca2380ce3dc60",
     "admin-pages/dashboard/approvals.js": "e45f3f83e71ef092f9347acdf2fb021678afb72fb4de1b70ea83d43c66874cfb",

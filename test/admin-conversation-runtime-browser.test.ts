@@ -12,6 +12,9 @@ import type { Server } from "node:http";
 import { ensureTestEnv } from "./helpers.js";
 
 ensureTestEnv();
+// The admin shell as the web app serves it, naming the dashboard release: a view that is one of
+// its pages (the Conversations list) is mounted as in production.
+const { serveAdminShell } = await import("./fixtures/ui/admin-shell.ts");
 type Json = Record<string, any>;
 
 test("the editor's model and effort controls follow the license through the settings layer", { skip: !process.env.CG_BROWSER_MODULE }, async (t) => {
@@ -34,7 +37,7 @@ test("the editor's model and effort controls follow the license through the sett
   app.use("/api", (createAdminRouter as (options: Json) => express.Router)({ slack: { getClient: () => null, snapshot: () => ({ status: "disconnected", connected: false }) } }));
   const publicDir = fileURLToPath(new URL("../public", import.meta.url));
   app.use(express.static(publicDir, { dotfiles: "allow" }));
-  app.get("/conversations/channel/:id", (_req, res) => { res.sendFile(path.join(publicDir, "index.html"), { dotfiles: "allow" }); });
+  serveAdminShell(app, "/conversations/channel/:id");
   const server = await new Promise<Server>((resolve) => { const started = app.listen(0, "127.0.0.1", () => resolve(started)); });
   t.after(() => new Promise((resolve) => { server.closeAllConnections(); server.close(resolve); }));
   const browser = await chromium.launch({ headless: true, ...(process.env.CG_BROWSER_EXECUTABLE ? { executablePath: process.env.CG_BROWSER_EXECUTABLE } : {}) });

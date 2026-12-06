@@ -5913,6 +5913,71 @@ allowed, so the feature is not complete until a maintainer adds them.
    page lists the variable by name only; both engines answer yes on each chat system; remove the
    variable afterwards.
 
+### Admin Conversations list on the dashboard release
+
+Engine-independent: the list reads conversation records, the DM templates and usage, and opens
+the shell's editor; no engine turn runs, so Claude and Codex cannot affect it. A channel and a
+direct message on Slack, Microsoft Teams and Google Chat are listed the same way.
+
+Automated: `CG_BROWSER_MODULE=<playwright index.mjs> npm run test:browser --
+test/admin-conversations-list-browser.test.ts test/workspace-conflict-browser.test.js
+test/conversation-templates-browser.test.js test/channel-management-browser.test.js
+test/admin-conversation-runtime-browser.test.ts test/channel-engine-picker-browser.test.js
+test/channel-budget-browser.test.js test/channel-licenses-browser.test.js
+test/channel-guests-browser.test.js test/channel-vpn-web.test.js
+test/engine-licenses-channel-limit.test.js test/engine-licenses-web.test.js
+test/mcp-legacy-selection-browser.test.js test/skill-assignment-browser.test.js
+test/admin-shell-routing-browser.test.ts`, then `node scripts/run-tests.mjs
+test/admin-navigation.test.js test/new-channel-template.test.js
+test/workspace-conflict-admin.test.js test/asset-versioning.test.js test/ui-build.test.ts`,
+`npm run check:types`, `npm run check:static` and `node scripts/check-ui-only.mjs <base>`. Pass:
+every file and command passes, and the last prints `ui-only: yes` against the test-only commit
+before the page's release commit. Covered, in Chromium on the real admin web app with the
+working tree's release, under the narrowed admin `script-src`: the list opens from
+`/conversations` and leads the section beside the shell's editor pane; the toolbar (search,
+segments with `aria-pressed`, the Source filter offering All sources, Google Chat, Slack and
+Teams); channels and direct messages on Slack, Teams and Google Chat in name order with their
+capability dot (coloured as the shell's `--cap-*`), line, address and cost, a group, an archived
+channel and two channels sharing a working folder marked on both rows; each chat system's channel
+and direct message rendering the same row; search by channel and person name with the legacy
+empty texts; the Source filter per chat system; Channels, DMs and Templates (their own addresses,
+no search or Source filter) and back to All; a row opening the shell's editor at its address, a
+Ctrl-click opening a new tab; unsaved edits asking before switching (Cancel keeps the row and the
+edit, Discard moves), Back reopening the previous conversation; a channel save reading only the
+two lists again; a direct message's template saved in the editor repainting its row; a
+conversation's own address opening with its row active; a failed list read said in the list with
+the rest of the dashboard usable; a page that fails to load once (its release manifest answering
+503 at start, and while the dashboard starts on another view) keeping the shell's editor pane, the
+retried list replacing the notice and its rows opening in the editor and marking the active row.
+Every request the page makes and every write of the tab carries
+`X-CG-Request: 1`; the costs are read once per page load; no secret (the run API key, a
+channel's Composio and Make toolbox keys) is in the page or in an answer it read; no inline style
+in the list; zero CSP violations and no page error.
+
+Live, on the testing gateway (not yet executed). The QA registry cases for these steps (the list
+on the testing gateway with conversations on Slack, Microsoft Teams and Google Chat, the dirty
+guard, the dashboard-only update on port 4749 with the same `instanceId`) are still to be added:
+this change was built where writing to the registry is not allowed, so the feature is not complete
+until a maintainer adds them.
+
+1. Precondition: the testing gateway already serves the test-only commit "test(dashboard): serve
+   conversation tests the admin shell with its release" (it changes tests outside the release, so
+   it ships first, on the full path with a restart); `node scripts/check-ui-only.mjs <served
+   commit>` then prints `ui-only: yes` for the page's commit. Ship it with the real updater
+   (`scripts/update.sh` on the testing gateway, port 4749). Pass: the dashboard-only path is taken
+   and `/api/health` shows the same `instanceId` before and after.
+2. As an organization administrator open the admin dashboard and choose Conversations. Pass: the
+   list shows Channels and Direct messages with each row's capability colour and cost, a test
+   channel and direct message on Slack, Microsoft Teams and Google Chat each listed the same way;
+   the browser console shows no Content-Security-Policy message.
+3. Type part of a test channel's name in the search box, then choose each Source in turn, then
+   Channels, DMs and Templates. Pass: the list narrows as typed; each Source shows only its chat
+   system's conversations; Templates lists the three templates, opens the new-channel template and
+   hides the search and Source filter.
+4. Open a test channel, change its effort without saving, then choose another row. Pass: "Discard
+   unsaved changes?" appears; Cancel keeps the channel and the change; Discard opens the other
+   row and the address follows. Ctrl-click (Cmd-click) a row. Pass: it opens in a new tab.
+
 ### Updates run the real-browser suite when the host can
 
 Engine-independent: the update's checks run no engine turn and read no engine output; what they

@@ -7,6 +7,9 @@ import { fileURLToPath } from "node:url";
 import { ensureTestEnv } from "./helpers.js";
 
 ensureTestEnv();
+// The admin shell as the web app serves it, naming the dashboard release: a view that is one of
+// its pages (the Conversations list) is mounted as in production.
+const { serveAdminShell } = await import("./fixtures/ui/admin-shell.ts");
 
 test("unrelated channel saves preserve undisplayed named members while explicit edits remain validated", { skip: !process.env.CG_BROWSER_MODULE }, async (t) => {
   const { chromium } = await import(process.env.CG_BROWSER_MODULE);
@@ -53,7 +56,7 @@ test("unrelated channel saves preserve undisplayed named members while explicit 
   app.use("/api", createAdminRouter({ slack }));
   const publicDir = fileURLToPath(new URL("../public", import.meta.url));
   app.use(express.static(publicDir, { dotfiles: "allow" }));
-  app.get(`/conversations/channel/${channelId}`, (_req, res) => res.sendFile(path.join(publicDir, "index.html"), { dotfiles: "allow" }));
+  serveAdminShell(app, `/conversations/channel/${channelId}`);
   const server = await new Promise((resolve) => { const s = app.listen(0, "127.0.0.1", () => resolve(s)); });
   t.after(() => new Promise((resolve) => { server.closeAllConnections(); server.close(resolve); }));
   const browser = await chromium.launch({ headless: true });

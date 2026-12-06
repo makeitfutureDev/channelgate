@@ -9,6 +9,9 @@ import express from "express";
 import { ensureTestEnv, tempDir, testLicenseEnv } from "./helpers.js";
 
 ensureTestEnv();
+// The admin shell as the web app serves it, naming the dashboard release: a view that is one of
+// its pages (the Conversations list) is mounted as in production.
+const { serveAdminShell } = await import("./fixtures/ui/admin-shell.ts");
 testLicenseEnv();
 
 test("monthly USD budgets persist values and explain cost boundaries in channel and DM help", { skip: !process.env.CG_BROWSER_MODULE }, async (t) => {
@@ -41,8 +44,7 @@ test("monthly USD budgets persist values and explain cost boundaries in channel 
   app.use("/api", createAdminRouter({ slack: { snapshot: () => ({ status: "disconnected", connected: false }), getClient: () => null } }));
   const publicDir = fileURLToPath(new URL("../public", import.meta.url));
   app.use(express.static(publicDir, { dotfiles: "allow" }));
-  app.get("/conversations/channel/:channelId", (_req, res) => res.sendFile(path.join(publicDir, "index.html"), { dotfiles: "allow" }));
-  app.get("/conversations/dm/:channelId", (_req, res) => res.sendFile(path.join(publicDir, "index.html"), { dotfiles: "allow" }));
+  serveAdminShell(app, ["/conversations/channel/:channelId", "/conversations/dm/:channelId"]);
   const server = await new Promise((resolve) => { const instance = app.listen(0, "127.0.0.1", () => resolve(instance)); });
   t.after(() => new Promise((resolve) => { server.closeAllConnections(); server.close(resolve); }));
 

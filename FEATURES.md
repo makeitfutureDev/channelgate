@@ -4050,6 +4050,54 @@ its chat system named. Engine-independent: the page edits users and their person
 engine turn runs (what a personal variable, MCP server or Composio token then reaches in a Claude
 or a Codex turn is the existing behavior). → TEST-PLAN: Admin Users on the dashboard release.
 
+## Admin Conversations list is a page of the dashboard release (0.7.3, 2026-12-06)
+
+The list on the left of the admin dashboard's Conversations view (`/conversations` and every
+conversation's own address) is an admin page of the versioned dashboard release, built on the
+kit: `ui/admin-pages/channels.ts` mounts it, with the pure reading, naming, filtering and address
+rules in `channels/model.ts` and its stylesheet `public/ui/admin-pages/channels.css`, declared by
+`channels.page.json` (view `channels`, admin only). The page reads `GET /api/channels`,
+`GET /api/dms` and `GET /api/settings` (the DM templates' flags) when it mounts, then the 30-day
+costs (`GET /api/dashboard?range=last30`) once, best-effort. The editor of the selected
+conversation on the right is still the shell's: `public/index.html` keeps only the section's
+detail pane, and the page leads the section beside it. The shell mounts it with what only the
+admin dashboard has: the lists it hands to its conversation editors (which edit a row in place
+and ask the list to paint again), its selection (which keeps the address and asks before
+dropping unsaved edits), and the chat systems the Source filter offers, a row's chat system and a
+channel's display name, so the release module names no chat system. `public/app.js` no longer
+draws the list; its helper modules (`public/admin-routes.js`, `public/admin-state.js`) stay in
+place for the shell until the legacy admin pages retire.
+
+The list works as before, with the same requests, words and addresses: the search over channel
+names, people's names and ids; All / Channels / DMs / Templates; the Source filter; channels and
+direct messages sorted by name, each row with its capability dot and line ("Worker · Auto ·
+approved-domain network", "Archived", a direct message's template), its linked working folder
+(title, "Linked folder setup" and the mark) and its 30-day cost; the three templates under
+Templates with their own addresses, the search and the Source filter hidden; a row that is a real
+link (a modified click opens a new tab); a channel save that reads both lists again. Every
+request goes through the admin surface's API client, so it carries `X-CG-Request: 1` and the
+tab's release (`X-CG-UI-Client`); no answer it reads carries a secret value. Differences:
+
+- A row's name is `strong`, not `b`, styled the same by the page's stylesheet; the capability dot
+  is coloured by a class, never an inline style.
+- When the lists cannot be read the list says "Could not load conversations: …" and the rest of
+  the dashboard still opens (before, the dashboard's start failed with the read).
+- When the page itself cannot be loaded (a release file that answers with an error once), the
+  section says so beside the editor pane, which stays; the next visit, or the dashboard's own
+  retry at start, mounts the list there and removes the notice, and its rows open in the editor.
+- The Templates segment lists the templates the shell's editors open (`public/admin-conversation-templates.js`
+  hands them to the page), so the two cannot drift.
+
+Follow-up: the Source filter's chat systems are still named by the shell (`public/app.js`), as the
+legacy section named them; `/api/dms` rows carry no chat-system label. A server-declared list of
+chat systems (in the boot facts or the settings answer) is left to a later change, so a new chat
+system appears in the filter without editing the shell.
+
+The same on Slack, Microsoft Teams and Google Chat: a channel and a direct message of each render
+the same row, and the Source filter offers each. Engine-independent: the list only reads
+conversation records and usage; no engine turn runs. → TEST-PLAN: Admin Conversations list on the
+dashboard release.
+
 ## Running Slack threads
 
 Slack shows the agent’s ▶️ reaction on the thread root while it processes a turn. It removes its reaction when the last active turn finishes, fails or stops. The marker also follows visible API turns and agent-mail hops in real Slack threads. A lost connection or daemon restart queues unfinished reaction cleanup for retry.

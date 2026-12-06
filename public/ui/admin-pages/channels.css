@@ -1,0 +1,10 @@
+/* Admin → Conversations list (ui/admin-pages/channels.ts): a row's capability dot by class, in the
+   admin shell's capability colours (the legacy list wrote them as an inline style). A row whose
+   working folder is linked keeps the shell's accent dot (public/styles.css). */
+.conv-item .capdot.cap-read{background:var(--cap-read)}
+.conv-item .capdot.cap-worker{background:var(--cap-worker)}
+.conv-item .capdot.cap-full{background:var(--cap-full)}
+.conv-item .capdot.cap-accent{background:var(--accent)}
+/* A row's name (the kit writes <strong>, the legacy list wrote <b>), as public/styles.css sets it. */
+.conv-item .conv-nm strong{font-weight:500;font-size:13px;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.conv-item.workdir-conflict .conv-nm strong{color:var(--accent)}

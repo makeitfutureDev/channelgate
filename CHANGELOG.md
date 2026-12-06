@@ -270,6 +270,15 @@
   commit that lets two source checks read the Users search and grants from the page's modules
   instead of `public/index.html` and `public/app.js`.
 
+- Changed: the list of the admin dashboard's Conversations view (search, All / Channels / DMs /
+  Templates, the Source filter, each row's capability, linked working folder and 30-day cost) is
+  a page of the dashboard release, built on the kit, so its next changes ship on the
+  dashboard-only path with no restart. The selected conversation's editor beside it is unchanged.
+  It works as before, with the same requests and addresses. When the lists cannot be read the list
+  now says so and the rest of the dashboard still opens. A dashboard-only release, after a
+  test-only commit that serves the focused conversation browser tests the admin shell with its
+  release and lets three source checks read the list from the page's module.
+
 - Added: updates check a candidate in a real browser when the host can. After `npm test`, both
   the dashboard-only and the full path run `npm run test:browser` when a Playwright module and a
   Chromium are found; a failing browser run rolls the candidate back. Without them the update
