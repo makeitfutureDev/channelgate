@@ -3610,6 +3610,45 @@ Slack, Microsoft Teams and Google Chat, and engine-independent (it lists and sto
 the next turn runs on whichever engine they name). → TEST-PLAN: A thread's Settings dialog on the
 dashboard release.
 
+## Activity feed live updates and composition in the dashboard release (0.7.3, 2026-12-06)
+
+The rest of the Activity feed is rebuilt on the kit as release modules (`ui/activity/feed/`):
+`stream.ts` (`feedStream(surface, { onStatus?, onEnded? })`, a part of the feed table),
+`quick-meters.ts` (`mountQuickMeters({ api, list })`) and `compose.ts`
+(`mountFeed(chrome, surface)` → `{ table, stream, meters, call, unmount() }`, with
+`rowToolsPart`), plus `public/ui/activity/feed/live.css`. No page mounts them yet: the Activity
+page keeps its server-rendered feed until the feed's page entry ships, so nothing visible changes.
+
+- Live updates: the session's stream (`/activity/<id>/stream`, opened once by the kit's surface)
+  feeds the table. A `threads` snapshot replaces the rows (a change still being saved stays shown
+  over it); `threads-unavailable` says "Activity couldn’t refresh. We’ll try again automatically."
+  and keeps what is shown; `access-ended` ends the page; `release` and `reload-required` reach the
+  kit's reload contract. Reconnecting is the browser's own, as on the server-rendered page: a
+  dropped stream says "Reconnecting…" and reads the feed again at once (which is also how an
+  expired session is found), an opened stream or a snapshot is "Live updates" again, the feed is
+  read every minute whatever the stream does, updates older than 90 seconds say "Updates
+  delayed" (through a later failed reconnect and a stream that reopens before a snapshot, until a
+  snapshot arrives), and a page restored from the back-forward cache reloads. The stream repaints
+  the chrome's connection badge on every event, tick and feed read, after the chrome's own guess,
+  so its word is the one on screen. A re-render keeps the focus, the text and the caret of the
+  search field. The stream is a part of the feed table on the surface's `listen`, not a kit `live`
+  resource: a live resource reads its path again on each event, while the `threads` event carries
+  the snapshot itself, so a resource would read the feed twice per update.
+- Subscription meters in the header, from the shared Subscriptions view's own parts (its signature
+  unchanged): one compact meter per subscription account, folding into one ring per account under
+  its harness when the header has no room, with one tooltip on hover, focus or tap; refreshed every
+  10 minutes while the tab is visible.
+- A row's Call opens the voice-call panel bound to that thread (only where the server marks the row
+  as one a call can be bound to; a call starts only on Start), and the header gets the panel's Call
+  button, when voice calls are on. A row's Settings opens the thread's Settings dialog.
+- A session that ends (the stream, or an API call refused as unauthorized) ends the chrome, the
+  feed, the stream and the meters in words that fit every chat system; a thread the person no
+  longer takes part in is the Settings dialog's to say and never ends the page.
+
+Nothing names a chat system: what a row offers comes from its facts. The same on Slack, Microsoft
+Teams and Google Chat, and engine-independent (the feed lists threads and runs no engine turn).
+→ TEST-PLAN: Activity feed live updates and composition in the dashboard release.
+
 ## Running Slack threads
 
 Slack shows the agent’s ▶️ reaction on the thread root while it processes a turn. It removes its reaction when the last active turn finishes, fails or stops. The marker also follows visible API turns and agent-mail hops in real Slack threads. A lost connection or daemon restart queues unfinished reaction cleanup for retry.
