@@ -306,7 +306,7 @@ test("the identity facts are declared per chat system and least on the probe", (
 // Activity's native thread address). The core used to compare chat-system ids in seven places
 // here. The old expressions are copied verbatim below and must give the same answers on every row.
 const { platformOfConversation, parseConversationId } = await load("../src/platforms/ids.js");
-const { isSlackTs, slackThreadFor } = await load("../src/platforms/thread-keys.ts");
+const { isSlackTs, slackThreadFor, displayThreadFor } = await load("../src/platforms/thread-keys.ts");
 const { backgroundDeliveryThread } = await load("../src/gateway/background.js");
 const { createSecretHostContinuation } = await load("../src/gateway/secret-host-continuation.js");
 const platformThreads = await load("../src/gateway/platform-threads.js");
@@ -472,4 +472,23 @@ test("a starting turn reopens a Done thread on exactly the same chat systems", a
     assert.equal(reopened, OLD_THREADS.reopens(channelId), channelId);
   }
   assert.deepEqual(["C0REOPEN", "teams:19:reopen@thread.tacv2", "gchat:spaces/REOPEN"].map(OLD_THREADS.reopens), [false, true, true]);
+});
+
+test("the thread facts are declared per chat system and least on the probe", () => {
+  const facts = (id: string, adapter: Row) => ({ sessionQueue: (id === "probe" ? adapter.capabilities : capabilitiesFor(id)).sessionQueue,
+    displayThread: typeof adapter.displayThread, threadRoot: typeof adapter.threadRoot, indexedThreadLink: typeof adapter.indexedThreadLink });
+  assert.deepEqual(facts("slack", platformOr("slack")), { sessionQueue: "gateway", displayThread: "function", threadRoot: "undefined", indexedThreadLink: "undefined" });
+  for (const id of ["msteams", "googlechat"]) {
+    assert.deepEqual(facts(id, platformOr(id)), { sessionQueue: "transport", displayThread: "undefined", threadRoot: "function", indexedThreadLink: "function" }, id);
+  }
+  assert.deepEqual(facts("probe", probe), { sessionQueue: "transport", displayThread: "undefined", threadRoot: "undefined", indexedThreadLink: "undefined" });
+  // Without its own mapping a chat system shows the session key itself; Slack's mapping is slackThreadFor.
+  assert.equal(displayThreadFor(probe, "sched-1"), "sched-1");
+  for (const key of SESSION_KEYS) assert.equal(platformOr("slack").displayThread(key), slackThreadFor(key), key);
+  const base = { id: "rules", label: "Rules", idPrefix: "rules:", folderName: "rules", transport: "test", status: "scaffold", conversationKinds: ["channel"],
+    capabilities: {}, formatOutbound: () => ({ text: "", chunks: [] }), createConnector: () => null, health: async () => ({ ready: false }) };
+  for (const method of ["displayThread", "threadRoot", "indexedThreadLink"]) {
+    assert.throws(() => validatePlatformAdapter({ ...base, [method]: "yes" }), new RegExp(`${method} must be a function`), method);
+  }
+  assert.throws(() => validatePlatformAdapter({ ...base, capabilities: { sessionQueue: "slack" } }), /sessionQueue/);
 });

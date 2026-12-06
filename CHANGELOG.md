@@ -442,6 +442,18 @@
   which conversation or thread is unchanged (`test/activity-access-matrix.test.ts`: every chat
   system against the starter, a member, a non-member, a linked and a revoked identity, an admin
   and a `/sudo` thread).
+- Contributors: the core no longer compares a chat system's id about thread keys (seven fewer
+  recorded comparisons in `background.js`, `platform-threads.js`, `secret-host-continuation.js`
+  and `thread-turn-view.ts`). The adapters declare the rules instead: `displayThread(threadKey)`
+  (Slack's `slackThreadFor`; absent, the key itself, read through `displayThreadFor` in
+  `src/platforms/thread-keys.ts`), `threadRoot(message)` and `indexedThreadLink(message,
+  threadKey)` (Google Chat and Teams, for the gateway's own thread index, chosen by `threadIndex:
+  "gateway"`), and the new capability `sessionQueue` (`"gateway"` on Slack, `"transport"`
+  otherwise) that keeps the secret-host continuation where the gateway's run queue serializes a
+  thread. A schedule fire's background job posts into its signed thread where the chat system
+  shows no thread for the fire's session key. `test/platform-literal-equivalence.test.ts` holds
+  each old expression to the same table first; no thread key, link, starter, delivery thread or
+  continuation changes on any chat system.
 - Contributors: the chat systems' configuration shapes moved out of their folders into
   `src/config/chat-config/` (`teams-reactions.ts`, `teams-meeting-transcripts.ts`,
   `googlechat-connection.ts`, and `googlechat-names.ts` with `parseServiceAccount`,

@@ -22,3 +22,11 @@ export function slackThreadFor(threadKey: unknown): string | null {
   const head = key.split("::")[0];
   return isSlackTs(head) ? head : null;
 }
+
+// The thread a chat system shows for a session key: its adapter's own `displayThread` (Slack's is
+// slackThreadFor above), otherwise the key itself, which that chat system's connector scopes (a
+// Google Chat thread name, a Teams reply chain, or top level in a flat conversation). The adapter
+// is passed in, so this module keeps no dependency.
+export function displayThreadFor(adapter: { displayThread?: (threadKey: string) => string | null } | null | undefined, threadKey: string): string | null {
+  return typeof adapter?.displayThread === "function" ? adapter.displayThread(threadKey) : threadKey;
+}
