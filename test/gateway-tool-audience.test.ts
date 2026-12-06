@@ -63,8 +63,9 @@ test("every gateway tool registration declares its audience, in the source", () 
   // and share tools into the neutral ones: about 101 registrations remain; the egress destination
   // and SSH access tools into channel_hosts and channel_ssh: about 97; the five schedule tools and
   // the three code channel tools (registered by two modules) into schedules and code_channel: about 89;
-  // the work folder, additional folder, Drive, VPN and agent profile tools into change_setting: about 77.
-  assert.ok(total >= 75, `the scan found the registrations (${total})`);
+  // the work folder, additional folder, Drive, VPN and agent profile tools into change_setting: about 77;
+  // the five Slack List tools into chat_list: about 73.
+  assert.ok(total >= 71, `the scan found the registrations (${total})`);
 });
 
 test("a registration without an audience, or with an unknown one, fails", async () => {

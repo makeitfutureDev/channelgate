@@ -18,14 +18,14 @@ Without a custom schema, the gateway creates Name and a Status selection with Ne
 
 ## Work with records
 
-Save the returned `list_id`. Tools accept the raw Slack List ID or its pasted URL. For an existing List, inspect the columns first with `slack_list_info`; fields can be addressed by their column name, key, or ID.
+The agent uses one tool, `chat_list`, with an action. Save the returned `list_id`. Each action accepts the raw Slack List ID or its pasted URL. For an existing List, inspect the columns first with the `info` action; fields can be addressed by their column name, key, or ID.
 
 ```text
 Read the tracker columns and current records, then mark the deployment
 review item Done without creating a duplicate.
 ```
 
-Use `slack_list_items` to obtain a row's item ID, then `slack_list_update_item` to change it. Titles and other fields can be edited separately. Select values can use the option's visible label.
+Use the `items` action to obtain a row's item ID, then `update_item` to change it. Titles and other fields can be edited separately. Select values can use the option's visible label.
 
 ## Respect List scope
 
@@ -33,4 +33,4 @@ The List must be accessible to the bot and shared with the current conversation.
 
 These tools are native gateway bot tools, separate from the connected-account Slack toolkit. Canvases use a different account route and are covered in [report formats](/docs/features/report-artifacts).
 
-Related: [Slack table formats](/docs/features/slack-tables) and [the Lists control reference](/docs/controls/slack#slack_list_create).
+Related: [Slack table formats](/docs/features/slack-tables) and [the Lists control reference](/docs/controls/slack#chat_list).

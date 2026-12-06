@@ -1,13 +1,13 @@
 // Chat-system tools of the gateway control MCP server that post as the app into the current
 // conversation. Split out of gateway-server.js — registered via register(server, ctx):
-//   • Slack Lists (Slack's workspace bot token, hard-scoped to the current channel);
+//   • chat_list, a native List of this conversation (./chat-lists.ts), offered by the chat
+//     system's declared `lists` capability and its connector's `lists` provider;
 //   • the rich replies post_table, post_chart, upload_snippet and compose_reply, offered by the
 //     chat system's declared capability and its connector's method (registerRichReplies below).
 // This channel's history, its earlier files and sharing a workspace file are the neutral
 // conversation_history, conversation_download_file and share_file (conversation-history.js,
 // teams-native.js), answered on Slack by the Slack connector (src/platforms/slack.js).
 import { z } from "zod";
-import { parseListId, createList, addItem, updateItem, listItems, describeSchema } from "../../slack/lists.js";
 import { composeReplyInputSchema, describeReplyBlocks, chartFieldsSchema, tableFieldsSchema } from "../../platforms/reply-blocks.ts";
 import { platformOfConversation } from "../../platforms/ids.js";
 import { platformFor } from "../../platforms/registry.js";
@@ -15,146 +15,11 @@ import { effectiveCapabilities } from "../../platforms/contract.js";
 import { audience } from "../tool-audience.ts";
 import { replacesLine } from "../tool-names.ts";
 import { conversationConnector } from "./conversation-history.js";
+import { registerChatList } from "./chat-lists.ts";
 
 export function register(server, ctx) {
-  registerSlackLists(server, ctx);
+  registerChatList(server, ctx);
   registerRichReplies(server, ctx);
-}
-
-function registerSlackLists(server, ctx) {
-  const { channelId, text } = ctx;
-  // A Teams/Chat conversation id must never reach a Slack API, even when the gateway
-  // also has a connected Slack bot. The signed context fixes the destination surface.
-  if (platformOfConversation(channelId) !== "slack") return;
-
-  // ── Slack Lists (any allowed user) ──────────────────────────────────────────────
-  // Create and edit Slack "Lists" (the native table/tracker in a channel) via the workspace bot
-  // token — Composio has no Lists tools. `list_id` accepts a raw F-id or a pasted List URL.
-  server.registerTool(
-    "slack_list_create",
-    audience("everyone", {
-      description:
-        "Create a new Slack List (the native table/tracker). By default makes a tasklist with a " +
-        "'Name' text column + a 'Status' select (New / In progress / Done). Pass `todo_mode:true` for " +
-        "Slack's built-in to-do fields instead, or a custom `columns` schema (each: {key, name, type, " +
-        "is_primary_column?, options?}). Returns the new list_id — save it to add/update items. The " +
-        "current conversation receives write access automatically so members can see the tracker.",
-      inputSchema: {
-        name: z.string(),
-        description: z.string().optional(),
-        todo_mode: z.boolean().optional(),
-        columns: z.array(z.any()).optional(),
-      },
-    }),
-    async ({ name, description, todo_mode, columns }) => {
-      try {
-        const { listId, schema } = await createList({ name, description, todoMode: todo_mode, columns, channelId });
-        const cols = (schema || []).map((c) => `${c.name} (${c.type})`).join(", ");
-        return text(`✅ Created List "${name}" — list_id \`${listId}\`.${cols ? `\nColumns: ${cols}` : ""}\nThe current conversation has write access. Add rows now with slack_list_add_item / slack_list_update_item.`);
-      } catch (e) {
-        return text(`Couldn't create the List: ${e.message}`);
-      }
-    }
-  );
-
-  server.registerTool(
-    "slack_list_add_item",
-    audience("everyone", {
-      description:
-        "Add a row (item) to a Slack List. `list_id` is the List's F-id or a pasted List URL. `name` " +
-        "sets the primary/title column. `fields` is an optional map of other columns keyed by column " +
-        "name, key, or id → value (e.g. {\"Status\":\"In progress\"}; select values accept the option " +
-        "label). Message fields take Slack message URLs; attachment fields take existing Slack file IDs; " +
-        "link fields take URLs or {original_url, display_name?, display_as_url?} objects. Scalars and arrays " +
-        "are accepted; [] clears these fields. Use slack_list_info first if you're unsure of the columns.",
-      inputSchema: {
-        list_id: z.string(),
-        name: z.string().optional(),
-        fields: z.record(z.string(), z.any()).optional(),
-      },
-    }),
-    async ({ list_id, name, fields }) => {
-      try {
-        const listId = parseListId(list_id);
-        const { itemId } = await addItem({ listId, name, fields, channelId });
-        return text(`✅ Added item${name ? ` "${name}"` : ""}${itemId ? ` (id \`${itemId}\`)` : ""} to List \`${listId}\`.`);
-      } catch (e) {
-        return text(`Couldn't add the item: ${e.message}`);
-      }
-    }
-  );
-
-  server.registerTool(
-    "slack_list_update_item",
-    audience("everyone", {
-      description:
-        "Update an existing row in a Slack List. Needs `list_id` and the item's `item_id` (the Rec-id " +
-        "from slack_list_items). Pass `name` to change the title and/or `fields` (map of column " +
-        "name/key/id → value, e.g. {\"Status\":\"Done\"}) to change other cells. Message fields take Slack " +
-        "message URLs; attachments take existing Slack file IDs; links take URLs or {original_url, " +
-        "display_name?, display_as_url?} objects. Scalars and arrays are accepted; [] clears these fields.",
-      inputSchema: {
-        list_id: z.string(),
-        item_id: z.string(),
-        name: z.string().optional(),
-        fields: z.record(z.string(), z.any()).optional(),
-      },
-    }),
-    async ({ list_id, item_id, name, fields }) => {
-      try {
-        const listId = parseListId(list_id);
-        await updateItem({ listId, itemId: item_id, name, fields, channelId });
-        return text(`✅ Updated item \`${item_id}\` in List \`${listId}\`.`);
-      } catch (e) {
-        return text(`Couldn't update the item: ${e.message}`);
-      }
-    }
-  );
-
-  server.registerTool(
-    "slack_list_items",
-    audience("everyone", {
-      description:
-        "Read the rows of a Slack List. `list_id` is the F-id or a pasted List URL. Returns each item's " +
-        "id (needed to update it), its title, and its other column values.",
-      inputSchema: { list_id: z.string(), limit: z.number().optional() },
-    }),
-    async ({ list_id, limit }) => {
-      try {
-        const listId = parseListId(list_id);
-        const { items } = await listItems({ listId, limit: limit || 100, channelId });
-        if (!items.length) return text(`List \`${listId}\` has no items yet.`);
-        const lines = items.map((it) => {
-          const extra = Object.entries(it.cols).map(([k, v]) => `${k}: ${v}`).join(" · ");
-          return `• \`${it.id}\` — ${it.title || "(untitled)"}${extra ? `  [${extra}]` : ""}`;
-        });
-        return text(`List \`${listId}\` (${items.length} item${items.length === 1 ? "" : "s"}):\n${lines.join("\n")}`);
-      } catch (e) {
-        return text(`Couldn't read the List: ${e.message}`);
-      }
-    }
-  );
-
-  server.registerTool(
-    "slack_list_info",
-    audience("everyone", {
-      description:
-        "Show a Slack List's columns — name, key, id, type, and (for select columns) the available " +
-        "choices. Use this to learn the exact fields before adding/updating items on a List you didn't " +
-        "create.",
-      inputSchema: { list_id: z.string() },
-    }),
-    async ({ list_id }) => {
-      try {
-        const listId = parseListId(list_id);
-        const cols = await describeSchema(listId, channelId);
-        if (!cols.length) return text(`Couldn't read columns for List \`${listId}\` — check the id and that the List is shared with the bot.`);
-        return text(`List \`${listId}\` columns:\n${cols.map((c) => `• ${c}`).join("\n")}`);
-      } catch (e) {
-        return text(`Couldn't read the List: ${e.message}`);
-      }
-    }
-  );
 }
 
 // ── Rich replies: a native table, a chart, a file snippet, blocks under the final answer ──────

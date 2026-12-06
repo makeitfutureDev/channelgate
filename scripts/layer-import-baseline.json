@@ -3,9 +3,6 @@
     "src/mcp/tools/code-channels.js": [
       "src/slack/code-channels.js"
     ],
-    "src/mcp/tools/slack-native.js": [
-      "src/slack/lists.js"
-    ],
     "src/web/activity.js": [
       "src/slack/home-thread-reader.js",
       "src/slack/home-threads.js",

@@ -194,6 +194,14 @@ export const RETIRED_TOOLS: RetiredToolTable = Object.freeze({
   slack_post_table: r("post_table"),
   slack_post_chart: r("post_chart"),
   slack_upload_snippet: r("upload_snippet"),
+
+  // ── Slack's five List tools became chat_list, the one tool a chat system with the `lists`
+  //    capability offers (src/mcp/tools/chat-lists.ts), in 0.7.3. Same fields; the action alone routes.
+  slack_list_create: r("chat_list", { route: action("create") }),
+  slack_list_add_item: r("chat_list", { route: action("add_item") }),
+  slack_list_update_item: r("chat_list", { route: action("update_item") }),
+  slack_list_items: r("chat_list", { route: action("items") }),
+  slack_list_info: r("chat_list", { route: action("info") }),
 });
 
 let active: RetiredToolTable = RETIRED_TOOLS;

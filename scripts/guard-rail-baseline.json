@@ -4,7 +4,6 @@
     "src/gateway/platform-threads.js": 4,
     "src/gateway/secret-host-continuation.js": 1,
     "src/gateway/thread-turn-view.ts": 1,
-    "src/mcp/tools/slack-native.js": 1,
     "src/web/activity-page.js": 3,
     "src/web/activity.js": 3
   },

@@ -103,6 +103,12 @@
   do what, the cards and their tiers are unchanged. The egress proxy's refusal of an unapproved
   private destination and `cg-egress-connect`'s hint now name the new tool. Update custom skills
   or guide overrides that name the old tools.
+- Changed: Slack's five List tools are one tool, `chat_list`, with an `action` (`create`,
+  `add_item`, `update_item`, `items`, `info`) and the same fields, replacing `slack_list_create`,
+  `slack_list_add_item`, `slack_list_update_item`, `slack_list_items` and `slack_list_info`. It
+  works only on Lists of the current conversation, as before, and is offered wherever the chat
+  system declares native Lists (today Slack; Microsoft Teams and Google Chat answer with a table).
+  The older names are refused (see above). Update custom skills or guide overrides that name them.
 - Changed: Slack's native table, chart, file snippet and composed-reply tools are renamed:
   `post_table`, `post_chart`, `upload_snippet` and `compose_reply` replace `slack_post_table`,
   `slack_post_chart`, `slack_upload_snippet` and `slack_compose_reply`, with the same fields and

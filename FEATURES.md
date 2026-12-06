@@ -1,5 +1,34 @@
 # ChannelGate — Features
 
+## Native Lists are one tool, `chat_list`, offered by capability (0.7.3, 2026-12-06)
+
+Slack's five List tools become one tool with an `action`, registered because the conversation's
+chat system declares `lists` and its connector has a whole `lists` provider, never because of its
+name (`registerChatList` in `src/mcp/tools/chat-lists.ts`), for Claude Code and Codex alike:
+
+- **`chat_list`** with `create` (was `slack_list_create`), `add_item` (was `slack_list_add_item`),
+  `update_item` (was `slack_list_update_item`), `items` (was `slack_list_items`) and `info` (was
+  `slack_list_info`). The fields are the old tools' own (`list_id` takes a List id or a pasted
+  List link); a field of another action is refused in words before anything is called.
+- **The Slack connector** (`createSlackConnector`, and through `standaloneConnector()` for a tool
+  server without a live transport) carries a `lists` provider (`create`, `addItem`, `updateItem`,
+  `items`, `info`) answered by today's `src/slack/lists.js`, loaded on first use: the same bot
+  token, field handling and binding of a List to the signed conversation (a List the bot created
+  there, or one shared with it; any other List is refused before a read or a write).
+  `validateConnector` refuses a provider missing a method. Microsoft Teams and Google Chat declare
+  no `lists` and are not offered the tool; their agents answer a tracker request with a table.
+- **The description** names the chat system from its adapter label (`a native Slack List`),
+  states the conversation boundary and the automatic write access of a new List, and ends with
+  its `Replaces:` line.
+- **Older names**: the five are `RETIRED_TOOLS` entries (`src/mcp/tool-names.ts`): a call by one
+  is refused with `chat_list` and the action, and runs nothing. `GATEWAY_TOOL_NAMES` names
+  `chat_list` (71 tools), with a basis per action in `GATEWAY_ACTION_TOOL_BASES` (`create`,
+  `add_item`, `update_item` own-scope; `items`, `info` read-only).
+- **The manual** (`SKILL.md`, `references/tables.md`) and the documentation site's Slack control
+  and Lists pages name the new tool; `src/mcp/tools/slack-native.js` no longer imports
+  `src/slack/lists.js`.
+  → TEST-PLAN: Native Lists are one tool, `chat_list`, offered by capability.
+
 ## The private settings page saves from a real browser (0.7.3, 2026-12-06)
 
 Fixed: the private browser settings page that Microsoft Teams and Google Chat open from a one-use
@@ -12931,8 +12960,8 @@ A categorized catalog of what's shipped. Cross-linked to `TEST-PLAN.md` checks.
   copy), with a friendly "nothing pending" note when the list is empty. The bare words are
   exact-match only (like `stop`), so "pending review my PR" is still a normal prompt.
   → TEST-PLAN: Scheduling & reminders; In-thread commands.
-- Slack **Lists** (the native table/tracker): the gateway control MCP exposes `slack_list_create`,
-  `slack_list_add_item`, `slack_list_update_item`, `slack_list_items`, and `slack_list_info` — the bot
+- Slack **Lists** (the native table/tracker): the gateway control MCP exposes `chat_list` (actions
+  `create`, `add_item`, `update_item`, `items`, `info`; 0.7.3, formerly five `slack_list_*` tools) — the bot
   can spin up a tasklist (default **Name** + **Status** New/In progress/Done, or `todo_mode`/custom
   columns) and read/add/update rows. Composio has no Lists coverage, so these call the Slack Web API
   (`slackLists.*`) directly with the workspace bot token (needs `lists:read`/`lists:write`); text cells

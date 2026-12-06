@@ -84,18 +84,24 @@ Example — all duplicate drafts: call `upload_snippet` with
 `title:"107 duplicate drafts — cleanup list"`, `filename:"cleanup.tsv"`, a one-line `comment`,
 and TSV `content` containing the full header and rows.
 
-## 4. A tracker people edit over time → Slack List (`slack_list_*`)
+## 4. A tracker people edit over time → Slack List (`chat_list`)
 
 Use a native Slack List for a task list, checklist, or small shared database people update. Lists
-have typed columns and persist independently from the message thread.
+have typed columns and persist independently from the message thread. One tool, `chat_list`, with
+an `action`; `list_id` is the List's id or a pasted List link, and only a List of this
+conversation (created here, or shared with it) is reached.
 
-- `slack_list_create` — create a List. Defaults to `Name` + `Status`; `todo_mode:true` enables
+- `create` — create a List. Defaults to `Name` + `Status`; `todo_mode:true` enables
   Slack's built-in to-do fields, while `columns` accepts a custom schema. Save the returned
   `list_id`; ChannelGate grants the current conversation write access automatically.
-- `slack_list_add_item` — add a row using `list_id`, `name`, and optional `fields`.
-- `slack_list_update_item` — update a row using `list_id` + `item_id`.
-- `slack_list_items` — read rows and their item ids.
-- `slack_list_info` — inspect columns before editing a List you did not create.
+- `add_item` — add a row using `list_id`, `name`, and optional `fields`.
+- `update_item` — update a row using `list_id` + `item_id`.
+- `items` — read rows and their item ids.
+- `info` — inspect columns before editing a List you did not create.
+
+Example — five tasks, the second one done: `chat_list` with `action:"create"`, then one
+`add_item` per task, then `items` for the second row's id and `update_item` with
+`fields:{"Status":"Done"}`.
 
 ## Quick rule
 
