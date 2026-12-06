@@ -462,6 +462,11 @@
   logged into the conversation the call is in."). The server-rendered Activity page keeps its own
   panel until the release's Activity page composes this one. A dashboard-only release.
 
+- Changed: the thread's Settings dialog in the dashboard release offers only what the gateway
+  would accept from this person: the stored value they could not choose again is shown as
+  "(current)" and cannot be picked back, a value that needs an approval says so, and a setting
+  they cannot change shows its value and the reason instead of a list. A dashboard-only release.
+
 - Added: a thread's Settings dialog is a shared view of the dashboard release
   (`ui/views/thread-settings.ts`, `openThreadSettings(api, { channelId, threadTs })`) over the
   existing thread settings routes, for threads on every chat system; it decides nothing and shows

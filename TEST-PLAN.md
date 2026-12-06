@@ -6466,6 +6466,18 @@ page, or open a new dashboard link from your chat with the agent." with no form;
 neither the conversation's stored secret nor the session's id or CSRF token outside the boot
 block; Close closes. Zero policy violations and no page error.
 
+Choices the core withholds, engine-independent for the same reason:
+`CG_BROWSER_MODULE=<playwright index.mjs> npm run test:browser --
+test/activity-thread-settings-browser.test.ts`. Covered, in Chromium on a test page of the
+release with the settings routes stubbed (`page.route`): a model view whose stored `opus` is
+`locked`, with `sonnet` accepted and `haiku` `card` with a note, lists "Opus (current)" selected
+and disabled, "Sonnet", and "Haiku (needs an approval; <note>)"; an effort view with
+`editable: false` shows "High" in an `output` the label names and the reason under it, with no
+select; after choosing Sonnet the locked option cannot be chosen again, and Save posts only
+`runtime.model` = `sonnet` with the shown rows as `expected`; an older answer (no `locked`,
+`card` or `accepts`) draws three selects with no disabled option and the labels as before. Zero
+policy violations and no page error.
+
 Live, on the testing gateway (not yet executed; the QA registry cases are still to be added by a
 session allowed to write to the registry):
 
@@ -6478,6 +6490,14 @@ session allowed to write to the registry):
    ask the agent in that thread "which engine are you?". Pass: one line about the change is posted
    in the thread and the next answer comes from Codex; set it back to Claude the same way and the
    next answer comes from Claude. The console shows no Content-Security-Policy message.
+3. Once the Activity feed composes the dialog, on Slack, Microsoft Teams and Google Chat, as an
+   approved member who is not an organization admin, open a thread's Settings, then Change → "The
+   conversation's default", with the browser's network panel open. Pass: for every view of the
+   `…/settings` answer, a view with `editable: false` is drawn as its value and that view's
+   `reason` with no select, an option with `locked: true` is selected and disabled, an option with
+   `card: true` reads "(needs an approval…)", and nothing else is offered. A Save the dialog allows
+   is accepted; the next turn, with Claude and then with Codex as the thread's harness, runs on
+   what was saved.
 
 ### Activity feed live updates and composition in the dashboard release
 

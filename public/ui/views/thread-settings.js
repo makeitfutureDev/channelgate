@@ -32,9 +32,14 @@ export const WORDS = {
 };
 const isRecord = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
 const text = (value) => (typeof value === "string" ? value : "");
+// An option's `locked` and `card` are kept only as the server's own `true`: an older server sends neither.
 const optionsOf = (value) => (Array.isArray(value) ? value : [])
     .filter((option) => isRecord(option) && typeof option.value === "string")
-    .map(option => ({ value: option.value, label: text(option.label) || option.value }));
+    .map(option => ({
+    value: option.value, label: text(option.label) || option.value,
+    ...(option.locked === true ? { locked: true } : {}),
+    ...(option.card === true ? { card: true, ...(text(option.note) ? { note: text(option.note) } : {}) } : {}),
+}));
 // The answer's views as this dialog reads them: only the four runtime settings, never guessed.
 function viewsOf(value) {
     if (!isRecord(value) || !Array.isArray(value.settings))
@@ -76,8 +81,40 @@ async function ask(state, path, query = {}, body) {
         throw error;
     }
 }
-// ---------------------------------------------------------------------------------------------
-// Rendering.
+const CARD_WORDS = "needs an approval";
+// How a choice reads in its list: the stored value this person cannot choose again says it is the
+// current one, a value accepted only through an approval card says so (with its own note).
+const choiceText = (choice) => (choice.locked ? `${choice.label} (current)`
+    : choice.card ? `${choice.label} (${CARD_WORDS}${choice.note ? `; ${choice.note}` : ""})` : choice.label);
+/**
+ * One setting as the server shows it, drawn the same wherever a form lists settings. A view that
+ * cannot be changed shows its value and the server's reason instead of a control; otherwise a
+ * choice is a select (a `locked` option shown, never choosable again; a `card` option with its
+ * note), a text an input (a textarea when `multiline`). `detail`, when the server sends it, is
+ * shown under the value. Fields an older server does not send are simply not drawn.
+ */
+export function settingRowElement(input) {
+    const { id, view, value, choices } = input;
+    const action = input.action ?? "choose";
+    const detail = text(view.detail);
+    let control;
+    let hint = input.hint || "";
+    if (!view.editable) {
+        const current = choices?.find(choice => choice.value === value);
+        control = h("output", { attrs: { id }, dataset: { setting: view.key } }, current ? current.label : value);
+        hint = text(view.reason);
+    }
+    else if (choices) {
+        control = h("select", { attrs: { id, disabled: Boolean(input.disabled) }, dataset: { action, setting: view.key } }, choices.map(choice => h("option", { attrs: { value: choice.value, selected: choice.value === value, disabled: choice.locked === true } }, choiceText(choice))));
+    }
+    else if (view.multiline) {
+        control = h("textarea", { attrs: { id, disabled: Boolean(input.disabled) }, dataset: { action, setting: view.key } }, value);
+    }
+    else {
+        control = h("input", { attrs: { id, type: "text", value, disabled: Boolean(input.disabled) }, dataset: { action, setting: view.key } });
+    }
+    return h("div", { class: "thread-settings-row", dataset: { key: view.key } }, h("label", { attrs: { for: id } }, text(view.label) || view.key), control, detail ? h("p", { class: "thread-settings-hint thread-settings-detail" }, detail) : null, hint ? h("p", { class: "thread-settings-hint" }, hint) : null);
+}
 function settingRow(state, key) {
     const view = state.views[key];
     if (!view)
@@ -99,14 +136,14 @@ function settingRow(state, key) {
     else if (!state.initial[key] || state.chosen[HARNESS] !== state.initial[HARNESS])
         add("", state.chosen[HARNESS] === state.initial[HARNESS] && inherited ? inherited : "The harness's usual license");
     for (const option of choices)
-        add(option.value, option.label || option.value);
+        items.push({ ...option, label: option.label || option.value });
     // What is stored but no longer offered (a model that was removed, a license with a list to move to) stays selectable.
     const chosen = state.chosen[key] || "";
     if (chosen && !choices.some(option => option.value === chosen))
         add(chosen, `${labelOf(state, key, sent(key, chosen))} (current)`);
     const locked = key !== HARNESS && unpinning(state);
-    const hint = !view.editable ? text(view.reason) : locked ? WORDS[state.scope].lockedHint : state.initial[key] ? WORDS[state.scope].ownHint : "";
-    return h("div", { class: "thread-settings-row", dataset: { key } }, h("label", { attrs: { for: id } }, text(view.label) || key), h("select", { attrs: { id, disabled: state.busy || !view.editable || locked }, dataset: { action: "choose", setting: key } }, items.map(item => h("option", { attrs: { value: item.value, selected: item.value === chosen } }, item.label))), hint ? h("p", { class: "thread-settings-hint" }, hint) : null);
+    const hint = locked ? WORDS[state.scope].lockedHint : state.initial[key] ? WORDS[state.scope].ownHint : "";
+    return settingRowElement({ id, view, value: chosen, choices: items, disabled: state.busy || locked, hint });
 }
 function view(state) {
     const scope = state?.scope ?? "thread";
