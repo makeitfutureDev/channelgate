@@ -82,7 +82,14 @@ test("a header that lies hands back the upstream's bytes exactly", async () => {
     }
   }
   // Random bytes: whatever each decoder makes of them, an undecoded body is the original bytes.
-  const noise = crypto.randomBytes(64 * 1024);
+  // About 4% of random 64 KiB buffers are a complete, valid brotli stream, which would decode
+  // without an error; draw again until every decoder under test refuses the bytes.
+  const refusedByAll = (bytes: Buffer) => [
+    () => zlib.gunzipSync(bytes), () => zlib.brotliDecompressSync(bytes),
+    ...(hasZstd ? [() => (zlib as any).zstdDecompressSync(bytes)] : []),
+  ].every((decode) => { try { decode(); return false; } catch { return true; } });
+  let noise = crypto.randomBytes(64 * 1024);
+  while (!refusedByAll(noise)) noise = crypto.randomBytes(64 * 1024);
   for (const coding of ["gzip", "br", ...(hasZstd ? ["zstd"] : [])] as Coding[]) {
     const body = await openDecodedBody(sourceOf(noise, 4096), coding);
     if (!body.decoded) assert.ok((await collect(body.stream)).equals(noise), coding);
