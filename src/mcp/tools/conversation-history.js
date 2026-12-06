@@ -71,7 +71,9 @@ export function register(server, ctx) {
         `Read earlier messages of THIS ${label} conversation (the one you're replying in), as the app (its bot token or app ` +
         `credentials, never a person's account). ${reach}` +
         "`thread`: \"current\" for the thread you're replying in, a thread id from an earlier result, or omit it for the " +
-        "whole conversation. `limit` defaults to 30 (max 200; one page of the conversation, not an archive). Returns " +
+        "whole conversation. `limit` defaults to 30 (max 200; one page of the conversation, not an archive; a chat " +
+        "system may serve fewer for the whole conversation, Slack at most 100). A thread read gives its first message, " +
+        "then the earliest replies. Returns " +
         "messages oldest→newest with author, time, safe file metadata (never a private download URL) and, for the whole " +
         "conversation, each message's thread. Scoped to this conversation only: it can't read other conversations (use " +
         `the ${label} toolkit in Composio for a search across conversations); private messages are never included. ` +
@@ -118,7 +120,7 @@ export function register(server, ctx) {
         "otherwise the `message` id, the `thread` id when the message is a reply, and the `file` name when the message " +
         "has several. Scoped to this conversation: a file not posted here is refused, and so is one the app cannot reach " +
         "(a Google Drive share in Google Chat, a Teams file outside the SharePoint drives the administrator allowed), with " +
-        "the reason. Files up to the attachment cap (500 MB); you get a local path, never a private URL or a token. " +
+        "the reason. A file already in this thread's uploads/ folder is reused without downloading again. Files up to the attachment cap (500 MB); you get a local path, never a private URL or a token. " +
         replacesLine(["slack_download_file"]),
       inputSchema: {
         file: z.string().optional().describe("The file id shown in conversation_history (or a pasted file link), or the file's name when the message has several."),

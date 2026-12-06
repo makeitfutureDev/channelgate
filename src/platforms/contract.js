@@ -261,6 +261,10 @@ export function validatePlatformAdapter(adapter) {
   for (const method of REQUIRED_METHODS) {
     if (typeof adapter[method] !== "function") throw new TypeError(`PlatformAdapter ${adapter.id} missing ${method}()`);
   }
+  // Optional: a connector usable outside a live transport (the conversation tools' reach).
+  if (adapter.standaloneConnector != null && typeof adapter.standaloneConnector !== "function") {
+    throw new TypeError(`PlatformAdapter ${adapter.id} standaloneConnector must be a function when declared`);
+  }
   if (!Array.isArray(adapter.conversationKinds) || !adapter.conversationKinds.length) {
     throw new TypeError(`PlatformAdapter ${adapter.id} must declare at least one conversation kind`);
   }

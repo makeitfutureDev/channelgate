@@ -25,7 +25,7 @@ export type OriginFacts = {
   /** Waits in the interactive lane of the run slots, never behind the background backlog. */
   readonly interactive: boolean;
   /**
-   * May run with bypass for an admin author in an Admin channel (gateway/run.js mayEscalate). A
+   * May run with bypass for an admin author in an Admin channel (gateway/run-stages/escalation.ts mayEscalate). A
    * chat system's own foreground turn escalates only in a conversation of that chat system.
    */
   readonly escalatable: boolean;
@@ -45,7 +45,7 @@ const TABLE = {
   // A Google Chat / Teams turn is a person's own live turn, like a Slack one. It is a separate
   // origin rather than a shared "chat_foreground" so the audit trail says which surface a run came
   // from. Every chat system's foreground turn is escalatable: an admin's own turn has the same
-  // standing on every chat system (gateway/run.js originMayEscalate, which also binds the origin to
+  // standing on every chat system (gateway/run-stages/escalation.ts originMayEscalate, which also binds the origin to
   // a conversation of its own chat system).
   googlechat_foreground: { principalKind: "user", interactive: true, escalatable: true, foregroundOf: "googlechat", automated: false, delegated: false, runTaskKind: "interactive" },
   msteams_foreground: { principalKind: "user", interactive: true, escalatable: true, foregroundOf: "msteams", automated: false, delegated: false, runTaskKind: "interactive" },

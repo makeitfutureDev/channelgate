@@ -1043,7 +1043,7 @@ runs with the permission bypass on Slack, Teams and Google Chat alike (Claude
 schedules, background agents, restart replays (the one re-run of a turn a restart interrupted runs
 as the daemon's `recovery` on every chat system), delegated and voice-dispatched turns never get the
 bypass on any chat system. The decision is the origin's `escalatable` fact
-(`src/gateway/origins.ts`, read by `run.js` `mayEscalate`), bound to a conversation of the
+(`src/gateway/origins.ts`, read by `mayEscalate` in `src/gateway/run-stages/escalation.ts`), bound to a conversation of the
 origin's own chat system.
 
 The last row carries a recorded limit, accepted by the owner: on Teams and Google Chat the sender an

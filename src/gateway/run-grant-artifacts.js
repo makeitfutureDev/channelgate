@@ -217,7 +217,7 @@ export async function createRunGrantArtifacts({
   workspaceAgentsDir = "",
   needsClaudeSettings = false,
   allowBypass = false,
-  // A home-guarded run (run.js homeGuardRequired): read-only tools, and no plugin command servers.
+  // A home-guarded run (run-stages/escalation.ts homeGuardRequired): read-only tools, and no plugin command servers.
   homeGuard = false,
   // This run's custom MCP connections, `[{ name, url }]` (src/gateway/custom-mcps.js).
   customMcpServers = [],

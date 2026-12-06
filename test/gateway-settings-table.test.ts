@@ -182,6 +182,8 @@ test("every key of the characterization seed is declared", () => {
 test("every `patch.<name> =` key of the settings form is declared and owned or co-written by it", () => {
   const src = read("src/web/routes/settings.js");
   const keys = new Set([...src.matchAll(/\bpatch\.([A-Za-z_$][\w$]*)\s*=(?!=)/g)].map((m) => m[1]));
+  // The scan itself must still find the handler's own writes (47 today) before the plain keys join.
+  assert.ok(keys.size > 40, `the scan of the settings form found only ${keys.size} patch.<name> writes`);
   // The plain keys are stored by src/web/settings-write.ts from their own `write` declarations;
   // test/gateway-settings-write.test.ts proves only a key the form writes declares one.
   for (const field of FIELDS) if (field.write && field.write.kind !== "custom" && !field.family) keys.add(field.name);

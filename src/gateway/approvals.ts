@@ -449,7 +449,7 @@ export async function requestApproval(
     try {
       const meta: ApprovalChannelMeta = effectiveMeta((await getChannelMeta(slug)) || {});
       const adminAuthor = async () => Boolean(authorId) && (await isAdminAuthorNow(authorId));
-      // Admin outranks auto (run.js adminUnattendedTier): the admin's own runs in an adminMode
+      // Admin outranks auto (run-stages/escalation.ts adminUnattendedTier): the admin's own runs in an adminMode
       // channel behave at least like auto mode, so their unattended turns don't stall on a click
       // nobody sees. Non-admin authors in the same channel still get buttons.
       // The AUTHOR's rank: the HTTP run API principal is an admin key (config/api-principal.js).

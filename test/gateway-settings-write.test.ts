@@ -225,6 +225,10 @@ test("the declared closed lists and bounds are the gateway's live ones", async (
   assert.deepEqual(values("voiceCallVoice"), [...settings.VOICE_CALL_VOICES]);
   assert.deepEqual(values("voiceChatgptModel"), [...voice.CHATGPT_VOICE_MODELS]);
   assert.deepEqual(values("voiceDefaultProvider"), [...voice.VOICE_PROVIDERS]);
+  // Text only: a non-string whose String() names a provider (["gemini"]) used to be stored as an array.
+  const refused = planPlainWrite({ voiceDefaultProvider: [voice.VOICE_PROVIDERS[0]] }) as { status?: number; patch?: Record<string, unknown> };
+  assert.equal(refused.status, 400, "a list naming a provider is refused, not stored");
+  assert.equal(Object.hasOwn(refused.patch || {}, "voiceDefaultProvider"), false);
   assert.deepEqual(values("approvalLinks"), [...settings.APPROVAL_LINK_MODES]);
   assert.deepEqual(values("defaultChannelAccess"), [...settings.CHANNEL_ACCESS_MODES]);
   assert.deepEqual(values("driveSyncConflict"), [...settings.DRIVE_SYNC_CONFLICTS]);

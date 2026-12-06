@@ -23,7 +23,7 @@ export type ResolvedRuntime = {
   [field: string]: unknown;
 };
 
-/** Per-run choices of the HTTP run API (`applyRunOverrides` in run.js). An unknown value is ignored. */
+/** Per-run choices of the HTTP run API (`applyRunOverrides` in run-stages/overrides.ts). An unknown value is ignored. */
 export type RunOverrides = {
   /** A license id. Named, it is a pin: the turn is never answered by the other harness. */
   engine?: string;
