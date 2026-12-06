@@ -16,7 +16,9 @@ writes it, who may change it, the Enterprise feature saveSettings checks, from w
 - After-save effects are declared per key and run only for the keys whose STORED value the save
   changed (compared with what was stored before the save, not with what the body sent), each once,
   in one pinned order: `env` (the eight environment-fed keys), `default-license` (`engine`: the
-  threads that follow the default move), `run-slots` (`maxConcurrentRuns`,
+  threads that follow the default move; this one follows the default IN EFFECT before the save, as
+  it always did, so re-enabling a disabled stored default moves the threads although the stored key
+  is unchanged), `run-slots` (`maxConcurrentRuns`,
   `reservedInteractiveRuns`), `sessions` (`adminPassword`: every admin session is signed out),
   `license-key` (`licenseKey`: verified again), the Slack reconnect, then `workspace-skills`
   (`accessGrants`; a failed sync still answers 503 with `saved: true`). The functions are a closed
@@ -26,7 +28,11 @@ writes it, who may change it, the Enterprise feature saveSettings checks, from w
 - **Restart notice:** every settings answer carries `restartNeeded`, the settings this save
   changed that count only after the daemon restarts (`applies: "restart"`, in table order; today
   the skills sync interval is the one such key the form writes). A `GET` and a refused stale save
-  (409) carry it empty, so the three answers keep one shape. The admin page does not show it yet.
+  (409) carry it empty, so the three answers keep one shape. The admin page does not show it yet,
+  and it does not yet ignore the key either: until `restartNeeded` joins `NON_VALUE_KEYS` in
+  `ui/admin-pages/settings.ts` (handed to the admin-page settings slice, together with
+  `workspaceSync` and `defaultLicense`, which already have the same gap), a stale-save message
+  after a save that needed a restart also names `restartNeeded` under "Changed elsewhere".
 - What stays custom, and why: keys whose rule needs runtime state, another module's validator or a
   security decision (`write: { kind: "custom" }`: the default license and pool, the conversation
   templates, the gateway address under passkeys, the admin password, the run API and license keys)

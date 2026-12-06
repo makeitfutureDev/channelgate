@@ -21,8 +21,19 @@ and no engine reads the answer.
 - [ ] On a test gateway, signed in to the admin console, open the browser's network panel, then
   Admin → Skills, change the skills sync interval (for example from 60 to 30 minutes) and save.
   Expected: the `PUT /api/settings` answer carries `"restartNeeded": ["skillsSyncIntervalMinutes"]`.
-  Save again without changing anything, then reload the page. Expected: both answers (the second
+  The page sends only what changed, so re-send the same value from the browser console of that
+  signed-in page: `await (await fetch("/api/settings", { method: "PUT", headers: { "content-type":
+  "application/json", "x-cg-request": "1" }, body: JSON.stringify({ skillsSyncIntervalMinutes: 30,
+  connectSlack: false }) })).json()`, then reload the page. Expected: both answers (the re-sent
   save and the `GET`) carry `"restartNeeded": []`. Pass: all three answers as described.
+- [ ] Same console, on a test gateway with two gateway-wide licenses A (the stored default) and B:
+  turn A off and save, so B answers as the default (Admin → Agent shows B). Then re-enable A and
+  make it the default again in one request from the browser console: `await (await
+  fetch("/api/settings", { method: "PUT", headers: { "content-type": "application/json",
+  "x-cg-request": "1" }, body: JSON.stringify({ engine: "<A>", engineEnabled: { "<A>": true },
+  connectSlack: false }) })).json()`. Expected: the answer carries `defaultLicense` with
+  `previous: "<B>"`, and the gateway log has an `[run] engine_default_changed` line for the save.
+  Pass: both.
 - [ ] Same console: change Max concurrent runs and save. Expected: the answer is 200 with
   `"restartNeeded": []` (run slots are resized at once, no restart), and after a reload the page
   shows the new value. Pass: both.

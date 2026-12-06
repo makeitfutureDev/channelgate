@@ -91,6 +91,11 @@ async function effectsChild(): Promise<void> {
     ["env unchanged", { sessionKeepalive: seed.sessionKeepalive }],
     ["default-license changed", { engine: "claude" }],
     ["default-license unchanged", { engine: seed.engine }],
+    // The stored default is disabled, so the default in effect is another license: re-enabling the
+    // stored one changes the default without changing the stored key, and storing the license
+    // already in effect changes the key without changing the default.
+    ["default-license, stored default re-enabled", { engine: seed.engine, engineEnabled: { [seed.engine]: true } }, { ...seed, engineEnabled: { ...seed.engineEnabled, [seed.engine]: false } }],
+    ["default-license, the default in effect stored", { engine: "claude" }, { ...seed, engineEnabled: { ...seed.engineEnabled, [seed.engine]: false } }],
     ["run-slots changed", { maxConcurrentRuns: 21 }],
     ["run-slots, both keys changed", { maxConcurrentRuns: 21, reservedInteractiveRuns: 6 }],
     ["run-slots unchanged", { maxConcurrentRuns: seed.maxConcurrentRuns, reservedInteractiveRuns: seed.reservedInteractiveRuns }],
@@ -163,6 +168,10 @@ async function parentTests(): Promise<void> {
     assert.deepEqual(settingsEffectsOf(["accessGrants", "reservedInteractiveRuns", "maxConcurrentRuns", "slackBotToken", "sessionKeepalive", "engine", "logoColor"]),
       ["env", "default-license", "run-slots", "workspace-skills"]);
     assert.deepEqual(settingsEffectsOf(["logoColor", "no-such-key"]), []);
+    // The default-license move follows the default in effect before the save, not the stored key.
+    assert.deepEqual(settingsEffectsOf([], { patch: { engine: "codex" }, defaultBefore: "claude" }), ["default-license"]);
+    assert.deepEqual(settingsEffectsOf(["engine"], { patch: { engine: "claude" }, defaultBefore: "claude" }), []);
+    assert.deepEqual(settingsEffectsOf(["engine"], { patch: {}, defaultBefore: "claude" }), []);
   });
 
   test("restartNeeded lists the changed restart settings in table order, and nothing else", () => {
@@ -183,6 +192,8 @@ async function parentTests(): Promise<void> {
       "env unchanged": ok([]),
       "default-license changed": ok(["makeDefaultLicense:claude"], { defaultLicense: moved }),
       "default-license unchanged": ok([]),
+      "default-license, stored default re-enabled": ok(["makeDefaultLicense:codex"], { defaultLicense: { previous: "claude", threadsMoving: 0 } }),
+      "default-license, the default in effect stored": ok([]),
       "run-slots changed": ok(["refreshRunSlots"]),
       "run-slots, both keys changed": ok(["refreshRunSlots"]),
       "run-slots unchanged": ok([]),

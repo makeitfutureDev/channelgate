@@ -649,13 +649,14 @@ export function createSettingsRouter({
         return res.status(409).json(staleSettingsResponse());
       }
       // What the save changed decides what happens next: each changed key's declared effects
-      // (src/config/gateway-settings.ts `effects`, run by src/web/settings-write.ts in one pinned
+      // (src/config/gateway-settings.ts `effects`; the default-license move follows the effective
+      // default, getEngine, rather than the stored key), run by src/web/settings-write.ts in one pinned
       // order: the environment, the default-license move, run slots, sessions, the license
       // hand-off, then the Slack reconnect below, then the workspace skill sync) and the settings
       // the answer names as counting only after a restart.
       const changed = changedSettingKeys(patch, storedBefore, getSettings());
-      const effects = settingsEffectsOf(changed);
       const effectContext = { patch, defaultBefore, author: ADMIN_UI_ACTOR };
+      const effects = settingsEffectsOf(changed, effectContext);
       const { defaultLicense } = await runSettingsEffects(effects, "before-reconnect", effectContext);
 
       // Reconnect Slack live if asked (or whenever tokens are now complete).

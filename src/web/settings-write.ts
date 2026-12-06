@@ -218,10 +218,28 @@ export function changedSettingKeys(patch: Readonly<Record<string, unknown>>, bef
   return Object.keys(patch).filter((key) => !isDeepStrictEqual(before[key], after[key]));
 }
 
-/** The effects the changed keys declare, each once, in GATEWAY_SETTING_EFFECTS order. */
-export function settingsEffectsOf(changed: readonly string[]): GatewaySettingEffect[] {
+/**
+ * The effects whose trigger is not "a key carrying it changed": each is decided by its own rule over
+ * the save instead. The default-license move follows the EFFECTIVE default (getEngine, the value the
+ * page lists), not the stored `engine` key: the two differ while the stored default is disabled or
+ * not gateway-wide, so a save that re-enables it changes the default without changing the key, and
+ * a save that stores the license already in effect changes the key without changing the default.
+ */
+const EFFECT_TRIGGERS: Readonly<Partial<Record<GatewaySettingEffect, (context: Pick<SettingsEffectContext, "patch" | "defaultBefore">) => boolean>>> = Object.freeze({
+  "default-license": ({ patch, defaultBefore }) => typeof patch.engine === "string" && Boolean(patch.engine) && patch.engine !== defaultBefore,
+});
+
+/**
+ * The effects a save runs, each once, in GATEWAY_SETTING_EFFECTS order: the ones the changed keys
+ * declare, except that an effect with its own trigger (EFFECT_TRIGGERS) runs exactly when that
+ * trigger holds for the save (`context`; without one, the declarations alone decide).
+ */
+export function settingsEffectsOf(changed: readonly string[], context?: Pick<SettingsEffectContext, "patch" | "defaultBefore">): GatewaySettingEffect[] {
   const wanted = new Set(changed.flatMap((key) => gatewaySettingField(key)?.effects ?? []));
-  return GATEWAY_SETTING_EFFECTS.filter((effect) => wanted.has(effect));
+  return GATEWAY_SETTING_EFFECTS.filter((effect) => {
+    const trigger = EFFECT_TRIGGERS[effect];
+    return trigger && context ? trigger(context) : wanted.has(effect);
+  });
 }
 
 /** The changed keys that count only after the daemon restarts (`applies: "restart"`), in table order. */
