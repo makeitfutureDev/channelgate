@@ -4,8 +4,9 @@
 // answers and Cancel — and a click decoded back into `{ input → strings }`.
 //
 // Everything that decides (who may answer, what an answer may be, when the form closes and the
-// answers become the requester's next message) is the shared ../question-forms.ts; this module
-// renders, decodes and delivers. The form exists only where clicks can arrive (the HTTP endpoint
+// answers become the requester's next message) is the shared ../question-forms.ts, reached through
+// the card action router (gateway/card-actions.ts, questions.submit / questions.cancel); this module
+// renders, decodes and delivers, and keeps the form's Chat look (./ui-actions.ts). The form exists only where clicks can arrive (the HTTP endpoint
 // connection): over Pub/Sub `available()` is false, the `questionForms` capability is off, and the
 // tool is not registered. Clicks arrive through the ordinary card path (verified event →
 // controls.onCard), so the conversation, the card's message and the clicker come from Google's
@@ -14,10 +15,13 @@ import { chatCard, chatText } from "./cards.js";
 import { isThreadName } from "./api.js";
 import { chatUiSubmission, renderUiCard, renderUiNotice } from "./ui-render.ts";
 import {
-  answerQuestionForm, isQuestionAction, postQuestionForm, questionCardAction, settleQuestionForms,
+  QUESTION_CANCEL_ACTION, QUESTION_SUBMIT_ACTION, postQuestionForm, questionCardAction, settleQuestionForms,
   type AcceptQuestionContinuation, type QuestionContext, type QuestionSurface,
 } from "../question-forms.ts";
 import type { QuestionRecord } from "../../gateway/question-form.ts";
+import { getQuestion } from "../../gateway/questions.js";
+import { routeCardAction } from "../../gateway/card-actions.ts";
+import { routeChatCardClick, type CardRoute, type ChatCardEvent, type ChatCardRoute } from "./ui-actions.ts";
 import { uiActionButton, uiCard, type UiForm, type UiNotice, type UiRawSubmission } from "../ui-intent.ts";
 
 type Json = Record<string, any>;
@@ -32,10 +36,6 @@ type Connector = {
   askQuestions?: (context: QuestionContext, input: unknown) => Promise<QuestionRecord>;
   settleQuestions?: (records: QuestionRecord[]) => Promise<void>;
 };
-interface CardEvent {
-  conversationId: string; rawConversationId: string; userId: string; messageId: string; threadKey?: string; userResourceName?: string;
-  formInputs?: Json | null; raw?: { senderName?: string; space?: Json; user?: Json } | null;
-}
 
 // The form as a card: its own actions become the question card actions a click names.
 export function questionChatUiCard(form: UiForm) {
@@ -66,7 +66,7 @@ export function googleChatQuestionSubmission(form: UiForm, formInputs: Json | nu
   return chatUiSubmission(form.fields, formInputs);
 }
 
-export function createGoogleChatQuestionControls({ connector, log = console }: { connector: Connector; log?: Pick<Console, "warn"> }) {
+export function createGoogleChatQuestionControls({ connector, log = console, route = routeCardAction }: { connector: Connector; log?: Pick<Console, "warn">; route?: CardRoute }) {
   // Without click delivery (the Pub/Sub connection) Submit could never arrive, and without the
   // transport's durable intake a submitted form could continue nothing.
   const available = () => connector.capabilities?.questionForms === true && connector.capabilities?.buttons === true
@@ -92,9 +92,11 @@ export function createGoogleChatQuestionControls({ connector, log = console }: {
   connector.settleQuestions = (records) => settleQuestionForms(records, surface,
     (error) => log.warn?.(`[googlechat] question card could not be updated: ${(error as Error)?.message || error}`));
 
-  // `event` is the verified, normalized click (controls.onCard has already checked its space,
-  // message and thread names); `action` and `data` its parsed card values.
-  async function onAction(event: CardEvent, { action, data }: { action: string; data: Record<string, unknown> }) {
+  // The hooks a click hands the router: this connection's question surface, its decoder of the
+  // submitted inputs (Chat hands them back under their names, `formInputs`), and the durable intake
+  // of the answers. `event` is the verified, normalized click (controls.onCard has already checked
+  // its space, message and thread names).
+  function transport(event: ChatCardEvent) {
     // The answers become the REQUESTER's message in the form's session. When the requester clicked,
     // Google's verified `user` is that message's sender; when an organization admin answered on
     // their behalf (the shared decision admitted them), the sender is the requester as the
@@ -111,22 +113,28 @@ export function createGoogleChatQuestionControls({ connector, log = console }: {
           sender: { name: /^users\/[A-Za-z0-9_-]+$/.test(String(user.name || "")) ? user.name : "", email: String(user.email || ""),
             displayName: String(user.displayName || user.email || ""), type: "HUMAN" } } } });
     };
-    const result = await answerQuestionForm({ action, data, read: (form) => googleChatQuestionSubmission(form, event.formInputs),
-      conversationId: event.conversationId, actorId: event.userId, messageId: event.messageId, surface, accept: connector.continueWithAnswers && accept });
-    const viewer = event.userResourceName || event.raw?.senderName || event.userId;
-    const privately = () => connector.post({ conversationId: event.rawConversationId, threadKey: event.threadKey || "", ephemeralTo: viewer, text: result.text });
-    const warn = (error: unknown) => log.warn?.(`[googlechat] question card could not be updated: ${(error as Error)?.message || error}`);
-    if (result.final && result.notice && result.record) {
-      // The outcome replaces the form (and its buttons) for everyone.
-      try { await surface.settle(result.record, result.notice); }
-      catch (error) { warn(error); await privately().catch(() => {}); }
-      return;
-    }
-    // Not submitted yet: the requester's saved draft goes back into the card, the reason to them.
-    if (result.form && typeof connector.updateCard === "function") {
-      await connector.updateCard({ conversationId: event.rawConversationId, messageId: event.messageId, card: questionFormChatCard(result.form, { capabilities: connector.capabilities }), text: result.form.title }).catch(warn);
-    }
-    return privately();
+    return { questions: surface, readSubmission: (form: UiForm) => googleChatQuestionSubmission(form, event.formInputs),
+      ...(connector.continueWithAnswers ? { continueWithAnswers: accept } : {}) };
   }
-  return { available, post, onAction, isAction: isQuestionAction };
+  const cardRoute: ChatCardRoute = {
+    actions: [QUESTION_SUBMIT_ACTION, QUESTION_CANCEL_ACTION],
+    transport,
+    look: {
+      label: "question card",
+      // Not submitted yet: the requester's saved draft goes back into the card, the reason to them.
+      form: (form) => questionFormChatCard(form, { capabilities: connector.capabilities }),
+      // The outcome replaces the form (and its buttons) for everyone, on the record's own card.
+      repaint: async (_event, result, data) => {
+        const id = data.r ?? data.q;
+        const record = typeof id === "string" ? getQuestion(id) as QuestionRecord | null : null;
+        if (!record || !result.replace) throw new Error("the form's record is gone");
+        await surface.settle(record, { title: result.replace.title, text: result.replace.text });
+      },
+    },
+  };
+  // One click on this card alone, through the router (controls.js routes every card click at once).
+  // `action` and `data` are the click's parsed card values.
+  const onAction = (event: ChatCardEvent, { action, data }: { action: string; data: Record<string, unknown> }) =>
+    routeChatCardClick(event, { action, data, connector, routes: [cardRoute], route, log });
+  return { available, post, onAction, cardRoute };
 }

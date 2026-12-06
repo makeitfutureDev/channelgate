@@ -203,7 +203,11 @@ test("forged card values cannot reach another lane, a running message or path-sh
     const answer = h.cards.at(-1);
     assert.equal(answer.card.header.title, "Action unavailable");
     assert.equal(answer.privateTo, people.ana.name);
-    assert.match(JSON.stringify(answer.card), /Invalid queue control/);
+    // The decision refuses the lane or id; the router keeps its reason in the audit row and the
+    // clicker gets Chat's generic advice, never the decision's own words.
+    assert.match(JSON.stringify(answer.card), /Reopen the controls or retry the original request/);
+    const failed = getDb().prepare("SELECT data FROM events WHERE event = 'card_action_failed' ORDER BY id DESC LIMIT 1").get();
+    assert.match(failed?.data || "", /Invalid queue control/);
   }
   assert.equal(h.row(first).status, "running");
   await h.click(forged({ cgAction: "queue.steer", stateId: "", q: "chat", e: first }));

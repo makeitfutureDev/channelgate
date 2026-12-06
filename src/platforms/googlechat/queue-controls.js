@@ -2,18 +2,21 @@
 // its session is already queued and runs on its own; under its "Queued in this session" line a
 // Cards v2 card offers Steer conversation and Cancel request.
 //
-// The decision (who may answer, what a steer may interrupt) is the shared one in
-// ../queue-choice.js. The card is posted only where clicks can arrive (the HTTP endpoint connection).
-// Clicks arrive through the ordinary card path (HTTP endpoint → verified event
-// → control inbox → controls.onCard), so the conversation and the clicker come from Google's
-// envelope, never the card data, and every answer is written back through the Chat REST API: a
-// settled choice replaces the shared card's buttons with its outcome; a refusal, or "still queued",
-// goes only to the clicker as a private message.
+// The decision (who may answer, what a steer may interrupt) is the shared one in ../queue-choice.js,
+// reached through the card action router (gateway/card-actions.ts, queue.steer / queue.cancel). The
+// card is posted only where clicks can arrive (the HTTP endpoint connection). Clicks arrive through
+// the ordinary card path (HTTP endpoint → verified event → control inbox → controls.onCard), so the
+// conversation and the clicker come from Google's envelope, never the card data. This module posts
+// the card, hands the router this transport's queued-message intake, and keeps the card's Chat look
+// (./ui-actions.ts): a settled choice replaces the shared card's buttons with its outcome; a refusal,
+// or "still queued" with both buttons again, goes only to the clicker as a private message.
 import { chatAction, chatButtons, chatCard, chatText } from "./cards.js";
 import {
   QUEUE_STEER_ACTION, QUEUE_CANCEL_ACTION, QUEUE_DONE_TEXT, QUEUE_EVENT_ID, QUEUED_CARD_LINES, STILL_QUEUED_TITLE,
-  answerQueueChoice, createQueuedCardTracker, isQueueAction, queuedNoticeText,
+  createQueuedCardTracker, queuedNoticeText,
 } from "../queue-choice.js";
+import { routeCardAction } from "../../gateway/card-actions.ts";
+import { routeChatCardClick } from "./ui-actions.ts";
 
 // Google Chat has one intake lane per subscription (the transport's message namespace).
 export const GOOGLE_CHAT_QUEUE_LANE = "chat";
@@ -29,7 +32,17 @@ export function queuedMessageChatCard({ queuedEvent }) {
     buttons({ q: queuedEvent.kind, e: queuedEvent.eventId })]);
 }
 
-export function createGoogleChatQueueControls({ connector, conversation, log = console } = {}) {
+// The waiting row a click names: `q` and `e` on the cards this module posts, or the router's `r`
+// (`lane:eventId`) on a card rendered from the card model.
+function eventOf(data = {}) {
+  if (typeof data.r === "string" && data.r.includes(":")) {
+    const split = data.r.indexOf(":");
+    return { kind: data.r.slice(0, split), eventId: data.r.slice(split + 1) };
+  }
+  return { kind: data.q, eventId: data.e };
+}
+
+export function createGoogleChatQueueControls({ connector, conversation, log = console, route = routeCardAction } = {}) {
   // A settled card keeps only its outcome line: the message text becomes the outcome and the card
   // (with its buttons) is removed.
   const settle = ({ conversationId, messageId }, text) => connector.updateCard({ conversationId, messageId, card: null, text });
@@ -49,34 +62,33 @@ export function createGoogleChatQueueControls({ connector, conversation, log = c
     return true;
   }
 
-  // `event` is the verified, normalized click (controls.onCard has already checked its space,
-  // message and thread names); `data` its parsed card values.
-  async function onAction(event, { action, data }) {
-    const result = await answerQueueChoice({ action, data, conversationId: event.conversationId, actorId: event.userId,
-      lanes: LANES, store: connector, conversation, auditEvent: "googlechat_queue_choice" });
-    const queued = { kind: data.q, eventId: data.e };
-    const viewer = event.userResourceName || event.raw?.senderName || event.userId;
-    const where = { conversationId: event.rawConversationId, threadKey: event.threadKey };
-    const privately = text => connector.post({ ...where, ephemeralTo: viewer, text });
-    if (result.final) {
-      // The shared card this process posted, then the clicked one (the same card, a private
-      // "still queued" copy, or — after a restart — a card this process never saw).
-      const shared = cards.posted(queued);
-      await cards.retire(queued, result.text);
-      if (shared?.messageId !== event.messageId) {
-        try { await settle({ conversationId: event.rawConversationId, messageId: event.messageId }, result.text); }
-        catch (error) {
-          log.warn?.(`[googlechat] queue card could not be updated: ${error?.message || error}`);
-          await privately(result.text);
-        }
-      }
-      return;
-    }
-    // A refused stranger gets the reason only; the sender keeps both buttons while it still waits.
-    if (result.denied) return privately(result.text);
-    return connector.postCard({ ...where, privateTo: viewer, text: "",
-      card: chatCard(STILL_QUEUED_TITLE, [chatText(result.text), buttons({ q: queued.kind, e: queued.eventId })]) });
-  }
+  const cardRoute = {
+    actions: [QUEUE_STEER_ACTION, QUEUE_CANCEL_ACTION],
+    transport: () => ({ queue: { lanes: LANES, store: connector, conversation, auditEvent: "googlechat_queue_choice" } }),
+    look: {
+      label: "queue card",
+      lineWhenSettled: true,
+      // The shared card this process posted is settled first; the clicked one after it, unless it is
+      // that same card (it may be a private "still queued" copy, or — after a restart — a card this
+      // process never saw).
+      async done(event, result, data) {
+        const queued = eventOf(data);
+        const shared = cards.posted(queued);
+        await cards.retire(queued, result.text);
+        return shared?.messageId === event.messageId;
+      },
+      // A refused stranger gets the reason only; the sender keeps both buttons while it still waits.
+      answer: (_event, result, data) => {
+        if (result.denied) return null;
+        const queued = eventOf(data);
+        return chatCard(STILL_QUEUED_TITLE, [chatText(result.text), buttons({ q: queued.kind, e: queued.eventId })]);
+      },
+    },
+  };
 
-  return { notice, onAction, isAction: isQueueAction };
+  // One click on this card alone, through the router (controls.js routes every card click at once).
+  // `event` is the verified, normalized click; `action` and `data` its parsed card values.
+  const onAction = (event, { action, data }) => routeChatCardClick(event, { action, data, connector, routes: [cardRoute], route, log });
+
+  return { notice, onAction, cardRoute };
 }

@@ -1,5 +1,47 @@
 # ChannelGate — Test Plan
 
+## Google Chat card clicks go through the one card action router (0.7.3, 2026-12-06)
+
+Regression only, engine-independent (a card click reaches no engine before its decision): every
+Google Chat card looks and decides as before. The click of an approval, queued message, harness
+switch, question form, background job status and reminder Acknowledge card is now one
+`routeCardAction` call in `src/platforms/googlechat/controls.js` (through
+`src/platforms/googlechat/ui-actions.ts`), after the unchanged checks of the event's space,
+message and thread names. Menu, settings, files and dialog clicks are unchanged, and so is
+everything over Pub/Sub (no click arrives there). A click arrives through the durable control
+inbox, so every answer is still written back through the Chat REST API: a settled card is
+repainted on the clicked message (the outcome line with the card removed for the queue and
+harness cards, "Approval recorded" for approvals, the record's own card for question forms, every
+notice by the decision itself for reminders), a refusal or a status goes privately to the clicker,
+and a form not yet submittable is drawn again on the clicked card with its reason sent privately.
+The reviewed differences, all clicks no current card sends: a decision that throws (forged queue
+values such as `q: "controls"` or `e: "../../etc"`, a store error) now answers with the private
+"Action unavailable" card's generic advice ("Reopen the controls or retry the original request …")
+instead of the decision's own words, which stay in the `card_action_failed` audit row; a malformed
+record reference and an action no Chat card offers get the router's private sentence "This button
+is no longer available. Use the latest card, or send your request again." (audited as
+`card_action_refused`) instead of "These controls expired or belong to another requester".
+
+Automated:
+
+```sh
+node scripts/run-tests.mjs test/googlechat-ui-actions.test.ts test/googlechat-controls.test.js test/googlechat-card-routing.test.js test/googlechat-queue-controls.test.js test/googlechat-background-status.test.js test/harness-switch-transport.test.js test/question-interactions.test.js test/harness-switch-choice.test.js test/teams-reminder-ack.test.js test/platform-approvals.test.js test/admin-turn-approval-cards.test.ts test/question-forms.test.ts test/card-action-router.test.ts
+npm run check:static && npm run check:types
+```
+
+- `test/googlechat-ui-actions.test.ts`: the parameters captured from every current Chat card
+  (approval `id`/`scope`/`decision` with the typed scope and comment inputs, Deny's `cgInputs`,
+  queued message `q`/`e`, harness `h`, question form `q` plus its inputs, background job `id` on the
+  started, status and `/jobs` cards, reminder `a`) reach the same router action and record, with
+  the conversation, clicker, message and thread from the event only; the cards posted today still
+  carry exactly those parameters; a failed decision is the private "Action unavailable" card on
+  every card and never edits the shared one; each look equals the card the per-feature code wrote
+  (job status in the running, finishing, finished and unknown states and its Refresh repaint, the
+  approval outcome and refusal, the still-queued card with both buttons, the settled queue line,
+  the reminder's own repaint and its private refusal).
+- `test/googlechat-queue-controls.test.js`: forged queue values get the generic advice; the
+  decision's reason ("Invalid queue control.") is in the `card_action_failed` audit row.
+
 ## A person's own settings are `change_setting` keys (0.7.3, 2026-12-06)
 
 ## Teams card clicks go through the one card action router (0.7.3, 2026-12-06)
