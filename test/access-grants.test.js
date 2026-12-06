@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import {
   foreignPersonalSkillError,
   isForeignPersonalSkill,
@@ -302,7 +302,11 @@ test("frontend skill options offer a person only their own personal skills", () 
 test("conversation tool categories are first-class channel pages", () => {
   const html = readFileSync(new URL("../public/index.html", import.meta.url), "utf8");
   const client = readFileSync(new URL("../public/app.js", import.meta.url), "utf8");
-  assert.match(html, /id="org-grant-tier"[\s\S]*Organization[\s\S]*Channel[\s\S]*Individual user/);
+  // Once the dashboard release provides the Skills page, the organization grant tier selector is
+  // built by the page's module instead of the static section in index.html.
+  const releaseTier = new URL("../ui/admin-pages/skills/organization.ts", import.meta.url);
+  const tierSource = existsSync(releaseTier) ? readFileSync(releaseTier, "utf8") : html;
+  assert.match(tierSource, /id[=:] ?"org-grant-tier"[\s\S]*Organization[\s\S]*Channel[\s\S]*Individual user/);
   assert.doesNotMatch(html, /class="ch-grant-tier"/);
   assert.match(html, /data-pane="access">Access<[\s\S]*data-pane="connections">MCP Connections<[\s\S]*data-pane="mcps">Cloud MCP<[\s\S]*data-pane="environment">Environment tokens<[\s\S]*data-pane="skills">Skills<[\s\S]*data-pane="runtime">Runtime<[\s\S]*data-pane="instructions">Instructions<[\s\S]*data-pane="memory">Memory</);
   assert.doesNotMatch(html, /data-pane="tools"|tool-subtab|data-tool-pane/);
