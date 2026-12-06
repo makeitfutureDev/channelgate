@@ -5859,9 +5859,11 @@ test/enterprise-organization-policy-browser.test.js test/model-shortcuts-browser
 test/platform-reaction-settings-browser.test.js test/qwen-provider-settings-browser.test.js
 test/run-concurrency-settings-browser.test.js test/settings-licenses-default-browser.test.js
 test/engine-licenses-builtin.test.js test/engine-licenses-channel-limit.test.js
-test/engine-licenses-web.test.js test/admin-shell-routing-browser.test.ts`, then
+test/engine-licenses-web.test.js test/admin-shell-routing-browser.test.ts
+test/terminal-harnesses-browser.test.js`, then
 `node scripts/run-tests.mjs test/settings-single-page.test.js test/settings-save-version.test.js
-test/admin-save-reconciliation.test.js test/restart-choice.test.js test/web-hardening.test.js
+test/admin-save-reconciliation.test.js test/restart-choice.test.js test/ui-settings-restart.test.ts
+test/web-hardening.test.js
 test/admin-container-runtime.test.js test/channel-runtime-reset.test.js test/channel-env.test.js
 test/whisper-settings.test.js test/whisper-service-install.test.ts
 test/message-cost-visibility.test.js test/container-service-unit.test.js`, `npm run check:types`,
@@ -5871,15 +5873,18 @@ commit. Covered, in Chromium on the real admin web app with the working tree's r
 narrowed admin `script-src`: the page opens from the nav and from `/settings` under the title
 "Settings — ChannelGate"; its twelve categories appear once each, in order, in the body and the
 rail, with the shell's four sections moved out of their holder; the search for "public URL"
-focuses the field in System & runtime and clears itself, a query with no match shows the empty
-state and Escape keeps the category; one Save after edits in Messages, Automation, Access and the
-reverse-proxy select sends exactly those keys plus `connectSlack` and the painted
+focuses the field in Gateway & runtime and clears itself, a query with no match shows the empty
+state and Escape keeps the category; one Save after edits in Messages, Schedules & reminders,
+Access and the reverse-proxy select sends exactly those keys plus `connectSlack` and the painted
 `settingsVersion`, and the stored settings hold them; a save after another writer is refused
 with 409, writes nothing, repaints and says "Changed elsewhere: noResponseReminderHours."; the
 container Claude token shows `••••••••` and its last four characters, is revealed only after the
 identity read and the reveal route (the password asked once), never as markup, and a reveal is
 not an edit; the reminder reset, after the shell's confirmation, turns reminders off for a Slack,
-a Teams and a Google Chat person alike; a cancelled restart sends nothing. Every request the page
+a Teams and a Google Chat person alike; a cancelled restart sends nothing, and the restart watch
+reloads on a new `instanceId`, names waiting work, stops when cancelled and gives up at its
+deadline; with an edit unsaved, a Save refused with 409 `ui_reload_required` shows the blocking
+reload banner and "✗ Reload the page.", keeps the edit and the tab, and writes nothing. Every request the page
 makes carries `X-CG-Request: 1`; no secret is in the page or in an answer it read; no inline style
 but CSS custom properties in the page's sections; zero CSP violations and no page error. The
 static-shell browser tests serve `index.html` with the release's import map and data block
@@ -5902,7 +5907,7 @@ them.
 2. As an organization administrator open the admin dashboard and choose Settings. Pass: every
    category is listed in the rail; choosing one scrolls to it; the browser console shows no
    Content-Security-Policy message.
-3. Type "public URL" in the search and choose the result. Pass: the System & runtime field is
+3. Type "public URL" in the search and choose the result. Pass: the Gateway & runtime field is
    focused and the search is empty again.
 4. Change "Max enabled schedules per channel" and the default channel access, then Save. In a
    second tab change "No-response reminder (hours)" and Save, then in the first tab change another field and Save. Pass:

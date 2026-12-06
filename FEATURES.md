@@ -4002,9 +4002,9 @@ an admin page of the versioned dashboard release, built on the kit: `ui/admin-pa
 mounts its frame (the search bar, the category rail and select, the results panel, the body and
 the one Save bar), declared by `settings.page.json` (admin only), with its sections under
 `ui/admin-pages/settings/`: the navigation and search (`navigation.ts`, `search.ts`), the save
-diff (`diff.ts`), Messages, Calls, Appearance and Automation (`general.ts`), Access & security and
-Admin access (`access.ts`), License & usage (`license.ts`), System & runtime (`system.ts`) and the
-daemon restart (`restart.ts`). The shell lists the page in the nav from the served release and
+diff (`diff.ts`), Messages, Calls, Appearance and Schedules & reminders (`general.ts`), Access &
+security and Admin access (`access.ts`), License & usage (`license.ts`), Gateway & runtime
+(`system.ts`) and the daemon restart (`restart.ts`). The shell lists the page in the nav from the served release and
 mounts it with what only the admin dashboard has: the sections it still renders (chat
 connections, integrations, agent defaults and engine licenses, which wait in a hidden holder of
 `public/index.html` and move into the page's body in their category order), their paint and read
@@ -4035,6 +4035,10 @@ and a cancelled restart sends nothing. Differences:
 - License values (organization, tier, limits, dates) are text nodes, never markup; a usage bar's
   length is a CSS custom property, never an inline style.
 - The page's sections carry no inline style attribute.
+- An edited page counts as unsaved input for the release's reload rule: when the release the tab
+  runs is revoked, the blocking reload banner shows instead of a reload, and the tab reloads once
+  the edits are saved or repainted. Only the settings version conflict repaints the page; any
+  other refused save (another 409 included) is shown as a message and keeps the edits.
 
 The same on Slack, Microsoft Teams and Google Chat: the reminder reset applies to people on any of
 them alike, and the Messages section lists the activation emoji of each chat system the shell

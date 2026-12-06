@@ -261,15 +261,17 @@
   `public/index.html`.
 
 - Changed: the admin dashboard's Settings page (its navigation and search, Messages, Calls,
-  Appearance, Automation, Access & security, Admin access, License & usage and System & runtime,
-  with the daemon restart) is a page of the dashboard release, built on the kit, so their next
+  Appearance, Schedules & reminders, Access & security, Admin access, License & usage and Gateway &
+  runtime, with the daemon restart) is a page of the dashboard release, built on the kit, so their next
   changes ship on the dashboard-only path with no restart. It works as before, with the same
   requests and messages: one Save sends only what changed since the page was painted, refused
   when another writer moved settings first; write-only fields show their last four characters
   and reveal only through the shell's password or passkey re-check. The chat connections,
   integrations, agent defaults and engine licenses sections are still the shell's own, placed in
   the page and saved by the same Save. License values are rendered as text, never as markup, and
-  a usage bar's length is a CSS custom property. A dashboard-only release, after a test-only
+  a usage bar's length is a CSS custom property. Unsaved edits hold a revoked release's reload
+  behind the blocking banner, and only a settings version conflict repaints the page on a refused
+  save. A dashboard-only release, after a test-only
   commit that lets the Settings source checks and the static-shell browser tests follow the
   release page.
 
