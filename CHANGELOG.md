@@ -109,6 +109,15 @@
   every chat system. Adding and removing stay the channel's managers' (or an admin's), offered
   only to them. The older names are refused (see above). Update custom skills or guide overrides
   that name them.
+- Changed: the gateway-usage guide and the product license tools are two tools with an `action`,
+  on every chat system: `gateway_guide` (`get`, `update`, `reset`) replaces `get_gateway_guide`,
+  `update_gateway_guide` and `reset_gateway_guide`, and its description calls the guide the chat
+  operating manual of each chat system rather than Slack's; `gateway_license` (`status`, `set`,
+  `clear`) replaces `get_license_status`, `set_license_key` and `clear_license_key`. Reading is
+  everyone's; changing either is an admin's, offered only to admins. Updating a guide file still
+  waits for an admin's card; the rest stays automatic, and the license key is never echoed. The
+  older names are refused (see above), and so is a guide update card saved under the old name
+  before the upgrade: ask again. Update custom skills or guide overrides that name them.
 - Changed: Slack's five List tools are one tool, `chat_list`, with an `action` (`create`,
   `add_item`, `update_item`, `items`, `info`) and the same fields, replacing `slack_list_create`,
   `slack_list_add_item`, `slack_list_update_item`, `slack_list_items` and `slack_list_info`. It

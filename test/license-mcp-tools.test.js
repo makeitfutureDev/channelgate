@@ -1,11 +1,13 @@
-// The gateway MCP license tools, over the real stdio server.
+// The gateway MCP license tool, `gateway_license` (actions `status`, `set`, `clear`; merged in 0.7.3
+// from get_license_status, set_license_key and clear_license_key), over the real stdio server.
 //
-// Two separate gates have to hold, and this file proves both independently:
-//   * the HANDLER's own authz — only a gateway admin may set or clear the key;
-//   * the CONTROL-PLANE approval gate — even an admin needs a human Approve click, because
-//     changing the license key changes persistent, gateway-wide state and an authorized turn is
-//     exactly where injected content spends someone's authority (gateway-server.js A3).
-// `get_license_status` is read-only and deliberately open to any allowed user.
+// Two separate checks have to hold, and this file proves both:
+//   * the CONTROL-PLANE gate — `set` and `clear` are an admin's: anyone else is refused in words
+//     before the handler, with no approval card; an admin's call applies with no card either
+//     (operator decision 2026-10-07, below);
+//   * the HANDLER's own authz — only a gateway admin may set or clear the key.
+// `status` is read-only and deliberately open to any allowed user. The key is never in any answer:
+// not the reply, not a refusal, not the answer to a call by an older name.
 import path from "node:path";
 import http from "node:http";
 import { mkdirSync } from "node:fs";
@@ -95,36 +97,53 @@ test.before(async () => {
   saveSettings({ licenseKey: "" });
 });
 
-test("all three license tools are registered on a full run", async () => {
+const LICENSE = "gateway_license";
+const OLD = { get_license_status: "status", set_license_key: "set", clear_license_key: "clear" };
+
+test("gateway_license is offered to everyone, with set and clear for admins only, and no older name is listed", async () => {
+  for (const [author, actions] of [["U_LIC_ADMIN", ["status", "set", "clear"]], ["U_LIC_MEMBER", ["status"]]]) {
+    await withGateway({ author }, async (client) => {
+      const tools = (await client.listTools()).tools;
+      const tool = tools.find((t) => t.name === LICENSE);
+      assert.ok(tool, `${author}: ${LICENSE} should be registered`);
+      assert.deepEqual(tool.inputSchema.properties.action.enum, actions, author);
+      for (const old of Object.keys(OLD)) assert.ok(!tools.some((t) => t.name === old), `${old} is never listed`);
+    });
+  }
+});
+
+test("the description keeps every statement of the three tools it replaces", async () => {
   await withGateway({}, async (client) => {
-    const names = (await client.listTools()).tools.map((t) => t.name);
-    for (const name of ["get_license_status", "set_license_key", "clear_license_key"]) {
-      assert.ok(names.includes(name), `${name} should be registered`);
-    }
+    const { description } = (await client.listTools()).tools.find((t) => t.name === LICENSE);
+    assert.match(description, /^- `status`: Show this ChannelGate deployment's license state: tier, registered-channel\/user, per-channel conversation-thread and monthly-message limits, when the key was last verified, and this month's usage\. Use it to explain why a conversation was refused or is near its limit\. Never reveals the key itself\.$/m);
+    assert.match(description, /^- `set`: Set this deployment's ChannelGate license key \(ADMINS ONLY\)\. Send it in a DM with the bot, never in a shared channel, and DELETE the message containing the key immediately after — it stays readable in chat history until you do\. The key is verified against the ChannelGate platform right away; the new tier applies to the next run\.$/m);
+    assert.match(description, /^- `clear`: Remove this deployment's ChannelGate license key \(ADMINS ONLY\)\. The deployment falls back to the no-key limits: one active channel per UTC month, 100 conversation threads in it, 500 AI messages\/channel\/month, and 10 registered channels\/users\.$/m);
+    assert.match(description, /Replaces: get_license_status, set_license_key, clear_license_key$/);
   });
 });
 
-test("get_license_status is readable by a non-admin and never shows the key", async () => {
+test("status is readable by a non-admin and never shows the key", async () => {
   saveSettings({ licenseKey: "cg_live_mcp_key_ABCD9876" });
   approvals.length = 0;
   await withGateway({ author: "U_LIC_MEMBER" }, async (client) => {
-    const text = resultText(await client.callTool({ name: "get_license_status", arguments: {} }));
+    const text = resultText(await client.callTool({ name: LICENSE, arguments: { action: "status" } }));
     assert.match(text, /ChannelGate license/);
     assert.match(text, /state:/);
     assert.match(text, /…9876/, "the last four identify which key is installed");
+    assert.match(text, /or with gateway_license action `set` \(admins only\)/);
     assert.ok(!text.includes("cg_live_mcp_key_ABCD9876"), "the key value is never echoed");
   });
-  assert.equal(approvals.length, 0, "a read-only tool must not raise an approval card");
+  assert.equal(approvals.length, 0, "a read-only action must not raise an approval card");
 });
 
 test("a non-admin cannot set or clear the key, and gets the refusal rather than an approval card", async () => {
   saveSettings({ licenseKey: "cg_live_mcp_key_ABCD9876" });
   approvals.length = 0;
   await withGateway({ author: "U_LIC_MEMBER" }, async (client) => {
-    const set = resultText(await client.callTool({ name: "set_license_key", arguments: { key: "cg_live_stolen_key_0000" } }));
-    assert.match(set, /Only admins/i);
-    const cleared = resultText(await client.callTool({ name: "clear_license_key", arguments: {} }));
-    assert.match(cleared, /Only admins/i);
+    const set = resultText(await client.callTool({ name: LICENSE, arguments: { action: "set", key: "cg_live_stolen_key_0000" } }));
+    assert.equal(set, "🚫 Only admins can run `gateway_license` with action `set`. Nothing was changed.");
+    const cleared = resultText(await client.callTool({ name: LICENSE, arguments: { action: "clear" } }));
+    assert.equal(cleared, "🚫 Only admins can run `gateway_license` with action `clear`. Nothing was changed.");
   });
   assert.equal(getLicenseKey(), "cg_live_mcp_key_ABCD9876", "nothing was changed");
   assert.equal(approvals.length, 0, "no approval spam for a caller who could never pass authz");
@@ -138,7 +157,7 @@ test("an admin's call sets the key at once — no card, and the key never rides 
   approvals.length = 0;
   approvalResponse = { allow: false, reason: "no card may be posted" };
   await withGateway({ author: "U_LIC_ADMIN" }, async (client) => {
-    const text = resultText(await client.callTool({ name: "set_license_key", arguments: { key: "cg_live_new_key_2222" } }));
+    const text = resultText(await client.callTool({ name: LICENSE, arguments: { action: "set", key: "cg_live_new_key_2222" } }));
     assert.match(text, /Saved the license key \(…2222\)/);
     // The platform is unroutable here — the tool still answers, with the honest outcome.
     assert.match(text, /verified it: `unreachable`/);
@@ -149,7 +168,7 @@ test("an admin's call sets the key at once — no card, and the key never rides 
 
   approvals.length = 0;
   await withGateway({ author: "U_LIC_ADMIN" }, async (client) => {
-    const text = resultText(await client.callTool({ name: "clear_license_key", arguments: {} }));
+    const text = resultText(await client.callTool({ name: LICENSE, arguments: { action: "clear" } }));
     assert.match(text, /Removed the license key/);
   });
   assert.equal(getLicenseKey(), "");
@@ -160,8 +179,28 @@ test("an obviously wrong key is refused before anything is saved", async () => {
   saveSettings({ licenseKey: "" });
   approvalResponse = { allow: true };
   await withGateway({ author: "U_LIC_ADMIN" }, async (client) => {
-    const text = resultText(await client.callTool({ name: "set_license_key", arguments: { key: "short" } }));
+    const text = resultText(await client.callTool({ name: LICENSE, arguments: { action: "set", key: "short" } }));
     assert.match(text, /doesn't look like a ChannelGate license key/);
   });
   assert.equal(getLicenseKey(), "");
+});
+
+test("a call by an older name runs nothing, names the new call, and never repeats the key", async () => {
+  saveSettings({ licenseKey: "cg_live_mcp_key_ABCD9876" });
+  approvals.length = 0;
+  for (const author of ["U_LIC_ADMIN", "U_LIC_MEMBER"]) {
+    await withGateway({ author }, async (client) => {
+      for (const [old, action] of Object.entries(OLD)) {
+        const args = old === "set_license_key" ? { key: "cg_live_retired_key_7777" } : {};
+        const result = await client.callTool({ name: old, arguments: args });
+        assert.equal(result.isError, true, old);
+        const text = resultText(result);
+        assert.equal(text, `\`${old}\` is not a gateway tool any more (renamed in 0.7.3); nothing was run. Call \`gateway_license\` with action \`${action}\`. Keep your other arguments.`, `${author}: ${old}`);
+        assert.ok(!text.includes("cg_live_retired_key_7777") && !text.includes("7777"), "the key is never repeated");
+        assert.ok(!text.includes("ABCD9876"), "nor the installed key");
+      }
+    });
+  }
+  assert.equal(getLicenseKey(), "cg_live_mcp_key_ABCD9876", "nothing was changed");
+  assert.equal(approvals.length, 0, "no card");
 });

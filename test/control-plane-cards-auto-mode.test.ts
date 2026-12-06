@@ -55,6 +55,8 @@ const CARD_ARGUMENTS: Record<string, Row> = {
   skill_sources: { action: "add", kind: "git", url: "https://github.com/example/skills" },
   // A conversation setting: only entering or leaving Admin mode carries the card (the fixture is in Worker).
   change_setting: { key: "posture.mode", value: "admin" },
+  // Overwriting a file of the guide every channel reads (its `get` and `reset` post none).
+  gateway_guide: { action: "update", file: "references/auto-mode-test.md", content: "x" },
 };
 // Entries that need more than arguments before their card is posted. Each is named with where its
 // card is proved; a new name is added here only with such a reason.

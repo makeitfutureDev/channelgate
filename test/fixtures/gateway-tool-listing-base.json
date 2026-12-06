@@ -583,28 +583,20 @@
     "taskSupport": "forbidden"
    }
   },
-  "get_gateway_guide": {
-   "name": "get_gateway_guide",
-   "description": "Show the gateway-usage guide (the Slack operating manual injected into every channel). With no args, lists its files and flags whether the active version is the built-in default or a customized override. Pass `file` (e.g. \"SKILL.md\" or \"references/reminders.md\") to read that file's current content.",
+  "gateway_guide": {
+   "name": "gateway_guide",
+   "description": "The gateway-usage guide: the chat operating manual injected into every channel, resolved for each conversation's chat system (Slack, Microsoft Teams, Google Chat). Its built-in default ships with the gateway; an admin's override of a file applies in every channel on the next message.\nActions:\n- `get`: Show the guide. With no `file`, lists its files and flags whether the active version is the built-in default or a customized override. Pass `file` (e.g. \"SKILL.md\" or \"references/reminders.md\") to read that file's current content.\n- `update`: ADMIN ONLY. Customize the guide. Replaces one file's content in the override overlay on top of the built-in default; it propagates to every channel on the next message. `file` is the path within the skill — \"SKILL.md\" (the always-on overview; default) or \"references/<name>.md\" (a reference page; creating a new reference name is allowed). `content` is the full new Markdown for that file. Keep it GENERAL (how to operate the gateway in chat) — org-specific facts belong in channel memory/instructions. An admin approves the change on a card before the file is written. Use action `reset` to restore the built-in default.\n- `reset`: ADMIN ONLY. Restore the guide to its built-in default (the version shipped in the repo). Pass `file` (e.g. \"SKILL.md\" or \"references/reminders.md\") to reset just that file; omit `file` to drop ALL customizations and restore the entire guide. Takes effect in every channel on the next message.\nReplaces: get_gateway_guide, update_gateway_guide, reset_gateway_guide",
    "inputSchema": {
     "type": "object",
     "properties": {
-     "file": {
-      "type": "string"
-     }
-    },
-    "$schema": "http://json-schema.org/draft-07/schema#"
-   },
-   "execution": {
-    "taskSupport": "forbidden"
-   }
-  },
-  "update_gateway_guide": {
-   "name": "update_gateway_guide",
-   "description": "ADMIN ONLY. Customize the gateway-usage guide (the Slack operating manual every channel reads). Replaces one file's content in the override overlay on top of the built-in default; it propagates to every channel on the next message. `file` is the path within the skill — \"SKILL.md\" (the always-on overview; default) or \"references/<name>.md\" (a reference page; creating a new reference name is allowed). `content` is the full new Markdown for that file. Keep it GENERAL (how to operate the gateway in Slack) — org-specific facts belong in channel memory/instructions. Use reset_gateway_guide to restore the built-in default.",
-   "inputSchema": {
-    "type": "object",
-    "properties": {
+     "action": {
+      "type": "string",
+      "enum": [
+       "get",
+       "update",
+       "reset"
+      ]
+     },
      "file": {
       "type": "string"
      },
@@ -613,24 +605,8 @@
      }
     },
     "required": [
-     "content"
+     "action"
     ],
-    "$schema": "http://json-schema.org/draft-07/schema#"
-   },
-   "execution": {
-    "taskSupport": "forbidden"
-   }
-  },
-  "reset_gateway_guide": {
-   "name": "reset_gateway_guide",
-   "description": "ADMIN ONLY. Restore the gateway-usage guide to its built-in default (the version shipped in the repo). Pass `file` (e.g. \"SKILL.md\" or \"references/reminders.md\") to reset just that file; omit `file` to drop ALL customizations and restore the entire guide. Takes effect in every channel on the next message.",
-   "inputSchema": {
-    "type": "object",
-    "properties": {
-     "file": {
-      "type": "string"
-     }
-    },
     "$schema": "http://json-schema.org/draft-07/schema#"
    },
    "execution": {
@@ -1813,43 +1789,27 @@
     "taskSupport": "forbidden"
    }
   },
-  "get_license_status": {
-   "name": "get_license_status",
-   "description": "Show this ChannelGate deployment's license state: tier, registered-channel/user, per-channel conversation-thread and monthly-message limits, when the key was last verified, and this month's usage. Use it to explain why a conversation was refused or is near its limit. Never reveals the key itself.",
-   "inputSchema": {
-    "type": "object",
-    "properties": {},
-    "$schema": "http://json-schema.org/draft-07/schema#"
-   },
-   "execution": {
-    "taskSupport": "forbidden"
-   }
-  },
-  "set_license_key": {
-   "name": "set_license_key",
-   "description": "Set this deployment's ChannelGate license key (ADMINS ONLY). Send it in a DM with the bot, never in a shared channel, and DELETE the message containing the key immediately after — it stays readable in chat history until you do. The key is verified against the ChannelGate platform right away; the new tier applies to the next run.",
+  "gateway_license": {
+   "name": "gateway_license",
+   "description": "This ChannelGate deployment's product license (not an engine license).\nActions:\n- `status`: Show this ChannelGate deployment's license state: tier, registered-channel/user, per-channel conversation-thread and monthly-message limits, when the key was last verified, and this month's usage. Use it to explain why a conversation was refused or is near its limit. Never reveals the key itself.\n- `set`: Set this deployment's ChannelGate license key (ADMINS ONLY). Send it in a DM with the bot, never in a shared channel, and DELETE the message containing the key immediately after — it stays readable in chat history until you do. The key is verified against the ChannelGate platform right away; the new tier applies to the next run.\n- `clear`: Remove this deployment's ChannelGate license key (ADMINS ONLY). The deployment falls back to the no-key limits: one active channel per UTC month, 100 conversation threads in it, 500 AI messages/channel/month, and 10 registered channels/users.\nReplaces: get_license_status, set_license_key, clear_license_key",
    "inputSchema": {
     "type": "object",
     "properties": {
+     "action": {
+      "type": "string",
+      "enum": [
+       "status",
+       "set",
+       "clear"
+      ]
+     },
      "key": {
       "type": "string"
      }
     },
     "required": [
-     "key"
+     "action"
     ],
-    "$schema": "http://json-schema.org/draft-07/schema#"
-   },
-   "execution": {
-    "taskSupport": "forbidden"
-   }
-  },
-  "clear_license_key": {
-   "name": "clear_license_key",
-   "description": "Remove this deployment's ChannelGate license key (ADMINS ONLY). The deployment falls back to the no-key limits: one active channel per UTC month, 100 conversation threads in it, 500 AI messages/channel/month, and 10 registered channels/users.",
-   "inputSchema": {
-    "type": "object",
-    "properties": {},
     "$schema": "http://json-schema.org/draft-07/schema#"
    },
    "execution": {
@@ -2850,6 +2810,59 @@
     "taskSupport": "forbidden"
    }
   },
+  "gateway_guide~2": {
+   "name": "gateway_guide",
+   "description": "The gateway-usage guide: the chat operating manual injected into every channel, resolved for each conversation's chat system (Slack, Microsoft Teams, Google Chat). Its built-in default ships with the gateway; an admin's override of a file applies in every channel on the next message.\nActions:\n- `get`: Show the guide. With no `file`, lists its files and flags whether the active version is the built-in default or a customized override. Pass `file` (e.g. \"SKILL.md\" or \"references/reminders.md\") to read that file's current content.\nReplaces: get_gateway_guide, update_gateway_guide, reset_gateway_guide",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "action": {
+      "type": "string",
+      "enum": [
+       "get"
+      ]
+     },
+     "file": {
+      "type": "string"
+     },
+     "content": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "action"
+    ],
+    "$schema": "http://json-schema.org/draft-07/schema#"
+   },
+   "execution": {
+    "taskSupport": "forbidden"
+   }
+  },
+  "gateway_license~2": {
+   "name": "gateway_license",
+   "description": "This ChannelGate deployment's product license (not an engine license).\nActions:\n- `status`: Show this ChannelGate deployment's license state: tier, registered-channel/user, per-channel conversation-thread and monthly-message limits, when the key was last verified, and this month's usage. Use it to explain why a conversation was refused or is near its limit. Never reveals the key itself.\nReplaces: get_license_status, set_license_key, clear_license_key",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "action": {
+      "type": "string",
+      "enum": [
+       "status"
+      ]
+     },
+     "key": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "action"
+    ],
+    "$schema": "http://json-schema.org/draft-07/schema#"
+   },
+   "execution": {
+    "taskSupport": "forbidden"
+   }
+  },
   "skill_grants~2": {
    "name": "skill_grants",
    "description": "Which catalog skills load: in this conversation (scope `channel`, any member), in your own runs everywhere (scope `personal`), or in every conversation (scope `organization`, admins; adding one asks an admin to approve). Whatever a granted skill requires loads with it as a dependency, not as a grant of its own. Changes take effect on the next message; nothing else needs an approval.\nActions:\n- `show`: the skills active here: grants by tier (organization / this channel / your personal), dependencies pulled in automatically, anything missing or awaiting review, compatibility notes and the estimated always-on context cost\n- `add`: grant skills (`slugs`) in a `scope`; at channel scope it also turns a deactivated template or channel skill back on\n- `remove`: remove skills (`slugs`) from a `scope`. At channel scope an explicit grant is removed, and a skill this channel's template or its own section brings in is turned off for this conversation only — it stays in the catalog (what \"delete this skill\" means for a channel member); organization grants, and skills that load only because another one requires them, are not removed there\nReplaces: show_channel_skills, add_channel_skills, remove_channel_skills, add_my_skills, remove_my_skills, add_org_skills, remove_org_skills",
@@ -3720,9 +3733,7 @@
    "read_channel_memory",
    "update_gateway",
    "restart_gateway",
-   "get_gateway_guide",
-   "update_gateway_guide",
-   "reset_gateway_guide",
+   "gateway_guide",
    "list_settings",
    "change_setting",
    "channel_hosts",
@@ -3739,9 +3750,7 @@
    "share_file",
    "conversation_history",
    "conversation_download_file",
-   "get_license_status",
-   "set_license_key",
-   "clear_license_key",
+   "gateway_license",
    "use_skill",
    "skill_catalog",
    "skill_grants",
@@ -3776,7 +3785,7 @@
    "update_channel_memory",
    "search_channel_memory",
    "read_channel_memory",
-   "get_gateway_guide",
+   "gateway_guide~2",
    "list_settings",
    "change_setting",
    "channel_hosts",
@@ -3793,7 +3802,7 @@
    "share_file",
    "conversation_history",
    "conversation_download_file",
-   "get_license_status",
+   "gateway_license~2",
    "use_skill",
    "skill_catalog",
    "skill_grants~2",
@@ -3827,7 +3836,7 @@
    "update_channel_memory",
    "search_channel_memory",
    "read_channel_memory",
-   "get_gateway_guide",
+   "gateway_guide~2",
    "list_settings",
    "change_setting",
    "channel_hosts",
@@ -3844,7 +3853,7 @@
    "share_file",
    "conversation_history",
    "conversation_download_file",
-   "get_license_status",
+   "gateway_license~2",
    "use_skill",
    "skill_catalog",
    "skill_grants~2",
@@ -3878,7 +3887,7 @@
    "update_channel_memory",
    "search_channel_memory",
    "read_channel_memory",
-   "get_gateway_guide",
+   "gateway_guide~2",
    "list_settings",
    "change_setting",
    "channel_hosts",
@@ -3895,7 +3904,7 @@
    "share_file",
    "conversation_history",
    "conversation_download_file",
-   "get_license_status",
+   "gateway_license~2",
    "use_skill",
    "skill_catalog",
    "skill_grants~2",
@@ -3926,9 +3935,7 @@
    "read_channel_memory",
    "update_gateway",
    "restart_gateway",
-   "get_gateway_guide",
-   "update_gateway_guide",
-   "reset_gateway_guide",
+   "gateway_guide",
    "list_settings~2",
    "channel_hosts",
    "query_channel_database",
@@ -3944,9 +3951,7 @@
    "share_file",
    "conversation_history",
    "conversation_download_file",
-   "get_license_status",
-   "set_license_key",
-   "clear_license_key",
+   "gateway_license",
    "use_skill",
    "skill_catalog",
    "skill_grants",
@@ -3969,7 +3974,7 @@
    "update_channel_memory",
    "search_channel_memory",
    "read_channel_memory",
-   "get_gateway_guide",
+   "gateway_guide~2",
    "list_settings~2",
    "channel_hosts",
    "query_channel_database",
@@ -3985,7 +3990,7 @@
    "share_file",
    "conversation_history",
    "conversation_download_file",
-   "get_license_status",
+   "gateway_license~2",
    "use_skill",
    "skill_catalog",
    "skill_grants~2",
@@ -4016,9 +4021,7 @@
    "read_channel_memory",
    "update_gateway",
    "restart_gateway",
-   "get_gateway_guide",
-   "update_gateway_guide",
-   "reset_gateway_guide",
+   "gateway_guide",
    "list_settings",
    "change_setting",
    "channel_hosts",
@@ -4035,9 +4038,7 @@
    "share_file",
    "conversation_history",
    "conversation_download_file",
-   "get_license_status",
-   "set_license_key",
-   "clear_license_key",
+   "gateway_license",
    "use_skill",
    "skill_catalog",
    "skill_grants",
@@ -4104,9 +4105,7 @@
    "read_channel_memory",
    "update_gateway",
    "restart_gateway",
-   "get_gateway_guide",
-   "update_gateway_guide",
-   "reset_gateway_guide",
+   "gateway_guide",
    "list_settings",
    "change_setting",
    "channel_hosts",
@@ -4116,9 +4115,7 @@
    "remove_credential",
    "change_credential",
    "share_file~2",
-   "get_license_status",
-   "set_license_key",
-   "clear_license_key",
+   "gateway_license",
    "use_skill",
    "skill_catalog",
    "skill_grants",
@@ -4152,7 +4149,7 @@
    "update_channel_memory",
    "search_channel_memory",
    "read_channel_memory",
-   "get_gateway_guide",
+   "gateway_guide~2",
    "list_settings",
    "change_setting",
    "channel_hosts",
@@ -4162,7 +4159,7 @@
    "remove_credential",
    "change_credential",
    "share_file~2",
-   "get_license_status",
+   "gateway_license~2",
    "use_skill",
    "skill_catalog",
    "skill_grants~2",
@@ -4195,7 +4192,7 @@
    "update_channel_memory",
    "search_channel_memory",
    "read_channel_memory",
-   "get_gateway_guide",
+   "gateway_guide~2",
    "list_settings",
    "change_setting",
    "channel_hosts",
@@ -4205,7 +4202,7 @@
    "remove_credential",
    "change_credential",
    "share_file~2",
-   "get_license_status",
+   "gateway_license~2",
    "use_skill",
    "skill_catalog",
    "skill_grants~2",
@@ -4238,7 +4235,7 @@
    "update_channel_memory",
    "search_channel_memory",
    "read_channel_memory",
-   "get_gateway_guide",
+   "gateway_guide~2",
    "list_settings",
    "change_setting",
    "channel_hosts",
@@ -4248,7 +4245,7 @@
    "remove_credential",
    "change_credential",
    "share_file~2",
-   "get_license_status",
+   "gateway_license~2",
    "use_skill",
    "skill_catalog",
    "skill_grants~2",
@@ -4278,9 +4275,7 @@
    "read_channel_memory",
    "update_gateway",
    "restart_gateway",
-   "get_gateway_guide",
-   "update_gateway_guide",
-   "reset_gateway_guide",
+   "gateway_guide",
    "list_settings~2",
    "channel_hosts",
    "query_channel_database",
@@ -4289,9 +4284,7 @@
    "remove_credential",
    "change_credential",
    "share_file~2",
-   "get_license_status",
-   "set_license_key",
-   "clear_license_key",
+   "gateway_license",
    "use_skill",
    "skill_catalog",
    "skill_grants",
@@ -4314,7 +4307,7 @@
    "update_channel_memory",
    "search_channel_memory",
    "read_channel_memory",
-   "get_gateway_guide",
+   "gateway_guide~2",
    "list_settings~2",
    "channel_hosts",
    "query_channel_database",
@@ -4323,7 +4316,7 @@
    "remove_credential",
    "change_credential",
    "share_file~2",
-   "get_license_status",
+   "gateway_license~2",
    "use_skill",
    "skill_catalog",
    "skill_grants~2",
@@ -4354,9 +4347,7 @@
    "read_channel_memory",
    "update_gateway",
    "restart_gateway",
-   "get_gateway_guide",
-   "update_gateway_guide",
-   "reset_gateway_guide",
+   "gateway_guide",
    "list_settings",
    "change_setting",
    "channel_hosts",
@@ -4366,9 +4357,7 @@
    "remove_credential",
    "change_credential",
    "share_file~2",
-   "get_license_status",
-   "set_license_key",
-   "clear_license_key",
+   "gateway_license",
    "use_skill",
    "skill_catalog",
    "skill_grants",
@@ -4421,9 +4410,7 @@
    "read_channel_memory",
    "update_gateway",
    "restart_gateway",
-   "get_gateway_guide",
-   "update_gateway_guide",
-   "reset_gateway_guide",
+   "gateway_guide",
    "list_settings",
    "change_setting",
    "channel_hosts",
@@ -4433,9 +4420,7 @@
    "remove_credential",
    "change_credential",
    "share_file~3",
-   "get_license_status",
-   "set_license_key",
-   "clear_license_key",
+   "gateway_license",
    "use_skill",
    "skill_catalog",
    "skill_grants",
@@ -4469,7 +4454,7 @@
    "update_channel_memory",
    "search_channel_memory",
    "read_channel_memory",
-   "get_gateway_guide",
+   "gateway_guide~2",
    "list_settings",
    "change_setting",
    "channel_hosts",
@@ -4479,7 +4464,7 @@
    "remove_credential",
    "change_credential",
    "share_file~3",
-   "get_license_status",
+   "gateway_license~2",
    "use_skill",
    "skill_catalog",
    "skill_grants~2",
@@ -4512,7 +4497,7 @@
    "update_channel_memory",
    "search_channel_memory",
    "read_channel_memory",
-   "get_gateway_guide",
+   "gateway_guide~2",
    "list_settings",
    "change_setting",
    "channel_hosts",
@@ -4522,7 +4507,7 @@
    "remove_credential",
    "change_credential",
    "share_file~3",
-   "get_license_status",
+   "gateway_license~2",
    "use_skill",
    "skill_catalog",
    "skill_grants~2",
@@ -4555,7 +4540,7 @@
    "update_channel_memory",
    "search_channel_memory",
    "read_channel_memory",
-   "get_gateway_guide",
+   "gateway_guide~2",
    "list_settings",
    "change_setting",
    "channel_hosts",
@@ -4565,7 +4550,7 @@
    "remove_credential",
    "change_credential",
    "share_file~3",
-   "get_license_status",
+   "gateway_license~2",
    "use_skill",
    "skill_catalog",
    "skill_grants~2",
@@ -4595,9 +4580,7 @@
    "read_channel_memory",
    "update_gateway",
    "restart_gateway",
-   "get_gateway_guide",
-   "update_gateway_guide",
-   "reset_gateway_guide",
+   "gateway_guide",
    "list_settings~2",
    "channel_hosts",
    "query_channel_database",
@@ -4606,9 +4589,7 @@
    "remove_credential",
    "change_credential",
    "share_file~3",
-   "get_license_status",
-   "set_license_key",
-   "clear_license_key",
+   "gateway_license",
    "use_skill",
    "skill_catalog",
    "skill_grants",
@@ -4630,7 +4611,7 @@
    "update_channel_memory",
    "search_channel_memory",
    "read_channel_memory",
-   "get_gateway_guide",
+   "gateway_guide~2",
    "list_settings~2",
    "channel_hosts",
    "query_channel_database",
@@ -4639,7 +4620,7 @@
    "remove_credential",
    "change_credential",
    "share_file~3",
-   "get_license_status",
+   "gateway_license~2",
    "use_skill",
    "skill_catalog",
    "skill_grants~2",
@@ -4669,9 +4650,7 @@
    "read_channel_memory",
    "update_gateway",
    "restart_gateway",
-   "get_gateway_guide",
-   "update_gateway_guide",
-   "reset_gateway_guide",
+   "gateway_guide",
    "list_settings",
    "change_setting",
    "channel_hosts",
@@ -4681,9 +4660,7 @@
    "remove_credential",
    "change_credential",
    "share_file~3",
-   "get_license_status",
-   "set_license_key",
-   "clear_license_key",
+   "gateway_license",
    "use_skill",
    "skill_catalog",
    "skill_grants",

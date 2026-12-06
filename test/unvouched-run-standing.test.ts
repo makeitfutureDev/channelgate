@@ -151,9 +151,12 @@ const sampleArgs = (tool: { inputSchema?: Record<string, any> }) => sample({ typ
 // A tool with actions takes its fields per action (src/mcp/tool-actions.ts), which its flat schema
 // cannot say: each of these is called once per action, with fields every one of its actions takes.
 const ACTION_SAMPLES: Record<string, Record<string, unknown>> = { channel_hosts: { host: "x", port: 1 }, channel_ssh: {} };
-// Tools whose actions need different fields: each action's own (0.7.3: `schedules` merged five tools).
+// Tools whose actions need different fields: each action's own (0.7.3: `schedules` merged five tools,
+// `gateway_guide` and `gateway_license` three each).
 const PER_ACTION_SAMPLES: Record<string, Record<string, Record<string, unknown>>> = {
   schedules: { create: { prompt: "x", in_minutes: 60 }, list: {}, runs: {}, update: { id: "x" }, delete: { id: "x" } },
+  gateway_guide: { get: {}, update: { content: "x" }, reset: {} },
+  gateway_license: { status: {}, set: { key: "x" }, clear: {} },
 };
 const sampleCalls = (tool: { name: string; inputSchema?: Record<string, any> }): Record<string, unknown>[] => {
   const actions: string[] = tool.inputSchema?.properties?.action?.enum || [];
@@ -375,8 +378,9 @@ for (const engine of ENGINES) {
       const gate: Map<string, unknown> = buildControlPlane(admin.ctx);
       // About 41 since the requester's own preferences and Composio key became change_setting keys
       // (0.7.3); about 35 since the egress destination and SSH access tools became two tools with actions;
-      // 25 since the work folder, folder, Drive, VPN and profile tools became change_setting keys.
-      assert.ok(gate.size >= 24, `the gate table was read (${gate.size})`);
+      // 25 since the work folder, folder, Drive, VPN and profile tools became change_setting keys;
+      // 22 since the guide and license tools became `gateway_guide` and `gateway_license`.
+      assert.ok(gate.size >= 21, `the gate table was read (${gate.size})`);
       for (const name of gate.keys()) assert.equal(reachable.has(name), false, `${name} is behind the control-plane gate`);
       // The tools that act for the verified author of the turn (the catalog's own classification),
       // every tool named for "my" account, and the person's own credentials (0.7.3).
@@ -398,8 +402,9 @@ for (const engine of ENGINES) {
       // destination and SSH access tools became channel_hosts and channel_ssh; about 58 since the
       // schedule and code-channel tools became `schedules` and `code_channel`; 46 since the work
       // folder, folder, Drive, VPN and profile tools became `change_setting` keys; 43 since the
-      // MCP connection tools became `channel_connections`.
-      assert.ok(refused.length >= 41, `the full surface was listed (${refused.length})`);
+      // MCP connection tools became `channel_connections`; 39 since the guide and license tools
+      // became `gateway_guide` and `gateway_license`.
+      assert.ok(refused.length >= 37, `the full surface was listed (${refused.length})`);
       for (const tool of refused) {
         const result = await run.call(tool.name, sampleArgs(tool));
         assert.equal(result.error, true, `${tool.name} must be refused: ${result.text}`);

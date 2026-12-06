@@ -77,8 +77,8 @@ export function gatewayRef() {
 // anyway). Each was read and decided on 2026-12-05; all 23 are named, so removing the bare rule
 // changed no existing tool's behavior. The three HTTP run API token tools and the three public file
 // link tools among them were merged into the credential tools in 0.7.3 and are named, on the same
-// bases, under GATEWAY_TOOL_NAMES; the three egress destination tools became `channel_hosts`
-// (GATEWAY_ACTION_TOOL_BASES).
+// bases, under GATEWAY_TOOL_NAMES; the three egress destination tools became `channel_hosts` and
+// the three product license tools `gateway_license` (GATEWAY_ACTION_TOOL_BASES).
 export const GATEWAY_TOOLS_REVIEWED_ALLOWED = Object.freeze({
   // Workspace browsing (src/mcp/tools/workspace-read.js): no write exists in the module; every
   // path is realpath-confined to the channel's work folder and its declared additional folders.
@@ -99,10 +99,6 @@ export const GATEWAY_TOOLS_REVIEWED_ALLOWED = Object.freeze({
   continue_agent_conversation: { basis: "own-scope", why: "Continues the conversation the gated send opened; only the person it is for, within its message and time limits. Its turns have nobody waiting to answer a card." },
   // Workspace files leaving the channel (src/mcp/tools/file-sharing.js).
   stage_file_for_composio: { basis: "own-scope", why: "Uploads one confined, non-credential file into the Composio account the run already acts as (those servers are admitted whole); nothing becomes public; audited." },
-  // The product license (src/mcp/tools/license.js).
-  get_license_status: { basis: "read-only", why: "Tier, limits and usage counts; never the key." },
-  set_license_key: { basis: "gateway-gated", why: "Admins only, at the gate and again in the handler." },
-  clear_license_key: { basis: "gateway-gated", why: "Admins only, at the gate and again in the handler." },
   // Ringing the requester's phone (src/mcp/tools/incoming-calls.ts).
   call_user: { basis: "gateway-gated", why: "The requester's own card decides; no recipient can be supplied." },
 });
@@ -172,6 +168,20 @@ export const GATEWAY_ACTION_TOOL_BASES = Object.freeze({
     list: { basis: "read-only", why: "The servers allowed in this channel, by name, never a URL or token; changes nothing." },
     add: { basis: "gateway-gated", why: "This channel's managers or an admin, at the gate and again in the handler; takes effect on the next message." },
     remove: { basis: "gateway-gated", why: "This channel's managers or an admin, at the gate and again in the handler; only takes servers away." },
+  }),
+  // The gateway-usage guide (src/mcp/tools/channel-admin.js), merged in 0.7.3 from
+  // get_gateway_guide, update_gateway_guide and reset_gateway_guide.
+  gateway_guide: Object.freeze({
+    get: { basis: "read-only", why: "The guide's file list and one file's content, the manual every turn already reads; changes nothing." },
+    update: { basis: "gateway-gated", why: "Admins only at the gate, behind an admin's durable card; the text becomes every channel's manual." },
+    reset: { basis: "gateway-gated", why: "Admins only, at the gate and again in the handler; only restores the shipped default." },
+  }),
+  // The product license (src/mcp/tools/license.js), merged in 0.7.3 from get_license_status,
+  // set_license_key and clear_license_key.
+  gateway_license: Object.freeze({
+    status: { basis: "read-only", why: "Tier, limits and usage counts; never the key." },
+    set: { basis: "gateway-gated", why: "Admins only, at the gate and again in the handler." },
+    clear: { basis: "gateway-gated", why: "Admins only, at the gate and again in the handler." },
   }),
   // This channel's raw network destinations (src/mcp/tools/egress-hosts.js), merged in 0.7.3 from
   // allow_channel_ssh_host, allow_channel_private_host and revoke_channel_private_host.
@@ -259,12 +269,13 @@ export const GATEWAY_TOOL_NAMES = [
   "search_channel_memory",
   "read_channel_memory",
   "update_channel_memory",
-  // ── The gateway itself: updates, restarts and the guide (src/mcp/tools/channel-admin.js).
+  // ── The gateway itself: updates, restarts and the guide (src/mcp/tools/channel-admin.js), and
+  //    the product license (src/mcp/tools/license.js). gateway_guide and gateway_license have
+  //    actions: their basis per action is GATEWAY_ACTION_TOOL_BASES.
   "update_gateway",
   "restart_gateway",
-  "get_gateway_guide",
-  "update_gateway_guide",
-  "reset_gateway_guide",
+  "gateway_guide",
+  "gateway_license",
   // ── Email accounts (src/mcp/tools/email.js).
   "list_email_accounts",
   "email_mailboxes",

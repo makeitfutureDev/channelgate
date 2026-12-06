@@ -382,7 +382,7 @@ test("the report status warns when no report reached the platform for more than 
   }
 });
 
-test("get_license_status names the last usage report and carries the stale warning", async () => {
+test("gateway_license status names the last usage report and carries the stale warning", async () => {
   reporting();
   try {
     const now = licenseNow();

@@ -303,6 +303,7 @@ test("a progress line names a gateway action and its subject, and never a creden
   assert.equal(toolTarget("mcp__gateway__add_credential", { action: "add", type: "secret", name: "STRIPE_KEY", value: "sk_live_example" }), "add secret STRIPE_KEY");
   assert.equal(toolTarget("mcp__gateway__remove_credential", { action: "remove", type: "api_token", id: 42 }), "remove api_token 42");
   assert.equal(toolTarget("mcp__gateway__skill_sources", { action: "add", token: "ghp_example", url: "https://example.com/x.git" }), "add");
+  assert.equal(toolTarget("mcp__gateway__gateway_license", { action: "set", key: "cg_live_example" }), "set");
   // Tools without an action: the old rule, minus any argument that may carry a credential.
   assert.equal(toolTarget("mcp__gateway__set_license_key", { key: "cg_live_example" }), "");
   assert.equal(toolTarget("mcp__gateway__set_my_composio_token", { token: "ak_example" }), "");

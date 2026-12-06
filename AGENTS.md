@@ -141,8 +141,8 @@ post/edit the reply in the thread (degraded to the surface's capabilities) → u
   channel's platform: `platforms/<id>/<name>.md` overlays the shared `references/<name>.md`, the
   adapter's `guideDrop` removes files for absent capabilities, `{{PLATFORM}}`/`{{PLATFORM_ID}}`/
   `{{CONTAINER_ACCESS}}` are substituted at materialization. The default ships in git (the
-  restorable baseline); admins override any file live via `update_gateway_guide` /
-  `reset_gateway_guide` / `get_gateway_guide`, stored per file under
+  restorable baseline); admins override any file live via `gateway_guide` (actions `update` /
+  `reset` / `get`), stored per file under
   `~/.channelgate/config/gateway-usage/` (override wins per file, so a `git pull` still surfaces
   new default files).
 - `src/gateway/mcp-plan.ts` + `mcp.js` + `run-engine-mcp.js` + `mcp-catalog.js` + `mcp-discovery.js` +

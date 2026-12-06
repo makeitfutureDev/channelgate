@@ -111,19 +111,23 @@ Example arguments:
 {}
 ```
 
-## get_gateway_guide
+## gateway_guide
 
-**Optional:** `file` (path inside the guide). **Required:** none. **Default:** list guide files. **Authority:** authorized participant.
+Read and customize the gateway operating guide (the `gateway-usage` skill: the chat operating manual every conversation receives, resolved for its chat system): one tool with an `action` (`get`, `update`, `reset`). Everyone may use `get`; `update` and `reset` are offered to administrators only. It replaces `get_gateway_guide`, `update_gateway_guide` and `reset_gateway_guide`. The older names no longer work: a call by one runs nothing and is answered with the tool, action and fields to use now.
+
+### `get` (was `get_gateway_guide`)
+
+**Optional:** `file` (path inside the guide). **Required:** none besides the action. **Default:** list guide files. **Authority:** authorized participant.
 
 With no file, lists built-in and overridden operating-guide files. With a file such as `references/reminders.md`, returns its current content and origin. This is the gateway-wide operating guide, distinct from a conversation's standing instructions.
 
 Example arguments:
 
 ```json
-{"file":"SKILL.md"}
+{"action":"get","file":"SKILL.md"}
 ```
 
-## update_gateway_guide
+### `update` (was `update_gateway_guide`)
 
 **Required:** `content` (full Markdown string). **Optional:** `file` (guide-relative path). **Default file:** `SKILL.md`. **Authority:** admin, with control approval.
 
@@ -132,19 +136,19 @@ Replaces one override file; new reference names are allowed within the guide's s
 Example arguments:
 
 ```json
-{"file":"references/reporting.md","content":"# Reporting\n\nLink each actionable item to its source."}
+{"action":"update","file":"references/reporting.md","content":"# Reporting\n\nLink each actionable item to its source."}
 ```
 
-## reset_gateway_guide
+### `reset` (was `reset_gateway_guide`)
 
-**Optional:** `file` (guide-relative path). **Required:** none. **Default:** reset all customizations. **Authority:** admin, with control approval.
+**Optional:** `file` (guide-relative path). **Required:** none besides the action. **Default:** reset all customizations. **Authority:** admin; applies without an approval card.
 
 Drops the named override or the entire overlay, restoring shipped defaults on next message. It does not erase channel memory or custom standing instructions.
 
 Example arguments:
 
 ```json
-{"file":"references/reporting.md"}
+{"action":"reset","file":"references/reporting.md"}
 ```
 
 ## Related guides

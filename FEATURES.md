@@ -1,5 +1,43 @@
 # ChannelGate — Features
 
+## The guide and license tools are `gateway_guide` and `gateway_license` (0.7.3, 2026-12-06)
+
+The three gateway-usage guide tools and the three product license tools become two tools with an
+`action` (`src/mcp/tools/channel-admin.js`, `src/mcp/tools/license.js`, `actionTool`), on Slack,
+Microsoft Teams and Google Chat, for Claude Code and Codex alike. Each action's handler is the
+older tool's own, moved unchanged into a function of its own (the guide's reads and writes in
+`src/gateway/guide.js`, the license's in `src/ee/`, neither edited).
+
+- **`gateway_guide`** with `get` (was `get_gateway_guide`; everyone), `update` (was
+  `update_gateway_guide`; admins, behind an organization admin's durable card, as before) and
+  `reset` (was `reset_gateway_guide`; admins, automatic), with `file` and, for `update`,
+  `content`. Its description calls the guide the chat operating manual injected into every
+  channel, resolved for each conversation's chat system, instead of "the Slack operating manual",
+  and asks for guide text that is general "in chat" rather than "in Slack".
+- **`gateway_license`** with `status` (was `get_license_status`; everyone, shows the key's last
+  four characters only), `set` (was `set_license_key`; `key`) and `clear` (was
+  `clear_license_key`), both an admin's, automatic (no card), as before. The key value is never in
+  an answer, a refusal or a progress line (`toolTarget` shows `set`).
+- **Offered per caller:** a member and a channel manager are offered `gateway_guide` with `get`
+  and `gateway_license` with `status` only; an admin all actions. A member calling a hidden action
+  by name is refused by the gate in words ("🚫 Only admins can run `gateway_license` with action
+  `set`. Nothing was changed.") and the handler checks again.
+- **The descriptions** keep every statement of the six older tools as their actions' lines and
+  end with their `Replaces:` lines.
+- **The gate** decides per action (`gateByAction` in `src/mcp/gateway-server.js`); the frozen
+  decisions of `update_gateway_guide`, `reset_gateway_guide`, `set_license_key` and
+  `clear_license_key` are unchanged through the calls they stand for.
+- **Older names**: the six are `RETIRED_TOOLS` entries (`src/mcp/tool-names.ts`, same fields, the
+  action alone routes): a call by one is refused with the new tool and action, runs nothing, and
+  never repeats a key. A guide update card saved under `update_gateway_guide` before the upgrade is
+  refused at the click; its entry translates to `gateway_guide` action `update` with the same
+  arguments. `GATEWAY_TOOL_NAMES` names both tools (64 tools), with a basis per action in
+  `GATEWAY_ACTION_TOOL_BASES` (`get`, `status` read-only; the others gateway-gated).
+- **The manual** (`SKILL.md`, `references/administration.md`), `AGENTS.md`, `docs/LICENSE-KEYS.md`
+  (tool names only), `docs/OPERATIONS.md` and the documentation site's control pages name the new
+  tools and their actions.
+  → TEST-PLAN: The guide and license tools are `gateway_guide` and `gateway_license`.
+
 ## A conversation's MCP connections are one tool, `channel_connections` (0.7.3, 2026-12-06)
 
 The four gateway tools for the conversation's MCP connection list become one tool with an
@@ -14112,8 +14150,9 @@ A categorized catalog of what's shipped. Cross-linked to `TEST-PLAN.md` checks.
   `~/.channelgate/config/gateway-usage/` (override wins per file, so gateway updates still surface
   new/changed default files nobody edited). Injected in every mode incl. clean; marker-guarded so a
   real granted skill of the same name is never clobbered; write-on-change with stale-file pruning.
-  Customized/restored via the **`get_gateway_guide`** (anyone) / **`update_gateway_guide`** /
-  **`reset_gateway_guide`** (admins) gateway MCP tools — per-file or whole-guide restore-to-default.
+  Customized/restored via the **`gateway_guide`** gateway MCP tool, action `get` (anyone) /
+  `update` / `reset` (admins) — per-file or whole-guide restore-to-default (`get_gateway_guide`,
+  `update_gateway_guide` and `reset_gateway_guide` before 0.7.3).
   → TEST-PLAN: Gateway-usage skill.
 - **Three base modes with independent options:** Read-only, Worker, and Admin. Read-only
   routes edits and commands to approval; Worker grants commands and file writes inside the channel
@@ -16105,9 +16144,9 @@ are retired, bullet by bullet; everything else stands.
   organization instructions on a non-Enterprise license answers `403 {error: "Organization-wide
   agent instructions requires an active Enterprise license.", code: "enterprise_required"}` instead
   of `403 {error: "bad request"}`. Unexposed errors stay masked.
-- **Gateway MCP tools**: `get_license_status` (any allowed user; never shows the key) and
-  `set_license_key` / `clear_license_key` (admins only, behind the control-plane approval click,
-  and the key value is never echoed — not even into the approval card).
+- **Gateway MCP tools**: `gateway_license` action `status` (any allowed user; never shows the
+  key) and `set` / `clear` (admins only, and the key value is never echoed — not even into an
+  approval card); `get_license_status`, `set_license_key` and `clear_license_key` before 0.7.3.
 - **Exactly two outbound payloads**, and nothing else: the verify request (key, installation id,
   version) and the daily/at-shutdown usage report (installation id, key **hash**, version, UTC
   month, per-conversation **hashes** + counts). Never message content, user ids, channel names, or

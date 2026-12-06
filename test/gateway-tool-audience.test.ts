@@ -65,8 +65,9 @@ test("every gateway tool registration declares its audience, in the source", () 
   // the three code channel tools (registered by two modules) into schedules and code_channel: about 89;
   // the work folder, additional folder, Drive, VPN and agent profile tools into change_setting: about 77;
   // the five Slack List tools into chat_list: about 73; the four MCP connection tools into
-  // channel_connections: about 70.
-  assert.ok(total >= 68, `the scan found the registrations (${total})`);
+  // channel_connections: about 70; the three guide tools and the three license tools into
+  // gateway_guide and gateway_license: about 66.
+  assert.ok(total >= 64, `the scan found the registrations (${total})`);
 });
 
 test("a registration without an audience, or with an unknown one, fails", async () => {
@@ -221,17 +222,18 @@ test("each caller is offered the tools of the audiences they belong to, on every
     // The work folder, additional folder, Drive, VPN and directory profile tools became
     // `change_setting` keys in 0.7.3, and the two manager tools that remained, adding and removing
     // MCP connections, actions of `channel_connections` (narrowed per caller: test/channel-connections-tool.test.ts):
-    // eight admin tools remain whole.
-    assert.ok(restricted("admin").length >= 8, `${place.platform}: the restricted tools are registered`);
+    // eight admin tools remained whole; four since setting and clearing the license key and
+    // updating and resetting the guide became actions of `gateway_license` and `gateway_guide`.
+    assert.ok(restricted("admin").length >= 4, `${place.platform}: the restricted tools are registered`);
     assert.deepEqual(admin.listed, admin.registered, `${place.platform}: an admin is offered every tool`);
     assert.deepEqual(manager.listed, admin.registered.filter((name) => admin.audiences.get(name) !== "admin"), `${place.platform}: a manager loses the admin tools only`);
     for (const view of [member, direct]) {
       assert.deepEqual(view.listed, view.registered.filter((name) => !RESTRICTED.includes(view.audiences.get(name)!)), `${place.platform}: a member is offered no admin or manager tool`);
-      for (const name of ["restart_gateway", "update_gateway", "set_license_key", "clear_license_key", "list_folders", "update_gateway_guide"]) {
+      for (const name of ["restart_gateway", "update_gateway", "list_folders"]) {
         assert.ok(view.registered.includes(name) && !view.listed.includes(name), `${place.platform}: ${name} is registered and not offered to a member`);
       }
       // What a member's turn works with is untouched.
-      for (const name of ["permission_prompt", "report_progress", "update_channel_memory", "schedules", "list_credentials", "get_license_status", "list_my_conversations", "send_to_my_conversation", "list_settings", "change_setting"]) {
+      for (const name of ["permission_prompt", "report_progress", "update_channel_memory", "schedules", "list_credentials", "gateway_license", "gateway_guide", "list_my_conversations", "send_to_my_conversation", "list_settings", "change_setting"]) {
         assert.ok(view.listed.includes(name), `${place.platform}: ${name} is offered to a member`);
       }
     }
@@ -275,18 +277,21 @@ test("every tool a caller is not offered refuses that caller when it is called b
   // actions (0.7.3; a hidden action of a listed tool is refused in test/skill-source-tools-refusal.test.ts),
   // and 48 since the work folder, folder, Drive, VPN and profile tools became keys too; 40 since
   // adding and removing MCP connections became actions of `channel_connections` (their member
-  // refusals: test/channel-connections-tool.test.ts).
-  assert.ok(proved >= places.length * 40, `refusals proved: ${proved}`);
+  // refusals: test/channel-connections-tool.test.ts); 20 since setting and clearing the license key
+  // and updating and resetting the guide became actions of `gateway_license` and `gateway_guide`
+  // (their member refusals: test/license-mcp-tools.test.js, test/gateway-guide-tool.test.ts).
+  assert.ok(proved >= places.length * 20, `refusals proved: ${proved}`);
 });
 
 test("a hidden tool answers in words; only a name nothing registers gets the protocol's answer", async () => {
   await withGatewayClient({ ...places[0].channel, authorId: LISTING_MEMBER }, async (client) => {
     const names = ((await client.listTools()).tools as { name: string }[]).map((tool) => tool.name);
-    assert.ok(!names.includes("restart_gateway") && !names.includes("set_license_key"));
+    assert.ok(!names.includes("restart_gateway"));
     const restart = await client.callTool({ name: "restart_gateway", arguments: {} });
     assert.equal(bodyText(restart), "🚫 Only admins can run `restart_gateway`. Nothing was changed.");
-    const license = await client.callTool({ name: "set_license_key", arguments: { key: "cg_live_example" } });
-    assert.equal(bodyText(license), "🚫 Only admins can run `set_license_key`. Nothing was changed.");
+    // A hidden action of a listed tool: the gate refuses it in words, and never repeats the key.
+    const license = await client.callTool({ name: "gateway_license", arguments: { action: "set", key: "cg_live_example" } });
+    assert.equal(bodyText(license), "🚫 Only admins can run `gateway_license` with action `set`. Nothing was changed.");
     // A shared conversation's mode and Auto are an organization admin's (src/gateway/settings/posture.ts):
     // `change_setting` is offered to everyone, and its gate refuses those keys to a member in words.
     const auto = await client.callTool({ name: "change_setting", arguments: { key: "posture.auto", value: "on" } });
@@ -336,7 +341,7 @@ test("a saved approval is still applied through a tool its requester is no longe
   // directly. Were a hidden tool unregistered, an admin demoted before the click would get
   // "unknown gateway tool" instead of the handler's own refusal.
   await withGatewayClient({ ...places[0].channel, authorId: LISTING_MEMBER }, async (_client, server) => {
-    const outcome = await server.invokeApproved("reset_gateway_guide", { file: "SKILL.md" });
+    const outcome = await server.invokeApproved("gateway_guide", { action: "reset", file: "SKILL.md" });
     assert.deepEqual(outcome, { ok: true, text: "Only admins can restore the gateway-usage guide." });
   });
 });
@@ -516,8 +521,9 @@ test("the operating manual says who a restricted tool is for wherever it names o
     }
   }
   // Fewer whole tools are restricted since the skill tools gained actions (0.7.3): about 32 mentions;
-  // 17 since the work folder, folder, Drive, VPN and profile tools became `change_setting` keys.
-  assert.ok(mentions >= 15, `the scan read the manual (${mentions} mentions)`);
+  // 17 since the work folder, folder, Drive, VPN and profile tools became `change_setting` keys;
+  // 11 since the guide's update and reset became actions of `gateway_guide`.
+  assert.ok(mentions >= 9, `the scan read the manual (${mentions} mentions)`);
   assert.deepEqual(missing, [], "a manual passage names an admin or manager tool without saying who it is for");
   // The one rule that explains a missing tool, in the always-read overview.
   const overview = readFileSync(new URL("SKILL.md", root), "utf8");

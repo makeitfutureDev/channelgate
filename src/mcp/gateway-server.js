@@ -746,14 +746,22 @@ export function buildControlPlane(ctx) {
     // ── The gateway itself: updates, restarts, the guide, the license (./tools/channel-admin.js, ./tools/license.js) ─
     ["update_gateway", { authz: "admin", details: AUTOMATIC }],
     ["restart_gateway", { authz: "admin", details: AUTOMATIC }],
-    // The guide is model-written text that becomes standing instructions in EVERY channel, read by
-    // nobody afterwards: the one tool where a wrong call is both silent and global. Reset is safe.
-    ["update_gateway_guide", { authz: "admin", details: ({ file }) => `Overwrite gateway-usage guide file ${file || "SKILL.md"} for EVERY channel.` }],
-    ["reset_gateway_guide", { authz: "admin", details: AUTOMATIC }],
-    // The license key is in the admin's own message, the admin UI sets it with no second step,
-    // and the worst unasked outcome (the no-key limits) is undone by setting it again.
-    ["set_license_key", { authz: "admin", details: AUTOMATIC }],
-    ["clear_license_key", { authz: "admin", details: AUTOMATIC }],
+    // gateway_guide: reading is anyone's. The guide is model-written text that becomes standing
+    // instructions in EVERY channel, read by nobody afterwards: `update` is the one call where a
+    // wrong call is both silent and global, so it keeps an admin's card. `reset` is safe.
+    ["gateway_guide", gateByAction({
+      get: { authz: "any", details: AUTOMATIC },
+      update: { authz: "admin", details: ({ file }) => `Overwrite gateway-usage guide file ${file || "SKILL.md"} for EVERY channel.` },
+      reset: { authz: "admin", details: AUTOMATIC },
+    })],
+    // gateway_license: the status is anyone's. The license key is in the admin's own message, the
+    // admin UI sets it with no second step, and the worst unasked outcome (the no-key limits) is
+    // undone by setting it again: `set` and `clear` are an admin's, automatic.
+    ["gateway_license", gateByAction({
+      status: { authz: "any", details: AUTOMATIC },
+      set: { authz: "admin", details: AUTOMATIC },
+      clear: { authz: "admin", details: AUTOMATIC },
+    })],
 
     // ── Code channels and thread forks (./tools/code-channels.js, ./tools/code-spaces.ts, ./tools/thread-forks.js) ─
     // Slack code channels: opening one creates a Slack channel other people are invited into and
