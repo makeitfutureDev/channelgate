@@ -438,6 +438,8 @@ test("refused, still-running and failed changes are put back and said, and a fie
     route.fulfill({ status: 200, contentType: "application/json; charset=utf-8", body: JSON.stringify({ history: { scanned: 0, moreHistory: true, unavailable: true } }) }));
   await page.locator("#load-history").click();
   await page.waitForFunction(() => globalThis.document.getElementById("notice")?.textContent === "Some older threads couldn’t be loaded. Please try again later.");
+  // The page says the failure first and puts the button's label back right after: wait for both.
+  await page.waitForFunction(() => globalThis.document.getElementById("load-history")?.textContent === "Load older threads", undefined, { timeout: 5000 }).catch(() => {});
   assert.equal(await page.locator("#load-history").textContent(), "Load older threads");
   assert.equal(await page.locator("#load-history").isEnabled(), true);
 
