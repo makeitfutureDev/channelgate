@@ -1,7 +1,7 @@
 // What a Teams or Google Chat runtime control offers, read from the settings layer
 // (src/gateway/settings/service.ts settingOptions for runtime.harness, runtime.license,
 // runtime.model and runtime.effort): the General card's runtime rows
-// (msteams/settings-general.js), the Teams /model card (msteams/controls.js) and the Google Chat
+// (conversation-settings/general.ts), the Teams /model card (msteams/controls.js) and the Google Chat
 // /model dialog (googlechat/model-dialog.ts). Each asks through the door its own save goes
 // through, under a draft of the picks made so far; none decides a list of its own.
 import { harnessOf, modelsForEngine } from "../engines/registry.js";
@@ -13,7 +13,7 @@ import type { SettingOption, SettingValue } from "../gateway/settings/types.ts";
 type Json = Record<string, any>;
 export interface Choice { label: string; value: string }
 export interface LicenseEntry { id: string; label: string }
-/** The license step of one control, in the shape msteams/settings-general.js licenseStepRows draws. */
+/** The license step of one control, in the shape conversation-settings/general.ts licenseStepRows draws. */
 export interface LicenseStep { show: boolean; licenses: LicenseEntry[]; selected: string; also: string[]; others: LicenseEntry[] }
 /** One setting's list at the control's scope, under `draft`, on the control's door. */
 export type ReadRuntimeOptions = (key: string, draft: Record<string, SettingValue>) => Promise<SettingOption[]>;

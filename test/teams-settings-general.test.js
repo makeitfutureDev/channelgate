@@ -4,7 +4,7 @@ import { ensureTestEnv, testLicenseEnv } from './helpers.js';
 ensureTestEnv();
 // The settings doors refresh a model list before offering it: keep this machine's own CLIs out of it.
 await import("./fixtures/shipped-model-lists.ts");
-const { renderGeneral, handleGeneral, generalRuntimeScopes } = await import('../src/platforms/msteams/settings-general.js');
+const { renderGeneral, handleGeneral, generalRuntimeScopes } = await import('../src/platforms/conversation-settings/general.ts');
 const { nextRuntimeTriple, runtimeSettingsPatch } = await import('../src/gateway/settings/runtime.ts');
 const { saveSettings } = await import('../src/config/settings.js');
 const { modelsForEngine, modelBelongsToEngine, effortsForModel } = await import('../src/engines/registry.js');
@@ -32,6 +32,8 @@ function context(meta = {}, options = {}) {
     ...options,
   };
   ctx.authorize = options.authorize || (async () => ctx);
+  // The engine reads the roster the way a Teams context lists it (msteams/settings.js).
+  ctx.listMembers ||= () => ctx.connector.api.listMembers();
   ctx.patch = async updater => { const fresh = await ctx.authorize(); const patch = updater(ctx.meta, fresh); ctx.meta = { ...ctx.meta, ...patch }; return ctx.meta; };
   return ctx;
 }

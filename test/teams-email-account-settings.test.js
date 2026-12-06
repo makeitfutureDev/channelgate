@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import { ensureTestEnv } from './helpers.js';
 ensureTestEnv();
 (await import("../src/config/settings.js")).saveSettings({ emailAccountsEnabled: true });
-const { renderCatalogPage, handleCatalogAction, EMAIL_ACCOUNT_FIELDS } = await import('../src/platforms/msteams/settings-catalog.js');
-const { handleTeamsSettings, teamsSettingsUi } = await import('../src/platforms/msteams/settings.js');
+const { renderCatalogPage, handleCatalogAction, EMAIL_ACCOUNT_FIELDS } = await import('../src/platforms/conversation-settings/catalog.ts');
+const { handleTeamsSettings, teamsSettingsUi, teamsSettingsKit } = await import('../src/platforms/msteams/settings.js');
 const { setEmailAccountVerifierForTests } = await import('../src/gateway/email-account-store.js');
 const { upsertChannelEntry, defaultChannelMeta, saveChannelMeta, getChannelMeta, patchChannelMeta, getUser, setUser } = await import('../src/config/store.js');
 
@@ -132,7 +132,8 @@ test('a failed login test leaves nothing stored and surfaces the server message'
 
 test('removal goes through the confirmation card and the real card masks password inputs', async () => {
   const ctx = await context();
-  ctx.isShared = false;
+  // The Teams card around the engine's pages, as createTeamsSettingsContext gives it.
+  ctx.isShared = false; ctx.kit = teamsSettingsKit;
   await invoke(ctx, 'settings.email.save', { emailScope: 'channel', ...account() });
   await invoke(ctx, 'settings.email.save', { emailScope: 'personal', ...account({ name: 'mine', address: 'me@example.com', imapUser: 'me@example.com' }) });
   const real = teamsSettingsUi('state-1');

@@ -21,7 +21,7 @@ const { createVoiceSettings, voiceSettingKeys, VOICE_SETTINGS_RULE } = await imp
 const { personalSettingsCardRows } = await import("../src/platforms/personal-settings-card.ts");
 const { register: registerSettingsTools } = await import("../src/mcp/tools/settings.ts");
 const { retiredCall, retiredToolAnswer } = await import("../src/mcp/tool-names.ts");
-const { handleCatalogAction } = await import("../src/platforms/msteams/settings-catalog.js") as unknown as { handleCatalogAction(action: string, data: Loose, ctx: Loose, ui: unknown): Promise<unknown> };
+const { handleCatalogAction } = await import("../src/platforms/conversation-settings/catalog.ts") as unknown as { handleCatalogAction(action: string, data: Loose, ctx: Loose, ui: unknown): Promise<unknown> };
 import type { DoorContext, SettingActor } from "../src/gateway/settings/types.ts";
 
 const MINE = "U0PSMINE", OTHER = "U0PSOTHER", PENDING = "U0PSPENDING";

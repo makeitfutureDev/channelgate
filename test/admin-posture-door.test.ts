@@ -22,7 +22,8 @@ const { ensureUserAdminAccount } = await import("../src/config/admin-accounts.js
 const { createAdminSession } = await import("../src/web/auth.js");
 const { ADMIN_SESSION_ENDED } = await import("../src/web/admin-runtime-door.ts");
 const { withChannelMembershipLock } = await import("../src/platforms/membership-lock.ts");
-const { handleGeneral, renderGeneral } = await import("../src/platforms/msteams/settings-general.js");
+// The engine takes a full settings context; these tests hand it the parts they exercise.
+const { handleGeneral, renderGeneral } = await import("../src/platforms/conversation-settings/general.ts") as unknown as Record<"handleGeneral" | "renderGeneral", (...args: any[]) => Promise<any>>;
 const { createTeamsSettingsContext } = await import("../src/platforms/msteams/settings.js");
 const { handleGoogleChatSettings } = await import("../src/platforms/googlechat/settings.js");
 const { googleChatWorkspaceContext } = await import("../src/platforms/googlechat/workspace-access.js");

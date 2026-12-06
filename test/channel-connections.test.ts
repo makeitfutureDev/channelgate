@@ -15,7 +15,7 @@ const load = (name: string) => import(name);
 const store = await load("../src/config/store.js");
 const { saveSettingsForm, removeSettingsForm, channelSettingsEditOptions } = await load("../src/slack/app.js");
 const { buildChannelSettingsView, parseActionValue } = await load("../src/slack/channel-settings.js");
-const { renderCatalogPage, handleCatalogAction } = await load("../src/platforms/msteams/settings-catalog.js");
+const { renderCatalogPage, handleCatalogAction } = await load("../src/platforms/conversation-settings/catalog.ts");
 const { createConversationSettingsGrantUrl, createConversationSettingsRouter, resetConversationSettingsStateForTests } = await load("../src/web/conversation-settings.js");
 const { canManageChannelConnections, assertCanManageChannelConnections, CHANNEL_CONNECTIONS_REFUSAL } = await import("../src/gateway/channel-connections.ts");
 const { isAuthorized } = await load("../src/gateway/modes.js");

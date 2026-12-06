@@ -3,7 +3,7 @@
 // dialog write about a conversation's or one session's harness, license, model and effort goes
 // through the layer's one writer from here.
 //
-// The engine (./settings-general.js) still reads the card and words every refusal itself: it
+// The engine (./general.ts) still reads the card and words every refusal itself: it
 // resolves what was submitted into the selection, model and effort to store, exactly as it did
 // before the layer, and hands over that result as resolved (the layer's one hand-over). The layer
 // then repeats its own admission, applies its rules for a model and for what a level keeps,
@@ -22,7 +22,7 @@ import { StaleThreadSettings, threadRuntimeRows } from "../../gateway/thread-eng
 
 /** A selection's further licenses: none, "any", the ids, or a session row's stored text of them. */
 type Pool = string | string[];
-/** The part of a settings context (./settings.js createTeamsSettingsContext) this door reads. */
+/** The part of a settings context (./engine.ts createSettingsContext) this door reads. */
 export interface SettingsDoorContext {
   ownerId: string;
   channelId: string;

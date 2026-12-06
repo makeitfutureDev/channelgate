@@ -1,15 +1,17 @@
-import { assertEngineSelectable } from "../../engines/selection.js";
-// Teams General Settings share Slack's stores/policy. Runtime forms save one complete scope;
-// legacy per-field actions remain valid for previously posted cards.
+// The General page of the conversation settings card (Teams and Google Chat): it shares Slack's
+// stores and policy. Runtime forms save one complete scope; legacy per-field actions remain valid
+// for previously posted cards. Moved here from the Teams folder: no chat system is named, and how
+// a chat system lists the conversation's members is the context's (listMembers, isHumanMember).
 //
 // What runs is chosen as Harness → License → model → effort (src/gateway/license-pool.js). The
 // Harness control keeps the input id `<scope>_engine`; the license step is `<scope>_license` and
 // `<scope>_also`, and exists only while the harness has several licenses usable here. What is
 // stored is unchanged: the first license as `engine`, the rest as `licensePool` beside it.
 // Every list the runtime rows offer is the settings layer's answer for the person this card
-// answers to (settingOptions, read through ./settings-door.ts on the door the rows write through).
+// answers to (settingOptions, read through ./door.ts on the door the rows write through).
 // So are the mode, access and configuration controls and the VPN switch (describeSettings, and
 // changeSettings through the same door).
+import { assertEngineSelectable as assertEngineSelectableJs } from "../../engines/selection.js";
 import { getEngine, getEnginePool, getDefaultModel } from '../../config/settings.js';
 import { channelAccessOf, manageAccessOf } from '../../config/channel-settings.ts';
 import { notApprovedUserIds } from '../../config/store.js';
@@ -17,15 +19,15 @@ import { engineLabel, harnessOf, isEngineId, modelBelongsToEngine, effortBelongs
 import { modelRefreshWithin } from '../../engines/model-refresh.ts';
 import { harnessLabel, isHarnessId, storeLicensePool } from '../../engines/license-state.js';
 import { describeApprovedEngines, isChannelEngineApproved } from '../../gateway/channel-engines.js';
-import { LICENSE_POOL_ANY, describeSelectionText, harnessSelection, readLicensePool, resolveLicensePick, selectableHarnesses, selectableLicenses } from '../../gateway/license-pool.js';
-import { licenseListText, readLicenseChoice } from '../license-choice.js';
-import { effectiveMeta } from '../../gateway/run.js';
+import { LICENSE_POOL_ANY, describeSelectionText as describeSelectionTextJs, harnessSelection as harnessSelectionJs, readLicensePool, resolveLicensePick as resolveLicensePickJs, selectableHarnesses, selectableLicenses } from '../../gateway/license-pool.js';
+import { licenseListText, readLicenseChoice as readLicenseChoiceJs } from '../license-choice.js';
+import { effectiveMeta as effectiveMetaJs } from '../../gateway/run.js';
 import { channelMode, canManage, isAuthorized, networkLabel } from '../../gateway/modes.js';
 import { getThreadEngine, getThreadModel, getThreadEffort, getThreadLicensePool, resolveThreadEngine, threadRuntimeRows } from '../../gateway/thread-engine.js';
 import { getSessionEngine } from '../../gateway/sessions.js';
 import { RUNTIME_DEFAULT_VALUE, RUNTIME_EFFORT, RUNTIME_FIELDS, RUNTIME_HARNESS, RUNTIME_LICENSE, RUNTIME_MODEL, nextRuntimeTriple, runtimeSettingsPatch } from '../../gateway/settings/runtime.ts';
 import { MODEL_REFRESH_BUDGET_MS } from '../../engines/model-refresh.ts';
-import { assertCurrentAuthorized, changeConversationSettings, channelRuntimePatch, conversationSettingsReader, prepareChannelRuntime, prepareChannelSettings, runtimeChanges, storeThreadRuntime } from './settings-door.ts';
+import { assertCurrentAuthorized, changeConversationSettings, channelRuntimePatch, conversationSettingsReader, prepareChannelRuntime, prepareChannelSettings, runtimeChanges, storeThreadRuntime } from './door.ts';
 import { ACCESS_MANAGERS, ACCESS_MANAGE_POLICY, ACCESS_NAMED_USERS, ACCESS_WHO } from '../../gateway/settings/access.ts';
 import { authorityRefusal } from '../../gateway/settings/authority.ts';
 import { ALL_HARNESSES, POLICY_APPROVED_HARNESSES } from '../../gateway/settings/policy.ts';
@@ -34,20 +36,38 @@ import { channelCodexLoginStatus } from '../../gateway/channel-codex-login.js';
 import { VPN_ENABLED } from '../../gateway/settings/vpn.ts';
 import { WORKSPACE_DRIVE_FOLDER, WORKSPACE_EXTRA_FOLDERS, WORKSPACE_SETTINGS, WORKSPACE_WORK_DIR, workspaceOutcomes } from '../../gateway/settings/workspace.ts';
 import { DIRECTORY_DESCRIPTION, DIRECTORY_EXAMPLES, DIRECTORY_HIDDEN, DIRECTORY_SETTINGS, directoryOutcomes } from '../../gateway/settings/directory.ts';
-import { toConversationId } from './connector.js';
 import { acquireKeyedLock } from '../../util/keyed-lock.js';
 import { withChannelMembershipLock } from '../membership-lock.ts';
 import { answeredWithin, choosable, licenseStep, onLicense } from '../runtime-menu-choices.ts';
+import type { LicenseStep } from '../runtime-menu-choices.ts';
+import type { ConversationSettingsReader } from './door.ts';
+import type { PreparedChange, SettingChange, SettingOption, SettingView } from '../../gateway/settings/types.ts';
+import type { ActionData, CardElement, Member, Meta, PageContent, SettingsCardUi, SettingsContext } from './types.ts';
+
+// The JavaScript helpers below take and give more than TypeScript infers from their bodies.
+type Selection = { engine: string; licensePool: any };
+const effectiveMeta = effectiveMetaJs as (meta: Meta) => Meta;
+const describeSelectionText = describeSelectionTextJs as (selection: { engine: string; pool?: unknown; meta: Meta }) => string;
+const harnessSelection = harnessSelectionJs as (harness: string, meta: Meta) => Selection;
+const resolveLicensePick = resolveLicensePickJs as (pick: { harness: string; meta: Meta; license?: string; also?: string[] }) => Selection;
+const assertEngineSelectable = assertEngineSelectableJs as unknown as (engine: string, options: { meta: Meta; channelId: string }) => Promise<void>;
+const readLicenseChoice = readLicenseChoiceJs as (value: string, licenses: { id: string; label: string }[]) => { error?: string; license: string; also: string[] };
+/** One scope's runtime as the rows show it (generalRuntimeScopes, then runtimeView's choices). */
+type ScopeValues = { engine: string; model: string; effort: string; licensePool: string };
+type RuntimeScope = { engine: string; pool: any; model: string; inheritedEngine: string; inheritedApproved?: boolean; sessionEngine?: string;
+  values: ScopeValues; inherited: { engine: string; model: string; effort: string } };
+type ShownScope = RuntimeScope & { choices: { harnesses: { label: string; value: string }[]; license: LicenseStep; models: { label: string; value: string }[]; efforts: string[] } };
+type Scope = 'channel' | 'thread';
 
 // The card's words for each value a choice control can carry. Which of them a person is offered
 // is the settings layer's answer (generalViews below), never this list.
-const choiceLabels = {
+const choiceLabels: Record<string, Record<string, string>> = {
   mode: { read: 'Read-only', worker: 'Worker', admin: 'Admin (full access)' },
   access: { approved: 'Approved members', admins: 'Admins only', none: 'Locked — named members only' },
   manageAccess: { admins: 'Org admins only', members: 'Approved channel members', custom: 'Named managers' },
 };
 const choiceFields = Object.keys(choiceLabels);
-const labels = { mode: 'Mode', access: 'Who can use it here', manageAccess: 'Who can manage this channel', autoMode: 'Auto — automatically approve tool requests', cleanMode: 'Lean — bare model without skills or connectors', allowNetwork: 'Allow network', skillRuntimeSwap: 'Skill model swap — a skill’s preferred engine/model may take over the turn', approvedEngines: 'Approved harnesses (Enterprise) — the harnesses and licenses this conversation may run on', allowedUsers: 'Named members — approved users who can use it whatever the setting above', managers: 'Named managers' };
+const labels: Record<string, string> = { mode: 'Mode', access: 'Who can use it here', manageAccess: 'Who can manage this channel', autoMode: 'Auto — automatically approve tool requests', cleanMode: 'Lean — bare model without skills or connectors', allowNetwork: 'Allow network', skillRuntimeSwap: 'Skill model swap — a skill’s preferred engine/model may take over the turn', approvedEngines: 'Approved harnesses (Enterprise) — the harnesses and licenses this conversation may run on', allowedUsers: 'Named members — approved users who can use it whatever the setting above', managers: 'Named managers' };
 const flagFields = ['autoMode', 'cleanMode', 'allowNetwork', 'skillRuntimeSwap'];
 const namedFields = ['allowedUsers', 'managers'];
 // The approved-harness lock: "all", or the harness and license entries it approves.
@@ -58,47 +78,47 @@ const EMPTY_HARNESS_LOCK = 'Tick at least one harness or license, or All harness
 // direct message is its template's).
 const DM_FIELDS = ['mode', ...flagFields, HARNESS_LOCK];
 // Each card control as the setting it changes (src/gateway/settings/posture.ts, access.ts, policy.ts).
-const SETTING_OF = { mode: POSTURE_MODE, autoMode: POSTURE_AUTO, cleanMode: POSTURE_LEAN, allowNetwork: POSTURE_NETWORK, skillRuntimeSwap: POSTURE_SKILL_SWAP,
+const SETTING_OF: Record<string, string> = { mode: POSTURE_MODE, autoMode: POSTURE_AUTO, cleanMode: POSTURE_LEAN, allowNetwork: POSTURE_NETWORK, skillRuntimeSwap: POSTURE_SKILL_SWAP,
   access: ACCESS_WHO, manageAccess: ACCESS_MANAGE_POLICY, allowedUsers: ACCESS_NAMED_USERS, managers: ACCESS_MANAGERS, approvedEngines: POLICY_APPROVED_HARNESSES };
 // The settings the card draws from the settings layer's views: everything but the named lists,
 // whose roster the card reads itself.
 const GENERAL_SETTING_KEYS = Object.freeze(Object.entries(SETTING_OF).filter(([field]) => !namedFields.includes(field)).map(([, key]) => key));
 // A submitted value as the setting takes it.
-const settingValue = (field, value) => namedFields.includes(field) ? value.split(',').filter(Boolean)
+const settingValue = (field: string, value: string) => namedFields.includes(field) ? value.split(',').filter(Boolean)
   : field === HARNESS_LOCK ? value === ALL_HARNESSES ? ALL_HARNESSES : value.split(',').filter(Boolean)
     : flagFields.includes(field) ? value === 'on' : value;
 // A refusal of the settings layer about who may change a control, in this card's own words.
-const MANAGER_REFUSALS = new Set(['owner-or-manager', 'manager'].map(rule => authorityRefusal(rule)));
-function inCardWords(error, field) {
+const MANAGER_REFUSALS = new Set((['owner-or-manager', 'manager'] as const).map(rule => authorityRefusal(rule)));
+function inCardWords(error: unknown, field: string): unknown {
   const message = error instanceof Error ? error.message : '';
   if (message === authorityRefusal('admin')) return new Error(field === 'mode' ? 'Only administrators can enable Admin mode.' : 'Only organization admins can change that.');
   if (MANAGER_REFUSALS.has(message)) return new Error('Only admins and current channel managers can change access settings.');
   return error;
 }
-const worded = async (field, work) => { try { return await work(); } catch (error) { throw inCardWords(error, field); } };
+const worded = async <T>(field: string, work: () => Promise<T>): Promise<T> => { try { return await work(); } catch (error) { throw inCardWords(error, field); } };
 
 // ── The conversation's configuration: work folder, additional folders, Drive folder, agent profile ──
 // Drawn from the settings layer's views of groups workspace and directory (src/gateway/settings/
 // workspace.ts, directory.ts), asked in the same read as the mode and access controls. Each control's
 // input id is `config_<field>`; a text whose value is one entry per line is a multiline input on
 // both chat systems (Teams `isMultiline`, Google Chat MULTIPLE_LINE), and the layer also takes `;`.
-const CONFIG_OF = Object.freeze({ workDir: WORKSPACE_WORK_DIR, extraFolders: WORKSPACE_EXTRA_FOLDERS, driveFolder: WORKSPACE_DRIVE_FOLDER,
+const CONFIG_OF: Readonly<Record<string, string>> = Object.freeze({ workDir: WORKSPACE_WORK_DIR, extraFolders: WORKSPACE_EXTRA_FOLDERS, driveFolder: WORKSPACE_DRIVE_FOLDER,
   agentDescription: DIRECTORY_DESCRIPTION, agentExamples: DIRECTORY_EXAMPLES, agentHidden: DIRECTORY_HIDDEN });
-const CONFIG_FIELD_OF = Object.freeze(Object.fromEntries(Object.entries(CONFIG_OF).map(([field, key]) => [key, field])));
+const CONFIG_FIELD_OF: Readonly<Record<string, string>> = Object.freeze(Object.fromEntries(Object.entries(CONFIG_OF).map(([field, key]) => [key, field])));
 const CONFIG_KEYS = Object.freeze(Object.values(CONFIG_OF));
-const CONFIG_GROUPS = [['Workspace', ['workDir', 'extraFolders', 'driveFolder']], ['Agent directory', ['agentDescription', 'agentExamples', 'agentHidden']]];
+const CONFIG_GROUPS: [string, string[]][] = [['Workspace', ['workDir', 'extraFolders', 'driveFolder']], ['Agent directory', ['agentDescription', 'agentExamples', 'agentHidden']]];
 const CONFIG_TOGGLES = ['agentHidden'];
-const CONFIG_HINTS = { extraFolders: 'one rw /path or ro /path per line', agentExamples: 'one per line' };
+const CONFIG_HINTS: Record<string, string> = { extraFolders: 'one rw /path or ro /path per line', agentExamples: 'one per line' };
 const CONFIG_INPUT_CHARS = 8000;
 const CONFIG_MOVED = 'These settings changed while you were editing. Discard General changes to load the current values.';
-const settingLabel = key => [...WORKSPACE_SETTINGS, ...DIRECTORY_SETTINGS].find(definition => definition.key === key)?.label || key;
+const settingLabel = (key: string) => [...WORKSPACE_SETTINGS, ...DIRECTORY_SETTINGS].find(definition => definition.key === key)?.label || key;
 // A configuration value as its control carries it: a toggle as on/off, a text as it is.
-const configCardValue = (field, value) => CONFIG_TOGGLES.includes(field) ? (value === true ? 'on' : 'off') : String(value ?? '');
+const configCardValue = (field: string, value: unknown) => CONFIG_TOGGLES.includes(field) ? (value === true ? 'on' : 'off') : String(value ?? '');
 // A configuration value as the setting takes it.
-const configSettingValue = (field, value) => CONFIG_TOGGLES.includes(field) ? value === 'on' : value;
+const configSettingValue = (field: string, value: string) => CONFIG_TOGGLES.includes(field) ? value === 'on' : value;
 // What a configuration setting holds in a stored record, read the way its view reads it.
-const storedConfig = (meta, field) => [...workspaceOutcomes(meta, meta), ...directoryOutcomes(meta, meta)].find(item => item.key === CONFIG_OF[field])?.from;
-function readConfigInput(field, raw) {
+const storedConfig = (meta: Meta, field: string) => [...workspaceOutcomes(meta, meta), ...directoryOutcomes(meta, meta)].find(item => item.key === CONFIG_OF[field])?.from;
+function readConfigInput(field: string, raw: unknown): string {
   if (typeof raw !== 'string' || raw.length > CONFIG_INPUT_CHARS) throw new Error(`${settingLabel(CONFIG_OF[field])}: enter at most ${CONFIG_INPUT_CHARS} characters.`);
   if (CONFIG_TOGGLES.includes(field)) {
     if (!['on', 'off'].includes(raw)) throw new Error('Invalid setting value.');
@@ -107,46 +127,47 @@ function readConfigInput(field, raw) {
   return raw.replace(/\r\n?/g, '\n');
 }
 // A refusal of the settings layer about one of these settings names its field, in the layer's words.
-function namedRefusal(error) {
+function namedRefusal(error: any): unknown {
   const key = error?.setting;
   if (!(error instanceof Error) || !Object.hasOwn(CONFIG_FIELD_OF, key || '')) return error;
   const named = new Error(`${settingLabel(key)}: ${error.message.replace(/\s+/g, ' ').trim()}`);
-  return error.code ? Object.assign(named, { code: error.code }) : named;
+  const { code } = error as Error & { code?: string };
+  return code ? Object.assign(named, { code }) : named;
 }
-const naming = async work => { try { return await work(); } catch (error) { throw namedRefusal(error); } };
+const naming = async <T>(work: () => Promise<T>): Promise<T> => { try { return await work(); } catch (error) { throw namedRefusal(error); } };
 
 // The human members among the requested ids, by the roster the engine read for this write.
-const humanMembers = (fresh, members) => async ids => ids.filter(id => members.some(member => member.id === id
-  && (fresh.isHumanMember ? fresh.isHumanMember(member) : !member.id.startsWith('28:') && member.id !== fresh.connector?.botId)));
+const humanMembers = (fresh: SettingsContext, members: Member[]) => async (ids: string[]) => ids.filter(id => members.some(member => member.id === id
+  && isHuman(fresh, member)));
 // Full rosters are repeated for two native multi-selects. Bound this to keep the entire card
 // below Teams' payload limit; large rosters use the authenticated browser's channel editor.
 const MAX_NATIVE_ROSTER = 25;
 const MAX_GENERAL_BODY_BYTES = 20_000; // Reserve room for navigation, notices and the attachment.
-const actor = ctx => ({ authorId: ctx.ownerId, isAdminUser: Boolean(ctx.userIsAdmin), isApprovedUser: Boolean(ctx.userIsApproved) });
-const managed = (meta, ctx) => isAuthorized(meta, ctx.ownerId, Boolean(meta.isDM), actor(ctx)) && canManage(meta, actor(ctx));
-const defaultChoice = label => ({ label, value: RUNTIME_DEFAULT_VALUE });
-const compatible = (candidates, engine) => candidates.find(value => value && modelBelongsToEngine(value, engine)) || '';
+const actor = (ctx: SettingsContext) => ({ authorId: ctx.ownerId, isAdminUser: Boolean(ctx.userIsAdmin), isApprovedUser: Boolean(ctx.userIsApproved) });
+const managed = (meta: Meta, ctx: SettingsContext) => isAuthorized(meta, ctx.ownerId, Boolean(meta.isDM), actor(ctx)) && canManage(meta, actor(ctx));
+const defaultChoice = (label: string) => ({ label, value: RUNTIME_DEFAULT_VALUE });
+const compatible = (candidates: unknown[], engine: string): string => (candidates.find(value => value && modelBelongsToEngine(value, engine)) as string | undefined) || '';
 // A selection is compared and drafted as text: "" | "any" | a JSON list (what a thread row stores).
-const poolKey = pool => storeLicensePool(readLicensePool(pool));
+const poolKey = (pool: unknown): string => storeLicensePool(readLicensePool(pool));
 const SELECTION_FIELDS = Object.freeze([...RUNTIME_FIELDS, 'licensePool']);
-const usableHere = (meta, engine) => selectableLicenses(harnessOf(engine), meta).includes(engine);
-const describe = (meta, engine, pool) => describeSelectionText({ engine, pool, meta }) || engineLabel(engine);
+const usableHere = (meta: Meta, engine: string) => selectableLicenses(harnessOf(engine), meta).includes(engine);
+const describe = (meta: Meta, engine: string, pool?: unknown) => describeSelectionText({ engine, pool, meta }) || engineLabel(engine);
 // What a scope runs on when it names no harness of its own: the DM template's selection, else the
 // gateway default's.
-function parentSelection(meta) {
+function parentSelection(meta: Meta): { engine: string; pool: any } {
   const parent = effectiveMeta({ ...meta, engine: '', licensePool: '' });
   return parent.engine ? { engine: parent.engine, pool: parent.licensePool || '' } : { engine: getEngine(), pool: getEnginePool() };
 }
-const parentEngine = meta => parentSelection(meta).engine;
+const parentEngine = (meta: Meta) => parentSelection(meta).engine;
 // The level ABOVE each scope, in the shape harnessSelection reads: a channel sits on its parent,
 // a session on the conversation.
-const aboveChannel = meta => { const parent = parentSelection(meta); return { ...meta, engine: parent.engine, licensePool: parent.pool }; };
-const aboveThread = meta => effectiveMeta(meta);
-const ownChannel = meta => ({ engine: meta.engine || '', model: meta.model || '', effort: meta.effort || '', licensePool: poolKey(meta.licensePool) });
+const aboveChannel = (meta: Meta): Meta => { const parent = parentSelection(meta); return { ...meta, engine: parent.engine, licensePool: parent.pool }; };
+const aboveThread = (meta: Meta) => effectiveMeta(meta);
+const ownChannel = (meta: Meta): ScopeValues => ({ engine: meta.engine || '', model: meta.model || '', effort: meta.effort || '', licensePool: poolKey(meta.licensePool) });
 // A pool row means nothing without a pin.
-const ownThread = (engine, model, effort, pool) => ({ engine, model, effort, licensePool: engine ? poolKey(pool) : '' });
+const ownThread = (engine: string, model: string, effort: string, pool: unknown): ScopeValues => ({ engine, model, effort, licensePool: engine ? poolKey(pool) : '' });
 
-export async function generalRuntimeScopes(ctx) {
+export async function generalRuntimeScopes(ctx: SettingsContext): Promise<{ channel: RuntimeScope; thread: RuntimeScope | null; locked: boolean }> {
   const meta = ctx.meta, effective = effectiveMeta(meta), locked = false;
   const engine = effective.engine || getEngine();
   const pool = effective.engine ? effective.licensePool || '' : getEnginePool();
@@ -189,19 +210,22 @@ export async function generalRuntimeScopes(ctx) {
   } };
 }
 
-async function roster(ctx) {
-  if (!ctx.listMembers && !ctx.connector?.api?.listMembers) throw new Error('Current conversation membership is unavailable.');
-  const members = ctx.listMembers ? await ctx.listMembers() : await ctx.connector.api.listMembers(toConversationId(ctx.channelId));
+// The conversation's members as its chat system lists them (the context's listMembers), and which
+// of them are people rather than the bot (its isHumanMember; without one, anyone but the bot).
+const isHuman = (ctx: SettingsContext, member: Member) => ctx.isHumanMember ? ctx.isHumanMember(member) : member.id !== ctx.connector?.botId;
+async function roster(ctx: SettingsContext): Promise<Member[]> {
+  if (!ctx.listMembers) throw new Error('Current conversation membership is unavailable.');
+  const members = await ctx.listMembers();
   return members.filter(member => typeof member.id === 'string' && member.id && member.id.length <= 256 && !member.id.includes(',') &&
-    (ctx.isHumanMember ? ctx.isHumanMember(member) : !member.id.startsWith('28:') && member.id !== ctx.connector.botId));
+    isHuman(ctx, member));
 }
 
 // The license step of one picker: License ("Any license" + each), then — for a specific license
 // that has others beside it — the licenses to move to when it fails. Nothing at all while the
 // harness has a single license usable here.
-export function licenseStepRows(ui, prefix, picker) {
+export function licenseStepRows(ui: SettingsCardUi, prefix: string, picker: LicenseStep): CardElement[] {
   if (!picker.show) return [];
-  const rows = [ui.choice(`${prefix}license`, 'License', picker.selected, [{ label: 'Any license', value: LICENSE_POOL_ANY }, ...picker.licenses.map(item => ({ label: item.label, value: item.id }))])];
+  const rows: CardElement[] = [ui.choice(`${prefix}license`, 'License', picker.selected, [{ label: 'Any license', value: LICENSE_POOL_ANY }, ...picker.licenses.map(item => ({ label: item.label, value: item.id }))])];
   if (picker.selected !== LICENSE_POOL_ANY && picker.others.length) {
     rows.push({ type: 'Input.ChoiceSet', id: `${prefix}also`, label: 'If it fails, also use', isMultiSelect: true, style: 'compact',
       value: picker.also.join(','), choices: picker.others.map(item => ({ title: String(item.label).slice(0, 100), value: item.id })) });
@@ -211,23 +235,23 @@ export function licenseStepRows(ui, prefix, picker) {
 }
 // Whether any harness offered here has a license step at all — it decides the wording of a staged
 // harness change's notice (the rows' own reload button asks the settings layer: anyLicenseStep below).
-const hasLicenseStep = meta => selectableHarnesses(meta).some(harness => selectableLicenses(harness, meta).length > 1);
-export const loadText = licenses => licenses ? 'Load licenses and models' : 'Load models';
+const hasLicenseStep = (meta: Meta) => selectableHarnesses(meta).some(harness => selectableLicenses(harness, meta).length > 1);
+export const loadText = (licenses: boolean) => licenses ? 'Load licenses and models' : 'Load models';
 
 // ── The runtime rows' choices: the settings layer's lists ──────────────────────────────────────
 // onLicense, choosable, answeredWithin and licenseStep are the shared helpers of every Teams and
 // Google Chat runtime control (../runtime-menu-choices.ts).
 // Whether a harness the conversation's row offers has a license step at all: it decides the
 // wording of the reload button and the card's steps.
-async function anyLicenseStep(reader, harnesses) {
+async function anyLicenseStep(reader: ConversationSettingsReader, harnesses: { value: string }[]): Promise<boolean> {
   for (const { value } of harnesses) if (choosable(await listedOr([], reader.options(RUNTIME_LICENSE, 'channel', { [RUNTIME_HARNESS]: value }))).length) return true;
   return false;
 }
 // A list the settings layer could not give: the rows still draw what is stored, with nothing
 // more to choose (as generalViews leaves the other settings read-only); a save is still judged
 // by the layer itself.
-async function listedOr(fallback, pending) {
-  try { return await pending; } catch (error) {
+async function listedOr<T>(fallback: T, pending: Promise<T>): Promise<T> {
+  try { return await pending; } catch (error: any) {
     console.warn(`[settings] runtime choices: ${error?.message || error}`);
     return fallback;
   }
@@ -240,15 +264,15 @@ async function listedOr(fallback, pending) {
  * of the model it shows (Default: the model the scope then follows). A batch card's captured
  * model and effort are laid over the row only while those lists still offer them.
  */
-async function runtimeView(ctx, reader, scope, snapshot, locked, deadline) {
+async function runtimeView(ctx: SettingsContext, reader: ConversationSettingsReader, scope: Scope, snapshot: RuntimeScope, locked: boolean, deadline: number): Promise<ShownScope> {
   const shown = runtimeDisplay(ctx, scope, snapshot, locked);
-  const listed = (key, draft = {}, fallback = []) => listedOr(fallback, reader.options(key, scope, draft));
+  const listed = (key: string, draft = {}, fallback: SettingOption[] | null = []) => listedOr(fallback, reader.options(key, scope, draft) as Promise<SettingOption[] | null>);
   const [harnesses, licenses, models] = await Promise.all([
     listed(RUNTIME_HARNESS),
     shown.values.engine && isHarnessId(harnessOf(shown.values.engine)) ? listed(RUNTIME_LICENSE, onLicense(shown.values.engine)) : [],
     answeredWithin(deadline, listed(RUNTIME_MODEL, onLicense(shown.engine), null)),
   ]);
-  const modelChoices = models ? choosable(models).map(({ label, value }) => ({ label, value })) : modelsForEngine(shown.engine);
+  const modelChoices: { label: string; value: string }[] = models ? choosable(models).map(({ label, value }) => ({ label, value })) : modelsForEngine(shown.engine);
   const values = { ...shown.values }, inputs = ctx.state.generalDraft?.inputs || {};
   const model = inputs[`${scope}_model`];
   if (model !== undefined) values.model = model === RUNTIME_DEFAULT_VALUE ? '' : modelChoices.some(item => item.value === model) || model === shown.values.model ? model : values.model;
@@ -262,8 +286,8 @@ async function runtimeView(ctx, reader, scope, snapshot, locked, deadline) {
   } };
 }
 
-function runtimeRows(scope, snapshot, ui, { batch = false, load }) {
-  const body = [], { choices: offered } = snapshot;
+function runtimeRows(scope: Scope, snapshot: ShownScope, ui: SettingsCardUi, { batch = false, load }: { batch?: boolean; load: string }): CardElement[] {
+  const body: CardElement[] = [], { choices: offered } = snapshot;
   for (const field of RUNTIME_FIELDS) {
     if (field === 'engine') {
       const harness = snapshot.values.engine ? harnessOf(snapshot.values.engine) : '';
@@ -276,10 +300,10 @@ function runtimeRows(scope, snapshot, ui, { batch = false, load }) {
       body.push(ui.buttons([ui.execute(load, 'settings.runtime.models', { scope })]));
       continue;
     }
-    let choices = field === 'model' ? offered.models : offered.efforts.map(value => ({ label: value, value }));
+    let choices: { label: string; value: string }[] = field === 'model' ? offered.models : offered.efforts.map(value => ({ label: value, value }));
     // Keep a saved compatible full model ID visible even if live discovery no longer lists it,
     // and a saved effort the model shown no longer lists, so the control shows what is stored.
-    const saved = snapshot.values[field];
+    const saved = snapshot.values[field as keyof ScopeValues];
     const selected = field === 'model' && saved && !modelBelongsToEngine(saved, snapshot.engine) ? '' : saved;
     if (selected && (field === 'effort' || modelBelongsToEngine(selected, snapshot.engine)) && !choices.some(item => item.value === selected)) choices = [...choices, { label: `Current: ${selected}`, value: selected }];
     const inherited = field === 'model'
@@ -294,12 +318,12 @@ function runtimeRows(scope, snapshot, ui, { batch = false, load }) {
 
 // One scope with its staged Harness/License draft laid over it (runtimeView then lays a batch
 // card's captured model and effort over that).
-function runtimeDisplay(ctx, scope, snapshot, locked) {
+function runtimeDisplay(ctx: SettingsContext, scope: Scope, snapshot: RuntimeScope, locked: boolean): RuntimeScope {
   const draft = ctx.state.runtimeDrafts?.[scope];
   if (!draft) return snapshot;
   const shown = draft.values.engine || snapshot.inheritedEngine;
   if (draft.locked !== locked || draft.inheritedEngine !== snapshot.inheritedEngine ||
-    SELECTION_FIELDS.some(field => draft.baseline[field] !== snapshot.values[field]) || !usableHere(ctx.meta, shown)) {
+    SELECTION_FIELDS.some(field => draft.baseline[field] !== snapshot.values[field as keyof ScopeValues]) || !usableHere(ctx.meta, shown)) {
     delete ctx.state.runtimeDrafts[scope];
     return snapshot;
   }
@@ -308,7 +332,7 @@ function runtimeDisplay(ctx, scope, snapshot, locked) {
 
 // ── Batch (Teams) General: one Save area for runtime AND access ──────────────────────────────
 // The normalized value an access control shows for `field`, from stored meta.
-function accessValueOf(meta, field, members = null) {
+function accessValueOf(meta: Meta, field: string, members: Member[] | null = null): string {
   // The lock is the conversation's own (the settings layer reads the record, not a template).
   if (field === HARNESS_LOCK) return Array.isArray(meta.approvedEngines) ? [...new Set(meta.approvedEngines.map(String))].sort().join(',') : ALL_HARNESSES;
   const effective = effectiveMeta(meta);
@@ -321,7 +345,7 @@ function accessValueOf(meta, field, members = null) {
   if (field === 'manageAccess') return manageAccessOf(effective);
   return effective[field] ? 'on' : 'off';
 }
-function readAccessInput(field, raw) {
+function readAccessInput(field: string, raw: unknown): string {
   const list = namedFields.includes(field) || field === HARNESS_LOCK;
   if (typeof raw !== 'string' || raw.length > (list ? 100 * 257 : 128)) throw new Error('Select a valid access setting.');
   if (choiceLabels[field] && !Object.hasOwn(choiceLabels[field], raw)) throw new Error('Invalid access setting.');
@@ -333,9 +357,9 @@ function readAccessInput(field, raw) {
   return field === HARNESS_LOCK && ids.includes(ALL_HARNESSES) ? ALL_HARNESSES : ids.join(',');
 }
 // Access controls submitted with a batch Apply that differ from what the card showed.
-function submittedAccessChanges(ctx, data) {
+function submittedAccessChanges(ctx: SettingsContext, data: ActionData): Record<string, string> {
   const baseline = ctx.state.accessBaseline || {};
-  const changes = {};
+  const changes: Record<string, string> = {};
   for (const key of Object.keys(data).filter(item => item.startsWith('access_'))) {
     const field = key.slice('access_'.length);
     if (!Object.hasOwn(baseline, field)) throw new Error('That access setting was not on this card. Reopen General.');
@@ -349,9 +373,9 @@ function submittedAccessChanges(ctx, data) {
 // Configuration controls submitted with a batch Apply that differ from what the card showed: an
 // unchanged value is never handed to the layer, so a stored value no longer accepted (a work folder
 // from before a root was narrowed) is not checked again by an unrelated save.
-function submittedConfigChanges(ctx, data) {
+function submittedConfigChanges(ctx: SettingsContext, data: ActionData): Record<string, string> {
   const baseline = ctx.state.configBaseline || {};
-  const changes = {};
+  const changes: Record<string, string> = {};
   for (const key of Object.keys(data).filter(item => item.startsWith('config_'))) {
     const field = key.slice('config_'.length);
     if (!Object.hasOwn(CONFIG_OF, field) || !Object.hasOwn(baseline, field)) throw new Error('That setting was not on this card. Reopen General.');
@@ -361,9 +385,9 @@ function submittedConfigChanges(ctx, data) {
   return changes;
 }
 // The layer's changes for submitted configuration controls.
-const configChanges = config => Object.entries(config).map(([field, value]) => ({ key: CONFIG_OF[field], value: configSettingValue(field, value) }));
+const configChanges = (config: Record<string, string>): SettingChange[] => Object.entries(config).map(([field, value]) => ({ key: CONFIG_OF[field], value: configSettingValue(field, value) }));
 // Inside the write: a configuration setting somebody changed since the card showed it is refused as moved.
-function assertConfigBaseline(ctx, current, config) {
+function assertConfigBaseline(ctx: SettingsContext, current: Meta, config: Record<string, string>): void {
   for (const field of Object.keys(config)) {
     if (configCardValue(field, storedConfig(current, field)) !== ctx.state.configBaseline?.[field]) throw new Error(CONFIG_MOVED);
   }
@@ -371,7 +395,7 @@ function assertConfigBaseline(ctx, current, config) {
 // The channel-meta patch for a batch of access changes, built against the record being replaced.
 // `after`: `current` with the same Apply's runtime keys on it, which the layer's patch is built on.
 // `prepared` also carries the same Apply's configuration changes (the layer checks who may make them).
-function accessBatchPatch(ctx, fresh, current, changes, members, prepared, after = current) {
+function accessBatchPatch(ctx: SettingsContext, fresh: SettingsContext, current: Meta, changes: Record<string, string>, members: Member[], prepared: PreparedChange | null, after: Meta = current): Partial<Meta> {
   const fields = Object.keys(changes);
   if (!prepared) return {};
   if (fields.length) {
@@ -387,7 +411,7 @@ function accessBatchPatch(ctx, fresh, current, changes, members, prepared, after
   }
   for (const field of namedFields.filter(item => Object.hasOwn(changes, item))) {
     const ids = changes[field].split(',').filter(Boolean);
-    if (ids.some(id => !members.some(member => member.id === id && (fresh.isHumanMember ? fresh.isHumanMember(member) : !member.id.startsWith('28:') && member.id !== fresh.connector?.botId)))) {
+    if (ids.some(id => !members.some(member => member.id === id && isHuman(fresh, member)))) {
       throw new Error('Named users must still be current human conversation members.');
     }
   }
@@ -396,7 +420,7 @@ function accessBatchPatch(ctx, fresh, current, changes, members, prepared, after
 
 const RUNTIME_INPUTS = ['engine', 'license', 'also', 'model', 'effort'];
 // The runtime inputs of one scope as the card showed them (recorded at render), for "changed?".
-function runtimeChanged(ctx, scope, data) {
+function runtimeChanged(ctx: SettingsContext, scope: Scope, data: ActionData): boolean {
   if (ctx.state.runtimeDrafts?.[scope]) return true;
   const shown = ctx.state.generalRendered?.[scope] || {};
   return RUNTIME_INPUTS.some(field => {
@@ -409,11 +433,11 @@ function runtimeChanged(ctx, scope, data) {
 
 // Navigating away from General keeps its edits pending (validated, never authority): the model,
 // effort and access choices, and — through the same reload a Load button does — a changed harness.
-export async function captureGeneralDraft(data, ctx) {
+export async function captureGeneralDraft(data: ActionData, ctx: SettingsContext): Promise<void> {
   const shown = ctx.state.generalRendered;
   if (!shown) return;
-  const inputs = {};
-  for (const scope of ['channel', 'thread']) {
+  const inputs: Record<string, string> = {};
+  for (const scope of ['channel', 'thread'] as const) {
     if (!shown[scope]) continue;
     const harness = data[`${scope}_engine`], license = data[`${scope}_license`];
     if ((typeof harness === 'string' && harness !== shown[scope].engine) || (typeof license === 'string' && license !== String(shown[scope].license || ''))) {
@@ -442,10 +466,10 @@ export async function captureGeneralDraft(data, ctx) {
   if (!Object.keys(inputs).length && !runtimeKept) { delete ctx.state.generalDraft; return; }
   ctx.state.generalDraft = { inputs, baseline: { runtime: structuredClone(ctx.state.runtimeBaseline || {}), access: { ...(ctx.state.accessBaseline || {}) }, config: { ...(ctx.state.configBaseline || {}) } } };
 }
-export function generalPending(ctx) {
+export function generalPending(ctx: SettingsContext): number {
   return Object.keys(ctx.state.generalDraft?.inputs || {}).length + Object.keys(ctx.state.runtimeDrafts || {}).length;
 }
-function clearGeneralDraft(ctx, scope = '') {
+function clearGeneralDraft(ctx: SettingsContext, scope = ''): void {
   if (!scope) { delete ctx.state.generalDraft; delete ctx.state.runtimeDrafts; return; }
   if (ctx.state.runtimeDrafts) delete ctx.state.runtimeDrafts[scope];
   const inputs = ctx.state.generalDraft?.inputs;
@@ -458,14 +482,14 @@ function clearGeneralDraft(ctx, scope = '') {
 // policies — and, on a page with the agent's settings, its configuration — for the person this card
 // answers to, asked once per card through the door its controls write through (./settings-door.ts).
 // A read that fails leaves the mode and access settings shown read-only and draws no configuration.
-async function generalViews(ctx, reader, keys) {
-  try { return await reader.describe({ keys }); } catch (error) {
+async function generalViews(ctx: SettingsContext, reader: ConversationSettingsReader, keys: string[]): Promise<SettingView[] | null> {
+  try { return await reader.describe({ keys }); } catch (error: any) {
     console.warn(`[settings] settings views for ${ctx.entry?.slug}: ${error?.message || error}`);
     return null;
   }
 }
 // How the card shows a control's value.
-function valueLabel(field, value) {
+function valueLabel(field: string, value: string): string {
   if (flagFields.includes(field)) return value === 'on' ? 'On' : 'Off';
   if (field === HARNESS_LOCK) return value === ALL_HARNESSES ? 'All harnesses' : describeApprovedEngines(value.split(',').filter(Boolean)) || 'No available harnesses';
   return choiceLabels[field]?.[value] || value;
@@ -474,7 +498,7 @@ function valueLabel(field, value) {
 // value they could not pick again stays listed, so the control shows the truth; a value only an
 // approval card accepts is not offered: this card posts none), or null when the view leaves
 // nothing to choose but the stored value. `value` is what the control shows.
-function settingChoices(field, view, value) {
+function settingChoices(field: string, view: SettingView | undefined, value: string): { label: string; value: string }[] | null {
   if (!view?.editable) return null;
   if (view.kind === 'toggle') {
     const choices = [true, false].filter(item => (Array.isArray(view.accepts) && view.accepts.includes(item)) || item === view.value)
@@ -497,7 +521,7 @@ function settingChoices(field, view, value) {
 }
 
 // How a read-only configuration line shows a value: a toggle as On/Off, a list as its entries.
-function configText(field, value) {
+function configText(field: string, value: string): string {
   if (CONFIG_TOGGLES.includes(field)) return value === 'on' ? 'On' : 'Off';
   const entries = value.split('\n').map(entry => entry.trim()).filter(Boolean);
   return entries.length ? entries.join('; ') : 'Not set';
@@ -505,13 +529,13 @@ function configText(field, value) {
 // The configuration controls, by the layer's views: a control where the view is editable (with its
 // own Apply on a card that saves each control), else one line with the value and the view's
 // reason; the view's detail line under either. What each control showed is recorded for Apply.
-function configRows(ctx, ui, views, batch) {
+function configRows(ctx: SettingsContext, ui: SettingsCardUi, views: SettingView[] | null, batch: boolean): CardElement[] {
   ctx.state.configBaseline = {};
-  const rows = [];
+  const rows: CardElement[] = [];
   for (const [heading, fields] of views ? CONFIG_GROUPS : []) {
-    const group = [];
+    const group: CardElement[] = [];
     for (const field of fields) {
-      const view = views.find(item => item.key === CONFIG_OF[field]);
+      const view = views!.find(item => item.key === CONFIG_OF[field]);
       if (!view) continue;
       const value = configCardValue(field, view.value);
       const choices = view.kind === 'toggle' ? settingChoices(field, view, value) : null;
@@ -535,8 +559,8 @@ function configRows(ctx, ui, views, batch) {
 // The layer's view of the conversation's VPN, read on its own (the status helper is slow, so it is
 // never part of the card's other read): null when the conversation has no VPN service (nothing is
 // run then), undefined when the read failed.
-async function vpnView(ctx, reader) {
-  try { return (await reader.describe({ keys: [VPN_ENABLED] })).find(view => view.key === VPN_ENABLED) || null; } catch (error) {
+async function vpnView(ctx: SettingsContext, reader: ConversationSettingsReader): Promise<SettingView | null | undefined> {
+  try { return (await reader.describe({ keys: [VPN_ENABLED] })).find(view => view.key === VPN_ENABLED) || null; } catch (error: any) {
     console.warn(`[settings] VPN view for ${ctx.entry?.slug}: ${error?.message || error}`);
     return undefined;
   }
@@ -546,11 +570,11 @@ const VPN_UNCONFIGURED = 'VPN is not configured. An administrator must import th
 // `part` slices the page the way Slack's modal does: 'agent' is the runtime, the mode with its
 // options, the network line and the VPN; 'access' is who may use and manage the conversation and
 // the named people. Without one (Teams) the page is everything, as before.
-export async function renderGeneral(ctx, ui, { part = '', batch = false } = {}) {
+export async function renderGeneral(ctx: SettingsContext, ui: SettingsCardUi, { part = '', batch = false }: { part?: string; batch?: boolean } = {}): Promise<PageContent> {
   // One budget for every model list this card waits for (engines/model-refresh.ts).
   const reader = conversationSettingsReader(ctx), deadline = Date.now() + MODEL_REFRESH_BUDGET_MS;
   const agent = part !== 'access', access = part !== 'agent';
-  const [{ channel, thread, locked }, views] = await Promise.all([generalRuntimeScopes(ctx), generalViews(ctx, reader, agent ? [...GENERAL_SETTING_KEYS, ...CONFIG_KEYS] : GENERAL_SETTING_KEYS)]);
+  const [{ channel, thread, locked }, views] = await Promise.all([generalRuntimeScopes(ctx), generalViews(ctx, reader, agent ? [...GENERAL_SETTING_KEYS, ...CONFIG_KEYS] : [...GENERAL_SETTING_KEYS])]);
   const runtimeNow = { channel: { ...channel.values, locked }, ...(thread ? { thread: { ...thread.values, locked } } : {}) };
   // A kept draft was staged against what the card showed then. Anything changed since (another
   // person, card or turn) drops it rather than letting Apply overwrite the newer value.
@@ -566,23 +590,23 @@ export async function renderGeneral(ctx, ui, { part = '', batch = false } = {}) 
   const rows = agent || batch;
   const [shownChannel, shownThread] = rows ? await Promise.all([runtimeView(ctx, reader, 'channel', channel, locked, deadline),
     thread ? runtimeView(ctx, reader, 'thread', thread, locked, deadline) : null]) : [null, null];
-  const licenses = agent && await anyLicenseStep(reader, shownChannel.choices.harnesses);
+  const licenses = agent && await anyLicenseStep(reader, shownChannel!.choices.harnesses);
   const steps = licenses
     ? 'Licenses and models are shown only for the selected harness, efforts only for the selected model. After changing Harness, License or Model, use Load licenses and models, then choose model and effort and Apply for that scope.'
     : 'Models are shown only for the selected harness, efforts only for the selected model. After changing Harness or Model, use Load models, then choose model and effort and Apply for that scope.';
   const intro = batch ? `${steps.replace(/ and Apply for that scope\.$/, '.')} Then save General once below: Apply to channel saves the channel defaults and access; Apply to thread saves this session's runtime.`
     : `${steps} Channel defaults affect new sessions; thread overrides apply to this session.`;
   const load = loadText(licenses);
-  const body = !agent ? [] : [ui.text(intro), ui.heading('Channel defaults'), ...runtimeRows('channel', shownChannel, ui, { batch, load })];
+  const body: CardElement[] = !agent ? [] : [ui.text(intro), ui.heading('Channel defaults'), ...runtimeRows('channel', shownChannel!, ui, { batch, load })];
   if (agent && ctx.meta.codexAuthSource === 'channel') {
-    const login = await channelCodexLoginStatus(ctx.channelId).catch(error => {
+    const login = await (channelCodexLoginStatus(ctx.channelId) as Promise<any>).catch((error: any) => {
       if (error.code === "enterprise_required") return { enterpriseRequired: true };
       throw error;
     });
     body.push(ui.text(`Channel Codex login: ${login.enterpriseRequired ? 'Enterprise required; switch to the gateway login in admin Settings to resume runs' : login.authenticated ? 'Signed in' : login.phase === 'pending' ? 'Sign-in in progress' : 'No channel login yet'}.`));
   }
   if (agent && thread) {
-    body.push(ui.heading('Current session'), ...runtimeRows('thread', shownThread, ui, { batch, load }));
+    body.push(ui.heading('Current session'), ...runtimeRows('thread', shownThread!, ui, { batch, load }));
     if (thread.sessionEngine) body.push(ui.text(`This session already runs on ${describe(ctx.meta, thread.sessionEngine, thread.pool)}. A channel default does not replace its live engine; choose a harness here to switch it.`));
     body.push(ui.buttons([ui.execute('Follow channel default', 'settings.thread.reset', {}, 'none')]));
   }
@@ -615,7 +639,7 @@ export async function renderGeneral(ctx, ui, { part = '', batch = false } = {}) 
       if (part) body.push(ui.heading('People'));
       try {
         const members = await roster(ctx);
-        const namedRows = [];
+        const namedRows: CardElement[] = [];
         for (const field of namedFields) {
           const selected = Array.isArray(meta[field]) ? meta[field] : [];
           if (members.length > MAX_NATIVE_ROSTER) {
@@ -658,11 +682,11 @@ export async function renderGeneral(ctx, ui, { part = '', batch = false } = {}) 
       ctx.state.notice = 'General settings changed meanwhile, so your pending General changes were discarded. Nothing was saved.';
       return renderGeneral(ctx, ui, { part, batch });
     }
-    const rendered = scope => scope && { engine: scope.values.engine ? harnessOf(scope.values.engine) : RUNTIME_DEFAULT_VALUE, license: '', also: '',
+    const rendered = (scope: ShownScope | null) => scope && { engine: scope.values.engine ? harnessOf(scope.values.engine) : RUNTIME_DEFAULT_VALUE, license: '', also: '',
       model: scope.values.model || RUNTIME_DEFAULT_VALUE, effort: scope.values.effort || RUNTIME_DEFAULT_VALUE };
     ctx.state.generalRendered = { channel: rendered(shownChannel), ...(shownThread ? { thread: rendered(shownThread) } : {}) };
     // The license step as the rows drew it.
-    for (const [scope, snapshot] of [['channel', shownChannel], ['thread', shownThread]]) {
+    for (const [scope, snapshot] of [['channel', shownChannel], ['thread', shownThread]] as const) {
       const step = snapshot?.values.engine ? snapshot.choices.license : null;
       if (step?.show) Object.assign(ctx.state.generalRendered[scope], { license: step.selected, also: step.selected !== LICENSE_POOL_ANY ? step.also.join(',') : '' });
     }
@@ -684,36 +708,36 @@ export async function renderGeneral(ctx, ui, { part = '', batch = false } = {}) 
   return { body, actions: [], ...(save ? { save } : {}) };
 }
 
-function assertManager(ctx, meta) {
+function assertManager(ctx: SettingsContext, meta: Meta): void {
   assertCurrentAuthorized(ctx, meta);
   if (meta.isDM || !canManage(meta, actor(ctx))) throw new Error('Only admins and current channel managers can change access settings.');
 }
-function requireSession(ctx) {
+function requireSession(ctx: SettingsContext): string {
   if (!ctx.sessionKey) throw new Error('Open Settings from the session you want to change.');
   return ctx.sessionKey;
 }
-function readRuntimeInput(data, scope, field) {
+function readRuntimeInput(data: ActionData, scope: string, field: string): string {
   const value = data[`${scope}_${field}`];
   if (typeof value !== 'string' || value.length > 128) throw new Error('Select a runtime value and try again.');
   return value === RUNTIME_DEFAULT_VALUE ? '' : value.trim();
 }
-const optionalInput = (data, key) => {
+const optionalInput = (data: ActionData, key: string): string => {
   const value = data[key];
   if (value === undefined || value === null || value === '') return '';
   if (typeof value !== 'string' || value.length > 4096) throw new Error('Select a runtime value and try again.');
   return value.trim();
 };
 // The Harness control and the license step of one scope, as submitted.
-const readSelectionInput = (data, scope) => ({ harness: readRuntimeInput(data, scope, 'engine'),
+const readSelectionInput = (data: ActionData, scope: string): { harness: string; license: string; also: string } => ({ harness: readRuntimeInput(data, scope, 'engine'),
   license: optionalInput(data, `${scope}_license`), also: optionalInput(data, `${scope}_also`) });
 // The license step on the card belongs to another harness: Harness was changed and the card was
 // not reloaded, so the person never saw the licenses their choice would save.
-export const staleLicenseStep = input => isHarnessId(input.harness) && Boolean(input.license)
+export const staleLicenseStep = (input: { harness: string; license?: string }) => isHarnessId(input.harness) && Boolean(input.license)
   && input.license !== LICENSE_POOL_ANY && harnessOf(input.license) !== input.harness;
 // Say WHY a choice cannot be made (switched off, not configured, unknown) before the picker's own
 // refusal: a harness with no usable license is asked as its own license, anything that is not a
 // harness as the license id it claims to be.
-export async function admitSubmittedHarness(value, meta, channelId) {
+export async function admitSubmittedHarness(value: string, meta: Meta, channelId: string): Promise<void> {
   if (!value) return;
   if (!isHarnessId(value) || !selectableLicenses(value, meta).length) await assertEngineSelectable(value, { meta, channelId });
 }
@@ -723,7 +747,7 @@ export async function admitSubmittedHarness(value, meta, channelId) {
 // own selection when it is already on that harness, else takes the one the level above runs that
 // harness on. A license id in place of a harness — a card posted before the step existed, or a
 // typed command — is that one license.
-export function submittedSelection(input, { meta, own, above }) {
+export function submittedSelection(input: { harness: string; license?: string; also?: string }, { meta, own, above }: { meta: Meta; own: ScopeValues; above: Meta }): Selection {
   const { harness, license = '', also = '' } = input;
   if (!harness) return { engine: '', licensePool: '' };
   if (!isHarnessId(harness)) {
@@ -740,14 +764,14 @@ export function submittedSelection(input, { meta, own, above }) {
   return harnessSelection(harness, above);
 }
 // Asks the license whether it is ready (that check is async, so it runs before a write).
-async function admitSelection(selection, meta, channelId) {
+async function admitSelection<T extends { engine: string } | null>(selection: T, meta: Meta, channelId: string): Promise<T> {
   if (selection?.engine) await assertEngineSelectable(selection.engine, { meta, channelId });
   return selection;
 }
 // A typed license choice (`/settings license …`): names, ids or list numbers of the licenses of
 // the harness this scope is on, read against the settings layer's license list for that harness
 // (the list the card's license step offers). Empty = follow the inherited default again.
-async function typedLicenseSelection(value, { meta, own, inheritedEngine, scope, reader }) {
+async function typedLicenseSelection(value: string, { meta, own, inheritedEngine, scope, reader }: { meta: Meta; own: ScopeValues; inheritedEngine: string; scope: Scope; reader: ConversationSettingsReader }): Promise<Selection> {
   if (!value) return { engine: '', licensePool: '' };
   const engine = own.engine || inheritedEngine, harness = harnessOf(engine);
   const licenses = choosable(await reader.options(RUNTIME_LICENSE, scope, onLicense(engine)))
@@ -761,7 +785,7 @@ async function typedLicenseSelection(value, { meta, own, inheritedEngine, scope,
   }
   return resolveLicensePick({ harness, meta, license: choice.license, also: choice.also });
 }
-function validatedSelection(current, field, value, inheritedEngine) {
+function validatedSelection(current: { engine: string; model: string; effort: string }, field: string, value: string, inheritedEngine: string) {
   // Validate the submitted field before dependent fields are cleared. A forged model must
   // produce an error rather than silently clearing the existing model.
   const selected = { ...current, [field]: value };
@@ -770,13 +794,13 @@ function validatedSelection(current, field, value, inheritedEngine) {
   return runtimeSettingsPatch(next, { gatewayEngine: inheritedEngine }).patch;
 }
 
-function assertRuntimeBaseline(ctx, scope, own, locked) {
+function assertRuntimeBaseline(ctx: SettingsContext, scope: Scope, own: ScopeValues, locked: boolean): void {
   const baseline = ctx.state.runtimeBaseline?.[scope];
-  if (!baseline || baseline.locked !== locked || SELECTION_FIELDS.some(field => baseline[field] !== own[field])) {
+  if (!baseline || baseline.locked !== locked || SELECTION_FIELDS.some(field => baseline[field] !== own[field as keyof ScopeValues])) {
     throw new Error('These settings changed. Reopen General before applying your changes.');
   }
 }
-function combinedRuntimeSelection(data, scope, meta, inheritedEngine, engine) {
+function combinedRuntimeSelection(data: ActionData, scope: Scope, meta: Meta, inheritedEngine: string, engine: string) {
   const form = { engine, model: readRuntimeInput(data, scope, 'model'), effort: readRuntimeInput(data, scope, 'effort') };
   // Resolve defaults against the newly selected engine, including template/channel inheritance.
   const { patch, actualEngine } = runtimeSettingsPatch({ ...form, effort: '' }, { gatewayEngine: inheritedEngine });
@@ -790,9 +814,9 @@ function combinedRuntimeSelection(data, scope, meta, inheritedEngine, engine) {
 
 // Repaint one scope for the submitted Harness and License without saving anything: Teams
 // ChoiceSets send no change events, so this is how the dependent lists follow a choice.
-async function stageRuntimeDraft(ctx, scope, data, notice) {
+async function stageRuntimeDraft(ctx: SettingsContext, scope: Scope, data: ActionData, notice: (licenses: boolean) => string): Promise<boolean> {
   const fresh = await ctx.authorize(); assertCurrentAuthorized(fresh);
-  const scopes = await generalRuntimeScopes(fresh), snapshot = scopes[scope];
+  const scopes = await generalRuntimeScopes(fresh), snapshot = scopes[scope] as RuntimeScope;
   assertRuntimeBaseline(ctx, scope, snapshot.values, scopes.locked);
   const submitted = readSelectionInput(data, scope);
   // A license step left over from the previous harness says nothing about the new one.
@@ -814,7 +838,7 @@ async function stageRuntimeDraft(ctx, scope, data, notice) {
 // checked on the record this action just read, and handed to the settings layer as a planned
 // change. Inside the write: the card's baseline again, then the layer's keys for the record being
 // replaced — a record whose runtime is no longer the one planned on is refused as moved.
-async function planChannelRuntime(ctx, data, input) {
+async function planChannelRuntime(ctx: SettingsContext, data: ActionData, input: { harness: string; license: string; also: string }): Promise<PreparedChange> {
   await admitSubmittedHarness(input.harness, ctx.meta, ctx.channelId);
   const own = ownChannel(ctx.meta);
   const selection = await admitSelection(submittedSelection(input, { meta: ctx.meta, own, above: aboveChannel(ctx.meta) }), ctx.meta, ctx.channelId);
@@ -822,11 +846,11 @@ async function planChannelRuntime(ctx, data, input) {
   const next = combinedRuntimeSelection(data, 'channel', ctx.meta, parentEngine(ctx.meta), selection.engine);
   return prepareChannelRuntime(ctx, runtimeChanges({ ...next, licensePool: selection.licensePool }));
 }
-function plannedChannelPatch(ctx, prepared, current) {
+function plannedChannelPatch(ctx: SettingsContext, prepared: PreparedChange, current: Meta): Partial<Meta> {
   assertRuntimeBaseline(ctx, 'channel', ownChannel(current), false);
   return channelRuntimePatch(prepared, current);
 }
-async function applyThreadRuntime(ctx, data, input) {
+async function applyThreadRuntime(ctx: SettingsContext, data: ActionData, input: { harness: string; license: string; also: string }): Promise<void> {
   const session = requireSession(ctx), release = await acquireKeyedLock('teams-settings-runtime', `${ctx.entry.slug}:${session}`);
   try {
     const fresh = await ctx.authorize(); assertCurrentAuthorized(fresh);
@@ -852,8 +876,8 @@ async function applyThreadRuntime(ctx, data, input) {
 }
 
 // Apply to channel: the channel runtime, the access controls and the configuration in one write.
-async function applyChannelBatch(ctx, data, input, access, runtime, config = {}) {
-  let members = [];
+async function applyChannelBatch(ctx: SettingsContext, data: ActionData, input: { harness: string; license: string; also: string }, access: Record<string, string>, runtime: boolean, config: Record<string, string> = {}): Promise<void> {
+  let members: Member[] = [];
   if (namedFields.some(field => Object.hasOwn(access, field))) {
     const fresh = await ctx.authorize(); assertManager(fresh, fresh.meta);
     members = await roster(fresh);
@@ -880,7 +904,7 @@ async function applyChannelBatch(ctx, data, input, access, runtime, config = {})
 // Batch Apply (Teams): Apply to channel saves the channel runtime AND the access controls in one
 // write; Apply to thread saves this session's runtime and refuses changed access controls, which
 // belong to the whole conversation. Only what differs from the card is written.
-async function applyGeneralBatch(data, ctx) {
+async function applyGeneralBatch(data: ActionData, ctx: SettingsContext): Promise<boolean> {
   const { scope } = data;
   if (!['channel', 'thread'].includes(scope)) throw new Error('Unknown runtime control.');
   const access = submittedAccessChanges(ctx, data), config = submittedConfigChanges(ctx, data);
@@ -911,7 +935,7 @@ async function applyGeneralBatch(data, ctx) {
   return true;
 }
 
-export async function handleGeneral(action, data, ctx, _ui) {
+export async function handleGeneral(action: string, data: ActionData, ctx: SettingsContext, _ui?: unknown): Promise<boolean> {
   if (action === 'settings.general.discard') {
     clearGeneralDraft(ctx);
     ctx.state.tab = 'general'; ctx.state.notice = 'Pending General changes discarded. Other sections keep theirs.';
@@ -956,7 +980,7 @@ export async function handleGeneral(action, data, ctx, _ui) {
     const typed = field === 'license' ? optionalInput(data, `${scope}_license`) : '';
     const value = field !== 'license' ? readRuntimeInput(data, scope, field) : typed === RUNTIME_DEFAULT_VALUE ? '' : typed;
     // → the selection this field names, or null when the field is the model or the effort.
-    const selectionFor = async ({ meta, own, above, inheritedEngine }) => field === 'engine' ? submittedSelection({ harness: value }, { meta, own, above })
+    const selectionFor = async ({ meta, own, above, inheritedEngine }: { meta: Meta; own: ScopeValues; above: Meta; inheritedEngine: string }): Promise<Selection | null> => field === 'engine' ? submittedSelection({ harness: value }, { meta, own, above })
       : field === 'license' ? typedLicenseSelection(value, { meta, own, inheritedEngine, scope, reader: conversationSettingsReader(ctx) }) : null;
     if (field === 'engine') await admitSubmittedHarness(value, ctx.meta, ctx.channelId);
     if (scope === 'channel') {
@@ -1005,7 +1029,7 @@ export async function handleGeneral(action, data, ctx, _ui) {
     if (![...choiceFields, ...flagFields, ...namedFields, HARNESS_LOCK].includes(field)) throw new Error('Unknown access control.');
     const raw = data[`access_${field}`];
     if (typeof raw !== 'string' && !((namedFields.includes(field) || field === HARNESS_LOCK) && raw === undefined)) throw new Error('Select an access value and try again.');
-    let value = raw;
+    let value: any = raw;
     if (choiceLabels[field] && !Object.hasOwn(choiceLabels[field], value)) throw new Error('Invalid access setting.');
     if (flagFields.includes(field)) { if (!['on', 'off'].includes(value)) throw new Error('Invalid access option.'); value = value === 'on'; }
     if (field === HARNESS_LOCK) {
@@ -1021,7 +1045,7 @@ export async function handleGeneral(action, data, ctx, _ui) {
         if (value.length > 100) throw new Error('Choose up to 100 current members.');
         const fresh = await ctx.authorize(); assertManager(fresh, fresh.meta);
         const members = await roster(fresh);
-        if (value.some(id => !members.some(member => member.id === id))) throw new Error('Named users must be current conversation members.');
+        if (value.some((id: string) => !members.some(member => member.id === id))) throw new Error('Named users must be current conversation members.');
       }
       // Through the settings layer (src/gateway/settings/posture.ts and access.ts): the one mode
       // function, a direct message made custom when it followed a template, and who may change it.
@@ -1033,8 +1057,8 @@ export async function handleGeneral(action, data, ctx, _ui) {
           if (!DM_FIELDS.includes(field)) throw new Error('This setting is managed by the DM template.');
         } else assertManager(fresh, current);
         // Revalidate against the roster obtained at this write's authorization boundary.
-        if (namedFields.includes(field) && Array.isArray(fresh.members) && value.some(id =>
-          !fresh.members.some(member => member.id === id && (fresh.isHumanMember ? fresh.isHumanMember(member) : !member.id.startsWith('28:') && member.id !== fresh.connector.botId)))) {
+        if (namedFields.includes(field) && Array.isArray(fresh.members) && value.some((id: string) =>
+          !fresh.members!.some(member => member.id === id && isHuman(fresh, member)))) {
           throw new Error('Named users must still be current human conversation members.');
         }
         return channelRuntimePatch(prepared, current);
@@ -1063,7 +1087,7 @@ export async function handleGeneral(action, data, ctx, _ui) {
     // Through the settings layer, which hands the change to the VPN control with an authorize
     // judged again at that instant. The control's own refusals carry its words, as from this card
     // before: they are guidance, not a failed write to keep to itself.
-    try { await changeConversationSettings(ctx, [{ key: VPN_ENABLED, value: data.enabled }]); } catch (error) {
+    try { await changeConversationSettings(ctx, [{ key: VPN_ENABLED, value: data.enabled }]); } catch (error: any) {
       throw error?.code === 'settings_write_failed' && error.setting === VPN_ENABLED ? new Error(error.message) : error;
     }
     ctx.state.notice = 'VPN request completed. Status reflects the current service state.';

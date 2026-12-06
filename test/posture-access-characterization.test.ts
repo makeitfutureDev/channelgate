@@ -12,7 +12,7 @@ await import("./fixtures/shipped-model-lists.ts");
 
 const { modeSettingsPatch, channelMode } = await import("../src/gateway/modes.js");
 const { accessSettingsPatch } = await import("../src/slack/access-settings.js");
-const { handleGeneral } = await import("../src/platforms/msteams/settings-general.js");
+const { handleGeneral } = await import("../src/platforms/conversation-settings/general.ts") as unknown as { handleGeneral(...args: unknown[]): Promise<boolean> };
 const { register: registerSettings } = await import("../src/mcp/tools/settings.ts");
 const { retiredCallForTest } = await import("./fixtures/retired-calls.ts");
 const { ctxFromClaims } = await import("../src/mcp/gateway-server.js");
@@ -164,6 +164,7 @@ function teamsContext(meta: Meta, options: Meta = {}) {
     sessionKey: "1", userIsAdmin: false, userIsApproved: true, state: {}, connector: { api: { listMembers: async () => [] } }, ...options,
   };
   ctx.authorize = async () => ctx;
+  ctx.listMembers ||= () => (ctx.connector as { api: { listMembers(): Promise<unknown[]> } }).api.listMembers();
   ctx.patch = async (updater: (current: Meta, fresh: unknown) => Meta) => { ctx.meta = { ...ctx.meta, ...updater(ctx.meta, ctx) }; return ctx.meta; };
   return ctx;
 }

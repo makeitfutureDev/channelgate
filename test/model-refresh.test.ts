@@ -21,7 +21,7 @@ const { modelsForEngine } = await import("../src/engines/registry.js");
 const { saveSettings } = await import("../src/config/settings.js");
 const { saveSession } = await import("../src/gateway/sessions.js");
 const { runtimeScopes } = await import("../src/slack/app.js");
-const { generalRuntimeScopes } = await import("../src/platforms/msteams/settings-general.js");
+const { generalRuntimeScopes } = await import("../src/platforms/conversation-settings/general.ts") as unknown as { generalRuntimeScopes(ctx: unknown): Promise<any> };
 
 const never = (): Promise<never> => new Promise<never>(() => {});
 const timed = async <T>(work: () => Promise<T>): Promise<{ ms: number; value: T }> => {

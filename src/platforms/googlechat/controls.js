@@ -18,7 +18,7 @@ import { chatText, chatButtons, chatAction, chatDialogAction, chatLink, chatCard
 import { googleChatHelpText, createGoogleChatHelpCard } from './help.js';
 import { buildGoogleChatSettings, handleGoogleChatSettings, createGoogleChatSettingsContext } from './settings.js';
 import { parseSettingsCommand, GOOGLE_CHAT_SETTINGS_USAGE } from './settings-commands.js';
-import { handleGeneral, generalRuntimeScopes } from '../msteams/settings-general.js';
+import { handleGeneral, generalRuntimeScopes } from '../conversation-settings/general.ts';
 import { verifyMenuAction, menuActionData, LAUNCH_KINDS } from './reply-menu.js';
 import { replyButtonLaunch } from '../../gateway/dashboard-launch.ts';
 import { createGoogleChatDialogs } from './dialogs.ts';

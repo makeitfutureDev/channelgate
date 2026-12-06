@@ -1,6 +1,6 @@
 // The Teams and Google Chat settings card's runtime rows list the settings layer's choices. The
 // Harness, License, Model and Effort rows of the conversation's defaults and of the session
-// (src/platforms/msteams/settings-general.js, shared by both chat systems) list exactly what
+// (src/platforms/conversation-settings/general.ts, shared by both chat systems) list exactly what
 // settingOptions lists for runtime.harness, runtime.license, runtime.model and runtime.effort, for
 // the same conversation, person, door (./settings-door.ts settingsDoor) and draft
 // (src/gateway/settings/service.ts). Nothing on the card decides a list of its own.
@@ -26,11 +26,11 @@ const { effortsForModel, modelsForEngine } = await load("../src/engines/registry
 const { effectiveMeta } = await load("../src/gateway/effective-meta.js");
 const { settingOptions } = await load("../src/gateway/settings/service.ts");
 const { RUNTIME_EFFORT, RUNTIME_HARNESS, RUNTIME_LICENSE, RUNTIME_MODEL } = await load("../src/gateway/settings/runtime.ts");
-const { renderGeneral, handleGeneral } = await load("../src/platforms/msteams/settings-general.js");
-const { settingsDoor } = await load("../src/platforms/msteams/settings-door.ts");
+const { renderGeneral, handleGeneral } = await load("../src/platforms/conversation-settings/general.ts");
+const { settingsDoor } = await load("../src/platforms/conversation-settings/door.ts");
 const { createTeamsSettingsContext } = await load("../src/platforms/msteams/settings.js");
 const { createGoogleChatSettingsContext } = await load("../src/platforms/googlechat/settings.js");
-const { generalRuntimeScopes } = await load("../src/platforms/msteams/settings-general.js");
+const { generalRuntimeScopes } = await load("../src/platforms/conversation-settings/general.ts");
 const { createTeamsControls } = await load("../src/platforms/msteams/controls.js");
 const { createConversationControls } = await load("../src/platforms/conversation-controls.js");
 const { createGoogleChatModelDialog } = await load("../src/platforms/googlechat/model-dialog.ts");

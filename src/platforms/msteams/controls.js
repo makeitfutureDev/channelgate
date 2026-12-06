@@ -25,7 +25,7 @@ import { routeCardAction } from '../../gateway/card-actions.ts';
 import { routeTeamsCardClick } from './ui-actions.ts';
 import { acquireKeyedLock } from '../../util/keyed-lock.js';
 import { buildTeamsSettings, createTeamsSettingsContext, handleTeamsSettings, teamsSettingsUi } from './settings.js';
-import { generalRuntimeScopes, licenseStepRows, loadText, staleLicenseStep } from './settings-general.js';
+import { generalRuntimeScopes, licenseStepRows, loadText, staleLicenseStep } from '../conversation-settings/general.ts';
 import { effectiveMeta } from '../../gateway/run.js';
 import { teamsHelpText, teamsHelpTopicText, createTeamsHelpCard, TEAMS_HELP_TOPICS } from './help.js';
 import { settingsLauncher, filesLauncher, settingsDialogResponse } from './settings-dialog.js';

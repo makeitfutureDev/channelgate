@@ -25,7 +25,7 @@ import { grantSkillsToChannel, revokeSkillsFromChannel } from '../../gateway/ski
 import { assignTemplateToChannel, channelSkillGrants, listTemplateSummaries, templateOfMeta } from '../../gateway/skills/templates.js';
 import { ensureChannelFolder } from '../../gateway/folders.js';
 import { getThreadSettings, setThreadSettings, settingsFingerprint, threadSectionFingerprint, threadVariableRule, threadVariableRuleError, assertThreadSkillGrantable, THREAD_MCP_SELECTION_FIELDS } from '../../gateway/thread-settings.js';
-import { canChangeConnections, cloudItems, connectionRoles, CONNECTIONS_LOCKED_TEXT, handleCatalogAction, keyFor, mailAndPersonalRows, orgKeys, pageSlice, pager, skillItems } from './settings-catalog.js';
+import { canChangeConnections, cloudItems, connectionRoles, CONNECTIONS_LOCKED_TEXT, handleCatalogAction, keyFor, mailAndPersonalRows, orgKeys, pageSlice, pager, skillItems } from '../conversation-settings/catalog.ts';
 import { assertCanManageChannelConnections } from '../../gateway/channel-connections.ts';
 import { logEvent } from '../../util/logger.js';
 
