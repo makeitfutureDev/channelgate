@@ -36,6 +36,7 @@ const { AgentMail, getAgentMessage } = await import("../src/gateway/agent-mail.j
 const { startApiRun, getApiJob } = await import("../src/gateway/api-runs.js");
 const { slackAnswer, slackDeliveryIdentity, deliverTurnAnswer } = await import("../src/gateway/turn-answer.ts");
 const { recoverConnectedTurnAnswers } = await import("../src/gateway/turn-answer-recovery.ts");
+const { mintedCapabilityClaims } = await import("../src/gateway/mcp-capability.js");
 
 // ── the recorded calls ───────────────────────────────────────────────────────
 const callsFile = path.join(projectRoot, "test", "fixtures", "unattended-delivery-slack-calls.json");
@@ -175,6 +176,12 @@ test("an HTTP run API turn in a Slack channel: kickoff, permalink, live progress
   await until(() => { const job = getApiJob(started.jobId); return job && !["running", "queued"].includes(job.status) && !job.deliveryPending; }, "the run to settle");
   await settle();
   assert.equal(getApiJob(started.jobId).status, "completed");
+  // Slack's progress card draws the live progress plan, so the run keeps `report_progress` (the
+  // stub engine copies its --mcp-config aside, named after the run folder).
+  const cwd = resolveRuntime(entry.slug, meta).cwd;
+  const gateway = JSON.parse(readFileSync(path.join(process.env.TMPDIR || "/tmp", `cg-stub-mcp-${path.basename(cwd)}.json`), "utf8")).mcpServers.gateway.env;
+  assert.equal(gateway.CG_PROGRESS_REPORT, "1");
+  assert.equal(mintedCapabilityClaims(gateway.CG_GATEWAY_CAPABILITY).progressReport, true);
   check("api-run/slack-thread", calls);
 });
 

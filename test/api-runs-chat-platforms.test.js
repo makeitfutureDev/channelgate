@@ -8,6 +8,7 @@
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { mkdir } from "node:fs/promises";
+import { readFileSync, rmSync } from "node:fs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { ensureTestEnv } from "./helpers.js";
@@ -34,6 +35,7 @@ const { registerTransport, unregisterTransport } = await import("../src/platform
 const { capabilitiesFor } = await import("../src/platforms/registry.js");
 const { TEAMS_TURN_FACTS } = await import("../src/platforms/msteams/connector.js");
 const { getDb, toJson } = await import("../src/db/index.js");
+const { mintedCapabilityClaims } = await import("../src/gateway/mcp-capability.js");
 const { createFakeRuntimeBackend, fakeTarget } = await import("./runtime-fake.js");
 
 const SPACE = "gchat:spaces/AAQAapiRun01";
@@ -91,8 +93,10 @@ async function chatSpace(id, name, platform = "googlechat") {
   const entry = await upsertChannelEntry(id, { name, type: "channel" });
   const meta = { channelId: id, name, type: "channel", template: "custom", engine: "claude", allowedMcps: [], platform };
   await saveChannelMeta(entry.slug, meta);
-  await mkdir(resolveRuntime(entry.slug, meta).cwd, { recursive: true });
-  return entry;
+  const cwd = resolveRuntime(entry.slug, meta).cwd;
+  await mkdir(cwd, { recursive: true });
+  rmSync(path.join(process.env.TMPDIR || "/tmp", `cg-stub-mcp-${path.basename(cwd)}.json`), { force: true });
+  return Object.assign(entry, { meta });
 }
 
 async function settled(jobId, timeoutMs = 60_000) {
@@ -106,6 +110,17 @@ async function settled(jobId, timeoutMs = 60_000) {
 }
 
 test.afterEach(() => { setRuntimeResolver(null); unregisterTransport("googlechat"); unregisterTransport("msteams"); });
+
+// The stub engine copies the per-run --mcp-config aside (named after the run folder). The live
+// progress plan (`report_progress`) rides in it twice: CG_PROGRESS_REPORT in the gateway server's
+// env and the signed capability's progressReport claim. A working message cannot draw that plan,
+// so a Teams or Google Chat run must be spawned without either — as its own turns are.
+function spawnedProgressReport(slug, meta) {
+  const cwd = resolveRuntime(slug, meta).cwd;
+  const config = JSON.parse(readFileSync(path.join(process.env.TMPDIR || "/tmp", `cg-stub-mcp-${path.basename(cwd)}.json`), "utf8"));
+  const env = config.mcpServers.gateway.env;
+  return { env: env.CG_PROGRESS_REPORT ?? null, claim: mintedCapabilityClaims(env.CG_GATEWAY_CAPABILITY).progressReport };
+}
 
 test("a run in a Google Chat space opens a thread there and posts its answer into it", async () => {
   saveSettings({ engine: "claude", memoryReviewEvery: 0, composioMode: "personal" });
@@ -147,13 +162,14 @@ test("a run in a Google Chat space opens a thread there and posts its answer int
   assert.equal(last.messageId, placeholder.messageId);
   assert.match(last.text, /Stub engine reply/);
   assert.equal(backend.calls.spawn.length, 1);
+  assert.deepEqual(spawnedProgressReport(entry.slug, entry.meta), { env: null, claim: false }, "no progress plan the working message cannot draw");
 });
 
 test("a run in a Teams channel shows the working message in its thread and replaces it with the answer", async () => {
   saveSettings({ engine: "claude", memoryReviewEvery: 0, composioMode: "personal" });
   const { posts, edits } = fakeTeams();
   const channel = "teams:19:apirun01@thread.tacv2";
-  await chatSpace(channel, "api-teams-channel", "msteams");
+  const entry = await chatSpace(channel, "api-teams-channel", "msteams");
   const backend = createFakeRuntimeBackend();
   setRuntimeResolver((slug, meta) => fakeTarget(backend, slug, meta));
 
@@ -175,6 +191,7 @@ test("a run in a Teams channel shows the working message in its thread and repla
   assert.equal(edits[0].messageId, placeholder.messageId);
   assert.match(edits[0].text, /Stub engine reply/);
   assert.deepEqual(edits[0].mentions, [], "the API principal's answer tags nobody");
+  assert.deepEqual(spawnedProgressReport(entry.slug, entry.meta), { env: null, claim: false }, "no progress plan the working message cannot draw");
 });
 
 test("with Google Chat disconnected the run stays headless instead of failing", async () => {

@@ -26,14 +26,16 @@ npm run check:static && npm run check:types
 - [x] `test/unattended-delivery-slack-characterization.test.ts`: every Slack Web API call of an
   agent-mail exchange between two Slack channels (opener with defanged control sequences, both
   turns' streamed progress, the waiting status), of an HTTP run API turn in a Slack channel
-  (kickoff, permalink, progress, the answer) and of two recovered saved answers (a long chunked one
-  with footer buttons, a labeled preview) equals the calls recorded before the move
-  (`test/fixtures/unattended-delivery-slack-calls.json`).
+  (kickoff, permalink, progress, the answer; the run keeps `report_progress`), of a channel token's
+  run there (the reply streamed to its creator, their reply mention and menu) and of two recovered
+  saved answers (a long chunked one with footer buttons, a labeled preview) equals the calls
+  recorded before the move (`test/fixtures/unattended-delivery-slack-calls.json`).
 - [x] `test/api-runs-chat-platforms.test.js`: a Google Chat run posts the kickoff, then the working
   message in the run's thread, and edits the answer into it (no second answer post); a Teams run
   posts the kickoff, then "_Working on it…_" in the kickoff's thread, and replaces it with the
-  answer in one edit that tags nobody; the surface's progress tags the author only with
-  `replyMentions` true.
+  answer in one edit that tags nobody; both are spawned without the progress plan
+  (no `CG_PROGRESS_REPORT`, capability claim `progressReport: false`); the surface's progress
+  tags the author only with `replyMentions` true.
 - [x] `test/turn-answer-recovery.test.ts`: one table over Slack, Teams and Google Chat: a saved
   answer waits (no attempt spent) while another account is connected and goes out in its thread
   once the saved account is.
@@ -59,6 +61,12 @@ with the conversation's harness on Claude Code and once on Codex:
 - [ ] Any chat system, either harness: start a run whose request is "Wait two minutes, then
   answer", stop it with `POST /api/runs/<jobId>/stop`. Expected: the working message (Teams, Google
   Chat) reads "⏹ This turn ended without an answer." Pass: no working message left looking alive.
+- [ ] Teams and Google Chat, Claude and Codex: a run whose request is "Work through three stages
+  (read, summarize, check) and report your progress as you go." Expected: the answer arrives in the
+  working message, and the agent neither calls nor mentions `report_progress` (it is not offered
+  there). Pass: no reference to a progress plan in the answer.
+- Known limit, not a case: a gateway restart during a run leaves its working message as it was
+  (as Slack leaves its progress card); the interruption notice follows it.
 
 ## A card's dialog still decides after a gateway restart (0.7.3, 2026-12-06)
 

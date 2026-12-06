@@ -18,6 +18,15 @@ kickoff and, at the end, the answer.
   answer goes out only on the account it was saved for) and `deliverSaved()` (the saved answer as
   its turn would have posted it: Slack's chunked reply with its footer and buttons, or the
   working message edited into the answer on Teams and Google Chat).
+- **No progress plan where it cannot be drawn**: the live progress plan (`report_progress`) is
+  offered to a run API turn only where its progress view draws it (Slack's card, the
+  `nativeStreaming` capability). Teams and Google Chat runs are spawned without it, as their own
+  turns and agent mail are, so the agent is never told a plan is visible when the working message
+  would drop it.
+- **Known limit (as on Slack)**: if the gateway restarts during a run, the recovery posts the
+  interruption notice (or a saved answer) as a new message and leaves the run's working message as
+  it was, the way Slack's progress card is left today; closing it after a restart is for all three
+  chat systems at once.
 - **The author is tagged only where allowed**: the run API's answer on Teams and Google Chat tags
   a channel token's creator when their reply-mention preference is on, and never the `api`
   principal or a caller-named author (`replyMentions: false`), as on Slack.

@@ -62,7 +62,7 @@ import { PROFILE_FLAGS, API_PRINCIPAL, isAuthorized } from "./modes.js";
 import { isAdmin, isApproved } from "../config/store.js";
 import { postNotice, postDirectMessage, automationTarget } from "../platforms/notify.js";
 import { platformOfConversation } from "../platforms/ids.js";
-import { DEFAULT_PLATFORM, capabilitiesFor, formatOutboundFor, platformLabel } from "../platforms/registry.js";
+import { DEFAULT_PLATFORM, capabilitiesFor, formatOutboundFor, platformLabel, platformSupports } from "../platforms/registry.js";
 import { automationPrompt, classifyScheduleResult, normalizeSuccessCriteria, resultPosts, apiPostingRule, stripAutomationResult } from "./schedule-outcome.js";
 import { API_MAX_INFLIGHT, apiSourceId, backfillApiRunLedger, normalizeApiRunName, noteApiDuplicate, noteApiRejection, openApiRun, syncApiRun } from "./api-run-history.js";
 import { recordTaskOutcome, recordRunEvent, alertFailureStreak } from "./automation-run-recorder.js";
@@ -1098,7 +1098,10 @@ async function runInBackground(job, { textForRun, attachmentPath, client, alertC
       // interruption notice.
       untrustedPrincipal: job.principalKind !== "user",
       origin: "api_foreground",
-      progressReport: Boolean(status && client),
+      // The live progress plan (`report_progress`) is offered only where the progress view draws
+      // it: a streaming surface's card. A working message drops it, so Teams and Google Chat runs
+      // are spawned without it, as their own turns and agent mail are.
+      progressReport: Boolean(status && client) && platformSupports(platform, "nativeStreaming"),
       // The outcome block is stripped from the final answer; streaming it live would show it.
       onDelta: job.reportOutcome ? undefined : status?.onDelta,
       onEvent,
