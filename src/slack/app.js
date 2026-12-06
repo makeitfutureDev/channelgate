@@ -1521,8 +1521,12 @@ export async function runtimeScopes(slug, meta, snapshot, threadKey, viewerId = 
     engine, pool, meta: effective, listed: engine && isHarnessId(harnessOf(engine)) ? await listed(RUNTIME_LICENSE, scope, onLicense(engine)) : [],
   });
   const deadline = Date.now() + MODEL_REFRESH_BUDGET_MS;
-  // What the registry holds for the license: the layer's own list before its refresh is in.
-  const modelsOf = async (scope, engine) => (await modelsWithin(deadline, listed(RUNTIME_MODEL, scope, onLicense(engine)))) ?? modelsForEngine(engine);
+  // What the registry holds for the license: the layer's own list before its refresh is in. The
+  // layer's entries are offered as the other rows' are: only those a pick here is accepted for.
+  const modelsOf = async (scope, engine) => {
+    const models = await modelsWithin(deadline, listed(RUNTIME_MODEL, scope, onLicense(engine)));
+    return models ? choosable(models).map(({ label, value }) => ({ label, value })) : modelsForEngine(engine);
+  };
   const channelPool = runtime.configuredEngineId ? effective.licensePool || "" : "";
   const channelEngine = runtime.effectiveEngineId;
   const channelModel = runtime.configuredModel || getDefaultModel(channelEngine) || "";

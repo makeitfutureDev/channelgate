@@ -25,7 +25,7 @@ const { slackRuntimeDoor } = await import("../src/slack/runtime-door.ts");
 const { runtimeScopes } = await import("../src/slack/app.js");
 const {
   handleModelWizard, MODEL_WIZARD_SCOPE_CHANNEL_ACTION, MODEL_WIZARD_SCOPE_THREAD_ACTION, MODEL_WIZARD_LICENSE_ACTION_PATTERN,
-  MODEL_WIZARD_BACK_MODEL_ACTION, MODEL_PICKER_ACTION, MODEL_PICKER_ACTION_PATTERN, EFFORT_PICKER_ACTION_PATTERN,
+  MODEL_WIZARD_BACK_MODEL_ACTION, MODEL_PICKER_ACTION, MODEL_PICKER_ACTION_PATTERN, EFFORT_PICKER_ACTION, EFFORT_PICKER_ACTION_PATTERN,
 } = await import("../src/slack/model-wizard.js");
 
 type Json = Record<string, any>;
@@ -170,4 +170,35 @@ test("a model change narrows the efforts the page and the wizard offer, as the l
   const scopes = await modal(stored);
   assert.deepEqual(values(scopes.channel.options.efforts), await core(RUNTIME_EFFORT, "channel", stored, onLicense("codex", narrow)));
   assert.deepEqual(values(scopes.thread.options.efforts), await core(RUNTIME_EFFORT, "thread", stored, onLicense("codex", narrow)));
+});
+
+// The one list the layer changed: a scope with no model of its own offers the efforts of the
+// model it then follows, not the harness's whole list. A thread in a Codex channel that stores a
+// model taking fewer efforts picks Default model: the effort step lists that model's efforts, and
+// a click on an effort only the harness's whole list holds is refused.
+test("a thread that follows the conversation's model is offered that model's efforts, and nothing else is accepted", async () => {
+  reset();
+  await refreshEngineModels("codex");
+  const whole = [...effortsForModel("codex", "")];
+  const models = (modelsForEngine("codex") as Option[]).map((entry) => entry.value);
+  const narrow = models.find((value) => {
+    const efforts = [...effortsForModel("codex", value)];
+    return efforts.length < whole.length && efforts.every((effort) => whole.includes(effort));
+  });
+  assert.ok(narrow, "the catalog holds a model taking fewer efforts than the harness lists");
+  const missing = whole.find((effort) => !effortsForModel("codex", narrow).includes(effort))!;
+
+  const at = { channelId: "C_RTC_FOLLOW", ...(await channel("C_RTC_FOLLOW", "rtc-follow", { engine: "codex", model: narrow })) };
+  const client = wizardClient();
+  await click(client, "C_RTC_FOLLOW", { action_id: "cg_mw_engine_codex", value: state("t") });
+  await click(client, "C_RTC_FOLLOW", { action_id: `${MODEL_PICKER_ACTION}_0`, value: state("t", DEFAULT) });
+
+  const listed = await core(RUNTIME_EFFORT, "thread", at, { ...onLicense("codex"), [RUNTIME_MODEL]: "" }, "wizard");
+  const offered = choiceValues(client, EFFORT_PICKER_ACTION_PATTERN);
+  assert.deepEqual(offered, listed);
+  assert.deepEqual(offered, [...effortsForModel("codex", narrow)], "the efforts of the model the thread follows");
+  assert.ok(!offered.includes(missing), `${missing} is not offered`);
+
+  await click(client, "C_RTC_FOLLOW", { action_id: `${EFFORT_PICKER_ACTION}_9`, value: state("t", missing) });
+  assert.equal(client.ephemerals.at(-1)?.text, "That effort value is not allowed.");
 });
