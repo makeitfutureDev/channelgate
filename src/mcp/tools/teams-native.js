@@ -1,7 +1,7 @@
 // share_file: send a workspace file into THIS conversation, on every chat system that can. Two
 // shapes, each declared by the chat system, never by its name: where the adapter offers the file
-// explorer's native card controls (workspace access and Adaptive Cards or Cards v2 — Teams, Google
-// Chat), private file controls the requester opens; where it uploads files (`fileUpload`, and a
+// explorer's native card controls (Adaptive Cards or Cards v2 — Teams, Google Chat), private file
+// controls the requester opens; where it uploads files (`fileUpload`, and a
 // connector with `shareFile` — Slack), the file itself, uploaded into the thread by the app.
 import { z } from "zod";
 import { platformOfConversation } from "../../platforms/ids.js";
@@ -15,7 +15,7 @@ export function register(server, ctx) {
   const { channelId, slug, createdBy, text } = ctx;
   const platform = platformOfConversation(channelId);
   const adapter = platformOr(platform);
-  const controls = Boolean(adapter.workspaceAccess) && ['adaptive-cards', 'cards-v2'].includes(adapter.capabilities.richCards);
+  const controls = ['adaptive-cards', 'cards-v2'].includes(adapter.capabilities.richCards);
   const uploads = !controls && adapter.capabilities.fileUpload === true && typeof conversationConnector(platform)?.shareFile === "function";
   if (!controls && !uploads) return;
   const limit = `${Math.round(MAX_FILE_UPLOAD_BYTES / 1024 / 1024)} MB`;

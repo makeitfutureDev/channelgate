@@ -12,7 +12,7 @@ const { App, LogLevel, webApi } = pkg;
 
 import { upsertChannelEntry, getChannelEntry, getChannelMeta, saveChannelMeta, patchChannelMeta, defaultChannelMeta, getUsers, getUser, isAdmin, isApproved, listChannels, getComposioToken } from "../config/store.js";
 import { ensureChannelFolder, effectiveWorkDir } from "../gateway/folders.js";
-import { channelFileRoot } from "../gateway/channel-file-root.js";
+import { slackWorkspaceContext } from "./workspace-access.ts";
 import { effectiveMeta } from "../gateway/run.js";
 import { modeLabel, isAuthorized, canManage } from "../gateway/modes.js";
 import { ApiTokenError, conversationTokensFor, createApiToken, curlExample, revokeConversationToken } from "../gateway/api-tokens.js";
@@ -360,26 +360,11 @@ export async function authorizedControlEntry(channelId, userId) {
 }
 
 // Shared by the file explorer and the secrets manager: same channel resolution, same
-// authorization gate, same "are you still a member" re-check on a modal click. `purpose` only
-// shapes the message a user reads — never the checks.
-export async function fileExplorerContext(client, { channelId, userId, expectedSlug = "", verifyMembership = false, purpose = { expired: "This channel file explorer expired. Open it again with the 📂 button on a reply.", denied: "You're not authorized to browse files in this channel." } } = {}) {
-  const entry = await getChannelEntry(channelId);
-  if (!entry || (expectedSlug && entry.slug !== expectedSlug)) throw new Error(purpose.expired);
-  const meta = await getChannelMeta(entry.slug);
-  if (!meta) throw new Error("This channel isn't registered with the gateway yet.");
-  const userIsAdmin = await isAdmin(userId);
-  const userIsApproved = await isApproved(userId);
-  if (!isAuthorized(meta, userId, Boolean(meta.isDM), { isAdminUser: userIsAdmin, isApprovedUser: userIsApproved })) {
-    throw new Error(purpose.denied);
-  }
-  // A slash command / shortcut proves membership when the modal opens. Re-check modal clicks so a
-  // user who has since left the channel cannot keep browsing through a stale open view.
-  if (verifyMembership && !meta.isDM) {
-    const members = await listConversationMemberIds(client, channelId);
-    if (!members.includes(userId)) throw new Error("You are no longer a member of this channel.");
-  }
-  // The working folder plus the channel's additional folders as named mounts (channel-file-root.js).
-  return { entry, meta, userIsAdmin, userIsApproved, root: channelFileRoot(entry.slug, meta) };
+// authorization gate, same "are you still a member" re-check on a modal click
+// (./workspace-access.ts, also the Slack adapter's workspaceAccess). `purpose` only shapes the
+// message a user reads — never the checks.
+export async function fileExplorerContext(client, { channelId, userId, expectedSlug = "", verifyMembership = false, purpose } = {}) {
+  return slackWorkspaceContext({ channelId, ownerId: userId, slug: expectedSlug }, { client, verifyMembership, ...(purpose ? { purpose } : {}) });
 }
 
 export async function handleMenuCommand({ command, ack, respond, client }) {

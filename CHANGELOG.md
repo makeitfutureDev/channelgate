@@ -177,6 +177,15 @@
   outcome changes: `test/codex-event-streams.test.js` replays recorded streams (the e2e stubs, a
   collaboration/sub-agent stream, credential failures before and after a tool) through the runner
   and compares them with a copy recorded before the move.
+- Contributors: the platform contract declares the optional adapter services the core may call
+  (`ADAPTER_SERVICES` in `src/platforms/contract.js`: `workspaceAccess`, `postQuestionForm`,
+  `health`), reached through `platformService(platform, name)` in `src/platforms/registry.js`,
+  which refuses a chat system without the service with status 501. Slack's conversation access
+  moved to `src/slack/workspace-access.ts` and is the Slack adapter's `workspaceAccess`, so the
+  browser file links and question forms no longer import Slack's folder (two fewer recorded layer
+  crossings). Every access outcome and message is unchanged, except that a Slack roster that
+  cannot be read while checking a question form now answers "Conversation membership could not
+  be confirmed right now. Try again in a moment.", as on Teams and Google Chat.
 - Contributors: Slack's attachment stage (downloads, voice clips, the attachment notes and the
   provenance line) and its thread-context replay moved out of `src/slack/message-pipeline.js` into
   `src/slack/turn/attachments.ts` and `src/slack/turn/thread-context.ts`; the pipeline delegates

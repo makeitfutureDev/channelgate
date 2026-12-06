@@ -19657,6 +19657,19 @@ unchanged-Slack-behaviour proof for the extracted mention matcher.
       visible, `guideDrop` removes absent-capability references, `{{PLATFORM}}` is substituted,
       re-materializing for a different platform replaces rather than merges, and an admin override
       still wins — for that platform only.
+- [x] Adapter services (`ADAPTER_SERVICES`, `platformService`; `test/adapter-services.test.ts`):
+      a declared service that is not a function, a service without its paired capability and a
+      paired capability without its service each fail validation; a chat system without the
+      service is refused with status 501 and never handed Slack's. Engine-independent: no turn
+      runs. Truth tables recorded before the change keep share_file's native card controls and
+      the private settings page on Teams and Google Chat only.
+- [x] Slack's conversation access is the Slack adapter's `workspaceAccess`
+      (`test/slack-workspace-access.test.ts`): the same outcome as the old explorer check for an
+      admin, an approved and an unapproved person, a removed member, a direct message, a stale
+      grant and a custom purpose; browser download and upload links and question-form access give
+      the same result on Slack, Teams and Google Chat for a member (allowed), a non-member
+      (refused in each chat system's words) and an unreadable roster (refused). Engine-independent:
+      access is decided before any engine runs.
 - [ ] MANUAL (needs a real workspace): confirm Slack behaviour is byte-identical after the notice
       refactor — scheduled run announcement + threaded result, reminder with ✅ ack + escalation,
       background job start/finish notices, follow-up digest DM, restart-recovery notices.

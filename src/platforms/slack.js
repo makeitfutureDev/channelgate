@@ -250,6 +250,14 @@ export const slackAdapter = validatePlatformAdapter({
     const { postQuestions } = await import("../slack/questions.js");
     return postQuestions(context, input);
   },
+  // The conversation's work folder for one person right now, the same service the Teams and
+  // Google Chat adapters offer: Slack's roster read through the Web API client in `options`
+  // (`client`, or a `connector` that is or wraps one) or the connected workspace's own. Loaded on
+  // first use, like the modules above.
+  async workspaceAccess(grant, options) {
+    const { slackWorkspaceAccess } = await import("../slack/workspace-access.ts");
+    return slackWorkspaceAccess(grant, options);
+  },
   normalizeName,
   health: async () => ({ ready: true, detail: "" }),
 });

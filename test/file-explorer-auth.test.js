@@ -39,3 +39,14 @@ test("file explorer still refuses an unapproved user", async () => {
     /not authorized to browse files/i,
   );
 });
+
+test("the Slack adapter's workspace access refuses the same person in the same words", async () => {
+  await registerChannel("C_PRIVATE_ADAPTER", "private-adapter-files");
+  await store.setUser("U_UNKNOWN_ADAPTER", { name: "Unknown", approved: false, isAdmin: false });
+  const { platformService } = await import("../src/platforms/registry.js");
+  const client = { conversations: { members: async () => ({ members: ["U_UNKNOWN_ADAPTER"] }) } };
+  await assert.rejects(
+    () => platformService("slack", "workspaceAccess")({ channelId: "C_PRIVATE_ADAPTER", ownerId: "U_UNKNOWN_ADAPTER" }, { client }),
+    (error) => /not authorized to browse files/i.test(error.message) && error.code === "access_refused",
+  );
+});
