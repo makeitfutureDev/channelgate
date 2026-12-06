@@ -13848,7 +13848,10 @@ Engine-independent: none of this is reachable from an engine turn.
   `run_choice_admin_action` naming the admin with no original message text. The existing
   cross-author automatic steering guard must remain intact. With ask-before-switch enabled and a
   disposable replay-safe fake-provider failure, have the admin click Switch and Try again in
-  separate fixtures; require the original author to continue once on the selected harness.
+  separate fixtures; require the original author to continue once on the selected harness. Since
+  0.7.3 those harness-switch fixtures are audited as `run_choice_switch` (`admin: true`,
+  `requesterId` the original author); `run_choice_admin_action` stays for the busy-thread card and
+  pre-0.7.3 `cg_engine_*` cards only.
   Ordinary foreign members, demoted/departed admins, dormant channels and wrong-channel cards
   must fail without consuming the pending choice. Repeat a successful click: no duplicate run.
   Capture Slack card, pending-choice id, run identity and audit events; no live pass claimed here.
@@ -28285,7 +28288,9 @@ waiting card with "Discarded 1 pending harness-switch prompt."; Auto posts no ca
 `cg_engine_switch` card (record kind `engine_switch`) still re-runs its message; the replay answers
 only once the pipeline accepted the message (the waiting row is gone, replaced by the turn's row),
 refuses a second click on the same record while the first is handled (the second clicker is told
-to try again and nothing is consumed), and accepts nothing when the pipeline answered without
+"This choice is already being handled." and nothing is consumed; the card shows "↪️ Switching…" /
+"🔁 Trying … again…" as soon as the first click is admitted, on every chat system, and gets its
+buttons back if nothing could be queued), and accepts nothing when the pipeline answered without
 running; an admin may answer another person's card only as a live member admitted by the access
 policy (refused when not an admin, departed, in another conversation, denied by access, when the
 member lookup fails, or demoted during it), and the admitted admin's answer runs the original

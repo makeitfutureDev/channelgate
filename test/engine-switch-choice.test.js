@@ -28,7 +28,7 @@ const { handleSlackUiAction } = await import("../src/slack/ui-actions.ts");
 const { renderUiBlocks } = await import("../src/slack/ui-render.ts");
 const { getPendingRunChoice } = await import("../src/gateway/active-runs.js");
 const {
-  HARNESS_SWITCH_CARD_TITLE, HARNESS_RERUN_REFUSED_TEXT, harnessSwitchCard, harnessSwitchChoices, harnessSwitchText,
+  HARNESS_SWITCH_CARD_TITLE, HARNESS_RERUN_REFUSED_TEXT, HARNESS_CHOICE_BUSY_TEXT, harnessSwitchCard, harnessSwitchChoices, harnessSwitchText,
 } = await import("../src/platforms/harness-switch-choice.ts");
 const {
   ENGINE_RETRY_ACTION,
@@ -288,7 +288,7 @@ test("a click while the same choice is being handled keeps the card for another 
   const first = click(button, client, { processMessage, thread: "4000.650" });
   await until(() => typeof release === "function", "the first click to reach the pipeline");
   await click(button, client, { processMessage, thread: "4000.650" });
-  assert.equal(client.ephemeral.at(-1).text, HARNESS_RERUN_REFUSED_TEXT, "the second clicker is told to try again");
+  assert.equal(client.ephemeral.at(-1).text, HARNESS_CHOICE_BUSY_TEXT, "the second clicker is told the first click is being handled");
   assert.ok(harnessSwitchChoices.get(id), "nothing was consumed by the second click");
   release();
   await first;

@@ -25,6 +25,9 @@ import { QUEUE_CANCEL_ACTION, QUEUE_STEER_ACTION, answerQueueChoice } from "../p
 import { HARNESS_CHOICE_ID, HARNESS_RETRY_ACTION, HARNESS_SWITCH_ACTION, answerHarnessSwitchChoice } from "../platforms/harness-switch-choice.ts";
 import { QUESTION_CANCEL_ACTION, QUESTION_ID, QUESTION_SUBMIT_ACTION, answerQuestionForm } from "../platforms/question-forms.ts";
 import { uiNotice, type UiCard } from "../platforms/ui-intent.ts";
+import { updateNoticeUi } from "../platforms/notify.js";
+import { liveConnector } from "../platforms/live.js";
+import { parseConversationId } from "../platforms/ids.js";
 import { cardActions, type CardActionDefinition, type CardActionResult, type CardActionRouter, type RoutedCardClick } from "./card-actions.ts";
 
 // The reference shapes each decision itself accepts (queue-choice.js QUEUE_EVENT_ID behind a lane
@@ -83,8 +86,13 @@ export function neutralCardActions({ approve = handlePlatformApproval, access = 
     refOf: (data) => data.r ?? data.h,
     async handle(click) {
       const rerun = click.transport.rerunTurn;
+      // The clicked card shows the outcome at once (Slack's behaviour), through the live connection.
+      const showing = click.messageId ? async (ui: UiCard | string) => {
+        await updateNoticeUi(liveConnector(click.platform), { conversationId: parseConversationId(click.conversationId).id, messageId: click.messageId,
+          ui: typeof ui === "string" ? uiNotice("Harness choice", ui) : ui });
+      } : null;
       const result = await answerHarnessSwitchChoice({ action: click.action, data: { h: click.ref }, conversationId: click.conversationId,
-        actorId: click.actorId, platform: click.platform, accept: rerun && ((run) => rerun(run)), isMember: click.transport.isMember ?? null });
+        actorId: click.actorId, platform: click.platform, accept: rerun && ((run) => rerun(run)), isMember: click.transport.isMember ?? null, showing });
       if (result.final) return settled("Harness choice", result.text);
       return privately(result.text, result.denied ? { denied: true } : {});
     },

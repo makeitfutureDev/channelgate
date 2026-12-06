@@ -12160,9 +12160,12 @@ A categorized catalog of what's shipped. Cross-linked to `TEST-PLAN.md` checks.
   turned the waiting record into the turn's own durable row in one step, so a restart finds either
   the card still waiting or the turn accepted. Slack's look follows the shared card: a settled
   card keeps its one-line outcome ("↪️ Switching this thread to <Other>…" / "🔁 Trying <Harness>
-  again…") instead of being deleted; a refusal and the answer to a second click while the first
-  is still being handled ("could not be queued … try the button again") go only to the clicker,
-  and the card keeps its buttons. Unchanged: who may answer (the sender, or a current organization
+  again…") instead of being deleted. As on Slack before, the card shows that outcome the moment
+  the click is admitted, on every chat system, and gets its buttons back if the message could not
+  be queued; a second click while the first is still being handled is told "This choice is already
+  being handled." and a refusal ("could not be queued … try the button again") goes only to the
+  clicker. When the chat system answers the message without running it (a refused harness pick, a
+  closed gate) the card says "Nothing ran from this card; the reply in the thread says why." Unchanged: who may answer (the sender, or a current organization
   admin the conversation admits; on Slack that admin must also be a live member of the
   conversation, checked through the transport's `isMember`), the per-thread pin on *Switch*, the
   restart behaviour, `/stop` dropping the waiting card ("Discarded 1 pending harness-switch

@@ -236,6 +236,11 @@ async function authority(conversationId: string, actorId: string, record: Harnes
   return { ok: true as const, admin: true };
 }
 
+// Slack's behaviour on every chat system: a click shows its outcome at once, and a second click
+// while the first is being handled is told so.
+export const HARNESS_CHOICE_BUSY_TEXT = "This choice is already being handled.";
+export const HARNESS_NOT_RUN_TEXT = "Nothing ran from this card; the reply in the thread says why.";
+const answering = new Set<string>();
 export const HARNESS_RERUN_REFUSED_TEXT = "⚠️ That message could not be queued to run again right now. Try the button again in a moment.";
 export interface HarnessChoiceAnswer {
   text: string;
@@ -252,9 +257,13 @@ export interface HarnessChoiceAnswer {
 // consumed, intake first: a process that dies between the two leaves a queued turn and a stale card
 // (whose click finds the intake's own id used), never a consumed card with no turn. Slack's intake
 // replaces the waiting record with the turn's own row in one step, so there is no gap to die in.
-export async function answerHarnessSwitchChoice({ action, data, conversationId, actorId, platform, accept, isMember = null, choices = harnessSwitchChoices }: {
+// `showing` repaints the clicked card while the answer is being handled: the outcome line as soon as
+// the click is admitted, the card again if nothing could be accepted. It is best effort and decides
+// nothing.
+export async function answerHarnessSwitchChoice({ action, data, conversationId, actorId, platform, accept, isMember = null, choices = harnessSwitchChoices, showing = null }: {
   action: string; data: { h?: unknown } | null | undefined; conversationId: string; actorId: string; platform: string;
   accept: AcceptHarnessRerun | null | undefined; isMember?: ConversationMember | null; choices?: HarnessSwitchChoices;
+  showing?: ((ui: UiCard | string) => Promise<unknown>) | null;
 }): Promise<HarnessChoiceAnswer> {
   if (!isHarnessSwitchAction(action)) throw new Error("Invalid harness choice.");
   const record = choices.get(data?.h);
@@ -275,24 +284,36 @@ export async function answerHarnessSwitchChoice({ action, data, conversationId, 
     await logEvent("run_choice_switch_superseded", { channel: record.channelId, author: actorId, platform, choiceId: record.id });
     return { text: HARNESS_CHOICE_GONE_TEXT, final: true };
   }
-  const change = action === HARNESS_SWITCH_ACTION;
-  const engine = change ? record.ask.otherEngine : record.ask.failedEngine;
-  const choice = { engine, switch: change };
-  let outcome;
+  if (answering.has(record.id)) return { text: HARNESS_CHOICE_BUSY_TEXT, final: false };
+  answering.add(record.id);
   try {
-    if (typeof accept !== "function") throw new Error("this connection cannot run a message again");
-    outcome = await accept({ choiceId: record.id, replay: record.replay, choice });
-  } catch (error) {
-    // Nothing was accepted (a full or stopped intake): the card keeps its buttons.
-    await logEvent("run_choice_switch_refused", { channel: record.channelId, author: actorId, platform, choiceId: record.id,
-      error: String((error as Error)?.message || error).slice(0, 300) });
-    return { text: HARNESS_RERUN_REFUSED_TEXT, final: false };
+    const change = action === HARNESS_SWITCH_ACTION;
+    const engine = change ? record.ask.otherEngine : record.ask.failedEngine;
+    const choice = { engine, switch: change };
+    const shown = change ? `↪️ Switching this thread to ${engineLabel(engine)}…` : `🔁 Trying ${engineLabel(engine)} again…`;
+    const show = async (ui: UiCard | string) => { try { await showing?.(ui); } catch { /* the outcome is still answered */ } };
+    await show(shown);
+    let outcome;
+    try {
+      if (typeof accept !== "function") throw new Error("this connection cannot run a message again");
+      outcome = await accept({ choiceId: record.id, replay: record.replay, choice });
+    } catch (error) {
+      // Nothing was accepted (a full or stopped intake): the card gets its buttons back.
+      await show(harnessSwitchCard(record.id, record.ask));
+      await logEvent("run_choice_switch_refused", { channel: record.channelId, author: actorId, platform, choiceId: record.id,
+        error: String((error as Error)?.message || error).slice(0, 300) });
+      return { text: HARNESS_RERUN_REFUSED_TEXT, final: false };
+    }
+    choices.consume(record.id);
+    // The intake already held this answer (a click after a crash): the choice was used. Otherwise
+    // the transport answered the message without running it (a refused pick, a closed gate).
+    if (!outcome?.accepted) return { text: (outcome as { duplicate?: boolean } | null)?.duplicate ? HARNESS_CHOICE_GONE_TEXT : HARNESS_NOT_RUN_TEXT, final: true };
+    await logEvent("run_choice_switch", { channel: record.channelId, author: actorId, requesterId: record.authorId, platform,
+      choiceId: record.id, choice: change ? "switch" : "retry", engine, admin: allowed.admin });
+    return { text: shown, final: true, accepted: choice };
+  } finally {
+    answering.delete(record.id);
   }
-  choices.consume(record.id);
-  if (!outcome?.accepted) return { text: HARNESS_CHOICE_GONE_TEXT, final: true };
-  await logEvent("run_choice_switch", { channel: record.channelId, author: actorId, requesterId: record.authorId, platform,
-    choiceId: record.id, choice: change ? "switch" : "retry", engine, admin: allowed.admin });
-  return { text: change ? `↪️ Switching this thread to ${engineLabel(engine)}…` : `🔁 Trying ${engineLabel(engine)} again…`, final: true, accepted: choice };
 }
 
 // "Switch": the thread continues on the chosen harness, with that harness's other sign-ins
