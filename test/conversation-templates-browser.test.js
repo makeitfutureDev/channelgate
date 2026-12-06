@@ -48,7 +48,7 @@ test("conversation templates and Settings can each save while the other has a dr
     await page.locator("#save-settings").click();
     await page.waitForFunction(() => globalThis.document.getElementById("settings-dirty-msg").textContent === "All changes saved");
   };
-  await page.waitForFunction(() => globalThis.document.getElementById("set-max-concurrent-runs").value === "8");
+  await page.waitForFunction(() => globalThis.document.getElementById("set-max-concurrent-runs")?.value === "8");
   await openSetting(page, field);
   await field.fill("9");
   await nav("channels");

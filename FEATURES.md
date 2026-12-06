@@ -4118,8 +4118,8 @@ the Messages and Access sections (a release module names no chat system). `publi
 longer carries the page's own sections or its Save bar; the legacy modules
 (`public/admin-settings-navigation.js`, `public/admin-settings-search.js`,
 `public/admin-state.js`, `public/admin-access.js`) stay in place until the legacy admin pages
-retire. Part 2 (chat connections, engines and licenses, the Teams doctor, Drive sync, the
-Composio policy and templates) is a later change.
+retire. Part 2 (below) moves the chat connections, integrations, agent defaults and engine
+licenses onto the page and removes the holder.
 
 The page works as before, with the same requests and messages: the category rail follows the
 scroll, the search ranks fields above text mentions and reaches a field inside a closed card,
@@ -4148,6 +4148,54 @@ them alike, and the Messages section lists the activation emoji of each chat sys
 names. Engine-independent: the page edits gateway settings; no engine turn runs (what a setting
 then changes in a Claude or a Codex turn is the existing behavior of that setting). → TEST-PLAN:
 Admin Settings part 1 on the dashboard release.
+
+## Admin Settings is a page of the dashboard release, part 2 (0.7.3, 2026-12-06)
+
+The rest of the admin Settings page is the release's too: the chat connections
+(`ui/admin-pages/settings/connections.ts`, with the Teams doctor in `doctor.ts`), Apps &
+integrations with the Composio mode and SDK policy, email, Drive sync, Perplexity research and
+public file links (`integrations.ts`), Agent defaults with the engine and failover, keepalive,
+context window, parallel runs, organization instructions and memory, and the model shortcuts
+(`agent.ts`), and Engine licenses with one card per terminal-login license and per
+Anthropic-compatible provider license (`engines.ts`). `public/index.html` keeps no Settings
+section and no hidden holder: `#view-settings` is the page's mount point, and the one piece of
+markup left is the Google Chat setup guide, a `<template>` the shell hands to the Google Chat
+card. A release module names no chat system, so the shell declares each chat system's connection
+card as data (`SETTINGS_CONNECTIONS` in `public/app.js`: its copy, its fields and the setting each
+one is read from and saved as, its banner, its buttons and its doctor), and the page draws, paints
+and reads every card the same way. The license list (switches, add, edit, verify, sign in,
+remove), the default license picker and the model and effort lists stay the shell's while the
+conversation editor shares them (`public/admin-licenses.js` and the model lists of `public/app.js`), handed to
+the page as `host.engines`; the license switches are still saved with the page's Save. The legacy
+modules (`public/admin-teams-doctor.js`, `public/admin-composio-policy.js`,
+`public/admin-licenses.js`) stay in place. Conversation templates stay on the Conversations page
+with the conversation editor, which another change moves.
+
+The sections work as before, with the same requests and messages: Reconnect and Disconnect Slack,
+Connect and Disconnect Google Chat and Teams are requests of their own (no body) that repaint the
+card's banner and its summary badge, and a refused connect shows the reason in the banner; the
+Teams doctor runs the checks, shows the server's text as text, approves an installer only after
+the confirmation through `PUT /api/users/:id`, and reconciles the Graph subscriptions; "Sync all
+now" refuses while the page holds unsaved edits and then follows the run; one Save sends only what
+moved in any section, nested fields such as the Teams meeting transcripts included. Write-only
+values (Slack tokens and signing secret, the Teams client secret, a service-account key, a
+provider API key, the Composio SDK key, the Perplexity token) arrive as a has-flag and the last
+four characters only, are sent only when typed, and reveal only through the shell's re-check.
+Every request carries `X-CG-Request: 1` (the page's own through the kit client, the license
+manager's through the shell's). Differences:
+
+- The Teams doctor's sub-headings are `h4` (the kit draws no `h5`), styled as before.
+- The copy-to-clipboard fallback for a terminal command uses a hidden text area styled by a
+  class, never an inline style; the sections carry no inline style attribute.
+- The Engine licenses card says "the `/model` wizard" instead of "the Slack `/model` wizard", since
+  the wizard is on every chat system.
+
+The same on Slack, Microsoft Teams and Google Chat: each chat system's card has the same parts
+(title, hint, badge, banner, fields, buttons), and only what a chat system has differs (the Google
+Chat guide, the Teams doctor). Engine-independent: the page edits gateway settings; no engine turn
+runs (what a saved license, default or shortcut then does in a Claude or a Codex turn is the
+existing behavior, checked live in the TEST-PLAN steps). → TEST-PLAN: Admin Settings part 2 on the
+dashboard release.
 
 ## Running Slack threads
 

@@ -294,6 +294,20 @@
   commit that lets the Settings source checks and the static-shell browser tests follow the
   release page.
 
+- Changed: the rest of the admin Settings page is a page of the dashboard release too: Chat
+  connections (Slack, Google Chat and Microsoft Teams, with connect, disconnect and the Teams
+  doctor), Apps & integrations (Composio mode and SDK policy, email, Drive sync, Perplexity, public
+  file links), Agent defaults (engine, failover, keepalive, context window, parallel runs,
+  organization instructions, memory and model shortcuts) and Engine licenses (the license list and
+  one card per terminal-login and provider license). It works as before, with the same requests
+  and messages; `public/index.html` keeps no Settings markup but the Google Chat setup guide, and
+  each chat system's card is declared by the shell and drawn the same way. The license list, the
+  default license picker and the model lists stay the shell's while the conversation editor
+  shares them. Differences: the Teams doctor's sub-headings are `h4`, the copy fallback uses no
+  inline style, and the license card says "the `/model` wizard" for every chat system. A
+  dashboard-only release, after a test-only commit that lets the Settings source checks follow the
+  release page.
+
 - Added: updates check a candidate in a real browser when the host can. After `npm test`, both
   the dashboard-only and the full path run `npm run test:browser` when a Playwright module and a
   Chromium are found; a failing browser run rolls the candidate back. Without them the update

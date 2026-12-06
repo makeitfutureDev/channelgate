@@ -23,7 +23,6 @@ import { movedSettingsPath } from "./admin-settings-navigation.js";
 import { api } from "./admin-api.js";
 import { setSubscriptionsActive } from "./admin-subscriptions.js";
 import { mountSubscriptionActions, SUBSCRIPTION_SIGNIN_CSS } from "./admin-ui-subscription-signin.js";
-import { mountTeamsDoctor } from "./admin-teams-doctor.js";
 import { attachReveal, confirmDialog, escapeHtml, infoDialog, openDialog, revealSecret, tokenValue } from "./admin-view.js";
 import { freshAdminAuth, mountAdminAccess } from "./admin-access.js";
 import { mountSkillAssignmentPicker } from "./skill-assignment-picker.js";
@@ -32,7 +31,6 @@ import { mountSecretEditor, secretEditorMarkup } from "./admin-secrets.js";
 import { customMcpEditorMarkup, mountCustomMcpEditor } from "./admin-custom-mcps.js";
 import { emailAccountEditorMarkup, mountEmailAccountEditor } from "./admin-email-accounts.js";
 import { mountComposioInventory } from "./admin-composio.js";
-import { syncComposioPolicyUi, paintComposioPolicy, readComposioPolicy } from "./admin-composio-policy.js";
 import { automationRunMarkup, automationSummaryMarkup, automationStatusLabel, automationStatusTone } from "./admin-schedules.js";
 import { engineChoices, engineDisplayName, mountLicenseLock, mountLicensePicker, mountLicensesManager, policyAdmits } from "./admin-licenses.js";
 import { followConversationRuntime } from "./admin-ui-conversation-runtime.js";
@@ -53,6 +51,8 @@ let DMS = [];
 let DM_TEMPLATES = {};
 let GLOBAL_ENGINE = "claude";
 let ENGINE_MANIFESTS = [];
+// The provider harnesses that speak the QwenCloud model vocabulary (applyEngineManifests).
+let QWEN_ENGINE_IDS = [];
 // Which licenses the admin left switched on. A license that is off must not appear in ANY picker —
 // global, per channel, or per DM — so every engine picker is built from this filter.
 let ENGINE_ENABLED = {};
@@ -282,14 +282,136 @@ function conversationsHost() {
     channelName: conversationChannelName,
   };
 }
-// Settings (ui/admin-pages/settings.ts): the page owns its frame, navigation and search, the
-// general, access, license and runtime sections and the one Save. The sections this shell still
-// renders (chat connections, integrations, agent defaults, engine licenses) wait in a hidden holder
-// of index.html and move into the page's body; the shell paints and reads them through this host so
-// one Save persists every section. The chat-system wording of the page's Messages and Access
-// sections comes from here: a release module names no chat system.
-const SETTINGS_LEGACY_SECTIONS = ["connection", "integrations", "agent", "engine-licenses"]
-  .map((sec) => [sec, document.getElementById(`set-${sec}`)]).filter(([, element]) => element);
+// Settings (ui/admin-pages/settings.ts): the page owns every section, its navigation and search and
+// the one Save. A release module names no chat system, so this shell supplies the chat-system
+// wording of its Messages, Access, Apps & integrations and Agent sections, and declares each chat
+// system's connection card: its copy, its fields (where each is stored and the PUT field it is sent
+// as), its banner, its buttons and its doctor. The long Google Chat setup guide is a template of
+// index.html. The license manager, the default license picker and the model lists stay this shell's
+// while its conversation editor shares them (SETTINGS_ENGINES).
+const platformConnection = (id) => (s) => (s.platforms || []).find((p) => p.id === id)?.connection;
+const connectedDetail = (c) => `● Connected${c.detail ? ` — ${c.detail}` : ""}`;
+const PLATFORM_IDLE = "○ Not connected — fill in the credentials below, save, then Connect.";
+const platformActions = (platform, prefix) => ({
+  layout: "tok-foot",
+  actions: ["connect", "disconnect"].map((action) => ({
+    id: `${prefix}-${action}`, label: action === "connect" ? "Connect" : "Disconnect", look: "clear-tok",
+    path: `/api/platforms/${platform}/${action}`, pending: action === "connect" ? "connecting" : "disconnecting",
+    connection: (r) => r.connection,
+  })),
+});
+const KEEP = "leave blank to keep current";
+const SETTINGS_CONNECTIONS = [
+  {
+    keywords: "slack connection bot token app oauth xoxb xapp socket",
+    title: "Slack",
+    hint: "Socket Mode credentials",
+    status: {
+      id: "slack-status", initial: "Checking…", connection: (s) => s.slack,
+      connected: (c) => `● Connected as @${c.user} in ${c.team}`, idle: "○ Not connected — enter tokens below and save.",
+    },
+    blocks: [
+      { desc: ["Create the app first from ", { code: "slack-app-manifest.json" }, ". Save changed credentials before reconnecting."] },
+      { grid: [
+        { type: "secret", id: "set-bot", label: ["Bot User OAuth Token ", { code: "xoxb-…" }], write: "slackBotToken", placeholder: KEEP, has: "tokens.hasBotToken", last4: "tokens.botTokenLast4", reveal: "slackBotToken" },
+        { type: "secret", id: "set-app", label: ["App-Level Token ", { code: "xapp-…" }, " (scope ", { code: "connections:write" }, ")"], write: "slackAppToken", placeholder: KEEP, has: "tokens.hasAppToken", last4: "tokens.appTokenLast4", reveal: "slackAppToken" },
+        { type: "secret", id: "set-sign", label: "Signing Secret", write: "slackSigningSecret", placeholder: KEEP, has: "tokens.hasSigningSecret", reveal: "slackSigningSecret" },
+        { type: "secret", id: "set-admin-user", label: ["Admin User Token ", { code: "xoxp-…" }, " (optional)"], write: "slackAdminUserToken", placeholder: KEEP, autocomplete: "new-password", has: "tokens.hasAdminUserToken", last4: "tokens.adminUserTokenLast4", reveal: "slackAdminUserToken", stateInLabel: true, clear: { id: "clear-admin-user", write: "clearSlackAdminUserToken" } },
+      ] },
+      { desc: ["Used only by the in-thread ", { code: "/delete" }, " command (org-admin gated): a bot token can only delete the bot's own messages — a workspace admin's user token lets ", { code: "/delete" }, " remove everyone's (where workspace preferences allow admins to delete messages). Never passed to runs or MCP servers."] },
+      { layout: "row-actions", actions: [
+        { id: "reconnect-slack", label: "Reconnect Slack", look: "ghost", path: "/api/slack/reconnect", connection: (r) => r.slack,
+          saved: (c) => (c.connected ? "✓ reconnected" : "✗ " + (c.error || "failed")), then: loadHealth },
+        { id: "disconnect-slack", label: "Disconnect Slack", look: "dz-btn", path: "/api/slack/disconnect", connection: (r) => r.slack, then: loadHealth },
+      ] },
+    ],
+  },
+  {
+    keywords: "gchat google workspace cloud pubsub service account http endpoint connection dialogs buttons",
+    title: "Google Chat (Beta)",
+    hint: "Pub/Sub and HTTP endpoint",
+    status: { id: "gchat-status", initial: "Not configured", connection: platformConnection("googlechat"), connected: connectedDetail, idle: PLATFORM_IDLE },
+    blocks: [
+      { desc: ["A Chat app has one connection setting. ", { strong: "Cloud Pub/Sub" }, ": Google publishes the app's events to your topic and the daemon pulls them (grant the service account ", { code: "roles/pubsub.subscriber" }, " on the subscription) — no inbound endpoint, but Google delivers no button clicks and no dialogs, so controls are typed commands and private browser links. ", { strong: "HTTP endpoint URL" }, ": Google posts every event, clicks included, to the endpoint below — buttons work and Settings / Variables open as native dialogs; a Pub/Sub subscription is then optional and used only for reaction and edit events. Pick the same connection here as in the Chat app's Connection settings."] },
+      { node: () => document.getElementById("settings-gchat-guide")?.content.cloneNode(true) ?? null },
+      { desc: ["HTTP endpoint URL: ", { live: (s) => s.googleChat?.eventsEndpoint || "set the Public URL first", id: "gchat-endpoint", code: true }] },
+      { field: { type: "select", id: "set-gchat-connection", label: ["Connection — must match the Chat app's ", { em: "Connection settings" }, " in Google Cloud"], write: "googleChatConnection", read: "googleChat.connection", fallback: "pubsub", options: [
+        { value: "pubsub", label: "Cloud Pub/Sub — the daemon pulls events; no buttons or dialogs (typed commands and browser links)" },
+        { value: "http", label: "HTTP endpoint URL — buttons and native dialogs; Pub/Sub optional, for reactions and edits only" },
+      ] } },
+      // No eye toggle on the key: it is multi-line JSON in a text area, like the Drive-sync key. The
+      // value is still fetchable through /api/secrets/reveal for an admin who needs it back.
+      { field: { type: "key", id: "set-gchat-key", label: "Service-account key (JSON)", write: "googleChatServiceAccountJson", rows: 3, placeholder: KEEP,
+        stateText: (s) => (s.googleChat?.hasServiceAccount ? `set${s.googleChat.serviceAccountEmail ? ` · ${s.googleChat.serviceAccountEmail}` : ""}` : "not set"),
+        clear: { id: "clear-gchat-key", write: "clearGoogleChatServiceAccountJson" } } },
+      { grid: [
+        { type: "text", id: "set-gchat-sub", label: ["Pub/Sub subscription ", { code: "projects/<project>/subscriptions/<name>" }, " (required for the Pub/Sub connection; with the HTTP endpoint only for reaction and edit events)"], write: "googleChatSubscription", read: "googleChat.subscription", placeholder: "projects/my-project/subscriptions/chat-events" },
+        { type: "text", id: "set-gchat-reaction-topic", label: ["Reaction events topic ", { code: "projects/<project>/topics/<name>" }, " (optional — enables 🤖 / 🛑 / ✅ reactions and edits that add a mention, through Google Workspace Events; needs the admin-approved ", { code: "chat.app.messages.readonly" }, " scope)"], write: "googleChatReactionTopic", read: "googleChat.reactionTopic", placeholder: "projects/my-project/topics/chat-events" },
+        { type: "text", id: "set-gchat-text-triggers", label: ["Text triggers (optional — words that start the agent in a space when typed as plain text instead of picked from the @mention list; each starts with ", { code: "@" }, " or ", { code: "#" }, ", comma-separated; empty = ", { code: "@<app name>" }, " and ", { code: "#<app name>" }, ". Needs the reaction events topic above)"], write: "googleChatTextTriggers", read: "googleChat.textTriggers", placeholder: "@atlas, #atlas" },
+        { type: "text", id: "set-gchat-app-sa", label: ["Chat app service account (required for the HTTP endpoint of a Workspace add-on — the ", { em: "Service account email" }, " shown under Connection settings on the Chat API Configuration page)"], write: "googleChatAppServiceAccount", read: "googleChat.appServiceAccount", placeholder: "service-123456789012@gcp-sa-gsuiteaddons.iam.gserviceaccount.com" },
+        { type: "text", id: "set-gchat-project-number", label: "Google Cloud project number (recommended for a standalone Chat app: set its authentication audience to the project number, so the endpoint accepts only your app)", write: "googleChatProjectNumber", read: "googleChat.projectNumber", placeholder: "123456789012" },
+        { type: "text", id: "set-gchat-bot", label: ["Bot user id ", { code: "users/…" }, " (optional — learned automatically when the app is added to a space or mentioned, and remembered)"], write: "googleChatBotUserId", read: "googleChat.botUserId", placeholder: "users/1234567890" },
+      ] },
+      { field: { type: "check", id: "set-gchat-code-spaces", label: ["Code spaces: let agents open a new space for one task (", { code: "open_code_channel" }, ")"], write: "googleChatCodeSpaces", read: "googleChat.codeSpaces" } },
+      { desc: ["Turn on only after a Google Workspace administrator approved the Chat app's app-authentication scopes ", { code: "chat.app.spaces" }, " and ", { code: "chat.app.memberships" }, " (the same approval procedure as reactions). Off, requests are refused with this remedy. Applies at once."] },
+      platformActions("googlechat", "gchat"),
+    ],
+  },
+  {
+    keywords: "ms teams azure entra bot framework",
+    title: "Microsoft Teams (Beta)",
+    hint: "Bot registration and event delivery",
+    status: { id: "teams-status", initial: "Not configured", connection: platformConnection("msteams"), connected: connectedDetail, idle: PLATFORM_IDLE },
+    blocks: [
+      { desc: ["Teams ", { strong: "pushes" }, " events to ChannelGate. Use Microsoft's Teams CLI to create the bot and app against the exact public endpoint below:"] },
+      { steps: [
+        ["Install and sign in (CLI 3.1.0 or later, Node.js 22.12+): ", { code: "npm install -g @microsoft/teams.cli" }, ", then ", { code: "teams login --device-code" }, ". Complete Microsoft sign-in and verify the account, tenant and custom-app upload status with ", { code: "teams status" }, "."],
+        "Set the Public URL below. For a local daemon, first expose it through a persistent public HTTPS tunnel.",
+        ["Create the bot/app: ", { id: "teams-create-command", code: true, live: (s) => (s.teams?.messagingEndpoint
+          ? `teams app create --name "ChannelGate" --endpoint "${s.teams.messagingEndpoint}"`
+          : 'teams app create --name "ChannelGate" --endpoint "https://<public-url>/api/teams/messages"') }],
+        ["Create in a private terminal: the command can print a secret. Save the emitted ", { code: "CLIENT_ID" }, ", ", { code: "CLIENT_SECRET" }, ", and ", { code: "TENANT_ID" }, " here. Keep the separate Teams app ID for installation. Do not paste the client secret into chat."],
+        ["Generate and open its Teams install link: ", { code: "teams app get <teamsAppId> --install-link" }, ". Keep the HTTP messaging mode; ChannelGate does not use the CLI's experimental Socket Mode. After a URL change run ", { code: "teams app update <teamsAppId> --messaging-mode http --endpoint <endpoint>" }, "."],
+      ] },
+      { grid: [
+        { type: "text", id: "set-teams-app", label: "Application (client) ID", write: "teamsAppId", read: "teams.appId", placeholder: "00000000-0000-0000-0000-000000000000" },
+        { type: "secret", id: "set-teams-secret", label: "Client secret", write: "teamsAppPassword", placeholder: KEEP, has: "teams.hasAppPassword", last4: "teams.appPasswordLast4", reveal: "teamsAppPassword", clear: { id: "clear-teams-secret", write: "clearTeamsAppPassword" } },
+        { type: "text", id: "set-teams-tenant", label: "Tenant ID (blank = multi-tenant bot)", write: "teamsTenantId", read: "teams.tenantId", placeholder: "botframework.com" },
+      ] },
+      { field: { type: "check", id: "set-teams-all-message-events", label: "Observe edits and robot reactions on all messages (experimental)", write: "teamsAllMessageEvents", read: "teams.allMessageEvents" } },
+      { desc: ["Requires ", { code: "ChatMessage.Read.Chat" }, " and ", { code: "ChannelMessage.Read.Group" }, " consent in each conversation. Save, reinstall the app and reconnect Teams. Keep both message and notification endpoints reachable."] },
+      { field: { type: "check", id: "set-teams-files-enabled", label: "Read group and channel files from allowed drives", write: "teamsFilesEnabled", read: "teams.filesEnabled" } },
+      { requires: "set-teams-files-enabled", fields: [
+        { type: "lines", id: "set-teams-file-drives", label: "Allowed Microsoft drive IDs (one per line, maximum 32)", write: "teamsFileDriveIds", read: "teams.fileDriveIds", rows: 3, placeholder: "b!drive-id" },
+      ] },
+      { desc: "Grant selected-site access and use canonical SharePoint file links. Save and reconnect Teams to apply." },
+      { field: { type: "check", id: "set-teams-meeting-transcripts", label: "Summarize meeting transcripts for selected organizers", write: "teamsMeetingTranscripts.enabled", read: "teams.meetingTranscripts.enabled" } },
+      { requires: "set-teams-meeting-transcripts", fields: [
+        { type: "lines", id: "set-teams-meeting-organizers", label: "Meeting organizers (Entra object IDs, one per line, maximum 50)", write: "teamsMeetingTranscripts.organizers", read: "teams.meetingTranscripts.organizers", rows: 3, placeholder: "00000000-0000-0000-0000-000000000000" },
+        { type: "text", id: "set-teams-meeting-destination", label: "Post the summary in (blank = the meeting's own chat)", write: "teamsMeetingTranscripts.destination", read: "teams.meetingTranscripts.destination", placeholder: "teams:19:…@thread.tacv2", trim: true },
+        { type: "text", id: "set-teams-meeting-subject", label: "Only meetings whose subject contains (optional)", write: "teamsMeetingTranscripts.subjectFilter", read: "teams.meetingTranscripts.subjectFilter", maxlength: 200, trim: true },
+        { type: "textarea", id: "set-teams-meeting-prompt", label: "Instruction to the agent (the transcript is added below it)", write: "teamsMeetingTranscripts.prompt", read: "teams.meetingTranscripts.prompt", rows: 3, maxlength: 2000, trim: true },
+        { type: "number", id: "set-teams-meeting-max", label: "Transcript size cap (characters)", write: "teamsMeetingTranscripts.maxChars", read: "teams.meetingTranscripts.maxChars", min: 2000, max: 200000, step: 1000, fallback: 60000 },
+      ] },
+      { desc: ["Off by default. Needs ", { code: "OnlineMeetingTranscript.Read.All" }, " and ", { code: "OnlineMeetings.Read.All" }, " admin consent, a Teams application access policy for every organizer, and the bot added to the destination. A summary runs only as an organizer who is an approved gateway user there. Save and reconnect Teams. ", { id: "teams-meeting-status", live: (s) => {
+        // The live subscription state the transport reports (consent, access policy, tenant control).
+        const state = platformConnection("msteams")(s)?.features?.meetingTranscripts;
+        return state?.enabled
+          ? `Status: ${[state.message, ...(state.organizers || []).filter((o) => o.state === "error").map((o) => `${o.organizerId}: ${o.message || o.reason}`)].filter(Boolean).join(" ")}`
+          : "";
+      } }] },
+      { desc: ["Microsoft event endpoint: ", { id: "teams-endpoint", code: true, live: (s) => s.teams?.messagingEndpoint || "set a Public URL first" }] },
+      platformActions("msteams", "teams"),
+      { doctor: {
+        title: "Teams doctor",
+        description: "Checks the saved credentials, the public endpoint, the Microsoft Graph permissions your enabled features need and the Graph subscriptions, and lists who installed the app. Save first; secrets are never shown.",
+        run: { id: "teams-doctor-run", label: "Run Teams doctor", path: "/api/teams/doctor", running: "Running the Teams doctor…" },
+        reconcile: { id: "teams-doctor-reconcile", label: "Reconcile Graph subscriptions", path: "/api/teams/doctor/reconcile", running: "Reconciling Graph subscriptions…" },
+        resultId: "teams-doctor-result",
+      } },
+    ],
+  },
+];
 const SETTINGS_CHAT_COPY = {
   reactions: [
     { setting: "mentionReactions", id: "set-mention-reactions", label: "Slack activation emoji", placeholder: "robot_face", hint: ["Use Slack emoji names, such as ", { code: "robot_face" }, "."] },
@@ -305,12 +427,14 @@ const SETTINGS_CHAT_COPY = {
   voiceNoteFallback: "Slack's own transcript",
   connectionKeywords: "slack microsoft teams google chat",
   liveKeys: ["slack"],
+  connections: SETTINGS_CONNECTIONS,
+  composioSdkHelp: "Stable identity per Slack user/channel; separate sessions per Slack thread.",
+  composioAppsPlaceholder: "gmail, slack, custom_aioutreach",
+  failoverAutomatic: "Background, scheduled and API runs always switch automatically, and so does Google Chat connected over Pub/Sub.",
 };
 function settingsHost() {
   return {
-    legacySections: () => Object.fromEntries(SETTINGS_LEGACY_SECTIONS),
-    paint: paintLegacySettings,
-    read: readLegacySettingsForm,
+    paint: paintSettingsState,
     adjustPatch(patch, form) {
       // The pool sits beside the license it belongs to: a save that moves the default sends both,
       // or the daemon would clear the pool as it does for a bare engine change.
@@ -343,6 +467,7 @@ function settingsHost() {
       window.history.pushState({}, "", href);
       applyLocation();
     },
+    engines: SETTINGS_ENGINES,
   };
 }
 const RELEASE_PAGE_HOSTS = { subscriptions: subscriptionsHost, api: apiDocsHost, dashboard: dashboardHost, skills: skillsHost, users: usersHost, channels: conversationsHost, settings: settingsHost };
@@ -555,60 +680,6 @@ function followRuntimeChoices({ channelId, engineSelect, modelSelect, effortSele
     paintEfforts: (listed) => syncEffortOptions({ engineSelect, modelSelect, effortSelect, label: effortLabel, listed }),
   });
 }
-
-function addModelShortcutRow(name = "", target = {}) {
-  const box = document.getElementById("model-shortcuts-editor");
-  const row = document.createElement("div");
-  row.className = "model-shortcut-row";
-  row.style.cssText = "display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:8px 0";
-  row.innerHTML = `<input class="shortcut-name" type="text" maxlength="24" placeholder="astra" aria-label="Shortcut name" style="max-width:120px" />
-    <select class="shortcut-engine" aria-label="Harness"></select>
-    <select class="shortcut-model" aria-label="Model"></select>
-    <button type="button" class="clear-tok shortcut-remove">Remove</button>`;
-  const engineSelect = row.querySelector(".shortcut-engine");
-  const modelSelect = row.querySelector(".shortcut-model");
-  engineSelect.innerHTML = engineOptionsHtml();
-  if (target.engine && ![...engineSelect.options].some((option) => option.value === target.engine)) {
-    const option = document.createElement("option");
-    option.value = target.engine;
-    option.textContent = `${engineLabel(target.engine)} (disabled)`;
-    engineSelect.add(option);
-  }
-  engineSelect.value = target.engine || engineSelect.options[0]?.value || "claude";
-  const fillModels = (value = "") => {
-    const engine = engineSelect.value;
-    const manifestModels = ENGINE_MANIFESTS.find((m) => m.id === engine)?.models || [];
-    const options = manifestModels.length ? manifestModels.map((m) => [m.value, m.label || m.value]) : [...(MODEL_OPTIONS[engine] || [])];
-    if (value && !options.some(([id]) => id === value)) options.push([value, value]);
-    modelSelect.innerHTML = options.map(([id, label]) => `<option value="${escapeHtml(id)}">${escapeHtml(label)}</option>`).join("");
-    modelSelect.value = value && options.some(([id]) => id === value) ? value : (options[0]?.[0] || "");
-  };
-  row.querySelector(".shortcut-name").value = name;
-  fillModels(target.model);
-  engineSelect.addEventListener("change", () => fillModels());
-  row.querySelector(".shortcut-remove").addEventListener("click", () => { row.remove(); markSettingsDirty(); });
-  box.append(row);
-}
-
-function paintModelShortcuts(shortcuts) {
-  const box = document.getElementById("model-shortcuts-editor");
-  box.replaceChildren();
-  for (const [name, target] of Object.entries(shortcuts || {})) addModelShortcutRow(name, target);
-  document.getElementById("add-model-shortcut").disabled = false;
-}
-
-function collectModelShortcuts() {
-  const shortcuts = {};
-  for (const row of document.querySelectorAll("#model-shortcuts-editor .model-shortcut-row")) {
-    const name = row.querySelector(".shortcut-name").value.trim().toLowerCase();
-    if (!/^[a-z][a-z0-9_-]{0,23}$/.test(name)) throw new Error(`Invalid model shortcut name: ${name || "(blank)"}`);
-    if (Object.hasOwn(shortcuts, name)) throw new Error(`Duplicate model shortcut: ${name}`);
-    shortcuts[name] = { engine: row.querySelector(".shortcut-engine").value, model: row.querySelector(".shortcut-model").value };
-  }
-  return shortcuts;
-}
-
-document.getElementById("add-model-shortcut").addEventListener("click", () => { addModelShortcutRow(); markSettingsDirty(); });
 
 function checkboxList(container, items, selected, valueKey = "value", labelKey = "label") {
   container.innerHTML = "";
@@ -2459,95 +2530,6 @@ async function loadUsers() {
 }
 
 // ── Settings ────────────────────────────────────────────────────────────────────
-function updateConnectionSummary(banner, connection) {
-  const badge = banner.closest(".setcard").querySelector(".setcard-state");
-  const state = connection?.connected ? "Connected" : ({
-    connecting: "Connecting…", disconnecting: "Disconnecting…", error: "Connection error",
-  })[connection?.status] || "Not connected";
-  badge.textContent = state;
-  badge.dataset.tone = connection?.connected ? "ok" : connection?.status === "error" ? "error" : "";
-}
-
-function renderSlackStatus(slack) {
-  // The Make.com help block names the bot's own member ID once Slack is connected.
-  for (const el of document.querySelectorAll("[data-bot-user-id]")) if (slack?.botUserId) el.textContent = slack.botUserId;
-  const el = document.getElementById("slack-status");
-  if (!slack) return;
-  updateConnectionSummary(el, slack);
-  if (slack.connected) {
-    el.className = "status-banner ok";
-    el.textContent = `● Connected as @${slack.user} in ${slack.team}`;
-  } else if (slack.status === "connecting") {
-    el.className = "status-banner";
-    el.textContent = "○ Connecting…";
-  } else if (slack.status === "error") {
-    el.className = "status-banner bad";
-    el.textContent = `● Connection error: ${slack.error || "unknown"}`;
-  } else {
-    el.className = "status-banner";
-    el.textContent = "○ Not connected — enter tokens below and save.";
-  }
-}
-
-// Google Chat / Teams connection banners. Same vocabulary as the Slack one so an operator reads
-// all three the same way; driven by the per-platform snapshot the settings payload carries.
-function renderPlatformStatus(id, platform) {
-  const el = document.getElementById(id);
-  if (!el) return;
-  const connection = platform?.connection;
-  updateConnectionSummary(el, connection);
-  if (connection?.connected) {
-    el.className = "status-banner ok";
-    el.textContent = `● Connected${connection.detail ? ` — ${connection.detail}` : ""}`;
-  } else if (connection?.status === "connecting") {
-    el.className = "status-banner";
-    el.textContent = "○ Connecting…";
-  } else if (connection?.status === "error") {
-    el.className = "status-banner bad";
-    el.textContent = `● Connection error: ${connection.error || "unknown"}`;
-  } else {
-    el.className = "status-banner";
-    el.textContent = "○ Not connected — fill in the credentials below, save, then Connect.";
-  }
-}
-
-function tokenState(has, last4 = "") {
-  return has ? (last4 ? `set · ••••${last4}` : "set") : "not set";
-}
-
-function syncComposioModeUi() {
-  const mode = document.getElementById("set-composio-mode")?.value === "sdk" ? "sdk" : "personal";
-  GLOBAL_COMPOSIO_MODE = mode;
-  const entitled = document.getElementById("set-composio-mode")?.dataset.sdkEntitled === "true";
-  document.getElementById("composio-personal-url-field").hidden = mode !== "personal";
-  const sdkField = document.getElementById("composio-sdk-key-field");
-  if (sdkField) sdkField.hidden = mode !== "sdk";
-  const policy = document.getElementById("composio-sdk-policy");
-  if (policy) syncComposioPolicyUi(policy, { sdkMode: mode === "sdk", entitled });
-  const help = document.getElementById("composio-mode-help");
-  if (help) {
-    help.textContent = mode === "sdk"
-      ? (entitled ? "Enterprise · Beta. Stable identity per Slack user/channel; separate sessions per Slack thread. Only channel managers manage shared connections." : "Enterprise · Beta. An active Enterprise license is required. Save Personal tokens mode or activate an Enterprise license to restore integrations.")
-      : "Uses the saved token on each user (composio-user) and on each channel (composio-agent). There is no organization-wide fallback.";
-  }
-}
-
-// The settings "clear" buttons arm a pending delete that applies on Save (batch-save model,
-// same as the checkbox they replaced). Toggling is purely visual until the save handler reads
-// the .armed class; disarmClearTok resets one after a successful save.
-function disarmClearTok(btn) {
-  if (!btn) return;
-  btn.classList.remove("armed");
-  btn.textContent = "clear";
-  btn.title = "Remove this saved token when you save";
-}
-function toggleClearTok(btn) {
-  const armed = btn.classList.toggle("armed");
-  btn.textContent = armed ? "clear ✓" : "clear";
-  btn.title = armed ? "This saved token will be removed when you save" : "Remove this saved token when you save";
-  markSettingsDirty();
-}
-
 // The Settings page's navigation (ui/admin-pages/settings.ts). A call made before the page is
 // mounted (the boot's /settings#<id> address, say) runs once the boot has mounted it.
 const SETTINGS_PAGE = RELEASE_PAGES.find((page) => page.view === "settings") || null;
@@ -2568,16 +2550,8 @@ const settingsNavigation = {
   setLegacyKeyAvailable: (present) => withSettingsPage((page) => page.setLegacyKeyAvailable(present)),
 };
 
+// The engine license cards of the Settings page follow the license switches this shell holds.
 function refreshFeatureCards() {
-  for (const card of document.querySelectorAll("[data-feature-toggle]")) {
-    const on = document.getElementById(card.dataset.featureToggle).checked;
-    card.querySelector(".setcard-state").textContent = on ? "On" : "Off";
-    const fields = card.querySelector(".feature-fields");
-    if (fields) fields.hidden = !on;
-  }
-  for (const fields of document.querySelectorAll("[data-requires-setting]")) {
-    fields.hidden = !document.getElementById(fields.dataset.requiresSetting).checked;
-  }
   for (const card of document.querySelectorAll(".setcard[data-engine-id]")) {
     const enabled = ENGINE_ENABLED[card.dataset.engineId] !== false;
     const state = enabled ? "On" : "Off";
@@ -2597,13 +2571,6 @@ function markSettingsDirty() {
 // settings payload; used only to annotate the toggle, never to gate it (an admin may legitimately
 // switch a harness on and paste its key in the same save).
 const SETTINGS_HAVE_PROVIDER_KEY = {};
-
-// The Anthropic-compatible provider harnesses (/api/settings `qwenProviders`) and the cards
-// rendered for them. `collectSettings` reads the cards rather than fixed element ids, so the
-// save body carries exactly the providers the server declared.
-let QWEN_ENGINE_IDS = [];
-let QWEN_PROVIDER_CARDS = [];
-let TERMINAL_HARNESS_CARDS = [];
 
 async function copyTerminalCommand(command) {
   try {
@@ -2626,113 +2593,20 @@ async function copyTerminalCommand(command) {
   }
 }
 
-function paintTerminalHarnesses(harnesses, settings) {
-  const tpl = document.getElementById("terminal-harness-tpl");
-  if (!tpl) return;
-  for (const old of document.querySelectorAll(".terminal-harness-card")) old.remove();
-  TERMINAL_HARNESS_CARDS = [];
-  for (const harness of harnesses || []) {
-    const card = tpl.content.firstElementChild.cloneNode(true);
-    const at = (role) => card.querySelector(`[data-role="${role}"]`);
-    card.dataset.engineId = harness.id;
-    at("label").textContent = harness.label;
-    at("description").textContent = harness.description;
-    at("command").textContent = harness.command;
-    const copy = at("copy-command");
-    copy.setAttribute("aria-label", `Copy ${harness.label} terminal command`);
-    copy.addEventListener("click", async () => {
-      at("copy-state").textContent = "Copying…";
-      const copied = await copyTerminalCommand(harness.command);
-      at("copy-state").textContent = copied ? "Copied" : "Could not copy — select the command and copy it manually.";
-      copy.focus();
-    });
-    const modelSelect = at("default-model");
-    const effortSelect = at("default-effort");
-    syncModelOptions({ modelSelect, engine: harness.id, value: settings[harness.modelField] || "", blankLabel: "provider default" });
-    syncDefaultEffort(modelSelect, effortSelect, harness.id, settings[harness.effortField]);
-    tpl.parentNode.insertBefore(card, tpl);
-    TERMINAL_HARNESS_CARDS.push({ ...harness, modelSelect, effortSelect });
-  }
-}
-
-function collectTerminalHarnesses() {
-  return Object.fromEntries(TERMINAL_HARNESS_CARDS.flatMap((card) => [
-    [card.modelField, card.modelSelect.value], [card.effortField, card.effortSelect.value],
-  ]));
-}
-
-// One settings card per provider, cloned from the template that marks where they belong. Rendered
-// as SIBLINGS of the other cards (not nested in a wrapper) so the settings search, the jump nav
-// and the section's own spacing treat them like any hand-written card.
-function paintQwenProviders(providers) {
-  const tpl = document.getElementById("qwen-provider-tpl");
-  if (!tpl) return;
-  for (const old of document.querySelectorAll(".qwen-provider-card")) old.remove();
-  QWEN_PROVIDER_CARDS = [];
-  for (const p of providers || []) {
-    const card = tpl.content.firstElementChild.cloneNode(true);
-    const at = (role) => card.querySelector(`[data-role="${role}"]`);
-    card.dataset.engineId = p.id;
-    at("label").textContent = p.label;
-    at("description").textContent = p.description || "";
-    at("endpoint-hint").textContent = p.endpointHint || "";
-    const keyInput = at("api-key");
-    const urlInput = at("base-url");
-    const modelSelect = at("default-model");
-    const effortSelect = at("default-effort");
-    const clearBtn = at("clear-key");
-    // An endpoint the provider ships is a placeholder (blank = keep it); one only the operator can
-    // know is not, so the box says so instead of implying a default exists.
-    urlInput.placeholder = p.defaultBaseUrl || "required — paste your account's endpoint";
-    urlInput.value = p.baseUrl || "";
-    at("key-state").textContent = tokenState(p.hasApiKey, p.apiKeyLast4);
-    attachReveal(keyInput, { has: p.hasApiKey, last4: p.apiKeyLast4 || "", fetch: revealSecret("settings", p.apiKeyField) });
-    // The button sits inside the field's <label>; preventDefault stops the click focusing the input.
-    clearBtn.addEventListener("click", (e) => { e.preventDefault(); toggleClearTok(clearBtn); });
-    syncModelOptions({ modelSelect, engine: p.id, value: p.defaultModel || "", blankLabel: "provider default" });
-    syncDefaultEffort(modelSelect, effortSelect, p.id, p.defaultEffort);
-    // Say WHERE the list came from: a stale shipped list and a live account list look identical in
-    // a picker, and the difference decides whether a missing model is a typo or a missing key.
-    const catalog = ENGINE_MANIFESTS.find((m) => m.id === p.id)?.modelCatalog;
-    at("catalog-note").textContent = catalog?.source === "live"
-      ? `Read from the account itself${catalog.refreshedAt ? ` · refreshed ${new Date(catalog.refreshedAt).toLocaleString()}` : ""}.`
-      : (p.hasApiKey
-        ? "Built-in list — the account's own list could not be read. Check the key and endpoint, then reload."
-        : "Built-in list. Save an API key to read the account's own models.");
-    tpl.parentNode.insertBefore(card, tpl);
-    QWEN_PROVIDER_CARDS.push({ ...p, keyInput, urlInput, modelSelect, effortSelect, clearBtn });
-  }
-}
-
-// The provider half of the save body: each card's endpoint, default model, and a key only when one
-// was typed (write-only) or an explicit clear was armed.
-function collectQwenProviders() {
-  const body = {};
-  for (const card of QWEN_PROVIDER_CARDS) {
-    body[card.baseUrlField] = card.urlInput.value;
-    body[card.defaultModelField] = card.modelSelect.value;
-    body[card.defaultEffortField] = card.effortSelect.value;
-    const typed = tokenValue(card.keyInput);
-    if (typed) body[card.apiKeyField] = typed;
-    if (card.clearBtn.classList.contains("armed")) body[`clear${card.apiKeyField[0].toUpperCase()}${card.apiKeyField.slice(1)}`] = true;
-  }
-  return body;
-}
-
 // ── Settings: engine licenses ─────────────────────────────────────────────────────────────────────
-// Every license of each harness, switched on and off here (admin-licenses.js draws the list and
-// owns adding, editing, verifying and removing one). Re-rendered — not patched — on every change, so
-// the pickers and the "last one standing" lock stay derived from a single source: ENGINE_ENABLED.
-// (These are ENGINE licenses. The ChannelGate product license is the Settings page's License card.)
+// Every license of each harness, switched on and off on the Settings page (admin-licenses.js draws
+// the list and owns adding, editing, verifying and removing one). Re-rendered — not patched — on
+// every change, so the pickers and the "last one standing" lock stay derived from a single source:
+// ENGINE_ENABLED. (These are ENGINE licenses. The ChannelGate product license is the Settings page's
+// License card.)
 let HEALTH_ENGINES = null; // /api/health → engines: the status shown for a license the gateway ships with
 let licensesManager = null;
-let gatewayEnginePicker = null; // #set-engine as the harness step of the gateway default
+let gatewayEnginePicker = null; // the Settings page's default harness as the harness step of the gateway default
 
-// Where a license the gateway ships with is configured on this page, if it is: its own card, or
-// the default-model field named after it.
+// Where a license the gateway ships with is configured on the Settings page, if it is: its own card,
+// or the default-model field named after it.
 function builtinLicenseSettings(id) {
-  return TERMINAL_HARNESS_CARDS.find((card) => card.id === id)?.modelSelect.closest(".setcard")
-    || QWEN_PROVIDER_CARDS.find((card) => card.id === id)?.keyInput.closest(".setcard")
+  return [...document.querySelectorAll("#set-engine-licenses .setcard[data-engine-id]")].find((card) => card.dataset.engineId === id)
     || document.getElementById(`set-default-${id}-model`)?.closest(".field")
     || null;
 }
@@ -2752,8 +2626,7 @@ async function licenseConversations() {
   return named.filter((place) => place.id).sort((a, b) => a.label.localeCompare(b.label, undefined, { sensitivity: "base" }));
 }
 
-function paintEngineLicenses() {
-  const root = document.getElementById("engine-enabled-box");
+function paintEngineLicenses(root) {
   if (!root || !ENGINE_MANIFESTS.length) return;
   licensesManager ||= mountLicensesManager({
     root,
@@ -2774,7 +2647,7 @@ function paintEngineLicenses() {
     },
     // A license that needs a provider credential of its own says where that lives. Without this the
     // switch reads like every other one and the admin only discovers the missing key when a run
-    // fails in Slack.
+    // fails in chat.
     builtinNote: (m) => !m.optIn || SETTINGS_HAVE_PROVIDER_KEY[m.id] ? ""
       : m.terminalSetup ? " · configure in a terminal (Settings button)" : " · needs an API key (Settings button)",
     openBuiltin: (m) => builtinLicenseSettings(m.id) ? () => settingsNavigation.reveal(builtinLicenseSettings(m.id)) : null,
@@ -2796,334 +2669,62 @@ function paintEngineLicenses() {
   licensesManager.paint();
 }
 
-// The gateway default as the picker stores it: `engine` + `enginePool`.
-function readGatewayEngine() {
-  return gatewayEnginePicker
-    ? { engine: gatewayEnginePicker.value, enginePool: gatewayEnginePicker.pool }
-    : { engine: document.getElementById("set-engine").value };
-}
+// What the Settings page's engine controls ask of this shell: the license manager and picker of
+// admin-licenses.js and the model lists its conversation editor shares.
+const SETTINGS_ENGINES = {
+  licenses: paintEngineLicenses,
+  defaultPicker(harnessSelect) {
+    if (!ENGINE_MANIFESTS.length) return null;
+    gatewayEnginePicker ||= mountLicensePicker({ harnessSelect, env: () => licenseEnv() });
+    return gatewayEnginePicker;
+  },
+  models: (modelSelect, engine, value, blankLabel) => syncModelOptions({ modelSelect, engine, value, blankLabel }),
+  efforts: (modelSelect, effortSelect, engine, value) => syncDefaultEffort(modelSelect, effortSelect, engine, value),
+  choices: () => engineChoices(licenseEnv()),
+  label: engineLabel,
+  shortcutModels(engine) {
+    const listed = ENGINE_MANIFESTS.find((m) => m.id === engine)?.models || [];
+    return listed.length ? listed.map((m) => ({ value: m.value, label: m.label || m.value })) : (MODEL_OPTIONS[engine] || []).map(([value, label]) => ({ value, label }));
+  },
+  enabled: () => ENGINE_ENABLED,
+};
 
-// Read this shell's Settings sections into the API's shape. The Settings page reads its own sections
-// and calls this TWICE: once right after a paint (the baseline the page was loaded with) and once on
-// Save — what differs between the two is all that gets sent.
-function readLegacySettingsForm() {
-  for (const id of ["set-max-concurrent-runs", "set-reserved-interactive-runs"]) {
-    const input = document.getElementById(id);
-    if (!input.checkValidity()) throw new Error(`${id === "set-max-concurrent-runs" ? "Maximum parallel agent runs" : "Reserved interactive slots"} must be a whole number between ${input.min} and ${input.max}.`);
-  }
-
-  return {
-    // Tokens are write-only: tokenValue() is "" unless the admin actually typed a new one (the
-    // fields are pre-filled with the masked stored value, so `.value` is never blank).
-    slackBotToken: tokenValue(document.getElementById("set-bot")),
-    slackAppToken: tokenValue(document.getElementById("set-app")),
-    slackSigningSecret: tokenValue(document.getElementById("set-sign")),
-    ...(tokenValue(document.getElementById("set-admin-user")) ? { slackAdminUserToken: tokenValue(document.getElementById("set-admin-user")) } : {}),
-    ...(document.getElementById("clear-admin-user").classList.contains("armed") ? { clearSlackAdminUserToken: true } : {}),
-    sessionKeepalive: document.getElementById("set-keepalive").value,
-    composioMode: document.getElementById("set-composio-mode").value,
-    composioSdkPolicy: readComposioPolicy(document.getElementById("composio-sdk-policy")),
-    ...(tokenValue(document.getElementById("set-composio-sdk-key")) ? { composioSdkApiKey: tokenValue(document.getElementById("set-composio-sdk-key")) } : {}),
-    ...(document.getElementById("clear-composio-sdk-key").classList.contains("armed") ? { clearComposioSdkApiKey: true } : {}),
-    composioMcpUrl: document.getElementById("set-composio").value,
-    ...(document.getElementById("set-gchat-key").value.trim() ? { googleChatServiceAccountJson: document.getElementById("set-gchat-key").value } : {}),
-    ...(document.getElementById("clear-gchat-key").classList.contains("armed") ? { clearGoogleChatServiceAccountJson: true } : {}),
-    googleChatConnection: document.getElementById("set-gchat-connection").value,
-    googleChatSubscription: document.getElementById("set-gchat-sub").value,
-    googleChatBotUserId: document.getElementById("set-gchat-bot").value,
-    googleChatReactionTopic: document.getElementById("set-gchat-reaction-topic").value,
-    googleChatTextTriggers: document.getElementById("set-gchat-text-triggers").value,
-    googleChatAppServiceAccount: document.getElementById("set-gchat-app-sa").value,
-    googleChatProjectNumber: document.getElementById("set-gchat-project-number").value,
-    googleChatCodeSpaces: document.getElementById("set-gchat-code-spaces").checked,
-    teamsAppId: document.getElementById("set-teams-app").value,
-    ...(tokenValue(document.getElementById("set-teams-secret")) ? { teamsAppPassword: tokenValue(document.getElementById("set-teams-secret")) } : {}),
-    ...(document.getElementById("clear-teams-secret").classList.contains("armed") ? { clearTeamsAppPassword: true } : {}),
-    teamsTenantId: document.getElementById("set-teams-tenant").value,
-    teamsFilesEnabled: document.getElementById("set-teams-files-enabled").checked,
-    teamsFileDriveIds: document.getElementById("set-teams-file-drives").value.split(/[\s,]+/).filter(Boolean),
-    teamsAllMessageEvents: document.getElementById("set-teams-all-message-events").checked,
-    teamsMeetingTranscripts: {
-      enabled: document.getElementById("set-teams-meeting-transcripts").checked,
-      organizers: document.getElementById("set-teams-meeting-organizers").value.split(/[\s,]+/).filter(Boolean),
-      destination: document.getElementById("set-teams-meeting-destination").value.trim(),
-      subjectFilter: document.getElementById("set-teams-meeting-subject").value.trim(),
-      prompt: document.getElementById("set-teams-meeting-prompt").value.trim(),
-      maxChars: Number(document.getElementById("set-teams-meeting-max").value) || 60000,
-    },
-    contextWindow: Number(document.getElementById("set-ctxwindow").value) || undefined,
-    ...readGatewayEngine(),
-    defaultClaudeModel: document.getElementById("set-default-claude-model").value,
-    defaultCodexModel: document.getElementById("set-default-codex-model").value,
-    defaultClaudeEffort: document.getElementById("set-default-claude-effort").value,
-    defaultCodexEffort: document.getElementById("set-default-codex-effort").value,
-    ...collectQwenProviders(),
-    ...collectTerminalHarnesses(),
-    perplexityResearchEnabled: document.getElementById("set-perplexity-research-enabled").checked,
-    ...(document.getElementById("set-perplexity-session-token").value ? { perplexitySessionToken: document.getElementById("set-perplexity-session-token").value } : {}),
-    ...(document.getElementById("clear-perplexity-session-token").classList.contains("armed") ? { clearPerplexitySessionToken: true } : {}),
-    modelShortcuts: collectModelShortcuts(),
-    engineEnabled: { ...ENGINE_ENABLED },
-    engineFallback: document.getElementById("set-engine-fallback").checked,
-    engineFallbackMode: document.getElementById("set-engine-fallback-mode").value,
-    maxConcurrentRuns: Number(document.getElementById("set-max-concurrent-runs").value),
-    reservedInteractiveRuns: Number(document.getElementById("set-reserved-interactive-runs").value),
-    agentsFile: document.getElementById("set-agentsfile").checked,
-    agentsInstructions: document.getElementById("set-agents-instructions").value,
-    agentMemory: document.getElementById("set-agentmemory").checked,
-    memoryReviewEvery: Number(document.getElementById("set-memory-review-every").value),
-    memoryReviewModel: document.getElementById("set-memory-review-model").value,
-    memoryReviewCodexModel: document.getElementById("set-memory-review-codex-model").value,
-    memoryReviewNotify: document.getElementById("set-memory-review-notify").checked,
-    publicFileLinksEnabled: document.getElementById("set-public-file-links-enabled").checked,
-    emailAccountsEnabled: document.getElementById("set-email-accounts-enabled").checked,
-    driveSyncEnabled: document.getElementById("set-drivesync-enabled").checked,
-    driveSyncKeyFile: document.getElementById("set-drivesync-keyfile").value,
-    ...(document.getElementById("set-drivesync-keyjson").value.trim() ? { driveSyncKeyJson: document.getElementById("set-drivesync-keyjson").value } : {}),
-    ...(document.getElementById("clear-drivesync-keyjson").checked ? { clearDriveSyncKeyJson: true } : {}),
-    driveSyncSubject: document.getElementById("set-drivesync-subject").value,
-    driveSyncIntervalMinutes: Number(document.getElementById("set-drivesync-interval").value) || undefined,
-    driveSyncConflict: document.getElementById("set-drivesync-conflict").value,
-    driveSyncRclonePath: document.getElementById("set-drivesync-rclone").value,
-    // HTTP run API token (write-only): send the new value only if edited/generated; the clear
-    // toggle removes it. Leaving the field untouched keeps the stored token.
-  };
-}
-
-// Paint this shell's Settings sections (and its own state) from a settings answer; `directory` is the
-// user directory answer the page read beside it, or null to keep the one already loaded.
-function paintLegacySettings(s, directory = null) {
+// This shell's state from a settings answer (before the Settings page paints its sections);
+// `directory` is the user directory answer the page read beside it, or null to keep the one loaded.
+function paintSettingsState(s, directory = null) {
   if (directory) USERS = directory.users || {};
-  document.getElementById("set-perplexity-research-enabled").checked = s.perplexityResearch?.enabled === true;
-  document.getElementById("set-perplexity-session-token").value = "";
-  document.getElementById("perplexity-session-state").textContent = s.perplexityResearch?.hasSessionToken ? "configured" : "not configured";
-  // Keep a provider the operator opened or closed by hand across a save/repaint.
-  const manualDisclosures = new Map();
-  for (const card of document.querySelectorAll("details[data-engine-id]")) {
-    if (card.open !== (ENGINE_ENABLED[card.dataset.engineId] !== false)) {
-      manualDisclosures.set(card.dataset.engineId, card.open);
-    }
-  }
   applyEngineManifests(s.engines);
   ENGINE_ENABLED = { ...(s.engineEnabled || {}) };
-  // Before the licenses paint: they annotate an opt-in license whose provider key is still missing.
-  paintQwenProviders(s.qwenProviders);
   for (const p of s.qwenProviders || []) SETTINGS_HAVE_PROVIDER_KEY[p.id] = p.hasApiKey === true;
-  paintTerminalHarnesses(s.terminalHarnesses, s);
-  paintEngineLicenses();
-  document.getElementById("state-bot").textContent = tokenState(s.tokens.hasBotToken, s.tokens.botTokenLast4);
-  document.getElementById("state-app").textContent = tokenState(s.tokens.hasAppToken, s.tokens.appTokenLast4);
-  document.getElementById("state-sign").textContent = s.tokens.hasSigningSecret ? "set" : "not set";
-  attachReveal(document.getElementById("set-bot"), { has: s.tokens.hasBotToken, last4: s.tokens.botTokenLast4, fetch: revealSecret("settings", "slackBotToken") });
-  attachReveal(document.getElementById("set-app"), { has: s.tokens.hasAppToken, last4: s.tokens.appTokenLast4, fetch: revealSecret("settings", "slackAppToken") });
-  attachReveal(document.getElementById("set-sign"), { has: s.tokens.hasSigningSecret, last4: "", fetch: revealSecret("settings", "slackSigningSecret") });
-  document.getElementById("state-admin-user").textContent = tokenState(s.tokens.hasAdminUserToken, s.tokens.adminUserTokenLast4);
-  attachReveal(document.getElementById("set-admin-user"), { has: s.tokens.hasAdminUserToken, last4: s.tokens.adminUserTokenLast4, fetch: revealSecret("settings", "slackAdminUserToken") });
-  document.getElementById("set-keepalive").value = s.sessionKeepalive || "";
-  document.getElementById("set-composio-mode").value = s.composioMode === "sdk" ? "sdk" : "personal";
-  paintComposioPolicy(document.getElementById("composio-sdk-policy"), s.composioSdkPolicy);
-  document.getElementById("set-composio-mode").dataset.sdkEntitled = String(s.composioSdk?.entitled === true);
-  document.querySelector('#set-composio-mode option[value="sdk"]').disabled = s.composioSdk?.entitled !== true;
-  document.getElementById("set-composio-sdk-key").disabled = s.composioSdk?.entitled !== true;
-  GLOBAL_COMPOSIO_MODE = document.getElementById("set-composio-mode").value;
-  document.getElementById("composio-sdk-key-state").textContent = tokenState(s.hasComposioSdkApiKey, s.composioSdkApiKeyLast4);
-  attachReveal(document.getElementById("set-composio-sdk-key"), "");
-  syncComposioModeUi();
-  document.getElementById("set-composio").value = s.composioMcpUrl || "";
-  // ── Google Chat + Teams ────────────────────────────────────────────────────
-  const platformById = Object.fromEntries((s.platforms || []).map((p) => [p.id, p]));
-  renderPlatformStatus("gchat-status", platformById.googlechat);
-  renderPlatformStatus("teams-status", platformById.msteams);
-  document.getElementById("state-gchat-key").textContent = s.googleChat?.hasServiceAccount
-    ? `set${s.googleChat.serviceAccountEmail ? ` · ${s.googleChat.serviceAccountEmail}` : ""}`
-    : "not set";
-  document.getElementById("set-gchat-connection").value = s.googleChat?.connection === "http" ? "http" : "pubsub";
-  document.getElementById("set-gchat-sub").value = s.googleChat?.subscription || "";
-  document.getElementById("set-gchat-bot").value = s.googleChat?.botUserId || "";
-  document.getElementById("set-gchat-reaction-topic").value = s.googleChat?.reactionTopic || "";
-  document.getElementById("set-gchat-text-triggers").value = s.googleChat?.textTriggers || "";
-  document.getElementById("set-gchat-app-sa").value = s.googleChat?.appServiceAccount || "";
-  document.getElementById("set-gchat-project-number").value = s.googleChat?.projectNumber || "";
-  document.getElementById("set-gchat-code-spaces").checked = Boolean(s.googleChat?.codeSpaces);
-  document.getElementById("gchat-endpoint").textContent = s.googleChat?.eventsEndpoint || "set the Public URL first";
-  // No eye toggle on the key: attachReveal drives an <input type=password>, and this is a textarea
-  // (a service-account key is multi-line JSON) — the same shape the Drive-sync key field uses. The
-  // value is still fetchable through /api/secrets/reveal for an admin who needs it back.
-  document.getElementById("set-teams-app").value = s.teams?.appId || "";
-  document.getElementById("set-teams-tenant").value = s.teams?.tenantId || "";
-  document.getElementById("set-teams-files-enabled").checked = Boolean(s.teams?.filesEnabled);
-  document.getElementById("set-teams-file-drives").value = (s.teams?.fileDriveIds || []).join("\n");
-  document.getElementById("set-teams-all-message-events").checked = s.teams?.allMessageEvents === true;
-  const meetingTranscripts = s.teams?.meetingTranscripts || {};
-  document.getElementById("set-teams-meeting-transcripts").checked = meetingTranscripts.enabled === true;
-  document.getElementById("set-teams-meeting-organizers").value = (meetingTranscripts.organizers || []).join("\n");
-  document.getElementById("set-teams-meeting-destination").value = meetingTranscripts.destination || "";
-  document.getElementById("set-teams-meeting-subject").value = meetingTranscripts.subjectFilter || "";
-  document.getElementById("set-teams-meeting-prompt").value = meetingTranscripts.prompt || "";
-  document.getElementById("set-teams-meeting-max").value = meetingTranscripts.maxChars || 60000;
-  // The live subscription state the transport reports (consent, access policy, tenant control).
-  const meetingState = platformById.msteams?.connection?.features?.meetingTranscripts;
-  document.getElementById("teams-meeting-status").textContent = meetingState?.enabled
-    ? `Status: ${[meetingState.message, ...(meetingState.organizers || []).filter((o) => o.state === "error").map((o) => `${o.organizerId}: ${o.message || o.reason}`)].filter(Boolean).join(" ")}`
-    : "";
-  document.getElementById("state-teams-secret").textContent = tokenState(s.teams?.hasAppPassword, s.teams?.appPasswordLast4);
-  attachReveal(document.getElementById("set-teams-secret"), { has: Boolean(s.teams?.hasAppPassword), last4: s.teams?.appPasswordLast4 || "", fetch: revealSecret("settings", "teamsAppPassword") });
-  const teamsEndpoint = s.teams?.messagingEndpoint || "set a Public URL first";
-  document.getElementById("teams-endpoint").textContent = teamsEndpoint;
-  document.getElementById("teams-create-command").textContent = s.teams?.messagingEndpoint
-    ? `teams app create --name "ChannelGate" --endpoint "${teamsEndpoint}"`
-    : 'teams app create --name "ChannelGate" --endpoint "https://<public-url>/api/teams/messages"';
-  document.getElementById("set-ctxwindow").value = s.contextWindow || "";
-  // The gateway default: harness → license → "if it fails, also use" (settings `engine` + `enginePool`).
-  if (ENGINE_MANIFESTS.length) {
-    gatewayEnginePicker ||= mountLicensePicker({ harnessSelect: document.getElementById("set-engine"), env: () => licenseEnv() });
-    gatewayEnginePicker.set(s.engine || "", s.enginePool || "");
-  } else if (s.engine) document.getElementById("set-engine").value = s.engine;
   GLOBAL_ENGINE = s.engine || "claude";
-  syncModelOptions({ modelSelect: document.getElementById("set-default-claude-model"), engine: "claude", value: s.defaultClaudeModel || "", blankLabel: "CLI default" });
-  syncModelOptions({ modelSelect: document.getElementById("set-default-codex-model"), engine: "codex", value: s.defaultCodexModel || "", blankLabel: "CLI default" });
-  for (const engine of ["claude", "codex"]) {
-    syncDefaultEffort(document.getElementById(`set-default-${engine}-model`), document.getElementById(`set-default-${engine}-effort`), engine, s[`default${engine === "claude" ? "Claude" : "Codex"}Effort`]);
-  }
-  paintModelShortcuts(s.modelShortcuts);
-  document.getElementById("set-engine-fallback").checked = s.engineFallback !== false;
-  document.getElementById("set-engine-fallback-mode").value = s.engineFallbackMode || "auto";
-  document.getElementById("set-max-concurrent-runs").value = s.maxConcurrentRuns ?? 8;
-  document.getElementById("set-reserved-interactive-runs").value = s.reservedInteractiveRuns ?? 2;
-  document.getElementById("set-agentsfile").checked = s.agentsFile !== false;
-  document.getElementById("set-agents-instructions").value = s.agentsInstructions || "";
-  document.getElementById("set-agentmemory").checked = s.agentMemory !== false;
-  document.getElementById("set-memory-review-every").value = s.memoryReviewEvery ?? 5;
-  document.getElementById("set-memory-review-model").value = s.memoryReviewModel || "";
-  document.getElementById("set-memory-review-codex-model").value = s.memoryReviewCodexModel || "";
-  document.getElementById("set-memory-review-notify").checked = s.memoryReviewNotify !== false;
-  document.getElementById("set-public-file-links-enabled").checked = s.publicFileLinksEnabled === true;
-  document.getElementById("set-email-accounts-enabled").checked = s.emailAccountsEnabled === true;
-  document.getElementById("set-drivesync-enabled").checked = s.driveSyncEnabled === true;
-  // Pasted key is write-only: never echo it; show set/not-set + the service-account email to share with.
-  document.getElementById("set-drivesync-keyjson").value = "";
-  document.getElementById("clear-drivesync-keyjson").checked = false;
-  document.getElementById("drivesync-key-state").textContent = s.hasDriveSyncKeyJson
-    ? `· key set${s.driveSyncKeyEmail ? " · share folders with " + s.driveSyncKeyEmail : ""}`
-    : "· no key";
-  document.getElementById("set-drivesync-keyfile").value = s.driveSyncKeyFile || "";
-  document.getElementById("set-drivesync-subject").value = s.driveSyncSubject || "";
-  document.getElementById("set-drivesync-interval").value = s.driveSyncIntervalMinutes ?? 15;
-  document.getElementById("set-drivesync-conflict").value = s.driveSyncConflict || "newer";
-  document.getElementById("set-drivesync-rclone").value = s.driveSyncRclonePath && s.driveSyncRclonePath !== "rclone" ? s.driveSyncRclonePath : "";
-  renderSlackStatus(s.slack);
+  GLOBAL_COMPOSIO_MODE = s.composioMode === "sdk" ? "sdk" : "personal";
   DM_TEMPLATES = s.dmTemplates || DM_TEMPLATES;
   renderConvList();
-  // A repaint shows what the daemon STORES, so nothing pending may survive it: an armed clear
-  // toggle or a typed write-only value belongs either to a save that already happened or — after a
-  // refused one — to a save that never will. They also have to go before the page reads its
-  // baseline, or a pending action would be captured as "already the server's state" and never sent.
-  for (const btn of document.querySelectorAll("#view-settings .clear-tok.armed, #settings-legacy .clear-tok.armed")) disarmClearTok(btn);
-  document.getElementById("set-gchat-key").value = "";
-  refreshFeatureCards();
-  for (const card of document.querySelectorAll("details[data-engine-id]")) {
-    if (manualDisclosures.has(card.dataset.engineId)) card.open = manualDisclosures.get(card.dataset.engineId);
-  }
 }
 
 // Settings is the release page's (ui/admin-pages/settings.ts): the first call mounts it, and every
 // call reads the settings again through it. Without that page (a shell served without its release,
-// or a release that failed to load) the settings are still read for the views that depend on them,
-// and this shell's own sections go back to their holder.
+// or a release that failed to load) the settings are still read for the views that depend on them.
 async function loadSettings() {
   let page = null;
   try {
     page = await mountSettingsPage();
   } catch {
-    const holder = document.getElementById("settings-legacy");
-    for (const [, section] of SETTINGS_LEGACY_SECTIONS) if (holder && !holder.contains(section)) holder.append(section);
+    // The Settings view says the page could not be loaded.
   }
   if (page) return page.reload();
   const [settings, directory] = await Promise.all([
     api("/api/settings"),
     api("/api/users").catch(() => null),
   ]);
-  paintLegacySettings(settings, directory);
-  await licensesManager?.load();
+  paintSettingsState(settings, directory);
 }
 
-// The features the product license grants gate controls of this shell's sections (src/ee/): the
+// The features the product license grants gate a control the Users page shows (src/ee/): the
 // Settings page's License card tells it what the license answer says.
 function paintLicenseEntitlements(l) {
-  const instructions = document.getElementById("set-agents-instructions");
-  instructions.readOnly = l.features?.organizationInstructions !== true;
-  document.getElementById("organization-instructions-entitlement").textContent = instructions.readOnly
-    ? "Enterprise is required to add or edit organization instructions. Saved instructions remain active; you can clear them explicitly. Channel instructions and core safety rules remain available."
-    : "Organization defaults follow the existing channel and Lean-mode rules. Saved instructions remain active if the license is downgraded.";
-  document.getElementById("clear-organization-instructions").onclick = () => { instructions.value = ""; instructions.dispatchEvent(new Event("input", { bubbles: true })); };
-  document.getElementById("set-composio-mode").dataset.sdkEntitled = String(l.features?.composioSdk === true);
-  document.querySelector('#set-composio-mode option[value="sdk"]').disabled = l.features?.composioSdk !== true;
-  document.getElementById("set-composio-sdk-key").disabled = l.features?.composioSdk !== true;
-  syncComposioModeUi();
-  document.querySelectorAll('[id^="set-drivesync-"]').forEach((control) => {
-    if ("disabled" in control) { control.disabled = l.features?.driveSync !== true; control.title = control.disabled ? "Google Drive sync requires Enterprise" : ""; }
-  });
   const domainToggle = document.getElementById("user-auto-approval-enabled");
   if (domainToggle && !domainToggle.checked) domainToggle.disabled = l.features?.companyDomainApproval !== true;
-}
-
-function bindSettings() {
-  // The Settings page arms its own sections' clear buttons.
-  for (const id of ["clear-composio-sdk-key", "clear-admin-user", "clear-gchat-key", "clear-teams-secret", "clear-perplexity-session-token"]) {
-    const btn = document.getElementById(id);
-    // The button lives inside the field's <label>; preventDefault stops the click from
-    // bubbling to the label and focusing the token input.
-    btn.addEventListener("click", (e) => { e.preventDefault(); toggleClearTok(btn); });
-  }
-  document.getElementById("set-composio-mode").addEventListener("change", syncComposioModeUi);
-  document.getElementById("composio-sdk-policy").addEventListener("change", syncComposioModeUi);
-
-  mountTeamsDoctor();
-
-  // Connect / disconnect a chat platform without restarting the daemon — the same live-reconnect
-  // affordance Slack has had, for the platforms whose credentials live on this page.
-  for (const [platform, banner] of [["googlechat", "gchat-status"], ["msteams", "teams-status"]]) {
-    for (const action of ["connect", "disconnect"]) {
-      const btn = document.getElementById(`${platform === "googlechat" ? "gchat" : "teams"}-${action}`);
-      if (!btn) continue;
-      btn.addEventListener("click", async (e) => {
-        e.preventDefault();
-        btn.disabled = true;
-        const el = document.getElementById(banner);
-        el.className = "status-banner";
-        el.textContent = action === "connect" ? "○ Connecting…" : "○ Disconnecting…";
-        updateConnectionSummary(el, { status: action === "connect" ? "connecting" : "disconnecting" });
-        try {
-          const res = await api(`/api/platforms/${platform}/${action}`, { method: "POST" });
-          renderPlatformStatus(banner, { connection: res.connection });
-        } catch (error) {
-          el.className = "status-banner bad";
-          el.textContent = `● ${error.message}`;
-          updateConnectionSummary(el, { status: "error" });
-        } finally {
-          btn.disabled = false;
-        }
-      });
-    }
-  }
-
-  document.getElementById("reconnect-slack").addEventListener("click", async () => {
-    const saved = document.getElementById("settings-saved");
-    try {
-      const r = await api("/api/slack/reconnect", { method: "POST" });
-      renderSlackStatus(r.slack);
-      saved.textContent = r.slack.connected ? "✓ reconnected" : "✗ " + (r.slack.error || "failed");
-      await loadHealth();
-    } catch (e) {
-      saved.textContent = "✗ " + e.message;
-    }
-  });
-
-  document.getElementById("disconnect-slack").addEventListener("click", async () => {
-    const r = await api("/api/slack/disconnect", { method: "POST" });
-    renderSlackStatus(r.slack);
-    await loadHealth();
-  });
 }
 
 // ── Folder picker (server-side filesystem browser) ─────────────────────────────
@@ -3396,34 +2997,6 @@ document.getElementById("schedule-history-modal").addEventListener("click", (eve
   if (event.target.id === "schedule-history-modal") closeScheduleHistory();
 });
 
-// Settings → Google Drive sync → "Sync all now": one pass over every linked channel, then poll.
-document.getElementById("drivesync-sync-all").addEventListener("click", async () => {
-  const button = document.getElementById("drivesync-sync-all");
-  const result = document.getElementById("drivesync-sync-all-result");
-  if (settingsDirty()) { result.textContent = "Save your changes first — Sync all now uses the saved settings."; return; }
-  button.disabled = true;
-  result.textContent = "Starting…";
-  try {
-    const r = await api("/api/drive-sync/sync-all", { method: "POST", body: "{}" });
-    if (!r.ok) { result.textContent = `✗ ${r.error || "sync not started"}`; return; }
-    const started = Date.now();
-    for (;;) {
-      await new Promise((resolve) => setTimeout(resolve, 3000));
-      const s = await api("/api/drive-sync/status");
-      const busy = s.sweeping || s.channels.some((c) => c.running);
-      if (busy) { result.textContent = `⏳ Syncing ${s.channels.length} channel(s)… ${Math.round((Date.now() - started) / 1000)}s`; continue; }
-      const failed = s.channels.filter((c) => c.last && !c.last.ok);
-      result.textContent = failed.length
-        ? `✗ ${failed.length} of ${s.channels.length} failed: ${failed.map((c) => `${c.name || c.slug} — ${c.last.summary || "unknown error"}`).join("; ")}`
-        : `✓ Synced ${s.channels.length} channel(s) at ${new Date().toLocaleTimeString()}.`;
-      return;
-    }
-  } catch (e) {
-    result.textContent = "✗ " + e.message;
-  } finally {
-    button.disabled = false;
-  }
-});
 document.addEventListener("keydown", (e) => {
   if (!document.getElementById("schedule-history-modal").hidden && e.key === "Escape") closeScheduleHistory();
 });
@@ -3489,7 +3062,6 @@ async function init() {
   }
   await loadHealth();
   loadUpdateStatus().catch(() => {}); // version chip + update button — off the critical path
-  bindSettings();
   const { skills, personalSkills = [] } = await api("/api/skills");
   try {
     SKILL_TEMPLATES = (await api("/api/skills/templates")).templates || [];
