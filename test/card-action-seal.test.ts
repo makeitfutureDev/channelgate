@@ -9,9 +9,7 @@ import { ensureTestEnv } from "./helpers.js";
 ensureTestEnv();
 const load = (name: string) => import(name);
 const { sealCardAction, verifyCardAction, CARD_ACTION_KEY, LEGACY_MENU_KEYS } = await load("../src/gateway/card-action-seal.ts");
-const { metaGet } = await load("../src/db/index.js");
-const teamsMenu = await load("../src/platforms/msteams/reply-menu.js");
-const chatMenu = await load("../src/platforms/googlechat/reply-menu.js");
+const { metaGet, metaSetDefault } = await load("../src/db/index.js");
 
 const CONVERSATION = "teams:19:seal@thread.tacv2";
 const FIELDS = ["k", "t", "u", "p"] as const;
@@ -74,18 +72,20 @@ test("sealing refuses what it could not verify the same way: bad action names, f
 });
 
 test("buttons sealed under the retired Teams and Google Chat menu keys keep working in their own conversation only", () => {
-  const teamsNative = "19:legacy@thread.tacv2";
-  const teams = teamsMenu.menuActionData({ kind: "file", conversationId: teamsNative, sessionKey: "17000", authorId: "29:author", relative: "a.md" });
-  const teamsFiles = teamsMenu.menuActionData({ kind: "files", conversationId: teamsNative, sessionKey: "17000", authorId: "29:author" });
-  assert.equal(typeof metaGet("teams_reply_menu_key"), "string", "the old Teams menu minted its own key");
+  // Buttons as the retired menus sealed them (captured from msteams/reply-menu.js and
+  // googlechat/reply-menu.js before the one card key), under the keys those menus had stored.
+  metaSetDefault("teams_reply_menu_key", Buffer.alloc(32, 7).toString("base64"));
+  metaSetDefault("googlechat_reply_menu_key", Buffer.alloc(32, 9).toString("base64"));
+  const teamsNative = "19:legacy-menu@thread.tacv2";
+  const teams = { msteams: { type: "task/fetch" }, cgAction: "menu.file", k: "file", c: teamsNative, t: "1700000000001", u: "29:owner", p: "docs/plan.md", s: "E3aU5iiu4N_GKXzPhISgzYtXeeZIbz1eM0xYbFaNE50" };
+  const teamsFiles = { msteams: { type: "task/fetch" }, cgAction: "menu.files", k: "files", c: teamsNative, t: "1700000000001", u: "29:owner", s: "qJWCwu_jL0QhPInBtwcZK8LXDOhBXl_P15aCbJ9hRkE" };
   assert.deepEqual(verifyCardAction("menu.file", `teams:${teamsNative}`, teams, { nativeConversationId: teamsNative }),
-    { fields: { k: "file", c: teamsNative, t: "17000", u: "29:author", p: "a.md" }, legacy: true });
+    { fields: { k: "file", c: teamsNative, t: "1700000000001", u: "29:owner", p: "docs/plan.md" }, legacy: true });
   assert.deepEqual(verifyCardAction("menu.files", `teams:${teamsNative}`, teamsFiles, { nativeConversationId: teamsNative })?.fields,
-    { k: "files", c: teamsNative, t: "17000", u: "29:author", p: "" });
+    { k: "files", c: teamsNative, t: "1700000000001", u: "29:owner", p: "" });
 
   const space = "spaces/LEGACY";
-  const chat = chatMenu.menuActionData({ kind: "files", conversationId: space, sessionKey: `${space}/threads/t1`, authorId: "users/1", relative: "src" });
-  assert.equal(typeof metaGet("googlechat_reply_menu_key"), "string");
+  const chat = { k: "files", c: space, t: `${space}/threads/t1`, u: "users/1", p: "src", s: "TsLJwUbRkityF8tVCtrKfQw9yYwWHFREUCRBbMLTqw0" };
   assert.deepEqual(verifyCardAction("menu.files", `gchat:${space}`, chat, { nativeConversationId: space }),
     { fields: { k: "files", c: space, t: `${space}/threads/t1`, u: "users/1", p: "src" }, legacy: true });
 

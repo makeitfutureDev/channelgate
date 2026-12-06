@@ -272,6 +272,13 @@
   `src/platforms/googlechat/ui-actions.ts`; each feature module keeps posting its card and hands
   the router its transport hooks and its Chat look. Every card looks and decides as before; a
   forged click now gets the router's sentence or the generic "Action unavailable" advice.
+- Contributors: the reply menu (Files, Variables, Settings, Dashboard, Call and the file buttons)
+  is defined once in `src/gateway/reply-menu.ts`: its kinds, labels, order and the typed commands
+  Google Chat lists over Pub/Sub. Slack's footer takes its labels and kinds from there and keeps
+  its action ids; Teams and Google Chat draw the core's menu and seal its buttons under the one
+  card key (`card-action-seal.ts`) over the namespaced conversation, so the per-chat-system menu
+  keys are no longer created. Buttons on replies posted before the update still open, for the same
+  people as before (`test/reply-menu-card.test.ts` replays captured old buttons).
 - Contributors: a family of gateway tools can now be one tool chosen by its `action`
   (`actionTool` in `src/mcp/tool-actions.ts`), listed per caller action by action, gated per action
   (`gateByAction`), with older names kept callable for one release through `TOOL_ALIASES`

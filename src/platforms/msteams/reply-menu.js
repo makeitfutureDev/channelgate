@@ -4,53 +4,37 @@
 // no link: the click opens a window only the clicker sees, with a sign-in link minted for them
 // (src/gateway/dashboard-launch.ts).
 //
-// Unlike the /files and /settings launchers, these buttons hold no server-side state: they must
-// keep working on old replies and across restarts. Each button carries its conversation, session,
-// requester and (for a file) workspace-relative path, sealed with an HMAC under a per-deployment
-// key kept in the database. A click is honoured only in the conversation Teams itself reports for
-// the invoke; Files, Variables, Settings and a file button only by the requester when the reply
-// had one (an automation post is unbound, as in Slack), while Dashboard and Call answer whoever
-// clicked with a link for their OWN account when that account may talk in the conversation
-// (gateway/dashboard-launch.ts, replyButtonAccess). Every window re-applies the clicker's own
-// live authorization.
+// The menu itself (its kinds, labels, order and the one seal its buttons carry) is the core's
+// (src/gateway/reply-menu.ts); this module draws it as Teams' Adaptive Card and keeps the names its
+// callers import. Buttons hold no server-side state, so they keep working on old replies and across
+// restarts, and buttons sealed under the retired Teams menu key still verify. A click is honoured
+// only in the conversation Teams itself reports for the invoke; Files, Variables, Settings and a
+// file button only by the requester when the reply had one (an automation post is unbound, as in
+// Slack), while Dashboard and Call answer whoever clicked with a link for their OWN account when
+// that account may talk in the conversation (gateway/dashboard-launch.ts, replyButtonAccess). Every
+// window re-applies the clicker's own live authorization.
 // The seal stops a crafted invoke from naming another conversation, session or requester; a file
 // path never widens access because it is confined to the workspace and the clicker can browse it.
-import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
-import { metaGet, metaSetDefault } from '../../db/index.js';
+import * as core from '../../gateway/reply-menu.ts';
 
-export const MENU_KINDS = Object.freeze(['files', 'secrets', 'settings', 'file', 'dashboard', 'call']);
-/** The kinds whose click answers with the clicker's own private Activity sign-in link. */
-export const LAUNCH_KINDS = Object.freeze(['dashboard', 'call']);
-export const MAX_MENU_FILE_BUTTONS = 3;
-const KEY = 'teams_reply_menu_key';
-const LABELS = { files: '📂 Files', secrets: '🔑 Variables', settings: '⚙️ Settings', dashboard: '📊 Dashboard', call: '📞 Call' };
-let cachedKey = null;
+const PLATFORM = 'msteams';
+// Teams has no session model picker on a reply button.
+export const MENU_KINDS = Object.freeze(core.MENU_KINDS.filter(kind => kind !== 'model'));
+export const LAUNCH_KINDS = core.LAUNCH_KINDS;
+export const MAX_MENU_FILE_BUTTONS = core.MAX_MENU_FILE_BUTTONS;
 
-function menuKey() {
-  if (cachedKey) return cachedKey;
-  // INSERT OR IGNORE then read back: two processes racing on first use agree on one key.
-  metaSetDefault(KEY, randomBytes(32).toString('base64'));
-  cachedKey = Buffer.from(metaGet(KEY), 'base64');
-  return cachedKey;
-}
-
-const fields = ({ k, c, t = '', u = '', p = '' }) => JSON.stringify([k, c, t, u, p]);
-const seal = data => createHmac('sha256', menuKey()).update(fields(data)).digest('base64url');
+// Every reply-menu button opens Teams' task module (a window only the clicker sees).
+const taskData = (action, data) => ({ msteams: { type: 'task/fetch' }, cgAction: action, ...data });
 
 export function menuActionData({ kind, conversationId, sessionKey = '', authorId = '', relative = '' }) {
-  if (!MENU_KINDS.includes(kind) || !conversationId) throw new Error('A menu button needs a kind and conversation.');
-  const data = { k: kind, c: String(conversationId), t: String(sessionKey || ''), u: String(authorId || ''), ...(kind === 'file' ? { p: String(relative) } : {}) };
-  return { msteams: { type: 'task/fetch' }, cgAction: `menu.${kind}`, ...data, s: seal(data) };
+  if (!MENU_KINDS.includes(kind)) throw new Error('A menu button needs a kind and conversation.');
+  return taskData(`menu.${kind}`, core.menuActionData({ platform: PLATFORM, kind, conversationId, sessionKey, authorId, relative }));
 }
 
-// Returns the verified fields, or null for anything not produced by menuActionData.
+// Returns the verified fields, or null for anything not produced by menuActionData (or by the
+// retired Teams menu key, for buttons on replies posted before the one card key).
 export function verifyMenuAction(action, data = {}) {
-  const kind = String(action || '').replace(/^menu\./, '');
-  if (!MENU_KINDS.includes(kind) || data.k !== kind || typeof data.c !== 'string' || typeof data.s !== 'string') return null;
-  const value = { k: kind, c: data.c, t: typeof data.t === 'string' ? data.t : '', u: typeof data.u === 'string' ? data.u : '', p: kind === 'file' && typeof data.p === 'string' ? data.p : '' };
-  const expected = Buffer.from(seal(value)), actual = Buffer.from(data.s);
-  if (actual.length !== expected.length || !timingSafeEqual(actual, expected)) return null;
-  return { kind, conversationId: value.c, sessionKey: value.t, authorId: value.u, relative: value.p };
+  return core.verifyMenuAction(action, data, { platform: PLATFORM, kinds: MENU_KINDS });
 }
 
 const button = (title, data) => ({ type: 'Action.Submit', title: String(title).slice(0, 80), associatedInputs: 'none', data });
@@ -64,16 +48,12 @@ export function replyMenuCard({ footer = '', menu = null } = {}) {
   if (footer) body.push({ type: 'TextBlock', text: String(footer), size: 'Small', isSubtle: true, wrap: true, spacing: 'None' });
   const actions = [];
   if (menu?.conversationId) {
-    const base = { conversationId: menu.conversationId, sessionKey: menu.sessionKey, authorId: menu.authorId };
-    for (const kind of ['files', 'secrets', 'settings']) actions.push(button(LABELS[kind], menuActionData({ kind, ...base })));
-    // Offered only where the turn asked for them (`menu.dashboard`, `menu.call`), in their own
-    // row of the body: Teams renders no more than six actions in one set, and the card's own set
-    // is already full with the three fixed buttons and three files.
-    const launch = LAUNCH_KINDS.filter(kind => menu[kind] === true).map(kind => button(LABELS[kind], menuActionData({ kind, ...base })));
+    const { buttons } = core.replyMenu({ platform: PLATFORM, menu });
+    // Dashboard and Call sit in their own row of the body: Teams renders no more than six actions
+    // in one set, and the card's own set is already full with the three fixed buttons and three files.
+    const launch = buttons.filter(item => item.launch).map(item => button(item.label, taskData(item.action, item.data)));
     if (launch.length) body.push({ type: 'ActionSet', spacing: 'Small', actions: launch });
-    for (const file of (menu.files || []).slice(0, MAX_MENU_FILE_BUTTONS)) {
-      actions.push(button(`📄 ${file.name}`, menuActionData({ kind: 'file', ...base, relative: file.relative })));
-    }
+    for (const item of buttons.filter(entry => !entry.launch)) actions.push(button(item.label, taskData(item.action, item.data)));
   }
   return { $schema: 'http://adaptivecards.io/schemas/adaptive-card.json', type: 'AdaptiveCard', version: '1.4', body,
     ...(actions.length ? { actions } : {}) };

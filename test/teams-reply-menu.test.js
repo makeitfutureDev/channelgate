@@ -109,6 +109,23 @@ test('another person, another conversation or a forged button is refused before 
   assert.equal(seen.length, 0);
 });
 
+test('buttons on a reply posted before the one card key still open the requester\'s windows (captured payloads)', async () => {
+  // Exactly as the retired Teams menu sealed them under its own stored key.
+  const { metaSetDefault } = await import('../src/db/index.js');
+  metaSetDefault('teams_reply_menu_key', Buffer.alloc(32, 7).toString('base64'));
+  const old = (kind, s, extra = {}) => ({ msteams: { type: 'task/fetch' }, cgAction: `menu.${kind}`, k: kind, c: RAW, t: '1700000000001', u: '29:owner', ...extra, s });
+  const files = old('files', 'pduj8IBE_tV-vLhndoqDXaL2VHJWACEpDx-qIRuwhEM');
+  const file = old('file', 'azgASaVG1xPeR7qW94M-8-8a1in6_Vu6QwUM7FzHjKs', { p: 'AGENTS.md' });
+  const { controls, seen } = controlsFixture();
+  assert.match(JSON.stringify(dialog(await controls.onInvoke(click(files)))), /AGENTS\.md/);
+  assert.deepEqual(seen[0], { channelId: `teams:${RAW}`, slug: entry.slug, ownerId: '29:owner', threadTs: '1700000000001' });
+  assert.match(JSON.stringify(dialog(await controls.onInvoke(click(file)))), /# Agents/);
+  assert.match(refusal(await controls.onInvoke(click(files, { actor: '29:other' }))), /person who asked/);
+  assert.match(refusal(await controls.onInvoke(click({ ...file, p: 'docs/guide.txt' }))), /different conversation/);
+  assert.match(refusal(await controls.onInvoke(click(files, { conversation: '19:elsewhere@thread.v2' }))), /different conversation/);
+  assert.equal(seen.length, 2);
+});
+
 test('an unbound automation menu opens for whoever clicks, with that person\'s own access', async () => {
   const { controls, seen } = controlsFixture();
   const card = replyMenuCard({ menu: { ...menu, authorId: '' } });
