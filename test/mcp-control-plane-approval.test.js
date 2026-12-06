@@ -642,7 +642,7 @@ test("read-only tools and memory writes in default or custom workdirs never hit 
     await withGateway({}, async (client) => {
       await client.callTool({ name: "schedules", arguments: { action: "list" } });
       await client.callTool({ name: "list_channel_mcps", arguments: {} });
-      await client.callTool({ name: "get_channel_workdir", arguments: {} });
+      await client.callTool({ name: "list_settings", arguments: {} });
       const result = await client.callTool({ name: "update_channel_memory", arguments: { action: "add", text: "- default-workdir fact" } });
       assert.match(resultText(result), /Memory updated/i);
       assert.doesNotMatch(resultText(result), approvalReceipt);
@@ -814,16 +814,16 @@ test("every registered gateway tool is consciously classified as gated or open (
   const GATED = new Set([
     "propose_thread_forks",
     "schedules", // ordinary schedules return null; sudo creation and sudo edits keep an admin card; list, runs and delete are automatic
-    "set_channel_vpn", "channel_hosts", // a public SSH host: a write-access member's card; a private one: an admin's; removing one narrows
-    "set_channel_workdir", "clear_channel_workdir", "set_channel_drive_folder", "clear_channel_drive_folder",
-    "add_channel_folder", "remove_channel_folder", // an extra mount keeps a card; removing one narrows and is automatic
+    "channel_hosts", // a public SSH host: a write-access member's card; a private one: an admin's; removing one narrows
 
     "add_channel_mcps", "remove_channel_mcps", "update_channel_instructions",
     "update_gateway", "restart_gateway", "update_gateway_guide", "reset_gateway_guide",
     // this thread's harness, license, model and effort, the person's own settings, and the
-    // conversation's mode, Auto, network, skill swapping and approved harnesses: the gate's authz is
-    // per key (admins for mode/Auto/network/approved harnesses, managers for skill swapping), a card
-    // only when the change enters or leaves Admin mode, and the settings layer decides the rest (the
+    // conversation's mode, Auto, network, skill swapping, approved harnesses, work folder, additional
+    // folders, Drive folder, VPN and agent profile: the gate's authz is per key (admins for
+    // mode/Auto/network/approved harnesses/folders/Drive, managers for skill swapping, the VPN and the
+    // profile), a card only when the change enters or leaves Admin mode or adds or widens an
+    // additional folder, and the settings layer decides the rest (the
     // person's own preferences and Composio key are automatic; the layer refuses untrusted principals)
     "change_setting",
     // credentials, per type (src/mcp/tools/credentials.ts): a person's own tokens and SSH keys are
@@ -839,7 +839,7 @@ test("every registered gateway tool is consciously classified as gated or open (
     "set_license_key", "clear_license_key", // gateway-wide licensing state (src/ee/)
     // channel_ssh: a non-manager's OWN grant keeps a manager's card; a manager's grant for another
     // person, removing access and `show` are automatic (null details).
-    "channel_ssh", "set_channel_agent_profile",
+    "channel_ssh",
     "call_user", // rings the requester's iPhone only after their or an admin's explicit approval
     "send_agent_message", // lands in another channel on the requester's behalf: the requester confirms the exact text
     // skills platform: the ORGANIZATION tier (admin decisions, org grants, sources, governance,
@@ -859,8 +859,7 @@ test("every registered gateway tool is consciously classified as gated or open (
   ]);
   const OPEN = new Set([
     // read-only
-    "get_channel_vpn_status", "query_channel_database", "list_available_mcps", "list_channel_mcps", "list_folders",
-    "get_channel_workdir", "list_channel_folders", "get_channel_drive_folder", "get_gateway_guide",
+    "query_channel_database", "list_available_mcps", "list_channel_mcps", "list_folders", "get_gateway_guide",
     "list_settings", // read-only: this thread, the person and the conversation; approvable licenses shown to admins only
     "workspace_list", "workspace_read", "workspace_search", // confined reads; listed only to a harness without file tools of its own (nativeFileRead false)
     "search_agents", "continue_agent_conversation", // continuing a human-started exchange: open, like answering in a thread

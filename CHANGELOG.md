@@ -42,7 +42,7 @@
   `[local_smtp]`): check scripts kept in channel work folders. `--linked`/`--project-ref` still
   work with a warning until Supabase CLI 4.
 
-- Changed: older gateway tool names no longer work. The 62 tool names merged in 0.7.3 (for
+- Changed: older gateway tool names no longer work. The 74 tool names merged in 0.7.3 (for
   example `set_channel_network`, `list_skills`, `set_secret`, `slack_thread_replies`) are not
   translated any more: a call by one runs nothing and is answered with the tool, action and fields
   to use now ("`add_org_skills` is not a gateway tool any more (renamed in 0.7.3); nothing was
@@ -51,6 +51,25 @@
   older name before the upgrade is refused at the click and changes nothing: ask again. Each
   merged tool's description still lists the names it replaces, and the manual's renamed-tools
   page shows what to call instead. Update custom skills or guide overrides that name an old tool.
+- Changed: the agent reads and changes a conversation's work folder, additional folders, Google
+  Drive folder, VPN and agent directory profile with `list_settings` and `change_setting` (keys
+  `workspace.workDir`, `workspace.extraFolders`, `workspace.driveFolder`, `vpn.enabled`,
+  `directory.description`, `directory.examples`, `directory.hidden`), on every chat system and for
+  Claude Code and Codex. They replace twelve tools (`get_channel_workdir`, `set_channel_workdir`,
+  `clear_channel_workdir`, `list_channel_folders`, `add_channel_folder`, `remove_channel_folder`,
+  `get_channel_drive_folder`, `set_channel_drive_folder`, `clear_channel_drive_folder`,
+  `get_channel_vpn_status`, `set_channel_vpn`, `set_channel_agent_profile`), whose names, and an
+  approval card saved under `add_channel_folder`, are refused (see above). Who may change what is
+  unchanged: the folders and the Drive folder are an organization admin's, the VPN and the agent
+  profile whoever manages the conversation; adding a folder or widening one to read-write asks
+  for an organization admin's approval card again, and the answers keep the older tools' words.
+  Two behaviour changes: these settings now change only from a turn a person started (a schedule,
+  background work or a loop is refused, while `sync_channel_drive` still runs from a schedule; a
+  voice call or a request through your direct message changes none of them and posts no card),
+  and an SSH session's `list_settings` now also reads the work folder, the additional folders, the
+  Drive folder with its last sync and, with access, the VPN status, and says changes come from a
+  chat turn or Settings. Update custom skills, schedules or guide overrides that name the old
+  tools or change these settings from a schedule.
 - Changed: a channel's raw network destinations and its SSH access are two tools with an
   `action`, on every chat system: `channel_hosts` (`allow_ssh`, `allow_private`,
   `revoke_private`) replaces `allow_channel_ssh_host`, `allow_channel_private_host` and
@@ -120,8 +139,7 @@
   folder still needs Enterprise. The agent's `list_settings` and `change_setting` now show and
   change them too (keys `workspace.workDir`, `workspace.extraFolders`, `workspace.driveFolder`,
   `directory.description`, `directory.examples`, `directory.hidden`); adding a folder or widening
-  one to read-write that way is refused until the approval card for it ships, and the older tools
-  are unchanged. A workflow or custom skill that sends a message starting with one of these six
+  one to read-write that way asks for an organization admin's approval card. A workflow or custom skill that sends a message starting with one of these six
   words as a slash command now runs the command instead of reaching the agent.
 - Changed: on Slack, the shared typed commands (`/loop`, `/harnesses`, `/model`, the six above and
   the others of `/help`) read what follows the command as typed, runs of spaces and line breaks

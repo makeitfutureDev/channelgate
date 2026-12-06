@@ -163,7 +163,7 @@ test("the reference bridge carries a full stdio↔socket MCP session, toolset fr
     assert.equal(client.getServerVersion()?.name, "channelgate");
     return (await client.listTools()).tools.map((t) => t.name);
   });
-  assert.ok(full.includes("set_channel_workdir") && full.includes("change_setting"), "the full surface registers the channel-admin and settings tools");
+  assert.ok(full.includes("list_folders") && full.includes("change_setting"), "the full surface registers the channel-admin and settings tools");
   assert.ok(full.includes("update_channel_memory"));
   assert.ok(full.length > 20, `expected the whole control plane, got ${full.length}`);
   // progressReport is off unless the grant says otherwise — no env reaches the daemon here.

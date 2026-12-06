@@ -75,6 +75,24 @@ export const RETIRED_TOOLS: RetiredToolTable = Object.freeze({
   }),
   get_channel_approved_harnesses: r("list_settings"),
 
+  // ── A conversation's work folder, additional folders, Google Drive folder, VPN and agent
+  //    directory profile (src/mcp/tools/settings.ts), folded into the two settings tools in 0.7.3.
+  get_channel_workdir: r("list_settings", { note: "The work folder is the setting `workspace.workDir`." }),
+  set_channel_workdir: r("change_setting", { route: { key: "workspace.workDir" }, rename: { path: "value" } }),
+  clear_channel_workdir: r("change_setting", { route: { key: "workspace.workDir", value: "none" } }),
+  list_channel_folders: r("list_settings", { note: "The additional folders are the setting `workspace.extraFolders`." }),
+  add_channel_folder: r("change_setting", { route: { key: "workspace.extraFolders" }, drop: ["path", "mode"], note: "The value is `add <path> ro` or `add <path> rw`." }),
+  remove_channel_folder: r("change_setting", { route: { key: "workspace.extraFolders" }, drop: ["path"], note: "The value is `remove <path>`." }),
+  get_channel_drive_folder: r("list_settings", { note: "The Google Drive folder is the setting `workspace.driveFolder`." }),
+  set_channel_drive_folder: r("change_setting", { route: { key: "workspace.driveFolder" }, rename: { link: "value" } }),
+  clear_channel_drive_folder: r("change_setting", { route: { key: "workspace.driveFolder", value: "off" } }),
+  get_channel_vpn_status: r("list_settings", { note: "The VPN is the setting `vpn.enabled`, listed with its status." }),
+  set_channel_vpn: r("change_setting", { route: switchTo("vpn.enabled"), drop: ["enabled"] }),
+  set_channel_agent_profile: r("change_setting", {
+    drop: ["description", "examples", "hidden"],
+    note: "One call per field: key `directory.description`, `directory.examples` (one example per line) or `directory.hidden` (on or off), with the field as `value`.",
+  }),
+
   // ── The requester's own reply mentions, voice auto-start and personal Composio key
   //    (src/mcp/tools/settings.ts), merged in 0.7.3.
   set_my_reply_mentions: r("change_setting", { route: switchTo("personal.replyMentions"), drop: ["enabled"] }),

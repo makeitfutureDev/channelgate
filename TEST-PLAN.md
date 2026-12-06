@@ -67,6 +67,84 @@ Claude Code and once on Codex:
 - Pass rule: (a), (b) and (c) pass on both harnesses; any token value in a reply or a log fails the
   case.
 
+## The agent reaches the work folder, folders, Drive folder, VPN and agent profile through the settings tools (0.7.3, 2026-12-06)
+
+Automated:
+
+```sh
+node scripts/run-tests.mjs test/settings-tool.test.ts test/retired-tool-names.test.ts test/gateway-tool-listing-base.test.ts test/agent-directory-tools.test.js test/channel-drive-status.test.js test/extra-folders.test.js test/channel-vpn-guide.test.js test/channel-vpn-control.test.js test/folders-settings.test.js test/gateway-tool-audience.test.ts test/mcp-control-plane-approval.test.js test/channel-policy-audit.test.js test/fs-roots.test.js test/workdir-boundary.test.js test/mcp-socket-server.test.js test/unvouched-run-standing.test.ts test/docs-references.test.ts test/settings-vpn.test.ts test/settings-workspace-directory.test.ts
+npm run check:static && npm run check:types && npm run test:security-coverage
+node documentation/scripts/check-functionality.mjs
+```
+
+- [x] `test/settings-tool.test.ts`: the twelve older names are retired and change nothing; every
+  new key for an admin, a manager, a member, the owner of a direct message, the run API principal
+  (the work folder yes, the profile refused in the older tool's words) and another conversation's
+  agent; schedules, background agents, continuations and a voice call are refused and a call posts
+  no card (Admin mode included); the extra-folder card only when widening, with the older card's
+  text, applied once on the click and refused after the requester lost the authority, and a card
+  saved under `add_channel_folder` refused at the click; the work folder stored as its real path
+  with the shared-setup line; the Drive answer with the service account, a stubbed connection test
+  and the last pass from a fake daemon; the VPN answer with the control's status JSON, bound to
+  this channel; the SSH listing.
+- [x] `test/retired-tool-names.test.ts`: 88 retired names; the frozen gate decisions are made the
+  same way through `change_setting` but for eleven reviewed rows (the member's scheduled run of
+  each older tool's mutating samples), now refused before any card because these settings change
+  only from a turn a person started.
+- [x] `test/gateway-tool-listing-base.test.ts`: the frozen listing was regenerated in this slice;
+  the diff removes the twelve tools and changes the descriptions of `list_settings`,
+  `change_setting`, `list_folders` and `sync_channel_drive`.
+- [x] Ported: `test/agent-directory-tools.test.js`, `test/channel-drive-status.test.js`,
+  `test/extra-folders.test.js`, `test/channel-policy-audit.test.js`, `test/fs-roots.test.js`,
+  `test/workdir-boundary.test.js`, `test/channel-vpn-control.test.js` (its MCP case moved to
+  `test/settings-tool.test.ts`), the counts in `test/gateway-tool-audience.test.ts`,
+  `test/folders-settings.test.js`, `test/unvouched-run-standing.test.ts` and
+  `test/docs-references.test.ts`.
+
+Live acceptance (not yet executed; engine-dependent: the harness picks the tool, the key and the
+value). Run each case once on Claude Code and once on Codex, in a fresh thread per harness, in a
+private test channel of the test gateway with a scratch project folder under the allowed root:
+
+- [ ] (a) Slack, as an organization admin: "work in /home/<gateway user>/Code/scratch-project from
+  now on". Expected: `change_setting` `workspace.workDir` with that path, no card, the answer
+  "This channel now runs in: <real path> … Active on the next message." Then "go back to the
+  default folder" (`none`). Pass: Settings → Working folder shows the folder, then the default; a
+  `channel_meta_changed` row names the admin.
+- [ ] (b) Microsoft Teams, as an organization admin: "also mount /home/<gateway user>/Shared/docs
+  read-only". Expected: `change_setting` `workspace.extraFolders` `add … ro`; an organization
+  admin's card reading "Mount the host folder … read-only, beside its working folder? …"; nothing
+  mounted before the click. Pass: after the click the next message sees the folder read-only;
+  "stop mounting it" removes it with no card.
+- [ ] (c) Google Chat, as an approved member (not a manager): "mount /home/<gateway user>/Shared/docs
+  here". Pass: refused ("Only admins can run `change_setting` for `workspace.extraFolders`"), no
+  card, nothing stored.
+- [ ] (d) Slack on an Enterprise license with Drive sync on, as an organization admin: "link this
+  Drive folder: <folder link>". Expected: `change_setting` `workspace.driveFolder`; the answer
+  names the folder id, the service account to share it with, the connection test result and the
+  sync readiness line. Then "show the settings" (`list_settings`) shows the folder and, after a
+  `sync_channel_drive`, the last pass. Pass: the folder is linked; "unlink Drive" says the Drive/
+  folder is left as-is.
+- [ ] (e) A test channel with a prepared VPN, as a channel manager on Slack and on Microsoft Teams:
+  "turn the VPN on", then "is the VPN connected?". Expected: `change_setting` `vpn.enabled` on,
+  answered "VPN on requested." with the status JSON; then `list_settings` with the status words.
+  Pass: a starting VPN is not reported as connected; "turn the VPN off" turns it off.
+- [ ] (f) Google Chat, as a channel manager: "describe this agent as 'Answers billing
+  questions' with the examples 'refund a payment; explain an invoice'". Expected: two
+  `change_setting` calls (`directory.description`, `directory.examples`), each "Agent profile
+  saved …". Pass: `search_agents` from another conversation finds the description.
+- [ ] (g) Slack, as an organization admin: "every morning at 9, switch this channel's work folder
+  to /home/<gateway user>/Code/scratch-project". Pass: when the schedule fires, the change is
+  refused ("Settings can be changed only from a turn a person started …"), the folder is
+  unchanged and no card is posted; a schedule that only calls `sync_channel_drive` still runs.
+- [ ] (h) An SSH session into the test channel's container (`channel_ssh` granted), running the
+  harness there: "show this channel's settings", then "switch the work folder to …". Pass: the
+  listing shows the approved harnesses, work folder, additional folders, Drive folder and, with
+  access, the VPN status, and says changes come from a chat turn or Settings; the change is not
+  possible in the session.
+Evidence: screenshots of each answer and card, the `channel_meta_changed` and
+`agent_directory_profile_changed` rows, the `approval_requests` row of (b) (tool `change_setting`,
+key `workspace.extraFolders`) and the `channel_vpn_requested` rows of (e).
+
 ## Schedules and code channels are two tools with actions (0.7.3, 2026-12-06)
 
 Automated:

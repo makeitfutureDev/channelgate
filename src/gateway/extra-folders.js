@@ -116,7 +116,7 @@ function realOrResolved(p) {
 /** The sentence a refused spawn shows for an already-stored entry, with the remedy. */
 export function forbiddenExtraFolderMessage(slug, dir, reason) {
   return `This conversation's additional folder ${dir} ${reason}. ChannelGate never mounts that into a container: ` +
-    `an admin must remove it (remove_channel_folder, or Settings → Additional folders) or fix the directory.${slug ? ` [${slug}]` : ""}`;
+    `an admin must remove it (/folders remove <path>, the setting workspace.extraFolders, or Settings → Additional folders) or fix the directory.${slug ? ` [${slug}]` : ""}`;
 }
 
 /**

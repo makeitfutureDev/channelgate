@@ -95,6 +95,28 @@ export function extraFoldersWidening(fromText: string, toText: string): Folder[]
   const before = new Map(folderLines(String(fromText ?? "")).map((entry) => [entry.path, entry.mode]));
   return folderLines(String(toText ?? "")).filter((entry) => !before.has(entry.path) || (before.get(entry.path) === "ro" && entry.mode === "rw"));
 }
+/**
+ * The entries a submitted value would add to the conversation's stored additional folders, or turn
+ * from read-only to read-write, read WITHOUT the host: `add <path> [ro|rw]`, `remove <path>`,
+ * `none` or the whole list, with paths only made absolute in form (path.resolve), never resolved
+ * on disk. The agent's control-plane gate (src/mcp/gateway-server.js) posts its approval card from
+ * this before the change is tried; the change itself is parsed and checked again when it is
+ * applied, so a value this reads loosely is refused there in words. A value with a relative path
+ * widens nothing here: the layer refuses it without a card.
+ */
+export function extraFoldersRequestWidens(meta: Meta | null | undefined, raw: unknown): Folder[] {
+  const stored = foldersText(storedFolders(meta));
+  let text: string;
+  try { text = rawText(raw).trim(); } catch { return []; }
+  if (!text || /^none$/i.test(text)) return [];
+  const op = folderOp(text);
+  if (op.kind === "remove") return [];
+  const wanted = op.kind === "add" ? [{ path: op.path, mode: op.mode }] : folderLines(op.text);
+  if (!wanted.every((entry) => path.isAbsolute(entry.path))) return [];
+  const asked = wanted.map((entry) => ({ path: path.resolve(entry.path), mode: entry.mode }));
+  return extraFoldersWidening(stored, foldersText(op.kind === "add" ? [...storedFolders(meta), ...asked] : asked));
+}
+
 const toolFolders: DoorEntry = ({ from, to }) =>
   (extraFoldersWidening(typeof from === "string" ? from : "", typeof to === "string" ? to : "").length ? { card: "admin", needs: "admin", why: FOLDER_CARD_WHY } : "open");
 

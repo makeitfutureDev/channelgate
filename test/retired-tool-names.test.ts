@@ -7,8 +7,9 @@
 //   1. the gate decides every sample call of test/fixtures/gate-decisions-base.json exactly as it
 //      did when the base was frozen — through the call a retired name stands for
 //      (test/fixtures/retired-calls.ts) when the tool was renamed since — except the reviewed
-//      changes named below, and the base covers every gated tool. NO_CHANGE_NO_CARD is the ONLY
-//      place a reviewed difference is declared; the base is never regenerated for a rename;
+//      changes named below, and the base covers every gated tool. NO_CHANGE_NO_CARD and
+//      ONLY_FROM_A_PERSONS_TURN are the ONLY places a reviewed difference is declared; the base is
+//      never regenerated for a rename;
 //   2. a call by a retired name, on every chat system, is answered with an error naming the new
 //      call, logged with ids only, and reaches no handler, no gate and no card; the answer never
 //      repeats a value the caller gave;
@@ -83,8 +84,28 @@ const NO_CHANGE_NO_CARD = new Set([
   'member\'s scheduled run | set_channel_admin_mode | {"enabled":false}',
   'unvouched run naming a member | set_channel_admin_mode | {"enabled":false}',
 ]);
+// The work folder, additional folder, Drive folder, VPN and agent profile tools changed a
+// conversation's settings from any run. Their call is `change_setting` since 0.7.3, whose gate
+// refuses every conversation setting before any card unless a person started the turn and is
+// watching it: conversation settings change only from a turn a person started. Who may ask, the
+// card's tier and whether a card would be posted are unchanged.
+const ONLY_FROM_A_PERSONS_TURN = new Set([
+  'member\'s scheduled run | add_channel_folder | {"path":"/srv/shared","mode":"ro"}',
+  'member\'s scheduled run | add_channel_folder | {"path":"/srv/shared","mode":"rw"}',
+  'member\'s scheduled run | add_channel_folder | {"path":"/srv/shared"}',
+  'member\'s scheduled run | clear_channel_drive_folder | {}',
+  'member\'s scheduled run | clear_channel_workdir | {}',
+  'member\'s scheduled run | remove_channel_folder | {"path":"/srv/shared"}',
+  'member\'s scheduled run | set_channel_agent_profile | {"description":"Answers billing questions."}',
+  'member\'s scheduled run | set_channel_drive_folder | {"folder":"https://drive.google.com/drive/folders/abc"}',
+  'member\'s scheduled run | set_channel_vpn | {"enabled":true}',
+  'member\'s scheduled run | set_channel_vpn | {"enabled":false}',
+  'member\'s scheduled run | set_channel_workdir | {"path":"/srv/project"}',
+]);
+const STARTED_BY_A_PERSON = "Settings can be changed only from a turn a person started and is watching, not from scheduled or background work.";
 /** The decision a base row must get today: the frozen one, or its reviewed change. */
 function expectedToday(row: ReturnType<typeof readGateBase>[number]) {
+  if (ONLY_FROM_A_PERSONS_TURN.has(decisionKey(row))) return { ...row, precheck: STARTED_BY_A_PERSON };
   if (!NO_CHANGE_NO_CARD.has(decisionKey(row))) return row;
   const { save: _save, ...rest } = row;
   return { ...rest, card: false };
@@ -96,7 +117,7 @@ test("every gate decision of the frozen base is made the same way today, but for
   assert.ok(base.length >= 600, `the base holds the matrix (${base.length} rows)`);
   assert.equal(new Set(base.map(decisionKey)).size, base.length, "one row per call");
   const keys = new Set(base.map(decisionKey));
-  assert.deepEqual([...NO_CHANGE_NO_CARD].filter((key) => !keys.has(key)), [], "every reviewed change names a row of the base");
+  assert.deepEqual([...NO_CHANGE_NO_CARD, ...ONLY_FROM_A_PERSONS_TURN].filter((key) => !keys.has(key)), [], "every reviewed change names a row of the base");
   const changed: string[] = [];
   for (const row of base) {
     const today = await decisionNow(row);
@@ -231,7 +252,7 @@ test("the shipped table: every retired name is unregistered, absent from the all
       for (const tool of (await client.listTools()).tools) if (!schemas.has(tool.name)) schemas.set(tool.name, tool.inputSchema);
     });
   }
-  assert.equal(Object.keys(RETIRED_TOOLS).length, 76, "the names merged in 0.7.3 so far");
+  assert.equal(Object.keys(RETIRED_TOOLS).length, 88, "the names merged in 0.7.3 so far");
   for (const [name, entry] of Object.entries(RETIRED_TOOLS) as [string, any][]) {
     assert.ok(!registered.has(name), `${name} is still registered: a retired name is one nothing registers`);
     assert.ok(registered.has(entry.tool), `${name} → ${entry.tool}, which nothing registers`);

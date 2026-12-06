@@ -1,5 +1,60 @@
 # ChannelGate — Features
 
+## The agent reaches the work folder, folders, Drive folder, VPN and agent profile through the settings tools (0.7.3, 2026-12-06)
+
+Twelve gateway tools are folded into `list_settings` and `change_setting`, the same on Slack,
+Microsoft Teams and Google Chat and with Claude Code and Codex: `get_channel_workdir`,
+`list_channel_folders`, `get_channel_drive_folder` and `get_channel_vpn_status` became
+`list_settings`; `set_channel_workdir`, `clear_channel_workdir`, `add_channel_folder`,
+`remove_channel_folder`, `set_channel_drive_folder`, `clear_channel_drive_folder`,
+`set_channel_vpn` and `set_channel_agent_profile` became `change_setting` with the keys
+`workspace.workDir`, `workspace.extraFolders`, `workspace.driveFolder`, `vpn.enabled`,
+`directory.description`, `directory.examples` and `directory.hidden` (`src/mcp/tool-names.ts`
+`RETIRED_TOOLS`). The gateway defines 75 tools. `list_folders` (host folder browser, admins),
+`sync_channel_drive` (a Drive pass now, anyone; it still works from a schedule) and
+`search_agents` stay. The containment checks a spawn runs, the VPN control and its helper and the
+Drive sync engine are unchanged.
+
+- **Older names answer with the call to use now.** A call by one of the twelve names changes
+  nothing and is answered with the tool, key and value to use (`references/renamed-tools.md`); an
+  approval card saved under `add_channel_folder` before the upgrade is refused at the click.
+- **Who may ask is as before** (`CONVERSATION_SETTING_AUTHZ`, `src/mcp/tools/settings.ts`): the
+  three `workspace.*` keys are an organization admin's; `vpn.enabled` and the three `directory.*`
+  keys are the conversation's managers' (and admins'). The run API principal (an admin
+  credential) keeps the work folder, folders, Drive folder and VPN; the agent profile refuses it
+  and another conversation's agent in the older tool's words: "Only this channel's authenticated
+  managers or admins with current channel access can edit its agent profile."
+- **Behaviour change: only from a turn a person started.** Like every conversation setting the
+  agent changes, these change only in a turn a person started and is watching: a schedule,
+  background work or a loop tick is refused before any card ("Settings can be changed only from a
+  turn a person started and is watching, not from scheduled or background work."). The older
+  tools accepted those runs. A spoken task (`voice_call`) or a request through the person's direct
+  message (`dm_request`) changes none of them either, and posts no card a click could apply.
+- **Adding a folder keeps the admin's card.** `workspace.extraFolders` takes `add <path> [ro|rw]`,
+  `remove <path>`, `none` or the whole list. Adding a folder or turning one read-write posts the
+  organization admin's card in the older tool's words (one line per new entry: "Mount the host
+  folder … into THIS channel's container at the same path, read-only|read-write, beside its
+  working folder? …"), read from the stored list without the host (`extraFoldersRequestWidens`,
+  `src/gateway/settings/workspace.ts`); the click applies it once and is refused when the
+  requester lost the authority meanwhile. Removing one is immediate.
+- **The answers keep the older tools' words**: "This channel now runs in: <real path>" (with the
+  shared-setup line when the folder is another conversation's default), "Reverted to the default
+  gateway working folder", "<path> is now mounted … / is no longer mounted …", "Linked this
+  channel to Google Drive folder id …" with the service account to share it with, a read-only
+  connection test and the sync readiness line, "Unlinked — …", "VPN on|off requested." with the
+  control's status JSON, "Agent profile saved for this channel. …" with the profile JSON.
+- **`list_settings`** lists the new keys with their detail after the value: the Drive folder adds
+  the last sync pass through the daemon's `drivesync` status call (left out when the daemon cannot
+  be reached), the VPN its status words where a VPN service is prepared.
+- **Behaviour change: an SSH session reads them.** Its `list_settings` prints the approved
+  harnesses, the work folder, the additional folders, the Drive folder with the last pass and,
+  with current access, the VPN status JSON, and says "Settings are only read in an SSH session:
+  change them from a chat turn in this conversation (`change_setting`) or in its Settings."
+- **Texts.** The refused-work-folder and refused-additional-folder remedies, the boot warning, the
+  operating manual, the bundled `channelgate` skill, `docs/CHANNEL-VPN.md`, `docs/OPERATIONS.md`
+  and the public controls reference name the settings, `/workdir`, `/folders` and `/vpn`.
+  → TEST-PLAN: The agent reaches the work folder, folders, Drive folder, VPN and agent profile through the settings tools.
+
 ## The channel image's CLIs move to current releases, including Vercel 68, Supabase 3 and OpenCV 5.1 (0.7.3, 2026-12-06)
 
 The channel image (`containers/versions.json`) now ships Claude Code 2.1.337 (the version the
@@ -409,8 +464,10 @@ Turning a conversation's prepared VPN on or off is a setting of the settings lay
 (`src/gateway/settings/vpn.ts`, group `vpn`), the same on Slack, Microsoft Teams and Google Chat,
 with Claude Code and with Codex (no harness starts for the change). Its value lives in the host VPN
 service the operator prepared (docs/CHANNEL-VPN.md), not in the conversation's record. The chat
-menus' VPN buttons (the Teams and Google Chat settings card's moved onto the setting, see above), `PUT /api/channels/:id/vpn`, the agent's `get_channel_vpn_status` and
-`set_channel_vpn` tools and the VPN control itself (`src/gateway/channel-vpn-control.js`: its
+menus' VPN buttons (the Teams and Google Chat settings card's moved onto the setting, see above), `PUT /api/channels/:id/vpn`, the agent's older
+`get_channel_vpn_status` and `set_channel_vpn` tools (retired names of `list_settings` and
+`change_setting` since "The agent reaches the work folder, folders, Drive folder, VPN and agent
+profile through the settings tools") and the VPN control itself (`src/gateway/channel-vpn-control.js`: its
 helper, keyed lock, two permission checks and `channel_vpn_requested` / `channel_vpn_controlled` /
 `channel_vpn_control_failed` audit events) are unchanged; the doors move onto the setting in their
 own slices (the admin dashboard's switch has: see "The admin dashboard changes a conversation's
@@ -464,9 +521,11 @@ described in the agent directory are declared once in the settings layer
 group `directory`) and written by one writer each. The same on Slack, Microsoft Teams and Google
 Chat, with Claude Code and with Codex (no harness starts for a settings change). The agent's older
 tools (`set_channel_workdir`, `add_channel_folder`, `remove_channel_folder`,
-`set_channel_drive_folder`, `set_channel_agent_profile` and their readers), the chat menus and the
-containment checks a spawn runs are unchanged; they do not write through the layer yet (the admin
-dashboard's conversation editor now does: see the next section).
+`set_channel_drive_folder`, `set_channel_agent_profile` and their readers) are retired names of
+`change_setting` and `list_settings` since "The agent reaches the work folder, folders, Drive
+folder, VPN and agent profile through the settings tools"; the chat menus and the containment
+checks a spawn runs are unchanged (the admin dashboard's conversation editor writes through the
+layer too: see the next section).
 
 - **Six settings, scope conversation.** `workspace.workDir` (Work folder), `workspace.extraFolders`
   (Additional folders, one entry per line as `rw <path>` or `ro <path>`), `workspace.driveFolder`

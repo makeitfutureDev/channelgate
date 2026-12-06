@@ -42,7 +42,9 @@ for (const engine of ["claude", "codex"]) {
     await withClient(engine, async (client) => {
       const tools = (await client.listTools()).tools;
       assert.ok(tools.some((tool) => tool.name === "search_agents"));
-      assert.ok(tools.some((tool) => tool.name === "set_channel_agent_profile"));
+      // The profile is the settings tools' directory.* keys since 0.7.3: the older tool is gone.
+      assert.ok(tools.some((tool) => tool.name === "change_setting"));
+      assert.ok(!tools.some((tool) => tool.name === "set_channel_agent_profile"));
       const result = await client.callTool({ name: "search_agents", arguments: { query: "presentation", offset: 20, limit: 10, createdBy: "U_FORGED", channelId: "C_FORGED" } });
       assert.deepEqual(JSON.parse(bodyText(result)), { agents: [], returned: 0, hasMore: false, nextOffset: null });
       assert.deepEqual(calls, [{ query: "presentation", offset: 20, limit: 10, createdBy: actor, channelId: channel }]);
@@ -52,8 +54,8 @@ for (const engine of ["claude", "codex"]) {
 
 test("profile edits are current-channel-only, preserve omitted fields and audit keys without content", async () => {
   await withClient("codex", async (client) => {
-    const result = bodyText(await client.callTool({ name: "set_channel_agent_profile", arguments: { description: "Presentation specialist", slug: "other-channel" } }));
-    assert.match(result, /profile saved/i);
+    const result = bodyText(await client.callTool({ name: "change_setting", arguments: { key: "directory.description", value: "Presentation specialist", slug: "other-channel" } }));
+    assert.match(result, /^✅ Agent profile saved for this channel\. Discovery uses it on the next lookup\.\n\{"description":"Presentation specialist","examples":\["Original task"\],"hidden":false\}/);
     const meta = await getChannelMeta(slug);
     assert.deepEqual(meta.agentDirectory, { description: "Presentation specialist", examples: ["Original task"], hidden: false });
     assert.deepEqual(meta.skills, ["unchanged"]);
@@ -62,21 +64,33 @@ test("profile edits are current-channel-only, preserve omitted fields and audit 
     assert.equal(audit.author, actor);
     assert.deepEqual(audit.keys, ["description"]);
     assert.doesNotMatch(JSON.stringify(audit), /Presentation specialist/);
-    await client.callTool({ name: "set_channel_agent_profile", arguments: { description: "", examples: [], hidden: true } });
+    // One call per field; `none` clears a text.
+    for (const [key, value] of [["directory.description", "none"], ["directory.examples", "none"], ["directory.hidden", "on"]]) {
+      assert.match(bodyText(await client.callTool({ name: "change_setting", arguments: { key, value } })), /profile saved/i, key);
+    }
     assert.deepEqual((await getChannelMeta(slug)).agentDirectory, { description: "", examples: [], hidden: true });
   });
 });
 
 test("untrusted/API principals, revoked callers and non-managers cannot spend another identity", async () => {
-  for (const overrides of [{ principalTrusted: false }, { apiPrincipal: true }, { requireChannelAccess: async () => false }]) {
+  const before = JSON.stringify((await getChannelMeta(slug)).agentDirectory);
+  // Each refused in its own words: a person nobody vouched for by the settings layer, the run API
+  // principal by the gate (as the older profile tool refused it), a revoked caller by the door's
+  // own admission.
+  for (const [overrides, refusal] of [
+    [{ principalTrusted: false }, /Only someone who manages this conversation can change that\./],
+    [{ apiPrincipal: true }, /Only this channel's authenticated managers or admins with current channel access can edit its agent profile\./],
+    [{ requireChannelAccess: async () => false }, /no longer has access to this conversation/],
+  ]) {
     await withClient("codex", async (client) => {
       assert.match(bodyText(await client.callTool({ name: "search_agents", arguments: {} })), /authenticated conversation member/);
-      assert.match(bodyText(await client.callTool({ name: "set_channel_agent_profile", arguments: { hidden: false } })), /authenticated managers/);
+      assert.match(bodyText(await client.callTool({ name: "change_setting", arguments: { key: "directory.hidden", value: "on" } })), refusal);
     }, { overrides, handlers: { "agent-directory": () => assert.fail("unauthorized daemon call") } });
   }
   await withClient("claude", async (client) => {
-    assert.match(bodyText(await client.callTool({ name: "set_channel_agent_profile", arguments: { hidden: false } })), /Only this channel's managers/);
+    assert.match(bodyText(await client.callTool({ name: "change_setting", arguments: { key: "directory.hidden", value: "on" } })), /Only this channel's managers/);
   }, { overrides: { requireManage: async () => false } });
+  assert.equal(JSON.stringify((await getChannelMeta(slug)).agentDirectory), before, "nothing was changed");
 });
 
 test("unavailable transport and connector errors return no raw metadata or provider error", async () => {
@@ -94,7 +108,7 @@ test("reduced memory-review toolset never exposes discovery or profile mutation"
   await withClient("claude", async (client) => {
     const names = (await client.listTools()).tools.map((tool) => tool.name);
     assert.ok(!names.includes("search_agents"));
-    assert.ok(!names.includes("set_channel_agent_profile"));
+    assert.ok(!names.includes("change_setting"));
   }, { claims: { toolset: "memory-review" } });
 });
 
