@@ -10,6 +10,7 @@
   "files": {
     "activity/layout.css": "380a6970e86483bf48dbb355fc2c3ceccca03213891c3a355cd5204ed8b6b28d",
     "activity/theme.css": "29702b488e16a3b2bdd0ea3e61b7e259f6d3928c9f7f1fa044e410611fc22381",
+    "contracts/automations.js": "1c522a25dbf03f6637da086ffa949692a854517c90b77d27657c7330b1c831be",
     "contracts/boot.js": "f35f2ad8da44190f14abd6162bb5655f4c2ba2e27dc18c6c5677bc460f9faa5a",
     "contracts/feed.js": "453bf44c2c38ca3fb401781d6dc5f63f6e3f4ab4ce8abc2edd25a8caeba69aaa",
     "kit/actions.js": "ffe4f9eabbccce6deb93917132c6d5ffe78463693389f7c281ab74f9d732423f",

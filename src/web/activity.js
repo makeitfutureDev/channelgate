@@ -40,7 +40,7 @@ import { applyUserSettingsChange, userSettingsSnapshot, UserSettingsError } from
 import { registerActivityConnectionRoutes } from "./activity-connections.js";
 import { CALL_WORKLET_PATH, CALL_WORKLET_SOURCE } from "./call-overlay.js";
 import { callManager as defaultCallManager } from "../gateway/voice/calls.js";
-import { automationChannels, checkedConversation, channelAutomations, automationRuns, deleteAutomation, automationBoard, updateAutomation, runAutomationNow, acknowledgeAutomation, setAutomationRoi } from "../gateway/automations-view.js";
+import { automationChannels, checkedConversation, channelAutomations, automationRuns, deleteAutomation, automationBoard, updateAutomation, runAutomationNow, acknowledgeAutomation, setAutomationRoi, automationPreferences, automationPreferencesPatch, saveAutomationPreferences } from "../gateway/automations-view.js";
 import { roiOverview, setSkillRoi, setDefaultRate } from "../gateway/roi-view.js";
 import { PERSONAL_SKILLS_ID, channelSkillsView, personalSkillsView, saveSkillSelection, skillChannels } from "../gateway/skills-view.js";
 import { listCallHistory, readCallHistory } from "../gateway/voice/history.js";
@@ -583,13 +583,16 @@ export function createActivityRouter({
   // A page's path below /activity/<id>/ ("" for the dashboard's home).
   const pagePathOf = (req) => req.path.split("/").slice(2).join("/").replace(/\/$/, "");
   const notFound = (res) => res.status(404).json({ error: "There is no such page." });
-  const bootFor = async (req, { session, client, release, view, features, pagePath = "", callTarget = null }) => activityBoot({
-    release, base: `/activity/${encodeURIComponent(req.params.id)}`, view, features,
-    theme: activityTheme((await getUser(session.ownerId))?.activityTheme), agent: await agentName(client).catch(() => ""), logoColor: getLogoColor(),
-    sub: { connections: pagePath.startsWith("settings/connections"), connectionsNew: pagePath === "settings/connections/new", emailPage: pagePath === "settings/email" },
-    platforms: activityPlatforms((await identities(session.ownerId)).map((identity) => identity.platform), capabilities),
-    callTarget,
-  });
+  const bootFor = async (req, { session, client, release, view, features, pagePath = "", callTarget = null }) => {
+    const user = await getUser(session.ownerId);
+    return activityBoot({
+      release, base: `/activity/${encodeURIComponent(req.params.id)}`, view, features,
+      theme: activityTheme(user?.activityTheme), agent: await agentName(client).catch(() => ""), logoColor: getLogoColor(),
+      sub: { connections: pagePath.startsWith("settings/connections"), connectionsNew: pagePath === "settings/connections/new", emailPage: pagePath === "settings/email" },
+      platforms: activityPlatforms((await identities(session.ownerId)).map((identity) => identity.platform), capabilities),
+      callTarget, prefs: automationPreferences(user),
+    });
+  };
   // `?call=<channel>[&thread=<ts>]` opens the voice-call overlay bound to that conversation.
   const launchTarget = (req, view, voiceCalls) => {
     const launch = view === "activity" && voiceCalls && typeof req.query?.call === "string" ? callTarget({ query: { channel: req.query.call, thread: req.query.thread } }) : null;
@@ -952,6 +955,20 @@ export function createActivityRouter({
       await context(req);
       return res.json(overview);
     } catch (error) { return unavailable(res, error.status || 503); }
+  });
+  // The viewer's own Automations and ROI day ranges, kept on their user record (boot `prefs`).
+  // Only the session owner's record is written, and only the two validated fields.
+  router.post("/:id/api/automations/preferences", async (req, res) => {
+    try {
+      const { session } = await context(req);
+      if (!csrfOk(req, session)) return unavailable(res, 403);
+      automationPreferencesPatch(req.body);
+      await context(req);
+      return res.json(await saveAutomationPreferences(session.ownerId, req.body));
+    } catch (error) {
+      if (error.userFacing) return res.status(error.status || 400).json({ error: error.message });
+      return unavailable(res, error.status || 503);
+    }
   });
   // Organization-wide ROI inputs (a skill's, the default hourly rate): admins only.
   for (const [name, handler] of [["skill", setSkillRoi], ["default", setDefaultRate]]) {

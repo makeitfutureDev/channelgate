@@ -2,11 +2,15 @@
 
 ## Adding or removing an Activity passkey needs the passkeys page and a recent sign-in (0.7.3, 2026-12-06)
 
+## The Automations board's and ROI page's day ranges live on the person's record (0.7.3, 2026-12-06)
+
 Automated:
 
 ```sh
 node scripts/run-tests.mjs test/activity-passkeys.test.js test/activity.test.js test/web-hardening.test.js
 CG_BROWSER_MODULE=<playwright index.mjs> npm run test:browser -- test/passkey-isolation-browser.test.ts test/activity-passkeys.test.js test/admin-passkeys-browser.test.js
+
+node scripts/run-tests.mjs test/automation-preferences.test.ts test/activity-shell.test.ts test/ui-headers.test.ts test/automation-health-board.test.js test/automation-roi.test.js test/schedule-health-admin.test.js
 npm run check:types
 npm run check:static
 ```
@@ -51,6 +55,42 @@ npm run check:static
      `fetch(location.pathname + '/api/passkeys/register/options', { method: 'POST', headers: { 'X-CG-Request': '1', 'X-CG-CSRF': JSON.parse(document.getElementById('cg-boot')?.textContent || '{}').csrf || '', 'Content-Type': 'application/json' }, body: '{}' }).then(r => r.status)`
      (on a release page; on a legacy page take the csrf from its inline config). Pass: 403.
 - QA registry (owed, not yet done): cases 1 to 4, engine-independent, once per chat system.
+
+- [x] `automation-preferences`: the contract's sets equal the server's; a value outside 1/7/30 or
+  7/30/90 (another number, a string, null, an array), an unknown field (an owner id among them)
+  and an empty body are refused; a stored out-of-set value reads as the default; a missing record
+  is never re-created. With the shared harness's three signed-in owners (Slack with a linked Teams
+  account, Teams only, Google Chat only): boot `prefs` starts at 7 and 30; the Activity route
+  refuses a missing or wrong `X-CG-CSRF` and another `Origin` (403), no session cookie (401) and
+  a revoked account (403), storing nothing; a save answers the saved values with `X-CG-API: 3`,
+  one range at a time keeps the other, boot and the shell's `cg-boot` carry them, and each owner
+  changes only their own record (not the linked account's). The admin routes, mounted behind the
+  real admin gate with a password set: no session is a 401; an unlinked account gets 409
+  `preference_unlinked` while the gateway has no administrator user and the gate's 403
+  `identity_link_required` once one exists; a linked administrator's write without
+  `X-CG-Request: 1` is a 403; values outside the sets are a 400; a save lands on the linked
+  user's record.
+- [ ] Live, engine-independent (no engine runs: a dashboard preference read and write) — **not
+  yet executed**. The testing gateway after a full update to this commit; one approved Slack
+  person, one Teams-only and one Google-Chat-only person; one administrator account linked to a
+  chat user and one that is not (the testing gateway has administrator users, so the unlinked
+  account meets the sign-in gate; the 409 `preference_unlinked` of a gateway with no administrator
+  users is covered by the automated case only).
+  1. Open each person's Activity dashboard and read `/activity/<session>/api/boot` in the
+     browser's developer tools. Pass: `prefs` is `{"automationDays":7,"roiDays":30}` and the
+     response header `X-CG-API` is `3`.
+  2. From the developer tools console, `fetch` `api/automations/preferences` with method POST,
+     `Content-Type: application/json`, the page's `X-CG-CSRF` and `{"days":30,"roiDays":90}`;
+     then open the dashboard in another browser. Pass: the answer and the new browser's boot both
+     carry 30 and 90; the other two people's boot still reads 7 and 30.
+  3. Repeat without the `X-CG-CSRF` header, and with `{"days":14}`. Pass: 403 and 400, nothing
+     changes.
+  4. Signed in to the admin dashboard as the linked administrator, `PUT
+     /api/automation-board/preferences` with `X-CG-Request: 1` and `{"days":1}`, then `GET` it.
+     Pass: `{"automationDays":1,…}`, and that chat user's Activity boot reads the same. Repeat the
+     `PUT` without `X-CG-Request`. Pass: 403, nothing changes. Signed in as the unlinked
+     administrator, `GET` and `PUT` the same route (with `X-CG-Request: 1`). Pass: 403 with
+     `code: "identity_link_required"`, and no user record changes.
 
 ## The Activity dashboard learns each chat system's facts and opens conversations through the server (0.7.3, 2026-12-06)
 
