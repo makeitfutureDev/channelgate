@@ -925,17 +925,17 @@ export async function handlePlatformApproval({ id, conversationId, messageId, ac
   const { decision, scope } = answer;
   const { entry, record, durable, resolved } = lookupApproval(id);
   if (!entry) return { ok: false, code: resolved ? 409 : 404, error: replacedCardNotice(record) || "Approval expired or already handled" };
-  // The one binding rule of a click and its card (approvalClickMatchesCard), on every chat system.
-  if (!actorId || !messageId || !approvalClickMatchesCard(entry, { channelId: conversationId, messageTs: messageId })) return { ok: false, code: 403, error: "Approval does not belong to this message" };
+  // The one binding rule of a click and its card (approvalClickMatchesCard), on every chat system:
+  // the card's own message, or, for a durable row whose card id was never recorded, its conversation.
+  if (!actorId || !approvalClickMatchesCard(entry, { channelId: conversationId, messageTs: messageId })) return { ok: false, code: 403, error: "Approval does not belong to this message" };
   const meta = await getChannelMeta(entry.slug).catch(() => null);
   const admin = await isAdmin(actorId);
   const approved = await isApproved(actorId);
-  // Approving a person as a ChannelGate user is an organization admin's decision about the
-  // gateway, not about this conversation: an admin decides its card wherever it was posted, a
-  // locked conversation that does not name them included, as on the Block Kit surface. Everything
-  // else is decided only by someone who may talk in the conversation.
-  const adminDecidesUser = admin && entry.action?.kind === USER_APPROVAL_ACTION;
-  if (!meta || (!adminDecidesUser && !isAuthorized(meta, actorId, Boolean(meta.isDM), { isAdminUser: admin, isApprovedUser: approved }))) return { ok: false, code: 403, error: APPROVAL_NOT_AUTHORIZED };
+  // An organization admin decides a card wherever it was posted, a locked conversation that does
+  // not name them included (canResolveApproval, Slack's rule since approvals began; the channel's
+  // access executor admits an admin's decision the same way). Everyone else decides only where they
+  // may talk.
+  if (!admin && (!meta || !isAuthorized(meta, actorId, Boolean(meta.isDM), { isAdminUser: admin, isApprovedUser: approved }))) return { ok: false, code: 403, error: APPROVAL_NOT_AUTHORIZED };
   const authority = await canResolveApproval(entry, actorId);
   if (!authority.allowed || (decision === "approve" && !comment && (!authority.meetsTier || (scope === "forever" && !authority.canApproveForever)))) return { ok: false, code: 403, error: "You cannot approve this action at the requested scope" };
   // The settled card names the clicker by their ChannelGate name (a raw Teams or Google Chat id means

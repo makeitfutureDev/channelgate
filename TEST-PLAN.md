@@ -34,6 +34,13 @@ harness, in a Slack test channel (Auto off), the tester a non-admin approved mem
   send "Shorter, please". Expected: the dialog closes, the card reads "Changes requested by @you:
   Shorter, please" and nothing runs. Pass: all.
 - [ ] Codex: the same. Pass: the same.
+- [ ] Claude: in a Slack test channel restricted to named members (Settings → Access) that names
+  the tester but not the organization admin, the tester asks "Start a background shell job that
+  runs `sleep 60`." The admin clicks **Approve** on the card. Expected: the job starts and the card
+  reads "Approved by @admin and started …" (no private refusal). Repeat in a Microsoft Teams and a
+  Google Chat conversation restricted the same way: the admin's click decides there too (Slack's
+  rule since 0.7.3). Pass: all three.
+- [ ] Codex: the same. Pass: the same.
 - [ ] Engine-independent (a card posted before the update, so no harness is involved): with a
   durable card left pending from before the upgrade (for example a background-shell approval),
   restart into the new release and click its **Approve** as an admin. Expected: it decides as before

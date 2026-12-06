@@ -565,3 +565,35 @@ test("Slack: the buttons and the comment modal of a card posted before the card 
   await legacyClick(third, "cg_deny", S_MEMBER, idOf(third));
   assert.deepEqual([(await denied as Json).allow, (await denied as Json).reason], [false, `Denied by <@${S_MEMBER}>`]);
 });
+
+test("a durable card whose message was never recorded is decided from its own conversation only: Slack's comment modal and a Teams click", async () => {
+  const { createApprovalRequest, getApprovalRequest } = await load("../src/gateway/approval-requests.js");
+  const client = slackClient();
+  setApprovalClient(client);
+  // A crash between posting the card and saving its id leaves a pending row with no msgTs.
+  const unrecorded = (id: string, channelId: string, slug: string) => createApprovalRequest({ id, actionKey: `unrecorded:${id}`, status: "pending", channelId, msgTs: "", slug,
+    toolName: "Background shell", authorId: S_AUTHOR, approvalType: "agent", requiredTier: "admin", target: "$ make build", action: { kind: "background_shell" } });
+
+  // Slack: the comment modal opened before the upgrade carries no message; the comment still decides.
+  const slackId = "0d5e2b8c-1111-4c2a-9f00-000000000001";
+  unrecorded(slackId, SLACK, SLACK_SLUG);
+  const acks: unknown[] = [];
+  await handleApprovalCommentSubmit({ ack: async (response?: unknown) => { acks.push(response ?? null); }, client,
+    body: { user: { id: S_MEMBER } }, view: { private_metadata: slackId, state: { values: { comment: { text: { value: "Not this build" } } } } } });
+  assert.deepEqual(acks, [null], "the modal closes");
+  assert.deepEqual([getApprovalRequest(slackId).status, getApprovalRequest(slackId).comment], ["denied", "Not this build"]);
+  assert.deepEqual(client.of("chat.postEphemeral"), [], "nobody is left with a refusal");
+
+  // Teams: the same rule, through the shared decision. Another conversation decides nothing.
+  const TEAMS = "teams:19:unrecorded@thread.tacv2", TEAMS_SLUG = "approval-card-unrecorded-teams", TEAMS_MEMBER = "29:unrecorded-member";
+  await setUser(TEAMS_MEMBER, { name: "Unrecorded Member", approved: true });
+  await saveChannelMeta(TEAMS_SLUG, { channelId: TEAMS, platform: "msteams", access: "approved" });
+  const teamsId = "0d5e2b8c-1111-4c2a-9f00-000000000002";
+  unrecorded(teamsId, TEAMS, TEAMS_SLUG);
+  const elsewhere = await handlePlatformApproval({ id: teamsId, conversationId: "teams:19:other@thread.tacv2", messageId: "1765000000001", actorId: TEAMS_MEMBER, decision: "deny" });
+  assert.deepEqual([elsewhere.ok, elsewhere.code, elsewhere.error], [false, 403, "Approval does not belong to this message"]);
+  assert.equal(getApprovalRequest(teamsId).status, "pending");
+  const decided = await handlePlatformApproval({ id: teamsId, conversationId: TEAMS, messageId: "1765000000002", actorId: TEAMS_MEMBER, decision: "deny" });
+  assert.equal(decided.ok, true, decided.error);
+  assert.equal(getApprovalRequest(teamsId).status, "denied");
+});
