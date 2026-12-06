@@ -5238,6 +5238,54 @@ session allowed to write to the registry):
    in the thread and the next answer comes from Codex; set it back to Claude the same way and the
    next answer comes from Claude. The console shows no Content-Security-Policy message.
 
+### Activity feed live updates and composition in the dashboard release
+
+Engine-independent: the stream, the meters and the row's Call and Settings show the person's own
+feed, usage and dialogs and run no engine turn; which engine answered a thread changes none of
+them, and they are the same for a Slack, Microsoft Teams or Google Chat person's session. (What a
+Settings change does to the next turn is the dual-engine live case 2 of "A thread's Settings dialog
+on the dashboard release".)
+
+Automated: `CG_BROWSER_MODULE=<playwright index.mjs> npm run test:browser --
+test/activity-feed-live-ui-browser.test.ts`, then `npm run check:types`, `npm run check:static`
+and `node scripts/check-ui-only.mjs <base>`. Pass: every command passes and the last prints
+`ui-only: yes (…)`. Covered, in Chromium under the release shell's exact policy, with the chrome
+and `mountFeed` on an in-memory harness page of the release, over the real routes, stream and
+stores (the Slack person's threads from the real Slack index), for a Slack person with a linked
+Teams account, a Teams-only and a Google-Chat-only person each signed in through the real link
+exchange, each with two threads in a conversation of their own chat system: the header shows the
+meters "Claude" (normal) and "Codex" (critical) and no meter for an API-key license, and hovering
+Codex shows the tooltip "Codex / 5 hours 92% · Reset time unavailable" placed under it; the
+harness's first stream is answered with `threads-unavailable` and one snapshot and then closed
+(the server dropping it): the notice says "Activity couldn’t refresh. We’ll try again
+automatically." then clears, the badge goes "Live updates" → "Reconnecting…" → "Live updates",
+the feed is read again and exactly one new stream reaches the real server; with "Alpha" typed in
+the search field, a comment saved on that thread from another session of the same person reaches
+the row through the stream (no new feed read) while the focus, the text and the caret stay in the
+search field; the row's "Call the agent" opens the panel reading "Will open in <conversation> ·
+<thread>" and starts no call; the row's Settings opens the thread's dialog showing Harness, Model
+and Effort; un-approving the person ends the page through the stream (the session-ended notice,
+"Session ended", no rows, the meters hidden, the search disabled) and no new stream is opened
+within 2.5 seconds. Zero policy violations and no page error or failed answer throughout.
+
+Live, on the testing gateway (not yet executed):
+
+1. Ship the commit that adds the modules with the real updater (`scripts/update.sh` on the
+   testing gateway, port 4749). Pass: the dashboard-only path is taken, `/api/health` shows the
+   same `instanceId` before and after, `uiView.revision` changes, and the Activity page still
+   shows its server-rendered feed (no page mounts the modules yet).
+2. After the feed's page entry ships, on Slack, Microsoft Teams and Google Chat: keep the
+   dashboard open while a message to the agent runs in one of your threads, with text in the
+   search field; restart nothing. Pass: the row's status changes live and the search field keeps
+   its text and focus; stopping the network for a few seconds shows "Reconnecting…" and then "Live
+   updates" again; the header shows the subscription meters; the row's Call opens the call panel
+   for that thread and its Settings opens the thread's settings; the console shows no
+   Content-Security-Policy message.
+
+QA registry (owed, not yet done): the automated case and live cases 1 and 2 exist only here
+(engine-independent, once per chat system for case 2). Whoever lands the wave adds them to the QA
+registry.
+
 ### Updates run the real-browser suite when the host can
 
 Engine-independent: the update's checks run no engine turn and read no engine output; what they

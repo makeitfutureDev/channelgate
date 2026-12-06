@@ -161,6 +161,13 @@
   claim without a chat system that declares a reaction mark). A conversation link no longer
   repeats a chat system's name its conversation name already ends with. A dashboard-only release.
 
+- Contributors: the rest of the Activity feed ships in the release (`ui/activity/feed/` stream,
+  quick-meters, compose; no page mounts them yet): live updates through the session's stream with
+  the server-rendered page's reconnect behavior ("Reconnecting…", a feed read after a drop, a read
+  every minute, "Updates delayed"), `threads-unavailable` and `access-ended` handled, the
+  subscription meters in the header from the shared Subscriptions view, and a row's Call (the
+  voice-call panel) and Settings (the thread's Settings dialog). A dashboard-only release.
+
 - Added: the voice-call panel and its AudioWorklet are modules of the dashboard release
   (`ui/activity/call-overlay.ts`, `ui/activity/call-worklet.ts`), loaded from `/ui/<revision>/`
   under the release page's policy, with words that fit every chat system ("Everything said is

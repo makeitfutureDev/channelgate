@@ -1,0 +1,8 @@
+/* The Activity feed's live parts (ui/activity/feed/compose.ts, quick-meters.ts): a row's Settings
+   control and the meters' tooltip. Rows, the Call link, the meters and the tooltip's look are the
+   Activity layout's (activity/layout.css); this holds only what the release's composition adds. */
+/* One more 28px action per row needs 32px more in the Actions column. */
+@media(min-width:1101px){:root{--col-actions:224px}}
+.toggle[data-state=settings]{--icon:url("data:image/svg+xml,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20viewBox%3D'0%200%2024%2024'%3E%3Cg%20fill%3D'none'%20stroke%3D'white'%20stroke-width%3D'2'%20stroke-linecap%3D'round'%3E%3Cpath%20d%3D'M4%207h8M20%207h-1M4%2017h1M12%2017h8'%2F%3E%3Ccircle%20cx%3D'15.5'%20cy%3D'7'%20r%3D'2.5'%2F%3E%3Ccircle%20cx%3D'8.5'%20cy%3D'17'%20r%3D'2.5'%2F%3E%3C%2Fg%3E%3C%2Fsvg%3E")}
+/* The meters' tooltip, placed through custom properties (no inline style). */
+.usage-tip{left:var(--tip-left,8px);top:var(--tip-top,0)}
