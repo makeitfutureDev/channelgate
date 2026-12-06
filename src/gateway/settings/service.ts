@@ -502,7 +502,7 @@ export function createSettingsService(registry: SettingsRegistry = SETTINGS, opt
     const shut = toolDoorRefusal(door);
     if (shut) return refuse({ code: "door", key: firstKey, text: shut });
     const at = await resolve(request.target, scope, door, false);
-    const ctx = contextOf(scope, at, door);
+    const ctx: ReadContext = { ...contextOf(scope, at, door), submitted: new Map(definitions.map(({ definition, raw }) => [definition.key, raw])) };
     for (const { definition, raw } of definitions) {
       const problem = scopeProblem(definition, scope, at.target);
       if (problem) return refuse({ code: "not-applicable", key: definition.key, text: problem });

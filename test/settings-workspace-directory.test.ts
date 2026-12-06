@@ -250,6 +250,28 @@ test("additional folders: add with a mode, remove, the whole list, and every con
   assert.deepEqual(await stored(), []);
 });
 
+test("folders submitted with a new work folder are checked against the work folder that change ends up with", async () => {
+  const admin = menu(PEOPLE.admin);
+  const both = (at: Target, workDir: string, folders: string) => change(at, [{ key: "workspace.workDir", value: workDir }, { key: "workspace.extraFolders", value: folders }], admin);
+  // Moving the work folder to PROJECT while adding a folder inside it: refused, nothing written.
+  const moving = await fx.channel();
+  for (const folders of [`rw ${INSIDE_PROJECT}`, `add ${INSIDE_PROJECT}`]) {
+    const refused = refusalOf(await both(moving, PROJECT, folders));
+    assert.deepEqual([refused.key, refused.text], ["workspace.extraFolders", `Refused: ${INSIDE_PROJECT} is inside this channel's working folder (${PROJECT}) and is already visible there.`], folders);
+  }
+  assert.deepEqual([(await metaOf(moving.slug)).workDir ?? "", (await metaOf(moving.slug)).extraFolders ?? []], ["", []]);
+  // Moving the work folder away from PROJECT while adding PROJECT itself: accepted.
+  const away = await fx.channel({ workDir: PROJECT });
+  okOf(await both(away, B, `add ${PROJECT} ro`));
+  assert.deepEqual([(await metaOf(away.slug)).workDir, (await metaOf(away.slug)).extraFolders], [B, [{ path: PROJECT, mode: "ro" }]]);
+  // Back to the default folder in the same change: PROJECT no longer overlaps it.
+  const back = await fx.channel({ workDir: PROJECT });
+  okOf(await both(back, "none", `${PROJECT}`));
+  assert.deepEqual([(await metaOf(back.slug)).workDir, (await metaOf(back.slug)).extraFolders], ["", [{ path: PROJECT, mode: "rw" }]]);
+  // A work folder that is refused is refused for itself.
+  assert.equal(refusalOf(await both(await fx.channel(), "relative/path", `add ${A}`)).key, "workspace.workDir");
+});
+
 test("two folder additions prepared on the same record both land", async () => {
   const at = await fx.channel({ workDir: PROJECT });
   const admin = menu(PEOPLE.admin);
@@ -288,6 +310,12 @@ test("a Drive folder: the link forms, off, and the Enterprise gate on linking on
   const at = await fx.channel();
   const admin = menu(PEOPLE.admin);
   const set = (value: string) => change(at, [{ key: "workspace.driveFolder", value }], admin);
+  // A link as Slack delivers a pasted one is stored without Slack's markup.
+  for (const wrapped of ["<https://drive.google.com/drive/folders/AbC123_-xyz>", "<https://drive.google.com/drive/folders/AbC123_-xyz|my folder>"]) {
+    okOf(await set("off"));
+    okOf(await set(wrapped));
+    assert.equal((await metaOf(at.slug)).syncDriveFolder, "https://drive.google.com/drive/folders/AbC123_-xyz", wrapped);
+  }
   for (const link of ["https://drive.google.com/drive/folders/AbC123_-xyz", "https://drive.google.com/open?id=AbC123_-xyz", "AbCdEf123456"]) {
     okOf(await set(link));
     assert.equal((await metaOf(at.slug)).syncDriveFolder, link);

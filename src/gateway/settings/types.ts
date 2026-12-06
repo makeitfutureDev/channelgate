@@ -270,6 +270,12 @@ export interface ReadContext {
   meta: ChannelSettings | null;
   /** Shared by the definitions of one call, so four settings of one session read it once. */
   cache: Map<string, unknown>;
+  /**
+   * While a change is prepared: every value submitted in it, by key, as submitted. For a parse
+   * whose rule depends on another setting changed in the same request (the additional folders
+   * against the work folder that request ends up with). Absent everywhere else.
+   */
+  submitted?: ReadonlyMap<string, unknown>;
 }
 
 export interface SettingDefinition<V = SettingValue> {

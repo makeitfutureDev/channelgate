@@ -102,8 +102,18 @@ const TOO_MANY = `This channel already mounts ${MAX} additional folders, the max
 
 // ── Parsing ───────────────────────────────────────────────────────────────────────────────────
 const slugOf = (ctx: ReadContext): string => String(ctx.target.slug || "");
-/** The work folder an additional folder must not overlap: the one a turn uses, Lean aside. */
-const workDirForCheck = (ctx: ReadContext): string => workDirOf(slugOf(ctx), { ...(ctx.meta || {}), cleanMode: false });
+/**
+ * The work folder an additional folder must not overlap: the one a turn uses, Lean aside — the
+ * one THIS change ends up with when it moves the work folder too (the admin dashboard's rule). A
+ * work folder that is not accepted is refused at its own step; the stored one is checked meanwhile.
+ */
+function workDirForCheck(ctx: ReadContext): string {
+  const meta = { ...(ctx.meta || {}), cleanMode: false };
+  if (ctx.submitted?.has(WORKSPACE_WORK_DIR)) {
+    try { return workDirOf(slugOf(ctx), { ...meta, workDir: parseWorkDir(ctx.submitted.get(WORKSPACE_WORK_DIR), ctx) }); } catch { /* refused at its own step */ }
+  }
+  return workDirOf(slugOf(ctx), meta);
+}
 
 /** A work folder as submitted: "" (or none/off) for the default folder, else the real path of an allowed directory. */
 export function parseWorkDir(raw: unknown, ctx: ReadContext): string {
@@ -160,9 +170,13 @@ export function parseExtraFolders(raw: unknown, ctx: ReadContext): string {
   return foldersText(accepted);
 }
 
-/** A Drive folder as submitted: "" (or off/none) unlinks; else a link a folder id can be read from, as typed. */
+/**
+ * A Drive folder as submitted: "" (or off/none) unlinks; else a link a folder id can be read from,
+ * as typed — without the `<…>` (and `|label`) Slack wraps around a pasted link.
+ */
 export function parseDriveFolder(raw: unknown): string {
-  const trimmed = rawText(raw).trim();
+  const typed = rawText(raw).trim();
+  const trimmed = (/^<([^<>|\s]+)(?:\|[^<>]*)?>$/.exec(typed)?.[1] ?? typed).trim();
   if (!trimmed || /^(off|none)$/i.test(trimmed)) return "";
   if (!(parseDriveFolderId as (link: string) => string | null)(trimmed)) {
     throw invalid("That doesn't look like a Google Drive folder link. Paste the folder URL (…/folders/<id>), an ?id=<id> link, or the bare folder id.");
