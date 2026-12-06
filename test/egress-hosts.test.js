@@ -108,7 +108,7 @@ test("worker approval tier admits another authorized member without channel-mana
 
 test("durable worker executor revalidates the requester and approver before invoking the saved action", async () => {
   const ctx = await fixture();
-  const action = cp.buildControlPlaneAction(ctx, { tool: "allow_channel_ssh_host", args: { host: "ssh.example.com" }, tier: "worker" });
+  const action = cp.buildControlPlaneAction(ctx, { tool: "channel_hosts", args: { action: "allow_ssh", host: "ssh.example.com" }, tier: "worker" });
   const record = { id: "egress-worker-approval", status: "executing", channelId: ctx.channelId, slug: ctx.slug, authorId: MEMBER, decidedBy: TEAMMATE, action };
   const calls = [];
   cp.setControlPlaneInvoker(async (call) => { calls.push(call); return { ok: true, text: "Allowed" }; });
@@ -235,4 +235,99 @@ test("custom SSH ports are exact, survive existing legacy grants and retain dest
   }
   await assert.rejects(addApprovedEgressHost(fresh, "private.example.com", { port: 32921,
     lookup: async () => [{ address: "10.0.0.1", family: 4 }] }), /which channels may not reach/);
+});
+
+// ── channel_hosts through the gateway server a turn uses (src/mcp/tools/egress-hosts.js) ─────
+const ADMIN = "U_EGRESS_ADMIN";
+await store.setUser(ADMIN, { approved: true, isAdmin: true });
+const { Client } = await import("@modelcontextprotocol/sdk/client/index.js");
+const { InMemoryTransport } = await import("@modelcontextprotocol/sdk/inMemory.js");
+const { createGatewayMcpServer, ctxFromClaims, createDirectDaemonIpc } = await import("../src/mcp/gateway-server.js");
+const { retiredCall, retiredTool } = await import("../src/mcp/tool-names.ts");
+const textOf = (result) => (result.content || []).map((part) => part.text || "").join("\n");
+
+async function hostsTurn(ctx, approvals, engine = "claude") {
+  const daemon = createDirectDaemonIpc({ approval: async (body) => { approvals.push(body); return { allow: false, pending: true, approvalId: `hosts-${approvals.length}` }; } });
+  const server = createGatewayMcpServer(ctxFromClaims({ channelId: ctx.channelId, slug: ctx.slug, authorId: ctx.createdBy, threadKey: ctx.threadKey, engine, principalTrusted: true, origin: "slack_foreground", toolset: "full" }, { daemon }));
+  const client = new Client({ name: "channel-hosts", version: "1" });
+  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+  await server.connect(serverTransport);
+  await client.connect(clientTransport);
+  return { call: async (args) => textOf(await client.callTool({ name: "channel_hosts", arguments: args })), close: async () => { await client.close(); await server.close(); } };
+}
+// What the daemon does on a click (server.js): the saved call, run as its requester.
+const invokeSaved = async ({ tool, args, channelId, slug, authorId, threadKey, approvedBy }) => {
+  const ctx = ctxFromClaims({ channelId, slug, authorId, threadKey, approvedBy, origin: "approval", principalTrusted: true, toolset: "full" }, { daemon: createDirectDaemonIpc({}) });
+  return createGatewayMcpServer(ctx).invokeApproved(tool, args);
+};
+const clickSaved = (body, decidedBy, action = body.durableAction) => cp.executeControlPlaneApproval({ id: `hosts-click-${++sequence}`, status: "executing", channelId: action.channelId, slug: action.slug, authorId: action.authorId, decidedBy, action });
+
+for (const engine of ["claude", "codex"]) {
+  test(`${engine}: channel_hosts saves the canonical destination with its action; a private one waits for an organization admin's click`, async () => {
+    const ctx = await fixture({ egressRawHosts: [], egressPrivateHosts: [] });
+    const approvals = [];
+    const turn = await hostsTurn(ctx, approvals, engine);
+    try {
+      // Another action's field is refused in words before any card.
+      assert.match(await turn.call({ action: "allow_ssh", host: "8.8.8.8", address: "10.0.0.5" }), /`address` is not an argument of this action/);
+      assert.match(await turn.call({ action: "allow_private", host: "10.0.0.5" }), /`port`/);
+      assert.equal(approvals.length, 0);
+      assert.match(await turn.call({ action: "allow_ssh", host: "[2001:4860:4860::8888]", port: 2222 }), /`channel_hosts` with action `allow_ssh` is awaiting approval/);
+      assert.match(await turn.call({ action: "allow_private", host: "LOCALHOST", port: 5432 }), /`channel_hosts` with action `allow_private` is awaiting approval/);
+    } finally { await turn.close(); }
+    assert.equal(approvals.length, 2);
+    const [ssh, privateHost] = approvals;
+    assert.deepEqual([ssh.toolName, ssh.requiredTier, ssh.durableAction.tool, ssh.durableAction.args],
+      ["channel_hosts", "worker", "channel_hosts", { action: "allow_ssh", host: "2001:4860:4860::8888", port: 2222 }], "the canonical host and the exact port are saved");
+    assert.match(ssh.toolInput.details, /TCP port 2222 only/);
+    assert.deepEqual([privateHost.toolName, privateHost.requiredTier, privateHost.durableAction.requesterTier, privateHost.durableAction.args],
+      ["channel_hosts", "admin", "worker", { action: "allow_private", host: "host.channelgate.internal", port: 5432, address: "127.0.0.1" }], "the loopback name and the pinned address are filled in by the gateway");
+    assert.match(privateHost.toolInput.details, /host\.channelgate\.internal:5432, pinned to 127\.0\.0\.1\? Only an organization admin can approve/);
+    const meta = await store.getChannelMeta(ctx.slug);
+    assert.deepEqual([meta.egressRawHosts, meta.egressPrivateHosts], [[], []], "nothing is allowed before a click");
+
+    cp.setControlPlaneInvoker(invokeSaved);
+    try {
+      // A member's click does not decide a private destination; an admin's does.
+      assert.equal((await clickSaved(privateHost, TEAMMATE)).ok, false);
+      const appliedPrivate = await clickSaved(privateHost, ADMIN);
+      assert.equal(appliedPrivate.ok, true, appliedPrivate.error);
+      const appliedSsh = await clickSaved(ssh, TEAMMATE);
+      assert.equal(appliedSsh.ok, true, appliedSsh.error);
+    } finally { cp.__resetControlPlaneApprovals(); }
+    const after = await store.getChannelMeta(ctx.slug);
+    assert.deepEqual(after.egressRawHosts, ["[2001:4860:4860::8888]:2222"]);
+    assert.equal(after.egressPrivateHosts.length, 1);
+    assert.match(after.egressPrivateHosts[0], /^host\.channelgate\.internal:5432@127\.0\.0\.1$/);
+
+    // Allowed already: no card, and removing a private destination is automatic.
+    const again = await hostsTurn(ctx, approvals, engine);
+    try {
+      assert.match(await again.call({ action: "allow_ssh", host: "2001:4860:4860::8888", port: 2222 }), /is allowed in this channel's egress list/);
+      assert.match(await again.call({ action: "revoke_private", host: "host.channelgate.internal" }), /Removed/);
+    } finally { await again.close(); }
+    assert.equal(approvals.length, 2, "no further card");
+    assert.deepEqual((await store.getChannelMeta(ctx.slug)).egressPrivateHosts, []);
+  });
+}
+
+test("a card saved under an older egress tool name is refused at the click, and translates to the new call without reading the conversation", async () => {
+  const ctx = await fixture({ egressPrivateHosts: [] });
+  const old = { host: "host.channelgate.internal", port: 5432, address: "127.0.0.1" };
+  const action = cp.buildControlPlaneAction(ctx, { tool: "allow_channel_private_host", args: old, tier: "admin", requesterTier: "worker" });
+  const calls = [];
+  cp.setControlPlaneInvoker(async (call) => { calls.push(call); return invokeSaved(call); });
+  try {
+    const refused = await clickSaved({ durableAction: action }, ADMIN);
+    assert.equal(refused.ok, false);
+    assert.match(refused.error, /saved under `allow_channel_private_host`, which became `channel_hosts`/);
+    assert.equal(calls.length, 0);
+    // The three card-posting names keep no "close" mark: their saved call translates statically.
+    for (const name of ["allow_channel_ssh_host", "allow_channel_private_host", "grant_channel_ssh"]) assert.equal(retiredTool(name)?.savedCard, undefined, name);
+    const translated = retiredCall("allow_channel_private_host", old);
+    assert.deepEqual(translated, { tool: "channel_hosts", args: { ...old, action: "allow_private" } });
+    const applied = await clickSaved({ durableAction: { ...action, tool: translated.tool, args: translated.args } }, ADMIN);
+    assert.equal(applied.ok, true, applied.error);
+    assert.deepEqual((await store.getChannelMeta(ctx.slug)).egressPrivateHosts, ["host.channelgate.internal:5432@127.0.0.1"]);
+  } finally { cp.__resetControlPlaneApprovals(); }
 });

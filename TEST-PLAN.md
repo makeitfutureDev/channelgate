@@ -11,6 +11,53 @@
 > Nothing was executed or passed by the move. To revive an archived item, move it back here
 > with a QA registry case. A new section's heading carries its date or release.
 
+## A channel's raw network destinations and its SSH access are two tools with actions (0.7.3, 2026-12-06)
+
+Automated:
+
+```sh
+node scripts/run-tests.mjs test/egress-hosts.test.js test/egress-private-hosts.test.js test/egress-connect.test.js test/ssh-access.test.js test/ssh-self-grant.test.ts test/ssh-session.test.js test/mcp-control-plane-approval.test.js test/control-plane-approvals.test.js test/control-plane-cards-auto-mode.test.ts test/folders-settings.test.js test/retired-tool-names.test.ts test/gateway-tool-listing-base.test.ts test/gateway-tool-audience.test.ts test/unvouched-run-standing.test.ts test/docs-references.test.ts test/runtime-access-facts.test.js
+npm run check:static && npm run check:types && npm run test:security-coverage
+node documentation/scripts/check-functionality.mjs
+```
+
+- `test/egress-hosts.test.js`: over a real MCP connection, as Claude and as Codex, `channel_hosts`
+  saves the canonical destination with its action (`[2001:4860:4860::8888]` becomes
+  `2001:4860:4860::8888`, `LOCALHOST` becomes `host.channelgate.internal` pinned to `127.0.0.1`),
+  `allow_ssh` asks a worker's card, `allow_private` an admin's (a member's click is refused), an
+  allowed destination posts no card, removing one is automatic, and another action's field is
+  refused before any card; a card saved under `allow_channel_private_host` is refused at the click,
+  and its call translates statically to `channel_hosts` and applies.
+- `test/ssh-self-grant.test.ts`, `test/ssh-access.test.js`, `test/mcp-control-plane-approval.test.js`:
+  the self-grant card versus automatic per role on Slack, Teams and Google Chat, as Claude and
+  Codex, through `channel_ssh` (`grant`, `revoke`, `show`); a card saved under `grant_channel_ssh`
+  is refused at the click and its translated call applies on a manager's click.
+- `test/retired-tool-names.test.ts`: every frozen gate decision of the six older tools is made the
+  same way through `channel_hosts` and `channel_ssh` (no reviewed change); 68 retired names.
+- `test/egress-private-hosts.test.js`: the proxy's refusal names `channel_hosts (action allow_private)`.
+- `test/gateway-tool-listing-base.test.ts`: the frozen listing was regenerated in this slice; the
+  diff removes the six tools and adds the two, listed to the same callers.
+
+Live acceptance (not yet executed; run on Claude AND Codex, on Slack, Microsoft Teams and Google
+Chat, in a private test channel with Network on and Worker mode, with an approved member who does
+not manage it and an organization admin; a disposable private fixture `db.internal:5432` that
+resolves to a private address from the gateway host):
+
+1. As the member: "let this channel reach db.internal:5432". Pass: the agent calls
+   `channel_hosts` with action `allow_private`; an approval card names `db.internal:5432`, the
+   pinned address and "Only an organization admin can approve"; the turn ends with "awaiting
+   approval"; the member's own click is refused; the admin's click adds the destination and the card
+   shows the outcome. Then "remove db.internal" (`revoke_private`, no card). Fail: the destination
+   is reachable before the admin's click, or a card is posted for an unresolvable host.
+2. As the member: "give me SSH access here". Pass: `channel_ssh` with action `grant` and no
+   `user`; a card "Give <member> SSH access to THIS channel's container?" that only a manager or
+   an admin may approve; after the admin's click "show me the SSH connection info"
+   (`channel_ssh`, action `show`) lists the member as granted. As the admin, "give me SSH access
+   here" is immediate with no card.
+Evidence: screenshots of each card and answer, and the `approval_requests` rows (tool
+`channel_hosts` / `channel_ssh`, the saved `action`) and `channel_meta_changed` events of the test
+channel.
+
 ## Cards decided through private browser links on Google Chat over Pub/Sub (0.7.3, 2026-12-06)
 
 The card link rung (`src/platforms/ui-plan.ts`): over Pub/Sub, `ask_questions` and the

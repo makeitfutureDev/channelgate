@@ -311,7 +311,7 @@ test("the ssh toolset is the control plane minus the thread-bound tools; ssh_ses
     assert.ok(full.includes(name) || name === "report_progress", `${name} is a turn's`);
     assert.ok(!ssh.includes(name), `${name} has no thread to speak into over SSH`);
   }
-  for (const name of ["update_channel_memory", "search_channel_memory", "list_schedules", "skill_catalog", "show_channel_ssh", "list_credentials", "list_settings"]) {
+  for (const name of ["update_channel_memory", "search_channel_memory", "list_schedules", "skill_catalog", "channel_ssh", "list_credentials", "list_settings"]) {
     assert.ok(ssh.includes(name), `${name} is available over SSH`);
   }
   // Claude Code in the session reads the channel's files with its own tools (nativeFileRead).

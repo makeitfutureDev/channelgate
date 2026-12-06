@@ -57,12 +57,11 @@ const CARD_ARGUMENTS: Record<string, Row> = {
 // Entries that need more than arguments before their card is posted. Each is named with where its
 // card is proved; a new name is added here only with such a reason.
 const NEEDS_A_PREPARED_FIXTURE: Record<string, string> = {
-  allow_channel_ssh_host: "the host is resolved and checked before the card (egress-ssh-host tests)",
-  allow_channel_private_host: "the private address is validated before the card (egress-private-host tests)",
+  channel_hosts: "allow_ssh resolves and checks the host, allow_private validates the private address, before the card (egress-hosts, mcp-control-plane-approval tests)",
   propose_thread_forks: "needs a forkable source session (thread-forks tests)",
   call_user: "needs a registered iPhone and a live call slot (incoming-call tests)",
   add_credential: "only its public_link type cards, for a share link of a file that exists in the work folder; an inline card (public-file-links, file-sharing-tools tests)",
-  grant_channel_ssh: "only a member's request for their OWN access posts a card (ssh-self-grant.test.ts drives it)",
+  channel_ssh: "only a member's request for their OWN access (action grant) posts a card (ssh-self-grant.test.ts drives it)",
 };
 
 let place: ListingPlace;

@@ -39,6 +39,15 @@
   older name before the upgrade is refused at the click and changes nothing: ask again. Each
   merged tool's description still lists the names it replaces, and the manual's renamed-tools
   page shows what to call instead. Update custom skills or guide overrides that name an old tool.
+- Changed: a channel's raw network destinations and its SSH access are two tools with an
+  `action`, on every chat system: `channel_hosts` (`allow_ssh`, `allow_private`,
+  `revoke_private`) replaces `allow_channel_ssh_host`, `allow_channel_private_host` and
+  `revoke_channel_private_host`; `channel_ssh` (`show`, `grant`, `revoke`) replaces
+  `show_channel_ssh`, `grant_channel_ssh` and `revoke_channel_ssh`. The older names are refused
+  (see above), and so is an approval card saved under one before the upgrade: ask again. Who may
+  do what, the cards and their tiers are unchanged. The egress proxy's refusal of an unapproved
+  private destination and `cg-egress-connect`'s hint now name the new tool. Update custom skills
+  or guide overrides that name the old tools.
 - Changed: the agent reads its work folder and additional folders with its own file tools
   (Claude Code's Read/Glob/Grep, Codex's read commands in its read-only sandbox), in Read-only
   mode too, and is no longer offered the gateway's `workspace_list`, `workspace_read` and

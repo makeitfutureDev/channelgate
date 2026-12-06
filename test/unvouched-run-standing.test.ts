@@ -148,6 +148,12 @@ function sample(schema: Record<string, any> | undefined): unknown {
   return "x".repeat(Math.max(1, Number(schema.minLength || 1)));
 }
 const sampleArgs = (tool: { inputSchema?: Record<string, any> }) => sample({ type: "object", ...tool.inputSchema }) as Record<string, unknown>;
+// A tool with actions takes its fields per action (src/mcp/tool-actions.ts), which its flat schema
+// cannot say: each of these is called once per action, with fields every one of its actions takes.
+const ACTION_SAMPLES: Record<string, Record<string, unknown>> = { channel_hosts: { host: "x", port: 1 }, channel_ssh: {} };
+const sampleCalls = (tool: { name: string; inputSchema?: Record<string, any> }): Record<string, unknown>[] => (Object.hasOwn(ACTION_SAMPLES, tool.name)
+  ? (tool.inputSchema?.properties?.action?.enum || []).map((action: string) => ({ action, ...ACTION_SAMPLES[tool.name] }))
+  : [sampleArgs(tool)]);
 
 // Everything a gateway tool could have changed for this conversation and these people.
 async function snapshot(slug: string, channelId: string) {
@@ -257,7 +263,7 @@ test("a rejected capability keeps its tool list, and every call names why it was
     const names: string[] = (await client.listTools()).tools.map((tool: { name: string }) => tool.name);
     // The full surface as a caller with no standing is offered it (manager and admin tools are
     // listed only for managers and admins), not the delivered agent message's reduced one.
-    assert.ok(names.length > 60 && names.includes("create_schedule") && names.includes("update_channel_memory"), `the full surface, not the reduced one (${names.length})`);
+    assert.ok(names.length > 56 && names.includes("create_schedule") && names.includes("update_channel_memory"), `the full surface, not the reduced one (${names.length})`);
     assert.ok(!names.includes("set_channel_workdir"), "an admin tool is not listed for a caller with no standing; called by name it still answers below");
     for (const [name, args] of [["create_schedule", { cron: "0 9 * * *", prompt: "x" }], ["change_setting", { key: "posture.network", value: "on" }], ["set_channel_network", { enabled: true }], ["update_channel_memory", { action: "add", text: "x" }]] as const) {
       const result = await client.callTool({ name, arguments: args });
@@ -357,8 +363,9 @@ for (const engine of ENGINES) {
 
       // The control-plane gate table: every tool that changes future privileges or lasting state.
       const gate: Map<string, unknown> = buildControlPlane(admin.ctx);
-      // About 41 since the requester's own preferences and Composio key became change_setting keys (0.7.3).
-      assert.ok(gate.size > 36, `the gate table was read (${gate.size})`);
+      // About 41 since the requester's own preferences and Composio key became change_setting keys
+      // (0.7.3); about 35 since the egress destination and SSH access tools became two tools with actions.
+      assert.ok(gate.size > 32, `the gate table was read (${gate.size})`);
       for (const name of gate.keys()) assert.equal(reachable.has(name), false, `${name} is behind the control-plane gate`);
       // The tools that act for the verified author of the turn (the catalog's own classification),
       // every tool named for "my" account, and the person's own credentials (0.7.3).
@@ -376,8 +383,9 @@ for (const engine of ENGINES) {
       const baseline = await snapshot(slug, channelId);
       const refused = full.filter((tool: { name: string }) => !reachable.has(tool.name));
       // About 66 since the skill tools became tools with actions and the credential tools merged,
-      // the public file link and secret tools among them (0.7.3).
-      assert.ok(refused.length > 63, `the full surface was listed (${refused.length})`);
+      // the public file link and secret tools among them (0.7.3); about 62 since the egress
+      // destination and SSH access tools became channel_hosts and channel_ssh.
+      assert.ok(refused.length > 59, `the full surface was listed (${refused.length})`);
       for (const tool of refused) {
         const result = await run.call(tool.name, sampleArgs(tool));
         assert.equal(result.error, true, `${tool.name} must be refused: ${result.text}`);
@@ -408,8 +416,7 @@ for (const engine of ENGINES) {
         const tool = tools.get(name);
         if (!tool) continue; // registered only where its chat system or an entitlement offers it
         // The tier a gate asks for can depend on the arguments: try the ones that raise it.
-        const base = sampleArgs(tool);
-        for (const args of [base, { ...base, sudo: true }, { ...base, scope: "organization" }, { ...base, scope: "conversation" }, { ...base, user: ADMIN }]) {
+        for (const base of sampleCalls(tool)) for (const args of [base, { ...base, sudo: true }, { ...base, scope: "organization" }, { ...base, scope: "conversation" }, { ...base, user: ADMIN }]) {
           const authz = gateAuthz(entry, args) as string;
           if (!(authz in tiers)) continue;
           const result = await run.call(name, args);

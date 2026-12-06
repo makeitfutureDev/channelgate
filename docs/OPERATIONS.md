@@ -703,7 +703,7 @@ channel's policy to every request:
   and 6543. An exact `host:port` entry instead opens only that TCP port (1–65535),
   for example `"ssh.example.com:32921"` or `"sql.example.com:1433"`. IPv6 scoped entries use `[address]:port`.
   An agent may request one exact public host and TCP port using
-  `allow_channel_ssh_host({host: "ssh.example.com", port: 32921})`: its durable
+  `channel_hosts({action: "allow_ssh", host: "ssh.example.com", port: 32921})`: its durable
   card can be approved by any currently authorized channel member with write access, even in Auto
   mode. Approval appends rather than replaces hosts; Network must be on, and private-address
   checks still apply on every connection. Admins retain the direct API path. A client has to be pointed at the proxy for that (a `ProxyCommand`); nothing else
@@ -1071,8 +1071,8 @@ local VS Code attach, this is for people WITHOUT a host account: a one-time root
 (`scripts/install-ssh-access.sh`) creates a no-shell login account whose forced command hands
 each connection to the daemon, which authorizes the registered key against the channel's SSH
 grant list and runs an unprivileged `sshd -i` inside the container on that stream. Keys and grants
-are managed from chat (`add_credential` with type `ssh_key`, `grant_channel_ssh`,
-`show_channel_ssh`); a container with a live session is never idle-stopped; sessions and
+are managed from chat (`add_credential` with type `ssh_key`, `channel_ssh` with actions
+`grant` and `show`); a container with a live session is never idle-stopped; sessions and
 refusals are in the Audit feed.
 
 ```bash

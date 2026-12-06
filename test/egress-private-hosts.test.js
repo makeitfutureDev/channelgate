@@ -74,11 +74,24 @@ test("prepare pins one address, add appends it, the policy carries it, revoke re
 
 test("prepare refuses public, multi-address, metadata, network-off and non-member requests", async () => {
   const ctx = await fixture();
-  await assert.rejects(preparePrivateHost(ctx, "pub.example", { port: 22, lookup: lookupTo("8.8.8.8") }), /public address; use allow_channel_ssh_host/);
+  await assert.rejects(preparePrivateHost(ctx, "pub.example", { port: 22, lookup: lookupTo("8.8.8.8") }), /public address; use channel_hosts with action allow_ssh/);
   await assert.rejects(preparePrivateHost(ctx, "rr.lan", { port: 22, lookup: lookupTo("10.0.0.1", "10.0.0.2") }), /2 addresses/);
   await assert.rejects(preparePrivateHost(ctx, "169.254.169.254", { port: 80 }), /may never reach/);
   await assert.rejects(preparePrivateHost(ctx, "127.0.0.1", { port: Number(process.env.PORT ?? 4747) }), /admin port/);
   await assert.rejects(preparePrivateHost(ctx, "10.0.0.1", {}), /TCP port/);
   await assert.rejects(preparePrivateHost({ ...ctx, createdBy: "U_PRIV_STRANGER" }, "10.0.0.1", { port: 22 }), /write access/);
   await assert.rejects(preparePrivateHost(await fixture({ allowNetwork: false }), "10.0.0.1", { port: 22 }), /Network access is off/);
+});
+
+test("the proxy's refusal of an unapproved private destination names the tool to ask with now", async () => {
+  const alias = await checkDestination({ hostname: ph.LOOPBACK_ALIAS, port: 5432, mode: "on" });
+  assert.equal(alias.category, "not-approved");
+  assert.match(alias.reason, /ask an admin with channel_hosts \(action allow_private\)\.$/);
+  assert.doesNotMatch(alias.reason, /allow_channel_private_host/, "a retired name is refused: the proxy never names one");
+  for (const [address, aliasHint] of [["10.0.0.5", false], ["127.0.0.1", true]]) {
+    const refused = await checkDestination({ hostname: "db.internal.example", port: 5432, mode: "on", lookup: async () => [{ address, family: 4 }] });
+    assert.equal(refused.category, "blocked-address");
+    assert.match(refused.reason, /An admin can approve this exact host and port with channel_hosts \(action allow_private\)/);
+    assert.equal(refused.reason.includes(`reach it as ${ph.LOOPBACK_ALIAS}`), aliasHint);
+  }
 });

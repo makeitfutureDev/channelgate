@@ -37,7 +37,7 @@ local SSH keys and known_hosts remain channel-specific. Host `/sudo` runs use th
 stated in their resolved runtime preamble.
 
 For an exact public SSH hostname or IPv4/IPv6 address not yet in this channel's `egressRawHosts`, use
-`allow_channel_ssh_host` with the actual SSH `port` (22 when unspecified). The gateway posts a durable card that any currently authorized
+`channel_hosts` with action `allow_ssh` and the actual SSH `port` (22 when unspecified). The gateway posts a durable card that any currently authorized
 channel member with write access may approve; neither admin rights nor `/sudo` are needed.
 The card persists across restarts and is never auto-approved. End the turn while it is pending.
 Once approved, retry with `-i ~/.ssh/channelgate/id_ed25519 -o IdentitiesOnly=yes` and
@@ -50,16 +50,16 @@ adds no SSH key, secret host grant, private route, or open network.
 
 This is outbound SSH. A person's own key for SSH INTO this channel's container is a different
 thing: they register their own public key with `add_credential` (type `ssh_key`) and ask for
-access with `grant_channel_ssh`. Never register the gateway's shared key there.
+access with `channel_ssh` (action `grant`). Never register the gateway's shared key there.
 
 For one exact PRIVATE or LOOPBACK `host:port` (LAN SSH/SFTP or FTP server, NAS, internal API,
-an MCP server on the gateway host), use `allow_channel_private_host({host, port})`. The gateway
+an MCP server on the gateway host), use `channel_hosts` with action `allow_private` and `{host, port}`. The gateway
 pins the single address the host resolves to now; the durable card shows it and only an
 organization admin can approve. The proxy then tunnels to that address only and refuses as soon
 as DNS points anywhere else. Reach the gateway host's own loopback as
 `host.channelgate.internal:<port>`, never 127.0.0.1. Metadata, link-local and the gateway's
 admin port are never approvable; passive FTP needs each data port approved (prefer SFTP).
-`revoke_channel_private_host` removes an entry. Use the isolated VPN when a whole private
+Action `revoke_private` removes an entry. Use the isolated VPN when a whole private
 network, rather than a few exact ports, is needed.
 
 ## Option 2: Agent procedure — VPN or SSH tunnel access
