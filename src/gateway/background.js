@@ -72,8 +72,9 @@ const MAX_DELIVERY_ATTEMPTS = 2;
 
 // For a schedule fire, the scheduler signs its native delivery thread as the admission key.
 // Jobs, including nested and recovered jobs, already retain both that key and their own session.
-// Use the Slack address only for posting. A channel-level fire has no native thread.
-function backgroundDeliveryThread(rec) {
+// Use the Slack address only for posting. A channel-level fire has no native thread. Exported for
+// tests.
+export function backgroundDeliveryThread(rec) {
   if (platformOfConversation(rec.channelId) === "slack" && rec.threadKey?.startsWith("sched-") && isSlackTs(rec.admissionThreadKey)) {
     return rec.admissionThreadKey;
   }
