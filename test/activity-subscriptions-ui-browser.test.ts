@@ -3,8 +3,8 @@
 // policy, for a Slack person with a linked Teams account, a Teams-only and a Google-Chat-only
 // person, each signed in through the real link exchange:
 //   - the page and every module come from /ui/<rev>/, with no policy violation;
-//   - the cards render; Make default is offered to an administrator only, works with the CSRF
-//     token, and a write without it is refused;
+//   - the cards render; Make default is offered to an administrator only, asks with the number of
+//     threads it moves, works with the CSRF token, and a write without it is refused;
 //   - the navigation lists the release's pages; no served release file holds the session;
 //   - a new release on the same running server reaches a new tab at once, while an open tab keeps
 //     its own revision and offers a reload (on its next API call and on the stream's release
@@ -17,6 +17,7 @@ import { ensureTestEnv } from "./helpers.js";
 ensureTestEnv();
 const { getDb } = await import("../src/db/index.js");
 const { saveChannelMeta, setUser, upsertChannelEntry } = await import("../src/config/store.js");
+const { saveSession } = await import("../src/gateway/sessions.js");
 const { activityApp, cspCollector, launchBrowser, OWNERS, workingTreeUi } = await import("./ui-browser-fixture.ts");
 const { uiReleaseFiles } = await import("./ui-release-fixture.ts");
 
@@ -85,6 +86,12 @@ test("Subscriptions is a release page for every owner: served from /ui/<rev>/, n
   const release = f.store.current()!;
   const rev = release.revision;
   assert.ok(release.manifest.activity.pages.some(page => page.view === "subscriptions"), "the release declares the page");
+  // A conversation that follows the default with one thread on each harness: whichever license
+  // Make default picks, one existing thread moves, and the question says so.
+  const follows = await (upsertChannelEntry as (id: string, entry: Record<string, unknown>) => Promise<{ slug: string; name: string }>)("C_SUBS_FOLLOWS", { name: "subs-follows", type: "channel", isDM: false });
+  await saveChannelMeta(follows.slug, { channelId: "C_SUBS_FOLLOWS", name: follows.name, type: "channel", isDM: false, template: "custom" });
+  await (saveSession as (slug: string, thread: string, id: string, engine: string) => Promise<unknown>)(follows.slug, "8001.001", "session-8001", "claude");
+  await (saveSession as (slug: string, thread: string, id: string, engine: string) => Promise<unknown>)(follows.slug, "8001.002", "session-8002", "codex");
   const browser = await launchBrowser(t);
   for (const owner of ["slack", "teams", "gchat"] as Owner[]) {
     const { context, page, errors, csp, scripts, home } = await signedIn(browser, f, owner);
@@ -135,12 +142,19 @@ test("Subscriptions is a release page for every owner: served from /ui/<rev>/, n
     const target = page.locator(".subscription-make-default");
     assert.equal(await target.count(), 1);
     const name = await target.getAttribute("data-license-name");
+    // The question names how many existing threads move (counted by the preview first).
+    const questions: string[] = [];
+    const ask = (dialog: any) => { questions.push(dialog.message()); };
+    page.on("dialog", ask);
     const [answer] = await Promise.all([
       page.waitForResponse((r: any) => /\/api\/subscriptions\/[a-z]+\/default$/.test(r.url()) && r.request().method() === "POST"),
       target.click(),
     ]);
     assert.equal(answer.status(), 200, `${owner}: Make default`);
     assert.equal(answer.request().headers()["x-cg-csrf"], boot.csrf);
+    page.off("dialog", ask);
+    assert.equal(questions.length, 1, `${owner}: one question`);
+    assert.match(questions[0], new RegExp(`^Make "${name}" the default license\\?\\n\\n[\\s\\S]*1 existing thread that follows the default starts a fresh session on it with its next message`), `${owner}: the question names the count`);
     await page.waitForFunction((expected: string) => globalThis.document.querySelector(".subscriptions-default-notice")!.textContent!.startsWith(expected), `${name} is now the default license.`);
     await page.locator(`[data-license="${name === "Claude" ? "claude" : "codex"}"] .subscription-default-badge`).waitFor();
 
@@ -187,6 +201,73 @@ test("an administrator tells apart hard-coded conversations of one name on diffe
     await setUser(OWNER_IDS[owner], { isAdmin: false });
     await context.close();
   }
+});
+
+test("Make default without a usable preview: a refusal is shown and nothing is asked, a failed count keeps the general question, a 403 re-reads the list (or ends the page)", { skip: !process.env.CG_BROWSER_MODULE, timeout: 90_000 }, async (t) => {
+  const f = await activityApp(t, { source: switchableSource(), options: { readSubscriptions: subscriptions } });
+  const browser = await launchBrowser(t);
+  const owner: Owner = "slack";
+  const PREVIEW = "**/api/subscriptions/*/default-preview";
+  await setUser(OWNER_IDS[owner], { isAdmin: true });
+  const { context, page, errors, home } = await signedIn(browser, f, owner);
+  const questions: string[] = [];
+  page.on("dialog", (dialog: any) => { questions.push(dialog.message()); });
+  const posts: string[] = [];
+  page.on("request", (request: any) => { if (request.method() === "POST" && /\/api\/subscriptions\/[^/]+\/default$/.test(request.url())) posts.push(request.url()); });
+  await page.goto(`${home}/subscriptions`);
+  const target = page.locator(".subscription-make-default");
+  await target.waitFor();
+  const name = await target.getAttribute("data-license-name");
+  const notice = page.locator(".subscriptions-default-notice");
+
+  // The preview's refusal: said, nothing asked, nothing posted.
+  await page.route(PREVIEW, (route: any) => route.fulfill({ json: { ok: true, threadsMoving: 0, conversationsFollowing: 0, refusal: "That license cannot be selected." } }));
+  await target.click();
+  await page.waitForFunction((expected: string) => globalThis.document.querySelector(".subscriptions-default-notice")!.textContent === expected, `${name} could not be made the default: That license cannot be selected.`);
+  assert.deepEqual(questions, []);
+  assert.deepEqual(posts, []);
+  await page.unroute(PREVIEW);
+
+  // A preview that fails: the question without a count, as before the preview (signedIn's dialog
+  // handler accepts it, so the change goes out).
+  await page.route(PREVIEW, (route: any) => route.fulfill({ status: 500, json: { error: "boom" } }));
+  await Promise.all([
+    page.waitForResponse((r: any) => /\/api\/subscriptions\/[a-z]+\/default$/.test(r.url()) && r.request().method() === "POST"),
+    target.click(),
+  ]);
+  assert.equal(questions.length, 1);
+  assert.match(questions[0], /Existing threads that are not pinned start a fresh session on it with their next message/);
+  assert.doesNotMatch(questions[0], /\d+ existing thread/);
+  await page.unroute(PREVIEW);
+  await page.waitForFunction((expected: string) => globalThis.document.querySelector(".subscriptions-default-notice")!.textContent!.startsWith(expected), `${name} is now the default license.`);
+
+  // No longer an administrator: the preview's 403 is said, nothing is asked or posted, and the list
+  // read again drops Make default while the page stays up.
+  // The change has finished (its list read included) once Make default is no longer busy.
+  await page.locator(".subscription-make-default:not([aria-busy])").waitFor();
+  await setUser(OWNER_IDS[owner], { isAdmin: false });
+  await page.locator(".subscription-make-default").click();
+  await page.waitForFunction(() => !globalThis.document.querySelector(".subscription-make-default"));
+  assert.match(await notice.textContent(), /could not be made the default: Only an organization administrator can change the default license\./);
+  assert.equal(questions.length, 1, "no second question");
+  assert.equal(posts.length, 1, "no second write");
+  assert.equal(await page.locator(".subscription-card").count(), 2, "the page stays up");
+
+  // Access ended altogether (answered here by the routes, so the live stream cannot end the page
+  // first): the preview's 403 re-reads the list, whose 403 ends the page.
+  await setUser(OWNER_IDS[owner], { isAdmin: true });
+  await page.locator("#subscriptions-refresh").click();
+  await page.locator(".subscription-make-default:not([aria-busy])").waitFor();
+  const gone = { status: 403, json: { error: "Activity is unavailable. Open a new dashboard link from your chat with the agent." } };
+  await page.route(PREVIEW, (route: any) => route.fulfill(gone));
+  await page.route("**/api/subscriptions", (route: any) => route.fulfill(gone));
+  await page.locator(".subscription-make-default").click();
+  await page.locator("#subscriptions-notice.ended").waitFor();
+  assert.equal(await page.locator(".subscription-card").count(), 0);
+  assert.equal(questions.length, 1, "nothing asked once access ended");
+  assert.equal(posts.length, 1);
+  assert.deepEqual(errors, []);
+  await context.close();
 });
 
 test("a new release reaches a new tab on the same server while the open tab keeps its revision and offers a reload; without the page the legacy page serves", { skip: !process.env.CG_BROWSER_MODULE, timeout: 90_000 }, async (t) => {
@@ -297,4 +378,14 @@ test("the chrome's theme switch saves the choice and paints the window colors; a
     assert.deepEqual(errors, []);
     await context.close();
   }
+});
+
+test("the Make default question states the count, and with none moving it does not say threads move", async () => {
+  const { makeDefaultQuestion } = await import("../ui/views/subscriptions.ts");
+  assert.match(makeDefaultQuestion("Codex", 3), /^Make "Codex" the default license\?\n\nEvery channel and thread without a license of its own moves to it\. 3 existing threads that follow the default start a fresh session/);
+  assert.match(makeDefaultQuestion("Codex", 1), /1 existing thread that follows the default starts a fresh session on it with its next message/);
+  const none = makeDefaultQuestion("Codex", 0);
+  assert.match(none, /Every channel without a license of its own follows it\. No existing thread moves; new threads that follow the default start on it\./);
+  assert.doesNotMatch(none, /thread without a license of its own moves/);
+  assert.match(makeDefaultQuestion("Codex", null), /Existing threads that are not pinned start a fresh session on it/);
 });

@@ -5,7 +5,8 @@
 // the one global Save.
 //
 // The page reads GET /api/settings (and the user directory, for the testers picker) and saves with
-// PUT /api/settings. Save sends only the fields this admin changed against what the page was last
+// PUT /api/settings. A save that changes the default license first counts the threads that would
+// move (GET /api/engine-licenses/<id>/default-preview) and asks; the Save bar then says what moved. Save sends only the fields this admin changed against what the page was last
 // painted from, with the version it was painted from: a 409 means somebody else wrote settings in
 // between, so nothing was saved, and the page repaints from the refusal's representation and names
 // what moved. Write-only values (license key, Gemini key, container Claude token) arrive as has and
@@ -17,7 +18,9 @@
 // picker and the model lists are the shell's too while its conversation editor shares them
 // (SettingsEnginesHost).
 import type { Surface } from "../kit/page.ts";
+import type { DefaultLicensePreview } from "../contracts/subscriptions.ts";
 import { h, svg } from "../kit/dom.ts";
+import { plural } from "../kit/format.ts";
 import { markClean, markDirty as holdForReload } from "../kit/release.ts";
 import { accessSection, adminAccessSection } from "./settings/access.ts";
 import { agentSection } from "./settings/agent.ts";
@@ -41,6 +44,27 @@ export const SECTION_ORDER = ["connection", "messaging", "calls", "integrations"
 // Live parts of the settings answer: they move on their own and are nobody's edit. The shell adds
 // its chat-system parts (SettingsChatCopy.liveKeys).
 export const NON_VALUE_KEYS = ["ok", "stale", "code", "error", "platforms", "engines", "settingsVersion"] as const;
+
+// The question before a save that changes the default license, with the preview's count of the
+// threads that follow the default (null: the gateway did not count them).
+export function defaultLicenseQuestion(name: string, count: number | null): string {
+  const keep = "Channels with their own license and pinned threads keep theirs.";
+  if (count === null) return `Threads that follow the default move to ${name} with their next message, with their history carried over. ${keep}`;
+  if (count === 0) return `No existing thread moves. New threads that follow the default start on ${name}. ${keep}`;
+  return `${plural(count, "thread")} that ${count === 1 ? "follows" : "follow"} the default ${count === 1 ? "moves" : "move"} to ${name} with ${count === 1 ? "its" : "their"} next message, with ${count === 1 ? "its" : "their"} history carried over. ${keep}`;
+}
+
+// What a saved default-license change moved, for the Save bar ("" when the save changed no default).
+export function defaultLicenseMoved(answer: unknown): string {
+  if (!answer || typeof answer !== "object") return "";
+  const { threadsMoving, notMoved } = answer as { threadsMoving?: unknown; notMoved?: unknown };
+  if (typeof notMoved === "string" && notMoved) return ` · ${notMoved}`;
+  const count = typeof threadsMoving === "number" && Number.isFinite(threadsMoving) ? Math.max(0, Math.floor(threadsMoving)) : 0;
+  return count ? ` · ${plural(count, "thread")} ${count === 1 ? "moves on its" : "move on their"} next message` : " · no existing thread moves";
+}
+
+// The keys a save that only moves the default carries (the shell sends the pool beside the license).
+const DEFAULT_ONLY_KEYS: ReadonlySet<string> = new Set(["engine", "enginePool"]);
 
 export interface MountedAdminSettings {
   // Read the settings again and repaint (the first read is already under way at mount).
@@ -244,7 +268,34 @@ export function mountAdmin(root: Element, surface: Surface, host: AdminSettingsH
   let initial: Promise<void> | null = load();
   initial.then(() => { initial = null; }, () => { initial = null; });
 
+  // Before a save that changes the default license: the preview's count (or its refusal) and the
+  // question. True to save; otherwise the Save bar's text (the refusal, or "Not saved" on Cancel,
+  // which leaves the form edited). Without a preview (a gateway older than it answers 404, or the
+  // read failed) the question has no count; without the shell's dialog nothing is asked.
+  // The preview judges the license against the STORED settings, while the PUT checks the whole
+  // candidate (a license switched on, or its key entered, in the same save). So a refusal blocks
+  // only a save that changes nothing but the default; otherwise the question reads without a count
+  // and the PUT's own check decides.
+  async function askDefaultLicense(engine: string, patch: Form): Promise<true | string> {
+    let preview: DefaultLicensePreview | null = null;
+    try { preview = await api.get<DefaultLicensePreview>(`/api/engine-licenses/${encodeURIComponent(engine)}/default-preview`); }
+    catch { preview = null; }
+    const refusal = typeof preview?.refusal === "string" ? preview.refusal : "";
+    if (refusal && Object.keys(patch).every(key => DEFAULT_ONLY_KEYS.has(key))) return "✗ " + refusal;
+    if (!host.confirm) return true;
+    const count = !refusal && typeof preview?.threadsMoving === "number" && Number.isFinite(preview.threadsMoving) ? Math.max(0, Math.floor(preview.threadsMoving)) : null;
+    const confirmed = await ctx.confirm({
+      title: "Change the default license?",
+      body: defaultLicenseQuestion(host.engines?.label(engine) || engine, count),
+      confirmLabel: "Change default",
+    });
+    return confirmed ? true : "Not saved";
+  }
+
+  // A question already open (or its preview under way): a second click on Save waits for it.
+  let asking = false;
   save.addEventListener("click", async () => {
+    if (asking) return;
     savedMsg.textContent = "saving…";
     let form: Form;
     try { form = readForm(); }
@@ -253,6 +304,16 @@ export function mountAdmin(root: Element, surface: Surface, host: AdminSettingsH
     const patch = diffSettingsPayload(baseline, form);
     host.adjustPatch?.(patch, form);
     const options = host.saveOptions?.(form) ?? {};
+    // A new default license moves the threads that follow the default: say how many, ask first.
+    if (Object.hasOwn(patch, "engine")) {
+      savedMsg.textContent = "";
+      asking = true;
+      let asked: true | string;
+      try { asked = await askDefaultLicense(String(patch.engine ?? ""), patch); }
+      finally { asking = false; }
+      if (asked !== true) { savedMsg.textContent = asked; return; }
+      savedMsg.textContent = "saving…";
+    }
     try {
       if (Object.hasOwn(patch, "publicUrl")) {
         const me = await api.get<{ bootstrap?: boolean }>("/api/auth/me");
@@ -268,7 +329,7 @@ export function mountAdmin(root: Element, surface: Surface, host: AdminSettingsH
       for (const button of body.querySelectorAll(".clear-tok.armed")) disarmClear(button);
       // A saved key starts a fresh verification server-side: the card shows its new state.
       void license.load();
-      savedMsg.textContent = options.savedText?.(result) ?? "✓ saved";
+      savedMsg.textContent = (options.savedText?.(result) ?? "✓ saved") + defaultLicenseMoved(result?.defaultLicense);
       // Paint from the representation the committed write returned.
       paint(result, null);
       await host.saved?.();

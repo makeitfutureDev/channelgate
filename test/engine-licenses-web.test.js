@@ -394,6 +394,10 @@ test("the admin UI: licenses manager, harness → license picker and the lock", 
   await gatewayLicense.locator("select").selectOption("any");
   const settingsSaved = page.waitForResponse((r) => r.url().endsWith("/api/settings") && r.request().method() === "PUT");
   await page.locator("#save-settings").click();
+  // A dashboard that asks before a new default license moves the threads that follow the default
+  // is answered with Change default; one that does not ask saves at once.
+  const defaultQuestion = page.locator("#confirm-title").filter({ hasText: "Change the default license?" });
+  await Promise.race([settingsSaved, defaultQuestion.waitFor().then(() => page.locator("#confirm-ok").click())]);
   const settingsResponse = await settingsSaved;
   assert.equal(settingsResponse.status(), 200, await settingsResponse.text());
   const settingsBody = settingsResponse.request().postDataJSON();
