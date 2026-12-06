@@ -115,11 +115,15 @@ export const teamsAdapter = validatePlatformAdapter({
   // A link to the conversation itself (the thread surface's `channelLink`), or "". Teams names a
   // channel by its team and tenant, which only an inbound thread's own link carries
   // (gateway/platform-threads.js): `threadUrls` are this conversation's indexed thread links,
-  // newest first, and the first that names what the link needs wins. A chat needs only its id.
+  // newest first, and the first that names what the link needs wins. The team must be its Entra
+  // group GUID (Graph intake stores that; Bot Framework intake stores the team's 19:… id, which a
+  // link cannot use). A chat needs only its id, and only a Teams chat id (19:…) opens one: a bot's
+  // personal chat (a:…) is a Bot Framework id the Teams client does not know, so it gets no link.
   conversationLink({ conversationId = "", name = "", threadUrls = [] } = {}) {
     const own = String(conversationId).split(";")[0];
     if (!own) return "";
     const channel = /@thread\.(?:tacv2|skype)$/.test(own);
+    if (!channel && !/^19:/.test(own)) return "";
     for (const href of threadUrls) {
       let url;
       try { url = new URL(String(href)); } catch { continue; }
@@ -129,7 +133,7 @@ export const teamsAdapter = validatePlatformAdapter({
       try { named = decodeURIComponent(match[1]).split(";")[0]; } catch { continue; }
       if (named !== own) continue;
       const tenant = url.searchParams.get("tenantId") || "", group = url.searchParams.get("groupId") || "";
-      if (channel && !group) continue;
+      if (channel && !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(group)) continue;
       const link = new URL(channel
         ? `https://teams.microsoft.com/l/channel/${encodeURIComponent(own)}/${encodeURIComponent(String(name || "").trim() || "Channel")}`
         : `https://teams.microsoft.com/l/chat/${encodeURIComponent(own)}/conversations`);

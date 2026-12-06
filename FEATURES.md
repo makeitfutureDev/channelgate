@@ -25,12 +25,15 @@ conversation carries `platformLabel` and `channelHref`. `channelHref` is always 
 open the conversation (Slack: the Activity rule of their Slack account; Teams and Google Chat: a
 live roster check of one of their accounts there), builds the link, checks the session again and
 redirects (303). Slack keeps its app links (`slack://channel?team=&id=`, and with `?browser=1`
-`https://app.slack.com/client/<team>/<id>`), which the browser no longer builds itself; Google
-Chat opens `https://chat.google.com/room/<space>`; Teams opens `/l/channel/…` (with the team and
-tenant) or `/l/chat/…`, derived from the newest of the conversation's indexed threads whose link
-names them. A person who may not open the conversation, or one whose link cannot be derived (a
-Teams channel whose threads were all opened by the gateway itself), gets a 404 and the row no
-`channelHref`. `GET /activity/<session>/api/boot` (and the shell's `cg-boot`) lists the person's
+`https://app.slack.com/client/<team>/<id>`): the rebuilt pages use the server redirect, and the
+legacy Activity page keeps building its own Slack links until it is retired; Google Chat opens
+`https://chat.google.com/room/<space>`; Teams opens `/l/channel/…` (with the team's Entra group id
+and the tenant) or `/l/chat/…` for a Teams chat id (`19:…`), derived from the newest of the
+conversation's indexed threads whose link names them. A person who may not open the conversation,
+or one whose link cannot be derived, gets a 404 and the row no `channelHref`: a Teams channel
+whose threads were all opened by the gateway itself or arrived only through the bot webhook (which
+names the team by its `19:…` id, not its group id), and a person's personal chat with the bot
+(`a:…`, a Bot Framework id the Teams client does not open). `GET /activity/<session>/api/boot` (and the shell's `cg-boot`) lists the person's
 chat systems, one per linked account's system, with their label and the four facts. The Teams and
 Google Chat conversation names on the dashboard take the adapter's label. This is the same on
 Slack, Microsoft Teams and Google Chat and does not depend on the engine. Today's pages ignore the

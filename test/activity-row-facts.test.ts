@@ -22,7 +22,7 @@ const { activityApp, OWNERS } = await import("./ui-browser-fixture.ts");
 const SLACK_CHANNEL = "CROWS1";
 const TEAMS_RAW = "19:rows@thread.tacv2", TEAMS_CHANNEL = `teams:${TEAMS_RAW}`;
 const SPACE = "gchat:spaces/ROWS", SPACE_THREAD = "spaces/ROWS/threads/T1";
-const TENANT = "tenant-1", GROUP = "group-1";
+const TENANT = "tenant-1", GROUP = "8f3c2a1e-4b5d-4c6e-9f70-1a2b3c4d5e6f";
 
 beforeEach(() => {
   for (const table of ["channels", "channel_meta", "users", "platform_thread_messages", "platform_thread_participants", "platform_threads", "slack_threads", "activity_sessions"]) getDb().exec(`DELETE FROM ${table}`);
@@ -72,8 +72,8 @@ test("rows carry their chat system's label, open link facts and a conversation l
   const f = await activityApp(t, { options: { snapshot: slackRows } });
   const slack = await f.signIn("slack");
   const { response, data } = await threads(f, slack);
-  assert.equal(response.headers.get("x-cg-api"), "2", "API v2");
-  assert.equal(UI_API_VERSION, 2);
+  assert.equal(response.headers.get("x-cg-api"), String(UI_API_VERSION));
+  assert.ok(UI_API_VERSION >= 2, "the row facts arrived with API v2");
   const byPlatform = Object.fromEntries(data.rows.map((row) => [row.platform, row]));
   assert.deepEqual(Object.keys(byPlatform).sort(), ["msteams", "slack"], "the Slack owner sees its own and its linked Teams account's threads");
   const facts = (row: any) => ({ platform: row.platform, platformLabel: row.platformLabel, openLabel: row.openLabel, openTitle: row.openTitle, canOpenInBrowser: row.canOpenInBrowser, channelHref: row.channelHref });
@@ -214,4 +214,31 @@ test("the conversation surfaces build the links; a link that cannot be derived i
   recordPlatformThreadRequest({ channelId: chatId, slug: group.slug, threadKey: "group:1", messageId: "1", userId: OWNERS.teams, title: "Hi", opened: true, threaded: false });
   const link = new URL(await teams.channelLink!(null, chatId));
   assert.equal(link.origin + link.pathname, `https://teams.microsoft.com/l/chat/${encodeURIComponent("19:abc@thread.v2")}/conversations`);
+});
+
+// Bot Framework intake records what Teams' links cannot use: a personal chat with the bot under an
+// a:… id, and a channel's team under its 19:… id rather than the Entra group GUID.
+test("a Teams link is built only from ids the Teams client resolves", async (t) => {
+  const teams = conversationSurface("msteams");
+  const dmId = "teams:a:1xyz";
+  await upsertChannelEntry(dmId, { name: "Direct", type: "im" });
+  const dm = await getChannelEntry(dmId);
+  await saveChannelMeta(dm.slug, { access: "approved" });
+  assert.ok(recordPlatformThreadMessage({ slug: dm.slug, threadKey: dmId, message: {
+    platform: "msteams", conversationId: dmId, rawConversationId: "a:1xyz", userId: OWNERS.teams, messageId: "1700000000700",
+    threadKey: dmId, isDM: true, kind: "dm", trigger: "message", text: "Hello", raw: { tenantId: TENANT, activity: { timestamp: new Date().toISOString() } } } }));
+  assert.equal(await teams.channelLink!(null, dmId), "", "a bot's personal chat has no Teams chat id");
+  const f = await activityApp(t);
+  const session = await f.signIn("teams");
+  const rows = (await threads(f, session)).data.rows.filter((row: any) => row.channelId === dmId);
+  assert.equal(rows.length, 1, "the person's own direct message is on their dashboard");
+  for (const row of rows) assert.equal(Object.hasOwn(row, "channelHref"), false, "no link to a personal chat");
+  assert.equal((await f.get(session, `/open-channel/${encodeURIComponent(dmId)}`)).status, 404);
+
+  await conversations({ inbound: false });
+  const channel = await getChannelEntry(TEAMS_CHANNEL);
+  assert.ok(recordPlatformThreadMessage({ slug: channel.slug, threadKey: "1700000000600", message: {
+    platform: "msteams", conversationId: TEAMS_CHANNEL, rawConversationId: TEAMS_RAW, userId: OWNERS.teams, messageId: "1700000000600",
+    threadKey: "1700000000600", kind: "channel", trigger: "message", text: "Forecast", raw: { tenantId: TENANT, teamId: "19:team@thread.tacv2", activity: { timestamp: new Date().toISOString() } } } }));
+  assert.equal(await teams.channelLink!(null, TEAMS_CHANNEL), "", "a team named by its 19:… id is no groupId");
 });

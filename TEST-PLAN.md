@@ -19,7 +19,8 @@ npm run check:static
   threads the gateway opened, one after an inbound thread named the team and tenant);
   `/open-channel` answers 303 to `slack://channel?team=…&id=…`, with `?browser=1` to
   `app.slack.com/client/…`, to `chat.google.com/room/…` and to a Teams `/l/channel/…` link with
-  `groupId` and `tenantId`; 404 for a person with no account on that chat system, off the roster
+  `groupId` and `tenantId`; no link for a Teams personal chat with the bot (`a:…`) or a channel
+  whose thread names its team by the Bot Framework `19:…` id instead of the group GUID; 404 for a person with no account on that chat system, off the roster
   (removed between two opens), an unknown conversation, or a chat system declaring no links; 401
   without the session cookie, 403 once the account is no longer approved; pinned conversations
   carry the facts and one the person cannot open is left out; no new field carries a token,
@@ -28,7 +29,9 @@ npm run check:static
 - [ ] Live, engine-independent (no engine runs: these are dashboard reads and a redirect) —
   **not yet executed**. The testing gateway after a full update to this commit; one approved
   person with a Slack account linked to a Teams account, one Google-Chat-only person; a Slack
-  test channel, a Teams channel where the Teams account posted a message mentioning the agent,
+  test channel, a Teams channel where the Teams account posted a message that reached the gateway
+  through the Graph channel-message subscription (the bot webhook alone names the team by its
+  `19:…` id, so such a channel gets no link: record which intake path the thread came through),
   and a Google Chat space, each with a thread the person started.
   1. Open the Activity dashboard from Slack; in the browser's developer tools read
      `/activity/<session>/api/threads`. Pass: the Slack row says `Open in Slack` with
@@ -36,6 +39,7 @@ npm run check:static
      `channelHref`, and the response header `X-CG-API` is `2`.
   2. Open each row's `channelHref`, and the Slack one again with `?browser=1`. Pass: the Slack app
      opens the channel; the second opens `app.slack.com` in the browser; Teams opens the channel.
+     The Teams person's personal chat with the agent has no `channelHref`.
   3. From the Google Chat person's dashboard open the space's `channelHref`. Pass: Google Chat
      opens the space. Remove that person from the space and open it again. Pass: 404.
   4. Read `/activity/<session>/api/boot`. Pass: `platforms` lists Slack and Microsoft Teams for

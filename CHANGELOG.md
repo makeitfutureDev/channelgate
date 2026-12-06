@@ -73,7 +73,8 @@
   gain `platformLabel` and `channelHref`. The new `GET /activity/<session>/open-channel/<channel>`
   checks that the person may open the conversation and redirects to it: Slack's app link (its web
   client with `?browser=1`), Google Chat's space page, or a Microsoft Teams channel or chat once
-  one of its threads named the team and tenant; anything else is a 404. Boot's `platforms` lists
+  one of its threads named the team's group id and tenant; anything else (a personal chat with
+  the bot included) is a 404. Boot's `platforms` lists
   the person's chat systems with four new declared facts (`conversationLinks`,
   `voiceClipAutoStart`, `nativePersonalSettings`, `completionMark`). Teams and Google Chat
   conversation names on the dashboard take the chat system's own label. Needs the full update;
