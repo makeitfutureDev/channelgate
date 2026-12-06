@@ -1214,7 +1214,7 @@ npm run check:static
   skill model swap that is on is offered as On/Off, off is a line in the Enterprise words, and the
   lock is a line in the Enterprise words. Every offered value is applied through `settings.access`
   and, on Teams, through a batch Apply, and is stored. The Google Chat card itself carries the
-  narrowed mode list. One `describeConversationSettings` call per render. A Google Chat Apply of
+  narrowed mode list. One settings reader (`conversationSettingsReader`) per render. A Google Chat Apply of
   the lock goes through the click reader (`googleChatActionData`, whose form list now carries
   `access_approvedEngines`) and is stored; a lock applied with nothing ticked is refused in the
   card's words, single and batch, nothing stored; a Teams batch Apply that switches the channel to
@@ -1287,6 +1287,46 @@ npm run check:static
   3. Open ⚙️ Settings from a reply in that channel. Expected: the Harness, License, Model and
      Effort rows offer the same lists as the wizard for each scope. Pass: changing the thread's
      effort there is saved and the next reply in that thread shows it.
+
+## The Teams and Google Chat settings card's runtime rows list the settings layer's choices (0.7.3, 2026-12-06)
+
+Automated:
+
+```sh
+node scripts/run-tests.mjs test/chat-runtime-choices.test.ts test/teams-settings-general.test.js test/chat-settings-screens.test.ts test/engine-licenses-platforms.test.js test/platform-runtime-doors.test.ts test/platform-runtime-doors-characterization.test.ts test/teams-settings-batch.test.js test/googlechat-settings.test.js test/googlechat-private-settings.test.js test/model-refresh.test.ts
+npm run check:types
+npm run check:static
+```
+
+- [x] `chat-runtime-choices`, for a Teams context (batch card) and a Google Chat context (Agent
+  page) built by each chat system's own factory, opened from a session: an approved-harness lock
+  (`harness:codex`) leaves the conversation's and the session's Harness rows exactly the layer's
+  one harness; a harness with one usable license has no License or "If it fails, also use" input,
+  the reload button reads "Load models", and both Model rows list exactly the layer's models; with
+  two usable Codex licenses and a third limited to another conversation, the License row is the
+  layer's list (*Any license*, Codex, the two), holds the stored license, the "also use" row offers
+  the others, the limited license appears nowhere, and a typed `/settings license` refuses it and
+  accepts a usable one; the Effort rows list the layer's efforts for the model shown (a session
+  with no model of its own: the model it follows), and loading a model that takes fewer efforts
+  narrows the conversation's Effort row to the layer's list for it, nothing saved.
+- [x] `teams-settings-general`: a stored effort the model shown does not take stays the control's
+  value, listed as "Current: …"; the existing card, batch, runtime-door and model-refresh suites
+  pass unchanged.
+- [ ] Live (a turn runs on what was picked, so once with Claude and once with Codex) — **not yet
+  executed**, on the test gateway, once in a Teams test chat and once in a Google Chat test space,
+  in a private test channel with two Codex licenses usable there and a third limited to another
+  conversation:
+  1. Open Settings from a reply in that channel. Choose Harness *Codex* for the channel defaults
+     and press *Load licenses and models*. Expected: the License row offers *Any license*, Codex
+     and the two usable licenses, never the limited one. Pick the first license, a model and an
+     effort, then Apply to channel. Pass: "Channel defaults … saved"; mention the agent in a new
+     thread with "Which model and effort are you running on?" and the answer and the reply footer
+     name that model and effort on Codex.
+  2. In the same card choose a Codex model that takes fewer efforts and press *Load licenses and
+     models*. Pass: the Effort row lists only that model's efforts.
+  3. Repeat step 1 for the session with Harness *Claude Code* (one license: no License row).
+     Pass: Apply to thread saves, and the next reply in that thread runs on the picked Claude
+     model and effort.
 
 ## Lean in a person's own direct message is an organization admin's (0.7.3, 2026-12-06)
 

@@ -7,7 +7,7 @@ await import("./fixtures/shipped-model-lists.ts");
 const { renderGeneral, handleGeneral, generalRuntimeScopes } = await import('../src/platforms/msteams/settings-general.js');
 const { nextRuntimeTriple, runtimeSettingsPatch } = await import('../src/gateway/settings/runtime.ts');
 const { saveSettings } = await import('../src/config/settings.js');
-const { modelsForEngine, modelBelongsToEngine } = await import('../src/engines/registry.js');
+const { modelsForEngine, modelBelongsToEngine, effortsForModel } = await import('../src/engines/registry.js');
 const { getThreadEngine, getThreadModel, getThreadEffort, setThreadEngine, setThreadModel, setThreadEffort, setThreadRuntimeOverrides, setThreadClean, getThreadClean, setThreadSudo, getThreadSudo } = await import('../src/gateway/thread-engine.js');
 const { getDb } = await import('../src/db/index.js');
 const { saveSession } = await import('../src/gateway/sessions.js');
@@ -144,6 +144,21 @@ test('stale model drafts are discarded and compatible full model IDs remain visi
   const full = context({ engine: 'claude', model: 'claude-sonnet-5-20990101' });
   const rendered = await renderGeneral(full, ui);
   assert.ok(rendered.body.find(row => row.id === 'channel_model').choices.some(item => item.value === full.meta.model));
+});
+
+test('efforts follow the model shown, and a stored effort that model does not list stays visible', async () => {
+  saveSettings({ engine: 'claude', engineEnabled: {} });
+  // A Codex model that takes fewer efforts than the harness lists.
+  const narrow = modelsForEngine('codex').map(item => item.value).find(value => effortsForModel('codex', value).length < effortsForModel('codex').length);
+  assert.ok(narrow, 'the catalog holds a model taking fewer efforts');
+  const missing = effortsForModel('codex').find(value => !effortsForModel('codex', narrow).includes(value));
+  const ctx = context({ engine: 'codex', model: narrow, effort: missing });
+  const { body } = await renderGeneral(ctx, ui);
+  const effort = body.find(row => row.id === 'channel_effort');
+  assert.deepEqual(effort.choices.slice(1, -1).map(item => item.value), [...effortsForModel('codex', narrow)]);
+  // Never cleared by an Apply of what the card showed: the stored value is the control's value.
+  assert.equal(effort.value, missing);
+  assert.deepEqual(effort.choices.at(-1), { title: `Current: ${missing}`, value: missing });
 });
 
 test('one channel Apply saves the full valid triple and ignores other-scope inputs', async () => {
