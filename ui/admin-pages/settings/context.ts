@@ -91,15 +91,19 @@ export interface ConnectionField {
   // Send the trimmed text.
   trim?: boolean;
   // A secret's stored state: its has/last-four fields in the answer and the settings field the
-  // reveal fetches (no reveal without it). `stateText` replaces the "set · ••••1234" wording.
+  // reveal fetches (no reveal without it). Left out, each comes from the schema's declaration of
+  // the `write` key (its listing paths, and its name when it is revealable), so a chat system's
+  // credentials are declared once, in the gateway settings table. `stateText` replaces the
+  // "set · ••••1234" wording.
   has?: string;
   last4?: string;
   reveal?: string;
   stateText?(settings: Settings): string;
   // The state shows inside the label line instead of under the field.
   stateInLabel?: boolean;
-  // A "clear" button that, armed, sends `write: true`.
-  clear?: { id: string; write: string };
+  // A "clear" button that, armed, sends `write: true` (left out: the schema's clear flag of the
+  // `write` key; the button hides while there is none).
+  clear?: { id: string; write?: string };
 }
 
 export interface ConnectionAction {

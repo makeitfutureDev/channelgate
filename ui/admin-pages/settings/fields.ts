@@ -231,8 +231,28 @@ export function writePath(form: Form, path: string, value: unknown) {
 // declaration, once the page read it, replaces that one at each paint. A key the schema declares as
 // `applies: "restart"` shows RESTART_NOTE beside its label (a `.state` part, so the settings search
 // leaves it out of the field's name).
+//
+// A control a section keeps writing out by hand (a security switch with its own markup, a composite
+// card) can still take its stored state and its restart note from the schema: declaredValue and
+// restartNote.
 
 export const RESTART_NOTE = "Takes effect after a restart";
+
+// Show RESTART_NOTE at the end of a caption while the declaration says the key counts only after a
+// restart, and take it away otherwise. Repeated calls keep one note.
+export function restartNote(caption: HTMLElement, declared: Pick<SettingDescriptor, "applies"> | null | undefined) {
+  const note = [...caption.children].find(child => (child as Element).classList?.contains("restart-note")) as HTMLElement | undefined;
+  if (declared?.applies === "restart") { if (!note) caption.append(h("small", { class: "state restart-note" }, RESTART_NOTE)); }
+  else note?.remove();
+}
+
+// A hand-written control's stored value: at the listing path the schema declares for its key, or
+// under the key's own name when the schema declares none (no schema read, or a key it lists as a
+// secret's presence or not at all).
+export function declaredValue(declared: SettingDescriptor | null | undefined, name: string, settings: Settings): unknown {
+  const listing = declared?.name === name ? declared.listing : null;
+  return readPath(settings, listing && listing !== "omitted" && "path" in listing ? listing.path : name);
+}
 
 // A section's own declaration of a key (the schema's replaces it when the page could read one).
 export const setting = (name: string, write: SettingWrite, listing: SettingListing = { path: name }, secret?: SettingDescriptor["secret"]): SettingDescriptor =>
@@ -318,13 +338,21 @@ export interface DeclaredFieldOptions {
   placeholder?: string;
   maxlength?: number;
   autocomplete?: string;
+  // A number's step when the declaration does not make it whole, and a value the browser requires.
+  step?: number;
+  required?: boolean;
+  // A text control left blank sends the empty string (the stored value is cleared, the default
+  // applies) instead of nothing.
+  clearable?: boolean;
   // A choice's options with their labels (page copy); without them, the declared values.
   options?: readonly { value: string; label: string }[];
   // Painted when the answer holds no value. A text or choice control left blank sends it.
   fallback?: string | number | boolean;
-  // A secret's state line (the em beside its label) and clear button ids.
+  // A secret's state line (the em beside its label) and clear button ids, and the state line's
+  // wording when it is not "set · ••••1234" / "not set".
   stateId?: string;
   clearId?: string;
+  stateText?(has: boolean, last4: string, settings: Settings): string;
   // A secret's reveal and dialogs, and the edits a chip editor or clear button marks.
   ctx?: Partial<Pick<SettingsContext, "info" | "markDirty" | "reveal">>;
 }
@@ -388,12 +416,11 @@ export function declaredField(own: SettingDescriptor, options: DeclaredFieldOpti
     element = h("div", { class: "field" }, caption, box, input, help);
     chips = chipEditor(box, input, markDirty);
   } else {
-    input = h("input", { attrs: kind === "number" ? { id, type: "number", placeholder: options.placeholder } : { id, placeholder: options.placeholder, autocomplete: options.autocomplete } });
+    input = h("input", { attrs: kind === "number" ? { id, type: "number", placeholder: options.placeholder, required: options.required } : { id, placeholder: options.placeholder, autocomplete: options.autocomplete } });
     caption = h("span", null, label);
     element = h("label", { class: "field" }, caption, input, help);
   }
 
-  let note: HTMLElement | null = null;
   const attr = (name: string, value: number | string | undefined) => {
     if (value === undefined) input!.removeAttribute(name);
     else input!.setAttribute(name, String(value));
@@ -404,7 +431,7 @@ export function declaredField(own: SettingDescriptor, options: DeclaredFieldOpti
     if (kind === "number") {
       attr("min", finite(write.min) ? write.min : undefined);
       attr("max", finite(write.max) ? write.max : undefined);
-      attr("step", write.kind === "integer" || write.integer ? "1" : undefined);
+      attr("step", write.kind === "integer" || write.integer ? "1" : options.step);
     } else if (kind === "string") {
       attr("maxlength", finite(write.maxLength) ? write.maxLength : options.maxlength);
     } else if (kind === "choice" && !options.options) {
@@ -412,8 +439,7 @@ export function declaredField(own: SettingDescriptor, options: DeclaredFieldOpti
     } else if (clear) {
       clear.hidden = !write.clear;
     }
-    if (current.applies === "restart" && !note) caption.append(note = h("small", { class: "state restart-note" }, RESTART_NOTE));
-    else if (current.applies !== "restart" && note) { note.remove(); note = null; }
+    restartNote(caption, current);
   }
   declare(null);
 
@@ -428,6 +454,8 @@ export function declaredField(own: SettingDescriptor, options: DeclaredFieldOpti
     if (write.kind === "integer" || write.integer) value = Math.round(value);
     if (finite(write.min)) value = Math.max(write.min, value);
     if (finite(write.max)) value = Math.min(write.max, value);
+    // A value the key must stay above is not sent (the save would refuse it).
+    if (finite(write.above) && value <= write.above) return undefined;
     return value;
   }
 
@@ -447,7 +475,7 @@ export function declaredField(own: SettingDescriptor, options: DeclaredFieldOpti
         const listing = current.listing !== "omitted" && "has" in current.listing ? current.listing : null;
         const has = Boolean(listing && readPath(settings, listing.has));
         const last4 = listing?.last4 ? String(readPath(settings, listing.last4) ?? "") : "";
-        state!.textContent = tokenState(has, last4);
+        state!.textContent = options.stateText ? options.stateText(has, last4, settings) : tokenState(has, last4);
         secret!.set({ has, last4, fetch: current.secret === "revealable" ? ctx.reveal?.(own.name) ?? null : null });
         if (clear) disarmClear(clear);
       }
@@ -465,7 +493,7 @@ export function declaredField(own: SettingDescriptor, options: DeclaredFieldOpti
       }
       if (kind === "string") {
         const value = input!.value.trim() || text("");
-        return value ? { [name]: value } : {};
+        return value || options.clearable ? { [name]: value } : {};
       }
       if (kind === "list") return { [name]: input!.value.split(",").map(part => part.trim()).filter(Boolean) };
       const typed = secret!.value();

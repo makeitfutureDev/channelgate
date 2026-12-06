@@ -7,9 +7,14 @@
 // The license picker beside the default harness, the model and effort lists and the license names
 // are the admin shell's (SettingsEnginesHost): its conversation editor uses the same ones, so one
 // implementation answers both until that editor moves too.
+//
+// The plain switches, numbers and texts are declared fields (./fields.ts declaredField), painted
+// and read from their keys' declarations, the schema's once the page has read it. The harness,
+// license, model and effort choices, failover, the organization instructions (gated by the
+// license) and the model shortcuts stay written out.
 import { h } from "../../kit/dom.ts";
 import type { Form, Settings, SettingsContext, SettingsSection } from "./context.ts";
-import { byId, settingsSection } from "./fields.ts";
+import { byId, declaredField, declaredGroup, setting, settingsSection } from "./fields.ts";
 
 const SHORTCUT_NAME = /^[a-z][a-z0-9_-]{0,23}$/;
 
@@ -17,6 +22,29 @@ export function agentSection(ctx: SettingsContext): SettingsSection {
   const engines = ctx.host.engines;
   const field = (span: Parameters<typeof h>[2], control: HTMLElement, ...rest: Parameters<typeof h>[2][]) => h("label", { class: "field" }, h("span", null, span), control, ...rest);
   const select = (id: string) => h("select", { attrs: { id } });
+  const keepalive = declaredField(setting("sessionKeepalive", { kind: "string" }),
+    { id: "set-keepalive", label: ["Warm-session keep-alive (e.g. ", h("code", null, "10m"), ", ", h("code", null, "0"), " to disable)"], placeholder: "10m", clearable: true });
+  const contextWindow = declaredField(setting("contextWindow", { kind: "number", above: 0 }),
+    { id: "set-ctxwindow", label: "Model context window (tokens) — used for the “ctx %” in replies", placeholder: "200000", step: 1000 });
+  const maxRuns = declaredField(setting("maxConcurrentRuns", { kind: "integer", min: 1, max: 500 }),
+    { id: "set-max-concurrent-runs", label: "Maximum parallel agent runs", required: true, fallback: 8 });
+  const reservedRuns = declaredField(setting("reservedInteractiveRuns", { kind: "integer", min: 0, max: 499 }), {
+    id: "set-reserved-interactive-runs", label: "Slots reserved for interactive requests", required: true, fallback: 2,
+    hint: "Live chat messages and foreground API requests can use any free slot. Reserved slots count toward the total. Schedules and background agents share the remaining slots.",
+  });
+  const agentsFile = declaredField(setting("agentsFile", { kind: "boolean" }),
+    { id: "set-agentsfile", label: "Write shared Claude and Codex instructions in each channel folder", fallback: true });
+  const agentMemory = declaredField(setting("agentMemory", { kind: "boolean" }),
+    { id: "set-agentmemory", label: "Enable folder-scoped conversation memory", fallback: true });
+  const reviewEvery = declaredField(setting("memoryReviewEvery", { kind: "number", min: 0, integer: true }),
+    { id: "set-memory-review-every", label: "Turns between memory reviews (0 = off)", placeholder: "5", fallback: 5 });
+  const reviewModel = declaredField(setting("memoryReviewModel", { kind: "string" }),
+    { id: "set-memory-review-model", label: "Memory review model (Claude)", placeholder: "haiku", clearable: true });
+  const reviewCodexModel = declaredField(setting("memoryReviewCodexModel", { kind: "string" }),
+    { id: "set-memory-review-codex-model", label: "Memory review model (Codex)", clearable: true });
+  const reviewNotify = declaredField(setting("memoryReviewNotify", { kind: "boolean" }),
+    { id: "set-memory-review-notify", label: "Post a message when a review saves new memories", fallback: true });
+  const group = declaredGroup(ctx, [keepalive, contextWindow, maxRuns, reservedRuns, agentsFile, agentMemory, reviewEvery, reviewModel, reviewCodexModel, reviewNotify]);
   const element = settingsSection("agent", "Agents", "Agent defaults",
     h("article", { class: "setcard" },
       h("h4", null, "Engine & runtime"),
@@ -39,32 +67,22 @@ export function agentSection(ctx: SettingsContext): SettingsSection {
           h("option", { attrs: { value: "auto" } }, "Switch automatically and answer"),
           h("option", { attrs: { value: "ask" } }, "Ask in the thread first (buttons: switch / try again)")),
         h("em", { class: "state" }, ctx.host.chat?.failoverAutomatic ?? "Background, scheduled and API runs always switch automatically.")),
-      h("div", { class: "setfield-grid" },
-        field(["Warm-session keep-alive (e.g. ", h("code", null, "10m"), ", ", h("code", null, "0"), " to disable)"],
-          h("input", { attrs: { id: "set-keepalive", type: "text", placeholder: "10m" } })),
-        field("Model context window (tokens) — used for the “ctx %” in replies",
-          h("input", { attrs: { id: "set-ctxwindow", type: "number", min: 1000, step: 1000, placeholder: "200000" } })))),
+      h("div", { class: "setfield-grid" }, keepalive.element, contextWindow.element)),
     h("article", { class: "setcard", dataset: { setkey: "concurrency queue slots" } },
       h("h4", null, "Parallel agent runs"),
       h("p", { class: "desc" }, "This limit is separate from the running-container limit. Changes apply when saved. Extra requests wait for a free slot, and active runs finish when you lower the limit."),
-      h("div", { class: "setfield-grid" },
-        field("Maximum parallel agent runs", h("input", { attrs: { id: "set-max-concurrent-runs", type: "number", min: 1, max: 500, step: 1, required: true } })),
-        field("Slots reserved for interactive requests", h("input", { attrs: { id: "set-reserved-interactive-runs", type: "number", min: 0, max: 499, step: 1, required: true } }),
-          h("em", { class: "state" }, "Live chat messages and foreground API requests can use any free slot. Reserved slots count toward the total. Schedules and background agents share the remaining slots.")))),
+      h("div", { class: "setfield-grid" }, maxRuns.element, reservedRuns.element)),
     h("article", { class: "setcard", dataset: { setkey: "system prompt memory CLAUDE.md AGENTS.md" } },
       h("h4", null, "Agent instructions"),
-      h("label", { class: "toggle" }, h("input", { attrs: { type: "checkbox", id: "set-agentsfile" } }), " Write shared Claude and Codex instructions in each channel folder"),
+      agentsFile.element,
       h("label", { class: "field" },
         h("span", null, "Organization instructions · Enterprise (applied to all channels)"),
         h("textarea", { attrs: { id: "set-agents-instructions", readonly: true, rows: 4, placeholder: "e.g. You are Acme's assistant. Be concise and cite sources…" } }),
         h("small", { attrs: { id: "organization-instructions-entitlement" } }),
         h("button", { class: "ghost", attrs: { type: "button", id: "clear-organization-instructions" } }, "Clear organization instructions")),
-      h("label", { class: "toggle" }, h("input", { attrs: { type: "checkbox", id: "set-agentmemory" } }), " Enable folder-scoped conversation memory"),
-      h("div", { class: "setfield-grid" },
-        field("Turns between memory reviews (0 = off)", h("input", { attrs: { id: "set-memory-review-every", type: "number", min: 0, step: 1, placeholder: "5" } })),
-        field("Memory review model (Claude)", h("input", { attrs: { id: "set-memory-review-model", type: "text", placeholder: "haiku" } })),
-        field("Memory review model (Codex)", h("input", { attrs: { id: "set-memory-review-codex-model", type: "text" } }))),
-      h("label", { class: "toggle" }, h("input", { attrs: { type: "checkbox", id: "set-memory-review-notify" } }), " Post a message when a review saves new memories")),
+      agentMemory.element,
+      h("div", { class: "setfield-grid" }, reviewEvery.element, reviewModel.element, reviewCodexModel.element),
+      reviewNotify.element),
     h("article", { class: "setcard" },
       h("h4", null, "Model shortcuts"),
       h("p", { class: "desc" }, "Use ", h("code", null, "@agent :astra"), " to pin a model to a thread. Add an effort such as ", h("code", null, ":high"), " to override its default."),
@@ -81,6 +99,8 @@ export function agentSection(ctx: SettingsContext): SettingsSection {
     effort: $<HTMLSelectElement>(`set-default-${engine}-effort`),
   }));
   const runs = { max: $("set-max-concurrent-runs"), reserved: $("set-reserved-interactive-runs") };
+  // The run limits are required whole numbers inside their declared range: an invalid one is
+  // refused by name rather than corrected.
   const instructions = $<HTMLTextAreaElement>("set-agents-instructions");
   let picker: ReturnType<NonNullable<typeof engines>["defaultPicker"]> = null;
 
@@ -130,9 +150,9 @@ export function agentSection(ctx: SettingsContext): SettingsSection {
   return {
     sec: "agent",
     element,
+    declared: group.fields,
     paint(s) {
-      $("set-keepalive").value = s.sessionKeepalive || "";
-      $("set-ctxwindow").value = s.contextWindow || "";
+      group.paint(s);
       // The gateway default: harness → license → "if it fails, also use" (settings engine + enginePool).
       picker = engines?.defaultPicker(harness) ?? null;
       if (picker) picker.set(s.engine || "", s.enginePool || "");
@@ -146,37 +166,20 @@ export function agentSection(ctx: SettingsContext): SettingsSection {
       addShortcut.disabled = false;
       $("set-engine-fallback").checked = s.engineFallback !== false;
       $<HTMLSelectElement>("set-engine-fallback-mode").value = s.engineFallbackMode || "auto";
-      runs.max.value = String(s.maxConcurrentRuns ?? 8);
-      runs.reserved.value = String(s.reservedInteractiveRuns ?? 2);
-      $("set-agentsfile").checked = s.agentsFile !== false;
       instructions.value = s.agentsInstructions || "";
-      $("set-agentmemory").checked = s.agentMemory !== false;
-      $("set-memory-review-every").value = String(s.memoryReviewEvery ?? 5);
-      $("set-memory-review-model").value = s.memoryReviewModel || "";
-      $("set-memory-review-codex-model").value = s.memoryReviewCodexModel || "";
-      $("set-memory-review-notify").checked = s.memoryReviewNotify !== false;
     },
     read() {
       for (const [input, name] of [[runs.max, "Maximum parallel agent runs"], [runs.reserved, "Reserved interactive slots"]] as const) {
         if (!input.checkValidity()) throw new Error(`${name} must be a whole number between ${input.min} and ${input.max}.`);
       }
       const form: Form = {
-        sessionKeepalive: $("set-keepalive").value,
-        contextWindow: Number($("set-ctxwindow").value) || undefined,
+        ...group.read(),
         ...(picker ? { engine: picker.value, enginePool: picker.pool } : { engine: harness.value }),
         modelShortcuts: readShortcuts(),
         engineEnabled: { ...(engines?.enabled() ?? {}) },
         engineFallback: $("set-engine-fallback").checked,
         engineFallbackMode: $<HTMLSelectElement>("set-engine-fallback-mode").value,
-        maxConcurrentRuns: Number(runs.max.value),
-        reservedInteractiveRuns: Number(runs.reserved.value),
-        agentsFile: $("set-agentsfile").checked,
         agentsInstructions: instructions.value,
-        agentMemory: $("set-agentmemory").checked,
-        memoryReviewEvery: Number($("set-memory-review-every").value),
-        memoryReviewModel: $("set-memory-review-model").value,
-        memoryReviewCodexModel: $("set-memory-review-codex-model").value,
-        memoryReviewNotify: $("set-memory-review-notify").checked,
       };
       for (const row of defaults) {
         form[row.modelField] = row.model.value;

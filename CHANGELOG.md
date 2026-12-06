@@ -662,6 +662,13 @@
   dashboard-only release, after a test-only commit that lets the Settings source checks follow the
   release page.
 
+- Changed: every admin Settings section draws its plain switches, numbers, texts and write-only
+  keys from the gateway settings table's declarations (`GET /api/settings/schema`), and the chat
+  connection cards take each token's stored state, reveal and clear flag from it instead of the
+  shell's own copy. A setting that counts only after a restart says so beside its label. The
+  Composio SDK key now shows its last four characters and can be revealed through the re-check;
+  a stored Perplexity token shows a mask. A dashboard-only release.
+
 - Added: updates check a candidate in a real browser when the host can. After `npm test`, both
   the dashboard-only and the full path run `npm run test:browser` when a Playwright module and a
   Chromium are found; a failing browser run rolls the candidate back. Without them the update

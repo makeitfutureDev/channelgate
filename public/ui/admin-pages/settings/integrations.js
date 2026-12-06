@@ -5,27 +5,68 @@
 // connection mode and its SDK policy, email accounts, Google Drive sync, Perplexity research and
 // public file links.
 //
-// The Composio SDK key and the Perplexity session token are write-only: sent only when typed, never
-// read back. The Drive service-account key is pasted, sent once and never echoed; the card shows
-// whether one is stored and the account to share folders with. Which features the product license
-// grants (the SDK mode, Drive sync) disables their controls; their saved values stay.
+// The Composio SDK key and the Perplexity session token are write-only: sent only when typed, shown
+// as their stored state (the SDK key revealed only through the shell's re-check). The Drive
+// service-account key is pasted, sent once and never echoed; the card shows whether one is stored
+// and the account to share folders with. Which features the product license grants (the SDK mode,
+// Drive sync) disables their controls; their saved values stay.
+//
+// The feature switches, the plain texts, numbers and choices and the two write-only tokens are
+// declared fields (./fields.ts declaredField), painted and read from their keys' declarations, the
+// schema's once the page has read it. The Composio mode and its SDK policy, the Drive key box and
+// the rclone path (blank stands for the default "rclone") stay written out.
 import { h } from "../../kit/dom.js";
-import { byId, clearToggle, featureHead, isArmed, secretField, settingsSection, tokenState } from "./fields.js";
+import { byId, declaredField, declaredGroup, setting, settingsSection } from "./fields.js";
 const words = (value) => value.split(/[\s,]+/).filter(Boolean);
 const wait = (ms) => new Promise(resolve => setTimeout(resolve, ms));
 export function integrationsSection(ctx) {
     const chat = ctx.host.chat ?? {};
     const field = (span, ...controls) => h("label", { class: "field" }, h("span", null, span), ...controls);
-    const element = settingsSection("integrations", "Workspace", "Apps & integrations", h("article", { class: "setcard" }, h("h4", null, "Composio connection mode"), h("p", { class: "desc" }, "Switching modes never deletes saved personal or channel tokens."), h("div", { class: "setfield-grid" }, h("label", { class: "field" }, h("span", null, "Mode"), h("select", { attrs: { id: "set-composio-mode" } }, h("option", { attrs: { value: "personal" } }, "Personal tokens — existing behavior"), h("option", { attrs: { value: "sdk" } }, "SDK — Enterprise · Beta")), h("em", { class: "state", attrs: { id: "composio-mode-help" } })), h("label", { class: "field", attrs: { id: "composio-personal-url-field" }, dataset: { modeControl: "set-composio-mode" } }, h("span", null, "Personal-mode Composio MCP URL"), h("input", { attrs: { id: "set-composio", type: "text", placeholder: "https://connect.composio.dev/mcp" } })), h("label", { class: "field", attrs: { id: "composio-sdk-key-field" }, dataset: { modeControl: "set-composio-mode" } }, h("span", null, "Composio SDK API key · Enterprise · Beta ", h("em", { class: "state", attrs: { id: "composio-sdk-key-state" } })), h("input", { attrs: { id: "set-composio-sdk-key", type: "password", placeholder: "leave blank to keep current", autocomplete: "new-password" } }), h("div", { class: "tok-foot" }, h("button", { class: "clear-tok", attrs: { type: "button", id: "clear-composio-sdk-key" } }, "clear")))), h("div", { attrs: { id: "composio-sdk-policy", hidden: true }, dataset: { modeControl: "set-composio-mode" } }, h("label", { class: "toggle" }, h("input", { class: "csdk-multi", attrs: { type: "checkbox", checked: true } }), " Allow multiple accounts per app"), h("p", { class: "desc" }, "Use account aliases to select between multiple connections."), h("div", { class: "setfield-grid" }, field("Maximum accounts per app", h("input", { class: "csdk-max", attrs: { type: "number", min: 2, max: 10, step: 1, value: 5 } })), field("Available apps", h("select", { class: "csdk-app-mode", attrs: { id: "set-composio-app-mode" } }, h("option", { attrs: { value: "all" } }, "All apps"), h("option", { attrs: { value: "selected" } }, "Only selected apps"))), h("label", { class: "field csdk-app-list", attrs: { hidden: true }, dataset: { modeControl: "set-composio-app-mode" } }, h("span", null, "Allowed app slugs"), h("textarea", { class: "csdk-apps", attrs: { rows: 3, placeholder: chat.composioAppsPlaceholder ?? "gmail, custom_aioutreach" } }), h("em", { class: "state" }, "Separate toolkit slugs with commas or spaces. An empty selection blocks every app."))), h("p", { class: "desc" }, "Changes apply to new SDK sessions. Existing connections are kept."))), h("article", { class: "setcard", dataset: { featureToggle: "set-email-accounts-enabled" } }, featureHead("Email accounts (IMAP/SMTP)", "set-email-accounts-enabled", "Enable Email accounts (IMAP/SMTP)"), h("p", { class: "desc" }, "Connect personal or conversation mailboxes. Switching off email keeps saved accounts.")), h("article", { class: "setcard", dataset: { featureToggle: "set-drivesync-enabled", setkey: "gdrive rclone sync" } }, featureHead(["Google Drive sync ", h("small", null, "Enterprise")], "set-drivesync-enabled", "Enable Google Drive sync"), h("p", { class: "desc" }, "Sync linked conversation folders with Google Drive using rclone."), h("div", { class: "feature-fields", attrs: { hidden: true } }, h("div", { class: "setfield-grid" }, h("div", null, field(["Service-account key (JSON) ", h("span", { class: "state", attrs: { id: "drivesync-key-state" } }), " — share each linked folder with this account."], h("textarea", { attrs: { id: "set-drivesync-keyjson", rows: 4, placeholder: '{ "type": "service_account", "project_id": "…", "private_key": "…", "client_email": "…@….iam.gserviceaccount.com" }' } })), h("label", { class: "toggle" }, h("input", { attrs: { type: "checkbox", id: "clear-drivesync-keyjson" } }), " Remove the stored key")), h("div", null, field("Or a host key-file path", h("input", { attrs: { id: "set-drivesync-keyfile", type: "text", placeholder: "/etc/channelgate/drive-sa.json" } })), field("Impersonate subject (optional) — a Workspace user email for domain-wide delegation", h("input", { attrs: { id: "set-drivesync-subject", type: "text", placeholder: "drive-bot@yourdomain.com" } })))), h("div", { class: "setfield-grid" }, field("Sync interval (minutes)", h("input", { attrs: { id: "set-drivesync-interval", type: "number", min: 1, step: 1, placeholder: "15" } })), field("Conflict resolution — when the same file changed on both sides since the last sync", h("select", { attrs: { id: "set-drivesync-conflict" } }, h("option", { attrs: { value: "newer" } }, "newer wins"), h("option", { attrs: { value: "older" } }, "older wins"), h("option", { attrs: { value: "larger" } }, "larger wins"), h("option", { attrs: { value: "path1" } }, "local wins"), h("option", { attrs: { value: "path2" } }, "Drive wins"))), field("rclone binary path (blank = find on PATH; set an absolute path if the daemon runs as a systemd service with a minimal PATH)", h("input", { attrs: { id: "set-drivesync-rclone", type: "text", placeholder: "rclone" } }))), h("div", { class: "row drivesync-actions" }, h("button", { class: "ghost", attrs: { type: "button", id: "drivesync-sync-all", title: "Run one sync pass for every channel with a Drive folder linked, now (uses the saved settings)" } }, "Sync all now"), h("span", { class: "hint", attrs: { id: "drivesync-sync-all-result" } })))), h("article", { class: "setcard", attrs: { id: "perplexity-research-card" }, dataset: { featureToggle: "set-perplexity-research-enabled" } }, featureHead("Perplexity research", "set-perplexity-research-enabled", "Enable Perplexity research"), h("p", { class: "desc" }, "Use a shared Perplexity subscription for research through the unofficial web bridge."), h("div", { class: "feature-fields", attrs: { hidden: true } }, h("label", { class: "field" }, h("span", null, "Subscription session token ", h("em", { class: "state", attrs: { id: "perplexity-session-state" } })), h("input", { attrs: { id: "set-perplexity-session-token", type: "password", placeholder: "leave blank to keep current", autocomplete: "new-password", maxlength: 16384 } }), h("div", { class: "tok-foot" }, h("button", { class: "clear-tok", attrs: { type: "button", id: "clear-perplexity-session-token" } }, "clear")), h("em", { class: "state" }, "Run ", h("code", null, "pwm login"), " on your computer and paste the token from ", h("code", null, "~/.config/perplexity-web-mcp/token"), ", or copy the value of the ", h("code", null, "__Secure-next-auth.session-token"), " cookie from your signed-in Perplexity browser. Paste only the value. The token is write-only; replace it here if the session expires.")))), h("article", { class: "setcard", dataset: { featureToggle: "set-public-file-links-enabled" } }, featureHead("Public file links", "set-public-file-links-enabled", "Enable Public file links"), h("p", { class: "desc" }, "Anyone with a link can download its file for up to 48 hours. Switching this off invalidates outstanding links. Requires a Public URL.")));
+    const personalUrlField = declaredField(setting("composioMcpUrl", { kind: "string" }), { id: "set-composio", label: "Personal-mode Composio MCP URL", placeholder: "https://connect.composio.dev/mcp", clearable: true });
+    const sdkKeyField = declaredField(setting("composioSdkApiKey", { kind: "secret", clear: "clearComposioSdkApiKey" }, { has: "hasComposioSdkApiKey", last4: "composioSdkApiKeyLast4" }, "revealable"), { id: "set-composio-sdk-key", label: "Composio SDK API key · Enterprise · Beta", stateId: "composio-sdk-key-state", clearId: "clear-composio-sdk-key", ctx });
+    // The two fields the mode shows one at a time.
+    personalUrlField.element.id = "composio-personal-url-field";
+    sdkKeyField.element.id = "composio-sdk-key-field";
+    for (const part of [personalUrlField, sdkKeyField])
+        part.element.dataset.modeControl = "set-composio-mode";
+    const email = declaredField(setting("emailAccountsEnabled", { kind: "boolean" }), { id: "set-email-accounts-enabled", look: "switch", title: "Email accounts (IMAP/SMTP)", label: "Enable Email accounts (IMAP/SMTP)" });
+    const driveEnabled = declaredField(setting("driveSyncEnabled", { kind: "boolean" }), { id: "set-drivesync-enabled", look: "switch", title: ["Google Drive sync ", h("small", null, "Enterprise")], label: "Enable Google Drive sync" });
+    const driveKeyFile = declaredField(setting("driveSyncKeyFile", { kind: "string" }), { id: "set-drivesync-keyfile", label: "Or a host key-file path", placeholder: "/etc/channelgate/drive-sa.json", clearable: true });
+    const driveSubject = declaredField(setting("driveSyncSubject", { kind: "string" }), { id: "set-drivesync-subject", label: "Impersonate subject (optional) — a Workspace user email for domain-wide delegation", placeholder: "drive-bot@yourdomain.com", clearable: true });
+    const driveInterval = declaredField(setting("driveSyncIntervalMinutes", { kind: "number", min: 1, integer: true }), { id: "set-drivesync-interval", label: "Sync interval (minutes)", placeholder: "15", fallback: 15 });
+    const driveConflict = declaredField(setting("driveSyncConflict", { kind: "choice", values: ["newer", "older", "larger", "path1", "path2"] }), {
+        id: "set-drivesync-conflict",
+        label: "Conflict resolution — when the same file changed on both sides since the last sync",
+        options: [
+            { value: "newer", label: "newer wins" },
+            { value: "older", label: "older wins" },
+            { value: "larger", label: "larger wins" },
+            { value: "path1", label: "local wins" },
+            { value: "path2", label: "Drive wins" },
+        ],
+        fallback: "newer",
+    });
+    const perplexityEnabled = declaredField(setting("perplexityResearchEnabled", { kind: "boolean" }, { path: "perplexityResearch.enabled" }), { id: "set-perplexity-research-enabled", look: "switch", title: "Perplexity research", label: "Enable Perplexity research" });
+    const perplexityToken = declaredField(setting("perplexitySessionToken", { kind: "secret", clear: "clearPerplexitySessionToken" }, { has: "perplexityResearch.hasSessionToken" }, "write-only"), {
+        id: "set-perplexity-session-token",
+        label: "Subscription session token",
+        stateId: "perplexity-session-state",
+        clearId: "clear-perplexity-session-token",
+        maxlength: 16384,
+        stateText: has => (has ? "configured" : "not configured"),
+        hint: ["Run ", h("code", null, "pwm login"), " on your computer and paste the token from ", h("code", null, "~/.config/perplexity-web-mcp/token"),
+            ", or copy the value of the ", h("code", null, "__Secure-next-auth.session-token"),
+            " cookie from your signed-in Perplexity browser. Paste only the value. The token is write-only; replace it here if the session expires."],
+        ctx,
+    });
+    const publicLinks = declaredField(setting("publicFileLinksEnabled", { kind: "boolean" }), { id: "set-public-file-links-enabled", look: "switch", title: "Public file links", label: "Enable Public file links" });
+    const group = declaredGroup(ctx, [personalUrlField, sdkKeyField, perplexityEnabled, perplexityToken, publicLinks, email, driveEnabled, driveKeyFile, driveSubject, driveInterval, driveConflict]);
+    const element = settingsSection("integrations", "Workspace", "Apps & integrations", h("article", { class: "setcard" }, h("h4", null, "Composio connection mode"), h("p", { class: "desc" }, "Switching modes never deletes saved personal or channel tokens."), h("div", { class: "setfield-grid" }, h("label", { class: "field" }, h("span", null, "Mode"), h("select", { attrs: { id: "set-composio-mode" } }, h("option", { attrs: { value: "personal" } }, "Personal tokens — existing behavior"), h("option", { attrs: { value: "sdk" } }, "SDK — Enterprise · Beta")), h("em", { class: "state", attrs: { id: "composio-mode-help" } })), personalUrlField.element, sdkKeyField.element), h("div", { attrs: { id: "composio-sdk-policy", hidden: true }, dataset: { modeControl: "set-composio-mode" } }, h("label", { class: "toggle" }, h("input", { class: "csdk-multi", attrs: { type: "checkbox", checked: true } }), " Allow multiple accounts per app"), h("p", { class: "desc" }, "Use account aliases to select between multiple connections."), h("div", { class: "setfield-grid" }, field("Maximum accounts per app", h("input", { class: "csdk-max", attrs: { type: "number", min: 2, max: 10, step: 1, value: 5 } })), field("Available apps", h("select", { class: "csdk-app-mode", attrs: { id: "set-composio-app-mode" } }, h("option", { attrs: { value: "all" } }, "All apps"), h("option", { attrs: { value: "selected" } }, "Only selected apps"))), h("label", { class: "field csdk-app-list", attrs: { hidden: true }, dataset: { modeControl: "set-composio-app-mode" } }, h("span", null, "Allowed app slugs"), h("textarea", { class: "csdk-apps", attrs: { rows: 3, placeholder: chat.composioAppsPlaceholder ?? "gmail, custom_aioutreach" } }), h("em", { class: "state" }, "Separate toolkit slugs with commas or spaces. An empty selection blocks every app."))), h("p", { class: "desc" }, "Changes apply to new SDK sessions. Existing connections are kept."))), h("article", { class: "setcard", dataset: { featureToggle: "set-email-accounts-enabled" } }, email.element, h("p", { class: "desc" }, "Connect personal or conversation mailboxes. Switching off email keeps saved accounts.")), h("article", { class: "setcard", dataset: { featureToggle: "set-drivesync-enabled", setkey: "gdrive rclone sync" } }, driveEnabled.element, h("p", { class: "desc" }, "Sync linked conversation folders with Google Drive using rclone."), h("div", { class: "feature-fields", attrs: { hidden: true } }, h("div", { class: "setfield-grid" }, h("div", null, field(["Service-account key (JSON) ", h("span", { class: "state", attrs: { id: "drivesync-key-state" } }), " — share each linked folder with this account."], h("textarea", { attrs: { id: "set-drivesync-keyjson", rows: 4, placeholder: '{ "type": "service_account", "project_id": "…", "private_key": "…", "client_email": "…@….iam.gserviceaccount.com" }' } })), h("label", { class: "toggle" }, h("input", { attrs: { type: "checkbox", id: "clear-drivesync-keyjson" } }), " Remove the stored key")), h("div", null, driveKeyFile.element, driveSubject.element)), h("div", { class: "setfield-grid" }, driveInterval.element, driveConflict.element, field("rclone binary path (blank = find on PATH; set an absolute path if the daemon runs as a systemd service with a minimal PATH)", h("input", { attrs: { id: "set-drivesync-rclone", type: "text", placeholder: "rclone" } }))), h("div", { class: "row drivesync-actions" }, h("button", { class: "ghost", attrs: { type: "button", id: "drivesync-sync-all", title: "Run one sync pass for every channel with a Drive folder linked, now (uses the saved settings)" } }, "Sync all now"), h("span", { class: "hint", attrs: { id: "drivesync-sync-all-result" } })))), h("article", { class: "setcard", attrs: { id: "perplexity-research-card" }, dataset: { featureToggle: "set-perplexity-research-enabled" } }, perplexityEnabled.element, h("p", { class: "desc" }, "Use a shared Perplexity subscription for research through the unofficial web bridge."), h("div", { class: "feature-fields", attrs: { hidden: true } }, perplexityToken.element)), h("article", { class: "setcard", dataset: { featureToggle: "set-public-file-links-enabled" } }, publicLinks.element, h("p", { class: "desc" }, "Anyone with a link can download its file for up to 48 hours. Switching this off invalidates outstanding links. Requires a Public URL.")));
     const $ = (id) => byId(element, id);
     // ── Composio ───────────────────────────────────────────────────────────────────────────────
     const mode = $("set-composio-mode");
     const sdkOption = mode.querySelector('option[value="sdk"]');
-    const personalUrl = $("set-composio");
     const sdkKeyInput = $("set-composio-sdk-key");
-    const sdkKey = secretField(sdkKeyInput, ctx);
-    const sdkKeyClear = $("clear-composio-sdk-key");
-    clearToggle(sdkKeyClear, ctx.markDirty);
     const policy = $("composio-sdk-policy");
     const multi = policy.querySelector(".csdk-multi");
     const max = policy.querySelector(".csdk-max");
@@ -58,9 +99,8 @@ export function integrationsSection(ctx) {
     policy.addEventListener("change", syncComposio);
     // ── Drive sync ─────────────────────────────────────────────────────────────────────────────
     const drive = {
-        enabled: $("set-drivesync-enabled"), keyJson: $("set-drivesync-keyjson"), clearKey: $("clear-drivesync-keyjson"),
-        keyState: $("drivesync-key-state"), keyFile: $("set-drivesync-keyfile"), subject: $("set-drivesync-subject"),
-        interval: $("set-drivesync-interval"), conflict: $("set-drivesync-conflict"), rclone: $("set-drivesync-rclone"),
+        keyJson: $("set-drivesync-keyjson"), clearKey: $("clear-drivesync-keyjson"),
+        keyState: $("drivesync-key-state"), rclone: $("set-drivesync-rclone"),
     };
     const syncAll = $("drivesync-sync-all");
     const syncResult = $("drivesync-sync-all-result");
@@ -101,71 +141,37 @@ export function integrationsSection(ctx) {
             syncAll.disabled = false;
         }
     });
-    // ── Perplexity, email, public links ────────────────────────────────────────────────────────
-    const perplexity = $("set-perplexity-research-enabled");
-    const perplexityToken = $("set-perplexity-session-token");
-    const perplexityClear = $("clear-perplexity-session-token");
-    clearToggle(perplexityClear, ctx.markDirty);
-    const email = $("set-email-accounts-enabled");
-    const publicLinks = $("set-public-file-links-enabled");
     return {
         sec: "integrations",
         element,
+        declared: group.fields,
         paint(s) {
+            group.paint(s);
             mode.value = s.composioMode === "sdk" ? "sdk" : "personal";
             const stored = s.composioSdkPolicy || {};
             multi.checked = stored.multiAccount !== false;
             max.value = String(stored.maxAccountsPerToolkit ?? 5);
             appMode.value = stored.allowedApps == null ? "all" : "selected";
             apps.value = (stored.allowedApps || []).join(", ");
-            $("composio-sdk-key-state").textContent = tokenState(s.hasComposioSdkApiKey, s.composioSdkApiKeyLast4);
-            sdkKey.set({ has: false, last4: "", fetch: null });
             entitleComposio(s.composioSdk?.entitled === true);
-            personalUrl.value = s.composioMcpUrl || "";
-            email.checked = s.emailAccountsEnabled === true;
-            drive.enabled.checked = s.driveSyncEnabled === true;
             drive.keyJson.value = "";
             drive.clearKey.checked = false;
             drive.keyState.textContent = s.hasDriveSyncKeyJson
                 ? `· key set${s.driveSyncKeyEmail ? " · share folders with " + s.driveSyncKeyEmail : ""}`
                 : "· no key";
-            drive.keyFile.value = s.driveSyncKeyFile || "";
-            drive.subject.value = s.driveSyncSubject || "";
-            drive.interval.value = String(s.driveSyncIntervalMinutes ?? 15);
-            drive.conflict.value = s.driveSyncConflict || "newer";
             drive.rclone.value = s.driveSyncRclonePath && s.driveSyncRclonePath !== "rclone" ? s.driveSyncRclonePath : "";
-            perplexity.checked = s.perplexityResearch?.enabled === true;
-            perplexityToken.value = "";
-            $("perplexity-session-state").textContent = s.perplexityResearch?.hasSessionToken ? "configured" : "not configured";
-            publicLinks.checked = s.publicFileLinksEnabled === true;
         },
         read() {
             const form = {
+                ...group.read(),
                 composioMode: mode.value,
                 composioSdkPolicy: {
                     multiAccount: multi.checked,
                     maxAccountsPerToolkit: Number(max.value),
                     allowedApps: appMode.value === "all" ? null : words(apps.value),
                 },
-                composioMcpUrl: personalUrl.value,
-                perplexityResearchEnabled: perplexity.checked,
-                publicFileLinksEnabled: publicLinks.checked,
-                emailAccountsEnabled: email.checked,
-                driveSyncEnabled: drive.enabled.checked,
-                driveSyncKeyFile: drive.keyFile.value,
-                driveSyncSubject: drive.subject.value,
-                driveSyncIntervalMinutes: Number(drive.interval.value) || undefined,
-                driveSyncConflict: drive.conflict.value,
                 driveSyncRclonePath: drive.rclone.value,
             };
-            if (sdkKey.value())
-                form.composioSdkApiKey = sdkKey.value();
-            if (isArmed(sdkKeyClear))
-                form.clearComposioSdkApiKey = true;
-            if (perplexityToken.value)
-                form.perplexitySessionToken = perplexityToken.value;
-            if (isArmed(perplexityClear))
-                form.clearPerplexitySessionToken = true;
             if (drive.keyJson.value.trim())
                 form.driveSyncKeyJson = drive.keyJson.value;
             if (drive.clearKey.checked)

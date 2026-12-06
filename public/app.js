@@ -354,7 +354,9 @@ function conversationsHost() {
 // the one Save. A release module names no chat system, so this shell supplies the chat-system
 // wording of its Messages, Access, Apps & integrations and Agent sections, and declares each chat
 // system's connection card: its copy, its fields (where each is stored and the PUT field it is sent
-// as), its banner, its buttons and its doctor. The long Google Chat setup guide is a template of
+// as), its banner, its buttons and its doctor. A token's stored state, its reveal and its clear flag
+// are not declared here: the page reads them from the gateway settings table's declaration of the
+// field's PUT name (GET /api/settings/schema). The long Google Chat setup guide is a template of
 // index.html. The license manager, the default license picker and the model lists stay this shell's
 // while its conversation editor shares them (SETTINGS_ENGINES).
 const platformConnection = (id) => (s) => (s.platforms || []).find((p) => p.id === id)?.connection;
@@ -381,10 +383,10 @@ const SETTINGS_CONNECTIONS = [
     blocks: [
       { desc: ["Create the app first from ", { code: "slack-app-manifest.json" }, ". Save changed credentials before reconnecting."] },
       { grid: [
-        { type: "secret", id: "set-bot", label: ["Bot User OAuth Token ", { code: "xoxb-…" }], write: "slackBotToken", placeholder: KEEP, has: "tokens.hasBotToken", last4: "tokens.botTokenLast4", reveal: "slackBotToken" },
-        { type: "secret", id: "set-app", label: ["App-Level Token ", { code: "xapp-…" }, " (scope ", { code: "connections:write" }, ")"], write: "slackAppToken", placeholder: KEEP, has: "tokens.hasAppToken", last4: "tokens.appTokenLast4", reveal: "slackAppToken" },
-        { type: "secret", id: "set-sign", label: "Signing Secret", write: "slackSigningSecret", placeholder: KEEP, has: "tokens.hasSigningSecret", reveal: "slackSigningSecret" },
-        { type: "secret", id: "set-admin-user", label: ["Admin User Token ", { code: "xoxp-…" }, " (optional)"], write: "slackAdminUserToken", placeholder: KEEP, autocomplete: "new-password", has: "tokens.hasAdminUserToken", last4: "tokens.adminUserTokenLast4", reveal: "slackAdminUserToken", stateInLabel: true, clear: { id: "clear-admin-user", write: "clearSlackAdminUserToken" } },
+        { type: "secret", id: "set-bot", label: ["Bot User OAuth Token ", { code: "xoxb-…" }], write: "slackBotToken", placeholder: KEEP },
+        { type: "secret", id: "set-app", label: ["App-Level Token ", { code: "xapp-…" }, " (scope ", { code: "connections:write" }, ")"], write: "slackAppToken", placeholder: KEEP },
+        { type: "secret", id: "set-sign", label: "Signing Secret", write: "slackSigningSecret", placeholder: KEEP },
+        { type: "secret", id: "set-admin-user", label: ["Admin User Token ", { code: "xoxp-…" }, " (optional)"], write: "slackAdminUserToken", placeholder: KEEP, autocomplete: "new-password", stateInLabel: true, clear: { id: "clear-admin-user" } },
       ] },
       { desc: ["Used only by the in-thread ", { code: "/delete" }, " command (org-admin gated): a bot token can only delete the bot's own messages — a workspace admin's user token lets ", { code: "/delete" }, " remove everyone's (where workspace preferences allow admins to delete messages). Never passed to runs or MCP servers."] },
       { layout: "row-actions", actions: [
@@ -411,7 +413,7 @@ const SETTINGS_CONNECTIONS = [
       // value is still fetchable through /api/secrets/reveal for an admin who needs it back.
       { field: { type: "key", id: "set-gchat-key", label: "Service-account key (JSON)", write: "googleChatServiceAccountJson", rows: 3, placeholder: KEEP,
         stateText: (s) => (s.googleChat?.hasServiceAccount ? `set${s.googleChat.serviceAccountEmail ? ` · ${s.googleChat.serviceAccountEmail}` : ""}` : "not set"),
-        clear: { id: "clear-gchat-key", write: "clearGoogleChatServiceAccountJson" } } },
+        clear: { id: "clear-gchat-key" } } },
       { grid: [
         { type: "text", id: "set-gchat-sub", label: ["Pub/Sub subscription ", { code: "projects/<project>/subscriptions/<name>" }, " (required for the Pub/Sub connection; with the HTTP endpoint only for reaction and edit events)"], write: "googleChatSubscription", read: "googleChat.subscription", placeholder: "projects/my-project/subscriptions/chat-events" },
         { type: "text", id: "set-gchat-reaction-topic", label: ["Reaction events topic ", { code: "projects/<project>/topics/<name>" }, " (optional — enables 🤖 / 🛑 / ✅ reactions and edits that add a mention, through Google Workspace Events; needs the admin-approved ", { code: "chat.app.messages.readonly" }, " scope)"], write: "googleChatReactionTopic", read: "googleChat.reactionTopic", placeholder: "projects/my-project/topics/chat-events" },
@@ -443,7 +445,7 @@ const SETTINGS_CONNECTIONS = [
       ] },
       { grid: [
         { type: "text", id: "set-teams-app", label: "Application (client) ID", write: "teamsAppId", read: "teams.appId", placeholder: "00000000-0000-0000-0000-000000000000" },
-        { type: "secret", id: "set-teams-secret", label: "Client secret", write: "teamsAppPassword", placeholder: KEEP, has: "teams.hasAppPassword", last4: "teams.appPasswordLast4", reveal: "teamsAppPassword", clear: { id: "clear-teams-secret", write: "clearTeamsAppPassword" } },
+        { type: "secret", id: "set-teams-secret", label: "Client secret", write: "teamsAppPassword", placeholder: KEEP, clear: { id: "clear-teams-secret" } },
         { type: "text", id: "set-teams-tenant", label: "Tenant ID (blank = multi-tenant bot)", write: "teamsTenantId", read: "teams.tenantId", placeholder: "botframework.com" },
       ] },
       { field: { type: "check", id: "set-teams-all-message-events", label: "Observe edits and robot reactions on all messages (experimental)", write: "teamsAllMessageEvents", read: "teams.allMessageEvents" } },

@@ -7,7 +7,9 @@
 // whatever cards it is given, the same way for each.
 //
 // Write-only fields (tokens, secrets, a service-account key) arrive as has and last four only, are
-// sent only when typed, and are revealed only through the shell's re-check. Connect, disconnect and
+// sent only when typed, and are revealed only through the shell's re-check. Where their has and last
+// four sit, whether they may be revealed and their clear flag come from the schema's declaration of
+// the field's `write` key unless the shell names them (secretFacts). Connect, disconnect and
 // reconnect are requests of their own (POST, no body) and apply at once; the fields are saved with
 // the page's one Save.
 import { h } from "../../kit/dom.js";
@@ -15,6 +17,20 @@ import { doctorBlock } from "./doctor.js";
 import { clearToggle, isArmed, liveParts, readPath, rich, secretField, settingsSection, tokenState, writePath } from "./fields.js";
 const lines = (value) => value.split(/[\s,]+/).filter(Boolean);
 const text = (value) => (value === null || value === undefined ? "" : String(value));
+// A write-only field's stored-state paths, the settings field its reveal fetches and its clear
+// flag: what the shell names, else the schema's declaration of the field's `write` key (its listing
+// paths, its own name when it is revealable, its clear flag). Without either there is no state,
+// no reveal and no clear.
+export function secretFacts(field, declared) {
+    const own = declared?.name === field.write ? declared : null;
+    const listing = own && own.listing !== "omitted" && "has" in own.listing ? own.listing : null;
+    return {
+        has: field.has ?? listing?.has,
+        last4: field.last4 ?? listing?.last4,
+        reveal: field.reveal ?? (own?.secret === "revealable" ? field.write : undefined),
+        clear: field.clear?.write ?? own?.write.clear,
+    };
+}
 // One control, its label and how it paints and reads.
 function fieldControl(field, ctx) {
     const read = field.read ?? field.write;
@@ -48,13 +64,19 @@ function fieldControl(field, ctx) {
     let secret = null;
     if (field.type === "secret")
         secret = secretField(control, ctx);
-    const stateText = (s) => field.stateText ? field.stateText(s) : tokenState(readPath(s, field.has ?? ""), field.last4 ? readPath(s, field.last4) : "");
+    // Resolved at each paint: the schema is read before the first one.
+    let facts = {};
+    const stateText = (s) => field.stateText ? field.stateText(s) : tokenState(facts.has ? readPath(s, facts.has) : false, facts.last4 ? readPath(s, facts.last4) : "");
     const painted = {
         paint(s) {
+            if (state || clear)
+                facts = secretFacts(field, ctx.declared(field.write));
+            if (clear)
+                clear.hidden = !facts.clear;
             if (state)
                 state.textContent = stateText(s);
             if (secret) {
-                secret.set({ has: Boolean(readPath(s, field.has ?? "")), last4: field.last4 ? text(readPath(s, field.last4)) : "", fetch: field.reveal ? ctx.reveal(field.reveal) : null });
+                secret.set({ has: Boolean(facts.has && readPath(s, facts.has)), last4: facts.last4 ? text(readPath(s, facts.last4)) : "", fetch: facts.reveal ? ctx.reveal(facts.reveal) : null });
                 return;
             }
             if (field.type === "key") {
@@ -74,8 +96,8 @@ function fieldControl(field, ctx) {
             control.value = text(stored) || text(field.fallback);
         },
         read(form) {
-            if (clear && field.clear && isArmed(clear))
-                writePath(form, field.clear.write, true);
+            if (clear && facts.clear && isArmed(clear))
+                writePath(form, facts.clear, true);
             if (secret) {
                 const typed = secret.value();
                 if (typed)
