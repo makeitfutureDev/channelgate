@@ -6,9 +6,45 @@ import { plural } from "../../kit/format.js";
 import { patch } from "../../kit/patch.js";
 import { SESSION_ENDED } from "../chrome.js";
 import { clampWidth, columnDevice, columnsDialog, defaultLayout, headerRow, installColumnGestures, keyedWidth, layoutBody, layoutFromSnapshot, movedOrder, paintTables, tableVars, toLayout, validColumnOrder, } from "./columns.js";
-import { countRows, emptyText, feedGroupOf, filterBar, isFilter, matches, summaryText } from "./filters.js";
+import { countRows, emptyText, filterBar, isFilter, matches, summaryText } from "./filters.js";
 import { arrange, groupBySelect, isGrouping, isSavedGrouping, orderDialog, validOrder, versionOf } from "./groups.js";
-import { agoText, elapsedText, readSnapshot, rowKey, rowView } from "./rows.js";
+import { agoText, browserHref, elapsedText, readSnapshot, rowKey, rowView } from "./rows.js";
+const SLOT_NAMES = ["comment", "links", "controls", "channel", "heading", "pinned", "belowTable", "footer", "dialogs"];
+const isEmpty = (child) => child === null || child === undefined || child === false || (Array.isArray(child) && child.length === 0);
+// Several parts as one: a slot shows each part's content in turn (nothing when none has any), the
+// actions are joined (a name two parts handle is an error), the row adjustments apply in order and
+// `attach` attaches every part.
+export function combineParts(parts) {
+    const slots = {};
+    for (const name of SLOT_NAMES) {
+        const fills = parts.map(part => part.slots?.[name]).filter(fill => fill !== undefined);
+        if (fills.length === 1)
+            slots[name] = fills[0];
+        else if (fills.length > 1)
+            slots[name] = (...args) => {
+                const out = fills.map(fill => fill(...args)).filter(child => !isEmpty(child));
+                return out.length ? out : null;
+            };
+    }
+    const actions = {};
+    for (const part of parts)
+        for (const [name, handler] of Object.entries(part.actions ?? {})) {
+            if (Object.hasOwn(actions, name))
+                throw new TypeError(`Two parts of the feed handle ${JSON.stringify(name)}`);
+            actions[name] = handler;
+        }
+    const adjusts = parts.map(part => part.adjustRow).filter(adjust => adjust !== undefined);
+    return {
+        slots: slots,
+        actions,
+        adjustRow: row => adjusts.reduce((current, adjust) => adjust(current), row),
+        attach(feed) {
+            const detach = parts.map(part => part.attach?.(feed));
+            return () => { for (const off of detach)
+                off?.(); };
+        },
+    };
+}
 const REFRESH_FAILED = "Activity couldn’t refresh. We’ll try again automatically.";
 const UNAVAILABLE = "Some activity is temporarily unavailable. We’ll keep trying to refresh it.";
 const timeFormat = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit", second: "2-digit" });
@@ -17,7 +53,8 @@ export function mountFeedTable(root, options) {
     const { api, feed: facts } = options;
     const meta = facts.columns;
     const device = options.device ?? columnDevice();
-    const slots = options.slots ?? {};
+    const combined = combineParts([{ slots: options.slots, actions: options.actions, adjustRow: options.adjustRow }, ...(options.parts ?? [])]);
+    const slots = combined.slots;
     const defaults = [...facts.defaultGroupOrder];
     const threadPrefix = api.url("/open/"), channelPrefix = api.url("/open-channel/");
     const left = new AbortController();
@@ -129,9 +166,8 @@ export function mountFeedTable(root, options) {
         catch {
             return false;
         }
-        const adjust = options.adjustRow;
         const fields = {
-            rows: adjust ? data.rows.map(row => adjust(row)) : data.rows,
+            rows: data.rows.map(row => combined.adjustRow(row)),
             serverCounts: data.counts ?? null, more: data.more ?? {}, pinnedChannels: data.pinnedChannels ?? [],
             loaded: true, unavailable: Boolean(data.unavailable), message: "", lastUpdated: Date.now(),
         };
@@ -413,12 +449,12 @@ export function mountFeedTable(root, options) {
                 return;
             const event = action.event;
             if ((event.ctrlKey || event.metaKey) && action.data.browser === "1")
-                globalThis.open(`${href}?browser=1`, "_blank", "noopener,noreferrer");
+                globalThis.open(browserHref(href), "_blank", "noopener,noreferrer");
             else
                 location.assign(href);
         },
     };
-    for (const [name, handler] of Object.entries(options.actions ?? {})) {
+    for (const [name, handler] of Object.entries(combined.actions)) {
         if (Object.hasOwn(handlers, name))
             throw new TypeError(`The feed table already handles ${JSON.stringify(name)}`);
         handlers[name] = action => handler(controller, action);
@@ -464,6 +500,7 @@ export function mountFeedTable(root, options) {
         }
     }, 1000);
     cleanups.push(() => clearInterval(ticker));
+    cleanups.push(combined.attach(controller));
     renderNow();
     if (options.load !== false)
         void refresh();

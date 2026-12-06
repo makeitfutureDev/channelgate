@@ -352,24 +352,26 @@ test("conversation links: the cell and the card heading open this session's redi
   await fixtures();
   const f = await activityApp(t, { source: harnessSource(), options: { snapshot: slackSnapshot } });
   const browser = await launchBrowser(t);
-  const linked: Record<Owner, { name: string; channelId: string; title: string; app: boolean }[]> = {
-    slack: [{ name: "#feed", channelId: SLACK, title: "Deploy waits for approval", app: true }, { name: "Finance desk · Microsoft Teams", channelId: TEAMS_KNOWN, title: "Budget review 1", app: false }],
-    teams: [{ name: "Finance desk · Microsoft Teams", channelId: TEAMS_KNOWN, title: "Budget review 0", app: false }],
-    gchat: [{ name: "launch · Google Chat", channelId: SPACE, title: "Launch plan", app: false }],
+  // A name that already ends with its chat system's name does not repeat it in the link's label.
+  const linked: Record<Owner, { name: string; label: string; channelId: string; title: string; app: boolean }[]> = {
+    slack: [{ name: "#feed", label: "Open #feed in Slack", channelId: SLACK, title: "Deploy waits for approval", app: true },
+      { name: "Finance desk · Microsoft Teams", label: "Open Finance desk · Microsoft Teams", channelId: TEAMS_KNOWN, title: "Budget review 1", app: false }],
+    teams: [{ name: "Finance desk · Microsoft Teams", label: "Open Finance desk · Microsoft Teams", channelId: TEAMS_KNOWN, title: "Budget review 0", app: false }],
+    gchat: [{ name: "launch · Google Chat", label: "Open launch · Google Chat", channelId: SPACE, title: "Launch plan", app: false }],
   };
   for (const owner of ["slack", "teams", "gchat"] as Owner[]) {
     const rows = await serverRows(f, owner);
     const { ctx, page, errors, csp, path } = await signedIn(browser, f, owner);
     await page.evaluate(() => { (globalThis as any).__opened = []; globalThis.open = ((url: string) => { (globalThis as any).__opened.push(url); return null; }) as typeof open; });
 
-    for (const { name, channelId, title, app } of linked[owner]) {
+    for (const { name, label, channelId, title, app } of linked[owner]) {
       const href = `${path}/open-channel/${encodeURIComponent(channelId)}`;
       const row = rowFor(page, title);
       const cell = row.locator(".channel-cell a.channel-link");
       assert.equal(await cell.getAttribute("href"), href, `${owner}: ${name}'s cell`);
       assert.equal(await cell.textContent(), name);
       const server = rows.find(item => item.title === title)!;
-      assert.equal(await cell.getAttribute("aria-label"), `Open ${name} in ${server.platformLabel}`);
+      assert.equal(await cell.getAttribute("aria-label"), label);
       // The card heading of that conversation links to the same redirect.
       const heading = page.locator(`#threads a.group-open[href="${href}"]`);
       assert.equal(await heading.count(), 1, `${owner}: ${name}'s heading`);

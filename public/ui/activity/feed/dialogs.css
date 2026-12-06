@@ -1,0 +1,6 @@
+/* The feed's bulk completion confirmations (ui/activity/feed/dialogs.ts). They share the group order
+   dialog's look (activity/layout.css); this holds only what they add. */
+/* While a completion runs or the server counts, the dialog says it is working. */
+.bulk-dialog[aria-busy=true] .order-footer{cursor:progress}
+/* Nothing to close: no confirm button at all. */
+.bulk-dialog .order-save[hidden]{display:none}

@@ -74,9 +74,10 @@ function openAnchor(className: string, href: string, canOpenInBrowser: boolean, 
   }, ...children);
 }
 
-// What a conversation's link says: its name and chat system, and the browser alternative.
+// What a conversation's link says: its name and chat system, and the browser alternative. A name
+// that already ends with its chat system's name ("Finance desk · <label>") does not repeat it.
 export function conversationLinkText(name: string, platformLabel: string, canOpenInBrowser: boolean): { label: string; title: string } {
-  const where = platformLabel ? ` in ${platformLabel}` : "";
+  const where = platformLabel && !name.endsWith(platformLabel) ? ` in ${platformLabel}` : "";
   const label = `Open ${name}${where}`;
   return { label, title: canOpenInBrowser ? `${label} · Ctrl/⌘-click opens it in the browser` : label };
 }

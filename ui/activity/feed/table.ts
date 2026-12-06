@@ -5,13 +5,14 @@
 // come from the server (boot.feed); nothing here names a chat system: a row says what its chat
 // system offers (./rows.ts).
 //
-//   const feed = mountFeedTable(root, { api, feed: boot.feed, slots, actions, onEnded });
+//   const feed = mountFeedTable(root, { api, feed: boot.feed, parts, onEnded });
 //   feed.accept(snapshot); feed.refresh(); feed.end(message); feed.unmount();
 //
 // The feed's action modules (pins, comments, completion, paging) and the live stream build on it
-// through `slots` (content they add to a row, a heading, the Pinned section and the footer),
-// `actions` (the `data-action` names they handle, with this table's controller) and `adjustRow`
-// (a pending change shown over every snapshot until it is saved).
+// as `parts` (FeedPart): `slots` (content they add to a row, a heading, the Pinned section and the
+// footer), `actions` (the `data-action` names they handle, with this table's controller),
+// `adjustRow` (a pending change shown over every snapshot until it is saved) and `attach` (what
+// they install on the feed's root once it is mounted).
 import type { ActivityBoot } from "../../contracts/boot.ts";
 import type { FeedColumnDevice, FeedColumnsAnswer, FeedGroupByAnswer, FeedGroupOrderAnswer, FeedPinnedChannel, FeedRow, FeedSnapshot } from "../../contracts/feed.ts";
 import { type ActionEvent, delegate } from "../../kit/actions.ts";
@@ -24,9 +25,9 @@ import {
   type AcceptedLayout, clampWidth, columnDevice, columnsDialog, defaultLayout, headerRow, installColumnGestures, keyedWidth, type Layout,
   layoutBody, layoutFromSnapshot, movedOrder, paintTables, tableVars, toLayout, validColumnOrder,
 } from "./columns.ts";
-import { countRows, emptyText, type FeedFilter, feedGroupOf, filterBar, isFilter, matches, summaryText } from "./filters.ts";
+import { countRows, emptyText, type FeedFilter, filterBar, isFilter, matches, summaryText } from "./filters.ts";
 import { arrange, type Arranged, type Grouping, groupBySelect, isGrouping, isSavedGrouping, orderDialog, validOrder, versionOf } from "./groups.ts";
-import { agoText, elapsedText, readSnapshot, type RowSlots, rowKey, rowView } from "./rows.ts";
+import { agoText, browserHref, elapsedText, readSnapshot, type RowSlots, rowKey, rowView } from "./rows.ts";
 
 export interface FeedState {
   rows: FeedRow[];
@@ -86,14 +87,60 @@ export interface FeedSlots extends RowSlots {
   dialogs?: (feed: FeedController) => Child;
 }
 
+export type FeedAction = (feed: FeedController, action: ActionEvent) => unknown;
+
+// What an action module adds to the feed. `attach` runs once the feed is mounted (before its first
+// render) and returns what removes its listeners.
+export interface FeedPart {
+  slots?: FeedSlots;
+  actions?: Record<string, FeedAction>;
+  adjustRow?: (row: FeedRow) => FeedRow;
+  attach?: (feed: FeedController) => () => void;
+}
+
+const SLOT_NAMES = ["comment", "links", "controls", "channel", "heading", "pinned", "belowTable", "footer", "dialogs"] as const;
+const isEmpty = (child: Child) => child === null || child === undefined || child === false || (Array.isArray(child) && child.length === 0);
+
+// Several parts as one: a slot shows each part's content in turn (nothing when none has any), the
+// actions are joined (a name two parts handle is an error), the row adjustments apply in order and
+// `attach` attaches every part.
+export function combineParts(parts: readonly FeedPart[]): Required<FeedPart> & { slots: FeedSlots } {
+  const slots: Record<string, (...args: never[]) => Child> = {};
+  for (const name of SLOT_NAMES) {
+    const fills = parts.map(part => part.slots?.[name] as ((...args: never[]) => Child) | undefined).filter(fill => fill !== undefined);
+    if (fills.length === 1) slots[name] = fills[0];
+    else if (fills.length > 1) slots[name] = (...args: never[]) => {
+      const out = fills.map(fill => fill(...args)).filter(child => !isEmpty(child));
+      return out.length ? out : null;
+    };
+  }
+  const actions: Record<string, FeedAction> = {};
+  for (const part of parts) for (const [name, handler] of Object.entries(part.actions ?? {})) {
+    if (Object.hasOwn(actions, name)) throw new TypeError(`Two parts of the feed handle ${JSON.stringify(name)}`);
+    actions[name] = handler;
+  }
+  const adjusts = parts.map(part => part.adjustRow).filter(adjust => adjust !== undefined);
+  return {
+    slots: slots as FeedSlots,
+    actions,
+    adjustRow: row => adjusts.reduce((current, adjust) => adjust(current), row),
+    attach(feed) {
+      const detach = parts.map(part => part.attach?.(feed));
+      return () => { for (const off of detach) off?.(); };
+    },
+  };
+}
+
 export interface FeedTableOptions {
   api: Api;
   feed: ActivityBoot["feed"];
   // The column layout's device; by default what the screen is.
   device?: FeedColumnDevice;
   slots?: FeedSlots;
-  actions?: Record<string, (feed: FeedController, action: ActionEvent) => unknown>;
+  actions?: Record<string, FeedAction>;
   adjustRow?: (row: FeedRow) => FeedRow;
+  // The action modules' parts, after `slots`, `actions` and `adjustRow` (./pins.ts, …).
+  parts?: readonly FeedPart[];
   // The session ended (an API call was refused as unauthorized); by default the feed ends itself.
   onEnded?: () => void;
   // Fetch the feed on mount (default true).
@@ -113,7 +160,8 @@ export function mountFeedTable(root: Element, options: FeedTableOptions): FeedTa
   const { api, feed: facts } = options;
   const meta = facts.columns;
   const device = options.device ?? columnDevice();
-  const slots = options.slots ?? {};
+  const combined = combineParts([{ slots: options.slots, actions: options.actions, adjustRow: options.adjustRow }, ...(options.parts ?? [])]);
+  const slots = combined.slots;
   const defaults = [...facts.defaultGroupOrder];
   const threadPrefix = api.url("/open/"), channelPrefix = api.url("/open-channel/");
   const left = new AbortController();
@@ -235,9 +283,8 @@ export function mountFeedTable(root: Element, options: FeedTableOptions): FeedTa
     if (state.ended || left.signal.aborted) return false;
     let data: FeedSnapshot;
     try { data = readSnapshot(value); } catch { return false; }
-    const adjust = options.adjustRow;
     const fields: Partial<FeedState> = {
-      rows: adjust ? data.rows.map(row => adjust(row)) : data.rows,
+      rows: data.rows.map(row => combined.adjustRow(row)),
       serverCounts: data.counts ?? null, more: data.more ?? {}, pinnedChannels: data.pinnedChannels ?? [],
       loaded: true, unavailable: Boolean(data.unavailable), message: "", lastUpdated: Date.now(),
     };
@@ -461,11 +508,11 @@ export function mountFeedTable(root: Element, options: FeedTableOptions): FeedTa
       const href = action.element.getAttribute("href");
       if (!href) return;
       const event = action.event as MouseEvent;
-      if ((event.ctrlKey || event.metaKey) && action.data.browser === "1") globalThis.open(`${href}?browser=1`, "_blank", "noopener,noreferrer");
+      if ((event.ctrlKey || event.metaKey) && action.data.browser === "1") globalThis.open(browserHref(href), "_blank", "noopener,noreferrer");
       else location.assign(href);
     },
   };
-  for (const [name, handler] of Object.entries(options.actions ?? {})) {
+  for (const [name, handler] of Object.entries(combined.actions)) {
     if (Object.hasOwn(handlers, name)) throw new TypeError(`The feed table already handles ${JSON.stringify(name)}`);
     handlers[name] = action => handler(controller, action);
   }
@@ -503,6 +550,7 @@ export function mountFeedTable(root: Element, options: FeedTableOptions): FeedTa
   }, 1000);
   cleanups.push(() => clearInterval(ticker));
 
+  cleanups.push(combined.attach(controller));
   renderNow();
   if (options.load !== false) void refresh();
 

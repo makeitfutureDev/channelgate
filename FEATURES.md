@@ -3459,7 +3459,7 @@ engine. → TEST-PLAN: Activity Settings on the dashboard release.
 ## Activity feed table in the dashboard release (0.7.3, 2026-12-06)
 
 The Activity feed's table is rebuilt on the kit as release modules (`ui/activity/feed/`:
-`table.ts` with `mountFeedTable(root, { api, feed, slots?, actions?, adjustRow?, onEnded? })`,
+`table.ts` with `mountFeedTable(root, { api, feed, slots?, actions?, adjustRow?, parts?, onEnded? })`,
 `rows.ts`, `groups.ts`, `columns.ts`, `filters.ts`). No page mounts them yet: the Activity page
 keeps its server-rendered feed until the feed's page entry ships, so nothing visible changes. The
 modules carry the read half of today's feed: the status filters (tabs, and a menu on a narrow
@@ -3473,7 +3473,8 @@ facts (`boot.feed`).
 
 A row names its chat system only through the facts the server declares for it: the open link's
 words (`openLabel`), its tooltip (`openTitle`) and the conversation link's label ("Open #name in
-<platformLabel>"). The conversation's cell and its card heading link to this session's
+<platformLabel>", or "Open <name>" when the name already ends with the chat system's name, as a
+Teams or Google Chat conversation's does). The conversation's cell and its card heading link to this session's
 `/open-channel/<conversation>` redirect when the row carries `channelHref`, and are plain text
 when it does not; where the chat system also has an app (`canOpenInBrowser`), links open in place
 and Ctrl/⌘-click opens the same redirect with `?browser=1` in a new tab, otherwise they open in a
@@ -3481,6 +3482,37 @@ new tab with no browser alternative. This replaces the page's own Slack team id,
 and chat-system names and keeps Slack's app links (the redirect returns them). The same on Slack,
 Microsoft Teams and Google Chat, and engine-independent. → TEST-PLAN: Activity feed table in the
 dashboard release.
+
+## Activity feed actions in the dashboard release (0.7.3, 2026-12-06)
+
+The action half of the Activity feed is rebuilt on the kit as release modules that join the feed
+table as its parts (`mountFeedTable(root, { …, parts })`, `ui/activity/feed/`): `completion.ts`
+(`rowChanges()` and `completionPart(changes, { platforms })`), `pins.ts` (`pinsPart(changes)`),
+`comments.ts` (`commentsPart({ max })`), `paging.ts` (`pagingPart()`) and `dialogs.ts` (the two
+confirmations). No page mounts them yet: the Activity page keeps its server-rendered feed until
+the feed's page entry ships, so nothing visible changes. They work over today's routes, which check
+again on the server that the person may change the thread and pick the threads a bulk completion
+closes:
+
+- Pin and Unpin a thread, and Pin channel beside a conversation's name; a pinned conversation
+  also gets a compact card in the Pinned section while its threads are not shown there as its card.
+- A private one-line comment per thread: Enter or leaving the field saves it, Escape puts back the
+  saved one, one save per row at a time, and a re-render never overwrites what is being typed,
+  saved or failed to save.
+- Done and Reopen (a running thread is refused in words), Later and Resume, Hide and Show. A change
+  shows at once and over every snapshot until it is saved; a refused one is put back and said.
+- Close all on a conversation card (outside the Pinned section) counts on the server first and
+  names the number; Mark All Done in the footer. Each says what it marked, skipped and could not
+  change, and the dialog cannot be dismissed while it runs.
+- Load more widens the window of the group the filter reads; Load older threads asks the server to
+  look further back and says whether more is left. Only Slack keeps history beyond the gateway's
+  own index, so a person without a Slack account gets "History loaded" and nothing new.
+
+Mark All Done's words come from the person's declared `completionMark` facts: chat systems that
+mark completion with a reaction are listed as "<labels> threads get ✅ on their main messages",
+the others as "<labels> completion is saved in Activity", each list left out when empty, so a
+Teams-only or Google-Chat-only person reads no ✅ claim. The same on Slack, Microsoft Teams and
+Google Chat, and engine-independent. → TEST-PLAN: Activity feed actions in the dashboard release.
 
 ## The voice-call panel is in the dashboard release (0.7.3, 2026-12-06)
 
