@@ -1108,7 +1108,8 @@ test("approved Activity viewers can read shared subscription usage without admin
     assert.match(response.headers.get("cache-control"), /no-store/);
     if (suffix.startsWith("/api")) assert.deepEqual(await response.json(), payload);
     else {
-      assert.match(response.headers.get("content-security-policy"), /script-src 'nonce-/);
+      // The legacy page, or the release's page once the checkout's release provides the view.
+      assert.match(response.headers.get("content-security-policy"), /script-src (?:'nonce-|\S+\/ui\/[0-9a-f]{64}\/;)/);
       assert.doesNotMatch(await response.text(), /<h1>My Activity<\/h1>/);
     }
   }

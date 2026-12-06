@@ -89,7 +89,9 @@ test("the boot block holds only allowlisted keys, no secret and no '<'", async (
 test("a view the release lacks is the legacy page with the same navigation; reserved and unknown paths are 404", async (t) => {
   const f = await activityApp(t, { source: overlaySource(shellPages) });
   const session = await f.signIn("slack");
-  for (const path of ["", "/calls", "/automations", "/subscriptions", "/settings", "/settings/email", "/skills"]) {
+  // A view the checkout's own release provides is that release's page; every other is legacy.
+  const claimed = new Set(f.store.current()!.manifest.activity.pages.flatMap((page) => page.paths.map((path) => (path ? `/${path}` : ""))));
+  for (const path of ["", "/calls", "/automations", "/subscriptions", "/settings", "/settings/email", "/skills"].filter((path) => !claimed.has(path))) {
     const response = await f.get(session, path);
     assert.equal(response.status, 200, path || "/");
     const html = await response.text();
