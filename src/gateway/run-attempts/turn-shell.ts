@@ -320,11 +320,12 @@ export function openTurn(ctx: RunContext, request: TurnShellRequest): ShellTurn 
   // is set up without one either.
   requireProductLicenseAdmission(ctx);
   // What the attempts of this turn still change (run-attempts/types.ts): the model it settles on,
-  // the notes its answer leads with, its fork source, the payload minted for its own license, the
+  // the session of its own license (`own`, the stages' resolved session to start with), the notes its answer leads with, its fork source, the payload minted for its own license, the
   // run slot and the lease it holds. `engineStarted` flips at the spawn: a turn that dies before
   // its engine process ever starts must not leave the session row it minted behind.
   const state: AttemptLoopState = {
     model: ctx.model, runWarning: ctx.runWarning, forkSourceSessionId: ctx.forkSourceSessionId,
+    own: { sessionId: ctx.sessionId, fresh: ctx.isNew, forkFellBack: false, capacityNote: "" },
     engineStarted: false, nativeCompacted: false, loopWakeup: null,
     ownMcp: { configFile: "", configJson: "", configFingerprint: "", gatewayCapability: "", pluginServers: [], managedServers: [] },
     releaseRunSlot: null, runtimeLease: null, runtimeBroughtUp: false, processNoticesGiven: new Set(),

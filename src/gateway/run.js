@@ -12,8 +12,6 @@ import { getQuestion } from "./questions.js";
 import { acquireKeyedLock } from "../util/keyed-lock.js";
 import { recordUsage, claudeTurnCostUSD } from "./usage.js";
 import { resetSession, saveSession } from "./sessions.js";
-import { platformOfConversation } from "../platforms/ids.js";
-import { platformLabel } from "../platforms/registry.js";
 import { abortPooled } from "../engines/session-pool.js";
 import { mintsOwnSessionId, fallbackTargets, engineLabel } from "../engines/registry.js";
 import {
@@ -25,19 +23,18 @@ import {
   prepareGrantArtifacts, resolvePreambles,
 } from "./run-stages/index.ts";
 import {
-  ownAttempt, runAttempt, askAfterFailedWalk, capacityContinuationModel, decideFailureAction, decideLimitedAnswer, failoverWording,
-  fallbackEndsTurn, labelList, assembleOwnResult, settleOwnSession, openTurn, failTurn, closeTurn, prepareOwnAttempt,
-  bringRuntimeUp as bringTurnRuntimeUp, walkFallbackQueue, parkForRetry, resumeFromRetry, transientRetryNote,
-  withTransientRetry as retryTransient,
+  ownAttempt, runAttempt, decideLimitedAnswer, fallbackEndsTurn, assembleOwnResult, settleOwnSession, openTurn, failTurn,
+  closeTurn, prepareOwnAttempt, runOwnAttempt, remintFreshSession, bringRuntimeUp as bringTurnRuntimeUp, walkFallbackQueue,
+  transientRetryNote, withTransientRetry as retryTransient,
 } from "./run-attempts/index.ts";
 import {
-  transientRetryAttempts, transientRetryDelayMs, transientProviderFailure, codexCapacityContinuation, capacityAlternativeModel,
+  transientRetryAttempts, transientRetryDelayMs, transientProviderFailure, codexCapacityContinuation,
   isUsageLimited, replaySafeFallbackKind, replaySafeGatewayDefaultModel, gatewayDefaultModelNote, isEmptyResult,
   assertCompletedTurn, isAnswerlessResult, answerlessNotice, buildHealedPrompt, isSessionNotFound, isForkUnavailable,
-  forkFallbackNote, pinnedNoFailoverNote, parseDurationMs, parseTimeoutMs, sleepUnlessAborted,
-  SKILL_SWAP_CONTINUATION_PROMPT, CAPACITY_CONTINUATION_PROMPT, FAILURE_CLASSIFIERS,
+  forkFallbackNote, pinnedNoFailoverNote, parseDurationMs, parseTimeoutMs,
+  SKILL_SWAP_CONTINUATION_PROMPT,
 } from "./run-attempts/classify.ts";
-import { LIMIT_COOLDOWN_MS, resetEngineCooldowns, noteCooldown, noteUsageLimit } from "./run-attempts/cooldowns.ts";
+import { LIMIT_COOLDOWN_MS, resetEngineCooldowns, noteUsageLimit } from "./run-attempts/cooldowns.ts";
 import { INTERACTIVE_RUN_ORIGINS, refreshRunSlots, resetRunSlots, runSlotStats, acquireRunSlot } from "./run-slots.ts";
 import { isEngineEnabled } from "../config/settings.js";
 import { resolveContainerClaudeToken } from "./claude-token-relay.js";
@@ -50,7 +47,6 @@ import { logEvent } from "../util/logger.js";
 import { getSkill } from "./skills/catalog.js";
 import { isForceStopping } from "./shutdown.js";
 import { isChannelEngineApproved } from "./channel-engines.js";
-import { redactSecretValues } from "../util/redact.js";
 
 // Kept as an export for existing settings and tool callers.
 export { effectiveMeta } from "./effective-meta.js";
@@ -253,10 +249,9 @@ async function runMessageImpl({ channelId, authorId, workspaceId = "", text, thr
   if ("refused" in prepared) return prepared.refused;
   const ctx = prepared.context;
   const {
-    entry, turnText, nativeCompact, channelMeta, meta,
+    entry, nativeCompact, channelMeta, meta,
     engine, runtimeStampFor, runtimeSignal,
-    sessionId, isNew, switchedEngine, sessionGen, gatewayDefaultModel, effortForModel,
-    outputSecrets,
+    sessionGen, effortForModel,
   } = ctx;
   // The turn as its attempts see it: the state they share, the redacted answer stream, the
   // gateway's notes, the MCP files, the failover plan (run-attempts/turn-shell.ts). Nothing is
@@ -266,8 +261,8 @@ async function runMessageImpl({ channelId, authorId, workspaceId = "", text, thr
     channelId, authorId, threadKey, attachments, signal, onDelta, onEvent, onForkSessionResolved, getFallbackContext,
     progressReport, sudoScheduleId, seams: attemptSeams(),
   });
-  const { state, failover, io: { announceAnswerNote, providerFailureSummary }, shell: { healedPrompt } } = turn;
-  const { modelPinnedByUser, runtimePinned, poolEngines, askEngine, fallbackEngine } = failover;
+  const { state, failover, io: { announceAnswerNote }, shell: { healedPrompt } } = turn;
+  const { runtimePinned, askEngine, fallbackEngine } = failover;
   // One attempt of the turn's own license (run-attempts/attempt.ts), and the same again after a
   // transient provider failure (run-attempts/transient-retry.ts).
   const runOnce = async (sid, fresh, promptOverride = null, modelOverride = state.model) => runAttempt(turn, ownAttempt(turn, { sessionId: sid, fresh, promptOverride, model: modelOverride }));
@@ -286,12 +281,6 @@ async function runMessageImpl({ channelId, authorId, workspaceId = "", text, thr
     if ("answeredBy" in ready) return ready.answeredBy;
     const { mcpDropNote } = ready;
 
-    // Resume by default; if the thread's stored session no longer exists, mint a fresh one and retry
-    // once — so a deleted/expired session never hard-fails, it just starts a new conversation.
-    let sid = sessionId;
-    let fresh = isNew;
-    let result;
-    let capacityContinuationNote = "";
     // ── Skill model swap (skill-runtime.js) ──────────────────────────────────────────────────
     // The `use_skill` tool reaches THIS turn through the daemon by its thread key. The handler
     // decides with the turn's own facts (its live engine/model, the person's pin, the channel's
@@ -320,183 +309,15 @@ async function runMessageImpl({ channelId, authorId, workspaceId = "", text, thr
       });
       return { ...decision, reply: skillSwapReply(decision, { engineLabel, currentModel: state.model }) };
     });
-    // A FRESH session is created by its id (`claude --session-id <sid>`), and the attempt that just
-    // failed already wrote that id's transcript — the CLI refuses to create it twice ("Session ID …
-    // is already in use"), so a retried fresh turn runs under a new id (persisted, so a concurrent
-    // reply resumes the live one, not the dead file). A resume replays as-is, and a self-minting
-    // engine (Codex) ignores the id on a fresh run. The warm process, if any, is bound to the old
-    // id and is retired with it.
-    let forkFellBack = false;
-    const remintFreshSession = async () => {
-      if (!fresh || mintsOwnSessionId(engine)) return;
-      abortPooled(`${entry.slug}::${threadKey}`);
-      sid = await resetSession(entry.slug, threadKey, engine, sessionGen, runtimeStampFor(engine));
-    };
-    const initialPromptOverride = switchedEngine ? await healedPrompt() : null;
-    try {
-      // An explicit engine switch starts a fresh session that can't carry the old conversation —
-      // replay the thread transcript into it (same treatment as a session heal) so the new engine
-      // continues the conversation instead of starting amnesiac.
-      result = nativeCompact
-        ? await runOnce(sid, false)
-        : await withTransientRetry(engine, () => runOnce(sid, fresh, initialPromptOverride), { beforeRetry: remintFreshSession });
-    } catch (err) {
-      // What happens next is decided in one place, in the order these checks have always run
-      // (run-attempts/failover.ts `decideFailureAction`); the actions follow.
-      const decision = decideFailureAction(err, {
-        engine, model: state.model, gatewayDefaultModel, nativeCompact, aborted: Boolean(signal?.aborted),
-        fresh, forking: Boolean(state.forkSourceSessionId), modelPinnedByUser, runtimePinned,
-        hasPool: poolEngines.length > 0, plan: failover,
-      }, FAILURE_CLASSIFIERS);
-      // A pinned provider failure still needs the manual move/repin remedy when it is not
-      // replay-safe. This is diagnostic metadata only: it must not authorize a fallback.
-      if (decision.markPinned) {
-        err.details = { ...(err.details || {}), runtimePinned: true, pinnedEngine: engine, pinnedModel: state.model || "" };
-      }
-      if (decision.action === "fail") throw err;
-      if (decision.action === "ask") {
-        // Ask mode: hand the decision to the person watching the thread. No cooldown is written —
-        // "try again" must be a real re-probe, not a pre-decided switch.
-        err.details = { ...(err.details || {}), askFallback: { to: decision.to, kind: decision.kind } };
-        throw err;
-      }
-      if (decision.action === "next-license" || decision.action === "take-over") {
-        const fallbackKind = decision.kind;
-        const retries = Number(err?.details?.transientRetries) || 0;
-        // An auth failure is a broken CREDENTIAL — shared by every channel on that engine, so its
-        // cooldown is gateway-wide. A usage limit is a quota the daemon can't scope any better
-        // than the channel that hit it. An outage gets the short cooldown.
-        await noteCooldown(engine, entry.slug, decision.cooldown);
-        console.warn(`[gateway] replay-safe ${engine} ${fallbackKind} failure in ${entry.slug} — falling back to ${fallbackEngine}`);
-        const wording = failoverWording(fallbackKind, { failed: () => engineLabel(engine), retries });
-        try {
-          return await runFallbackEngine(wording.noteFor, wording.failureContext);
-        } catch (fallbackError) {
-          if (fallbackEndsTurn(fallbackError)) throw fallbackError;
-          // Everything that could take over failed too. Keep the original error authoritative
-          // (its details drive every consumer), but say the whole story in one sentence, and —
-          // when a person is watching — hand it back as a choice instead of a dead end: the
-          // other harness when ask mode kept it out of the walk, else "try either again".
-          const tried = fallbackError?.fallbackTried?.length ? fallbackError.fallbackTried : [{ engine: fallbackEngine, label: engineLabel(fallbackEngine) }];
-          const diagnostic = providerFailureSummary(fallbackError.message);
-          console.warn(`[gateway] ${tried.map((t) => t.engine).join(", ")} could not take over either (${diagnostic.slice(0, 300)}) — preserving the original ${engine} provider error`);
-          err.details = {
-            ...(err.details || {}),
-            fallbackError: diagnostic,
-            alsoFailed: tried.map((t) => t.engine),
-            ...askAfterFailedWalk(failover, fallbackKind),
-          };
-          err.message = `${providerFailureSummary(err.message)} — ${labelList(tried.map((t) => t.label))} could not answer either: ${diagnostic}`;
-          throw err;
-        }
-      }
-      // Every remaining decision runs the turn's own license again ("retry-same").
-      if (decision.how === "continue-session") {
-        // This is a new turn in the SAME Codex session, not a replay of the user message. Its
-        // transcript contains the completed tools, so the model can continue from their results.
-        // A user-pinned model stays pinned; otherwise try a different catalog model as the
-        // provider's capacity verdict requests. Bound recovery to one continuation.
-        const continuationId = err.details.sessionId;
-        const continuationModel = capacityContinuationModel({ modelPinnedByUser, model: state.model }, capacityAlternativeModel(state.model));
-        const delayMs = transientRetryDelayMs();
-        const note = continuationModel === state.model
-          ? `⚠️ _Codex's selected model was at capacity; continuing the same session._\n\n`
-          : `⚠️ _Codex's selected model was at capacity; continuing the same session with ${continuationModel}._\n\n`;
-        console.warn(`[gateway] Codex capacity after partial work in ${entry.slug} — continuing session ${continuationId} with ${continuationModel || "CLI default"}`);
-        await logEvent("run_capacity_continuation", {
-          channel: channelId, author: authorId, slug: entry.slug, threadKey, origin,
-          engine, fromModel: state.model, toModel: continuationModel,
-          toolUseCount: Number(err.details.toolUseCount) || 0,
-        });
-        const delayLabel = delayMs >= 1000 ? `${Math.round(delayMs / 1000)}s` : `${delayMs}ms`;
-        try { onEvent?.({ kind: "notice", scope: "gateway", text: `Codex model at capacity — continuing the existing session${delayMs ? ` in ${delayLabel}` : ""}` }); } catch { /* status only */ }
-        const yielded = delayMs > 0 && Boolean(state.releaseRunSlot);
-        if (yielded) parkForRetry(turn);
-        await sleepUnlessAborted(delayMs, signal);
-        if (signal?.aborted) throw err;
-        if (yielded) await resumeFromRetry(turn);
-        try { onRuntimeResolved?.({ engine, model: continuationModel, effort: effortForModel(continuationModel), ...runtimeSignal }); } catch { /* display only */ }
-        announceAnswerNote(note);
-        try {
-          result = await runOnce(continuationId, false, CAPACITY_CONTINUATION_PROMPT, continuationModel);
-        } catch (continuationError) {
-          continuationError.details = {
-            ...(continuationError.details || {}),
-            capacityContinuation: true,
-            priorCapacityError: err.message,
-          };
-          throw continuationError;
-        }
-        sid = continuationId;
-        fresh = false;
-        state.model = continuationModel;
-        capacityContinuationNote = note;
-      } else if (decision.how === "default-model") {
-        const { defaultModel } = decision;
-        const rejectedModel = state.model;
-        console.warn(`[gateway] ${engine} rejected model ${rejectedModel} before execution in ${entry.slug} — retrying with gateway default ${defaultModel}`);
-        await logEvent("run_model_fallback", {
-          channel: channelId,
-          author: authorId,
-          slug: entry.slug,
-          threadKey,
-          origin,
-          engine,
-          fromModel: rejectedModel,
-          toModel: defaultModel,
-        });
-        try { onRuntimeResolved?.({ engine, model: defaultModel, effort: effortForModel(defaultModel), ...runtimeSignal }); } catch { /* non-fatal */ }
-        // Same reason as a takeover's note: the answer the reader gets is STREAMED, so the
-        // substitution has to be announced before the retry writes its first token — a prefix
-        // on the finished content is only ever seen by a surface that renders that content.
-        announceAnswerNote(gatewayDefaultModelNote(rejectedModel, defaultModel));
-        try {
-          // The rejected attempt already consumed a FRESH session's id (see remintFreshSession).
-          await remintFreshSession();
-          result = await withTransientRetry(engine, () => runOnce(sid, fresh, initialPromptOverride, defaultModel), { beforeRetry: remintFreshSession });
-          state.model = defaultModel;
-          result = {
-            ...result,
-            content: `${gatewayDefaultModelNote(rejectedModel, defaultModel)}${result.content || ""}`,
-          };
-        } catch (defaultModelError) {
-          if (defaultModelError?.code === "channel_spending_limit" || (defaultModelError?.details?.incompleteTurn && !defaultModelError.details.replaySafe)) throw defaultModelError;
-          console.warn(`[gateway] gateway-default model ${defaultModel} also failed (${defaultModelError.message}) — preserving the original model error`);
-          err.details = { ...(err.details || {}), defaultModel, defaultModelError: defaultModelError.message };
-          throw err;
-        }
-      } else if (decision.how === "fresh-without-fork") {
-        // A native fork the engine refused before any tool ran. The prompt already carries the
-        // source thread's Slack history (the pipeline builds every fork that way); drop the native
-        // source and run the same turn as a fresh session on the SAME harness, saying so in the
-        // thread. Without this the person got a dead-end error and a blank retry.
-        const note = forkFallbackNote(engine, platformLabel(platformOfConversation(channelId)) || "Slack");
-        console.warn(`[gateway] ${engine} could not fork session ${state.forkSourceSessionId} in ${entry.slug} (${redactSecretValues(err.message, outputSecrets)}) — continuing from the Slack history copy`);
-        await logEvent("run_fork_fallback", { channel: channelId, author: authorId, slug: entry.slug, threadKey, origin, engine, sourceSessionId: state.forkSourceSessionId, error: redactSecretValues(err.message, outputSecrets) });
-        state.forkSourceSessionId = "";
-        forkFellBack = true;
-        announceAnswerNote(note);
-        await remintFreshSession();
-        // The pipeline recorded where the source thread's Slack history is for exactly this
-        // case; it is read now, lazily, with the fork's own cutoffs. A fork that has none (clean
-        // source) continues on the request alone — what a plain new thread would get.
-        const fallbackContext = getForkFallbackContext ? await getForkFallbackContext().catch(() => "") : "";
-        const fallbackPrompt = initialPromptOverride ?? (fallbackContext ? `${fallbackContext}${turnText}` : null);
-        result = await withTransientRetry(engine, () => runOnce(sid, fresh, fallbackPrompt), { beforeRetry: remintFreshSession });
-        result = { ...result, content: `${note}${result.content || ""}` };
-      } else {
-        // "fresh-session": the stored session no longer exists.
-        console.warn(`[gateway] session ${sid} not resumable in ${entry.slug} — starting a fresh session`);
-        sid = await resetSession(entry.slug, threadKey, engine, sessionGen, runtimeStampFor(engine));
-        fresh = true;
-        // Built once: every attempt replays the SAME turn (a re-fetch could come back empty and
-        // silently run the bare text, context-blind).
-        const healed = await healedPrompt();
-        result = await withTransientRetry(engine, () => runOnce(sid, fresh, healed), { beforeRetry: remintFreshSession });
-      }
-    }
+    // The turn's own attempt, and the one recovery `decideFailureAction` picks when it fails
+    // (run-attempts/recovery.ts): the same license again on another session, model or request, a
+    // takeover, or the error. The session it ends on is `state.own`, the one place it lives.
+    const { own } = state;
+    const attempted = await runOwnAttempt(turn);
+    if ("answeredBy" in attempted) return attempted.answeredBy;
+    let { result } = attempted;
 
-    assertCompletedTurn(result, engine, sid);
+    assertCompletedTurn(result, engine, own.sessionId);
     if (state.forkSourceSessionId && (!result.sessionId || result.sessionId === state.forkSourceSessionId)) {
       throw new Error(`${engineLabel(engine)} did not return a distinct fork session id`);
     }
@@ -511,7 +332,7 @@ async function runMessageImpl({ channelId, authorId, workspaceId = "", text, thr
       pendingSkillSwap = null;
       skillSwapped = true;
       const fromModel = state.model;
-      const resumeId = (mintsOwnSessionId(engine) && result.sessionId) || sid;
+      const resumeId = (mintsOwnSessionId(engine) && result.sessionId) || own.sessionId;
       const note = `🔁 _Switched this thread to ${swap.model} for the ${swap.slug} skill._\n\n`;
       console.log(`[gateway] skill ${swap.slug} switched ${entry.slug} from ${fromModel || "CLI default"} to ${swap.model} — resuming session ${resumeId}`);
       await logEvent("run_skill_swap", {
@@ -526,7 +347,7 @@ async function runMessageImpl({ channelId, authorId, workspaceId = "", text, thr
         const taskKind = runTaskKindOf(origin);
         await recordUsage({ channelId, slug: entry.slug, authorId, engine, model: fromModel, taskKind, result: { ...result, engine, model: fromModel } });
       } catch { /* accounting must never block the swap */ }
-      if (mintsOwnSessionId(engine) && result.sessionId && result.sessionId !== sid) {
+      if (mintsOwnSessionId(engine) && result.sessionId && result.sessionId !== own.sessionId) {
         await saveSession(entry.slug, threadKey, result.sessionId, engine, sessionGen, runtimeStampFor(engine));
       }
       await setThreadSkillModel(entry.slug, threadKey, swap.model);
@@ -544,8 +365,8 @@ async function runMessageImpl({ channelId, authorId, workspaceId = "", text, thr
       }
       assertCompletedTurn(result, engine, resumeId);
       if (swapAttemptCostUSD !== undefined) result = { ...result, priorTurnCostUSD: swapAttemptCostUSD };
-      sid = resumeId;
-      fresh = false;
+      own.sessionId = resumeId;
+      own.fresh = false;
       state.model = swap.model;
       skillSwapNote = note;
     }
@@ -563,43 +384,43 @@ async function runMessageImpl({ channelId, authorId, workspaceId = "", text, thr
     // …unless WE deliberately cut this turn short (interrupt-steer): the empty result is expected,
     // the session is healthy, and a newer message is already queued to resume it with this turn's
     // context. Healing it would needlessly evict the warm session and re-run the abandoned message.
-    if (!fresh && !result.interrupted && isEmptyResult(result)) {
+    if (!own.fresh && !result.interrupted && isEmptyResult(result)) {
       if (nativeCompact) throw new Error("Compaction returned no output; the existing session was preserved. Try /compact again or send a normal message.");
       if (skillSwapNote) {
         // Same posture as the capacity continuation: the first attempt's work is in the session,
         // and a fresh-session heal would replay the request from scratch on top of it.
         throw Object.assign(new Error(`The ${state.model} continuation after the skill model swap returned no output; the earlier work remains in its session.`), {
-          details: { engine, sessionId: sid, incompleteTurn: true, replaySafe: false, skillSwap: true },
+          details: { engine, sessionId: own.sessionId, incompleteTurn: true, replaySafe: false, skillSwap: true },
         });
       }
-      if (capacityContinuationNote) {
+      if (own.capacityNote) {
         // The original turn already ran tools. A broken resume must not fall through to the
         // ordinary fresh-session heal, which would replay the original request from scratch.
         throw Object.assign(new Error("Codex capacity continuation returned no output; the partial work remains in its session."), {
-          details: { engine, sessionId: sid, incompleteTurn: true, replaySafe: false, capacityContinuation: true },
+          details: { engine, sessionId: own.sessionId, incompleteTurn: true, replaySafe: false, capacityContinuation: true },
         });
       }
-      console.warn(`[gateway] session ${sid} resumed empty in ${entry.slug} — resetting to a fresh session`);
+      console.warn(`[gateway] session ${own.sessionId} resumed empty in ${entry.slug} — resetting to a fresh session`);
       abortPooled(`${entry.slug}::${threadKey}`);
-      sid = await resetSession(entry.slug, threadKey, engine, sessionGen, runtimeStampFor(engine));
-      fresh = true;
-      const healed = await healedPrompt(); // once — see the session-not-found heal above
-      result = await withTransientRetry(engine, () => runOnce(sid, fresh, healed), { beforeRetry: remintFreshSession });
+      own.sessionId = await resetSession(entry.slug, threadKey, engine, sessionGen, runtimeStampFor(engine));
+      own.fresh = true;
+      const healed = await healedPrompt(); // once — see healMissingSession (run-attempts/recovery.ts)
+      result = await withTransientRetry(engine, () => runOnce(own.sessionId, own.fresh, healed), { beforeRetry: () => remintFreshSession(turn) });
     }
 
-    assertCompletedTurn(result, engine, sid);
+    assertCompletedTurn(result, engine, own.sessionId);
 
     // Self-minting engines (Codex and its account variants) return their own thread_id
     // (result.sessionId) — persist it over the locally-minted UUID so the next turn's resume
     // actually finds the thread. Stamp the row with THIS run's engine: a literal here silently migrates any other
     // self-minting engine's thread onto that engine on its second turn.
-    if ((mintsOwnSessionId(engine) || state.forkSourceSessionId) && result.sessionId && result.sessionId !== sid) {
+    if ((mintsOwnSessionId(engine) || state.forkSourceSessionId) && result.sessionId && result.sessionId !== own.sessionId) {
       await saveSession(entry.slug, threadKey, result.sessionId, engine, sessionGen, runtimeStampFor(engine));
       if (state.forkSourceSessionId) onForkSessionResolved?.(result.sessionId);
     }
     // A fork that fell back to a fresh session still owes its caller the "source is free" signal:
     // the pipeline holds the source thread's queue until the child has its own session.
-    if (forkFellBack) onForkSessionResolved?.(result.sessionId || sid);
+    if (own.forkFellBack) onForkSessionResolved?.(result.sessionId || own.sessionId);
     // The engine exited 0 but its "answer" is a usage-limit notice that did no work → switch to the
     // fallback harness (and remember it for this channel+engine cooldown).
     // Same situation, arriving as a zero-token "answer" instead of a thrown error: the engine
@@ -666,8 +487,8 @@ async function runMessageImpl({ channelId, authorId, workspaceId = "", text, thr
     // that judges the engine's OWN output (empty resume, limit-as-answer, answerless) has seen it
     // without this notice in front.
     result = transientRetryNote(turn, engine, result);
-    if (capacityContinuationNote && !result.interrupted) {
-      result = { ...result, content: `${capacityContinuationNote}${result.content || ""}` };
+    if (own.capacityNote && !result.interrupted) {
+      result = { ...result, content: `${own.capacityNote}${result.content || ""}` };
     }
     if (skillSwapNote && !result.interrupted) {
       result = { ...result, content: `${skillSwapNote}${result.content || ""}` };
@@ -675,8 +496,8 @@ async function runMessageImpl({ channelId, authorId, workspaceId = "", text, thr
 
     // What the turn leaves and returns (run-attempts/post-run.ts): the session row on its own
     // license, then the result object.
-    const finalSessionId = await settleOwnSession(turn, { result, sid, fresh });
-    return assembleOwnResult(turn, { result, sessionId: finalSessionId, fresh, mcpDropNote });
+    const finalSessionId = await settleOwnSession(turn, { result, sid: own.sessionId, fresh: own.fresh });
+    return assembleOwnResult(turn, { result, sessionId: finalSessionId, fresh: own.fresh, mcpDropNote });
   } catch (error) {
     // What a failed turn records, and no connection notice (run-attempts/turn-shell.ts).
     await failTurn(turn, error);
