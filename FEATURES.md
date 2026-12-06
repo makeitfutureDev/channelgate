@@ -4409,6 +4409,16 @@ Slack, Microsoft Teams and Google Chat, and engine-independent (it lists and sto
 the next turn runs on whichever engine they name). → TEST-PLAN: A thread's Settings dialog on the
 dashboard release.
 
+It draws exactly the choices the settings core offers this person (the view's options, as
+`describeSettings` filters them): an option marked `locked` (the stored value, which this person
+could not choose again) is listed as "<label> (current)", selected and disabled, so moving off it
+cannot be undone in the form; an option marked `card` reads "<label> (needs an approval)" with its
+note; a setting whose view is not editable shows its value and the core's reason in place of a
+select. An answer from an older gateway (no `locked`, `card` or `accepts`) is drawn as before. The
+save payload and the stale handling are unchanged. One row function, `settingRowElement` in the
+same module, draws a SettingView (also its `detail`, and a textarea for a `multiline` text) for
+any Activity form that lists settings.
+
 ## Activity feed live updates and composition in the dashboard release (0.7.3, 2026-12-06)
 
 The rest of the Activity feed is rebuilt on the kit as release modules (`ui/activity/feed/`):
