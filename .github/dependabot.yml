@@ -16,3 +16,37 @@ updates:
         update-types:
           - minor
           - patch
+  # The public documentation site (Astro/Starlight) has its own package and lockfile.
+  - package-ecosystem: npm
+    directory: /documentation
+    target-branch: main
+    schedule:
+      interval: weekly
+      day: monday
+      time: "09:00"
+      timezone: Europe/Bucharest
+    open-pull-requests-limit: 5
+    groups:
+      documentation-compatible-updates:
+        patterns:
+          - "*"
+        update-types:
+          - minor
+          - patch
+  # The workflows pin every action by full commit SHA; Dependabot moves the SHA and its version comment.
+  - package-ecosystem: github-actions
+    directory: /
+    target-branch: main
+    schedule:
+      interval: weekly
+      day: monday
+      time: "09:00"
+      timezone: Europe/Bucharest
+    open-pull-requests-limit: 5
+    groups:
+      actions-compatible-updates:
+        patterns:
+          - "*"
+        update-types:
+          - minor
+          - patch
