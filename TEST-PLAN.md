@@ -201,7 +201,11 @@ npm run check:static
   work-folder input added to the submission is refused by the layer under that block. An approved
   member gets no input, no *Save* and lines with reasons; a non-admin direct-message owner has no
   profile rows and a read-only work folder; an admin in their own direct message saves additional
-  folders. The source check: one `describeSettings` call per page build, the VPN read separate
+  folders. A Save slower than its 2.5-second budget (a slow member listing, or a slow standing check
+  right before the write) is answered at the budget with "That took too long; nothing was saved.
+  Try again." under the first changed field and stores nothing once the work ends; a Save lists the
+  members once, and an admin demoted before the write is refused there. The source check: one
+  `describeSettings` call per page build, the VPN read separate
   (`settingsVpnView`, same door) and after `views.open`.
 - [x] `slack-vpn-settings` (a settings service built over a fake VPN control; no host helper
   runs): the row draws the view (On/Off, status words, *Turn on* / *Turn off* only when the view
@@ -217,7 +221,9 @@ npm run check:static
   layer.
 - [x] `slack-settings-blockkit-limits`: the admin worst case (a pinned thread with license rows,
   the channel's own login line, the VPN switch, all six inputs with long values and status lines)
-  passes every Block Kit limit at 32 blocks with all six inputs drawn.
+  passes every Block Kit limit at 32 blocks with all six inputs drawn; a prefilled input is never
+  longer than its `max_length`, and 16 additional folders over 3000 characters are a read-only line
+  naming `/folders` while the work folder stays an input.
 - [x] The other listed files: green, `slack-app-registrations` without UPDATE.
 - [ ] Live, Slack, Claude Code AND Codex — **not yet executed** (end-of-programme live pass).
   Fixtures: the shared private Slack test channel with an organization admin, a non-admin manager

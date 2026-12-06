@@ -21,7 +21,10 @@ const store = await load("../src/config/store.js");
 const { PROFILE_FLAGS, channelMode } = await load("../src/gateway/modes.js");
 const { SHARED_ADMIN_REFUSAL } = await load("../src/gateway/settings/authority.ts");
 const { accessFieldForm } = await load("../src/slack/access-settings.js");
-const { applyDmPostureControl, channelSettingsEditOptions, handleSettingsFormSubmission, saveAccessSettings, settingsClickAdmission, settingsModalViews } = await load("../src/slack/app.js");
+const {
+  applyDmPostureControl, channelSettingsContext, channelSettingsEditOptions, handleSettingsFormSubmission, saveAccessSettings, saveSettingsConfig,
+  settingsClickAdmission, settingsModalViews,
+} = await load("../src/slack/app.js");
 const {
   buildChannelSettingsView, offeredModeFlags, CHANNEL_SETTINGS_DM_FLAGS_ACTION_ID, CHANNEL_SETTINGS_DM_MODE_ACTION_ID, CHANNEL_SETTINGS_HARNESSES_ACTION_ID,
 } = await load("../src/slack/channel-settings.js");
@@ -386,4 +389,64 @@ test("a person's own direct message has no directory profile, and its folders ar
   const { b } = projects();
   assert.equal(await save("U_SCREEN_CFG_OWNER2", admin, { extraFolders: `rw ${b}` }), undefined);
   assert.equal(STORED.extraFolders(await store.getChannelMeta(own.entry.slug)), `rw ${b}`);
+});
+
+// Slack drops an answer that comes after three seconds ("We had some trouble connecting") and the
+// modal stays open, so a Save that would land later must not land at all: it runs under a budget
+// below that window and, past it, is refused before it writes, under the first changed field.
+test("a Save slower than Slack's window is refused before it writes, and says nothing was saved", async () => {
+  testLicenseEnv();
+  await store.setUser("U_SCREEN_CFG_SLOW", { approved: true, isAdmin: true });
+  const { entry } = await conversation({ meta: { ...PROFILE_FLAGS.worker, manageAccess: "admins" } });
+  const before = await store.getChannelMeta(entry.slug);
+  const { view, state } = await page(entry, "U_SCREEN_CFG_SLOW");
+  const { readConfigSubmission } = await load("../src/slack/channel-settings.js");
+  const changes = readConfigSubmission(submitted(view, { workDir: projects().a, agentDescription: "Late." }));
+  const first = configInputs(view).workDir.block_id;
+  const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+  // Slow at each step in turn: the member listing before anything is asked, then the check of
+  // the clicker's standing right before the write (after the layer prepared the change).
+  for (const slowAt of [true, false]) {
+    let finished!: () => void;
+    const done = new Promise<void>((resolve) => { finished = resolve; });
+    const context = async (slack: unknown, request: { verifyMembership: boolean }) => {
+      if (request.verifyMembership === slowAt) { await sleep(120); setTimeout(finished, 50); }
+      return channelSettingsContext(slack, request);
+    };
+    const answers: unknown[] = [];
+    const started = Date.now();
+    await saveSettingsConfig({ ack: async (answer?: unknown) => { answers.push(answer); }, client: client(["U_SCREEN_CFG_SLOW"]), state, clicker: "U_SCREEN_CFG_SLOW", changes }, { context, timeoutMs: 40 });
+    assert.ok(Date.now() - started < 120, "Slack is answered when the budget runs out, not when the work ends");
+    assert.deepEqual(answers, [{ response_action: "errors", errors: { [first!]: "That took too long; nothing was saved. Try again." } }]);
+    await done;
+    assert.deepEqual(await store.getChannelMeta(entry.slug), before, `nothing stored (slow ${slowAt ? "listing" : "recheck"})`);
+  }
+});
+
+test("a Save lists the conversation's members once, and reads the clicker's standing again before it writes", async () => {
+  testLicenseEnv();
+  await store.setUser("U_SCREEN_CFG_ONCE", { approved: true, isAdmin: true });
+  const { entry } = await conversation({ meta: { ...PROFILE_FLAGS.worker, manageAccess: "admins" } });
+  const { view } = await page(entry, "U_SCREEN_CFG_ONCE");
+  let listings = 0;
+  const slack = client(["U_SCREEN_CFG_ONCE"]);
+  const counting = { ...slack, conversations: { members: async () => { listings += 1; return slack.conversations.members(); } } };
+  const answers: unknown[] = [];
+  await handleSettingsFormSubmission({ ack: async (answer?: unknown) => { answers.push(answer); }, body: { user: { id: "U_SCREEN_CFG_ONCE" } },
+    view: submitted(view, { agentDescription: "Listed once." }), client: counting });
+  assert.deepEqual(answers, [undefined]);
+  assert.equal(listings, 1);
+  assert.equal(STORED.agentDescription(await store.getChannelMeta(entry.slug)), "Listed once.");
+  // Demoted between opening the page and the write: the check right before the write refuses it.
+  const { view: again, state } = await page(entry, "U_SCREEN_CFG_ONCE");
+  const { readConfigSubmission } = await load("../src/slack/channel-settings.js");
+  const changes = readConfigSubmission(submitted(again, { workDir: projects().a }));
+  const context = async (slack2: unknown, request: { verifyMembership: boolean }) => {
+    if (!request.verifyMembership) await store.setUser("U_SCREEN_CFG_ONCE", { approved: true, isAdmin: false });
+    return channelSettingsContext(slack2, request);
+  };
+  const refused: unknown[] = [];
+  await saveSettingsConfig({ ack: async (answer?: unknown) => { refused.push(answer); }, client: slack, state, clicker: "U_SCREEN_CFG_ONCE", changes }, { context });
+  assert.equal((refused[0] as { response_action: string }).response_action, "errors");
+  assert.equal((await store.getChannelMeta(entry.slug)).workDir, "");
 });

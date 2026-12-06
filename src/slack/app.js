@@ -778,28 +778,57 @@ export function localSettingsFormProblem(key, values = {}) {
  * in ONE change of the settings layer through the page's door — the layer checks who may make
  * each, reads each value (a path is resolved on disk only for whoever may change it) and writes
  * them together or not at all. Slack needs the answer within three seconds and a refusal has to
- * be that answer to land under its field, so the change is made before Slack is answered: the
- * clicker's membership is checked first, and again by the layer right before it writes. A refusal
- * is shown under the input it is about (else the first changed one), in the layer's words, and
- * nothing is saved; a save closes the modal. The VPN is never part of it: its row switches on its own.
+ * be that answer to land under its field, so the change is made before Slack is answered, under a
+ * budget below that window that can never save late: the clicker's membership is listed once
+ * first; right before the layer writes, their standing in the conversation (roles and record) is
+ * read again without a second listing, and a save still short of that point when the budget runs
+ * out is refused there — Slack is told nothing was saved, under the first changed field. A
+ * refusal is shown under the input it is about (else the first changed one), in the layer's
+ * words, and nothing is saved; a save closes the modal. The VPN is never part of it: its row
+ * switches on its own.
  */
-export async function saveSettingsConfig({ ack, client, state, clicker, changes }, { context = channelSettingsContext, change = changeSettings } = {}) {
+export const SETTINGS_CONFIG_SAVE_BUDGET_MS = 2_500;
+const SETTINGS_CONFIG_SAVE_TIMED_OUT = "That took too long; nothing was saved. Try again.";
+export async function saveSettingsConfig({ ack, client, state, clicker, changes }, { context = channelSettingsContext, change = changeSettings, timeoutMs = SETTINGS_CONFIG_SAVE_BUDGET_MS } = {}) {
   if (!changes.length) {
     await ack();
     return;
   }
   const refuse = (blockId, message) => ack({ response_action: "errors", errors: { [blockId]: String(message || "Couldn't save.").slice(0, 150) } });
-  const request = { channelId: state.channelId, userId: clicker, expectedSlug: state.slug, verifyMembership: true };
-  let result;
-  try {
-    const { entry } = await context(client, request);
-    const door = settingsRuntimeDoor(clicker, settingsClickAdmission(async () => { await context(client, request); }));
-    result = await change({ target: { channelId: state.channelId, slug: entry.slug }, scope: "channel",
-      changes: changes.map(({ key, value }) => ({ key, value })) }, door);
-  } catch (error) {
-    await refuse(changes[0].blockId, error?.message);
+  const request = { channelId: state.channelId, userId: clicker, expectedSlug: state.slug };
+  // `expired` refuses every admission from the moment the budget runs out; `committing` is set once
+  // the last admission (the one right before the write) has passed, after which the write is local
+  // and the outcome is awaited rather than reported as not saved.
+  let expired = false;
+  let committing = false;
+  let admissions = 0;
+  const timedOut = () => new Error(SETTINGS_CONFIG_SAVE_TIMED_OUT);
+  // The layer asks when it starts on the change (the membership check just made answers it) and
+  // again right before it stores (roles and record read again, no second member listing).
+  const admission = async () => {
+    if (expired) throw timedOut();
+    if (admissions++ === 0) return;
+    await context(client, { ...request, verifyMembership: false });
+    if (expired) throw timedOut();
+    committing = true;
+  };
+  const work = (async () => {
+    const { entry } = await context(client, { ...request, verifyMembership: true });
+    if (expired) throw timedOut();
+    return change({ target: { channelId: state.channelId, slug: entry.slug }, scope: "channel",
+      changes: changes.map(({ key, value }) => ({ key, value })) }, settingsRuntimeDoor(clicker, admission));
+  })().then((result) => ({ result }), (error) => ({ error }));
+  let timer;
+  const deadline = new Promise((resolve) => {
+    timer = setTimeout(() => { if (!committing) { expired = true; resolve({ error: timedOut() }); } }, timeoutMs);
+  });
+  const outcome = await Promise.race([work, deadline]);
+  clearTimeout(timer);
+  if (outcome.error) {
+    await refuse(changes[0].blockId, outcome.error?.message);
     return;
   }
+  const { result } = outcome;
   if (!result.ok) {
     await refuse((changes.find((item) => item.key === result.refusal.key) || changes[0]).blockId, result.refusal.text);
     return;

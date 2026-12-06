@@ -383,18 +383,21 @@ function vpnRows(snapshot, state) {
 export const CONFIG_BLOCK_PREFIX = "cg_config_";
 const CONFIG_GROUPS = Object.freeze([
   ["Workspace", [
-    { field: "workDir", key: WORKSPACE_WORK_DIR },
-    { field: "extraFolders", key: WORKSPACE_EXTRA_FOLDERS, hint: "One rw /path or ro /path per line." },
-    { field: "driveFolder", key: WORKSPACE_DRIVE_FOLDER },
+    { field: "workDir", key: WORKSPACE_WORK_DIR, command: "/workdir" },
+    { field: "extraFolders", key: WORKSPACE_EXTRA_FOLDERS, hint: "One rw /path or ro /path per line.", command: "/folders" },
+    { field: "driveFolder", key: WORKSPACE_DRIVE_FOLDER, command: "/drive" },
   ]],
   ["Agent directory profile", [
-    { field: "agentDescription", key: DIRECTORY_DESCRIPTION, multiline: true },
-    { field: "agentExamples", key: DIRECTORY_EXAMPLES, hint: "One example per line." },
+    { field: "agentDescription", key: DIRECTORY_DESCRIPTION, multiline: true, command: "/agent-description" },
+    { field: "agentExamples", key: DIRECTORY_EXAMPLES, hint: "One example per line.", command: "/agent-examples" },
     { field: "agentHidden", key: DIRECTORY_HIDDEN },
   ]],
 ]);
 const CONFIG_SPECS = Object.freeze(Object.fromEntries(CONFIG_GROUPS.flatMap(([, specs]) => specs.map((spec) => [spec.field, spec]))));
 const CONFIG_HIDDEN_VALUE = "hidden";
+// Slack's longest plain_text_input. An input prefilled with more than this is refused by Slack
+// (invalid_blocks), which would fail the whole modal, so a longer stored value is drawn read-only.
+export const CONFIG_INPUT_MAX_LENGTH = 3000;
 const configBlockId = (field, shown) => `${CONFIG_BLOCK_PREFIX}${field}_${createHmac("sha256", "cg-settings-config").update(String(shown)).digest("hex").slice(0, 8)}`;
 // A value as a read-only line shows it: a switch as On/Off, a list as its entries.
 function configText(spec, view) {
@@ -412,9 +415,15 @@ function configRows(opts) {
       const view = viewOf(opts, spec.key);
       if (!view) continue;
       const toggle = view.kind === "toggle";
-      if (!(toggle ? offersOther(view) : view.editable)) {
+      const shown = String(view.value ?? "");
+      const tooLong = !toggle && view.editable && shown.length > CONFIG_INPUT_MAX_LENGTH;
+      if (tooLong || !(toggle ? offersOther(view) : view.editable)) {
+        const reason = tooLong ? `Too long to edit here: use ${spec.command} in the conversation.` : view.reason;
+        // The reason is never cut off: a long value is shortened to leave room for it.
+        const locked = lockedText(reason);
+        const head = `*${escapeMrkdwn(view.label)}* · ${configText(spec, view)}`;
         group.push({ type: "context", elements: [
-          mrkdwn(`*${escapeMrkdwn(view.label)}* · ${configText(spec, view)}${lockedText(view.reason)}`.slice(0, 2000)),
+          mrkdwn(`${head.length + locked.length > 2000 ? `${head.slice(0, 1999 - locked.length)}…` : head}${locked}`),
           ...(view.detail ? [mrkdwn(escapeMrkdwn(view.detail).slice(0, 2000))] : []),
         ] });
         continue;
@@ -427,12 +436,11 @@ function configRows(opts) {
         });
         continue;
       }
-      const shown = String(view.value ?? "");
       const hint = [spec.hint, view.detail].filter(Boolean).join(" ");
       group.push({
         type: "input", block_id: configBlockId(spec.field, shown), optional: true, label: plain(view.label),
         element: {
-          type: "plain_text_input", action_id: SETTINGS_FIELD_ACTION_ID, max_length: 3000,
+          type: "plain_text_input", action_id: SETTINGS_FIELD_ACTION_ID, max_length: CONFIG_INPUT_MAX_LENGTH,
           ...(view.multiline || spec.multiline ? { multiline: true } : {}),
           ...(shown ? { initial_value: shown } : {}),
         },

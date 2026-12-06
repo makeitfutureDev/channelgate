@@ -27,6 +27,8 @@ function validateElement(e, where, problems) {
     if (e.placeholder && !(len(e.placeholder) > 0 && len(e.placeholder) <= 150)) bad(`placeholder length ${len(e.placeholder)}`);
     if (e.max_length !== undefined && !(e.max_length >= 1 && e.max_length <= 3000)) bad(`max_length ${e.max_length}`);
     if (e.initial_value !== undefined && !(typeof e.initial_value === "string" && e.initial_value.length > 0)) bad(`initial_value ${JSON.stringify(e.initial_value)}`);
+    // Slack refuses the whole view when a prefilled value is longer than the input accepts.
+    if (typeof e.initial_value === "string" && e.initial_value.length > (e.max_length ?? 3000)) bad(`initial_value length ${e.initial_value.length} over max_length ${e.max_length ?? 3000}`);
   }
   if (["static_select", "multi_static_select", "overflow", "checkboxes", "radio_buttons"].includes(e.type)) {
     const opts = e.options || (e.option_groups || []).flatMap((g) => g.options) || [];
@@ -98,7 +100,7 @@ const base = {
   my: {}, vpn: { configured: false, state: "unconfigured" }, mySkillPicker: {}, skillPicker: {},
 };
 // Everything editable: every page flag, and settings-layer views that offer every value.
-const everything = { canEditRuntime: true, settings: settingViews({}, { harnesses: harnessOptions }), canEditSecrets: true, canEditOrgSecrets: true, canManageCloudMcp: true, canManageCustomMcp: true, canManageVpn: true };
+const everything = { canEditRuntime: true, settings: settingViews({}, { harnesses: harnessOptions }), canEditSecrets: true, canEditOrgSecrets: true, canManageCloudMcp: true, canManageCustomMcp: true };
 const nothing = {};
 
 test("every Settings page respects Slack's Block Kit limits for admins and members, channels and DMs", () => {
@@ -157,4 +159,23 @@ test("an admin's Agent page with the VPN row and every configuration input stays
   assert.equal(view.blocks.filter((block) => block.type === "input").length, 6, "every configuration input is drawn, none cut by the block limit");
   assert.equal(view.submit?.text, "Save");
   assert.ok(view.blocks.some((block) => (block.elements || []).some((element) => element.action_id === "cg_channel_settings_vpn_toggle")), "the VPN switch is offered");
+});
+
+// A stored value longer than an input accepts (16 additional folders with deep paths) would make
+// Slack refuse the whole modal if prefilled: the row is drawn read-only, its reason naming the
+// typed command that edits it, and the rest of the page keeps its inputs.
+test("a configuration value longer than an input accepts is drawn read-only, and the page stays valid", () => {
+  const long = Array.from({ length: 16 }, (_, i) => `rw /srv/${"deep-project-tree/".repeat(11)}folder-${i}`).join("\n");
+  assert.ok(long.length > 3000, `${long.length} characters`);
+  const text = (key, value, extra = {}) => ({ key, scope: "channel", group: key.split(".")[0], label: key, description: "", kind: "text", value, effective: value, inheritedFrom: null,
+    options: null, accepts: null, dependsOn: [], editable: true, reason: "", said: "", detail: "", ...extra });
+  const config = [text("workspace.workDir", "/srv/projects/app"), text("workspace.extraFolders", long, { multiline: true, label: "Additional folders" })];
+  const view = buildChannelSettingsView(base, { tab: "agent", channelId: "C1", ownerId: "U1", slug: "chan" }, { ...everything, settings: [...everything.settings, ...config], tab: "agent" });
+  assert.deepEqual(blockKitProblems(view, "admin/long-folders/agent"), []);
+  const inputs = view.blocks.filter((block) => block.type === "input").map((block) => block.block_id.split("_")[2]);
+  assert.deepEqual(inputs, ["workDir"], "the work folder stays an input; the over-long folders are not one");
+  const line = view.blocks.flatMap((block) => block.elements || []).find((element) => String(element.text || "").startsWith("*Additional folders* · "));
+  assert.ok(line, "the folders are shown as a read-only line");
+  assert.match(line.text, /🔒 Too long to edit here: use \/folders in the conversation\.$/);
+  assert.ok(line.text.length <= 2000);
 });

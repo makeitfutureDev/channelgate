@@ -378,12 +378,19 @@ Claude Code or Codex runs in the folders saved.
   (one per line) are multiline inputs; *Hidden* is a checkbox. A direct message has no profile. A
   linked conversation works in its source's folders and shows none of these, like its mode. An
   input's block id is `cg_config_<field>_<digest of the value it showed>`, so a value changed
-  elsewhere is drawn afresh rather than overwritten by what Slack kept typed.
+  elsewhere is drawn afresh rather than overwritten by what Slack kept typed. A stored value longer
+  than a Slack input accepts (3000 characters, e.g. many deep additional folders) is drawn as the
+  read-only line with "Too long to edit here: use `/folders` in the conversation." (the setting's
+  typed command), because a longer prefilled input would make Slack refuse the whole modal.
 - **Saving.** An editable input gives the modal its *Save* button. *Save* submits only the inputs
   whose value differs from what they showed (an unchanged stored work folder the layer would no
   longer accept is never checked again), all in ONE `changeSettings` through the page's door
-  (`slack-settings`, the clicker's membership checked first and again right before the write), so
-  they are written together or not at all. A refusal is Slack's `response_action: "errors"` under
+  (`slack-settings`), so they are written together or not at all. Slack needs the answer within
+  three seconds, so the Save runs under a 2.5-second budget that can never save late: the
+  conversation's members are listed once first, the clicker's roles and the conversation's record
+  are read again right before the write, and a Save still short of that point when the budget runs
+  out is refused there, with "That took too long; nothing was saved. Try again." under the first
+  changed field. A refusal is Slack's `response_action: "errors"` under
   the field it is about, in the layer's words ("That path doesn't exist or is outside the allowed
   root …"); a save closes the modal; with nothing changed *Save* just closes it. An organization
   admin's own save is the decision: no approval card (the card is the agent's tool door's).
