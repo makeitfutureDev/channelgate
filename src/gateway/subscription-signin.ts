@@ -20,6 +20,7 @@ import {
 import {
   cancelClaudeSignIn, claudeSignInStatus, startClaudeSignIn, submitClaudeSignInCode, type ClaudeSignInTarget,
 } from "./claude-signin.ts";
+import type { SubscriptionProviderId, SubscriptionUsage } from "./subscription-providers.ts";
 
 type Renewal = { renewed: boolean; message: string };
 type Status = Record<string, unknown>;
@@ -113,33 +114,46 @@ function codexTarget(engine: string, { home, command, note, status, start, cance
   };
 }
 
-export function subscriptionSignIn(engine: string): SubscriptionSignIn | null {
-  const usage = adapterFor(engine)?.subscriptionUsage;
-  if (usage?.provider === "claude") {
-    if (!usage.login) return defaultClaude(engine);
-    if (licenseKindOfId(usage.login)?.id === "claude-login") return dedicatedClaude(engine, licenseLoginHome(usage.login));
-    if (usage.login === BEDROCK_ENGINE_ID && resolveExtraClaudeProvider().kind === "subscription") return dedicatedClaude(engine, bedrockLoginHome());
-    return null;
+// A Claude Code login: the gateway's default one, a Claude sign-in license or Claude Extra's.
+function claudeSignIn(engine: string, usage: SubscriptionUsage): SubscriptionSignIn | null {
+  if (!usage.login) return defaultClaude(engine);
+  if (licenseKindOfId(usage.login)?.id === "claude-login") return dedicatedClaude(engine, licenseLoginHome(usage.login));
+  if (usage.login === BEDROCK_ENGINE_ID && resolveExtraClaudeProvider().kind === "subscription") return dedicatedClaude(engine, bedrockLoginHome());
+  return null;
+}
+
+// A Codex sign-in with ChatGPT: the gateway's default one, Codex EU's or a Codex sign-in license's.
+function codexSignIn(engine: string, usage: SubscriptionUsage): SubscriptionSignIn | null {
+  if (!usage.login) {
+    return codexTarget(engine, { home: "", command: "codex login --device-auth",
+      note: "Signs in the gateway's own Codex login with ChatGPT. Every license that uses the default Codex sign-in runs on the account you choose.",
+      status: gatewayCodexLoginStatus, start: (options) => startGatewayCodexLogin("device", options), cancel: cancelGatewayCodexLogin });
   }
-  if (usage?.provider === "codex") {
-    if (!usage.login) {
-      return codexTarget(engine, { home: "", command: "codex login --device-auth",
-        note: "Signs in the gateway's own Codex login with ChatGPT. Every license that uses the default Codex sign-in runs on the account you choose.",
-        status: gatewayCodexLoginStatus, start: (options) => startGatewayCodexLogin("device", options), cancel: cancelGatewayCodexLogin });
-    }
-    if (usage.login === "codex-eu") {
-      return codexTarget(engine, { home: codexEuLoginHome(), command: codexEuLoginHint(),
-        note: "Signs Codex EU in with ChatGPT. Choose the intended ChatGPT workspace when asked.",
-        status: codexEuLoginStatus, start: startCodexEuLogin, cancel: cancelCodexEuLogin });
-    }
-    if (licenseKindOfId(usage.login)?.id === "codex-login") {
-      const id = usage.login;
-      return codexTarget(engine, { home: licenseLoginHome(id), command: licenseLoginCommand(licenseRecord(id) || { id, kind: "codex-login" }),
-        note: "Signs this license in with ChatGPT. Choose the intended ChatGPT workspace when asked.",
-        status: () => licenseCodexLoginStatus(id), start: (options) => startLicenseCodexLogin(id, options), cancel: () => cancelLicenseCodexLogin(id) });
-    }
+  if (usage.login === "codex-eu") {
+    return codexTarget(engine, { home: codexEuLoginHome(), command: codexEuLoginHint(),
+      note: "Signs Codex EU in with ChatGPT. Choose the intended ChatGPT workspace when asked.",
+      status: codexEuLoginStatus, start: startCodexEuLogin, cancel: cancelCodexEuLogin });
+  }
+  if (licenseKindOfId(usage.login)?.id === "codex-login") {
+    const id = usage.login;
+    return codexTarget(engine, { home: licenseLoginHome(id), command: licenseLoginCommand(licenseRecord(id) || { id, kind: "codex-login" }),
+      note: "Signs this license in with ChatGPT. Choose the intended ChatGPT workspace when asked.",
+      status: () => licenseCodexLoginStatus(id), start: (options) => startLicenseCodexLogin(id, options), cancel: () => cancelLicenseCodexLogin(id) });
   }
   return null;
+}
+
+// The sign-in targets of each subscription provider, keyed like SUBSCRIPTION_PROVIDERS
+// (subscription-providers.ts) by the provider id an adapter's manifest declares. The type
+// requires an entry for every provider in that table.
+export const SUBSCRIPTION_SIGN_INS: Readonly<Record<SubscriptionProviderId, (engine: string, usage: SubscriptionUsage) => SubscriptionSignIn | null>> =
+  Object.freeze({ claude: claudeSignIn, codex: codexSignIn });
+
+export function subscriptionSignIn(engine: string): SubscriptionSignIn | null {
+  const usage = adapterFor(engine)?.subscriptionUsage as SubscriptionUsage | undefined;
+  const provider = usage?.provider;
+  return usage && typeof provider === "string" && Object.hasOwn(SUBSCRIPTION_SIGN_INS, provider)
+    ? SUBSCRIPTION_SIGN_INS[provider as SubscriptionProviderId](engine, usage) : null;
 }
 
 export function publicSignIn(target: SubscriptionSignIn | null): PublicSignIn | null {

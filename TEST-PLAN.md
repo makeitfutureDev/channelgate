@@ -24527,3 +24527,47 @@ npm run check:static
      `node scripts/scan-external-usage.mjs` (the dry-run preview). Pass: both sessions are listed
      under that channel with non-zero tokens, and the dashboard's outside-usage totals after the
      next scan match the preview.
+
+## Subscriptions read one provider table (0.7.3, 2026-12-06)
+
+The subscription-quota reader (`src/gateway/subscription-usage.js`) and the Subscriptions page's
+sign-in targets (`src/gateway/subscription-signin.ts`) dispatch on the provider id an engine's
+manifest declares (`subscriptionUsage: { provider, login? }`) through one table,
+`SUBSCRIPTION_PROVIDERS` in `src/gateway/subscription-providers.ts` (endpoint, User-Agent, extra
+headers, payload projection, the follow-up account and reset reads, credential resolution), and
+the sign-in record `SUBSCRIPTION_SIGN_INS` keyed the same way, instead of comparing with harness
+names. No URL, header, window, plan, account, message, cache key, TTL, 429 back-off or stale reuse
+changes; no new network call and no new credential read.
+
+Automated:
+
+```sh
+node scripts/run-tests.mjs test/harness-subscription-characterization.test.ts test/subscription-providers.test.ts test/subscription-usage.test.js test/subscription-signin.test.js test/admin-subscriptions-browser.test.js test/activity-subscriptions-ui-browser.test.ts test/admin-kit-subscriptions-browser.test.ts test/static-guard-rails.test.ts
+npm run check:types
+npm run check:static
+```
+
+- [x] `harness-subscription-characterization`: every pinned projection, request list, header,
+  result row, daemon credential and sign-in target is unchanged, with its adapter block untouched.
+- [x] `subscription-providers`: every provider id a registered adapter declares (the built-ins and
+  one license of every kind) has a provider entry and a sign-in entry, every entry is declared by
+  some adapter, the two records share their keys, and lookups are own-property only (an unknown
+  provider still normalizes to no windows, no plan and the generic reset count).
+- [x] `static-guard-rails`: `subscription-usage.js` and `subscription-signin.ts` leave the harness
+  literal baseline (17 comparisons fewer).
+- [ ] Live, Claude and Codex, testing gateway, Slack, signed in as an admin — **not yet executed**
+  (end-of-programme live pass). Take the same screenshots on the testing gateway before the update
+  for comparison. Fixture: the gateway's default Claude sign-in and default Codex sign-in, plus a
+  Codex sign-in license (`codex-lic-`) signed in to a second ChatGPT workspace.
+  1. Admin → Subscriptions. Expected: the Claude row and the Codex row each show their windows,
+     plan and account email. Click **Refresh** with the browser's network log open. Expected: the
+     same windows, plan and email; exactly one usage request per license.
+  2. Activity → Subscriptions (person view). Expected: the same windows as step 1 for both rows.
+  3. The Codex sign-in license's row. Expected: its own workspace name (the second workspace), not
+     the default sign-in's.
+  4. Click **Renew** on the Claude row, then on the Codex row. Expected: each answers "Renewed. The
+     usage reading updates on the next refresh." or the existing "Could not renew this login. Its
+     session has probably ended — sign in again."
+  Pass: nothing differs from the same pages before the update (screenshots attached).
+- QA registry: the Claude and Codex cases for this entry are NOT yet in the registry; the
+  coordinator adds them at the programme's landing step.
