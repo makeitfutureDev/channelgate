@@ -212,6 +212,12 @@
   `src/slack/turn/in-thread-commands.ts` (`handleInThreadCommand`); every answer, where it lands
   and the recognition order are unchanged. `test/slack-in-thread-commands.test.ts` pins each
   typed command's reply and lane through the real pipeline.
+- Contributors: how a Slack message selects its thread's runtime (the busy-thread redelivery
+  dedupe, `:shortcut [:effort]`, the approved-harness refusal, a harness-switch card's choice,
+  the `claude` / `codex` directive, `ask #channel`, `/clean` and the session-stamp switch check)
+  moved out of `slackMessages.admitted` into `src/slack/turn/runtime-selection.ts`
+  (`selectRuntime`); answers, refusals, pins, step order and the thread-replay trigger are
+  unchanged. `test/slack-runtime-selection.test.ts` pins them through the real pipeline.
 - Contributors: Google Chat card clicks (approvals, queued messages, harness switch, question
   forms, background job status, reminder Acknowledge) go through the one card action router
   (`routeCardAction`) from `src/platforms/googlechat/controls.js`, applied by
