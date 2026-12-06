@@ -22,6 +22,8 @@ import { getSession, promoteFallbackSession } from "../sessions.js";
 import { runAttempt } from "./attempt.ts";
 import type { HandOver } from "./attempt.ts";
 import { decideWalkStep, labelList, mayRunOnModel, walkOrder } from "./failover.ts";
+import { assertCompletedTurn, gatewayDefaultModelNote, isSessionNotFound, replaySafeFallbackKind, replaySafeGatewayDefaultModel } from "./classify.ts";
+import { coolingDown, noteUsageLimit, rememberAuthFailure } from "./cooldowns.ts";
 import { assembleTakeoverResult } from "./post-run.ts";
 import { transientRetryNote, withTransientRetry } from "./transient-retry.ts";
 import type { AttemptLoopTurn, AttemptResult, TriedCandidate, TurnError } from "./types.ts";
@@ -33,9 +35,9 @@ import type { AttemptLoopTurn, AttemptResult, TriedCandidate, TurnError } from "
  * `fallbackTried` (every candidate that was tried, in order) for the caller's one sentence.
  */
 export async function walkFallbackQueue(turn: AttemptLoopTurn, noteFor: (label: string) => string, failureContext = "a usage/spend limit", queue: readonly string[] = turn.failover.fallbackQueue): Promise<AttemptResult> {
-  const { ctx, io, seams } = turn;
+  const { ctx, io } = turn;
   const { engine, entry } = ctx;
-  const order = walkOrder(queue, (id) => seams.coolingDown(id, entry.slug));
+  const order = walkOrder(queue, (id) => coolingDown(id, entry.slug));
   const tried: TriedCandidate[] = [];
   for (const candidate of order) {
     const attempt = { spawned: false };
@@ -50,9 +52,9 @@ export async function walkFallbackQueue(turn: AttemptLoopTurn, noteFor: (label: 
       if (step === "end-turn") throw error;
       const diagnostic = io.providerFailureSummary(error?.message || error);
       tried.push({ engine: candidate, label: engineLabel(candidate), message: diagnostic });
-      const kind = seams.replaySafeFallbackKind(error, candidate);
-      if (kind === "authentication") await seams.rememberAuthFailure(candidate);
-      else if (kind === "usage_limit") seams.noteUsageLimit(candidate, entry.slug);
+      const kind = replaySafeFallbackKind(error, candidate);
+      if (kind === "authentication") await rememberAuthFailure(candidate);
+      else if (kind === "usage_limit") noteUsageLimit(candidate, entry.slug);
       if (step === "stop") throw Object.assign(error, { fallbackTried: tried });
       console.warn(`[gateway] ${candidate} could not take over in ${entry.slug} (${diagnostic.slice(0, 300)}) — trying the next one`);
     }
@@ -192,7 +194,7 @@ async function takeOver(turn: AttemptLoopTurn, fallbackEngine: string, note: str
     try {
       return await withTransientRetry(turn, fallbackEngine, () => exec(prior || "", !prior, modelOverride));
     } catch (error) {
-      if (!prior || !seams.isSessionNotFound(error)) throw error;
+      if (!prior || !isSessionNotFound(error as TurnError)) throw error;
       return withTransientRetry(turn, fallbackEngine, () => exec("", true, modelOverride)); // stored fallback thread expired — start fresh once
     }
   };
@@ -201,7 +203,7 @@ async function takeOver(turn: AttemptLoopTurn, fallbackEngine: string, note: str
     cx = await execWithSessionHeal(fallbackModel);
   } catch (caught) {
     const err = caught as TurnError;
-    const defaultModel = seams.replaySafeGatewayDefaultModel(err, {
+    const defaultModel = replaySafeGatewayDefaultModel(err, {
       engine: fallbackEngine,
       model: fallbackModel,
       defaultModel: fallbackGatewayDefaultModel,
@@ -226,11 +228,11 @@ async function takeOver(turn: AttemptLoopTurn, fallbackEngine: string, note: str
     // a streamed turn produced. Nothing has streamed yet (the rejection landed before generation),
     // so it lands as the head of the answer. `content` keeps it too — for every surface that
     // has no stream to write into.
-    io.announceAnswerNote(seams.gatewayDefaultModelNote(rejectedModel, defaultModel));
+    io.announceAnswerNote(gatewayDefaultModelNote(rejectedModel, defaultModel));
     try {
       cx = await execWithSessionHeal(defaultModel);
       fallbackModel = defaultModel;
-      fallbackModelNote = seams.gatewayDefaultModelNote(rejectedModel, defaultModel);
+      fallbackModelNote = gatewayDefaultModelNote(rejectedModel, defaultModel);
     } catch (caughtDefault) {
       const defaultModelError = caughtDefault as TurnError;
       if (defaultModelError?.code === "channel_spending_limit" || (defaultModelError?.details?.incompleteTurn && !defaultModelError.details.replaySafe)) throw defaultModelError;
@@ -239,7 +241,7 @@ async function takeOver(turn: AttemptLoopTurn, fallbackEngine: string, note: str
       throw err;
     }
   }
-  seams.assertCompletedTurn(cx, fallbackEngine, prior || "");
+  assertCompletedTurn(cx, fallbackEngine, prior || "");
   if (cx.sessionId && await (promoteFallbackSession as Untyped)(entry.slug, threadKey, fallbackEngine, cx.sessionId, sessionGen, runtimeStampFor(fallbackEngine))
     && pinnedSelection && sameHarness(fallbackEngine, pinnedSelection.engine)) {
     (recordSelectionMove as Untyped)(entry.slug, threadKey, { ...pinnedSelection, license: fallbackEngine });

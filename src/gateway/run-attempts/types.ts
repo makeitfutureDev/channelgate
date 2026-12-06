@@ -10,7 +10,6 @@
 // JavaScript objects, typed loosely on purpose, like in run-stages/types.ts.
 import type { AttemptTurnFacts } from "../attempt-context.ts";
 import type { RunContext, RunTarget } from "../run-stages/types.ts";
-import type { TurnEvent } from "../turn-request.ts";
 import type { FailoverPlan } from "./failover.ts";
 
 /** What a harness runner returned for one attempt, with the orchestrator's own additions. */
@@ -70,32 +69,13 @@ export interface AttemptLoopState {
 
 /**
  * The orchestrator's own helpers (gateway/run.js). Handed in instead of imported, so no file here
- * imports the module that imports it; the classifiers are the exported, unit-tested ones.
+ * imports the module that imports it. The classifiers (./classify.ts), the cooldowns
+ * (./cooldowns.ts) and the run slot (../run-slots.ts) are imported directly.
  */
 export interface AttemptSeams {
   assertRuntimeCanStart(): void;
   /** Throws the runtime's own sentence when this license cannot authenticate in it. */
   assertRuntimeCredentials(target: RunTarget, engine: string): void;
-  keepAliveMs(): number;
-  acquireRunSlotWithStatus(input: { signal: AbortSignal | null; onEvent: ((event: TurnEvent) => unknown) | undefined; origin: string }): Promise<() => void>;
-  sleepUnlessAborted(ms: number, signal: AbortSignal | null): Promise<void>;
-  transientRetryAttempts(): number;
-  transientRetryDelayMs(): number;
-  transientProviderFailure(error: unknown, engine: string): string;
-  replaySafeFallbackKind(error: unknown, engine: string): string;
-  replaySafeGatewayDefaultModel(error: unknown, input: { engine: string; model: string; defaultModel: string }): string;
-  gatewayDefaultModelNote(rejectedModel: string, defaultModel: string): string;
-  isSessionNotFound(error: unknown): boolean;
-  isEmptyResult(result: unknown): boolean;
-  assertCompletedTurn(result: AttemptResult, engine: string, sessionId: string): unknown;
-  /** The gateway-wide cooldown of a license whose credential failed. */
-  rememberAuthFailure(engine: string): Promise<void>;
-  /** This license is known to be limited in this channel, or its credential failed, right now. */
-  coolingDown(engine: string, slug: string): boolean;
-  /** Start this license's usage-limit cooldown in this channel. */
-  noteUsageLimit(engine: string, slug: string): void;
-  /** The original Claude-to-Codex-only result flag, still emitted so existing consumers keep working. */
-  fellBackToCodex(engine: string): boolean;
   /** How long bringing the runtime up may stay silent before it announces itself. */
   warmupNoticeMs: number;
 }
