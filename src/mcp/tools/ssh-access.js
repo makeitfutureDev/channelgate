@@ -1,5 +1,6 @@
 // SSH access to this channel's container, from chat (docs/SSH-ACCESS.md): a person registers
-// their ONE public key (bound to the identity that pasted it), then asks for their own SSH on
+// their ONE public key (bound to the identity that pasted it: `add_credential` with type
+// `ssh_key`, whose handlers are sshKeyHandlers below, ./credentials.ts), then asks for their own SSH on
 // this channel — immediate for an admin, a channel manager and a direct message's owner, a
 // manager's approval card for anyone else (gateway/ssh-self-grant.ts) — and `show_channel_ssh`
 // hands out the ssh config block. The daemon-side broker (src/gateway/ssh-broker.js) does the
@@ -18,12 +19,72 @@ import {
 } from "../../gateway/ssh-access.js";
 import { audience } from "../tool-audience.ts";
 
-const KEY_DOC = "Keys are per PERSON (one laptop key registered once), never per channel; the channel is chosen when connecting.";
+export const KEY_DOC = "Keys are per PERSON (one laptop key registered once), never per channel; the channel is chosen when connecting.";
 // Who gets their own access at once and who waits, in the words every SSH answer uses.
-const OWN_ACCESS_RULE = "An admin, a channel manager and the owner of a direct message get their own access at once; anyone else's request is saved and one of this channel's managers (or an admin) approves it on a card";
+export const OWN_ACCESS_RULE = "An admin, a channel manager and the owner of a direct message get their own access at once; anyone else's request is saved and one of this channel's managers (or an admin) approves it on a card";
 
 function when(ms) {
   return ms ? new Date(ms).toISOString().replace("T", " ").slice(0, 16) + " UTC" : "never";
+}
+
+// SSH hands over the channel's whole runtime, so the author must be admitted here by the one
+// rule: an admin, or an approved user the channel's policy admits.
+function admittedAuthorOf(ctx) {
+  const { createdBy, principalTrusted, requireChannelAccess, loadMeta } = ctx;
+  return async () => {
+    if (!principalTrusted || !createdBy || !(await requireChannelAccess())) return false;
+    const meta = await loadMeta();
+    return Boolean(meta) && isAuthorized(meta, createdBy, Boolean(meta.isDM), {
+      isAdminUser: await isAdmin(createdBy), isApprovedUser: await isApproved(createdBy),
+    });
+  };
+}
+
+function exportKeys() {
+  try {
+    return exportHostAuthorizedKeys();
+  } catch (error) {
+    return { written: false, reason: String(error?.message || error) };
+  }
+}
+
+/** The handlers of type `ssh_key` (./credentials.ts): add, list and remove — the requester's own keys only. */
+export function sshKeyHandlers(ctx) {
+  const { createdBy, text } = ctx;
+  const admittedAuthor = admittedAuthorOf(ctx);
+
+  const add = async ({ public_key, label }) => {
+    if (!(await admittedAuthor())) return text("Only a user allowed in this channel can register an SSH key, and only for their own account.");
+    let result;
+    try {
+      result = await addSshKey(createdBy, public_key, { label });
+    } catch (error) {
+      return text(`❌ ${error?.message || error}`);
+    }
+    const exported = exportKeys();
+    const host = exported.written
+      ? "The gateway host now accepts it."
+      : `The gateway host is not set up for SSH access yet (${exported.reason}); the key is stored and will be exported once it is.`;
+    return text(`${result.created ? "✅ Registered" : "ℹ️ Already registered"} your ${result.parsed.family} key **${result.key.fingerprint}**${result.key.label ? ` (${result.key.label})` : ""}. ${host}\n`
+      + `Next: say “enable SSH access for me” in the channel you need (grant_channel_ssh with no user), then show_channel_ssh gives you the ssh config block. ${OWN_ACCESS_RULE}.`);
+  };
+
+  const list = async () => {
+    if (!createdBy || ctx.unvouchedPrincipal) return text("No user context.");
+    const keys = await listSshKeys(createdBy);
+    if (!keys.length) return text(`You have no registered SSH key. ${SSH_PUBLIC_KEY_HELP} Then use add_credential (type ssh_key).`);
+    return text(keys.map((key) => `• ${key.fingerprint} — ${key.type}${key.label ? ` (${key.label})` : ""}, added ${when(key.createdAt)}, last used ${when(key.lastUsedAt)}, id \`${key.id}\``).join("\n"));
+  };
+
+  const remove = async ({ id: key }) => {
+    if (!createdBy || ctx.unvouchedPrincipal) return text("No user context.");
+    const removed = await removeSshKey(createdBy, key);
+    if (!removed) return text("No key of yours matches that fingerprint or id (list_credentials with type ssh_key shows them).");
+    exportKeys();
+    return text(`✅ Removed your key ${removed.fingerprint}.`);
+  };
+
+  return { add, list, remove };
 }
 
 export function register(server, ctx) {
@@ -31,25 +92,10 @@ export function register(server, ctx) {
   // A saved call a manager approved on its card (server.js's control-plane invoker): the only way
   // a non-manager's own grant is applied.
   const approvedBy = ctx.origin === "approval" ? String(ctx.approvedBy || "") : "";
-  // SSH hands over the channel's whole runtime, so the author must be admitted here by the one
-  // rule: an admin, or an approved user the channel's policy admits.
-  const admittedAuthor = async () => {
-    if (!principalTrusted || !createdBy || !(await requireChannelAccess())) return false;
-    const meta = await loadMeta();
-    return Boolean(meta) && isAuthorized(meta, createdBy, Boolean(meta.isDM), {
-      isAdminUser: await isAdmin(createdBy), isApprovedUser: await isApproved(createdBy),
-    });
-  };
+  const admittedAuthor = admittedAuthorOf(ctx);
   const displayName = async (userId) => {
     const user = await getUser(userId);
     return user?.name ? `@${user.name}` : userId;
-  };
-  const exportKeys = () => {
-    try {
-      return exportHostAuthorizedKeys();
-    } catch (error) {
-      return { written: false, reason: String(error?.message || error) };
-    }
   };
   async function patchAuditedMeta(patch) {
     let replaced = null;
@@ -65,61 +111,13 @@ export function register(server, ctx) {
   }
 
   server.registerTool(
-    "add_my_ssh_key",
-    audience("everyone", {
-      description:
-        `Register YOUR OWN SSH public key with the gateway, then ask for your own SSH access with grant_channel_ssh. Registering a key needs no approval and opens nothing by itself. ${OWN_ACCESS_RULE}. ${KEY_DOC} `
-        + `Pass the single line of the .pub file exactly as pasted. Never accept a private key. ${SSH_PUBLIC_KEY_HELP}`,
-      inputSchema: { public_key: z.string(), label: z.string().optional() },
-    }),
-    async ({ public_key, label }) => {
-      if (!(await admittedAuthor())) return text("Only a user allowed in this channel can register an SSH key, and only for their own account.");
-      let result;
-      try {
-        result = await addSshKey(createdBy, public_key, { label });
-      } catch (error) {
-        return text(`❌ ${error?.message || error}`);
-      }
-      const exported = exportKeys();
-      const host = exported.written
-        ? "The gateway host now accepts it."
-        : `The gateway host is not set up for SSH access yet (${exported.reason}); the key is stored and will be exported once it is.`;
-      return text(`${result.created ? "✅ Registered" : "ℹ️ Already registered"} your ${result.parsed.family} key **${result.key.fingerprint}**${result.key.label ? ` (${result.key.label})` : ""}. ${host}\n`
-        + `Next: say “enable SSH access for me” in the channel you need (grant_channel_ssh with no user), then show_channel_ssh gives you the ssh config block. ${OWN_ACCESS_RULE}.`);
-    },
-  );
-
-  server.registerTool(
-    "list_my_ssh_keys",
-    audience("everyone", { description: "List the SSH public keys registered for YOUR account (fingerprints, labels, last use). Never shows anyone else's.", inputSchema: {} }),
-    async () => {
-      if (!createdBy || ctx.unvouchedPrincipal) return text("No user context.");
-      const keys = await listSshKeys(createdBy);
-      if (!keys.length) return text(`You have no registered SSH key. ${SSH_PUBLIC_KEY_HELP} Then use add_my_ssh_key.`);
-      return text(keys.map((key) => `• ${key.fingerprint} — ${key.type}${key.label ? ` (${key.label})` : ""}, added ${when(key.createdAt)}, last used ${when(key.lastUsedAt)}, id \`${key.id}\``).join("\n"));
-    },
-  );
-
-  server.registerTool(
-    "remove_my_ssh_key",
-    audience("everyone", { description: "Remove one of YOUR registered SSH keys by fingerprint (SHA256:…) or id. New connections using that key are refused immediately; open sessions using it are closed on the next refresh.", inputSchema: { key: z.string() } }),
-    async ({ key }) => {
-      if (!createdBy || ctx.unvouchedPrincipal) return text("No user context.");
-      const removed = await removeSshKey(createdBy, key);
-      if (!removed) return text("No key of yours matches that fingerprint or id (list_my_ssh_keys shows them).");
-      exportKeys();
-      return text(`✅ Removed your key ${removed.fingerprint}.`);
-    },
-  );
-
-  server.registerTool(
     "grant_channel_ssh",
     audience("everyone", {
       description:
         "Enable YOUR OWN SSH access into THIS channel's container: omit user or pass your own id/mention. "
         + `${OWN_ACCESS_RULE} — the tool then answers that the request is awaiting approval, nothing has changed yet, and the gateway applies it on the click (a manager can also simply grant it to that person). `
         + "This gives a full shell as the channel (its files, its CLI logins, Claude and Codex), "
-        + "the same credential/runtime scope as your own ordinary chat turns (admin or project, based on your current role), with channel-shared Claude/Codex conversation files. You must already be allowed in this channel; connecting requires your own registered key (add_my_ssh_key). "
+        + "the same credential/runtime scope as your own ordinary chat turns (admin or project, based on your current role), with channel-shared Claude/Codex conversation files. You must already be allowed in this channel; connecting requires your own registered key (add_credential with type ssh_key). "
         + "Granting another person access requires a channel manager/admin, for whom it is immediate. Pass that person's user id or @mention.",
       inputSchema: { user: z.string().optional() },
     }),
@@ -153,7 +151,7 @@ export function register(server, ctx) {
       const keys = await keysForUsers([userId]);
       const setup = sshAccessState();
       const notes = [];
-      if (!keys.length) notes.push("they have not registered a key yet (add_my_ssh_key)");
+      if (!keys.length) notes.push("they have not registered a key yet (add_credential with type ssh_key)");
       if (!setup.configured) notes.push(`the gateway host is not set up for SSH access (${setup.reason})`);
       if (sshBlockedByHomeGrant(meta, getContainerRuntime())) notes.push("connections will be REFUSED while this channel is in Admin mode and the gateway's containerFullAccessHome switch is on");
       return text(`✅ ${await displayName(userId)} may now SSH into this channel's container.${notes.length ? ` Note: ${notes.join("; ")}.` : ""} They run show_channel_ssh here for the connection block.`);
@@ -219,7 +217,7 @@ export function register(server, ctx) {
       } else lines.push("• Live sessions: none.");
       const myKeys = createdBy ? await listSshKeys(createdBy) : [];
       const mine = createdBy && granted.includes(createdBy);
-      if (mine && !myKeys.length) lines.push(`• You are granted but have no key registered: ${SSH_PUBLIC_KEY_HELP} Then add_my_ssh_key.`);
+      if (mine && !myKeys.length) lines.push(`• You are granted but have no key registered: ${SSH_PUBLIC_KEY_HELP} Then add_credential with type ssh_key.`);
       else if (!mine && createdBy) lines.push(`• You are not granted here${myKeys.length ? "" : " and have no key registered"}. Say “enable SSH access for me”. ${OWN_ACCESS_RULE}.`);
       if (setup.configured) {
         lines.push("", "Once granted, add this to `~/.ssh/config` on your laptop (your usual key; nothing per channel), then `ssh " + slug + "` or open it with VS Code Remote-SSH:", "```", connectSnippet({ endpoint: setup.endpoint, channel: slug }), "```",

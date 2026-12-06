@@ -36,7 +36,7 @@ import { register as registerChannelAdmin, registerMemoryTool, registerMemoryRea
 import { conversationSettingAuthz, register as registerSettings, settingsToolScope } from "./tools/settings.ts";
 import { POSTURE_MODE, parseMode } from "../gateway/settings/posture.ts";
 import { register as registerTokens } from "./tools/tokens.js";
-import { register as registerApiTokens } from "./tools/api-tokens.js";
+import { register as registerCredentials } from "./tools/credentials.ts";
 import { register as registerSlackNative } from "./tools/slack-native.js";
 import { register as registerTeamsNative } from "./tools/teams-native.js";
 import { register as registerConversationHistory } from "./tools/conversation-history.js";
@@ -1116,7 +1116,7 @@ export function createGatewayMcpServer(ctx) {
     registerEgressHosts(server, ctx);
     registerChannelDatabase(server, ctx);
     registerTokens(server, ctx);
-    registerApiTokens(server, ctx);
+    registerCredentials(server, ctx);
     registerSlackNative(server, ctx);
     registerTeamsNative(server, ctx);
     registerConversationHistory(server, ctx);

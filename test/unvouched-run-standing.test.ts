@@ -19,6 +19,8 @@ const load = (name: string) => import(name);
 const { createGatewayMcpServer, createGatewayMcpServerFromEnv, ctxFromClaims, createDirectDaemonIpc, buildControlPlane, gateAuthz, DAEMON_IPC_KINDS, AGENT_MESSAGE_TOOLSET } = await load("../src/mcp/gateway-server.js");
 const { mintGatewayCapability, verifyGatewayCapability } = await load("../src/gateway/mcp-capability.js");
 const { GATEWAY_TOOLS_REVIEWED_ALLOWED } = await load("../src/gateway/mcp-catalog.js");
+// A person's own HTTP run API tokens, skill catalog tokens and SSH keys (src/mcp/tools/credentials.ts).
+const CREDENTIAL_TOOLS = ["list_credentials", "add_credential", "remove_credential"];
 const { resolvePrincipal } = await import("../src/gateway/run-stages/origin.ts");
 const { MEETING_TRANSCRIPT_ORIGIN } = await import("../src/platforms/msteams/meeting-transcripts.ts");
 const { makeInbound } = await load("../src/platforms/inbound.js");
@@ -357,9 +359,9 @@ for (const engine of ENGINES) {
       assert.ok(gate.size > 36, `the gate table was read (${gate.size})`);
       for (const name of gate.keys()) assert.equal(reachable.has(name), false, `${name} is behind the control-plane gate`);
       // The tools that act for the verified author of the turn (the catalog's own classification),
-      // and every tool named for "my" account.
+      // every tool named for "my" account, and the person's own credentials (0.7.3).
       const personal = [...Object.entries(GATEWAY_TOOLS_REVIEWED_ALLOWED).filter(([, entry]) => (entry as { basis: string }).basis === "own-scope").map(([name]) => name),
-        ...fullNames.filter((name) => /(^|_)my(_|$)/.test(name))];
+        ...fullNames.filter((name) => /(^|_)my(_|$)/.test(name)), ...CREDENTIAL_TOOLS];
       assert.ok(personal.length >= 10 && personal.every((name) => fullNames.includes(name)), "the personal tools are registered for a person");
       for (const name of personal) assert.equal(reachable.has(name), false, `${name} acts for a person`);
       // Work that outlives the turn would later run as whoever owns it.
@@ -371,8 +373,8 @@ for (const engine of ENGINES) {
       // Calling each of them anyway is refused and changes nothing.
       const baseline = await snapshot(slug, channelId);
       const refused = full.filter((tool: { name: string }) => !reachable.has(tool.name));
-      // About 83 since the skill tools became tools with actions (0.7.3).
-      assert.ok(refused.length > 75, `the full surface was listed (${refused.length})`);
+      // About 73 since the skill tools became tools with actions and the credential tools merged (0.7.3).
+      assert.ok(refused.length > 70, `the full surface was listed (${refused.length})`);
       for (const tool of refused) {
         const result = await run.call(tool.name, sampleArgs(tool));
         assert.equal(result.error, true, `${tool.name} must be refused: ${result.text}`);
@@ -423,6 +425,7 @@ for (const engine of ENGINES) {
 
 // The tools with no gate entry that act for the turn's author or leave work behind: each handler
 // refuses on its own, so the reduced surface is not the only thing between them and the run.
+const PLANTED_SSH_KEY = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJGL94yuutmsHOUH3doi4E7xZXvtMROqyt4ckprx0On+ planted@example";
 const NOT_A_PERSON = new RegExp(["Schedules can only be created or changed from a message a person wrote", "No verified user context", "No user context",
   "Only a person working in this conversation", "Only approved members have personal skill grants", "Only an approved person", "authenticated person",
   "Only a user allowed in this channel", "No Composio API key is available for `composio-user`"].join("|"));
@@ -437,8 +440,10 @@ for (const engine of ENGINES) {
       const tools = new Map<string, { name: string; inputSchema?: Record<string, any> }>((await run.tools()).map((tool: { name: string }) => [tool.name, tool]));
       const personal = [...new Set([...Object.entries(GATEWAY_TOOLS_REVIEWED_ALLOWED).filter(([, entry]) => (entry as { basis: string }).basis === "own-scope").map(([name]) => name),
         ...[...tools.keys()].filter((name) => /(^|_)my(_|$)/.test(name)), "create_schedule", "update_schedule", "delete_schedule"])].filter((name) => tools.has(name));
-      // 17 since the requester's own preferences and Composio key became change_setting keys (0.7.3).
-      assert.ok(personal.length >= 16, `the personal and schedule tools are registered on the forced surface (${personal.length})`);
+      // 9 since the requester's own preferences and Composio key became change_setting keys and the
+      // credential tools merged (0.7.3); those are called below with each type's own arguments.
+      assert.ok(personal.length >= 9, `the personal and schedule tools are registered on the forced surface (${personal.length})`);
+      for (const name of CREDENTIAL_TOOLS) assert.ok(tools.has(name), `${name} is registered on the forced surface`);
       const baseline = await snapshot(slug, channelId);
       // First the calls aimed at what the person really owns, then every tool with the arguments
       // its own schema asks for.
@@ -455,6 +460,20 @@ for (const engine of ENGINES) {
         ["change_setting", { key: "personal.replyMentions", value: "off" }],
         ["set_my_composio_token", { token: "planted-composio-key" }],
         ["clear_my_composio_token", {}],
+        // The person's own credentials, every type, by the new tools and the older names.
+        ["add_credential", { type: "api_token", name: "planted" }],
+        ["add_credential", { type: "skill_token", name: "planted" }],
+        ["add_credential", { type: "ssh_key", public_key: PLANTED_SSH_KEY }],
+        ["list_credentials", {}],
+        ["list_credentials", { type: "api_token" }],
+        ["list_credentials", { type: "skill_token" }],
+        ["list_credentials", { type: "ssh_key" }],
+        ["remove_credential", { type: "api_token", id: 1 }],
+        ["remove_credential", { type: "skill_token", id: 1 }],
+        ["remove_credential", { type: "ssh_key", id: "SHA256:planted" }],
+        ["create_api_token", { name: "planted" }],
+        ["create_my_skill_token", { name: "planted" }],
+        ["add_my_ssh_key", { public_key: PLANTED_SSH_KEY }],
         ...personal.map((name): [string, Record<string, unknown>] => [name, sampleArgs(tools.get(name)!)]),
       ];
       for (const [name, args] of calls) {

@@ -11,10 +11,11 @@ import { enterpriseFeatureEnabled, requireEnterpriseFeature } from "../../ee/fea
 // Two KINDS (operator decision 2026-11-03):
 //   catalog — minted by an admin in the admin UI. The LIBRARY for other systems and peer gateways:
 //             organization and channel skills; never a personal skill, in any scope.
-//   user    — minted by a person for themselves (gateway tools create_my_skill_token …). It is
-//             that person: what it can read and change is resolved LIVE from their current rank,
-//             channel access and personal skills (skills/token-scope.js), so a revoked approval
-//             kills the token and leaving a channel drops that channel's skills. Never `sync`.
+//   user    — minted by a person for themselves (gateway tool add_credential, type skill_token).
+//             It is that person: what it can read and change is resolved LIVE from their
+//             current rank, channel access and personal skills (skills/token-scope.js), so a
+//             revoked approval kills the token and leaving a channel drops that channel's skills.
+//             Never `sync`.
 import { createHash, randomBytes } from "node:crypto";
 import { getDb, fromJson, toJson } from "../../db/index.js";
 import { SkillCatalogError, nowIso } from "./catalog.js";
@@ -75,7 +76,7 @@ export function createUserAccessToken({ ownerId, name, now = nowIso() } = {}) {
   const owner = String(ownerId || "").trim();
   if (!owner) throw new SkillCatalogError("a user token needs its owner");
   const live = listUserAccessTokens(owner).filter((t) => !t.revoked).length;
-  if (live >= MAX_USER_TOKENS) throw new SkillCatalogError(`you already have ${live} active skill tokens (limit ${MAX_USER_TOKENS}); revoke one first (revoke_my_skill_token)`, { status: 409 });
+  if (live >= MAX_USER_TOKENS) throw new SkillCatalogError(`you already have ${live} active skill tokens (limit ${MAX_USER_TOKENS}); revoke one first (remove_credential with type skill_token)`, { status: 409 });
   return mint({ name, scopes: [...USER_TOKEN_SCOPES], kind: "user", ownerId: owner, createdBy: owner, now });
 }
 

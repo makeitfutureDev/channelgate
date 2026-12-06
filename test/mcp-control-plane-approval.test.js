@@ -684,7 +684,7 @@ test("both engine contexts: a non-manager's own SSH access waits for a manager's
       approvalResponse = { allow: false, pending: true, approvalId: `ssh-own-${engine}` };
       await saveChannelMeta(SLUG, { ...original, sshUsers: [], manageAccess: "admins" });
       await withGateway({ author: "U_CTRL_MEMBER", engine }, async client => {
-        const registered = await client.callTool({ name: "add_my_ssh_key", arguments: { public_key: publicKey } });
+        const registered = await client.callTool({ name: "add_credential", arguments: { type: "ssh_key", public_key: publicKey } });
         assert.match(resultText(registered), /Registered your ED25519 key/);
         assert.match(resultText(registered), /anyone else's request is saved and one of this channel's managers \(or an admin\) approves it on a card/);
         assert.equal(approvalRequests.length, 0, `${engine}: registering a key opens nothing and asks nobody`);
@@ -793,9 +793,9 @@ test("both engine contexts: a non-manager's own SSH access waits for a manager's
         const refused = resultText(await client.callTool({ name: "grant_channel_ssh", arguments: {} }));
         assert.match(refused, /not allowed in this channel/);
         assert.match(refused, /No approval card was posted and nothing was changed/);
-        const keys = await client.callTool({ name: "list_my_ssh_keys", arguments: {} });
+        const keys = await client.callTool({ name: "list_credentials", arguments: { type: "ssh_key" } });
         const fingerprint = resultText(keys).match(/SHA256:[A-Za-z0-9+/]+/)[0];
-        assert.match(resultText(await client.callTool({ name: "remove_my_ssh_key", arguments: { key: fingerprint } })), /Removed your key/);
+        assert.match(resultText(await client.callTool({ name: "remove_credential", arguments: { type: "ssh_key", id: fingerprint } })), /Removed your key/);
       });
       assert.equal(approvalRequests.length, 0);
       assert.deepEqual((await getChannelMeta(SLUG)).sshUsers, []);
@@ -868,9 +868,12 @@ test("every registered gateway tool is consciously classified as gated or open (
     "list_my_conversations", "read_my_conversation", "mark_my_conversation_done", "send_to_my_conversation",
     "use_skill", // asks the LIVE turn how to honor a skill's preferred model; the turn decides, nothing is persisted here
     "get_license_status", // read-only; exposes the tier/limits and the key's last 4, never the key
-    // Channel-level user API tokens: a verified person's OWN credential for THIS conversation, acting
-    // as them with their live rank; listing/revoking others' needs manage (the handler enforces it).
-    "create_api_token", "list_api_tokens", "revoke_api_token",
+    // A person's OWN credentials (credentials.ts): an HTTP run API token for THIS conversation,
+    // acting as them with their live rank (listing/revoking others' needs manage, the handler
+    // enforces it); a personal skill catalog token, which reaches only what its owner reaches
+    // (skills/token-scope.js); their own SSH public key. Self-service: the owner mints, lists and
+    // revokes their own.
+    "list_credentials", "add_credential", "remove_credential",
     // writes that land visibly in the current thread, or run inside normal confinement
     "slack_post_chart", "slack_post_table", "slack_upload_snippet",
     "slack_compose_reply", // validates + acknowledges only; the daemon renders the observed call under THIS thread's answer
@@ -889,14 +892,10 @@ test("every registered gateway tool is consciously classified as gated or open (
     // open actions of the gated tools above)
     "skill_catalog",
     "list_secrets", // one masked name listing across the three scopes; there is no reveal path anywhere
-    "list_my_ssh_keys", "show_channel_ssh", // the requester's own keys; this channel's SSH state and the connection block
-    "add_my_ssh_key", "remove_my_ssh_key", // personal keys are self-service
+    "show_channel_ssh", // this channel's SSH state and the connection block
     // operator decision 2026-09-05: a member's OWN skill tier (what only their runs carry) is
     // self-service like starring in a skill library — reversible, affects nobody else, no card
     // (skill_grants at scope personal, gated above only for the organization scope).
-    // personal skill catalog tokens are self-service: the owner mints, lists and revokes their own,
-    // and the token reaches only what its owner reaches (skills/token-scope.js)
-    "create_my_skill_token", "list_my_skill_tokens", "revoke_my_skill_token",
     // operator decision 2026-09-27: personal and CHANNEL skills are their author's / the channel
     // members' and never wait for anyone. The handlers enforce the tier (a non-admin's organization
     // request becomes a channel skill plus an admin proposal; a full catalog delete is an admin's)

@@ -123,8 +123,9 @@ function firstStringArg(input) {
   return "";
 }
 
-// A gateway tool with an `action` (src/mcp/tool-actions.ts): "<action> [type] <name|path|id>", so
-// the line says what was done to what — and never a credential, which the fields named do not carry.
+// A gateway tool with an `action` (src/mcp/tool-actions.ts), or a credential tool with a `type`:
+// "<action> [type] <name|path|id>", so the line says what was done to what — and never a
+// credential, which the fields named do not carry.
 function gatewayActionTarget(input) {
   const subject = ["name", "path", "id"].map((k) => input[k]).find((v) => (typeof v === "string" && v.trim()) || typeof v === "number");
   return clip([input.action, input.type, subject].filter((v) => (typeof v === "string" && v.trim()) || typeof v === "number").map(String).join(" "), 60);
@@ -161,6 +162,8 @@ export function toolTarget(name, input) {
       return clip(input.skill || input.name || input.skill_name || "", 60);
     default:
       if (/^mcp__gateway__/.test(String(name || "")) && typeof input.action === "string" && input.action.trim()) return gatewayActionTarget(input);
+      // The credential tools (src/mcp/tools/credentials.ts) choose by `type`: "<type> <name|id>".
+      if (/^mcp__gateway__(?:list|add|remove)_credentials?$/.test(String(name || "")) && typeof input.type === "string" && input.type.trim()) return gatewayActionTarget(input);
       return firstStringArg(input);
   }
 }

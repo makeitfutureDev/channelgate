@@ -47,6 +47,8 @@ export const MERGED_IN_073 = "0.7.4";
 // The old call becomes the new tool's `action` (plus a fixed argument such as a grant's scope).
 // The action and the fixed arguments come last, so an old call can never choose another action.
 const asAction = (action: string, fixed: ToolArgs = {}) => (args: ToolArgs): ToolArgs => ({ ...args, ...fixed, action });
+// The old call becomes the merged credential tool's `type`, which comes last for the same reason.
+const asType = (type: string) => (args: ToolArgs): ToolArgs => ({ ...args, type });
 
 // A conversation's switches became `change_setting` keys (src/mcp/tools/settings.ts). An old call
 // is read against the conversation as a turn reads its posture, exactly as the old tool read it
@@ -149,6 +151,19 @@ export const TOOL_ALIASES: ToolAliasTable = Object.freeze({
   remove_skill_source: { tool: "skill_sources", mapArgs: asAction("remove"), removeAfter: MERGED_IN_073 },
   sync_skill_sources: { tool: "skill_sources", mapArgs: asAction("sync"), removeAfter: MERGED_IN_073 },
   set_skill_excluded: { tool: "skill_sources", mapArgs: asAction("exclude"), removeAfter: MERGED_IN_073 },
+
+  // ── A person's own HTTP run API tokens, skill catalog tokens and SSH keys
+  //    (src/mcp/tools/credentials.ts), merged in 0.7.3.
+  create_api_token: { tool: "add_credential", mapArgs: asType("api_token"), removeAfter: MERGED_IN_073 },
+  list_api_tokens: { tool: "list_credentials", mapArgs: asType("api_token"), removeAfter: MERGED_IN_073 },
+  revoke_api_token: { tool: "remove_credential", mapArgs: asType("api_token"), removeAfter: MERGED_IN_073 },
+  create_my_skill_token: { tool: "add_credential", mapArgs: asType("skill_token"), removeAfter: MERGED_IN_073 },
+  list_my_skill_tokens: { tool: "list_credentials", mapArgs: asType("skill_token"), removeAfter: MERGED_IN_073 },
+  revoke_my_skill_token: { tool: "remove_credential", mapArgs: asType("skill_token"), removeAfter: MERGED_IN_073 },
+  add_my_ssh_key: { tool: "add_credential", mapArgs: asType("ssh_key"), removeAfter: MERGED_IN_073 },
+  list_my_ssh_keys: { tool: "list_credentials", mapArgs: asType("ssh_key"), removeAfter: MERGED_IN_073 },
+  // The key was named by fingerprint or id in `key`; the merged tool takes it as `id`.
+  remove_my_ssh_key: { tool: "remove_credential", mapArgs: ({ key, ...args }) => ({ ...args, id: key, type: "ssh_key" }), removeAfter: MERGED_IN_073 },
 });
 
 let active: ToolAliasTable = TOOL_ALIASES;

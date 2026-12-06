@@ -75,7 +75,8 @@ export function gatewayRef() {
 //
 // The 23 tools below were registered without ever being named (the bare server rule admitted them
 // anyway). Each was read and decided on 2026-12-05; all 23 are named, so removing the bare rule
-// changed no existing tool's behavior.
+// changed no existing tool's behavior. The three HTTP run API token tools among them were merged
+// into the credential tools in 0.7.3 and are named, on the same bases, under GATEWAY_TOOL_NAMES.
 export const GATEWAY_TOOLS_REVIEWED_ALLOWED = Object.freeze({
   // Workspace browsing (src/mcp/tools/workspace-read.js): no write exists in the module; every
   // path is realpath-confined to the channel's work folder and its declared additional folders.
@@ -97,11 +98,6 @@ export const GATEWAY_TOOLS_REVIEWED_ALLOWED = Object.freeze({
   create_public_file_link: { basis: "gateway-gated", why: "A share link needs the gate's card; an upload link lives minutes for the machine the turn is talking to; off unless an operator enabled public links." },
   list_public_file_links: { basis: "read-only", why: "Lists this channel's live links; a URL is never recoverable." },
   revoke_public_file_link: { basis: "narrowing", why: "Ends one of this channel's own public links; audited." },
-  // HTTP run API tokens (src/mcp/tools/api-tokens.js): every handler requires a verified person
-  // with current access to the conversation.
-  create_api_token: { basis: "own-scope", why: "Mints a token that acts as the author only; refused outside the author's own foreground turn and announced in the thread." },
-  list_api_tokens: { basis: "read-only", why: "Names and last four characters of the caller's own tokens (all of the conversation's for its managers)." },
-  revoke_api_token: { basis: "own-scope", why: "Revokes the caller's own token; another person's only for a channel manager or admin." },
   // The product license (src/mcp/tools/license.js).
   get_license_status: { basis: "read-only", why: "Tier, limits and usage counts; never the key." },
   set_license_key: { basis: "gateway-gated", why: "Admins only, at the gate and again in the handler." },
@@ -251,10 +247,7 @@ export const GATEWAY_TOOL_NAMES = [
   "email_move",
   "email_set_flag",
   "email_send",
-  // ── SSH keys and channel SSH access (src/mcp/tools/ssh-access.js).
-  "add_my_ssh_key",
-  "list_my_ssh_keys",
-  "remove_my_ssh_key",
+  // ── Channel SSH access (src/mcp/tools/ssh-access.js).
   "grant_channel_ssh",
   "revoke_channel_ssh",
   "show_channel_ssh",
@@ -266,10 +259,21 @@ export const GATEWAY_TOOL_NAMES = [
   "skill",
   "skill_proposals",
   "skill_sources",
-  // ── Personal skill catalog tokens (src/mcp/tools/skills.js).
-  "create_my_skill_token",
-  "list_my_skill_tokens",
-  "revoke_my_skill_token",
+  // ── A person's own credentials (src/mcp/tools/credentials.ts), merged in 0.7.3 from
+  // create_/list_/revoke_api_token, create_/list_/revoke_my_skill_token and
+  // add_/list_/remove_my_ssh_key. Every type's handler requires a verified person and acts for the
+  // author of the signed capability only; none has a gate entry.
+  //   list_credentials  — "read-only": names, prefixes or last four characters and fingerprints of
+  //                       the caller's own credentials (all of the conversation's API tokens for its
+  //                       managers); never a value.
+  //   add_credential    — "own-scope": a token acts as the author only, is refused outside the
+  //                       author's own foreground turn and announced in the thread; an SSH key is
+  //                       the author's own public key and opens nothing by itself.
+  //   remove_credential — "own-scope": revokes or removes the caller's own; another person's API
+  //                       token only for a channel manager or admin. Only takes access away.
+  "list_credentials",
+  "add_credential",
+  "remove_credential",
   // ── Progress reports (src/mcp/tools/background.js).
   "report_progress",
   // ── Chat-system tools: Slack's bot-token tools and their neutral twins (src/mcp/tools/slack-native.js, teams-native.js, conversation-history.js).

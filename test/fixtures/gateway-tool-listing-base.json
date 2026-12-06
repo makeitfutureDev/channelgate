@@ -1423,19 +1423,56 @@
     "taskSupport": "forbidden"
    }
   },
-  "create_api_token": {
-   "name": "create_api_token",
-   "description": "Create a personal HTTP run API token for THIS conversation. Runs started with it act as YOU (your current role, your authorization here, your personal connections), are bound to this conversation, and stop working when you revoke the token or lose access. The value is shown ONCE. Works only in a turn the person started by writing here (never from a schedule, a background agent, a loop or an API run), and the gateway announces every new token in the thread.",
+  "list_credentials": {
+   "name": "list_credentials",
+   "description": "List YOUR OWN credentials of one `type`, or of every type when `type` is omitted. A list never shows a token's or a key's value.\nTypes:\n- `api_token`: the HTTP run API tokens of this conversation: your own, or every token here when you manage the channel or are an admin. Names and last four characters only — never a value.\n- `skill_token`: YOUR personal skill catalog tokens (name, prefix, created, last used, revoked). Values are never shown again.\n- `ssh_key`: the SSH public keys registered for YOUR account (fingerprints, labels, last use). Never shows anyone else's.\nReplaces: list_api_tokens, list_my_skill_tokens, list_my_ssh_keys",
    "inputSchema": {
     "type": "object",
     "properties": {
-     "name": {
+     "type": {
       "type": "string",
-      "description": "A short label, e.g. 'Make.com invoice flow'"
+      "enum": [
+       "api_token",
+       "skill_token",
+       "ssh_key"
+      ]
+     }
+    },
+    "$schema": "http://json-schema.org/draft-07/schema#"
+   },
+   "execution": {
+    "taskSupport": "forbidden"
+   }
+  },
+  "add_credential": {
+   "name": "add_credential",
+   "description": "Create or register one of YOUR OWN credentials, chosen by `type`.\nTypes:\n- `api_token`: Create a personal HTTP run API token for THIS conversation (`name`: a short label). Runs started with it act as YOU (your current role, your authorization here, your personal connections), are bound to this conversation, and stop working when you revoke the token or lose access. The value is shown ONCE.\n- `skill_token`: Create YOUR personal access token for the skill catalog's MCP endpoint (`name`: a label; laptop Claude Code, Codex, any MCP client). It reaches exactly what you reach: organization skills, the skills of channels that admit you, and your own personal skills; it can read, propose and edit within those rules, never export the library. Shown once; up to 5 active per person.\n- `ssh_key`: Register YOUR OWN SSH public key with the gateway (`public_key`, optional `label`), then ask for your own SSH access with grant_channel_ssh. Registering a key needs no approval and opens nothing by itself. An admin, a channel manager and the owner of a direct message get their own access at once; anyone else's request is saved and one of this channel's managers (or an admin) approves it on a card. Keys are per PERSON (one laptop key registered once), never per channel; the channel is chosen when connecting. Pass the single line of the .pub file exactly as pasted. Never accept a private key. Paste the single line of your PUBLIC key file (`~/.ssh/id_ed25519.pub`): it starts with ssh-ed25519, ecdsa-sha2-nistp256/384/521 or ssh-rsa.\nA token (`api_token`, `skill_token`) is created only in a turn the person started by writing here (never from a schedule, a background agent, a loop or an API run), and the gateway announces every new token in the thread.\nReplaces: create_api_token, create_my_skill_token, add_my_ssh_key",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "type": {
+      "type": "string",
+      "enum": [
+       "api_token",
+       "skill_token",
+       "ssh_key"
+      ]
+     },
+     "name": {
+      "description": "api_token and skill_token: a short label, e.g. 'Make.com invoice flow' or 'work laptop'",
+      "type": "string"
+     },
+     "public_key": {
+      "description": "ssh_key: the single line of the .pub file, exactly as pasted",
+      "type": "string"
+     },
+     "label": {
+      "description": "ssh_key: an optional label for the key",
+      "type": "string"
      }
     },
     "required": [
-     "name"
+     "type"
     ],
     "$schema": "http://json-schema.org/draft-07/schema#"
    },
@@ -1443,32 +1480,36 @@
     "taskSupport": "forbidden"
    }
   },
-  "list_api_tokens": {
-   "name": "list_api_tokens",
-   "description": "List the HTTP run API tokens of this conversation: your own, or every token here when you manage the channel or are an admin. Names and last four characters only — never a value.",
-   "inputSchema": {
-    "type": "object",
-    "properties": {},
-    "$schema": "http://json-schema.org/draft-07/schema#"
-   },
-   "execution": {
-    "taskSupport": "forbidden"
-   }
-  },
-  "revoke_api_token": {
-   "name": "revoke_api_token",
-   "description": "Revoke one of this conversation's HTTP run API tokens by id (your own; a channel manager or admin may revoke any token of the conversation). The next call with it answers 401.",
+  "remove_credential": {
+   "name": "remove_credential",
+   "description": "Revoke or remove one of YOUR OWN credentials, chosen by `type` and `id`.\nTypes:\n- `api_token`: Revoke one of this conversation's HTTP run API tokens by `id` (a number from list_credentials; your own; a channel manager or admin may revoke any token of the conversation). The next call with it answers 401.\n- `skill_token`: Revoke one of YOUR personal skill catalog tokens by `id` (a number from list_credentials). Takes effect on its next request.\n- `ssh_key`: Remove one of YOUR registered SSH keys by fingerprint (SHA256:…) or id, given as `id`. New connections using that key are refused immediately; open sessions using it are closed on the next refresh.\nReplaces: revoke_api_token, revoke_my_skill_token, remove_my_ssh_key",
    "inputSchema": {
     "type": "object",
     "properties": {
+     "type": {
+      "type": "string",
+      "enum": [
+       "api_token",
+       "skill_token",
+       "ssh_key"
+      ]
+     },
      "id": {
-      "type": "integer",
-      "minimum": -9007199254740991,
-      "maximum": 9007199254740991,
-      "description": "The token id from list_api_tokens"
+      "anyOf": [
+       {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991
+       },
+       {
+        "type": "string"
+       }
+      ],
+      "description": "api_token and skill_token: the token's number from list_credentials; ssh_key: the key's fingerprint (SHA256:…) or id"
      }
     },
     "required": [
+     "type",
      "id"
     ],
     "$schema": "http://json-schema.org/draft-07/schema#"
@@ -2822,59 +2863,6 @@
     "taskSupport": "forbidden"
    }
   },
-  "create_my_skill_token": {
-   "name": "create_my_skill_token",
-   "description": "Create YOUR personal access token for the skill catalog's MCP endpoint (laptop Claude Code, Codex, any MCP client). It reaches exactly what you reach: organization skills, the skills of channels that admit you, and your own personal skills; it can read, propose and edit within those rules, never export the library. Shown once; up to 5 active per person. Works only in a turn the person started by writing here (never from a schedule, a background agent, a loop or an API run), and the gateway announces every new token in the thread.",
-   "inputSchema": {
-    "type": "object",
-    "properties": {
-     "name": {
-      "type": "string",
-      "description": "A label, e.g. 'work laptop'"
-     }
-    },
-    "required": [
-     "name"
-    ],
-    "$schema": "http://json-schema.org/draft-07/schema#"
-   },
-   "execution": {
-    "taskSupport": "forbidden"
-   }
-  },
-  "list_my_skill_tokens": {
-   "name": "list_my_skill_tokens",
-   "description": "List YOUR personal skill catalog tokens (name, prefix, created, last used, revoked). Values are never shown again.",
-   "inputSchema": {
-    "type": "object",
-    "properties": {},
-    "$schema": "http://json-schema.org/draft-07/schema#"
-   },
-   "execution": {
-    "taskSupport": "forbidden"
-   }
-  },
-  "revoke_my_skill_token": {
-   "name": "revoke_my_skill_token",
-   "description": "Revoke one of YOUR personal skill catalog tokens by id (list_my_skill_tokens). Takes effect on its next request.",
-   "inputSchema": {
-    "type": "object",
-    "properties": {
-     "id": {
-      "type": "integer",
-      "minimum": -9007199254740991,
-      "maximum": 9007199254740991
-     }
-    },
-    "required": [
-     "id"
-    ],
-    "$schema": "http://json-schema.org/draft-07/schema#"
-   },
-   "execution": {
-    "taskSupport": "forbidden"
-   }
-  },
   "search_agents": {
    "name": "search_agents",
    "description": "Find existing channel agents that can help with a task, or list agents with an empty query. Returns channel links, purposes, examples and active shared skills. Live membership and reply-audience checks filter every result; DMs, group DMs and personal skills are never directory entries. Recommendations do not send or delegate work. Use nextOffset for another page.",
@@ -3203,62 +3191,9 @@
     "taskSupport": "forbidden"
    }
   },
-  "add_my_ssh_key": {
-   "name": "add_my_ssh_key",
-   "description": "Register YOUR OWN SSH public key with the gateway, then ask for your own SSH access with grant_channel_ssh. Registering a key needs no approval and opens nothing by itself. An admin, a channel manager and the owner of a direct message get their own access at once; anyone else's request is saved and one of this channel's managers (or an admin) approves it on a card. Keys are per PERSON (one laptop key registered once), never per channel; the channel is chosen when connecting. Pass the single line of the .pub file exactly as pasted. Never accept a private key. Paste the single line of your PUBLIC key file (`~/.ssh/id_ed25519.pub`): it starts with ssh-ed25519, ecdsa-sha2-nistp256/384/521 or ssh-rsa.",
-   "inputSchema": {
-    "type": "object",
-    "properties": {
-     "public_key": {
-      "type": "string"
-     },
-     "label": {
-      "type": "string"
-     }
-    },
-    "required": [
-     "public_key"
-    ],
-    "$schema": "http://json-schema.org/draft-07/schema#"
-   },
-   "execution": {
-    "taskSupport": "forbidden"
-   }
-  },
-  "list_my_ssh_keys": {
-   "name": "list_my_ssh_keys",
-   "description": "List the SSH public keys registered for YOUR account (fingerprints, labels, last use). Never shows anyone else's.",
-   "inputSchema": {
-    "type": "object",
-    "properties": {},
-    "$schema": "http://json-schema.org/draft-07/schema#"
-   },
-   "execution": {
-    "taskSupport": "forbidden"
-   }
-  },
-  "remove_my_ssh_key": {
-   "name": "remove_my_ssh_key",
-   "description": "Remove one of YOUR registered SSH keys by fingerprint (SHA256:…) or id. New connections using that key are refused immediately; open sessions using it are closed on the next refresh.",
-   "inputSchema": {
-    "type": "object",
-    "properties": {
-     "key": {
-      "type": "string"
-     }
-    },
-    "required": [
-     "key"
-    ],
-    "$schema": "http://json-schema.org/draft-07/schema#"
-   },
-   "execution": {
-    "taskSupport": "forbidden"
-   }
-  },
   "grant_channel_ssh": {
    "name": "grant_channel_ssh",
-   "description": "Enable YOUR OWN SSH access into THIS channel's container: omit user or pass your own id/mention. An admin, a channel manager and the owner of a direct message get their own access at once; anyone else's request is saved and one of this channel's managers (or an admin) approves it on a card — the tool then answers that the request is awaiting approval, nothing has changed yet, and the gateway applies it on the click (a manager can also simply grant it to that person). This gives a full shell as the channel (its files, its CLI logins, Claude and Codex), the same credential/runtime scope as your own ordinary chat turns (admin or project, based on your current role), with channel-shared Claude/Codex conversation files. You must already be allowed in this channel; connecting requires your own registered key (add_my_ssh_key). Granting another person access requires a channel manager/admin, for whom it is immediate. Pass that person's user id or @mention.",
+   "description": "Enable YOUR OWN SSH access into THIS channel's container: omit user or pass your own id/mention. An admin, a channel manager and the owner of a direct message get their own access at once; anyone else's request is saved and one of this channel's managers (or an admin) approves it on a card — the tool then answers that the request is awaiting approval, nothing has changed yet, and the gateway applies it on the click (a manager can also simply grant it to that person). This gives a full shell as the channel (its files, its CLI logins, Claude and Codex), the same credential/runtime scope as your own ordinary chat turns (admin or project, based on your current role), with channel-shared Claude/Codex conversation files. You must already be allowed in this channel; connecting requires your own registered key (add_credential with type ssh_key). Granting another person access requires a channel manager/admin, for whom it is immediate. Pass that person's user id or @mention.",
    "inputSchema": {
     "type": "object",
     "properties": {
@@ -4203,9 +4138,9 @@
    "remove_secret",
    "set_secret_mode",
    "allow_secret_host",
-   "create_api_token",
-   "list_api_tokens",
-   "revoke_api_token",
+   "list_credentials",
+   "add_credential",
+   "remove_credential",
    "slack_list_create",
    "slack_list_add_item",
    "slack_list_update_item",
@@ -4229,9 +4164,6 @@
    "skill",
    "skill_proposals",
    "skill_sources",
-   "create_my_skill_token",
-   "list_my_skill_tokens",
-   "revoke_my_skill_token",
    "search_agents",
    "set_channel_agent_profile",
    "send_agent_message",
@@ -4241,9 +4173,6 @@
    "send_to_my_conversation",
    "mark_my_conversation_done",
    "ask_questions",
-   "add_my_ssh_key",
-   "list_my_ssh_keys",
-   "remove_my_ssh_key",
    "grant_channel_ssh",
    "revoke_channel_ssh",
    "show_channel_ssh",
@@ -4297,9 +4226,9 @@
    "remove_secret",
    "set_secret_mode",
    "allow_secret_host",
-   "create_api_token",
-   "list_api_tokens",
-   "revoke_api_token",
+   "list_credentials",
+   "add_credential",
+   "remove_credential",
    "slack_list_create",
    "slack_list_add_item",
    "slack_list_update_item",
@@ -4320,9 +4249,6 @@
    "skill_templates~2",
    "skill~2",
    "skill_proposals",
-   "create_my_skill_token",
-   "list_my_skill_tokens",
-   "revoke_my_skill_token",
    "search_agents",
    "set_channel_agent_profile",
    "send_agent_message",
@@ -4332,9 +4258,6 @@
    "send_to_my_conversation",
    "mark_my_conversation_done",
    "ask_questions",
-   "add_my_ssh_key",
-   "list_my_ssh_keys",
-   "remove_my_ssh_key",
    "grant_channel_ssh",
    "revoke_channel_ssh",
    "show_channel_ssh",
@@ -4385,9 +4308,9 @@
    "remove_secret",
    "set_secret_mode",
    "allow_secret_host",
-   "create_api_token",
-   "list_api_tokens",
-   "revoke_api_token",
+   "list_credentials",
+   "add_credential",
+   "remove_credential",
    "slack_list_create",
    "slack_list_add_item",
    "slack_list_update_item",
@@ -4408,9 +4331,6 @@
    "skill_templates~2",
    "skill~3",
    "skill_proposals",
-   "create_my_skill_token",
-   "list_my_skill_tokens",
-   "revoke_my_skill_token",
    "search_agents",
    "send_agent_message",
    "continue_agent_conversation",
@@ -4419,9 +4339,6 @@
    "send_to_my_conversation",
    "mark_my_conversation_done",
    "ask_questions",
-   "add_my_ssh_key",
-   "list_my_ssh_keys",
-   "remove_my_ssh_key",
    "grant_channel_ssh",
    "revoke_channel_ssh",
    "show_channel_ssh",
@@ -4472,9 +4389,9 @@
    "remove_secret",
    "set_secret_mode",
    "allow_secret_host",
-   "create_api_token",
-   "list_api_tokens",
-   "revoke_api_token",
+   "list_credentials",
+   "add_credential",
+   "remove_credential",
    "slack_list_create",
    "slack_list_add_item",
    "slack_list_update_item",
@@ -4495,9 +4412,6 @@
    "skill_templates~2",
    "skill~3",
    "skill_proposals",
-   "create_my_skill_token",
-   "list_my_skill_tokens",
-   "revoke_my_skill_token",
    "search_agents",
    "send_agent_message",
    "continue_agent_conversation",
@@ -4506,9 +4420,6 @@
    "send_to_my_conversation",
    "mark_my_conversation_done",
    "ask_questions",
-   "add_my_ssh_key",
-   "list_my_ssh_keys",
-   "remove_my_ssh_key",
    "grant_channel_ssh",
    "revoke_channel_ssh",
    "show_channel_ssh",
@@ -4566,9 +4477,9 @@
    "remove_secret",
    "set_secret_mode",
    "allow_secret_host",
-   "create_api_token",
-   "list_api_tokens",
-   "revoke_api_token",
+   "list_credentials",
+   "add_credential",
+   "remove_credential",
    "slack_list_create",
    "slack_list_add_item",
    "slack_list_update_item",
@@ -4592,16 +4503,10 @@
    "skill",
    "skill_proposals",
    "skill_sources",
-   "create_my_skill_token",
-   "list_my_skill_tokens",
-   "revoke_my_skill_token",
    "search_agents",
    "set_channel_agent_profile",
    "send_agent_message",
    "continue_agent_conversation",
-   "add_my_ssh_key",
-   "list_my_ssh_keys",
-   "remove_my_ssh_key",
    "grant_channel_ssh",
    "revoke_channel_ssh",
    "show_channel_ssh",
@@ -4644,9 +4549,9 @@
    "remove_secret",
    "set_secret_mode",
    "allow_secret_host",
-   "create_api_token",
-   "list_api_tokens",
-   "revoke_api_token",
+   "list_credentials",
+   "add_credential",
+   "remove_credential",
    "slack_list_create",
    "slack_list_add_item",
    "slack_list_update_item",
@@ -4667,15 +4572,9 @@
    "skill_templates~2",
    "skill~3",
    "skill_proposals",
-   "create_my_skill_token",
-   "list_my_skill_tokens",
-   "revoke_my_skill_token",
    "search_agents",
    "send_agent_message",
    "continue_agent_conversation",
-   "add_my_ssh_key",
-   "list_my_ssh_keys",
-   "remove_my_ssh_key",
    "grant_channel_ssh",
    "revoke_channel_ssh",
    "show_channel_ssh",
@@ -4739,9 +4638,9 @@
    "remove_secret",
    "set_secret_mode",
    "allow_secret_host",
-   "create_api_token",
-   "list_api_tokens",
-   "revoke_api_token",
+   "list_credentials",
+   "add_credential",
+   "remove_credential",
    "slack_list_create",
    "slack_list_add_item",
    "slack_list_update_item",
@@ -4765,9 +4664,6 @@
    "skill",
    "skill_proposals",
    "skill_sources",
-   "create_my_skill_token",
-   "list_my_skill_tokens",
-   "revoke_my_skill_token",
    "search_agents",
    "set_channel_agent_profile",
    "send_agent_message",
@@ -4776,9 +4672,6 @@
    "read_my_conversation",
    "send_to_my_conversation",
    "mark_my_conversation_done",
-   "add_my_ssh_key",
-   "list_my_ssh_keys",
-   "remove_my_ssh_key",
    "grant_channel_ssh",
    "revoke_channel_ssh",
    "show_channel_ssh",
@@ -4889,9 +4782,9 @@
    "remove_secret",
    "set_secret_mode",
    "allow_secret_host",
-   "create_api_token",
-   "list_api_tokens",
-   "revoke_api_token",
+   "list_credentials",
+   "add_credential",
+   "remove_credential",
    "share_file",
    "get_license_status",
    "set_license_key",
@@ -4903,9 +4796,6 @@
    "skill",
    "skill_proposals",
    "skill_sources",
-   "create_my_skill_token",
-   "list_my_skill_tokens",
-   "revoke_my_skill_token",
    "search_agents",
    "set_channel_agent_profile",
    "send_agent_message",
@@ -4914,9 +4804,6 @@
    "read_my_conversation",
    "send_to_my_conversation",
    "mark_my_conversation_done",
-   "add_my_ssh_key",
-   "list_my_ssh_keys",
-   "remove_my_ssh_key",
    "grant_channel_ssh",
    "revoke_channel_ssh",
    "show_channel_ssh",
@@ -4970,9 +4857,9 @@
    "remove_secret",
    "set_secret_mode",
    "allow_secret_host",
-   "create_api_token",
-   "list_api_tokens",
-   "revoke_api_token",
+   "list_credentials",
+   "add_credential",
+   "remove_credential",
    "share_file",
    "get_license_status",
    "use_skill",
@@ -4981,9 +4868,6 @@
    "skill_templates~2",
    "skill~2",
    "skill_proposals",
-   "create_my_skill_token",
-   "list_my_skill_tokens",
-   "revoke_my_skill_token",
    "search_agents",
    "set_channel_agent_profile",
    "send_agent_message",
@@ -4992,9 +4876,6 @@
    "read_my_conversation",
    "send_to_my_conversation",
    "mark_my_conversation_done",
-   "add_my_ssh_key",
-   "list_my_ssh_keys",
-   "remove_my_ssh_key",
    "grant_channel_ssh",
    "revoke_channel_ssh",
    "show_channel_ssh",
@@ -5045,9 +4926,9 @@
    "remove_secret",
    "set_secret_mode",
    "allow_secret_host",
-   "create_api_token",
-   "list_api_tokens",
-   "revoke_api_token",
+   "list_credentials",
+   "add_credential",
+   "remove_credential",
    "share_file",
    "get_license_status",
    "use_skill",
@@ -5056,9 +4937,6 @@
    "skill_templates~2",
    "skill~3",
    "skill_proposals",
-   "create_my_skill_token",
-   "list_my_skill_tokens",
-   "revoke_my_skill_token",
    "search_agents",
    "send_agent_message",
    "continue_agent_conversation",
@@ -5066,9 +4944,6 @@
    "read_my_conversation",
    "send_to_my_conversation",
    "mark_my_conversation_done",
-   "add_my_ssh_key",
-   "list_my_ssh_keys",
-   "remove_my_ssh_key",
    "grant_channel_ssh",
    "revoke_channel_ssh",
    "show_channel_ssh",
@@ -5119,9 +4994,9 @@
    "remove_secret",
    "set_secret_mode",
    "allow_secret_host",
-   "create_api_token",
-   "list_api_tokens",
-   "revoke_api_token",
+   "list_credentials",
+   "add_credential",
+   "remove_credential",
    "share_file",
    "get_license_status",
    "use_skill",
@@ -5130,9 +5005,6 @@
    "skill_templates~2",
    "skill~3",
    "skill_proposals",
-   "create_my_skill_token",
-   "list_my_skill_tokens",
-   "revoke_my_skill_token",
    "search_agents",
    "send_agent_message",
    "continue_agent_conversation",
@@ -5140,9 +5012,6 @@
    "read_my_conversation",
    "send_to_my_conversation",
    "mark_my_conversation_done",
-   "add_my_ssh_key",
-   "list_my_ssh_keys",
-   "remove_my_ssh_key",
    "grant_channel_ssh",
    "revoke_channel_ssh",
    "show_channel_ssh",
@@ -5200,9 +5069,9 @@
    "remove_secret",
    "set_secret_mode",
    "allow_secret_host",
-   "create_api_token",
-   "list_api_tokens",
-   "revoke_api_token",
+   "list_credentials",
+   "add_credential",
+   "remove_credential",
    "share_file",
    "get_license_status",
    "set_license_key",
@@ -5214,16 +5083,10 @@
    "skill",
    "skill_proposals",
    "skill_sources",
-   "create_my_skill_token",
-   "list_my_skill_tokens",
-   "revoke_my_skill_token",
    "search_agents",
    "set_channel_agent_profile",
    "send_agent_message",
    "continue_agent_conversation",
-   "add_my_ssh_key",
-   "list_my_ssh_keys",
-   "remove_my_ssh_key",
    "grant_channel_ssh",
    "revoke_channel_ssh",
    "show_channel_ssh",
@@ -5266,9 +5129,9 @@
    "remove_secret",
    "set_secret_mode",
    "allow_secret_host",
-   "create_api_token",
-   "list_api_tokens",
-   "revoke_api_token",
+   "list_credentials",
+   "add_credential",
+   "remove_credential",
    "share_file",
    "get_license_status",
    "use_skill",
@@ -5277,15 +5140,9 @@
    "skill_templates~2",
    "skill~3",
    "skill_proposals",
-   "create_my_skill_token",
-   "list_my_skill_tokens",
-   "revoke_my_skill_token",
    "search_agents",
    "send_agent_message",
    "continue_agent_conversation",
-   "add_my_ssh_key",
-   "list_my_ssh_keys",
-   "remove_my_ssh_key",
    "grant_channel_ssh",
    "revoke_channel_ssh",
    "show_channel_ssh",
@@ -5349,9 +5206,9 @@
    "remove_secret",
    "set_secret_mode",
    "allow_secret_host",
-   "create_api_token",
-   "list_api_tokens",
-   "revoke_api_token",
+   "list_credentials",
+   "add_credential",
+   "remove_credential",
    "share_file",
    "get_license_status",
    "set_license_key",
@@ -5363,9 +5220,6 @@
    "skill",
    "skill_proposals",
    "skill_sources",
-   "create_my_skill_token",
-   "list_my_skill_tokens",
-   "revoke_my_skill_token",
    "search_agents",
    "set_channel_agent_profile",
    "send_agent_message",
@@ -5374,9 +5228,6 @@
    "read_my_conversation",
    "send_to_my_conversation",
    "mark_my_conversation_done",
-   "add_my_ssh_key",
-   "list_my_ssh_keys",
-   "remove_my_ssh_key",
    "grant_channel_ssh",
    "revoke_channel_ssh",
    "show_channel_ssh",
@@ -5463,9 +5314,9 @@
    "remove_secret",
    "set_secret_mode",
    "allow_secret_host",
-   "create_api_token",
-   "list_api_tokens",
-   "revoke_api_token",
+   "list_credentials",
+   "add_credential",
+   "remove_credential",
    "share_file~2",
    "get_license_status",
    "set_license_key",
@@ -5477,9 +5328,6 @@
    "skill",
    "skill_proposals",
    "skill_sources",
-   "create_my_skill_token",
-   "list_my_skill_tokens",
-   "revoke_my_skill_token",
    "search_agents",
    "set_channel_agent_profile",
    "send_agent_message",
@@ -5489,9 +5337,6 @@
    "send_to_my_conversation",
    "mark_my_conversation_done",
    "ask_questions",
-   "add_my_ssh_key",
-   "list_my_ssh_keys",
-   "remove_my_ssh_key",
    "grant_channel_ssh",
    "revoke_channel_ssh",
    "show_channel_ssh",
@@ -5542,9 +5387,9 @@
    "remove_secret",
    "set_secret_mode",
    "allow_secret_host",
-   "create_api_token",
-   "list_api_tokens",
-   "revoke_api_token",
+   "list_credentials",
+   "add_credential",
+   "remove_credential",
    "share_file~2",
    "get_license_status",
    "use_skill",
@@ -5553,9 +5398,6 @@
    "skill_templates~2",
    "skill~2",
    "skill_proposals",
-   "create_my_skill_token",
-   "list_my_skill_tokens",
-   "revoke_my_skill_token",
    "search_agents",
    "set_channel_agent_profile",
    "send_agent_message",
@@ -5565,9 +5407,6 @@
    "send_to_my_conversation",
    "mark_my_conversation_done",
    "ask_questions",
-   "add_my_ssh_key",
-   "list_my_ssh_keys",
-   "remove_my_ssh_key",
    "grant_channel_ssh",
    "revoke_channel_ssh",
    "show_channel_ssh",
@@ -5615,9 +5454,9 @@
    "remove_secret",
    "set_secret_mode",
    "allow_secret_host",
-   "create_api_token",
-   "list_api_tokens",
-   "revoke_api_token",
+   "list_credentials",
+   "add_credential",
+   "remove_credential",
    "share_file~2",
    "get_license_status",
    "use_skill",
@@ -5626,9 +5465,6 @@
    "skill_templates~2",
    "skill~3",
    "skill_proposals",
-   "create_my_skill_token",
-   "list_my_skill_tokens",
-   "revoke_my_skill_token",
    "search_agents",
    "send_agent_message",
    "continue_agent_conversation",
@@ -5637,9 +5473,6 @@
    "send_to_my_conversation",
    "mark_my_conversation_done",
    "ask_questions",
-   "add_my_ssh_key",
-   "list_my_ssh_keys",
-   "remove_my_ssh_key",
    "grant_channel_ssh",
    "revoke_channel_ssh",
    "show_channel_ssh",
@@ -5687,9 +5520,9 @@
    "remove_secret",
    "set_secret_mode",
    "allow_secret_host",
-   "create_api_token",
-   "list_api_tokens",
-   "revoke_api_token",
+   "list_credentials",
+   "add_credential",
+   "remove_credential",
    "share_file~2",
    "get_license_status",
    "use_skill",
@@ -5698,9 +5531,6 @@
    "skill_templates~2",
    "skill~3",
    "skill_proposals",
-   "create_my_skill_token",
-   "list_my_skill_tokens",
-   "revoke_my_skill_token",
    "search_agents",
    "send_agent_message",
    "continue_agent_conversation",
@@ -5709,9 +5539,6 @@
    "send_to_my_conversation",
    "mark_my_conversation_done",
    "ask_questions",
-   "add_my_ssh_key",
-   "list_my_ssh_keys",
-   "remove_my_ssh_key",
    "grant_channel_ssh",
    "revoke_channel_ssh",
    "show_channel_ssh",
@@ -5766,9 +5593,9 @@
    "remove_secret",
    "set_secret_mode",
    "allow_secret_host",
-   "create_api_token",
-   "list_api_tokens",
-   "revoke_api_token",
+   "list_credentials",
+   "add_credential",
+   "remove_credential",
    "share_file~2",
    "get_license_status",
    "set_license_key",
@@ -5780,16 +5607,10 @@
    "skill",
    "skill_proposals",
    "skill_sources",
-   "create_my_skill_token",
-   "list_my_skill_tokens",
-   "revoke_my_skill_token",
    "search_agents",
    "set_channel_agent_profile",
    "send_agent_message",
    "continue_agent_conversation",
-   "add_my_ssh_key",
-   "list_my_ssh_keys",
-   "remove_my_ssh_key",
    "grant_channel_ssh",
    "revoke_channel_ssh",
    "show_channel_ssh",
@@ -5829,9 +5650,9 @@
    "remove_secret",
    "set_secret_mode",
    "allow_secret_host",
-   "create_api_token",
-   "list_api_tokens",
-   "revoke_api_token",
+   "list_credentials",
+   "add_credential",
+   "remove_credential",
    "share_file~2",
    "get_license_status",
    "use_skill",
@@ -5840,15 +5661,9 @@
    "skill_templates~2",
    "skill~3",
    "skill_proposals",
-   "create_my_skill_token",
-   "list_my_skill_tokens",
-   "revoke_my_skill_token",
    "search_agents",
    "send_agent_message",
    "continue_agent_conversation",
-   "add_my_ssh_key",
-   "list_my_ssh_keys",
-   "remove_my_ssh_key",
    "grant_channel_ssh",
    "revoke_channel_ssh",
    "show_channel_ssh",
@@ -5909,9 +5724,9 @@
    "remove_secret",
    "set_secret_mode",
    "allow_secret_host",
-   "create_api_token",
-   "list_api_tokens",
-   "revoke_api_token",
+   "list_credentials",
+   "add_credential",
+   "remove_credential",
    "share_file~2",
    "get_license_status",
    "set_license_key",
@@ -5923,9 +5738,6 @@
    "skill",
    "skill_proposals",
    "skill_sources",
-   "create_my_skill_token",
-   "list_my_skill_tokens",
-   "revoke_my_skill_token",
    "search_agents",
    "set_channel_agent_profile",
    "send_agent_message",
@@ -5934,9 +5746,6 @@
    "read_my_conversation",
    "send_to_my_conversation",
    "mark_my_conversation_done",
-   "add_my_ssh_key",
-   "list_my_ssh_keys",
-   "remove_my_ssh_key",
    "grant_channel_ssh",
    "revoke_channel_ssh",
    "show_channel_ssh",

@@ -131,7 +131,7 @@ export async function addSshKey(userId, text, { label = "", now = Date.now } = {
     throw new Error("That key is already registered to another account. Every person registers their OWN key; keys are never shared.");
   }
   const count = countSshKeysOfUser(userId)?.n || 0;
-  if (count >= MAX_KEYS_PER_USER) throw new Error(`You already have ${MAX_KEYS_PER_USER} registered keys — remove one first (list_my_ssh_keys / remove_my_ssh_key).`);
+  if (count >= MAX_KEYS_PER_USER) throw new Error(`You already have ${MAX_KEYS_PER_USER} registered keys — remove one first (list_credentials / remove_credential with type ssh_key).`);
   const id = randomUUID();
   const cleanLabel = String(label || parsed.comment || "").replace(/[^\x20-\x7e]/g, "").slice(0, 80);
   insertSshKey({ id, userId, fingerprint: parsed.fingerprint, keyType: parsed.type, publicKey: parsed.line, label: cleanLabel, createdMs: now() });
