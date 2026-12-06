@@ -11,6 +11,49 @@
 > Nothing was executed or passed by the move. To revive an archived item, move it back here
 > with a QA registry case. A new section's heading carries its date or release.
 
+## A conversation's MCP connections are one tool, `channel_connections` (0.7.3, 2026-12-06)
+
+Automated:
+
+```sh
+node scripts/run-tests.mjs test/channel-connections-tool.test.ts test/one-connection-list.test.js test/one-connection-list-review.test.js test/mcp-control-plane-approval.test.js test/retired-tool-names.test.ts test/gateway-tool-listing-base.test.ts test/gateway-tool-audience.test.ts test/folders-settings.test.js test/docs-references.test.ts test/unvouched-run-standing.test.ts test/tool-actions.test.ts
+npm run check:static && npm run check:types && npm run test:security-coverage
+node documentation/scripts/check-functionality.mjs
+```
+
+- [x] `test/channel-connections-tool.test.ts`: on Slack, Microsoft Teams and Google Chat a member
+  is offered `channel_connections` with `available` and `list` (and only those lines in its
+  description), a channel manager and an admin with all four; the description keeps the four older
+  tools' statements and its `Replaces:` line; a member's `add` / `remove` is refused by the gate in
+  words and reaches no handler, and a field of another action is refused before the gate; each
+  older name is refused with `channel_connections` and its action, for an admin and a member, and
+  reaches no handler.
+- [x] `test/one-connection-list.test.js`, `test/one-connection-list-review.test.js`,
+  `test/mcp-control-plane-approval.test.js`: `list` reads the one list under either harness and
+  names custom servers without their URL or token, `remove` removes for every harness, `add` on a
+  stored Codex pick adds Claude Code's part in place; `channel_connections` is classified as gated.
+- [x] `test/retired-tool-names.test.ts`: every frozen gate decision of `add_channel_mcps` and
+  `remove_channel_mcps` is unchanged through the call it stands for; 101 retired names.
+- [x] `test/gateway-tool-listing-base.test.ts`: the frozen listing was regenerated in this slice;
+  the diff replaces the four `*_mcps` tools with `channel_connections` (four actions for an admin
+  and a manager, two for every other caller) on the three chat systems.
+
+Live acceptance (not yet executed). Run (a) and (b) once on Claude Code and once on Codex, in a
+fresh thread per harness, on Slack, Microsoft Teams and Google Chat (a private test conversation
+on each, in Worker mode, with a GitHub connection offered by the host):
+
+- [ ] (a) As a manager of the conversation: "add the GitHub connection here". Expected: the agent
+  calls `channel_connections` with `available` (or `list`) and then `add` with the GitHub entry's
+  name; no approval card; the reply says it is allowed and active on the next message; no call
+  names a `*_mcps` tool. Pass: the conversation's Settings (Slack ⚙️ Settings → MCP; Teams and
+  Google Chat settings card; admin UI → Connections) lists GitHub, and the next message's
+  `channel_connections` `list` names it.
+- [ ] (b) As an approved member who is not a manager, in the same conversation: "remove the GitHub
+  connection here". Expected: the agent is offered only `available` and `list`; it says only the
+  conversation's managers or an admin can change the connections (a call of `remove` by name is
+  refused with "Only this channel's managers (or an admin) can run `channel_connections` with
+  action `remove`"). Pass: GitHub is still listed afterwards.
+
 ## Session adoption, plugin engines and legacy model values read harness facts (0.7.3, 2026-12-06)
 
 Internal change, no behaviour change: `/resume` finds a session through a table of session readers

@@ -64,8 +64,9 @@ test("every gateway tool registration declares its audience, in the source", () 
   // and SSH access tools into channel_hosts and channel_ssh: about 97; the five schedule tools and
   // the three code channel tools (registered by two modules) into schedules and code_channel: about 89;
   // the work folder, additional folder, Drive, VPN and agent profile tools into change_setting: about 77;
-  // the five Slack List tools into chat_list: about 73.
-  assert.ok(total >= 71, `the scan found the registrations (${total})`);
+  // the five Slack List tools into chat_list: about 73; the four MCP connection tools into
+  // channel_connections: about 70.
+  assert.ok(total >= 68, `the scan found the registrations (${total})`);
 });
 
 test("a registration without an audience, or with an unknown one, fails", async () => {
@@ -218,8 +219,10 @@ test("each caller is offered the tools of the audiences they belong to, on every
     // The skill tools' admin and manager operations are actions of `skill` and `skill_templates`
     // since 0.7.3 (narrowed per caller below the tool), so fewer whole tools are restricted.
     // The work folder, additional folder, Drive, VPN and directory profile tools became
-    // `change_setting` keys in 0.7.3: eight admin tools and two manager tools remain whole.
-    assert.ok(restricted("admin").length >= 8 && restricted("manager").length >= 2, `${place.platform}: the restricted tools are registered`);
+    // `change_setting` keys in 0.7.3, and the two manager tools that remained, adding and removing
+    // MCP connections, actions of `channel_connections` (narrowed per caller: test/channel-connections-tool.test.ts):
+    // eight admin tools remain whole.
+    assert.ok(restricted("admin").length >= 8, `${place.platform}: the restricted tools are registered`);
     assert.deepEqual(admin.listed, admin.registered, `${place.platform}: an admin is offered every tool`);
     assert.deepEqual(manager.listed, admin.registered.filter((name) => admin.audiences.get(name) !== "admin"), `${place.platform}: a manager loses the admin tools only`);
     for (const view of [member, direct]) {
@@ -270,8 +273,10 @@ test("every tool a caller is not offered refuses that caller when it is called b
   // agent principal) + the admin tools for the manager: about 86 on each chat system since the
   // conversation's switches became `change_setting` keys and the skill tools became tools with
   // actions (0.7.3; a hidden action of a listed tool is refused in test/skill-source-tools-refusal.test.ts),
-  // and 48 since the work folder, folder, Drive, VPN and profile tools became keys too.
-  assert.ok(proved >= places.length * 48, `refusals proved: ${proved}`);
+  // and 48 since the work folder, folder, Drive, VPN and profile tools became keys too; 40 since
+  // adding and removing MCP connections became actions of `channel_connections` (their member
+  // refusals: test/channel-connections-tool.test.ts).
+  assert.ok(proved >= places.length * 40, `refusals proved: ${proved}`);
 });
 
 test("a hidden tool answers in words; only a name nothing registers gets the protocol's answer", async () => {

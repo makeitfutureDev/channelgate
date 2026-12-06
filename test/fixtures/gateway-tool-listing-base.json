@@ -359,36 +359,21 @@
     "taskSupport": "forbidden"
    }
   },
-  "list_available_mcps": {
-   "name": "list_available_mcps",
-   "description": "List the MCP servers available to allow in this channel (from the host's configured servers), with any harness that cannot open one.",
-   "inputSchema": {
-    "type": "object",
-    "properties": {},
-    "$schema": "http://json-schema.org/draft-07/schema#"
-   },
-   "execution": {
-    "taskSupport": "forbidden"
-   }
-  },
-  "list_channel_mcps": {
-   "name": "list_channel_mcps",
-   "description": "List the MCP servers currently allowed in this channel.",
-   "inputSchema": {
-    "type": "object",
-    "properties": {},
-    "$schema": "http://json-schema.org/draft-07/schema#"
-   },
-   "execution": {
-    "taskSupport": "forbidden"
-   }
-  },
-  "add_channel_mcps": {
-   "name": "add_channel_mcps",
-   "description": "ADMINS / CHANNEL MANAGERS. Allow one or more MCP servers in this channel (by their names from list_available_mcps), for every harness that can open them. Takes effect on the next message.",
+  "channel_connections": {
+   "name": "channel_connections",
+   "description": "The MCP servers (connections) allowed in this channel, out of those the host offers.\nActions:\n- `available`: List the MCP servers available to allow in this channel (from the host's configured servers), with any harness that cannot open one.\n- `list`: List the MCP servers currently allowed in this channel.\n- `add`: ADMINS / CHANNEL MANAGERS. Allow one or more MCP servers in this channel (by their names from action `available`), for every harness that can open them. Takes effect on the next message.\n- `remove`: ADMINS / CHANNEL MANAGERS. Stop allowing one or more MCP servers in this channel, for every harness. Takes effect on the next message.\nReplaces: list_available_mcps, list_channel_mcps, add_channel_mcps, remove_channel_mcps",
    "inputSchema": {
     "type": "object",
     "properties": {
+     "action": {
+      "type": "string",
+      "enum": [
+       "available",
+       "list",
+       "add",
+       "remove"
+      ]
+     },
      "names": {
       "type": "array",
       "items": {
@@ -397,29 +382,7 @@
      }
     },
     "required": [
-     "names"
-    ],
-    "$schema": "http://json-schema.org/draft-07/schema#"
-   },
-   "execution": {
-    "taskSupport": "forbidden"
-   }
-  },
-  "remove_channel_mcps": {
-   "name": "remove_channel_mcps",
-   "description": "ADMINS / CHANNEL MANAGERS. Stop allowing one or more MCP servers in this channel, for every harness. Takes effect on the next message.",
-   "inputSchema": {
-    "type": "object",
-    "properties": {
-     "names": {
-      "type": "array",
-      "items": {
-       "type": "string"
-      }
-     }
-    },
-    "required": [
-     "names"
+     "action"
     ],
     "$schema": "http://json-schema.org/draft-07/schema#"
    },
@@ -3096,6 +3059,35 @@
     "taskSupport": "forbidden"
    }
   },
+  "channel_connections~2": {
+   "name": "channel_connections",
+   "description": "The MCP servers (connections) allowed in this channel, out of those the host offers.\nActions:\n- `available`: List the MCP servers available to allow in this channel (from the host's configured servers), with any harness that cannot open one.\n- `list`: List the MCP servers currently allowed in this channel.\nReplaces: list_available_mcps, list_channel_mcps, add_channel_mcps, remove_channel_mcps",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "action": {
+      "type": "string",
+      "enum": [
+       "available",
+       "list"
+      ]
+     },
+     "names": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      }
+     }
+    },
+    "required": [
+     "action"
+    ],
+    "$schema": "http://json-schema.org/draft-07/schema#"
+   },
+   "execution": {
+    "taskSupport": "forbidden"
+   }
+  },
   "skill~3": {
    "name": "skill",
    "description": "Author skills in the governed catalog. Where a skill lives: a CHANNEL skill of a conversation (its members edit it; the default in a channel), a PERSONAL skill (its author's own runs), or an ORGANIZATION skill in the shared library (admins edit it directly; anyone else's edit or new organization skill is filed as a proposal for an admin). Personal and channel changes need no approval card. A skill whose source this gateway cannot write to (bundled, another repository, a host folder, a peer gateway) is never edited in place: create a companion skill instead. Read the skill-authoring skill first.\nActions:\n- `create`: create a NEW skill from `files` (SKILL.md with name + description frontmatter is required; add references/*, scripts/* as needed). By default a channel skill of this conversation (in a direct message, a personal skill); `personal: true` keeps it private to you; `scope: \"organization\"` only when the user explicitly asked for an organization-wide skill (an admin's goes straight into the shared library, anyone else's is created here and an admin is asked to promote it). Optional `model` writes the preferred model into the SKILL.md frontmatter. Optional `roi_minutes_saved` / `roi_hourly_rate` feed the ROI board — ask the user for them BEFORE creating and wait for the answer, unless the request already gave them or declined\n- `update`: publish a new revision of `skill` (pass only the `files` that change; the rest is kept; `remove` deletes files). Personal skills: their author; channel skills: any member of that channel; organization skills: admins directly, anyone else's edit is filed as a change proposal. `model` sets (or, with \"\", clears) the preferred model; the ROI inputs update the skill's ROI record — either may be the only change, and the ROI inputs work on synced skills too\n- `delete`: delete `skill` from the WHOLE catalog (tombstone; an admin can restore it). Admins: any gateway-owned skill; anyone: their own personal skill. For anyone else it deactivates the skill in this conversation and files a delete request for an admin. When a member says \"delete this skill\" about a channel skill they usually mean skill_grants `remove` at scope `channel` (deactivate it here)\nReplaces: create_skill, update_skill, delete_skill, publish_skill, set_skill_scope, set_skill_governance",
@@ -3719,10 +3711,7 @@
    "report_progress",
    "permission_prompt",
    "call_user",
-   "list_available_mcps",
-   "list_channel_mcps",
-   "add_channel_mcps",
-   "remove_channel_mcps",
+   "channel_connections",
    "list_folders",
    "sync_channel_drive",
    "update_channel_instructions",
@@ -3781,10 +3770,7 @@
    "report_progress",
    "permission_prompt",
    "call_user",
-   "list_available_mcps",
-   "list_channel_mcps",
-   "add_channel_mcps",
-   "remove_channel_mcps",
+   "channel_connections",
    "sync_channel_drive",
    "update_channel_instructions",
    "update_channel_memory",
@@ -3835,8 +3821,7 @@
    "report_progress",
    "permission_prompt",
    "call_user",
-   "list_available_mcps",
-   "list_channel_mcps",
+   "channel_connections~2",
    "sync_channel_drive",
    "update_channel_instructions",
    "update_channel_memory",
@@ -3887,8 +3872,7 @@
    "report_progress",
    "permission_prompt",
    "call_user",
-   "list_available_mcps",
-   "list_channel_mcps",
+   "channel_connections~2",
    "sync_channel_drive",
    "update_channel_instructions",
    "update_channel_memory",
@@ -3933,10 +3917,7 @@
   ],
   "slack / ssh session, admin": [
    "schedules",
-   "list_available_mcps",
-   "list_channel_mcps",
-   "add_channel_mcps",
-   "remove_channel_mcps",
+   "channel_connections",
    "list_folders",
    "sync_channel_drive",
    "update_channel_instructions",
@@ -3982,8 +3963,7 @@
   ],
   "slack / ssh session, member": [
    "schedules",
-   "list_available_mcps",
-   "list_channel_mcps",
+   "channel_connections~2",
    "sync_channel_drive",
    "update_channel_instructions",
    "update_channel_memory",
@@ -4027,10 +4007,7 @@
    "report_progress",
    "permission_prompt",
    "call_user",
-   "list_available_mcps",
-   "list_channel_mcps",
-   "add_channel_mcps",
-   "remove_channel_mcps",
+   "channel_connections",
    "list_folders",
    "sync_channel_drive",
    "update_channel_instructions",
@@ -4118,10 +4095,7 @@
    "report_progress",
    "permission_prompt",
    "call_user",
-   "list_available_mcps",
-   "list_channel_mcps",
-   "add_channel_mcps",
-   "remove_channel_mcps",
+   "channel_connections",
    "list_folders",
    "sync_channel_drive",
    "update_channel_instructions",
@@ -4172,10 +4146,7 @@
    "report_progress",
    "permission_prompt",
    "call_user",
-   "list_available_mcps",
-   "list_channel_mcps",
-   "add_channel_mcps",
-   "remove_channel_mcps",
+   "channel_connections",
    "sync_channel_drive",
    "update_channel_instructions",
    "update_channel_memory",
@@ -4218,8 +4189,7 @@
    "report_progress",
    "permission_prompt",
    "call_user",
-   "list_available_mcps",
-   "list_channel_mcps",
+   "channel_connections~2",
    "sync_channel_drive",
    "update_channel_instructions",
    "update_channel_memory",
@@ -4262,8 +4232,7 @@
    "report_progress",
    "permission_prompt",
    "call_user",
-   "list_available_mcps",
-   "list_channel_mcps",
+   "channel_connections~2",
    "sync_channel_drive",
    "update_channel_instructions",
    "update_channel_memory",
@@ -4300,10 +4269,7 @@
   ],
   "googlechat / ssh session, admin": [
    "schedules~2",
-   "list_available_mcps",
-   "list_channel_mcps",
-   "add_channel_mcps",
-   "remove_channel_mcps",
+   "channel_connections",
    "list_folders",
    "sync_channel_drive",
    "update_channel_instructions",
@@ -4342,8 +4308,7 @@
   ],
   "googlechat / ssh session, member": [
    "schedules~2",
-   "list_available_mcps",
-   "list_channel_mcps",
+   "channel_connections~2",
    "sync_channel_drive",
    "update_channel_instructions",
    "update_channel_memory",
@@ -4380,10 +4345,7 @@
    "report_progress",
    "permission_prompt",
    "call_user",
-   "list_available_mcps",
-   "list_channel_mcps",
-   "add_channel_mcps",
-   "remove_channel_mcps",
+   "channel_connections",
    "list_folders",
    "sync_channel_drive",
    "update_channel_instructions",
@@ -4450,10 +4412,7 @@
    "report_progress",
    "permission_prompt",
    "call_user",
-   "list_available_mcps",
-   "list_channel_mcps",
-   "add_channel_mcps",
-   "remove_channel_mcps",
+   "channel_connections",
    "list_folders",
    "sync_channel_drive",
    "update_channel_instructions",
@@ -4504,10 +4463,7 @@
    "report_progress",
    "permission_prompt",
    "call_user",
-   "list_available_mcps",
-   "list_channel_mcps",
-   "add_channel_mcps",
-   "remove_channel_mcps",
+   "channel_connections",
    "sync_channel_drive",
    "update_channel_instructions",
    "update_channel_memory",
@@ -4550,8 +4506,7 @@
    "report_progress",
    "permission_prompt",
    "call_user",
-   "list_available_mcps",
-   "list_channel_mcps",
+   "channel_connections~2",
    "sync_channel_drive",
    "update_channel_instructions",
    "update_channel_memory",
@@ -4594,8 +4549,7 @@
    "report_progress",
    "permission_prompt",
    "call_user",
-   "list_available_mcps",
-   "list_channel_mcps",
+   "channel_connections~2",
    "sync_channel_drive",
    "update_channel_instructions",
    "update_channel_memory",
@@ -4632,10 +4586,7 @@
   ],
   "msteams / ssh session, admin": [
    "schedules~3",
-   "list_available_mcps",
-   "list_channel_mcps",
-   "add_channel_mcps",
-   "remove_channel_mcps",
+   "channel_connections",
    "list_folders",
    "sync_channel_drive",
    "update_channel_instructions",
@@ -4673,8 +4624,7 @@
   ],
   "msteams / ssh session, member": [
    "schedules~3",
-   "list_available_mcps",
-   "list_channel_mcps",
+   "channel_connections~2",
    "sync_channel_drive",
    "update_channel_instructions",
    "update_channel_memory",
@@ -4710,10 +4660,7 @@
    "report_progress",
    "permission_prompt",
    "call_user",
-   "list_available_mcps",
-   "list_channel_mcps",
-   "add_channel_mcps",
-   "remove_channel_mcps",
+   "channel_connections",
    "list_folders",
    "sync_channel_drive",
    "update_channel_instructions",

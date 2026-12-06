@@ -397,8 +397,9 @@ for (const engine of ENGINES) {
       // the public file link and secret tools among them (0.7.3); about 62 since the egress
       // destination and SSH access tools became channel_hosts and channel_ssh; about 58 since the
       // schedule and code-channel tools became `schedules` and `code_channel`; 46 since the work
-      // folder, folder, Drive, VPN and profile tools became `change_setting` keys.
-      assert.ok(refused.length >= 44, `the full surface was listed (${refused.length})`);
+      // folder, folder, Drive, VPN and profile tools became `change_setting` keys; 43 since the
+      // MCP connection tools became `channel_connections`.
+      assert.ok(refused.length >= 41, `the full surface was listed (${refused.length})`);
       for (const tool of refused) {
         const result = await run.call(tool.name, sampleArgs(tool));
         assert.equal(result.error, true, `${tool.name} must be refused: ${result.text}`);

@@ -450,16 +450,16 @@ test("the gateway tools list and remove from the one list whichever harness runs
   };
   const textOf = (result) => result.content.map((part) => part.text).join("\n");
   for (const engine of ["claude", "codex"]) {
-    const listed = textOf(await toolsFor(engine).get("list_channel_mcps")({}));
+    const listed = textOf(await toolsFor(engine).get("channel_connections")({ action: "list" }));
     assert.match(listed, /docs, GitHub/, `${engine} sees the one list`);
     assert.match(listed, /one list for every harness/);
   }
-  // The old parameter (`names`) still works; removal applies to every harness.
-  const removed = textOf(await toolsFor("codex").get("remove_channel_mcps")({ names: ["docs"] }));
+  // The parameter (`names`) is as before; removal applies to every harness.
+  const removed = textOf(await toolsFor("codex").get("channel_connections")({ action: "remove", names: ["docs"] }));
   assert.match(removed, /Removed 1/);
   assert.deepEqual(keysOf(rawOf(slug).allowedMcps), ["app:github"]);
   assert.equal(Object.hasOwn(rawOf(slug), "allowedCodexMcps"), false);
-  assert.match(textOf(await toolsFor("claude").get("list_channel_mcps")({})), /GitHub/);
+  assert.match(textOf(await toolsFor("claude").get("channel_connections")({ action: "list" })), /GitHub/);
 });
 
 // ── What must not move ──────────────────────────────────────────────────────────────────────
