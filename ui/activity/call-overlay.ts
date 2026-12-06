@@ -70,6 +70,16 @@ export function mountCallOverlay(host: Element, surface: Surface): CallOverlay {
   // The writes that do not go through the JSON client (audio, the page-hide notice) carry the same
   // headers it adds.
   const rawHeaders = (type: string): Record<string, string> => ({ "X-CG-CSRF": boot.csrf, "X-CG-UI-Client": boot.ui, "Content-Type": type });
+  // Ending a call only takes from what the tab can do, so the request names no release: a tab whose
+  // release a raised security epoch revoked is refused everything else (409) but can still hang up,
+  // and the gateway never keeps a call open for a tab that is reloading. A keepalive request
+  // outlives the page; `grace` (leaving the page) only suspends the call.
+  const endAtGateway = (id: string, grace = false): Promise<void> => {
+    try {
+      return fetch(api.url(`/call/${encodeURIComponent(id)}/end${grace ? "?grace=1" : ""}`), { method: "POST", credentials: "same-origin", cache: "no-store", keepalive: true,
+        headers: { "X-CG-CSRF": boot.csrf, "Content-Type": "application/json" }, body: "{}" }).then(() => {}, () => {});
+    } catch { return Promise.resolve(); /* the server times the call out */ }
+  };
 
   const part = <T extends HTMLElement>(element: T, name: string) => { element.dataset.call = name; return element; };
   const closeButton = part(h("button", { class: "call-hide", attrs: { type: "button", title: "Hide the panel — the call keeps going" }, aria: { label: "Hide call panel" } }, "×"), "close");
@@ -218,12 +228,16 @@ export function mountCallOverlay(host: Element, surface: Surface): CallOverlay {
     if (player) playhead = player.currentTime;
   }
   async function send(buffer: ArrayBuffer) {
-    if (!callId || muted) return;
+    const id = callId;
+    if (!id || muted) return;
     try {
-      const response = await fetch(api.url(`/call/${encodeURIComponent(callId)}/audio`), { method: "POST", credentials: "same-origin", cache: "no-store", headers: rawHeaders("application/octet-stream"), body: buffer });
+      const response = await fetch(api.url(`/call/${encodeURIComponent(id)}/audio`), { method: "POST", credentials: "same-origin", cache: "no-store", headers: rawHeaders("application/octet-stream"), body: buffer });
+      if (callId !== id) return;
       if (response.status === 409) {
         const answer = await response.json().catch(() => ({})) as { code?: unknown };
-        if (answer.code === "ui_reload_required") reloadRequired();
+        if (callId !== id) return;
+        // This tab's release was revoked: the call ends at the gateway too, before the tab reloads.
+        if (answer.code === "ui_reload_required") { endLocal(ENDED); void endAtGateway(id); reloadRequired(); return; }
       }
       if (response.status === 401 || response.status === 403 || response.status === 404 || response.status === 409) endLocal(ENDED);
     } catch { /* a dropped chunk is fine; the next one follows in 120 ms */ }
@@ -287,12 +301,17 @@ export function mountCallOverlay(host: Element, surface: Surface): CallOverlay {
     }
   }
   // ChatGPT: microphone up and voice down over WebRTC, negotiated through the gateway. The voice
-  // plays through an audio element that is never part of the page.
+  // plays through a hidden inline audio element in the panel, as the server's panel does (a phone
+  // browser plays an element of the page more readily than a detached one).
   async function openPeer(id: string) {
     const connection = new globalThis.RTCPeerConnection();
     peer = connection;
-    const audio = new globalThis.Audio();
+    // (`audio` is not one of the kit's h() elements; it carries no content, only a stream.)
+    const audio = part(document.createElement("audio"), "remote-audio");
     audio.autoplay = true;
+    audio.hidden = true;
+    audio.setAttribute("playsinline", "");
+    root.append(audio);
     remoteAudio = audio;
     connection.ontrack = event => { if (remoteAudio === audio) { audio.srcObject = event.streams[0] ?? null; void audio.play().catch(() => {}); } };
     connection.onconnectionstatechange = () => {
@@ -312,7 +331,12 @@ export function mountCallOverlay(host: Element, surface: Surface): CallOverlay {
     await connection.setRemoteDescription({ type: "answer", sdp: answer.sdp });
     alive = setInterval(() => {
       if (callId !== id) return;
-      api.post(`/call/${encodeURIComponent(id)}/alive`, {}).catch(error => { if (error instanceof ApiError && error.status === 404) endLocal(ENDED); });
+      api.post(`/call/${encodeURIComponent(id)}/alive`, {}).catch(error => {
+        if (callId !== id || !(error instanceof ApiError)) return;
+        // A revoked release (the client reloads the tab): the call ends at the gateway too.
+        if (error.code === "ui_reload_required") { endLocal(ENDED); void endAtGateway(id); }
+        else if (error.status === 404) endLocal(ENDED);
+      });
     }, 20000);
   }
   // Gemini: microphone captured here and relayed through the gateway in 120 ms batches.
@@ -364,7 +388,7 @@ export function mountCallOverlay(host: Element, surface: Surface): CallOverlay {
   function closeCapture() {
     if (alive) { clearInterval(alive); alive = null; }
     try { peer?.close(); } catch { /* fine */ }
-    if (remoteAudio) { remoteAudio.pause(); remoteAudio.srcObject = null; }
+    if (remoteAudio) { remoteAudio.pause(); remoteAudio.srcObject = null; remoteAudio.remove(); }
     peer = null;
     remoteAudio = null;
     try { workletNode?.disconnect(); processor?.disconnect(); } catch { /* fine */ }
@@ -459,7 +483,7 @@ export function mountCallOverlay(host: Element, surface: Surface): CallOverlay {
       void holdWakeLock();
     } catch (error) {
       const failed = callId;
-      if (failed) { try { await api.post(`/call/${encodeURIComponent(failed)}/end`, {}); } catch { /* the server times it out */ } }
+      if (failed) await endAtGateway(failed);
       stopTimers();
       callId = "";
       start.hidden = false;
@@ -473,7 +497,7 @@ export function mountCallOverlay(host: Element, surface: Surface): CallOverlay {
     const id = callId;
     if (!id) return;
     hangup.disabled = true;
-    try { await api.post(`/call/${encodeURIComponent(id)}/end`, {}); } catch { /* the server times it out */ }
+    await endAtGateway(id);
     hangup.disabled = false;
     endLocal("Call ended. " + ENDED_TRANSCRIPT);
   }
@@ -501,12 +525,7 @@ export function mountCallOverlay(host: Element, surface: Surface): CallOverlay {
   // cancels it, otherwise it ends by itself. A keepalive fetch outlives the page like a beacon
   // does, and unlike a beacon it carries the CSRF token in its header: the gateway reads the token
   // from nowhere else, never from the URL.
-  const pageHide = () => {
-    if (!callId) return;
-    try {
-      void fetch(api.url(`/call/${encodeURIComponent(callId)}/end?grace=1`), { method: "POST", credentials: "same-origin", keepalive: true, headers: rawHeaders("application/json"), body: "{}" }).catch(() => {});
-    } catch { /* the server times the call out */ }
-  };
+  const pageHide = () => { if (callId) void endAtGateway(callId, true); };
   const visibility = () => {
     if (!callId || document.visibilityState === "hidden") return;
     void holdWakeLock();
@@ -564,7 +583,7 @@ export function mountCallOverlay(host: Element, surface: Surface): CallOverlay {
       if (unmounted) return;
       unmounted = true;
       const id = callId;
-      if (id) api.post(`/call/${encodeURIComponent(id)}/end`, {}).catch(() => {});
+      if (id) void endAtGateway(id);
       endLocal(ENDED);
       globalThis.removeEventListener("pagehide", pageHide);
       document.removeEventListener("visibilitychange", visibility);

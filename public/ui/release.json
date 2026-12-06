@@ -25,7 +25,7 @@
   },
   "files": {
     "activity/call-overlay.css": "c6a076297a939136408f8ace19c98ffa22a9942b73b963a0c106b05237e1bd3a",
-    "activity/call-overlay.js": "996a8a4799b06f93edb5718ba353bc3c37e9a9e2ad3207e674dcf6e0b9ea7416",
+    "activity/call-overlay.js": "036b0d5b379b5f6ac58de98e095ae606f7507c94b0b6cb5e8f3c4170bd545801",
     "activity/call-worklet.js": "52cd1c681e63056b2b3617222fc29d6203d9854e88818004a995ade27e9ecf7d",
     "activity/chrome.css": "2ab76dfdc18a49f4ba0daced05b5563478a0dc7290a1795f2c7b79691c89e63e",
     "activity/chrome.js": "326ea2c1bddc633df3573af77f0b22274bb8f40633a034aef42c7867fab7fc47",

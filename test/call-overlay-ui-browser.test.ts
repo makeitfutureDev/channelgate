@@ -66,14 +66,16 @@ document.documentElement.dataset.ready = "1";
 `;
 const PAGE = { view: "activity", label: "Activity", order: 10, paths: [""], requires: ["voiceCalls"], entry: "activity/pages/call-harness.js",
   styles: ["kit/kit.css", "activity/call-overlay.css", "activity/chrome.css"] };
-const source = () => overlaySource({ files: { "activity/pages/call-harness.js": HARNESS }, activity: [PAGE] });
+const OVERLAY = { files: { "activity/pages/call-harness.js": HARNESS }, activity: [PAGE] };
+const source = () => overlaySource(OVERLAY);
 
 // A call manager that records what the routes ask of it and lets the test push stream events.
-function fakeCalls() {
+function fakeCalls({ provider = "gemini" }: { provider?: string } = {}) {
   let next = 0;
+  const control = { provider, offerSdp: "v=0 answer" };
   const listeners = new Map<string, Set<(event: unknown) => void>>();
   const bindings = new Map<string, unknown>();
-  const log = { starts: [] as any[], audio: 0, ends: [] as string[], suspended: [] as string[], switches: [] as any[], unmutes: [] as string[] };
+  const log = { starts: [] as any[], audio: 0, ends: [] as string[], suspended: [] as string[], switches: [] as any[], unmutes: [] as string[], offers: [] as { callId: string; sdp: string }[], alive: [] as string[] };
   const bound = (target: { channelId: string; threadTs: string }, name: string) => target.channelId
     ? { channelId: target.channelId, channelName: name, threadTs: target.threadTs, title: target.threadTs ? "Release plan" : "", topLevel: !target.threadTs } : null;
   const manager = {
@@ -81,7 +83,7 @@ function fakeCalls() {
       log.starts.push(request);
       const id = `call-${++next}`;
       bindings.set(id, bound(request, "Planning room"));
-      return { id, provider: "gemini", bound: bindings.get(id) };
+      return { id, provider: control.provider, bound: bindings.get(id) };
     },
     subscribe(callId: string, _ownerId: string, listener: (event: unknown) => void) {
       if (!callId.startsWith("call-")) throw Object.assign(new Error("no such call"), { status: 404 });
@@ -96,16 +98,16 @@ function fakeCalls() {
     async end(callId: string) { log.ends.push(callId); return true; },
     suspend(callId: string) { log.suspended.push(callId); return true; },
     unmute(callId: string) { log.unmutes.push(callId); return { muted: false }; },
-    heartbeat() { return true; },
+    heartbeat(callId: string) { log.alive.push(callId); return true; },
     async switchConversation(callId: string, _ownerId: string, target: any) {
       log.switches.push(target);
       bindings.set(callId, bound(target, "Release room"));
       return { id: callId, bound: bindings.get(callId), switched: true };
     },
-    async offer() { return { sdp: "" }; },
+    async offer(callId: string, _ownerId: string, sdp: string) { log.offers.push({ callId, sdp }); return { sdp: control.offerSdp }; },
   };
   const emit = (callId: string, event: unknown) => { for (const listener of listeners.get(callId) ?? []) listener(event); };
-  return { manager, log, emit };
+  return { manager, log, emit, control };
 }
 
 // A microphone that the test accepts or declines, and a record of every AudioWorklet module load.
@@ -134,7 +136,36 @@ async function fakeMicrophone(page: any) {
   });
 }
 
-async function signedIn(browser: any, f: Awaited<ReturnType<typeof activityApp>>, owner: Owner) {
+// A ChatGPT call's WebRTC side: a peer connection that answers at once and plays the microphone's
+// own stream back as the "voice", and a 20-second /alive interval shortened for the test.
+async function fakeWebRtc(page: any) {
+  await page.addInitScript(() => {
+    const scope = globalThis as any;
+    scope.__peers = [];
+    const setInterval = scope.setInterval;
+    scope.setInterval = (fn: () => void, ms: number, ...rest: unknown[]) => setInterval(fn, ms === 20000 ? 150 : ms, ...rest);
+    scope.RTCPeerConnection = class {
+      connectionState = "new"; localDescription: any = null; remoteDescription: any = null; tracks: any[] = []; stream: any = null; closed = false;
+      ontrack: any = null; onconnectionstatechange: any = null;
+      constructor() { scope.__peers.push(this); }
+      addTrack(track: any, stream: any) { this.tracks.push(track); this.stream = stream; }
+      createDataChannel() { return {}; }
+      async createOffer() { return { type: "offer", sdp: "v=0 offer" }; }
+      async setLocalDescription(description: any) { this.localDescription = description; }
+      async setRemoteDescription(description: any) {
+        this.remoteDescription = description;
+        setTimeout(() => {
+          this.ontrack?.({ streams: [this.stream] });
+          this.connectionState = "connected";
+          this.onconnectionstatechange?.();
+        }, 0);
+      }
+      close() { this.closed = true; }
+    };
+  });
+}
+
+async function signedIn(browser: any, f: Awaited<ReturnType<typeof activityApp>>, owner: Owner, init?: (page: any) => Promise<void>) {
   const context = await browser.newContext();
   const page = await context.newPage();
   page.setDefaultTimeout(10_000);
@@ -145,6 +176,7 @@ async function signedIn(browser: any, f: Awaited<ReturnType<typeof activityApp>>
   context.on("request", (request: any) => requests.push({ path: new URL(request.url()).pathname + new URL(request.url()).search, method: request.method(), headers: request.headers() }));
   const csp = await cspCollector(page);
   await fakeMicrophone(page);
+  if (init) await init(page);
   await page.goto(await f.link(owner));
   await page.waitForURL(/\/activity\/[A-Za-z0-9_-]{16}$/);
   await page.waitForFunction(() => globalThis.document.documentElement.dataset.ready === "1");
@@ -343,4 +375,126 @@ test("a call target of every chat system is accepted for its owner, from the pag
     assert.deepEqual(errors, [], owner);
     await context.close();
   }
+});
+
+test("a ChatGPT call: the offer and the keep-alive carry the session's token and release, the voice plays in the panel, Mute stops the track; an empty answer ends the call", { skip: !process.env.CG_BROWSER_MODULE, timeout: 90_000 }, async (t) => {
+  const calls = fakeCalls({ provider: "chatgpt" });
+  const f = await activityApp(t, { source: source(), options: { calls: calls.manager } });
+  const rev = f.store.current()!.revision;
+  const browser = await launchBrowser(t);
+  const { context, page, errors, csp, requests, home } = await signedIn(browser, f, "slack", fakeWebRtc);
+  const sessionPath = new URL(home).pathname;
+  const boot = await bootOf(page);
+  await page.locator("header.top #call-agent").click();
+  await page.locator('[data-call="start"]').click();
+  await page.locator('[data-call="hangup"]').waitFor();
+  await until(() => calls.log.starts.length === 1, "the call start");
+  assert.equal(calls.log.starts[0].webrtc, true, "the browser says it can do WebRTC");
+  // The offer goes through the gateway with both headers; OpenAI's answer is applied.
+  await until(() => calls.log.offers.length === 1, "the offer");
+  assert.deepEqual(calls.log.offers[0], { callId: "call-1", sdp: "v=0 offer" });
+  const offer = requests.find(request => request.path === `${sessionPath}/call/call-1/offer`)!;
+  assert.equal(offer.headers["x-cg-csrf"], boot.csrf);
+  assert.equal(offer.headers["x-cg-ui-client"], rev);
+  assert.deepEqual(await page.evaluate(() => (globalThis as any).__peers[0].remoteDescription), { type: "answer", sdp: "v=0 answer" });
+  // The voice plays through a hidden inline audio element of the panel, never the gateway's relay.
+  await page.waitForFunction(() => Boolean((globalThis.document.querySelector('#call-overlay [data-call="remote-audio"]') as HTMLAudioElement | null)?.srcObject));
+  assert.deepEqual(await page.evaluate(() => {
+    const audio = globalThis.document.querySelector('#call-overlay [data-call="remote-audio"]') as HTMLAudioElement;
+    return { playsinline: audio.hasAttribute("playsinline"), hidden: audio.hidden, autoplay: audio.autoplay };
+  }), { playsinline: true, hidden: true, autoplay: true });
+  await page.waitForFunction(() => globalThis.document.querySelector('[data-call="status"]')!.textContent === "Connected — start talking");
+  // No audio passes the gateway; the page says it is still there, with both headers.
+  await until(() => calls.log.alive.includes("call-1"), "the keep-alive");
+  const alive = requests.find(request => request.path === `${sessionPath}/call/call-1/alive`)!;
+  assert.equal(alive.method, "POST");
+  assert.equal(alive.headers["x-cg-csrf"], boot.csrf);
+  assert.equal(alive.headers["x-cg-ui-client"], rev);
+  assert.equal(calls.log.audio, 0, "no audio through the gateway");
+  // Mute disables the microphone's track on the peer connection; Unmute enables it again.
+  await page.locator('[data-call="mute"]').click();
+  assert.deepEqual(await page.evaluate(() => (globalThis as any).__peers[0].tracks.map((track: MediaStreamTrack) => track.enabled)), [false]);
+  await page.locator('[data-call="mute"]').click();
+  assert.deepEqual(await page.evaluate(() => (globalThis as any).__peers[0].tracks.map((track: MediaStreamTrack) => track.enabled)), [true]);
+  // Hang up closes the peer connection and removes the audio element.
+  await page.locator('[data-call="hangup"]').click();
+  await until(() => calls.log.ends.includes("call-1"), "the hang-up");
+  await page.locator('[data-call="start"]').waitFor();
+  assert.equal(await page.evaluate(() => (globalThis as any).__peers[0].closed), true);
+  assert.equal(await page.locator('[data-call="remote-audio"]').count(), 0);
+
+  // An offer the gateway answers with no SDP: the panel says so and the call is ended at the gateway.
+  calls.control.offerSdp = "";
+  await page.locator('[data-call="start"]').click();
+  await until(() => calls.log.offers.length === 2, "the second offer");
+  await page.waitForFunction(() => globalThis.document.querySelector('[data-call="status"]')!.getAttribute("data-tone") === "error");
+  assert.equal(await page.locator('[data-call="status"]').textContent(), "ChatGPT voice could not connect.");
+  await until(() => calls.log.ends.includes("call-2"), "the failed call's end");
+  assert.equal(await page.locator('[data-call="start"]').isVisible(), true);
+  assert.equal(await page.locator('[data-call="remote-audio"]').count(), 0);
+  assert.equal(await page.evaluate(() => (globalThis as any).__call.active()), false);
+  assert.deepEqual(await csp.violations(), [], "no violation");
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+test("a raised security epoch during a call: Hang up still reaches the gateway, and refused audio ends the call there before the tab reloads", { skip: !process.env.CG_BROWSER_MODULE, timeout: 120_000 }, async (t) => {
+  const calls = fakeCalls();
+  const releases = source();
+  const f = await activityApp(t, { source: releases, options: { calls: calls.manager } });
+  const first = f.store.current()!;
+  const browser = await launchBrowser(t);
+  const { context, page, errors, requests, home } = await signedIn(browser, f, "slack");
+  const sessionPath = new URL(home).pathname;
+  const boot = await bootOf(page);
+  // Something the person would lose keeps the tab from reloading by itself (a non-modal dialog).
+  const holdDialog = () => page.evaluate(() => { const dialog = globalThis.document.createElement("dialog"); dialog.id = "held"; globalThis.document.body.append(dialog); dialog.show(); });
+  const clickIn = (selector: string) => page.evaluate((s: string) => (globalThis.document.querySelector(s) as HTMLElement).click(), selector);
+
+  // A muted call (no audio in flight) when the release is revoked: Hang up still ends it.
+  await page.locator("header.top #call-agent").click();
+  await page.locator('[data-call="start"]').click();
+  await page.locator('[data-call="hangup"]').waitFor();
+  await until(() => calls.log.audio > 0, "captured audio");
+  await page.locator('[data-call="mute"]').click();
+  await new Promise(resolve => setTimeout(resolve, 400)); // a chunk sent before Mute is answered
+  await holdDialog();
+  releases.set({ ...OVERLAY, epoch: first.epoch + 1 });
+  await page.locator("#cg-reload-banner").waitFor();
+  assert.equal(page.url(), home, "the tab with a dialog open did not reload");
+  await clickIn('[data-call="hangup"]');
+  await until(() => calls.log.ends.includes("call-1"), "the hang-up of a revoked tab");
+  const end = requests.find(request => request.path === `${sessionPath}/call/call-1/end`)!;
+  assert.equal(end.method, "POST");
+  assert.equal(end.headers["x-cg-csrf"], boot.csrf);
+  assert.equal(end.headers["x-cg-ui-client"], undefined, "ending a call names no release");
+  await page.waitForFunction(() => globalThis.document.querySelector('[data-call="status"]')!.textContent === "Call ended. The transcript is in the conversation the call is in.");
+
+  // Closing the dialog lets the revoked tab reload into the current release.
+  await page.evaluate(() => (globalThis.document.getElementById("held") as HTMLDialogElement).close());
+  await page.waitForFunction((old: string) => {
+    const node = globalThis.document.getElementById("cg-boot");
+    return globalThis.document.documentElement.dataset.ready === "1" && Boolean(node) && JSON.parse(node!.textContent!).ui !== old;
+  }, first.revision);
+  const second = f.store.current()!;
+  assert.equal((await bootOf(page)).ui, second.revision);
+
+  // A call whose audio is refused because the release was revoked again: it ends at the gateway,
+  // not only in the tab, and the tab says the call ended.
+  await page.locator("header.top #call-agent").click();
+  await page.locator('[data-call="start"]').click();
+  await page.locator('[data-call="hangup"]').waitFor();
+  await until(() => calls.log.starts.length === 2, "the second call");
+  await until(() => calls.log.audio > 0 && requests.some(request => request.path === `${sessionPath}/call/call-2/audio`), "the second call's audio");
+  await holdDialog();
+  releases.set({ ...OVERLAY, epoch: second.epoch + 1 });
+  await until(() => calls.log.ends.includes("call-2"), "the end of a call whose audio was refused");
+  const refusedEnd = requests.find(request => request.path === `${sessionPath}/call/call-2/end`)!;
+  assert.equal(refusedEnd.headers["x-cg-ui-client"], undefined);
+  await page.locator('[data-call="start"]').waitFor();
+  assert.equal(await page.locator('[data-call="status"]').textContent(), "The call ended.");
+  await page.locator("#cg-reload-banner").waitFor();
+  assert.equal(calls.log.suspended.length, 0, "ended, not left suspended");
+  assert.deepEqual(errors, []);
+  await context.close();
 });

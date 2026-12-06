@@ -4917,9 +4917,18 @@ during a call suspends it with the token in the header and never in the URL, als
 really goes. For a Slack, a Teams-only and a Google-Chat-only person each signed in through the
 real link exchange, a `?call=` launch target on their own chat system reaches the boot block and
 the call starts in that conversation. Zero policy violations and no page error; the panel's text
-names no chat system.
+names no chat system. A ChatGPT call (a stubbed peer connection): the start says the browser can
+do WebRTC, `/offer` and `/alive` carry `X-CG-CSRF` and `X-CG-UI-Client`, no audio reaches the
+gateway, the voice plays in a hidden `playsinline` audio element of the panel, Mute disables the
+microphone track, Hang up closes the connection and removes the element, and an empty answer says
+"ChatGPT voice could not connect." and ends the call at the gateway. A raised security epoch
+during a call, with a dialog open so the tab keeps its banner: Hang up still ends the call at the
+gateway with the CSRF token and no `X-CG-UI-Client`; after the tab reloads into the current
+release, a call whose audio is refused by a second raise is ended at the gateway (not left
+suspended) and the panel says "The call ended."
 
-Live, on the testing gateway (not yet executed; the QA registry cases are still to be added):
+Live, on the testing gateway (not yet executed; the QA registry cases are still to be added by a
+session allowed to write to the registry):
 
 1. Ship the slice's commit with the real updater (`scripts/update.sh` on the testing gateway,
    port 4749). Pass: the dashboard-only path is taken, `/api/health` shows the same `instanceId`
@@ -4930,6 +4939,8 @@ Live, on the testing gateway (not yet executed; the QA registry cases are still 
    working on?". Pass: the voice answers audibly, the transcript shows both sides, the network
    panel shows `call-worklet.js` from `/ui/<revision>/` and the console shows no
    Content-Security-Policy message. Mute: the voice stops hearing you; Unmute: it hears you again.
+   Repeat on Safari on an iPhone with the voice provider set to ChatGPT. Pass: the voice is
+   audible (it plays over WebRTC, not through the gateway) and the transcript fills.
 3. In that call, ask for a task in a conversation whose engine is Claude, then in one whose engine
    is Codex ("summarize this thread"). Pass: each task row goes from running to done with its
    summary, and each answer lands in its conversation.

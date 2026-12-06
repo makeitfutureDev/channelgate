@@ -3433,9 +3433,13 @@ The release panel works as the server's: Start asks for the microphone, then sta
 lifted at the gateway), switching the conversation during a call, Hang up, hiding the panel
 without ending the call, the header's Call button as the call indicator, the transcript, the
 tasks sent to the agent with their state and summary, reconnects, and the page-hide notice as a
-keepalive request whose CSRF token is only in its header. The calls use the session's
-`/activity/<session>/call/*` routes with `X-CG-CSRF` and the release the tab runs
-(`X-CG-UI-Client`); the voice facts (the worklet's release path and the sample rates) come from
+keepalive request whose CSRF token is only in its header. A ChatGPT call sends its WebRTC offer
+through the gateway, reports itself alive while no audio passes the gateway, and plays the voice
+through a hidden inline audio element of the panel, as the server's panel does. The calls use the
+session's `/activity/<session>/call/*` routes with `X-CG-CSRF` and the release the tab runs
+(`X-CG-UI-Client`), except the request that ends a call, which names no release: a tab whose
+release a raised security epoch revoked can still hang up, and a call whose audio or keep-alive is
+refused for that reason is ended at the gateway, not only in the tab. The voice facts (the worklet's release path and the sample rates) come from
 the boot block's `voice`, and the worklet is loaded from the tab's own `/ui/<revision>/`, which
 the release page's policy admits without `'self'`. Its words fit every chat system: the footer
 reads "Everything said is logged into the conversation the call is in." and a hang-up says "The
