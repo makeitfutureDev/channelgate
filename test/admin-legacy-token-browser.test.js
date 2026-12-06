@@ -41,8 +41,10 @@ test("API shows only an existing organization token, masks it and revokes the di
 
   const stored = "mock-gateway-token-7129";
   saveSettings({ apiKey: stored });
-  await page.locator('.nav-item[data-view="system-health"]').click();
-  await page.locator("#sh-slack-status").getByText(/Connected as @atlas-fixture/).waitFor();
+  // System health (where the chat connection is shown) is a page of the dashboard release, which
+  // this static shell does not serve: leave the API view through a legacy one.
+  await page.locator('.nav-item[data-view="users"]').click();
+  await page.waitForFunction(() => globalThis.document.getElementById("view-users")?.classList.contains("active"));
   assert.doesNotMatch(await page.locator(".sidebar-foot").innerText(), /Slack|atlas-fixture/);
   await page.locator('.nav-item[data-view="api"]').click();
   await field.waitFor();
@@ -71,7 +73,7 @@ test("API shows only an existing organization token, masks it and revokes the di
   assert.equal(await card.getByRole("button").count(), 0);
   assert.equal((await card.textContent()).includes(process.env.CG_API_KEY), false);
   delete process.env.CG_API_KEY;
-  await page.locator('.nav-item[data-view="system-health"]').click();
+  await page.locator('.nav-item[data-view="users"]').click();
   assert.equal(await card.textContent(), "");
   await Promise.all([
     page.waitForResponse((response) => response.url().endsWith("/api/api-tokens")),

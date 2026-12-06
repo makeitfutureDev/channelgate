@@ -6,6 +6,7 @@
 // loads with no violation while a same-origin script from a public file link is refused.
 // Needs a browser: CG_BROWSER_MODULE=<playwright index.mjs>.
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import http, { type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import test from "node:test";
@@ -87,7 +88,9 @@ test("the admin shell routes every view, shows not-found, mounts a release page 
   const shell = await get("/ops");
   const csp = shell.headers.get("content-security-policy") || "";
   const block = JSON.parse(/<script type="application\/json" id="cg-ui-release">([^<]*)<\/script>/.exec(await shell.text())![1]);
-  assert.deepEqual(block.adminPages.map((page: { view: string }) => page.view), ["ops"], "only the admitted page is offered");
+  // The working tree's own admin pages come first; of the fixture's two, only the admitted one.
+  const own = (JSON.parse(readFileSync(new URL("../public/ui/release.json", import.meta.url), "utf8")).admin?.pages ?? []).map((page: { view: string }) => page.view);
+  assert.deepEqual(block.adminPages.map((page: { view: string }) => page.view), [...own, "ops"], "only the admitted page is offered");
   assert.equal(block.api, UI_API_VERSION, "the block names the page API version the admin answers carry");
   const scriptSrc = /script-src ([^;]*)/.exec(csp)![1].split(" ");
   assert.ok(scriptSrc.includes(`${base}/ui/${block.rev}/`), "the release path");

@@ -1,0 +1,82 @@
+// Generated from ui/views/admin-events.ts by npm run build:ui.
+// An unknown kind still renders: eventLabel falls back to the raw kind with its underscores opened
+// up, so a newly added event is readable here the day it ships rather than invisible until someone
+// remembers to extend this map.
+export const EVENT_LABELS = Object.freeze({
+    channel_meta_changed: "Channel settings changed",
+    // Who is a user, and what that decision did to conversations' named members: `namedIn` (the
+    // restricted conversations that already named an approved person and admit them from then on)
+    // and `removedFrom` (the lists a person who stopped being a user was taken off).
+    user_approved: "User approved",
+    user_unapproved: "User un-approved",
+    channel_access_members_evicted: "Named members removed (conversation restricted)",
+    channel_env_set: "Channel secret set",
+    channel_env_removed: "Channel secret removed",
+    user_env_set: "Personal secret set",
+    user_env_removed: "Personal secret removed",
+    org_env_set: "Organization secret set",
+    org_env_removed: "Organization secret removed",
+    secret_mode_set: "Secret mode changed",
+    secret_hosts_changed: "Secret hosts changed",
+    secret_host_approved: "Secret server approved",
+    channels_access_reset: "All channel access reset",
+    users_nudges_reset: "All user reminders reset",
+    user_nudges_changed: "User reminder preference changed",
+    user_reply_mentions_changed: "User reply mention preference changed",
+    channels_runtime_reset: "All channel runtimes reset",
+    secret_revealed: "Secret revealed",
+    secret_reveal_denied: "Secret reveal refused (wrong password)",
+    secret_reveal_rejected: "Secret reveal refused (not revealable)",
+    skill_granted: "Skills granted",
+    skill_revoked: "Skills revoked",
+    skill_template_assigned: "Skill template assigned",
+    gateway_update_started: "Gateway update started",
+    platform_connect: "Platform connected",
+    platform_disconnect: "Platform disconnected",
+    unauthorized_message: "Unauthorized message",
+    api_run_refused: "Run API start refused",
+    license_run_refused: "Run refused (license limit)",
+});
+// Own-property lookup, not truthiness: `EVENT_LABELS["constructor"]` inherits a FUNCTION from
+// Object.prototype and would render as one.
+export function eventLabel(kind) {
+    const key = String(kind ?? "");
+    return (Object.hasOwn(EVENT_LABELS, key) ? EVENT_LABELS[key] : "") || key.replace(/_/g, " ");
+}
+// The kinds worth an operator's attention, what the table opens on. Everything else (the
+// run/schedule/background firehose) stays one click away behind "Show all events".
+export function isAdminEvent(event) {
+    return Object.hasOwn(EVENT_LABELS, String(event?.event || ""));
+}
+// Already shown in their own columns, or structural.
+const SKIP_FIELDS = new Set(["ts", "event", "channel", "author", "slug", "actor", "keys", "changes"]);
+export function eventValue(value) {
+    if (value === null || value === undefined || value === "")
+        return "—";
+    if (Array.isArray(value))
+        return value.length ? value.join(", ") : "(none)";
+    if (typeof value === "boolean")
+        return value ? "on" : "off";
+    if (typeof value === "object")
+        return JSON.stringify(value);
+    return String(value);
+}
+// The one-line "what happened" for a row. A channel policy change gets the real detail,
+// `key: before → after`, because that IS the event; everything else falls back to its own fields.
+export function describeEvent(event = {}) {
+    const changes = event.changes;
+    if (event.event === "channel_meta_changed" && changes && typeof changes === "object") {
+        return Object.entries(changes)
+            .map(([key, change]) => (change && typeof change === "object" && "truncated" in change
+            ? `${key}: ${change.fromCount} → ${change.toCount} entries`
+            : `${key}: ${eventValue(change?.from)} → ${eventValue(change?.to)}`))
+            .join(" · ");
+    }
+    const bits = [];
+    for (const [key, value] of Object.entries(event)) {
+        if (SKIP_FIELDS.has(key))
+            continue;
+        bits.push(`${key}: ${eventValue(value)}`);
+    }
+    return bits.join(" · ");
+}

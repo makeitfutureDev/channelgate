@@ -5412,6 +5412,72 @@ not complete until a maintainer adds them.
 6. On the admin dashboard open Automations and ROI. Pass: the same board, all conversations, the
    range kept on the administrator's linked user across a reload, no console policy message.
 
+### Admin System health and Activity on the dashboard release
+
+Engine-independent: both pages read the usage ledger, the event log, the gateway's health answer
+and the host's telemetry; no engine turn runs and no engine output is read. A run recorded for a
+Slack, a Microsoft Teams or a Google Chat conversation is the same row.
+
+Automated: `CG_BROWSER_MODULE=<playwright index.mjs> npm run test:browser --
+test/admin-system-health-and-log-browser.test.ts test/admin-legacy-token-browser.test.js
+test/admin-shell-routing-browser.test.ts test/admin-ui-bridge-browser.test.ts
+test/settings-navigation-browser.test.js`, then `node scripts/run-tests.mjs
+test/ui-system-health.test.ts test/ui-admin-events.test.ts test/admin-system-health.test.js
+test/admin-events-view.test.js test/admin-navigation.test.js test/ui-build.test.ts
+test/ui-boundary-static.test.ts`, `npm run check:types`, `npm run check:static` and
+`node scripts/check-ui-only.mjs <base>`. Pass: every file and command passes, and the last prints
+`ui-only: yes` against the commit before the pages' release commit. Covered, in Chromium on the
+real admin web app with the working tree's release, under the narrowed admin `script-src`: both
+pages are in the nav ("Activity" → `/activity`, "System health" → `/system-health`) and mount
+from the release. System health, with the telemetry and health answers as fixtures: the meters
+(42.5% CPU, the 91% storage meter's fill as `--sh-meter`), the storage warning, the chat status
+"Slack · Connected as @atlas-fixture", "Microsoft Teams · disconnected", "Google Chat ·
+Connected", the enabled harnesses by their manifest names with a signed-out one's diagnostic as
+text, hardware values as text, a missing CPU sample breaking the line, the tooltip by hover, by
+the arrow keys and closed by Escape (positioned by `--sh-tip-x`), the 5-second tick, the 24h
+period and its peaks, Pause (nothing asked for 6 seconds), Refresh while paused (one hardware
+scan POST with `X-CG-Request: 1`, one reload), nothing asked while Users is shown and an
+immediate request on return, and a link to `#sh-harness-status`. Activity, over a real ledger of
+55 runs in a Slack, a Teams and a Google Chat conversation and real logged events: the summary,
+50 rows then Show more, one row per chat system with the same cells, authors and engines by name,
+the conversation filter, the search (and "No runs match."), a run's detail opened by click and by
+Enter and closed by Escape, a click outside and its close button, the admin & security events
+with "allowNetwork: on → off" and the run firehose behind Show all events, Refresh and a reload
+when the view is opened again. Every request the pages make carries `X-CG-Request: 1`; the run
+key is in neither the page nor the settings answer it reads; no inline style but CSS custom
+properties; zero CSP violations and no page error. The Node tests hold the polling schedule to
+the legacy poller's rules and the event labels, wording, chart paths, thresholds and forecast to
+the legacy modules'.
+
+Live, on the testing gateway (not yet executed). The QA registry cases for these steps (both
+pages on the testing gateway, the status of each connected chat system, the dashboard-only update
+on port 4749 with the same `instanceId`) are still to be added: this change was built where
+writing to the registry is not allowed, so the feature is not complete until a maintainer adds
+them.
+
+1. Precondition: the testing gateway already serves the commit "let the events-table check follow
+   the admin release page" (it changes a test outside the release, so it ships first, on the full
+   path with a restart); `node scripts/check-ui-only.mjs <served commit>` then prints
+   `ui-only: yes` for the pages' commit. Ship it with the real updater (`scripts/update.sh` on the
+   testing gateway, port 4749). Pass: the dashboard-only path is taken and `/api/health` shows the
+   same `instanceId` before and after.
+2. As an organization administrator open the admin dashboard and choose System health. Pass: the
+   meters move every 5 seconds; the gateway status names each connected chat system by name with
+   the Slack bot's handle; the enabled harnesses are listed; the browser console shows no
+   Content-Security-Policy message.
+3. Press Pause, wait 15 seconds, press Refresh, then Resume. Pass: the values stay put while
+   paused, Refresh updates them once and scans the hardware (the scan time changes), Resume goes
+   back to "Live · every 5s".
+4. Hover a chart and use the arrow keys on it; choose 24h and 7d. Pass: the tooltip follows and
+   Escape hides it; each period shows its own history and peaks.
+5. Send one message in a private test conversation on Slack, one on Microsoft Teams and one on
+   Google Chat (any engine), then open Activity. Pass: the three runs are listed with their
+   conversation, author and engine; filtering by conversation and searching an author narrow the
+   list; clicking a run opens its detail, Escape closes it; the admin & security events show the
+   latest settings change; Show all events adds the run events.
+6. Open Settings, search "chat connection" and choose the result. Pass: System health opens at
+   the gateway status.
+
 ### Updates run the real-browser suite when the host can
 
 Engine-independent: the update's checks run no engine turn and read no engine output; what they

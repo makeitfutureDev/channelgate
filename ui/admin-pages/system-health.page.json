@@ -1,0 +1,7 @@
+{
+  "view": "system-health",
+  "label": "System health",
+  "order": 120,
+  "paths": ["system-health"],
+  "requires": ["admin"]
+}

@@ -5,6 +5,7 @@
 // Needs a browser: CG_BROWSER_MODULE=<playwright index.mjs>.
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
 import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import test from "node:test";
@@ -20,6 +21,7 @@ const { createWebApp } = await import("../src/web/app.js");
 const { UI_API_VERSION } = await import("../src/web/ui-contract.ts");
 const { cspCollector, harnessOverlay, launchBrowser, overlaySource } = await import("./ui-browser-fixture.ts");
 
+const OWN_ADMIN_VIEWS: string[] = (JSON.parse(readFileSync(new URL("../public/ui/release.json", import.meta.url), "utf8")).admin?.pages ?? []).map((page: { view: string }) => page.view);
 const adminPage = (view: string, requires: string[]) => ({ view, label: view, order: 1, paths: [view], requires, entry: "activity/pages/harness.js", styles: [] });
 
 test("cg-ui/ resolves to the served release, and a ui-only release moves only the map", { skip: !process.env.CG_BROWSER_MODULE, timeout: 60_000 }, async (t) => {
@@ -72,7 +74,11 @@ test("cg-ui/ resolves to the served release, and a ui-only release moves only th
     const hash = `'sha256-${createHash("sha256").update(served.map).digest("base64")}'`;
     assert.ok(served.csp.includes(hash), `${step}: the CSP admits exactly this map`);
     assert.ok(served.csp.includes(`script-src ${base}/ui/${rev}/ `), `${step}: and the served release's path`);
-    assert.deepEqual(served.block, { rev, epoch: 0, api: UI_API_VERSION, adminPages: [adminPage("ops", ["admin"])] }, `${step}: the release block names the page API version and lists the admitted admin pages`);
+    // The working tree's own admin pages come first (they are tested on their own); then, of the
+    // overlay's two, only the admitted one.
+    const { adminPages, ...blockFacts } = served.block;
+    assert.deepEqual(adminPages.map((page: { view: string }) => page.view).slice(0, OWN_ADMIN_VIEWS.length), OWN_ADMIN_VIEWS, `${step}: the working tree's admin pages`);
+    assert.deepEqual({ ...blockFacts, adminPages: adminPages.slice(OWN_ADMIN_VIEWS.length) }, { rev, epoch: 0, api: UI_API_VERSION, adminPages: [adminPage("ops", ["admin"])] }, `${step}: the release block names the page API version and lists the admitted admin pages`);
     for (const [name, url] of Object.entries(served.imports)) if (name !== "cg-ui/") assert.match(url, new RegExp(`\\?v=${facts.adminView.revision}$`), `${step}: ${name} keeps the admin version`);
     await page.goto(`${base}/`);
     assert.deepEqual(await resolved(), { exported: "function", url: `/ui/${rev}/kit/dom.js` }, `${step}: the bare prefix resolves to the current revision`);

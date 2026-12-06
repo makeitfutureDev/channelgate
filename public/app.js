@@ -23,7 +23,6 @@ import {
 import { conversationTemplates, saveConversationTemplate, templateConfig } from "./admin-conversation-templates.js";
 import { createSettingsNavigation, movedSettingsPath } from "./admin-settings-navigation.js";
 import { api } from "./admin-api.js";
-import { setSystemHealthActive } from "./admin-system-health.js";
 import { setSubscriptionsActive } from "./admin-subscriptions.js";
 import { mountTeamsDoctor } from "./admin-teams-doctor.js";
 import { attachReveal, confirmDialog, escapeHtml, infoDialog, openDialog, revealSecret, tokenValue } from "./admin-view.js";
@@ -37,7 +36,6 @@ import { customMcpEditorMarkup, mountCustomMcpEditor } from "./admin-custom-mcps
 import { emailAccountEditorMarkup, mountEmailAccountEditor } from "./admin-email-accounts.js";
 import { mountComposioInventory } from "./admin-composio.js";
 import { syncComposioPolicyUi, paintComposioPolicy, readComposioPolicy } from "./admin-composio-policy.js";
-import { describeEvent, eventLabel, isAdminEvent } from "./admin-events.js";
 import { automationRunMarkup, automationSummaryMarkup, automationStatusLabel, automationStatusTone } from "./admin-schedules.js";
 import { engineChoices, engineDisplayName, harnessOf, mountLicenseLock, mountLicensePicker, mountLicensesManager, policyAdmits } from "./admin-licenses.js";
 import { followConversationRuntime } from "./admin-ui-conversation-runtime.js";
@@ -519,11 +517,6 @@ function loadView(name, { refreshIdentity = true } = {}) {
     mountReleasePage(releasePage).catch(() => {});
     return;
   }
-  if (name === "system-health") {
-    setSystemHealthActive(true, engineLabel);
-    const id = window.location.hash.slice(1);
-    if (["sh-slack-status", "sh-harness-status"].includes(id)) document.getElementById(id)?.scrollIntoView();
-  }
   if (name === "subscriptions") setSubscriptionsActive(true);
   if (name === "channels" && !viewLoaded.channels) { viewLoaded.channels = true; loadConversations().catch(() => {}); }
   if (name === "users" && !viewLoaded.users) { viewLoaded.users = true; loadUsers().catch(() => {}); }
@@ -538,7 +531,6 @@ function loadView(name, { refreshIdentity = true } = {}) {
   if (name === "variables") loadOrgSecrets();
   if (name === "schedules") loadSchedules().catch(() => {}); // always refresh
   if (name === "roi") loadRoi().catch(() => {});
-  if (name === "audit") loadAudit().catch(() => {}); // always refresh
   if (name === "dashboard") loadDashboard().catch(() => {}); // always refresh
 }
 
@@ -562,7 +554,6 @@ function setView(name, { history = "push", load = true } = {}) {
     apiDocsVisit++;
     paintLegacyToken(null);
   }
-  if (view !== "system-health") setSystemHealthActive(false);
   if (view !== "subscriptions") setSubscriptionsActive(false);
   if (load) loadView(view);
   if (view === "settings") settingsNavigation.enter(hash);
@@ -674,7 +665,9 @@ async function paintApiTokens() {
   }
 }
 
-// ── Audit (read-only run history + usage ledger) ────────────────────────────────
+// ── Number formatting ────────────────────────────────────────────────────────────
+// The admin Activity view (run history and events) is a page of the dashboard release
+// (ui/admin-pages/audit.ts), as is System health (ui/admin-pages/system-health.ts).
 // Smart money formatter: whole dollars once we're at $100+ (nobody wants "$359.3113" on a
 // total), 2 decimals for normal amounts, 4 for sub-dollar per-run costs where precision matters.
 const fmtUSD = (n) => {
@@ -695,213 +688,6 @@ const fmtDuration = (ms) => {
   const m = Math.floor(s / 60);
   return `${m}m ${String(Math.round(s - m * 60)).padStart(2, "0")}s`;
 };
-
-// Activity — the full run history as a filterable, client-paginated table. One fetch (up to 1000
-// rows) is cached in AUDIT_ROWS; the filters + "Show more" re-render from that cache (no new API
-// calls). auditShown grows by AUDIT_PAGE per "Show more".
-const AUDIT_PAGE = 50;
-let AUDIT_ROWS = [];
-let auditShown = AUDIT_PAGE;
-
-// Fill a <select> with an "all" option + [value,label] entries, preserving the current selection.
-function fillAuditSelect(sel, entries, allLabel) {
-  const cur = sel.value;
-  let html = `<option value="">${escapeHtml(allLabel)}</option>`;
-  for (const [val, label] of entries) html += `<option value="${escapeHtml(val)}">${escapeHtml(label)}</option>`;
-  sel.innerHTML = html;
-  if ([...sel.options].some((o) => o.value === cur)) sel.value = cur;
-}
-
-// Render the runs table from the cache + current filter values. Search matches conversation +
-// author; channel/user/engine are exact matches; all combinable. Empty → "No runs match."
-function renderAuditRows() {
-  const runsEl = document.getElementById("audit-runs");
-  const q = (document.getElementById("audit-q").value || "").trim().toLowerCase();
-  const chan = document.getElementById("audit-channel").value;
-  const user = document.getElementById("audit-user").value;
-  const engine = document.getElementById("audit-engine").value;
-  const filtered = AUDIT_ROWS.filter((r) => {
-    if (chan && (r.slug || "") !== chan) return false;
-    if (user && (r.authorId || "") !== user) return false;
-    if (engine && (r.engine || "") !== engine) return false;
-    if (q && !`${r.channelName || r.slug || ""} ${r.authorName || r.authorId || ""}`.toLowerCase().includes(q)) return false;
-    return true;
-  });
-  if (!filtered.length) {
-    runsEl.innerHTML = `<div class="utable"><table><tbody><tr><td class="audit-empty" colspan="6">No runs match.</td></tr></tbody></table></div>`;
-    return;
-  }
-  const shown = filtered.slice(0, auditShown);
-  const anyEstimated = filtered.some((r) => r.costEstimated);
-  const rows = shown.map((r, i) => {
-    const when = new Date(r.ts).toLocaleString();
-    const conv = r.channelName || r.slug || "?";
-    const author = r.authorName || r.authorId || "?";
-    const eng = (engineLabel(r.engine) || "?") + (r.taskKind && r.taskKind !== "interactive" ? " · " + r.taskKind : "");
-    const tok = fmtNum((r.tokensIn || 0) + (r.tokensOut || 0));
-    const cost = r.costUSD == null ? "—" : fmtUSD(r.costUSD) + (r.costEstimated ? "*" : "");
-    return `<tr class="audit-row" data-i="${i}" tabindex="0">
-      <td class="num audit-time">${escapeHtml(when)}</td>
-      <td>${escapeHtml(conv)}</td>
-      <td>${escapeHtml(author)}</td>
-      <td><code>${escapeHtml(eng)}</code></td>
-      <td class="num" style="text-align:right">${escapeHtml(tok)}</td>
-      <td class="num" style="text-align:right">${escapeHtml(cost)}</td>
-    </tr>`;
-  }).join("");
-  const more = filtered.length > auditShown;
-  runsEl.innerHTML = `
-    <div class="utable"><table>
-      <thead><tr><th>Time</th><th>Conversation</th><th>Author</th><th>Engine</th><th style="text-align:right">Tokens</th><th style="text-align:right">Est. API value</th></tr></thead>
-      <tbody>${rows}</tbody>
-    </table></div>
-    <div class="audit-foot">
-      ${more ? `<button id="audit-more" class="ghost" type="button">Show more</button>` : ""}
-      <span class="audit-count">Showing ${shown.length} of ${fmtNum(filtered.length)} runs${anyEstimated ? " · * = estimated standard API-equivalent" : ""}</span>
-    </div>`;
-  const moreBtn = document.getElementById("audit-more");
-  if (moreBtn) moreBtn.addEventListener("click", () => { auditShown += AUDIT_PAGE; renderAuditRows(); });
-
-  // A row opens the full record for that run. `shown` is closed over, so the index is stable
-  // regardless of active filters/pagination. Click or keyboard (Enter/Space).
-  const openRow = (tr) => { const rec = shown[Number(tr.dataset.i)]; if (rec) openSessionDetail(rec); };
-  for (const tr of runsEl.querySelectorAll("tr.audit-row")) {
-    tr.addEventListener("click", () => openRow(tr));
-    tr.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openRow(tr); } });
-  }
-}
-
-// ── Admin & security events ──────────────────────────────────────────────────────
-// The `events` table (GET /api/audit/events), rendered under the run history. The run table above
-// is the usage ledger; this is the trail of WHO CHANGED WHAT: channel policy changes, secret
-// reveals (granted and refused), skill grants, platform connections. The wording lives in
-// admin-events.js so it can be unit-tested without a DOM.
-const EVENTS_PAGE = 25;
-let AUDIT_EVENTS = [];
-let eventsShown = EVENTS_PAGE;
-let eventsAdminOnly = true;
-
-function renderAuditEvents() {
-  const el = document.getElementById("audit-events");
-  if (!el) return;
-  const filtered = eventsAdminOnly ? AUDIT_EVENTS.filter(isAdminEvent) : AUDIT_EVENTS;
-  const shown = filtered.slice(0, eventsShown);
-  const rows = shown.length
-    ? shown.map((e) => {
-        const when = new Date(e.ts).toLocaleString();
-        const who = e.actor || e.author || "—";
-        const where = e.slug || e.channel || "—";
-        return `<tr>
-      <td class="num audit-time">${escapeHtml(when)}</td>
-      <td class="audit-kind">${escapeHtml(eventLabel(e.event))}</td>
-      <td>${escapeHtml(where)}</td>
-      <td>${escapeHtml(who)}</td>
-      <td class="audit-what">${escapeHtml(describeEvent(e))}</td>
-    </tr>`;
-      }).join("")
-    : `<tr><td class="audit-empty" colspan="5">No events recorded yet.</td></tr>`;
-  el.innerHTML = `
-    <div class="utable events-table"><table>
-      <thead><tr><th>Time</th><th>Event</th><th>Conversation</th><th>Who</th><th>What changed</th></tr></thead>
-      <tbody>${rows}</tbody>
-    </table></div>
-    <div class="audit-foot">
-      ${filtered.length > eventsShown ? `<button id="events-more" class="ghost" type="button">Show more</button>` : ""}
-      <button id="events-scope" class="ghost" type="button">${eventsAdminOnly ? "Show all events" : "Admin &amp; security only"}</button>
-      <span class="audit-count">Showing ${shown.length} of ${fmtNum(filtered.length)} events</span>
-    </div>`;
-  const moreBtn = document.getElementById("events-more");
-  if (moreBtn) moreBtn.addEventListener("click", () => { eventsShown += EVENTS_PAGE; renderAuditEvents(); });
-  const scopeBtn = document.getElementById("events-scope");
-  if (scopeBtn) scopeBtn.addEventListener("click", () => { eventsAdminOnly = !eventsAdminOnly; eventsShown = EVENTS_PAGE; renderAuditEvents(); });
-}
-
-async function loadAuditEvents() {
-  const el = document.getElementById("audit-events");
-  if (!el) return;
-  try {
-    const data = await api("/api/audit/events?limit=500");
-    AUDIT_EVENTS = data.events || [];
-  } catch (e) {
-    el.innerHTML = `<div class="utable events-table"><table><tbody><tr><td class="audit-empty" colspan="5">Couldn't load events: ${escapeHtml(e.message)}</td></tr></tbody></table></div>`;
-    return;
-  }
-  eventsShown = EVENTS_PAGE;
-  renderAuditEvents();
-}
-
-// Session-detail modal — the full ledger record for one run, reusing the shared .modal styles.
-// Read-only; Esc / backdrop / ✕ closes.
-function openSessionDetail(r) {
-  const modal = document.getElementById("session-modal");
-  const bodyEl = document.getElementById("session-detail");
-  const closeBtn = document.getElementById("session-close");
-  const conv = r.channelName || r.slug || "?";
-  const author = r.authorName || r.authorId || "?";
-  const totalTok = (r.tokensIn || 0) + (r.tokensOut || 0);
-  const cost = r.costUSD == null ? "—" : fmtUSD(r.costUSD) + (r.costEstimated ? " · estimated" : "");
-  const engine = (engineLabel(r.engine) || "?") + (r.model ? " · " + r.model : "");
-  const rows = [
-    ["Time", new Date(r.ts).toLocaleString()],
-    ["Conversation", conv + (r.slug && r.slug !== conv ? ` · ${r.slug}` : "")],
-    ["Author", author + (r.authorId && r.authorId !== author ? ` · ${r.authorId}` : "")],
-    ["Engine", engine],
-    ["Task", r.taskKind || "interactive"],
-    ["Tokens", `${fmtNum(totalTok)} total · ${fmtNum(r.tokensIn || 0)} in · ${fmtNum(r.tokensOut || 0)} out`],
-    ["Estimated API value", cost],
-    ["Duration", fmtDuration(r.durationMs)],
-  ];
-  bodyEl.innerHTML = rows
-    .map(([k, v]) => `<div class="sd-row"><span class="sd-k">${escapeHtml(k)}</span><span class="sd-v">${escapeHtml(v)}</span></div>`)
-    .join("");
-  modal.hidden = false;
-  const done = () => {
-    modal.hidden = true;
-    closeBtn.removeEventListener("click", done);
-    modal.removeEventListener("click", onBackdrop);
-    document.removeEventListener("keydown", onKey);
-  };
-  const onBackdrop = (e) => { if (e.target === modal) done(); };
-  const onKey = (e) => { if (e.key === "Escape") done(); };
-  closeBtn.addEventListener("click", done);
-  modal.addEventListener("click", onBackdrop);
-  document.addEventListener("keydown", onKey);
-  closeBtn.focus();
-}
-
-async function loadAudit() {
-  const summaryEl = document.getElementById("audit-summary");
-  summaryEl.textContent = "Loading…";
-  let data;
-  try {
-    data = await api("/api/audit?limit=1000");
-  } catch (e) {
-    summaryEl.textContent = "Couldn't load activity: " + e.message;
-    document.getElementById("audit-runs").innerHTML = "";
-    return;
-  }
-  AUDIT_ROWS = data.usage || [];
-  const s = data.summary || {};
-  // Quiet all-time totals strip (folds in what the old summary cards showed).
-  summaryEl.innerHTML = `${fmtNum(s.totalRuns)} runs all-time · ${fmtNum(s.totalTokens)} tokens · ${fmtUSD(s.totalCostUSD)} estimated standard API-equivalent`;
-
-  // Build the filter option lists from the fetched rows — channels keyed by slug (stable), users
-  // by authorId, engines by name.
-  const chanOpts = new Map(), userOpts = new Map(), engineSet = new Set();
-  for (const r of AUDIT_ROWS) {
-    if (r.slug && !chanOpts.has(r.slug)) chanOpts.set(r.slug, r.channelName || r.slug);
-    if (r.authorId && !userOpts.has(r.authorId)) userOpts.set(r.authorId, r.authorName || r.authorId);
-    if (r.engine) engineSet.add(r.engine);
-  }
-  const byLabel = (a, b) => String(a[1]).localeCompare(String(b[1]), undefined, { sensitivity: "base" });
-  fillAuditSelect(document.getElementById("audit-channel"), [...chanOpts.entries()].sort(byLabel), "All conversations");
-  fillAuditSelect(document.getElementById("audit-user"), [...userOpts.entries()].sort(byLabel), "All users");
-  fillAuditSelect(document.getElementById("audit-engine"), [...engineSet].sort().map((e) => [e, engineLabel(e)]), "All engines");
-
-  auditShown = AUDIT_PAGE;
-  renderAuditRows();
-  await loadAuditEvents();
-}
 
 // ── Dashboard (KPIs + 30-day charts) ─────────────────────────────────────────────
 // Read-only usage overview. Pure inline SVG sparklines + div bars — no chart lib, no build step.
@@ -5514,17 +5300,6 @@ document.getElementById("logout").addEventListener("click", async () => {
   await fetch("/api/logout", { method: "POST", headers: { "X-CG-Request": "1" } });
   location.href = "/login.html";
 });
-
-document.getElementById("audit-refresh").addEventListener("click", (e) => {
-  e.preventDefault();
-  loadAudit().catch(() => {});
-});
-
-// Activity filters — re-render from the cached fetch (no new API calls); reset pagination each time.
-for (const id of ["audit-q", "audit-channel", "audit-user", "audit-engine"]) {
-  const el = document.getElementById(id);
-  el.addEventListener(el.tagName === "SELECT" ? "change" : "input", () => { auditShown = AUDIT_PAGE; renderAuditRows(); });
-}
 
 document.getElementById("dash-refresh").addEventListener("click", (e) => {
   e.preventDefault();

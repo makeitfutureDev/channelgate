@@ -61,7 +61,7 @@ const destinations = [
   { title: "New channel template", path: "Conversations / Templates", keywords: "channel defaults access templates", oldIds: ["set-templates", "tpl-channel-editor"], href: "/conversations/template/channel" },
   { title: "User DM template", path: "Conversations / Templates", keywords: "user direct message defaults access templates", oldIds: ["tpl-user-editor"], href: "/conversations/template/user" },
   { title: "Admin DM template", path: "Conversations / Templates", keywords: "admin direct message defaults access templates", oldIds: ["tpl-admin-editor"], href: "/conversations/template/admin" },
-  { title: "Slack connection status", path: "System health", keywords: "slack connected health", href: "/system-health#sh-slack-status" },
+  { title: "Chat connection status", path: "System health", keywords: "slack microsoft teams google chat connected health", href: "/system-health#sh-chat-status" },
   { title: "Engine harness status", path: "System health", keywords: "cli versions warm sessions engine health", href: "/system-health#sh-harness-status" },
   { title: "Organization-wide run API token", path: "API", keywords: "http deprecated legacy key", conditional: true, oldIds: ["set-apikey"], href: "/api-docs#api-legacy-token" },
 ];
