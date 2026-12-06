@@ -494,6 +494,12 @@
   `test/slack-app-registrations.test.ts` wires `connectAndWire` on a fake Bolt App and compares
   every listener (kind, matcher, order) with a snapshot taken before the move
   (`UPDATE_SLACK_REGISTRATIONS=1` rewrites it after a deliberate wiring change).
+- Contributors: the Slack Settings modal's controls and view submissions moved out of
+  `connectAndWire` in `src/slack/app.js` into `src/slack/settings-modal/actions.ts` (one ordered
+  route table, `SETTINGS_ACTION_ROUTES`, and a small dispatcher) and
+  `src/slack/settings-modal/views.ts`, each with `register()`. Every action id reaches the branch it
+  reached before (`test/channel-settings-modal.test.js` lists them); listener order, views and
+  messages are unchanged.
 - Contributors: Google Chat card clicks (approvals, queued messages, harness switch, question
   forms, background job status, reminder Acknowledge) go through the one card action router
   (`routeCardAction`) from `src/platforms/googlechat/controls.js`, applied by

@@ -928,3 +928,120 @@ test("the channel default row never offers an inherited harness its Approved har
     await saveSettings(before);
   }
 });
+
+// ── The Settings controls' route table (src/slack/settings-modal/actions.ts) ──────────────────
+// Every action id under CHANNEL_SETTINGS_ACTION_PATTERN, with the command its control carries
+// where the route reads one, and the branch the if-chain this table replaced reached for it. A
+// row added to the table without a row here, or an exported id with no row, fails.
+test("every Settings action id reaches the branch it reached before the route table", async () => {
+  const settings = await import("../src/slack/channel-settings.js");
+  const access = await import("../src/slack/access-settings.js");
+  const { SETTINGS_ACTION_ROUTES, settingsActionBranch } = await import("../src/slack/settings-modal/actions.ts");
+  const ids = settings.RUNTIME_SELECT_ACTION_IDS;
+  const licenses = settings.RUNTIME_LICENSE_ACTION_IDS;
+  const open = { o: "open", c: "C1", u: "U1" };
+  const rows = [
+    [COMPOSIO_INVENTORY_ACTION_ID, {}, "composioInventory"],
+    [settings.CHANNEL_SETTINGS_VPN_TOGGLE_ACTION_ID, {}, "vpn"],
+    [settings.CHANNEL_SETTINGS_VPN_REFRESH_ACTION_ID, {}, "vpn"],
+    [settings.CHANNEL_SETTINGS_CUSTOM_MCP_ADD_ACTION_ID, {}, "customMcp"],
+    [settings.CHANNEL_SETTINGS_CUSTOM_MCP_REMOVE_ACTION_ID, {}, "customMcp"],
+    // The own-ack controls win over a value that asks to open, as their checks came first.
+    [settings.CHANNEL_SETTINGS_VPN_TOGGLE_ACTION_ID, open, "vpn"],
+    [settings.CHANNEL_SETTINGS_ACTION_ID, open, "open"],
+    [settings.CHANNEL_SETTINGS_ACTION_ID, {}, "expired"],
+    [settings.CHANNEL_SETTINGS_TAB_SELECT_ACTION_ID, { o: "tab", p: "access" }, "tab"],
+    [`${settings.CHANNEL_SETTINGS_TAB_PREFIX}mcp`, { o: "tab", p: "mcp" }, "tab"],
+    [settings.CHANNEL_SETTINGS_TAB_SELECT_ACTION_ID, {}, "expired"],
+    // A page command beats the control's own id, as the `o` checks ran first.
+    [settings.CHANNEL_SETTINGS_FORM_OPEN_ACTION_ID, { o: "tab", p: "agent" }, "tab"],
+    [settings.CHANNEL_SETTINGS_FORM_OPEN_ACTION_ID, { f: "composio" }, "formOpen"],
+    [settings.CHANNEL_SETTINGS_FORM_CANCEL_ACTION_ID, {}, "formCancel"],
+    [settings.CHANNEL_SETTINGS_CONFIRM_CANCEL_ACTION_ID, {}, "formCancel"],
+    [settings.CHANNEL_SETTINGS_FORM_REMOVE_ACTION_ID, {}, "formRemove"],
+    [settings.CHANNEL_SETTINGS_VAR_MENU_ACTION_ID, {}, "variableMenu"],
+    [settings.CHANNEL_SETTINGS_CONFIRM_ACTION_ID, {}, "confirm"],
+    [settings.CHANNEL_SETTINGS_API_TOKEN_REVOKE_ACTION_ID, {}, "apiTokenRevoke"],
+    [settings.CHANNEL_SETTINGS_SCHEDULE_MENU_ACTION_ID, {}, "scheduleMenu"],
+    [settings.CHANNEL_SETTINGS_MEMBER_CLEAR_ACTION_ID, {}, "memberClear"],
+    [settings.CHANNEL_SETTINGS_MEMBER_FIND_ACTION_ID, {}, "memberFind"],
+    [settings.CHANNEL_SETTINGS_MEMBER_ACTION_ID, {}, "member"],
+    [`${settings.CHANNEL_SETTINGS_CLOUD_SELECT_PREFIX}codex`, {}, "cloudSelect"],
+    [settings.CHANNEL_SETTINGS_SKILLS_SELECT_ACTION_ID, {}, "skillsSelect"],
+    [settings.CHANNEL_SETTINGS_MY_SKILLS_SELECT_ACTION_ID, {}, "mySkillsSelect"],
+    [settings.CHANNEL_SETTINGS_DM_MODE_ACTION_ID, {}, "dmPosture"],
+    [settings.CHANNEL_SETTINGS_DM_FLAGS_ACTION_ID, {}, "dmPosture"],
+    [access.ACCESS_EDIT_ACTION_ID, {}, "accessEdit"],
+    ...access.ACCESS_FIELDS.map((field) => [`${access.ACCESS_FIELD_PREFIX}${field}`, {}, "accessField"]),
+    [`${access.ACCESS_FIELD_PREFIX}unknown`, {}, "expired"],
+    [`${settings.CHANNEL_SETTINGS_MODE_PREFIX}worker`, {}, "modeOption"],
+    [`${settings.CHANNEL_SETTINGS_OPTION_PREFIX}auto`, { enabled: true }, "modeOption"],
+    [settings.CHANNEL_SETTINGS_RUNTIME_EDIT_ACTION_ID, {}, "runtimeEdit"],
+    [settings.CHANNEL_SETTINGS_HARNESSES_ACTION_ID, {}, "harnesses"],
+    ...["channel", "thread"].flatMap((scope) => [...Object.values(ids[scope]), ...Object.values(licenses[scope])].map((id) => [id, {}, "runtimeSelect"])),
+    [settings.CHANNEL_SETTINGS_THREAD_RESET_ACTION_ID, {}, "threadReset"],
+    [settings.CHANNEL_SETTINGS_CONNECTIONS_EDIT_ACTION_ID, {}, "connectionsEdit"],
+    [settings.CHANNEL_SETTINGS_CLEAR_COMPOSIO_ACTION_ID, {}, "clearConnection"],
+    [settings.CHANNEL_SETTINGS_CLEAR_MAKE_ACTION_ID, {}, "clearConnection"],
+    [settings.CHANNEL_SETTINGS_CLOUD_MANAGE_ACTION_ID, {}, "cloudManage"],
+    [`${settings.CHANNEL_SETTINGS_CLOUD_ENGINE_PREFIX}codex`, { e: "codex" }, "cloudCatalogPage"],
+    [`${settings.CHANNEL_SETTINGS_CLOUD_PAGE_PREFIX}2`, { p: 2 }, "cloudCatalogPage"],
+    [`${settings.CHANNEL_SETTINGS_CLOUD_TOGGLE_PREFIX}0`, { k: "x", a: 1 }, "cloudToggle"],
+    [settings.CHANNEL_SETTINGS_SKILLS_MANAGE_ACTION_ID, {}, "skillManager"],
+    [`${settings.CHANNEL_SETTINGS_SKILL_PAGE_PREFIX}1`, { p: 1 }, "skillManager"],
+    [`${settings.CHANNEL_SETTINGS_SKILL_TOGGLE_PREFIX}0`, { k: "x", a: 1 }, "skillToggle"],
+    [settings.CHANNEL_SETTINGS_TEMPLATE_SELECT_ACTION_ID, {}, "templateSelect"],
+    [settings.CHANNEL_SETTINGS_TEMPLATE_EDIT_ACTION_ID, {}, "templateEdit"],
+    [settings.CHANNEL_SETTINGS_AUTOMATION_TOGGLE_ACTION_ID, {}, "automation"],
+    [settings.CHANNEL_SETTINGS_AUTOMATION_DELETE_ACTION_ID, {}, "automation"],
+    [settings.CHANNEL_SETTINGS_SECRETS_MANAGE_ACTION_ID, {}, "secretsManage"],
+    // Inputs inside forms never dispatch a click on their own; if one did, it is expired.
+    [settings.CONNECTION_COMPOSIO_ACTION_ID, {}, "expired"],
+    [settings.CONNECTION_COMPOSIO_LABEL_ACTION_ID, {}, "expired"],
+    [settings.CONNECTION_MAKE_URL_ACTION_ID, {}, "expired"],
+    [settings.CONNECTION_MAKE_KEY_ACTION_ID, {}, "expired"],
+    [settings.TEMPLATE_ACTION_ID, {}, "expired"],
+    ["cg_channel_settings_retired_control", {}, "expired"],
+  ];
+  for (const [id, command, branch] of rows) {
+    assert.match(id, CHANNEL_SETTINGS_ACTION_PATTERN, id);
+    assert.equal(settingsActionBranch(id, command), branch, `${id} ${JSON.stringify(command)}`);
+  }
+  // Every route is reached by some row, and no two routes share a branch name.
+  const branches = SETTINGS_ACTION_ROUTES.map((route) => route.branch);
+  assert.equal(new Set(branches).size, branches.length);
+  const reached = new Set(rows.map(([, , branch]) => branch));
+  for (const branch of branches) assert.ok(reached.has(branch), `no row reaches ${branch}`);
+  // Every exported control id (not a view callback) under the pattern has a row.
+  const listed = new Set(rows.map(([id]) => id));
+  const exported = [settings, access, { COMPOSIO_INVENTORY_ACTION_ID }].flatMap((mod) => Object.entries(mod))
+    .filter(([name, value]) => typeof value === "string" && CHANNEL_SETTINGS_ACTION_PATTERN.test(value) && !name.endsWith("_CALLBACK_ID"));
+  for (const [name, value] of exported) {
+    const covered = name.endsWith("_PREFIX") ? [...listed].some((id) => id.startsWith(value) && id !== value) : listed.has(value);
+    assert.ok(covered, `${name} (${value}) has no row`);
+  }
+});
+
+test("the Settings dispatcher opens a shared button as the clicker and refuses a view that is not the clicker's", async () => {
+  const { handleChannelSettingsAction } = await import("../src/slack/settings-modal/actions.ts");
+  const acks = [];
+  const opened = [];
+  const updates = [];
+  const client = { views: { update: async (request) => { updates.push(request); return {}; } }, chat: { postEphemeral: async () => ({}) } };
+  const deps = { openMenuControl: async (request) => { opened.push(request); } };
+  const body = { user: { id: "U_CLICKER" }, channel: { id: "C_SETTINGS" }, trigger_id: "T1" };
+  const command = { o: "open", c: "C_SETTINGS", u: "U_OWNER", t: "" };
+  await handleChannelSettingsAction({ ack: async () => acks.push(1), body, action: { action_id: CHANNEL_SETTINGS_ACTION_ID, value: JSON.stringify(command) }, client }, deps);
+  assert.equal(acks.length, 1);
+  assert.deepEqual(opened.map(({ command: sent, kind, body: sentBody }) => ({ sent, kind, same: sentBody === body })), [{ sent: command, kind: "settings", same: true }]);
+
+  // A page control on someone else's view: acked, refused before any read, the view repainted
+  // with the refusal (the hash kept, so a newer view is never replaced).
+  const view = { id: "V1", hash: "H1", private_metadata: JSON.stringify({ c: state.channelId, s: state.slug, t: "", u: "U_SOMEONE_ELSE", p: "agent" }) };
+  await handleChannelSettingsAction({ ack: async () => acks.push(2), body: { user: { id: "U_CLICKER" }, view }, action: { action_id: CHANNEL_SETTINGS_TEMPLATE_EDIT_ACTION_ID }, client }, deps);
+  assert.deepEqual(acks, [1, 2]);
+  assert.equal(updates.length, 1);
+  assert.equal(updates[0].view_id, "V1");
+  assert.equal(updates[0].hash, "H1");
+  assert.match(JSON.stringify(updates[0].view), /This channel settings view isn't yours/);
+});

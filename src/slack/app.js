@@ -10,7 +10,6 @@ import { upsertChannelEntry, getChannelEntry, getChannelMeta, saveChannelMeta, p
 import { ensureChannelFolder, effectiveWorkDir } from "../gateway/folders.js";
 import { effectiveMeta } from "../gateway/run.js";
 import { modeLabel, isAuthorized } from "../gateway/modes.js";
-import { ApiTokenError } from "../gateway/api-tokens.js";
 // Re-exported: the authorization contract moved to gateway/modes.js (beside canManage).
 export { isAuthorized };
 import { handleApprovalClick, handleApprovalCommentSubmit, APPROVAL_ACTIONS, setApprovalClient } from "./approvals.js";
@@ -29,57 +28,16 @@ import { findAckByMessage, deleteAck } from "../config/acks.js";
 import { closeReminderCards } from "../gateway/reminder-acks.ts";
 
 import { resolveSlackConfig, getContextWindow, getEngine, getMentionReactions, getDefaultChannelAccess, applyChannelTemplate, userNudgesEnabled, getFollowupDoneReactions, getFollowupRemindersEnabled, getComposioMode, getComposioSdkApiKey, getOrgAccessGrants, getPublicUrl } from "../config/settings.js";
-import { assignTemplateToChannel, channelSkillGrants } from "../gateway/skills/templates.js";
-import { canSeeSkill, grantSkillsToChannel, grantSkillsToUser, revokeSkillsFromChannel, revokeSkillsFromUser } from "../gateway/skills/authoring.js";
-import { sanitizeSkillGrantNames } from "../gateway/access-grants.js";
-import { listSkills } from "../gateway/skills/catalog.js";
-import { applyChannelSkillSelection } from "../gateway/skills/channel-picker.js";
-import { detachDmTemplateForSkills } from "../gateway/skills-view.js";
-import { assertNewConnectionSelections, connectionListChoice, connectionListChoices, listAfterToggle, oneConnectionList } from "../gateway/connection-selection.ts";
-import { assertCanManageChannelConnections } from "../gateway/channel-connections.ts";
 import { channelVpnConfigured } from "../gateway/channel-vpn-control.js";
 import { seedNamedMembers } from "../config/named-members.ts";
-import { channelAccessOf, manageAccessOf } from "../config/channel-settings.ts";
-import { COMPOSIO_INVENTORY_ACTION_ID } from "./composio-inventory-view.js";
+import { channelAccessOf } from "../config/channel-settings.ts";
 
 import { createTtlSet } from "./util.js";
 import { refreshDirectory } from "./directory.js";
 import { readBotMemberships } from "./bot-membership.js";
 import { handleBotJoinedChannel, handleMemberLeftChannel, invalidateConversationMembers, listConversationMemberIds } from "./members.js";
 import { checkBotScopes, formatScopeWarning, shouldNotify } from "./scope-check.js";
-import {
-  buildCatalogManagerView, buildChannelSettingsErrorView,
-  buildConnectionsEditorView,
-  parseActionValue as parseChannelSettingsActionValue, editorMetadata, parseEditorMetadata, parseSettingsMetadata,
-  readConnectionsForm, readTemplateForm, runtimeSelectTarget, readHarnessSelection,
-  normalizeTab as normalizeSettingsTab, settingsCommand,
-  CHANNEL_SETTINGS_VPN_TOGGLE_ACTION_ID, CHANNEL_SETTINGS_VPN_REFRESH_ACTION_ID,
-  CHANNEL_SETTINGS_MODE_PREFIX, CHANNEL_SETTINGS_OPTION_PREFIX,
-  CHANNEL_SETTINGS_ACTION_PATTERN, CHANNEL_SETTINGS_CLEAR_COMPOSIO_ACTION_ID,
-  CHANNEL_SETTINGS_AUTOMATION_TOGGLE_ACTION_ID, CHANNEL_SETTINGS_AUTOMATION_DELETE_ACTION_ID, CHANNEL_SETTINGS_API_TOKEN_REVOKE_ACTION_ID,
-  CHANNEL_SETTINGS_CLEAR_MAKE_ACTION_ID,
-  CHANNEL_SETTINGS_CLOUD_ENGINE_PREFIX, CHANNEL_SETTINGS_CLOUD_MANAGE_ACTION_ID,
-  CHANNEL_SETTINGS_CUSTOM_MCP_ADD_ACTION_ID, CHANNEL_SETTINGS_CUSTOM_MCP_REMOVE_ACTION_ID, CHANNEL_SETTINGS_CUSTOM_MCP_CALLBACK_ID,
-  CHANNEL_SETTINGS_ROOT_CALLBACK_ID, CHANNEL_SETTINGS_FORM_OPEN_ACTION_ID, CHANNEL_SETTINGS_FORM_CANCEL_ACTION_ID,
-  CHANNEL_SETTINGS_FORM_REMOVE_ACTION_ID, CHANNEL_SETTINGS_VAR_MENU_ACTION_ID, CHANNEL_SETTINGS_SCHEDULE_MENU_ACTION_ID,
-  CHANNEL_SETTINGS_CONFIRM_ACTION_ID, CHANNEL_SETTINGS_CONFIRM_CANCEL_ACTION_ID, CHANNEL_SETTINGS_MEMBER_ACTION_ID,
-  ACCESS_MEMBER_BLOCK_PREFIX, CHANNEL_SETTINGS_MEMBER_CLEAR_ACTION_ID, CHANNEL_SETTINGS_MEMBER_FIND_ACTION_ID, CHANNEL_SETTINGS_CLOUD_SELECT_PREFIX,
-  CHANNEL_SETTINGS_SKILLS_SELECT_ACTION_ID, CHANNEL_SETTINGS_MY_SKILLS_SELECT_ACTION_ID, CHANNEL_SETTINGS_DM_MODE_ACTION_ID,
-  CHANNEL_SETTINGS_DM_FLAGS_ACTION_ID, offeredModeFlags,
-  CHANNEL_SETTINGS_CLOUD_PAGE_PREFIX, CHANNEL_SETTINGS_CLOUD_TOGGLE_PREFIX,
-  CHANNEL_SETTINGS_CONNECTIONS_CALLBACK_ID, CHANNEL_SETTINGS_CONNECTIONS_EDIT_ACTION_ID,
-  CHANNEL_SETTINGS_THREAD_RESET_ACTION_ID,
-  CHANNEL_SETTINGS_HARNESSES_ACTION_ID, CHANNEL_SETTINGS_RUNTIME_EDIT_ACTION_ID, CHANNEL_SETTINGS_SECRETS_MANAGE_ACTION_ID,
-  CHANNEL_SETTINGS_SKILLS_MANAGE_ACTION_ID, CHANNEL_SETTINGS_SKILL_PAGE_PREFIX,
-  CHANNEL_SETTINGS_SKILL_TOGGLE_PREFIX, CHANNEL_SETTINGS_TEMPLATE_CALLBACK_ID,
-  CHANNEL_SETTINGS_TEMPLATE_EDIT_ACTION_ID, CHANNEL_SETTINGS_TEMPLATE_SELECT_ACTION_ID,
-  SETTINGS_DEFAULT_VALUE, SETTINGS_NONE_VALUE,
-  CONNECTION_COMPOSIO_BLOCK_ID,
-  TEMPLATE_BLOCK_ID,
-} from "./channel-settings.js";
-import { ACCESS_EDIT_ACTION_ID, ACCESS_CALLBACK_ID, accessFieldForm, accessFieldTarget, memberAccessForm } from "./access-settings.js";
-import { POLICY_APPROVED_HARNESSES } from "../gateway/settings/policy.ts";
-import { POSTURE_AUTO, POSTURE_LEAN, POSTURE_MODE } from "../gateway/settings/posture.ts";
+import { editorMetadata } from "./channel-settings.js";
 
 import path from "node:path";
 
@@ -93,20 +51,14 @@ import { openSecretsManager, secretScopeLists, secretsContext } from "./handlers
 export { fileButtonNoticePayload, fileExplorerContext, secretScopeLists, secretsContext };
 // The Settings modal's snapshot, saves and sub-page handlers (./settings-modal/). Every name this
 // module exported before the move is still exported from here.
-import {
-  channelSettingsContext, handleAccessSettingsSubmission, saveAccessSettings, setSettingsClient, settingsClickAdmission,
-} from "./settings-modal/access.ts";
-import {
-  channelSettingsSnapshot, cloudEngineChoices, cloudManagerItems, mySkillPicker, pickerDiff, settingsRootView, skillManagerItems,
-} from "./settings-modal/snapshot.ts";
-import {
-  applyChannelRuntimeSelection, applyDmPostureControl, applySettingsConfirm, applyThreadRuntimeSelection, applyVariableMenu,
-  assertSettingsFormAllowed, changePostureFromSettings, clearThreadRuntimeSelection, connectionSettingsPatch, handleSettingsFormSubmission,
-  patchAuditedChannelSettings, removeSettingsForm, revokeSettingsApiToken,
-} from "./settings-modal/save.ts";
-import { handleCustomMcpFormSubmission, handleCustomMcpSettingsAction, inlineMcpName } from "./settings-modal/custom-mcp.ts";
-import { handleComposioSettingsAction, hydrateComposioSettings } from "./settings-modal/composio.ts";
-import { applyAutomationAction, handleChannelVpnSettingsAction, hydrateChannelVpnSettings } from "./settings-modal/vpn-automation.ts";
+import { channelSettingsContext, setSettingsClient } from "./settings-modal/access.ts";
+import { settingsRootView } from "./settings-modal/snapshot.ts";
+import { hydrateComposioSettings } from "./settings-modal/composio.ts";
+import { hydrateChannelVpnSettings } from "./settings-modal/vpn-automation.ts";
+// The Settings controls and view submissions (bf-app-settings-actions); slackErrorText moved with them.
+import * as settingsActions from "./settings-modal/actions.ts";
+import * as settingsViews from "./settings-modal/views.ts";
+export { slackErrorText } from "./settings-modal/actions.ts";
 export { accessPeople, channelSettingsContext, handleAccessSettingsSubmission, saveAccessSettings, settingsClickAdmission } from "./settings-modal/access.ts";
 export {
   channelSettingsEditOptions, cloudSelectionsAfterToggle, runtimeScopes, settingsComposioRequest, settingsModalViews, settingsRootView, settingsVpnView,
@@ -343,10 +295,12 @@ export async function authorizedControlEntry(channelId, userId) {
   return entry;
 }
 
-// What the file explorer's and the secrets manager's handlers (./handlers/) need from this module.
-// They are passed in, never imported, so a handler module does not import app.js.
+// What the file explorer's, the secrets manager's and the Settings controls' handlers (./handlers/,
+// ./settings-modal/) need from this module. They are passed in, never imported, so a handler
+// module does not import app.js.
 const fileExplorerDeps = { openMenuControl: openChannelMenuControl, channelTypeOf: syntheticChannelType };
 const secretsDeps = { openMenuControl: openChannelMenuControl, rootView: settingsRootView };
+const settingsActionDeps = { openMenuControl: openChannelMenuControl };
 
 // The secrets manager's two handlers with this module's Settings page as the return view; a test
 // may still pass its own `context` and `rootView`, as before the move.
@@ -532,15 +486,6 @@ export async function openChannelMenuControl({ body, command, client, kind, inte
     file: command.o === "open_file" ? command.p || "" : "", verifyMembership: true });
 }
 
-// A Slack Web API error's message is only its code ("An API error occurred: invalid_arguments");
-// the schema path and reason ride in response_metadata.messages. One line with both.
-export function slackErrorText(error, fallback = "Something went wrong.") {
-  const base = String(error?.message || fallback);
-  const messages = error?.data?.response_metadata?.messages;
-  if (!Array.isArray(messages) || !messages.length) return base;
-  return `${base} — ${messages.map((m) => String(m)).join("; ")}`.slice(0, 1500);
-}
-
 // Exported for test/slack-app-registrations.test.ts, which wires a fake Bolt App and pins the
 // order and matchers of every listener registered here.
 export async function connectAndWire(app) {
@@ -572,520 +517,9 @@ export async function connectAndWire(app) {
   explorerHandlers.register(app, fileExplorerDeps);
   secretHandlers.register(app, secretsDeps);
 
-  const handleChannelSettingsAction = async ({ ack, body, action, client }) => {
-    if (action?.action_id === COMPOSIO_INVENTORY_ACTION_ID) {
-      await handleComposioSettingsAction({ ack, body, action, client });
-      return;
-    }
-    if ([CHANNEL_SETTINGS_VPN_TOGGLE_ACTION_ID, CHANNEL_SETTINGS_VPN_REFRESH_ACTION_ID].includes(action?.action_id)) {
-      await handleChannelVpnSettingsAction({ ack, body, action, client });
-      return;
-    }
-    if ([CHANNEL_SETTINGS_CUSTOM_MCP_ADD_ACTION_ID, CHANNEL_SETTINGS_CUSTOM_MCP_REMOVE_ACTION_ID].includes(action?.action_id)) {
-      await handleCustomMcpSettingsAction({ ack, body, action, client });
-      return;
-    }
-    await ack();
-    const clicker = body?.user?.id;
-    const command = settingsCommand(action);
-    const actionId = String(action?.action_id || "");
-    try {
-      if (command.o === "open") {
-        await openChannelMenuControl({ body, command, client, kind: "settings" });
-        return;
-      }
-
-      const isEditorAction = actionId.startsWith(CHANNEL_SETTINGS_CLOUD_ENGINE_PREFIX)
-        || actionId.startsWith(CHANNEL_SETTINGS_CLOUD_TOGGLE_PREFIX)
-        || actionId.startsWith(CHANNEL_SETTINGS_CLOUD_PAGE_PREFIX)
-        || actionId.startsWith(CHANNEL_SETTINGS_SKILL_TOGGLE_PREFIX)
-        || actionId.startsWith(CHANNEL_SETTINGS_SKILL_PAGE_PREFIX);
-      const state = isEditorAction
-        ? parseEditorMetadata(body?.view?.private_metadata)
-        : parseSettingsMetadata(body?.view?.private_metadata);
-      if (!clicker || state.ownerId !== clicker) throw new Error("This channel settings view isn't yours. Open your own from a recent reply.");
-      let { entry, meta, userIsAdmin, userIsApproved } = await channelSettingsContext(client, {
-        channelId: state.channelId, userId: clicker, expectedSlug: state.slug, verifyMembership: true,
-        cloudMcp: actionId.startsWith("cg_channel_settings_cloud_"),
-      });
-      // The same check for a write the settings layer makes, right before it stores: a clicker
-      // who left the conversation while the click was being handled changes nothing.
-      const admitClicker = settingsClickAdmission(async () => {
-        await channelSettingsContext(client, { channelId: state.channelId, userId: clicker, expectedSlug: state.slug, verifyMembership: true });
-      });
-      // The hash guards against replacing a view the user has already moved past. The runtime
-      // dropdowns opt out: picking engine then model in quick succession makes the second click
-      // carry the hash from before the first repaint, and each repaint is rebuilt from the store
-      // anyway — so honoring the hash there turns an ordinary second pick into an error card.
-      const updateCurrent = (view, { guardHash = true } = {}) => client.views.update({
-        view_id: body.view.id,
-        ...(guardHash && body.view.hash ? { hash: body.view.hash } : {}),
-        view,
-      });
-      const requireTrigger = () => {
-        if (!body?.trigger_id) throw new Error("Slack didn't provide a trigger for this editor. Reopen Settings and try again.");
-        return body.trigger_id;
-      };
-
-      if (command.o === "tab") {
-        const tab = String(command.p || "agent");
-        // A page change closes any open form or pending confirmation.
-        const updated = await updateCurrent(await settingsRootView(entry, meta, { ...state, tab, form: "", confirm: "", memberFocus: "", composioPage: 0 }, userIsAdmin), { guardHash: false });
-        if (normalizeSettingsTab(tab) === "agent" && channelVpnConfigured(meta) && updated.view?.id) {
-          await hydrateChannelVpnSettings(client, updated.view, { ...state, tab });
-        }
-        await hydrateComposioSettings(client, updated?.view, { ...state, tab: normalizeSettingsTab(tab), form: "", composioPage: 0 });
-        return;
-      }
-
-      // ── Redesigned pages (2026-10) ──────────────────────────────────────────────────────────
-      const ctx = { entry, meta, clicker, userIsAdmin, userIsApproved };
-      const repaint = async (next = {}, { notice = "" } = {}) => {
-        const nextState = { ...state, ...next.state };
-        const updated = await updateCurrent(await settingsRootView(entry, next.meta || meta, nextState, userIsAdmin, { notice }), { guardHash: false });
-        await hydrateComposioSettings(client, updated?.view, nextState);
-        return updated;
-      };
-
-      if (actionId === CHANNEL_SETTINGS_FORM_OPEN_ACTION_ID) {
-        assertSettingsFormAllowed(command.f, ctx);
-        await repaint({ state: { form: String(command.f), confirm: "" } });
-        return;
-      }
-      if (actionId === CHANNEL_SETTINGS_FORM_CANCEL_ACTION_ID || actionId === CHANNEL_SETTINGS_CONFIRM_CANCEL_ACTION_ID) {
-        await repaint({ state: { form: "", confirm: "" } });
-        return;
-      }
-      if (actionId === CHANNEL_SETTINGS_FORM_REMOVE_ACTION_ID) {
-        const notice = await removeSettingsForm(String(command.f || ""), ctx);
-        await repaint({ meta: await getChannelMeta(entry.slug), state: { form: "", confirm: "" } }, { notice });
-        return;
-      }
-      if (actionId === CHANNEL_SETTINGS_VAR_MENU_ACTION_ID) {
-        const result = await applyVariableMenu(parseChannelSettingsActionValue(action?.selected_option?.value), ctx);
-        await repaint({ meta: await getChannelMeta(entry.slug), state: { form: result.form || "", confirm: result.confirm || "" } }, { notice: result.notice || "" });
-        return;
-      }
-      if (actionId === CHANNEL_SETTINGS_CONFIRM_ACTION_ID) {
-        if (!state.confirm || command.x !== state.confirm) throw new Error("This confirmation expired. Open Settings again.");
-        const notice = await applySettingsConfirm(state.confirm, ctx);
-        await repaint({ meta: await getChannelMeta(entry.slug), state: { form: "", confirm: "" } }, { notice });
-        return;
-      }
-      if (actionId === CHANNEL_SETTINGS_API_TOKEN_REVOKE_ACTION_ID) {
-        const notice = await revokeSettingsApiToken(command.id, ctx)
-          .catch((error) => { if (error instanceof ApiTokenError) return `⚠️ ${error.message}`; throw error; });
-        await repaint({ state: { tab: "api", form: "", confirm: "" } }, { notice });
-        return;
-      }
-      if (actionId === CHANNEL_SETTINGS_SCHEDULE_MENU_ACTION_ID) {
-        const choice = parseChannelSettingsActionValue(action?.selected_option?.value);
-        if (choice.a === "delete") {
-          await repaint({ state: { confirm: `sched-rm:${String(choice.id || "")}`, form: "" } });
-          return;
-        }
-        const notice = await applyAutomationAction({ channelId: state.channelId, slug: entry.slug, actorId: clicker, actionId: CHANNEL_SETTINGS_AUTOMATION_TOGGLE_ACTION_ID, command: { id: choice.id, enabled: Boolean(choice.e) } });
-        await repaint({}, { notice });
-        return;
-      }
-      // Access page navigation: a page of members, or the one member a search picked.
-      if (actionId === CHANNEL_SETTINGS_MEMBER_CLEAR_ACTION_ID) {
-        await repaint({ state: { tab: "access", memberFocus: "" } });
-        return;
-      }
-      if (actionId === CHANNEL_SETTINGS_MEMBER_FIND_ACTION_ID) {
-        const picked = String(action?.selected_user || "");
-        await repaint({ state: { tab: "access", memberFocus: /^[UW][A-Z0-9]+$/.test(picked) ? picked : "" } });
-        return;
-      }
-      if (actionId === CHANNEL_SETTINGS_MEMBER_ACTION_ID) {
-        const memberId = String(action?.block_id || "").slice(ACCESS_MEMBER_BLOCK_PREFIX.length);
-        if (!/^[UW][A-Z0-9]+$/.test(memberId)) throw new Error("This member row expired. Open Settings again.");
-        const picked = new Set((action?.selected_options || []).map((entry) => entry.value));
-        const [memberIsAdmin, memberIsApproved] = await Promise.all([isAdmin(memberId), isApproved(memberId)]);
-        const named = manageAccessOf(meta) === "custom";
-        const form = memberAccessForm(meta, memberId, { use: picked.has("use"), ...(named ? { manage: picked.has("manage") } : {}) }, { isAdminUser: memberIsAdmin, isApprovedUser: memberIsApproved });
-        const saved = await saveAccessSettings(client, state, clicker, form);
-        await updateCurrent(await settingsRootView(saved.entry, saved.saved, { ...state, tab: "access" }, saved.userIsAdmin, {
-          notice: `✅ <@${memberId}> ${picked.has("use") ? "can use the agent here" : "can't use the agent here"}${named ? (picked.has("manage") ? " and manages it" : "") : ""}.`,
-        }), { guardHash: false });
-        return;
-      }
-      if (actionId.startsWith(CHANNEL_SETTINGS_CLOUD_SELECT_PREFIX)) {
-        // Admin-only: channelSettingsContext enforced it for every cg_channel_settings_cloud_ id.
-        const choice = connectionListChoice(meta, actionId.slice(CHANNEL_SETTINGS_CLOUD_SELECT_PREFIX.length)) || oneConnectionList();
-        const field = choice.field;
-        const items = await cloudManagerItems(meta, choice.id);
-        const picked = (action?.selected_options || []).map((entry) => String(entry.value));
-        const { added, removed } = pickerDiff(items.filter((item) => item.direct).map((item) => item.key), picked);
-        let next = Array.isArray(meta[field]) ? meta[field] : [];
-        for (const key of removed) next = listAfterToggle(next, choice, key, { activate: false });
-        const selections = [];
-        for (const key of added) {
-          const item = items.find((row) => row.key === key);
-          const selection = item?.selectable ? item.selection : null;
-          if (!selection) throw new Error(`${item?.name || key} can't be enabled: ${item?.admissionReason || "it is no longer in the host catalog"}.`);
-          selections.push(selection);
-          next = listAfterToggle(next, choice, key, { activate: true, selection });
-        }
-        await assertNewConnectionSelections(choice, selections, [], { channelId: choice.engine ? meta.channelId : "" });
-        meta = await patchAuditedChannelSettings(entry, clicker, { [field]: next });
-        await ensureChannelFolder(entry.slug, effectiveMeta(meta));
-        await logEvent("channel_cloud_mcp_updated", { channel: state.channelId, slug: entry.slug, list: choice.id, added, removed, author: clicker });
-        await repaint({ meta }, { notice: `✅ ${choice.label} saved.` });
-        return;
-      }
-      if (actionId === CHANNEL_SETTINGS_SKILLS_SELECT_ACTION_ID) {
-        const picked = (action?.selected_options || []).map((entry) => String(entry.value));
-        meta = (await detachDmTemplateForSkills(entry, clicker, "slack-settings")) || meta;
-        const { added, removed } = await applyChannelSkillSelection(entry.slug, meta, picked, { userId: clicker, userIsAdmin });
-        meta = await getChannelMeta(entry.slug);
-        await ensureChannelFolder(entry.slug, effectiveMeta(meta));
-        if (added.length) await logEvent("skill_granted", { channel: state.channelId, slug: entry.slug, skills: added, author: clicker });
-        if (removed.length) await logEvent("skill_revoked", { channel: state.channelId, slug: entry.slug, skills: removed, author: clicker });
-        await repaint({ meta }, { notice: [added.length ? `✅ Added ${added.map(inlineMcpName).join(", ")}` : "", removed.length ? `🗑️ Removed ${removed.map(inlineMcpName).join(", ")}` : ""].filter(Boolean).join(" · ") || "No change." });
-        return;
-      }
-      if (actionId === CHANNEL_SETTINGS_MY_SKILLS_SELECT_ACTION_ID) {
-        const picked = (action?.selected_options || []).map((entry) => String(entry.value));
-        const mine = sanitizeSkillGrantNames((await getUser(clicker))?.skills || []);
-        const { added, removed } = pickerDiff(mine, picked);
-        const allowed = new Set((await mySkillPicker(clicker, userIsAdmin)).options.map((option) => option.key.toLowerCase()));
-        const refused = added.find((slug) => !allowed.has(slug.toLowerCase()));
-        if (refused) throw new Error(`${refused} is not available to you.`);
-        if (added.length) await grantSkillsToUser(clicker, added);
-        if (removed.length) await revokeSkillsFromUser(clicker, removed);
-        await logEvent("user_skills_updated", { user: clicker, added, removed });
-        await repaint({}, { notice: "✅ Your skills are saved. They apply to the next run you start." });
-        return;
-      }
-      if (actionId === CHANNEL_SETTINGS_DM_MODE_ACTION_ID || actionId === CHANNEL_SETTINGS_DM_FLAGS_ACTION_ID) {
-        meta = await applyDmPostureControl({ entry, meta, clicker, admission: admitClicker, actionId, action, view: body.view });
-        await repaint({ meta }, { notice: "✅ Saved. Applies to the next turn." });
-        return;
-      }
-
-      if (actionId === ACCESS_EDIT_ACTION_ID) {
-        // Compatibility with a Settings view opened before the access controls moved onto the
-        // page: repaint it, and the controls are simply there.
-        await updateCurrent(await settingsRootView(entry, meta, { ...state, tab: "agent" }, userIsAdmin, { tab: "agent" }));
-        return;
-      }
-
-      // One access control changed. Only the field that dispatched is taken from the payload; the
-      // rest of the form is read back from the stored record, so a repainted neighbour can never
-      // resubmit a stale value. saveAccessSettings still owns the whole guarantee — the membership
-      // lock, live human-member validation for named users, and a management re-check at the write
-      // boundary — exactly as it did when a submitted form called it.
-      const accessField = accessFieldTarget(actionId);
-      if (accessField) {
-        const form = accessFieldForm(meta, accessField, action, { offered: offeredModeFlags(body.view) });
-        const saved = await saveAccessSettings(client, state, clicker, form);
-        // Mode and its options live on Agent; who may use and manage the channel on Access.
-        const page = ["mode", "flags"].includes(accessField) ? "agent" : normalizeSettingsTab(state.tab) === "access" ? "access" : "agent";
-        await updateCurrent(await settingsRootView(saved.entry, saved.saved, { ...state, tab: page }, saved.userIsAdmin, {
-          tab: page,
-          notice: `✅ Saved.${saved.note}`,
-        }), { guardHash: false });
-        return;
-      }
-
-      if (actionId.startsWith(CHANNEL_SETTINGS_MODE_PREFIX) || actionId.startsWith(CHANNEL_SETTINGS_OPTION_PREFIX)) {
-        if (!meta.isDM) throw new Error("Channel mode controls live under Settings → General Settings → Access. Reopen Settings.");
-        let change;
-        if (actionId.startsWith(CHANNEL_SETTINGS_MODE_PREFIX)) {
-          change = { mode: actionId.slice(CHANNEL_SETTINGS_MODE_PREFIX.length) };
-        } else {
-          const key = { auto: "autoMode", lean: "cleanMode" }[actionId.slice(CHANNEL_SETTINGS_OPTION_PREFIX.length)];
-          if (!key || typeof command.enabled !== "boolean") throw new Error("Invalid mode option.");
-          change = { [key]: command.enabled };
-        }
-        meta = await changePostureFromSettings(entry, clicker, admitClicker, change.mode !== undefined ? [{ key: POSTURE_MODE, value: change.mode }]
-          : Object.entries(change).map(([field, value]) => ({ key: field === "autoMode" ? POSTURE_AUTO : POSTURE_LEAN, value })));
-        await updateCurrent(await settingsRootView(entry, meta, state, userIsAdmin, { notice: "Mode updated. Applies to the next turn." }));
-        return;
-      }
-
-      if (actionId === CHANNEL_SETTINGS_RUNTIME_EDIT_ACTION_ID) {
-        // Compatibility with Settings views opened before the inline engine/model dropdowns shipped.
-        await updateCurrent(await settingsRootView(entry, meta, { ...state, tab: "agent" }, userIsAdmin, { tab: "agent" }));
-        return;
-      }
-
-      if (actionId === CHANNEL_SETTINGS_HARNESSES_ACTION_ID) {
-        if (!(await isAdmin(clicker))) throw new Error("Only organization admins can approve channel harnesses.");
-        const value = readHarnessSelection(action, meta);
-        meta = await changePostureFromSettings(entry, clicker, admitClicker, [{ key: POLICY_APPROVED_HARNESSES, value: value == null ? "all" : value }]);
-        await updateCurrent(await settingsRootView(entry, meta, { ...state, tab: "agent" }, userIsAdmin, {
-          tab: "agent", notice: "Approved harnesses saved. Applies to future engine launches, including fallback.",
-        }), { guardHash: false });
-        return;
-      }
-
-      const runtimeTarget = runtimeSelectTarget(actionId);
-      if (runtimeTarget) {
-        const { scope, field } = runtimeTarget;
-        const value = String(action?.selected_option?.value || SETTINGS_DEFAULT_VALUE);
-        // "If it fails, also use" is a multi-select: every dispatch carries the whole list.
-        const also = (action?.selected_options || []).map((entry) => String(entry?.value || "")).filter(Boolean);
-        let notice;
-        if (scope === "channel") {
-          ({ meta, notice } = await applyChannelRuntimeSelection({ entry, meta, state, actorId: clicker, field, value, also, admission: admitClicker }));
-        } else {
-          notice = await applyThreadRuntimeSelection({ entry, meta, state, actorId: clicker, field, value, also, admission: admitClicker });
-        }
-        await updateCurrent(await settingsRootView(entry, meta, { ...state, tab: "agent" }, userIsAdmin, { tab: "agent", notice }), { guardHash: false });
-        return;
-      }
-
-      if (actionId === CHANNEL_SETTINGS_THREAD_RESET_ACTION_ID) {
-        await clearThreadRuntimeSelection({ entry, meta, state, actorId: clicker, admission: admitClicker });
-        await updateCurrent(await settingsRootView(entry, meta, { ...state, tab: "agent" }, userIsAdmin, {
-          tab: "agent",
-          notice: "🗑️ Cleared this thread's pins. It follows the channel default again.",
-        }), { guardHash: false });
-        return;
-      }
-
-      // The pre-form connections editor and its clear buttons are no longer rendered; a view left
-      // open from before still reaches them, so they ask the same rule as the inline forms.
-      if ([CHANNEL_SETTINGS_CONNECTIONS_EDIT_ACTION_ID, CHANNEL_SETTINGS_CLEAR_COMPOSIO_ACTION_ID, CHANNEL_SETTINGS_CLEAR_MAKE_ACTION_ID].includes(actionId)) {
-        assertCanManageChannelConnections(meta, { authorId: clicker, isAdminUser: userIsAdmin, isApprovedUser: userIsApproved });
-      }
-
-      if (actionId === CHANNEL_SETTINGS_CONNECTIONS_EDIT_ACTION_ID) {
-        await client.views.push({
-          trigger_id: requireTrigger(),
-          view: buildConnectionsEditorView(channelSettingsSnapshot(meta).connections, state, { channelName: entry.name }),
-        });
-        return;
-      }
-
-      if ([CHANNEL_SETTINGS_CLEAR_COMPOSIO_ACTION_ID, CHANNEL_SETTINGS_CLEAR_MAKE_ACTION_ID].includes(actionId)) {
-        const patch = actionId === CHANNEL_SETTINGS_CLEAR_COMPOSIO_ACTION_ID
-          ? { composioToken: "" }
-          : { makeToolboxUrl: "", makeToolboxKey: "" };
-        meta = await patchAuditedChannelSettings(entry, clicker, patch);
-        const connection = actionId === CHANNEL_SETTINGS_CLEAR_COMPOSIO_ACTION_ID ? "Composio token" : "Make MCP connection";
-        await logEvent("channel_connection_removed", { channel: state.channelId, slug: entry.slug, connection, author: clicker });
-        await updateCurrent(await settingsRootView(entry, meta, { ...state, tab: "mcp" }, userIsAdmin, { tab: "mcp", notice: `🗑️ Removed the channel's ${connection}.` }));
-        return;
-      }
-
-      if (actionId === CHANNEL_SETTINGS_CLOUD_MANAGE_ACTION_ID) {
-        const engine = oneConnectionList().id;
-        const engineLabels = Object.fromEntries(connectionListChoices(meta).map((choice) => [choice.id, choice.label]));
-        const loading = await client.views.push({
-          trigger_id: requireTrigger(),
-          view: buildCatalogManagerView([], state, { kind: "cloud", engines: cloudEngineChoices(meta), engineLabels, channelName: entry.name, engine, notice: "Loading the live MCP catalog…" }),
-        });
-        const loadingViewId = loading?.view?.id;
-        if (!loadingViewId) throw new Error("Slack couldn't open the Cloud MCP manager. Reopen Settings and try again.");
-        const items = await cloudManagerItems(meta, engine);
-        await client.views.update({
-          view_id: loadingViewId,
-          view: buildCatalogManagerView(items, state, { kind: "cloud", engines: cloudEngineChoices(meta), engineLabels, channelName: entry.name, engine }),
-        });
-        return;
-      }
-
-      if (actionId.startsWith(CHANNEL_SETTINGS_CLOUD_ENGINE_PREFIX) || actionId.startsWith(CHANNEL_SETTINGS_CLOUD_PAGE_PREFIX)) {
-        const engine = (connectionListChoice(meta, command.e) || oneConnectionList()).id;
-        const engineLabels = Object.fromEntries(connectionListChoices(meta).map((choice) => [choice.id, choice.label]));
-        const page = actionId.startsWith(CHANNEL_SETTINGS_CLOUD_PAGE_PREFIX) ? Number(command.p) || 0 : 0;
-        const items = await cloudManagerItems(meta, engine);
-        await updateCurrent(buildCatalogManagerView(items, state, { kind: "cloud", engines: cloudEngineChoices(meta), engineLabels, channelName: entry.name, engine, page }));
-        return;
-      }
-
-      if (actionId.startsWith(CHANNEL_SETTINGS_CLOUD_TOGGLE_PREFIX)) {
-        const choice = connectionListChoice(meta, command.e) || oneConnectionList();
-        const engine = choice.id;
-        const field = choice.field;
-        const key = String(command.k || "");
-        const activate = Boolean(command.a);
-        let selection = null;
-        if (activate) {
-          // What selecting stores is re-read from the live catalog now, never from the button.
-          const row = (await cloudManagerItems(meta, engine)).find((item) => item.key === key);
-          selection = row?.selectable ? row.selection : null;
-          if (!selection) throw new Error(`That MCP capability can't be selected${row?.admissionReason ? `: it ${row.admissionReason}` : ""}. Refresh the catalog or repair its host definition.`);
-          await assertNewConnectionSelections(choice, [selection], [], { channelId: choice.engine ? meta.channelId : "" });
-        }
-        meta = await patchAuditedChannelSettings(entry, clicker, (current) => {
-          return { [field]: listAfterToggle(current[field], choice, key, { activate, selection }) };
-        });
-        const items = await cloudManagerItems(meta, engine);
-        const name = items.find((item) => item.key === key)?.name || key;
-        const engineLabels = Object.fromEntries(connectionListChoices(meta).map((item) => [item.id, item.label]));
-        await updateCurrent(buildCatalogManagerView(items, state, {
-          kind: "cloud", engines: cloudEngineChoices(meta), engineLabels, channelName: entry.name, engine, page: state.page,
-          notice: `${activate ? "✅ Activated" : "🗑️ Deactivated"} *${name}* in ${choice.label}.`,
-        }));
-        return;
-      }
-
-      if (actionId === CHANNEL_SETTINGS_SKILLS_MANAGE_ACTION_ID || actionId.startsWith(CHANNEL_SETTINGS_SKILL_PAGE_PREFIX)) {
-        const page = actionId.startsWith(CHANNEL_SETTINGS_SKILL_PAGE_PREFIX) ? Number(command.p) || 0 : 0;
-        const items = skillManagerItems(meta, { userId: clicker, userIsAdmin });
-        const view = buildCatalogManagerView(items, state, { kind: "skills", channelName: entry.name, page });
-        if (actionId === CHANNEL_SETTINGS_SKILLS_MANAGE_ACTION_ID) await client.views.push({ trigger_id: requireTrigger(), view });
-        else await updateCurrent(view);
-        return;
-      }
-
-      if (actionId.startsWith(CHANNEL_SETTINGS_SKILL_TOGGLE_PREFIX)) {
-        const key = String(command.k || "");
-        const activate = Boolean(command.a);
-        meta = (await detachDmTemplateForSkills(entry, clicker, "slack-settings")) || meta;
-        if (activate) {
-          const skill = listSkills({ viewer: userIsAdmin ? "*" : clicker }).find((item) => item.slug.toLowerCase() === key.toLowerCase());
-          const active = new Set(channelSkillGrants(meta).map((item) => item.toLowerCase()));
-          if (!skill || skill.visibility === "personal" || !canSeeSkill(skill, { userId: clicker, isAdmin: userIsAdmin, active: active.has(skill.slug.toLowerCase()) })) {
-            throw new Error("That skill is no longer available to this channel.");
-          }
-          await grantSkillsToChannel(entry.slug, [skill.slug]);
-        } else {
-          await revokeSkillsFromChannel(entry.slug, [key], { deactivate: true });
-        }
-        meta = await getChannelMeta(entry.slug);
-        await ensureChannelFolder(entry.slug, effectiveMeta(meta));
-        await logEvent(activate ? "skill_granted" : "skill_revoked", { channel: state.channelId, slug: entry.slug, skills: [key], author: clicker });
-        const items = skillManagerItems(meta, { userId: clicker, userIsAdmin });
-        await updateCurrent(buildCatalogManagerView(items, state, {
-          kind: "skills", channelName: entry.name, page: state.page,
-          notice: `${activate ? "✅ Activated" : "🗑️ Deactivated"} *${key}*.`,
-        }));
-        return;
-      }
-
-      // One template picked in place, exactly like the runtime dropdowns: no second modal, and the
-      // pick is saved before the page repaints. The value is read only from the select that
-      // dispatched; everything else in the record is left alone.
-      if (actionId === CHANNEL_SETTINGS_TEMPLATE_SELECT_ACTION_ID) {
-        const picked = String(action?.selected_option?.value || SETTINGS_NONE_VALUE);
-        const assigned = await assignTemplateToChannel(entry.slug, picked === SETTINGS_NONE_VALUE ? "" : picked);
-        if (!assigned) throw new Error("That skill template is no longer available.");
-        meta = await getChannelMeta(entry.slug);
-        await ensureChannelFolder(entry.slug, effectiveMeta(meta));
-        await logEvent("skill_template_assigned", { channel: state.channelId, slug: entry.slug, template: assigned.template?.slug || "none", author: clicker });
-        await updateCurrent(await settingsRootView(entry, meta, { ...state, tab: "skills" }, userIsAdmin, {
-          tab: "skills",
-          notice: assigned.template
-            ? `✅ This channel now follows the *${assigned.template.name}* skill template.`
-            : "✅ The channel no longer follows a skill template.",
-        }), { guardHash: false });
-        return;
-      }
-
-      if (actionId === CHANNEL_SETTINGS_TEMPLATE_EDIT_ACTION_ID) {
-        // Compatibility with a Settings view opened before the template dropdown moved onto the
-        // page: repaint it, and the control is simply there.
-        await updateCurrent(await settingsRootView(entry, meta, { ...state, tab: "skills" }, userIsAdmin, { tab: "skills" }));
-        return;
-      }
-
-      if (actionId === CHANNEL_SETTINGS_AUTOMATION_TOGGLE_ACTION_ID || actionId === CHANNEL_SETTINGS_AUTOMATION_DELETE_ACTION_ID) {
-        const notice = await applyAutomationAction({ channelId: state.channelId, slug: entry.slug, actorId: clicker, actionId, command });
-        await updateCurrent(await settingsRootView(entry, meta, { ...state, tab: "schedules" }, userIsAdmin, { tab: "schedules", notice }), { guardHash: false });
-        return;
-      }
-
-      if (actionId === CHANNEL_SETTINGS_SECRETS_MANAGE_ACTION_ID) {
-        // Compatibility with Settings views opened before the inline Secrets controls shipped.
-        await updateCurrent(await settingsRootView(entry, meta, { ...state, tab: "variables" }, userIsAdmin));
-        return;
-      }
-
-      throw new Error("This channel settings control expired. Open Settings again from a recent reply.");
-    } catch (e) {
-      // A Slack API refusal names the offending block in response_metadata.messages; carry it
-      // into the log and the notice, or "invalid_arguments" alone is undiagnosable from chat.
-      const detail = slackErrorText(e);
-      console.warn(`[slack] channel settings error: ${detail}`);
-      if (body?.view?.id) {
-        await client.views.update({
-          view_id: body.view.id,
-          ...(body.view.hash ? { hash: body.view.hash } : {}),
-          view: buildChannelSettingsErrorView(detail),
-        }).catch(() => {});
-      } else if ((body?.channel?.id || command?.c) && clicker) {
-        await client.chat.postEphemeral(fileButtonNoticePayload(body, command, clicker, detail)).catch(() => {});
-      }
-    }
-  };
-  app.action(CHANNEL_SETTINGS_ACTION_PATTERN, handleChannelSettingsAction);
-
-  app.view(ACCESS_CALLBACK_ID, handleAccessSettingsSubmission);
-
-  app.view(CHANNEL_SETTINGS_CONNECTIONS_CALLBACK_ID, async ({ ack, body, view, client }) => {
-    const clicker = body?.user?.id;
-    let state;
-    let form;
-    try {
-      state = parseEditorMetadata(view?.private_metadata);
-      if (!clicker || state.ownerId !== clicker || state.view !== "connections") throw new Error("This connection editor expired. Open Settings again.");
-      form = readConnectionsForm(view);
-    } catch (error) {
-      await ack({ response_action: "errors", errors: { [CONNECTION_COMPOSIO_BLOCK_ID]: String(error.message).slice(0, 150) } });
-      return;
-    }
-    try {
-      const { entry, meta, userIsAdmin, userIsApproved } = await channelSettingsContext(client, {
-        channelId: state.channelId, userId: clicker, expectedSlug: state.slug, verifyMembership: true,
-      });
-      assertCanManageChannelConnections(meta, { authorId: clicker, isAdminUser: userIsAdmin, isApprovedUser: userIsApproved });
-      const resolved = connectionSettingsPatch(meta, form);
-      if (Object.keys(resolved.errors).length) {
-        await ack({ response_action: "errors", errors: resolved.errors });
-        return;
-      }
-      const { patch, changed } = resolved;
-      const saved = await patchAuditedChannelSettings(entry, clicker, patch);
-      await logEvent("channel_connections_updated", { channel: state.channelId, slug: entry.slug, connections: changed, author: clicker });
-      await ack({
-        response_action: "update",
-        view: await settingsRootView(entry, saved, { ...state, tab: "mcp" }, userIsAdmin, {
-          tab: "mcp",
-          notice: changed.length ? `✅ Updated connection settings: ${changed.join(", ")}.` : "No connection settings changed.",
-        }),
-      });
-    } catch (error) {
-      await ack({ response_action: "errors", errors: { [CONNECTION_COMPOSIO_BLOCK_ID]: String(error.message || "Couldn't update connection credentials.").slice(0, 150) } });
-    }
-  });
-
-  app.view(CHANNEL_SETTINGS_CUSTOM_MCP_CALLBACK_ID, (args) => handleCustomMcpFormSubmission(args));
-  // The root Settings view's footer is "Save" only while an inline form is open (Slack allows input
-  // blocks only in a modal that can submit); saving it is this submission.
-  app.view(CHANNEL_SETTINGS_ROOT_CALLBACK_ID, (args) => handleSettingsFormSubmission(args));
-
-  app.view(CHANNEL_SETTINGS_TEMPLATE_CALLBACK_ID, async ({ ack, body, view, client }) => {
-    const clicker = body?.user?.id;
-    let state;
-    try {
-      state = parseEditorMetadata(view?.private_metadata);
-      if (!clicker || state.ownerId !== clicker || state.view !== "template") throw new Error("This template editor expired. Open Settings again.");
-      const { entry, meta, userIsAdmin } = await channelSettingsContext(client, {
-        channelId: state.channelId, userId: clicker, expectedSlug: state.slug, verifyMembership: true,
-      });
-      const picked = readTemplateForm(view);
-      const assigned = await assignTemplateToChannel(entry.slug, picked === SETTINGS_NONE_VALUE ? "" : picked);
-      if (!assigned) throw new Error("That skill template is no longer available.");
-      const saved = await getChannelMeta(entry.slug);
-      await ensureChannelFolder(entry.slug, effectiveMeta(saved));
-      await logEvent("skill_template_assigned", { channel: state.channelId, slug: entry.slug, template: assigned.template?.slug || "none", author: clicker });
-      await ack({
-        response_action: "update",
-        view: await settingsRootView(entry, saved, { ...state, tab: "skills" }, userIsAdmin, {
-          tab: "skills",
-          notice: assigned.template ? `✅ This channel now follows the *${assigned.template.name}* skill template.` : "✅ The channel no longer follows a skill template.",
-        }),
-      });
-    } catch (error) {
-      await ack({ response_action: "errors", errors: { [TEMPLATE_BLOCK_ID]: String(error.message || "Couldn't update the template.").slice(0, 150) } });
-    }
-  });
+  // The Settings modal's controls, then its view submissions (./settings-modal/actions.ts, views.ts).
+  settingsActions.register(app, settingsActionDeps);
+  settingsViews.register(app);
 
   // The secrets manager's add/update form, then the file explorer's three forms (./handlers/).
   secretHandlers.registerForm(app, secretsDeps);
