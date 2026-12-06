@@ -32,7 +32,8 @@ test("a release page renders for every owner under its policy, in both navigatio
   const browser = await launchBrowser(t);
   for (const owner of ["slack", "teams", "gchat"] as Owner[]) {
     const { context, page, errors, csp, home } = await signedIn(browser, f, owner);
-    // The legacy home page lists the release's page, by its declared order.
+    // The home page (server-rendered, or the release's Activity page once the release provides
+    // it) lists the release's page, by its declared order.
     const legacyNav = await page.locator(".page-nav a").allTextContents();
     assert.deepEqual(legacyNav.slice(3, 6), ["ROI", "Harness", "Subscriptions"], `${owner}: the legacy navigation`);
     csp.console.length = 0;

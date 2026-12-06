@@ -42,7 +42,12 @@ test("a call link from Slack, Google Chat or Teams lands on the dashboard bound 
   let base = "";
   const client = { auth: { test: async () => ({ user_id: "B_GATEWAY" }) }, conversations: { members: async () => ({ members: [SLACK] }) } };
   const app = express();
-  app.use("/activity", createActivityRouter({ getClient: () => client, getTeamId: () => "T_WORK", getBaseUrl: () => base, voiceAvailable: () => true,
+  // The checkout's own dashboard release, for the views it provides (as the web app mounts it): the
+  // dashboard is its Activity page once the release provides it, the server-rendered page before.
+  const { serveUiRelease, uiAssets } = await import("../src/web/ui-assets.ts");
+  const ui = uiAssets();
+  app.use("/ui", serveUiRelease(ui));
+  app.use("/activity", createActivityRouter({ ui, getClient: () => client, getTeamId: () => "T_WORK", getBaseUrl: () => base, voiceAvailable: () => true,
     incoming: { start() {}, stop() {} }, readSubscriptions: async () => ({ subscriptions: [] }),
     snapshot: async () => ({ rows: [], total: 0 }) }));
   const server = await new Promise<Server>((resolve) => { const started = app.listen(0, "127.0.0.1", () => resolve(started)); });

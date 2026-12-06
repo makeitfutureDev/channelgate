@@ -101,6 +101,9 @@ test("reply Dashboard and private URL actions are registered and acknowledged", 
   assert.equal(acknowledged, true);
 });
 const defer = () => { let resolve; const promise = new Promise((r) => { resolve = r; }); return { promise, resolve }; };
+// The working tree's dashboard release without its Activity page, for a test of the
+// server-rendered Activity page.
+const legacyUi = async () => (await import("./ui-browser-fixture.ts")).releaseStore({ omit: ["activity"] });
 async function fixture(t, { middleware, ...options } = {}) {
   let currentTime = Date.now(), team = "T_WORK", connected = true, base;
   const roots = new Map(), members = new LiveMembers(), reads = [];
@@ -248,7 +251,9 @@ test("Activity theme preference is the viewer's own, CSRF-protected and rendered
 
 test("Activity shows the bot's Slack display name, escaped, cached, and never blocks the page", async (t) => {
   let calls = 0, name = "Xavier <b>";
-  const f = await fixture(t, { getBotIdentity: () => ({ userId: "B_GATEWAY", handle: "xavier" }) });
+  // The server-rendered page's header (the release's Activity page shows the same name from its
+  // boot facts): it answers a release that lacks the release's own Activity page.
+  const f = await fixture(t, { getBotIdentity: () => ({ userId: "B_GATEWAY", handle: "xavier" }), ui: await legacyUi() });
   f.client.users = { info: async ({ user }) => { calls++; assert.equal(user, "B_GATEWAY"); return { user: { profile: { display_name: name } } }; } };
   const first = await f.login();
   assert.match(first.html, /<span class="agent-name">Xavier &lt;b&gt;<\/span>/);
@@ -519,7 +524,9 @@ test("administrator Activity retains its own auth while private paths enforce Ho
 });
 
 test("private Home button and REST expose only the viewer's eligible threads with real-link resolution on click", async (t) => {
-  const f = await fixture(t);
+  // The server-rendered feed (its table): it answers a release that lacks the release's own
+  // Activity page (ui/activity/pages/activity.ts, tested in activity-feed-parity-browser.test.ts).
+  const f = await fixture(t, { ui: await legacyUi() });
   const blocks = activityHomeActions({ ownerId: "U_MINE", teamId: "T_WORK", baseUrl: f.base, approved: true });
   assert.equal(blocks[0].text.text, "Open live dashboard");
   assert.equal(activityHomeActions({ ownerId: "U_MINE", teamId: "T_WORK", baseUrl: f.base, approved: false }).length, 0);

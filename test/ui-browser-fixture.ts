@@ -43,6 +43,9 @@ export interface Overlay {
   activity?: FixturePage[];
   admin?: FixturePage[];
   epoch?: number;
+  // Views of the working tree's release to leave out: the server then answers their paths with
+  // its server-rendered pages, as it does for any release that lacks them.
+  omit?: string[];
 }
 
 // The working-tree release with `overlay` added. `set` replaces the overlay: the next read of the
@@ -54,10 +57,11 @@ export function overlaySource(overlay: Overlay = {}) {
   const set = (next: Overlay) => {
     const own: Record<string, Uint8Array> = {};
     for (const [name, bytes] of tree) if (name !== "release.json") own[name] = bytes;
+    const kept = (pages: FixturePage[]) => pages.filter(page => !(next.omit ?? []).includes(page.view));
     const built = uiReleaseFiles({
       files: { ...own, ...(next.files ?? {}) },
-      activity: [...manifest.activity.pages, ...(next.activity ?? [])],
-      admin: [...manifest.admin.pages, ...(next.admin ?? [])],
+      activity: [...kept(manifest.activity.pages), ...(next.activity ?? [])],
+      admin: [...kept(manifest.admin.pages), ...(next.admin ?? [])],
       epoch: next.epoch ?? manifest.securityEpoch,
     });
     files = new Map(Object.entries(built).map(([name, bytes]) => [name, Buffer.from(bytes)]));
@@ -70,6 +74,12 @@ export function overlaySource(overlay: Overlay = {}) {
     set,
   };
   return source;
+}
+
+// A release store of the working tree's release with `overlay` added (a server-rendered page
+// test passes `{ omit: [view] }`, and the same store to the /ui route when it mounts one).
+export function releaseStore(overlay: Overlay = {}): UiStore {
+  return createUiAssets({ anchorSource: overlaySource(overlay) });
 }
 
 // The harness page: a module that renders the navigation it is booted with, applies its styles,
@@ -117,7 +127,7 @@ export const HARNESS_CSS = `#cg-app{outline:3px solid rgb(1, 2, 3)}\n#title{lett
 export const HARNESS_PAGE: FixturePage = { view: "harness", label: "Harness", order: 45, paths: ["harness"], entry: "activity/pages/harness.js", styles: ["activity/harness.css"] };
 export const harnessOverlay = (extra: Overlay = {}): Overlay => ({
   ...extra,
-  files: { "activity/pages/harness.js": HARNESS_JS, "activity/harness.css": HARNESS_CSS, "kit/dom.js": 'export const el = (tag) => document.createElement(tag);\n', ...(extra.files ?? {}) },
+  files: { "activity/pages/harness.js": HARNESS_JS, "activity/harness.css": HARNESS_CSS, ...(extra.files ?? {}) },
   activity: [HARNESS_PAGE, ...(extra.activity ?? [])],
 });
 

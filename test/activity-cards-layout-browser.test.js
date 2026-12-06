@@ -7,6 +7,10 @@ ensureTestEnv();
 const { setUser, upsertChannelEntry, getChannelEntry, saveChannelMeta } = await import("../src/config/store.js");
 const { indexSlackThread } = await import("../src/gateway/slack-threads.js");
 const { createActivityRouter, createActivityGrantUrl, resetActivityStateForTests } = await import("../src/web/activity.js");
+// The server-rendered Activity page: it answers a release that lacks the release's own Activity
+// page (ui/activity/pages/activity.ts, whose parity suite is activity-feed-parity-browser.test.ts).
+const { releaseStore } = await import("./ui-browser-fixture.ts");
+const legacyUi = releaseStore({ omit: ["activity"] });
 
 const ORDER = ["conversation", "comment", "channel", "status", "last", "actions"];
 
@@ -29,7 +33,7 @@ test("Activity channel cards keep their cells inside the card and under their he
   let base;
   const app = express();
   app.use("/fonts", express.static(fileURLToPath(new URL("../public/fonts", import.meta.url))));
-  app.use("/activity", createActivityRouter({ getClient: () => ({ conversations: { replies: async () => ({ messages: [] }) } }),
+  app.use("/activity", createActivityRouter({ ui: legacyUi, getClient: () => ({ conversations: { replies: async () => ({ messages: [] }) } }),
     getTeamId: () => "TCARDS", getBaseUrl: () => base, voiceAvailable: () => true, snapshot: async () => ({ rows, total: rows.length }) }));
   const server = await new Promise((resolve) => { const s = app.listen(0, "127.0.0.1", () => resolve(s)); });
   base = `http://127.0.0.1:${server.address().port}`;

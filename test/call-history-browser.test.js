@@ -24,11 +24,12 @@ test("Calls page renders, expands, retries and paginates safely in Chromium", { 
   const git = (...args) => execFileSync("git", args, { cwd: repo, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
   git("init", "-q"); git("config", "user.name", "Fixture"); git("config", "user.email", "fixture@example.invalid");
   execFileSync("tar", ["-x", "-C", repo], { input: execFileSync("git", ["archive", "--format=tar", "HEAD", "public"], { cwd: checkout, maxBuffer: 64 * 1024 * 1024 }) });
-  // This is the server-rendered Calls page: it answers a release that lacks the release's Calls
-  // page (ui/activity/pages/calls.ts, tested in activity-calls-ui-browser.test.ts).
+  // This is the server-rendered Calls page and home page: they answer a release that lacks the
+  // release's Calls and Activity pages (ui/activity/pages/calls.ts and activity.ts, tested in
+  // activity-calls-ui-browser.test.ts and activity-feed-parity-browser.test.ts).
   const uiManifestFile = path.join(repo, "public/ui/release.json");
   const uiManifest = JSON.parse(readFileSync(uiManifestFile, "utf8"));
-  uiManifest.activity.pages = uiManifest.activity.pages.filter((entry) => entry.view !== "calls");
+  uiManifest.activity.pages = uiManifest.activity.pages.filter((entry) => entry.view !== "calls" && entry.view !== "activity");
   writeFileSync(uiManifestFile, JSON.stringify(uiManifest, null, 2) + "\n");
   const commit = () => { git("add", "-A"); git("commit", "-qm", "release"); return git("rev-parse", "HEAD"); };
   const boot = commit();

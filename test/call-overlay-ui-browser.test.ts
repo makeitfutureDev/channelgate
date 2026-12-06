@@ -66,7 +66,9 @@ document.documentElement.dataset.ready = "1";
 `;
 const PAGE = { view: "activity", label: "Activity", order: 10, paths: [""], requires: ["voiceCalls"], entry: "activity/pages/call-harness.js",
   styles: ["kit/kit.css", "activity/call-overlay.css", "activity/chrome.css"] };
-const OVERLAY = { files: { "activity/pages/call-harness.js": HARNESS }, activity: [PAGE] };
+// The harness stands in for the dashboard's home: the release's own Activity page, when the
+// checkout's release has one, is left out.
+const OVERLAY = { files: { "activity/pages/call-harness.js": HARNESS }, activity: [PAGE], omit: ["activity"] };
 const source = () => overlaySource(OVERLAY);
 
 // A call manager that records what the routes ask of it and lets the test push stream events.
