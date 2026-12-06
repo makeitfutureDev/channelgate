@@ -7,8 +7,8 @@
 // someone followed one. This file holds every such citation to:
 //   1. a backticked snake_case name (`list_settings`, an elided `…_add_item` after a full name) is
 //      a gateway tool from the real server assembly, one of those tools' argument names or
-//      enumerated values, a declared tool alias (src/mcp/tool-names.ts `TOOL_ALIASES`, once it
-//      exists), or an entry of the reviewed allow-list test/docs-references-allowlist.json (an audit
+//      enumerated values, a retired tool name (src/mcp/tool-names.ts `RETIRED_TOOLS`: the
+//      manual's renamed-tools page names them), or an entry of the reviewed allow-list test/docs-references-allowlist.json (an audit
 //      event, a table, a column, another system's tool, an example, …) whose kind the code confirms
 //      where the code can. A name in a tool's place — `gateway` → `<name>` and the comma-separated
 //      names after it, single words included, or `mcp__gateway__<name>` — must be a tool, an alias
@@ -180,7 +180,7 @@ async function knownNames(): Promise<Known> {
   }
   const aliases = new Set<string>();
   if (existsSync(path.join(REPO, "src/mcp/tool-names.ts"))) {
-    const declared = (await load("../src/mcp/tool-names.ts")).TOOL_ALIASES;
+    const declared = (await load("../src/mcp/tool-names.ts")).RETIRED_TOOLS;
     const entries: unknown[] = declared instanceof Map ? [...declared.keys()] : Array.isArray(declared) ? declared : Object.keys(declared || {});
     for (const entry of entries) aliases.add(Array.isArray(entry) ? String(entry[0]) : typeof entry === "string" ? entry : String((entry as any)?.alias || (entry as any)?.name || ""));
   }
@@ -242,6 +242,25 @@ test("every tool-like name the documents cite is a gateway tool, its argument, a
   const out: string[] = [];
   for (const [doc, found] of cited) out.push(...findings(doc, { ...found, paths: [] }));
   assert.deepEqual(out, [], `fix the document, or add a reviewed entry with its kind and reason to ${ALLOWLIST_FILE}`);
+});
+
+test("no document, the public documentation site included, says an older tool name still works", () => {
+  // Since 0.7.3 an older name is refused with the call to use now, never accepted.
+  const site = "documentation/src/content/docs";
+  const pages = [
+    ...documents(),
+    ...(readdirSync(path.join(REPO, site), { recursive: true }) as string[])
+      .filter((name) => /\.mdx?$/.test(name)).map((name) => path.posix.join(site, name.split(path.sep).join("/"))),
+  ];
+  assert.ok(pages.some((page) => page.startsWith(site)), "the documentation site pages were read");
+  const claim = /\bstill\s+accepted\b|\bnames?\s+(?:are|is)\s+(?:still\s+)?accepted\s+in\s+0\.7\.3/i;
+  const out: string[] = [];
+  for (const page of pages) {
+    readFileSync(path.join(REPO, page), "utf8").split("\n").forEach((line, index) => {
+      if (claim.test(line)) out.push(`${page}:${index + 1}`);
+    });
+  }
+  assert.deepEqual(out, [], "an older tool name is refused since 0.7.3: say so instead");
 });
 
 test("every repository path the documents cite exists", () => {

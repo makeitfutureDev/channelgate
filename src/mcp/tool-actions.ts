@@ -61,7 +61,7 @@ export interface ActionToolSpec {
   /** The description's first part: what the tool is about. */
   header: string;
   actions: Record<string, ToolActionSpec>;
-  /** Older tool names this tool answers for (their aliases live in ./tool-names.ts). */
+  /** Older tool names this tool replaces (retired names in ./tool-names.ts). */
   replaces?: string[];
 }
 

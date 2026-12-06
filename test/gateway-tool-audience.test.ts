@@ -281,9 +281,10 @@ test("a hidden tool answers in words; only a name nothing registers gets the pro
     assert.equal(bodyText(auto), "🚫 Only admins can run `change_setting` for `posture.auto`. Nothing was changed.");
     const swap = await client.callTool({ name: "change_setting", arguments: { key: "posture.skillSwap", value: "on" } });
     assert.equal(bodyText(swap), "🚫 Only this channel's managers (or an admin) can run `change_setting` for `posture.skillSwap`. Nothing was changed.");
-    // The older name answers through its alias with the same refusal.
+    // The older name is refused with the call to use now, whoever asks; the new call then meets the gate.
     const older = await client.callTool({ name: "set_channel_auto_mode", arguments: { enabled: true } });
-    assert.equal(bodyText(older), bodyText(auto));
+    assert.equal(older.isError, true);
+    assert.match(bodyText(older), /^`set_channel_auto_mode` is not a gateway tool any more .* Call `change_setting` with key `posture\.auto`, value `on`\./);
     const browse = await client.callTool({ name: "list_folders", arguments: {} });
     assert.equal(bodyText(browse), "Only admins can browse the host filesystem.");
     // What the MCP SDK itself says for a name with no registration: never the answer for a hidden tool.

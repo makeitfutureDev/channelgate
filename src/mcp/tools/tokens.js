@@ -3,11 +3,11 @@
 // for the two scopes that have no channel to hang a modal off (a personal secret is set from the
 // author's DM, an organization one belongs to the deployment), and `change_credential`'s hidden or
 // readable choice and approved servers. The older tools (list_secrets, set_secret, remove_secret,
-// set_secret_mode, allow_secret_host) are aliases (../tool-names.ts) until 0.7.4.
+// set_secret_mode, allow_secret_host) are retired names (../tool-names.ts).
 //
 // The author's own preferences and personal Composio key are settings of the settings layer,
-// changed through `change_setting` (./settings.ts); the older tools that set them are aliases
-// (../tool-names.ts).
+// changed through `change_setting` (./settings.ts); the older tools that set them are retired
+// names (../tool-names.ts).
 //
 // The channel's own secrets are WRITTEN where they were: the Slack Secrets modal and the admin UI.
 import { z } from "zod";

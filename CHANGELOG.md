@@ -22,33 +22,38 @@
 - Rebuild the channel image once with `npm run build:image -- --no-cache` to pick up the
   refreshed base image (Node inside the container); a newer base alone never triggers a rebuild.
 
+- Changed: older gateway tool names no longer work. The 62 tool names merged in 0.7.3 (for
+  example `set_channel_network`, `list_skills`, `set_secret`, `slack_thread_replies`) are not
+  translated any more: a call by one runs nothing and is answered with the tool, action and fields
+  to use now ("`add_org_skills` is not a gateway tool any more (renamed in 0.7.3); nothing was
+  run. Call `skill_grants` with action `add`, scope `organization`. …"), the same on Slack,
+  Microsoft Teams and Google Chat and for Claude Code and Codex. An approval card saved under an
+  older name before the upgrade is refused at the click and changes nothing: ask again. Each
+  merged tool's description still lists the names it replaces, and the manual's renamed-tools
+  page shows what to call instead. Update custom skills or guide overrides that name an old tool.
 - Changed: the agent creates, lists and revokes a person's own HTTP run API tokens, skill
   catalog tokens and SSH keys with three tools: `add_credential`, `list_credentials` and
   `remove_credential`, each with a `type` (`api_token`, `skill_token`, `ssh_key`);
   `list_credentials` without a type lists all three. They replace nine tools (`create_api_token`,
   `list_api_tokens`, `revoke_api_token`, `create_my_skill_token`, `list_my_skill_tokens`,
-  `revoke_my_skill_token`, `add_my_ssh_key`, `list_my_ssh_keys`, `remove_my_ssh_key`), whose names
-  still answer in 0.7.3 and are gone in 0.7.4. Who may do what, the one-time display of a new
+  `revoke_my_skill_token`, `add_my_ssh_key`, `list_my_ssh_keys`, `remove_my_ssh_key`), whose names are refused (see above). Who may do what, the one-time display of a new
   token, the thread notice and the refusals are unchanged; the answers and the notice now name
-  `remove_credential`. Custom skills or guide overrides that name the old tools keep working;
-  update them before 0.7.4.
+  `remove_credential`. Update custom skills or guide overrides that name the old tools.
 - Changed: public file links and environment secrets are types of the credential tools:
   `add_credential`, `list_credentials` and `remove_credential` with type `public_link` or
   `secret`, and a new `change_credential` (type `secret`) chooses hidden or readable (`mode`) or
   approves a server (`allow_host`), one change per call. They replace eight tools
   (`create_public_file_link`, `list_public_file_links`, `revoke_public_file_link`, `list_secrets`,
-  `set_secret`, `remove_secret`, `set_secret_mode`, `allow_secret_host`), whose names still answer
-  in 0.7.3 and are gone in 0.7.4. Approval cards, who may do what and the answers are unchanged; a
-  secret's value is never shown, saved or logged. Update custom skills or guide overrides that name
-  the old tools before 0.7.4.
+  `set_secret`, `remove_secret`, `set_secret_mode`, `allow_secret_host`), whose names are refused (see above). Approval cards, who may do what and the answers are unchanged; a
+  secret's value is never shown, saved or logged. Update custom skills or guide overrides that name the old tools.
 - Changed: reading a conversation's history, fetching a file posted earlier and sending a
   workspace file are the same three tools on Slack, Microsoft Teams and Google Chat:
   `conversation_history`, `conversation_download_file` and `share_file`. On Slack they replace
   `slack_channel_history`, `slack_thread_replies`, `slack_download_file` and `slack_share_file`,
-  whose names still answer in 0.7.3 and are gone in 0.7.4; the bot token, the scope to the current
+  whose names are refused (see above); the bot token, the scope to the current
   conversation, the limits and the upload into the thread are unchanged, and the requester's
   access to the conversation is now re-checked before each read or share, as on Teams and Google
-  Chat. Update custom skills or guide overrides that name the old tools before 0.7.4.
+  Chat. Update custom skills or guide overrides that name the old tools.
 - Changed: Slack reminders that ask for an acknowledgement carry an **Acknowledge** button, as on
   Teams and Google Chat, under the reminder's usual line (its @channel or @person ping and the
   author's mentions stay live); the ✅ reaction keeps working. A background job's started notice and a
@@ -71,12 +76,12 @@
   Composio key with `change_setting` (keys `personal.replyMentions`, `personal.voiceAutoStart`,
   `personal.composioToken`; an empty value removes the key). They replace four tools
   (`set_my_reply_mentions`, `set_my_voice_auto_start`, `set_my_composio_token`,
-  `clear_my_composio_token`), whose names still answer in 0.7.3 and are gone in 0.7.4. The
+  `clear_my_composio_token`), whose names are refused (see above). The
   answers, who may change what and the audit events are unchanged: a key is saved only in the
   person's own direct message, is never said back, and every answer to a pasted key reminds the
   person to delete that message (now worded for every chat system, no longer "Slack message"); an
-  API run or another conversation's agent is refused. Custom skills or guide overrides that name
-  the old tools keep working; update them before 0.7.4.
+  API run or another conversation's agent is refused. Update custom skills or guide
+  overrides that name the old tools.
 - Changed: the agent's skill authoring, proposal, template and source tools are four tools with
   an `action`: `skill` (`create`, `update`, `delete`, `publish`, `set_scope`, `set_governance`),
   `skill_proposals` (`propose`, `list`, `decide`), `skill_templates` (`list`, `preview`, `apply`,
@@ -86,21 +91,18 @@
   `decide_skill_proposal`, `list_skill_templates`, `preview_skill_template`,
   `set_channel_skill_template`, `update_skill_template`, `list_skill_sources`,
   `add_skill_source`, `set_skill_source`, `remove_skill_source`, `sync_skill_sources`,
-  `set_skill_excluded`), whose names and saved approval cards still work in 0.7.3 only. Who may do
+  `set_skill_excluded`), whose names and saved approval cards are refused (see above). Who may do
   what and which calls ask for an admin's approval are unchanged; the token given when adding a
-  peer gateway source is still never saved with the card. Custom skills or guide overrides that
-  name the old tools keep working; update them before 0.7.4.
+  peer gateway source is still never saved with the card. Update custom skills or guide overrides that name the old tools.
 - Changed: the agent's skill tools are two tools with an `action`. `skill_grants` shows what is
   active here (`show`) and adds or removes skills (`add` / `remove`) for this conversation, for
   yourself or, for admins, organization-wide (`scope`); `skill_catalog` searches the catalog, shows
   a skill or one of its files, and reports skill usage. They replace eleven tools
   (`show_channel_skills`, `add_channel_skills`, `remove_channel_skills`, `add_my_skills`,
   `remove_my_skills`, `add_org_skills`, `remove_org_skills`, `list_skills`, `get_skill_info`,
-  `get_skill_file`, `skill_usage_report`), whose names still work in 0.7.3 only, as do approval
-  cards saved under them. Who may do what is unchanged: an organization grant is an admin's and
+  `get_skill_file`, `skill_usage_report`), whose names, and approval cards saved under them, are refused (see above). Who may do what is unchanged: an organization grant is an admin's and
   adding one still asks for an admin's approval; a member is no longer offered the organization
-  scope. Custom skills or guide overrides that name the old tools keep working; update them before
-  0.7.4.
+  scope. Update custom skills or guide overrides that name the old tools.
 - Changed: the agent changes a conversation's mode, Auto, network switch, skill model swapping and
   approved harnesses with `change_setting` (keys `posture.mode`, `posture.auto`,
   `posture.network`, `posture.skillSwap`, `policy.approvedHarnesses`), and `list_settings` now
@@ -108,16 +110,14 @@
   organization admin, every harness and license that can be approved. They replace seven tools
   (`set_channel_admin_mode`, `set_channel_bash`, `set_channel_network`, `set_channel_auto_mode`,
   `set_channel_skill_swap`, `set_channel_approved_harnesses`, `get_channel_approved_harnesses`),
-  whose names still answer in 0.7.3 and are gone in 0.7.4; approval cards saved under them still
-  apply. Who may change what is unchanged (an organization admin for the mode, Auto, network and
+  whose names are refused (see above); approval cards saved under them are refused at the click. Who may change what is unchanged (an organization admin for the mode, Auto, network and
   approved harnesses, which still need Enterprise; a channel manager for skill model swapping),
   entering or leaving Admin mode still asks for an organization admin's approval card, and every
   change is audited as before. Asking for the mode a conversation already has now changes nothing
   and posts no card (the older admin-mode tool posted one). Lean stays out of the agent's reach.
   In an SSH session `list_settings` still reads the conversation's approved harnesses, as
   `get_channel_approved_harnesses` did; nothing is changed over SSH.
-  Custom skills or guide overrides that name the old tools keep working through 0.7.3; update
-  them before 0.7.4.
+  Update custom skills or guide overrides that name the old tools.
 - Security: adding or removing an Activity passkey needs the **Manage passkeys** page itself and
   a recent sign-in. The page carries its own token (never handed to dashboard pages or any JSON
   answer, and served only to a real page navigation), and a session older than 10 minutes first
@@ -221,7 +221,9 @@
 - Contributors: a family of gateway tools can now be one tool chosen by its `action`
   (`actionTool` in `src/mcp/tool-actions.ts`), listed per caller action by action, gated per action
   (`gateByAction`), with older names kept callable for one release through `TOOL_ALIASES`
-  (`src/mcp/tool-names.ts`, empty today). No tool changes yet; `test/tool-aliases.test.ts` freezes
+  (`src/mcp/tool-names.ts`, empty today; since replaced by the retired-name table
+  `RETIRED_TOOLS`). No tool changes yet; `test/tool-aliases.test.ts` (now
+  `test/retired-tool-names.test.ts`) freezes
   today's gate decisions in `test/fixtures/gate-decisions-base.json` and
   `test/gateway-tool-listing-base.test.ts` the full tool listing. No tool's progress line shows an
   argument named like a credential, in any spelling (`api_key`, `apiKey`, `api-key`).

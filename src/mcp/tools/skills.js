@@ -253,8 +253,8 @@ export function register(server, ctx) {
   };
 
   // ── The catalog and grants: skill_catalog and skill_grants (src/mcp/tool-actions.ts) ──────
-  // Each action's handler is the body of the tool it replaced (the old names stay answered for one
-  // release through src/mcp/tool-names.ts), and still checks who the author is itself.
+  // Each action's handler is the body of the tool it replaced (the old names are retired:
+  // src/mcp/tool-names.ts), and still checks who the author is itself.
 
   const listSkillsAction = async ({ query = "", category = "", source = "", limit = 60 }) => {
     const admin = await isAdminUser();
@@ -489,8 +489,8 @@ export function register(server, ctx) {
 
   // ── Templates: skill_templates (src/mcp/tool-actions.ts) ─────────────────────────────────
   // Each action's handler is the body of the tool it replaced (list_skill_templates,
-  // preview_skill_template, set_channel_skill_template, update_skill_template; the old names stay
-  // answered for one release through src/mcp/tool-names.ts).
+  // preview_skill_template, set_channel_skill_template, update_skill_template; the old names are
+  // retired: src/mcp/tool-names.ts).
 
   const listTemplatesAction = async () => {
     const templates = listTemplateSummaries();

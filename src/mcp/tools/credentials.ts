@@ -24,7 +24,7 @@
 // replace: a share link's inline card, a secret's scope (an organization secret is an admin's),
 // a card for making a secret readable or approving a server for it; the token and key types are
 // automatic for their author. A secret's `value` is never on a card, a listing or an answer. The
-// older names are aliases (../tool-names.ts) until 0.7.4.
+// older names are retired (../tool-names.ts): a call by one is refused with the call to use now.
 //
 // Register each tool with a string literal name: the source scans of the allow-list, the audience
 // tests and the documentation check find a tool by that literal.

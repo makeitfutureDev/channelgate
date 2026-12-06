@@ -72,8 +72,8 @@ routes are refused, and after success the agent does not paste the content or re
 Composio. On Teams and Google Chat a connected transport and the gateway Public URL are required for
 authenticated browser downloads; binary documents such as DOCX/PDF download for opening in their
 application. This does not upload to OneDrive, create a public link or send a proactive DM. Editing
-remains limited to eligible text and current write access. The older `slack_share_file` name is
-still accepted in 0.7.3.
+remains limited to eligible text and current write access. The older `slack_share_file` name no
+longer works: a call by it runs nothing and is answered with the tool and fields to use now.
 
 ## stage_file_for_composio
 
@@ -91,16 +91,16 @@ still accepted in 0.7.3.
 
 **Limits:** The selected identity must have a usable token-mode key; Enterprise SDK sessions do not supply this staging key. The consumer/MCP-key limit is 25 MiB, project API-key limit 100 MiB. Staging on one identity does not allow the other identity to use its file. This does not itself authorize a subsequent upload or email send.
 
-A temporary public download URL for a file is a credential type since 0.7.3: create, list and revoke one with [`add_credential`, `list_credentials` and `remove_credential`](/docs/controls/accounts-and-secrets#add_credential) and type `public_link` (the older `create_public_file_link`, `list_public_file_links` and `revoke_public_file_link` names are still accepted in 0.7.3).
+A temporary public download URL for a file is a credential type since 0.7.3: create, list and revoke one with [`add_credential`, `list_credentials` and `remove_credential`](/docs/controls/accounts-and-secrets#add_credential) and type `public_link` (the older `create_public_file_link`, `list_public_file_links` and `revoke_public_file_link` names no longer work: a call by one runs nothing and is answered with the tool, type and fields to use now).
 
 ## conversation_history
 
 Read messages from the current conversation on any chat system whose connector supports history: Slack (through the bot token), Microsoft Teams and Google Chat. Pass `{"thread":"current","limit":30}` to read the current thread, use a thread ID from an earlier result (on Slack the parent's `thread_ts`), or omit `thread` to read across the conversation. The default limit is 30 messages and the maximum is 200 (a whole Slack channel returns at most 100).
 
-Messages appear oldest first, with author, time, and safe attachment metadata (on Slack also each file's ID, MIME type and size; never a private download URL). Conversation-wide results identify each message's thread (on Slack with its reply count). When the connector downloads attachments by message, the result includes the message ID needed to retrieve a file. No other conversation can be named; search beyond it uses the chat system's toolkit in Composio. The older `slack_channel_history` and `slack_thread_replies` names are still accepted in 0.7.3.
+Messages appear oldest first, with author, time, and safe attachment metadata (on Slack also each file's ID, MIME type and size; never a private download URL). Conversation-wide results identify each message's thread (on Slack with its reply count). When the connector downloads attachments by message, the result includes the message ID needed to retrieve a file. No other conversation can be named; search beyond it uses the chat system's toolkit in Composio. The older `slack_channel_history` and `slack_thread_replies` names no longer work: a call by one runs nothing and is answered with the tool and fields to use now.
 
 ## conversation_download_file
 
-Retrieve an earlier attachment in this conversation into the current thread's uploads folder and get its local path. On Slack pass the `file` ID shown in a history result (or a pasted Slack file link); Slack must confirm that the file is shared in this conversation, files over 500 MB are refused and an already downloaded file is reused. On Teams and Google Chat pass the `message` ID from a history result, the returned `thread` ID for a reply and the `file` name to select among multiple attachments. The older `slack_download_file` name (with `file_id`) is still accepted in 0.7.3.
+Retrieve an earlier attachment in this conversation into the current thread's uploads folder and get its local path. On Slack pass the `file` ID shown in a history result (or a pasted Slack file link); Slack must confirm that the file is shared in this conversation, files over 500 MB are refused and an already downloaded file is reused. On Teams and Google Chat pass the `message` ID from a history result, the returned `thread` ID for a reply and the `file` name to select among multiple attachments. The older `slack_download_file` name no longer works: a call by it runs nothing and is answered with the tool to use now and `file` in place of `file_id`.
 
 The connector checks current conversation access and the platform's file permissions. A Google Drive share in Google Chat or a Teams file outside the allowed SharePoint drives returns a reason the download could not proceed.

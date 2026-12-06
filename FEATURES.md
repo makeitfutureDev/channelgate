@@ -1,5 +1,45 @@
 # ChannelGate — Features
 
+## Older tool names are refused with the call to use now (0.7.3, 2026-12-06)
+
+The gateway tools merged in 0.7.3 kept their older names as hidden aliases that translated a call.
+They no longer work (owner decision 2026-12-06): an older name is an error, so the agent learns the
+new one, and nothing is run, translated or mapped under it.
+
+- **The retired-name table** (`RETIRED_TOOLS` in `src/mcp/tool-names.ts`, 62 names, each
+  `retiredIn: "0.7.3"`): per older name the tool to call now, its routing fields (`action`,
+  `type`, `scope`, `key`, and a `value` only when it is fixed or follows from an on/off argument),
+  renamed fields (`key` → `id`, `host` → `allow_host`, `token` → `value`, `approved` → `value`,
+  `thread_ts` → `thread`, `file_id` → `file`), dropped fields and a note where the routing cannot
+  say it. A later merge adds its names here.
+- **A call by an older name** (the gateway server's `tools/call` wrapper, identical on Slack,
+  Microsoft Teams and Google Chat and for Claude Code and Codex): the capability is verified first
+  (a run that no longer verifies gets the usual capability text); then the call is logged as
+  `retired_tool_called` (channel, slug, author, name, tool; never an argument) and answered as an
+  error such as "`add_org_skills` is not a gateway tool any more (renamed in 0.7.3); nothing was
+  run. Call `skill_grants` with action `add`, scope `organization`. Keep your other arguments."
+  It never reaches a handler, the gate or an approval card, and never repeats a value the caller
+  gave. Where the session does not offer the new tool (an SSH session, a delivered agent message,
+  the memory review) it says "It was renamed to `<tool>`, which this session does not offer." A
+  registered name is never answered as retired; any other unknown name keeps the protocol's answer.
+- **Saved approval cards**: a pending card saved under an older name before the upgrade is refused
+  at the click ("This request was saved under `<old>`, which became `<tool>` in 0.7.3, and is no
+  longer applied under the old name. Ask again; nothing was changed.") and applies nothing;
+  `server.invokeApproved` applies registered names only. Migrating such cards to the new call is a
+  separate change. `SECRET_ARGS` no longer lists `add_skill_source`.
+- **How the model finds the new name**: Claude Code and Codex refuse a name that is not in their
+  tool list themselves, before the gateway sees it, so the server-side answer is rarely what the
+  model reads. What leads it to the new tool is each merged tool's `Replaces: <older names>`
+  description line (Claude Code's tool search and Codex's listing match it), the manual's
+  `references/renamed-tools.md` table ("Call now" column: tool, action, type, scope, key, value)
+  and the last sentence of the server instructions: "Tool names changed in 0.7.3: an older name is
+  refused; call the tool whose description lists it."
+- **Unchanged**: every listed tool, schema, description, gate decision, card and tier; the frozen
+  gate decisions still hold through the call each older name stands for
+  (`test/fixtures/retired-calls.ts` keeps the three old mappers that read the conversation, for
+  that proof only).
+  → TEST-PLAN: Older tool names are refused with the call to use now.
+
 ## Gateway-wide settings are declared once (0.7.3, 2026-12-06)
 
 Every key of `~/.channelgate/config/settings.json` has one declaration in
@@ -131,8 +171,9 @@ has the method, never because of its name.
 - **Access is re-checked on Slack too**: the neutral tools ask, before reading or sharing, whether
   the requester may still use the conversation, which Slack's twins did not.
 - **Older names**: `slack_channel_history`, `slack_thread_replies` (its `thread_ts` becomes
-  `thread`, default limit 50 kept), `slack_download_file` (`file_id` becomes `file`) and
-  `slack_share_file` are `TOOL_ALIASES` for 0.7.3 only (`removeAfter` 0.7.4).
+  `thread`), `slack_download_file` (`file_id` becomes `file`) and `slack_share_file` are retired
+  names (`RETIRED_TOOLS`): a call by one is refused with the call to use now (see "Older tool
+  names are refused with the call to use now").
 - **Allow-list and texts**: `GATEWAY_TOOL_NAMES` drops the four names (97 names). The manual
   (`SKILL.md`, `reading.md`, `sharing-files.md`, `tables.md`, `email.md`, `composed-replies.md`, the
   Slack replies page), the `channelgate` skill, `AGENTS.md`, the Slack attachment-recovery note,
@@ -174,12 +215,12 @@ proxy's first-use host card are unchanged. `stage_file_for_composio` stays its o
   `add_credential` with type `secret` should that type ever gain a card.
 - **The gate** decides per type (`gateByType` in `src/mcp/gateway-server.js`) exactly as each
   older tool's entry did; the three token and key types are admitted for anyone with no card, as
-  before. The frozen gate decisions are equivalent through the aliases.
+  before. The frozen gate decisions are equivalent through the calls the old names stand for.
 - **Older names**: `create_public_file_link`, `list_public_file_links`, `revoke_public_file_link`,
   `list_secrets`, `set_secret`, `remove_secret`, `set_secret_mode` and `allow_secret_host` (`host`
-  becomes `allow_host`) are `TOOL_ALIASES` for 0.7.3 only (`removeAfter` 0.7.4); a call saved
-  under an old name before the upgrade is still applied on its click. The egress proxy's refusal
-  text still names `allow_secret_host` (owner decision pending; the alias answers it).
+  becomes `allow_host`) are retired names (`RETIRED_TOOLS`): a call by one, and an approval card
+  saved under one before the upgrade, is refused (see "Older tool names are refused with the call
+  to use now").
 - **Allow-list and texts**: `GATEWAY_TOOL_NAMES` drops the eight names and adds `change_credential`
   (101 names). The run's channel credential note, the SSH session note, the Composio file handoff
   line, the manual (`SKILL.md`, `sharing-files.md`, `administration.md`, `composio-scripts.md`,
@@ -223,8 +264,9 @@ and the thread notice are unchanged.
   joined them; these three types are admitted for anyone with no card).
 - **Older names**: `create_api_token`, `list_api_tokens`, `revoke_api_token`,
   `create_my_skill_token`, `list_my_skill_tokens`, `revoke_my_skill_token`, `add_my_ssh_key`,
-  `list_my_ssh_keys` and `remove_my_ssh_key` (`key` becomes `id`) are `TOOL_ALIASES` for 0.7.3
-  only (`removeAfter` 0.7.4); an old call cannot choose another type.
+  `list_my_ssh_keys` and `remove_my_ssh_key` (`key` becomes `id`) are retired names
+  (`RETIRED_TOOLS`), refused with the call to use now; the call an old name stands for keeps its
+  fixed type.
 - **Allow-list**: `GATEWAY_TOOL_NAMES` names the three tools with their basis (list read-only, add
   and remove own-scope) instead of the nine (108 names). The thread notice says `remove_credential`;
   the run API key deprecation warning (`src/web/auth.js`), the admin Skills page's token note, the
@@ -263,10 +305,9 @@ settings layer's personal writer) are unchanged.
   and personal keys can only be changed from your own chat message. Nothing was changed." and
   nothing is written (no delete warning: no chat message carried their key).
 - **Older names**: `set_my_reply_mentions` `{enabled}`, `set_my_voice_auto_start` `{enabled}`,
-  `set_my_composio_token` `{token}` and `clear_my_composio_token` are `TOOL_ALIASES` of
-  `change_setting` for 0.7.3 only (`removeAfter` 0.7.4), each keeping its own argument check: a
-  switch that is not true or false, or an empty token, changes nothing (an empty value would be a
-  removal) and is answered "Couldn't translate the older tool name …".
+  `set_my_composio_token` `{token}` and `clear_my_composio_token` are retired names
+  (`RETIRED_TOOLS`): a call by one changes nothing and is answered with the `change_setting` key,
+  value and fields to use now; the answer never repeats a pasted key.
 - **Gate and allow-list**: the four gate entries are gone; `change_setting` stays automatic for
   personal keys. `GATEWAY_TOOL_NAMES` drops the four names (114 names). The Slack App Home Composio
   comment, the `stage_file_for_composio` hint, the manual (`administration.md`, `mentions.md`,
@@ -310,13 +351,14 @@ organization admin's card for entering or leaving Admin mode are unchanged.
   `{stricter: 'admin'}`; the network stays admin, skill swap owner-or-manager, Lean excluded.
 - **Older names**: `set_channel_admin_mode`, `set_channel_bash`, `set_channel_network`,
   `set_channel_auto_mode`, `set_channel_skill_swap`, `set_channel_approved_harnesses` (→
-  `change_setting`) and `get_channel_approved_harnesses` (→ `list_settings`) are aliases in
-  `TOOL_ALIASES` for 0.7.3 only (`removeAfter` 0.7.4), for calls and for approval cards saved under
-  them; their mappers read the conversation's current mode (shell access off from Admin mode is
-  Read-only; Admin mode off is Worker when the conversation had shell access or Auto).
+  `change_setting`) and `get_channel_approved_harnesses` (→ `list_settings`) are retired names
+  (`RETIRED_TOOLS`): a call by one is refused with the key and value to use now, and an approval
+  card saved under one before the upgrade is refused at the click. `set_channel_admin_mode` and
+  `set_channel_bash` are marked `savedCard: "close"`: their old meaning depended on the
+  conversation's mode, so the answer names the values (`admin`; `worker` or `read`) instead.
 - **Reviewed difference**: the older admin-mode tool posted a card for every call; a call that
   changes nothing (off outside Admin mode, on in Admin mode) now posts none (six rows of the frozen
-  gate base, listed in `test/tool-aliases.test.ts`).
+  gate base, listed in `test/retired-tool-names.test.ts`).
 - **Allow-list**: `GATEWAY_TOOL_NAMES` drops the seven names (133 names). `setHint` in
   `src/gateway/approved-harnesses.js` and the mode guidance in `src/gateway/modes.js` name the
   new keys; the manual (`administration.md`, `background-jobs.md`), `docs/SKILLS.md`,
@@ -355,9 +397,9 @@ tool and action.
   `skill_templates` with `list` / `preview` / `apply` and every `skill_proposals` action; a manager
   also `skill` `publish`; `skill_sources` and the admin actions are listed for admins only. The
   gate still decides every call.
-- **Older names**: the nineteen are aliases in `TOOL_ALIASES` (`removeAfter` 0.7.4): a call by an old
-  name, and an approval card saved under one, is answered by the new tool with the matching
-  `action` through the same gate (`test/fixtures/gate-decisions-base.json` unchanged).
+- **Older names**: the nineteen are retired names (`RETIRED_TOOLS`): a call by an old name is
+  refused with the new tool and `action` to use, and the call each stands for decides at the gate
+  as the old tool did (`test/fixtures/gate-decisions-base.json` unchanged).
 - **Allow-list**: `GATEWAY_TOOL_NAMES` has 118 names; `GATEWAY_ACTION_TOOL_BASES` records a basis
   for each new action.
 - The manual (`references/skills.md`, `administration.md`, the overview), the bundled
@@ -390,9 +432,8 @@ Every handler body, refusal, audit row and approval card is the one the old tool
   `actionTool`, `hiddenFieldValues`); the organization `scope` is listed for admins only, so a
   member, manager or direct-message owner sees `scope: channel | personal`. Listing is never the
   authorization: the gate still decides a call that names it.
-- **Older names**: the eleven old names are aliases in `TOOL_ALIASES` (`removeAfter` 0.7.4, `MERGED_IN_073`): a call
-  by an old name, and an approval card saved under one, is answered by the new tool with the
-  matching `action` and `scope`, through the same gate. The manual gets the generated
+- **Older names**: the eleven old names are retired names (`RETIRED_TOOLS`, `RETIRED_IN_073`): a
+  call by an old name is refused with the new tool, `action` and `scope` to use. The manual gets the generated
   `references/renamed-tools.md` page, and the gateway server instructions end with the
   renamed-tools note. `use_skill` keeps its name (every skill file and the stream read it).
 - **Allow-list**: `GATEWAY_TOOL_NAMES` names `skill_catalog` and `skill_grants` instead of the
@@ -431,22 +472,14 @@ yet: every listed tool, schema, description, gate tier and approval card is what
   The gate's former name-keyed special cases are now declared fields of an entry: `prepare` (the
   SSH and private-destination self-grants), `durablePrepare` (standing instructions, thread forks),
   `inline` (public file links) and `labels` (the fork card's buttons). Same decisions, same cards.
-- **Older tool names** (`src/mcp/tool-names.ts`, `TOOL_ALIASES`, empty today): an alias maps an
-  older name to the tool that answers it now, with an optional argument mapper and the release it
-  must be gone by (`removeAfter`). A call by an older name is translated, logged as
-  `tool_alias_called` (ids only), and goes through the SAME capability check, gate and handler as
-  the new name; a run whose capability no longer verifies is refused before its old name is
-  mapped or logged. An alias is never listed and never in the per-tool allow-list. A saved
-  approval card under an older name is applied by the tool that answers it (`server.invokeApproved`
-  and `executeControlPlaneApproval`, which logs it as `tool_alias_called` with `via: "approval"`).
-  The manual's `references/renamed-tools.md` page is generated from the table and shipped, with
-  its row in the manual's capability map, only while the table is non-empty; the gateway server
-  instructions end with
-  "Older tool names were merged in 0.7.3: each tool's description lists the names it replaces."
-  only while it is non-empty too, so today's instructions are byte-identical.
+- **Older tool names** (`src/mcp/tool-names.ts`): first an alias table that translated a call by an
+  older name; since "Older tool names are refused with the call to use now" (0.7.3) a retired-name
+  table that only says what to call instead. The manual's `references/renamed-tools.md` page is
+  generated from it and shipped, with its row in the manual's capability map, only while it is
+  non-empty, and so is the last sentence of the gateway server instructions.
 - **Secrets on saved cards**: `SECRET_ARGS` entries may be a function of the call's arguments, so a
-  merged tool can declare a secret for one action only. `add_skill_source`'s `token` is still never
-  saved with its card.
+  merged tool can declare a secret for one action only. `skill_sources` action `add`'s `token` is
+  never saved with its card.
 - **Progress lines** (Claude Code and Codex alike): a gateway tool call with an `action` shows
   `<action> [type] <name|path|id>`; an argument whose name ends like a credential (value, token,
   secret, password, passphrase, key, credentials, authorization), compared without case, `_` or
@@ -619,8 +652,8 @@ starts for a settings change).
   (reminders, reply mentions, the Composio key and label), the agent's tools
   (`set_my_reply_mentions`, `set_my_voice_auto_start`, `set_my_composio_token`,
   `clear_my_composio_token`, names and answers kept, and `list_settings` / `change_setting`,
-  which now also list and change `personal.*` keys; since 0.7.3 the four older tools are
-  `change_setting` aliases, see "A person's own settings are `change_setting` keys") and the new
+  which now also list and change `personal.*` keys; since 0.7.3 the four older tools are retired
+  names of `change_setting` keys, see "A person's own settings are `change_setting` keys") and the new
   typed `/my`.
 - **Only the person.** The rule is `self`: a door changes only the verified account's own
   record. Naming another account is refused; the run API, another channel's agent, a person the

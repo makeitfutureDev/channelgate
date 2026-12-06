@@ -71,7 +71,7 @@ import { CallToolRequestSchema, ListToolsRequestSchema } from "@modelcontextprot
 import { ownsDirectMessage } from "../gateway/modes.js";
 import { NO_STANDING, actionAudiencesOf, audienceOf, audienceStamp, offeredActions, offeredTo } from "./tool-audience.ts";
 import { actionToolDescription, checkActionArgs, hiddenFieldValues } from "./tool-actions.ts";
-import { resolveToolAlias, toolAliasTarget, toolAliases } from "./tool-names.ts";
+import { retiredTool, retiredToolAnswer, retiredTools } from "./tool-names.ts";
 import { logEvent } from "../util/logger.js";
 
 export const text = (t) => ({ content: [{ type: "text", text: t }] });
@@ -810,8 +810,8 @@ export const LISTED_FOR_REQUESTER = "Only tools this requester may use are liste
   + "is listed for them alone: when one is absent, say who can ask for it; do not call it anyway or work around the rank with a shell command. "
   + "A request path that is listed still applies: skill_proposals (action `propose`) files a skill or template request for an admin to decide.";
 
-/** The closing sentence of the server instructions while older tool names are still answered (./tool-names.ts). */
-export const RENAMED_TOOLS_NOTE = "Older tool names were merged in 0.7.3: each tool's description lists the names it replaces.";
+/** The closing sentence of the server instructions while the retired-name table holds a name (./tool-names.ts). */
+export const RENAMED_TOOLS_NOTE = "Tool names changed in 0.7.3: an older name is refused; call the tool whose description lists it.";
 
 export function gatewayServerInstructions(ctx) {
   const full = ctx.toolset === "full";
@@ -831,8 +831,8 @@ export function gatewayServerInstructions(ctx) {
   } else if (ctx.toolset === SSH_TOOLSET) parts.push("Also: Slack/Teams posting, schedules, memory, settings, skills.");
   else parts.push("Reduced tool set: channel memory and conversation tools.");
   // Last, where the namespace line's truncation is harmless: a skill or guide naming an older
-  // tool is answered by the tool whose description lists it. Said only once a name was merged.
-  if (Object.keys(toolAliases()).length) parts.push(RENAMED_TOOLS_NOTE);
+  // tool must call the tool whose description lists it. Said only once a name was retired.
+  if (Object.keys(retiredTools()).length) parts.push(RENAMED_TOOLS_NOTE);
   return parts.join(" ");
 }
 
@@ -905,41 +905,35 @@ export function createGatewayMcpServer(ctx) {
   // of its actions, as a copy whose `action` enum and description lines name only those actions;
   // a call with any other action still reaches the gate and the handler and is refused in words.
   //
-  // Calls by an older name. The SDK's `tools/call` handler is wrapped the same way: a name that
-  // is not registered but is an alias (./tool-names.ts) is translated to the tool that answers it
-  // and sent through the SDK's own handler again, so it meets the same registration, schema check,
-  // capability chokepoint, gate and handler as a call by the new name (never `rawHandlers`). The
-  // capability is checked once before that too: a run that no longer verifies has its old name
-  // neither mapped (a mapper may read the conversation) nor logged.
+  // Calls by an older name. The SDK's `tools/call` handler is wrapped the same way: a registered
+  // name goes to its handler unchanged; a name that is not registered but retired
+  // (./tool-names.ts) is never run, translated or mapped. It is answered with an error naming the
+  // tool, action and fields to use now; nothing reaches a handler, the gate or a card. The
+  // capability is checked first: a run that no longer verifies gets the capability text and
+  // nothing is logged. Any other unknown name keeps the SDK's own answer.
   const audiences = new Map();
   const actionDefinitions = new Map();
   server.toolAudiences = audiences;
   // name → each action's audience, for a tool with actions (read by the audience tests).
   server.toolActionAudiences = new Map();
   let listingByAudience = false;
-  let callsTranslateAliases = false;
+  let callsRefuseRetiredNames = false;
   const protocol = server.server;
   const setRequestHandler = protocol.setRequestHandler.bind(protocol);
   protocol.setRequestHandler = (schema, handler) => {
     if (schema === CallToolRequestSchema) {
-      callsTranslateAliases = true;
+      callsRefuseRetiredNames = true;
       return setRequestHandler(schema, async (request, extra) => {
         const name = request?.params?.name;
         if (typeof name !== "string" || audiences.has(name)) return handler(request, extra);
-        const target = toolAliasTarget(name);
-        if (!target || !audiences.has(target)) return handler(request, extra);
-        const capability = await ctx.verifyCapability({ tool: target });
+        const retired = retiredTool(name);
+        if (!retired) return handler(request, extra);
+        const capability = await ctx.verifyCapability({ tool: retired.tool });
         if (!capability.ok) return text(`🚫 Gateway capability rejected (${capability.reason}). Start a fresh run and try again.`);
-        let resolved;
-        try {
-          resolved = await resolveToolAlias(name, request.params.arguments, ctx);
-        } catch (error) {
-          return { ...text(`Couldn't translate the older tool name \`${name}\`: ${error?.message || error}. Nothing was changed.`), isError: true };
-        }
-        if (!resolved || !audiences.has(resolved.tool)) return handler(request, extra);
         // Ids only: which old name is still in use, by whom and where; never the arguments.
-        await logEvent("tool_alias_called", { channel: ctx.channelId, slug: ctx.slug, author: ctx.createdBy, alias: name, tool: resolved.tool, via: "call" });
-        return handler({ ...request, params: { ...request.params, name: resolved.tool, arguments: resolved.args } }, extra);
+        await logEvent("retired_tool_called", { channel: ctx.channelId, slug: ctx.slug, author: ctx.createdBy, name, tool: retired.tool, via: "call" });
+        const args = request.params.arguments && typeof request.params.arguments === "object" ? request.params.arguments : {};
+        return { ...text(retiredToolAnswer(name, { offered: audiences.has(retired.tool), args })), isError: true };
       });
     }
     if (schema !== ListToolsRequestSchema) return setRequestHandler(schema, handler);
@@ -1013,17 +1007,8 @@ export function createGatewayMcpServer(ctx) {
   // click (gateway/control-plane-approvals.js): the card WAS the human factor, so the executor
   // runs the handler directly — the handler's own authz check still runs, as the requester.
   const rawHandlers = new Map();
-  server.invokeApproved = async (requested, given) => {
-    // A card saved under a name that was merged since is applied by the tool that answers it now.
-    let name = requested;
-    let args = given;
-    if (!rawHandlers.has(requested)) {
-      const resolved = await resolveToolAlias(requested, given, ctx);
-      if (resolved) {
-        ({ tool: name, args } = resolved);
-        await logEvent("tool_alias_called", { channel: ctx.channelId, slug: ctx.slug, author: ctx.createdBy, alias: requested, tool: name, via: "approval" });
-      }
-    }
+  // A name that is not registered (a retired one included) is never applied.
+  server.invokeApproved = async (name, args) => {
     const handler = rawHandlers.get(name);
     if (!handler) throw new Error(`unknown gateway tool "${name}"`);
     if (!CONTROL_PLANE.has(name)) throw new Error(`"${name}" is not a control-plane tool`);
@@ -1187,8 +1172,8 @@ export function createGatewayMcpServer(ctx) {
   // Fail closed if an SDK change ever installs the listing some other way: every tool listed for
   // every caller must be a failed start, never a silent return to the old surface.
   if (!listingByAudience) throw new Error("the gateway tool listing is not filtered by audience");
-  // The same for calls: an older tool name must reach its tool, never become "Tool not found".
-  if (!callsTranslateAliases) throw new Error("the gateway tool calls do not translate older tool names");
+  // The same for calls: an older tool name must be answered with its new name, never "Tool not found".
+  if (!callsRefuseRetiredNames) throw new Error("the gateway tool calls do not answer older tool names");
   return server;
 }
 

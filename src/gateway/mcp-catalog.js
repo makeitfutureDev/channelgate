@@ -170,8 +170,8 @@ export const GATEWAY_ACTION_TOOL_BASES = Object.freeze({
 
 export const GATEWAY_TOOL_NAMES = [
   // One block per tool family, so a change to one family touches its own lines. The order is
-  // the shipped one: it is the order of every channel's generated `permissions.allow`. Aliases of
-  // older tool names (src/mcp/tool-names.ts) are never named here: only registered tools are.
+  // the shipped one: it is the order of every channel's generated `permissions.allow`. Retired
+  // tool names (src/mcp/tool-names.ts) are never named here: only registered tools are.
   // ── Agent directory (src/mcp/tools/agent-directory.js).
   "search_agents",
   "set_channel_agent_profile",
@@ -197,7 +197,7 @@ export const GATEWAY_TOOL_NAMES = [
   "set_channel_vpn",
   // The settings layer's tool door (src/mcp/tools/settings.ts), the conversation's mode, Auto,
   // network, skill model swap and approved harnesses included, and the requester's own
-  // preferences and personal Composio key (the older set_my_* tools are aliases of it). "own-scope": both act on the thread
+  // preferences and personal Composio key (the older set_my_* tools are retired names of it). "own-scope": both act on the thread
   // and the conversation of the signed capability only (no argument names a conversation, a
   // thread or a scope), for the verified author of a turn a person started; the layer refuses
   // every other principal and origin. "gateway-gated": `change_setting` has a gate entry per key

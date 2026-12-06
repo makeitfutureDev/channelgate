@@ -8,7 +8,7 @@
 //   5. a refusal is worded, changes nothing and writes no audit row;
 //   6. the conversation's own settings (mode, Auto, network, skill swapping, approved harnesses):
 //      listed per caller, changed by whoever may, Lean excluded, the Admin-mode card, the older
-//      tool names that answer through these, and the gate deciding as the older tools did.
+//      tool names refused with the call to use now, and the gate deciding as the older tools did.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { ensureTestEnv } from "./helpers.js";
@@ -320,7 +320,8 @@ test("no setting this door offers needs an approval card, and one that did is re
 // ── 6. The conversation's own settings ───────────────────────────────────────────────────────
 // `set_channel_admin_mode`, `set_channel_bash`, `set_channel_network`, `set_channel_auto_mode`,
 // `set_channel_skill_swap` and `get/set_channel_approved_harnesses` became keys of these two tools
-// in 0.7.3; the older names answer through them until 0.7.4 (src/mcp/tool-names.ts).
+// in 0.7.3; the older names are retired (src/mcp/tool-names.ts): a call by one is refused with
+// the call to use now.
 
 const MERGED = ["set_channel_admin_mode", "set_channel_bash", "set_channel_network", "set_channel_auto_mode", "set_channel_skill_swap", "set_channel_approved_harnesses", "get_channel_approved_harnesses"];
 const conversationAudits = (slug: string) => fx.events("channel_meta_changed").filter((row) => row.slug === slug);
@@ -375,11 +376,13 @@ test("list_settings shows this conversation's settings with who may change them,
   const manager = await sections(fx.PEOPLE.manager);
   assert.match(manager.line("posture.mode"), /Not changeable from here: /, "a manager does not change the mode");
   assert.doesNotMatch(manager.line("posture.skillSwap"), /Not changeable from here: Only/, "a manager changes skill swapping");
-  // The older read answers with this listing.
-  assert.equal((await call(place.as(fx.PEOPLE.admin), "get_channel_approved_harnesses")).text.includes("Settings of this conversation"), true);
+  // The older read is refused with the call to use now.
+  const older = await call(place.as(fx.PEOPLE.admin), "get_channel_approved_harnesses");
+  assert.equal(older.error, true);
+  assert.match(older.text, /^`get_channel_approved_harnesses` is not a gateway tool any more .* Call `list_settings`\./);
 });
 
-test("a session over SSH still reads the conversation's approved harnesses, under the new name and the older one, and changes nothing", async () => {
+test("a session over SSH still reads the conversation's approved harnesses under the new name, is told the new name for the older one, and changes nothing", async () => {
   const place = await conversation();
   const ssh = { toolset: SSH_TOOLSET, origin: "ssh_session" };
   const admin = await call(place.as(fx.PEOPLE.admin, ssh), "list_settings");
@@ -388,15 +391,17 @@ test("a session over SSH still reads the conversation's approved harnesses, unde
   assert.match(admin.text, /harness:codex/);
   const member = await call(place.as(fx.PEOPLE.member, ssh), "list_settings");
   assert.equal(member.text, "Approved here: every harness and license (no restriction).\nOnly an organization admin can change this list.");
-  // The older name answers through its alias exactly as the new one does.
+  // The older name is refused with the call to use now: list_settings is offered here.
   for (const who of [fx.PEOPLE.admin, fx.PEOPLE.member]) {
-    assert.equal((await call(place.as(who, ssh), "get_channel_approved_harnesses")).text, (await call(place.as(who, ssh), "list_settings")).text, who);
+    const older = await call(place.as(who, ssh), "get_channel_approved_harnesses");
+    assert.equal(older.error, true, who);
+    assert.match(older.text, /nothing was run\. Call `list_settings`\./, who);
   }
-  // Nothing is changed over SSH: the change tool is not there, under either name.
+  // Nothing is changed over SSH: the change tool is not there, and the older name says so.
   const before = await flagsOf(place.slug);
-  for (const [name, args] of [["change_setting", { key: "posture.network", value: "on" }], ["set_channel_network", { enabled: true }]] as const) {
-    assert.match((await call(place.as(fx.PEOPLE.admin, ssh), name, args)).text, /not found/i, name);
-  }
+  assert.match((await call(place.as(fx.PEOPLE.admin, ssh), "change_setting", { key: "posture.network", value: "on" })).text, /not found/i);
+  assert.equal((await call(place.as(fx.PEOPLE.admin, ssh), "set_channel_network", { enabled: true })).text,
+    "`set_channel_network` is not a gateway tool any more (renamed in 0.7.3); nothing was run. It was renamed to `change_setting`, which this session does not offer.");
   assert.deepEqual(await flagsOf(place.slug), before);
 });
 
@@ -469,7 +474,7 @@ test("runtime keys stay a thread's, a conversation's key never writes a thread, 
   assert.match((await call(claims, "change_setting", { key: "posture.mode", value: "superuser" })).text, /^🚫 .*Nothing was changed\.$/);
 });
 
-test("entering or leaving Admin mode is an admin's card: refused in the turn, applied from the click, and a card saved under the older name applies through it", async () => {
+test("entering or leaving Admin mode is an admin's card: refused in the turn, applied from the click, and a card saved under the older name is refused at the click", async () => {
   const place = await conversation({ allowBash: true });
   const approvals: Loose[] = [];
   const handlers = { approval: (body: Loose) => { approvals.push(body); return { pending: true, approvalId: `card-${approvals.length}` }; } };
@@ -492,15 +497,18 @@ test("entering or leaving Admin mode is an admin's card: refused in the turn, ap
   const audit = conversationAudits(place.slug).at(-1)!;
   assert.deepEqual([audit.author, (audit.data as Loose).source], [fx.PEOPLE.admin, "mcp"]);
   assert.ok(((audit.data as Loose).keys as string[]).includes("adminMode"), "the audit row names the switch");
-  // A card saved before the upgrade, under the older name, applies through its alias on the click.
-  const older = await createGatewayMcpServer(ctxFromClaims(place.as(fx.PEOPLE.admin, { origin: "approval" }))).invokeApproved("set_channel_admin_mode", { enabled: false });
+  // A card saved before the upgrade, under the older name, is refused at the click: nothing changes.
+  await assert.rejects(createGatewayMcpServer(ctxFromClaims(place.as(fx.PEOPLE.admin, { origin: "approval" }))).invokeApproved("set_channel_admin_mode", { enabled: false }),
+    /unknown gateway tool "set_channel_admin_mode"/);
+  assert.equal((await flagsOf(place.slug)).adminMode, true, "the refused card changed nothing");
+  // Leaving Admin mode from a card for Worker keeps the shell, and says Admin mode is off.
+  const older = await createGatewayMcpServer(ctxFromClaims(place.as(fx.PEOPLE.admin, { origin: "approval" }))).invokeApproved("change_setting", { key: "posture.mode", value: "worker" });
   assert.equal(older.ok, true, older.text);
   assert.match(older.text, /^✅ Admin mode OFF/);
   assert.deepEqual(await flagsOf(place.slug), { adminMode: false, allowBash: true, autoMode: false, allowNetwork: false, cleanMode: false }, "leaving Admin mode keeps Worker where the channel had shell access");
-  // Where the channel had neither shell access nor Auto, leaving Admin mode lands on Read-only,
-  // and the answer still says Admin mode is off, as the older tool did.
+  // Leaving it for Read-only lands on Read-only, and the answer still says Admin mode is off.
   await patchChannelMeta(place.slug, { adminMode: true, allowBash: false, autoMode: false });
-  const toRead = await createGatewayMcpServer(ctxFromClaims(place.as(fx.PEOPLE.admin, { origin: "approval" }))).invokeApproved("set_channel_admin_mode", { enabled: false });
+  const toRead = await createGatewayMcpServer(ctxFromClaims(place.as(fx.PEOPLE.admin, { origin: "approval" }))).invokeApproved("change_setting", { key: "posture.mode", value: "read" });
   assert.equal(toRead.ok, true, toRead.text);
   assert.match(toRead.text, /^✅ Admin mode OFF — this channel is back to the restricted tool allowlist/);
   assert.deepEqual(await flagsOf(place.slug), { adminMode: false, allowBash: false, autoMode: false, allowNetwork: false, cleanMode: false });
@@ -522,7 +530,7 @@ test("entering or leaving Admin mode is an admin's card: refused in the turn, ap
 
 test("the gate decides each older tool's calls as the frozen base recorded, but for a request that changes nothing", async () => {
   // A request for the mode a conversation already has changes nothing, so it posts no card: the
-  // older admin-mode tool posted one for every call (reviewed in test/tool-aliases.test.ts too).
+  // older admin-mode tool posted one for every call (reviewed in test/retired-tool-names.test.ts too).
   const rows = readGateBase().filter((row) => MERGED.includes(row.tool));
   assert.ok(rows.length >= 40, `the base holds the merged tools' rows (${rows.length})`);
   let cardless = 0;

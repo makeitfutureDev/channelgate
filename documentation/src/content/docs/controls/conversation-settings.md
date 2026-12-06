@@ -72,7 +72,7 @@ Example arguments:
 {"key":"policy.approvedHarnesses","value":"harness:claude, codex"}
 ```
 
-**Renamed in 0.7.3:** `set_channel_admin_mode`, `set_channel_bash`, `set_channel_network`, `set_channel_auto_mode`, `set_channel_skill_swap`, `set_channel_approved_harnesses`, `set_my_reply_mentions`, `set_my_voice_auto_start`, `set_my_composio_token` and `clear_my_composio_token` answer through `change_setting`, and `get_channel_approved_harnesses` through `list_settings`, for the 0.7.3 release only; 0.7.4 removes those names. Approval cards saved under them before the upgrade still apply.
+**Renamed in 0.7.3:** `set_channel_admin_mode`, `set_channel_bash`, `set_channel_network`, `set_channel_auto_mode`, `set_channel_skill_swap`, `set_channel_approved_harnesses`, `set_my_reply_mentions`, `set_my_voice_auto_start`, `set_my_composio_token` and `clear_my_composio_token` became keys of `change_setting`, and `get_channel_approved_harnesses` became `list_settings`. The older names no longer work: a call by one changes nothing and is answered with the key and value to use now, and an approval card saved under one before the upgrade is refused when clicked (ask again).
 
 ## get_channel_vpn_status
 

@@ -21,14 +21,14 @@ const { buildControlPlaneAction, splitControlPlaneSecrets, secretArgNames } = aw
 const { toolTarget } = await load("../src/engines/stream.js");
 const store = await load("../src/config/store.js");
 const { getDb } = await load("../src/db/index.js");
-const { resolveToolAlias, toolAliasTarget } = await import("../src/mcp/tool-names.ts");
+const { retiredCall, retiredTool } = await import("../src/mcp/tool-names.ts");
 const { GATE_CONTEXTS, gatePlaneFor, readGateBase } = await import("./fixtures/gate-decision-matrix.ts");
 
 type Args = Record<string, unknown>;
 const VALUE = "sk_live_never-anywhere-0123456789abcdef";
 const SCOPES = [undefined, "personal", "my", "organization", "org"];
 
-test("the eight older names reach the credential tools with the same arguments", async () => {
+test("the eight older names stand for the credential tools' calls with the same arguments", async () => {
   const cases: [string, Args, string, Args][] = [
     ["create_public_file_link", { path: "r.pdf", purpose: "share", minutes: 60 }, "add_credential", { type: "public_link", path: "r.pdf", purpose: "share", minutes: 60 }],
     ["list_public_file_links", {}, "list_credentials", { type: "public_link" }],
@@ -40,8 +40,8 @@ test("the eight older names reach the credential tools with the same arguments",
     ["allow_secret_host", { name: "K", host: "api.example.com", scope: "organization" }, "change_credential", { type: "secret", name: "K", allow_host: "api.example.com", scope: "organization" }],
   ];
   for (const [old, args, tool, mapped] of cases) {
-    assert.equal(toolAliasTarget(old), tool, old);
-    const resolved = (await resolveToolAlias(old, args))!;
+    assert.equal(retiredTool(old)?.tool, tool, old);
+    const resolved = retiredCall(old, args)!;
     assert.equal(resolved.tool, tool, old);
     assert.deepEqual(resolved.args, mapped, old);
   }
@@ -133,9 +133,9 @@ test("a secret's value is in no answer, audit event, approval request, progress 
     const text = (result: any) => result.content.map((part: any) => part.text || "").join("\n");
     const saved = text(await client.callTool({ name: "add_credential", arguments: { type: "secret", name: "LS_KEY", value: VALUE } }));
     assert.match(saved, /Saved your personal secret `LS_KEY`/);
-    // The older name reaches the same handler.
+    // The older name is refused with the call to use now, and saves nothing.
     const again = text(await client.callTool({ name: "set_secret", arguments: { name: "LS_KEY2", value: VALUE } }));
-    assert.match(again, /Saved your personal secret `LS_KEY2`/);
+    assert.match(again, /^`set_secret` is not a gateway tool any more .* Call `add_credential` with type `secret`\./);
     const listed = text(await client.callTool({ name: "list_credentials", arguments: { type: "secret", scope: "personal" } }));
     assert.match(listed, /`LS_KEY`/);
     for (const answer of [saved, again, listed]) assert.ok(!answer.includes(VALUE), "never in an answer");
@@ -178,7 +178,6 @@ test("a credential call that could never apply is refused in words before the ga
       ["add_credential", { type: "public_link", purpose: "share" }, /`add_credential` with type `public_link`: `path`/],
       ["add_credential", { type: "public_link", purpose: "share", path: "x.pdf", name: "foo" }, /`name` is not an argument of this type/],
       ["add_credential", { type: "secret", name: "K", value: VALUE, path: "x.pdf" }, /`path` is not an argument of this type/],
-      ["create_public_file_link", { purpose: "share" }, /`add_credential` with type `public_link`: `path`/],
     ];
     for (const [tool, args, expected] of refusals) {
       reached.length = 0;
@@ -188,10 +187,16 @@ test("a credential call that could never apply is refused in words before the ga
       assert.deepEqual(reached, [], `${tool} ${JSON.stringify(args)}: no card and no daemon call`);
       assert.ok(!answer.includes(VALUE), "never echoes a value");
     }
+    // The older name is refused before any of that, and reaches nothing either.
+    reached.length = 0;
+    const older = await client.callTool({ name: "create_public_file_link", arguments: { purpose: "share", path: "x.pdf" } });
+    assert.equal(older.isError, true);
+    assert.match(text(older), /nothing was run\. Call `add_credential` with type `public_link`\./);
+    assert.deepEqual(reached, [], "no card and no daemon call for a retired name");
     // A call that fits still reaches the share link's card (denied here).
     reached.length = 0;
     await client.callTool({ name: "add_credential", arguments: { type: "public_link", purpose: "share", path: "x.pdf" } });
-    assert.ok(reached.includes("approval"), "a valid share call asks for approval");
+    assert.ok((reached as string[]).includes("approval"), "a valid share call asks for approval");
   } finally {
     await client.close(); await server.close();
   }

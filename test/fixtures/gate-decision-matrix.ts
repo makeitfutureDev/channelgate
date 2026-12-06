@@ -8,12 +8,15 @@
 // or another person's) under each kind of caller and conversation — against TODAY's gate.
 // test/fixtures/gate-decisions-base.json is that answer frozen when the per-action gate was
 // introduced. A later change that merges tools compares against it: every row of the base must get
-// the same decision now, through the alias table when its tool was renamed (src/mcp/tool-names.ts).
+// the same decision now, through the call its retired name stands for when its tool was renamed
+// (./retired-calls.ts over src/mcp/tool-names.ts).
 //
-// Regenerate the base only for a reviewed change of the gate itself:
-//   WRITE_GATE_DECISIONS_BASE=1 node scripts/run-tests.mjs test/tool-aliases.test.ts
+// Never regenerate the base for a rename; a reviewed difference is declared in
+// test/retired-tool-names.test.ts. Regenerate only for a reviewed change of the gate itself:
+//   WRITE_GATE_DECISIONS_BASE=1 node scripts/run-tests.mjs test/retired-tool-names.test.ts
 // Call ensureTestEnv() before importing this module.
 import { readFileSync } from "node:fs";
+import { retiredCallForTest } from "./retired-calls.ts";
 
 const load = (name: string) => import(name);
 
@@ -159,17 +162,16 @@ async function planeFor(context: GateContext) {
 /**
  * Today's decision for one call, read through the gate's own helpers: the entry that decides the
  * call (an action's own, for a tool with actions) and the fields it declares. A tool the gate no
- * longer holds under that name is looked up through the alias table, with the arguments the alias
- * maps to, so a merged tool is held to the decisions of every tool it replaced.
+ * longer holds under that name is looked up as the call its retired name stands for
+ * (./retired-calls.ts), so a merged tool is held to the decisions of every tool it replaced.
  */
 export async function gateDecision(plane: Map<string, any>, tool: string, recorded: Args, context: string): Promise<GateDecision | null> {
   const server = await load("../../src/mcp/gateway-server.js");
-  const { resolveToolAlias } = await load("../../src/mcp/tool-names.ts");
   const sudoScheduleId = await seed();
   let name = tool;
   let args: Args = recorded.id === SUDO_SCHEDULE ? { ...recorded, id: sudoScheduleId } : recorded;
   if (!plane.has(name)) {
-    const resolved = await resolveToolAlias(name, args, { channelId: CHANNEL, slug: SLUG, createdBy: contextNamed(context).createdBy, loadMeta: async () => contextNamed(context).meta });
+    const resolved = await retiredCallForTest(name, args, { channelId: CHANNEL, slug: SLUG, createdBy: contextNamed(context).createdBy, loadMeta: async () => contextNamed(context).meta });
     if (!resolved) return null;
     ({ tool: name, args } = resolved);
   }

@@ -324,7 +324,7 @@ test("instruction replacement is an admin's call and applies at once, quoted in 
   assert.equal(approvalRequests.length, 0);
 });
 
-test("leaving Admin mode for Read-only goes through an admin's card, under the new key and the older tool name alike, and the applied card lands Read-only", async () => {
+test("leaving Admin mode for Read-only goes through an admin's card under the new key, the older tool name posts none, and the applied card lands Read-only", async () => {
   const original = await getChannelMeta(SLUG);
   try {
     await saveChannelMeta(SLUG, { ...original, adminMode: true, allowBash: true, autoMode: false });
@@ -334,12 +334,13 @@ test("leaving Admin mode for Read-only goes through an admin's card, under the n
       const result = await client.callTool({ name: "change_setting", arguments: { key: "posture.mode", value: "read" } });
       assert.match(resultText(result), awaitingCard);
       assert.match(resultText(result), /Nothing has changed yet/);
-      // The older name (shell access off) is the same change and the same card.
-      assert.match(resultText(await client.callTool({ name: "set_channel_bash", arguments: { enabled: false } })), awaitingCard);
+      // The older name (shell access off) is refused with the call to use now, and posts no card.
+      const older = await client.callTool({ name: "set_channel_bash", arguments: { enabled: false } });
+      assert.equal(older.isError, true);
+      assert.match(resultText(older), /Call `change_setting` with key `posture\.mode`, value `read`\./);
     });
     assert.equal((await getChannelMeta(SLUG)).adminMode, true, "nothing changes before the click");
-    assert.equal(approvalRequests.length, 2, "the card is posted, not a refusal that names a card that never comes");
-    assert.deepEqual(approvalRequests[1].body.durableAction.args, approvalRequests[0].body.durableAction.args);
+    assert.equal(approvalRequests.length, 1, "the card is posted, not a refusal that names a card that never comes");
     const body = approvalRequests[0].body;
     assert.equal(body.requiredTier, "admin");
     assert.match(body.toolInput.details, /LEAVES Admin mode/);
@@ -354,7 +355,7 @@ test("leaving Admin mode for Read-only goes through an admin's card, under the n
       assert.match(resultText(await client.callTool({ name: "change_setting", arguments: { key: "posture.mode", value: "worker" } })), /Bash \+ file edits ON/);
       assert.match(resultText(await client.callTool({ name: "change_setting", arguments: { key: "posture.mode", value: "read" } })), /Bash preset OFF/);
       // A request that changes nothing posts no card either, and says so.
-      assert.equal(resultText(await client.callTool({ name: "set_channel_admin_mode", arguments: { enabled: false } })), "Nothing changed: this conversation already has that.");
+      assert.equal(resultText(await client.callTool({ name: "change_setting", arguments: { key: "posture.mode", value: "read" } })), "Nothing changed: this conversation already has that.");
     });
     assert.equal(approvalRequests.length, 0);
   } finally {
@@ -413,7 +414,7 @@ test("channel settings are automatic for whoever holds their authority — admin
       assert.doesNotMatch(resultText(result), approvalReceipt);
       assert.match(resultText(await client.callTool({ name: "change_setting", arguments: { key: "posture.network", value: "on" } })), /✅/);
       assert.match(resultText(await client.callTool({ name: "change_setting", arguments: { key: "posture.mode", value: "read" } })), /✅/);
-      assert.match(resultText(await client.callTool({ name: "set_channel_network", arguments: { enabled: false } })), /✅/);
+      assert.match(resultText(await client.callTool({ name: "change_setting", arguments: { key: "posture.network", value: "off" } })), /✅/);
     });
     assert.equal(approvalRequests.length, 0, "an admin's channel settings post no card");
     // This fixture row predates the members default (no manageAccess stored → admins only).

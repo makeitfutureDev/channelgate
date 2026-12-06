@@ -15,7 +15,7 @@ import { LISTING_ADMIN, LISTING_MEMBER, seedToolListing, withGatewayClient, type
 
 ensureTestEnv();
 const load = (name: string) => import(name);
-const { TOOL_ALIASES, resolveToolAlias } = await import("../src/mcp/tool-names.ts");
+const { RETIRED_TOOLS, retiredCall } = await import("../src/mcp/tool-names.ts");
 const { gateAuthz, gateCardTier, gateEntryFor } = await load("../src/mcp/gateway-server.js");
 const { API_PRINCIPAL } = await load("../src/config/api-principal.js");
 const { getUser, getChannelMeta } = await load("../src/config/store.js");
@@ -48,12 +48,12 @@ const OLD_NAMES: Record<string, { tool: string; args: Record<string, unknown> }>
 
 // ── 1. The gate ───────────────────────────────────────────────────────────────────────────────
 
-test("each old skill tool name maps to its action and scope, and an old call cannot pick another action", async () => {
+test("each old skill tool name stands for its action and scope, and an old call cannot pick another action", () => {
   for (const [name, expected] of Object.entries(OLD_NAMES)) {
-    assert.equal(TOOL_ALIASES[name]?.tool, expected.tool, name);
-    assert.match(TOOL_ALIASES[name].removeAfter, /^\d+\.\d+\.\d+$/, name);
-    const resolved = await resolveToolAlias(name, { slugs: ["grants-pdf"], action: "show", scope: "organization" });
-    assert.deepEqual(resolved, { alias: name, tool: expected.tool, args: { slugs: ["grants-pdf"], action: "show", scope: "organization", ...expected.args } }, name);
+    assert.equal(RETIRED_TOOLS[name]?.tool, expected.tool, name);
+    assert.equal(RETIRED_TOOLS[name].retiredIn, "0.7.3", name);
+    const call = retiredCall(name, { slugs: ["grants-pdf"], action: "show", scope: "organization" });
+    assert.deepEqual(call, { tool: expected.tool, args: { slugs: ["grants-pdf"], action: "show", scope: "organization", ...expected.args } }, name);
   }
 });
 
@@ -89,9 +89,10 @@ test("a personal grant is refused for the HTTP run API principal on every chat s
       assert.equal(bodyText(add), "Only approved members have personal skill grants.", place.platform);
       const remove = await client.callTool({ name: "skill_grants", arguments: { action: "remove", scope: "personal", slugs: ["grants-brand-guide"] } });
       assert.match(bodyText(remove), /^No verified user context/, place.platform);
-      // The old name meets the same refusal.
+      // The old name is refused with the call to use now, before anything reads who is asking.
       const old = await client.callTool({ name: "add_my_skills", arguments: { slugs: ["grants-brand-guide"] } });
-      assert.equal(bodyText(old), "Only approved members have personal skill grants.", place.platform);
+      assert.equal(old.isError, true, place.platform);
+      assert.match(bodyText(old), /Call `skill_grants` with action `add`, scope `personal`\./, place.platform);
     });
   }
   assert.equal(await getUser(API_PRINCIPAL), null, "no personal record is ever created for the API principal");
@@ -120,15 +121,18 @@ test("a member grants a skill here and to themselves, and reads the catalog, on 
   }
 });
 
-test("an old name still works and is on the record; a field of another action is refused before any card", async () => {
+test("an old name is refused and on the record; a field of another action is refused before any card", async () => {
   const place = places[0];
   const approvals: any[] = [];
   await withGatewayClient({ ...place.channel, authorId: LISTING_ADMIN }, async (client) => {
-    const before = (readEvents({ limit: 500 }) as any[]).filter((event) => event.event === "tool_alias_called").length;
-    assert.match(bodyText(await client.callTool({ name: "add_channel_skills", arguments: { slugs: ["grants-pdf"] } })), /Active here: `grants-pdf`/);
-    const logged = (readEvents({ limit: 500 }) as any[]).filter((event) => event.event === "tool_alias_called");
+    const before = (readEvents({ limit: 500 }) as any[]).filter((event) => event.event === "retired_tool_called").length;
+    const older = await client.callTool({ name: "add_channel_skills", arguments: { slugs: ["grants-pdf"] } });
+    assert.equal(older.isError, true);
+    assert.match(bodyText(older), /Call `skill_grants` with action `add`, scope `channel`\./);
+    assert.ok(!(await getChannelMeta(place.channel.slug)).skills?.includes("grants-pdf"), "nothing was granted");
+    const logged = (readEvents({ limit: 500 }) as any[]).filter((event) => event.event === "retired_tool_called");
     assert.equal(logged.length, before + 1);
-    assert.deepEqual([logged[0].alias, logged[0].tool], ["add_channel_skills", "skill_grants"]);
+    assert.deepEqual([logged[0].name, logged[0].tool], ["add_channel_skills", "skill_grants"]);
     const wrong = await client.callTool({ name: "skill_grants", arguments: { action: "show", scope: "organization", slugs: ["grants-pdf"] } });
     assert.equal(wrong.isError, true);
     assert.equal(bodyText(wrong), "`skill_grants` with action `show`: `scope`, `slugs` are not an argument of this action. It takes no other arguments. Nothing was changed.");
