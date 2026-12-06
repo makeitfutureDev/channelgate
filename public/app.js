@@ -10,7 +10,7 @@ import {
   connectionEntryKey,
   MCP_LIST_IDS,
   conversationChannelName,
-  matchesConversationSource,
+  conversationSource,
   changedSettingKeys,
   channelGuestAcceptedIds,
   channelGuestItems,
@@ -77,10 +77,6 @@ const SETTINGS_NON_VALUE_KEYS = ["ok", "stale", "code", "error", "slack", "platf
 // Unified Conversations selection key: "ch:<channelId>" (channel) or "dm:<channelId>" (DM). One
 // key drives both list highlight and detail. Conversation templates use "tpl:<id>".
 let selectedConv = null;
-let convSource = "all";
-let convFilter = "all"; // segmented control: all | channels | dms | templates
-let CONV_COSTS = null; // { byId: {channelId→cost}, bySlug: {slug→cost} }; null until first (soft) fetch
-let convCostsFetched = false;
 let detailDirty = false; // whether the open conversation detail has unsaved edits (drives the savebar)
 // Controls that save through their OWN request are never part of a card's "Unsaved changes" state.
 // Environment secrets and VPN control have independent writes and must never round-trip through
@@ -242,7 +238,30 @@ function skillsHost() {
     },
   };
 }
-const RELEASE_PAGE_HOSTS = { subscriptions: subscriptionsHost, api: apiDocsHost, dashboard: dashboardHost, skills: skillsHost };
+// Conversations (ui/admin-pages/channels.ts): the list and its filters are the release's, the open
+// conversation's editor (#channel-detail beside it) is still the shell's. The editors share the
+// lists the page reads (and edit a row in place, then ask it to paint again), a row opens through
+// the shell's selection (which guards unsaved edits and keeps the address), and the shell names
+// each row's chat system for the Source filter.
+const CONVERSATION_SOURCES = [{ value: "googlechat", label: "Google Chat" }, { value: "slack", label: "Slack" }, { value: "msteams", label: "Teams" }];
+function conversationsHost() {
+  return {
+    loaded({ channels, dms, settings }) {
+      CHANNELS = channels;
+      DMS = dms;
+      if (!settings) return;
+      DM_TEMPLATES = settings.dmTemplates || {};
+      applyEngineManifests(settings.engines);
+      GLOBAL_ENGINE = settings.engine || "claude";
+    },
+    open: (key) => selectConv(key),
+    selected: () => selectedConv,
+    sources: CONVERSATION_SOURCES,
+    sourceOf: conversationSource,
+    channelName: conversationChannelName,
+  };
+}
+const RELEASE_PAGE_HOSTS = { subscriptions: subscriptionsHost, api: apiDocsHost, dashboard: dashboardHost, skills: skillsHost, channels: conversationsHost };
 
 // One mount per release page and tab, by the kit the release ships (ui/kit/modules.ts loads only
 // manifest entries; ui/kit/page.ts mounts a page on the admin surface, which it creates once per
@@ -591,7 +610,6 @@ const CAP_RGB = { read: "145,201,206", worker: "78,163,169", auto: "232,176,75",
 function capKeyOf(m = {}) {
   return channelProfileOf(m) === "admin" ? "full" : channelProfileOf(m);
 }
-const capColorOf = (m) => `var(--cap-${capKeyOf(m)})`;
 // Inline style for a capability .pill: solid cap color text over the same color at low alpha.
 function capPillStyle(m) {
   const rgb = CAP_RGB[capKeyOf(m)];
@@ -618,7 +636,6 @@ function loadView(name, { refreshIdentity = true } = {}) {
     return;
   }
   if (name === "subscriptions") setSubscriptionsActive(true);
-  if (name === "channels" && !viewLoaded.channels) { viewLoaded.channels = true; loadConversations().catch(() => {}); }
   if (name === "users" && !viewLoaded.users) { viewLoaded.users = true; loadUsers().catch(() => {}); }
   if (name === "settings") {
     if (!viewLoaded.settings) { viewLoaded.settings = true; loadSettings().catch(() => {}); }
@@ -662,55 +679,22 @@ function setView(name, { history = "push", load = true } = {}) {
 // and api.ts).
 
 // ── Conversations (master–detail): templates + channels + DMs in one list ─────────
-async function refreshConversationRows() {
-  try {
-    const [{ channels }, { dms }] = await Promise.all([api("/api/channels"), api("/api/dms")]);
-    CHANNELS = channels;
-    DMS = dms;
-    renderConvList();
-    return true;
-  } catch {
-    return false;
-  }
-}
-
+// The list is the release page's (conversationsHost above); these keep the names the editors call.
+let conversationsList = null; // the mounted page, once its module loaded
 async function loadConversations() {
-  const [{ channels }, { dms }, s] = await Promise.all([api("/api/channels"), api("/api/dms"), api("/api/settings")]);
-  CHANNELS = channels;
-  DMS = dms;
-  DM_TEMPLATES = s.dmTemplates || {};
-  applyEngineManifests(s.engines);
-  GLOBAL_ENGINE = s.engine || "claude";
-  renderConvList();
-  // Cost enrichment is best-effort and one-shot: pull the 30-day rollup once, then re-render so
-  // matching rows gain a "$N". Any failure leaves the list untouched (no costs, no console spam).
-  if (!convCostsFetched) {
-    convCostsFetched = true;
-    fetchConvCosts().then((ok) => { if (ok) renderConvList(); }).catch(() => {});
-  }
+  const page = releasePageFor("channels", RELEASE_PAGES);
+  if (!page) throw new Error("The served dashboard release has no Conversations page.");
+  const first = !releaseMounts.has(page.view);
+  conversationsList = await mountReleasePage(page);
+  await (first ? conversationsList.loaded : conversationsList.refresh());
+}
+async function refreshConversationRows() {
+  return conversationsList ? conversationsList.refreshRows() : false;
+}
+function renderConvList() {
+  conversationsList?.render(DM_TEMPLATES);
 }
 
-async function fetchConvCosts() {
-  try {
-    const d = await api("/api/dashboard?range=last30");
-    const byId = {}, bySlug = {};
-    for (const c of d.byChannel || []) {
-      if (c.channelId != null) byId[c.channelId] = c.cost || 0;
-      if (c.slug) bySlug[c.slug] = c.cost || 0;
-    }
-    CONV_COSTS = { byId, bySlug };
-    return true;
-  } catch {
-    return false;
-  }
-}
-function costFor(channelId, slug) {
-  if (!CONV_COSTS) return null;
-  const v = CONV_COSTS.byId[channelId] ?? CONV_COSTS.bySlug[slug];
-  return v == null ? null : v;
-}
-
-// Build one list item row (capdot + name/sub + optional cost). Selection highlights the open one.
 const hashName = (n) => (String(n || "").startsWith("#") ? String(n) : "#" + n);
 
 function conversationPathForKey(key) {
@@ -731,104 +715,6 @@ function conversationExists(key) {
   return false;
 }
 
-function workDirConflictSummary(conflict) {
-  const others = Array.isArray(conflict?.conversations) ? conflict.conversations : [];
-  if (!others.length) return "";
-  const names = others.map((item) => item.isDM || item.type === "im"
-    ? (item.name || item.slug)
-    : hashName(item.name || item.slug));
-  return `Working folder setup is linked with ${names.join(", ")}`;
-}
-
-function convRow(key, color, name, sub, cost, conflict = null) {
-  const el = document.createElement("a");
-  const conflictText = workDirConflictSummary(conflict);
-  el.className = "list-item conv-item" + (conflictText ? " workdir-conflict" : "") + (selectedConv === key ? " active" : "");
-  el.href = conversationPathForKey(key);
-  if (conflictText) el.title = conflictText;
-  // Compact whole-dollar 30-day cost (skip sub-$1 rows so the list stays quiet).
-  const dollars = cost == null ? null : Math.round(cost);
-  const costHtml = dollars && dollars >= 1 ? `<span class="conv-cost">$${escapeHtml(dollars.toLocaleString())}</span>` : "";
-  const conflictHtml = conflictText ? '<span class="conv-conflict-mark" aria-label="Linked working folder">↔</span>' : "";
-  el.innerHTML =
-    `<span class="capdot" style="background:${color}"></span>` +
-    `<span class="conv-nm"><b>${escapeHtml(name)}</b>${sub ? `<small>${escapeHtml(sub)}</small>` : ""}${conflictText ? '<small class="conv-conflict-text">Linked folder setup</small>' : ""}</span>` +
-    conflictHtml +
-    costHtml;
-  el.addEventListener("click", (e) => {
-    if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
-    e.preventDefault();
-    selectConv(key);
-  });
-  return el;
-}
-
-function renderConvList() {
-  const list = document.getElementById("channel-list");
-  const f = (document.getElementById("channel-search").value || "").trim().toLowerCase();
-  const showChannels = convFilter === "all" || convFilter === "channels";
-  const showDms = convFilter === "all" || convFilter === "dms";
-  list.innerHTML = "";
-
-  const templates = convFilter === "templates";
-  document.querySelector(".conv-source-filter").hidden = templates;
-  document.getElementById("channel-search").closest(".list-search").hidden = templates;
-  for (const button of document.querySelectorAll("#conv-seg button")) {
-    button.classList.toggle("on", button.dataset.seg === convFilter);
-    button.setAttribute("aria-pressed", String(button.dataset.seg === convFilter));
-  }
-  if (templates) {
-    for (const { id, title } of conversationTemplates) {
-      list.appendChild(convRow("tpl:" + id, "var(--accent)", title, "", null));
-    }
-    return;
-  }
-
-  // Channels — sorted by name; capdot + profile label (+ network) sub-line; 30-day cost if known.
-  if (showChannels) {
-    const chans = CHANNELS
-      .filter((c) => matchesConversationSource(c, convSource))
-      .filter((c) => !f || conversationChannelName(c).toLowerCase().includes(f) || (c.name || "").toLowerCase().includes(f) || (c.slug || "").toLowerCase().includes(f))
-      .sort((a, b) => (a.name || a.slug || "").localeCompare(b.name || b.slug || "", undefined, { sensitivity: "base" }));
-    const g = document.createElement("div");
-    g.className = "list-group";
-    g.textContent = "Channels";
-    list.appendChild(g);
-    if (!chans.length) {
-      const e = document.createElement("div");
-      e.className = "empty";
-      e.textContent = CHANNELS.length ? "No channels match." : "No channels yet — invite the bot and send a message.";
-      list.appendChild(e);
-    } else {
-      for (const c of chans) list.appendChild(convRow("ch:" + c.channelId, capColorOf(c.meta || {}), conversationChannelName(c), c.meta?.archived ? "Archived" : capLabelOf(c.meta || {}), costFor(c.channelId, c.slug), c.workDirConflict));
-    }
-  }
-
-  // Direct messages — capdot by the DM's effective capability; sub-line = template name.
-  if (showDms) {
-    const dmItems = DMS
-      .filter((d) => matchesConversationSource(d, convSource))
-      .filter((d) => !f || (d.userName || "").toLowerCase().includes(f) || (d.dmUserId || "").toLowerCase().includes(f) || (d.slug || "").toLowerCase().includes(f))
-      .sort((a, b) => (a.userName || a.slug || "").localeCompare(b.userName || b.slug || "", undefined, { sensitivity: "base" }));
-    const g = document.createElement("div");
-    g.className = "list-group";
-    g.textContent = "Direct messages";
-    list.appendChild(g);
-    if (!dmItems.length) {
-      const e = document.createElement("div");
-      e.className = "empty";
-      e.textContent = DMS.length ? "No DMs match." : "No DMs yet — DM the bot and it'll appear here.";
-      list.appendChild(e);
-    } else {
-      for (const d of dmItems) {
-        const tplName = d.template === "admin" ? "Admin template" : d.template === "custom" ? "Custom" : "User template";
-        const capMeta = d.template === "custom" ? d.meta || {} : DM_TEMPLATES[d.template] || {};
-        list.appendChild(convRow("dm:" + d.channelId, capColorOf(capMeta), d.userName || d.slug, tplName, costFor(d.channelId, d.slug), d.workDirConflict));
-      }
-    }
-  }
-}
-
 // Central selection router: highlight the row + render the right detail. Guards unsaved edits.
 async function selectConv(key, { history = "push", canonicalize = false } = {}) {
   const requestedKey = key;
@@ -846,15 +732,15 @@ async function selectConv(key, { history = "push", canonicalize = false } = {}) 
       return false;
     }
   }
-  if (key?.startsWith("tpl:")) convFilter = "templates";
-  else if (convFilter === "templates") convFilter = "all";
   if (selectedConv !== key || !detailDirty) {
     selectedConv = key;
     detailDirty = false;
-    renderConvList();
+    conversationsList?.selected(key);
     if (key) openDetail(key);
     else {
-      document.getElementById("channel-detail").innerHTML =
+      // The editor pane is gone only when the list's page could not be loaded (that section then says so).
+      const detail = document.getElementById("channel-detail");
+      if (detail) detail.innerHTML =
         `<p class="empty-detail">Select a conversation on the left to edit its settings.<br /><span class="hint">New channels appear once the bot has seen a message in them, and start <strong>fail-closed</strong>. DMs appear after the person messages the bot.</span></p>`;
     }
   }
@@ -3562,7 +3448,7 @@ function paintSettings(s) {
   document.getElementById("set-assumed-codex").value = assumed.codex ?? "";
   renderSlackStatus(s.slack);
   DM_TEMPLATES = s.dmTemplates || DM_TEMPLATES;
-  if (viewLoaded.channels) renderConvList();
+  renderConvList();
   // Re-render the chip editors from the (just-set) hidden inputs, and treat this repaint as clean.
   for (const c of document.querySelectorAll("#view-settings .chips[data-chip-for]")) renderChipsFromInput(c);
   clearSettingsDirty();
@@ -4331,21 +4217,6 @@ for (const b of document.querySelectorAll(".nav-item")) {
   });
 }
 // API docs → jump to the token field in Settings.
-document.getElementById("channel-search").addEventListener("input", () => renderConvList());
-document.getElementById("conv-source").addEventListener("change", (event) => {
-  convSource = event.target.value;
-  renderConvList();
-});
-for (const button of document.querySelectorAll("#conv-seg button")) {
-  button.addEventListener("click", async () => {
-    const filter = button.dataset.seg;
-    if (filter === convFilter) return;
-    if (filter === "templates") return selectConv("tpl:channel");
-    if (convFilter === "templates" && !await selectConv(null)) return;
-    convFilter = filter;
-    renderConvList();
-  });
-}
 
 // Guide links can point to a control in another category.
 document.getElementById("settings-body").addEventListener("click", (event) => {
@@ -4503,8 +4374,9 @@ async function init() {
   PERSONAL_SKILLS = Array.isArray(personalSkills) ? personalSkills : [];
   await loadSettings();
   await loadUsers(); // populate USERS for the channel user pickers (+ render the Users view)
-  await loadConversations(); // default view: render the unified list (light); details render on click
-  viewLoaded.channels = true;
+  // The list (a release page) mounts and reads its lists; details render on click. Without it the
+  // rest of the dashboard still works, and the Conversations view says the page could not load.
+  await loadConversations().catch(() => {});
   viewLoaded.users = true;
   viewLoaded.settings = true;
   if (initialConversationRoute) await selectConv(initialConversationRoute.key, { history: "none", canonicalize: true });

@@ -46,28 +46,10 @@
         <!-- Overview: a page of the dashboard release (ui/admin-pages/dashboard.ts), the default view -->
         <section id="view-dashboard" class="view full active"></section>
 
-        <!-- Conversations: one list (templates + channels + DMs) on the left, the selected
+        <!-- Conversations: one list (templates + channels + DMs) on the left, a page of the dashboard
+             release (ui/admin-pages/channels.ts) that leads this section, and the selected
              conversation's settings on the right. Segmented filter narrows the list. -->
         <section id="view-channels" class="view master-detail">
-          <div class="list-pane">
-            <div class="list-search"><input id="channel-search" type="search" placeholder="Search conversations…" autocomplete="off" /></div>
-            <div class="seg" id="conv-seg" role="group" aria-label="Conversation filter">
-              <button type="button" class="on" data-seg="all">All</button>
-              <button type="button" data-seg="channels">Channels</button>
-              <button type="button" data-seg="dms">DMs</button>
-              <button type="button" data-seg="templates">Templates</button>
-            </div>
-            <div class="conv-source-filter">
-              <label for="conv-source">Source</label>
-              <select id="conv-source">
-                <option value="all">All sources</option>
-                <option value="googlechat">Google Chat</option>
-                <option value="slack">Slack</option>
-                <option value="msteams">Teams</option>
-              </select>
-            </div>
-            <div id="channel-list" class="list">Loading…</div>
-          </div>
           <div class="detail-pane" id="channel-detail">
             <p class="empty-detail">Select a conversation on the left to edit its settings.<br /><span class="hint">New channels appear once the bot has seen a message in them, and start <strong>fail-closed</strong>. DMs appear after the person messages the bot.</span></p>
           </div>

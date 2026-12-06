@@ -1,0 +1,7 @@
+{
+  "view": "channels",
+  "label": "Conversations",
+  "order": 20,
+  "paths": ["conversations"],
+  "requires": ["admin"]
+}
