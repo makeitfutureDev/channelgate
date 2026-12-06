@@ -7671,5 +7671,149 @@
   "card": true,
   "precheck": "",
   "save": "saved"
+ },
+ {
+  "tool": "gateway_guide",
+  "context": "member in a channel",
+  "args": {
+   "action": "compare",
+   "file": "references/tables.md"
+  },
+  "authz": "any",
+  "tier": "",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "gateway_guide",
+  "context": "member in a channel",
+  "args": {
+   "action": "keep",
+   "file": "references/tables.md"
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "gateway_guide",
+  "context": "admin in a channel",
+  "args": {
+   "action": "compare",
+   "file": "references/tables.md"
+  },
+  "authz": "any",
+  "tier": "",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "gateway_guide",
+  "context": "admin in a channel",
+  "args": {
+   "action": "keep",
+   "file": "references/tables.md"
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "gateway_guide",
+  "context": "member in their own direct message",
+  "args": {
+   "action": "compare",
+   "file": "references/tables.md"
+  },
+  "authz": "any",
+  "tier": "",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "gateway_guide",
+  "context": "member in their own direct message",
+  "args": {
+   "action": "keep",
+   "file": "references/tables.md"
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "gateway_guide",
+  "context": "admin in an Admin-mode channel",
+  "args": {
+   "action": "compare",
+   "file": "references/tables.md"
+  },
+  "authz": "any",
+  "tier": "",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "gateway_guide",
+  "context": "admin in an Admin-mode channel",
+  "args": {
+   "action": "keep",
+   "file": "references/tables.md"
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "gateway_guide",
+  "context": "member's scheduled run",
+  "args": {
+   "action": "compare",
+   "file": "references/tables.md"
+  },
+  "authz": "any",
+  "tier": "",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "gateway_guide",
+  "context": "member's scheduled run",
+  "args": {
+   "action": "keep",
+   "file": "references/tables.md"
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "gateway_guide",
+  "context": "unvouched run naming a member",
+  "args": {
+   "action": "compare",
+   "file": "references/tables.md"
+  },
+  "authz": "any",
+  "tier": "",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "gateway_guide",
+  "context": "unvouched run naming a member",
+  "args": {
+   "action": "keep",
+   "file": "references/tables.md"
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
  }
 ]

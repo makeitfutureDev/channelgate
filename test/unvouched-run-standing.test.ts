@@ -155,7 +155,7 @@ const ACTION_SAMPLES: Record<string, Record<string, unknown>> = { channel_hosts:
 // `gateway_guide` and `gateway_license` three each).
 const PER_ACTION_SAMPLES: Record<string, Record<string, Record<string, unknown>>> = {
   schedules: { create: { prompt: "x", in_minutes: 60 }, list: {}, runs: {}, update: { id: "x" }, delete: { id: "x" } },
-  gateway_guide: { get: {}, update: { content: "x" }, reset: {} },
+  gateway_guide: { get: {}, compare: { file: "references/tables.md" }, update: { content: "x" }, reset: {}, keep: { file: "references/tables.md" } },
   gateway_license: { status: {}, set: { key: "x" }, clear: {} },
 };
 const sampleCalls = (tool: { name: string; inputSchema?: Record<string, any> }): Record<string, unknown>[] => {

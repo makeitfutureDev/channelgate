@@ -135,6 +135,14 @@
   waits for an admin's card; the rest stays automatic, and the license key is never echoed. The
   older names are refused (see above), and so is a guide update card saved under the old name
   before the upgrade: ask again. Update custom skills or guide overrides that name them.
+- Added: admins are warned when a saved page of the chat operating manual hides a newer shipped
+  one. Each admin-saved page records the shipped page it was based on (pages saved earlier are
+  matched once against the gateway's git history, else by file dates); `gateway_guide` `get`
+  flags a saved page that is older than the shipped page, the gateway logs one `[guide]` line per
+  such page at startup, the new action `compare` (anyone) shows the difference against the
+  shipped page or what shipped changed since the saved page's base, and the new action `keep`
+  (admins, automatic) marks a saved page as reviewed. Nothing is reset automatically; the same on
+  Slack, Microsoft Teams and Google Chat and for Claude Code and Codex.
 - Changed: the gateway tools every chat system shares name the conversation's own chat system,
   not Slack, in their descriptions and answers (approval requests and permission prompts, the
   progress plan, background job labels, the update and restart approvals, the pasted-secret

@@ -95,6 +95,9 @@ function sampleArgs(): Record<string, Args[]> {
     restart_gateway: [{}],
     update_gateway_guide: [{ file: "references/tables.md", content: "x" }, { content: "x" }],
     reset_gateway_guide: [{}],
+    // gateway_guide's two actions added after the base was frozen (compare, keep): their rows are
+    // APPENDED to the base, every earlier row unchanged (test/guide-override-staleness.test.ts).
+    gateway_guide: [{ action: "compare", file: "references/tables.md" }, { action: "keep", file: "references/tables.md" }],
     change_setting: [{ key: "runtime.model", value: "opus" }],
     set_my_reply_mentions: onOff,
     set_my_voice_auto_start: onOff,

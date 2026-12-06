@@ -737,6 +737,20 @@ top and propagate to every channel on its next message.
   channel.
 - `gateway_guide` action `reset` (admin) — restore the built-in default. Pass `file` to reset just
   one file, or omit it to restore the entire guide.
+- **Stale pages.** Each admin-saved page records the shipped page it was based on. When the shipped
+  page changes later (a new release renames a tool, say), the saved page still wins in every
+  channel and hides that change, so `get` flags it: "N admin-saved pages are older than the
+  shipped page", and per file the save date, when the shipped page changed and, when known, the
+  older shipped version it is identical to. The gateway also logs one `[guide] <file>: …` line per
+  such page at startup. Nothing is reset automatically.
+- `gateway_guide` action `compare` (anyone) — `file` is the page; `against` is `shipped` (default:
+  the saved page against today's shipped page) or `base` (what the shipped page changed since the
+  version the saved page was based on; refused when that version is not known). Answers a unified
+  diff, clipped when long. Changes nothing.
+- `gateway_guide` action `keep` (admin) — keep a saved page as reviewed against today's shipped
+  page: it stays as saved and is flagged again only when the shipped page changes. To take the
+  shipped page instead, `reset` that file. When a member asks, show the flag and say an admin can
+  keep or reset the page.
 
 Keep this guide **general** — how to operate the gateway in chat. Organization-specific
 facts, people, and workflows belong in channel memory / instructions (`references/memory-and-rules.md`),

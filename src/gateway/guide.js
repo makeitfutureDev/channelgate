@@ -20,6 +20,10 @@ import { gatewayRoot } from "../config/paths.js";
 import { readNoFollow, writeNoFollow, ensureRealDir } from "./safe-fs.js";
 import { DEFAULT_PLATFORM, platformOr, platformSupports, isPlatformId } from "../platforms/registry.js";
 import { renamedToolsTable } from "../mcp/tool-names.ts";
+import {
+  gitAt, guideOverrideStatus, overrideStatusOf, beforeOverrideWrite, recordShippedBase, forgetOverrideBase,
+  compareGuideOverride, logGuideOverrideStatus,
+} from "./guide-overrides.ts";
 
 const SKILL = "gateway-usage";
 const MARKER = ".gateway-usage-skill"; // ours to refresh/prune (≠ granted skills / library stubs)
@@ -30,6 +34,13 @@ export function defaultGuideDir() {
 }
 export function overrideGuideDir() {
   return path.join(gatewayRoot(), "config", "gateway-usage");
+}
+// Where an admin-saved page's shipped base is recorded and checked (./guide-overrides.ts): the
+// real guide directories, and git at the checkout the shipped guide lives in (none for an install
+// that is not a git checkout).
+const REPO_ROOT = path.resolve(here, "..", "..");
+export function guideOverrideDirs() {
+  return { defaultDir: defaultGuideDir(), overrideDir: overrideGuideDir(), git: gitAt(REPO_ROOT) };
 }
 
 // A guide file path is valid iff it's SKILL.md, references/<slug>.md, scripts/<slug>.py|.mjs, or
@@ -316,15 +327,21 @@ export async function applyGatewayGuide(cwd, { platform = DEFAULT_PLATFORM, targ
 // ── Admin operations behind the gateway MCP tools ─────────────────────────────
 
 // Overwrite one guide file's content in the override overlay. Propagates on the next message.
-export async function updateGatewayGuide({ file, content }) {
+// The first save of a file records today's shipped page as its base; saving over an existing
+// override keeps the base it has (a page saved before bases were recorded is inferred first, while
+// its modification time is still the evidence). `status` is the file's state after the save.
+export async function updateGatewayGuide({ file, content, by = "" }) {
   const f = validGuideFile(file);
   if (!f) throw new Error(`Invalid guide file "${file}" — use "SKILL.md", "references/<name>.md", "scripts/<name>.py|.mjs", or "platforms/<platform>/<name>.md".`);
   const body = String(content ?? "");
   if (!body.trim()) throw new Error("Refusing to write empty content — pass the new file body.");
+  const dirs = guideOverrideDirs();
+  const { existed } = await beforeOverrideWrite(dirs, f);
   const dest = path.join(overrideGuideDir(), f);
   await mkdir(path.dirname(dest), { recursive: true });
   await writeFile(dest, body.endsWith("\n") ? body : body + "\n");
-  return { file: f, path: dest };
+  if (!existed) await recordShippedBase(dirs, f, "recorded", by).catch(() => null);
+  return { file: f, path: dest, status: await overrideStatusOf(dirs, f).catch(() => null) };
 }
 
 // Restore the built-in default: one file (drop its override → falls back to default), or all of it
@@ -335,7 +352,9 @@ export async function resetGatewayGuide({ file } = {}) {
     const f = validGuideFile(file);
     if (!f) throw new Error(`Invalid guide file "${file}" — use "SKILL.md", "references/<name>.md", "scripts/<name>.py|.mjs", or "platforms/<platform>/<name>.md".`);
     await rm(path.join(ovr, f), { force: true });
-    // If that emptied the overlay, remove the (now-stale) override dir entirely.
+    await forgetOverrideBase(guideOverrideDirs(), f);
+    // If that emptied the overlay, remove the (now-stale) override dir entirely (its base records
+    // with it).
     if (!(await guideIsOverridden())) await rm(ovr, { recursive: true, force: true });
     return { file: f };
   }
@@ -343,22 +362,56 @@ export async function resetGatewayGuide({ file } = {}) {
   return { file: "" };
 }
 
-// Read the active guide for inspection: with `file`, that file's content + whether it's overridden;
-// without, the file list flagged default/override + whether any override is active.
+// Read the active guide for inspection: with `file`, that file's content + whether it's overridden
+// (+ its override status, null for a shipped page); without, the file list flagged default/override
+// + whether any override is active + one status entry per overridden file.
 export async function readGatewayGuide({ file } = {}) {
   const files = await activeFiles();
+  const dirs = guideOverrideDirs();
   if (file) {
     const f = validGuideFile(file);
     if (!f) throw new Error(`Invalid guide file "${file}" — use "SKILL.md", "references/<name>.md", or "platforms/<platform>/<name>.md".`);
     const entry = files.get(f);
     if (!entry) throw new Error(`No such guide file "${f}".`);
     const content = await readFile(entry.src, "utf8");
-    return { file: f, overridden: entry.overridden, content };
+    const status = entry.overridden ? await overrideStatusOf(dirs, f).catch(() => null) : null;
+    return { file: f, overridden: entry.overridden, content, status };
   }
   const list = [...files.entries()]
     .sort((a, b) => a[0].localeCompare(b[0]))
     .map(([rel, { overridden }]) => ({ file: rel, overridden }));
-  return { files: list, overridden: await guideIsOverridden() };
+  const status = await guideOverrideStatus(dirs, list.filter((entry) => entry.overridden).map((entry) => entry.file)).catch(() => []);
+  return { files: list, overridden: await guideIsOverridden(), status };
+}
+
+// What differs for one overridden file (./guide-overrides.ts compareGuideOverride): against
+// "shipped" (default) or "base".
+export async function compareGatewayGuide({ file, against = "shipped" } = {}) {
+  const f = validGuideFile(file);
+  if (!f) throw new Error(`Invalid guide file "${file}" — use "SKILL.md", "references/<name>.md", "scripts/<name>.py|.mjs", or "platforms/<platform>/<name>.md".`);
+  return compareGuideOverride(guideOverrideDirs(), f, against === "base" ? "base" : "shipped");
+}
+
+// Mark an overridden file as reviewed against today's shipped page: it stays as saved, and is not
+// flagged as older until the shipped page changes again. Returns the file's status.
+export async function keepGatewayGuide({ file, by } = {}) {
+  const f = validGuideFile(file);
+  if (!f) throw new Error(`Invalid guide file "${file}" — use "SKILL.md", "references/<name>.md", "scripts/<name>.py|.mjs", or "platforms/<platform>/<name>.md".`);
+  const dirs = guideOverrideDirs();
+  if (!(await overrideStatusOf(dirs, f))) throw new Error(`\`${f}\` is not customized: there is no admin-saved page to keep.`);
+  const base = await recordShippedBase(dirs, f, "kept", by);
+  if (!base) throw new Error(`\`${f}\` is a page an admin added: no shipped page has that name, so there is nothing to review it against.`);
+  return { file: f, base, status: await overrideStatusOf(dirs, f) };
+}
+
+// Every admin-saved page's state, gateway-wide (shared files and every platform's own pages).
+export async function gatewayGuideOverrideStatus() {
+  return guideOverrideStatus(guideOverrideDirs(), await listGuideFiles(overrideGuideDir()));
+}
+
+// The startup warning: one line per admin-saved page that hides newer shipped text. Never throws.
+export function logGatewayGuideOverrideStatus(log = console.warn) {
+  return logGuideOverrideStatus(guideOverrideDirs(), () => listGuideFiles(overrideGuideDir()), log);
 }
 
 // A shared folder has one stable guide. Cross-platform followers receive their actual surface

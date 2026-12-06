@@ -585,7 +585,7 @@
   },
   "gateway_guide": {
    "name": "gateway_guide",
-   "description": "The gateway-usage guide: the chat operating manual injected into every channel, resolved for each conversation's chat system. Its built-in default ships with the gateway; an admin's override of a file applies in every channel on the next message.\nActions:\n- `get`: Show the guide. With no `file`, lists its files and flags whether the active version is the built-in default or a customized override. Pass `file` (e.g. \"SKILL.md\" or \"references/reminders.md\") to read that file's current content.\n- `update`: ADMIN ONLY. Customize the guide. Replaces one file's content in the override overlay on top of the built-in default; it propagates to every channel on the next message. `file` is the path within the skill — \"SKILL.md\" (the always-on overview; default) or \"references/<name>.md\" (a reference page; creating a new reference name is allowed). `content` is the full new Markdown for that file. Keep it GENERAL (how to operate the gateway in chat) — org-specific facts belong in channel memory/instructions. An admin approves the change on a card before the file is written. Use action `reset` to restore the built-in default.\n- `reset`: ADMIN ONLY. Restore the guide to its built-in default (the version shipped in the repo). Pass `file` (e.g. \"SKILL.md\" or \"references/reminders.md\") to reset just that file; omit `file` to drop ALL customizations and restore the entire guide. Takes effect in every channel on the next message.\nReplaces: get_gateway_guide, update_gateway_guide, reset_gateway_guide",
+   "description": "The gateway-usage guide: the chat operating manual injected into every channel, resolved for each conversation's chat system. Its built-in default ships with the gateway; an admin's override of a file applies in every channel on the next message. Each admin-saved page records the shipped page it was based on, and the file list flags one that is older than today's shipped page.\nActions:\n- `get`: Show the guide. With no `file`, lists its files and flags whether the active version is the built-in default or a customized override. Pass `file` (e.g. \"SKILL.md\" or \"references/reminders.md\") to read that file's current content.\n- `compare`: Show how an admin-saved page differs, as a unified line diff. `file` is the page (e.g. \"references/reminders.md\"). `against` is \"shipped\" (default: the saved page against today's shipped page) or \"base\" (what the shipped page changed since the version the saved page was based on; refused when that version is not known). Changes nothing.\n- `update`: ADMIN ONLY. Customize the guide. Replaces one file's content in the override overlay on top of the built-in default; it propagates to every channel on the next message. `file` is the path within the skill — \"SKILL.md\" (the always-on overview; default) or \"references/<name>.md\" (a reference page; creating a new reference name is allowed). `content` is the full new Markdown for that file. Keep it GENERAL (how to operate the gateway in chat) — org-specific facts belong in channel memory/instructions. An admin approves the change on a card before the file is written. Use action `reset` to restore the built-in default.\n- `reset`: ADMIN ONLY. Restore the guide to its built-in default (the version shipped in the repo). Pass `file` (e.g. \"SKILL.md\" or \"references/reminders.md\") to reset just that file; omit `file` to drop ALL customizations and restore the entire guide. Takes effect in every channel on the next message.\n- `keep`: ADMIN ONLY. Keep an admin-saved page as reviewed against today's shipped page: the page stays as saved in every channel and is no longer flagged as older, until the shipped page changes again. `file` is the page.\nReplaces: get_gateway_guide, update_gateway_guide, reset_gateway_guide",
    "inputSchema": {
     "type": "object",
     "properties": {
@@ -593,12 +593,21 @@
       "type": "string",
       "enum": [
        "get",
+       "compare",
        "update",
-       "reset"
+       "reset",
+       "keep"
       ]
      },
      "file": {
       "type": "string"
+     },
+     "against": {
+      "type": "string",
+      "enum": [
+       "shipped",
+       "base"
+      ]
      },
      "content": {
       "type": "string"
@@ -2764,18 +2773,26 @@
   },
   "gateway_guide~2": {
    "name": "gateway_guide",
-   "description": "The gateway-usage guide: the chat operating manual injected into every channel, resolved for each conversation's chat system. Its built-in default ships with the gateway; an admin's override of a file applies in every channel on the next message.\nActions:\n- `get`: Show the guide. With no `file`, lists its files and flags whether the active version is the built-in default or a customized override. Pass `file` (e.g. \"SKILL.md\" or \"references/reminders.md\") to read that file's current content.\nReplaces: get_gateway_guide, update_gateway_guide, reset_gateway_guide",
+   "description": "The gateway-usage guide: the chat operating manual injected into every channel, resolved for each conversation's chat system. Its built-in default ships with the gateway; an admin's override of a file applies in every channel on the next message. Each admin-saved page records the shipped page it was based on, and the file list flags one that is older than today's shipped page.\nActions:\n- `get`: Show the guide. With no `file`, lists its files and flags whether the active version is the built-in default or a customized override. Pass `file` (e.g. \"SKILL.md\" or \"references/reminders.md\") to read that file's current content.\n- `compare`: Show how an admin-saved page differs, as a unified line diff. `file` is the page (e.g. \"references/reminders.md\"). `against` is \"shipped\" (default: the saved page against today's shipped page) or \"base\" (what the shipped page changed since the version the saved page was based on; refused when that version is not known). Changes nothing.\nReplaces: get_gateway_guide, update_gateway_guide, reset_gateway_guide",
    "inputSchema": {
     "type": "object",
     "properties": {
      "action": {
       "type": "string",
       "enum": [
-       "get"
+       "get",
+       "compare"
       ]
      },
      "file": {
       "type": "string"
+     },
+     "against": {
+      "type": "string",
+      "enum": [
+       "shipped",
+       "base"
+      ]
      },
      "content": {
       "type": "string"

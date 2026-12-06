@@ -25,7 +25,8 @@ import { describeDriveSyncStatus } from "../../gateway/drive-status.ts";
 
 import { allowedFsRoots, allowedRootFor, listSubfolderNames, resolveWithinRoots } from "../../web/security.js";
 import { formatUpdateResult, startUpdate } from "../../gateway/updater.js";
-import { updateGatewayGuide, resetGatewayGuide, readGatewayGuide } from "../../gateway/guide.js";
+import { updateGatewayGuide, resetGatewayGuide, readGatewayGuide, compareGatewayGuide, keepGatewayGuide } from "../../gateway/guide.js";
+import { FLAGGED_STATES, overrideFlag, day } from "../../gateway/guide-overrides.ts";
 import { slackThreadFor } from "../../platforms/thread-keys.ts";
 import { listCustomMcps } from "../../gateway/custom-mcps.js";
 import { audience } from "../tool-audience.ts";
@@ -356,15 +357,28 @@ export function register(server, ctx) {
   // message. See src/gateway/guide.js. `gateway_guide` (merged in 0.7.3 from get_gateway_guide,
   // update_gateway_guide and reset_gateway_guide, retired names in ../tool-names.ts): each action's
   // handler is its own function below, so a later action is one more entry.
+  // An admin-saved page records the shipped page it was based on (src/gateway/guide-overrides.ts):
+  // `get` flags a page the shipped manual has moved past, `compare` shows the difference and `keep`
+  // marks the saved page as reviewed. The flags are the same for everyone; who may act on them
+  // differs (`keep` and `reset` are an admin's).
+  const staleHint = async () => ((await requireAdmin())
+    ? "See the difference with gateway_guide action `compare`, then `reset` the page to the shipped one or `keep` the saved page as reviewed."
+    : "See the difference with gateway_guide action `compare`; an admin can keep the saved page or reset it to the shipped one.");
+  const statusLine = (status) => `${status.platformLabel ? `${status.platformLabel} page; ` : ""}${overrideFlag(status)}`;
+
   async function guideGet({ file }) {
     try {
       const r = await readGatewayGuide({ file: file || "" });
       if (r.content !== undefined) {
-        return text(`📄 ${r.file}${r.overridden ? " (customized override)" : " (built-in default)"}:\n\n${r.content}`);
+        const flag = r.status && FLAGGED_STATES.has(r.status.state) ? `⚠️ Admin-saved page: ${statusLine(r.status)}. ${await staleHint()}\n` : "";
+        return text(`📄 ${r.file}${r.overridden ? " (customized override)" : " (built-in default)"}:\n${flag}\n${r.content}`);
       }
-      const lines = r.files.map((f) => `• ${f.file}${f.overridden ? "  — customized" : ""}`);
+      const byFile = new Map((r.status || []).map((entry) => [entry.file, entry]));
+      const lines = r.files.map((f) => `• ${f.file}${f.overridden ? `  — customized${byFile.has(f.file) ? ` (${statusLine(byFile.get(f.file))})` : ""}` : ""}`);
       const head = r.overridden ? "This guide has admin customizations (override active)." : "This guide is the built-in default (no customizations).";
-      return text(`${head}\n${lines.join("\n")}\n\nRead one with gateway_guide action \`get\` file:"references/<name>.md".`);
+      const stale = (r.status || []).filter((entry) => entry.state === "stale").length;
+      const warning = stale ? `\n⚠️ ${stale} admin-saved page${stale === 1 ? " is" : "s are"} older than the shipped page. ${await staleHint()}` : "";
+      return text(`${head}${warning}\n${lines.join("\n")}\n\nRead one with gateway_guide action \`get\` file:"references/<name>.md".`);
     } catch (e) {
       return text(`Couldn't read the gateway guide: ${e.message}`);
     }
@@ -373,13 +387,51 @@ export function register(server, ctx) {
   async function guideUpdate({ file, content }) {
     if (!(await requireAdmin())) return text("Only admins can edit the gateway-usage guide.");
     try {
-      const r = await updateGatewayGuide({ file: file || "SKILL.md", content });
+      const r = await updateGatewayGuide({ file: file || "SKILL.md", content, by: createdBy });
+      const still = r.status?.state === "stale"
+        ? ` ⚠️ This saved page is still based on an older shipped version (${overrideFlag(r.status)}): see the difference with gateway_guide action \`compare\` (against "base" for what shipped changed since), or \`keep\` it once reviewed.`
+        : "";
       return text(
         `✅ Updated the gateway-usage guide file \`${r.file}\`. It applies in every channel on the next message. ` +
-          `Restore the built-in default with gateway_guide action \`reset\` (file:"${r.file}" for just this file, or no file for the whole guide).`
+          `Restore the built-in default with gateway_guide action \`reset\` (file:"${r.file}" for just this file, or no file for the whole guide).${still}`
       );
     } catch (e) {
       return text(`Couldn't update the guide: ${e.message}`);
+    }
+  }
+
+  async function guideCompare({ file, against }) {
+    try {
+      const r = await compareGatewayGuide({ file, against: against || "shipped" });
+      if (!r.ok) return text(r.reason);
+      if (r.identical) {
+        return text(r.against === "base"
+          ? `The shipped page \`${r.file}\` has not changed since the version the admin-saved page is based on.`
+          : `The admin-saved page \`${r.file}\` is the same as the shipped page.`);
+      }
+      const what = r.against === "base"
+        ? `What the shipped page \`${r.file}\` changed since the version the admin-saved page is based on (lines with + are in today's shipped page):`
+        : `How the admin-saved page \`${r.file}\` differs from the shipped page (lines with - are only in the saved page, + only in the shipped page):`;
+      const clipped = r.inputClipped ? "\nOnly the first 5000 lines of each page were compared." : "";
+      // The pages hold code fences of their own: the diff's fence is longer than any run inside it.
+      const fence = "`".repeat(Math.max(3, ...(r.diff.match(/`+/g) || []).map((run) => run.length + 1)));
+      return text(`${what}\n\n${fence}diff\n${r.diff}${fence}${clipped}`);
+    } catch (e) {
+      return text(`Couldn't compare the guide page: ${e.message}`);
+    }
+  }
+
+  async function guideKeep({ file }) {
+    if (!(await requireAdmin())) return text("Only admins can keep an admin-saved page of the gateway-usage guide.");
+    try {
+      const r = await keepGatewayGuide({ file, by: createdBy });
+      const version = r.base.commit ? ` (shipped version ${r.base.commit.slice(0, 8)}${r.base.committedAt ? ` of ${day(r.base.committedAt)}` : ""})` : "";
+      return text(
+        `✅ Kept the admin-saved page \`${r.file}\` as reviewed against the current shipped page${version}. Every channel keeps receiving the saved page; ` +
+          "it is flagged again only when the shipped page changes. Restore the shipped page any time with gateway_guide action `reset`."
+      );
+    } catch (e) {
+      return text(`Couldn't keep the guide page: ${e.message}`);
     }
   }
 
@@ -399,7 +451,8 @@ export function register(server, ctx) {
 
   actionTool(server, ctx, {
     name: "gateway_guide",
-    header: "The gateway-usage guide: the chat operating manual injected into every channel, resolved for each conversation's chat system. Its built-in default ships with the gateway; an admin's override of a file applies in every channel on the next message.",
+    header: "The gateway-usage guide: the chat operating manual injected into every channel, resolved for each conversation's chat system. Its built-in default ships with the gateway; an admin's override of a file applies in every channel on the next message. " +
+      "Each admin-saved page records the shipped page it was based on, and the file list flags one that is older than today's shipped page.",
     actions: {
       get: {
         audience: "everyone",
@@ -408,6 +461,14 @@ export function register(server, ctx) {
           "default or a customized override. Pass `file` (e.g. \"SKILL.md\" or \"references/reminders.md\") to read " +
           "that file's current content.",
         handler: guideGet,
+      },
+      compare: {
+        audience: "everyone",
+        fields: { file: z.string(), against: z.enum(["shipped", "base"]).optional() },
+        line: "Show how an admin-saved page differs, as a unified line diff. `file` is the page (e.g. \"references/reminders.md\"). " +
+          "`against` is \"shipped\" (default: the saved page against today's shipped page) or \"base\" (what the shipped page changed " +
+          "since the version the saved page was based on; refused when that version is not known). Changes nothing.",
+        handler: guideCompare,
       },
       update: {
         audience: "admin",
@@ -429,6 +490,13 @@ export function register(server, ctx) {
           "file; omit `file` to drop ALL customizations and restore the entire guide. Takes effect in " +
           "every channel on the next message.",
         handler: guideReset,
+      },
+      keep: {
+        audience: "admin",
+        fields: { file: z.string() },
+        line: "ADMIN ONLY. Keep an admin-saved page as reviewed against today's shipped page: the page stays as saved in every " +
+          "channel and is no longer flagged as older, until the shipped page changes again. `file` is the page.",
+        handler: guideKeep,
       },
     },
     replaces: ["get_gateway_guide", "update_gateway_guide", "reset_gateway_guide"],

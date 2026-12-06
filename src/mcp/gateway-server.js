@@ -749,10 +749,15 @@ export function buildControlPlane(ctx) {
     // gateway_guide: reading is anyone's. The guide is model-written text that becomes standing
     // instructions in EVERY channel, read by nobody afterwards: `update` is the one call where a
     // wrong call is both silent and global, so it keeps an admin's card. `reset` is safe.
+    // `compare` only reads (a diff of shipped manual text and the saved page every turn already
+    // receives). `keep` changes no page anywhere — it records that an admin reviewed a saved page
+    // against today's shipped one, so it stops being flagged — and is an admin's, automatic like `reset`.
     ["gateway_guide", gateByAction({
       get: { authz: "any", details: AUTOMATIC },
+      compare: { authz: "any", details: AUTOMATIC },
       update: { authz: "admin", details: ({ file }) => `Overwrite gateway-usage guide file ${file || "SKILL.md"} for EVERY channel.` },
       reset: { authz: "admin", details: AUTOMATIC },
+      keep: { authz: "admin", details: AUTOMATIC },
     })],
     // gateway_license: the status is anyone's. The license key is in the admin's own message, the
     // admin UI sets it with no second step, and the worst unasked outcome (the no-key limits) is

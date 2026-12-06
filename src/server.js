@@ -268,6 +268,10 @@ async function main() {
   // runs without a catalog exactly as it did before, on host-folder copies.
   const { bootSkillsPlatform, startSkillsSync } = await import("./gateway/skills/index.js");
   await bootSkillsPlatform({ log: (m) => console.log(m) }).catch((e) => console.error("[skills] catalog boot failed (continuing):", e?.message || e));
+  // One warning per admin-saved page of the chat operating manual that hides newer shipped text
+  // (src/gateway/guide-overrides.ts). Never awaited and never thrown: its git calls are time-boxed
+  // and it must not hold up or fail the boot.
+  void import("./gateway/guide.js").then(({ logGatewayGuideOverrideStatus }) => logGatewayGuideOverrideStatus()).catch(() => {});
   // Every boot: 0700 the runtime root and 0600 the credential files (settings.json, users.json,
   // gateway.db + its WAL). They predate this hardening on existing installs, so chmod rather than
   // relying on create-time modes.

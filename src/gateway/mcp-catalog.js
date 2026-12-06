@@ -169,6 +169,8 @@ export const GATEWAY_ACTION_TOOL_BASES = Object.freeze({
     get: { basis: "read-only", why: "The guide's file list and one file's content, the manual every turn already reads; changes nothing." },
     update: { basis: "gateway-gated", why: "Admins only at the gate, behind an admin's durable card; the text becomes every channel's manual." },
     reset: { basis: "gateway-gated", why: "Admins only, at the gate and again in the handler; only restores the shipped default." },
+    compare: { basis: "read-only", why: "A diff of an admin-saved page against shipped manual text; changes nothing." },
+    keep: { basis: "gateway-gated", why: "Admins only, at the gate and again in the handler; records a review, changes no page." },
   }),
   // The product license (src/mcp/tools/license.js), merged in 0.7.3 from get_license_status,
   // set_license_key and clear_license_key.
