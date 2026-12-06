@@ -344,7 +344,9 @@ test('mode flags preserve independent values and cannot forge privileged DM cont
   assert.equal(ctx.meta.autoMode, false); assert.equal(ctx.meta.cleanMode, true);
   const dm = await recorded(context({ isDM: true, template: 'custom', dmUserId: '29:owner' }));
   await assert.rejects(handleGeneral('settings.access', { field: 'mode', access_mode: 'admin' }, dm, ui), /Only administrators/);
-  await assert.rejects(handleGeneral('settings.access', { field: 'allowNetwork', access_allowNetwork: 'on' }, dm, ui), /DM template/);
+  // A direct message's network is an organization admin's (src/gateway/settings/posture.ts), not its owner's.
+  await assert.rejects(handleGeneral('settings.access', { field: 'allowNetwork', access_allowNetwork: 'on' }, dm, ui), /Only organization admins can change that/);
+  await assert.rejects(handleGeneral('settings.access', { field: 'access', access_access: 'admins' }, dm, ui), /DM template/);
   // Skill model swap is an independent switch: channels and DMs, never part of the mode preset.
   await handleGeneral('settings.access', { field: 'skillRuntimeSwap', access_skillRuntimeSwap: 'on' }, ctx, ui);
   assert.equal(ctx.meta.skillRuntimeSwap, true); assert.equal(ctx.meta.cleanMode, true);

@@ -646,8 +646,8 @@ settings alone.
   deployment withholds whoever asks is offered to nobody and refused before the store's gate, in
   the same words: turning skill model swap on without Enterprise ("Skill-specific engine and model
   switching requires an active Enterprise license."; one that is on can still be turned off), and
-  any change of the approved harnesses without Enterprise. The Teams and Google Chat card and the
-  admin editor do not draw from it yet; they still decide what they show.
+  any change of the approved harnesses without Enterprise. The admin editor does not draw from it
+  yet; it still decides what it shows.
 - **Slack's Settings page offers what the layer accepts** (0.7.3, 2026-12-06,
   `src/slack/app.js` `settingsModalViews`). Building the page asks the layer once, through the
   door its controls write through, for the person who opened it. The Agent page's mode dropdown
@@ -662,6 +662,20 @@ settings alone.
   why. The Access page's two policy dropdowns list the layer's choices, or show the value with the
   reason, and the member ticks follow the named-members setting. A box the page did not offer is
   left as stored when the others are saved.
+- **The Teams and Google Chat settings card offers what the layer accepts** (0.7.3, 2026-12-06,
+  `src/platforms/msteams/settings-general.js`, `settings-door.ts` `describeConversationSettings`).
+  The General card both chat systems share (Google Chat's Agent and Access pages, and its private
+  settings window, included) asks the layer once per card, through the door its controls write
+  through, for the person it answers to. The mode list holds the modes that person may pick (no
+  "Admin (full access)" for a direct message's owner who is no organization admin; a stored Admin
+  mode stays listed as the current one), each option is an On/Off control only when the layer
+  accepts turning it the other way, and the use and manage policies list the layer's choices.
+  Every setting the person may not change is one line with its value and the layer's reason
+  ("Lean: Off — Only organization admins can change that."). A direct message now shows its
+  network switch too (an organization admin's control; its owner reads it), and the card gains an
+  Approved harnesses (Enterprise) control for whoever may change the lock, else a line with the
+  lock and the reason; without Enterprise a skill model swap that is on is offered only as Off.
+  The named-member lists, the batch window's pending changes and the input ids are unchanged.
 - **One mode function.** Every door stores one coherent set of flags: Read-only clears Auto, Auto
   selects Worker, a direct message following a template becomes custom when its posture is
   changed. A run's tools write through it too, with the caller's real authority and the existing

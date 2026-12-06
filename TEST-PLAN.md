@@ -1141,6 +1141,55 @@ npm run check:static
      saves, and the row then reads "*Skill model swap* · off · 🔒 Skill-specific engine and model
      switching requires an active Enterprise license.".
 
+## The Teams and Google Chat settings card offers what the settings layer accepts (0.7.3, 2026-12-06)
+
+Automated:
+
+```sh
+node scripts/run-tests.mjs test/chat-settings-screens.test.ts test/teams-settings-general.test.js test/teams-settings-batch.test.js test/googlechat-settings.test.js test/googlechat-private-settings.test.js test/posture-access-characterization.test.ts
+npm run check:types
+npm run check:static
+```
+
+- [x] `chat-settings-screens`, for a Teams context and a Google Chat context built by each chat
+  system's own factory: a direct message's non-admin owner gets Read-only and Worker, an Auto
+  control, and the lines "Lean: Off — Only organization admins can change that.", "Allow network:
+  Off — …" and "Approved harnesses (Enterprise): All harnesses — …"; a direct message left in
+  Admin mode keeps Admin listed as current; an approved member of a channel gets no control and the
+  layer's reasons, none naming a direct message; an organization admin gets the three modes, On/Off
+  for the four options, both policies and the approved-harness multi-select; without Enterprise a
+  skill model swap that is on is offered as On/Off, off is a line in the Enterprise words, and the
+  lock is a line in the Enterprise words. Every offered value is applied through `settings.access`
+  and, on Teams, through a batch Apply, and is stored. The Google Chat card itself carries the
+  narrowed mode list. One `describeConversationSettings` call per render.
+- [x] `teams-settings-general`, `posture-access-characterization`: a direct message's network
+  switch is refused to its owner in the layer's words ("Only organization admins can change
+  that.") instead of "managed by the DM template"; `googlechat-settings`: the direct message case
+  is the owner's own.
+- [ ] Live, engine-independent (opening the settings card and changing a mode, an option or a
+  policy starts no harness; the next turn's use of the stored mode is covered by the mode cases
+  above) — **not yet executed**, on the test gateway, once in a Teams test chat and once in a Google
+  Chat test space:
+  1. A non-admin approved user opens Settings in their own direct message with the agent.
+     Expected: Mode offers Read-only and Worker only; Auto is an On/Off control; lines read "Lean:
+     Off — Only organization admins can change that." and "Allow network: Off — Only organization
+     admins can change that.". Set Auto to On and apply. Pass: "Access setting saved." and Auto
+     shows On after reopening.
+  2. An organization admin on an Enterprise gateway opens Settings in a private test channel.
+     Expected: Read-only, Worker and Admin; On/Off for Auto, Lean, Allow network and Skill model
+     swap; both policies; an Approved harnesses multi-select. Pick Admin and apply. Pass: saved,
+     and Mode shows Admin (full access) after reopening.
+  3. An approved member who does not manage that channel opens Settings there. Expected: no mode,
+     option or policy control; "Mode: Admin (full access) — Only organization admins change a
+     shared conversation's mode, Auto and Lean."; the policies end "— Only someone who manages this
+     conversation can change that.". Pass: nothing there can be applied.
+  4. On a gateway without an Enterprise license, in a channel whose skill model swap was turned on
+     earlier, an organization admin opens Settings. Expected: Skill model swap is an On/Off control;
+     the line "Approved harnesses (Enterprise): … — Changing a channel's approved harnesses requires
+     an active Enterprise license.". Set Skill model swap Off and apply. Pass: it saves, and the row
+     then reads "Skill model swap: Off — Skill-specific engine and model switching requires an
+     active Enterprise license.".
+
 ## Lean in a person's own direct message is an organization admin's (0.7.3, 2026-12-06)
 
 Automated:

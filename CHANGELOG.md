@@ -206,6 +206,13 @@
   box; a channel manager gets the skill model swap box; without Enterprise a skill model swap
   that is on can only be unticked. The approved-harness picker and the Access page's dropdowns
   follow the same answer and say why when they are read-only.
+- Changed: the Teams and Google Chat settings card offers only the modes, options and access
+  policies the settings layer accepts from the person it answers to (a direct message's owner who
+  is no organization admin is no longer offered "Admin (full access)"), and shows each setting
+  they may not change as one line with its value and the layer's reason. A direct message shows
+  its network switch, an organization admin's to change; the card gains an Approved harnesses
+  control for organization admins with Enterprise, and a read-only line with the reason for
+  everyone else.
 - Contributors: dashboard pages are built with `npm run build:ui` from TypeScript under `ui/` into
   `public/ui` with a generated `release.json`; `npm run check:types` fails on a stale build and
   `npm run check:static` validates the release and enforces the dashboard boundary

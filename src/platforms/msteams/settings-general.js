@@ -12,7 +12,7 @@ import { notApprovedUserIds } from '../../config/store.js';
 import { engineLabel, harnessOf, isEngineId, modelBelongsToEngine, effortBelongsToModel, modelsForEngine, effortsForModel } from '../../engines/registry.js';
 import { modelRefreshWithin } from '../../engines/model-refresh.ts';
 import { harnessLabel, isHarnessId, storeLicensePool } from '../../engines/license-state.js';
-import { isChannelEngineApproved } from '../../gateway/channel-engines.js';
+import { describeApprovedEngines, isChannelEngineApproved } from '../../gateway/channel-engines.js';
 import { LICENSE_POOL_ANY, describeSelectionText, harnessSelection, licensePicker, readLicensePool, resolveLicensePick, selectableHarnesses, selectableLicenses } from '../../gateway/license-pool.js';
 import { licenseListText, readLicenseChoice } from '../license-choice.js';
 import { effectiveMeta } from '../../gateway/run.js';
@@ -20,9 +20,10 @@ import { channelMode, canManage, isAuthorized, networkLabel } from '../../gatewa
 import { getThreadEngine, getThreadModel, getThreadEffort, getThreadLicensePool, resolveThreadEngine, threadRuntimeRows } from '../../gateway/thread-engine.js';
 import { getSessionEngine } from '../../gateway/sessions.js';
 import { RUNTIME_DEFAULT_VALUE, RUNTIME_FIELDS, nextRuntimeTriple, runtimeSettingsPatch } from '../../gateway/settings/runtime.ts';
-import { assertCurrentAuthorized, channelRuntimePatch, prepareChannelRuntime, prepareChannelSettings, runtimeChanges, storeThreadRuntime } from './settings-door.ts';
+import { assertCurrentAuthorized, channelRuntimePatch, describeConversationSettings, prepareChannelRuntime, prepareChannelSettings, runtimeChanges, storeThreadRuntime } from './settings-door.ts';
 import { ACCESS_MANAGERS, ACCESS_MANAGE_POLICY, ACCESS_NAMED_USERS, ACCESS_WHO } from '../../gateway/settings/access.ts';
 import { authorityRefusal } from '../../gateway/settings/authority.ts';
+import { ALL_HARNESSES, POLICY_APPROVED_HARNESSES } from '../../gateway/settings/policy.ts';
 import { POSTURE_AUTO, POSTURE_LEAN, POSTURE_MODE, POSTURE_NETWORK, POSTURE_SKILL_SWAP } from '../../gateway/settings/posture.ts';
 import { channelCodexLoginStatus } from '../../gateway/channel-codex-login.js';
 import { unconfiguredChannelVpnStatus, getChannelVpnStatus, setChannelVpnEnabled } from '../../gateway/channel-vpn-control.js';
@@ -30,18 +31,32 @@ import { toConversationId } from './connector.js';
 import { acquireKeyedLock } from '../../util/keyed-lock.js';
 import { withChannelMembershipLock } from '../membership-lock.ts';
 
-const accessChoices = {
-  mode: [{ label: 'Read-only', value: 'read' }, { label: 'Worker', value: 'worker' }, { label: 'Admin (full access)', value: 'admin' }],
-  access: [{ label: 'Approved members', value: 'approved' }, { label: 'Admins only', value: 'admins' }, { label: 'Locked — named members only', value: 'none' }],
-  manageAccess: [{ label: 'Org admins only', value: 'admins' }, { label: 'Approved channel members', value: 'members' }, { label: 'Named managers', value: 'custom' }],
+// The card's words for each value a choice control can carry. Which of them a person is offered
+// is the settings layer's answer (generalViews below), never this list.
+const choiceLabels = {
+  mode: { read: 'Read-only', worker: 'Worker', admin: 'Admin (full access)' },
+  access: { approved: 'Approved members', admins: 'Admins only', none: 'Locked — named members only' },
+  manageAccess: { admins: 'Org admins only', members: 'Approved channel members', custom: 'Named managers' },
 };
-const labels = { mode: 'Mode', access: 'Who can use it here', manageAccess: 'Who can manage this channel', autoMode: 'Auto — automatically approve tool requests', cleanMode: 'Lean — bare model without skills or connectors', allowNetwork: 'Allow network', skillRuntimeSwap: 'Skill model swap — a skill’s preferred engine/model may take over the turn', allowedUsers: 'Named members — approved users who can use it whatever the setting above', managers: 'Named managers' };
+const choiceFields = Object.keys(choiceLabels);
+const labels = { mode: 'Mode', access: 'Who can use it here', manageAccess: 'Who can manage this channel', autoMode: 'Auto — automatically approve tool requests', cleanMode: 'Lean — bare model without skills or connectors', allowNetwork: 'Allow network', skillRuntimeSwap: 'Skill model swap — a skill’s preferred engine/model may take over the turn', approvedEngines: 'Approved harnesses (Enterprise) — the harnesses and licenses this conversation may run on', allowedUsers: 'Named members — approved users who can use it whatever the setting above', managers: 'Named managers' };
 const flagFields = ['autoMode', 'cleanMode', 'allowNetwork', 'skillRuntimeSwap'];
-const ADMIN_POSTURE = ['mode', 'autoMode', 'cleanMode', 'allowNetwork'];
 const namedFields = ['allowedUsers', 'managers'];
-// Each card control as the setting it changes (src/gateway/settings/posture.ts and access.ts).
+// The approved-harness lock: "all", or the harness and license entries it approves.
+const HARNESS_LOCK = 'approvedEngines';
+// The controls a direct message has: its mode, options and harness lock (who may use or manage a
+// direct message is its template's).
+const DM_FIELDS = ['mode', ...flagFields, HARNESS_LOCK];
+// Each card control as the setting it changes (src/gateway/settings/posture.ts, access.ts, policy.ts).
 const SETTING_OF = { mode: POSTURE_MODE, autoMode: POSTURE_AUTO, cleanMode: POSTURE_LEAN, allowNetwork: POSTURE_NETWORK, skillRuntimeSwap: POSTURE_SKILL_SWAP,
-  access: ACCESS_WHO, manageAccess: ACCESS_MANAGE_POLICY, allowedUsers: ACCESS_NAMED_USERS, managers: ACCESS_MANAGERS };
+  access: ACCESS_WHO, manageAccess: ACCESS_MANAGE_POLICY, allowedUsers: ACCESS_NAMED_USERS, managers: ACCESS_MANAGERS, approvedEngines: POLICY_APPROVED_HARNESSES };
+// The settings the card draws from the settings layer's views: everything but the named lists,
+// whose roster the card reads itself.
+const GENERAL_SETTING_KEYS = Object.freeze(Object.entries(SETTING_OF).filter(([field]) => !namedFields.includes(field)).map(([, key]) => key));
+// A submitted value as the setting takes it.
+const settingValue = (field, value) => namedFields.includes(field) ? value.split(',').filter(Boolean)
+  : field === HARNESS_LOCK ? value === ALL_HARNESSES ? ALL_HARNESSES : value.split(',').filter(Boolean)
+    : flagFields.includes(field) ? value === 'on' : value;
 // A refusal of the settings layer about who may change a control, in this card's own words.
 const MANAGER_REFUSALS = new Set(['owner-or-manager', 'manager'].map(rule => authorityRefusal(rule)));
 function inCardWords(error, field) {
@@ -214,6 +229,8 @@ function runtimeDisplay(ctx, scope, snapshot, locked) {
 // ── Batch (Teams) General: one Save area for runtime AND access ──────────────────────────────
 // The normalized value an access control shows for `field`, from stored meta.
 function accessValueOf(meta, field, members = null) {
+  // The lock is the conversation's own (the settings layer reads the record, not a template).
+  if (field === HARNESS_LOCK) return Array.isArray(meta.approvedEngines) ? [...new Set(meta.approvedEngines.map(String))].sort().join(',') : ALL_HARNESSES;
   const effective = effectiveMeta(meta);
   if (namedFields.includes(field)) {
     const ids = Array.isArray(effective[field]) ? effective[field] : [];
@@ -225,13 +242,15 @@ function accessValueOf(meta, field, members = null) {
   return effective[field] ? 'on' : 'off';
 }
 function readAccessInput(field, raw) {
-  if (typeof raw !== 'string' || raw.length > (namedFields.includes(field) ? 100 * 257 : 128)) throw new Error('Select a valid access setting.');
-  if (accessChoices[field] && !accessChoices[field].some(choice => choice.value === raw)) throw new Error('Invalid access setting.');
+  const list = namedFields.includes(field) || field === HARNESS_LOCK;
+  if (typeof raw !== 'string' || raw.length > (list ? 100 * 257 : 128)) throw new Error('Select a valid access setting.');
+  if (choiceLabels[field] && !Object.hasOwn(choiceLabels[field], raw)) throw new Error('Invalid access setting.');
   if (flagFields.includes(field) && !['on', 'off'].includes(raw)) throw new Error('Invalid access option.');
-  if (!namedFields.includes(field)) return raw;
+  if (!list) return raw;
   const ids = [...new Set(raw.split(',').map(id => id.trim()).filter(Boolean))].sort();
-  if (ids.length > 100) throw new Error('Choose up to 100 current members.');
-  return ids.join(',');
+  if (ids.length > 100) throw new Error(field === HARNESS_LOCK ? 'Choose up to 100 harnesses and licenses.' : 'Choose up to 100 current members.');
+  // "All harnesses" beside other entries is still no restriction.
+  return field === HARNESS_LOCK && ids.includes(ALL_HARNESSES) ? ALL_HARNESSES : ids.join(',');
 }
 // Access controls submitted with a batch Apply that differ from what the card showed.
 function submittedAccessChanges(ctx, data) {
@@ -251,7 +270,7 @@ function accessBatchPatch(ctx, fresh, current, changes, members, prepared) {
   if (!fields.length || !prepared) return {};
   if (current.isDM) {
     assertCurrentAuthorized(fresh, current);
-    if (fields.some(field => !['mode', 'autoMode', 'cleanMode', 'skillRuntimeSwap'].includes(field))) throw new Error('This setting is managed by the DM template.');
+    if (fields.some(field => !DM_FIELDS.includes(field))) throw new Error('This setting is managed by the DM template.');
   } else assertManager(fresh, current);
   for (const field of fields) {
     if (accessValueOf(current, field, namedFields.includes(field) ? members : null) !== ctx.state.accessBaseline[field]) {
@@ -320,11 +339,52 @@ function clearGeneralDraft(ctx, scope = '') {
   if (!Object.keys(inputs).length) delete ctx.state.generalDraft;
 }
 
+// The settings layer's views of the conversation's mode, options, approved harnesses and access
+// policies for the person this card answers to, asked once per card through the door its controls
+// write through (./settings-door.ts). A read that fails leaves those settings shown read-only.
+async function generalViews(ctx) {
+  try { return await describeConversationSettings(ctx, { keys: GENERAL_SETTING_KEYS }); } catch (error) {
+    console.warn(`[settings] settings views for ${ctx.entry?.slug}: ${error?.message || error}`);
+    return null;
+  }
+}
+// How the card shows a control's value.
+function valueLabel(field, value) {
+  if (flagFields.includes(field)) return value === 'on' ? 'On' : 'Off';
+  if (field === HARNESS_LOCK) return value === ALL_HARNESSES ? 'All harnesses' : describeApprovedEngines(value.split(',').filter(Boolean)) || 'No available harnesses';
+  return choiceLabels[field]?.[value] || value;
+}
+// The choices of one control: the values its view accepts from this person (a choice's stored
+// value they could not pick again stays listed, so the control shows the truth; a value only an
+// approval card accepts is not offered: this card posts none), or null when the view leaves
+// nothing to choose but the stored value. `value` is what the control shows.
+function settingChoices(field, view, value) {
+  if (!view?.editable) return null;
+  if (view.kind === 'toggle') {
+    const choices = [true, false].filter(item => (Array.isArray(view.accepts) && view.accepts.includes(item)) || item === view.value)
+      .map(item => ({ label: item ? 'On' : 'Off', value: item ? 'on' : 'off' }));
+    return choices.length > 1 ? choices : null;
+  }
+  const listed = (view.options || []).filter(option => !option.card);
+  if (field === HARNESS_LOCK) {
+    // "All harnesses" first, then every entry the layer lists, then an entry the stored lock still
+    // names that is no longer listed (a removed license), so it can be read and unticked.
+    const stored = value === ALL_HARNESSES ? [] : value.split(',').filter(Boolean);
+    const entries = [...listed.filter(option => option.value !== ALL_HARNESSES).map(option => ({ label: option.label, value: option.value })),
+      ...stored.filter(id => !listed.some(option => option.value === id)).map(id => ({ label: describeApprovedEngines([id]) || id, value: id }))];
+    // A Teams choice set stays under 100 choices; the approved entries are kept first.
+    const kept = entries.length > 99 ? [...entries.filter(item => stored.includes(item.value)), ...entries.filter(item => !stored.includes(item.value))].slice(0, 99) : entries;
+    return [{ label: 'All harnesses (no restriction)', value: ALL_HARNESSES }, ...kept];
+  }
+  const choices = listed.map(option => ({ label: choiceLabels[field]?.[option.value] || option.label, value: option.value }));
+  return choices.length > 1 ? choices : null;
+}
+
 // `part` slices the page the way Slack's modal does: 'agent' is the runtime, the mode with its
 // options, the network line and the VPN; 'access' is who may use and manage the conversation and
 // the named people. Without one (Teams) the page is everything, as before.
 export async function renderGeneral(ctx, ui, { part = '', batch = false } = {}) {
-  const { channel, thread, locked } = await generalRuntimeScopes(ctx);
+  const [{ channel, thread, locked }, views] = await Promise.all([generalRuntimeScopes(ctx), generalViews(ctx)]);
   const runtimeNow = { channel: { ...channel.values, locked }, ...(thread ? { thread: { ...thread.values, locked } } : {}) };
   // A kept draft was staged against what the card showed then. Anything changed since (another
   // person, card or turn) drops it rather than letting Apply overwrite the newer value.
@@ -356,26 +416,30 @@ export async function renderGeneral(ctx, ui, { part = '', batch = false } = {}) 
     if (thread.sessionEngine) body.push(ui.text(`This session already runs on ${describe(ctx.meta, thread.sessionEngine, thread.pool)}. A channel default does not replace its live engine; choose a harness here to switch it.`));
     body.push(ui.buttons([ui.execute('Follow channel default', 'settings.thread.reset', {}, 'none')]));
   }
-  body.push(ui.heading(part === 'agent' ? 'Mode' : ctx.meta.isDM ? 'Mode and network' : 'Access'), ui.text('Only current managers can change channel access settings, and only organization admins change a channel\u2019s mode, Auto, Lean and network. Admin tool permissions still require an admin author.'));
-  if (manager || ctx.meta.isDM) {
+  body.push(ui.heading(part === 'agent' ? 'Mode' : ctx.meta.isDM ? 'Mode and network' : 'Access'), ui.text('A setting you cannot change here shows its value and why. Admin tool permissions still require an admin author.'));
+  {
     const policy = ['access', 'manageAccess'];
-    const fields = (ctx.meta.isDM ? ['mode', ...flagFields.filter(field => field !== 'allowNetwork')] : [...Object.keys(accessChoices), ...flagFields])
+    const fields = (ctx.meta.isDM ? DM_FIELDS : ['mode', ...policy, ...flagFields, HARNESS_LOCK])
       .filter(field => policy.includes(field) ? access : agent);
     for (const field of fields) {
-      const value = field === 'mode' ? channelMode(meta) : field === 'access' ? channelAccessOf(meta) : field === 'manageAccess' ? manageAccessOf(meta) : meta[field] ? 'on' : 'off';
-      const choices = accessChoices[field] || [{ label: 'On', value: 'on' }, { label: 'Off', value: 'off' }];
-      // A shared conversation's posture is an organization admin's (src/gateway/settings/posture.ts):
-      // anyone else sees it, and the card offers no control for it.
-      if (!ctx.meta.isDM && !ctx.userIsAdmin && ADMIN_POSTURE.includes(field)) {
-        body.push(ui.text(`${labels[field]}: ${choices.find(choice => choice.value === value)?.label || value}`));
+      const value = accessValueOf(ctx.meta, field);
+      // What this person may change, and to what, is the settings layer's answer (generalViews):
+      // a control holding the values it accepts, else one line with the value and its reason.
+      const view = views ? views.find(item => item.key === SETTING_OF[field]) : undefined;
+      if (views && !view) continue;
+      const choices = settingChoices(field, view, value);
+      if (!choices) {
+        body.push(ui.text(`${labels[field].split(' — ')[0]}: ${valueLabel(field, value)}${view?.reason ? ` — ${view.reason}` : ''}`));
         continue;
       }
-      if (batch) {
-        ctx.state.accessBaseline[field] = value;
-        body.push(ui.choice(`access_${field}`, labels[field], ctx.state.generalDraft?.inputs?.[`access_${field}`] ?? value, choices));
-      } else body.push(ui.choice(`access_${field}`, labels[field], value, choices), ui.buttons([ui.execute(`Apply ${labels[field].split(' — ')[0]}`, 'settings.access', { field })]));
+      const shown = batch ? ctx.state.generalDraft?.inputs?.[`access_${field}`] ?? value : value;
+      if (batch) ctx.state.accessBaseline[field] = value;
+      body.push(field === HARNESS_LOCK
+        ? { type: 'Input.ChoiceSet', id: `access_${field}`, label: labels[field], isMultiSelect: true, style: 'compact', value: shown, choices: choices.map(item => ({ title: String(item.label).slice(0, 100), value: item.value })) }
+        : ui.choice(`access_${field}`, labels[field], shown, choices));
+      if (!batch) body.push(ui.buttons([ui.execute(`Apply ${labels[field].split(' — ')[0]}`, 'settings.access', { field })]));
     }
-    if (!ctx.meta.isDM && access) {
+    if (manager && !ctx.meta.isDM && access) {
       if (part) body.push(ui.heading('People'));
       try {
         const members = await roster(ctx);
@@ -405,10 +469,7 @@ export async function renderGeneral(ctx, ui, { part = '', batch = false } = {}) 
         } else body.push(ui.text('The complete member selectors are too large for this conversation card. Edit named members and named managers in the authenticated channel settings website. All saved selections remain unchanged.'));
       } catch { body.push(ui.text('Named users cannot be edited until current conversation membership is available.')); }
     }
-  } else if (part === 'access') {
-    const named = field => accessChoices[field].find(item => item.value === (meta[field] || (field === 'access' ? 'approved' : 'admins')))?.label;
-    body.push(ui.text(`${labels.access}: ${named('access')}\n${labels.manageAccess}: ${named('manageAccess')}`));
-  } else body.push(ui.text(`Mode: ${channelMode(meta)}${meta.autoMode ? ' · Auto' : ''}${meta.cleanMode ? ' · Lean' : ''}${meta.skillRuntimeSwap ? ' · Skill model swap' : ''}. Only current managers can change channel access settings.`));
+  }
   if (batch) {
     // A kept access draft whose field changed since it was staged is dropped, like runtime above.
     const baseline = ctx.state.generalDraft?.baseline?.access || {};
@@ -615,8 +676,7 @@ async function applyChannelBatch(ctx, data, input, access, runtime) {
   const planned = runtime ? await planChannelRuntime(ctx, data, input) : null;
   // The access controls go through the settings layer: the one mode function, a direct message
   // made custom when it followed a template, and who may change each (src/gateway/settings/).
-  const accessChanges = Object.entries(access).map(([field, value]) => ({ key: SETTING_OF[field],
-    value: namedFields.includes(field) ? value.split(',').filter(Boolean) : flagFields.includes(field) ? value === 'on' : value }));
+  const accessChanges = Object.entries(access).map(([field, value]) => ({ key: SETTING_OF[field], value: settingValue(field, value) }));
   const preparedAccess = accessChanges.length ? await worded(accessChanges.some(change => change.key === POSTURE_MODE) ? 'mode' : '', () => prepareChannelSettings(ctx, accessChanges, async ids => humanMembers(await ctx.authorize(), members)(ids))) : null;
   ctx.meta = await worded(Object.hasOwn(access, 'mode') ? 'mode' : '', () => ctx.patch((current, fresh) => {
     assertCurrentAuthorized(fresh, current);
@@ -751,12 +811,13 @@ export async function handleGeneral(action, data, ctx, _ui) {
   }
   if (action === 'settings.access') {
     const field = data.field;
-    if (![...Object.keys(accessChoices), ...flagFields, ...namedFields].includes(field)) throw new Error('Unknown access control.');
+    if (![...choiceFields, ...flagFields, ...namedFields, HARNESS_LOCK].includes(field)) throw new Error('Unknown access control.');
     const raw = data[`access_${field}`];
-    if (typeof raw !== 'string' && !(namedFields.includes(field) && raw === undefined)) throw new Error('Select an access value and try again.');
+    if (typeof raw !== 'string' && !((namedFields.includes(field) || field === HARNESS_LOCK) && raw === undefined)) throw new Error('Select an access value and try again.');
     let value = raw;
-    if (accessChoices[field] && !accessChoices[field].some(option => option.value === value)) throw new Error('Invalid access setting.');
+    if (choiceLabels[field] && !Object.hasOwn(choiceLabels[field], value)) throw new Error('Invalid access setting.');
     if (flagFields.includes(field)) { if (!['on', 'off'].includes(value)) throw new Error('Invalid access option.'); value = value === 'on'; }
+    if (field === HARNESS_LOCK) value = settingValue(field, readAccessInput(field, raw || ''));
     // Inside the conversation's membership lock, from the roster read to the write, as every
     // door's access write does (../membership-lock.ts).
     await withChannelMembershipLock(ctx.channelId, async () => {
@@ -769,12 +830,12 @@ export async function handleGeneral(action, data, ctx, _ui) {
       }
       // Through the settings layer (src/gateway/settings/posture.ts and access.ts): the one mode
       // function, a direct message made custom when it followed a template, and who may change it.
-      if (ctx.meta?.isDM && !['mode', 'autoMode', 'cleanMode', 'skillRuntimeSwap'].includes(field)) throw new Error('This setting is managed by the DM template.');
+      if (ctx.meta?.isDM && !DM_FIELDS.includes(field)) throw new Error('This setting is managed by the DM template.');
       const prepared = await worded(field, () => prepareChannelSettings(ctx, [{ key: SETTING_OF[field], value }], namedFields.includes(field) ? async ids => { const fresh = await ctx.authorize(); return humanMembers(fresh, fresh.members || await roster(fresh))(ids); } : undefined));
       ctx.meta = await worded(field, () => ctx.patch((current, fresh) => {
         if (current.isDM) {
           assertCurrentAuthorized(fresh, current);
-          if (!['mode', 'autoMode', 'cleanMode', 'skillRuntimeSwap'].includes(field)) throw new Error('This setting is managed by the DM template.');
+          if (!DM_FIELDS.includes(field)) throw new Error('This setting is managed by the DM template.');
         } else assertManager(fresh, current);
         // Revalidate against the roster obtained at this write's authorization boundary.
         if (namedFields.includes(field) && Array.isArray(fresh.members) && value.some(id =>
