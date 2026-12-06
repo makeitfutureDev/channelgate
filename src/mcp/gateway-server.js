@@ -70,8 +70,8 @@ import { CREDENTIAL_NOTICE_IPC } from "../gateway/credential-tools.ts";
 import { CallToolRequestSchema, ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
 import { ownsDirectMessage } from "../gateway/modes.js";
 import { NO_STANDING, actionAudiencesOf, audienceOf, audienceStamp, offeredActions, offeredTo } from "./tool-audience.ts";
-import { actionToolDescription } from "./tool-actions.ts";
-import { resolveToolAlias, toolAliases } from "./tool-names.ts";
+import { actionToolDescription, checkActionArgs } from "./tool-actions.ts";
+import { resolveToolAlias, toolAliasTarget, toolAliases } from "./tool-names.ts";
 import { logEvent } from "../util/logger.js";
 
 export const text = (t) => ({ content: [{ type: "text", text: t }] });
@@ -834,7 +834,9 @@ export function createGatewayMcpServer(ctx) {
   // Calls by an older name. The SDK's `tools/call` handler is wrapped the same way: a name that
   // is not registered but is an alias (./tool-names.ts) is translated to the tool that answers it
   // and sent through the SDK's own handler again, so it meets the same registration, schema check,
-  // capability chokepoint, gate and handler as a call by the new name (never `rawHandlers`).
+  // capability chokepoint, gate and handler as a call by the new name (never `rawHandlers`). The
+  // capability is checked once before that too: a run that no longer verifies has its old name
+  // neither mapped (a mapper may read the conversation) nor logged.
   const audiences = new Map();
   const actionDefinitions = new Map();
   server.toolAudiences = audiences;
@@ -850,6 +852,10 @@ export function createGatewayMcpServer(ctx) {
       return setRequestHandler(schema, async (request, extra) => {
         const name = request?.params?.name;
         if (typeof name !== "string" || audiences.has(name)) return handler(request, extra);
+        const target = toolAliasTarget(name);
+        if (!target || !audiences.has(target)) return handler(request, extra);
+        const capability = await ctx.verifyCapability({ tool: target });
+        if (!capability.ok) return text(`🚫 Gateway capability rejected (${capability.reason}). Start a fresh run and try again.`);
         let resolved;
         try {
           resolved = await resolveToolAlias(name, request.params.arguments, ctx);
@@ -966,6 +972,13 @@ export function createGatewayMcpServer(ctx) {
       if (!capability.ok) {
         return refuse(`🚫 Gateway capability rejected (${capability.reason}). Start a fresh run and try again.`);
       }
+      // A tool with actions: the chosen action's own fields, checked strictly BEFORE the gate, so a
+      // call that could never apply (a required field missing, another action's field given) is
+      // answered in words with no approval card, and the gate and a saved card see only the
+      // action and its own fields. The action's handler checks them again.
+      const checked = checkActionArgs(def, args);
+      if (checked && !checked.ok) return checked.result;
+      if (checked) args = checked.args;
       // An HTTP run API capability is honoured like a channel member's: ctxFromClaims already
       // read it as the API principal (and any other run the daemon did not vouch for as nobody),
       // so an author a capability names never becomes authority here — personal tools refuse it,
@@ -1089,6 +1102,8 @@ export function createGatewayMcpServer(ctx) {
   // Fail closed if an SDK change ever installs the listing some other way: every tool listed for
   // every caller must be a failed start, never a silent return to the old surface.
   if (!listingByAudience) throw new Error("the gateway tool listing is not filtered by audience");
+  // The same for calls: an older tool name must reach its tool, never become "Tool not found".
+  if (!callsTranslateAliases) throw new Error("the gateway tool calls do not translate older tool names");
   return server;
 }
 

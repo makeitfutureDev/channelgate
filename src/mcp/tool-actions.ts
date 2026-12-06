@@ -16,8 +16,11 @@
 //
 // The input schema is ONE flat object: `action` plus every action's fields, each optional. A
 // top-level union would not do: an OpenAI/Codex function schema must be an object at the top. The
-// handler then checks the chosen action's own fields strictly and answers a field that belongs to
-// another action (or a missing one) in words, before the action's handler runs.
+// chosen action's own fields are then checked strictly, and a field that belongs to another action
+// (or a missing one) is answered in words: by the gateway server's chokepoint BEFORE the
+// control-plane gate (checkActionArgs), so a call that could never apply posts no approval card
+// and saves nothing but the action's own fields, and again by the handler, which a saved card's
+// executor reaches directly.
 //
 // The description is the header, one line per action and, when the tool replaces older names, a
 // `Replaces: …` line (./tool-names.ts). The listing (./gateway-server.js) shows a caller only the
@@ -62,6 +65,18 @@ const ACTION_NAME = /^[a-z][a-z0-9_]*$/;
 interface Described { header: string; lines: Readonly<Record<string, string>>; replaces: string }
 // Beside the definition object, like the audience: the SDK receives the definition unchanged.
 const described = new WeakMap<object, Described>();
+type ArgsCheck = { ok: true; args: Record<string, unknown> } | { ok: false; result: ToolResult };
+const checks = new WeakMap<object, (args: Record<string, unknown>) => ArgsCheck>();
+
+/**
+ * The arguments of a call to an action tool, checked against the chosen action's own fields: the
+ * call as the action takes it (`action` plus its parsed fields, nothing else), or the refusal in
+ * words. Undefined for a definition actionTool did not build.
+ */
+export function checkActionArgs(definition: unknown, args: Record<string, unknown> | undefined): ArgsCheck | undefined {
+  const check = definition && typeof definition === "object" ? checks.get(definition) : undefined;
+  return check ? check(args || {}) : undefined;
+}
 
 function renderDescription({ header, lines, replaces }: Described, actions: readonly string[]): string {
   return [header.trim(), "Actions:", ...actions.map((action) => `- \`${action}\`: ${lines[action]}`), ...(replaces ? [replaces] : [])].join("\n");
@@ -131,14 +146,21 @@ export function actionTool(server: ServerLike, _ctx: unknown, spec: ActionToolSp
   };
   described.set(definition, parts);
   actionAudiences(definition, Object.fromEntries(keys.map((action) => [action, actions[action].audience])));
-  return server.registerTool(name, definition, async (args = {}, extra) => {
+  const check = (args: Record<string, unknown>): ArgsCheck => {
     const { action, ...rest } = args;
     const chosen = typeof action === "string" && Object.hasOwn(actions, action) ? actions[action] : null;
-    if (!chosen) return text(`\`${name}\` has no action \`${String(action)}\`. Its actions: ${keys.map((key) => `\`${key}\``).join(", ")}. Nothing was changed.`);
+    if (!chosen) return { ok: false, result: text(`\`${name}\` has no action \`${String(action)}\`. Its actions: ${keys.map((key) => `\`${key}\``).join(", ")}. Nothing was changed.`) };
     const given = Object.fromEntries(Object.entries(rest).filter(([, value]) => value !== undefined));
     const fields = chosen.fields || {};
     const parsed = z.object(fields).strict().safeParse(given);
-    if (!parsed.success) return text(fieldProblem(name, action as string, fields, parsed.error));
-    return chosen.handler(parsed.data as Record<string, unknown>, extra);
+    if (!parsed.success) return { ok: false, result: text(fieldProblem(name, action as string, fields, parsed.error)) };
+    return { ok: true, args: { action, ...(parsed.data as Record<string, unknown>) } };
+  };
+  checks.set(definition, check);
+  return server.registerTool(name, definition, async (args = {}, extra) => {
+    const checked = check(args);
+    if (!checked.ok) return checked.result;
+    const { action, ...fields } = checked.args;
+    return actions[action as string].handler(fields, extra);
   });
 }

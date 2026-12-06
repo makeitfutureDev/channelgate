@@ -129,11 +129,17 @@ test("an older name meets the same refusals as the new one: gate, capability and
       assert.match(bodyText(malformed), /Invalid arguments for tool add_org_skills/);
     }, { handlers: { approval: (body: any) => { approvals.push(body); return { pending: true }; } } });
     assert.deepEqual(approvals, [], "no card for a refused call");
-    // A capability that no longer verifies is refused on the alias path too.
-    await withGatewayClient({ ...places[0].channel, authorId: LISTING_ADMIN }, async (client) => {
+    // A capability that no longer verifies is refused on the alias path too: before the old name
+    // is mapped (a mapper may read the conversation) or logged.
+    const before = aliasEvents().length;
+    const mapped: string[] = [];
+    const table = { ...TEST_ALIASES, restart_gateway_v0: { tool: "restart_gateway", mapArgs: (args: any) => { mapped.push("restart_gateway_v0"); return args; }, removeAfter: "99.0.0" } };
+    await withAliases(table, () => withGatewayClient({ ...places[0].channel, authorId: LISTING_ADMIN }, async (client) => {
       const rejected = await client.callTool({ name: "restart_gateway_v0", arguments: {} });
       assert.match(bodyText(rejected), /^🚫 Gateway capability rejected \(expired in test\)/);
-    }, { overrides: { verifyCapability: () => ({ ok: false, reason: "expired in test" }) } });
+    }, { overrides: { verifyCapability: () => ({ ok: false, reason: "expired in test" }) } }));
+    assert.deepEqual(mapped, [], "the mapper never ran for a run that does not verify");
+    assert.equal(aliasEvents().length, before, "no alias event for a refused capability");
   });
 });
 
@@ -205,9 +211,15 @@ test("executeControlPlaneApproval translates an older name, with the saved call'
       assert.equal(calls.length, 1);
       assert.equal(calls[0].tool, "set_channel_admin_mode");
       assert.deepEqual(calls[0].args, { enabled: true }, "mapped with the saved call's own slug");
+      // The old name is on the record as still in use, ids only, as for a call by it.
+      const logged = aliasEvents().find((event) => event.alias === "admin_mode_v0" && event.slug === place.channel.slug && event.via === "approval" && event.author === LISTING_ADMIN);
+      assert.deepEqual([logged?.tool, logged?.channel], ["set_channel_admin_mode", place.channel.channelId]);
+      assert.deepEqual(Object.keys(logged).sort(), ["alias", "author", "channel", "event", "slug", "tool", "ts", "via"], "ids only, never the arguments");
+      const events = aliasEvents().length;
       // A name that is not an alias is invoked as saved.
       await executeControlPlaneApproval({ id: "alias-saved-2", status: "executing", channelId: action.channelId, slug: action.slug, authorId: action.authorId, decidedBy: "admin UI", action: { ...action, tool: "add_org_skills", args: { slugs: ["pdf"] } } });
       assert.deepEqual([calls[1].tool, calls[1].args], ["add_org_skills", { slugs: ["pdf"] }]);
+      assert.equal(aliasEvents().length, events, "a current name is not logged as an alias");
     });
   } finally {
     __resetControlPlaneApprovals();
@@ -293,13 +305,22 @@ test("the renamed-tools page ships only while an older name is answered, with th
     await withAliases({ grant_org_skills_v0: TEST_ALIASES.grant_org_skills_v0 }, async () => {
       for (const place of places) {
         assert.ok((await resolvedGuideFiles(place.platform)).has("references/renamed-tools.md"), place.platform);
-        const page = readFileSync(await materialize(place.platform), "utf8");
+        const pagePath = await materialize(place.platform);
+        const page = readFileSync(pagePath, "utf8");
         assert.match(page, /\| `grant_org_skills_v0` \| `add_org_skills` \|/);
         assert.doesNotMatch(page, /\{\{RENAMED_TOOLS\}\}/);
+        // The manual's capability map leads to the page.
+        const index = readFileSync(path.join(path.dirname(path.dirname(pagePath)), "SKILL.md"), "utf8");
+        assert.match(index, /^\| A skill, a rule or a note names a gateway tool that is not in your list \| `references\/renamed-tools\.md` \|/m, place.platform);
       }
     });
     await withAliases({}, async () => {
-      for (const place of places) assert.equal((await resolvedGuideFiles(place.platform)).has("references/renamed-tools.md"), false, `${place.platform}: dropped while nothing was renamed`);
+      for (const place of places) {
+        assert.equal((await resolvedGuideFiles(place.platform)).has("references/renamed-tools.md"), false, `${place.platform}: dropped while nothing was renamed`);
+        // …and its row in the capability map goes with it.
+        const index = readFileSync(path.join(path.dirname(path.dirname(await materialize(place.platform))), "SKILL.md"), "utf8");
+        assert.doesNotMatch(index, /renamed-tools/, place.platform);
+      }
     });
   } finally {
     await rm(root, { recursive: true, force: true });

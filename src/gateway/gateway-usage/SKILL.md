@@ -237,6 +237,7 @@ invite the bot. See `references/messages.md`.
 | Register an SSH key, grant/revoke SSH into this channel's container, get the connection block | `references/administration.md` | `gateway` → `add_my_ssh_key`, `grant_channel_ssh`, `revoke_channel_ssh`, `show_channel_ssh` |
 | Check disk space, stale containers or old runtime images | `references/administration.md` | Host `/sudo` thread: `npm run runtime:storage` (reports, changes nothing). **Never run or suggest `podman system prune`, `podman system reset`, `podman volume prune`, `podman image prune -a` or `docker system prune`** — they can delete channel HOME volumes (engine sessions, CLI logins) or the runtime image. Report and ask; remove only via `-- --apply` when an admin says so |
 | Turn a channel's VPN on/off, read its private database, or set one up for another channel | `references/channel-vpn.md` | `gateway` → `get_channel_vpn_status`, `set_channel_vpn` (managers and admins), `query_channel_database`; provisioning is a host-operator runbook |
+| A skill, a rule or a note names a gateway tool that is not in your list | `references/renamed-tools.md` | the `gateway` tool whose description says it `Replaces:` that name, with the matching `action` |
 
 ## Tool identities: the bot, YOUR account, and the requester's account
 

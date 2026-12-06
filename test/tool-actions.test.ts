@@ -224,6 +224,26 @@ test("an action's own entry posts its card: saved with the action, at the action
   }, probeGate);
 });
 
+test("a gated action's own fields are checked before the gate: a call that could never apply posts no card", async () => {
+  for (const place of places) {
+    await withProbe({ ...place.channel, authorId: LISTING_ADMIN }, async (client, _server, ran, approvals) => {
+      // A required field missing: answered in words, with no card and no saved call.
+      const missing = await client.callTool({ name: "probe_family", arguments: { action: "wipe" } });
+      assert.equal(missing.isError, true);
+      assert.match(bodyText(missing), /^`probe_family` with action `wipe`: `name`: .+ It takes `name`\. Nothing was changed\.$/);
+      // Another action's field: the same.
+      const stray = await client.callTool({ name: "probe_family", arguments: { action: "wipe", name: "x", enabled: true } });
+      assert.equal(bodyText(stray), "`probe_family` with action `wipe`: `enabled` is not an argument of this action. It takes `name`. Nothing was changed.");
+      assert.deepEqual([ran, approvals], [[], []], `${place.platform}: no card was posted and no handler ran`);
+      // A good call posts the card, and the saved call holds the action and its own fields only.
+      assert.match(bodyText(await client.callTool({ name: "probe_family", arguments: { action: "wipe", name: "x" } })), /awaiting approval/);
+      assert.equal(approvals.length, 1);
+      assert.deepEqual(approvals[0].durableAction.args, { action: "wipe", name: "x" });
+      assert.equal(approvals[0].toolInput.details, "Wipe the probe x?");
+    }, probeGate);
+  }
+});
+
 test("declared gate fields apply per action: prepared arguments keep the action, labels, inline cards", async () => {
   const gate = () => gateByAction({
     show: { authz: "any", inline: true, details: () => "Show it here?" },
@@ -290,6 +310,11 @@ test("a progress line names a gateway action and its subject, and never a creden
   assert.equal(toolTarget("mcp__gateway__set_secret", { scope: "personal", value: "sk_live_example" }), "personal");
   assert.equal(toolTarget("mcp__gateway__add_my_ssh_key", { public_key: "ssh-ed25519 AAAA example" }), "");
   assert.equal(toolTarget("mcp__other__login", { password: "hunter2", api_key: "k", client_secret: "s", passphrase: "p" }), "");
+  // Any spelling a third-party tool uses: camelCase, hyphens, capitals.
+  for (const key of ["apiKey", "accessToken", "api-key", "APIKEY", "clientSecret", "Authorization", "refresh-token", "newPassword"]) {
+    assert.equal(toolTarget("mcp__composio__connect", { [key]: "sk-live-123" }), "", key);
+  }
+  assert.equal(toolTarget("mcp__composio__connect", { apiKey: "sk-live-123", label: "work" }), "work", "the next useful field is still shown");
   for (const value of ["sk_live_example", "ghp_example", "cg_live_example", "ak_example", "hunter2"]) {
     for (const [name, input] of [["mcp__gateway__x", { action: "set", value }], ["mcp__gateway__x", { token: value }], ["mcp__x__y", { secret: value }]] as const) {
       assert.ok(!toolTarget(name, input).includes(value), `${name}: ${JSON.stringify(input)}`);

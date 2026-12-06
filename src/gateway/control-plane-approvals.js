@@ -14,6 +14,7 @@ import { getChannelEntry, getChannelMeta, isAdminPrincipal, isApproved } from ".
 import { isChannelWorker } from "./egress-hosts.js";
 import { canManage, isAuthorized } from "./modes.js";
 import { resolveToolAlias, toolAliasTarget } from "../mcp/tool-names.ts";
+import { logEvent } from "../util/logger.js";
 
 export const CONTROL_PLANE_ACTION = "control_plane";
 // Who may click Approve: a gateway admin, a channel manager, the requester themself (a personal
@@ -157,6 +158,8 @@ export async function executeControlPlaneApproval(record) {
       channelId: action.channelId, slug: action.slug, createdBy: action.authorId, threadKey: action.threadKey, loadMeta: async () => getChannelMeta(action.slug),
     });
     const tool = resolved?.tool || action.tool;
+    // Ids only, as for a call by the old name: a card saved under it is still in use.
+    if (resolved) await logEvent("tool_alias_called", { channel: action.channelId, slug: action.slug, author: action.authorId, alias: action.tool, tool, via: "approval" });
     const outcome = await invoker({
       tool,
       args: resolved?.args || given,

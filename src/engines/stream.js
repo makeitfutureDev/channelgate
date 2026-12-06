@@ -102,8 +102,12 @@ function base(p) {
 
 // An argument that may carry a credential is never shown on a progress line, whatever the tool:
 // a pasted token, key, password or secret value (set_secret's `value`, add_skill_source's
-// `token`, a license `key`, an SSH `public_key` …).
-const CREDENTIAL_ARG = /(?:^|_)(?:value|token|secret|password|passphrase|key|credentials?|authorization)$/i;
+// `token`, a license `key`, an SSH `public_key` …), in any spelling a third-party tool uses
+// (`api_key`, `apiKey`, `api-key`, `APIKEY`): the name is compared with its case and separators
+// removed, so a name that merely ends like one (`monkey`) is hidden too — a missing progress
+// detail, never a shown secret.
+const CREDENTIAL_ARG_END = /(?:value|token|secret|password|passphrase|key|credentials?|authorization)$/;
+const isCredentialArg = (name) => CREDENTIAL_ARG_END.test(String(name).toLowerCase().replace(/[^a-z0-9]/g, ""));
 
 // Surface the most useful-looking string argument for tools we don't special-case (MCP tools,
 // custom tools). Prefers obviously-meaningful keys, else the first short string value.
@@ -113,7 +117,7 @@ function firstStringArg(input) {
     if (typeof input[k] === "string" && input[k].trim()) return clip(input[k], 60);
   }
   for (const [k, v] of Object.entries(input)) {
-    if (CREDENTIAL_ARG.test(k)) continue;
+    if (isCredentialArg(k)) continue;
     if (typeof v === "string" && v.trim()) return clip(v, 60);
   }
   return "";

@@ -5,7 +5,7 @@
 Automated:
 
 ```sh
-node scripts/run-tests.mjs test/tool-actions.test.ts test/tool-aliases.test.ts test/gateway-tool-audience.test.ts test/folders-settings.test.js test/mcp-control-plane-approval.test.js test/control-plane-approvals.test.js test/progress-report-mcp.test.js test/guide-dropped-pages.test.ts test/docs-references.test.ts
+node scripts/run-tests.mjs test/tool-actions.test.ts test/tool-aliases.test.ts test/gateway-tool-listing-base.test.ts test/gateway-tool-audience.test.ts test/folders-settings.test.js test/mcp-control-plane-approval.test.js test/control-plane-approvals.test.js test/progress-report-mcp.test.js test/guide-dropped-pages.test.ts test/docs-references.test.ts
 npm run check:static && npm run check:types
 ```
 
@@ -25,17 +25,23 @@ npm run check:static && npm run check:types
   and the instructions note appear only with a non-empty table, and the namespace-line window
   still holds the critical clauses.
 - `test/tool-actions.test.ts`: the schema is a top-level object; strict per-action checks answered
-  in words; the enum and description narrowed for admin, manager, member, direct-message owner and
-  callers with no standing on Slack, Microsoft Teams and Google Chat; a tool with no offered action
-  dropped and every other tool listed byte-for-byte as before; a hidden action refused by its gate
-  entry in words with no handler run and no card; per-action cards, tiers, prepared arguments,
-  labels and inline answers; progress lines never showing a credential argument.
-- Listing evidence for the slice: a dump of the full listing for ten caller kinds on all three chat
-  systems was byte-identical before and after the change.
+  in words; a gated action with a missing field or another action's field answered before the
+  gate, with no card and nothing saved; the enum and description narrowed for admin, manager,
+  member, direct-message owner and callers with no standing on Slack, Microsoft Teams and Google
+  Chat; a tool with no offered action dropped and every other tool listed byte-for-byte as before;
+  a hidden action refused by its gate entry in words with no handler run and no card; per-action
+  cards, tiers, prepared arguments, labels and inline answers; progress lines never showing a
+  credential argument, in any spelling (`api_key`, `apiKey`, `api-key`, `APIKEY`).
+- `test/gateway-tool-listing-base.test.ts`: the full listing (names, descriptions, schemas) of ten
+  caller kinds on all three chat systems equals `test/fixtures/gateway-tool-listing-base.json`,
+  frozen from the code before this change. Regenerate it only for a reviewed listing change:
+  `WRITE_GATEWAY_TOOL_LISTING_BASE=1 node scripts/run-tests.mjs test/gateway-tool-listing-base.test.ts`.
 
-Live (engine-independent: no tool is renamed or merged in this slice, so neither engine sees a
-different tool, schema, description or card; the per-action paths are exercised only by test
-probes until a family is merged):
+Live. No tool is renamed or merged in this slice, so neither engine sees a different tool, schema,
+description or card, and the per-action paths are exercised only by test probes until a family is
+merged. The progress line is the one thing a turn shows differently, on both harnesses (Codex
+names gateway tools `mcp__gateway__<tool>` too), so steps 3 and 4 run on Claude Code and again on
+Codex:
 
 1. Any Slack channel where you are a member, on Claude Code and again on Codex: "list the
    schedules of this channel, then try to restart the gateway". Pass: the schedules are listed,
@@ -44,6 +50,16 @@ probes until a family is merged):
 2. As an admin in the same channel: "add the skill source https://github.com/example/skills.git
    with token test-token". Pass: an approval card is posted as before, and the stored approval
    (Approvals page) shows no token. Not yet executed.
+3. In a channel where you are a member, once on Claude Code and once on Codex: "remember that I
+   prefer tabs over spaces". Pass: while the turn runs, the progress row for the memory save reads
+   `gateway · update_channel_memory(add)` (a single change; a batched save through `operations`
+   reads `gateway · update_channel_memory`), never the fact's text, and the fact is saved.
+   Claude: not yet executed. Codex: not yet executed.
+4. As an admin in a channel, once on Claude Code and once on Codex: "set the personal secret
+   QA_PROGRESS_KEY to qa-progress-value-123". Pass: the progress row for the call reads
+   `gateway · set_secret(QA_PROGRESS_KEY)` (or names no argument) and never shows
+   `qa-progress-value-123`; remove the secret afterwards.
+   Claude: not yet executed. Codex: not yet executed.
 
 ## Adding or removing an Activity passkey needs the passkeys page and a recent sign-in (0.7.3, 2026-12-06)
 

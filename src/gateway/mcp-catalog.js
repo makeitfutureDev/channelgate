@@ -117,8 +117,9 @@ export const GATEWAY_TOOLS_REVIEWED_ALLOWED = Object.freeze({
 export const GATEWAY_TOOL_ALLOW_BASES = Object.freeze(["read-only", "own-scope", "gateway-gated", "narrowing"]);
 
 export const GATEWAY_TOOL_NAMES = [
-  // One block per tool family, so a change to one family touches its own lines. Aliases of older
-  // tool names (src/mcp/tool-names.ts) are never named here: only registered tools are.
+  // One block per tool family, so a change to one family touches its own lines. The order is
+  // the shipped one: it is the order of every channel's generated `permissions.allow`. Aliases of
+  // older tool names (src/mcp/tool-names.ts) are never named here: only registered tools are.
   // ── Agent directory (src/mcp/tools/agent-directory.js).
   "search_agents",
   "set_channel_agent_profile",
@@ -128,13 +129,11 @@ export const GATEWAY_TOOL_NAMES = [
   "get_schedule_runs",
   "update_schedule",
   "delete_schedule",
-  // ── Background work, approvals, questions and progress: what a turn uses to work at all.
+  // ── Background work, approvals and questions: what a turn uses to work at all.
   "run_in_background",
   "run_agent_in_background",
   "request_approval",
   "ask_questions",
-  "report_progress",
-  "permission_prompt",
   // ── MCP connections of the channel (src/mcp/tools/channel-admin.js).
   "list_available_mcps",
   "list_channel_mcps",
@@ -146,18 +145,21 @@ export const GATEWAY_TOOL_NAMES = [
   "set_channel_network",
   "get_channel_approved_harnesses",
   "set_channel_approved_harnesses",
-  "set_channel_auto_mode",
-  "set_channel_skill_swap",
   // ── Channel VPN and its database reads (src/mcp/tools/channel-admin.js, src/mcp/tools/channel-database.js).
   "get_channel_vpn_status",
-  "set_channel_vpn",
   "query_channel_database",
+  "set_channel_vpn",
+  // ── Channel posture and policy, continued.
+  "set_channel_auto_mode",
+  "set_channel_skill_swap",
   // The settings layer's tool door (src/mcp/tools/settings.ts). "own-scope": both act on the thread
   // of the signed capability only (no argument names a conversation, a thread or a scope), for
   // the verified author of a turn a person started; the layer refuses every other principal and
   // origin. `list_settings` changes nothing.
   "list_settings",
   "change_setting",
+  // ── Running a granted skill (src/mcp/tools/skills.js).
+  "use_skill",
   // ── Work folder, additional folders and Google Drive (src/mcp/tools/channel-admin.js).
   "get_channel_workdir",
   "set_channel_workdir",
@@ -208,8 +210,7 @@ export const GATEWAY_TOOL_NAMES = [
   "grant_channel_ssh",
   "revoke_channel_ssh",
   "show_channel_ssh",
-  // ── Skills: the catalog, grants, templates, authoring, proposals and sources (src/mcp/tools/skills.js).
-  "use_skill",
+  // ── Skills: the catalog, grants, templates, authoring and proposals (src/mcp/tools/skills.js).
   "list_skills",
   "show_channel_skills",
   "add_channel_skills",
@@ -229,6 +230,11 @@ export const GATEWAY_TOOL_NAMES = [
   "get_skill_info",
   "add_my_skills",
   "remove_my_skills",
+  // ── Personal skill catalog tokens (src/mcp/tools/skills.js).
+  "create_my_skill_token",
+  "list_my_skill_tokens",
+  "revoke_my_skill_token",
+  // ── Skills, continued: deletion, publishing, organization grants, sources and governance.
   "delete_skill",
   "publish_skill",
   "add_org_skills",
@@ -240,10 +246,8 @@ export const GATEWAY_TOOL_NAMES = [
   "set_skill_excluded",
   "set_skill_governance",
   "set_skill_scope",
-  // ── Personal skill catalog tokens (src/mcp/tools/skills.js).
-  "create_my_skill_token",
-  "list_my_skill_tokens",
-  "revoke_my_skill_token",
+  // ── Progress reports (src/mcp/tools/background.js).
+  "report_progress",
   // ── Chat-system tools: Slack's bot-token tools and their neutral twins (src/mcp/tools/slack-native.js, teams-native.js, conversation-history.js).
   "slack_list_create",
   "slack_list_add_item",
@@ -266,6 +270,8 @@ export const GATEWAY_TOOL_NAMES = [
   "propose_thread_forks",
   "update_code_channel",
   "archive_code_channel",
+  // ── The permission card Claude Code asks through (--permission-prompt-tool).
+  "permission_prompt",
   ...Object.keys(GATEWAY_TOOLS_REVIEWED_ALLOWED),
 ];
 
