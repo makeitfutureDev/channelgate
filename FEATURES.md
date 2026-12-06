@@ -1,5 +1,36 @@
 # ChannelGate — Features
 
+## A conversation's MCP connections are one tool, `channel_connections` (0.7.3, 2026-12-06)
+
+The four gateway tools for the conversation's MCP connection list become one tool with an
+`action` (`src/mcp/tools/channel-admin.js`, `actionTool`), on Slack, Microsoft Teams and Google
+Chat, for Claude Code and Codex alike. Each action's handler is the older tool's own, moved
+unchanged: the same one list whichever harness runs, the same `names` matching, the atomic merge
+inside the store's write transaction and the audit row of every change.
+
+- **`channel_connections`** with `available` (was `list_available_mcps`), `list` (was
+  `list_channel_mcps`; custom servers by name only, never a URL or token), `add` (was
+  `add_channel_mcps`) and `remove` (was `remove_channel_mcps`), both with `names`. Everyone may use
+  `available` and `list`; `add` and `remove` are the channel's managers' (or an admin's), at the
+  gate and again in the handler, automatic (no card), as before. A member is offered the tool with
+  `available` and `list` only; a manager and an admin with all four. A member calling `add` or
+  `remove` by name is refused in words: "🚫 Only this channel's managers (or an admin) can run
+  `channel_connections` with action `add`. Nothing was changed."
+- **The description** keeps each older tool's statements as its action's line ("ADMINS / CHANNEL
+  MANAGERS", "for every harness that can open them", "Takes effect on the next message") and ends
+  with its `Replaces:` line.
+- **The gate** decides per action (`gateByAction` in `src/mcp/gateway-server.js`); the frozen
+  decisions of `add_channel_mcps` and `remove_channel_mcps` are unchanged through the calls they
+  stand for. None of the four ever posted a card.
+- **Older names**: the four are `RETIRED_TOOLS` entries (`src/mcp/tool-names.ts`, same fields, the
+  action alone routes): a call by one is refused with `channel_connections` and the action, and
+  runs nothing. `GATEWAY_TOOL_NAMES` names `channel_connections` (68 tools), with a basis per
+  action in `GATEWAY_ACTION_TOOL_BASES` (`available`, `list` read-only; `add`, `remove`
+  gateway-gated).
+- **The manual** (`references/administration.md`) and the documentation site's MCP connection
+  control page name the new tool and its actions.
+  → TEST-PLAN: A conversation's MCP connections are one tool, `channel_connections`.
+
 ## Native Lists are one tool, `chat_list`, offered by capability (0.7.3, 2026-12-06)
 
 Slack's five List tools become one tool with an `action`, registered because the conversation's
@@ -1911,11 +1942,12 @@ connections than the one the person had chosen.
   tools. A door may add an entry only when at least one harness opens it; entries already stored
   stay removable and are left alone by unrelated saves. An entry picked from one harness's
   catalog before the other harness listed it is told "select it again (remove it, then add it)";
-  the gateway tool `add_channel_mcps` does that in one step: naming a stored entry adds the
-  descriptor of every harness that opens it now, in place.
-- **Kept working for one release.** The gateway tools `list_available_mcps`, `list_channel_mcps`,
-  `add_channel_mcps` and `remove_channel_mcps` keep their parameters (`names`) and act on the one
-  list. The admin API still accepts `allowedCodexMcps` beside `allowedMcps` in a channel, direct
+  the gateway tool `channel_connections` action `add` (`add_channel_mcps` before 0.7.3) does that
+  in one step: naming a stored entry adds the descriptor of every harness that opens it now, in
+  place.
+- **Kept working for one release.** The gateway tool `channel_connections` (since 0.7.3; before,
+  `list_available_mcps`, `list_channel_mcps`, `add_channel_mcps` and `remove_channel_mcps`) keeps
+  the parameter (`names`) and acts on the one list. The admin API still accepts `allowedCodexMcps` beside `allowedMcps` in a channel, direct
   message, template, organization or person save and reads it as part of the one list. A Teams or
   Google Chat card posted before the change that names a harness's catalog opens the one list.
 - **Unchanged:** Lean mode, the direct-message rules (no `composio-agent` in a DM), custom MCP
@@ -10506,8 +10538,8 @@ control-plane status.
   and a rotation retires a warm Claude process through the relay digest. Audit events
   `channel_custom_mcp_set/_removed` and `user_custom_mcp_set/_removed` carry the name and URL host,
   never the token.
-- The gateway tool `list_channel_mcps` also lists the conversation's custom server NAMES, never a
-  URL or token. The `gateway-usage` guide tells the agent these are added by people in the admin UI, never by
+- The gateway tool `channel_connections` action `list` (`list_channel_mcps` before 0.7.3) also
+  lists the conversation's custom server NAMES, never a URL or token. The `gateway-usage` guide tells the agent these are added by people in the admin UI, never by
   writing MCP config files, which the engines ignore (`--setting-sources ""`,
   `--strict-mcp-config`, Codex `--ignore-user-config`).
   → TEST-PLAN: Custom MCP connections.

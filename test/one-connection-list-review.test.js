@@ -191,7 +191,7 @@ test("the session's /status counts the thread's additions and the asking person'
 
 // ── The gateway tool: selecting a stored entry again ────────────────────────────────────────
 
-test("add_channel_mcps on a stored entry adds the descriptor it lacked instead of answering nothing new", async (t) => {
+test("channel_connections action add on a stored entry adds the descriptor it lacked instead of answering nothing new", async (t) => {
   // Claude Code's configuration lists `linear`; the stored entry was picked from Codex's catalog
   // and carries only Codex's part, so Claude Code reports it as "select it again".
   await claudeConfigWith({ linear: { type: "stdio", command: "node", args: ["/workspace/linear.mjs"] } });
@@ -214,7 +214,7 @@ test("add_channel_mcps on a stored entry adds the descriptor it lacked instead o
   const ctx = ctxFromClaims({ channelId, slug, authorId: admin, threadKey: "8.000", principalTrusted: true, engine: "claude" });
   registerChannelAdmin({ registerTool: (name, _definition, handler) => tools.set(name, handler) }, ctx);
   const textOf = (result) => result.content.map((part) => part.text).join("\n");
-  const result = textOf(await tools.get("add_channel_mcps")({ names: ["linear"] }));
+  const result = textOf(await tools.get("channel_connections")({ action: "add", names: ["linear"] }));
   assert.match(result, /Allowed: \(nothing new\)/, "no second entry");
   assert.match(result, /Selected again for every harness that can open it: linear/);
   const stored = rawOf(slug).allowedMcps;
@@ -223,7 +223,7 @@ test("add_channel_mcps on a stored entry adds the descriptor it lacked instead o
   assert.deepEqual(stored[0].match, { serverName: "linear" }, "Claude Code's part is added");
   assert.deepEqual(await availability.unavailableConnections("claude", stored), [], "Claude Code opens it now");
   // Selecting it once more changes nothing.
-  assert.match(textOf(await tools.get("add_channel_mcps")({ names: ["linear"] })), /Allowed: \(nothing new\)\nActive/);
+  assert.match(textOf(await tools.get("channel_connections")({ action: "add", names: ["linear"] })), /Allowed: \(nothing new\)\nActive/);
   assert.deepEqual(rawOf(slug).allowedMcps, stored);
   assert.match(CLAUDE_UNAVAILABLE.unrecorded, /remove it, then add it/, "the doors' own wording for the same step");
 });

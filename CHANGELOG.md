@@ -103,6 +103,12 @@
   do what, the cards and their tiers are unchanged. The egress proxy's refusal of an unapproved
   private destination and `cg-egress-connect`'s hint now name the new tool. Update custom skills
   or guide overrides that name the old tools.
+- Changed: a conversation's MCP connection tools are one tool, `channel_connections`, with an
+  `action` (`available`, `list`, `add`, `remove`) and the same `names` field, replacing
+  `list_available_mcps`, `list_channel_mcps`, `add_channel_mcps` and `remove_channel_mcps`, on
+  every chat system. Adding and removing stay the channel's managers' (or an admin's), offered
+  only to them. The older names are refused (see above). Update custom skills or guide overrides
+  that name them.
 - Changed: Slack's five List tools are one tool, `chat_list`, with an `action` (`create`,
   `add_item`, `update_item`, `items`, `info`) and the same fields, replacing `slack_list_create`,
   `slack_list_add_item`, `slack_list_update_item`, `slack_list_items` and `slack_list_info`. It

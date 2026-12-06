@@ -1,9 +1,9 @@
-// Channel-admin tools for the gateway control MCP server: the channel's MCP allowlist, the host
-// folder browser, a Google Drive sync now, standing instructions + memory, the gateway updater,
-// and the gateway-usage guide. The conversation's mode, Auto, network, skill model swap, approved
-// harnesses, work folder, additional folders, Drive folder and VPN are settings: `change_setting`
-// / `list_settings` (./settings.ts). Split out of gateway-server.js — registered via
-// register(server, ctx); the tool contracts are unchanged.
+// Channel-admin tools for the gateway control MCP server: the channel's MCP allowlist
+// (`channel_connections`), the host folder browser, a Google Drive sync now, standing
+// instructions + memory, the gateway updater, and the gateway-usage guide. The conversation's
+// mode, Auto, network, skill model swap, approved harnesses, work folder, additional folders,
+// Drive folder and VPN are settings: `change_setting` / `list_settings` (./settings.ts). Split out
+// of gateway-server.js — registered via register(server, ctx); the tool contracts are unchanged.
 import { z } from "zod";
 import path from "node:path";
 import { getChannelMeta } from "../../config/store.js";
@@ -28,6 +28,7 @@ import { updateGatewayGuide, resetGatewayGuide, readGatewayGuide } from "../../g
 import { slackThreadFor } from "../../platforms/thread-keys.ts";
 import { listCustomMcps } from "../../gateway/custom-mcps.js";
 import { audience } from "../tool-audience.ts";
+import { actionTool } from "../tool-actions.ts";
 
 export function register(server, ctx) {
   const { channelId, slug, createdBy, threadKey, activeEngine, text, daemon, requireAdmin, requireManage, loadMeta } = ctx;
@@ -45,116 +46,120 @@ export function register(server, ctx) {
 
   // The conversation's selected catalog connections are ONE list whichever harness runs
   // (gateway/connection-selection.ts); a license signing in as the channel's own account keeps its
-  // own. The four tools keep their parameters (`names`) and act on the list the running license
-  // reads; each entry says which harness cannot open it.
+  // own. `channel_connections` (merged in 0.7.3 from list_available_mcps, list_channel_mcps,
+  // add_channel_mcps and remove_channel_mcps, retired names in ../tool-names.ts) acts on the list
+  // the running license reads, with `names` as before; each entry says which harness cannot open it.
   const listFor = () => connectionListById(activeEngine);
   const rowsFor = async (meta, choice) => connectionListRows(meta || {}, choice, { organization: getOrgAccessGrants(), channelId });
   const sameName = (row, name) => row.name.toLowerCase() === String(name).toLowerCase() || row.key.toLowerCase() === String(name).toLowerCase();
-  server.registerTool(
-    "list_available_mcps",
-    audience("everyone", { description: "List the MCP servers available to allow in this channel (from the host's configured servers), with any harness that cannot open one.", inputSchema: {} }),
-    async () => {
-      const meta = await loadMeta();
-      const rows = (await rowsFor(meta, listFor())).filter((row) => row.selectable || row.direct);
-      if (!rows.length) return text("No MCP servers available on the host.");
-      return text(rows.map((row) => `• ${row.name}${row.direct ? " (allowed here)" : ""}${row.connected ? "" : " (offline)"}${row.note ? ` — ${row.note}` : ""}`).join("\n"));
-    }
-  );
-
-  server.registerTool(
-    "list_channel_mcps",
-    audience("everyone", { description: "List the MCP servers currently allowed in this channel.", inputSchema: {} }),
-    async () => {
-      const meta = await loadMeta();
-      const choice = listFor();
-      const names = selectedNames(meta?.[choice.field]);
-      // Custom MCP connections (gateway/custom-mcps.js) are added by a person in the admin UI and
-      // reach every engine; names only — a URL may carry a query-string key.
-      const custom = listCustomMcps(meta?.customMcps, "channel").map((m) => m.serverName);
-      const customLine = custom.length ? `\nCustom MCP servers here (every engine; managed in the admin UI): ${custom.join(", ")}` : "";
-      const unavailable = names.length ? await connectionStatusLine(activeEngine, meta?.[choice.field] || [], { channelId }) : "";
-      const where = choice.engine ? `for ${engineLabel(activeEngine)}` : "(one list for every harness)";
-      return text((names.length ? `Allowed here ${where}: ${names.join(", ")}${unavailable ? `\n${unavailable}` : ""}` : `No extra MCP servers are allowed in this channel ${where} (personal/shared Composio + gateway controls are built in when configured).`) + customLine);
-    }
-  );
-
-  server.registerTool(
-    "add_channel_mcps",
-    audience("manager", {
-      description: "ADMINS / CHANNEL MANAGERS. Allow one or more MCP servers in this channel (by their names from list_available_mcps), for every harness that can open them. Takes effect on the next message.",
-      inputSchema: { names: z.array(z.string()) },
-    }),
-    async ({ names }) => {
-      if (!(await requireManage())) return text("Only this channel's managers (or an admin) can change its MCP servers.");
-      const choice = listFor();
-      const rows = await rowsFor(await loadMeta(), choice);
-      const requested = [];
-      const unknown = [];
-      for (const name of names) {
-        const row = rows.find((item) => sameName(item, name));
-        if (!row?.selection) unknown.push(name);
-        else if (!requested.some((item) => item.key === row.key)) requested.push(row);
-      }
-      try { await assertNewConnectionSelections(choice, requested.map((row) => row.selection), [], { channelId: choice.engine ? channelId : "" }); }
-      catch (error) { return text(error.message); }
-      const added = [];
-      const refreshed = [];
-      // Atomic merge: the current list is re-read inside the store's write transaction, so a
-      // concurrent add/remove (daemon or another run) can't be clobbered by a stale whole-record save.
-      const next = await patchAuditedMeta((meta) => {
-        if (!meta) return null; // channel isn't set up yet — nothing written
-        added.length = 0; // fresh pass over the current list
-        refreshed.length = 0;
-        let current = [...(meta[choice.field] || [])];
-        for (const row of requested) {
-          const index = current.findIndex((entry) => selectionKeyFor(choice, entry) === row.key);
-          if (index < 0) {
-            current = listAfterToggle(current, choice, row.key, { activate: true, selection: row.selection });
-            added.push(row.name);
-            continue;
+  const NAMES = z.array(z.string());
+  actionTool(server, ctx, {
+    name: "channel_connections",
+    header: "The MCP servers (connections) allowed in this channel, out of those the host offers.",
+    actions: {
+      available: {
+        audience: "everyone",
+        fields: {},
+        line: "List the MCP servers available to allow in this channel (from the host's configured servers), with any harness that cannot open one.",
+        handler: async () => {
+          const meta = await loadMeta();
+          const rows = (await rowsFor(meta, listFor())).filter((row) => row.selectable || row.direct);
+          if (!rows.length) return text("No MCP servers available on the host.");
+          return text(rows.map((row) => `• ${row.name}${row.direct ? " (allowed here)" : ""}${row.connected ? "" : " (offline)"}${row.note ? ` — ${row.note}` : ""}`).join("\n"));
+        },
+      },
+      list: {
+        audience: "everyone",
+        fields: {},
+        line: "List the MCP servers currently allowed in this channel.",
+        handler: async () => {
+          const meta = await loadMeta();
+          const choice = listFor();
+          const names = selectedNames(meta?.[choice.field]);
+          // Custom MCP connections (gateway/custom-mcps.js) are added by a person in the admin UI and
+          // reach every engine; names only — a URL may carry a query-string key.
+          const custom = listCustomMcps(meta?.customMcps, "channel").map((m) => m.serverName);
+          const customLine = custom.length ? `\nCustom MCP servers here (every engine; managed in the admin UI): ${custom.join(", ")}` : "";
+          const unavailable = names.length ? await connectionStatusLine(activeEngine, meta?.[choice.field] || [], { channelId }) : "";
+          const where = choice.engine ? `for ${engineLabel(activeEngine)}` : "(one list for every harness)";
+          return text((names.length ? `Allowed here ${where}: ${names.join(", ")}${unavailable ? `\n${unavailable}` : ""}` : `No extra MCP servers are allowed in this channel ${where} (personal/shared Composio + gateway controls are built in when configured).`) + customLine);
+        },
+      },
+      add: {
+        audience: "manager",
+        fields: { names: NAMES },
+        line: "ADMINS / CHANNEL MANAGERS. Allow one or more MCP servers in this channel (by their names from action `available`), for every harness that can open them. Takes effect on the next message.",
+        handler: async ({ names }) => {
+          if (!(await requireManage())) return text("Only this channel's managers (or an admin) can change its MCP servers.");
+          const choice = listFor();
+          const rows = await rowsFor(await loadMeta(), choice);
+          const requested = [];
+          const unknown = [];
+          for (const name of names) {
+            const row = rows.find((item) => sameName(item, name));
+            if (!row?.selection) unknown.push(name);
+            else if (!requested.some((item) => item.key === row.key)) requested.push(row);
           }
-          // Selected again: an entry picked from one harness's catalog gains the descriptor of every
-          // harness that opens it now (checked above like a new selection), in place. This is what
-          // an availability note asking to select it again means.
-          // A channel account's own list keeps its entries as they are, as before.
-          if (choice.engine) continue;
-          const entry = reselectedEntry(current[index], row.selection);
-          if (sameStoredSelection(current[index], entry)) continue;
-          current = current.map((item, at) => (at === index ? entry : item));
-          refreshed.push(row.name);
-        }
-        return { [choice.field]: current };
-      });
-      if (!next) return text("Channel isn't set up yet — send a normal message first.");
-      const changed = [...added, ...refreshed];
-      const notes = requested.filter((row) => changed.includes(row.name) && row.note).map((row) => `${row.name}: ${row.note}`);
-      return text(`✅ Allowed: ${added.join(", ") || "(nothing new)"}${refreshed.length ? `\nSelected again for every harness that can open ${refreshed.length === 1 ? "it" : "them"}: ${refreshed.join(", ")}` : ""}${unknown.length ? `\nUnknown or unavailable (ignored): ${unknown.join(", ")}` : ""}${notes.length ? `\n${notes.join("\n")}` : ""}\nActive on the next message in this channel.`);
-    }
-  );
-
-  server.registerTool(
-    "remove_channel_mcps",
-    audience("manager", {
-      description: "ADMINS / CHANNEL MANAGERS. Stop allowing one or more MCP servers in this channel, for every harness. Takes effect on the next message.",
-      inputSchema: { names: z.array(z.string()) },
-    }),
-    async ({ names }) => {
-      if (!(await requireManage())) return text("Only this channel's managers (or an admin) can change its MCP servers.");
-      const drop = new Set(names.map((n) => String(n).toLowerCase()));
-      const choice = listFor();
-      let removed = 0;
-      // Atomic: filter the CURRENT list inside the store's write transaction (see add_channel_mcps).
-      const next = await patchAuditedMeta((meta) => {
-        if (!meta) return null;
-        const selected = meta[choice.field] || [];
-        const kept = selected.filter((entry) => !drop.has(connectionName(entry).toLowerCase()) && !drop.has(selectionKeyFor(choice, entry).toLowerCase()));
-        removed = selected.length - kept.length;
-        return { [choice.field]: kept };
-      });
-      if (!next) return text("Channel isn't set up yet.");
-      return text(`🗑️ Removed ${removed} server(s). Now allowed: ${selectedNames(next[choice.field]).join(", ") || "(none)"}.\nActive on the next message.`);
-    }
-  );
+          try { await assertNewConnectionSelections(choice, requested.map((row) => row.selection), [], { channelId: choice.engine ? channelId : "" }); }
+          catch (error) { return text(error.message); }
+          const added = [];
+          const refreshed = [];
+          // Atomic merge: the current list is re-read inside the store's write transaction, so a
+          // concurrent add/remove (daemon or another run) can't be clobbered by a stale whole-record save.
+          const next = await patchAuditedMeta((meta) => {
+            if (!meta) return null; // channel isn't set up yet — nothing written
+            added.length = 0; // fresh pass over the current list
+            refreshed.length = 0;
+            let current = [...(meta[choice.field] || [])];
+            for (const row of requested) {
+              const index = current.findIndex((entry) => selectionKeyFor(choice, entry) === row.key);
+              if (index < 0) {
+                current = listAfterToggle(current, choice, row.key, { activate: true, selection: row.selection });
+                added.push(row.name);
+                continue;
+              }
+              // Selected again: an entry picked from one harness's catalog gains the descriptor of every
+              // harness that opens it now (checked above like a new selection), in place. This is what
+              // an availability note asking to select it again means.
+              // A channel account's own list keeps its entries as they are, as before.
+              if (choice.engine) continue;
+              const entry = reselectedEntry(current[index], row.selection);
+              if (sameStoredSelection(current[index], entry)) continue;
+              current = current.map((item, at) => (at === index ? entry : item));
+              refreshed.push(row.name);
+            }
+            return { [choice.field]: current };
+          });
+          if (!next) return text("Channel isn't set up yet — send a normal message first.");
+          const changed = [...added, ...refreshed];
+          const notes = requested.filter((row) => changed.includes(row.name) && row.note).map((row) => `${row.name}: ${row.note}`);
+          return text(`✅ Allowed: ${added.join(", ") || "(nothing new)"}${refreshed.length ? `\nSelected again for every harness that can open ${refreshed.length === 1 ? "it" : "them"}: ${refreshed.join(", ")}` : ""}${unknown.length ? `\nUnknown or unavailable (ignored): ${unknown.join(", ")}` : ""}${notes.length ? `\n${notes.join("\n")}` : ""}\nActive on the next message in this channel.`);
+        },
+      },
+      remove: {
+        audience: "manager",
+        fields: { names: NAMES },
+        line: "ADMINS / CHANNEL MANAGERS. Stop allowing one or more MCP servers in this channel, for every harness. Takes effect on the next message.",
+        handler: async ({ names }) => {
+          if (!(await requireManage())) return text("Only this channel's managers (or an admin) can change its MCP servers.");
+          const drop = new Set(names.map((n) => String(n).toLowerCase()));
+          const choice = listFor();
+          let removed = 0;
+          // Atomic: filter the CURRENT list inside the store's write transaction (see action `add`).
+          const next = await patchAuditedMeta((meta) => {
+            if (!meta) return null;
+            const selected = meta[choice.field] || [];
+            const kept = selected.filter((entry) => !drop.has(connectionName(entry).toLowerCase()) && !drop.has(selectionKeyFor(choice, entry).toLowerCase()));
+            removed = selected.length - kept.length;
+            return { [choice.field]: kept };
+          });
+          if (!next) return text("Channel isn't set up yet.");
+          return text(`🗑️ Removed ${removed} server(s). Now allowed: ${selectedNames(next[choice.field]).join(", ") || "(none)"}.\nActive on the next message.`);
+        },
+      },
+    },
+    replaces: ["list_available_mcps", "list_channel_mcps", "add_channel_mcps", "remove_channel_mcps"],
+  });
 
   // The conversation's VPN, work folder and additional folders are settings since 0.7.3: read
   // with `list_settings`, changed with `change_setting` (./settings.ts). Browsing the host for a

@@ -548,9 +548,14 @@ export function buildControlPlane(ctx) {
 
     // ── Channel configuration: MCP connections (./tools/channel-admin.js) ──────────────────────
     // The VPN, the work folder, the additional folders and the Drive folder are `change_setting`
-    // keys since 0.7.3 (below).
-    ["add_channel_mcps", { authz: "manage", details: AUTOMATIC }],
-    ["remove_channel_mcps", { authz: "manage", details: AUTOMATIC }],
+    // keys since 0.7.3 (below). channel_connections: listing is anyone's; changing the list is
+    // the channel's managers' (or an admin's), automatic.
+    ["channel_connections", gateByAction({
+      available: { authz: "any", details: AUTOMATIC },
+      list: { authz: "any", details: AUTOMATIC },
+      add: { authz: "manage", details: AUTOMATIC },
+      remove: { authz: "manage", details: AUTOMATIC },
+    })],
 
     // ── Egress destinations and SSH access (./tools/egress-hosts.js, ./tools/ssh-access.js) ──
     // channel_hosts: validated before any card, and the canonical destination is what the saved

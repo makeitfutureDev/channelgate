@@ -113,9 +113,10 @@ gateway applies them; explicitly exempt tools do not receive a human-approval re
 
 
 ## MCP servers allowed in this channel (managers)
-- `list_available_mcps` — servers the host offers.
-- `list_channel_mcps` — what's allowed here now.
-- `add_channel_mcps` / `remove_channel_mcps` (managers) — allow/stop MCP servers here (by name).
+- `channel_connections` action `available` — servers the host offers.
+- `channel_connections` action `list` — what's allowed here now.
+- `channel_connections` actions `add` / `remove` (managers) — allow/stop MCP servers here (by
+  `names`).
 - **Custom MCP servers** (a remote server by URL + Bearer token) are added by a person, never by
   you. In Slack: a reply's ⚙️ Settings → **MCP** → *Custom MCP* (channel managers and admins;
   every run here gets them as `custom-<name>`), or ⚙️ Settings → **You** (anyone, for their own

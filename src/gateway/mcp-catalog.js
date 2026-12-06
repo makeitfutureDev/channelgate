@@ -165,6 +165,14 @@ export const GATEWAY_ACTION_TOOL_BASES = Object.freeze({
     sync: { basis: "gateway-gated", why: "Admins only, at the gate and again in the handler." },
     exclude: { basis: "gateway-gated", why: "Admins only, at the gate and again in the handler." },
   }),
+  // This channel's MCP connections (src/mcp/tools/channel-admin.js), merged in 0.7.3 from
+  // list_available_mcps, list_channel_mcps, add_channel_mcps and remove_channel_mcps.
+  channel_connections: Object.freeze({
+    available: { basis: "read-only", why: "The host's servers this channel may allow, by name; changes nothing." },
+    list: { basis: "read-only", why: "The servers allowed in this channel, by name, never a URL or token; changes nothing." },
+    add: { basis: "gateway-gated", why: "This channel's managers or an admin, at the gate and again in the handler; takes effect on the next message." },
+    remove: { basis: "gateway-gated", why: "This channel's managers or an admin, at the gate and again in the handler; only takes servers away." },
+  }),
   // This channel's raw network destinations (src/mcp/tools/egress-hosts.js), merged in 0.7.3 from
   // allow_channel_ssh_host, allow_channel_private_host and revoke_channel_private_host.
   channel_hosts: Object.freeze({
@@ -224,11 +232,9 @@ export const GATEWAY_TOOL_NAMES = [
   "run_agent_in_background",
   "request_approval",
   "ask_questions",
-  // ── MCP connections of the channel (src/mcp/tools/channel-admin.js).
-  "list_available_mcps",
-  "list_channel_mcps",
-  "add_channel_mcps",
-  "remove_channel_mcps",
+  // ── MCP connections of the channel (src/mcp/tools/channel-admin.js). It has actions: its
+  // basis per action is GATEWAY_ACTION_TOOL_BASES.
+  "channel_connections",
   // ── The channel database reads (src/mcp/tools/channel-database.js).
   "query_channel_database",
   // The settings layer's tool door (src/mcp/tools/settings.ts), the conversation's mode, Auto,

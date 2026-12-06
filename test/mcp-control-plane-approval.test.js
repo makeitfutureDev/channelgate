@@ -471,7 +471,7 @@ test("a saved control-plane approval is applied on the click, as the requester, 
   const tampered = await executeControlPlaneApproval({ id: "x", status: "executing", channelId: CHANNEL, slug: SLUG, authorId: "U_CTRL_MEMBER", decidedBy: "U_CTRL_ADMIN", action: { ...req.body.durableAction } });
   assert.equal(tampered.ok, false);
   assert.match(tampered.error, /Invalid saved control-plane approval/);
-  const notControlPlane = await executeControlPlaneApproval({ id: "y", status: "executing", channelId: CHANNEL, slug: SLUG, authorId: "U_CTRL_ADMIN", decidedBy: "U_CTRL_ADMIN", action: { ...req.body.durableAction, tool: "list_channel_mcps" } });
+  const notControlPlane = await executeControlPlaneApproval({ id: "y", status: "executing", channelId: CHANNEL, slug: SLUG, authorId: "U_CTRL_ADMIN", decidedBy: "U_CTRL_ADMIN", action: { ...req.body.durableAction, tool: "list_folders" } });
   assert.equal(notControlPlane.ok, false);
   assert.match(notControlPlane.error, /not a control-plane tool/);
 });
@@ -641,7 +641,7 @@ test("read-only tools and memory writes in default or custom workdirs never hit 
     await saveChannelMeta(SLUG, { ...original, workDir: "" });
     await withGateway({}, async (client) => {
       await client.callTool({ name: "schedules", arguments: { action: "list" } });
-      await client.callTool({ name: "list_channel_mcps", arguments: {} });
+      await client.callTool({ name: "channel_connections", arguments: { action: "list" } });
       await client.callTool({ name: "list_settings", arguments: {} });
       const result = await client.callTool({ name: "update_channel_memory", arguments: { action: "add", text: "- default-workdir fact" } });
       assert.match(resultText(result), /Memory updated/i);
@@ -816,7 +816,8 @@ test("every registered gateway tool is consciously classified as gated or open (
     "schedules", // ordinary schedules return null; sudo creation and sudo edits keep an admin card; list, runs and delete are automatic
     "channel_hosts", // a public SSH host: a write-access member's card; a private one: an admin's; removing one narrows
 
-    "add_channel_mcps", "remove_channel_mcps", "update_channel_instructions",
+    "channel_connections", // available and list read; add and remove are the channel's managers', automatic
+    "update_channel_instructions",
     "update_gateway", "restart_gateway", "update_gateway_guide", "reset_gateway_guide",
     // this thread's harness, license, model and effort, the person's own settings, and the
     // conversation's mode, Auto, network, skill swapping, approved harnesses, work folder, additional
@@ -859,7 +860,7 @@ test("every registered gateway tool is consciously classified as gated or open (
   ]);
   const OPEN = new Set([
     // read-only
-    "query_channel_database", "list_available_mcps", "list_channel_mcps", "list_folders", "get_gateway_guide",
+    "query_channel_database", "list_folders", "get_gateway_guide",
     "list_settings", // read-only: this thread, the person and the conversation; approvable licenses shown to admins only
     "workspace_list", "workspace_read", "workspace_search", // confined reads; listed only to a harness without file tools of its own (nativeFileRead false)
     "search_agents", "continue_agent_conversation", // continuing a human-started exchange: open, like answering in a thread
@@ -1213,12 +1214,12 @@ test("the approved-result wrapper preserves mixed content, structured data, meta
   }
 });
 
-test("list_channel_mcps names the conversation's custom MCP servers, never their URL or token", async () => {
+test("channel_connections action list names the conversation's custom MCP servers, never their URL or token", async () => {
   const original = await getChannelMeta(SLUG);
   try {
     await saveChannelMeta(SLUG, { ...original, customMcps: [{ name: "linear", url: "https://mcp.example.com/mcp?key=url-secret", token: "list-token-secret" }] });
     await withGateway({}, async (client) => {
-      const listed = resultText(await client.callTool({ name: "list_channel_mcps", arguments: {} }));
+      const listed = resultText(await client.callTool({ name: "channel_connections", arguments: { action: "list" } }));
       assert.match(listed, /Custom MCP servers here .*custom-linear/);
       assert.doesNotMatch(listed, /url-secret|list-token-secret|mcp\.example\.com/);
     });

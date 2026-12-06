@@ -180,6 +180,13 @@ export const RETIRED_TOOLS: RetiredToolTable = Object.freeze({
   update_code_channel: r("code_channel", { route: action("update") }),
   archive_code_channel: r("code_channel", { route: action("archive") }),
 
+  // ── This channel's MCP connections (src/mcp/tools/channel-admin.js), merged in 0.7.3. Same
+  //    fields; the action alone routes. None of the four ever posted a card.
+  list_available_mcps: r("channel_connections", { route: action("available") }),
+  list_channel_mcps: r("channel_connections", { route: action("list") }),
+  add_channel_mcps: r("channel_connections", { route: action("add") }),
+  remove_channel_mcps: r("channel_connections", { route: action("remove") }),
+
   // ── Slack's bot-token history, earlier-file and file-share tools became the neutral tools every
   //    chat system offers (src/mcp/tools/conversation-history.js, teams-native.js), in 0.7.3.
   slack_channel_history: r("conversation_history"),
