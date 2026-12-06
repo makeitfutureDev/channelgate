@@ -115,6 +115,12 @@ test("facts are section fields, ten to a section, escaped", () => {
   assert.equal(blocks[1].fields.length, 10);
   assert.equal(blocks[2].fields.length, 2);
   assert.deepEqual(blocks[1].fields[0], { type: "mrkdwn", text: "*Key 0*\n&lt;@U1&gt;" });
+  // Escaping multiplies "&" and "<" fivefold; the cut lands between escaped characters, never inside one.
+  const wide = (renderUiBlocks(uiCard({ title: "T", text: "t", body: [{ kind: "facts", items: [["<".repeat(400), "&".repeat(4000)]] }] })) as any).blocks[1].fields[0].text;
+  assert.ok(wide.length <= 2000);
+  const [label, value] = wide.split("\n");
+  assert.match(label, /^\*(&lt;)+…\*$/);
+  assert.match(value, /^(&amp;)+…$/, "no half entity before the ellipsis");
 });
 
 test("a card with no blocks and no inputs shows its plain text; an error line is plain text; a notice has nothing to click", () => {
@@ -128,6 +134,9 @@ test("a card with no blocks and no inputs shows its plain text; an error line is
   assert.equal(notice.blocks[1].text.type, "plain_text");
   const long = renderUiNoticeBlocks({ title: "T", text: `${"a".repeat(2990)}\n${"b".repeat(1000)}` }) as any;
   assert.deepEqual(long.blocks.slice(1).map((item: any) => item.text.text.length), [2990, 1000], "split at the line break, under the section limit");
+  // A notice is no model-made card: its text has no length limit of its own, so Slack's is enforced here too.
+  assert.throws(() => renderUiNoticeBlocks({ title: "T", text: "a".repeat(200000) }), /at most 50 blocks/);
+  assert.equal(renderUiNoticeBlocks({ title: "T", text: "a".repeat(49 * 3000) }).blocks.length, 50);
 });
 
 const formCard = () => uiCard({
@@ -148,6 +157,10 @@ test("inputs are input blocks inline in the message, with Slack's element for ea
   assert.deepEqual(inputs[1].element.initial_options.map((item: any) => item.value), ["s1", "s3"]);
   assert.equal(inputs[2].element.max_length, 3000, "Slack's text input limit");
   assert.equal(inputs[2].element.initial_value, "because");
+  const capped = renderUiBlocks(uiCard({ ref: "q-9", title: "T", text: "t", fields: [uiTextField({ id: "c", label: "C", maxLength: 10, value: "💡".repeat(50) })],
+    actions: [uiActionButton({ action: "x.go", label: "Go", submitsInputs: true })] })) as any;
+  assert.equal(capped.blocks[1].element.max_length, 10);
+  assert.equal(capped.blocks[1].element.initial_value, "💡".repeat(10), "a prefilled answer within the input's own limit, cut between characters");
   const form = uiForm({ ref: "q-8", title: "Q", text: "Q?", fields: [uiTextField({ id: "a", label: "A" })], actions: [{ id: "submit", label: "Send", primary: true, submitsInputs: true }] });
   assert.equal((renderUiBlocks(form) as any).blocks.at(-1).elements[0].action_id, "cgui:submit:0", "a form renders as its card");
 });
@@ -168,6 +181,20 @@ test("a button that opens a dialog keeps the inputs out of the message and in th
   assert.deepEqual(view.blocks.map((item: any) => item.type), ["header", "section", "input"], "the full title, the body, the inputs");
   assert.equal(view.submit.text, "Comment");
   assert.throws(() => renderUiDialog(card, { action: "approval.deny" }), TypeError, "a button that opens no dialog");
+});
+
+test("a card whose inputs are only in a dialog still shows its text, and no message button can submit them", () => {
+  const field = uiTextField({ id: "answer", label: "Answer", required: true });
+  const card = uiCard({ ref: "x-1", title: "Reply", text: "Say what to do next.", fields: [field],
+    actions: [uiActionButton({ action: "x.skip", label: "Skip" }), uiActionButton({ action: "x.more", label: "Answer", opens: "dialog", submitsInputs: true })] });
+  const { blocks } = renderUiBlocks(card) as any;
+  assert.deepEqual(blocks.map((item: any) => item.type), ["header", "section", "actions"]);
+  assert.deepEqual(blocks[1].text, { type: "plain_text", text: "Say what to do next.", emoji: true });
+  assert.deepEqual((renderUiBlocks(card, { inputs: "inline" }) as any).blocks.map((item: any) => item.type), ["header", "input", "actions"], "inline inputs explain themselves");
+  const stranded = uiCard({ ref: "x-2", title: "Reply", text: "t", fields: [field],
+    actions: [uiActionButton({ action: "x.send", label: "Send", submitsInputs: true }), uiActionButton({ action: "x.more", label: "More", opens: "dialog" })] });
+  assert.throws(() => renderUiBlocks(stranded), /only its dialog shows/, "Send would submit an empty form");
+  assert.doesNotThrow(() => renderUiBlocks(stranded, { inputs: "inline" }));
 });
 
 test("Slack's 50-block limit of a message is enforced: overflow throws", () => {
@@ -202,6 +229,20 @@ test("a click decodes to its action, ref, sealed fields and inputs, checked agai
   assert.throws(() => decodeSlackUiAction(clickBody({ ...submit, action_id: "cgui:questions.skip:0" }), card), /does not offer/);
 });
 
+test("a click is decoded as the very button clicked: its position must hold that action", () => {
+  const card = uiCard({ ref: "g-1", title: "T", text: "t", fields: [uiTextField({ id: "note", label: "Note" })],
+    actions: [uiActionButton({ action: "x.go", label: "Go plain" }), uiActionButton({ action: "x.go", label: "Go with inputs", submitsInputs: true })] });
+  const [plainGo, withInputs] = (renderUiBlocks(card) as any).blocks.at(-1).elements;
+  const typed = { "cgui:in:note": { note: { type: "plain_text_input", value: "keep it" } } };
+  assert.deepEqual(decodeSlackUiAction(clickBody(withInputs, typed), card)?.values, { note: ["keep it"] }, "the second button submits the typed answer");
+  assert.deepEqual(decodeSlackUiAction(clickBody(plainGo, typed), card)?.values, {});
+  assert.equal(decodeSlackUiAction(clickBody(withInputs, typed), card)?.index, 1);
+  assert.throws(() => decodeSlackUiAction(clickBody({ ...withInputs, action_id: "cgui:x.go:7" }, typed), card), /does not offer/, "a position past the card");
+  const mixed = uiCard({ ref: "g-2", title: "T", text: "t", actions: [uiActionButton({ action: "x.go", label: "Go" }), uiLinkButton({ label: "Open", url: "https://gateway.example/" })] });
+  const [go] = (renderUiBlocks(mixed) as any).blocks.at(-1).elements;
+  assert.throws(() => decodeSlackUiAction(clickBody({ ...go, action_id: "cgui:x.go:1" }), mixed), /does not offer/, "a link's position holds no action");
+});
+
 test("a dialog submission decodes like the click of the button that opened it", () => {
   const card = uiCard({ ref: "a-1", title: "T", text: "t", fields: [uiTextField({ id: "comment", label: "Comment", required: true })],
     actions: [uiActionButton({ action: "approval.comment", label: "Comment", opens: "dialog" })] });
@@ -209,6 +250,14 @@ test("a dialog submission decodes like the click of the button that opened it", 
   const body = { type: "view_submission", user: { id: "U9" }, view: { callback_id: view.callback_id, private_metadata: view.private_metadata,
     state: { values: { "cgui:in:comment": { comment: { type: "plain_text_input", value: "Use staging" } } } } } };
   assert.deepEqual(decodeSlackUiAction(body, card), { action: "approval.comment", index: 0, ref: "a-1", data: { n: 4 }, source: "dialog", values: { comment: ["Use staging"] } });
+  // A dialog submission names a button that opens a dialog, never a message button of the same action.
+  const twin = uiCard({ ref: "a-2", title: "T", text: "t", fields: [uiTextField({ id: "comment", label: "Comment" })],
+    actions: [uiActionButton({ action: "approval.comment", label: "Quick" }), uiActionButton({ action: "approval.comment", label: "Comment", opens: "dialog" })] });
+  const opened = renderUiDialog(twin, { action: "approval.comment" });
+  assert.equal(opened.callback_id, "cgui:approval.comment:1");
+  const submitted = (callbackId: string) => ({ type: "view_submission", view: { callback_id: callbackId, private_metadata: opened.private_metadata, state: { values: {} } } });
+  assert.equal(decodeSlackUiAction(submitted(opened.callback_id), twin)?.index, 1);
+  assert.throws(() => decodeSlackUiAction(submitted("cgui:approval.comment:0"), twin), /does not offer/);
 });
 
 test("a link click, another module's action and other payloads decode to nothing; a damaged one is refused", () => {

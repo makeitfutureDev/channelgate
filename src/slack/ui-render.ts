@@ -97,11 +97,24 @@ const RESERVED = new Set(["r", "prototype", "constructor"]);
 // A Slack user id: the only kind `<@…>` mentions.
 const SLACK_USER = /^[UW][A-Z0-9]{2,}$/;
 
-const escapeSlack = (text: string): string => text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+const ESCAPES: Record<string, string> = { "&": "&amp;", "<": "&lt;", ">": "&gt;" };
+const escapeSlack = (text: string): string => text.replace(/[&<>]/g, (char) => ESCAPES[char]);
 // Cut by code point, so a label never ends in half a character, and say it was cut.
 function clipChars(text: string, max: number): string {
   const chars = Array.from(text);
   return chars.length <= max ? text : `${chars.slice(0, max - 1).join("")}…`;
+}
+// Escaped, then cut to at most `max` characters between characters of the original, so a cut never
+// splits an entity (`&am…`), and said with the same ellipsis.
+function escapeClip(text: string, max: number): string {
+  const pieces = Array.from(text, (char) => ESCAPES[char] ?? char);
+  if (pieces.reduce((sum, piece) => sum + piece.length, 0) <= max) return pieces.join("");
+  let out = "", used = 0;
+  for (const piece of pieces) {
+    if (used + piece.length > max - 1) break;
+    out += piece, used += piece.length;
+  }
+  return `${out}…`;
 }
 const plain = (text: string) => ({ type: "plain_text", text, emoji: true });
 const header = (title: string): SlackBlock => ({ type: "header", text: plain(clipChars(title, LIMITS.header)) });
@@ -145,7 +158,11 @@ function blocksOf(item: UiBlock): SlackBlock[] {
     case "preview": return [mrkdwnSection(previewText(item))];
     case "person": return [mrkdwnSection(`${escapeSlack(item.prefix ?? "")}${personText(item.userId)}${escapeSlack(item.suffix ?? "")}`)];
     case "facts": {
-      const fields = item.items.map(([label, value]) => ({ type: "mrkdwn", text: clipChars(`*${escapeSlack(label)}*\n${escapeSlack(value)}`, LIMITS.field) }));
+      // `*label*\n` takes three characters of the field; the label gets at most a quarter of it.
+      const fields = item.items.map(([label, value]) => {
+        const name = escapeClip(label, LIMITS.field / 4);
+        return { type: "mrkdwn", text: `*${name}*\n${escapeClip(value, LIMITS.field - 3 - name.length)}` };
+      });
       const out: SlackBlock[] = [];
       for (let at = 0; at < fields.length; at += LIMITS.sectionFields) out.push({ type: "section", fields: fields.slice(at, at + LIMITS.sectionFields) });
       return out;
@@ -157,7 +174,7 @@ function input(field: UiField): SlackBlock {
   const shared = { type: "input", block_id: `${SLACK_UI_ACTION_PREFIX}in:${field.id}`, label: plain(field.label), optional: !field.required };
   if (field.kind === "text") {
     return { ...shared, element: { type: "plain_text_input", action_id: field.id, multiline: field.multiline, max_length: Math.min(field.maxLength, LIMITS.textInput),
-      ...(field.value ? { initial_value: field.value.slice(0, LIMITS.textInput) } : {}) } };
+      ...(field.value ? { initial_value: Array.from(field.value).slice(0, Math.min(field.maxLength, LIMITS.textInput)).join("") } : {}) } };
   }
   const options = field.options.map((item) => ({ text: plain(clipChars(item.label, LIMITS.option)), value: item.value }));
   const chosen = options.filter((item) => field.selected.includes(item.value));
@@ -197,7 +214,11 @@ export function renderUiBlocks(rendered: UiCard | UiForm, { error = "", sealed, 
   const card = asCard(rendered);
   const fields = card.fields || [];
   const plan = inputs ?? (card.actions.some((item) => item.kind === "action" && item.opens === "dialog") ? "dialog" : "inline");
-  const shown = card.body.length ? card.body.flatMap(blocksOf) : fields.length ? [] : plainSections(card.text);
+  // Inputs that live only in a dialog cannot be submitted by a button of the message.
+  const stranded = plan === "dialog" && fields.length ? card.actions.find((item) => item.kind === "action" && item.submitsInputs && item.opens !== "dialog") : undefined;
+  if (stranded) throw new TypeError(`Card action ${stranded.label} submits inputs that only its dialog shows.`);
+  // With no body, the card's own text explains it, unless its inputs stand in the message instead.
+  const shown = card.body.length ? card.body.flatMap(blocksOf) : fields.length && plan === "inline" ? [] : plainSections(card.text);
   const value = actionValue(card, sealed);
   const elements = card.actions.map((button, index) => {
     const text = plain(clipChars(button.label, LIMITS.button));
@@ -227,7 +248,7 @@ export function renderUiDialog(rendered: UiCard | UiForm, { action, error = "", 
 
 /** A settled card: its title and its text, nothing to click. */
 export function renderUiNoticeBlocks(notice: UiNotice): SlackUiRender {
-  return { text: escapeSlack(notice.text), blocks: [header(notice.title), ...plainSections(notice.text)] };
+  return { text: escapeSlack(notice.text), blocks: checkCount([header(notice.title), ...plainSections(notice.text)], LIMITS.messageBlocks) };
 }
 
 // The inputs of a submitted message or dialog, by input name: a written answer as its string, a
@@ -286,8 +307,12 @@ export function decodeSlackUiAction(body: unknown, rendered?: UiCard | UiForm): 
   const click: SlackUiClick = { action, index: Number(position), ref, data, values, source };
   if (!rendered) return click;
   const card = asCard(rendered);
-  const button = card.actions.find((item) => item.kind === "action" && item.action === action);
-  if (!button || button.kind !== "action") throw new UiSubmissionError("That card does not offer this action. Use the latest card.");
+  // The very button clicked (two buttons of one action may differ in what they submit), and for a
+  // dialog's submission one that opens a dialog.
+  const button = card.actions[Number(position)];
+  if (!button || button.kind !== "action" || button.action !== action || (source === "dialog" && button.opens !== "dialog")) {
+    throw new UiSubmissionError("That card does not offer this action. Use the latest card.");
+  }
   if ((card.ref ?? "") !== ref) throw new UiSubmissionError("That card belongs to another request. Use the latest card.");
   const fields = card.fields || [];
   const form: UiForm = { ref, title: card.title, text: card.text, fields, actions: [] };
