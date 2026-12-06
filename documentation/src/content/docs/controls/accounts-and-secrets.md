@@ -162,7 +162,27 @@ An email account is a mailbox's IMAP and SMTP settings entered once on one form 
 
 [Accounts](/docs/features/connected-accounts), [environment configuration](/docs/configuration/environment-variables), [secrets](/docs/features/secrets), [Composio SDK](/docs/features/composio-sdk), and [Make connections](/docs/features/make-mcp).
 
-## create_api_token
+## list_credentials
+
+List the requester's own credentials: one tool with an optional `type` (`api_token`, `skill_token` or `ssh_key`). Without a `type` it lists every type. It replaces `list_api_tokens`, `list_my_skill_tokens` and `list_my_ssh_keys`, whose names are still accepted in 0.7.3. A list never shows a token's or a key's value.
+
+### `api_token` (was `list_api_tokens`)
+
+**Scope and result:** Lists this requester's HTTP run API tokens in the current conversation. A channel manager or administrator can list all tokens here. Returns IDs, labels, status, and last four characters, never token values. Requires a trusted human requester.
+
+### `skill_token` (was `list_my_skill_tokens`)
+
+**Scope and result:** Lists the approved requester's personal skill catalog token IDs, names, prefixes, creation/last-use dates, and revoked status. Never returns token values.
+
+### `ssh_key` (was `list_my_ssh_keys`)
+
+**Scope and result:** Lists the requesting user's registered SSH key IDs, fingerprints, types, labels, added time, and last-use time. It never lists another person's keys. No user selector is accepted.
+
+## add_credential
+
+Create or register one of the requester's own credentials: one tool with a `type` (`api_token`, `skill_token` or `ssh_key`). It replaces `create_api_token`, `create_my_skill_token` and `add_my_ssh_key`, whose names are still accepted in 0.7.3. A field of another type is refused in words and nothing is created.
+
+### `api_token` (was `create_api_token`)
 
 **Required:** `name` (string label).
 
@@ -170,16 +190,52 @@ An email account is a mailbox's IMAP and SMTP settings entered once on one form 
 
 **Restrictions:** Works only in a turn the person started by writing in this conversation. A schedule, a loop, a background agent, a follow-up the gateway started, a run started through the HTTP run API, a voice or relayed request and an SSH session are refused with the reason, and nothing is created; listing and revoking still work there. Every creation is announced in the thread: who created the token, its name and id, never its value. The token stops working when revoked or when its owner loses access. Store the returned value securely.
 
-## list_api_tokens
+### `skill_token` (was `create_my_skill_token`)
 
-**Inputs:** None.
+**Required:** `name` (string label, such as `work laptop`).
 
-**Scope and result:** Lists this requester's HTTP run API tokens in the current conversation. A channel manager or administrator can list all tokens here. Returns IDs, labels, status, and last four characters, never token values. Requires a trusted human requester.
+**Scope and result:** Creates a personal token for the skill catalog's MCP endpoint and returns its value once with client connection instructions. It acts as the requester: organization skills, skills of channels that admit them, and their personal skills. Read, proposal, and edit rights follow the same access rules; library export is unavailable.
 
-## revoke_api_token
+**Restrictions:** Requires an approved person, and works only in a turn they started by writing in the conversation, with the same refusals and thread announcement as `api_token`. At most five active tokens per person. Copy the value securely; it cannot be shown again.
 
-**Required:** `id` (integer token ID from `list_api_tokens`).
+### `ssh_key` (was `add_my_ssh_key`)
+
+**Required:** `public_key` (the single public-key line). **Optional:** `label` (string).
+
+```json
+{
+  "type": "ssh_key",
+  "public_key": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA example-laptop",
+  "label": "Work laptop"
+}
+```
+
+**Scope and result:** Registers a key only for the trusted requester already authorized in this conversation, including a named guest. Returns key fingerprint, family, label, and whether host export succeeded. Registration alone does not grant access to any conversation; see [SSH access controls](/docs/controls/ssh).
+
+**Limits:** Only public keys; never private key material. Accepted families include ED25519, supported ECDSA and security-key forms, and RSA of at least 2,048 bits. DSA, malformed blobs, and multiline input are refused. The example demonstrates argument shape; replace it with your actual `.pub` line.
+
+## remove_credential
+
+Revoke or remove one of the requester's own credentials: one tool with a `type` (`api_token`, `skill_token` or `ssh_key`) and an `id`. It replaces `revoke_api_token`, `revoke_my_skill_token` and `remove_my_ssh_key`, whose names are still accepted in 0.7.3.
+
+### `api_token` (was `revoke_api_token`)
+
+**Required:** `id` (integer token ID from `list_credentials`).
 
 **Scope and result:** Revokes a token in the current conversation. Its next API request is refused with HTTP 401. Repeated revocation reports that it is already revoked.
 
 **Restrictions:** Requires a trusted human requester who owns the token, manages this channel, or is an administrator. Cannot revoke a token belonging to another conversation.
+
+### `skill_token` (was `revoke_my_skill_token`)
+
+**Required:** `id` (integer from `list_credentials`).
+
+**Scope and result:** Revokes one of the approved requester's own personal skill catalog tokens. Revocation takes effect on the token's next request. Cannot revoke another person's token.
+
+### `ssh_key` (was `remove_my_ssh_key`)
+
+**Required:** `id` (your key fingerprint such as `SHA256:…`, or registered key ID).
+
+**Scope and result:** Removes a matching key belonging to the requesting person and refreshes host authorized-key export. Returns the removed fingerprint or a no-match notice.
+
+**Limits:** New connections using that key are refused at once across every conversation grant; open sessions using it are closed on the next refresh.

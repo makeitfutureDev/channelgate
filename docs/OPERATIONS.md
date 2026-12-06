@@ -1032,8 +1032,9 @@ local VS Code attach, this is for people WITHOUT a host account: a one-time root
 (`scripts/install-ssh-access.sh`) creates a no-shell login account whose forced command hands
 each connection to the daemon, which authorizes the registered key against the channel's SSH
 grant list and runs an unprivileged `sshd -i` inside the container on that stream. Keys and grants
-are managed from chat (`add_my_ssh_key`, `grant_channel_ssh`, `show_channel_ssh`); a container
-with a live session is never idle-stopped; sessions and refusals are in the Audit feed.
+are managed from chat (`add_credential` with type `ssh_key`, `grant_channel_ssh`,
+`show_channel_ssh`); a container with a live session is never idle-stopped; sessions and
+refusals are in the Audit feed.
 
 ```bash
 podman ps --filter label=channelgate=1                 # every ChannelGate container on this host

@@ -493,22 +493,6 @@ Persistently exclude or restore a source/bundled package.
 
 **Restrictions:** Not for merely reading or comparing skills. Uses this live conversation and thread. Without live context or an available skill-swap service, the agent continues on its current model. Conversation swapping policy and the user's model pin still apply.
 
-## create_my_skill_token
+## Personal skill catalog tokens
 
-**Required:** `name` (string label, such as `work laptop`).
-
-**Scope and result:** Creates a personal token for the skill catalog's MCP endpoint and returns its value once with client connection instructions. It acts as the requester: organization skills, skills of channels that admit them, and their personal skills. Read, proposal, and edit rights follow the same access rules; library export is unavailable.
-
-**Restrictions:** Requires an approved person, and works only in a turn they started by writing in the conversation: a schedule, a loop, a background agent, a follow-up the gateway started, an HTTP API run, a voice or relayed request and an SSH session are refused with the reason. Every creation is announced in the thread (who, the token's name and id, never its value). At most five active tokens per person. Copy the value securely; it cannot be shown again.
-
-## list_my_skill_tokens
-
-**Inputs:** None.
-
-**Scope and result:** Lists the approved requester's personal skill catalog token IDs, names, prefixes, creation/last-use dates, and revoked status. Never returns token values.
-
-## revoke_my_skill_token
-
-**Required:** `id` (integer from `list_my_skill_tokens`).
-
-**Scope and result:** Revokes one of the approved requester's own personal skill catalog tokens. Revocation takes effect on the token's next request. Cannot revoke another person's token.
+A person's own token for the catalog's MCP endpoint is created, listed and revoked with the credential tools (type `skill_token`): see [`add_credential`](/docs/controls/accounts-and-secrets#add_credential).

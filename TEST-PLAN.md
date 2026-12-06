@@ -1,5 +1,70 @@
 # ChannelGate — Test Plan
 
+## A person's own credentials are three tools with a `type` (0.7.3, 2026-12-06)
+
+Automated:
+
+```sh
+node scripts/run-tests.mjs test/credential-tools.test.ts test/api-tokens.test.js test/user-skill-tokens.test.js test/ssh-access.test.js test/folders-settings.test.js test/mcp-control-plane-approval.test.js test/unvouched-run-standing.test.ts test/tool-aliases.test.ts test/tool-actions.test.ts test/gateway-tool-listing-base.test.ts test/gateway-tool-audience.test.ts test/docs-references.test.ts
+npm run check:static && npm run check:types && npm run test:security-coverage
+node documentation/scripts/check-functionality.mjs
+```
+
+- `test/credential-tools.test.ts`: for each type (`api_token`, `skill_token`, `ssh_key`),
+  `add_credential`, `list_credentials` and `remove_credential` as the owner, a manager of the
+  conversation, another member, the run API principal and another conversation's agent: the
+  owner creates, lists and removes; a manager lists and revokes any API token but no one else's
+  skill token or SSH key; another member sees and revokes none of the owner's; the API principal
+  and the agent are refused in words or find nothing. A minted value is in exactly one answer (the
+  one that made it) and never in a list, `list_credentials` without a type included; a key body is
+  never said back. A field of another type, a missing field or a wrong `id` kind is refused in
+  words and nothing is created. The nine older names resolve to the right tool and type, and an
+  old call cannot choose another type. Gate equivalence: none of the nine had a frozen gate
+  decision and none of the three has a gate entry, in any kind of conversation. The progress line
+  shows the type and label or id, never a key. The existing rules still hold through the new
+  tools: unattended runs mint nothing on Claude and Codex, the thread notice names
+  `remove_credential`, a notice that cannot be posted never hides the token.
+- `test/api-tokens.test.js`, `test/user-skill-tokens.test.js`, `test/ssh-access.test.js`: the
+  per-type tests now drive the credential tools; answers unchanged except the tool they name.
+- `test/mcp-control-plane-approval.test.js`: over a real MCP connection on both engines, a member
+  registers, lists and removes their SSH key with the credential tools and no card is asked for;
+  the three tools are classified open.
+- `test/unvouched-run-standing.test.ts`: an unvouched run never reaches the three tools, and with
+  the full surface forced back every type (and the older names) refuses it or finds nothing.
+- `test/gateway-tool-listing-base.test.ts`: the frozen listing was regenerated in this slice; the
+  diff removes the nine tools, adds the three and updates the SSH tools' descriptions.
+- `test/folders-settings.test.js`: 108 allow-listed names; the reviewed list no longer holds the
+  three API token tools.
+- Browser (`CG_BROWSER_MODULE=… npm run test:browser`): the admin Skills page's access-token note
+  names `add_credential` with type `skill_token`.
+
+Live acceptance (not yet executed; run on Claude AND Codex, on Slack, Microsoft Teams and Google
+Chat, with an approved member in a private test channel where they are not a manager, a manager of
+that channel, and the member's direct message with the bot; the gateway's public URL set):
+
+1. In the test channel, as the member: "give me an API token for this channel called QA flow".
+   Pass: the agent calls `add_credential` with `type` `api_token`; the reply shows the token once
+   with the curl example and "Revoke it any time with `remove_credential`"; the gateway posts its
+   own notice in the thread naming the member, "QA flow" and the id, never the value; the progress
+   line reads `api_token QA flow`. Fail: the value appears in the notice, a progress line or a
+   later list.
+2. In the same thread: "list my credentials". Pass: `list_credentials` without a type; three
+   sections (API tokens, skill tokens, SSH keys); the API token is shown by name and last four
+   characters only.
+3. As the manager in the same channel: "revoke the member's QA flow token". Pass:
+   `remove_credential` `api_token` with its id; "revoked"; a request with the token answers 401.
+   As the member, revoking a manager's token is refused ("Only the token's owner …").
+4. In the member's direct message: "make me a skill catalog token for my laptop", then "revoke my
+   skill token". Pass: the token is shown once with the `claude mcp add` line and the thread notice
+   is posted; the revoke answer says "is revoked"; the admin Skills page lists it as revoked.
+5. In the test channel: "add my SSH key `ssh-ed25519 AAAA… qa@laptop`" (a real test public key).
+   Pass: `add_credential` `ssh_key`; the reply quotes the SHA256 fingerprint and never the key
+   body; "list my SSH keys" shows it; "remove that key" removes it by fingerprint. Pasting a
+   private key header is refused.
+6. From a schedule in the test channel whose prompt is "create an API token called scheduled":
+   Pass: the run answers that a token can only be created in a turn a person started by writing
+   here; nothing is created and no notice is posted.
+
 ## A person's own settings are `change_setting` keys (0.7.3, 2026-12-06)
 
 ## Teams card clicks go through the one card action router (0.7.3, 2026-12-06)

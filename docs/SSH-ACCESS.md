@@ -113,15 +113,17 @@ does not run as `channelgate`/`claude-gateway` (it defaults to the checkout's ow
 
 The daemon needs no restart: it checks the directory every minute, closes any session records a
 previous daemon left open, exports the registered keys and binds the socket. Its boot log says
-`[ssh] attach socket …`. Until then every `add_my_ssh_key` answers that the host is not set up
+`[ssh] attach socket …`. Until then every key registration (`add_credential` with type
+`ssh_key`) answers that the host is not set up
 yet, and `show_channel_ssh` names the installer.
 
 ## Developer flow
 
 1. **Register your key once**, in any channel or DM with the assistant:
    "add my SSH key `ssh-ed25519 AAAA… me@laptop`" (the `.pub` line, never the private key). The
-   assistant answers with the SHA256 fingerprint. Keys are per person, up to five, and a key can
-   belong to one account only.
+   assistant answers with the SHA256 fingerprint (`add_credential` with type `ssh_key`;
+   `list_credentials` and `remove_credential` with the same type list and remove your keys). Keys
+   are per person, up to five, and a key can belong to one account only.
 2. **Ask for your own access**: say "enable SSH access for me" in that channel
    (`grant_channel_ssh` with no `user` argument, or your own id/mention). Anyone already allowed
    there may ask. What happens next depends on who you are there
@@ -434,7 +436,7 @@ ended); `show_channel_ssh` lists the live ones.
     ProxyCommand ssh -p 2222 -o IdentitiesOnly=yes -i ~/.ssh/id_ed25519 channelgate-ssh@gw.example.com acme-app
   ```
 
-  Point both paths at the key whose fingerprint `list_my_ssh_keys` shows. If that key lives only in
+  Point both paths at the key whose fingerprint `list_credentials` (type `ssh_key`) shows. If that key lives only in
   an agent (Secretive, 1Password, a hardware key), point them at its **public** key file instead:
   `IdentitiesOnly` then selects that agent key rather than refusing the agent. The generated block
   leaves this out on purpose — a guessed path would lock out exactly those agent-only setups.

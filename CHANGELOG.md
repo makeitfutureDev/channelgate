@@ -22,6 +22,16 @@
 - Rebuild the channel image once with `npm run build:image -- --no-cache` to pick up the
   refreshed base image (Node inside the container); a newer base alone never triggers a rebuild.
 
+- Changed: the agent creates, lists and revokes a person's own HTTP run API tokens, skill
+  catalog tokens and SSH keys with three tools: `add_credential`, `list_credentials` and
+  `remove_credential`, each with a `type` (`api_token`, `skill_token`, `ssh_key`);
+  `list_credentials` without a type lists all three. They replace nine tools (`create_api_token`,
+  `list_api_tokens`, `revoke_api_token`, `create_my_skill_token`, `list_my_skill_tokens`,
+  `revoke_my_skill_token`, `add_my_ssh_key`, `list_my_ssh_keys`, `remove_my_ssh_key`), whose names
+  still answer in 0.7.3 and are gone in 0.7.4. Who may do what, the one-time display of a new
+  token, the thread notice and the refusals are unchanged; the answers and the notice now name
+  `remove_credential`. Custom skills or guide overrides that name the old tools keep working;
+  update them before 0.7.4.
 - Changed: the agent changes a person's own reply mentions, voice auto-start and personal
   Composio key with `change_setting` (keys `personal.replyMentions`, `personal.voiceAutoStart`,
   `personal.composioToken`; an empty value removes the key). They replace four tools

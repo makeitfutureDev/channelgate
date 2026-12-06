@@ -1,5 +1,52 @@
 # ChannelGate — Features
 
+## A person's own credentials are three tools with a `type` (0.7.3, 2026-12-06)
+
+Nine gateway tools become `list_credentials`, `add_credential` and `remove_credential`
+(`src/mcp/tools/credentials.ts`), each with a `type`: `api_token` (the conversation's HTTP run API
+token), `skill_token` (the personal skill catalog token) or `ssh_key` (the person's SSH public
+key), on every chat system (Slack, Microsoft Teams, Google Chat) and for both harnesses. The
+handlers are the older tools' own, now exported from `src/mcp/tools/api-tokens.js`
+(`apiTokenHandlers`), `src/mcp/tools/skills.js` (`skillTokenHandlers`) and
+`src/mcp/tools/ssh-access.js` (`sshKeyHandlers`); who may do what, the refusals, the audit events
+and the thread notice are unchanged.
+
+- **`add_credential`**: `api_token` and `skill_token` take `name`, `ssh_key` takes `public_key` and
+  an optional `label`. A token is created only in a turn the person started by writing in the
+  conversation (`src/gateway/credential-tools.ts`), announced in the thread without its value and
+  shown once in the answer, with today's wording ("Copy it now — it is shown only this once …",
+  "copy it now, it is not shown again"); the answers now name `remove_credential` for revoking.
+  A key is the person's own public key only; a private key is refused.
+- **`list_credentials`**: one `type`, or every type when `type` is omitted (one section per type,
+  each with that type's own answer or refusal). Names, prefixes, last four characters and
+  fingerprints only; no list ever holds a token value or a key body. A channel manager or an
+  admin sees every API token of the conversation, as before.
+- **`remove_credential`**: `type` and `id` (a token's number; an SSH key's fingerprint or id).
+  Revokes the caller's own; another person's API token only for a manager or an admin; a skill
+  token or an SSH key only its owner.
+- **Arguments are checked per type**: a field of another type, a missing one or a wrong kind of
+  `id` is answered in words ("`add_credential` with type `ssh_key`: `name` is not an argument of
+  this type … Nothing was changed.") and nothing is created.
+- **Progress lines** name the type and the label or id (`api_token Make flow`, `skill_token 7`),
+  never a token or a key (`src/engines/stream.js`).
+- **Who calls**: the run API principal and another conversation's agent create no credential of
+  any type and see or remove nobody's, as before (the token types refuse them in words; an SSH
+  key list or removal finds no key of theirs). None of the three tools has a control-plane gate
+  entry, as none of the nine had.
+- **Older names**: `create_api_token`, `list_api_tokens`, `revoke_api_token`,
+  `create_my_skill_token`, `list_my_skill_tokens`, `revoke_my_skill_token`, `add_my_ssh_key`,
+  `list_my_ssh_keys` and `remove_my_ssh_key` (`key` becomes `id`) are `TOOL_ALIASES` for 0.7.3
+  only (`removeAfter` 0.7.4); an old call cannot choose another type.
+- **Allow-list**: `GATEWAY_TOOL_NAMES` names the three tools with their basis (list read-only, add
+  and remove own-scope) instead of the nine (108 names). The thread notice says `remove_credential`;
+  the run API key deprecation warning (`src/web/auth.js`), the admin Skills page's token note, the
+  manual (`SKILL.md`, `administration.md` gains a section on the requester's own credentials,
+  `skills.md`), the bundled `channelgate` skill's SSH reference, `docs/HTTP-RUN-API.md`,
+  `docs/SSH-ACCESS.md`, `docs/SKILLS.md`, `docs/OPERATIONS.md` and the documentation site's control
+  pages name the new tools. Channel SSH grants (`grant_channel_ssh`, `revoke_channel_ssh`,
+  `show_channel_ssh`) are unchanged.
+  → TEST-PLAN: A person's own credentials are three tools with a `type`.
+
 ## A person's own settings are `change_setting` keys (0.7.3, 2026-12-06)
 
 Four personal tools become keys of the settings tools, on every chat system (Slack, Microsoft
@@ -2328,7 +2375,8 @@ Codex; everything else is independent of the harness.
 ## Self-service tokens: only in a person's own foreground turn, announced in the thread (0.7.1, 2026-12-05)
 
 `create_api_token` (the conversation's HTTP run API token) and `create_my_skill_token` (the
-personal skill catalog token) return a long-lived bearer into the run that asked, and the token
+personal skill catalog token; since 0.7.3 both are `add_credential` with type `api_token` or
+`skill_token`, see "A person's own credentials are three tools with a `type`") return a long-lived bearer into the run that asked, and the token
 keeps acting as its owner after that run is over. Both tools carried a verified author in every
 kind of run, so a schedule or a background agent that read injected content could mint one with
 nobody watching. Two rules now live in one module (`src/gateway/credential-tools.ts`) for every
@@ -8002,7 +8050,8 @@ under **Enterprise organization controls** in `TEST-PLAN.md`.
   admin UI, as before) is the library for other systems and peer gateways: organization and
   channel skills, with the existing read/propose/manage/sync scopes, and it never lists, reads,
   exports or edits a personal skill. A **user** token is minted by a person for themselves with the
-  gateway tools `create_my_skill_token` / `list_my_skill_tokens` / `revoke_my_skill_token` (an
+  gateway tools `create_my_skill_token` / `list_my_skill_tokens` / `revoke_my_skill_token` (since
+  0.7.3 the credential tools with type `skill_token`) (an
   approved person's own message, since 2026-12-05 only in a turn they started by writing in the
   conversation and announced in the thread, see "Self-service tokens" above; never the HTTP API
   principal; up to five active per person;
@@ -8024,7 +8073,7 @@ under **Enterprise organization controls** in `TEST-PLAN.md`.
 
 - **A token per conversation and per person.** Anyone authorized in a conversation asks the agent
   for `create_api_token` (gateway tools `create_api_token`, `list_api_tokens`,
-  `revoke_api_token`; `src/gateway/api-tokens.js`, table `api_tokens`, migration 39; since
+  `revoke_api_token`, since 0.7.3 the credential tools with type `api_token`; `src/gateway/api-tokens.js`, table `api_tokens`, migration 39; since
   2026-12-05 the create tool works only in a turn the person started by writing there and the
   creation is announced in the thread, see "Self-service tokens" above). The value
   (`cgk_…`, 192 random bits) is returned once inside the tool result with a curl example and is
@@ -13050,7 +13099,8 @@ are retired, bullet by bullet; everything else stands.
   the reducer's stderr stays in the daemon log.
   → TEST-PLAN: SSH runtime scope and history parity.
 - **Developers SSH into a channel container, not into the host** (`docs/SSH-ACCESS.md`). A person
-  registers ONE public key once from chat (`add_my_ssh_key`, bound to the identity that pasted it,
+  registers ONE public key once from chat (`add_my_ssh_key`, since 0.7.3 `add_credential` with type
+  `ssh_key`, bound to the identity that pasted it,
   fingerprinted like `ssh-keygen -lf`, private keys and DSA refused, RSA under 2048 bits refused);
   anyone already allowed in a channel, including a named guest, asks for or removes their own SSH
   access (`grant_channel_ssh` / `revoke_channel_ssh`, omit `user` or pass their own id/mention).
