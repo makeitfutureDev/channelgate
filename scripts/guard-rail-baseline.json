@@ -43,6 +43,7 @@
     "src/slack/model-wizard.js": 1
   },
   "sqlPrepare": {},
+  "nativeCardLiterals": {},
   "javascriptFiles": [
     "src/config/acks.js",
     "src/config/activity-identities.js",

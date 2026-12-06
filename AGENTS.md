@@ -829,7 +829,7 @@ Config that stays as **files** (read wholesale / bootstrap, hand-editable):
   what it needs behind `src/platforms/` rather than adding to it. Adding an entry by hand, or a
   file to the rule's `WIRING` list (the process entry and the two files that connect chat
   systems), needs a stated reason in the pull request.
-- **Five more counts only shrink.** `npm run check:static` also runs
+- **Six more counts only shrink.** `npm run check:static` also runs
   `scripts/static-guard-rails.mjs` against `scripts/guard-rail-baseline.json`, which records
   today's sites per file. More sites in a file than recorded, or a file that is not recorded,
   fails; so does a record higher than what the file holds now, until it is lowered with
@@ -848,6 +848,12 @@ Config that stays as **files** (read wholesale / bootstrap, hand-editable):
     `src/slack/`, `src/platforms/msteams/`, `src/platforms/googlechat/`, `src/web/` or
     `src/mcp/`. A chat system and a front door reach data through a store module (the row
     stores under "Where things live"); with the record empty, any such call fails the check.
+  - **Native card markup** (`nativeCardLiterals`, 15 at adoption, none recorded now): a Block Kit
+    action id key or block/element type, an Adaptive Card's `"AdaptiveCard"` / `"Action.*"`
+    string, or a Cards v2 button list, click or selection input key anywhere in `src/`
+    outside the three chat folders and the card renderers (`ui-render.*`). Describe a card once
+    with `uiCard` (`src/platforms/ui-intent.ts`) and hand it to `postNotice({ text, ui })` or a
+    connector's `renderUi` / `updateUi`; each chat system renders it.
   - **JavaScript files** (`javascriptFiles`, 552 at adoption): a `.js`, `.mjs` or `.cjs` file
     under `src/` that is not on the recorded list. New source is TypeScript; converting or
     deleting a recorded file means pruning its entry.

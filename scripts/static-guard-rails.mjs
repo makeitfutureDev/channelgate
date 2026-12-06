@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Static guard rails: five measured problems that may shrink and may not grow.
+// Static guard rails: six measured problems that may shrink and may not grow.
 //
 // Why: the layering rule (scripts/static-layer-imports.mjs) stops a NEW import of a chat system
 // from outside it. The same drift has other shapes that an import check cannot see, and each one
@@ -14,6 +14,12 @@
 //                     difference is a fact on the adapter's manifest.
 //   sqlPrepare        a `.prepare(` call in a chat folder, src/web/ or src/mcp/. Chat leaves and
 //                     front doors reach data through a store module.
+//   nativeCardLiterals  a chat system's card format written outside the chat folders and the
+//                     card renderers (`ui-render.*`): a Block Kit `action_id` key or block/element
+//                     `type` value, an Adaptive Card's "AdaptiveCard" or "Action.*" string, a
+//                     Cards v2 `buttonList`, `onClick` or `selectionInput` key. A card is defined
+//                     once in the neutral model (src/platforms/ui-intent.ts) and each chat system
+//                     renders it.
 //   javascriptFiles   a JavaScript file under src/. New source is TypeScript.
 //   sqlCoreFiles      a file under src/ that prepares SQL and is not a store: not named
 //                     `*-store.ts` / `*-store.js`, not under src/db/, and not one of the
@@ -26,9 +32,12 @@
 //     either side, or a `case "<name>":` label. A name inside a longer string, in a list
 //     (`["slack"].includes(x)`), as an object key or as an argument is not a comparison;
 //   - type annotations are erased before this runs, so a `"slack" | "msteams"` type is not counted;
-//   - a `.prepare(` call is any call of a member named `prepare`, optional chaining included.
+//   - a `.prepare(` call is any call of a member named `prepare`, optional chaining included;
+//   - a card literal is a property KEY (`action_id`, `buttonList`, `onClick`, `selectionInput`), a
+//     `type` property whose plain-string value is a Block Kit block or element type, or a plain
+//     string that is exactly "AdaptiveCard" or "Action.<Name>".
 //
-// Today's sites are recorded in guard-rail-baseline.json: a count per file for the first three,
+// Today's sites are recorded in guard-rail-baseline.json: a count per file for the first four,
 // the list of files for the last two. Each record only shrinks: more sites in a file than recorded
 // (or a file that is not recorded) fails the check, and so does a record that is higher than what
 // the file holds now, until it is lowered with `node scripts/static-guard-rails.mjs --prune`.
@@ -55,6 +64,15 @@ export const CHAT_FOLDERS = Object.freeze(["src/slack/", "src/platforms/msteams/
 export const PLATFORM_DESCRIPTORS = Object.freeze(["slack", "msteams", "googlechat", "adapters", "registry", "contract", "ids"]);
 /** Where a `.prepare(` call is counted: the chat leaves and the two front doors. */
 export const SQL_FREE_DIRS = Object.freeze([...CHAT_FOLDERS, "src/web/", "src/mcp/"]);
+/** Block Kit's block and element types: a `type` property with one of these values is Slack's card format. A `button`
+ * is left out (an HTML element has one too); a Block Kit button always carries an `action_id` or a `url`. */
+export const BLOCK_KIT_TYPES = Object.freeze(["section", "actions", "header", "context", "divider", "input", "plain_text", "mrkdwn",
+  "static_select", "multi_static_select", "radio_buttons", "checkboxes", "overflow", "plain_text_input", "rich_text", "modal", "datepicker",
+  "users_select", "multi_users_select", "conversations_select", "multi_conversations_select", "channels_select", "external_select"]);
+/** Property keys that only a Block Kit (`action_id`) or Cards v2 (the rest) payload has. */
+export const NATIVE_CARD_KEYS = Object.freeze(["action_id", "buttonList", "onClick", "selectionInput"]);
+/** A chat system's card renderer, anywhere: it writes that system's format by definition. */
+const isCardRenderer = (file) => /(?:^|\/)ui-render\.(?:ts|js)$/.test(file);
 
 /**
  * The long-standing storage modules that are not named `*-store.*`: files whose whole job is the
@@ -131,8 +149,29 @@ export function prepareCalls(source) {
   return out.sort((a, b) => a.line - b.line);
 }
 
+function propertyKey(node) {
+  if (!node.computed && node.key?.type === "Identifier") return node.key.name;
+  return plainString(node.key);
+}
+
+/** Every native card literal in this source: `{ line, kind }`, in source order. */
+export function nativeCardLiterals(source) {
+  const out = [];
+  visit(parseSource(source), (node) => {
+    if (node.type === "Property") {
+      const key = propertyKey(node);
+      if (NATIVE_CARD_KEYS.includes(key)) out.push({ line: node.loc?.start?.line ?? 0, kind: key === "action_id" ? "Block Kit" : "Cards v2" });
+      else if (key === "type" && BLOCK_KIT_TYPES.includes(plainString(node.value) ?? "")) out.push({ line: node.loc?.start?.line ?? 0, kind: "Block Kit" });
+    } else {
+      const text = plainString(node);
+      if (text !== null && (text === "AdaptiveCard" || /^Action\.[A-Z][A-Za-z]*$/.test(text))) out.push({ line: node.loc?.start?.line ?? 0, kind: "Adaptive Card" });
+    }
+  });
+  return out.sort((a, b) => a.line - b.line);
+}
+
 /**
- * The three counted checks. `applies` says which files a check covers, `find` returns its sites
+ * The four counted checks. `applies` says which files a check covers, `find` returns its sites
  * in one (type-stripped) source, and the rest is the wording of its report lines.
  */
 export const COUNT_CHECKS = Object.freeze([
@@ -144,7 +183,7 @@ export const COUNT_CHECKS = Object.freeze([
     find: (source) => literalComparisons(source, PLATFORM_IDS),
     describe: (sites) => `compares a value with ${[...new Set(sites.map((site) => `"${site.name}"`))].join(", ")}`,
     remedy: "Declare the difference as a capability on the adapter in src/platforms/ and read it through platformSupports()/capabilitiesFor() "
-      + "(see \"Platform capabilities\" and \"Five more counts only shrink\" in AGENTS.md).",
+      + "(see \"Platform capabilities\" and \"Six more counts only shrink\" in AGENTS.md).",
   }),
   Object.freeze({
     key: "harnessLiterals",
@@ -154,7 +193,7 @@ export const COUNT_CHECKS = Object.freeze([
     find: (source) => literalComparisons(source, HARNESS_IDS),
     describe: (sites) => `compares a value with ${[...new Set(sites.map((site) => `"${site.name}"`))].join(", ")}`,
     remedy: "Put the difference on the engine adapter's manifest in src/engines/ and read the fact, instead of naming a harness "
-      + "(see \"Five more counts only shrink\" in AGENTS.md).",
+      + "(see \"Six more counts only shrink\" in AGENTS.md).",
   }),
   Object.freeze({
     key: "sqlPrepare",
@@ -164,7 +203,17 @@ export const COUNT_CHECKS = Object.freeze([
     find: (source) => prepareCalls(source),
     describe: () => "prepares a SQL statement",
     remedy: "A chat system and a front door reach data through a store module: move the statement into one and call it "
-      + "(see \"Five more counts only shrink\" in AGENTS.md).",
+      + "(see \"Six more counts only shrink\" in AGENTS.md).",
+  }),
+  Object.freeze({
+    key: "nativeCardLiterals",
+    label: "Native card check",
+    what: "chat-system card literals outside the chat folders and the card renderers",
+    applies: (file) => file.startsWith("src/") && !inAny(file, CHAT_FOLDERS) && !isCardRenderer(file),
+    find: (source) => nativeCardLiterals(source),
+    describe: (sites) => `writes ${[...new Set(sites.map((site) => site.kind))].join(", ")} card markup`,
+    remedy: "Describe the card once in the neutral model (uiCard in src/platforms/ui-intent.ts) and let each chat system render it "
+      + "(postNotice's `ui`, a connector's renderUi/updateUi; see \"Six more counts only shrink\" in AGENTS.md).",
   }),
 ]);
 
@@ -179,7 +228,7 @@ export const FILE_LIST_CHECKS = Object.freeze([
     label: "JavaScript file check",
     what: "JavaScript files under src/",
     sites: (file) => (isJavaScript(file) ? [] : null),
-    added: (file) => `${file}: a new JavaScript file under src/. New source is TypeScript: write it as a .ts file (see "Five more counts only shrink" in AGENTS.md).`,
+    added: (file) => `${file}: a new JavaScript file under src/. New source is TypeScript: write it as a .ts file (see "Six more counts only shrink" in AGENTS.md).`,
     gone: (file) => `${file} is gone or converted. Remove the record (${PRUNE}).`,
   }),
   Object.freeze({
@@ -193,7 +242,7 @@ export const FILE_LIST_CHECKS = Object.freeze([
     },
     added: (file, sites) => `${file}:${sites[0].line}: prepares a SQL statement outside a store module ${plural(sites.length, "time", "times")} `
       + `(lines ${sites.map((site) => site.line).join(", ")}); the file is not recorded. Put the statement in a store module next to it `
-      + `(\`<module>-store.ts\`) and call that (see "Five more counts only shrink" in AGENTS.md).`,
+      + `(\`<module>-store.ts\`) and call that (see "Six more counts only shrink" in AGENTS.md).`,
     gone: (file) => `${file} prepares no SQL any more, or is gone. Remove the record (${PRUNE}).`,
   }),
 ]);
