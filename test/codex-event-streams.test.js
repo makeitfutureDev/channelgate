@@ -53,7 +53,7 @@ const { useFakeRuntime, fakeTarget } = await import("./runtime-fake.js");
 const fakeBackend = await useFakeRuntime();
 const codex = await import("../src/engines/codex.js");
 const { runCodex } = codex;
-const events = await import("../src/engines/codex.js");
+const events = await import("../src/engines/codex-events.ts");
 const { classifyCodexFailure, codexTurnError, createCodexProgressState, progressFromCodexEvent } = events;
 const { classifyCodexLiveStderr, codexDiagnosticLine, codexProcessFailureMessage, isCodexResourceFailure, withoutNodeRuntimeNoise } = events;
 

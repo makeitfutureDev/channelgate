@@ -162,6 +162,13 @@
   computed `import()` is accepted in the kit's loader (`kit/modules.js`) alone, and a template
   literal counts as computed in both the build check and the release validator. Needs the full
   update once.
+- Contributors: the Codex event and failure mapping (what a `codex exec --json` line becomes, and
+  how a provider error, a stderr line or a process log is classified) moved out of
+  `src/engines/codex.js` into `src/engines/codex-events.ts`, with types for the stream shapes it
+  reads; the runner imports it and still re-exports the names other modules use. No event or
+  outcome changes: `test/codex-event-streams.test.js` replays recorded streams (the e2e stubs, a
+  collaboration/sub-agent stream, credential failures before and after a tool) through the runner
+  and compares them with a copy recorded before the move.
 - Contributors: Slack's attachment stage (downloads, voice clips, the attachment notes and the
   provenance line) and its thread-context replay moved out of `src/slack/message-pipeline.js` into
   `src/slack/turn/attachments.ts` and `src/slack/turn/thread-context.ts`; the pipeline delegates
