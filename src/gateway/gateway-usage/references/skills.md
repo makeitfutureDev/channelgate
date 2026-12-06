@@ -24,16 +24,19 @@ saved revision or pending proposal accurately. See `references/memory-and-rules.
 
 ## Seeing what is active
 
-- `show_channel_skills` — the skills granted here (organization tier + this channel + the
+Two tools cover the catalog and the grants, each with an `action`:
+
+- `skill_grants` action `show` — the skills granted here (organization tier + this channel + the
   requester's personal grants), dependencies that were pulled in automatically, anything
   missing or awaiting review, and the estimated always-on context cost.
-- `list_skills` (optional `query`, `category`, `source`) — search discoverable skills by slug,
-  name, description, tags, category and source. Admins see all; an ordinary member also sees
-  non-discoverable skills already active in this conversation.
-- `get_skill_file` — read a catalog skill's `SKILL.md` or one of its files without granting it.
-- `skill_usage_report` (optional `days`) — which skills fired here and which granted ones never
-  did. Claude's Skill tool gives exact counts; Codex reads the file, so those counts are
-  labelled *inferred*.
+- `skill_catalog` action `list` (optional `query`, `category`, `source`) — search discoverable
+  skills by slug, name, description, tags, category and source. Admins see all; an ordinary
+  member also sees non-discoverable skills already active in this conversation.
+- `skill_catalog` action `file` (`skill`, optional `file`) — read a catalog skill's `SKILL.md`
+  or one of its files without granting it.
+- `skill_catalog` action `usage` (optional `days`) — which skills fired here and which granted
+  ones never did. Claude's Skill tool gives exact counts; Codex reads the file, so those counts
+  are labelled *inferred*.
 
 ## Who owns what — and what needs nobody's approval
 
@@ -56,9 +59,11 @@ applies at once.
 
 ## Your own grants (any approved member)
 
-- `add_my_skills` / `remove_my_skills` — carry catalog skills in YOUR runs, in every
-  conversation (the personal tier; like starring in a skill library). No approval card.
-- `get_skill_info` — a skill's owner, version, revisions, files and dependencies.
+- `skill_grants` action `add` / `remove` with `scope: "personal"` and `slugs` — carry catalog
+  skills in YOUR runs, in every conversation (the personal tier; like starring in a skill
+  library). No approval card. Only for a person's own turn: an HTTP API run has no personal tier.
+- `skill_catalog` action `info` (`skill`) — a skill's owner, version, revisions, files and
+  dependencies.
 - `create_my_skill_token` / `list_my_skill_tokens` / `revoke_my_skill_token` — YOUR personal
   bearer for the catalog's MCP endpoint (laptop Claude Code, Codex, any MCP client). It acts as
   you — organization skills, the skills of channels that admit you, your personal skills, same
@@ -71,17 +76,17 @@ applies at once.
 
 ## This channel's skills (any member)
 
-- `add_channel_skills` / `remove_channel_skills` — activate or deactivate skills here by slug.
-  Deactivating also works for a skill this channel's template or its own section brings in: it is
-  turned off **for this conversation only** and stays in the catalog; `add_channel_skills` turns
-  it back on. When a member says "delete this skill" about a channel skill, this is what they
+- `skill_grants` action `add` / `remove` with `scope: "channel"` and `slugs` — activate or
+  deactivate skills here by slug. Deactivating also works for a skill this channel's template or
+  its own section brings in: it is turned off **for this conversation only** and stays in the
+  catalog; `add` turns it back on. When a member says "delete this skill" about a channel skill, this is what they
   mean. Whatever a skill requires (`requires:` in its frontmatter) loads with it as a dependency,
   not as a grant of its own: it is listed as *required by* that skill and goes away with it.
   Active on the next message.
 - `list_skill_templates` / `preview_skill_template` / `set_channel_skill_template` — templates
   such as **Development**, **Sales**, **Marketing**, **Management** are named skill sets. A
   channel FOLLOWS its template live: it gets the template's current skills, and
-  `add_channel_skills` adds on top; `template: "none"` stops following (the channel's own
+  `skill_grants` `add` adds on top; `template: "none"` stops following (the channel's own
   additions stay). Preview shows what the channel would gain, keep or drop.
 - **What is IN a template** is an admin's to decide. There are no "team skills": a team's
   skills are a template. Anyone may ask for a skill to join a template with
@@ -89,8 +94,8 @@ applies at once.
   (channel or organization) skill, not a personal one. An admin edits a template with
   `update_skill_template` (`add` / `remove`).
 
-None of these show an approval card. Of the admin verbs, only `add_skill_source`, `add_org_skills`,
-`update_skill_template` when it ADDS and `decide_skill_proposal` when it APPROVES anything but a
+None of these show an approval card. Of the admin verbs, only `add_skill_source`, `skill_grants`
+`add` with `scope: "organization"`, `update_skill_template` when it ADDS and `decide_skill_proposal` when it APPROVES anything but a
 channel's own edit post a (durable, never-expiring) card; the rest are automatic for an admin (`references/administration.md`).
 
 ## Authoring
@@ -119,8 +124,8 @@ channel's own edit post a (durable, never-expiring) card; the rest are automatic
   applies.
 - `delete_skill` — deletes a skill from the WHOLE catalog (restorable by an admin). Only an
   admin does that — or you, for your own personal skill. For anyone else it deactivates the
-  skill here and files a delete request for an admin. Prefer `remove_channel_skills` when the
-  user only wants it gone from this conversation.
+  skill here and files a delete request for an admin. Prefer `skill_grants` `remove` with
+  `scope: "channel"` when the user only wants it gone from this conversation.
 - `propose_skill_change` — ask an admin for what you cannot do yourself: `kind: "change"`
   (files + note, for an organization skill), `"feedback"` (a note), `"promote"` (a personal or
   channel skill becomes an organization skill), `"delete"` (remove a shared skill from the
@@ -145,7 +150,7 @@ channel's own edit post a (durable, never-expiring) card; the rest are automatic
 - `update_skill_template` — add skills to or remove them from a template; every conversation
   following it is affected on its next message.
 - Of the organization-wide admin tools, the four that push content into every conversation
-  (`add_skill_source`, `add_org_skills`, `update_skill_template` when it ADDS,
+  (`add_skill_source`, `skill_grants` `add` at organization scope, `update_skill_template` when it ADDS,
   `decide_skill_proposal` when it APPROVES anything but a channel's own edit — a proposal's text is
   written by someone else)
   **always** show a durable Approve/Deny card that never expires; end your turn and the gateway
@@ -156,7 +161,8 @@ channel's own edit post a (durable, never-expiring) card; the rest are automatic
   revisions for approval in the admin UI; *auto* activates them).
 - `list_skill_sources` / `add_skill_source` / `set_skill_source` / `remove_skill_source` — the
   sources: GitHub repositories, host folders, or a peer gateway (URL + a token minted there).
-- `add_org_skills` / `remove_org_skills` — mandatory skills loaded in every conversation.
+- `skill_grants` action `add` / `remove` with `scope: "organization"` — mandatory skills loaded
+  in every conversation (the organization scope is offered to admins only).
 - `set_skill_governance` — enable/disable a catalog skill, approve it for organization-wide
   discovery, or make it mandatory. Mandatory implies enabled and discoverable.
 - `set_skill_excluded` — hide a synced/bundled skill from the catalog (it stays hidden across syncs) or bring it back.

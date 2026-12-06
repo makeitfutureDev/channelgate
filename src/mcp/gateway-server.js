@@ -70,7 +70,7 @@ import { CREDENTIAL_NOTICE_IPC } from "../gateway/credential-tools.ts";
 import { CallToolRequestSchema, ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
 import { ownsDirectMessage } from "../gateway/modes.js";
 import { NO_STANDING, actionAudiencesOf, audienceOf, audienceStamp, offeredActions, offeredTo } from "./tool-audience.ts";
-import { actionToolDescription, checkActionArgs } from "./tool-actions.ts";
+import { actionToolDescription, checkActionArgs, hiddenFieldValues } from "./tool-actions.ts";
 import { resolveToolAlias, toolAliasTarget, toolAliases } from "./tool-names.ts";
 import { logEvent } from "../util/logger.js";
 
@@ -550,8 +550,8 @@ export function buildControlPlane(ctx) {
 
     // ── Skills (./tools/skills.js) ────────────────────────────────────────────────────────────
     // Personal and channel skills are their author's / the channel members' and never
-    // wait for anyone (create_skill, update_skill, delete_skill, add_/remove_channel_skills,
-    // set_channel_skill_template are OPEN; their handlers enforce the tier). The organization tier
+    // wait for anyone (create_skill, update_skill, delete_skill, skill_grants at channel and
+    // personal scope, set_channel_skill_template are OPEN; their handlers enforce the tier). The organization tier
     // keeps a card ONLY where content enters every conversation: admitting a source, granting a
     // skill organization-wide directly or through a template, approving a member's proposal.
     // Reductions, settings and syncs are automatic.
@@ -568,8 +568,17 @@ export function buildControlPlane(ctx) {
     ["sync_skill_sources", { authz: "admin", details: AUTOMATIC }],
     ["publish_skill", { authz: "manage", details: AUTOMATIC }],
     ["set_skill_scope", { authz: "admin", details: AUTOMATIC }],
-    ["add_org_skills", { authz: "admin", details: ({ slugs }) => `Grant skill(s) ORGANIZATION-WIDE (every conversation): ${summarize((slugs || []).join(", "))}` }],
-    ["remove_org_skills", { authz: "admin", details: AUTOMATIC }],
+    // skill_grants: a grant at organization scope is an admin's, and adding one keeps its card
+    // (the former add_org_skills); removing one is automatic (remove_org_skills). Channel and
+    // personal scope are any member's own, with no card; the handler checks who the author is.
+    ["skill_grants", gateByAction({
+      show: { authz: "any", details: AUTOMATIC },
+      add: {
+        authz: ({ scope }) => (scope === "organization" ? "admin" : "any"),
+        details: ({ scope, slugs }) => (scope === "organization" ? `Grant skill(s) ORGANIZATION-WIDE (every conversation): ${summarize((slugs || []).join(", "))}` : null),
+      },
+      remove: { authz: ({ scope }) => (scope === "organization" ? "admin" : "any"), details: AUTOMATIC },
+    })],
     ["add_skill_source", { authz: "admin", details: ({ kind, url }) => `Add a ${summarize(kind)} skill source and sync it: ${summarize(url)}` }],
     ["set_skill_source", { authz: "admin", details: AUTOMATIC }],
     ["remove_skill_source", { authz: "admin", details: AUTOMATIC }],
@@ -882,10 +891,19 @@ export function createGatewayMcpServer(ctx) {
         const offered = offeredActions(definition, facts) || [];
         const all = tool.inputSchema?.properties?.action?.enum || [];
         if (!offered.length) continue;
-        if (offered.length === all.length) { tools.push(tool); continue; }
+        const hidden = hiddenFieldValues(definition, offered, facts);
+        if (offered.length === all.length && !Object.keys(hidden).length) { tools.push(tool); continue; }
         const narrowed = structuredClone(tool);
-        narrowed.inputSchema.properties.action.enum = all.filter((action) => offered.includes(action));
-        narrowed.description = actionToolDescription(definition, narrowed.inputSchema.properties.action.enum);
+        if (offered.length !== all.length) {
+          narrowed.inputSchema.properties.action.enum = all.filter((action) => offered.includes(action));
+          narrowed.description = actionToolDescription(definition, narrowed.inputSchema.properties.action.enum);
+        }
+        // A value offered to fewer callers than its action (an organization scope): dropped from the
+        // field's enum for this caller, as a hidden action is; a call with it still meets the gate.
+        for (const [field, values] of Object.entries(hidden)) {
+          const property = narrowed.inputSchema.properties?.[field];
+          if (Array.isArray(property?.enum)) property.enum = property.enum.filter((value) => !values.includes(value));
+        }
         tools.push(narrowed);
       }
       return { ...listed, tools };

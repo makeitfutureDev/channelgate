@@ -45,9 +45,10 @@ async function withAliases<T>(table: Record<string, any>, use: () => Promise<T>)
   try { return await use(); } finally { restore(); }
 }
 
-// A test table: one old name per kind of target. `grant_org_skills_v0` maps its argument names.
+// A test table: one old name per kind of target. `grant_org_skills_v0` maps its argument names onto
+// an action of a tool with actions.
 const TEST_ALIASES = {
-  grant_org_skills_v0: { tool: "add_org_skills", mapArgs: (args: any) => ({ slugs: args.skills }), removeAfter: "99.0.0" },
+  grant_org_skills_v0: { tool: "skill_grants", mapArgs: (args: any) => ({ action: "add", scope: "organization", slugs: args.skills }), removeAfter: "99.0.0" },
   restart_gateway_v0: { tool: "restart_gateway", removeAfter: "99.0.0" },
   admin_mode_v0: { tool: "set_channel_admin_mode", mapArgs: async (args: any, ctx: any) => ({ enabled: args.on === true, ...(ctx.slug ? {} : { missing: true }) }), removeAfter: "99.0.0" },
   broken_alias_v0: { tool: "restart_gateway", mapArgs: () => { throw new Error("cannot map this call"); }, removeAfter: "99.0.0" },
@@ -100,17 +101,17 @@ test("a call by an older name is translated, logged with ids only, and still pos
       const handlers = { approval: (body: any) => { approvals.push(body); return { pending: true, approvalId: `alias-${approvals.length}` }; } };
       await withGatewayClient({ ...place.channel, authorId: LISTING_ADMIN }, async (client) => {
         const result = await client.callTool({ name: "grant_org_skills_v0", arguments: { skills: ["pdf", "csv"] } });
-        assert.match(bodyText(result), /^⏳ `add_org_skills` is awaiting approval \(request alias-1\)\./, place.platform);
+        assert.match(bodyText(result), /^⏳ `skill_grants` with action `add` is awaiting approval \(request alias-1\)\./, place.platform);
       }, { handlers });
       assert.equal(approvals.length, 1, `${place.platform}: the gate of the tool that answers posted its card`);
-      assert.equal(approvals[0].toolName, "add_org_skills");
+      assert.equal(approvals[0].toolName, "skill_grants");
       assert.equal(approvals[0].requiredTier, "admin");
-      assert.deepEqual(approvals[0].durableAction.args, { slugs: ["pdf", "csv"] }, "the saved call is the new tool's, with mapped arguments");
-      assert.equal(approvals[0].durableAction.tool, "add_org_skills");
+      assert.deepEqual(approvals[0].durableAction.args, { action: "add", scope: "organization", slugs: ["pdf", "csv"] }, "the saved call is the new tool's, with mapped arguments");
+      assert.equal(approvals[0].durableAction.tool, "skill_grants");
       const logged = aliasEvents().slice(0, aliasEvents().length - before);
       assert.equal(logged.length, 1);
       assert.deepEqual(Object.keys(logged[0]).sort(), ["alias", "author", "channel", "event", "slug", "tool", "ts", "via"], "ids only, never the arguments");
-      assert.deepEqual([logged[0].alias, logged[0].tool, logged[0].via, logged[0].author, logged[0].channel], ["grant_org_skills_v0", "add_org_skills", "call", LISTING_ADMIN, place.channel.channelId]);
+      assert.deepEqual([logged[0].alias, logged[0].tool, logged[0].via, logged[0].author, logged[0].channel], ["grant_org_skills_v0", "skill_grants", "call", LISTING_ADMIN, place.channel.channelId]);
     }
   });
 });
@@ -120,13 +121,13 @@ test("an older name meets the same refusals as the new one: gate, capability and
     const approvals: any[] = [];
     await withGatewayClient({ ...places[0].channel, authorId: LISTING_MEMBER }, async (client) => {
       const refused = await client.callTool({ name: "grant_org_skills_v0", arguments: { skills: ["pdf"] } });
-      assert.equal(bodyText(refused), "🚫 Only admins can run `add_org_skills`. Nothing was changed.");
+      assert.equal(bodyText(refused), "🚫 Only admins can run `skill_grants` with action `add`. Nothing was changed.");
       const restart = await client.callTool({ name: "restart_gateway_v0", arguments: {} });
       assert.equal(bodyText(restart), "🚫 Only admins can run `restart_gateway`. Nothing was changed.");
       // The new tool's own schema applies to the mapped arguments.
       const malformed = await client.callTool({ name: "grant_org_skills_v0", arguments: { skills: "pdf" } });
       assert.equal(malformed.isError, true);
-      assert.match(bodyText(malformed), /Invalid arguments for tool add_org_skills/);
+      assert.match(bodyText(malformed), /Invalid arguments for tool skill_grants/);
     }, { handlers: { approval: (body: any) => { approvals.push(body); return { pending: true }; } } });
     assert.deepEqual(approvals, [], "no card for a refused call");
     // A capability that no longer verifies is refused on the alias path too: before the old name
@@ -217,8 +218,8 @@ test("executeControlPlaneApproval translates an older name, with the saved call'
       assert.deepEqual(Object.keys(logged).sort(), ["alias", "author", "channel", "event", "slug", "tool", "ts", "via"], "ids only, never the arguments");
       const events = aliasEvents().length;
       // A name that is not an alias is invoked as saved.
-      await executeControlPlaneApproval({ id: "alias-saved-2", status: "executing", channelId: action.channelId, slug: action.slug, authorId: action.authorId, decidedBy: "admin UI", action: { ...action, tool: "add_org_skills", args: { slugs: ["pdf"] } } });
-      assert.deepEqual([calls[1].tool, calls[1].args], ["add_org_skills", { slugs: ["pdf"] }]);
+      await executeControlPlaneApproval({ id: "alias-saved-2", status: "executing", channelId: action.channelId, slug: action.slug, authorId: action.authorId, decidedBy: "admin UI", action: { ...action, tool: "skill_grants", args: { action: "add", scope: "organization", slugs: ["pdf"] } } });
+      assert.deepEqual([calls[1].tool, calls[1].args], ["skill_grants", { action: "add", scope: "organization", slugs: ["pdf"] }]);
       assert.equal(aliasEvents().length, events, "a current name is not logged as an alias");
     });
   } finally {
@@ -307,7 +308,7 @@ test("the renamed-tools page ships only while an older name is answered, with th
         assert.ok((await resolvedGuideFiles(place.platform)).has("references/renamed-tools.md"), place.platform);
         const pagePath = await materialize(place.platform);
         const page = readFileSync(pagePath, "utf8");
-        assert.match(page, /\| `grant_org_skills_v0` \| `add_org_skills` \|/);
+        assert.match(page, /\| `grant_org_skills_v0` \| `skill_grants` \|/);
         assert.doesNotMatch(page, /\{\{RENAMED_TOOLS\}\}/);
         // The manual's capability map leads to the page.
         const index = readFileSync(path.join(path.dirname(path.dirname(pagePath)), "SKILL.md"), "utf8");

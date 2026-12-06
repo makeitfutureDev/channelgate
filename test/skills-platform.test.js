@@ -610,7 +610,7 @@ test("usage recorder: a SKILL.md read is caught through either skills dir, quote
   assert.equal(usage.skillSlugFromText(shapes[0][0]), "wc-a", "the single-slug helper still answers with the first one");
 });
 
-test("chat verb: add_channel_skills reports the over-cap warning to the person who caused it", async () => {
+test("chat verb: skill_grants add (channel scope) reports the over-cap warning to the person who caused it", async () => {
   const entry = await upsertChannelEntry("C_SKILL_WARN", { name: "skill-warn", type: "channel", isDM: false });
   await saveChannelMeta(entry.slug, defaultChannelMeta({ channelId: "C_SKILL_WARN", name: "skill-warn", type: "channel", isDM: false }));
   catalog.putSkillRevision({ files: [md("Warn Heavy", "a heavy always-on description that eats the budget")], ownerKind: "local" });
@@ -627,13 +627,13 @@ test("chat verb: add_channel_skills reports the over-cap warning to the person w
       requireManage: async () => true,
       loadMeta: async () => getChannelMeta(entry.slug),
     });
-    const reply = (await tools.get("add_channel_skills")({ slugs: ["warn-heavy"] })).content.map((c) => c.text).join("\n");
+    const reply = (await tools.get("skill_grants")({ action: "add", scope: "channel", slugs: ["warn-heavy"] })).content.map((c) => c.text).join("\n");
     assert.match(reply, /Active here: `warn-heavy`/);
     assert.match(reply, /always-on skill descriptions cost about \d+ tokens per turn \(soft cap 1\)/, "the warning reaches the reply instead of being computed and dropped");
     const projected = Number(reply.match(/Always-on context now ~(\d+) tokens/)[1]);
     assert.match(reply, /Current before grant: ~0 tokens/);
     assert.ok(reply.includes(`projected next message: ~${projected} tokens (soft cap 1)`));
-    const repeated = (await tools.get("add_channel_skills")({ slugs: ["warn-heavy"] })).content.map((c) => c.text).join("\n");
+    const repeated = (await tools.get("skill_grants")({ action: "add", scope: "channel", slugs: ["warn-heavy"] })).content.map((c) => c.text).join("\n");
     assert.ok(repeated.includes(`Current before grant: ~${projected} tokens; projected next message: ~${projected} tokens`));
   } finally {
     saveSettings({ skillsContextWarnTokens: before });

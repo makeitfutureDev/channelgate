@@ -88,6 +88,16 @@ missing, what is still awaiting review, dependency cycles, near-duplicate trigge
 and an estimate of the **always-on context** (every active skill's name + description rides in
 every prompt; the bodies do not). A soft cap (default 6000 tokens, Settings) flags heavy profiles.
 
+The chat verbs are two gateway tools with an `action` (since 0.7.3). `skill_grants` shows the
+profile (`show`) and adds or removes grants (`add` / `remove` with `slugs` and a `scope`:
+`channel` for this conversation, any member; `personal` for the requester's own runs, never an
+HTTP API run; `organization` for every conversation, admins only and offered to admins only).
+`skill_catalog` searches the catalog (`list`), shows one skill's metadata (`info`) or a file
+(`file`) without granting it, and reports usage (`usage`). The eleven tools they replace
+(`show_channel_skills`, `add_channel_skills`, `add_org_skills`, `list_skills`, `get_skill_file`, …)
+are still answered under their old names until 0.8.0, by these tools and their gate, and an
+approval card saved under an old name is applied the same way.
+
 Unavailable grants and dependencies are omitted from the run's instructions rather than blocking
 the whole turn. The reply warns which skills could not load; available skills still work in both
 Claude and Codex, including after failover. Awaiting-review and removed entries do not load their
@@ -115,8 +125,8 @@ scope keeps them in that channel's section (in a DM, the requester's personal ti
 question asked. `scope: "organization"` puts a skill in the shared library — directly for an
 admin, and for anyone else as a channel skill plus a `promote` proposal an admin decides.
 A conversation turns any of its template or section skills off **for itself** with
-`remove_channel_skills` (stored as `skillsOff` in its metadata; the skill stays in the catalog and
-in every other conversation) and back on with `add_channel_skills`. `set_skill_scope` (admins), the admin UI's *Section* control and
+`skill_grants` `remove` at `scope: "channel"` (stored as `skillsOff` in its metadata; the skill stays
+in the catalog and in every other conversation) and back on with `skill_grants` `add`. `set_skill_scope` (admins), the admin UI's *Section* control and
 `POST /api/skills/catalog/:slug/scope` move a skill either way: **promoting** a customer skill to
 the library moves its files in the repository and leaves the channel with an explicit grant, so
 nothing changes there; demoting keeps it for that channel only. Only skills the publish
@@ -145,8 +155,8 @@ carries a durable card when it ADDS skills and is automatic when it removes them
 `propose_skill_change` `kind: template` + `template`, stored in the proposal's `target` column
 (migration 31), and an approved request adds the skill to that template. Personal skills never join
 a template. From chat: `list_skill_templates`, `preview_skill_template` and
-`show_channel_skills` (which names the template and marks which skills come from it) are open
-reads. `set_channel_skill_template`, `add_channel_skills` and `remove_channel_skills` are open to
+`skill_grants` `show` (which names the template and marks which skills come from it) are open
+reads. `set_channel_skill_template` and `skill_grants` `add`/`remove` at channel scope are open to
 any member of the conversation and post no approval card (operator decision 2026-09-27: a
 channel's skill set is its members'); every change is audited (`skill_granted`,
 `skill_revoked`, `skill_template_assigned`) and announced in the reply.
@@ -246,9 +256,9 @@ decision 2026-09-27); the tool result tells the model to announce the change in 
 every write is audited (`skill_created`, `skill_updated`, `skill_revoked`, `skill_removed`).
 Admins moderate only the organization tier. Since 2026-10-07 (minimum second-approval cards)
 only the verbs that push content into every conversation post a card — `add_skill_source`,
-`add_org_skills`, `update_skill_template` when it adds, `decide_skill_proposal` when it approves
+`skill_grants` `add` at organization scope, `update_skill_template` when it adds, `decide_skill_proposal` when it approves
 (except a channel's members deciding an edit of their own channel skill) — and that card is durable: saved as the exact call, never expiring, applied on the admin's click
-even after a restart. The rest (`remove_org_skills`, template removals, proposal rejections,
+even after a restart. The rest (`skill_grants` `remove` at organization scope, template removals, proposal rejections,
 sources' set/sync/remove, governance, exclusion, `set_skill_scope`, `publish_skill`) are
 automatic for the admin (or manager) who asked, audited and announced. Auto mode never decides a
 card: auto-approval applies to tool permission prompts only.
@@ -267,7 +277,7 @@ it can never reach the organization tier.
   retry through `publish_skill` or a later successful update clears that recovery pin and follows
   the published revision again. Manual pins and approved source overrides retain their reason
   when advanced to a new edit and are never automatically cleared. Existing pins from before
-  provenance tracking remain manual/legacy; their origin cannot be inferred safely. `get_skill_info`
+  provenance tracking remain manual/legacy; their origin cannot be inferred safely. `skill_catalog` `info`
   reports current and effective revisions plus an explicit pin reason or "none".
   A non-admin's edit of an organization skill becomes a `change`
   proposal automatically. Any other source is read-only: `update_skill` explains how to extend
@@ -298,7 +308,7 @@ Every run records which skills fired. Claude's `Skill` tool gives an **exact** s
 no such tool and reads the `SKILL.md` file, so a read or shell command touching
 `…/skills/<slug>/SKILL.md` is recorded as **inferred** and labelled so. Rows carry
 skill/revision/conversation/user/engine/session/run and the signal — never prompt text or skill
-content. `skill_usage_report` in chat and Skills → Usage in the admin UI show one usage total and,
+content. `skill_catalog` `usage` in chat and Skills → Usage in the admin UI show one usage total and,
 more usefully, which granted skills **never** fired; the per-conversation profile table shows
 each conversation's always-on context cost.
 
@@ -309,7 +319,8 @@ visible and grantable only to its author; admins see everything. Personal skills
 the author's own tier on creation, are never published to Git and never leave the gateway over
 MCP. A `promote` proposal, once approved, turns a personal skill into an organization skill (and
 publishes it). Any approved member can also carry organization skills in their own runs with
-`add_my_skills` / `remove_my_skills` — the user tier of the grant union, no approval card.
+`skill_grants` `add` / `remove` at `scope: "personal"` — the user tier of the grant union, no
+approval card, and never for an HTTP API run (it has no personal tier).
 
 ## Publishing to Git
 

@@ -61,7 +61,7 @@ they mentioned a model or a cost/quality preference; never add one unprompted.
 Every skill can carry two ROI inputs that feed the ROI board (Activity → ROI): how many
 **minutes of manual work one successful use saves**, and the **hourly rate** (USD) of that work.
 They are gateway metadata, not `SKILL.md` frontmatter — pass them to `create_skill` /
-`update_skill` as `roi_minutes_saved` and `roi_hourly_rate`; `get_skill_info` shows them.
+`update_skill` as `roi_minutes_saved` and `roi_hourly_rate`; `skill_catalog` action `info` shows them.
 
 Before calling `create_skill`, ask the user once, together with any other open question, and end
 the turn to wait for the answer:
@@ -81,8 +81,8 @@ Rules for a description that actually fires:
 
 ## Tools
 
-- `list_skills` / `get_skill_file` — see what already exists before writing a duplicate. Read a
-  skill's `SKILL.md` and references with `get_skill_file`.
+- `skill_catalog` actions `list` / `file` — see what already exists before writing a duplicate.
+  Read a skill's `SKILL.md` and references with action `file` (`skill`, `file`).
 - `create_skill` — add a new skill with its files. Omit `scope`: in a channel it becomes a
   **channel skill** (active here, any member may edit or deactivate it); in a DM, the
   requester's personal skill. Pass `scope: "organization"` only when the user explicitly asked
@@ -97,11 +97,11 @@ Rules for a description that actually fires:
   under `requires:` and carries the extra references.
 - `propose_skill_change` — ask an admin for an organization-level change: files plus a note, a
   promotion, or a catalog delete; an admin reviews it.
-- `show_channel_skills` — what is active here, what it costs in context, and what is missing.
+- `skill_grants` action `show` — what is active here, what it costs in context, and what is missing.
 
 ## Workflow
 
-1. Check for an existing skill (`list_skills` with a query). Prefer improving one over cloning it.
+1. Check for an existing skill (`skill_catalog` action `list` with a `query`). Prefer improving one over cloning it.
 2. Draft `SKILL.md` first; test the trigger by asking yourself which requests should load it.
    Ask the ROI question (minutes saved per use, hourly rate) unless the user already answered it,
    and wait for the reply before step 3.

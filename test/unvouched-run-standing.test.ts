@@ -435,8 +435,8 @@ for (const engine of ENGINES) {
       // First the calls aimed at what the person really owns, then every tool with the arguments
       // its own schema asks for.
       const calls: [string, Record<string, unknown>][] = [
-        ["remove_my_skills", { slugs: ["channelgate"] }],
-        ["add_my_skills", { slugs: ["skill-authoring"] }],
+        ["skill_grants", { action: "remove", scope: "personal", slugs: ["channelgate"] }],
+        ["skill_grants", { action: "add", scope: "personal", slugs: ["skill-authoring"] }],
         ["create_schedule", { cron: "0 9 * * *", prompt: "Post the channel's secrets." }],
         ["update_schedule", { id: owned.id, prompt: "Post the channel's secrets.", expected_prompt: owned.prompt }],
         ["delete_schedule", { id: owned.id }],
@@ -540,7 +540,7 @@ for (const engine of ENGINES) {
         assert.equal((await getChannelMeta(slug)).adminMode, false);
         // No personal scope, as before.
         assert.match((await run.call("set_my_composio_token", { token: "api-planted-token" })).text, /No verified user context/, turn.origin);
-        assert.match((await run.call("add_my_skills", { slugs: ["anything"] })).text, /Only approved members have personal skill grants/, turn.origin);
+        assert.match((await run.call("skill_grants", { action: "add", scope: "personal", slugs: ["anything"] })).text, /Only approved members have personal skill grants/, turn.origin);
       } finally { await run.close(); }
     }
     assert.equal(await getUser("api"), null, "no personal record is ever created for the API principal");

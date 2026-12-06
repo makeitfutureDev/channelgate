@@ -1,5 +1,5 @@
 // A skill's ROI inputs (minutes one use saves, hourly rate) set through the create_skill /
-// update_skill tools and shown by get_skill_info — the same roi_assignments row the ROI board
+// update_skill tools and shown by skill_catalog `info` — the same roi_assignments row the ROI board
 // edits (src/gateway/roi.js), so a skill created in chat counts on the board from its first use.
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -25,7 +25,7 @@ async function toolsFor(channelId, authorId) {
   return (name, args) => tools.get(name)(args);
 }
 
-test("create_skill stores the ROI inputs; update_skill patches them; get_skill_info shows them", async () => {
+test("create_skill stores the ROI inputs; update_skill patches them; skill_catalog info shows them", async () => {
   await setUser("U_ROI_MEMBER", { name: "Roi Member", approved: true });
   const call = await toolsFor("C_ROI_TOOLS", "U_ROI_MEMBER");
 
@@ -40,7 +40,7 @@ test("create_skill stores the ROI inputs; update_skill patches them; get_skill_i
   const patched = await call("update_skill", { skill: "roi-invoices", roi_hourly_rate: 60 });
   assert.match(say(patched), /ROI inputs saved[\s\S]*saves 20 min per use at \$60\/h/);
   assert.equal(catalog.getSkill("roi-invoices").currentRevisionId, before);
-  assert.match(say(await call("get_skill_info", { skill: "roi-invoices" })), /ROI: saves 20 min per use at \$60\/h/);
+  assert.match(say(await call("skill_catalog", { action: "info", skill: "roi-invoices" })), /ROI: saves 20 min per use at \$60\/h/);
   assert.ok((await readEvents({ limit: 50 })).some((e) => e.event === "skill_roi_set" && e.skill === "roi-invoices" && e.via === "mcp" && e.rate === 60));
 
   // A rate of 0 falls back to the gateway default; both 0 clears the record.
@@ -49,7 +49,7 @@ test("create_skill stores the ROI inputs; update_skill patches them; get_skill_i
   roi.setDefaultRoiRate(0);
   await call("update_skill", { skill: "roi-invoices", roi_minutes_saved: 0 });
   assert.equal(roi.getRoiAssignment("skill", "", "roi-invoices"), null);
-  assert.match(say(await call("get_skill_info", { skill: "roi-invoices" })), /ROI: not set/);
+  assert.match(say(await call("skill_catalog", { action: "info", skill: "roi-invoices" })), /ROI: not set/);
 
   // Files and ROI in one call: a new revision and the ROI line.
   const both = await call("update_skill", { skill: "roi-invoices", files: [md("Roi Invoices", "Reconcile invoices v2")], roi_minutes_saved: 10, roi_hourly_rate: 50 });

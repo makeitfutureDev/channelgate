@@ -40,8 +40,25 @@ export interface ToolAlias {
 
 export type ToolAliasTable = Readonly<Record<string, ToolAlias>>;
 
-/** old name → the tool that answers it. Empty until the first family is merged. */
-export const TOOL_ALIASES: ToolAliasTable = Object.freeze({});
+// The old call becomes the new tool's `action` (plus a fixed argument such as a grant's scope).
+// The action and the fixed arguments come last, so an old call can never choose another action.
+const asAction = (action: string, fixed: ToolArgs = {}) => (args: ToolArgs): ToolArgs => ({ ...args, ...fixed, action });
+
+/** old name → the tool that answers it. */
+export const TOOL_ALIASES: ToolAliasTable = Object.freeze({
+  // ── Skills: the catalog and grants (src/mcp/tools/skills.js), merged in 0.7.3.
+  list_skills: { tool: "skill_catalog", mapArgs: asAction("list"), removeAfter: "0.8.0" },
+  get_skill_info: { tool: "skill_catalog", mapArgs: asAction("info"), removeAfter: "0.8.0" },
+  get_skill_file: { tool: "skill_catalog", mapArgs: asAction("file"), removeAfter: "0.8.0" },
+  skill_usage_report: { tool: "skill_catalog", mapArgs: asAction("usage"), removeAfter: "0.8.0" },
+  show_channel_skills: { tool: "skill_grants", mapArgs: asAction("show"), removeAfter: "0.8.0" },
+  add_channel_skills: { tool: "skill_grants", mapArgs: asAction("add", { scope: "channel" }), removeAfter: "0.8.0" },
+  remove_channel_skills: { tool: "skill_grants", mapArgs: asAction("remove", { scope: "channel" }), removeAfter: "0.8.0" },
+  add_my_skills: { tool: "skill_grants", mapArgs: asAction("add", { scope: "personal" }), removeAfter: "0.8.0" },
+  remove_my_skills: { tool: "skill_grants", mapArgs: asAction("remove", { scope: "personal" }), removeAfter: "0.8.0" },
+  add_org_skills: { tool: "skill_grants", mapArgs: asAction("add", { scope: "organization" }), removeAfter: "0.8.0" },
+  remove_org_skills: { tool: "skill_grants", mapArgs: asAction("remove", { scope: "organization" }), removeAfter: "0.8.0" },
+});
 
 let active: ToolAliasTable = TOOL_ALIASES;
 

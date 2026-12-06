@@ -57,7 +57,7 @@ test("every gateway tool registration declares its audience, in the source", () 
     // refuses an action without one, and test/tool-actions.test.ts holds that rule.
     total += [...source.matchAll(/\bactionTool\(\s*[\w.]+\s*,\s*[\w.]+\s*,\s*\{\s*name:\s*"[^"]+"/g)].length;
   }
-  assert.ok(total >= 147, `the scan found the registrations (${total})`);
+  assert.ok(total >= 143, `the scan found the registrations (${total})`);
 });
 
 test("a registration without an audience, or with an unknown one, fails", async () => {
@@ -281,6 +281,31 @@ test("a hidden tool answers in words; only a name nothing registers gets the pro
   });
 });
 
+// A value can be narrower than its action: skill_grants `add`/`remove` serve everyone at channel
+// and personal scope, and an organization grant is an admin's. The listing drops the value from
+// the `scope` enum for anyone else, and the gate still refuses it when it is called anyway.
+test("skill_grants offers the organization scope to admins only, and the gate still refuses it to anyone else", async () => {
+  const scopes = async (claims: Record<string, unknown>) => withGatewayClient(claims, async (client) => {
+    const tool = ((await client.listTools()).tools as any[]).find((entry) => entry.name === "skill_grants");
+    return { actions: tool.inputSchema.properties.action.enum, scope: tool.inputSchema.properties.scope.enum };
+  });
+  for (const place of places) {
+    assert.deepEqual(await scopes({ ...place.channel, authorId: LISTING_ADMIN }), { actions: ["show", "add", "remove"], scope: ["channel", "personal", "organization"] }, `${place.platform}: admin`);
+    const others: Record<string, unknown>[] = [{ ...place.channel, authorId: LISTING_MANAGER }, { ...place.channel, authorId: LISTING_MEMBER }, { ...place.dm, authorId: LISTING_MEMBER }, { ...place.channel, authorId: LISTING_MEMBER, toolset: SSH_TOOLSET, origin: "ssh_session" }];
+    for (const claims of others) {
+      assert.deepEqual(await scopes(claims), { actions: ["show", "add", "remove"], scope: ["channel", "personal"] }, `${place.platform}: ${String(claims.authorId)} ${String(claims.toolset || "")}`);
+    }
+    const approvals: any[] = [];
+    await withGatewayClient({ ...place.channel, authorId: LISTING_MEMBER }, async (client) => {
+      for (const action of ["add", "remove"]) {
+        const refused = await client.callTool({ name: "skill_grants", arguments: { action, scope: "organization", slugs: ["pdf"] } });
+        assert.equal(bodyText(refused), `🚫 Only admins can run \`skill_grants\` with action \`${action}\`. Nothing was changed.`, `${place.platform}: ${action}`);
+      }
+    }, { handlers: { approval: (body: any) => { approvals.push(body); return { pending: true }; } } });
+    assert.deepEqual(approvals, [], `${place.platform}: a refused call posts no card`);
+  }
+});
+
 test("a saved approval is still applied through a tool its requester is no longer offered", async () => {
   // The control-plane executor (server.js) builds a server for the REQUESTER and calls the handler
   // directly. Were a hidden tool unregistered, an admin demoted before the click would get
@@ -421,7 +446,7 @@ test("the server instructions name no tool a member is not offered, and say what
   for (const toolset of ["", SSH_TOOLSET]) {
     const member = await toolListing({ ...places[0].channel, authorId: LISTING_MEMBER, toolset, ...(toolset ? { origin: "ssh_session" } : {}) });
     assert.ok(member.listed.includes("propose_skill_change"), `${toolset || "full"}: a member is offered the request path the instructions name`);
-    for (const name of ["update_skill_template", "set_skill_scope", "add_org_skills"]) assert.ok(!member.listed.includes(name), `${toolset || "full"}: ${name}`);
+    for (const name of ["update_skill_template", "set_skill_scope", "add_skill_source"]) assert.ok(!member.listed.includes(name), `${toolset || "full"}: ${name}`);
   }
   for (const toolset of [AGENT_MESSAGE_TOOLSET, "memory-review"]) {
     assert.ok(!(gatewayServerInstructions({ toolset }) as string).includes(LISTED_FOR_REQUESTER), `${toolset} registers no restricted tool`);

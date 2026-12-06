@@ -1,5 +1,41 @@
 # ChannelGate — Features
 
+## The skill tools are `skill_catalog` and `skill_grants` (0.7.3, 2026-12-06)
+
+The first family merged onto tools with an action (`src/mcp/tool-actions.ts`): eleven skill tools
+become two, on every chat system (Slack, Microsoft Teams, Google Chat) and for both harnesses.
+Every handler body, refusal, audit row and approval card is the one the old tool had.
+
+- **`skill_grants`** (`src/mcp/tools/skills.js`): `show` (what loads here, by tier, with
+  dependencies, missing or staged skills, compatibility and the always-on context cost), `add` and
+  `remove` with `slugs` and a required `scope`:
+  - `channel` — this conversation's grants; any member, no card (activating also turns a
+    deactivated template or section skill back on; removing turns it off here only);
+  - `personal` — the verified author's own tier, no card; refused for the HTTP run API principal
+    and any run the gateway did not vouch for ("Only approved members have personal skill grants.");
+  - `organization` — every conversation; admins only. Adding posts the same durable admin card as
+    `add_org_skills` did ("Grant skill(s) ORGANIZATION-WIDE (every conversation): …"); removing is
+    automatic for an admin. A member's call is refused at the gate ("Only admins can run
+    `skill_grants` with action `add`.") with no card.
+- **`skill_catalog`**: `list` (`query`, `category`, `source`, `limit`), `info` (`skill`), `file`
+  (`skill`, `file`) and `usage` (`days`) — read-only, as `list_skills`, `get_skill_info`,
+  `get_skill_file` and `skill_usage_report` were.
+- **Listing per caller**: an action may narrow single values of its enum fields (`values` in
+  `actionTool`, `hiddenFieldValues`); the organization `scope` is listed for admins only, so a
+  member, manager or direct-message owner sees `scope: channel | personal`. Listing is never the
+  authorization: the gate still decides a call that names it.
+- **Older names**: the eleven old names are aliases in `TOOL_ALIASES` (`removeAfter` 0.8.0): a call
+  by an old name, and an approval card saved under one, is answered by the new tool with the
+  matching `action` and `scope`, through the same gate. The manual gets the generated
+  `references/renamed-tools.md` page, and the gateway server instructions end with the
+  renamed-tools note. `use_skill` keeps its name (every skill file and the stream read it).
+- **Allow-list**: `GATEWAY_TOOL_NAMES` names `skill_catalog` and `skill_grants` instead of the
+  eleven (140 names); `GATEWAY_ACTION_TOOL_BASES` (`src/gateway/mcp-catalog.js`) records a basis
+  for each action (catalog reads and `show` read-only; `add`/`remove` gateway-gated).
+- The manual (`gateway-usage` `references/skills.md`, `administration.md`, the capability map),
+  the bundled `skill-authoring` and `channelgate` skills and `docs/SKILLS.md` name the new tools.
+  → TEST-PLAN: The skill tools are `skill_catalog` and `skill_grants`.
+
 ## Gateway tools with actions, older tool names and a frozen gate (0.7.3, 2026-12-06)
 
 Foundation for merging families of gateway tools into one tool each. No tool is renamed or merged
