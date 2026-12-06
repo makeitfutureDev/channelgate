@@ -170,6 +170,12 @@
   computed `import()` is accepted in the kit's loader (`kit/modules.js`) alone, and a template
   literal counts as computed in both the build check and the release validator. Needs the full
   update once.
+- Contributors: what a new default license would move can be counted before anyone confirms:
+  `previewDefaultLicense` in `src/gateway/default-license.ts`, served at
+  `GET /api/engine-licenses/:id/default-preview` and, for an organization-admin Activity owner,
+  `GET /activity/:id/api/subscriptions/:engine/default-preview`. It writes and logs nothing, and
+  the move reads the same threads (`threadsToFollow`) inside its own transaction, so the count
+  and the move agree. No page uses it yet; Make default and the Settings save are unchanged.
 - Contributors: the Codex event and failure mapping (what a `codex exec --json` line becomes, and
   how a provider error, a stderr line or a process log is classified) moved out of
   `src/engines/codex.js` into `src/engines/codex-events.ts`, with types for the stream shapes it

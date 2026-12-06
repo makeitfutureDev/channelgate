@@ -2883,6 +2883,15 @@ the gateway Settings form moves the same conversations and writes the same event
 save stores the default; see "The admin dashboard changes what a conversation runs on through the
 settings layer").
 
+**Preview** (`previewDefaultLicense`): before anyone confirms, an administrator's page can ask what
+the change would move — `GET /api/engine-licenses/:id/default-preview` and, for an Activity owner
+who is an organization admin right now (re-checked before and after the count),
+`GET /activity/:id/api/subscriptions/:engine/default-preview`. The answer is `{engine, previous,
+threadsMoving, conversationsFollowing}`, plus `refusal` (and no move counted) for a license that
+cannot be the default. It writes and logs nothing. The count is the move's own: the threads Make
+default or the Settings save mark are read by the same function (`threadsToFollow`) inside their
+write transaction. No page shows it yet.
+
 **Hard-coded** (`licenseDefaultFacts`): each card and row says *Hard-coded in N channels · M
 pinned threads* (or *Not hard-coded to any channel or thread*). A channel counts when its own
 license is this one; a thread when it is pinned to it. Clicking the line expands the list of
