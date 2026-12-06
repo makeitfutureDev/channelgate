@@ -53,8 +53,10 @@
   approve ("Only a gateway admin can approve this; …"), and offer one button per scope (**Approve
   once**, **Approve for this thread**, **Approve forever** where allowed) plus **Deny**, as on Slack:
   the Teams scope dropdown is gone. Plan and action sign-offs keep their own button words and
-  **Comment**; permission cards no longer carry a comment box. Cards posted before the update keep
-  working. The card is now defined once for every chat system.
+  **Comment** (the comment box says only Comment sends it); permission cards no longer carry a
+  comment box. The decided card names who decided by name and, on Google Chat, is no longer replaced
+  by "Approval recorded". Cards posted before the update keep working. The card is now defined once
+  for every chat system.
 - Changed: Slack reminders that ask for an acknowledgement carry an **Acknowledge** button, as on
   Teams and Google Chat, under the reminder's usual line (its @channel or @person ping and the
   author's mentions stay live); the ✅ reaction keeps working. A background job's started notice and a

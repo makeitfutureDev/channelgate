@@ -88,10 +88,11 @@ export function createGoogleChatControls({ connector, conversation = createConve
   const reminderAck = createGoogleChatReminderAckControls({ connector, log, route });
   // Every card click outside this module's own controls goes through the one card action router
   // (gateway/card-actions.ts). Each feature hands it its transport hooks and keeps its Chat look
-  // (./ui-actions.ts). An approval's settled card is the recorded outcome; a refusal (or a failed
-  // repaint) is answered privately by onCard's own "Action unavailable" card, as it always was.
+  // (./ui-actions.ts). An approval's decision repaints its own card with the outcome
+  // (gateway/approvals.ts approvalOutcomeNotice), as on Teams, so the router does not paint over it;
+  // a refusal is answered privately by onCard's own "Action unavailable" card, as it always was.
   const cardRoutes = [queue.cardRoute, harnessSwitch.cardRoute, questions.cardRoute, background.cardRoute, reminderAck.cardRoute,
-    { actions: ['approval.respond'], look: { strictRepaint: true, answer: (_event, result) => { throw controlError(result.reply?.text || result.text); } } }];
+    { actions: ['approval.respond'], look: { repaintsItself: true, answer: (_event, result) => { throw controlError(result.reply?.text || result.text); } } }];
   const prune = () => { for (const [id, state] of states) if (state.expires <= now()) states.delete(id); while (states.size >= 500) states.delete(states.keys().next().value); };
   const grant = state => ({ channelId: state.message.conversationId, slug: state.entry.slug, ownerId: state.message.userId, threadTs: state.sessionKey });
   const ownerResource = state => state.message.raw?.senderName || state.message.userId;

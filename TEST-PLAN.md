@@ -24,8 +24,9 @@ the tester a non-admin approved member unless stated:
   folder." Expected: a card "🔒 Permission needed — …" with the request preview, your name (a
   Teams mention), and the buttons **Approve once**, **Approve for this thread**, **Approve
   forever**, **Deny** — no dropdown and no comment box. Click Approve for this thread. Expected:
-  the card reads "✅ Approved by … — won't ask again for … in this thread." and the file exists. Ask
-  again in the same thread: no card. Pass: all, on both chat systems.
+  the card reads "✅ Approved by <your ChannelGate name> — won't ask again for … in this thread." (no
+  raw id, and on Google Chat it is not replaced by an "Approval recorded" card) and the file exists.
+  Ask again in the same thread: no card. Pass: all, on both chat systems.
 - [ ] Codex: the same with the harness set to Codex. Pass: the same evidence.
 - [ ] Claude, both chat systems: as a non-admin member click **Approve forever** on a fresh card.
   Expected: refused privately (a channel manager's decision); the card stays pending. Pass: both.
@@ -33,8 +34,9 @@ the tester a non-admin approved member unless stated:
 - [ ] Claude, both chat systems: "Start a background shell job that runs `sleep 60` and tell me when
   it is done." Expected: a card naming you, "This exact request remains actionable across gateway
   restarts until handled." and "Only a gateway admin can approve this; anyone eligible may Deny or
-  Comment."; as the member, type "Shorter, please" and click **Comment**. Expected: the card reads
-  "Changes requested by …" and nothing runs. Pass: both.
+  Comment." and a comment box whose label says only Comment sends it; as the member, type "Shorter,
+  please" and click **Comment**. Expected: the card reads "Changes requested by <your name>" and
+  nothing runs. Pass: both.
 - [ ] Codex: the same. Pass: the same.
 - [ ] Claude, both chat systems: "Fork this thread into two: one for pricing, one for onboarding."
   Expected: a card with **Create 2 forks**, **Cancel**, **Comment** and the requester tier sentence;

@@ -298,18 +298,20 @@ test("the job status look is the Chat status card it always was in the running, 
   } finally { rmSync(pathModule.join(logs, `${slug}__${finished}.log`), { force: true }); }
 });
 
-test("the approval looks: Approval recorded on the clicked card; a refusal is the private Action unavailable card", async () => {
+test("the approval looks: the decision's own outcome card stays; a refusal is the private Action unavailable card", async () => {
   let decided: any = { ok: true, outcome: "Approved for this thread." };
   const c = chat();
   const controls = controlsWith(lookRouter({ approve: async () => decided }), c.connector);
+  // The decision repaints its own card with the outcome (gateway/approvals.ts, through the approval
+  // delivery), as on Teams: the router never paints "Approval recorded" over it.
   await controls.onCard(click(CAPTURED[0].parameters));
-  assert.deepEqual(c.updates, [{ conversationId: SPACE, messageId: MESSAGE, card: chatCard("Approval recorded", [chatText("Approved for this thread.")]), text: "Approval recorded" }]);
   decided = { ok: true };
   await controls.onCard(click(CAPTURED[0].parameters));
-  assert.deepEqual(c.updates.at(-1)?.card, chatCard("Approval recorded", [chatText("Handled.")]));
+  assert.equal(c.updates.length, 0, "the router does not repaint a decided approval card");
+  assert.equal(c.posts.length + c.cards.length, 0, "and answers nothing privately");
   decided = { ok: false, error: "this approval was already decided." };
   await controls.onCard(click(CAPTURED[0].parameters));
-  assert.equal(c.updates.length, 2, "a refusal never edits the shared card");
+  assert.equal(c.updates.length, 0, "a refusal never edits the shared card");
   assert.deepEqual(c.cards, [{ conversationId: SPACE, threadKey: THREAD, privateTo: ACTOR_RESOURCE,
     card: chatCard("Action unavailable", [chatText("Approval unavailable: this approval was already decided.")]), text: "Action unavailable" }]);
 });

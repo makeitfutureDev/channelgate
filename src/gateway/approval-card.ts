@@ -27,6 +27,8 @@ export const MODEL_REQUESTED_NOTE = "Asked for by the model itself — no tool i
 export const DURABLE_NOTE = "This exact request remains actionable across gateway restarts until handled.";
 // The comment box of a sign-off card (a Teams and Google Chat click reads it under this name).
 export const APPROVAL_COMMENT_INPUT = "comment";
+// The comment box's label: only the Comment button sends what is typed, and sending it refuses.
+export const COMMENT_LABEL = "Comment (only the Comment button sends it; Approve and Deny ignore this box). A comment refuses this request and passes your feedback on.";
 // The longest comment a decision accepts (handlePlatformApproval).
 export const APPROVAL_COMMENT_MAX = 4000;
 // As much of the request as the Block Kit card shows before it says how much it hid.
@@ -118,7 +120,9 @@ export function approvalRequestCard(request: ApprovalCardRequest, { scopes, comm
       ref: id, title,
       text: [title, target, requesterWords(authorId, false, asked), ...notes].filter(Boolean).join("\n\n"),
       body: [...preview, requesterBlock(authorId, false, asked), ...notes.map(text)],
-      fields: [uiTextField({ id: APPROVAL_COMMENT_INPUT, label: "Comment (sending one refuses this request and passes your feedback on)",
+      // The box rides the card on Teams and Google Chat (a routed click opens no dialog there yet), so
+      // its label says that only Comment sends it: Approve and Deny ignore anything typed in it.
+      fields: [uiTextField({ id: APPROVAL_COMMENT_INPUT, label: COMMENT_LABEL,
         required: true, multiline: true, maxLength: APPROVAL_COMMENT_MAX })],
       actions: [
         ...offered.map((scope, index) => approve(scope, offered.length === 1 ? (request.approveText || "Approve") : SCOPE_LABELS[scope], index)),

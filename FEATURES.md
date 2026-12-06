@@ -23,7 +23,8 @@ format). Slack's Block Kit card is unchanged in this step and moves onto the mod
 - Permission cards no longer carry the comment box and the "request changes" button on Teams and
   Google Chat (Slack's permission card has none). A sign-off card's comment box rides the card
   (a routed click does not open a dialog on these chat systems yet); a comment refuses the request
-  and passes the feedback on, and Approve and Deny ignore anything typed in it.
+  and passes the feedback on, and Approve and Deny ignore anything typed in it, which the box's
+  label says ("only the Comment button sends it; Approve and Deny ignore this box").
 - Every button is `approval.respond` with the request as `r` and its own answer (`scope`, or
   `decision: "deny" | "comment"`); `handlePlatformApproval` re-reads the request and re-checks the
   clicker for that exact scope. Cards posted before this release (`id`, `decision`, a scope input)
@@ -31,8 +32,10 @@ format). Slack's Block Kit card is unchanged in this step and moves onto the mod
   this, carried by the Teams, Google Chat and Slack renderers.
 - The decided card is `approvalOutcomeNotice(outcome)`, the Slack card's outcome in plain words
   ("✅ Approved by … — won't ask again for Bash in this thread.", "Changes requested by …", a
-  started job with **Check status**). The Google Chat click still repaints its own "Approval
-  recorded" card first.
+  started job with **Check status**), naming the decider by their ChannelGate name (a raw Teams or
+  Google Chat id only when the person has none; the audit trail keeps the id). The decision paints
+  it on Teams and Google Chat alike: the router no longer repaints a Google Chat approval card with
+  "Approval recorded" after it.
 - Unchanged: who may decide (`canResolveApproval`), the scopes, the durable re-post after a
   restart, the browser-link paths (`requiresLinks`, `decidedElsewhere`, Pub/Sub) and Slack's card.
 

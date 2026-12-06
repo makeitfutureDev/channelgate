@@ -14,12 +14,12 @@ const load = (name: string) => import(name);
 const { setUser, saveChannelMeta } = await load("../src/config/store.js");
 const { registerTransport, unregisterTransport } = await load("../src/platforms/live.js");
 const { requestApproval, lookupApproval, handlePlatformApproval, approvalScopesFor, MODEL_REQUESTED_NOTE: CORE_NOTE } = await import("../src/gateway/approvals.ts");
-const { approvalRequestCard, approvalOutcomeNotice, approvalTierNotice, MODEL_REQUESTED_NOTE, APPROVAL_ACTION, DURABLE_NOTE } = await import("../src/gateway/approval-card.ts");
+const { approvalRequestCard, approvalOutcomeNotice, approvalTierNotice, MODEL_REQUESTED_NOTE, APPROVAL_ACTION, DURABLE_NOTE, COMMENT_LABEL } = await import("../src/gateway/approval-card.ts");
 // The renderers' outputs are read as plain JSON here (their exact shapes are what is asserted).
 const { renderUiCard: teamsCard, decodeTeamsUiClick } = await load("../src/platforms/msteams/ui-render.ts");
 const { renderUiCard: chatCard } = await load("../src/platforms/googlechat/ui-render.ts");
 const { renderUiBlocks } = await import("../src/slack/ui-render.ts");
-const { googleChatActionData } = await load("../src/platforms/googlechat/controls.js");
+const { googleChatActionData, createGoogleChatControls } = await load("../src/platforms/googlechat/controls.js");
 const { BACKGROUND_STATUS_ACTION } = await load("../src/gateway/background-status.js");
 const { withChatUi, withTeamsUi } = await import("./fixtures/ui-connectors.ts");
 
@@ -63,6 +63,9 @@ test("a sign-off card keeps the request's own words and carries the durable note
   assert.deepEqual(buttons(card).map((item: Json) => [item.label, item.data, item.submitsInputs]),
     [["Create 2 forks", { scope: "once" }, false], ["Cancel", { decision: "deny" }, false], ["Comment", { decision: "comment" }, true]]);
   assert.deepEqual(card.fields?.map((field: Json) => [field.id, field.kind, field.required, field.maxLength]), [["comment", "text", true, 4000]]);
+  // The box rides the card beside Approve and Deny: its label says only Comment sends it.
+  assert.equal(card.fields?.[0].label, COMMENT_LABEL);
+  assert.match(COMMENT_LABEL, /only the Comment button sends it; Approve and Deny ignore this box/);
   const said = card.body.map((block: Json) => block.md || block.suffix || "");
   assert.ok(said.includes(" asked for approval."), JSON.stringify(said));
   assert.ok(said.includes(DURABLE_NOTE));
@@ -178,17 +181,21 @@ const SIDES = [
     author: "approval-card-author@example.com", admin: "approval-card-admin@example.com", member: "approval-card-member@example.com", person: (id: string) => `approval-card-${id}@example.com` },
 ] as const;
 const posted: Record<string, Json[]> = { msteams: [], googlechat: [] }, repainted: Record<string, Json[]> = { msteams: [], googlechat: [] };
+// The id of the n-th card posted on a side (a Google Chat message name, as controls.js checks on a click).
+const registered: Record<string, Json> = {};
+const messageOf = (platform: string, n: number) => (platform === "googlechat" ? `spaces/APPROVALCARD/messages/card-${n}` : `${platform}-card-${n}`);
 for (const side of SIDES) {
   for (const [id, role] of [[side.author, {}], [side.admin, { isAdmin: true }], [side.member, {}]] as const) {
     await setUser(id, { name: id === side.author ? "Card Author" : "Someone Else", approved: true, platform: side.platform, ...role });
   }
   await saveChannelMeta(side.slug, { channelId: side.channelId, platform: side.platform, access: "approved", adminMode: false, autoMode: false, allowBash: true });
   const connector: Json = { platform: side.platform, ready: () => true,
-    postCard: async (payload: Json) => { posted[side.platform].push(payload); return { messageId: `${side.platform}-card-${posted[side.platform].length}`, conversationId: side.channelId }; },
+    postCard: async (payload: Json) => { posted[side.platform].push(payload); return { messageId: messageOf(side.platform, posted[side.platform].length), conversationId: side.channelId }; },
     updateCard: async (payload: Json) => { repainted[side.platform].push(payload); },
     edit: async () => {}, openDm: async () => "", post: async () => assert.fail("a native approval never posts a fallback") };
   if (side.platform === "msteams") withTeamsUi(connector);
   else withChatUi(connector, { buttons: true, modals: true });
+  registered[side.platform] = connector;
   registerTransport(side.platform, { getConnector: () => connector });
 }
 after(() => { for (const side of SIDES) unregisterTransport(side.platform); });
@@ -226,7 +233,7 @@ for (const side of SIDES) {
       if (answer) assert.equal(answer.pending, true, String(answer.reason));
       assert.equal(posted[side.platform].length, before + 1, "one card");
       const { card, text } = posted[side.platform].at(-1)!;
-      const messageId = `${side.platform}-card-${posted[side.platform].length}`;
+      const messageId = messageOf(side.platform, posted[side.platform].length);
       assert.equal(text, `Approval requested: ${ask.toolName}`);
       const json = JSON.stringify(card);
       // The requester: a Teams mention entity, the Chat person's display name.
@@ -277,7 +284,36 @@ for (const side of SIDES) {
       assert.equal(lookupApproval(id).entry, null, "decided once");
       // The card shows the outcome for everyone, as the shared notice.
       assert.equal(repainted[side.platform].length, repaints + 1, "the card is repainted");
-      assert.match(JSON.stringify(repainted[side.platform].at(-1)!.card), /(Approved|Denied|Changes requested) by/);
+      const settled = JSON.stringify(repainted[side.platform].at(-1)!.card);
+      assert.match(settled, /(Approved|Denied|Changes requested) by Someone Else/, "the decider is named by their ChannelGate name");
+      assert.ok(!settled.includes(side.admin) && !settled.includes(side.member), "never by a raw id");
     });
   }
 }
+
+// ── A real click through Google Chat's controls: the decision's outcome card is the one that stays ──
+
+test("Google Chat: a click leaves the decision's own outcome card (the router does not paint over it)", async () => {
+  const side = SIDES[1];
+  const before = posted.googlechat.length;
+  const pending = requestApproval(null, { channelId: side.channelId, slug: side.slug, authorId: side.author, threadKey: side.threadKey,
+    // Not Bash: the permission case above approved Bash for this thread.
+    toolName: "Write", toolInput: { file_path: "outcome.txt", content: "x" }, approvalType: "permission" } as any);
+  await tick();
+  assert.equal(posted.googlechat.length, before + 1);
+  const card = posted.googlechat.at(-1)!.card;
+  const button = chatButtons(card).find((item: Json) => item.text === "Approve for this thread");
+  const messageId = messageOf("googlechat", posted.googlechat.length);
+  const connector = registered.googlechat;
+  const repaints = repainted.googlechat.length;
+  const controls = createGoogleChatControls({ connector, authorize: async () => assert.fail("no workspace access"), log: { warn() {} } });
+  await controls.onCard({ conversationId: side.channelId, rawConversationId: "spaces/APPROVALCARD", userId: side.member, userResourceName: "users/9001",
+    messageId, threadKey: side.threadKey, action: { function: APPROVAL_ACTION, parameters: button.onClick.action.parameters }, formInputs: {}, raw: {} });
+  assert.equal((await pending as Json).allow, true);
+  const after = repainted.googlechat.slice(repaints);
+  assert.equal(after.length, 1, "one repaint: the decision's own");
+  assert.equal(after[0].messageId, messageId);
+  const shown = JSON.stringify(after[0].card);
+  assert.match(shown, /Approved by Someone Else — won(?:'|&#39;)t ask again for Write in this thread\./);
+  assert.doesNotMatch(shown, /Approval recorded/);
+});

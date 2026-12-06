@@ -13,7 +13,7 @@
 // (src/slack/approvals.js: the card wording, the Slack API calls and the Bolt handlers stay there).
 import { randomUUID } from "node:crypto";
 
-import { getChannelMeta, patchChannelMeta, isAdmin, isApproved } from "../config/store.js";
+import { getChannelMeta, getUser, patchChannelMeta, isAdmin, isApproved } from "../config/store.js";
 import { isAdminAuthorNow } from "./principal.ts";
 import { effectiveMeta } from "./run.js";
 import { postureAutoApproves, postureAllowsRememberedApproval } from "./approval-posture.ts";
@@ -911,5 +911,8 @@ export async function handlePlatformApproval({ id, conversationId, messageId, ac
   if (!meta || (!adminDecidesUser && !isAuthorized(meta, actorId, Boolean(meta.isDM), { isAdminUser: admin, isApprovedUser: approved }))) return { ok: false, code: 403, error: "You are not authorized for this conversation" };
   const authority = await canResolveApproval(entry, actorId);
   if (!authority.allowed || (decision === "approve" && !comment && (!authority.meetsTier || (scope === "forever" && !authority.canApproveForever)))) return { ok: false, code: 403, error: "You cannot approve this action at the requested scope" };
-  return applyApprovalDecision({ id, entry, durable, decision, scope, comment, actorId, actorLabel: actorId });
+  // The settled card names the clicker by their ChannelGate name (a raw Teams or Google Chat id means
+  // nothing to the thread); the audit trail keeps the id (decidedBy).
+  const actorLabel = String((await getUser(actorId).catch(() => null) as { name?: unknown } | null)?.name || "").trim() || actorId;
+  return applyApprovalDecision({ id, entry, durable, decision, scope, comment, actorId, actorLabel });
 }
