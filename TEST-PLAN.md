@@ -7,9 +7,15 @@ message, harness switch, question form, background job status, reminder Acknowle
 again card is now one `routeCardAction` call in `src/platforms/msteams/controls.js` (through
 `src/platforms/msteams/ui-actions.ts`); `recovery.retry` is a router action registered by
 `src/platforms/msteams/recovery-controls.js`. Settings, files, model and reply-menu clicks are
-unchanged. The one reviewed difference: a click whose record reference is malformed (forged data
-such as `q: "../../x"`) now gets the router's fixed sentence "This button is no longer available.
-Use the latest card, or send your request again." instead of the feature's own refusal.
+unchanged. A decision that fails (a store error, a lock, a missing connection) still answers with
+the "Action could not be completed / Reopen the controls to check the current state before trying
+again." card: the router marks such a result `failed` and Teams hands it back to the interaction
+handler. The reviewed differences, all clicks no current card sends: a click whose record
+reference is malformed (forged data such as `q: "../../x"`, or a Run again `r` that is not a
+request id, which used to get "This request was already run again or is no longer available…")
+and a click naming an action no Teams card offers (which used to get the "Action could not be
+completed" card) now get the router's fixed sentence "This button is no longer available. Use the
+latest card, or send your request again.", and the router audits them as `card_action_refused`.
 
 Automated:
 
@@ -25,7 +31,14 @@ npm run check:static && npm run check:types
   and message come from the envelope only (a question form is not bound to the invoke's reply id,
   as before); card data naming an identity is dropped; the cards posted today still carry exactly
   that data; `applyCardResult` repaints the shared card on the clicked message when settled, not
-  when the decision repaints its own cards (approvals, reminders), and answers privately otherwise.
+  when the decision repaints its own cards (approvals, reminders), and answers privately otherwise;
+  a failing decision answers with the "Action could not be completed" card on every card; a settled
+  queued-message card is forgotten before its repaint, so its message starting during that round
+  trip does not overwrite the steer or cancel outcome; each Teams look (job status in every state,
+  acknowledged reminder, still-queued sender card, approval recorded and unavailable) equals the
+  card Teams built by hand before routing.
+- `test/teams-reminder-ack.test.js`: a reminder body long enough to be clipped in the router's
+  notice still answers its clicker with the three-line acknowledged card.
 - The existing Teams tests keep their card texts; `test/teams-controls.test.js` and
   `test/teams-settings-dialog.test.js` inject the router instead of the approval function.
 

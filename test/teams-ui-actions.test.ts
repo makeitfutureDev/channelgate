@@ -211,3 +211,90 @@ test("a settled queued-message card is forgotten before its repaint, so its mess
   assert.deepEqual(updates.map((update) => update.text), [steered], "only the outcome repaint reaches the card");
   assert.deepEqual(answered.body, [{ type: "TextBlock", text: steered, wrap: true, weight: "Bolder" }]);
 });
+
+// ── Each Teams look equals the card Teams built by hand before routing ───────────────────────────
+// The real decisions on a router of their own, their stores stubbed, clicked through the real Teams
+// controls: what the clicker gets must be the card the old per-feature code answered with.
+const { registerNeutralCardActions } = await load("../src/gateway/card-action-handlers.ts");
+const { backgroundStatusCard, backgroundJobStatus } = await load("../src/gateway/background-status.js");
+const { reminderAckedCard } = await load("../src/gateway/reminder-acks.ts");
+const { gatewayRoot } = await load("../src/config/paths.js");
+const { mkdirSync, writeFileSync, rmSync } = await import("node:fs");
+const pathModule = await import("node:path");
+
+function lookRouter(deps: Record<string, unknown>, extra: any[] = []) {
+  const router = createCardActionRouter({ audit: () => {} });
+  registerNeutralCardActions(router, deps);
+  for (const definition of extra) router.define(definition);
+  return router;
+}
+const clickThrough = async (router: any, data: Record<string, unknown>, teams: any = connector()) =>
+  (await createTeamsControls({ connector: teams, route: router.route, authorize: async () => assert.fail("no workspace access") }).onInvoke(execute(data))).body.value;
+
+test("the job status look equals backgroundStatusCard in the running, finishing, finished and unknown states", async () => {
+  const slug = `ui-actions-${randomUUID().slice(0, 8)}`;
+  const live = new Map<string, any>([
+    ["0f1e2d3c-aaaa-bbbb-cccc-000000000001", { slug, finished: false, kind: "shell", label: "npm test", runtimeMs: 125_000, maxMs: 3_600_000, tail: "  step 1\nstep 2\n\nok" }],
+    ["0f1e2d3c-aaaa-bbbb-cccc-000000000002", { slug, finished: true, kind: "agent", label: "review", runtimeMs: 30_000, maxMs: 600_000, tail: "" }],
+    ["0f1e2d3c-aaaa-bbbb-cccc-000000000003", { slug, finished: false, kind: "shell", label: "quiet", runtimeMs: 10, maxMs: 60_000, tail: "" }],
+  ]);
+  const jobs = { status: (id: string) => live.get(id) || null };
+  const finished = "0f1e2d3c-aaaa-bbbb-cccc-000000000004", unknown = "0f1e2d3c-aaaa-bbbb-cccc-000000000005";
+  const logs = pathModule.join(gatewayRoot(), "logs", "bg");
+  mkdirSync(logs, { recursive: true });
+  writeFileSync(pathModule.join(logs, `${slug}__${finished}.log`), "built\nall green\n");
+  try {
+    const router = lookRouter({ access: async () => ({ slug }), jobs });
+    const states: string[] = [];
+    for (const id of [...live.keys(), finished, unknown]) {
+      const status = backgroundJobStatus({ jobId: id, slug, jobs });
+      states.push(status.state);
+      assert.deepEqual(await clickThrough(router, { cgAction: "bgjob.status", id }), backgroundStatusCard(status), `${status.state} (${id})`);
+    }
+    assert.deepEqual(states, ["running", "finishing", "running", "finished", "unknown"]);
+  } finally { rmSync(pathModule.join(logs, `${slug}__${finished}.log`), { force: true }); }
+});
+
+test("the acknowledged reminder look equals reminderAckedCard, and a refusal stays one plain line", async () => {
+  const ack = { id: ACK, channelId: CONVERSATION, messageTs: "card-7", messageTsList: ["card-7"], title: "rotate the keys" };
+  let allowed = true;
+  const router = lookRouter({ access: async () => allowed, acknowledge: async () => ({ ok: true, ack }), loadUser: async () => ({ name: "Ada" }) });
+  const teams = { ...connector(), capabilities: { richCards: "adaptive-cards" } };
+  assert.deepEqual(await clickThrough(router, { cgAction: "reminder.ack", a: ACK }, teams),
+    reminderAckedCard({ heading: "⏰ Reminder", body: "rotate the keys", by: "Ada" }));
+  allowed = false;
+  const { REMINDER_ACK_REASONS } = await load("../src/gateway/reminder-acks.ts");
+  assert.deepEqual(await clickThrough(router, { cgAction: "reminder.ack", a: ACK }, teams),
+    { type: "AdaptiveCard", version: "1.4", body: [{ type: "TextBlock", text: REMINDER_ACK_REASONS.denied, wrap: true }] });
+});
+
+test("the still-queued sender card keeps its title, reason and both buttons; a settled queue card is its bold line", async () => {
+  const waiting = "Your message is next in line.";
+  let answer: any = { final: false, text: waiting, reply: { text: waiting, privately: true } };
+  const steer = { ...neutralCardActions().find((definition: any) => definition.name === "queue.steer"), handle: () => answer };
+  const router = createCardActionRouter({ audit: () => {} });
+  router.define(steer);
+  const button = (title: string, verb: string) => ({ type: "Action.Execute", title, verb, data: { cgAction: verb, q: "bot", e: EVENT },
+    fallback: { type: "Action.Submit", title, data: { cgAction: verb, q: "bot", e: EVENT } } });
+  assert.deepEqual(await clickThrough(router, { cgAction: "queue.steer", q: "bot", e: EVENT }), { type: "AdaptiveCard", version: "1.4",
+    body: [{ type: "TextBlock", text: "⏳ Your message is still queued.", wrap: true, weight: "Bolder" }, { type: "TextBlock", text: waiting, wrap: true }],
+    actions: [button("Steer conversation", "queue.steer"), button("Cancel request", "queue.cancel")] });
+  answer = { final: false, denied: true, text: "Only the sender can do this.", reply: { text: "Only the sender can do this.", privately: true } };
+  assert.deepEqual(await clickThrough(router, { cgAction: "queue.steer", q: "bot", e: EVENT }), { type: "AdaptiveCard", version: "1.4",
+    body: [{ type: "TextBlock", text: "Only the sender can do this.", wrap: true, weight: "Bolder" }] });
+  answer = { final: true, text: "❌ Cancelled.", replace: uiNotice("Queued message", "❌ Cancelled.") };
+  assert.deepEqual(await clickThrough(router, { cgAction: "queue.steer", q: "bot", e: EVENT }), { type: "AdaptiveCard", version: "1.4",
+    body: [{ type: "TextBlock", text: "❌ Cancelled.", wrap: true, weight: "Bolder" }] });
+});
+
+test("the approval looks are the two-line Approval recorded and Approval unavailable cards", async () => {
+  let decided: any = { ok: true, outcome: "Approved for this thread." };
+  const router = lookRouter({ approve: async () => decided });
+  const twoLine = (title: string, line: string) => ({ type: "AdaptiveCard", version: "1.4",
+    body: [{ type: "TextBlock", text: title, weight: "Bolder", wrap: true }, { type: "TextBlock", text: line, wrap: true }], actions: [] });
+  assert.deepEqual(await clickThrough(router, CAPTURED[0].data), twoLine("Approval recorded", "Approved for this thread."));
+  decided = { ok: true };
+  assert.deepEqual(await clickThrough(router, CAPTURED[0].data), twoLine("Approval recorded", "Handled."));
+  decided = { ok: false, error: "this approval was already decided." };
+  assert.deepEqual(await clickThrough(router, CAPTURED[0].data), twoLine("Approval unavailable", "this approval was already decided."));
+});
