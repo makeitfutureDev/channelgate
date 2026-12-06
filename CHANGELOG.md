@@ -231,6 +231,11 @@
   model and effort choices the settings layer lists for the person (`settingOptions`), under the
   picks made so far. The wizard's effort step for a scope with no model of its own now offers the
   efforts of the model it follows rather than the harness's whole list.
+- Changed: the Teams and Google Chat settings card's Harness, License, Model and Effort rows list
+  the choices the settings layer lists for the person (`settingOptions`), under the row's picks.
+  The Effort row offers the efforts of the model shown rather than every effort of the harness (a
+  changed model is loaded with *Load models*, as a changed harness is), and a stored effort the
+  model does not list stays shown as *Current: …*.
 - Changed: the Teams and Google Chat settings card offers only the modes, options and access
   policies the settings layer accepts from the person it answers to (a direct message's owner who
   is no organization admin is no longer offered "Admin (full access)"), and shows each setting

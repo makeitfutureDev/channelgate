@@ -14,9 +14,10 @@ import { isAuthorized } from "../../gateway/modes.js";
 import { SettingProblem, refusalOf } from "../../gateway/settings/refusal.ts";
 import { resolvedChanges } from "../../gateway/runtime-pick.ts";
 import { conversationRuntimeStored } from "../../gateway/settings/runtime.ts";
-import { changeSettings, describeSettings, prepareSettingsChange } from "../../gateway/settings/service.ts";
+import { effectiveMeta } from "../../gateway/effective-meta.js";
+import { changeSettings, describeSettings, prepareSettingsChange, settingOptions } from "../../gateway/settings/service.ts";
 import type { SettingsFilter } from "../../gateway/settings/service.ts";
-import type { DoorContext, PreparedChange, SettingChange, SettingRefusal, SettingScope, SettingView } from "../../gateway/settings/types.ts";
+import type { DoorContext, PreparedChange, SettingChange, SettingOption, SettingRefusal, SettingScope, SettingValue, SettingView } from "../../gateway/settings/types.ts";
 import { StaleThreadSettings, threadRuntimeRows } from "../../gateway/thread-engine.js";
 
 /** A selection's further licenses: none, "any", the ids, or a session row's stored text of them. */
@@ -71,7 +72,38 @@ export function settingsDoor(ctx: SettingsDoorContext): DoorContext {
  * is accepted for. Throws when the admission or the read is refused.
  */
 export function describeConversationSettings(ctx: SettingsDoorContext, filter: SettingsFilter = {}): Promise<SettingView[]> {
-  return describeSettings({ channelId: ctx.channelId, slug: ctx.entry.slug, meta: ctx.meta }, settingsDoor(ctx), { scope: "channel", ...filter });
+  return conversationSettingsReader(ctx).describe(filter);
+}
+
+/** What one card reads from the settings layer for the person it answers to. */
+export interface ConversationSettingsReader {
+  /** The views of the conversation's own settings (describeConversationSettings). */
+  describe(filter?: SettingsFilter): Promise<SettingView[]>;
+  /**
+   * The choices of one setting at the conversation's (`channel`) or this session's (`thread`)
+   * scope, under the card's draft of the picks so far (settingOptions): the runtime rows'
+   * harness, license, model and effort lists.
+   */
+  options(key: string, scope: "channel" | "thread", draft?: Record<string, SettingValue>): Promise<SettingOption[]>;
+}
+
+/**
+ * Every read one card makes of the settings layer, through the very door its controls write
+ * through. A read only decides what is shown, so the door's admission (the roster check) is made
+ * once for all of them; every write asks it again. A session is read against what its
+ * conversation runs on, as its write is (storeThreadRuntime).
+ */
+export function conversationSettingsReader(ctx: SettingsDoorContext): ConversationSettingsReader {
+  const { door } = admittedDoor(ctx);
+  let admitted: Promise<void> | null = null;
+  const reading: DoorContext = { ...door, admission: () => (admitted ||= door.admission()) };
+  const conversation = { channelId: ctx.channelId, slug: ctx.entry.slug };
+  return {
+    describe: (filter = {}) => describeSettings({ ...conversation, meta: ctx.meta }, reading, { scope: "channel", ...filter }),
+    options: (key, scope, draft = {}) => settingOptions(key, scope, scope === "thread"
+      ? { ...conversation, sessionKey: ctx.sessionKey, meta: (effectiveMeta as (meta: ChannelSettings) => ChannelSettings)(ctx.meta) }
+      : { ...conversation, meta: ctx.meta }, reading, draft),
+  };
 }
 
 /**

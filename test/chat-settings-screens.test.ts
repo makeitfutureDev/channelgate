@@ -279,9 +279,12 @@ test("a Teams batch Apply changes the channel's harness and narrows the lock to 
 test("the card asks the settings layer once per render, through the door its controls write through", async () => {
   const { readFileSync } = await import("node:fs");
   const src = readFileSync(new URL("../src/platforms/msteams/settings-general.js", import.meta.url), "utf8");
-  assert.equal((src.match(/describeConversationSettings\(/g) || []).length, 1);
+  // One reader per render: the views and the runtime rows' lists (test/chat-runtime-choices.test.ts).
+  const render = src.slice(src.indexOf("export async function renderGeneral("));
+  assert.match(render.slice(0, 400), /const reader = conversationSettingsReader\(ctx\)/);
+  assert.equal((src.match(/reader\.describe\(/g) || []).length, 1);
   // The card's own rules about who changes the mode and its options are gone.
   assert.doesNotMatch(src, /ADMIN_POSTURE|accessChoices|Admin \(full access\)', value/);
   const door = readFileSync(new URL("../src/platforms/msteams/settings-door.ts", import.meta.url), "utf8");
-  assert.match(door, /export function describeConversationSettings\([\s\S]*?settingsDoor\(ctx\)/);
+  assert.match(door, /export function conversationSettingsReader\([\s\S]*?admittedDoor\(ctx\)[\s\S]*?describeSettings\(/);
 });

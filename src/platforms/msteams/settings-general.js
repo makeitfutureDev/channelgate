@@ -6,6 +6,8 @@ import { assertEngineSelectable } from "../../engines/selection.js";
 // Harness control keeps the input id `<scope>_engine`; the license step is `<scope>_license` and
 // `<scope>_also`, and exists only while the harness has several licenses usable here. What is
 // stored is unchanged: the first license as `engine`, the rest as `licensePool` beside it.
+// Every list the runtime rows offer is the settings layer's answer for the person this card
+// answers to (settingOptions, read through ./settings-door.ts on the door the rows write through).
 import { getEngine, getEnginePool, getDefaultModel } from '../../config/settings.js';
 import { channelAccessOf, manageAccessOf } from '../../config/channel-settings.ts';
 import { notApprovedUserIds } from '../../config/store.js';
@@ -19,8 +21,9 @@ import { effectiveMeta } from '../../gateway/run.js';
 import { channelMode, canManage, isAuthorized, networkLabel } from '../../gateway/modes.js';
 import { getThreadEngine, getThreadModel, getThreadEffort, getThreadLicensePool, resolveThreadEngine, threadRuntimeRows } from '../../gateway/thread-engine.js';
 import { getSessionEngine } from '../../gateway/sessions.js';
-import { RUNTIME_DEFAULT_VALUE, RUNTIME_FIELDS, nextRuntimeTriple, runtimeSettingsPatch } from '../../gateway/settings/runtime.ts';
-import { assertCurrentAuthorized, channelRuntimePatch, describeConversationSettings, prepareChannelRuntime, prepareChannelSettings, runtimeChanges, storeThreadRuntime } from './settings-door.ts';
+import { RUNTIME_DEFAULT_VALUE, RUNTIME_EFFORT, RUNTIME_FIELDS, RUNTIME_HARNESS, RUNTIME_LICENSE, RUNTIME_MODEL, nextRuntimeTriple, runtimeSettingsPatch } from '../../gateway/settings/runtime.ts';
+import { MODEL_REFRESH_BUDGET_MS } from '../../engines/model-refresh.ts';
+import { assertCurrentAuthorized, channelRuntimePatch, conversationSettingsReader, prepareChannelRuntime, prepareChannelSettings, runtimeChanges, storeThreadRuntime } from './settings-door.ts';
 import { ACCESS_MANAGERS, ACCESS_MANAGE_POLICY, ACCESS_NAMED_USERS, ACCESS_WHO } from '../../gateway/settings/access.ts';
 import { authorityRefusal } from '../../gateway/settings/authority.ts';
 import { ALL_HARNESSES, POLICY_APPROVED_HARNESSES } from '../../gateway/settings/policy.ts';
@@ -108,6 +111,8 @@ export async function generalRuntimeScopes(ctx) {
   const model = compatible([effective.model, inheritedModel], engine);
   const inheritedEffort = effectiveMeta({ ...meta, effort: '' }).effort || '';
   const efforts = effortsForModel(engine, model);
+  // The Teams model card and the Google Chat /model dialog still list these harnesses; the
+  // General card's rows list the settings layer's (runtimeView below).
   const harnesses = selectableHarnesses(meta).map(value => ({ label: harnessLabel(value), value }));
   const parent = parentSelection(meta);
   const channel = {
@@ -166,33 +171,100 @@ export function licenseStepRows(ui, prefix, picker) {
   return rows;
 }
 // Whether any harness offered here has a license step at all — it decides the wording of the
-// reload button, so a conversation with one license per harness reads exactly as before.
+// reload button, so a conversation with one license per harness reads exactly as before. (The
+// Teams model card's; the General card asks the settings layer: anyLicenseStep below.)
 export const hasLicenseStep = meta => selectableHarnesses(meta).some(harness => selectableLicenses(harness, meta).length > 1);
-export const loadLabel = meta => hasLicenseStep(meta) ? 'Load licenses and models' : 'Load models';
+const loadText = licenses => licenses ? 'Load licenses and models' : 'Load models';
+export const loadLabel = meta => loadText(hasLicenseStep(meta));
 
-function runtimeRows(scope, snapshot, locked, ui, meta, { batch = false } = {}) {
-  const body = [];
-  const models = modelsForEngine(snapshot.engine);
-  const efforts = [...new Set([
-    ...effortsForModel(snapshot.engine), ...models.flatMap(item => effortsForModel(snapshot.engine, item.value)),
-  ])];
+// ── The runtime rows' choices: the settings layer's lists ──────────────────────────────────────
+// The layer's draft that says which license a row is on: its model and effort lists are that
+// license's (settings/runtime.ts draftEngine).
+const onLicense = engine => ({ [RUNTIME_HARNESS]: harnessOf(engine), [RUNTIME_LICENSE]: [engine] });
+// The entries of a layer's list a control offers: never one only an approval card accepts (this
+// card posts none), nor a stored value the person could not choose again (`locked`): each row
+// shows its stored value itself.
+const choosable = listed => (Array.isArray(listed) ? listed : []).filter(entry => entry && !entry.card && !entry.locked);
+/**
+ * A model list the layer answers within what is left of the card's budget, else null. The layer's
+ * model list is the provider's current one (it refreshes it); a card is the answer to one webhook
+ * call, so that answer is waited for only until `deadline` (engines/model-refresh.ts) and a late
+ * one leaves the list the registry holds, as before. The refresh goes on behind the card.
+ */
+async function answeredWithin(deadline, asked) {
+  let timer;
+  const late = new Promise(resolve => { timer = setTimeout(() => resolve(null), Math.max(0, deadline - Date.now())); timer.unref?.(); });
+  asked.catch(() => {});
+  try { return await Promise.race([asked, late]); } finally { clearTimeout(timer); }
+}
+// The license step of a row from the layer's license list for its harness ("Any license" first,
+// then the license ids; empty while the harness has a single license usable here, and then there
+// is no step), in the shape licenseStepRows draws. What the License control holds and the further
+// licenses beside it keep the meaning of the selection stored at that level.
+function licenseStep(listed, { meta, engine, pool }) {
+  const licenses = choosable(listed).filter(entry => entry.value !== LICENSE_POOL_ANY).map(({ value, label }) => ({ id: value, label }));
+  if (!licenses.length) return { show: false, licenses: [], selected: '', also: [], others: [] };
+  const stored = licensePicker({ harness: harnessOf(engine), meta, engine, pool }), ids = licenses.map(item => item.id);
+  const selected = stored.selected === LICENSE_POOL_ANY || ids.includes(stored.selected) ? stored.selected : ids[0];
+  return { show: true, licenses, selected, also: stored.also.filter(id => ids.includes(id) && id !== selected),
+    others: selected === LICENSE_POOL_ANY ? [] : licenses.filter(item => item.id !== selected) };
+}
+// Whether a harness the conversation's row offers has a license step at all: it decides the
+// wording of the reload button and the card's steps.
+async function anyLicenseStep(reader, harnesses) {
+  for (const { value } of harnesses) if (choosable(await reader.options(RUNTIME_LICENSE, 'channel', { [RUNTIME_HARNESS]: value })).length) return true;
+  return false;
+}
+
+/**
+ * One scope as its rows show it, with the choices they offer. The choices are what the settings
+ * layer lists for the person on this card's door, under the row's own picks: the harnesses; the
+ * license step of the harness the row names; the models of the license the row is on; the efforts
+ * of the model it shows (Default: the model the scope then follows). A batch card's captured
+ * model and effort are laid over the row only while those lists still offer them.
+ */
+async function runtimeView(ctx, reader, scope, snapshot, locked, deadline) {
+  const shown = runtimeDisplay(ctx, scope, snapshot, locked);
+  const listed = (key, draft = {}) => reader.options(key, scope, draft);
+  const [harnesses, licenses, models] = await Promise.all([
+    listed(RUNTIME_HARNESS),
+    shown.values.engine && isHarnessId(harnessOf(shown.values.engine)) ? listed(RUNTIME_LICENSE, onLicense(shown.values.engine)) : [],
+    answeredWithin(deadline, listed(RUNTIME_MODEL, onLicense(shown.engine))),
+  ]);
+  const modelChoices = models ? choosable(models).map(({ label, value }) => ({ label, value })) : modelsForEngine(shown.engine);
+  const values = { ...shown.values }, inputs = ctx.state.generalDraft?.inputs || {};
+  const model = inputs[`${scope}_model`];
+  if (model !== undefined) values.model = model === RUNTIME_DEFAULT_VALUE ? '' : modelChoices.some(item => item.value === model) || model === shown.values.model ? model : values.model;
+  const efforts = choosable(await listed(RUNTIME_EFFORT, { ...onLicense(shown.engine), [RUNTIME_MODEL]: values.model || '' })).map(({ value }) => value);
+  const effort = inputs[`${scope}_effort`];
+  if (effort !== undefined) values.effort = effort === RUNTIME_DEFAULT_VALUE ? '' : efforts.includes(effort) ? effort : values.effort;
+  return { ...shown, values, choices: {
+    harnesses: choosable(harnesses).map(({ label, value }) => ({ label, value })),
+    license: licenseStep(licenses, { meta: ctx.meta, engine: shown.values.engine, pool: shown.values.licensePool }),
+    models: modelChoices, efforts,
+  } };
+}
+
+function runtimeRows(scope, snapshot, ui, { batch = false, load }) {
+  const body = [], { choices: offered } = snapshot;
   for (const field of RUNTIME_FIELDS) {
     if (field === 'engine') {
       const harness = snapshot.values.engine ? harnessOf(snapshot.values.engine) : '';
       // An inherited harness the channel's policy does not approve is not a choice while another
       // harness is stored; with nothing stored it stays, so the control still shows what is in force.
       const offerDefault = !(snapshot.inheritedApproved === false && harness);
-      body.push(ui.choice(`${scope}_engine`, 'Harness', harness || RUNTIME_DEFAULT_VALUE, [...(offerDefault ? [defaultChoice(snapshot.inherited.engine)] : []), ...snapshot.harnesses]));
-      if (harness) body.push(...licenseStepRows(ui, `${scope}_`, licensePicker({ harness, meta, engine: snapshot.values.engine, pool: snapshot.values.licensePool })));
+      body.push(ui.choice(`${scope}_engine`, 'Harness', harness || RUNTIME_DEFAULT_VALUE, [...(offerDefault ? [defaultChoice(snapshot.inherited.engine)] : []), ...offered.harnesses]));
+      if (harness) body.push(...licenseStepRows(ui, `${scope}_`, offered.license));
       // Teams ChoiceSets do not send change events. Refresh the dependent lists without saving.
-      body.push(ui.buttons([ui.execute(loadLabel(meta), 'settings.runtime.models', { scope })]));
+      body.push(ui.buttons([ui.execute(load, 'settings.runtime.models', { scope })]));
       continue;
     }
-    let choices = field === 'model' ? models : efforts.map(value => ({ label: value, value }));
-    // Keep a saved compatible full model ID visible even if live discovery no longer lists it.
+    let choices = field === 'model' ? offered.models : offered.efforts.map(value => ({ label: value, value }));
+    // Keep a saved compatible full model ID visible even if live discovery no longer lists it,
+    // and a saved effort the model shown no longer lists, so the control shows what is stored.
     const saved = snapshot.values[field];
     const selected = field === 'model' && saved && !modelBelongsToEngine(saved, snapshot.engine) ? '' : saved;
-    if (field === 'model' && selected && modelBelongsToEngine(selected, snapshot.engine) && !choices.some(item => item.value === selected)) choices = [...choices, { label: `Current: ${selected}`, value: selected }];
+    if (selected && (field === 'effort' || modelBelongsToEngine(selected, snapshot.engine)) && !choices.some(item => item.value === selected)) choices = [...choices, { label: `Current: ${selected}`, value: selected }];
     const inherited = field === 'model'
       ? scope === 'thread' ? 'Follow compatible channel model / selected engine default' : 'Default model for selected engine'
       : scope === 'thread' ? 'Follow compatible channel effort / engine default' : 'Engine default';
@@ -203,29 +275,18 @@ function runtimeRows(scope, snapshot, locked, ui, meta, { batch = false } = {}) 
   return body;
 }
 
-// A batch card's captured model/effort choices for one scope, laid over what it shows. Kept only
-// while they are still offered for the harness on the card.
-function capturedRuntime(ctx, scope, snapshot) {
-  const inputs = ctx.state.generalDraft?.inputs || {};
-  const values = { ...snapshot.values };
-  const models = modelsForEngine(snapshot.engine).map(item => item.value);
-  const model = inputs[`${scope}_model`];
-  if (model !== undefined) values.model = model === RUNTIME_DEFAULT_VALUE ? '' : models.includes(model) || model === snapshot.values.model ? model : values.model;
-  const effort = inputs[`${scope}_effort`];
-  if (effort !== undefined) values.effort = effort === RUNTIME_DEFAULT_VALUE ? '' : effortsForModel(snapshot.engine, values.model || snapshot.model).includes(effort) ? effort : values.effort;
-  return { ...snapshot, values };
-}
-
+// One scope with its staged Harness/License draft laid over it (runtimeView then lays a batch
+// card's captured model and effort over that).
 function runtimeDisplay(ctx, scope, snapshot, locked) {
   const draft = ctx.state.runtimeDrafts?.[scope];
-  if (!draft) return ctx.state.generalDraft ? capturedRuntime(ctx, scope, snapshot) : snapshot;
+  if (!draft) return snapshot;
   const shown = draft.values.engine || snapshot.inheritedEngine;
   if (draft.locked !== locked || draft.inheritedEngine !== snapshot.inheritedEngine ||
     SELECTION_FIELDS.some(field => draft.baseline[field] !== snapshot.values[field]) || !usableHere(ctx.meta, shown)) {
     delete ctx.state.runtimeDrafts[scope];
     return snapshot;
   }
-  return ctx.state.generalDraft ? capturedRuntime(ctx, scope, { ...snapshot, engine: shown, values: draft.values }) : { ...snapshot, engine: shown, values: draft.values };
+  return { ...snapshot, engine: shown, values: draft.values };
 }
 
 // ── Batch (Teams) General: one Save area for runtime AND access ──────────────────────────────
@@ -347,8 +408,8 @@ function clearGeneralDraft(ctx, scope = '') {
 // The settings layer's views of the conversation's mode, options, approved harnesses and access
 // policies for the person this card answers to, asked once per card through the door its controls
 // write through (./settings-door.ts). A read that fails leaves those settings shown read-only.
-async function generalViews(ctx) {
-  try { return await describeConversationSettings(ctx, { keys: GENERAL_SETTING_KEYS }); } catch (error) {
+async function generalViews(ctx, reader) {
+  try { return await reader.describe({ keys: GENERAL_SETTING_KEYS }); } catch (error) {
     console.warn(`[settings] settings views for ${ctx.entry?.slug}: ${error?.message || error}`);
     return null;
   }
@@ -389,7 +450,9 @@ function settingChoices(field, view, value) {
 // options, the network line and the VPN; 'access' is who may use and manage the conversation and
 // the named people. Without one (Teams) the page is everything, as before.
 export async function renderGeneral(ctx, ui, { part = '', batch = false } = {}) {
-  const [{ channel, thread, locked }, views] = await Promise.all([generalRuntimeScopes(ctx), generalViews(ctx)]);
+  // One budget for every model list this card waits for (engines/model-refresh.ts).
+  const reader = conversationSettingsReader(ctx), deadline = Date.now() + MODEL_REFRESH_BUDGET_MS;
+  const [{ channel, thread, locked }, views] = await Promise.all([generalRuntimeScopes(ctx), generalViews(ctx, reader)]);
   const runtimeNow = { channel: { ...channel.values, locked }, ...(thread ? { thread: { ...thread.values, locked } } : {}) };
   // A kept draft was staged against what the card showed then. Anything changed since (another
   // person, card or turn) drops it rather than letting Apply overwrite the newer value.
@@ -401,14 +464,19 @@ export async function renderGeneral(ctx, ui, { part = '', batch = false } = {}) 
   if (batch) ctx.state.accessBaseline = {};
   const meta = effectiveMeta(ctx.meta), manager = managed(ctx.meta, ctx);
   const agent = part !== 'access', access = part !== 'agent';
-  const steps = hasLicenseStep(ctx.meta)
-    ? 'Licenses and models are shown only for the selected harness. After changing Harness or License, use Load licenses and models, then choose model and effort and Apply for that scope.'
-    : 'Models are shown only for the selected harness. After changing Harness, use Load models, then choose model and effort and Apply for that scope.';
-  const shownChannel = runtimeDisplay(ctx, 'channel', channel, locked);
-  const shownThread = thread ? runtimeDisplay(ctx, 'thread', thread, locked) : null;
+  // The runtime rows (and a batch card's record of what they showed) list the settings layer's
+  // choices; a page without them (Google Chat's access part) reads none.
+  const rows = agent || batch;
+  const [shownChannel, shownThread] = rows ? await Promise.all([runtimeView(ctx, reader, 'channel', channel, locked, deadline),
+    thread ? runtimeView(ctx, reader, 'thread', thread, locked, deadline) : null]) : [null, null];
+  const licenses = agent && await anyLicenseStep(reader, shownChannel.choices.harnesses);
+  const steps = licenses
+    ? 'Licenses and models are shown only for the selected harness, efforts only for the selected model. After changing Harness, License or Model, use Load licenses and models, then choose model and effort and Apply for that scope.'
+    : 'Models are shown only for the selected harness, efforts only for the selected model. After changing Harness or Model, use Load models, then choose model and effort and Apply for that scope.';
   const intro = batch ? `${steps.replace(/ and Apply for that scope\.$/, '.')} Then save General once below: Apply to channel saves the channel defaults and access; Apply to thread saves this session's runtime.`
     : `${steps} Channel defaults affect new sessions; thread overrides apply to this session.`;
-  const body = !agent ? [] : [ui.text(intro), ui.heading('Channel defaults'), ...runtimeRows('channel', shownChannel, locked, ui, ctx.meta, { batch })];
+  const load = loadText(licenses);
+  const body = !agent ? [] : [ui.text(intro), ui.heading('Channel defaults'), ...runtimeRows('channel', shownChannel, ui, { batch, load })];
   if (agent && ctx.meta.codexAuthSource === 'channel') {
     const login = await channelCodexLoginStatus(ctx.channelId).catch(error => {
       if (error.code === "enterprise_required") return { enterpriseRequired: true };
@@ -417,7 +485,7 @@ export async function renderGeneral(ctx, ui, { part = '', batch = false } = {}) 
     body.push(ui.text(`Channel Codex login: ${login.enterpriseRequired ? 'Enterprise required; switch to the gateway login in admin Settings to resume runs' : login.authenticated ? 'Signed in' : login.phase === 'pending' ? 'Sign-in in progress' : 'No channel login yet'}.`));
   }
   if (agent && thread) {
-    body.push(ui.heading('Current session'), ...runtimeRows('thread', shownThread, locked, ui, ctx.meta, { batch }));
+    body.push(ui.heading('Current session'), ...runtimeRows('thread', shownThread, ui, { batch, load }));
     if (thread.sessionEngine) body.push(ui.text(`This session already runs on ${describe(ctx.meta, thread.sessionEngine, thread.pool)}. A channel default does not replace its live engine; choose a harness here to switch it.`));
     body.push(ui.buttons([ui.execute('Follow channel default', 'settings.thread.reset', {}, 'none')]));
   }
@@ -486,10 +554,10 @@ export async function renderGeneral(ctx, ui, { part = '', batch = false } = {}) 
     const rendered = scope => scope && { engine: scope.values.engine ? harnessOf(scope.values.engine) : RUNTIME_DEFAULT_VALUE, license: '', also: '',
       model: scope.values.model || RUNTIME_DEFAULT_VALUE, effort: scope.values.effort || RUNTIME_DEFAULT_VALUE };
     ctx.state.generalRendered = { channel: rendered(shownChannel), ...(shownThread ? { thread: rendered(shownThread) } : {}) };
+    // The license step as the rows drew it.
     for (const [scope, snapshot] of [['channel', shownChannel], ['thread', shownThread]]) {
-      if (!snapshot?.values.engine) continue;
-      const picker = licensePicker({ harness: harnessOf(snapshot.values.engine), meta: ctx.meta, engine: snapshot.values.engine, pool: snapshot.values.licensePool });
-      if (picker.show) Object.assign(ctx.state.generalRendered[scope], { license: picker.selected, also: picker.selected !== LICENSE_POOL_ANY ? picker.also.join(',') : '' });
+      const step = snapshot?.values.engine ? snapshot.choices.license : null;
+      if (step?.show) Object.assign(ctx.state.generalRendered[scope], { license: step.selected, also: step.selected !== LICENSE_POOL_ANY ? step.also.join(',') : '' });
     }
   }
   const save = batch ? { title: 'General', verb: 'settings.runtime.apply', discard: 'settings.general.discard', data: {}, pending: generalPending(ctx), thread: Boolean(thread), follow: false } : undefined;
@@ -567,16 +635,18 @@ async function admitSelection(selection, meta, channelId) {
   return selection;
 }
 // A typed license choice (`/settings license …`): names, ids or list numbers of the licenses of
-// the harness this scope is on. Empty = follow the inherited default again.
-function typedLicenseSelection(value, { meta, own, inheritedEngine }) {
+// the harness this scope is on, read against the settings layer's license list for that harness
+// (the list the card's license step offers). Empty = follow the inherited default again.
+async function typedLicenseSelection(value, { meta, own, inheritedEngine, scope, reader }) {
   if (!value) return { engine: '', licensePool: '' };
   const engine = own.engine || inheritedEngine, harness = harnessOf(engine);
-  const picker = licensePicker({ harness, meta, engine, pool: own.engine ? own.licensePool : '' });
-  if (!picker.show) throw new Error(`${harnessLabel(harness)} has a single license here, so there is nothing to choose.`);
-  const choice = readLicenseChoice(value, picker.licenses);
+  const licenses = choosable(await reader.options(RUNTIME_LICENSE, scope, onLicense(engine)))
+    .filter(entry => entry.value !== LICENSE_POOL_ANY).map(({ value: id, label }) => ({ id, label }));
+  if (!licenses.length) throw new Error(`${harnessLabel(harness)} has a single license here, so there is nothing to choose.`);
+  const choice = readLicenseChoice(value, licenses);
   if (choice.error) {
     // Typed-command replies are one short line; a long list is left to /license.
-    const listed = `${choice.error} ${harnessLabel(harness)} licenses here: ${licenseListText(picker.licenses)}.`;
+    const listed = `${choice.error} ${harnessLabel(harness)} licenses here: ${licenseListText(licenses)}.`;
     throw new Error(listed.length <= 300 ? listed : `${choice.error} Send /license to see the licenses here.`);
   }
   return resolveLicensePick({ harness, meta, license: choice.license, also: choice.also });
@@ -773,12 +843,12 @@ export async function handleGeneral(action, data, ctx, _ui) {
     const typed = field === 'license' ? optionalInput(data, `${scope}_license`) : '';
     const value = field !== 'license' ? readRuntimeInput(data, scope, field) : typed === RUNTIME_DEFAULT_VALUE ? '' : typed;
     // → the selection this field names, or null when the field is the model or the effort.
-    const selectionFor = ({ meta, own, above, inheritedEngine }) => field === 'engine' ? submittedSelection({ harness: value }, { meta, own, above })
-      : field === 'license' ? typedLicenseSelection(value, { meta, own, inheritedEngine }) : null;
+    const selectionFor = async ({ meta, own, above, inheritedEngine }) => field === 'engine' ? submittedSelection({ harness: value }, { meta, own, above })
+      : field === 'license' ? typedLicenseSelection(value, { meta, own, inheritedEngine, scope, reader: conversationSettingsReader(ctx) }) : null;
     if (field === 'engine') await admitSubmittedHarness(value, ctx.meta, ctx.channelId);
     if (scope === 'channel') {
       const own = ownChannel(ctx.meta), inheritedEngine = parentEngine(ctx.meta);
-      const selection = await admitSelection(selectionFor({ meta: ctx.meta, own, above: aboveChannel(ctx.meta), inheritedEngine }), ctx.meta, ctx.channelId);
+      const selection = await admitSelection(await selectionFor({ meta: ctx.meta, own, above: aboveChannel(ctx.meta), inheritedEngine }), ctx.meta, ctx.channelId);
       const next = validatedSelection(own, selection ? 'engine' : field, selection ? selection.engine : value, inheritedEngine);
       const planned = await prepareChannelRuntime(ctx, runtimeChanges({ ...next, licensePool: selection ? selection.licensePool : own.licensePool }));
       ctx.meta = await ctx.patch((current, fresh) => {
@@ -796,7 +866,7 @@ export async function handleGeneral(action, data, ctx, _ui) {
         const latest = await ctx.authorize(); assertCurrentAuthorized(latest);
         const inheritedEngine = mintedEngine || effectiveMeta(latest.meta).engine || getEngine();
         const own = ownThread(engine, model, effort, pool);
-        const selection = selectionFor({ meta: latest.meta, own, above: aboveThread(latest.meta), inheritedEngine });
+        const selection = await selectionFor({ meta: latest.meta, own, above: aboveThread(latest.meta), inheritedEngine });
         const next = validatedSelection({ engine, model, effort }, selection ? 'engine' : field, selection ? selection.engine : value, inheritedEngine);
         if (selection) await admitSelection(next, latest.meta, ctx.channelId);
         // A model or effort change leaves the pin's licenses as they are.
