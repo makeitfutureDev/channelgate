@@ -10,7 +10,14 @@
 // only which approval the nonce belongs to, what it may do, who it was minted for, when it stops
 // working and whether it has been spent. Everything else is read from the approval itself at
 // decision time, through the same lookup a Slack click uses.
+//
+// Three kinds share the ledger: an approval card's links (`approval`), a busy thread's choice
+// (`thread_choice`), and the card link rung (`card`, src/platforms/ui-plan.ts) — there
+// `approval_id` is the card's record, `action` the card action and `scope` the platform whose card
+// it is; the record itself names the conversation at decision time.
 import { getDb } from "../db/index.js";
+
+const LINK_KINDS = new Set(["approval", "thread_choice", "card"]);
 
 // How long a terminal row is kept after it expires or is used. Long enough that a person who
 // clicks a link twice gets "already used" rather than the indistinguishable "unknown", short
@@ -35,6 +42,7 @@ function rowToRecord(row) {
 // (it is inside the signed payload), so a duplicate insert would mean a nonce collision and is a
 // genuine error rather than something to paper over.
 export function recordApprovalLinkToken({ nonce, approvalId, kind, action, scope = "", requester = "", expiresAt } = {}) {
+  if (!LINK_KINDS.has(kind)) throw new Error(`unknown approval link kind: ${kind}`);
   getDb().prepare(
     "INSERT INTO approval_link_tokens(nonce, approval_id, kind, action, scope, requester, expires_ms, used_ms) VALUES(?, ?, ?, ?, ?, ?, ?, 0)",
   ).run(String(nonce), String(approvalId), String(kind), String(action), String(scope || ""), String(requester || ""), Number(expiresAt) || 0);

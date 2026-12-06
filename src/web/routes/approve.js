@@ -17,14 +17,26 @@
 // clicking (an admin-tier control-plane sign-off, "approve forever") is refused here too. Minting
 // already withholds those links; this is the check that makes the refusal true rather than
 // cosmetic.
+//
+// The same two routes serve the card link rung (token kind `card`, src/platforms/ui-plan.ts): GET
+// draws the card its record holds now (../card-link-page.ts) and decides nothing; POST spends the
+// link, then hands the decision to the card action router (gateway/card-actions.ts) as the person
+// the link was minted for, in the conversation the card's own record names — so the action's
+// handler re-checks that person's authority exactly as it does for a click. Only a card link's
+// POST reads a body (the card's inputs, read against the stored form by the handler).
 import { randomBytes } from "node:crypto";
-import { Router } from "express";
+import express, { Router } from "express";
 
 import { applyApprovalDecision, canResolveApproval, lookupApproval } from "../../gateway/approvals.ts";
 import { applyBusyThreadChoice, busyThreadChoices, BUSY_THREAD_CHOICE_KIND, BUSY_THREAD_CHOICES } from "../../slack/busy-thread-choice.js";
 import { processMessageEvent } from "../../slack/message-pipeline.js";
 import { consumeApprovalLinkToken, inspectApprovalLinkToken, retireApprovalLinkTokens } from "../../gateway/approval-link-tokens.js";
-import { verifyApprovalLinkToken } from "../approval-links.js";
+import { approvalLinkBase, buildCardLinks, CARD_LINK_KIND, verifyApprovalLinkToken } from "../approval-links.js";
+import { routeCardAction } from "../../gateway/card-actions.ts";
+import { liveConnector } from "../../platforms/live.js";
+import { platformOfConversation } from "../../platforms/ids.js";
+import { cardAllowsLinks, cardLinkRoute } from "../../platforms/ui-plan.ts";
+import { CARD_LINK_STYLE, cardLinkDoneBody, cardLinkPageBody } from "../card-link-page.ts";
 import { clientKey, createLoginLimiter } from "../security.js";
 import { getChannelEntry, getUsers } from "../../config/store.js";
 import { logEvent } from "../../util/logger.js";
@@ -76,13 +88,13 @@ button.deny{background:#b33030}
 .note{margin:14px 0 0;color:#75716a;font-size:12px}
 .ok{color:#087a5b;font-weight:650}.bad{color:#b33030;font-weight:650}`;
 
-function page(res, status, title, bodyHtml) {
+function page(res, status, title, bodyHtml, extraStyle = "") {
   const nonce = randomBytes(16).toString("base64url");
   pageHeaders(res, nonce);
   return res.status(status).type("html").send(
     `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">` +
       `<meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer">` +
-      `<title>${escapeHtml(title)}</title><style nonce="${nonce}">${STYLE}</style></head><body><main class="card">${bodyHtml}</main></body></html>`,
+      `<title>${escapeHtml(title)}</title><style nonce="${nonce}">${STYLE}${extraStyle ? `\n${extraStyle}` : ""}</style></head><body><main class="card">${bodyHtml}</main></body></html>`,
   );
 }
 
@@ -171,6 +183,41 @@ async function resolveToken(claims) {
   return { ok: true, kind: "approval", entry, durable, slug: entry.slug || "", requesterId };
 }
 
+// ── The card link rung: what a `card` token points at, and may it still act? ─────
+// The token names the platform, the card action and the record; the live connection of that
+// platform says how the record is opened (ui-plan.ts addCardLinkRoute). A refusal here never
+// spends the link. The ledger row must be the one minted for exactly this token, and the record's
+// own person must be the one the link was minted for.
+const isCardToken = (token) => String(token ?? "").split(".")[2] === "c";
+
+async function resolveCardToken(claims) {
+  const row = claims.ledger;
+  if (!row || row.kind !== CARD_LINK_KIND || row.approvalId !== claims.id || row.action !== claims.action || row.scope !== claims.scope) {
+    return { ok: false, reason: "invalid" };
+  }
+  const connector = liveConnector(claims.scope);
+  if (!connector) return { ok: false, reason: "offline" };
+  const route = cardLinkRoute(connector, claims.action);
+  if (!route) return { ok: false, reason: "invalid" };
+  const target = await route.open(claims.id);
+  if (!target) return { ok: false, reason: "resolved" };
+  if (platformOfConversation(target.conversationId) !== claims.scope) return { ok: false, reason: "invalid" };
+  if (!row.requester || row.requester !== target.requesterId) return { ok: false, reason: "forbidden" };
+  const button = target.card.actions.find((item) => item.kind === "action" && item.action === claims.action);
+  // A card that may not travel as links (a secret input, an action without a link) is never served.
+  if (!button || !cardAllowsLinks(target.card)) return { ok: false, reason: "invalid" };
+  const entry = await getChannelEntry(target.conversationId).catch(() => null);
+  return { ok: true, connector, route, target, button, slug: entry?.slug || "", requesterId: target.requesterId };
+}
+
+// A form's fields from the POST body: only the inputs the card declares, in a prototype-free copy.
+function cardValues(body, fields = []) {
+  const out = Object.create(null);
+  if (!body || typeof body !== "object") return out;
+  for (const field of fields) if (Object.hasOwn(body, field.id)) out[field.id] = body[field.id];
+  return out;
+}
+
 export function createApprovalLinkRouter({
   slack,
   processMessage = processMessageEvent,
@@ -178,8 +225,11 @@ export function createApprovalLinkRouter({
   now = () => Date.now(),
 } = {}) {
   const router = Router();
-  // No body parser at all: the POST carries everything it needs in the URL, the form has no fields,
-  // and a router that never reads a body cannot be fed one.
+  // No body parser for an approval or a busy-thread link: their POST carries everything it needs in
+  // the URL and their form has no fields, so a body is never read. Only a card link's POST reads one:
+  // the card's inputs, bounded here and read against the stored form by the action's handler.
+  const cardBody = express.urlencoded({ extended: false, limit: "256kb", parameterLimit: 400 });
+  const cardBodyOnly = (req, res, next) => (isCardToken(req.params.token) ? cardBody(req, res, next) : next());
   // The address the backoff counts against: the forwarded client when the request came through
   // the loopback proxy hop, the socket otherwise. Never `req.ip` alone — behind cloudflared that
   // is 127.0.0.1 for every caller on earth.
@@ -210,7 +260,7 @@ export function createApprovalLinkRouter({
       return null;
     }
     limiter.recordSuccess(ip);
-    return verified.claims;
+    return verified.claims.kind === CARD_LINK_KIND ? { ...verified.claims, ledger: ledger.row } : verified.claims;
   };
 
   // Spend the nonce. This is the point of no return, and it is one atomic UPDATE: two simultaneous
@@ -225,11 +275,61 @@ export function createApprovalLinkRouter({
     return true;
   };
 
+  const notNow = (res) => page(res, 503, "Card link", '<h1>Not right now</h1><p class="sub">The chat connection this card belongs to is not available. Try your link again in a moment; it has not been used.</p>');
+
+  const cardPage = async (res, claims, resolved, token, error = "") => {
+    const users = await getUsers().catch(() => ({}));
+    const facts = [["Conversation", resolved.slug || resolved.target.conversationId], ["For", users[resolved.requesterId]?.name || resolved.requesterId]];
+    return page(res, error ? 422 : 200, "Confirm", cardLinkPageBody({ card: resolved.target.card, button: resolved.button, token, facts, error,
+      expiresInMinutes: (claims.expiresAt - now()) / 60000, personName: (id) => users[id]?.name || "" }), CARD_LINK_STYLE);
+  };
+
+  // ── GET (card): the card as its record holds it now, never a decision ─────────
+  const showCard = async (req, res, claims) => {
+    const resolved = await resolveCardToken(claims);
+    if (!resolved.ok) return resolved.reason === "offline" ? notNow(res) : deadEnd(res, resolved.reason);
+    return cardPage(res, claims, resolved, req.params.token);
+  };
+
+  // ── POST (card): spend the link, then the router decides as the link's person ─
+  const decideCard = async (req, res, claims) => {
+    const resolved = await resolveCardToken(claims);
+    if (!resolved.ok) return resolved.reason === "offline" ? notNow(res) : deadEnd(res, resolved.reason);
+    if (!spendToken(res, claims)) return;
+    const { connector, route, target, button, requesterId } = resolved;
+    const result = await routeCardAction({
+      platform: claims.scope, conversationId: target.conversationId, actorId: requesterId, messageId: target.messageId || "",
+      threadKey: target.threadKey || "", action: claims.action, data: { r: claims.id },
+      values: button.submitsInputs ? cardValues(req.body, target.card.fields) : {},
+      transport: await route.transport(target, claims.id),
+    });
+    await logEvent("card_resolved_by_link", { channel: target.conversationId, author: requesterId, slug: resolved.slug, platform: claims.scope,
+      approvalId: claims.id, action: claims.action, principal: APPROVAL_LINK_PRINCIPAL, final: result.final === true,
+      ...(result.denied ? { denied: true } : {}), ...(result.failed ? { failed: true } : {}) });
+    if (result.final) {
+      try { await route.settle?.(target, result, claims.id); } catch { /* the decision stands; the shared card says so later */ }
+      retireApprovalLinkTokens(claims.id, now());
+      return page(res, 200, "Done", cardLinkDoneBody({ title: "Done", text: result.text }));
+    }
+    if (result.denied && !result.failed) return page(res, 403, "Card link", cardLinkDoneBody({ title: "Not applied", text: result.text, ok: false }));
+    // The decision itself failed (the router logged why): the card may still be open.
+    const why = result.failed ? "This could not be completed right now. Nothing was decided; try again." : result.form?.error || result.text;
+    // Still open (a form to correct, an answer that could not be queued yet, a click already being
+    // handled): the same person gets a fresh link to the card as it stands now, since this one is spent.
+    const again = await route.open(claims.id);
+    const fresh = again && again.requesterId === requesterId ? buildCardLinks({
+      baseUrl: approvalLinkBase({ capabilities: connector.capabilities, requester: requesterId }), platform: claims.scope, ref: claims.id,
+      requester: requesterId, choices: [{ action: claims.action, label: button.label }] })[0] : null;
+    if (!fresh) return page(res, 409, "Card link", cardLinkDoneBody({ title: "Not applied", text: why, ok: false }));
+    return cardPage(res, { ...claims, expiresAt: fresh.expiresAt }, { ...resolved, target: again }, fresh.token, why);
+  };
+
   // ── GET: describe, never decide ──────────────────────────────────────────────
   router.get("/:token", async (req, res, next) => {
     try {
       const claims = openToken(req, res);
       if (!claims) return;
+      if (claims.kind === CARD_LINK_KIND) return await showCard(req, res, claims);
       const target = await resolveToken(claims);
       if (!target.ok) return deadEnd(res, target.reason);
 
@@ -275,10 +375,11 @@ export function createApprovalLinkRouter({
   });
 
   // ── POST: the decision, through the shared appliers ──────────────────────────
-  router.post("/:token", async (req, res, next) => {
+  router.post("/:token", cardBodyOnly, async (req, res, next) => {
     try {
       const claims = openToken(req, res);
       if (!claims) return;
+      if (claims.kind === CARD_LINK_KIND) return await decideCard(req, res, claims);
       const target = await resolveToken(claims);
       if (!target.ok) return deadEnd(res, target.reason);
 

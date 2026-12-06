@@ -1,5 +1,48 @@
 # ChannelGate — Features
 
+## Cards whose clicks never arrive are decided through private browser links (0.7.3, 2026-12-06)
+
+Google Chat connected over **Pub/Sub** delivers no button clicks, so two of its cards used to be
+missing there: `ask_questions` had no form at all, and "ask before switching harness" switched
+silently. Both now take the **card link rung**.
+
+- **One plan per connection** (`src/platforms/ui-plan.ts` `planFor`): a card is shown inline
+  (clicks arrive), as a dialog, behind private links, or as text, decided from the connection's
+  capabilities alone. The new capability `cardLinks` is a fact of the running connection: on for
+  Google Chat over Pub/Sub, off over its HTTP endpoint and on Slack and Teams. `questionForms`
+  now needs buttons OR card links, so the tool, its manual page (`references/questions.md`) and
+  scheduled forms exist on both Google Chat connections.
+- **The links.** One signed link per (action, record) — `Answer the questions` / `Cancel the
+  questions`, or `Switch to <other>` / `Try <failed> again` — minted for exactly the person who
+  may decide (the requester, or the sender of the failed message) and sent to them privately by
+  direct message, never in the shared space. They are approval links of a new kind (`card`,
+  token code `c`): the same derived key, single-use nonce ledger (`approval_link_tokens`, which
+  stores no secret), 30-minute expiry, per-client backoff for bad tokens and `approvalLinks`
+  setting (`off` sends none: over Pub/Sub `ask_questions` then answers that forms are unavailable
+  on this connection, and the harness ask stays automatic failover). A link a person elsewhere
+  can open needs the gateway's Public URL, as approval links do. Only `questions.submit`, `questions.cancel`, `harness.switch` and
+  `harness.retry` allow links; a card with a secret input could never take this rung.
+- **The page** (`/approve/<token>`, `src/web/card-link-page.ts`): GET shows the card as its
+  record holds it now — the form with the saved draft filled in — and changes nothing. POST
+  spends the link once, then hands the decision to the card action router as the person the
+  link was minted for, in the conversation the record itself names; the action's handler re-checks
+  that person's authority exactly as it does for a click, and a form's answers are read against
+  the stored form. A submission that is not taken yet (a required question left open, an answer
+  that could not be queued) shows the reason with a fresh single-use link. A link minted for
+  anyone the record does not name is refused without being spent.
+- **What the thread shows.** A question form: a short notice ("Questions are waiting for an
+  answer. A private link to answer them was sent to <name> by direct message. Replying here in
+  the thread also answers them.") that becomes the form's outcome once decided; the answers run
+  as the requester's next message, as a click's do. A harness choice: the card's sentence plus
+  "🔗 A private link to choose was sent to you by direct message.", replaced by the outcome line.
+  A decision through any link retires its sibling links. Audit: `card_resolved_by_link`.
+- Unchanged: approval and busy-thread links, the `/approve` page for them and its limiter, the
+  Host/Origin guards, and every card over the HTTP endpoint, on Teams and on Slack.
+
+Regression: `test/card-link-rung.test.ts`, `test/question-forms.test.ts`,
+`test/googlechat-http-connection.test.js`, `test/approval-links.test.js`.
+→ TEST-PLAN: Cards decided through private browser links on Google Chat over Pub/Sub (2026-12-06).
+
 ## The approval card is defined once; Teams and Google Chat show the requester, who may approve and one button per scope (0.7.3, 2026-12-06)
 
 The Microsoft Teams and Google Chat approval card was its own Adaptive Card (`msteams/cards.js
@@ -10238,13 +10281,11 @@ same capability, in each chat system's own words.
 
 Recorded limits, each a missing capability rather than missing work:
 
-- **Google Chat over Pub/Sub has no question form — the one capability limit against Slack.**
-  Google delivers a card's button clicks only to an app's HTTP endpoint; a Pub/Sub subscription
-  receives messages and reactions but never a click, so a Submit could not reach the gateway.
-  `questionForms` and `scheduledQuestionForms` therefore follow the running connection: off over
-  Pub/Sub (no tool for a person's turn or a schedule, no manual page, the agent asks in plain
-  text, and a form shown before the connection changed refuses its clicks and is not retired by
-  a reply). Switching the Google Chat connection to the HTTP endpoint turns both on.
+- **Google Chat over Pub/Sub shows the form behind private links (0.7.3).** Google delivers a
+  card's button clicks only to an app's HTTP endpoint, so over Pub/Sub the form is not a card in
+  the thread: the requester answers it on a private, single-use browser page (the card link
+  rung, see "Cards whose clicks never arrive are decided through private browser links"). Before
+  0.7.3 there was no form at all on that connection.
 - **`presentation` changes nothing on Teams and Google Chat:** the form is always one card. A
   form too large for one card is refused by the chat system; the tool says so and the request is
   withdrawn.
@@ -12388,8 +12429,9 @@ A categorized catalog of what's shipped. Cross-linked to `TEST-PLAN.md` checks.
   every ordinary message gate again and its text is not read as a command or directive a second
   time. Audit: `run_ask_switch` when the card is posted, `run_choice_switch` when it is answered.
   **Limits, by design:** Google Chat connected over Pub/Sub delivers no button clicks, so there
-  the turn is never told to ask and failover stays automatic (a card nobody can press would
-  strand the thread); the same holds for a fork's opening request and for turns nobody typed
+  the choice is sent to the sender as private browser links (0.7.3, the card link rung); with
+  browser links turned off the turn is never told to ask and failover stays automatic (a card
+  nobody can press would strand the thread); the same holds for a fork's opening request and for turns nobody typed
   (meeting transcripts), as for schedules and API runs. With the setting on `auto`, Teams and
   Google Chat are unchanged, including when both harnesses fail (the error line, no card: the
   "try either again" card of that case remains Slack-only). A thread pinned by hand is never
@@ -12418,7 +12460,7 @@ A categorized catalog of what's shipped. Cross-linked to `TEST-PLAN.md` checks.
   admin the conversation admits; on Slack that admin must also be a live member of the
   conversation, checked through the transport's `isMember`), the per-thread pin on *Switch*, the
   restart behaviour, `/stop` dropping the waiting card ("Discarded 1 pending harness-switch
-  prompt"), and Google Chat over Pub/Sub staying automatic. Slack cards posted before 0.7.3
+  prompt"), and Google Chat over Pub/Sub (asked through private links since the card link rung). Slack cards posted before 0.7.3
   (`cg_engine_switch` / `cg_engine_retry`, record kind `engine_switch`) keep working until their
   15 minutes have passed; that handler goes in the next release. Audit: an answered card is
   `run_choice_switch` on every chat system (an admin's answer carries `admin: true` and the

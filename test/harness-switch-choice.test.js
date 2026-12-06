@@ -282,11 +282,11 @@ test("a card that cannot be posted leaves no waiting record and shows the failur
   assert.ok(h.edited.some(payload => /Claude usage limit reached/.test(payload.text || "")));
 });
 
-function googleChat({ buttons }) {
+function googleChat({ buttons, cardLinks = false }) {
   saveSettings({ engineFallbackMode: "ask" });
   const space = `spaces/HS${randomUUID().replace(/-/g, "").slice(0, 12)}`;
   const posted = [], cards = [], updated = [], edited = [];
-  const connector = { platform: "googlechat", capabilities: { ...googleChatAdapter.capabilities, buttons },
+  const connector = { platform: "googlechat", capabilities: { ...googleChatAdapter.capabilities, buttons, cardLinks },
     async post(payload) { posted.push(payload); return { messageId: `${space}/messages/p${posted.length}`, conversationId: space, threadKey: payload.threadKey || "" }; },
     async postCard(payload) { cards.push(payload); return { messageId: `${space}/messages/c${cards.length}`, conversationId: space }; },
     async updateCard(payload) { updated.push(payload); },
@@ -327,8 +327,10 @@ test("Google Chat over the HTTP endpoint asks with a Cards v2 card, and Switch r
   assert.equal(await getThreadEngine((await getChannelEntry(`gchat:${h.space}`)).slug, h.thread), "codex");
 });
 
-test("Google Chat over Pub/Sub cannot take a click, so failover stays automatic there", async () => {
-  const h = googleChat({ buttons: false });
+// Over Pub/Sub the choice is asked through private links (test/card-link-rung.test.ts); a
+// connection with neither clicks nor links (links turned off) is never told to ask.
+test("Google Chat with neither clicks nor card links cannot be asked, so failover stays automatic there", async () => {
+  const h = googleChat({ buttons: false, cardLinks: false });
   const result = await h.ingest(h.message());
   assert.match(result.result.content, /answer to summarise the plan/);
   assert.equal(Object.hasOwn(h.engine.seen[0], "fallbackPolicy"), false, "the turn is never told to ask");

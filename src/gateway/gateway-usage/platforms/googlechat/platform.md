@@ -42,8 +42,8 @@ working folder and share it instead.
 Buttons and dialogs depend on how the Chat app is connected. Over the **HTTP endpoint** connection
 they work as described above. Over the **Pub/Sub** connection Google delivers no clicks: answers
 list the typed commands instead (`/files`, `/secrets`, `/settings <option> <value>`, `/stop`,
-`/jobs`), settings and variables open in private browser pages, and approvals arrive as private
-links. If someone says a button does nothing, point them at the typed command. Approval decisions
+`/jobs`), settings and variables open in private browser pages, and approvals, question forms
+and the ask-before-switching-harness choice arrive as private links. If someone says a button does nothing, point them at the typed command. Approval decisions
 always recheck current authority.
 
 ## Mentions and broadcasts

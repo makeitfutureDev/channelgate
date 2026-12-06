@@ -111,6 +111,10 @@ written answer as a text box, then **Submit answers** and **Cancel**. Nothing is
 **Submit answers**; a submission that leaves a required question open is answered privately with
 what is missing, and their other answers stay filled in. A very large form may not fit one
 card: the tool then says so, and you ask again with fewer or shorter questions.
+When the Chat app is connected over Pub/Sub, where Google delivers no button clicks, the thread
+shows a short notice instead of the card, and the requester gets two private links by direct
+message: one opens the same form in a browser, the other cancels it. Each link works once; a
+submission with a required question open comes back on the page with what is missing.
 <!--endplatform-->
 
 Only the requesting user can answer. The card and any submitted summary are in the conversation,
@@ -155,8 +159,8 @@ from what they wrote, and ask again only for what is still open.
 <!--endplatform-->
 <!--platform:googlechat-->
 The tool exists in a turn a person started in this conversation and in a scheduled task, where it
-asks the task's creator, and only while Google Chat delivers button clicks to the gateway. A
-background agent does not have it: ask in its report instead, and the person answers in the
+asks the task's creator, on either Chat connection (over Pub/Sub the form arrives as a private
+link). A background agent does not have it: ask in its report instead, and the person answers in the
 thread. The gateway chooses where a scheduled task's card appears (the task's delivery thread, or
 the conversation when it has none); answers resume that specific scheduled run. A typed answer
 can continue one pending scheduled form; if several cards are up, the person submits the intended

@@ -157,7 +157,8 @@ const areas = [
   {
     name: "approvals", floor: [87, 60, 70],
     include: ["src/gateway/approvals.ts", "src/gateway/approval-requests.js", "src/gateway/approval-link-tokens.js", "src/gateway/direct-permission-requests.ts", "src/web/approval-links.js"],
-    tests: ["test/approvals-layer.test.js", "test/approvals-api.test.js", "test/approval-links.test.js", "test/durable-approvals.test.js", "test/approval-click-mismatch.test.ts"],
+    tests: ["test/approvals-layer.test.js", "test/approvals-api.test.js", "test/approval-links.test.js", "test/durable-approvals.test.js", "test/approval-click-mismatch.test.ts",
+      "test/card-link-rung.test.ts"],
   },
   // The HTTP run API and the key that is an admin credential. Measured 62.8/69.2/62.3:
   // api-runs.js is 55/66/55, its run lifecycle is exercised by the live gates more than by units.
