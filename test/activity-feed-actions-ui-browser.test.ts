@@ -11,7 +11,10 @@
 //     open thread the person started;
 //   - Load more widens the window; Load older threads finds older Slack threads for the Slack person
 //     and has nothing to load for a person without a Slack account;
-//   - another person's thread never appears, and nothing violates the page's policy.
+//   - another person's thread never appears, and nothing violates the page's policy;
+//   - a held change stays shown over a snapshot, a refused one (500, or 409 still running) is put
+//     back and said, a comment being typed survives a save in flight, a failed save and a snapshot
+//     that redraws its field, and history the server could not read is said.
 // Needs a browser: CG_BROWSER_MODULE=<playwright index.mjs>.
 import assert from "node:assert/strict";
 import test, { beforeEach } from "node:test";
@@ -346,4 +349,101 @@ test("Load more widens the window and Load older threads finds older Slack threa
     assert.deepEqual(errors, [], owner);
     await ctx.close();
   }
+});
+
+// A route held until the test releases it, then answered with `status` and `body`.
+async function hold(page: any, path: string, status: number, body: unknown) {
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  const matches = (url: URL) => url.pathname.endsWith(path);
+  const seen = new Promise<void>(resolve => {
+    void page.route(matches, async (route: any) => {
+      resolve();
+      await gate;
+      await route.fulfill({ status, contentType: "application/json; charset=utf-8", body: JSON.stringify(body) });
+    });
+  });
+  return { seen, release: async () => { release(); await page.waitForResponse((r: any) => r.url().endsWith(path)); await page.unroute(matches); } };
+}
+// A snapshot from the server, accepted by the feed (a re-render of every row).
+const snapshot = (page: any) => page.evaluate(() => (globalThis as any).__feed.refresh());
+// A snapshot in which one row's comment was changed elsewhere (another tab), so its field is redrawn.
+// (The patch leaves a field whose own attributes did not change alone; this one's title changes.)
+const changedElsewhere = (page: any, title: string, comment: string) => page.evaluate(async ({ title, comment }: { title: string; comment: string }) => {
+  const feed = (globalThis as any).__feed;
+  const data = await feed.api.get("/api/threads");
+  for (const row of data.rows) if (row.title === title) row.comment = comment;
+  if (!feed.accept(data)) throw new Error("not accepted");
+}, { title, comment });
+
+test("refused, still-running and failed changes are put back and said, and a field being typed in is never overwritten", { skip: !process.env.CG_BROWSER_MODULE, timeout: 120_000 }, async (t) => {
+  const { client, roots } = slackClient();
+  await fixtures(roots);
+  const f = await activityApp(t, { source: harnessSource(), options: { getClient: () => client, snapshot: activityThreadSnapshot } });
+  const browser = await launchBrowser(t);
+  const { ctx, page, errors, csp } = await signedIn(browser, f, "teams");
+  const notice = () => page.locator("#notice").textContent();
+
+  // Hide, held: the row leaves at once and stays gone over a snapshot that still lists it; refused,
+  // it comes back with the message.
+  const hide = await hold(page, "/api/hide", 500, { error: "nope" });
+  await button(page, "Hide: T Bravo").click();
+  await hide.seen;
+  await gone(page, "T Bravo");
+  await snapshot(page);
+  assert.ok(!(await titles(page)).includes("T Bravo"), "the pending change wins over the snapshot");
+  await hide.release();
+  await shows(page, "T Bravo");
+  await page.waitForFunction(() => globalThis.document.getElementById("notice")?.textContent === "That change couldn’t be saved. Please try again.");
+  assert.equal((await serverRows(f, "teams")).find(row => row.title === "T Bravo").hidden, false);
+
+  // Done, refused because the conversation is still running.
+  const done = await hold(page, "/api/completion", 409, { error: "still running" });
+  await button(page, "Mark done: T Alpha").click();
+  await done.seen;
+  await gone(page, "T Alpha");
+  await done.release();
+  await shows(page, "T Alpha");
+  assert.equal(await notice(), "This conversation is still running. Mark it done after it stops.");
+  assert.equal(await button(page, "Mark done: T Alpha").isEnabled(), true);
+
+  // A comment: while it saves, and after it failed, what the person types survives every re-render.
+  const field = page.getByRole("textbox", { name: "Comment on: T Charlie" });
+  const comment = await hold(page, "/api/comment", 500, { error: "nope" });
+  await field.fill("first edit");
+  await field.press("Enter");
+  await comment.seen;
+  assert.equal(await field.getAttribute("data-state"), "saving");
+  await field.click();
+  await field.press("End");
+  await field.pressSequentially(" more");
+  await changedElsewhere(page, "T Charlie", "from another tab");
+  await page.locator('.comment-input[title="from another tab"]').waitFor();
+  assert.equal(await field.inputValue(), "first edit more", "typing while it saves survives a re-render");
+  await comment.release();
+  await page.waitForFunction(() => globalThis.document.querySelector(".comment-input[data-state=error]"));
+  assert.equal(await notice(), "That comment couldn’t be saved. Edit it to try again.");
+  await field.pressSequentially(", fixed");
+  await changedElsewhere(page, "T Charlie", "from a third tab");
+  await page.locator('.comment-input[title="from a third tab"]').waitFor();
+  assert.equal(await field.inputValue(), "first edit more, fixed", "typing after a failure survives a re-render");
+  // Saved for real, it is the person's comment.
+  await act(page, "/api/comment", () => field.press("Enter"));
+  await page.waitForFunction(() => !globalThis.document.querySelector(".comment-input[data-state]"));
+  assert.equal(await field.inputValue(), "first edit more, fixed");
+  assert.equal(Object.values((await getUser(OWNERS.teams)).activityComments ?? {})[0], "first edit more, fixed");
+
+  // Older history the server could not read: said, and the button stays available.
+  await page.route((url: URL) => url.pathname.endsWith("/api/history"), (route: any) =>
+    route.fulfill({ status: 200, contentType: "application/json; charset=utf-8", body: JSON.stringify({ history: { scanned: 0, moreHistory: true, unavailable: true } }) }));
+  await page.locator("#load-history").click();
+  await page.waitForFunction(() => globalThis.document.getElementById("notice")?.textContent === "Some older threads couldn’t be loaded. Please try again later.");
+  assert.equal(await page.locator("#load-history").textContent(), "Load older threads");
+  assert.equal(await page.locator("#load-history").isEnabled(), true);
+
+  // The only failed answers are the ones the test made.
+  assert.deepEqual(errors.map(error => error.replace(/\/activity\/[^/]+/, "")), ["500 /api/hide", "409 /api/completion", "500 /api/comment"]);
+  assert.deepEqual(await csp.violations(), []);
+  assert.deepEqual(csp.console, []);
+  await ctx.close();
 });

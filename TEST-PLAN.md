@@ -5043,6 +5043,17 @@ list grows to the server's count and the button goes; Load older threads finds t
 older thread the gateway took part in (`scanned: 1`) and shows it, and for the Teams-only and
 Google-Chat-only people scans nothing; each then reads "History loaded" (disabled). Another
 person's thread never appears in any filter. Zero policy violations and no page error throughout.
+Failures, for the Teams-only person with the routes held or answered by the test: a held Hide
+leaves its row gone over a snapshot that still lists it, and refused (500) the row comes back with
+"That change couldn’t be saved. Please try again."; a Done answered 409 comes back with "This
+conversation is still running. Mark it done after it stops."; a comment typed while its save is
+held, and again after that save failed ("That comment couldn’t be saved. Edit it to try again."),
+survives a snapshot that changed the comment elsewhere, and Enter then saves the typed text; a
+history answer with `unavailable: true` says "Some older threads couldn’t be loaded. Please try
+again later." and keeps Load older threads available. `node --test test/ui-feed-copy.test.ts`:
+the ✅ sentence only for a `reaction` mark (another mark value reads "completion is saved in
+Activity"), and a conversation link names its chat system once (only the server's exact
+` · <label>` suffix is not repeated; "Help with Microsoft Teams" still reads "… in Microsoft Teams").
 
 Live, on the testing gateway (not yet executed):
 
@@ -5056,6 +5067,10 @@ Live, on the testing gateway (not yet executed):
    kept after a reload; a Slack thread marked done gets ✅ on its main message, a Teams or Google
    Chat thread's completion shows only in Activity; the Mark All Done dialog names only the
    person's own chat systems; the console shows no Content-Security-Policy message.
+
+QA registry (owed, not yet done): the automated case and live cases 1 and 2 exist only here
+(engine-independent, once per chat system for case 2). Whoever lands the wave adds them to the QA
+registry.
 
 ### The voice-call panel on the dashboard release
 

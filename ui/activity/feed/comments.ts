@@ -33,8 +33,8 @@ export function commentsPart(options: CommentsOptions): FeedPart {
   function comment(row: FeedRow): Child {
     if (!feed) return null;
     const key = rowKey(row), title = row.title || "Untitled conversation";
-    const local = queued.get(key) ?? saving.get(key) ?? failed.get(key);
-    const value = local ?? focused(key)?.value ?? row.comment;
+    // What the person is typing wins over everything; then what is waiting, saving or failed.
+    const value = focused(key)?.value ?? queued.get(key) ?? saving.get(key) ?? failed.get(key) ?? row.comment;
     return h("input", {
       class: "comment-input",
       attrs: { type: "text", placeholder: "Add a comment", maxlength: options.max, autocomplete: "off", value, title: row.comment || "Add a private comment", disabled: ended() },

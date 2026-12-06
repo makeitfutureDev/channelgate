@@ -1,13 +1,13 @@
 // Generated from ui/activity/feed/dialogs.ts by npm run build:ui.
 import { h } from "../../kit/dom.js";
 import { joinList, plural } from "../../kit/format.js";
-import { declares, labelsWith } from "../../kit/platform-copy.js";
 // What completing a thread leaves on the person's chat systems: "<A> threads get ✅ on their main
 // messages; <B> completion is saved in Activity.", either half alone, or "" without chat systems.
 export function completionMarkCopy(platforms) {
     const facts = Array.isArray(platforms) ? platforms : [];
-    const marked = labelsWith(facts, "completionMark");
-    const saved = joinList(facts.filter(platform => !declares(platform, "completionMark")).map(platform => String(platform?.label ?? "")));
+    // Only a reaction mark puts ✅ on a message; any other (or no) mark keeps completion in Activity.
+    const labels = (reaction) => joinList(facts.filter(platform => (platform?.completionMark === "reaction") === reaction).map(platform => String(platform?.label ?? "").trim()));
+    const marked = labels(true), saved = labels(false);
     const parts = [marked && `${marked} threads get ✅ on their main messages`, saved && `${saved} completion is saved in Activity`].filter(Boolean);
     return parts.length ? `${parts.join("; ")}.` : "";
 }
