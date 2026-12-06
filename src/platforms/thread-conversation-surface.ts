@@ -12,14 +12,14 @@
 import { getChannelEntry, getChannelMeta, getUser } from "../config/store.js";
 import {
   getPlatformThread, isPlatformThreadParticipant, listPlatformThreadsForUser, platformThreadIsLive, platformThreadsInChannel, platformThreadUrl,
-  platformThreadUrlsInChannel, recordPlatformThreadOutcome, recordPlatformThreadRequest, setPlatformThreadDone,
+  platformThreadUrlsInChannel, recordPlatformThreadOutcome, recordPlatformThreadRequest, setPlatformThreadDone, setPlatformThreadHidden, setPlatformThreadLater,
 } from "../gateway/platform-threads.js";
 import { footerText } from "../gateway/reply-stats.js";
 import { getThreadSudo } from "../gateway/thread-engine.js";
 import { personIdentities } from "../gateway/person-identities.ts";
 import { deliverConversationAnswer } from "./answer-delivery.js";
 import { createConversationProgress } from "./conversation-progress.js";
-import type { ActivityAccess, ActivityPerson, ConversationRow, ConversationSurface, PersonAccess, SurfaceConnection } from "./conversation-surface.ts";
+import type { ActivityAccess, ActivityPerson, ConversationRow, ConversationSurface, PersonAccess, SurfaceConnection, ThreadState } from "./conversation-surface.ts";
 import type { SavedAnswer } from "../gateway/turn-answer.ts";
 import { parseConversationId, platformOfConversation } from "./ids.js";
 import { liveConnector } from "./live.js";
@@ -306,6 +306,13 @@ export function createThreadConversationSurface({ platform, workspaceContext, co
     return { done: true, alreadyDone, title: String(row.title || "") };
   }
 
+  // One Activity mark in the gateway's own index, for the account the Activity page's checks
+  // admitted (they ran first). The index keeps the mark; the chat system shows none of it.
+  function setThreadState(userId: string, channelId: string, threadKey: string, state: ThreadState, value: boolean) {
+    const write = state === "hidden" ? setPlatformThreadHidden : state === "later" ? setPlatformThreadLater : setPlatformThreadDone;
+    return Boolean(write(channelId, threadKey, userId, value));
+  }
+
   // The conversation itself, as this chat system's adapter builds the link from the
   // conversation's id, name and indexed thread links (`conversationLink`); "" when it cannot.
   // These links are web links: the browser alternative is the same link.
@@ -326,7 +333,7 @@ export function createThreadConversationSurface({ platform, workspaceContext, co
     // The gateway's own index holds every thread, so there is no older history to discover and
     // no evidence to cache; whether a thread is running is that index's answer.
     isLive: (channelId: string, threadKey: string) => platformThreadIsLive(channelId, threadKey),
-    access, activityAccess, snapshot, channelThreads, readThread, format, parseId, progress, deliver, recordRequest, indexOpenedThread, markDone,
+    access, activityAccess, snapshot, channelThreads, readThread, format, parseId, progress, deliver, recordRequest, indexOpenedThread, markDone, setThreadState,
     directory: async () => null,
     deliveryIdentity: (connection: SurfaceConnection | null) => String((connection?.client as Connector | undefined)?.deliveryIdentity || ""),
     deliverSaved,

@@ -2,7 +2,7 @@
 // src/platforms/conversation-surface.ts. Everything here is a thin name for a Slack module that
 // already owns the behavior, so the gateway core (voice calls, the direct-message conversation
 // tools) never imports a Slack file itself.
-import { accessContext, activityThreadSnapshot, discoverSlackThreadHistory, homeThreadsRefreshKey } from "./home-threads.js";
+import { accessContext, activityThreadSnapshot, discoverSlackThreadHistory, homeThreadsRefreshKey, markAllSlackThreadsDone, openOwnedSlackThreads } from "./home-threads.js";
 import { createHomeThreadReader } from "./home-thread-reader.js";
 import { setAssistantStatus, startProgress } from "./progress.js";
 import { deliverResult } from "../platforms/deliver.ts";
@@ -12,14 +12,18 @@ import { footerButtons } from "./footer.js";
 import { postChunkedReply } from "./util.js";
 import { forkPermalink } from "./fork-thread.js";
 import { completeThreadForCaller, recordVoiceThreadRequest } from "./thread-done-action.js";
-import { indexSlackVoiceThread, slackThreadIsLive, slackThreadsInChannel } from "../gateway/slack-threads.js";
+import { syncThreadDoneMarker } from "./thread-done-marker.js";
+import {
+  indexSlackVoiceThread, setSlackThreadDone, setSlackThreadHidden, setSlackThreadLater, slackThreadIsLive, slackThreadRootOwner, slackThreadsInChannel,
+} from "../gateway/slack-threads.js";
+import { clearDone, markDone } from "../gateway/followups.js";
 import { getChannelEntry } from "../config/store.js";
 import { getThreadSudo } from "../gateway/thread-engine.js";
 import { transportManager } from "../platforms/live.js";
 import { slackAnswer, slackDeliveryIdentity } from "../gateway/turn-answer.ts";
 import { slackPersonRequestAuthor } from "./person-requests.ts";
 import { rememberSlackBot, slackBotIdInMessages } from "../gateway/slack-own-posts.ts";
-import type { ActivityAccess, ActivityPerson, SurfaceConnection } from "../platforms/conversation-surface.ts";
+import type { ActivityAccess, ActivityPerson, BulkDoneOptions, SurfaceConnection, ThreadState } from "../platforms/conversation-surface.ts";
 import type { SavedAnswer } from "../gateway/turn-answer.ts";
 
 const MESSAGE_CHARS = 600;
@@ -123,6 +127,25 @@ async function activityAccess({ accountId = "", client = null }: ActivityPerson,
   return { allowed: true, userId: accountId, entry };
 }
 
+// One Activity mark for the person's Slack account, written after the Activity page re-ran its
+// checks. Done and its undo also set or clear the account's follow-up done marker.
+function setThreadState(userId: string, channelId: string, threadKey: string, state: ThreadState, value: boolean) {
+  if (state === "hidden") return Boolean(setSlackThreadHidden(channelId, threadKey, userId, value));
+  if (state === "later") return Boolean(setSlackThreadLater(channelId, threadKey, userId, value));
+  if (!setSlackThreadDone(channelId, threadKey, userId, value)) return false;
+  if (value) markDone(userId, channelId, threadKey); else clearDone(userId, channelId, threadKey);
+  return true;
+}
+
+// Who posted the thread's root, as Slack reports it now (a request the gateway posted for a person
+// is that person's); "" when Slack does not return the root.
+async function threadStarter(client: unknown, channelId: string, threadKey: string) {
+  const slack = client as SlackClient;
+  const result = await slack.conversations!.replies!({ channel: channelId, ts: threadKey, limit: 1 });
+  const root = result?.ok !== false && result?.messages?.find((row) => row.ts === threadKey);
+  return String(slackThreadRootOwner(channelId, root) || "");
+}
+
 // The workspace's live client, as boot registered it (src/platforms/boot.js).
 function connection() {
   const manager = transportManager("slack");
@@ -170,6 +193,13 @@ export const slackConversationSurface = {
   discoverHistory: discoverSlackThreadHistory,
   threadReader: () => createHomeThreadReader(),
   isLive: slackThreadIsLive,
+  // The Activity page's marks: Slack's index is kept per account, the starter is confirmed from the
+  // thread root, and the root's ✅/🕒 reactions mirror a Done or Later choice.
+  setThreadState,
+  threadStarter,
+  afterDone: (client: unknown, channelId: string, threadKey: string) => syncThreadDoneMarker(client, channelId, threadKey) as Promise<void>,
+  markAllDone: (client: unknown, userId: string, options: BulkDoneOptions) => markAllSlackThreadsDone(client, userId, options),
+  openOwnedCount: (userId: string, options: Omit<BulkDoneOptions, "beforeWrite">) => openOwnedSlackThreads(userId, options).length,
   channelThreads,
   readThread,
   // mrkdwn escapes every Slack control sequence in prose; the defang also covers what it leaves
