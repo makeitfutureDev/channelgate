@@ -15268,7 +15268,15 @@ are retired, bullet by bullet; everything else stands.
   answer carries each running transport's `{ label, status, connected }` under `transports`; a
   daemon from before that reports Slack only, so a rollback onto one is held to Slack). Before
   0.7.3 only Slack was checked, and a Teams-only or Google Chat-only install whose transport did not
-  come back was reported updated. Readiness allows
+  come back was reported updated. Since 0.7.3 the restarted candidate must also serve every
+  dashboard the gateway served before the update (health's `adminView`, `uiView`,
+  `activityLayout`, `callsView`): one that answers null or refused rolls the update back with
+  `The new revision cannot serve the admin dashboard: <error>` (or the surface it names) as the
+  candidate error, at once rather than after the readiness window, because the surfaces are built
+  from the commit's own files. A surface the old gateway did not serve is not held against the new
+  one, a rollback is held to the daemon checks only, and the dashboard-only path is unchanged.
+  Before, a commit whose served admin files fail verification (an executable stylesheet, say) was
+  reported updated although its admin pages could not load. Readiness allows
   ten minutes for startup catalog reconciliation. The same full transaction repairs exact dependencies,
   provisioning and image drift even when Git is current, then restarts. A failed install resets the old revision, reinstalls its lockfile, restarts,
   and proves the restored build with the same checks. Runtime snapshots are operator recovery

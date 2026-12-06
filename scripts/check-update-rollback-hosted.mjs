@@ -1,8 +1,9 @@
 #!/usr/bin/env node
-// Real CLI updater + Git + systemd in the lifecycle VM: rollback on a failed candidate, a
-// successful full update, the dashboard-only update on the same process, and a dashboard commit
-// the dashboard path refuses. Engine smoke and npm test commands are controlled in LOCAL fixture
-// commits; this is not authenticated engine acceptance.
+// Real CLI updater + Git + systemd in the lifecycle VM, five transactions: rollback on a failed
+// candidate test and on a wrong live revision, a successful full update, the dashboard-only update
+// on the same process, and a dashboard commit the dashboard path refuses, which the full path
+// rolls back because the restarted gateway cannot serve its admin dashboard. Engine smoke and npm
+// test commands are controlled in LOCAL fixture commits; this is not authenticated engine acceptance.
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import { chmodSync, existsSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
@@ -244,8 +245,9 @@ assert.notEqual(await servedAdminAsset("styles.css"), styles);
 console.log("PASS real dashboard-only update pins the new commit's assets on the same systemd process and instance");
 
 // (3) A dashboard commit that only looks dashboard-only: the stylesheet gains an executable bit.
-// Served files must be regular 100644 blobs, so the daemon's store refuses it as a pin and the
-// updater's dashboard path declines it (prepareDashboardUpdate) and takes the full path instead.
+// Served files must be regular 100644 blobs, so the daemon's store refuses it as a pin, the
+// updater's dashboard path declines it (prepareDashboardUpdate) and takes the full path, and the
+// restarted gateway cannot serve its admin dashboard: readiness fails and the update rolls back.
 chmodSync(stylesFile, 0o755);
 git("add", "public/styles.css");
 git("update-index", "--chmod=+x", "public/styles.css");
@@ -273,28 +275,28 @@ assert.match(git("ls-tree", refusedCandidate, "--", "public/styles.css"), /^1007
 console.log("PASS the gateway refuses an executable-asset commit as a dashboard pin and keeps serving its boot commit until a valid pin");
 publishFixture(uiCandidate);
 pid = mainPid();
-let fullPathRevision;
+const DASHBOARD_UNSERVABLE = "The new revision cannot serve the admin dashboard: ";
 {
   const { status, state } = runUpdate("refused-dashboard-pin");
-  // The full path either lands the candidate or, if its own checks fail on this host, rolls it
-  // back with a restart; both are the full path. The dashboard path would have pinned instead.
-  assert.ok(["updated", "rolled_back"].includes(state.result), `unexpected result ${state.result}`);
-  assert.equal(status, state.result === "updated" ? 0 : 2);
+  assert.equal(state.result, "rolled_back");
+  assert.equal(status, 2);
   assert.equal(state.oldRevision, uiCandidate);
   assert.equal(state.targetRevision, refusedCandidate);
   assert.equal(state.dashboardSkipReason, MORE_THAN_DASHBOARDS);
   assert.equal(state.dashboardAnchor, undefined);
-  fullPathRevision = state.result === "updated" ? refusedCandidate : uiCandidate;
-  if (state.result === "rolled_back") assert.ok(state.candidateError);
-  assert.equal(state.runningRevision, fullPathRevision);
-  assert.equal(git("rev-parse", "HEAD"), fullPathRevision);
+  assert.ok(state.candidateError?.startsWith(DASHBOARD_UNSERVABLE),
+    "the rollback must be caused by the restarted gateway's unservable admin dashboard, not another check");
+  assert.equal(state.runningRevision, uiCandidate);
+  assert.equal(git("rev-parse", "HEAD"), uiCandidate);
+  assert.equal(existsSync(`${root}/update-backups/${state.id}/gateway.db`), true);
 }
-before = await health(fullPathRevision, before.instanceId);
+before = await health(uiCandidate, before.instanceId);
 assert.notEqual(mainPid(), pid);
-// What the restarted gateway serves is recorded, not asserted: readiness does not look at the
-// dashboards, and a commit whose stylesheet is not a regular file cannot serve its admin pages.
-console.log(JSON.stringify({ case: "refused-dashboard-pin", observed: { dashboard: before.dashboard, adminView: before.adminView } }));
-console.log("PASS real updater declines the dashboard path for an executable asset, records why, and takes the full restart path");
+// The restored revision serves its admin dashboard again, from its own boot commit.
+assert.ok(before.adminView?.revision);
+assert.equal(before.dashboard?.anchor, uiCandidate);
+assert.equal(before.dashboard?.refused, undefined);
+console.log("PASS real updater declines the dashboard path for an executable asset, and the full path rolls back the revision that cannot serve its admin dashboard");
 
 git("checkout", "--detach", original);
 restart();
