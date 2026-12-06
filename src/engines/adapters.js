@@ -346,6 +346,9 @@ const codex = validateEngineAdapter({
   ], mintsOwnSessionId: true,
   // The runner's own "the provider did not answer" kind (classifyCodexFailure), replayable in place.
   transientKinds: Object.freeze(["transient"]),
+  // A capacity refusal after tools ran continues in the same session (contract.js). Its variants
+  // and sign-in licenses inherit this by spreading; provider licenses turn it off.
+  capacityContinuation: true,
   supports: { nativeFork: true, warmPool: false, interruptSteer: false, permissionPrompt: false, compact: false, realCost: false, usageLimitFallback: true, userSkillOverlay: true, networkModes: FULL_NETWORK_MODES },
   modelBelongs: (m) => /^(?:gpt-|o[0-9]|codex)/.test(m),
   resumeCommand: (id) => `codex exec resume ${id}`,

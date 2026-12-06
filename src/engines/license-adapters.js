@@ -80,6 +80,8 @@ function codexLoginLicense(codex, record) {
     subscriptionUsage: { provider: "codex", login: id },
     id, label: record.label, license: licenseFacts(record), optIn: true, modelFamily: "codex",
     defaultModelKey: licenseDefaultModelKey(id), defaultEffortKey: licenseDefaultEffortKey(id),
+    // Its own ChatGPT sign-in keeps the CLI's session, so a capacity refusal continues there.
+    capacityContinuation: true,
     // The conversation's one list of selected connections, which this license reports it opens
     // none of: the host Codex account's MCP configuration belongs to that account and must not
     // cross into an isolated sign-in.
@@ -571,6 +573,8 @@ function codexProviderLicense(codex, record) {
     id, label: record.label, license: licenseFacts(record), optIn: true, modelFamily: `license:${id}`,
     defaultModelKey: licenseDefaultModelKey(id), defaultEffortKey: licenseDefaultEffortKey(id),
     models, modelCatalogSource: "fallback",
+    // Another server's capacity refusal is not the Codex sign-in's: no in-session continuation.
+    capacityContinuation: false,
     // The conversation's one list, of which this license opens none: the host Codex account's MCP
     // configuration is that account's.
     mcpMetaKey: "allowedMcps",

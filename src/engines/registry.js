@@ -323,6 +323,20 @@ const modelCatalog = createEngineModelCatalog(engineRegistry);
 export function refreshEngineModels(engine = "", options = {}) { return modelCatalog.refresh(engine, options); }
 export function modelsForEngine(engine) { return modelCatalog.snapshot(engine).models; }
 export function effortsForModel(engine, model = "") { return modelCatalog.effortsFor(engine, model); }
+// Whether a capacity refusal after tools ran may continue in the same session (contract.js
+// `capacityContinuation`). An unknown engine never does.
+export function continuesAfterCapacity(engine) { return adapterFor(engine)?.capacityContinuation === true; }
+// The models a capacity continuation may move to, in catalog order: the built-in Codex catalog
+// (the one harness that continues after capacity) without its generic "codex" alias and without
+// the model that was at capacity.
+export function capacityAlternativeModels(current) {
+  return modelsForEngine("codex")
+    .map((entry) => String(entry.value || ""))
+    .filter((value) => value && value !== "codex" && value !== current);
+}
+// True only for the built-in Codex sign-in itself, never one of its variants or licenses: the
+// meaning of the original Claude→Codex fallback flag a run result still carries (`fellBackToCodex`).
+export function isBuiltinCodex(engine) { return engine === "codex"; }
 // The effort a run uses when nobody chose one: the model catalog's declared default (Codex reports
 // one per model), else the harness's own fallback. Claude Code takes its default from the provider
 // per account, which the gateway cannot read, so a Claude run is given this level explicitly — the

@@ -22,7 +22,7 @@ import { releaseRemoteMcps } from "../mcp/remote-mcp-registry.js";
 import { platformOfConversation } from "../platforms/ids.js";
 import { platformLabel } from "../platforms/registry.js";
 import { abortPooled } from "../engines/session-pool.js";
-import { adapterFor, mintsOwnSessionId, usesMcpConfigFile, fallbackTargets, engineLabel, engineCredentialState, engineTransientKinds, modelsForEngine } from "../engines/registry.js";
+import { adapterFor, mintsOwnSessionId, usesMcpConfigFile, fallbackTargets, engineLabel, engineCredentialState, engineTransientKinds, continuesAfterCapacity, capacityAlternativeModels, isBuiltinCodex } from "../engines/registry.js";
 import {
   runPreAttemptStages,
   originGate, resolvePrincipal, resolveEffectiveSettings, recheckSudoAuthority, selectLicense, refuseUnauthorizedSudo,
@@ -124,7 +124,7 @@ export function transientProviderFailure(error, engine = "") {
 // before any work still follows the existing replay-safe retry/failover path.
 export function codexCapacityContinuation(error) {
   const details = error?.details || {};
-  return (adapterFor(details.engine)?.modelFamily || details.engine) === "codex" && details.providerError === true
+  return continuesAfterCapacity(details.engine) && details.providerError === true
     && details.providerKind === "transient" && details.replaySafe === false
     && Boolean(details.sessionId) && (Number(details.toolUseCount) > 0 || Boolean(details.partialContent))
     && /selected model is at capacity/i.test(String(error.message || ""));
@@ -133,10 +133,7 @@ export function codexCapacityContinuation(error) {
 // Another catalog model a capacity continuation may move to ("" when the catalog has none).
 // Whether the turn moves to it is the ladder's call (run-attempts/failover.ts).
 function capacityAlternativeModel(current) {
-  const alternatives = modelsForEngine("codex")
-    .map((entry) => String(entry.value || ""))
-    .filter((value) => value && value !== "codex" && value !== current);
-  return alternatives[0] || "";
+  return capacityAlternativeModels(current)[0] || "";
 }
 
 // The turn the orchestrator starts after a skill's preferred model took over (skill-runtime.js):
@@ -815,9 +812,7 @@ const attemptSeams = () => ({
   gatewayDefaultModelNote, isSessionNotFound, isEmptyResult, assertCompletedTurn, rememberAuthFailure,
   coolingDown: (id, slug) => (engineLimitedUntil.get(`${id}::${slug}`) || 0) > Date.now() || (engineAuthFailedUntil.get(id) || 0) > Date.now(),
   noteUsageLimit: (id, slug) => { engineLimitedUntil.set(`${id}::${slug}`, Date.now() + LIMIT_COOLDOWN_MS); },
-  // The one rule of a takeover that names a license id (the harness-literal count of this file
-  // only shrinks, scripts/static-guard-rails.mjs).
-  fellBackToCodex: (id) => id === "codex",
+  fellBackToCodex: isBuiltinCodex,
   warmupNoticeMs: RUNTIME_WARMUP_NOTICE_MS,
 });
 // How the failover ladder (run-attempts/failover.ts) reads an attempt's error.
