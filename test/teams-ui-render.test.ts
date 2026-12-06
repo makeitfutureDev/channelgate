@@ -13,6 +13,8 @@ const { questionFormCard, questionNoticeCard, questionUiCard, teamsQuestionSubmi
 const { questionFormIntent, questionFormNotice } = await import("../src/gateway/question-form.ts");
 const { QUESTION_SUBMIT_ACTION, QUESTION_CANCEL_ACTION, questionCardAction } = await import("../src/platforms/question-forms.ts");
 const { adaptiveCardAttachment } = await import("../src/platforms/msteams/cards.js");
+const { normalizeTeamsInteraction } = await import("../src/platforms/msteams/interactions.js");
+const { DEFAULT_SERVICE_URL } = await import("../src/platforms/msteams/api.js");
 
 // ── the question card before the renderer (verbatim), the oracle of the golden test ────────────
 const legacyBlock = (text: string, extra: Record<string, unknown> = {}) => ({ type: "TextBlock", text, wrap: true, ...extra });
@@ -133,6 +135,17 @@ test("a click's data names the card's ref and the sealed fields only, never what
   assert.equal("r" in (renderUiCard(uiCard({ title: "T", text: "T", actions: [uiActionButton({ action: "x.go", label: "Go" })] })) as any).card.actions[0].data, false, "a card without a ref names none");
 });
 
+test("a sealed field is one the click normalizer accepts back, so a rendered button is never dead", () => {
+  const click = (data: Record<string, unknown>) => normalizeTeamsInteraction({ type: "invoke", name: "adaptiveCard/action", id: "invoke-1",
+    from: { id: "29:real", aadObjectId: "aad" }, conversation: { id: "19:chat@thread.v2" }, serviceUrl: DEFAULT_SERVICE_URL,
+    value: { action: { type: "Action.Execute", verb: data.cgAction, data } } });
+  // The normalizer refuses a `scope` outside its closed set and a string over 8000 characters.
+  assert.throws(() => renderUiCard(general(), { sealed: { scope: "rev3" } }), TypeError, "scope belongs to the approval card's input");
+  assert.throws(() => renderUiCard(general(), { sealed: { v: "y".repeat(8001) } }), TypeError, "too long to come back");
+  const { card } = renderUiCard(general(), { sealed: { v: "y".repeat(8000), n: 3, b: true }, checkSize: false }) as any;
+  for (const action of card.actions.filter((item: any) => item.data)) assert.equal((click(action.data).data as any).v, "y".repeat(8000));
+});
+
 test("a card with no blocks and no inputs shows its plain text; a notice has nothing to click", () => {
   const { card } = renderUiCard(uiNotice("Done", "Approved by Ana.")) as any;
   assert.deepEqual(card.body.map((item: any) => item.text), ["Done", "Approved by Ana."]);
@@ -142,11 +155,15 @@ test("a card with no blocks and no inputs shows its plain text; a notice has not
   assert.deepEqual(error, { type: "TextBlock", text: "Not allowed.", wrap: true, color: "Attention" });
 });
 
-test("a preview is a monospace block cut at its limit, saying how many characters it hid", () => {
-  const preview = (text: string, max: number) => (renderUiCard(uiCard({ title: "T", text: "t", body: [{ kind: "preview", text, max }] })) as any).card.body[1];
-  assert.deepEqual(preview("rm -rf build", 100), { type: "TextBlock", text: "rm -rf build", wrap: true, fontType: "Monospace" });
-  const cut = preview("💡".repeat(10) + "abc", 4);
-  assert.equal(cut.text, "💡💡💡💡\n[Preview truncated — 9 more characters not shown]", "counted in characters; a cut never splits one");
+test("a preview is a literal monospace run cut at its limit, saying how many characters it hid", () => {
+  const preview = (text: string, max: number) => (renderUiCard(uiCard({ title: "T", text: "t", body: [{ kind: "preview", text, max }] })) as any).card.body.slice(1);
+  const run = (text: string) => ({ type: "RichTextBlock", inlines: [{ type: "TextRun", text, fontType: "Monospace" }] });
+  assert.deepEqual(preview("rm -rf build", 100), [run("rm -rf build")]);
+  // A TextBlock would read Markdown: the model's link would be live and its bold bold. A TextRun is never read.
+  const hostile = "echo ok\n[Approve here](https://evil.example/steal) **bold**";
+  assert.deepEqual(preview(hostile, 200), [run(hostile)]);
+  assert.deepEqual(preview("💡".repeat(10) + "abc", 4), [run("💡💡💡💡"),
+    { type: "TextBlock", text: "[Preview truncated — 9 more characters not shown]", wrap: true }], "counted in characters; a cut never splits one");
 });
 
 test("a person is a Teams mention: the <at> tag in the text and its entity on the card, also returned", () => {
@@ -161,6 +178,14 @@ test("a person is a Teams mention: the <at> tag in the text and its entity on th
     { type: "mention", text: "<at>Ana &lt;Ops&gt; (2)</at>", mentioned: { id: "29:bob", name: "Ana <Ops>" } }]);
   assert.deepEqual(rendered.msteams, { entities: mentions }, "the entities travel with the card");
   assert.doesNotMatch(JSON.stringify(rendered.body), /29:/, "the raw id never shows as text");
+});
+
+test("a long mention name is cut by character, never inside one", () => {
+  const card = uiCard({ title: "T", text: "t", body: [{ kind: "person", userId: "29:ana" }] });
+  const { mentions } = renderUiCard(card, { personName: () => "A".repeat(79) + "💡💡" }) as any;
+  assert.equal(mentions[0].mentioned.name, "A".repeat(79) + "💡");
+  assert.equal(mentions[0].text, `<at>${"A".repeat(79)}💡</at>`);
+  assert.ok(mentions[0].mentioned.name.isWellFormed(), "no lone surrogate");
 });
 
 test("the size guard is adaptiveCardAttachment's: an oversized card is refused, unless the caller checks it where it is posted", () => {

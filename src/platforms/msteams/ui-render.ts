@@ -8,8 +8,9 @@
 //   Universal Actions; its data is `{ cgAction, r: ref, ...sealed }` and nothing else, so a click
 //   names the card's durable record and never an identity, session or harness. A button that does
 //   not submit the inputs carries `associatedInputs: "none"`. A link is an Action.OpenUrl.
-// - A preview is a monospace TextBlock cut at its `max` characters, with the truncation notice of
-//   cards.js boundedText saying how many characters it hid. A person is a Teams mention: the
+// - A preview is model-written text the card model shows fenced, so it is a literal monospace
+//   TextRun in a RichTextBlock (a TextBlock would read its Markdown: live links, bold), cut at its
+//   `max` characters, then the truncation notice of cards.js boundedText saying how many it hid. A person is a Teams mention: the
 //   `<at>` tag in a TextBlock and its entity in the card's `msteams.entities`; the entities are
 //   also returned, since they must travel with the card.
 // - What is posted stays under adaptiveCardAttachment's size limit (cards.js), checked here.
@@ -49,8 +50,12 @@ export interface TeamsUiClick { action: string; ref: string; values: UiSubmissio
 const block = (text: string, extra: Record<string, unknown> = {}): TeamsTextBlock => ({ type: "TextBlock", text, wrap: true, ...extra });
 const titleBlock = (title: string) => block(title, { weight: "Bolder", size: "Medium" });
 const STYLE = { primary: "positive", danger: "destructive" } as const;
-// The key names the click normalizer drops or owns (interactions.js); a sealed field must not use one.
-const RESERVED = new Set(["__proto__", "prototype", "constructor", "actorId", "userId", "senderId", "conversationId", "tenantId", "serviceUrl", "aadObjectId", "cgAction", "msteams"]);
+// The key names the click normalizer drops or owns (interactions.js); a sealed field must not use
+// one. `scope` is an approval card's own input, checked there against a closed set.
+const RESERVED = new Set(["__proto__", "prototype", "constructor", "actorId", "userId", "senderId", "conversationId", "tenantId", "serviceUrl", "aadObjectId", "cgAction", "msteams", "scope"]);
+// The longest string the click normalizer accepts back (interactions.js): a longer sealed value
+// would render a card whose every click is refused.
+const SEALED_CHARS = 8000;
 const DATA_KEY = /^[A-Za-z][A-Za-z0-9_]{0,31}$/;
 // A Bot Framework user id ("29:…", "8:orgid:…"): the only kind a mention entity can address.
 const TEAMS_USER = /^\d{1,2}:[A-Za-z0-9:@\-_.]{1,256}$/;
@@ -69,7 +74,8 @@ function input(field: UiField) {
 // One entity per distinct tag. Teams binds a mention to its entity by the tag's text, so two
 // different people with the same name get distinct tags.
 function mentionOf(userId: string, name: string, mentions: TeamsMention[]): string {
-  const label = name.replace(/[\r\n]+/g, " ").slice(0, 80).trim();
+  // Cut by code point, so a name never ends in half a character.
+  const label = Array.from(name.replace(/[\r\n]+/g, " ")).slice(0, 80).join("").trim();
   const escaped = label.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
   let tag = `<at>${escaped}</at>`;
   for (let suffix = 2; mentions.some((item) => item.text === tag && item.mentioned.id !== userId); suffix += 1) tag = `<at>${escaped} (${suffix})</at>`;
@@ -77,20 +83,21 @@ function mentionOf(userId: string, name: string, mentions: TeamsMention[]): stri
   return tag;
 }
 
-function blockOf(item: UiBlock, mentions: TeamsMention[], personName: TeamsUiRenderOptions["personName"]) {
+function blockOf(item: UiBlock, mentions: TeamsMention[], personName: TeamsUiRenderOptions["personName"]): Record<string, unknown>[] {
   switch (item.kind) {
-    case "text": return block(item.md);
+    case "text": return [block(item.md)];
     case "preview": {
       const { shown, hidden } = uiPreviewCut(item);
+      const literal = { type: "RichTextBlock", inlines: [{ type: "TextRun", text: shown, fontType: "Monospace" }] };
       // boundedText's notice (cards.js), with the count the model asks every renderer to give.
-      return block(hidden > 0 ? `${shown}\n[Preview truncated — ${hidden} more characters not shown]` : shown, { fontType: "Monospace" });
+      return hidden > 0 ? [literal, block(`[Preview truncated — ${hidden} more characters not shown]`)] : [literal];
     }
     case "person": {
       const name = String(personName?.(item.userId) ?? "").trim();
       const who = name && TEAMS_USER.test(item.userId) ? mentionOf(item.userId, name, mentions) : "someone";
-      return block(`${item.prefix ?? ""}${who}${item.suffix ?? ""}`);
+      return [block(`${item.prefix ?? ""}${who}${item.suffix ?? ""}`)];
     }
-    case "facts": return { type: "FactSet", facts: item.items.map(([title, value]) => ({ title, value })) };
+    case "facts": return [{ type: "FactSet", facts: item.items.map(([title, value]) => ({ title, value })) }];
   }
 }
 
@@ -102,6 +109,7 @@ function sealedData(card: UiCard, refKey: string, sealed: TeamsUiRenderOptions["
   for (const [key, value] of Object.entries(sealed || {})) {
     if (!DATA_KEY.test(key) || RESERVED.has(key) || key === refKey || inputs.has(key)) throw new TypeError(`A card cannot seal the field ${key}.`);
     if (!["string", "number", "boolean"].includes(typeof value)) throw new TypeError(`A sealed card field must be a scalar (${key}).`);
+    if (typeof value === "string" && value.length > SEALED_CHARS) throw new TypeError(`A sealed card field is too long (${key}).`);
     data[key] = value;
   }
   return data;
@@ -110,7 +118,7 @@ function sealedData(card: UiCard, refKey: string, sealed: TeamsUiRenderOptions["
 export function renderUiCard(card: UiCard, { error = "", sealed, refKey = "r", personName, checkSize = true }: TeamsUiRenderOptions = {}): TeamsUiRender {
   const mentions: TeamsMention[] = [];
   const fields = card.fields || [];
-  const shown = card.body.length ? card.body.map((item) => blockOf(item, mentions, personName)) : fields.length ? [] : [block(card.text)];
+  const shown = card.body.length ? card.body.flatMap((item) => blockOf(item, mentions, personName)) : fields.length ? [] : [block(card.text)];
   const extra = sealedData(card, refKey, sealed);
   const actions = card.actions.map((button) => {
     if (button.kind === "link") return { type: "Action.OpenUrl", title: button.label, url: button.url };
