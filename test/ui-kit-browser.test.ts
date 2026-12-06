@@ -10,9 +10,13 @@ import { ensureTestEnv } from "./helpers.js";
 
 ensureTestEnv();
 const { activityApp, cspCollector, launchBrowser, overlaySource } = await import("./ui-browser-fixture.ts");
+const { UI_API_VERSION } = await import("../src/web/ui-contract.ts");
 
 type Owner = "slack" | "teams" | "gchat";
 const OWNERS: Owner[] = ["slack", "teams", "gchat"];
+// What the kit's platform copy says for "starts a voice clip by itself" from each owner's declared
+// chat-system facts (the Slack owner also has a linked Teams account).
+const VOICE_AUTO_START_COPY: Record<Owner, string> = { slack: "Slack and Microsoft Teams", teams: "Microsoft Teams", gchat: "Google Chat" };
 
 const LAB_JS = `import * as dom from "../../kit/dom.js";
 import * as patch from "../../kit/patch.js";
@@ -364,7 +368,7 @@ test("the kit builds safe DOM, patches in place, delegates actions, polls only w
       return { ui: boot.ui, view: boot.view, platforms: Array.isArray(boot.platforms), copy: kit.platformCopy.platformCopy(boot.platforms).labelsWith("voiceClipAutoStart"),
         surface: kit.surface.kind, release: kit.release.ownRelease() };
     });
-    assert.deepEqual(facts, { ui: rev, view: "kit-lab", platforms: true, copy: "", surface: "activity", release: { ui: rev, api: 1, epoch: 0 } });
+    assert.deepEqual(facts, { ui: rev, view: "kit-lab", platforms: true, copy: VOICE_AUTO_START_COPY[owner], surface: "activity", release: { ui: rev, api: UI_API_VERSION, epoch: 0 } }, `${owner}: the boot block, its platform copy and the page API version`);
 
     // The admin surface runs the page API version its shell block names (the X-CG-API every
     // authenticated admin answer carries): the same revision and version is no new release;
