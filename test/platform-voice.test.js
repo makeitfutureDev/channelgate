@@ -7,6 +7,7 @@ const { createIngest } = await import('../src/platforms/ingest.js');
 const { makeInbound } = await import('../src/platforms/inbound.js');
 const { setUser } = await import('../src/config/store.js');
 const { runProcess, transcribeAudioFiles } = await import('../src/gateway/transcribe.js');
+const { TEAMS_TURN_FACTS } = await import('../src/platforms/msteams/connector.js');
 
 const audio = (name = 'clip.wav') => ({ name, contentType: 'audio/wav', download: async () => Buffer.from('fixture audio') });
 
@@ -29,7 +30,7 @@ test('local-only disabled, failed, missing and empty speech paths explain failur
 
 function connector() {
   const posts = []; const edits = [];
-  return { platform: 'msteams', posts, edits, async post(p) { posts.push(p); return { messageId: String(posts.length), conversationId: p.conversationId }; }, async edit(p) { edits.push(p); }, async directory() { return null; } };
+  return { platform: 'msteams', ...TEAMS_TURN_FACTS, posts, edits, async post(p) { posts.push(p); return { messageId: String(posts.length), conversationId: p.conversationId }; }, async edit(p) { edits.push(p); }, async directory() { return null; } };
 }
 const inbound = (over = {}) => makeInbound({ platform: 'msteams', conversationId: '19:voice-fixture', kind: 'dm', userId: 'voice-approved', messageId: 'voice-message', attachments: [audio()], ...over });
 

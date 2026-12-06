@@ -31,6 +31,12 @@ export const CAPABILITY_SPEC = Object.freeze({
   // Teams: channels yes, 1:1 and group chats no). The connector reports per-conversation via
   // `supportsThreads(conversation)`; this flag says the platform is mixed at all.
   mixedThreading: { default: false },
+  // The surface mints a new thread for every top-level message in some conversations (Google Chat's
+  // unthreaded spaces and group chats), so a typed session control (`/stop`, a session-scoped
+  // command) can reach a running turn only by quoting the request or the bot's reply. When true, an
+  // un-threaded top-level control that quotes a message follows the quoted message's session
+  // (./reply-sessions.js); ordinary work and in-thread replies keep their own thread.
+  quotedControlTarget: { default: false },
   ephemeral: { default: false },
   deleteMessage: { default: false },
   // Deleting a message leaves a visible "message deleted" marker behind (Google Chat, Teams). Cleanup of a
@@ -116,7 +122,13 @@ export const CAPABILITY_SPEC = Object.freeze({
   personaPosts: { default: false },
 
   // ── Mentions ──────────────────────────────────────────────────────────────
-  mentionSyntax: { default: "none", values: ["none", "slack", "gchat", "teams"] },
+  // How a person is mentioned in outbound text:
+  //   "inline-id" — inline control markup carrying the id, `<@ID>`, and `<!channel>` for a broadcast
+  //                 (Slack mrkdwn)
+  //   "gchat"     — `<users/ID>` / `<chat-user data-user="users/ID">`, `users/all` for a broadcast
+  //   "teams"     — `<at>Name</at>` in the text plus a mention entity that travels with it
+  //   "none"      — no mentions
+  mentionSyntax: { default: "none", values: ["none", "inline-id", "gchat", "teams"] },
   mentionByEmail: { default: false },
   // @channel / @here style broadcasts. A SECURITY-relevant capability: the outbound formatter must
   // defang model-authored broadcast sequences on every platform that has them.

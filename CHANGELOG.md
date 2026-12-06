@@ -232,6 +232,15 @@
   crossings). Every access outcome and message is unchanged, except that a Slack roster that
   cannot be read while checking a question form now answers "Conversation membership could not
   be confirmed right now. Try again in a moment.", as on Teams and Google Chat.
+- Contributors: the shared platform layer no longer compares a chat system's id (seven fewer
+  recorded comparisons). The Teams connector declares its turn's working placeholder
+  (`TEAMS_TURN_FACTS`: `progressStyle`, `typingIndicator`, `turnWorkingText`,
+  `turnWorkingVoiceText`; turn-only, so a delegated request and an agent-mail hop keep "Working on
+  it…" there); the Slack mention syntax is the neutral `mentionSyntax: "inline-id"`; and the new
+  capability `quotedControlTarget` (Google Chat) says a top-level `/stop` or session control
+  follows the message it quotes. `test/platform-literal-equivalence.test.ts` holds each old
+  expression and its replacement to one table on the three chat systems and a least-capable one.
+  No placeholder text or mention payload changes on any chat system.
 - Contributors: Slack's attachment stage (downloads, voice clips, the attachment notes and the
   provenance line) and its thread-context replay moved out of `src/slack/message-pipeline.js` into
   `src/slack/turn/attachments.ts` and `src/slack/turn/thread-context.ts`; the pipeline delegates

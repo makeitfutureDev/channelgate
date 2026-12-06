@@ -204,7 +204,7 @@ export const slackAdapter = validatePlatformAdapter({
     unmentionedThreadReplies: "always",
     ownPostReplies: false,
     personaPosts: true, // chat:write.customize; a refused override falls back to the plain line
-    mentionSyntax: "slack",
+    mentionSyntax: "inline-id", // `<@U…>` and `<!channel>`
     mentionByEmail: false,
     broadcast: true,
     proactivePost: true,

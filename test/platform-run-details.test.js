@@ -7,7 +7,7 @@ const { makeInbound } = await import("../src/platforms/inbound.js");
 const { platformOr } = await import("../src/platforms/registry.js");
 const { setUser } = await import("../src/config/store.js");
 const { saveSettings } = await import("../src/config/settings.js");
-const { createTeamsConnector } = await import("../src/platforms/msteams/connector.js");
+const { createTeamsConnector, TEAMS_TURN_FACTS } = await import("../src/platforms/msteams/connector.js");
 const { footerText } = await import("../src/slack/footer.js");
 const flush = async () => { for (let i = 0; i < 12; i++) await Promise.resolve(); };
 
@@ -184,11 +184,14 @@ for (const engine of ["claude", "codex"]) {
   });
 }
 
+// The progress facts the real Teams connector declares (msteams/connector.js).
+const TEAMS_PROGRESS = TEAMS_TURN_FACTS;
+
 test("Teams progress never posts detailed status or orphan messages without a placeholder", async t => {
   t.mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
   const writes = [];
   const progress = createConversationProgress({ adapter: platformOr("msteams"), message: { rawConversationId: "wire" },
-    connector: { post: async body => writes.push(body), edit: async body => writes.push(body) } });
+    connector: { ...TEAMS_PROGRESS, post: async body => writes.push(body), edit: async body => writes.push(body) } });
   progress.runtime({ engine: "codex", model: "gpt-6.1-sol" });
   progress.event({ kind: "tool_result", name: "binbash -lc cat instructions" });
   progress.phase("Thinking"); progress.activity();
@@ -201,7 +204,7 @@ test("Teams refreshes native typing without overlap and cancels it before the fi
   t.mock.timers.enable({ apis: ["setInterval"] });
   const calls = []; let finish;
   const progress = createConversationProgress({ adapter: platformOr("msteams"), message: { rawConversationId: "wire", threadKey: "123456" },
-    connector: { typing: async body => { calls.push(body); if (calls.length === 2) await new Promise(resolve => {
+    connector: { ...TEAMS_PROGRESS, typing: async body => { calls.push(body); if (calls.length === 2) await new Promise(resolve => {
       finish = resolve; body.signal.addEventListener("abort", resolve, { once: true });
     }); } } });
   await flush(); assert.equal(calls.length, 1);
@@ -217,7 +220,7 @@ test("Teams typing failure disables refresh while keeping the ordinary answer pa
   t.mock.timers.enable({ apis: ["setInterval"] });
   let calls = 0; let warnings = 0;
   const progress = createConversationProgress({ adapter: platformOr("msteams"), message: { rawConversationId: "wire" },
-    connector: { typing: async () => { calls++; throw new Error("unsupported"); } }, log: { warn() { warnings++; } } });
+    connector: { ...TEAMS_PROGRESS, typing: async () => { calls++; throw new Error("unsupported"); } }, log: { warn() { warnings++; } } });
   await flush(); t.mock.timers.tick(12000); await flush(); await progress.stop();
   assert.equal(calls, 1); assert.equal(warnings, 1);
 });

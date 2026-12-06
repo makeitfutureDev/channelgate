@@ -107,7 +107,7 @@ export async function postNotice(target, { conversationId, threadKey = "", text,
   if (clientMessageId) payload.clientMessageId = clientMessageId;
   if (uiBlocks) payload.blocks = uiBlocks;
   else if (blocks && connector.capabilities?.richCards === "block-kit") payload.blocks = blocks;
-  if (Array.isArray(mentions) && mentions.length && connector.capabilities?.mentionSyntax !== "slack") payload.mentions = mentions;
+  if (Array.isArray(mentions) && mentions.length && connector.capabilities?.mentionSyntax !== "inline-id") payload.mentions = mentions;
   return remember(await connector.post(payload));
 }
 

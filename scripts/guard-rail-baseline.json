@@ -12,13 +12,7 @@
     "src/gateway/thread-turn-view.ts": 1,
     "src/gateway/turn-answer-recovery.ts": 1,
     "src/mcp/tools/slack-native.js": 1,
-    "src/platforms/answer-delivery.js": 1,
     "src/platforms/approval-delivery.js": 1,
-    "src/platforms/conversation-progress.js": 1,
-    "src/platforms/conversation-turn.ts": 1,
-    "src/platforms/notify-mentions.ts": 2,
-    "src/platforms/notify.js": 1,
-    "src/platforms/reply-sessions.js": 1,
     "src/web/activity-page.js": 3,
     "src/web/activity-platforms.js": 1,
     "src/web/activity.js": 7

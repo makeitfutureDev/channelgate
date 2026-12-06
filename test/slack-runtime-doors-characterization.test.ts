@@ -43,6 +43,7 @@ const { applyEngineDirective }: any = await import("../src/gateway/engine-direct
 const { pinHarnessChoice }: any = await import("../src/platforms/harness-switch-choice.ts");
 const { createIngest }: any = await import("../src/platforms/ingest.js");
 const { makeInbound }: any = await import("../src/platforms/inbound.js");
+const { TEAMS_TURN_FACTS }: any = await import("../src/platforms/msteams/connector.js");
 
 const FIXTURE = fileURLToPath(new URL("./fixtures/slack-runtime-doors-characterization.json", import.meta.url));
 const RECORD = process.env.RECORD_CHARACTERIZATION === "1";
@@ -447,7 +448,7 @@ scenario("the harness-switch card's pin and the directive on the shared intake",
   settings();
   await people();
   const posted: string[] = [];
-  const connector = { platform: "msteams", post: async ({ text }: any) => { posted.push(String(text)); return { messageId: `m${posted.length}` }; }, edit: async () => {}, directory: async () => ({ map: new Map(), maxWords: 1 }) };
+  const connector = { platform: "msteams", ...TEAMS_TURN_FACTS, post: async ({ text }: any) => { posted.push(String(text)); return { messageId: `m${posted.length}` }; }, edit: async () => {}, directory: async () => ({ map: new Map(), maxWords: 1 }) };
   const ran: any[] = [];
   const ingest = createIngest({ connector, run: async (args: any) => { ran.push({ text: args.text, engine: args.engine || "" }); return { content: "Done.", engine: "claude" }; }, log: console });
   const message = (text: string, id: string) => makeInbound({ platform: "msteams", conversationId: "rtd-shared", kind: "dm", userId: MEMBER, threadKey: "rtd-thread", messageId: id, text });
