@@ -102,6 +102,29 @@ export const slackConversationMethods = Object.freeze({
     },
   }),
 });
+// The icon names Slack accepts on a code channel's context bar. A fact here rather than in
+// ../slack/code-channels.js (which reads it from this file) so the `code_channel` tool can list
+// them in its description without loading the code-channel calls.
+export const SLACK_CONTEXT_BAR_ICONS = Object.freeze(["branch", "folder", "hierarchy", "life-ring", "link", "globe", "terminal", "code", "search", "lock"]);
+// Slack's native code channels, the adapter's `codeChannels` service (./contract.js
+// ADAPTER_SERVICES) behind the `code_channel` tool: today's Slack code (src/slack/code-channels.js)
+// with the same bot token and limits, each call pinned to the code channel the gateway registered
+// (the tool passes its own conversation's ids, never one from the model). `options` carries a
+// test's fake Web API (`{ api }`). Loaded on first use, like the modules above, so a conversation
+// on another chat system never loads it.
+const slackCodeChannelCalls = () => import("../slack/code-channels.js");
+const slackCodeChannels = Object.freeze({
+  contextBarIcons: SLACK_CONTEXT_BAR_ICONS,
+  async open(input, options) { return (await slackCodeChannelCalls()).openCodeChannel(input, options); },
+  async rename(channelId, title, options) { return (await slackCodeChannelCalls()).renameCodeChannel(channelId, title, options); },
+  async setContext(channelId, items, options) { return (await slackCodeChannelCalls()).setCodeChannelContext(channelId, items, options); },
+  async setView(channelId, view, options) { return (await slackCodeChannelCalls()).setCodeChannelView(channelId, view, options); },
+  async refresh(meta, options) { return (await slackCodeChannelCalls()).refreshCodeChannelDiff(meta, options); },
+  async archive(input, options) { return (await slackCodeChannelCalls()).archiveCodeChannel(input, options); },
+  async defaultContextItems(codeChannel, originDir) { return (await slackCodeChannelCalls()).defaultContextItems(codeChannel, originDir); },
+  async normalizeContextItems(items) { return (await slackCodeChannelCalls()).normalizeContextItems(items); },
+  async isEligibilityError(code) { return (await slackCodeChannelCalls()).isCodeChannelEligibilityError(code); },
+});
 // Slack's cached workspace name → id directory, for the shared port (./mention-directory.ts).
 export const slackMentionDirectory = getDirectory;
 export function createSlackMemberRoster(client, { teamId = "" } = {}) {
@@ -332,6 +355,8 @@ export const slackAdapter = validatePlatformAdapter({
     const { slackWorkspaceAccess } = await import("../slack/workspace-access.ts");
     return slackWorkspaceAccess(grant, options);
   },
+  // Native code channels (`codeChannels: "native"`): the calls above, loaded on first use.
+  codeChannels: () => slackCodeChannels,
   normalizeName,
   health: async () => ({ ready: true, detail: "" }),
 });

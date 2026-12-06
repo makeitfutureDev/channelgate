@@ -526,6 +526,49 @@ test("code_channel registers where the code-channel capability is declared: Slac
   assert.deepEqual(seen.sort(), ["googlechat", "msteams", "slack"]);
 });
 
+// The tool reaches Slack's calls through the adapter's `codeChannels` service, loaded on first
+// use: listing the gateway tools on Teams or Google Chat (or on Slack) never loads
+// src/slack/code-channels.js; a call does. A child process, because this file imports the module.
+test("the Slack code-channel calls load only when a Slack code-channel call is made", async () => {
+  const { platformService, platformFor } = await import("../src/platforms/registry.js");
+  const native = platformService("slack", "codeChannels")();
+  assert.equal(native, platformFor("slack").codeChannels(), "one service object");
+  assert.deepEqual(native.contextBarIcons, slackCc.CONTEXT_BAR_ICONS);
+  assert.deepEqual(await native.normalizeContextItems([{ key: "ci", label: "CI", icon: "terminal" }, { key: "ci", label: "dup" }]), [{ key: "ci", label: "CI", icon: "terminal" }]);
+  assert.equal(await native.isEligibilityError("missing_scope"), true);
+  const url = (rel) => JSON.stringify(new URL(rel, import.meta.url).href);
+  const script = `
+    import nodeModule from "node:module";
+    const loads = [];
+    nodeModule.registerHooks({ load(u, c, next) { if (u.endsWith("/src/slack/code-channels.js")) loads.push(u); return next(u, c); } });
+    const { ensureTestEnv } = await import(${url("./helpers.js")});
+    ensureTestEnv();
+    const { LISTING_ADMIN, LISTING_MEMBER, seedToolListing, toolListing } = await import(${url("./fixtures/gateway-tool-listing.ts")});
+    const { platformService } = await import(${url("../src/platforms/registry.js")});
+    const out = { listed: {}, loadedAfter: {} };
+    const places = await seedToolListing();
+    const order = [...places.filter((p) => p.platform !== "slack"), ...places.filter((p) => p.platform === "slack")];
+    for (const place of order) {
+      for (const [role, author] of [["admin", LISTING_ADMIN], ["member", LISTING_MEMBER]]) {
+        const { listed } = await toolListing({ ...place.channel, authorId: author });
+        out.listed[place.platform + "/" + role] = listed.includes("code_channel");
+      }
+      out.loadedAfter[place.platform] = loads.length;
+    }
+    await platformService("slack", "codeChannels")().isEligibilityError("x");
+    out.loadedAfter.call = loads.length;
+    process.stdout.write(JSON.stringify(out));
+  `;
+  const { execFileSync } = await import("node:child_process");
+  const result = JSON.parse(execFileSync(process.execPath, ["--no-warnings", "--input-type=module", "-e", script], { encoding: "utf8", env: process.env }));
+  assert.deepEqual(result.listed, {
+    "msteams/admin": false, "msteams/member": false,
+    "googlechat/admin": true, "googlechat/member": true,
+    "slack/admin": true, "slack/member": true,
+  });
+  assert.deepEqual(result.loadedAfter, { msteams: 0, googlechat: 0, slack: 0, call: 1 });
+});
+
 // ── Slack regression pins (before the platform-neutral seams) ───────────────────────────────
 
 test("Slack: the code-channel preamble, tool descriptions and the kickoff IPC stay exactly as shipped", async () => {

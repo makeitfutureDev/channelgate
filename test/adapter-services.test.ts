@@ -1,7 +1,8 @@
 // The adapter services of the platform contract (src/platforms/contract.js ADAPTER_SERVICES) and
 // the one door the core reaches them through (src/platforms/registry.js platformService):
 //   • a listed service that is present must be callable, and a capability-paired service exists
-//     exactly when its capability is above its least value — each mismatch fails validation;
+//     exactly when its capability is above its least value (or, for a service that names one
+//     `value`, exactly when the capability holds that value) — each mismatch fails validation;
 //   • platformService hands back the adapter's own bound function, refuses a chat system without
 //     the service with status 501, and never substitutes Slack's;
 //   • the two predicates that used `adapter.workspaceAccess` to mean "not Slack" (share_file's
@@ -33,13 +34,15 @@ const FORMS = { buttons: true, richCards: "cards-v2", questionForms: true };
 
 test("the service table is closed, frozen and names real capability keys", () => {
   assert.ok(Object.isFrozen(ADAPTER_SERVICES));
-  assert.deepEqual(Object.keys(ADAPTER_SERVICES).sort(), ["adminRouter", "health", "postQuestionForm", "workspaceAccess"]);
-  for (const [name, entry] of Object.entries(ADAPTER_SERVICES) as [string, { capability: string | null; purpose: string }][]) {
+  assert.deepEqual(Object.keys(ADAPTER_SERVICES).sort(), ["adminRouter", "codeChannels", "health", "postQuestionForm", "workspaceAccess"]);
+  for (const [name, entry] of Object.entries(ADAPTER_SERVICES) as [string, { capability: string | null; value?: string; purpose: string }][]) {
     assert.ok(Object.isFrozen(entry), name);
     assert.ok(entry.capability === null || Object.hasOwn(CAPABILITY_SPEC, entry.capability), name);
+    if (entry.value !== undefined) assert.ok(entry.capability && (CAPABILITY_SPEC as Record<string, { values?: string[] }>)[entry.capability].values?.includes(entry.value), name);
     assert.match(entry.purpose, /^[a-z]/, name);
   }
   assert.equal(ADAPTER_SERVICES.postQuestionForm.capability, "questionForms");
+  assert.deepEqual([ADAPTER_SERVICES.codeChannels.capability, ADAPTER_SERVICES.codeChannels.value], ["codeChannels", "native"]);
 });
 
 test("validation fails closed for each service mismatch", () => {
@@ -52,17 +55,28 @@ test("validation fails closed for each service mismatch", () => {
   const paired = validatePlatformAdapter(probe({ postQuestionForm: async () => ({}), workspaceAccess: async () => ({}) }, FORMS));
   assert.equal(typeof paired.postQuestionForm, "function");
   assert.equal(typeof paired.workspaceAccess, "function");
+  // A service that serves one value of a many-valued capability: only that value asks for it.
+  assert.throws(() => validatePlatformAdapter(probe({}, { codeChannels: "native" })), /codeChannels "native" requires codeChannels\(\)/);
+  assert.throws(() => validatePlatformAdapter(probe({ codeChannels: () => ({}) }, { codeChannels: "space" })), /codeChannels\(\) requires the codeChannels "native" capability/);
+  assert.throws(() => validatePlatformAdapter(probe({ codeChannels: () => ({}) })), /codeChannels\(\) requires the codeChannels "native" capability/);
+  assert.ok(validatePlatformAdapter(probe({}, { codeChannels: "space" })), "a code-space surface needs no native service");
+  assert.equal(typeof validatePlatformAdapter(probe({ codeChannels: () => ({}) }, { codeChannels: "native" })).codeChannels, "function");
 });
 
-// adminRouter is the one service a chat system may leave out (only Teams has admin routes; see
-// test/admin-adapter-routes.test.ts).
+// adminRouter is the one unpaired service a chat system may leave out (only Teams has admin
+// routes; see test/admin-adapter-routes.test.ts); codeChannels is Slack's alone (codeChannels
+// "native"; Google Chat's "space" works through its live connector, Teams has none).
 test("every built-in chat system offers every service, matching its capabilities", () => {
   for (const id of PLATFORM_IDS) {
-    for (const name of Object.keys(ADAPTER_SERVICES).filter(name => name !== "adminRouter")) {
+    for (const name of Object.keys(ADAPTER_SERVICES).filter(name => name !== "adminRouter" && name !== "codeChannels")) {
       assert.equal(typeof platformFor(id)[name], "function", `${id}.${name}`);
       assert.equal(typeof platformService(id, name), "function", `${id}.${name}`);
     }
   }
+  const native = Object.fromEntries(PLATFORM_IDS.map((id: string) => [id, typeof platformFor(id).codeChannels === "function"]));
+  assert.deepEqual(native, { slack: true, msteams: false, googlechat: false });
+  assert.throws(() => platformService("msteams", "codeChannels"), (error: Error & { status?: number }) =>
+    error.status === 501 && error.message === "Microsoft Teams conversations cannot open native code channels.");
 });
 
 test("platformService binds the adapter's own function and refuses with 501 otherwise", async () => {
