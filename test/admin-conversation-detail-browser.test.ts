@@ -339,7 +339,11 @@ test("conversation editors are the release's: three chat systems, write-only sec
 
   // ── An older gateway's answer (no workspace or directory views) leaves today's controls ─────
   const configReads = /\/api\/channels\/[^/]+\/settings\?scope=channel&group=(?:workspace|directory)$/;
-  await page.route(configReads, (route: any) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ settings: [] }) }));
+  // Switched off below, never removed while the page runs (see steadyRoutes in ui-browser-fixture.ts).
+  let olderGateway = true;
+  await page.route(configReads, (route: any) => (olderGateway
+    ? route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ settings: [] }) })
+    : route.fallback()));
   const directoryRead = `/api/channels/${encodeURIComponent(CHANNELS[1].id)}/settings?scope=channel&group=directory`;
   const readsBefore = f.all.filter((entry) => entry.path === directoryRead).length;
   await open(page, `ch:${CHANNELS[1].id}`);
@@ -358,7 +362,7 @@ test("conversation editors are the release's: three chat systems, write-only sec
   assert.ok(!Object.hasOwn(olderBody, "agentDirectory"), "the save sends no profile");
   for (const key of ["workDir", "extraFolders", "syncDriveFolder"]) assert.ok(Object.hasOwn(olderBody, key), key);
   await waitText(page, `${detail} .detail-savebar .msg`, "Saved");
-  await page.unroute(configReads);
+  olderGateway = false;
   await open(page, `ch:${CHANNELS[0].id}`);
   await waitText(page, `${detail} .ch-name`, "#detail-slack");
 

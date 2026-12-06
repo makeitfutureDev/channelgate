@@ -208,6 +208,27 @@ export async function cspCollector(page: any) {
   };
 }
 
+// What a steady route answers: the options of route.fulfill, a handler of its own, or null to let
+// the request through as if the route were not there (route.fallback).
+export type RouteAnswer = Record<string, unknown> | ((route: any) => unknown) | null | undefined;
+
+// Routes kept for the whole life of the page, each answering as `answers[pattern]` says at the
+// time of the request: a test switches an answer by assigning to it, never by removing the route.
+// In the full Chromium, a request the interception has paused when the page's last route is
+// removed (page.unroute) can stay unsent for good; that once left a list read that never reached
+// the server and a button busy forever. scripts/static-check.mjs refuses page.unroute in the
+// browser tests. Install them before the page loads when the test can.
+export async function steadyRoutes<T extends Record<string, RouteAnswer>>(page: any, answers: T): Promise<T> {
+  for (const pattern of Object.keys(answers)) {
+    await page.route(pattern, (route: any) => {
+      const answer = answers[pattern];
+      if (typeof answer === "function") return answer(route);
+      return answer ? route.fulfill(answer) : route.fallback();
+    });
+  }
+  return answers;
+}
+
 // A browser, or the test's skip reason.
 export async function launchBrowser(t: any) {
   const { chromium } = await import(process.env.CG_BROWSER_MODULE as string);

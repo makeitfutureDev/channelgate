@@ -44,6 +44,8 @@ test("Settings → Licenses Make default states the previewed thread count and h
   const { createLicense } = await import("../src/config/engine-licenses.js");
   const { licenseLoginHome } = await import("../src/engines/license-state.js");
   const { saveSession } = await import("../src/gateway/sessions.js");
+  const { steadyRoutes } = await import("./ui-browser-fixture.ts");
+  const PREVIEW = "**/api/engine-licenses/*/default-preview";
   saveSettings({ engineLicenses: [], engine: "codex", enginePool: "", engineEnabled: { claude: true, codex: true } });
   // A second, signed-in Codex license that may be the default.
   const record = createLicense({ kind: "codex-login", label: "Second seat", type: "business" });
@@ -75,6 +77,8 @@ test("Settings → Licenses Make default states the previewed thread count and h
     if (request.method() === "POST" && request.url().endsWith("/make-default")) posts.push(request.url());
     if (request.url().endsWith("/default-preview")) previews.push(request.url());
   });
+  // The preview route, kept for the whole test: each case below switches its answer.
+  const answers = await steadyRoutes(page, { [PREVIEW]: null });
   await page.goto(`http://127.0.0.1:${server.address().port}/settings`);
   const row = (id) => page.locator(`#engine-enabled-box .lic-row[data-license="${id}"]`);
   const makeDefault = row(record.id).locator(".lic-make-default");
@@ -103,30 +107,28 @@ test("Settings → Licenses Make default states the previewed thread count and h
   assert.equal(getEngine(), "codex");
 
   // A refusal from the preview is shown, without a question, and nothing is posted.
-  await page.route("**/api/engine-licenses/*/default-preview", (route) => route.fulfill({ json: { ok: true, engine: record.id, previous: "codex", threadsMoving: 0, conversationsFollowing: 1, refusal: "That license cannot be selected." } }));
+  answers[PREVIEW] = { json: { ok: true, engine: record.id, previous: "codex", threadsMoving: 0, conversationsFollowing: 1, refusal: "That license cannot be selected." } };
   await makeDefault.click();
   await notice.filter({ hasText: "Second seat could not be made the default: That license cannot be selected." }).waitFor();
   assert.equal(await modal.isVisible(), false, "no question for a refused license");
   assert.equal(posts.length, 0);
-  await page.unroute("**/api/engine-licenses/*/default-preview");
 
   // A 403 is a refusal too: shown, no question, nothing posted, and the list read again.
-  await page.route("**/api/engine-licenses/*/default-preview", (route) => route.fulfill({ status: 403, json: { error: "Administrators only." } }));
+  answers[PREVIEW] = { status: 403, json: { error: "Administrators only." } };
   await makeDefault.click();
   await notice.filter({ hasText: "Second seat could not be made the default: Administrators only." }).waitFor();
   assert.equal(await modal.isVisible(), false);
   assert.equal(posts.length, 0);
-  await page.unroute("**/api/engine-licenses/*/default-preview");
 
   // A gateway older than the preview (404) still asks, in general terms.
-  await page.route("**/api/engine-licenses/*/default-preview", (route) => route.fulfill({ status: 404, json: { error: "Not found" } }));
+  answers[PREVIEW] = { status: 404, json: { error: "Not found" } };
   await makeDefault.click();
   await title.filter({ hasText: 'Make "Second seat" the default license?' }).waitFor();
   assert.match(await body.textContent(), /^Every channel and thread without a license of its own moves to it\. Existing threads that are not pinned start a fresh session on it with their next message/);
   await page.locator("#confirm-cancel").click();
   await modal.waitFor({ state: "hidden" });
   assert.equal(posts.length, 0);
-  await page.unroute("**/api/engine-licenses/*/default-preview");
+  answers[PREVIEW] = null;
 
   // Confirm: the license becomes the default and the line under the group names the thread moving.
   await makeDefault.click();

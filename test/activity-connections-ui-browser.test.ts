@@ -265,7 +265,6 @@ test("the authorization page's return opens Connections for every owner: account
     await page.getByRole("button", { name: "Refresh", exact: true }).click();
     await page.getByText(SESSION_ENDED).first().waitFor();
     assert.equal(await page.locator(".connection-app-card").count(), 0, `${owner}: nothing of the accounts stays on screen`);
-    await page.unroute("**/api/connections");
     assert.deepEqual(await csp.violations(), [], `${owner}: no violation`);
     assert.deepEqual(csp.console, [], `${owner}: no policy message`);
     assert.deepEqual(errors, [], owner);
@@ -276,9 +275,15 @@ test("the authorization page's return opens Connections for every owner: account
 test("a refused new account keeps its alias unsaved, and a 403 on a connections route ends only Connections, for every owner", { skip: !process.env.CG_BROWSER_MODULE, timeout: 180_000 }, async (t) => {
   const f = await activityApp(t, { source: overlaySource(), options: { connectionServices } });
   const browser = await launchBrowser(t);
-  const refuseCreate = (page: any, status: number, error: string) => page.route("**/api/connections", (route: any) => route.request().method() === "POST"
-    ? route.fulfill({ status, contentType: "application/json", body: JSON.stringify({ error }) })
-    : route.continue());
+  // Refuses the next creates until the returned function lifts the refusal; the route itself stays
+  // (see steadyRoutes in ui-browser-fixture.ts: a route is never removed while the page runs).
+  const refuseCreate = async (page: any, status: number, error: string) => {
+    let refusing = true;
+    await page.route("**/api/connections", (route: any) => refusing && route.request().method() === "POST"
+      ? route.fulfill({ status, contentType: "application/json", body: JSON.stringify({ error }) })
+      : route.continue());
+    return () => { refusing = false; };
+  };
   const connectForm = async (page: any, home: string) => {
     await page.goto(`${home}/settings/connections/new`);
     await appCard(page, "Gmail").click();
@@ -301,8 +306,6 @@ test("a refused new account keeps its alias unsaved, and a 403 on a connections 
       await page.locator("#cg-reload-banner").waitFor();
       assert.equal(await page.evaluate(() => (globalThis as any).__sameTab === true), true, `${owner}: the tab was not reloaded under the refused form`);
       assert.equal(await page.getByLabel("Account alias", { exact: false }).inputValue(), "kept-alias", `${owner}: what was typed is still there`);
-      await page.unroute("**/api/theme");
-      await page.unroute("**/api/connections");
       assert.deepEqual(await csp.violations(), [], `${owner}: no violation`);
       assert.deepEqual(errors, [], owner);
       await context.close();
@@ -312,12 +315,12 @@ test("a refused new account keeps its alias unsaved, and a 403 on a connections 
     {
       const { context, page, errors, csp, home } = await signedIn(browser, f, owner);
       await connectForm(page, home);
-      await refuseCreate(page, 403, "Refresh your Activity session and try again.");
+      const lift = await refuseCreate(page, 403, "Refresh your Activity session and try again.");
       await page.getByRole("button", { name: "Create connection link", exact: true }).click();
       await page.locator("#settings-panel", { hasText: SESSION_ENDED }).waitFor();
       assert.equal(await page.locator(".connection-app-card").count(), 0, `${owner}: nothing of the accounts stays on screen`);
       assert.equal(provider.created.length, 0, "the refused create reached no provider");
-      await page.unroute("**/api/connections");
+      lift();
       await page.locator("#settings-nav a", { hasText: "Variables" }).click();
       await page.waitForFunction(() => globalThis.document.querySelector("#settings-panel .settings-card h2")?.textContent === "Your variables");
       assert.equal(await page.getByText(SESSION_ENDED).count(), 0, `${owner}: the page itself did not end`);

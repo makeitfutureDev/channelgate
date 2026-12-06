@@ -368,17 +368,18 @@ test("Overview is a release page: usage of every chat system, live sessions, app
 test("Overview reports a dashboard it cannot read and keeps the rest of the admin usable", { skip: !process.env.CG_BROWSER_MODULE, timeout: 120_000 }, async (t) => {
   const f = await adminApp(t);
   const { page } = f;
+  // The page's reads that fail, switched on one route kept for the whole test (see steadyRoutes in
+  // ui-browser-fixture.ts: a route is never removed while the page runs).
+  const broken = new Set(["/api/dashboard", "/api/approvals"]);
   await page.route(/\/api\/(?:dashboard\?|approvals$)/, (route: any) => {
-    if (!route.request().headers()["x-cg-ui-client"]) return route.continue();
-    if (new URL(route.request().url()).pathname === "/api/approvals") return route.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({ error: "approvals broke" }) });
+    const path = new URL(route.request().url()).pathname;
+    if (!route.request().headers()["x-cg-ui-client"] || !broken.has(path)) return route.continue();
+    if (path === "/api/approvals") return route.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({ error: "approvals broke" }) });
     return route.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({ error: "rollups broke" }) });
   });
   await page.goto(`${f.base}/overview`);
   await page.waitForFunction(() => /Couldn't load dashboard: rollups broke/.test(globalThis.document.getElementById("dash-body")?.textContent ?? ""));
-  await page.unroute(/\/api\/(?:dashboard\?|approvals$)/);
-  await page.route(/\/api\/approvals$/, (route: any) => route.request().headers()["x-cg-ui-client"]
-    ? route.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({ error: "approvals broke" }) })
-    : route.continue());
+  broken.delete("/api/dashboard");
   await page.click("#dash-refresh");
   await page.waitForSelector("#dash-body .kpi-row");
   // An Overview that cannot list approvals still renders everything else, with no empty card.

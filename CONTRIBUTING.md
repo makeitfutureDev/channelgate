@@ -123,7 +123,12 @@ The page tests (admin dashboard, Activity, sign-in) are gated on `CG_BROWSER_MOD
 is not a dependency: install the version pinned in `containers/versions.json`
 (`npm install --no-save playwright@<version> && npx playwright install chromium`). With nothing
 found the command fails in one line; it never skips. Name files after the command to run only
-those.
+those. A focused run without the command (`node --test` or `node scripts/run-tests.mjs` with
+`CG_BROWSER_MODULE` set) should also set `CG_BROWSER_EXECUTABLE` to the full Chromium the command
+uses (it prints the path), not Playwright's headless shell, so it behaves like the runner. A
+browser test never removes a route while its page runs (`page.unroute` can leave a paused request
+unsent in the full Chromium; `npm run check:static` refuses it): keep the route for the page's
+life and switch its answer, with `steadyRoutes` from `test/ui-browser-fixture.ts`.
 
 Tests must leave no scratch directories behind. Create temp directories with `tempDir(prefix)` from
 `test/helpers.js` (never a bare `mkdtempSync(path.join(os.tmpdir(), …))`) — it registers them for an

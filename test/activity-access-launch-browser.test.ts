@@ -110,9 +110,12 @@ test("a call link from Slack, Google Chat or Teams lands on the dashboard bound 
   // A fresh document each time: the same path with only a new fragment would not reload the page.
   const openLink = async () => { await page.goto("about:blank"); await page.goto(`${base}/activity/open#${"a".repeat(43)}`); };
   await context.route("https://evil.example/**", (route: any) => { left.push(route.request().url()); return route.abort(); });
+  // One exchange route for the whole test, answering the destination of the case at hand (see
+  // steadyRoutes in ui-browser-fixture.ts: a route is never removed while the page runs).
+  let destination: string | undefined;
+  await page.route("**/activity/exchange", (route: any) => { exchanged++; return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ url: destination }) }); });
   for (const [what, answer] of refused) {
-    await page.unroute("**/activity/exchange");
-    await page.route("**/activity/exchange", (route: any) => { exchanged++; return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ url: answer }) }); });
+    destination = answer;
     await openLink();
     await page.locator("#status").filter({ hasText: FAILED }).waitFor();
     assert.equal(exchanged, ++asked, `${what}: the page asked the exchange`);
@@ -120,8 +123,7 @@ test("a call link from Slack, Google Chat or Teams lands on the dashboard bound 
   }
   assert.deepEqual(left, [], "no request ever reached the foreign origin");
   // The same interception with a well-formed answer still navigates, so each refusal above is the check's.
-  await page.unroute("**/activity/exchange");
-  await page.route("**/activity/exchange", (route: any) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ url: `${session}?call=${encodeURIComponent(TEAMS_CHANNEL)}&thread=${TEAMS_THREAD}` }) }));
+  destination = `${session}?call=${encodeURIComponent(TEAMS_CHANNEL)}&thread=${TEAMS_THREAD}`;
   await openLink();
   await page.waitForURL((url: URL) => url.pathname === session);
   assert.equal(new URL(page.url()).search, `?call=${encodeURIComponent(TEAMS_CHANNEL)}&thread=${TEAMS_THREAD}`);

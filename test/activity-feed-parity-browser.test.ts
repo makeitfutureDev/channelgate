@@ -859,7 +859,6 @@ test("hostile text stays text, the theme switch is saved with the session's toke
     await page.getByRole("link", { name: idle.title, exact: true }).waitFor();
     await page.waitForFunction(() => (globalThis.document.getElementById("notice")?.textContent ?? "") !== "");
     assert.equal(await button(page, `Mark done: ${idle.title}`).count(), 1, `${owner}: the row is put back`);
-    await page.unroute("**/api/completion");
     await clean(tab, owner);
   }
 });
@@ -931,7 +930,6 @@ test("a 1,000-row snapshot renders, filters and takes a live update within budge
     const update = Date.now() - sent;
     t.diagnostic(`${owner}: live 1,000-row update applied in ${update} ms`);
     assert.ok(update < BUDGET.update, `${owner}: live update ${update} ms`);
-    await page.unroute("**/api/threads");
     await clean(tab, owner);
   }
 });

@@ -109,9 +109,16 @@ for (const file of files.sort()) {
     }
   }
   const lines = rawSource.split("\n");
+  // Browser tests never remove a route while their page runs: in the full Chromium a request the
+  // interception has paused when the last route goes can stay unsent for good. Every file under
+  // test/ is checked, since a browser test is known by its gate, not by its name.
+  const isTest = file.split(path.sep)[0] === "test";
   lines.forEach((line, index) => {
     if (/[ \t]+$/.test(line)) errors.push(`${file}:${index + 1}: trailing whitespace`);
     if (line.includes("\t")) errors.push(`${file}:${index + 1}: tab character`);
+    if (isTest && /\.unroute(?:All)?\s*\(/.test(line)) {
+      errors.push(`${file}:${index + 1}: page.unroute in a browser test; keep the route and switch its answer (steadyRoutes in test/ui-browser-fixture.ts)`);
+    }
   });
 }
 
@@ -133,6 +140,6 @@ if (errors.length) {
   console.error(errors.join("\n"));
   process.exit(1);
 }
-console.log(`Static check passed: ${files.length} JavaScript/TypeScript files parse, no undeclared identifiers, no secret written under an artifact dir, no plain file call on a path under one, no import of a chat system from outside it (zero-tolerance); whitespace is clean.`);
+console.log(`Static check passed: ${files.length} JavaScript/TypeScript files parse, no undeclared identifiers, no secret written under an artifact dir, no plain file call on a path under one, no import of a chat system from outside it (zero-tolerance), no route removed in a browser test; whitespace is clean.`);
 console.log(guardRails.summaryLines(guardRailScan).join("\n"));
 console.log(["UI boundary check passed.", ...uiRelease.out].join("\n"));

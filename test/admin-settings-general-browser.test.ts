@@ -25,6 +25,7 @@
 import assert from "node:assert/strict";
 import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
+import type { RouteAnswer } from "./ui-browser-fixture.ts";
 import test from "node:test";
 import { ensureTestEnv, testLicenseEnv } from "./helpers.js";
 
@@ -37,7 +38,7 @@ const { getUsers, setUser } = await import("../src/config/store.js");
 const { ensureUserAdminAccount } = await import("../src/config/admin-accounts.js");
 const { createAdminSession } = await import("../src/web/auth.js");
 const { createWebApp } = await import("../src/web/app.js");
-const { cspCollector, launchBrowser, overlaySource } = await import("./ui-browser-fixture.ts");
+const { cspCollector, launchBrowser, overlaySource, steadyRoutes } = await import("./ui-browser-fixture.ts");
 const { openSetting } = await import("./settings-navigation-helper.js");
 
 const ADMIN = "USETGENADMIN";
@@ -222,10 +223,10 @@ test("Settings actions: the token reveal re-checks the sign-in, reminders reset 
     const path = new URL(request.url()).pathname;
     if (path === "/api/secrets/reveal" || path === "/api/auth/me") revealed.push(path);
   });
-  await page.route("**/api/auth/me", async (route: any) => {
+  const identity = await steadyRoutes(page, { "**/api/auth/me": (async (route: any) => {
     const response = await route.fetch();
     await route.fulfill({ response, json: { ...(await response.json()), bootstrap: true } });
-  });
+  }) as RouteAnswer });
   await openSetting(page, "#set-container-claude-token");
   const token = page.locator("#set-container-claude-token");
   await page.locator("#set-system .reveal-wrap:has(#set-container-claude-token) .reveal-btn").click();
@@ -233,7 +234,7 @@ test("Settings actions: the token reveal re-checks the sign-in, reminders reset 
   await page.locator("#confirm-ok").click();
   await page.waitForFunction((value: string) => (globalThis.document.getElementById("set-container-claude-token") as HTMLInputElement | null)?.value === value, TOKEN);
   assert.deepEqual(revealed, ["/api/auth/me", "/api/secrets/reveal"]);
-  await page.unroute("**/api/auth/me");
+  identity["**/api/auth/me"] = null;
   assert.ok(!(await page.content()).includes(TOKEN), "a revealed value is a property, never markup");
   await page.locator("#set-system .reveal-wrap:has(#set-container-claude-token) .reveal-btn").click();
   assert.equal(await token.inputValue(), `con${"•".repeat(12)}4k2p`);
@@ -283,7 +284,6 @@ test("an edited Settings page is held against a revoked release: the banner show
   assert.equal(await page.locator("#set-sched-max").inputValue(), "31", "the edit is kept");
   assert.equal(await page.locator("#settings-dirty-msg").textContent(), "Unsaved changes", "the page is not repainted from the refusal");
   assert.equal((getSettings() as Record<string, unknown>).scheduleMaxPerChannel, 20, "nothing was written");
-  await page.unroute("**/api/settings");
 
   await clean(f, [], ["/api/settings"]);
 });

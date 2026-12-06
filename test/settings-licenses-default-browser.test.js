@@ -71,6 +71,8 @@ test("Settings form asks before a new default license moves threads, with the co
   const { upsertChannelEntry, defaultChannelMeta, saveChannelMeta } = await import("../src/config/store.js");
   const { saveSettings, getEngine } = await import("../src/config/settings.js");
   const { saveSession } = await import("../src/gateway/sessions.js");
+  const { steadyRoutes } = await import("./ui-browser-fixture.ts");
+  const PREVIEW = "**/api/engine-licenses/*/default-preview";
   saveSettings({ engineLicenses: [], engine: "codex", enginePool: "", engineEnabled: { claude: true, codex: true } });
   // One thread on the old default in a conversation that follows the default: the one that moves.
   const entry = await upsertChannelEntry("C_DEF_FORM", { name: "follows-default", type: "channel", isDM: false });
@@ -93,6 +95,8 @@ test("Settings form asks before a new default license moves threads, with the co
   page.on("pageerror", (error) => errors.push(error.message));
   const puts = [];
   page.on("request", (request) => { if (request.method() === "PUT" && request.url().endsWith("/api/settings")) puts.push(request.postDataJSON()); });
+  // The preview route, kept for the whole test: each case below switches its answer.
+  const answers = await steadyRoutes(page, { [PREVIEW]: null });
   await page.goto(`http://127.0.0.1:${server.address().port}/settings`);
   await openSetting(page, "#set-engine");
   await page.locator("#set-engine").selectOption("claude");
@@ -114,22 +118,21 @@ test("Settings form asks before a new default license moves threads, with the co
   assert.equal(getEngine(), "codex");
 
   // A refusal from the preview blocks the save without a question.
-  await page.route("**/api/engine-licenses/*/default-preview", (route) => route.fulfill({ json: { ok: true, engine: "claude", previous: "codex", threadsMoving: 0, conversationsFollowing: 1, refusal: "That license cannot be selected." } }));
+  answers[PREVIEW] = { json: { ok: true, engine: "claude", previous: "codex", threadsMoving: 0, conversationsFollowing: 1, refusal: "That license cannot be selected." } };
   await page.locator("#save-settings").click();
   await saved.filter({ hasText: "✗ That license cannot be selected." }).waitFor();
   assert.equal(await page.locator("#confirm-title").isVisible(), false, "no question for a refused license");
   assert.equal(puts.length, 0);
 
   // A gateway older than the preview (404) still asks, without a count.
-  await page.unroute("**/api/engine-licenses/*/default-preview");
-  await page.route("**/api/engine-licenses/*/default-preview", (route) => route.fulfill({ status: 404, json: { error: "Not found" } }));
+  answers[PREVIEW] = { status: 404, json: { error: "Not found" } };
   await page.locator("#save-settings").click();
   await title.filter({ hasText: "Change the default license?" }).waitFor();
   assert.match(await body.textContent(), /^Threads that follow the default move to .+ with their next message/);
   await page.locator("#confirm-cancel").click();
   await saved.filter({ hasText: "Not saved" }).waitFor();
   assert.equal(puts.length, 0);
-  await page.unroute("**/api/engine-licenses/*/default-preview");
+  answers[PREVIEW] = null;
 
   // Confirm: the save goes out (the same patch and version as before) and the Save bar names the move.
   await page.locator("#save-settings").click();

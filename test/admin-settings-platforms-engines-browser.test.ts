@@ -25,6 +25,7 @@
 import assert from "node:assert/strict";
 import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
+import type { RouteAnswer } from "./ui-browser-fixture.ts";
 import test from "node:test";
 import { ensureTestEnv, testLicenseEnv } from "./helpers.js";
 
@@ -37,7 +38,7 @@ const { getUsers, setUser } = await import("../src/config/store.js");
 const { ensureUserAdminAccount } = await import("../src/config/admin-accounts.js");
 const { createAdminSession } = await import("../src/web/auth.js");
 const { createWebApp } = await import("../src/web/app.js");
-const { cspCollector, launchBrowser, overlaySource } = await import("./ui-browser-fixture.ts");
+const { cspCollector, launchBrowser, overlaySource, steadyRoutes } = await import("./ui-browser-fixture.ts");
 const { openSetting } = await import("./settings-navigation-helper.js");
 
 const ADMIN = "USETPEADMIN";
@@ -194,14 +195,14 @@ test("chat connections: three cards alike, live banners, connect and disconnect,
 
   // The Teams doctor: the report is text, an installer is approved only after the confirmation.
   let approved = false;
-  await page.route("**/api/teams/doctor", (route: any) => route.fulfill({ json: {
+  const doctor = await steadyRoutes(page, { "**/api/teams/doctor": ((route: any) => route.fulfill({ json: {
     at: new Date().toISOString(),
     checks: [
       { id: "config", status: "ok", title: "Credentials saved", detail: "<b>not markup</b>" },
       { id: "graph", status: "fail", title: "Graph permission", detail: "Missing consent.", remedy: "Grant ChatMessage.Read.Chat." },
     ],
     installers: [{ userId: INSTALLER.id, name: INSTALLER.name, scope: "personal", at: new Date().toISOString(), approved, admin: false }],
-  } }));
+  } })) as RouteAnswer });
   await openSetting(page, "#teams-doctor-run");
   await page.locator("#teams-doctor-run").click();
   await page.locator("#teams-doctor-result .teams-doctor-report").waitFor();
@@ -220,7 +221,7 @@ test("chat connections: three cards alike, live banners, connect and disconnect,
   await page.locator("#teams-doctor-result", { hasText: "Every recorded installer is already approved." }).waitFor();
   assert.equal(((await getUsers()) as Record<string, { approved?: boolean }>)[INSTALLER.id]?.approved, true);
   assert.ok(f.requests.some((request) => request.method === "PUT" && request.path === `/api/users/${encodeURIComponent(INSTALLER.id)}` && request.kit));
-  await page.unroute("**/api/teams/doctor");
+  doctor["**/api/teams/doctor"] = null;
   await page.locator("#teams-doctor-reconcile").click();
   await page.locator("#teams-doctor-result > .status-banner", { hasText: /Reconciled|●/ }).waitFor();
 
@@ -337,10 +338,10 @@ test("chat connection tokens: state, reveal and clear come from the settings sch
   // The eye: the reveal route asked for the field by its PUT name, after the shell's re-check: its
   // identity read, then the reveal route. This fixture signs in with the admin password and no
   // passkey, so the shell asks for the password.
-  await page.route("**/api/auth/me", async (route: any) => {
+  const identity = await steadyRoutes(page, { "**/api/auth/me": (async (route: any) => {
     const response = await route.fetch();
     await route.fulfill({ response, json: { ...(await response.json()), bootstrap: true } });
-  });
+  }) as RouteAnswer });
   const reveals: { field: string; scope: string }[] = [];
   page.on("request", (request: any) => {
     if (new URL(request.url()).pathname === "/api/secrets/reveal") reveals.push(JSON.parse(request.postData() ?? "{}"));
@@ -357,7 +358,7 @@ test("chat connection tokens: state, reveal and clear come from the settings sch
   await page.waitForFunction((value: string) => (globalThis.document.getElementById("set-bot") as HTMLInputElement | null)?.value === value, SECRETS.bot);
   assert.deepEqual(reveals.map(({ scope, field }) => [scope, field]), [["settings", "teamsAppPassword"], ["settings", "slackBotToken"]]);
   assert.ok(reveals.every((body) => !JSON.stringify(body).includes(SECRETS.bot)));
-  await page.unroute("**/api/auth/me");
+  identity["**/api/auth/me"] = null;
   assert.ok(!(await page.content()).includes(SECRETS.bot), "a revealed value is a property, never markup");
   assert.equal(await page.locator("#settings-dirty-msg").textContent(), "All changes saved", "a reveal is not an edit");
 
@@ -389,7 +390,6 @@ test("chat connection tokens: state, reveal and clear come from the settings sch
   await page.reload();
   await page.waitForFunction(() => globalThis.document.getElementById("state-teams-secret")?.textContent === "not set");
   assert.equal(await page.locator("#state-bot").textContent(), "set · ••••8c2d");
-  await page.unroute("**/api/settings/schema");
 
   await clean(f, [SECRETS.bot, SECRETS.app, SECRETS.sign, SECRETS.adminUser, SECRETS.teams], ["/api/settings", "/api/settings/schema"]);
 });

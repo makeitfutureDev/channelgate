@@ -27,6 +27,7 @@
 import assert from "node:assert/strict";
 import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
+import type { RouteAnswer } from "./ui-browser-fixture.ts";
 import test from "node:test";
 import { ensureTestEnv, tempDir } from "./helpers.js";
 
@@ -43,7 +44,7 @@ const { createAdminSession } = await import("../src/web/auth.js");
 const { createWebApp }: Record<string, any> = await import("../src/web/app.js");
 const { saveChannelMeta, upsertChannelEntry }: Record<string, any> = await import("../src/config/store.js");
 const { putSkillRevision }: Record<string, any> = await import("../src/gateway/skills/catalog.js");
-const { cspCollector, launchBrowser, overlaySource } = await import("./ui-browser-fixture.ts");
+const { cspCollector, launchBrowser, overlaySource, steadyRoutes } = await import("./ui-browser-fixture.ts");
 
 const ADMIN = "U_USERS_ADMIN";
 const PASSWORD = "disposable-admin-users-fixture";
@@ -406,15 +407,15 @@ test("a revoked approval names the conversations it left; a stored token is reve
     const path = new URL(request.url()).pathname;
     if (path === "/api/secrets/reveal" || path === "/api/auth/me") checks.push(path);
   });
-  await page.route("**/api/auth/me", async (route: any) => {
+  const identity = await steadyRoutes(page, { "**/api/auth/me": (async (route: any) => {
     const response = await route.fetch();
     await route.fulfill({ response, json: { ...(await response.json()), bootstrap: true } });
-  });
+  }) as RouteAnswer });
   await drawer.locator(".ud-composio + .reveal-btn").click();
   await page.locator("#confirm-password").fill(PASSWORD);
   await page.locator("#confirm-ok").click();
   await page.waitForFunction((value: string) => (globalThis.document.querySelector("#user-drawer input.ud-composio") as HTMLInputElement | null)?.value === value, STORED);
-  await page.unroute("**/api/auth/me");
+  identity["**/api/auth/me"] = null;
   assert.deepEqual(checks.slice(0, 2), ["/api/auth/me", "/api/secrets/reveal"], "the shell checks the sign-in before revealing");
   assert.equal(await token.getAttribute("value"), null, "the value is never an attribute");
   assert.ok(!(await page.content()).includes(STORED), "a revealed value is a property, never markup");

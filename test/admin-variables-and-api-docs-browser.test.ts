@@ -24,6 +24,7 @@
 import assert from "node:assert/strict";
 import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
+import type { RouteAnswer } from "./ui-browser-fixture.ts";
 import test from "node:test";
 import { ensureTestEnv, testLicenseEnv } from "./helpers.js";
 
@@ -38,7 +39,7 @@ const { createAdminSession } = await import("../src/web/auth.js");
 const { createWebApp } = await import("../src/web/app.js");
 const { patchOrgEnv } = await import("../src/config/scoped-env.js");
 const { createApiToken } = await import("../src/gateway/api-tokens.js");
-const { cspCollector, launchBrowser, overlaySource } = await import("./ui-browser-fixture.ts");
+const { cspCollector, launchBrowser, overlaySource, steadyRoutes } = await import("./ui-browser-fixture.ts");
 // Plain JavaScript stores: their option types are inferred from defaults narrower than they accept.
 const setOrgVariable = patchOrgEnv as unknown as (options: { set: { name: string; value: string }; actor: string }) => unknown;
 const mintToken = createApiToken as unknown as (options: { name: string; channelId: string; slug: string; createdBy: string }) => { token: string };
@@ -282,10 +283,10 @@ test("API is a release page: the run API reference, channel tokens of every chat
   });
   // This fixture signs in with the admin password and no passkey: the shell asks for the password,
   // once, and the reveal route verifies it.
-  await page.route("**/api/auth/me", async (route: any) => {
+  const identity = await steadyRoutes(page, { "**/api/auth/me": (async (route: any) => {
     const response = await route.fetch();
     await route.fulfill({ response, json: { ...(await response.json()), bootstrap: true } });
-  });
+  }) as RouteAnswer });
   await card.getByRole("button", { name: "Copy token" }).click();
   await page.locator("#confirm-password").fill(PASSWORD);
   await page.locator("#confirm-ok").click();
@@ -295,7 +296,7 @@ test("API is a release page: the run API reference, channel tokens of every chat
   await page.waitForFunction((value: string) => (globalThis.document.querySelector("#api-legacy-token input") as HTMLInputElement | null)?.value === value, stored);
   assert.equal(revealed.filter((path) => path === "/api/secrets/reveal").length, 2, "one reveal for Copy, one for Reveal");
   assert.equal(revealed[0], "/api/auth/me", "the shell checks the sign-in before revealing");
-  await page.unroute("**/api/auth/me");
+  identity["**/api/auth/me"] = null;
   assert.ok(!(await page.content()).includes(stored), "a revealed value is a property, never markup");
   await card.getByRole("button", { name: "Hide" }).click();
   assert.equal(await field.inputValue(), `moc${"•".repeat(12)}7129`);

@@ -314,9 +314,10 @@ test("the admin UI: licenses manager, harness → license picker and the lock", 
 
   // An API license: the key is typed into a write-only box and travels in the request body only.
   const typedKey = "sk-typed-in-the-form-7781";
-  let apiPost = null;
+  let apiPost = null, refusingCreate = true;
+  // Switched off below, never removed while the page runs (see steadyRoutes in ui-browser-fixture.ts).
   await page.route("**/api/engine-licenses", async (route) => {
-    if (route.request().method() !== "POST") return route.fallback();
+    if (!refusingCreate || route.request().method() !== "POST") return route.fallback();
     apiPost = route.request().postDataJSON();
     // The endpoint check is the server's business (test/engine-licenses.test.js): refuse here so
     // nothing is stored and the form stays open.
@@ -375,7 +376,7 @@ test("the admin UI: licenses manager, harness → license picker and the lock", 
   await form.locator(".lic-form-state").filter({ hasText: "Enter the API key again." }).waitFor();
   assert.deepEqual(apiPost, { label: "Typed Codex API", type: "api", kind: "codex-api", baseUrl: "https://llm.example/v1", models: ["m-codex"], apiKey: typedKey });
   await form.locator(".lic-cancel").click();
-  await page.unroute("**/api/engine-licenses");
+  refusingCreate = false;
 
   // The gateway default picker now has a License control for Codex and none for Claude Code.
   const gatewayLicense = page.locator("#set-engine").locator("xpath=ancestor::label[1]/following-sibling::label[contains(@class,'lic-field')][1]");

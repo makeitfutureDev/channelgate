@@ -13,12 +13,13 @@
 import assert from "node:assert/strict";
 import test, { beforeEach } from "node:test";
 import { ensureTestEnv } from "./helpers.js";
+import type { RouteAnswer } from "./ui-browser-fixture.ts";
 
 ensureTestEnv();
 const { getDb } = await import("../src/db/index.js");
 const { saveChannelMeta, setUser, upsertChannelEntry } = await import("../src/config/store.js");
 const { saveSession } = await import("../src/gateway/sessions.js");
-const { activityApp, cspCollector, launchBrowser, OWNERS, workingTreeUi } = await import("./ui-browser-fixture.ts");
+const { activityApp, cspCollector, launchBrowser, OWNERS, steadyRoutes, workingTreeUi } = await import("./ui-browser-fixture.ts");
 const { uiReleaseFiles } = await import("./ui-release-fixture.ts");
 
 type Owner = "slack" | "teams" | "gchat";
@@ -76,17 +77,6 @@ async function signedIn(browser: any, f: Awaited<ReturnType<typeof activityApp>>
   await page.goto(await f.link(owner));
   await page.waitForURL(/\/activity\/[A-Za-z0-9_-]{16}$/);
   return { context, page, errors, csp, scripts, home: page.url() };
-}
-
-// Routes installed before the page loads and kept for the whole test, answering as `answers` says
-// at the time (null: the server answers). A test never removes a route while the page runs: in the
-// full Chromium, a request the interception has paused when the page's last route is removed
-// (page.unroute) can stay unsent for good. That is how the change's list read once never reached
-// the server and Make default looked busy forever.
-async function steadyRoutes(page: any, answers: Record<string, unknown | null>) {
-  for (const pattern of Object.keys(answers)) {
-    await page.route(pattern, (route: any) => (answers[pattern] ? route.fulfill(answers[pattern]) : route.continue()));
-  }
 }
 
 const bootOf = (page: any) => page.evaluate(() => JSON.parse(globalThis.document.getElementById("cg-boot")!.textContent!));
@@ -221,7 +211,7 @@ test("Make default without a usable preview: a refusal is shown and nothing is a
   const PREVIEW = "**/api/subscriptions/*/default-preview", LIST = "**/api/subscriptions";
   await setUser(OWNER_IDS[owner], { isAdmin: true });
   const { context, page, errors, home } = await signedIn(browser, f, owner);
-  const answers: Record<string, unknown | null> = { [PREVIEW]: null, [LIST]: null };
+  const answers: Record<string, RouteAnswer> = { [PREVIEW]: null, [LIST]: null };
   await steadyRoutes(page, answers);
   const questions: string[] = [];
   page.on("dialog", (dialog: any) => { questions.push(dialog.message()); });
@@ -288,7 +278,7 @@ test("Make default is busy exactly while the change and its own list read run: i
   const owner: Owner = "slack";
   await setUser(OWNER_IDS[owner], { isAdmin: true });
   const { context, page, errors, home } = await signedIn(browser, f, owner);
-  // The list reads, held on demand by one route kept for the whole test (see steadyRoutes).
+  // The list reads, held on demand by one route kept for the whole test (see steadyRoutes in ui-browser-fixture.ts).
   let hold = false;
   const held: any[] = [];
   await page.route("**/api/subscriptions", (route: any) => { if (hold) held.push(route); else return route.continue(); });
