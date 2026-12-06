@@ -33,7 +33,7 @@ const slackApp = await import("../src/slack/app.js") as unknown as Loose;
 // The agent's door to a person's own settings: change_setting's `personal.*` keys (the older
 // set_my_* / clear_my_composio_token tools are its aliases since 0.7.3).
 const { register: registerSettingsTools } = await import("../src/mcp/tools/settings.ts") as unknown as { register(server: unknown, ctx: Loose): void };
-const { handleCatalogAction } = await import("../src/platforms/msteams/settings-catalog.js") as unknown as { handleCatalogAction(action: string, data: Loose, ctx: Loose, ui: unknown): Promise<unknown> };
+const { handleCatalogAction } = await import("../src/platforms/conversation-settings/catalog.ts") as unknown as { handleCatalogAction(action: string, data: Loose, ctx: Loose, ui: unknown): Promise<unknown> };
 const { applyUserSettingsChange } = await import("../src/gateway/user-settings.js") as unknown as { applyUserSettingsChange(userId: string, input: Loose, options?: Loose): Promise<Loose> };
 const { createUsersRouter } = await import("../src/web/routes/users.js") as unknown as { createUsersRouter(options?: Loose): unknown };
 const express = (await import("express")).default as unknown as (() => Loose) & { json(): unknown };

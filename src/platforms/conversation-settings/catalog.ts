@@ -1,13 +1,14 @@
+// The catalog pages of the conversation settings card (Variables, MCP, Skills) and the browser's
+// private settings window: the same credential, grant and catalog stores as Slack Settings. Card
+// state carries identifiers only; stored credentials never become input defaults.
 import { enterpriseFeatureEnabled } from "../../ee/feature-entitlements.js";
-// Teams catalog pages share the same credential, grant and catalog stores as Slack Settings.
-// Card state carries identifiers only; stored credentials never become input defaults.
 import { listChannelEnv, patchChannelEnv } from '../../config/channel-env.js';
 import { listOrgEnv, listUserEnv, patchOrgEnv, patchUserEnv } from '../../config/scoped-env.js';
 import { getOrgAccessGrants, getComposioMode, getEmailAccountsEnabled } from '../../config/settings.js';
 import { getChannelMeta, getUser } from '../../config/store.js';
 import { personalSettingsCardRows, personalCardDoor } from '../personal-settings-card.ts';
 import { changePersonalSettings } from '../../gateway/personal-settings.ts';
-import { effectiveMeta } from '../../gateway/run.js';
+import { effectiveMeta as effectiveMetaJs } from '../../gateway/run.js';
 import { resolveMakeToolboxUpdate } from '../../gateway/make-toolbox.js';
 import { assertNewConnectionSelections, connectionListById, connectionListChoice, connectionListChoices, connectionListRows, listAfterToggle, oneConnectionList, selectionForKey, selectionKeyFor } from '../../gateway/connection-selection.ts';
 import { getSkill, listSkills } from '../../gateway/skills/catalog.js';
@@ -19,6 +20,11 @@ import { assertCanManageChannelConnections, canManageChannelConnections, CHANNEL
 import { listEmailAccounts, normalizeEmailAccountName } from '../../gateway/email-accounts.js';
 import { listUserEmailAccounts, removeChannelEmailAccount, removeUserEmailAccount, saveChannelEmailAccount, saveUserEmailAccount } from '../../gateway/email-account-store.js';
 import { logEvent } from '../../util/logger.js';
+import type { ActionData, CardElement, Meta, PageContent, SettingsCardUi, SettingsContext } from './types.ts';
+
+const effectiveMeta = effectiveMetaJs as (meta: Meta) => Meta;
+/** One catalog skill or connection as a page lists it. */
+type CatalogItem = { key: string; name: string; description?: string; active?: boolean; inherited?: boolean; direct?: boolean; [key: string]: any };
 
 const PAGE_SIZE = 6;
 const SCOPES = ['channel', 'personal', 'organization'];
@@ -26,41 +32,41 @@ const EMAIL_SCOPES = ['channel', 'personal'];
 // One form serves both scopes: card input ids are unique per card and an Action.Execute submits
 // every input, so the scope is a choice field rather than a second copy of the eleven inputs.
 export const EMAIL_ACCOUNT_FIELDS = Object.freeze(['name', 'address', 'displayName', 'imapHost', 'imapPort', 'imapUser', 'imapPassword', 'smtpHost', 'smtpPort', 'smtpUser', 'smtpPassword']);
-const emailSummary = account => `${account.name} · ${account.address} · IMAP ${account.imap.host}:${account.imap.port} · SMTP ${account.smtp.host}:${account.smtp.port}`;
-function emailAccountRows(ui, scope, accounts, emptyText) {
+const emailSummary = (account: any) => `${account.name} · ${account.address} · IMAP ${account.imap.host}:${account.imap.port} · SMTP ${account.smtp.host}:${account.smtp.port}`;
+function emailAccountRows(ui: SettingsCardUi, scope: string, accounts: any[], emptyText: string): CardElement[] {
   if (!accounts.length) return [ui.text(emptyText)];
   return accounts.flatMap(account => [ui.text(emailSummary(account)),
     ui.buttons([ui.execute('Remove', 'settings.email.remove', { emailScope: scope, name: account.name }, 'none')])]);
 }
-const label = scope => ({ channel: 'Channel', organization: 'Organization', personal: 'Personal' })[scope];
-const str = value => typeof value === 'string' ? value.trim() : '';
-const configured = value => value ? `Configured${typeof value === 'string' && value.length >= 12 ? ` (••••${value.slice(-4)})` : ''}` : 'Not configured';
+const label = (scope: string) => ({ channel: 'Channel', organization: 'Organization', personal: 'Personal' } as Record<string, string>)[scope];
+const str = (value: unknown) => typeof value === 'string' ? value.trim() : '';
+const configured = (value: unknown) => value ? `Configured${typeof value === 'string' && value.length >= 12 ? ` (••••${value.slice(-4)})` : ''}` : 'Not configured';
 // The roles the shared-connections rule (gateway/channel-connections.ts) is asked with: always the
 // settings window's verified owner and the roles `authorize()` last read, never card data.
-export const connectionRoles = ctx => ({ authorId: ctx.ownerId, isAdminUser: ctx.userIsAdmin === true, isApprovedUser: ctx.userIsApproved === true });
-export const canChangeConnections = ctx => canManageChannelConnections(ctx.meta, connectionRoles(ctx));
+export const connectionRoles = (ctx: SettingsContext) => ({ authorId: ctx.ownerId, isAdminUser: ctx.userIsAdmin === true, isApprovedUser: ctx.userIsApproved === true });
+export const canChangeConnections = (ctx: SettingsContext) => canManageChannelConnections(ctx.meta, connectionRoles(ctx));
 export const CONNECTIONS_LOCKED_TEXT = CHANNEL_CONNECTIONS_REFUSAL;
 // `list` names one of the conversation's connection lists (gateway/connection-selection.ts): the
 // one list of selected connections, or the own list of a channel account. Card data calls it `engine`.
-export const keyFor = (list, item) => selectionKeyFor(connectionListById(list), item);
-export const orgKeys = () => new Set((getOrgAccessGrants().skills || []).map(value => value.toLowerCase()));
+export const keyFor = (list: string, item: unknown) => selectionKeyFor(connectionListById(list), item);
+export const orgKeys = () => new Set<string>((getOrgAccessGrants().skills || []).map((value: string) => value.toLowerCase()));
 
-export function pageSlice(items, requested, size = PAGE_SIZE) {
+export function pageSlice<T>(items: T[], requested: unknown, size = PAGE_SIZE): { items: T[]; page: number; totalPages: number } {
   const totalPages = Math.max(1, Math.ceil(items.length / size));
   const page = Math.min(Math.max(0, Number.isSafeInteger(Number(requested)) ? Number(requested) : 0), totalPages - 1);
   return { items: items.slice(page * size, (page + 1) * size), page, totalPages };
 }
-export function pager(ui, pageKey, page, totalPages, extra = {}) {
-  const actions = [];
+export function pager(ui: SettingsCardUi, pageKey: string, page: number, totalPages: number, extra: Record<string, unknown> = {}): CardElement[] {
+  const actions: CardElement[] = [];
   if (page) actions.push(ui.execute('Previous', 'settings.catalog.page', { page: pageKey, index: page - 1, ...extra }, 'none'));
   if (page + 1 < totalPages) actions.push(ui.execute('Next', 'settings.catalog.page', { page: pageKey, index: page + 1, ...extra }, 'none'));
   return actions;
 }
-export function skillItems(ctx) {
-  const channel = new Set(channelSkillGrants(effectiveMeta(ctx.meta)).map(value => value.toLowerCase()));
+export function skillItems(ctx: SettingsContext): CatalogItem[] {
+  const channel = new Set(channelSkillGrants(effectiveMeta(ctx.meta)).map((value: string) => value.toLowerCase()));
   const org = orgKeys();
   const direct = new Set((ctx.meta.skills || []).map(value => value.toLowerCase()));
-  const rows = new Map();
+  const rows = new Map<string, CatalogItem>();
   for (const skill of listSkills({ viewer: ctx.userIsAdmin ? '*' : ctx.ownerId })) {
     const key = skill.slug.toLowerCase();
     const active = channel.has(key) || org.has(key);
@@ -73,17 +79,17 @@ export function skillItems(ctx) {
 }
 // One row per connection of the list, with its per-harness availability as `note`. A channel card
 // must not publish the administrator's ungranted/private connection catalog: it lists what is stored.
-export async function cloudItems(ctx, list) {
+export async function cloudItems(ctx: SettingsContext, list: string): Promise<CatalogItem[]> {
   const choice = connectionListChoice(ctx.meta, list) || oneConnectionList();
   const rows = await connectionListRows(ctx.meta, choice, { organization: getOrgAccessGrants(), catalog: !ctx.isShared, channelId: ctx.channelId });
-  return rows.sort((a, b) => Number(b.direct || b.inherited) - Number(a.direct || a.inherited) || a.name.localeCompare(b.name));
+  return (rows as CatalogItem[]).sort((a, b) => Number(b.direct || b.inherited) - Number(a.direct || a.inherited) || a.name.localeCompare(b.name));
 }
 // The lists this conversation's Cloud MCP page offers, and the one a card's state names.
-const cloudLists = ctx => connectionListChoices(ctx.meta);
-const cloudList = (ctx, id) => connectionListChoice(ctx.meta, id);
+const cloudLists = (ctx: SettingsContext) => connectionListChoices(ctx.meta);
+const cloudList = (ctx: SettingsContext, id: unknown) => connectionListChoice(ctx.meta, id);
 
-export async function renderCatalogPage(page, ctx, ui) {
-  const body = [], actions = [];
+export async function renderCatalogPage(page: string, ctx: SettingsContext, ui: SettingsCardUi): Promise<PageContent | null> {
+  const body: CardElement[] = [], actions: CardElement[] = [];
   if (page === 'secrets') {
     body.push(ui.heading('Variables'), ui.text('Values are write-only. Rotating a value keeps its existing destination rule unless you replace or clear Used on hosts.'),
       ui.text(ctx.isShared ? 'This channel card manages channel variables. Personal and organization variables remain in authenticated settings.'
@@ -119,7 +125,7 @@ export async function renderCatalogPage(page, ctx, ui) {
   if (page === 'skills') {
     const effective = effectiveMeta(ctx.meta);
     const template = templateOfMeta(effective);
-    const templates = listTemplateSummaries();
+    const templates = listTemplateSummaries() as { slug: string; name?: string }[];
     const templateSlice = pageSlice(templates, ctx.state.templatePage, 20);
     const choices = [...templateSlice.items];
     if (template && !choices.some(item => item.slug === template.slug)) choices.push(template);
@@ -158,7 +164,7 @@ export async function renderCatalogPage(page, ctx, ui) {
     ui.input('composioTokenLabel', ctx.isShared ? 'New account label (blank keeps existing)' : 'Composio account label', ctx.isShared ? '' : meta.composioTokenLabel || ''),
     ui.input('makeToolboxUrl', 'Make MCP server URL', meta.makeToolboxUrl || ''), ui.input('makeToolboxKey', 'New Make MCP token', ''),
     ui.buttons([ui.execute('Save connections', 'settings.connections.save')]));
-  const disconnect = [];
+  const disconnect: CardElement[] = [];
   if (canConnect && meta.composioToken) disconnect.push(ui.execute('Disconnect Composio', 'settings.connections.remove', { connection: 'composio' }, 'none'));
   if (canConnect && (meta.makeToolboxUrl || meta.makeToolboxKey)) disconnect.push(ui.execute('Disconnect Make MCP', 'settings.connections.remove', { connection: 'make' }, 'none'));
   if (disconnect.length) body.push(ui.buttons(disconnect));
@@ -168,8 +174,8 @@ export async function renderCatalogPage(page, ctx, ui) {
 
 // The parts of the MCP page that are not conversation/thread settings: the email accounts (their
 // logins are verified on save) and the person's own connections. Shared with the Teams batch page.
-export async function mailAndPersonalRows(ctx, ui) {
-  const body = [], meta = ctx.meta;
+export async function mailAndPersonalRows(ctx: SettingsContext, ui: SettingsCardUi): Promise<CardElement[]> {
+  const body: CardElement[] = [], meta = ctx.meta;
   // Email accounts: the list is masked (hosts, ports, user names — never a password). Inputs are
   // never prefilled, and a public space card gets no inputs at all.
   const email = getEmailAccountsEnabled();
@@ -187,13 +193,13 @@ export async function mailAndPersonalRows(ctx, ui) {
   if (!ctx.isShared) {
     const personal = await getUser(ctx.ownerId);
     // The person's own preferences, as the settings layer shows them to this door.
-    body.push(...await personalSettingsCardRows(ctx, ui));
+    body.push(...await personalSettingsCardRows(ctx, ui) as CardElement[]);
     body.push(ui.heading('My connections'),
       ui.text(`Personal Composio: ${personal?.composioToken ? 'Configured' : 'Not configured'}`),
       ui.text('These tokens apply only to your own requests. Leave a field blank to keep its stored value. In SDK mode, a saved Personal-mode Composio token is inactive.'),
       ui.input('personalComposioToken', 'New personal Composio token', ''),
       ui.buttons([ui.execute('Save my connections', 'settings.personal.save')]));
-    const remove = [];
+    const remove: CardElement[] = [];
     if (personal?.composioToken) remove.push(ui.execute('Disconnect my Composio', 'settings.personal.remove', { connection: 'composio' }, 'none'));
     if (remove.length) body.push(ui.buttons(remove));
     if (email) body.push(ui.heading('My email accounts'), ...emailAccountRows(ui, 'personal', await listUserEmailAccounts(ctx.ownerId), 'You have no personal email account here.'),
@@ -202,7 +208,7 @@ export async function mailAndPersonalRows(ctx, ui) {
   return body;
 }
 
-async function cloudRows(ctx, ui, page, body, actions) {
+async function cloudRows(ctx: SettingsContext, ui: SettingsCardUi, page: string, body: CardElement[], actions: CardElement[]): Promise<PageContent> {
   body.push(ui.heading('Cloud MCP'));
   if (!ctx.userIsAdmin) { body.push(ui.text('Only administrators can manage Cloud MCP.')); return { body, actions }; }
   if (ctx.isShared) body.push(ui.text('Active channel connections are shown here. Browse additional private connections in authenticated settings.'));
@@ -211,7 +217,7 @@ async function cloudRows(ctx, ui, page, body, actions) {
   const lists = cloudLists(ctx);
   const list = cloudList(ctx, ctx.state.cloudEngine) || oneConnectionList();
   const engine = list.id;
-  if (lists.length > 1) body.push(ui.buttons(lists.map(value => ui.execute(value.label, 'settings.catalog.page', { page: 'mcp', engine: value.id, index: 0 }, 'none'))));
+  if (lists.length > 1) body.push(ui.buttons(lists.map((value: any) => ui.execute(value.label, 'settings.catalog.page', { page: 'mcp', engine: value.id, index: 0 }, 'none'))));
   const all = await cloudItems(ctx, engine), slice = pageSlice(all, ctx.state.cloudPage);
   body.push(ui.text(`${list.label} — ${all.length} capabilities — page ${slice.page + 1}/${slice.totalPages}`));
   for (const item of slice.items) {
@@ -222,35 +228,35 @@ async function cloudRows(ctx, ui, page, body, actions) {
   return { body, actions };
 }
 
-async function fresh(ctx) {
+async function fresh(ctx: SettingsContext): Promise<SettingsContext> {
   const expected = { ownerId: ctx.ownerId, channelId: ctx.channelId, slug: ctx.entry.slug };
   const current = await ctx.authorize();
   if (!current || current.ownerId !== expected.ownerId || current.channelId !== expected.channelId || current.entry.slug !== expected.slug) throw new Error('These settings expired. Open Settings again.');
   return current;
 }
-function requireScope(scope, ctx) {
-  if (!SCOPES.includes(scope)) throw new Error('Choose a valid variable scope.');
+function requireScope(scope: unknown, ctx: SettingsContext): void {
+  if (!SCOPES.includes(scope as string)) throw new Error('Choose a valid variable scope.');
   if (ctx.isShared && scope !== 'channel') throw new Error('Personal and organization variables require authenticated settings.');
   if (scope === 'organization' && !ctx.userIsAdmin) throw new Error('Only administrators can change organization variables.');
   if (scope === 'personal' && !ctx.ownerId) throw new Error('No authenticated personal account.');
 }
-async function variableUpdate(ctx, scope, mutation) {
+async function variableUpdate(ctx: SettingsContext, scope: string, mutation: Record<string, unknown>): Promise<void> {
   requireScope(scope, ctx);
   const options = { ...mutation, actor: ctx.ownerId };
   if (scope === 'organization') patchOrgEnv(options);
   else if (scope === 'personal') await patchUserEnv(ctx.ownerId, options);
   else await ctx.patch(current => ({ env: patchChannelEnv(current.env, options) }));
 }
-async function record(ctx, type, details) {
+async function record(ctx: SettingsContext, type: string, details: Record<string, unknown>): Promise<void> {
   await logEvent(type, { channel: ctx.channelId, slug: ctx.entry.slug, author: ctx.ownerId, ...details });
 }
 
-export async function handleCatalogAction(action, data, ctx, _ui) {
+export async function handleCatalogAction(action: string, data: ActionData, ctx: SettingsContext, _ui?: unknown): Promise<boolean> {
   if (action === 'settings.catalog.page') {
     if (!['secrets', 'mcp', 'skills'].includes(data.page)) throw new Error('Unknown settings page.');
     ctx.state.tab = data.page;
     const index = Number.isSafeInteger(Number(data.index)) && Number(data.index) >= 0 ? Number(data.index) : 0;
-    ctx.state[data.page === 'skills' && data.catalog === 'templates' ? 'templatePage' : { secrets: 'variablePage', mcp: 'cloudPage', skills: 'skillPage' }[data.page]] = index;
+    ctx.state[data.page === 'skills' && data.catalog === 'templates' ? 'templatePage' : ({ secrets: 'variablePage', mcp: 'cloudPage', skills: 'skillPage' } as Record<string, string>)[data.page]] = index;
     if (data.page === 'mcp' && data.engine) {
       const list = cloudList(ctx, data.engine);
       if (!list) throw new Error('Unknown connection list.');
@@ -305,7 +311,7 @@ export async function handleCatalogAction(action, data, ctx, _ui) {
     // The settings layer's one writer (src/gateway/settings/personal.ts): a removal takes the
     // label with the token and drops the live relays; `fresh` re-authorizes at the write.
     const door = personalCardDoor(current, () => fresh(ctx));
-    let changes;
+    let changes: Record<string, unknown>;
     if (action === 'settings.personal.toggle') {
       if (typeof data.setting !== 'string' || !data.setting.startsWith('personal.')) throw new Error('Choose on or off.');
       changes = { [data.setting]: data.enabled };
@@ -318,7 +324,7 @@ export async function handleCatalogAction(action, data, ctx, _ui) {
       changes = { 'personal.composioToken': '' };
     }
     const result = Object.keys(changes).length ? await changePersonalSettings(door, changes) : { ok: true, changed: [] };
-    if (!result.ok) throw new Error(result.refusal.text);
+    if (!result.ok) throw new Error((result as { refusal: { text: string } }).refusal.text);
     ctx.state.tab = 'mcp';
     ctx.state.notice = action === 'settings.personal.toggle' ? (result.changed.length ? `Saved: ${result.changed.map(outcome => outcome.said).join('; ')}.` : 'Nothing changed.')
       : action === 'settings.personal.save' ? 'Your connections saved.' : 'Your connection removed.';
@@ -331,7 +337,7 @@ export async function handleCatalogAction(action, data, ctx, _ui) {
     if (saving) {
       const mode = data.variableHostsMode || 'preserve';
       if (!['preserve', 'replace', 'clear'].includes(mode)) throw new Error('Invalid Used on hosts option.');
-      const set = { name: data.variableName, value: data.variableValue };
+      const set: { name: unknown; value: unknown; hosts?: string[] } = { name: data.variableName, value: data.variableValue };
       if (mode !== 'preserve') set.hosts = mode === 'clear' ? [] : str(data.variableHosts).split(',').map(host => host.trim()).filter(Boolean);
       await variableUpdate(current, scope, { set });
     } else await variableUpdate(current, scope, { remove: data.name });
@@ -349,7 +355,7 @@ export async function handleCatalogAction(action, data, ctx, _ui) {
     for (const key of ['composioToken', 'makeToolboxKey']) if (form[key] && form[key].length < 6) throw new Error('Connection tokens must contain at least six characters.');
     await current.patch((stored, authorized) => {
       assertCanManageChannelConnections(stored, connectionRoles(authorized));
-      const patch = resolveMakeToolboxUpdate(stored, { makeToolboxUrl: form.makeToolboxUrl, makeToolboxKey: form.makeToolboxKey });
+      const patch: Partial<Meta> = resolveMakeToolboxUpdate(stored, { makeToolboxUrl: form.makeToolboxUrl, makeToolboxKey: form.makeToolboxKey });
       if (form.composioToken) patch.composioToken = form.composioToken;
       if (typeof data.composioTokenLabel === 'string' && (!current.isShared || form.composioTokenLabel)) patch.composioTokenLabel = form.composioTokenLabel;
       return patch;
@@ -359,7 +365,7 @@ export async function handleCatalogAction(action, data, ctx, _ui) {
     return true;
   }
   if (action === 'settings.connections.remove') {
-    const patches = { composio: { composioToken: '' }, make: { makeToolboxUrl: '', makeToolboxKey: '' } };
+    const patches: Record<string, Partial<Meta>> = { composio: { composioToken: '' }, make: { makeToolboxUrl: '', makeToolboxKey: '' } };
     if (!Object.hasOwn(patches, data.connection)) throw new Error('Unknown connection.');
     const patch = patches[data.connection];
     await current.patch((stored, authorized) => {
@@ -375,7 +381,7 @@ export async function handleCatalogAction(action, data, ctx, _ui) {
     const list = cloudList(current, data.engine);
     if (!list || typeof data.activate !== 'boolean' || !str(data.key)) throw new Error('Invalid Cloud MCP selection.');
     const engine = list.id, key = str(data.key), field = list.field;
-    if ((getOrgAccessGrants()[field] || []).some(item => keyFor(engine, item) === key)) throw new Error('Organization MCP grants are inherited and cannot be changed here.');
+    if ((getOrgAccessGrants()[field] || []).some((item: unknown) => keyFor(engine, item) === key)) throw new Error('Organization MCP grants are inherited and cannot be changed here.');
     let selection = null;
     if (data.activate) {
       // What selecting stores is re-read from the live catalog now, never from the card.
@@ -388,7 +394,7 @@ export async function handleCatalogAction(action, data, ctx, _ui) {
     if (!latest.userIsAdmin) throw new Error('Only administrators can manage Cloud MCP.');
     await latest.patch((stored, authorized) => {
       if (!authorized.userIsAdmin) throw new Error('Only administrators can manage Cloud MCP.');
-      if ((getOrgAccessGrants()[field] || []).some(item => keyFor(engine, item) === key)) throw new Error('Organization MCP grants are inherited and cannot be changed here.');
+      if ((getOrgAccessGrants()[field] || []).some((item: unknown) => keyFor(engine, item) === key)) throw new Error('Organization MCP grants are inherited and cannot be changed here.');
       return { [field]: listAfterToggle(stored[field], list, key, { activate: Boolean(selection), selection }) };
     });
     ctx.state.tab = 'mcp'; ctx.state.notice = 'Cloud MCP selection saved.';

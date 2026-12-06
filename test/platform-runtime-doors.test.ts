@@ -7,13 +7,13 @@ import assert from "node:assert/strict";
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { ensureTestEnv } from "./helpers.js";
-import type { SettingsDoorContext } from "../src/platforms/msteams/settings-door.ts";
+import type { SettingsDoorContext } from "../src/platforms/conversation-settings/door.ts";
 
 ensureTestEnv();
 // The settings doors refresh a model list before offering it: keep this machine's own CLIs out of it.
 await import("./fixtures/shipped-model-lists.ts");
 const { buildTeamsSettings, createTeamsSettingsContext, handleTeamsSettings } = await import("../src/platforms/msteams/settings.js");
-const { settingsDoor, runtimeChanges, prepareChannelRuntime, SETTINGS_MOVED } = await import("../src/platforms/msteams/settings-door.ts");
+const { settingsDoor, runtimeChanges, prepareChannelRuntime, SETTINGS_MOVED } = await import("../src/platforms/conversation-settings/door.ts");
 const { DoorResolved, resolvedByDoor } = await import("../src/gateway/settings/runtime.ts");
 const { buildGoogleChatSettings, handleGoogleChatSettings } = await import("../src/platforms/googlechat/settings.js");
 const { googleChatControlMessage } = await import("../src/platforms/googlechat/controls.js");

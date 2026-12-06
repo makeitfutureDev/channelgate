@@ -12,7 +12,7 @@ ensureTestEnv();
 const { createConversationControls } = await import('../src/platforms/conversation-controls.js');
 const { makeInbound } = await import('../src/platforms/inbound.js');
 const { licenseListText, readLicenseChoice } = await import('../src/platforms/license-choice.js');
-const { renderGeneral, handleGeneral, generalRuntimeScopes } = await import('../src/platforms/msteams/settings-general.js');
+const { renderGeneral, handleGeneral, generalRuntimeScopes } = await import('../src/platforms/conversation-settings/general.ts');
 const { createTeamsControls } = await import('../src/platforms/msteams/controls.js');
 const { parseSettingsCommand, GOOGLE_CHAT_SETTINGS_USAGE } = await import('../src/platforms/googlechat/settings-commands.js');
 const { adaptiveSettingsToChat } = await import('../src/platforms/googlechat/cards.js');
@@ -206,6 +206,7 @@ function context(meta = {}) {
     connector: { api: { listMembers: async () => [{ id: '29:owner', name: 'Owner' }] } },
   };
   ctx.authorize = async () => ctx;
+  ctx.listMembers = () => ctx.connector.api.listMembers();
   ctx.patch = async updater => { const patch = updater(ctx.meta, ctx); ctx.meta = { ...ctx.meta, ...patch }; return ctx.meta; };
   return ctx;
 }

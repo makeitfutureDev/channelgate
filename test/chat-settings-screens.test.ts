@@ -1,7 +1,7 @@
-// The Teams and Google Chat settings card (src/platforms/msteams/settings-general.js, shared by
+// The Teams and Google Chat settings card (src/platforms/conversation-settings/general.ts, shared by
 // both chat systems and the private browser window) draws the mode, option, approved-harness and
 // access controls from the settings layer's own answer for the person it answers to
-// (src/platforms/msteams/settings-door.ts describeConversationSettings → describeSettings), asked
+// (src/platforms/conversation-settings/door.ts describeConversationSettings → describeSettings), asked
 // through the door its controls write through. The matrix of the Slack page's test
 // (test/slack-settings-screens.test.ts) runs here for a Teams context and a Google Chat context,
 // and every value a card offers is applied through the card's own handler, one control at a time
@@ -36,7 +36,7 @@ const store = await load("../src/config/store.js");
 const { PROFILE_FLAGS, channelMode } = await load("../src/gateway/modes.js");
 const { effectiveMeta } = await load("../src/gateway/run.js");
 const { SHARED_ADMIN_REFUSAL } = await load("../src/gateway/settings/authority.ts");
-const { renderGeneral, handleGeneral, captureGeneralDraft, generalPending } = await load("../src/platforms/msteams/settings-general.js");
+const { renderGeneral, handleGeneral, captureGeneralDraft, generalPending } = await load("../src/platforms/conversation-settings/general.ts");
 const { createTeamsSettingsContext } = await load("../src/platforms/msteams/settings.js");
 const { buildGoogleChatSettings, handleGoogleChatSettings, createGoogleChatSettingsContext } = await load("../src/platforms/googlechat/settings.js");
 const { googleChatActionData } = await load("../src/platforms/googlechat/controls.js");
@@ -485,7 +485,7 @@ test("a Teams batch Apply changes the channel's harness and narrows the lock to 
 
 test("the card asks the settings layer once per render, through the door its controls write through", async () => {
   const { readFileSync } = await import("node:fs");
-  const src = readFileSync(new URL("../src/platforms/msteams/settings-general.js", import.meta.url), "utf8");
+  const src = readFileSync(new URL("../src/platforms/conversation-settings/general.ts", import.meta.url), "utf8");
   // One reader per render: the views and the runtime rows' lists (test/chat-runtime-choices.test.ts).
   const render = src.slice(src.indexOf("export async function renderGeneral("));
   assert.match(render.slice(0, 400), /const reader = conversationSettingsReader\(ctx\)/);
@@ -495,7 +495,7 @@ test("the card asks the settings layer once per render, through the door its con
   assert.doesNotMatch(src, /getChannelVpnStatus|setChannelVpnEnabled|unconfiguredChannelVpnStatus/);
   // The card's own rules about who changes the mode and its options are gone.
   assert.doesNotMatch(src, /ADMIN_POSTURE|accessChoices|Admin \(full access\)', value/);
-  const door = readFileSync(new URL("../src/platforms/msteams/settings-door.ts", import.meta.url), "utf8");
+  const door = readFileSync(new URL("../src/platforms/conversation-settings/door.ts", import.meta.url), "utf8");
   assert.match(door, /export function conversationSettingsReader\([\s\S]*?admittedDoor\(ctx\)[\s\S]*?describeSettings\(/);
 });
 

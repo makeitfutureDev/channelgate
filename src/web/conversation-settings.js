@@ -5,8 +5,8 @@ import express from 'express';
 import { timingSafeEqualStr } from './security.js';
 import { requirePlatform } from '../platforms/registry.js';
 import { platformOfConversation } from '../platforms/ids.js';
-import { createTeamsSettingsContext } from '../platforms/msteams/settings.js';
-import { handleCatalogAction } from '../platforms/msteams/settings-catalog.js';
+import { createSettingsContext } from '../platforms/conversation-settings/engine.ts';
+import { handleCatalogAction } from '../platforms/conversation-settings/catalog.ts';
 import { canManageChannelConnections, CHANNEL_CONNECTIONS_REFUSAL } from '../gateway/channel-connections.ts';
 import { listChannelEnv } from '../config/channel-env.js';
 import { listUserEnv, listOrgEnv } from '../config/scoped-env.js';
@@ -178,7 +178,7 @@ export function createConversationSettingsRouter({ authorize, connector } = {}) 
   const router = express.Router();
   router.use((_req, res, next) => { headers(res); next(); });
   router.use(express.urlencoded({ extended: false, limit: '40kb', parameterLimit: 30 }));
-  // The page is the card settings engine's (msteams/settings.js), drawn for the chat systems whose
+  // The page is the card settings engine's (platforms/conversation-settings/), drawn for the chat systems whose
   // cards it renders (Adaptive Cards, Cards v2); Slack keeps its own Settings modal.
   const workspace = authorize || (grant => {
     const adapter = requirePlatform(platformOfConversation(grant.channelId));
@@ -195,7 +195,7 @@ export function createConversationSettingsRouter({ authorize, connector } = {}) 
     const fresh = await checkedWorkspace(session.grant);
     const state = { message: { userId: session.grant.ownerId, conversationId: session.grant.channelId }, entry: fresh.entry, meta: fresh.meta,
       sharedSettings: false, publicCredentials: false, tab: session.grant.tab, sessionKey: `${session.grant.channelId}:${session.grant.threadTs}` };
-    const ctx = createTeamsSettingsContext(state, { connector, authorize: checkedWorkspace, source: 'googlechat_settings' });
+    const ctx = createSettingsContext(state, { connector, authorize: checkedWorkspace, source: 'googlechat_settings' });
     await ctx.authorize();
     return ctx;
   };

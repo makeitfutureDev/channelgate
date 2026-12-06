@@ -10,7 +10,7 @@ import type { DoorContext, SettingView } from "../gateway/settings/types.ts";
 
 /** What a card settings context carries that this door reads. */
 export interface PersonalCardContext { ownerId?: string; source?: string; isShared?: boolean; publicCredentials?: boolean }
-/** The card renderer's own helpers (src/platforms/msteams/settings.js). */
+/** The card's own vocabulary (src/platforms/conversation-settings/types.ts SettingsCardUi). */
 export interface PersonalCardUi {
   heading(text: string): unknown;
   text(text: string): unknown;

@@ -22,7 +22,7 @@ ensureTestEnv();
 // The settings doors refresh a model list before offering it: keep this machine's own CLIs out of it.
 await import("./fixtures/shipped-model-lists.ts");
 const { buildTeamsSettings, createTeamsSettingsContext, handleTeamsSettings } = await import("../src/platforms/msteams/settings.js");
-const { handleGeneral, generalRuntimeScopes } = await import("../src/platforms/msteams/settings-general.js");
+const { handleGeneral, generalRuntimeScopes } = await import("../src/platforms/conversation-settings/general.ts") as unknown as Record<"handleGeneral" | "generalRuntimeScopes", (...args: any[]) => Promise<any>>;
 const { createTeamsControls } = await import("../src/platforms/msteams/controls.js");
 const { createGoogleChatControls } = await import("../src/platforms/googlechat/controls.js");
 const { handleGoogleChatSettings, buildGoogleChatSettings } = await import("../src/platforms/googlechat/settings.js");

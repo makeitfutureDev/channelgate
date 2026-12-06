@@ -23,20 +23,10 @@
       "src/slack/tables.js",
       "src/slack/upload.js"
     ],
-    "src/platforms/googlechat/controls.js": [
-      "src/platforms/msteams/settings-general.js"
-    ],
-    "src/platforms/googlechat/settings.js": [
-      "src/platforms/msteams/settings.js"
-    ],
     "src/web/activity.js": [
       "src/slack/home-thread-reader.js",
       "src/slack/home-threads.js",
       "src/slack/thread-done-marker.js"
-    ],
-    "src/web/conversation-settings.js": [
-      "src/platforms/msteams/settings-catalog.js",
-      "src/platforms/msteams/settings.js"
     ],
     "src/web/routes/approvals.js": [
       "src/slack/message-pipeline.js"

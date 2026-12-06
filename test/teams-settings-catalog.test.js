@@ -4,7 +4,7 @@ import { ensureTestEnv, tempDir } from './helpers.js';
 import { writeFile } from 'node:fs/promises';
 import path from 'node:path';
 ensureTestEnv();
-const { renderCatalogPage, handleCatalogAction } = await import('../src/platforms/msteams/settings-catalog.js');
+const { renderCatalogPage, handleCatalogAction } = await import('../src/platforms/conversation-settings/catalog.ts');
 const { upsertChannelEntry, defaultChannelMeta, saveChannelMeta, getChannelMeta, patchChannelMeta, getUser, setUser } = await import('../src/config/store.js');
 const { saveSettings } = await import('../src/config/settings.js');
 const { patchOrgEnv, listOrgEnv } = await import('../src/config/scoped-env.js');

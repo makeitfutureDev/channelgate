@@ -53,7 +53,7 @@ const conversationMeta = effectiveMeta as (meta: Json) => Json;
 
 /**
  * The window's lists: the settings layer's for the person, on the door its save goes through (the
- * General settings' `menu` door with this window's source and surface, msteams/settings-door.ts),
+ * General settings' `menu` door with this window's source and surface, conversation-settings/door.ts),
  * at the session's scope when the window was opened from one, else the conversation's. They are
  * read right after `ctx.authorize()` admitted the person; a repaint only shows them, and the save
  * asks again.

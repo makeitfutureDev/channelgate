@@ -232,8 +232,8 @@ post/edit the reply in the thread (degraded to the surface's capabilities) → u
   the layer's two reads are mounted for the admin
   session under `/api/channels/:id/settings`, and `ui/admin/admin-ui-conversation-runtime.ts`
   is the browser side) and the Teams and
-  Google Chat settings engine (`src/platforms/msteams/settings-door.ts`, the menu door:
-  `settings-general.js` still reads the card, resolves the selection and words its refusals, a
+  Google Chat settings engine (`src/platforms/conversation-settings/door.ts`, the menu door:
+  `general.ts` still reads the card, resolves the selection and words its refusals, a
   session's rows are written by `changeSettings`, and a conversation's default is planned with
   `prepareSettingsChange` and written inside the engine's own audited `ctx.patch`, so an Apply
   with access settings stays one write) go through the layer,
