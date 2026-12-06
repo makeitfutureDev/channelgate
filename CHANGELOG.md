@@ -443,8 +443,8 @@
 - Changed: a shared conversation's mode, Auto, Lean and network switch are an organization
   admin's on every door of Slack, Microsoft Teams and Google Chat; a channel manager no longer
   changes them (the Settings pages show them read-only), and on Teams and Google Chat a manager
-  can no longer switch a channel into Admin mode. A direct message's owner keeps their own mode,
-  Auto and Lean; Allow network is an organization admin's everywhere, a direct message included.
+  can no longer switch a channel into Admin mode. A direct message's owner keeps their own mode
+  and Auto (Lean: see below); Allow network is an organization admin's everywhere, a direct message included.
   Skill model swap stays a manager's. Access settings stay a manager's; the approved-harness lock
   an admin's. Every chat door and the agent's tools write them through the settings layer (the
   admin dashboard still writes them through its own audited routes); a run nobody started (a
@@ -459,6 +459,10 @@
   message's mode is saved by name as a channel's is, and a legacy preset sent for a direct message
   is no longer ignored. A save from a session whose person is no longer an organization admin is
   refused ("Your admin session has ended …") and nothing is written.
+- Changed: Lean is an organization admin's on every door, a person's own direct message included.
+  A direct message's owner who is no organization admin is refused ("Only organization admins can
+  change that.") on Slack, Microsoft Teams and Google Chat; a direct message whose Lean is already
+  on stays on until an admin turns it off. The owner keeps their own mode and Auto.
 - Fixed: a change to who may use or manage a conversation from the Microsoft Teams or Google Chat
   settings card, the Activity page's settings API or the admin editor now waits for any other
   membership change of that conversation, as Slack's form did, so it is never checked against a

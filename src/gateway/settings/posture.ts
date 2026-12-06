@@ -43,12 +43,13 @@ const postureOf = (meta: Meta | null | undefined): Meta => project(meta || {});
 // ── Who may change them ───────────────────────────────────────────────────────────────────────
 // Owner decision: a shared conversation's mode, Auto, Lean and network switch are an organization
 // admin's, on every door of every chat system (a channel manager no longer changes them). In a
-// direct message its owner keeps the mode, Auto and Lean (today's behaviour, kept until the owner
-// says whether "admin only" covers a person's own direct message), except that only an
-// organization admin switches any conversation INTO Admin mode (owner decision 3). A change that
-// keeps the mode is not one. The network switch is an organization admin's everywhere, a direct
-// message included: no door ever let a direct message's owner change it. Skill model swap stays
-// with the owner or a channel manager.
+// direct message its owner keeps the mode and Auto (today's behaviour, kept until the owner says
+// whether "admin only" covers a person's own direct message), except that only an organization
+// admin switches any conversation INTO Admin mode (owner decision 3). A change that keeps the mode
+// is not one. Lean and the network switch are an organization admin's everywhere, a direct message
+// included (owner decision: Lean is a testing switch). An existing Lean-on direct message stays on
+// until an organization admin turns it off. Skill model swap stays with the owner or a channel
+// manager.
 const intoAdmin = (change: { from: unknown; to: unknown }): boolean => change.to === "admin" && change.from !== "admin";
 const modeAuthority = (_scope: SettingScope, change: { from: unknown; to: unknown }): AuthorityRule => (intoAdmin(change) ? "admin" : "owner-or-admin");
 const ownerOrAdmin = (): AuthorityRule => "owner-or-admin";
@@ -59,7 +60,7 @@ const anyParticipant = (): AuthorityRule => "participant";
 // ── What each door does with them ─────────────────────────────────────────────────────────────
 const BY_VOICE = "The voice agent changes only what a thread runs on (harness, license, model and effort). Change this in the conversation's settings or by typing it in the chat.";
 const ADMIN_CARD_WHY = "Switching a conversation into or out of Admin mode through the agent needs an organization admin's approval card.";
-const LEAN_BY_AGENT = "Lean is changed by a person, in the conversation's settings or by typing /lean.";
+const LEAN_BY_AGENT = "Lean is changed by an organization admin, in the conversation's settings or by typing /lean channel.";
 // The agent's tools change the mode with an organization admin's card whenever Admin mode is
 // entered or left: what every other approval card relies on is decided by a person.
 const toolMode: DoorEntry = ({ from, to }) => (from === "admin" || to === "admin" ? { card: "admin", needs: "admin", why: ADMIN_CARD_WHY } : "open");
@@ -143,7 +144,7 @@ const lean: SettingDefinition<boolean> = {
   label: "Lean",
   description: "Run the bare model, without skills or connectors.",
   kind: "toggle",
-  authority: ownerOrAdmin,
+  authority: adminOnly,
   doors: everyDoor({ tool: { excluded: LEAN_BY_AGENT } }),
   read: async (ctx) => readPosture(ctx, flag("cleanMode")),
   parse: parseSwitch,

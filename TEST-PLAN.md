@@ -394,8 +394,10 @@ npm run check:static
      refused ("Settings can be changed only from a turn a person started…"), no card. Pass: the
      switch is unchanged.
   7. In a direct message, its non-admin owner types `/lean channel on`. Expected: saved, and a
-     templated direct message becomes custom. Pass: `/lean` reads on. Then `/lean on` (no
-     `channel`). Expected: "Nothing was changed: Lean for this thread alone is not available
+     templated direct message becomes custom. Pass: `/lean` reads on. (Superseded (2026-12-06) by
+     "Lean in a person's own direct message is an organization admin's (0.7.3)": the owner is now
+     refused; an organization admin runs this step. The rest of the case is unchanged.) Then
+     `/lean on` (no `channel`). Expected: "Nothing was changed: Lean for this thread alone is not available
      yet. …". Then `/network on`. Expected: "Nothing was changed: Only organization admins can
      change that." Pass: the network switch is unchanged.
   8. A manager narrows "who may use" to admins while non-admins are named. Expected: the notice
@@ -413,6 +415,49 @@ npm run check:static
       for this container. Pass: the advisory sentence is present.
 - QA registry (owed, not yet done): cases 1 to 12 exist only here. Whoever lands the wave adds
   them to the QA registry for Claude Code and for Codex, once per chat system.
+
+## Lean in a person's own direct message is an organization admin's (0.7.3, 2026-12-06)
+
+Automated:
+
+```sh
+node scripts/run-tests.mjs test/settings-posture-access.test.ts test/settings-layer.test.ts test/command-text-identity.test.ts test/access-settings.test.js test/teams-settings-general.test.js test/googlechat-settings.test.js test/googlechat-help.test.js test/help-text.test.js
+npm run check:types
+npm run check:static
+```
+
+- [x] `settings-posture-access`: Lean's rule is `admin` both ways (Auto stays `owner-or-admin`);
+  a manager in a shared conversation is refused Lean with "Only organization admins can change
+  that."; in a direct message its non-admin owner is refused `/lean channel on` on both intakes
+  and Lean on the command, menu and Activity doors, on and off, nothing stored; a Lean-on direct
+  message stays on while the owner changes Auto beside it; an organization admin changes it on
+  the Activity, menu, admin console and typed-command doors; the agent's tool door still refuses
+  it, for an admin too.
+- [x] `settings-layer`: in a non-admin owner's direct message the Lean view keeps its stored value
+  and is not editable ("Only organization admins can change that.") on the menu, Activity and
+  command doors while Auto stays editable; an organization admin's Lean view is editable.
+- [x] `command-text-identity`: Slack's `/help` names `/lean channel` as "Only an organization admin
+  changes it" and a direct message's owner as changing their own mode and Auto.
+- [ ] Live, engine-independent (no harness starts for a settings change, so Claude Code and Codex
+  cannot affect it) — **not yet executed**. Fixture: on each chat system (Slack, Microsoft Teams,
+  Google Chat), a direct message between the bot and an approved test user who is no organization
+  admin, Lean off and its template custom; an organization admin's own direct message with the bot.
+  1. The non-admin owner types `/lean channel on` in their direct message. Expected: "Nothing was
+     changed: Only organization admins can change that." Pass: `/lean` still reads off, no turn
+     starts, no `channel_meta_changed` row.
+  2. The same owner opens Settings (Slack: the reply's Settings, Agent; Teams/Google Chat: the
+     General card) and ticks Lean. Expected: the save is refused in the same words. Pass: Lean
+     stays off; Auto can still be changed there by the owner.
+  3. An organization admin turns Lean on for that direct message from the admin dashboard's
+     conversation editor. Then the owner types `/lean channel off`. Expected: refused as in step
+     1. Pass: Lean stays on (no `channel_meta_changed` row for the owner). Then the owner asks a Claude
+     turn and a Codex turn "Which skills and connectors do you have?" (not yet executed). Pass: each
+     answer names no optional skill or connector.
+  4. In their own direct message the organization admin types `/lean channel on`, then
+     `/lean channel off`. Expected: "✅ Lean is now on for this conversation…", then "✅ Lean is now
+     off…". Pass: two `channel_meta_changed` rows naming the admin.
+- QA registry (owed, not yet done): cases 1 to 4 exist only here, once per chat system,
+  engine-independent. The coordinator adds them.
 
 ## One list of selected catalog connections per conversation (0.7.1, 2026-12-05)
 

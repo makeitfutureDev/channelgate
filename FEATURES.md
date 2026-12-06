@@ -238,13 +238,29 @@ settings alone.
   door of every chat system. A channel manager no longer changes them (Slack's Agent page and the
   Teams/Google Chat card show them read-only to anyone else, and the typed command and the tools
   refuse in words); on Teams and Google Chat a manager can no longer switch a channel into Admin
-  mode. The owner of a direct message keeps their own conversation's mode, Auto and Lean (today's
+  mode. The owner of a direct message keeps their own conversation's mode and Auto (today's
   behaviour, kept until the owner decides whether "organization admin only" also covers a person's
-  own direct message); entering Admin mode is an organization admin's everywhere. **Allow network
-  is an organization admin's everywhere, a direct message included**: no door ever let a direct
-  message's owner change it, and none does now. Skill model swap stays with the owner or a channel
-  manager. A refusal in a shared conversation says "Only organization admins change a shared
-  conversation's mode, Auto and Lean."; one in a direct message names its owner.
+  own direct message); entering Admin mode is an organization admin's everywhere. **Lean and Allow
+  network are an organization admin's everywhere, a direct message included** (Lean since
+  2026-12-06, see below; no door ever let a direct message's owner change the network switch).
+  Skill model swap stays with the owner or a channel manager. A refusal of the mode or Auto in a
+  shared conversation says "Only organization admins change a shared conversation's mode, Auto and
+  Lean."; one in a direct message names its owner. A refusal of Lean or the network switch says
+  "Only organization admins can change that." everywhere.
+- **Lean is an organization admin's, a person's own direct message included** (owner decision
+  2026-12-05: Lean is a testing switch; built 2026-12-06, `src/gateway/settings/posture.ts`).
+  A direct message's owner who is no organization admin who types `/lean channel on` (or `off`),
+  or changes Lean in Settings or through the Activity page's settings API, is refused with
+  "Nothing was changed: Only organization admins can change that." and nothing is stored, on
+  Slack, Microsoft Teams and Google Chat. An organization admin changes it on every door, the
+  admin dashboard included; the agent's tools still never change Lean ("Lean is changed by an
+  organization admin, in the conversation's settings or by typing /lean channel."). Nothing
+  stored moves: a direct message whose Lean is already on stays on until an organization admin
+  turns it off, the owner still changes its mode and Auto beside it, and the settings layer shows
+  Lean to the owner as not editable with that reason. Slack's Settings page and the Teams and
+  Google Chat card still offer the owner the Lean checkbox until those screens draw from the
+  layer; a click on it is refused in the same words. `/help` on Slack and Google Chat says so.
+  Engine-independent: no harness starts for a settings change.
 - **Access settings stay a manager's** (`canManage()`), and the people a manager names must be
   current human members of the conversation, checked by each chat system's own roster at the
   write. Tightening who may use a conversation narrows its named members by the shared rule and

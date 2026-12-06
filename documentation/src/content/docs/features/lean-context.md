@@ -7,7 +7,7 @@ Lean is a conversation option independent of Read-only, Worker, Admin, Auto, and
 
 ## Enable Lean for a conversation
 
-A conversation manager changes **Lean** in the access settings. In an Admin conversation, Lean applies to ordinary authors; an administrator's foreground turn retains the full context under the gateway's admin exception. Inspect the resolved runtime note for the current attempt rather than assuming a saved switch always produces the same payload.
+An organization admin changes **Lean** in the conversation's settings, the admin dashboard or by typing `/lean channel`; this includes a person's own direct message. In an Admin conversation, Lean applies to ordinary authors; an administrator's foreground turn retains the full context under the gateway's admin exception. Inspect the resolved runtime note for the current attempt rather than assuming a saved switch always produces the same payload.
 
 An effective Clean turn omits injected MCP servers, including gateway control and optional connected apps, optional granted skills, per-author token injection, and injected memory context. The mandatory operating guide and engine baseline capabilities can remain.
 
