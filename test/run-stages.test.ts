@@ -1,24 +1,28 @@
 // The order of a turn's pre-attempt stages, and the product license admission inside it.
 //
-// The run orchestrator (src/gateway/run.js) executes the stages of src/gateway/run-stages/ from one
-// explicit list. This test pins that list, and guards the one stage that must never be skipped,
-// moved or duplicated: `admitProductLicense`, the only caller of `licenseAdmission()` (src/ee/).
+// The run orchestrator (src/gateway/run.ts) executes the stages of src/gateway/run-stages/ from one
+// explicit, typed list (run-stages/order.ts). This test pins that list, and guards the one stage
+// that must never be skipped, moved or duplicated: `admitProductLicense`, the only caller of
+// `licenseAdmission()` (src/ee/).
 //
 // It fails when
-//   - run.js or a stage file other than product-license.ts mentions `licenseAdmission` in code;
+//   - run.ts, run.js or a stage file other than product-license.ts mentions `licenseAdmission` in code;
 //   - the admission stage is missing from the ordered list, or listed twice;
 //   - its position changes relative to the origin gate, the channel budget check, the first stage
 //     with a side effect, or the run slot;
 //   - a context can reach a later stage, or leave the pipeline, without an admission this stage
-//     issued (also a compile error: see the `@ts-expect-error` lines).
+//     issued, or an ordered list leaves the admission out or moves it (also compile errors: see
+//     the `@ts-expect-error` lines).
 // What each refusal returns is pinned separately by test/run-pre-attempt-refusals.test.ts.
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
 import assert from "node:assert/strict";
+import { stripTypeScriptTypes } from "node:module";
 import { ensureTestEnv } from "./helpers.js";
 import { orchestratorSource } from "./run-source.ts";
+import { HARNESS_IDS, literalComparisons } from "../scripts/static-guard-rails.mjs";
 
 ensureTestEnv();
 const root = fileURLToPath(new URL("..", import.meta.url));
@@ -26,17 +30,18 @@ const read = (file: string) => readFileSync(path.join(root, file), "utf8");
 // Code only: a comment may name the function it explains.
 const code = (source: string) => source.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "").replace(/\s\/\/ .*$/gm, "");
 
-const { PRE_ATTEMPT_STAGES } = await import("../src/gateway/run.js") as { PRE_ATTEMPT_STAGES: readonly ((context: any) => Promise<unknown>)[] };
+const { PRE_ATTEMPT_STAGES } = await import("../src/gateway/run-stages/order.ts");
 const stages = await import("../src/gateway/run-stages/index.ts");
 type AfterBudget = import("../src/gateway/run-stages/types.ts").AfterBudget;
 type TurnStart = import("../src/gateway/run-stages/types.ts").TurnStart;
+type PreAttemptStageList = import("../src/gateway/run-stages/types.ts").PreAttemptStageList;
 
 const STAGE_DIR = "src/gateway/run-stages";
 const stageFiles = readdirSync(path.join(root, STAGE_DIR)).filter((name) => name.endsWith(".ts")).sort();
-const runSource = read("src/gateway/run.js");
-const names = PRE_ATTEMPT_STAGES.map((stage) => stage.name);
+const runSource = read("src/gateway/run.ts");
+const names = PRE_ATTEMPT_STAGES.map((stage: { name: string }) => stage.name);
 
-test("the stages run in exactly this order", () => {
+test("the stages run in exactly this order", async () => {
   assert.deepEqual(names, [
     "originGate",
     "resolvePrincipal",
@@ -64,6 +69,28 @@ test("the stages run in exactly this order", () => {
   ], "a turn's checks moved: the order is safety-relevant, change it only on purpose and re-record the refusals");
   assert.ok(Object.isFrozen(PRE_ATTEMPT_STAGES), "the list cannot be changed at run time");
   for (const stage of PRE_ATTEMPT_STAGES) assert.equal(stage, (stages as Record<string, unknown>)[stage.name], `${stage.name} is the stage exported by ${STAGE_DIR}/`);
+  assert.equal(stages.PRE_ATTEMPT_STAGES, PRE_ATTEMPT_STAGES, `${STAGE_DIR}/index.ts exports the list of order.ts`);
+  const run = await import("../src/gateway/run.js") as Record<string, unknown>;
+  assert.equal(run.PRE_ATTEMPT_STAGES, PRE_ATTEMPT_STAGES, "the orchestrator's door exports the same list");
+});
+
+test("a list that leaves the admission out, or moves it, does not type-check", () => {
+  // Each position of the list takes the context after the position before it (run-stages/types.ts
+  // `PreAttemptStageList`); only `admitProductLicense` turns an `AfterBudget` into a context with an
+  // admission, which every later position requires. The `@ts-expect-error` lines fail
+  // `npm run check:types` the day such a list compiles.
+  const s = stages;
+  const kept: PreAttemptStageList = [s.originGate, s.resolvePrincipal, s.resolveEffectiveSettings, s.recheckSudoAuthority, s.selectLicense, s.refuseUnauthorizedSudo, s.resolveCompactSession, s.substituteDisabledHarness, s.admitChannelHarness, s.checkChannelBudget, s.admitProductLicense, s.resolveRuntimeTarget, s.provisionChannelFolder, s.resolveThreadSession, s.resolveModel, s.resolveClaudeCredential, s.carryThreadHistory, s.resolveRunEnvironment, s.resolveIntegrations, s.resolvePosture, s.recordRunConfig, s.prepareGrantArtifacts, s.resolvePreambles];
+  // @ts-expect-error the admission left out
+  const omitted: PreAttemptStageList = [s.originGate, s.resolvePrincipal, s.resolveEffectiveSettings, s.recheckSudoAuthority, s.selectLicense, s.refuseUnauthorizedSudo, s.resolveCompactSession, s.substituteDisabledHarness, s.admitChannelHarness, s.checkChannelBudget, s.resolveRuntimeTarget, s.provisionChannelFolder, s.resolveThreadSession, s.resolveModel, s.resolveClaudeCredential, s.carryThreadHistory, s.resolveRunEnvironment, s.resolveIntegrations, s.resolvePosture, s.recordRunConfig, s.prepareGrantArtifacts, s.resolvePreambles];
+  // @ts-expect-error the admission moved before the channel budget
+  const early: PreAttemptStageList = [s.originGate, s.resolvePrincipal, s.resolveEffectiveSettings, s.recheckSudoAuthority, s.selectLicense, s.refuseUnauthorizedSudo, s.resolveCompactSession, s.substituteDisabledHarness, s.admitChannelHarness, s.admitProductLicense, s.checkChannelBudget, s.resolveRuntimeTarget, s.provisionChannelFolder, s.resolveThreadSession, s.resolveModel, s.resolveClaudeCredential, s.carryThreadHistory, s.resolveRunEnvironment, s.resolveIntegrations, s.resolvePosture, s.recordRunConfig, s.prepareGrantArtifacts, s.resolvePreambles];
+  // @ts-expect-error the admission moved after the first stage with a side effect
+  const late: PreAttemptStageList = [s.originGate, s.resolvePrincipal, s.resolveEffectiveSettings, s.recheckSudoAuthority, s.selectLicense, s.refuseUnauthorizedSudo, s.resolveCompactSession, s.substituteDisabledHarness, s.admitChannelHarness, s.checkChannelBudget, s.resolveRuntimeTarget, s.admitProductLicense, s.provisionChannelFolder, s.resolveThreadSession, s.resolveModel, s.resolveClaudeCredential, s.carryThreadHistory, s.resolveRunEnvironment, s.resolveIntegrations, s.resolvePosture, s.recordRunConfig, s.prepareGrantArtifacts, s.resolvePreambles];
+  // @ts-expect-error another stage in the admission's place
+  const replaced: PreAttemptStageList = [s.originGate, s.resolvePrincipal, s.resolveEffectiveSettings, s.recheckSudoAuthority, s.selectLicense, s.refuseUnauthorizedSudo, s.resolveCompactSession, s.substituteDisabledHarness, s.admitChannelHarness, s.checkChannelBudget, s.checkChannelBudget, s.resolveRuntimeTarget, s.provisionChannelFolder, s.resolveThreadSession, s.resolveModel, s.resolveClaudeCredential, s.carryThreadHistory, s.resolveRunEnvironment, s.resolveIntegrations, s.resolvePosture, s.recordRunConfig, s.prepareGrantArtifacts, s.resolvePreambles];
+  assert.deepEqual(kept.map((stage) => stage.name), names, "the list order.ts declares, written out");
+  assert.deepEqual([omitted.length, early.length, late.length, replaced.length], [22, 23, 23, 23]);
 });
 
 test("the product license admission is one stage, at its position", () => {
@@ -87,7 +114,7 @@ test("the stages run before the run slot is acquired, and nothing in the orchest
   assert.ok(body.length > 0);
   const calls = [...body.matchAll(/runPreAttemptStages\(/g)];
   assert.equal(calls.length, 1, "the stages are executed once");
-  assert.match(body, /^async function runMessageImpl\(\{[^\n]*\}\) \{\n(?:\s*\/\/[^\n]*\n)*\s*const prepared = await runPreAttemptStages\(PRE_ATTEMPT_STAGES, \{/, "the first statement of a turn is the ordered list");
+  assert.match(body, /^async function runMessageImpl\(\{[^\n]*\}: TurnImplRequest\) \{\n(?:\s*\/\/[^\n]*\n)*\s*const prepared = await runPreAttemptStages\(PRE_ATTEMPT_STAGES, \{/, "the first statement of a turn is the ordered list");
   assert.match(body, /\n  if \("refused" in prepared\) return prepared\.refused;\n/, "a refusal ends the turn before anything else");
   // The run slot is taken in run-attempts/prepare.ts, which the turn calls once, after the stages.
   const turn = orchestratorSource();
@@ -168,7 +195,8 @@ test("the turn's shell opens before the run slot, mints after it, and sweeps in 
 });
 
 test("only the admission stage calls licenseAdmission", () => {
-  assert.doesNotMatch(code(runSource), /licenseAdmission|ee\/limits/, "run.js no longer calls the product license itself");
+  assert.doesNotMatch(code(runSource), /licenseAdmission|ee\/limits/, "run.ts does not call the product license itself");
+  assert.doesNotMatch(code(read("src/gateway/run.js")), /licenseAdmission|ee\/limits/, "nor does run.js");
   for (const file of stageFiles.filter((name) => name !== "product-license.ts")) {
     assert.doesNotMatch(code(read(`${STAGE_DIR}/${file}`)), /licenseAdmission|ee\/limits/, `${file} must not call the product license`);
   }
@@ -222,15 +250,15 @@ test("a stage sees the facts of the stages before it, and a replaced fact wins",
 
 test("no stage file imports the orchestrator", () => {
   assert.ok(stageFiles.includes("escalation.ts") && stageFiles.includes("overrides.ts"), "the escalation rule and the run overrides are stage modules");
-  for (const file of stageFiles) assert.doesNotMatch(code(read(`${STAGE_DIR}/${file}`)), /from "\.\.\/run\.js"/, `${file} must not import gateway/run.js`);
+  for (const file of stageFiles) assert.doesNotMatch(code(read(`${STAGE_DIR}/${file}`)), /from "\.\.\/run\.(?:js|ts)"/, `${file} must not import gateway/run.js or run.ts`);
 });
 
 test("no attempt file, and not the run slots, imports the orchestrator", () => {
   const attemptDir = "src/gateway/run-attempts";
   const attemptFiles = readdirSync(path.join(root, attemptDir)).filter((name) => name.endsWith(".ts")).sort();
   assert.ok(attemptFiles.includes("classify.ts") && attemptFiles.includes("cooldowns.ts") && attemptFiles.includes("turn-events.ts"));
-  for (const file of attemptFiles) assert.doesNotMatch(code(read(`${attemptDir}/${file}`)), /from "\.\.\/run\.js"/, `${file} must not import gateway/run.js`);
-  assert.doesNotMatch(code(read("src/gateway/run-slots.ts")), /from "\.\/run\.js"/, "run-slots.ts must not import gateway/run.js");
+  for (const file of attemptFiles) assert.doesNotMatch(code(read(`${attemptDir}/${file}`)), /from "\.\.\/run\.(?:js|ts)"/, `${file} must not import gateway/run.js or run.ts`);
+  assert.doesNotMatch(code(read("src/gateway/run-slots.ts")), /from "\.\/run\.(?:js|ts)"/, "run-slots.ts must not import gateway/run.js or run.ts");
 });
 
 test("the cooldowns and the run slots are one module state, whichever door imports them", async () => {
@@ -261,11 +289,19 @@ test("the stages import their helpers; the orchestrator hands over only its own 
   for (const name of ["mayEscalate", "adminUnattendedTier", "homeGuardRequired", "applyRunOverrides", "decideThreadEngine"]) {
     assert.equal((stages as Record<string, unknown>)[name], run[name], `${name} is exported by ${STAGE_DIR}/index.ts`);
   }
-  const seams = /const runSeams = \(\) => \(\{([\s\S]*?)\}\);/.exec(code(runSource));
-  assert.ok(seams, "run.js still builds runSeams");
+  const seams = /const runSeams = \(\): RunSeams => \(\{([\s\S]*?)\}\);/.exec(code(runSource));
+  assert.ok(seams, "run.ts still builds runSeams");
   const keys = seams[1].split(",").map((part) => /^\s*([A-Za-z]+)/.exec(part)?.[1]).filter(Boolean).sort();
   assert.deepEqual(keys, ["assertRuntimeCanStart", "claudeCredentialResolver", "resolveRuntime", "warmupNoticeMs"]);
   for (const file of stageFiles) {
     assert.doesNotMatch(code(read(`${STAGE_DIR}/${file}`)), /seams\.(?!assertRuntimeCanStart|resolveRuntime|claudeCredentialResolver|warmupNoticeMs)\w+/, `${file} calls a helper the orchestrator no longer hands over`);
   }
+});
+
+test("run.js is a door without logic, and the orchestrator compares no harness name", () => {
+  // Callers keep importing gateway/run.js; the orchestrator is run.ts. Harness names are compared
+  // only in src/engines/: the Claude credential resolver asks the registry (`isBuiltinClaude`).
+  assert.equal(code(read("src/gateway/run.js")).trim(), 'export * from "./run.ts";');
+  assert.deepEqual(literalComparisons(stripTypeScriptTypes(runSource), HARNESS_IDS), []);
+  assert.match(code(runSource), /if \(!isBuiltinClaude\(forEngine\) \|\| !isolatedRuntime\) return null;/);
 });

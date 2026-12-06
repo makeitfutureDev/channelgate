@@ -1,5 +1,5 @@
 // The typed context the pre-attempt stages of a turn accumulate (see ./index.ts for the stages and
-// gateway/run.js for the ordered list that executes them).
+// ./order.ts for the ordered list gateway/run.ts executes).
 //
 // Every stage takes the context as it stands when its turn comes and returns only the facts it
 // adds. A stage that reassigns an earlier fact (the effective settings, the license the turn runs
@@ -13,6 +13,7 @@
 import type { Origin } from "../origins.ts";
 import type { ResolvedRuntime, RunOverrides, TurnEvent } from "../turn-request.ts";
 import type { ProductLicenseAdmission } from "./product-license.ts";
+import type { Stage } from "./pipeline.ts";
 
 /**
  * A function of an unchecked JavaScript module, called through this type where the signature
@@ -30,7 +31,7 @@ export type ClaudeRelay = Record<string, any> | null;
 
 /**
  * Helpers that still live in the orchestrator's own module. They are handed in instead of
- * imported, so no stage file imports gateway/run.js (which imports the stages). Every other helper
+ * imported, so no stage file imports gateway/run.ts (which runs the stages). Every other helper
  * a stage calls is imported from its own module (./escalation.ts, ./overrides.ts, ...).
  */
 export interface RunSeams {
@@ -38,7 +39,7 @@ export interface RunSeams {
   assertRuntimeCanStart(): void;
   /** `resolveRuntime` of src/runtimes/resolve.js, or the fake a test installed. */
   resolveRuntime(slug: string, meta: Meta, options: { isAdminAuthor: boolean }): RunTarget;
-  /** How a container run of this turn gets a license's Claude credential (see run.js). */
+  /** How a container run of this turn gets a license's Claude credential (see run.ts). */
   claudeCredentialResolver(input: { target: RunTarget; isolatedRuntime: boolean; channelId: string }): Pick<RuntimeFacts, "claudeRelayOnce" | "claudeCredentialFor">;
   /** How long a wait before the first attempt may stay silent before it announces itself. */
   warmupNoticeMs: number;
@@ -81,6 +82,8 @@ export interface TurnStart {
 
 /** The context after a stage: what was there, with the stage's facts added or replaced. */
 type Then<Context, Added> = Omit<Context, keyof Added> & Added;
+/** A stage that only checks: it adds nothing, or ends the turn. */
+export type NoFacts = Record<string, never>;
 
 // ── What each stage adds, in the order the stages run ────────────────────────────────────────
 
@@ -320,3 +323,37 @@ export interface PreambleFacts {
 
 /** Everything the turn resolved before its first attempt. */
 export type RunContext = Then<AfterGrants, PreambleFacts>;
+
+/**
+ * The ordered list of the pre-attempt stages (./order.ts), one position per stage: each position
+ * takes the context after the position before it and adds its own facts. The product license's
+ * position takes `AfterBudget` and must add `ProductLicenseFacts`, whose admission only
+ * `admitProductLicense` can make, and every position after it takes a context that carries one;
+ * so a list that leaves the admission out, moves it or puts another stage in its place does not
+ * type-check (test/run-stages.test.ts holds the `@ts-expect-error` cases).
+ */
+export type PreAttemptStageList = readonly [
+  Stage<TurnStart, OriginGateFacts>,
+  Stage<AfterOriginGate, PrincipalFacts>,
+  Stage<AfterPrincipal, SettingsFacts>,
+  Stage<AfterSettings, SudoFacts>,
+  Stage<AfterSudo, SelectionFacts>,
+  Stage<AfterSelection, NoFacts>,
+  Stage<AfterSelection, CompactFacts>,
+  Stage<AfterCompact, SubstituteFacts>,
+  Stage<AfterSubstitute, HarnessApprovalFacts>,
+  Stage<AfterHarnessApproval, BudgetFacts>,
+  Stage<AfterBudget, ProductLicenseFacts>,
+  Stage<AfterProductLicense, RuntimeFacts>,
+  Stage<AfterRuntime, FolderFacts>,
+  Stage<AfterFolder, SessionFacts>,
+  Stage<AfterSession, ModelFacts>,
+  Stage<AfterModel, CredentialFacts>,
+  Stage<AfterCredential, CarryFacts>,
+  Stage<AfterCarry, EnvironmentFacts>,
+  Stage<AfterEnvironment, IntegrationsFacts>,
+  Stage<AfterIntegrations, PostureFacts>,
+  Stage<AfterPosture, NoFacts>,
+  Stage<AfterPosture, GrantsFacts>,
+  Stage<AfterGrants, PreambleFacts>,
+];

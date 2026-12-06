@@ -1,4 +1,4 @@
-// Runs the pre-attempt stages of a turn in the order the orchestrator lists them (gateway/run.js).
+// Runs the pre-attempt stages of a turn in the order ./order.ts lists them (gateway/run.ts calls it).
 //
 // A stage either adds facts to the context or ends the turn with a refusal: a normal-shaped result
 // whose `content` is the notice, which every origin delivers on the path a real answer takes. A
@@ -23,7 +23,7 @@ export function isRefusal(value: unknown): value is Refusal {
 
 /** One stage: the context so far in, the facts it adds (or a refusal) out. */
 export type Stage<In, Added> = (context: In) => Promise<Added | Refusal>;
-type AnyStage = (context: any) => Promise<Record<string, unknown> | Refusal>;
+type AnyStage = (context: any) => Promise<object>;
 
 export type PreAttemptOutcome = { refused: RefusalResult } | { context: RunContext };
 
@@ -40,8 +40,8 @@ export async function runPreAttemptStages(stages: readonly AnyStage[], start: Tu
       }
       context = { ...context, ...added };
     }
-    // The typed stage files cannot be reordered past the admission; this list is plain JavaScript in
-    // run.js, so the same rule is enforced here once more: no context leaves without it.
+    // The typed list in ./order.ts cannot leave the admission out or move it; a caller can still hand
+    // any list here, so the same rule is enforced once more: no context leaves without it.
     requireProductLicenseAdmission(context);
   } catch (error) {
     settleProductLicenseAdmission(context, { engineStarted: false });

@@ -1,12 +1,11 @@
-// The two shapes the run orchestrator (gateway/run.js) trades in: what a caller hands
+// The two shapes the run orchestrator (gateway/run.ts) trades in: what a caller hands
 // `runMessage` to start a turn, and what one attempt of that turn hands its harness.
 //
-// run.js is JavaScript and is not type-checked, so these types bite in the TypeScript callers and
-// in gateway/attempt-context.ts, which builds the second shape. They are kept true to the code by
-// test/turn-request.test.ts: it reads run.js and fails when `runMessage` accepts a key this file
-// does not declare, when this file declares a key `runMessage` does not read, or when an attempt
-// carries a key that is not declared here. A new turn option is therefore one key here and one in
-// run.js, and a TypeScript caller that misspells one no longer compiles.
+// `runMessage(request: TurnRequest)` is type-checked, so a key the orchestrator reads that is not
+// declared here does not compile, and neither does a TypeScript caller that misspells one;
+// gateway/attempt-context.ts builds the second shape. test/turn-request.test.ts reads run.ts and
+// also fails when this file declares a key `runMessage` does not read, or when an attempt carries a
+// key that is not declared here. A new turn option is therefore one key here and one in run.ts.
 //
 // Types only: nothing here runs.
 import type { TurnEvent } from "../engines/events.ts";

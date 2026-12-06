@@ -2,8 +2,8 @@
 // reading the code ("this is announced before that is awaited").
 //
 // The part of a turn before its first attempt is the ordered stages of src/gateway/run-stages/,
-// listed in src/gateway/run.js; the order of everything after it is `runMessageImpl` there, whose
-// steps call src/gateway/run-attempts/. Its first step after opening the turn is
+// listed in src/gateway/run-stages/order.ts; the order of everything after it is `runMessageImpl`
+// in src/gateway/run.ts, whose steps call src/gateway/run-attempts/. Its first step after opening the turn is
 // src/gateway/run-attempts/prepare.ts `prepareOwnAttempt` (the run slot, the credential gate, the
 // lease, the liveness mark, the runtime, the cooldown reroute, the mint); then the skill-swap handler
 // is registered (src/gateway/run-attempts/skill-swap.ts `registerTurnSkillSwap`); then comes the
@@ -26,8 +26,9 @@ const root = fileURLToPath(new URL("..", import.meta.url));
 const STAGE_DIR = path.join(root, "src", "gateway", "run-stages");
 
 export function orchestratorSource(): string {
-  const run = readFileSync(path.join(root, "src", "gateway", "run.js"), "utf8");
-  const list = /export const PRE_ATTEMPT_STAGES = Object\.freeze\(\[\n([\s\S]*?)\n\]\);/.exec(run);
+  const run = readFileSync(path.join(root, "src", "gateway", "run.ts"), "utf8");
+  const order = readFileSync(path.join(STAGE_DIR, "order.ts"), "utf8");
+  const list = /export const PRE_ATTEMPT_STAGES: PreAttemptStageList = Object\.freeze<PreAttemptStageList>\(\[\n([\s\S]*?)\n\]\);/.exec(order);
   if (!list) throw new Error("PRE_ATTEMPT_STAGES moved: update test/run-source.ts");
   const names = list[1].split("\n").map((line) => /^\s*([A-Za-z]+),/.exec(line)?.[1]).filter((name): name is string => Boolean(name));
   const files = readdirSync(STAGE_DIR).filter((name) => name.endsWith(".ts")).map((name) => readFileSync(path.join(STAGE_DIR, name), "utf8"));
@@ -38,7 +39,7 @@ export function orchestratorSource(): string {
       const end = file.indexOf("\n}\n", at);
       return file.slice(at, end === -1 ? undefined : end + 3);
     }
-    throw new Error(`stage ${name} is listed in run.js but defined in no file of src/gateway/run-stages/`);
+    throw new Error(`stage ${name} is listed in run-stages/order.ts but defined in no file of src/gateway/run-stages/`);
   };
   const body = run.slice(run.indexOf("async function runMessageImpl("));
   const prepare = readFileSync(path.join(root, "src", "gateway", "run-attempts", "prepare.ts"), "utf8");

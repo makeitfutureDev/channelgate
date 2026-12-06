@@ -57,7 +57,7 @@ for (const platform of ["googlechat", "msteams"]) {
         if (text.includes("SECOND_ANSWER")) order.push("second answer delivered");
       },
     };
-    const options = { connector, log: console, async run({ text, attachments }: { text: string; attachments: string[] }) {
+    const options = { connector, log: console, async run({ text, attachments = [] }: { text: string; attachments?: string[] }) {
       if (text === "first") return { engine: "claude", content: "FIRST_ANSWER" };
       assert.equal(attachments.length, 1);
       // The saved file is named in the prompt through the shared attachment note.
