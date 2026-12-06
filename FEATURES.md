@@ -3471,21 +3471,25 @@ then a "Continue to <app>" link that opens Composio's authorization page in a ne
 a referrer; a logo that fails shows the application's initials. With a personal Composio token
 there is no catalog and no new account, and the section carries the "Composio · your account"
 card to set or remove the token, whose label hint names only the person's chat systems that
-declare `nativePersonalSettings`. A 401 or 403 on a connections route ends the page with "Your
-session has ended…".
+declare `nativePersonalSettings`. A 401 on a connections route ends the page with "Your session
+has ended…" and a Sign in link; a 403 there (the CSRF refusal, access refused by the provider
+service) ends only the Connections section, which says the same and keeps nothing of the accounts
+on screen, while the other Settings sections stay usable, as on the server's own page. A refused
+Connect new keeps the alias and counts as unsaved, like every other refused Settings form.
 
-**Skills** is built as a release page module (`ui/activity/pages/skills.ts`, with its stylesheet)
-that ports the server's own Skills page through the existing `/activity/<session>/api/skills`
+**Skills** is a release page (`ui/activity/pages/skills.ts` + `skills.page.json`, view `skills`,
+path `skills`) that ports the server's own Skills page through the existing `/activity/<session>/api/skills`
 routes: the Settings sections beside it (Skills current), the conversations ("Only me" first, then
 the person's own direct message and the conversations they can reach, each with its skill count
 and the requests waiting for approval), search and the All / On / Off filter, organization skills
 on and locked, the save bar (Discard, Save skills; a refused save stays unsaved), the requests
 waiting in a conversation with who decides each and the request's note as text, a question before
-unsaved ticks are left, and the end of the session. **No page declaration claims `skills` yet**,
-so the server's own Skills page still answers `/activity/<session>/skills`: a release page of a
-new view is added to the dashboard's top navigation, and the server keeps the Skills page out of
-it only for its own page (`NAV_HIDDEN` in `src/web/activity-boot.ts`). The module ships unused
-until that check also covers a release page, which is outside a dashboard-only change.
+unsaved ticks are left, and the end of the session. Skills stays a section of Settings in the
+navigation: the dashboard's top navigation leaves a hidden view out (`NAV_HIDDEN` in
+`src/web/activity-boot.ts`) for a release page as well as for the server's own page, and shows
+Settings as the current page. That check is a full-path change that ships first; the page itself
+is then a dashboard-only update. A gateway whose served release lacks the page (a rollback) serves
+the server's own Skills page again.
 
 Both are the same on Slack, Microsoft Teams and Google Chat and do not depend on the engine.
 → TEST-PLAN: Activity Connections and Skills on the dashboard release.

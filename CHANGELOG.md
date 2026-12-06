@@ -140,9 +140,9 @@
   Connected and All apps (24 applications a page, logos from Composio's CDN, search), an
   application's accounts with a confirmed Delete, Connect new with a link to Composio's
   authorization page in a new tab, and the personal Composio token card; the Composio sign-in
-  returns to it. The placeholder is gone. The Skills page is built in the release too but not
-  yet served from it: the server's own Skills page answers until the dashboard's top navigation
-  keeps it out of its menu for a release page as well. A dashboard-only release.
+  returns to it. The placeholder is gone. Activity → Skills is served from the release too, still
+  a section of Settings in the navigation. A dashboard-only release, after the full-path change
+  that keeps a release Skills page out of the top navigation.
 
 - Contributors: the Activity feed's table ships in the release as modules (`ui/activity/feed/`
   table, rows, groups, columns, filters; no page mounts them yet): the filters and search, status

@@ -4990,9 +4990,13 @@ with `target=_blank` and `rel="noopener noreferrer"`, and the return path the pr
 is `/activity/<session>/settings/connections`; with a personal token there is no catalog and the
 token card's hint names Slack Settings only for the Slack person; a 401 ends the page with
 "Your session has ended…" and no card stays; no sideways scroll at 390 and 1440 px in both themes.
-Skills is served from the same release with a page declaration added in memory (the checkout's
-release does not claim it): its entry loads from `/ui/<revision>/`; the Settings sections show
-Skills current and the header shows Settings current; "Only me" is first; the person's
+A Connect new refused with 503 shows the refusal and keeps the typed alias, and a revoked release
+(a 409 `ui_reload_required`) then shows the blocking banner without reloading the tab; a Connect
+new refused with 403 ("Refresh your Activity session and try again.") ends only the Connections
+section with "Your session has ended…" and no card, and the Variables section still loads.
+Skills is served from the checkout's own release (`ui/activity/pages/skills.page.json`): its
+entry loads from `/ui/<revision>/`; the Settings sections show Skills current, the header shows
+Settings current and has no Skills entry; "Only me" is first; the person's
 conversation lists its count and the requests waiting for approval; search and the On filter
 narrow the list; ticking a skill under "Only me" shows "1 to add", Save posts `{selected}` with
 `X-CG-CSRF`, the server stores it, the picker's count follows and it is still ticked after a
@@ -5004,12 +5008,17 @@ page error for every owner. (A skill can be scoped only to a conversation id of 
 `_` and `-`, which a Teams or Google Chat id is not, so the members-decide request is covered for
 the Slack conversation only.)
 
+`test/activity-shell.test.ts` checks that a release page of the Skills view adds no top
+navigation entry and leaves Settings current.
+
 Live, on the testing gateway (not yet executed; the QA registry cases for these steps are still
 to be added, which this change could not do):
 
-1. Ship the commits with the real updater (`scripts/update.sh` on the testing gateway, port
-   4749). Pass: the dashboard-only path is taken, `/api/health` shows the same `instanceId`
-   before and after, and `uiView.revision` changes.
+1. Ship the full-path commit that keeps Skills out of the top navigation (`fix(dashboard): keep
+   Skills out of the top navigation…`) with the real updater first: a restart is expected. Then
+   ship the rest with `scripts/update.sh` on the testing gateway (port 4749). Pass: the
+   dashboard-only path is taken, `/api/health` shows the same `instanceId` before and after, and
+   `uiView.revision` changes.
 2. With the gateway in Composio SDK mode, open the Activity dashboard from a private link on
    Slack, on Microsoft Teams and on Google Chat, then Settings → Connections → Add connection.
    Pass: the catalog shows with application logos; the browser console shows no
@@ -5019,8 +5028,10 @@ to be added, which this change could not do):
    opens Settings → Connections and the new account is listed under Gmail.
 4. Delete that account with Delete connection → Confirm deletion. Pass: it disappears from the
    list.
-5. Open `/activity/<session>/skills`. Pass: the server's own Skills page answers (no page of the
-   release claims it yet) and still works as before.
+5. Open `/activity/<session>/skills` on each chat system. Pass: the page loads from
+   `/ui/<revision>/` (the browser's network panel), the header shows Settings current and no
+   Skills entry, ticking a skill under "Only me" and saving it keeps it ticked after a reload, and
+   a conversation with a pending skill request lists it as waiting for approval.
 6. With a Connections tab open, let the session expire, then choose Refresh. Pass: the page says
    "Your session has ended…" with a Sign in link and no connection stays visible.
 
