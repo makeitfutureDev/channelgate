@@ -99,6 +99,7 @@ export const RETIRED_TOOL_NAMES_073: readonly string[] = Object.freeze([
   "reset_gateway_guide", "get_license_status", "set_license_key", "clear_license_key", "slack_channel_history", "slack_thread_replies",
   "slack_download_file", "slack_share_file", "slack_compose_reply", "slack_post_table", "slack_post_chart", "slack_upload_snippet",
   "slack_list_create", "slack_list_add_item", "slack_list_update_item", "slack_list_items", "slack_list_info",
+  "list_my_conversations", "read_my_conversation", "send_to_my_conversation", "mark_my_conversation_done",
 ]);
 
 const ROUTING_FIELDS: readonly string[] = ["action", "type", "scope", "key", "value"];
