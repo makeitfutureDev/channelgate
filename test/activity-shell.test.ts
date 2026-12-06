@@ -9,6 +9,7 @@ ensureTestEnv();
 const { getDb } = await import("../src/db/index.js");
 const { setUser } = await import("../src/config/store.js");
 const { activityShellCsp, bootJson } = await import("../src/web/activity-shell.ts");
+const { activityNav } = await import("../src/web/activity-boot.ts");
 const { createUiAssets } = await import("../src/web/ui-assets.ts");
 const { activityApp, harnessOverlay, overlaySource, OWNERS } = await import("./ui-browser-fixture.ts");
 
@@ -129,6 +130,18 @@ test("a page that requires admin is refused for a member, re-checked on every re
   const after = await (await f.get(session, "/api/boot?view=ops")).json() as { pages: { view: string }[]; view: string };
   assert.equal(after.view, "", "an unadmitted view is not echoed");
   assert.ok(!after.pages.some(page => page.view === "ops"));
+});
+
+test("a view the navigation hides stays hidden when a release page provides it", () => {
+  const page = (view: string, label: string, order: number) => ({ view, label, order, paths: [view], requires: [], entry: `activity/pages/${view}.js`, styles: [] });
+  const base = "/activity/s";
+  const legacy = activityNav(base, [], "skills");
+  const released = activityNav(base, [page("skills", "Skills", 61), page("settings", "Settings", 60)], "skills");
+  for (const nav of [legacy, released]) {
+    assert.ok(!nav.some(entry => entry.view === "skills"), "Skills is never a top navigation entry");
+    assert.deepEqual(nav.filter(entry => entry.current).map(entry => entry.view), ["settings"], "Settings is marked as the current page");
+  }
+  assert.deepEqual(released.map(entry => entry.label), legacy.map(entry => entry.label), "the same entries in the same order");
 });
 
 test("the boot route needs the session cookie and a still-approved account", async (t) => {
