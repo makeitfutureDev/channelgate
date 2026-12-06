@@ -96,6 +96,43 @@ now offered only to a harness that declares it cannot.
   a harness that has file tools the names are simply not listed.
   → TEST-PLAN: The agent reads files with its harness's own tools.
 
+## Slack's approval card is drawn from the same definition, and its clicks go through the card action router (0.7.3, 2026-12-06)
+
+The Slack approval card is now `approvalRequestCard` (`src/gateway/approval-card.ts`) drawn by
+Slack's renderer of the card model (`src/slack/ui-render.ts`), as on Teams and Google Chat.
+`src/slack/approvals.js` keeps only the Slack API calls that post and repaint it and Slack's words
+for a click it refuses; the core hands it the card (`ApprovalCardRenderer`: `post`, `expire`,
+`update`).
+
+- What the card says is unchanged (requester mention, preview with its cut notice, durable note,
+  tier notice, button labels and colours). The title is a header line, and the tier notice's words
+  are no longer bold.
+- Every button is `cgui:approval.respond:<n>` naming the request (`r`) and its answer (`scope`, or
+  `decision: "deny" | "comment"`), routed by `src/slack/ui-actions.ts` to `handlePlatformApproval`.
+  Before routing, Slack's look (`setSlackCardLook`) answers in Slack's own words, privately:
+  "You're not allowed to approve actions for this run.", the tier sentence, the forever sentence,
+  the card-binding sentence (with its `approval_click_mismatch` audit row), and after the decision
+  the durable-unavailable and model-requested sentences. An expired or already decided card is
+  repainted as before. The decision repaints its own card.
+- **Comment** opens the card's dialog (the request and the comment box) instead of the "Approval
+  comment" modal, with the same checks ("Add a comment first.", "You're not allowed to decide this
+  approval."); sending it closes the dialog and refuses the request with the comment.
+- The decided card is `approvalOutcomeNotice`, with the decider mentioned (`<@…>`). The run still
+  hears "Approved by <@…>". An expired card reads "⏱ <tool>" / "Nobody clicked within 4 minutes;
+  the request was refused."
+- Cards posted before this release keep working: `cg_approve`, `cg_approve_once`,
+  `cg_approve_thread`, `cg_approve_always`, `cg_deny`, `cg_approval_comment` and the
+  `cg_approval_comment_modal` view stay registered and enter the same pipeline with the answer their
+  new twin carries.
+- On every chat system `handlePlatformApproval` binds a click to its card with the one rule
+  (`approvalClickMatchesCard`: a durable request whose card id was never saved is matched by
+  conversation), and where the chat system mentions by inline id it names the decider `<@ID>`.
+- Who may decide is Slack's rule on every chat system: an organization admin decides any card,
+  including in a conversation restricted to named members that does not name them; anyone else
+  must be allowed to talk in the conversation. The user approval card stays admin-only.
+- The Comment dialog is the card's in-memory dialog: one left open across a gateway restart
+  answers "This dialog expired" (the legacy Slack modal decided after a restart).
+
 ## The approval card is defined once; Teams and Google Chat show the requester, who may approve and one button per scope (0.7.3, 2026-12-06)
 
 The Microsoft Teams and Google Chat approval card was its own Adaptive Card (`msteams/cards.js
