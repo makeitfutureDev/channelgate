@@ -392,6 +392,13 @@
   follows the message it quotes. `test/platform-literal-equivalence.test.ts` holds each old
   expression and its replacement to one table on the three chat systems and a least-capable one.
   No placeholder text or mention payload changes on any chat system.
+- Contributors: whether an approval's decision links may be sent privately to its requester is
+  the declared capability `privateDecisionLinks` (Slack and Google Chat; Teams, whose approvals
+  are decided in the source thread, and any undeclared chat system read false), read through
+  `privateDecisionLinksFor` in `src/platforms/approval-delivery.js` instead of comparing the
+  Teams id (one fewer recorded comparison). `test/approval-delivery-capability.test.ts` holds the
+  truth table and the approval card each chat system draws, recorded before the change; no card,
+  button or decision changes.
 - Contributors: the chat systems' configuration shapes moved out of their folders into
   `src/config/chat-config/` (`teams-reactions.ts`, `teams-meeting-transcripts.ts`,
   `googlechat-connection.ts`, and `googlechat-names.ts` with `parseServiceAccount`,

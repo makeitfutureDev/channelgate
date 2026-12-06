@@ -74,6 +74,11 @@ export const CAPABILITY_SPEC = Object.freeze({
   // taken through a signed, single-use browser link sent privately to the one person who may take
   // it (src/web/routes/approve.js). Google Chat over Pub/Sub — a fact of the running connection.
   cardLinks: { default: false },
+  // An approval's decision links may be handed to the requester privately, beside the request or
+  // in place of its controls (src/platforms/approval-delivery.js, gateway/approvals.ts). False where
+  // the only private place is another conversation the decision must not move into: Teams decides
+  // by verified invokes in the source thread and has no private in-conversation message.
+  privateDecisionLinks: { default: false },
   // A question form (`ask_questions`): the form's inputs with a Submit that reaches the gateway,
   // built once as a UI intent (./ui-intent.ts) and rendered by each chat system — as a card in the
   // thread where clicks arrive (`buttons`), or behind the card link rung (`cardLinks`). The tool

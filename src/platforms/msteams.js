@@ -63,6 +63,8 @@ export const teamsAdapter = validatePlatformAdapter({
     richCards: "adaptive-cards",
     buttons: true,
     modals: true, // settings use native Adaptive Card task-module dialogs
+    // No private decision links (`privateDecisionLinks` false): an approval is decided by verified
+    // invokes on its card in the source thread, never moved into the person's personal chat.
     // `ask_questions`: one Adaptive Card with the form's inputs (msteams/question-controls.ts).
     questionForms: true,
     // A scheduled run asks its creator with the same card, in the schedule's thread or chat.
