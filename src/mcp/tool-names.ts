@@ -80,6 +80,21 @@ const switchSetting = (key: string) => (args: ToolArgs): ToolArgs => asSetting(k
 const approvedSetting = (args: ToolArgs): ToolArgs =>
   asSetting("policy.approvedHarnesses", Array.isArray(args.approved) ? args.approved.map(String).join("\n") : String(args.approved ?? ""));
 
+// The requester's own preferences and personal Composio key became `change_setting`'s `personal.*`
+// keys. An old call keeps its own argument check: a switch that is not true or false, or a key
+// that is empty, changes nothing (an empty value is how `change_setting` removes the key).
+function ownSwitch(key: string) {
+  return (args: ToolArgs): ToolArgs => {
+    if (typeof args.enabled !== "boolean") throw new Error("enabled must be true or false");
+    return asSetting(key, onOff(args.enabled));
+  };
+}
+function composioKeySetting(args: ToolArgs): ToolArgs {
+  const token = typeof args.token === "string" ? args.token.trim() : "";
+  if (!token) throw new Error("paste your Composio API key");
+  return asSetting("personal.composioToken", token);
+}
+
 /** old name → the tool that answers it. */
 export const TOOL_ALIASES: ToolAliasTable = Object.freeze({
   // ── A conversation's mode, Auto, network, skill model swap and approved harnesses
@@ -91,6 +106,13 @@ export const TOOL_ALIASES: ToolAliasTable = Object.freeze({
   set_channel_skill_swap: { tool: "change_setting", mapArgs: switchSetting("posture.skillSwap"), removeAfter: MERGED_IN_073 },
   set_channel_approved_harnesses: { tool: "change_setting", mapArgs: approvedSetting, removeAfter: MERGED_IN_073 },
   get_channel_approved_harnesses: { tool: "list_settings", mapArgs: () => ({}), removeAfter: MERGED_IN_073 },
+
+  // ── The requester's own reply mentions, voice auto-start and personal Composio key
+  //    (src/mcp/tools/settings.ts), merged in 0.7.3.
+  set_my_reply_mentions: { tool: "change_setting", mapArgs: ownSwitch("personal.replyMentions"), removeAfter: MERGED_IN_073 },
+  set_my_voice_auto_start: { tool: "change_setting", mapArgs: ownSwitch("personal.voiceAutoStart"), removeAfter: MERGED_IN_073 },
+  set_my_composio_token: { tool: "change_setting", mapArgs: composioKeySetting, removeAfter: MERGED_IN_073 },
+  clear_my_composio_token: { tool: "change_setting", mapArgs: () => asSetting("personal.composioToken", ""), removeAfter: MERGED_IN_073 },
 
   // ── Skills: the catalog and grants (src/mcp/tools/skills.js), merged in 0.7.3.
   list_skills: { tool: "skill_catalog", mapArgs: asAction("list"), removeAfter: MERGED_IN_073 },

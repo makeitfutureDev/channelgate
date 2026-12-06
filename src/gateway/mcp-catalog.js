@@ -202,7 +202,8 @@ export const GATEWAY_TOOL_NAMES = [
   "query_channel_database",
   "set_channel_vpn",
   // The settings layer's tool door (src/mcp/tools/settings.ts), the conversation's mode, Auto,
-  // network, skill model swap and approved harnesses included. "own-scope": both act on the thread
+  // network, skill model swap and approved harnesses included, and the requester's own
+  // preferences and personal Composio key (the older set_my_* tools are aliases of it). "own-scope": both act on the thread
   // and the conversation of the signed capability only (no argument names a conversation, a
   // thread or a scope), for the verified author of a turn a person started; the layer refuses
   // every other principal and origin. "gateway-gated": `change_setting` has a gate entry per key
@@ -235,11 +236,6 @@ export const GATEWAY_TOOL_NAMES = [
   "get_gateway_guide",
   "update_gateway_guide",
   "reset_gateway_guide",
-  // ── Personal preferences and connector tokens (src/mcp/tools/tokens.js).
-  "set_my_reply_mentions",
-  "set_my_voice_auto_start",
-  "set_my_composio_token",
-  "clear_my_composio_token",
   // ── Environment secrets (src/mcp/tools/tokens.js).
   "list_secrets",
   "set_secret",

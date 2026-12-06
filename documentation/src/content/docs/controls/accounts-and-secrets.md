@@ -1,63 +1,9 @@
 ---
 title: Account and secret controls
-description: Controls for personal reply mentions, voice auto-start, connected accounts, email, and scoped environment credentials.
+description: Controls for connected accounts, email, and scoped environment credentials.
 ---
 
-Credential tools change saved account or environment state. Prefer the private UI fields so secrets never enter chat history. No tool on this page reveals a stored secret value. Process environment availability and connected-account identity are separate concepts.
-
-## set_my_reply_mentions
-
-Choose whether completed shared-conversation replies automatically mention the requester.
-
-| Argument | Required | Meaning and default |
-| --- | --- | --- |
-| `enabled` | Yes | Boolean; `true` enables automatic reply mentions, `false` disables them. |
-
-**Authority and scope:** Only the verified requester’s own platform user account. API attribution and agent principals cannot change this personal setting.
-
-**Result:** Saves the preference for following replies across conversations. New users start off; existing users retain on until they opt out. The saved choice survives restart.
-
-**Restrictions:** Direct messages never add automatic tags. Explicit mentions in answer text remain available. Users can also choose **Mention me in replies** in Slack App Home → **Help & settings**; administrators can use the Users drawer.
-
-## set_my_voice_auto_start
-
-Choose whether the requester’s voice clips start the agent in threads where it answered last.
-
-| Argument | Required | Meaning and default |
-| --- | --- | --- |
-| `enabled` | Yes | Boolean; `true` starts the agent on the requester’s voice-clip replies without a mention, `false` requires a mention or 🤖 reaction again. |
-
-**Authority and scope:** Only the verified requester’s own platform user account. API attribution and agent principals cannot change this personal setting.
-
-**Result:** Saves the preference for following voice clips. Every user starts off. The saved choice survives restart.
-
-**Restrictions:** Slack only; Microsoft Teams and Google Chat still need a mention. Applies only to a voice clip sent as a reply in a thread where this agent posted most recently. Top-level channel messages, clips whose text mentions someone, threads where another agent spoke after this one, threads the agent cannot read and threads longer than 1,000 messages still need a mention. Users can also choose **Start on voice clips in agent threads** in Slack App Home → **Help & settings** or on the Activity dashboard → **Settings**.
-
-## set_my_composio_token
-
-Save the requester’s personal Composio consumer key.
-
-| Argument | Required | Meaning and default |
-| --- | --- | --- |
-| `token` | Yes | Token text; trimmed value must have at least six characters. |
-
-**Authority and scope:** Verified trusted person; affects only their Composio user identity.
-
-**Result:** Saved confirmation without token echo.
-
-**Restrictions:** Prefer private credential forms. If this chat tool is used, send the credential in a DM and delete the source message immediately; the tool cannot erase Slack history. API attribution is not a verified personal principal.
-
-## clear_my_composio_token
-
-Remove the requester’s personal Composio key.
-
-**Arguments:** none.
-
-**Authority and scope:** Verified trusted person, personal scope.
-
-**Result:** Removal confirmation.
-
-**Restrictions:** Also revokes active daemon remote-MCP author relays so a removed token stops working; shared credentials remain unchanged.
+Credential tools change saved account or environment state. Prefer the private UI fields so secrets never enter chat history. No tool on this page reveals a stored secret value. Process environment availability and connected-account identity are separate concepts. A person's reply mentions, voice auto-start and personal Composio key are settings: see [`change_setting`](/docs/controls/conversation-settings#change_setting).
 
 ## list_secrets
 

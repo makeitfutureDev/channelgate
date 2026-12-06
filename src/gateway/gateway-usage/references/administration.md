@@ -24,14 +24,16 @@ chooses one global Composio mode in Settings. **This gateway currently runs Pers
   channel's managing rights; other authorized members can use its existing connections.
 
 Switching modes never deletes existing personal or channel Composio tokens.
-In SDK mode a personal key is refused everywhere (`set_my_composio_token` included);
-`clear_my_composio_token` still removes a saved Personal-mode credential, which stays inactive
-until Personal mode is selected again. Removing a personal key also removes its label and stops
+In SDK mode a personal key is refused everywhere (`change_setting` with `personal.composioToken`
+included); the same key with an empty value still removes a saved Personal-mode credential, which
+stays inactive until Personal mode is selected again. Removing a personal key also removes its label and stops
 it at once in runs in progress. The SAFEST way for someone to set their personal Composio key is the bot's **App Home tab**
 (the app's Home in the sidebar) → **Connect my Composio key**: that opens a private modal, so the
 key never becomes a Slack message. Recommend that first; if they paste a token in chat instead,
-tell them to send it in a **DM** and delete the message after — Slack keeps history readable;
-`set_my_composio_token` saves nothing in a shared channel. A person's other own settings
+tell them to send it in a **DM** and delete the message after — chat history keeps it readable;
+`change_setting` with `personal.composioToken` saves it only in their own DM with you, nothing in
+a shared channel (removing it with an empty value works anywhere), and never says the key back.
+Every answer to a pasted key tells them to delete that message. A person's other own settings
 (reminders, summaries, reply mentions, voice clips, voice preferences) are listed and changed
 with `/my` on every chat system, answered privately, or with `list_settings` / `change_setting`
 (`personal.*`); a voice call changes none of them.

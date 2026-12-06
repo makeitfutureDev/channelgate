@@ -180,17 +180,23 @@ export function registerPermissionPrompt(server, ctx) {
   // request to the daemon, which posts Slack approval buttons and blocks until someone decides,
   // then return Claude's required decision JSON. Fail-safe: anything unexpected → deny.
 
-  // Mask secret-bearing argument values (token/secret/password/api-key keys — e.g. the personal
-  // set_my_*_token tools) in the COPY of the input that travels to the daemon: it gets rendered in
-  // Slack approval buttons and could end up logged. The original input is still returned untouched
-  // in `updatedInput` so the approved tool call runs with the real value.
+  // Mask secret-bearing argument values in the COPY of the input that travels to the daemon: it
+  // gets rendered in approval buttons and could end up logged. A value is secret when its own
+  // argument name says so (token/secret/password/api-key), or when it is the `value` of a pair
+  // whose `key` or `name` names a secret — change_setting's `personal.composioToken`, set_secret's
+  // `value`. The original input is still returned untouched in `updatedInput` so the approved tool
+  // call runs with the real value.
   const SECRET_KEY_RE = /token|secret|password|api[-_]?key|credential/i;
-  function maskSecrets(value) {
-    if (Array.isArray(value)) return value.map(maskSecrets);
+  const secretPair = (object, toolName) => /(^|__)set_secret$/.test(String(toolName || ""))
+    || ["key", "name"].some((field) => typeof object[field] === "string" && SECRET_KEY_RE.test(object[field]));
+  function maskSecrets(value, toolName) {
+    if (Array.isArray(value)) return value.map((item) => maskSecrets(item));
     if (value && typeof value === "object") {
       const out = {};
+      const pair = secretPair(value, toolName);
       for (const [k, v] of Object.entries(value)) {
-        out[k] = SECRET_KEY_RE.test(k) && typeof v === "string" && v ? "(redacted)" : maskSecrets(v);
+        const secret = SECRET_KEY_RE.test(k) || (pair && k === "value");
+        out[k] = secret && typeof v === "string" && v ? "(redacted)" : maskSecrets(v);
       }
       return out;
     }
@@ -216,7 +222,7 @@ export function registerPermissionPrompt(server, ctx) {
         // another CLI the caller can only be the model, so the daemon is told: such an approval is
         // decided once and never remembered (gateway/direct-permission-requests.ts). A Claude run
         // is told apart on the daemon's side, from the engine's own output stream.
-        const data = await daemon.call("approval", { channelId, slug, authorId: createdBy, threadKey, toolName, toolInput: maskSecrets(toolInput), ...(ctx.permissionPromptModelOnly === true ? { modelRequested: true } : {}) }, { timeoutMs: 280_000 });
+        const data = await daemon.call("approval", { channelId, slug, authorId: createdBy, threadKey, toolName, toolInput: maskSecrets(toolInput, toolName), ...(ctx.permissionPromptModelOnly === true ? { modelRequested: true } : {}) }, { timeoutMs: 280_000 });
         return decide(Boolean(data.allow), data.reason || "Denied in Slack");
       } catch (e) {
         return decide(false, `Approval request failed: ${e.message}`);

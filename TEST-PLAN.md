@@ -1,5 +1,66 @@
 # ChannelGate — Test Plan
 
+## A person's own settings are `change_setting` keys (0.7.3, 2026-12-06)
+
+Automated:
+
+```sh
+node scripts/run-tests.mjs test/personal-settings.test.ts test/personal-settings-characterization.test.ts test/gateway-mcp-authz.test.js test/mcp-control-plane-approval.test.js test/mcp-socket-server.test.js test/unvouched-run-standing.test.ts test/tool-aliases.test.ts test/settings-tool.test.ts test/gateway-tool-listing-base.test.ts test/gateway-tool-audience.test.ts test/folders-settings.test.js test/docs-references.test.ts test/file-sharing-tools.test.js test/agent-mail-tools.test.js test/composio-guide.test.js test/voice-settings-tools.test.ts
+npm run check:static && npm run check:types && npm run test:security-coverage
+node documentation/scripts/check-functionality.mjs
+```
+
+- `test/personal-settings.test.ts`: `change_setting` with `personal.replyMentions` and
+  `personal.voiceAutoStart` stores the field and answers with the older tools' words; a Composio
+  key pasted in a shared channel is refused with the delete warning and nothing stored; in the
+  owner's direct message it is saved (trimmed), the answer ends with the delete warning and holds
+  neither the key nor its last four characters, `list_settings` lists it as set there only; a
+  malformed key is refused with the warning; an empty value removes it, with its label, without
+  the warning; the run API principal, another conversation's agent and an unvouched run are
+  refused for every personal key with "No verified user context …" and nothing is written; the
+  four older names resolve to `change_setting` with the right key and value, a non-boolean
+  `enabled` and an empty `token` are refused, and an old call cannot aim at another key.
+- `test/personal-settings-characterization.test.ts`: the tool rows now drive `change_setting`;
+  stored fields, audit events (`via` tool, `source` mcp) and the relay drop on removal unchanged.
+- `test/gateway-mcp-authz.test.js`, `test/mcp-socket-server.test.js`,
+  `test/unvouched-run-standing.test.ts`: over a real MCP connection and the socket bridge, the new
+  tool and the older names (aliases) write only the signed principal's record, refuse the API
+  principal, agents and unvouched runs, and drop every relay grant of the author on removal.
+- `test/tool-aliases.test.ts`: every frozen gate row of the four older tools decides through the
+  alias as before (automatic, `any`).
+- `test/gateway-tool-listing-base.test.ts`: the frozen listing was regenerated in this slice; the
+  diff removes the four tools and updates the `change_setting` description.
+- `test/folders-settings.test.js`: 114 allow-listed names.
+
+Live acceptance (not yet executed; run on Claude AND Codex, on Slack, Microsoft Teams and Google
+Chat, with an approved member who has Personal-mode Composio and no saved key; a private test
+channel and the member's direct message with the bot):
+
+1. In the test channel, as the member: "turn off mentioning me in replies". Pass: the agent calls
+   `change_setting` with `personal.replyMentions` = `off`; the reply says "Automatic reply
+   mentions are now off for you"; the next channel reply carries no automatic mention of the
+   member; the Activity dashboard → Settings shows **Mention me in replies** off. Repeat with
+   "turn it back on". Fail: another person's setting changes, or the reply names another tool.
+2. In the member's direct message: "start on my voice clips without a mention". Pass:
+   `personal.voiceAutoStart` = `on`; "Voice auto-start is now on for you"; a voice-clip reply in a
+   channel thread where the bot answered last starts a turn without a mention (on Teams and
+   Google Chat only where unmentioned delivery is turned on). Turn it off again.
+3. In the test channel, as the member: "save my Composio key ak_test_channel_123456" (a dummy
+   key). Pass: the reply refuses ("A secret can be set only where nobody else sees it …
+   Nothing was changed.") and ends with "⚠️ Now DELETE the message that contained the token";
+   the key appears nowhere in the reply or the progress lines; the member's record has no key
+   (Activity → Settings → Connections shows none). Delete the message.
+4. In the member's direct message: "save my Composio key <a real test key>". Pass: "✅ Saved
+   your Composio token. It'll be used for your messages." followed by the delete warning; the
+   reply and progress lines never show the key or its last four characters; "what are my
+   settings?" lists the Composio key as set; a following message can use `composio-user`.
+5. In the test channel: "remove my Composio key". Pass: "🗑️ Removed your Composio token." with
+   no delete warning; Activity shows no key and no label; a turn running at that moment loses
+   `composio-user` at once.
+6. Over the HTTP run API (`POST /api/runs`) in the test channel: "save my Composio key
+   ak_test_api_123456". Pass: "🚫 No verified user context — your own settings and personal keys
+   can only be changed from your own chat message. Nothing was changed."; no record is written.
+
 ## A conversation's switches are `change_setting` keys (0.7.3, 2026-12-06)
 
 Automated:

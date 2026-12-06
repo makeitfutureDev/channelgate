@@ -44,7 +44,10 @@ In an SSH session `list_settings` only reads the conversation's approved harness
 Changes one setting. The key decides what it changes; no argument names a thread, a conversation or a person:
 
 - **This thread:** `runtime.harness` (`claude`, `codex`), `runtime.license`, `runtime.model` and `runtime.effort`, anyone allowed to talk here. The value `default` removes the thread's own choice. A harness set here is a pin: the thread is no longer answered by the other harness when this one fails. It never changes another thread or the conversation's defaults.
-- **The requester's own settings:** `personal.*` (for example `personal.replyMentions`), always the requester's own record, never another person's.
+- **The requester's own settings:** `personal.*`, always the verified requester's own record, never another person's. An API run or another conversation's agent is no verified person and is refused. They include:
+  - `personal.replyMentions` (`on`, `off`): automatic mentions of the requester in completed replies in shared conversations. New users start off; existing users keep on until they opt out. Direct messages never add one; explicit mentions in an answer still work.
+  - `personal.voiceAutoStart` (`on`, `off`, off by default): a voice clip the requester sends as a reply in a thread where this agent answered last starts it without a mention. Never for top-level messages, direct messages, a clip that mentions someone or a thread where another agent spoke after this one. On Microsoft Teams and Google Chat it needs an administrator to turn on delivery of unmentioned messages.
+  - `personal.composioToken`: the requester's personal Composio consumer key (at least six characters, no spaces), their `composio-user` identity. Accepted only in the requester's own direct message; in a shared conversation it is refused and nothing is saved. Every answer to a pasted key tells the person to delete that message, which chat history keeps readable; the key is never said back. An empty value removes it anywhere, together with its label, and stops it at once in runs in progress. Prefer the private settings forms (Slack App Home, Settings → You, the Activity page) so a key never becomes a message.
 - **This conversation:** the keys in the table below.
 
 A conversation change is effective on the next message (the network switch on the next request). Every conversation change is audited as the requester (`channel_meta_changed`, source `mcp`). A request for the value the conversation already has changes nothing, posts no card and says so.
@@ -69,7 +72,7 @@ Example arguments:
 {"key":"policy.approvedHarnesses","value":"harness:claude, codex"}
 ```
 
-**Renamed in 0.7.3:** `set_channel_admin_mode`, `set_channel_bash`, `set_channel_network`, `set_channel_auto_mode`, `set_channel_skill_swap` and `set_channel_approved_harnesses` answer through `change_setting`, and `get_channel_approved_harnesses` through `list_settings`, for the 0.7.3 release only; 0.7.4 removes those names. Approval cards saved under them before the upgrade still apply.
+**Renamed in 0.7.3:** `set_channel_admin_mode`, `set_channel_bash`, `set_channel_network`, `set_channel_auto_mode`, `set_channel_skill_swap`, `set_channel_approved_harnesses`, `set_my_reply_mentions`, `set_my_voice_auto_start`, `set_my_composio_token` and `clear_my_composio_token` answer through `change_setting`, and `get_channel_approved_harnesses` through `list_settings`, for the 0.7.3 release only; 0.7.4 removes those names. Approval cards saved under them before the upgrade still apply.
 
 ## get_channel_vpn_status
 

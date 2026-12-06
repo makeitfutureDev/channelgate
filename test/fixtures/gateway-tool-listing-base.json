@@ -1019,7 +1019,7 @@
   },
   "list_settings": {
    "name": "list_settings",
-   "description": "Show what THIS thread runs on: harness (the coding agent: Claude Code or Codex), license (only when the harness has several here), model and effort; then the settings of THIS conversation: its mode (read, worker, admin), Auto, network switch, skill model swap and approved harnesses (for an organization admin with every entry that can be approved); then the requester's OWN settings (reminders, summaries, reply mentions, voice preferences) — each with its key, its current value, where an inherited value comes from, the choices `change_setting` accepts, and why one cannot be changed by this requester. Use it when someone asks which model, harness or effort this thread uses, which mode or network this conversation has, and before `change_setting` to read the exact choices. Changes nothing.\nReplaces: get_channel_approved_harnesses",
+   "description": "Show what THIS thread runs on: harness (the coding agent: Claude Code or Codex), license (only when the harness has several here), model and effort; then the settings of THIS conversation: its mode (read, worker, admin), Auto, network switch, skill model swap and approved harnesses (for an organization admin with every entry that can be approved); then the requester's OWN settings (reminders, summaries, reply mentions, voice auto-start and preferences, and only in their own direct message whether their personal Composio key is set) — each with its key, its current value, where an inherited value comes from, the choices `change_setting` accepts, and why one cannot be changed by this requester. Use it when someone asks which model, harness or effort this thread uses, which mode or network this conversation has, and before `change_setting` to read the exact choices. Changes nothing.\nReplaces: get_channel_approved_harnesses",
    "inputSchema": {
     "type": "object",
     "properties": {},
@@ -1031,7 +1031,7 @@
   },
   "change_setting": {
    "name": "change_setting",
-   "description": "Change ONE setting when the person asked for it in their message. For THIS thread: `runtime.harness` (claude, codex), `runtime.license` (a license name or id from `list_settings`, several separated by commas, or `any`), `runtime.model` (a model name of the harness) or `runtime.effort` (a level). The value `default` removes this thread's own choice. To move to another harness AND a model of it, change the harness first, then the model. The change applies from the NEXT message in this thread (the running turn finishes on what it started with), and a harness set here is a pin: that thread is no longer answered by the other harness on failure. It never changes another thread or the conversation's default harness, license, model or effort. For THIS conversation (organization admins; skill model swap also the conversation's managers): `posture.mode` (read, worker, admin — entering or leaving admin posts an organization admin's approval card), `posture.auto`, `posture.network` (on/off) and `posture.skillSwap` (on/off), and `policy.approvedHarnesses` (Enterprise: `all`, or entries from `list_settings` separated by commas). Network: for ordinary proxy-mode containers on permits internet use (any public host, no domain allowlist) and off limits the conversation to the engine endpoints and its selected connectors; the gateway's egress proxy enforces it. Legacy open-bridge egress or rawNetwork makes it advisory, and in /sudo direct-host threads it is advisory, with no OS-level egress cutoff. Raw protocols tunnelled through the proxy remain subject to this policy. Private and loopback addresses are refused unless an organization admin approved that exact host and port for this channel; cloud-metadata addresses are always refused. It grants no host credential files or mounts. Mode and Auto: admin lets admin authors bypass engine tool permission prompts inside this conversation's container while non-admins keep restricted tools; Auto auto-approves engine tool prompts and enables workspace writes. Neither adds a mount: the container stays the filesystem and process boundary, and while the operator's separate gateway-wide Full-access home switch is on, qualifying Admin-mode channels also mount the operator's home (masked credential stores; use the current resolved mount facts). Explicit control-plane sign-offs (approval cards) still need their authorized human decision under Auto. A conversation setting changes only the conversation this turn runs in: for another channel, tell the user to open /settings or send the request in that channel, or ask an admin. It also changes ONE of the requester's OWN settings (`personal.*`, listed by `list_settings` under \"Your own settings\"; for example `personal.replyMentions` on/off): always theirs, never another person's. Works only in a turn a person started. Say in your reply what was changed.\nReplaces: set_channel_admin_mode, set_channel_bash, set_channel_network, set_channel_auto_mode, set_channel_skill_swap, set_channel_approved_harnesses",
+   "description": "Change ONE setting when the person asked for it in their message. For THIS thread: `runtime.harness` (claude, codex), `runtime.license` (a license name or id from `list_settings`, several separated by commas, or `any`), `runtime.model` (a model name of the harness) or `runtime.effort` (a level). The value `default` removes this thread's own choice. To move to another harness AND a model of it, change the harness first, then the model. The change applies from the NEXT message in this thread (the running turn finishes on what it started with), and a harness set here is a pin: that thread is no longer answered by the other harness on failure. It never changes another thread or the conversation's default harness, license, model or effort. For THIS conversation (organization admins; skill model swap also the conversation's managers): `posture.mode` (read, worker, admin — entering or leaving admin posts an organization admin's approval card), `posture.auto`, `posture.network` (on/off) and `posture.skillSwap` (on/off), and `policy.approvedHarnesses` (Enterprise: `all`, or entries from `list_settings` separated by commas). Network: for ordinary proxy-mode containers on permits internet use (any public host, no domain allowlist) and off limits the conversation to the engine endpoints and its selected connectors; the gateway's egress proxy enforces it. Legacy open-bridge egress or rawNetwork makes it advisory, and in /sudo direct-host threads it is advisory, with no OS-level egress cutoff. Raw protocols tunnelled through the proxy remain subject to this policy. Private and loopback addresses are refused unless an organization admin approved that exact host and port for this channel; cloud-metadata addresses are always refused. It grants no host credential files or mounts. Mode and Auto: admin lets admin authors bypass engine tool permission prompts inside this conversation's container while non-admins keep restricted tools; Auto auto-approves engine tool prompts and enables workspace writes. Neither adds a mount: the container stays the filesystem and process boundary, and while the operator's separate gateway-wide Full-access home switch is on, qualifying Admin-mode channels also mount the operator's home (masked credential stores; use the current resolved mount facts). Explicit control-plane sign-offs (approval cards) still need their authorized human decision under Auto. A conversation setting changes only the conversation this turn runs in: for another channel, tell the user to open /settings or send the request in that channel, or ask an admin. It also changes ONE of the requester's OWN settings (`personal.*`, listed by `list_settings` under \"Your own settings\"): always the verified requester's, never another person's. `personal.replyMentions` (on/off): automatic mentions at the end of their replies across channels — new users start off, existing users keep on until they opt out, and direct messages never add an automatic mention. `personal.voiceAutoStart` (on/off, off by default): a voice clip they reply with in a thread where this agent answered last starts the agent without an @mention or reaction — never for top-level messages, direct messages, a clip that mentions someone, or a thread where another agent spoke after this one; it works in every thread on chat systems that deliver unmentioned thread replies, and on some an administrator must turn that delivery on. `personal.composioToken`: their own personal Composio key (x-consumer-api-key, their `composio-user` identity) so their messages can use their Composio tools. IMPORTANT: it is accepted only in their own direct message with you, never in a shared conversation; tell them to DELETE the message containing the key right after — it stays readable in the chat history until they do. An empty value removes their key (anywhere). The key is never shown back. Works only in a turn a person started. Say in your reply what was changed.\nReplaces: set_channel_admin_mode, set_channel_bash, set_channel_network, set_channel_auto_mode, set_channel_skill_swap, set_channel_approved_harnesses, set_my_reply_mentions, set_my_voice_auto_start, set_my_composio_token, clear_my_composio_token",
    "inputSchema": {
     "type": "object",
     "properties": {
@@ -1228,75 +1228,6 @@
     "required": [
      "operation"
     ],
-    "$schema": "http://json-schema.org/draft-07/schema#"
-   },
-   "execution": {
-    "taskSupport": "forbidden"
-   }
-  },
-  "set_my_reply_mentions": {
-   "name": "set_my_reply_mentions",
-   "description": "Turn automatic mentions at the end of YOUR OWN replies on or off across channels. New users start off; existing users keep on until they opt out. DMs never add an automatic mention. This only changes the verified requester, never another user.",
-   "inputSchema": {
-    "type": "object",
-    "properties": {
-     "enabled": {
-      "type": "boolean"
-     }
-    },
-    "required": [
-     "enabled"
-    ],
-    "$schema": "http://json-schema.org/draft-07/schema#"
-   },
-   "execution": {
-    "taskSupport": "forbidden"
-   }
-  },
-  "set_my_voice_auto_start": {
-   "name": "set_my_voice_auto_start",
-   "description": "Turn YOUR OWN voice auto-start on or off: when on, a voice clip you reply with in a thread where this agent answered last starts the agent without an @mention or reaction. Never applies to top-level messages, direct messages, a clip that mentions someone, or a thread where another agent spoke after this one. Works in every thread on chat systems that deliver unmentioned thread replies; on some it needs an administrator to turn that delivery on. Off by default. This only changes the verified requester, never another user.",
-   "inputSchema": {
-    "type": "object",
-    "properties": {
-     "enabled": {
-      "type": "boolean"
-     }
-    },
-    "required": [
-     "enabled"
-    ],
-    "$schema": "http://json-schema.org/draft-07/schema#"
-   },
-   "execution": {
-    "taskSupport": "forbidden"
-   }
-  },
-  "set_my_composio_token": {
-   "name": "set_my_composio_token",
-   "description": "Set YOUR OWN personal Composio token (x-consumer-api-key) so your messages can use your Composio tools. IMPORTANT: send it in a DM with the bot, never in a shared channel, and DELETE the message containing the token immediately after — it stays readable in Slack history until you do. Use clear_my_composio_token to remove it.",
-   "inputSchema": {
-    "type": "object",
-    "properties": {
-     "token": {
-      "type": "string"
-     }
-    },
-    "required": [
-     "token"
-    ],
-    "$schema": "http://json-schema.org/draft-07/schema#"
-   },
-   "execution": {
-    "taskSupport": "forbidden"
-   }
-  },
-  "clear_my_composio_token": {
-   "name": "clear_my_composio_token",
-   "description": "Remove YOUR OWN Composio token.",
-   "inputSchema": {
-    "type": "object",
-    "properties": {},
     "$schema": "http://json-schema.org/draft-07/schema#"
    },
    "execution": {
@@ -4267,10 +4198,6 @@
    "allow_channel_private_host",
    "revoke_channel_private_host",
    "query_channel_database",
-   "set_my_reply_mentions",
-   "set_my_voice_auto_start",
-   "set_my_composio_token",
-   "clear_my_composio_token",
    "list_secrets",
    "set_secret",
    "remove_secret",
@@ -4365,10 +4292,6 @@
    "allow_channel_private_host",
    "revoke_channel_private_host",
    "query_channel_database",
-   "set_my_reply_mentions",
-   "set_my_voice_auto_start",
-   "set_my_composio_token",
-   "clear_my_composio_token",
    "list_secrets",
    "set_secret",
    "remove_secret",
@@ -4457,10 +4380,6 @@
    "allow_channel_private_host",
    "revoke_channel_private_host",
    "query_channel_database",
-   "set_my_reply_mentions",
-   "set_my_voice_auto_start",
-   "set_my_composio_token",
-   "clear_my_composio_token",
    "list_secrets",
    "set_secret",
    "remove_secret",
@@ -4548,10 +4467,6 @@
    "allow_channel_private_host",
    "revoke_channel_private_host",
    "query_channel_database",
-   "set_my_reply_mentions",
-   "set_my_voice_auto_start",
-   "set_my_composio_token",
-   "clear_my_composio_token",
    "list_secrets",
    "set_secret",
    "remove_secret",
@@ -4646,10 +4561,6 @@
    "allow_channel_private_host",
    "revoke_channel_private_host",
    "query_channel_database",
-   "set_my_reply_mentions",
-   "set_my_voice_auto_start",
-   "set_my_composio_token",
-   "clear_my_composio_token",
    "list_secrets",
    "set_secret",
    "remove_secret",
@@ -4728,10 +4639,6 @@
    "allow_channel_private_host",
    "revoke_channel_private_host",
    "query_channel_database",
-   "set_my_reply_mentions",
-   "set_my_voice_auto_start",
-   "set_my_composio_token",
-   "clear_my_composio_token",
    "list_secrets",
    "set_secret",
    "remove_secret",
@@ -4827,10 +4734,6 @@
    "allow_channel_private_host",
    "revoke_channel_private_host",
    "query_channel_database",
-   "set_my_reply_mentions",
-   "set_my_voice_auto_start",
-   "set_my_composio_token",
-   "clear_my_composio_token",
    "list_secrets",
    "set_secret",
    "remove_secret",
@@ -4981,10 +4884,6 @@
    "allow_channel_private_host",
    "revoke_channel_private_host",
    "query_channel_database",
-   "set_my_reply_mentions",
-   "set_my_voice_auto_start",
-   "set_my_composio_token",
-   "clear_my_composio_token",
    "list_secrets",
    "set_secret",
    "remove_secret",
@@ -5066,10 +4965,6 @@
    "allow_channel_private_host",
    "revoke_channel_private_host",
    "query_channel_database",
-   "set_my_reply_mentions",
-   "set_my_voice_auto_start",
-   "set_my_composio_token",
-   "clear_my_composio_token",
    "list_secrets",
    "set_secret",
    "remove_secret",
@@ -5145,10 +5040,6 @@
    "allow_channel_private_host",
    "revoke_channel_private_host",
    "query_channel_database",
-   "set_my_reply_mentions",
-   "set_my_voice_auto_start",
-   "set_my_composio_token",
-   "clear_my_composio_token",
    "list_secrets",
    "set_secret",
    "remove_secret",
@@ -5223,10 +5114,6 @@
    "allow_channel_private_host",
    "revoke_channel_private_host",
    "query_channel_database",
-   "set_my_reply_mentions",
-   "set_my_voice_auto_start",
-   "set_my_composio_token",
-   "clear_my_composio_token",
    "list_secrets",
    "set_secret",
    "remove_secret",
@@ -5308,10 +5195,6 @@
    "allow_channel_private_host",
    "revoke_channel_private_host",
    "query_channel_database",
-   "set_my_reply_mentions",
-   "set_my_voice_auto_start",
-   "set_my_composio_token",
-   "clear_my_composio_token",
    "list_secrets",
    "set_secret",
    "remove_secret",
@@ -5378,10 +5261,6 @@
    "allow_channel_private_host",
    "revoke_channel_private_host",
    "query_channel_database",
-   "set_my_reply_mentions",
-   "set_my_voice_auto_start",
-   "set_my_composio_token",
-   "clear_my_composio_token",
    "list_secrets",
    "set_secret",
    "remove_secret",
@@ -5465,10 +5344,6 @@
    "allow_channel_private_host",
    "revoke_channel_private_host",
    "query_channel_database",
-   "set_my_reply_mentions",
-   "set_my_voice_auto_start",
-   "set_my_composio_token",
-   "clear_my_composio_token",
    "list_secrets",
    "set_secret",
    "remove_secret",
@@ -5583,10 +5458,6 @@
    "allow_channel_private_host",
    "revoke_channel_private_host",
    "query_channel_database",
-   "set_my_reply_mentions",
-   "set_my_voice_auto_start",
-   "set_my_composio_token",
-   "clear_my_composio_token",
    "list_secrets",
    "set_secret",
    "remove_secret",
@@ -5666,10 +5537,6 @@
    "allow_channel_private_host",
    "revoke_channel_private_host",
    "query_channel_database",
-   "set_my_reply_mentions",
-   "set_my_voice_auto_start",
-   "set_my_composio_token",
-   "clear_my_composio_token",
    "list_secrets",
    "set_secret",
    "remove_secret",
@@ -5743,10 +5610,6 @@
    "allow_channel_private_host",
    "revoke_channel_private_host",
    "query_channel_database",
-   "set_my_reply_mentions",
-   "set_my_voice_auto_start",
-   "set_my_composio_token",
-   "clear_my_composio_token",
    "list_secrets",
    "set_secret",
    "remove_secret",
@@ -5819,10 +5682,6 @@
    "allow_channel_private_host",
    "revoke_channel_private_host",
    "query_channel_database",
-   "set_my_reply_mentions",
-   "set_my_voice_auto_start",
-   "set_my_composio_token",
-   "clear_my_composio_token",
    "list_secrets",
    "set_secret",
    "remove_secret",
@@ -5902,10 +5761,6 @@
    "allow_channel_private_host",
    "revoke_channel_private_host",
    "query_channel_database",
-   "set_my_reply_mentions",
-   "set_my_voice_auto_start",
-   "set_my_composio_token",
-   "clear_my_composio_token",
    "list_secrets",
    "set_secret",
    "remove_secret",
@@ -5969,10 +5824,6 @@
    "allow_channel_private_host",
    "revoke_channel_private_host",
    "query_channel_database",
-   "set_my_reply_mentions",
-   "set_my_voice_auto_start",
-   "set_my_composio_token",
-   "clear_my_composio_token",
    "list_secrets",
    "set_secret",
    "remove_secret",
@@ -6053,10 +5904,6 @@
    "allow_channel_private_host",
    "revoke_channel_private_host",
    "query_channel_database",
-   "set_my_reply_mentions",
-   "set_my_voice_auto_start",
-   "set_my_composio_token",
-   "clear_my_composio_token",
    "list_secrets",
    "set_secret",
    "remove_secret",

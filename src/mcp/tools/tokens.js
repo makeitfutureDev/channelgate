@@ -1,13 +1,14 @@
-// Personal token tools for the gateway control MCP server: set/clear the author's own
-// Composio tokens, plus the ENVIRONMENT secrets — one listing across all three
-// scopes and one setter/remover for the two that have no channel to hang a modal off (a
+// Secret tools for the gateway control MCP server: the ENVIRONMENT secrets — one listing across
+// all three scopes and one setter/remover for the two that have no channel to hang a modal off (a
 // personal secret is set from the author's DM, an organization one belongs to the deployment).
 // Split out of gateway-server.js — registered via register(server, ctx).
 //
+// The author's own preferences and personal Composio key are settings of the settings layer,
+// changed through `change_setting` (./settings.ts); the older tools that set them are aliases
+// (../tool-names.ts).
+//
 // The channel's own secrets are WRITTEN where they were: the Slack Secrets modal and the admin UI.
 import { z } from "zod";
-import { changePersonalSettings } from "../../gateway/personal-settings.ts";
-import { NO_ORIGIN, personalToolDoor } from "./settings.ts";
 import { listOrgEnv, listUserEnv, patchOrgEnv, patchSecretEntry, patchUserEnv } from "../../config/scoped-env.js";
 import { engineHostsFor } from "../../gateway/egress/engine-hosts.js";
 import { hostMatches } from "../../gateway/egress/rules.js";
@@ -84,91 +85,12 @@ export function register(server, ctx) {
       ...fields,
     });
 
-  // The requester's OWN settings go through the settings layer's tool door (./settings.ts): the
-  // one writer, the audit row, and the rule that only a person the gateway vouched for, in a turn
-  // they started, changes them. A refusal answers in the layer's words; nothing is written.
-  const changeOwn = async (changes, after = "") => {
-    if (!ctx.origin) return { ...text(`🚫 ${NO_ORIGIN} Nothing was changed.${after}`), isError: true };
-    const result = await changePersonalSettings(await personalToolDoor(ctx), changes);
-    return result.ok ? null : { ...text(`🚫 ${result.refusal.text} Nothing was changed.${after}`), isError: true };
-  };
-
-  server.registerTool(
-    "set_my_reply_mentions",
-    audience("everyone", {
-      description: "Turn automatic mentions at the end of YOUR OWN replies on or off across channels. New users start off; existing users keep on until they opt out. DMs never add an automatic mention. This only changes the verified requester, never another user.",
-      inputSchema: { enabled: z.boolean() },
-    }),
-    async ({ enabled }) => {
-      if (!principalTrusted || !createdBy) return text("No verified user context — change this preference from your own chat message.");
-      if (typeof enabled !== "boolean") return text("enabled must be a boolean.");
-      const refusal = await changeOwn({ "personal.replyMentions": enabled });
-      if (refusal) return refusal;
-      return text(`Automatic reply mentions are now ${enabled ? "on" : "off"} for you. This applies to following replies outside DMs.`);
-    }
-  );
-
-  server.registerTool(
-    "set_my_voice_auto_start",
-    audience("everyone", {
-      description: "Turn YOUR OWN voice auto-start on or off: when on, a voice clip you reply with in a thread where this agent answered last starts the agent without an @mention or reaction. Never applies to top-level messages, direct messages, a clip that mentions someone, or a thread where another agent spoke after this one. Works in every thread on chat systems that deliver unmentioned thread replies; on some it needs an administrator to turn that delivery on. Off by default. This only changes the verified requester, never another user.",
-      inputSchema: { enabled: z.boolean() },
-    }),
-    async ({ enabled }) => {
-      if (!principalTrusted || !createdBy) return text("No verified user context — change this preference from your own chat message.");
-      if (typeof enabled !== "boolean") return text("enabled must be a boolean.");
-      const refusal = await changeOwn({ "personal.voiceAutoStart": enabled });
-      if (refusal) return refusal;
-      return text(`Voice auto-start is now ${enabled ? "on" : "off"} for you. ${enabled ? "Reply with a voice clip in a thread where I answered last and I start without a mention." : "Mention me or react 🤖 to start on a voice clip."}`);
-    }
-  );
-
-  // ── Personal Composio token (any user, for themselves) ─────────────────────────
-  // Token-entry tools: the secret arrives inside a Slack message, so it sits in Slack history (and
-  // search) until the author deletes that message. Harden what we control: the saved token is NEVER
-  // echoed back (not even a masked tail) and the reply tells the user to delete the source message
-  // NOW. A DM-modal/web-only entry flow would remove the exposure entirely — out of scope here.
-  // Personal tokens belong to a verified person. An HTTP run API turn names an author it never
-  // proved, so it acts as the API principal and has no personal record to write.
-  const NO_PERSONAL_CONTEXT = "No verified user context — personal tokens can only be changed from your own Slack message.";
+  // A secret value arrives inside a chat message, so it sits in that history (and search) until
+  // the author deletes the message: the saved value is NEVER echoed back and the reply tells the
+  // user to delete the source message NOW.
   const DELETE_MSG_WARNING =
     "\n⚠️ Now DELETE the Slack message that contained the token — it stays readable in Slack " +
     "history (and search) for everyone in this conversation until you do.";
-
-  server.registerTool(
-    "set_my_composio_token",
-    audience("everyone", {
-      description:
-        "Set YOUR OWN personal Composio token (x-consumer-api-key) so your messages can use your " +
-        "Composio tools. IMPORTANT: send it in a DM with the bot, never in a shared channel, and " +
-        "DELETE the message containing the token immediately after — it stays readable in Slack " +
-        "history until you do. Use clear_my_composio_token to remove it.",
-      inputSchema: { token: z.string() },
-    }),
-    async ({ token }) => {
-      if (!principalTrusted || !createdBy) return text(NO_PERSONAL_CONTEXT);
-      const t = (token || "").trim();
-      if (!t) return text("Paste your Composio API key.");
-      // Outside the person's own direct message the layer refuses a secret: the warning still
-      // applies, because the key is already in that conversation's history.
-      const refusal = await changeOwn({ "personal.composioToken": t }, DELETE_MSG_WARNING);
-      if (refusal) return refusal;
-      return text(`✅ Saved your Composio token. It'll be used for your messages.${DELETE_MSG_WARNING}`);
-    }
-  );
-
-  server.registerTool(
-    "clear_my_composio_token",
-    audience("everyone", { description: "Remove YOUR OWN Composio token.", inputSchema: {} }),
-    async () => {
-      if (!principalTrusted || !createdBy) return text(NO_PERSONAL_CONTEXT);
-      // The layer's one writer takes the label with the token and drops the live relays now: a
-      // container run relays the token daemon-side for the life of its capability.
-      const refusal = await changeOwn({ "personal.composioToken": "" });
-      if (refusal) return refusal;
-      return text("🗑️ Removed your Composio token.");
-    }
-  );
 
   // ── YOUR OWN environment secrets ──────────────────────────────────────────────
   // Injected as process environment into runs THIS person authored, in every conversation they

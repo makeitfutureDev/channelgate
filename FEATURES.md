@@ -1,5 +1,43 @@
 # ChannelGate — Features
 
+## A person's own settings are `change_setting` keys (0.7.3, 2026-12-06)
+
+Four personal tools become keys of the settings tools, on every chat system (Slack, Microsoft
+Teams, Google Chat) and for both harnesses. Who may change what, the audit events
+(`user_reply_mentions_changed`, `user_voice_auto_start_changed`, `user_connection_updated` /
+`user_connection_removed`, `via` tool, `source` mcp) and the live relay drop on removal (the
+settings layer's personal writer) are unchanged.
+
+- **`change_setting`** (`src/mcp/tools/settings.ts`) changes `personal.replyMentions`,
+  `personal.voiceAutoStart` (on/off) and `personal.composioToken` for the verified requester only.
+  The answers keep the older tools' words: "Automatic reply mentions are now on for you. …",
+  "Voice auto-start is now off for you. …", "✅ Saved your Composio token. It'll be used for your
+  messages." and "🗑️ Removed your Composio token.". Its description carries the older tools'
+  boundaries (the requester only, direct messages never mentioned, where voice auto-start
+  applies, a key only in the person's own direct message and deleted from chat right after).
+- **The personal Composio key**: accepted only in the requester's own direct message (the
+  layer's rule; elsewhere "🚫 A secret can be set only where nobody else sees it … Nothing was
+  changed."); an empty value removes it anywhere, with its label, and drops the person's live
+  relays. Every answer to a pasted key — saved, refused for the place, refused for its shape, or
+  refused for a run without an origin — ends with "⚠️ Now DELETE the message that contained the
+  token — it stays readable in the chat history (and search) until you do." (the older tools
+  said "Slack message"). The key is never said back, not even a masked tail; `list_settings`
+  shows it as set or not set, in the owner's direct message only.
+- **Not a verified person**: the run API principal, another conversation's agent and an
+  unvouched run are refused by the layer, worded "🚫 No verified user context — your own settings
+  and personal keys can only be changed from your own chat message. Nothing was changed." and
+  nothing is written (no delete warning: no chat message carried their key).
+- **Older names**: `set_my_reply_mentions` `{enabled}`, `set_my_voice_auto_start` `{enabled}`,
+  `set_my_composio_token` `{token}` and `clear_my_composio_token` are `TOOL_ALIASES` of
+  `change_setting` for 0.7.3 only (`removeAfter` 0.7.4), each keeping its own argument check: a
+  switch that is not true or false, or an empty token, changes nothing (an empty value would be a
+  removal) and is answered "Couldn't translate the older tool name …".
+- **Gate and allow-list**: the four gate entries are gone; `change_setting` stays automatic for
+  personal keys. `GATEWAY_TOOL_NAMES` drops the four names (114 names). The Slack App Home Composio
+  comment, the `stage_file_for_composio` hint, the manual (`administration.md`, `mentions.md`,
+  `messages.md`, `SKILL.md`) and the documentation site's control pages name the new keys.
+  → TEST-PLAN: A person's own settings are `change_setting` keys.
+
 ## A conversation's switches are `change_setting` keys (0.7.3, 2026-12-06)
 
 Seven single-switch tools become keys of the settings tools, on every chat system (Slack,
@@ -310,7 +348,7 @@ audio attachment, recognized by content type or extension) and `unmentionedThrea
 Slack's own thread replies on Slack, and on Teams and Google Chat from the gateway's own records
 (`src/gateway/thread-speaker-store.ts`: when the agent last posted in each thread, and when another
 app was seen posting there; a conversation quiet for 30 days loses its record on a later sweep). The Activity dashboard's card, `/my voice-clips`, the
-`set_my_voice_auto_start` tool and the operating manual say where it applies.
+`change_setting` key `personal.voiceAutoStart` (formerly `set_my_voice_auto_start`) and the operating manual say where it applies.
 
 **Recorded limits** (platform capabilities, not missing effort):
 
@@ -346,7 +384,9 @@ starts for a settings change).
   (reminders, reply mentions, the Composio key and label), the agent's tools
   (`set_my_reply_mentions`, `set_my_voice_auto_start`, `set_my_composio_token`,
   `clear_my_composio_token`, names and answers kept, and `list_settings` / `change_setting`,
-  which now also list and change `personal.*` keys) and the new typed `/my`.
+  which now also list and change `personal.*` keys; since 0.7.3 the four older tools are
+  `change_setting` aliases, see "A person's own settings are `change_setting` keys") and the new
+  typed `/my`.
 - **Only the person.** The rule is `self`: a door changes only the verified account's own
   record. Naming another account is refused; the run API, another channel's agent, a person the
   gateway did not vouch for and every run nobody started (a schedule, a background agent, a
@@ -1490,7 +1530,7 @@ Platform scope: the listing is the shared core's, the same on Slack, Microsoft T
 Chat. Harness scope: Claude Code and Codex both read the list from the server, so both get the
 caller's list. Limits, recorded: a member in their own direct message is offered the same list
 as in a channel (no shipped tool is for the owner of a direct message alone); tools that act for
-a verified person (`set_my_*`, own skills, own tokens) are still listed for a run API turn,
+a verified person (`change_setting` `personal.*`, own skills, own tokens) are still listed for a run API turn,
 which their handlers refuse; the code-channel tools are still listed in a direct message; an
 open SSH session keeps its list until its harness is started again.
 → TEST-PLAN: The gateway lists only the tools the caller can use (2026-12-05).
@@ -2396,7 +2436,7 @@ it again, with the person's roles of that moment, before writing:
 - **Private browser settings.** *Channel connections* lists the state without the form or the
   Disconnect buttons; a hand-built POST is refused with "Not saved. Only this conversation's
   managers or an admin can change its shared connections …" and stores nothing.
-- A person's own Composio account (the You page, *My connections*, `set_my_composio_token`) is
+- A person's own Composio account (the You page, *My connections*, `change_setting` `personal.composioToken`) is
   theirs to set and clear, whether or not they manage the conversation. A person who is not an
   approved user is admitted to no conversation and reaches none of these controls, whatever list
   still names them. No gateway tool writes a conversation's connection
@@ -7242,7 +7282,7 @@ themselves, from a browser, without opening Slack Settings → You:
 
 - **General** — their account (name, role, id), the dashboard theme (Match system / Light /
   Dark, saved to the account), quiet-thread reminders and **Mention me in replies** on/off (the
-  same settings as the App Home toggles and `set_my_reply_mentions`) and a link to passkey
+  same settings as the App Home toggles and `change_setting` `personal.replyMentions`) and a link to passkey
   management.
 - **Connections** — their own Composio account (`composio-user`: token + label, replace, remove;
   informational in Composio SDK mode), their personal email accounts
@@ -7286,8 +7326,8 @@ conversations and persists after restart. Direct messages omit automatic tags ev
 
 Slack streaming, one-shot, overflow and fallback delivery respect the preference; Teams and
 Google Chat use it before adding their native requester mention. Explicit mentions written in an
-answer remain available. The `set_my_reply_mentions` tool changes only the verified requester's
-setting; agent principals and untrusted API attribution cannot change another person's preference.
+answer remain available. The agent's tool (`change_setting` with `personal.replyMentions`, formerly
+`set_my_reply_mentions`) changes only the verified requester's setting; agent principals and untrusted API attribution cannot change another person's preference.
 
 ## Voice auto-start in agent threads (2026-11-19)
 
@@ -7300,8 +7340,8 @@ needs no mention anyway), a clip whose text mentions someone, or a thread where 
 spoke after this one. A thread this agent never spoke in, one it cannot read and one longer than
 1,000 messages are skipped too, so the person mentions the agent there instead. Opted-out authors
 cost no extra Slack call. Change it in Slack App Home → **Help & settings**, on the Activity
-dashboard → **Settings**, or ask the agent (`set_my_voice_auto_start`, which changes only the
-verified requester). Since 0.7.3 it also works on Microsoft Teams and Google Chat (see "Voice clips
+dashboard → **Settings**, or ask the agent (`change_setting` with `personal.voiceAutoStart`,
+formerly `set_my_voice_auto_start`, which changes only the verified requester). Since 0.7.3 it also works on Microsoft Teams and Google Chat (see "Voice clips
 start the agent on every chat system").
 
 ## Admin sign-in remedies are shown (2026-11-25)
@@ -12441,7 +12481,7 @@ A categorized catalog of what's shipped. Cross-linked to `TEST-PLAN.md` checks.
 - Token resolution: Personal-mode Composio is two independent paths (**user only** →
   `composio-user`, **channel only** → `composio-agent`); SDK mode replaces both active paths with
   stable user/channel identities without mutating saved tokens. Personal Composio tokens can be
-  set via `set_my_*_token` or the admin UI; the write-only SDK key lives in Settings → Integrations.
+  set via `change_setting` (`personal.composioToken`, formerly `set_my_composio_token`) or the admin UI; the write-only SDK key lives in Settings → Integrations.
 - **Organization-default Composio token retired (2026-11-21).** There is no gateway-wide Composio
   token any more: a conversation without its own token has no `composio-agent`, and a DM has
   only `composio-user`. The Settings → Integrations token card, its reveal reader, the settings

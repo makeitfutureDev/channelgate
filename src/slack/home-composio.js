@@ -1,11 +1,12 @@
 // Self-service Composio key entry from the App Home tab.
 //
 // Until now the only way for a non-admin to attach their PERSONAL Composio token was to paste it
-// into a Slack message so `set_my_composio_token` could pick it up — which leaves the secret
-// sitting in Slack history (and search) until the author remembers to delete that message. A modal
-// is a private surface: the value never becomes a message, is never echoed back, and never rides a
-// Home view. That makes this the preferred path; the DM tool stays as the fallback for people who
-// are already in a conversation with the bot.
+// into a Slack message so the agent could save it (`change_setting` with `personal.composioToken`)
+// — which leaves the secret sitting in Slack history (and search) until the author remembers to
+// delete that message. A modal is a private surface: the value never becomes a message, is never
+// echoed back, and never rides a Home view. That makes this the preferred path; the agent's tool,
+// in the person's own DM only, stays as the fallback for people who are already in a conversation
+// with the bot.
 import { slackActorId } from "./actor.js";
 import { getUser } from "../config/store.js";
 import { changePersonalSettings } from "../gateway/personal-settings.ts";

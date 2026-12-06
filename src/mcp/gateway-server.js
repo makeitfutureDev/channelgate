@@ -640,10 +640,10 @@ export function buildControlPlane(ctx) {
     ["allow_secret_host", { authz: ({ scope }) => secretCardTier(scope) === "admin" ? "admin" : "any", tier: ({ scope }) => secretCardTier(scope), details: ({ name, host, scope }) =>
       `Allow the ${secretModeLabel(scope)} secret ${summarize(name)} to be sent to ${summarize(host)} — the egress proxy will swap in its real value on that server.` }],
 
-    // ── Settings: the settings layer's tool door and personal preferences (./tools/settings.ts, ./tools/tokens.js) ─
+    // ── Settings: the settings layer's tool door and personal preferences (./tools/settings.ts) ─
     // The settings layer's tool door (./tools/settings.ts): this thread's own harness, license,
     // model and effort, the conversation's posture and approved harnesses, and the requester's own
-    // settings. Who may is the layer's decision, made on the capability's principal and origin and
+    // settings (their preferences and personal Composio key: automatic, only ever their own). Who may is the layer's decision, made on the capability's principal and origin and
     // the person's live role; the gate asks first per key (changeSettingAuthz), so a member is
     // refused a conversation switch with no card. A conversation's settings change only from a
     // turn a person started (postureRun), before any card. They are automatic for whoever holds
@@ -655,10 +655,6 @@ export function buildControlPlane(ctx) {
       details: async ({ key, value } = {}) => (key === POSTURE_MODE ? adminModeCard(value) : null),
       subject: ({ key } = {}) => (typeof key === "string" && key ? `\`change_setting\` for \`${summarize(key, 80)}\`` : "`change_setting`"),
     }],
-    ["set_my_reply_mentions", { authz: "any", details: AUTOMATIC }],
-    ["set_my_voice_auto_start", { authz: "any", details: AUTOMATIC }],
-    ["set_my_composio_token", { authz: "any", details: AUTOMATIC }],
-    ["clear_my_composio_token", { authz: "any", details: AUTOMATIC }],
 
     // ── Standing instructions (./tools/channel-admin.js) ──────────────────────────────────────
     // Appending a standing rule is a durable card anyone working in the channel approves — rules
