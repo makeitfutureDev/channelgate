@@ -210,14 +210,14 @@ test("modal carries compact channel state and builds native navigation controls"
 });
 
 test("file explorer propagates authoritative channel names through loading and refreshed views", () => {
-  const appSource = readFileSync(new URL("../src/slack/app.js", import.meta.url), "utf8");
+  const handlerSource = readFileSync(new URL("../src/slack/handlers/file-explorer.ts", import.meta.url), "utf8");
   const webSource = readFileSync(new URL("../src/web/app.js", import.meta.url), "utf8");
   const slackAccessSource = readFileSync(new URL("../src/slack/workspace-access.ts", import.meta.url), "utf8");
-  const openExplorerSource = appSource.match(/async function openFileExplorer[\s\S]*?\n}\n\nasync function updateFileExplorerView/)?.[0] || "";
-  const viewOptionsSource = appSource.match(/function fileExplorerViewOptions[\s\S]*?\n}\n\nfunction filePreviewOptions/)?.[0] || "";
-  const previewOptionsSource = appSource.match(/function filePreviewOptions[\s\S]*?\n}\n\nfunction fileExplorerErrorView/)?.[0] || "";
-  const navigationSource = appSource.match(/const handleFileExplorerAction[\s\S]*?\n\s*app\.action\(FILES_ACTION_PATTERN/)?.[0] || "";
-  const folderRefreshSource = appSource.match(/app\.view\("cg_channel_files_new_folder_modal"[\s\S]*?\n\s*for \(const a of APPROVAL_ACTIONS\)/)?.[0] || "";
+  const openExplorerSource = handlerSource.match(/async function openFileExplorer[\s\S]*?\n}\n\nexport async function updateFileExplorerView/)?.[0] || "";
+  const viewOptionsSource = handlerSource.match(/function fileExplorerViewOptions[\s\S]*?\n}\n\nexport function filePreviewOptions/)?.[0] || "";
+  const previewOptionsSource = handlerSource.match(/function filePreviewOptions[\s\S]*?\n}\n\nexport function fileExplorerErrorView/)?.[0] || "";
+  const navigationSource = handlerSource.match(/async function handleFileExplorerAction[\s\S]*?\n}\n\nexport async function handleFileExplorerShortcut/)?.[0] || "";
+  const folderRefreshSource = handlerSource.match(/async function handleNewFolderSubmission[\s\S]*?\n}\n/)?.[0] || "";
 
   assert.match(openExplorerSource, /buildFilesLoadingView\(state,\s*{\s*channelName:\s*entry\.name\s*}\)/);
   assert.match(openExplorerSource, /relativeFile[\s\S]*?buildFilePreviewView\(root,\s*state,\s*relativeFile/);
@@ -241,9 +241,9 @@ test("file explorer propagates authoritative channel names through loading and r
 });
 
 test("Slack new-file lifecycle reauthorizes, creates, audits, and opens the preview", () => {
-  const appSource = readFileSync(new URL("../src/slack/app.js", import.meta.url), "utf8");
-  const navigationSource = appSource.match(/const handleFileExplorerAction[\s\S]*?\n\s*app\.action\(FILES_ACTION_PATTERN/)?.[0] || "";
-  const createSource = appSource.match(/app\.view\("cg_channel_files_new_file_modal"[\s\S]*?\n\s*app\.view\("cg_channel_files_new_folder_modal"/)?.[0] || "";
+  const handlerSource = readFileSync(new URL("../src/slack/handlers/file-explorer.ts", import.meta.url), "utf8");
+  const navigationSource = handlerSource.match(/async function handleFileExplorerAction[\s\S]*?\n}\n\nexport async function handleFileExplorerShortcut/)?.[0] || "";
+  const createSource = handlerSource.match(/async function handleNewFileSubmission[\s\S]*?\n}\n\nexport async function handleNewFolderSubmission/)?.[0] || "";
 
   assert.match(navigationSource, /command\.o === "new_file"[\s\S]*?!mayEdit[\s\S]*?buildNewFileView\(state\)/);
   assert.match(createSource, /state\.ownerId !== clicker/);
@@ -604,7 +604,8 @@ test("binary preview is identified without dumping bytes into Slack", async (t) 
 test("manifest omits the removed files command and retains the message shortcut", () => {
   const manifest = JSON.parse(readFileSync(new URL("../slack-app-manifest.json", import.meta.url), "utf8"));
   assert.ok(!manifest.features.slash_commands.some((c) => c.command === "/files"));
-  const appSource = readFileSync(new URL("../src/slack/app.js", import.meta.url), "utf8");
+  const appSource = readFileSync(new URL("../src/slack/app.js", import.meta.url), "utf8")
+    + readFileSync(new URL("../src/slack/handlers/file-explorer.ts", import.meta.url), "utf8");
   assert.doesNotMatch(appSource, /app\.command\("\/files"/);
   assert.ok(manifest.features.shortcuts.some((s) => s.callback_id === FILES_SHORTCUT_ID && s.type === "message"));
   assert.equal(MAX_SHARED_FILE_BYTES, 25 * 1024 * 1024);
@@ -731,7 +732,8 @@ test("project uploads preserve nested .claude skills and settings without replac
 
 test("file browser uploads never use Slack file storage", () => {
   const explorerSource = readFileSync(new URL("../src/slack/file-explorer.js", import.meta.url), "utf8");
-  const appSource = readFileSync(new URL("../src/slack/app.js", import.meta.url), "utf8");
+  const appSource = readFileSync(new URL("../src/slack/app.js", import.meta.url), "utf8")
+    + readFileSync(new URL("../src/slack/handlers/file-explorer.ts", import.meta.url), "utf8");
   assert.doesNotMatch(explorerSource, /type:\s*["']file_input["']/);
   assert.doesNotMatch(appSource, /cg_channel_files_upload_modal/);
   assert.doesNotMatch(appSource, /saveSlackUploadedFile/);

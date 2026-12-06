@@ -206,6 +206,14 @@
   `src/slack/turn/attachments.ts` and `src/slack/turn/thread-context.ts`; the pipeline delegates
   and re-exports them unchanged. `test/slack-attachment-prompt-characterization.test.ts` pins the
   exact prompt for a message with two saved files and one failed download on Claude and Codex.
+- Contributors: the Slack file explorer's and secrets manager's Bolt handlers (their buttons,
+  message shortcuts and forms) moved out of `src/slack/app.js` into
+  `src/slack/handlers/file-explorer.ts` and `src/slack/handlers/secrets.ts`, each with
+  `register(app, deps)`; what they need from `app.js` is passed in, and `app.js` still exports the
+  names other modules and tests import. No id, check or message changes:
+  `test/slack-app-registrations.test.ts` wires `connectAndWire` on a fake Bolt App and compares
+  every listener (kind, matcher, order) with a snapshot taken before the move
+  (`UPDATE_SLACK_REGISTRATIONS=1` rewrites it after a deliberate wiring change).
 - Contributors: Google Chat card clicks (approvals, queued messages, harness switch, question
   forms, background job status, reminder Acknowledge) go through the one card action router
   (`routeCardAction`) from `src/platforms/googlechat/controls.js`, applied by
