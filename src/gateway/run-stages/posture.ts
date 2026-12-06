@@ -5,22 +5,24 @@ import { DEFAULT_SILENCE_WINDOWS } from "../../engines/watchdog.js";
 import { networkEnforcedFor } from "../../engines/network-policy.js";
 import { assertUserSkillOverlaySupported } from "../run-grant-artifacts.js";
 import { logEvent } from "../../util/logger.js";
-import type { AfterIntegrations, AfterPosture, Meta, PostureFacts } from "./types.ts";
+import { parseTimeoutMs } from "../run-attempts/classify.ts";
+import { mayEscalate, adminUnattendedTier, homeGuardRequired } from "./escalation.ts";
+import type { AfterIntegrations, AfterPosture, Meta, PostureFacts, RunTarget } from "./types.ts";
 
 export async function resolvePosture(ctx: AfterIntegrations): Promise<PostureFacts> {
-  const { origin, channelId, overrides, engine, target, authorIsAdmin, rankUntrusted, sudoSchedule, clean, userSkills, settingsFile, adminSettingsFile, seams } = ctx;
+  const { origin, channelId, overrides, engine, target, authorIsAdmin, rankUntrusted, sudoSchedule, clean, userSkills, settingsFile, adminSettingsFile } = ctx;
   let meta: Meta = ctx.meta;
   // `authorIsAdmin` is this author id's own store record, read for this spawn (the integrations
   // stage). The origin and the conversation's chat system decide whether the run may escalate at
-  // all (gateway/run.js originMayEscalate).
-  const dangerouslySkip = seams.mayEscalate({ meta, isAdminAuthor: authorIsAdmin, untrustedPrincipal: rankUntrusted, origin, sudoSchedule, channelId });
+  // all (./escalation.ts originMayEscalate).
+  const dangerouslySkip = mayEscalate({ meta, isAdminAuthor: authorIsAdmin, untrustedPrincipal: rankUntrusted, origin, sudoSchedule, channelId });
   // Admin outranks auto: a non-escalated run whose STORED author is an admin in an adminMode
   // channel runs at the AUTO tier (writable work folder, auto-approved permission prompts)
   // instead of the read floor. This covers every daemon origin — background agents, their
   // continuations, schedules, recovery — which used to complete read-only in admin channels and
   // silently do nothing. Ordinary unattended work remains capped at auto; an explicitly approved
   // sudo task is the separately validated exception and already has dangerouslySkip above.
-  const adminUnattended = seams.adminUnattendedTier({ meta, isAdminAuthor: authorIsAdmin, untrustedPrincipal: rankUntrusted, dangerouslySkip });
+  const adminUnattended = adminUnattendedTier({ meta, isAdminAuthor: authorIsAdmin, untrustedPrincipal: rankUntrusted, dangerouslySkip });
   if (adminUnattended) meta = { ...meta, autoMode: true };
   // The bypass allowance rides per-spawn: only an escalated run gets the settings variant that
   // honors --dangerously-skip-permissions; the shared channel settings file always hard-disables
@@ -31,7 +33,7 @@ export async function resolvePosture(ctx: AfterIntegrations): Promise<PostureFac
   // their background agents — is held to reading: Claude gets home-guard settings
   // (shell and file writes denied, not asked — see folders.js buildSettings), Codex its read-only
   // sandbox with no auto-approved escalation.
-  const homeGuarded = seams.homeGuardRequired({ target, dangerouslySkip, adminUnattended });
+  const homeGuarded = homeGuardRequired({ target, dangerouslySkip, adminUnattended });
   const sharedRunSettingsFile = dangerouslySkip && adminSettingsFile ? adminSettingsFile : settingsFile;
 
   // The compatibility gate above DROPS a model of the other harness, which is right for a stored
@@ -43,11 +45,11 @@ export async function resolvePosture(ctx: AfterIntegrations): Promise<PostureFac
     const unserved = unservedModelReason(overrides?.model, engine);
     if (unserved) throw new Error(`${unserved} Name the license that serves it in \`harness\`, or omit \`model\`.`);
   }
-  const timeoutMs = seams.parseTimeoutMs(process.env.COMMAND_TIMEOUT);
+  const timeoutMs = parseTimeoutMs(process.env.COMMAND_TIMEOUT);
   // How long a turn may stay SILENT in total before we treat it as wedged. COMMAND_TIMEOUT is now
   // only how often a quiet turn REPORTS itself (see engines/watchdog.js); this is the give-up
   // point. Defaults to 3 quiet windows.
-  const maxSilenceMs = process.env.CG_MAX_SILENCE ? seams.parseTimeoutMs(process.env.CG_MAX_SILENCE) : timeoutMs * DEFAULT_SILENCE_WINDOWS;
+  const maxSilenceMs = process.env.CG_MAX_SILENCE ? parseTimeoutMs(process.env.CG_MAX_SILENCE) : timeoutMs * DEFAULT_SILENCE_WINDOWS;
   // Non-bypass runs route permission prompts to our MCP tool, which surfaces Slack approval
   // buttons (Claude only; Codex has its own approval model). With dangerouslySkip there are no
   // prompts to route. Clean mode has no gateway MCP server, so the tool can't exist — non-allowlisted
@@ -69,11 +71,21 @@ export async function resolvePosture(ctx: AfterIntegrations): Promise<PostureFac
   return { dangerouslySkip, adminUnattended, meta, homeGuarded, sharedRunSettingsFile, timeoutMs, maxSilenceMs, permissionPromptTool, adapter, codexWritable, confinement, networkPolicy, codexNetwork, codexAutoApprove };
 }
 
+// How this turn's container reached the network, for `run_config`: "proxy" (the egress proxy is its
+// only network), "proxy+raw" (the proxy plus an admin-granted raw bridge), "bridge" (the legacy
+// egress mode), "unavailable" (proxy mode with the service down — the turn fails closed) or "host".
+function egressLabel(target: RunTarget, isolated: boolean): string {
+  if (!isolated) return "host";
+  const plan = target?.container?.egress;
+  if (plan?.active) return plan.rawNetwork ? "proxy+raw" : "proxy";
+  return plan?.mode === "bridge" ? "bridge" : "unavailable";
+}
+
 export async function recordRunConfig(ctx: AfterPosture): Promise<Record<string, never>> {
   const {
     channelId, authorId, threadKey, origin, entry, engine, model, target, isolatedRuntime, sessionCarried, sessionEngine, isNew,
     clean, meta, sudoThread, sudoSchedule, homeGuarded, networkPolicy, egressRunEnv, dangerouslySkip, adminUnattended,
-    codexWritable, codexNetwork, codexAutoApprove, composio, progressReportEnabled, makeToolboxUrl, makeToolboxKey, customMcps, seams,
+    codexWritable, codexNetwork, codexAutoApprove, composio, progressReportEnabled, makeToolboxUrl, makeToolboxKey, customMcps,
   } = ctx;
   await logEvent("run_config", {
     channel: channelId,
@@ -107,7 +119,7 @@ export async function recordRunConfig(ctx: AfterPosture): Promise<Record<string,
     // host turn — where the compiled mode is only what the engines are TOLD. Recorded next to the
     // mode so an operator reading `run_config` after an incident cannot mistake one for the other.
     networkEnforced: networkEnforcedFor(target),
-    egress: seams.egressLabel(target, isolatedRuntime),
+    egress: egressLabel(target, isolatedRuntime),
     ...(egressRunEnv.unprotected.length ? { egressUnprotected: egressRunEnv.unprotected } : {}),
     ...(egressRunEnv.withheld.length ? { egressWithheld: egressRunEnv.withheld } : {}),
     dangerouslySkip,

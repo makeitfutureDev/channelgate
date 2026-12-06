@@ -21,7 +21,7 @@ test("the first runtime announcement precedes the relay, egress and MCP setup", 
 
 test("the announcement comes after the thread's engine is final", () => {
   const first = body.indexOf("onRuntimeResolved?.({ engine, model,");
-  const decided = body.indexOf("seams.decideThreadEngine({");
+  const decided = body.indexOf("= decideThreadEngine({");
   assert.ok(decided > 0 && decided < first);
   const picked = body.indexOf("engine = picked.engine;");
   assert.ok(picked > 0 && picked < first);

@@ -13,6 +13,7 @@ import { resolveRunIntegrations } from "../run-integrations.js";
 import { customMcpTokens } from "../custom-mcps.js";
 import { allowedFsRoot } from "../../web/security.js";
 import { workspaceRoot } from "../../config/paths.js";
+import { progressReportIsVisible } from "../run-attempts/turn-events.ts";
 import type { AfterCarry, AfterEnvironment, EnvironmentFacts, IntegrationsFacts, Untyped } from "./types.ts";
 
 export async function resolveRunEnvironment(ctx: AfterCarry): Promise<EnvironmentFacts> {
@@ -78,8 +79,8 @@ export async function resolveRunEnvironment(ctx: AfterCarry): Promise<Environmen
 }
 
 export async function resolveIntegrations(ctx: AfterEnvironment): Promise<IntegrationsFacts> {
-  const { channelId, authorId, threadKey, admissionThreadKey, workspaceId, origin, untrustedPrincipal, progressReport, questionThreadKey, toolset, entry, meta, clean, apiKeyPrincipal, settingsKey, sudoSchedule, sudoQuestion, seams } = ctx;
-  const progressReportEnabled = seams.progressReportIsVisible({ progressReport, clean });
+  const { channelId, authorId, threadKey, admissionThreadKey, workspaceId, origin, untrustedPrincipal, progressReport, questionThreadKey, toolset, entry, meta, clean, apiKeyPrincipal, settingsKey, sudoSchedule, sudoQuestion } = ctx;
+  const progressReportEnabled = progressReportIsVisible({ progressReport, clean });
   // Composio exposes TWO independent identities: active author (`composio-user`) plus the agent's
   // own account (`composio-agent`, backed by the channel token only). Personal mode resolves the saved user and channel tokens; SDK mode
   // resolves stable user/channel identities into per-thread sessions. Stored personal-mode tokens
