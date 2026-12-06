@@ -1,4 +1,5 @@
-// `slack_share_file` — the agent-side twin of the file explorer's Share button.
+// `share_file` on Slack — the agent-side twin of the file explorer's Share button, answered by the
+// Slack connector's shareFile (src/slack/upload.js shareSlackFile).
 //
 // What this file holds down:
 //   • a binary file (a PDF) reaches the uploader as its exact BYTES under its real name, in the
@@ -15,7 +16,9 @@ import { ensureTestEnv } from "./helpers.js";
 
 const scratch = ensureTestEnv();
 
-const { register } = await import("../src/mcp/tools/slack-native.js");
+const { register } = await import("../src/mcp/tools/teams-native.js");
+const { shareSlackFile } = await import("../src/slack/upload.js");
+const { registerTransport, unregisterTransport } = await import("../src/platforms/live.js");
 
 const SLUG = "slack-share-file-test";
 const CHANNEL = "C_SHAREFILE";
@@ -27,7 +30,18 @@ mkdirSync(path.join(scratch, "elsewhere"), { recursive: true });
 writeFileSync(path.join(scratch, "elsewhere", "secret.txt"), "not yours");
 symlinkSync(path.join(scratch, "elsewhere", "secret.txt"), path.join(WORKDIR, "artifacts", "link.txt"));
 
+// The live Slack connector's shareFile, with the uploader replaced so the test sees what reaches Slack.
+function connectSlack(upload, meta = { platform: "slack", isDM: false }) {
+  registerTransport("slack", { getConnector: () => ({ shareFile: (args) => shareSlackFile(args, { upload, loadMeta: async () => meta }) }) });
+}
+test.after(() => unregisterTransport("slack"));
+
 function tools({ threadKey = "1790529065.161219", uploads = [] } = {}) {
+  connectSlack(async (options) => {
+    const bytes = await options.handle.readFile();
+    uploads.push({ ...options, bytes, fdType: typeof options.handle?.fd });
+    return { fileId: "F1", permalink: "https://slack.test/files/F1", bytes: bytes.length };
+  });
   const map = new Map();
   register({ registerTool: (name, _schema, handler) => map.set(name, handler) }, {
     channelId: CHANNEL,
@@ -35,14 +49,9 @@ function tools({ threadKey = "1790529065.161219", uploads = [] } = {}) {
     createdBy: "U_AUTHOR",
     threadKey,
     text: (t) => t,
-    loadMeta: async () => ({ platform: "slack", isDM: false }),
-    uploadOpenedFile: async (options) => {
-      const bytes = await options.handle.readFile();
-      uploads.push({ ...options, bytes, fdType: typeof options.handle?.fd });
-      return { fileId: "F1", permalink: "https://slack.test/files/F1", bytes: bytes.length };
-    },
+    requireChannelAccess: async () => true,
   });
-  return map.get("slack_share_file");
+  return map.get("share_file");
 }
 
 test("a PDF reaches Slack as its exact bytes, under its own name, in this thread", async () => {
@@ -73,29 +82,25 @@ test("paths outside the folder and symlinks out of it are refused before any upl
 test("a scheduled run posts top-level rather than passing its session key as thread_ts", async () => {
   const uploads = [];
   const reply = await tools({ threadKey: "sched-9f2c1a7b-1700000000.000100", uploads })({ path: "artifacts/Contract.pdf" });
-  assert.match(reply, /in the channel/);
+  assert.match(reply, /in the conversation/);
   assert.equal(uploads[0].threadTs, "");
 });
 
 test("an upload failure is reported, not claimed as shared", async () => {
-  const map = new Map();
-  register({ registerTool: (name, _s, h) => map.set(name, h) }, {
-    channelId: CHANNEL, slug: SLUG, createdBy: "U_AUTHOR", threadKey: "1790529065.161219",
-    text: (t) => t, loadMeta: async () => ({ platform: "slack" }),
-    uploadOpenedFile: async () => { throw new Error("Slack files.getUploadURLExternal failed: missing_scope"); },
-  });
-  const reply = await map.get("slack_share_file")({ path: "artifacts/Contract.pdf" });
+  const share = tools();
+  connectSlack(async () => { throw new Error("Slack files.getUploadURLExternal failed: missing_scope"); });
+  const reply = await share({ path: "artifacts/Contract.pdf" });
   assert.match(reply, /^Couldn't share the file: .*missing_scope/);
 });
 
-test("the guide routes 'send me the file' to slack_share_file, not a Composio account choice", async () => {
+test("the guide routes 'send me the file' to share_file, not a Composio account choice", async () => {
   const { readFile } = await import("node:fs/promises");
   const root = path.join(path.dirname(new URL(import.meta.url).pathname), "..", "src", "gateway", "gateway-usage");
   const skill = await readFile(path.join(root, "SKILL.md"), "utf8");
   const replies = await readFile(path.join(root, "platforms", "slack", "writing-replies.md"), "utf8");
   const sharing = await readFile(path.join(root, "references", "sharing-files.md"), "utf8");
-  assert.match(skill, /file itself[\s\S]{0,200}slack_share_file/);
-  assert.match(skill, /\| Send a file into this thread[^\n]*slack_share_file/);
-  assert.match(replies, /## Sending the file itself[\s\S]*slack_share_file[\s\S]*No Composio account/);
-  assert.match(sharing, /slack_share_file[\s\S]{0,400}do not route a file for THIS thread through Composio/);
+  assert.match(skill, /file itself[\s\S]{0,200}share_file/);
+  assert.match(skill, /\| Send a file into this thread[^\n]*share_file/);
+  assert.match(replies, /## Sending the file itself[\s\S]*share_file[\s\S]*No Composio account/);
+  assert.match(sharing, /share_file[\s\S]{0,400}do not route a file for THIS thread through Composio/);
 });

@@ -112,7 +112,7 @@ function missingDeliveredAttachmentNote(files: SlackFile[]): string {
     return [`- file_id: ${id}; name: ${name}`];
   });
   return lines.length
-    ? `\n\n[Earlier thread attachment(s): previously delivered; its local copy is now absent.\n${lines.join("\n")}\nIt was not downloaded again automatically. If needed for this request, call slack_download_file with this file_id and read the returned local path. Do not ask the user to re-upload it.\n]`
+    ? `\n\n[Earlier thread attachment(s): previously delivered; its local copy is now absent.\n${lines.join("\n")}\nIt was not downloaded again automatically. If needed for this request, call conversation_download_file with this file_id as its file argument and read the returned local path. Do not ask the user to re-upload it.\n]`
     : "";
 }
 

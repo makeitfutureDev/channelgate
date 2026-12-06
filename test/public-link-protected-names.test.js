@@ -1,6 +1,6 @@
 // Protected names never leave the channel (security audit 2026-10-23, batch 2). The export
 // door (`openConfinedFile`) refuses hidden files and directories anywhere in the path, the managed
-// `.claude` tree and credential-shaped names — for BOTH public-link purposes, for `slack_share_file`
+// `.claude` tree and credential-shaped names — for BOTH public-link purposes, for `share_file`
 // and for Composio staging, and for a link that was minted before the rule. The physical path of the
 // opened descriptor is checked too, so an internal symlinked directory cannot launder one.
 import test, { after } from "node:test";
@@ -16,7 +16,9 @@ const { isProtectedExportPath, isProtectedWritePath } = await import("../src/sla
 const { openConfinedFile } = await import("../src/gateway/confined-file.js");
 const { register: registerSharing } = await import("../src/mcp/tools/file-sharing.js");
 const { register: registerCredentials } = await import("../src/mcp/tools/credentials.ts");
-const { register: registerSlack } = await import("../src/mcp/tools/slack-native.js");
+const { register: registerShareFile } = await import("../src/mcp/tools/teams-native.js");
+const { shareSlackFile } = await import("../src/slack/upload.js");
+const { registerTransport, unregisterTransport } = await import("../src/platforms/live.js");
 const { createPublicFileLink } = await import("../src/gateway/public-file-links.js");
 const { createPublicFileRouter } = await import("../src/web/public-files.js");
 const { saveSettings } = await import("../src/config/settings.js");
@@ -111,19 +113,24 @@ test("a public link (add_credential, type public_link) refuses protected names f
   saveSettings({ publicFileLinksEnabled: false, publicUrl: "" });
 });
 
-test("stage_file_for_composio and slack_share_file refuse protected names before any delivery", async () => {
+test("stage_file_for_composio and share_file refuse protected names before any delivery", async (t) => {
   const stage = sharingTools().get("stage_file_for_composio");
   const staged = await stage({ path: ".env", tool: "GOOGLEDRIVE_UPLOAD_FILE", identity: "agent" });
   assert.match(staged.content[0].text, /^Staging refused: .*protected file/);
 
-  const slack = new Map();
-  registerSlack({ registerTool: (name, _schema, handler) => slack.set(name, handler) }, {
-    channelId: CHANNEL, slug: SLUG, createdBy: "U_AUTHOR", threadKey: "1790529065.161219", text: (t) => t,
+  // The live Slack connector's shareFile, with an uploader that must never be reached.
+  registerTransport("slack", { getConnector: () => ({ shareFile: (args) => shareSlackFile(args, {
+    upload: async () => { throw new Error("upload must not be reached for a protected file"); },
     loadMeta: async () => ({ platform: "slack", isDM: false }),
-    uploadOpenedFile: async () => { throw new Error("upload must not be reached for a protected file"); },
+  }) }) });
+  t.after(() => unregisterTransport("slack"));
+  const slack = new Map();
+  registerShareFile({ registerTool: (name, _schema, handler) => slack.set(name, handler) }, {
+    channelId: CHANNEL, slug: SLUG, createdBy: "U_AUTHOR", threadKey: "1790529065.161219", text: (text) => text,
+    requireChannelAccess: async () => true,
   });
   for (const bad of [".env", ".claude/settings.json", "docs/cfg/settings.json"]) {
-    assert.match(await slack.get("slack_share_file")({ path: bad }), /^Sharing refused: .*protected file/, bad);
+    assert.match(await slack.get("share_file")({ path: bad }), /^Sharing refused: .*protected file/, bad);
   }
 });
 

@@ -33,6 +33,22 @@ const slackMembers = () => import("../slack/members.js");
 export const slackDelivery = () => import("../slack/deliver.js");
 // Slack's renderer of the neutral card model (Block Kit), loaded on first use like the modules above.
 const slackUiRender = () => import("../slack/ui-render.ts");
+// This conversation's history, a file posted on an earlier message, and a workspace file shared
+// into the thread — the connector methods behind the neutral conversation_history,
+// conversation_download_file and share_file tools. Each is today's Slack code (src/slack/read.js,
+// download.js, upload.js): the workspace bot token from the settings, hard-scoped to the
+// conversation the tool passes (the signed run's, never an argument), with the same limits. They
+// read no live client, so the adapter also offers them through `standaloneConnector()`: the gateway tool
+// server that runs outside the daemon (the stdio child of a host `/sudo` run) has no connected
+// transport, and Slack's history and file tools were offered there before they were neutral.
+// Loaded on first use, like the modules above.
+export const slackConversationMethods = Object.freeze({
+  // Which Slack thread a session key belongs to, for the tools' "current" thread.
+  threadFor: (threadKey) => slackThreadFor(threadKey),
+  async readHistory(args) { return (await import("../slack/read.js")).readSlackHistory(args); },
+  async historyFile(args) { return (await import("../slack/download.js")).slackHistoryFile(args); },
+  async shareFile(args) { return (await import("../slack/upload.js")).shareSlackFile(args); },
+});
 // Slack's cached workspace name → id directory, for the shared port (./mention-directory.ts).
 export const slackMentionDirectory = getDirectory;
 export function createSlackMemberRoster(client, { teamId = "" } = {}) {
@@ -58,6 +74,9 @@ export function createSlackConnector(client, { capabilities, teamId = "" } = {})
     client, // escape hatch for the Slack-only surfaces (Block Kit modals, Lists, native charts)
     agentDirectory: createSlackAgentDirectory(client),
     memberRoster: createSlackMemberRoster(client, { teamId }),
+    readHistory: slackConversationMethods.readHistory,
+    historyFile: slackConversationMethods.historyFile,
+    shareFile: slackConversationMethods.shareFile,
 
     // One message. `threadKey` is a SESSION key, not necessarily a Slack ts — slackThreadFor is the
     // single rule that turns it into a legal thread_ts (or null = post top-level), shared with the
@@ -220,6 +239,9 @@ export const slackAdapter = validatePlatformAdapter({
     return { text, chunks };
   },
   createConnector: (client, options) => createSlackConnector(client, options),
+  // The connector methods that work without a connected transport (see slackConversationMethods).
+  // A function, so the UI manifest (data only) leaves it out.
+  standaloneConnector: () => slackConversationMethods,
   validDeliveryThread: (key) => isSlackTs(key),
   // `ask_questions`: a form belongs to a real Slack thread, and Slack renders it with its own
   // Block Kit cards and modals. Loaded on first use, like the delivery module above.

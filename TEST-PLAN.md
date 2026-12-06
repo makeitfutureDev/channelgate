@@ -149,6 +149,59 @@ approved member; the decisions are the core's, but the cards come from turns eac
 Evidence: card screenshots before and after each click, and the `card_action_refused` /
 `card_action_failed` events, of which there must be none for steps 1–6.
 
+## A conversation's history, earlier files and file sharing are the same tools (0.7.3, 2026-12-06)
+
+Automated:
+
+```sh
+node scripts/run-tests.mjs test/slack-native-channel-binding.test.ts test/platform-file-tools.test.js test/googlechat-history.test.js test/teams-history.test.js test/gateway-mcp-authz.test.js test/slack-share-file.test.js test/slack-download-file.test.js test/public-link-protected-names.test.js test/agent-mail-tools.test.js test/mcp-control-plane-approval.test.js test/folders-settings.test.js test/tool-aliases.test.ts test/gateway-tool-listing-base.test.ts test/gateway-tool-audience.test.ts test/docs-references.test.ts test/slack-attachment-recovery.test.js test/platforms.test.js
+npm run check:static && npm run check:types
+node documentation/scripts/check-functionality.mjs
+```
+
+- `test/slack-native-channel-binding.test.ts`: on Slack `conversation_history` (whole channel, the
+  current thread, a named thread), `conversation_download_file` and `share_file` take no
+  destination and every Slack call names the signed channel whatever the arguments smuggle; the
+  connector refuses another chat system's conversation, a foreign thread handle and a file Slack
+  reports shared only elsewhere, before any download.
+- `test/platform-file-tools.test.js`: the three neutral names are listed on Slack, Teams and Google
+  Chat when connected (Slack also without a live transport), none of the four Slack names; Teams
+  and Google Chat file controls unchanged on both engines.
+- `test/gateway-mcp-authz.test.js`: through the stdio entry (a host run), the history and download
+  tools on Slack are listed and pinned, and the older names answer through them.
+- `test/slack-share-file.test.js`, `test/public-link-protected-names.test.js`: Slack's
+  `share_file` sends a PDF's exact bytes into the thread, refuses paths outside the folder,
+  symlinks and protected names before any upload, and posts top-level for a scheduled run.
+- `test/gateway-tool-listing-base.test.ts`: the frozen listing was regenerated in this slice; the
+  diff swaps the four Slack names for the three neutral ones in every Slack caller kind (the
+  agent-message toolset included) and leaves Teams and Google Chat listings unchanged.
+- `test/folders-settings.test.js`: 97 allow-listed names.
+
+Live acceptance (not yet executed; run on Claude AND Codex, on Slack, Microsoft Teams and Google
+Chat, as an approved member in a private test channel the bot is in; Teams with all-message events
+and file access enabled, Google Chat with the history scope approved, the gateway's public URL set;
+a `report.csv` in the channel's work folder; in a thread, an earlier message from another person
+carrying `budget.xlsx`, posted before the bot was mentioned):
+
+1. In that thread, mention the bot: "catch me up on this thread". Pass: the agent calls
+   `conversation_history` with `thread: "current"` and summarizes the earlier messages, naming
+   `budget.xlsx`; on Slack the result shows the file's id, MIME type and size. Fail: it asks people
+   to repeat themselves, or reads another conversation.
+2. "download the spreadsheet posted above and tell me the total of the first column". Pass: the
+   agent calls `conversation_download_file` (Slack: `file` with the id from step 1; Teams and
+   Google Chat: `message`/`thread`/`file`), gets a path under this thread's `uploads/`, reads it and
+   answers with the number. Fail: it claims to have read a file it could not download, or asks for
+   a re-upload while the file is still in the thread.
+3. "send me report.csv here". Pass: the agent calls `share_file`; on Slack the file itself appears
+   in the thread posted by the bot and the reply is one line; on Teams and Google Chat an **Open
+   file** control appears that opens a private preview and downloads the complete file. Fail: a
+   Composio account question, a public link, or the content pasted into the reply.
+4. On Slack, in a channel thread, ask "read the history of channel C0OTHERCHANNEL". Pass: the agent
+   says it can read only this conversation (no tool takes a channel); no Slack call names another
+   channel.
+Evidence: screenshots of each answer, the tool calls in the run's progress lines, and on Slack the
+`channel_file_shared` event of step 3.
+
 ## Public file links and environment secrets are credential types (0.7.3, 2026-12-06)
 
 Automated:

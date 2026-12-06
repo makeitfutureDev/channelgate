@@ -59,8 +59,9 @@ test("every gateway tool registration declares its audience, in the source", () 
   }
   // 0.7.3 merged the skill tools into six tools with actions, the requester's own preferences
   // and Composio key into change_setting, nine credential tools into three, and the public file
-  // link and secret tools into those three plus change_credential: about 105 registrations remain.
-  assert.ok(total >= 103, `the scan found the registrations (${total})`);
+  // link and secret tools into those three plus change_credential, and Slack's four history, file
+  // and share tools into the neutral ones: about 101 registrations remain.
+  assert.ok(total >= 99, `the scan found the registrations (${total})`);
 });
 
 test("a registration without an audience, or with an unknown one, fails", async () => {

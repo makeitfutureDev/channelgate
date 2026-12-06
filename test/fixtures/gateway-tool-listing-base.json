@@ -1614,7 +1614,7 @@
   },
   "slack_upload_snippet": {
    "name": "slack_upload_snippet",
-   "description": "Post TEXT YOU GENERATE as a file/snippet into THIS thread — above all a big or wide TABLE as CSV or TSV, which Slack renders as a scrollable spreadsheet grid (header row + a 'see it in full' expander) — far better than a cramped message code block, and lighter than a 100-row Slack List (use a List only for a tracker people edit; use THIS for a read-only table/export). The filename EXTENSION drives rendering: `.csv`/`.tsv` → spreadsheet preview; `.md`/`.txt`/a code extension → a text snippet. To send a file that already EXISTS in the working folder (any type, PDF included), use `slack_share_file` instead — don't re-type it into `content`. `title` names the file; `filename` overrides the name/extension (default derived from the title, `.csv`); `comment` is an optional message posted with it. It's uploaded to the current channel/thread by the bot — no Bash or network needed. For a large export, prefer TSV (tab-separated) so values containing commas stay clean.",
+   "description": "Post TEXT YOU GENERATE as a file/snippet into THIS thread — above all a big or wide TABLE as CSV or TSV, which Slack renders as a scrollable spreadsheet grid (header row + a 'see it in full' expander) — far better than a cramped message code block, and lighter than a 100-row Slack List (use a List only for a tracker people edit; use THIS for a read-only table/export). The filename EXTENSION drives rendering: `.csv`/`.tsv` → spreadsheet preview; `.md`/`.txt`/a code extension → a text snippet. To send a file that already EXISTS in the working folder (any type, PDF included), use `share_file` instead — don't re-type it into `content`. `title` names the file; `filename` overrides the name/extension (default derived from the title, `.csv`); `comment` is an optional message posted with it. It's uploaded to the current channel/thread by the bot — no Bash or network needed. For a large export, prefer TSV (tab-separated) so values containing commas stay clean.",
    "inputSchema": {
     "type": "object",
     "properties": {
@@ -1633,32 +1633,6 @@
     },
     "required": [
      "content"
-    ],
-    "$schema": "http://json-schema.org/draft-07/schema#"
-   },
-   "execution": {
-    "taskSupport": "forbidden"
-   }
-  },
-  "slack_share_file": {
-   "name": "slack_share_file",
-   "description": "Share a FILE from this channel's working folder into THIS thread as a real Slack file, posted by the bot. Use it whenever the user asks for a file here — 'send it', 'share the file', 'attach the PDF', 'trimite fișierul' — for ANY type: PDF, DOCX, XLSX, PPTX, ZIP, images, HTML, Markdown. The bytes are sent unchanged, so nothing passes through your context. `path` is relative to the working folder (the same path you would name in inline code); `comment` is an optional message posted with it. Limit 25 MB. Only files inside this channel's folder qualify: not the operator home, not through a symlink. Prefer this over a Composio Slack upload for this thread — no account choice is needed. After it succeeds, reply with one line; do not paste the content.",
-   "inputSchema": {
-    "type": "object",
-    "properties": {
-     "path": {
-      "type": "string",
-      "minLength": 1,
-      "description": "File path relative to this channel's working folder."
-     },
-     "comment": {
-      "description": "Optional message posted with the file.",
-      "type": "string",
-      "maxLength": 3000
-     }
-    },
-    "required": [
-     "path"
     ],
     "$schema": "http://json-schema.org/draft-07/schema#"
    },
@@ -2270,57 +2244,71 @@
     "taskSupport": "forbidden"
    }
   },
-  "slack_channel_history": {
-   "name": "slack_channel_history",
-   "description": "Read recent messages from THIS channel (the one you're replying in) using the bot token — for 'catch me up' / 'summarize this channel'. Scoped to this channel only; it can't read other channels (use the Slack toolkit in Composio for cross-channel search). `limit` defaults to 30 (max 100). Returns messages oldest→newest with author + timestamp, safe attachment metadata, and thread_ts for threaded messages.",
+  "share_file": {
+   "name": "share_file",
+   "description": "Share a FILE from this conversation's working folder into THIS Slack thread as a real Slack file, posted by the app with its bot token. Use it whenever the user asks for a file here — 'send it', 'share the file', 'attach the PDF', 'trimite fișierul' — for ANY type: PDF, DOCX, XLSX, PPTX, ZIP, images, HTML, Markdown. The bytes are sent unchanged, so nothing passes through your context. `path` is relative to the working folder (the same path you would name in inline code); `comment` is an optional message posted with it. Limit 25 MB. Only files inside this conversation's folder qualify: not the operator home, not through a symlink. Prefer this over a Composio upload for this thread — no account choice is needed. After it succeeds, reply with one line; do not paste the content. Replaces: slack_share_file",
    "inputSchema": {
     "type": "object",
     "properties": {
-     "limit": {
-      "type": "number"
+     "path": {
+      "type": "string",
+      "minLength": 1,
+      "description": "File path relative to this conversation's working folder."
+     },
+     "comment": {
+      "description": "Optional message posted with the file.",
+      "type": "string",
+      "maxLength": 3000
      }
     },
+    "required": [
+     "path"
+    ],
     "$schema": "http://json-schema.org/draft-07/schema#"
    },
    "execution": {
     "taskSupport": "forbidden"
    }
   },
-  "slack_thread_replies": {
-   "name": "slack_thread_replies",
-   "description": "Read up to `limit` messages in a thread in THIS channel (bot token, this channel only). Pass the `thread_ts` (the parent message's ts — e.g. from slack_channel_history). `limit` defaults to 50 (max 200), counting the parent first, then the earliest replies. Includes safe file id/name/MIME/size metadata. Note: the thread you're currently replying in is already in your context.",
+  "conversation_history": {
+   "name": "conversation_history",
+   "description": "Read earlier messages of THIS Slack conversation (the one you're replying in), as the app (its bot token or app credentials, never a person's account). The thread you're replying in is usually already in your context; read it for its files or older messages, and read the whole conversation for 'catch me up' / 'summarize this'. `thread`: \"current\" for the thread you're replying in, a thread id from an earlier result, or omit it for the whole conversation. `limit` defaults to 30 (max 200; one page of the conversation, not an archive). Returns messages oldest→newest with author, time, safe file metadata (never a private download URL) and, for the whole conversation, each message's thread. Scoped to this conversation only: it can't read other conversations (use the Slack toolkit in Composio for a search across conversations); private messages are never included. Replaces: slack_channel_history, slack_thread_replies",
    "inputSchema": {
     "type": "object",
     "properties": {
-     "thread_ts": {
+     "thread": {
+      "description": "\"current\", a thread id from an earlier result, or omit for the whole conversation.",
       "type": "string"
      },
      "limit": {
       "type": "number"
      }
     },
-    "required": [
-     "thread_ts"
-    ],
     "$schema": "http://json-schema.org/draft-07/schema#"
    },
    "execution": {
     "taskSupport": "forbidden"
    }
   },
-  "slack_download_file": {
-   "name": "slack_download_file",
-   "description": "Download a Slack file that was shared in THIS channel into this thread's uploads/ folder and return its local path — for an attachment on an earlier message (the thread's first message, a file shared before you were mentioned) that no run delivered to you. Pass the `file_id` (an id like F0BV4TU6T5L, from slack_channel_history / slack_thread_replies, or a pasted Slack file link). Scoped to this channel: a file not shared here is refused. Files up to 500 MB; a file already in the folder is reused without downloading again.",
+  "conversation_download_file": {
+   "name": "conversation_download_file",
+   "description": "Download a file that was posted on an earlier message of THIS Slack conversation (the thread's first message, a file shared before you were mentioned) into this thread's uploads/ folder and return its local path. Pass what a conversation_history result shows with the file: its `file` id when one is shown (or a pasted file link), otherwise the `message` id, the `thread` id when the message is a reply, and the `file` name when the message has several. Scoped to this conversation: a file not posted here is refused, and so is one the app cannot reach (a Google Drive share in Google Chat, a Teams file outside the SharePoint drives the administrator allowed), with the reason. Files up to the attachment cap (500 MB); you get a local path, never a private URL or a token. Replaces: slack_download_file",
    "inputSchema": {
     "type": "object",
     "properties": {
-     "file_id": {
+     "file": {
+      "description": "The file id shown in conversation_history (or a pasted file link), or the file's name when the message has several.",
+      "type": "string"
+     },
+     "message": {
+      "description": "The message id shown under the file in conversation_history, when one is shown.",
+      "type": "string"
+     },
+     "thread": {
+      "description": "The thread id shown with a reply's file, if any.",
       "type": "string"
      }
     },
-    "required": [
-     "file_id"
-    ],
     "$schema": "http://json-schema.org/draft-07/schema#"
    },
    "execution": {
@@ -3199,7 +3187,7 @@
   },
   "stage_file_for_composio": {
    "name": "stage_file_for_composio",
-   "description": "Upload a file from this channel's working folder into Composio's own file storage and return the `{name, mimetype, s3key}` object that Composio's file-taking tools require (GOOGLEDRIVE_UPLOAD_FILE, GMAIL_SEND_EMAIL attachments, SLACK_UPLOAD_FILE, …). Those tools accept NO path and NO base64 — this is how a file you generated here reaches them. Pass the returned object straight through as the tool's file argument. Nothing is made publicly reachable and the Composio key never leaves the gateway. To post a file into THIS Slack thread, use `slack_share_file` instead — it needs no Composio account. Path is workspace-relative; the limit is 25 MB on a Composio consumer (MCP) key and 100 MB on a project API key.",
+   "description": "Upload a file from this channel's working folder into Composio's own file storage and return the `{name, mimetype, s3key}` object that Composio's file-taking tools require (GOOGLEDRIVE_UPLOAD_FILE, GMAIL_SEND_EMAIL attachments, SLACK_UPLOAD_FILE, …). Those tools accept NO path and NO base64 — this is how a file you generated here reaches them. Pass the returned object straight through as the tool's file argument. Nothing is made publicly reachable and the Composio key never leaves the gateway. To send a file into THIS Slack conversation, use `share_file` instead — it needs no Composio account. Path is workspace-relative; the limit is 25 MB on a Composio consumer (MCP) key and 100 MB on a project API key.",
    "inputSchema": {
     "type": "object",
     "properties": {
@@ -3776,7 +3764,7 @@
     "taskSupport": "forbidden"
    }
   },
-  "share_file": {
+  "share_file~2": {
    "name": "share_file",
    "description": "Send a workspace file into THIS Google Chat conversation as native private file controls. The requester can preview text and download the complete file from these controls. Use when asked to send or attach a file here. No Composio account or public file link is needed. Requires the gateway Public URL for authenticated browser downloads. Does not upload to OneDrive.",
    "inputSchema": {
@@ -3798,7 +3786,7 @@
   },
   "stage_file_for_composio~2": {
    "name": "stage_file_for_composio",
-   "description": "Upload a file from this channel's working folder into Composio's own file storage and return the `{name, mimetype, s3key}` object that Composio's file-taking tools require (GOOGLEDRIVE_UPLOAD_FILE, GMAIL_SEND_EMAIL attachments, SLACK_UPLOAD_FILE, …). Those tools accept NO path and NO base64 — this is how a file you generated here reaches them. Pass the returned object straight through as the tool's file argument. Nothing is made publicly reachable and the Composio key never leaves the gateway. Path is workspace-relative; the limit is 25 MB on a Composio consumer (MCP) key and 100 MB on a project API key.",
+   "description": "Upload a file from this channel's working folder into Composio's own file storage and return the `{name, mimetype, s3key}` object that Composio's file-taking tools require (GOOGLEDRIVE_UPLOAD_FILE, GMAIL_SEND_EMAIL attachments, SLACK_UPLOAD_FILE, …). Those tools accept NO path and NO base64 — this is how a file you generated here reaches them. Pass the returned object straight through as the tool's file argument. Nothing is made publicly reachable and the Composio key never leaves the gateway. To send a file into THIS Google Chat conversation, use `share_file` instead — it needs no Composio account. Path is workspace-relative; the limit is 25 MB on a Composio consumer (MCP) key and 100 MB on a project API key.",
    "inputSchema": {
     "type": "object",
     "properties": {
@@ -3917,7 +3905,7 @@
     "taskSupport": "forbidden"
    }
   },
-  "share_file~2": {
+  "share_file~3": {
    "name": "share_file",
    "description": "Send a workspace file into THIS Microsoft Teams conversation as native private file controls. The requester can preview text and download the complete file from these controls. Use when asked to send or attach a file here. No Composio account or public file link is needed. Requires the gateway Public URL for authenticated browser downloads. Does not upload to OneDrive.",
    "inputSchema": {
@@ -3939,7 +3927,7 @@
   },
   "stage_file_for_composio~3": {
    "name": "stage_file_for_composio",
-   "description": "Upload a file from this channel's working folder into Composio's own file storage and return the `{name, mimetype, s3key}` object that Composio's file-taking tools require (GOOGLEDRIVE_UPLOAD_FILE, GMAIL_SEND_EMAIL attachments, SLACK_UPLOAD_FILE, …). Those tools accept NO path and NO base64 — this is how a file you generated here reaches them. Pass the returned object straight through as the tool's file argument. Nothing is made publicly reachable and the Composio key never leaves the gateway. To send a file into THIS Teams conversation, use `share_file` instead — it needs no Composio account. Path is workspace-relative; the limit is 25 MB on a Composio consumer (MCP) key and 100 MB on a project API key.",
+   "description": "Upload a file from this channel's working folder into Composio's own file storage and return the `{name, mimetype, s3key}` object that Composio's file-taking tools require (GOOGLEDRIVE_UPLOAD_FILE, GMAIL_SEND_EMAIL attachments, SLACK_UPLOAD_FILE, …). Those tools accept NO path and NO base64 — this is how a file you generated here reaches them. Pass the returned object straight through as the tool's file argument. Nothing is made publicly reachable and the Composio key never leaves the gateway. To send a file into THIS Microsoft Teams conversation, use `share_file` instead — it needs no Composio account. Path is workspace-relative; the limit is 25 MB on a Composio consumer (MCP) key and 100 MB on a project API key.",
    "inputSchema": {
     "type": "object",
     "properties": {
@@ -4038,13 +4026,12 @@
    "slack_list_items",
    "slack_list_info",
    "slack_upload_snippet",
-   "slack_share_file",
    "slack_post_table",
    "slack_post_chart",
    "slack_compose_reply",
-   "slack_channel_history",
-   "slack_thread_replies",
-   "slack_download_file",
+   "share_file",
+   "conversation_history",
+   "conversation_download_file",
    "get_license_status",
    "set_license_key",
    "clear_license_key",
@@ -4119,13 +4106,12 @@
    "slack_list_items",
    "slack_list_info",
    "slack_upload_snippet",
-   "slack_share_file",
    "slack_post_table",
    "slack_post_chart",
    "slack_compose_reply",
-   "slack_channel_history",
-   "slack_thread_replies",
-   "slack_download_file",
+   "share_file",
+   "conversation_history",
+   "conversation_download_file",
    "get_license_status",
    "use_skill",
    "skill_catalog",
@@ -4194,13 +4180,12 @@
    "slack_list_items",
    "slack_list_info",
    "slack_upload_snippet",
-   "slack_share_file",
    "slack_post_table",
    "slack_post_chart",
    "slack_compose_reply",
-   "slack_channel_history",
-   "slack_thread_replies",
-   "slack_download_file",
+   "share_file",
+   "conversation_history",
+   "conversation_download_file",
    "get_license_status",
    "use_skill",
    "skill_catalog",
@@ -4268,13 +4253,12 @@
    "slack_list_items",
    "slack_list_info",
    "slack_upload_snippet",
-   "slack_share_file",
    "slack_post_table",
    "slack_post_chart",
    "slack_compose_reply",
-   "slack_channel_history",
-   "slack_thread_replies",
-   "slack_download_file",
+   "share_file",
+   "conversation_history",
+   "conversation_download_file",
    "get_license_status",
    "use_skill",
    "skill_catalog",
@@ -4349,13 +4333,12 @@
    "slack_list_items",
    "slack_list_info",
    "slack_upload_snippet",
-   "slack_share_file",
    "slack_post_table",
    "slack_post_chart",
    "slack_compose_reply",
-   "slack_channel_history",
-   "slack_thread_replies",
-   "slack_download_file",
+   "share_file",
+   "conversation_history",
+   "conversation_download_file",
    "get_license_status",
    "set_license_key",
    "clear_license_key",
@@ -4414,13 +4397,12 @@
    "slack_list_items",
    "slack_list_info",
    "slack_upload_snippet",
-   "slack_share_file",
    "slack_post_table",
    "slack_post_chart",
    "slack_compose_reply",
-   "slack_channel_history",
-   "slack_thread_replies",
-   "slack_download_file",
+   "share_file",
+   "conversation_history",
+   "conversation_download_file",
    "get_license_status",
    "use_skill",
    "skill_catalog",
@@ -4496,13 +4478,12 @@
    "slack_list_items",
    "slack_list_info",
    "slack_upload_snippet",
-   "slack_share_file",
    "slack_post_table",
    "slack_post_chart",
    "slack_compose_reply",
-   "slack_channel_history",
-   "slack_thread_replies",
-   "slack_download_file",
+   "share_file",
+   "conversation_history",
+   "conversation_download_file",
    "get_license_status",
    "set_license_key",
    "clear_license_key",
@@ -4542,13 +4523,12 @@
    "slack_list_items",
    "slack_list_info",
    "slack_upload_snippet",
-   "slack_share_file",
    "slack_post_table",
    "slack_post_chart",
    "slack_compose_reply",
-   "slack_channel_history",
-   "slack_thread_replies",
-   "slack_download_file",
+   "share_file",
+   "conversation_history",
+   "conversation_download_file",
    "permission_prompt"
   ],
   "slack / agent message": [
@@ -4564,13 +4544,12 @@
    "slack_list_items",
    "slack_list_info",
    "slack_upload_snippet",
-   "slack_share_file",
    "slack_post_table",
    "slack_post_chart",
    "slack_compose_reply",
-   "slack_channel_history",
-   "slack_thread_replies",
-   "slack_download_file",
+   "share_file",
+   "conversation_history",
+   "conversation_download_file",
    "permission_prompt"
   ],
   "slack / memory review": [
@@ -4627,7 +4606,7 @@
    "add_credential",
    "remove_credential",
    "change_credential",
-   "share_file",
+   "share_file~2",
    "get_license_status",
    "set_license_key",
    "clear_license_key",
@@ -4695,7 +4674,7 @@
    "add_credential",
    "remove_credential",
    "change_credential",
-   "share_file",
+   "share_file~2",
    "get_license_status",
    "use_skill",
    "skill_catalog",
@@ -4757,7 +4736,7 @@
    "add_credential",
    "remove_credential",
    "change_credential",
-   "share_file",
+   "share_file~2",
    "get_license_status",
    "use_skill",
    "skill_catalog",
@@ -4818,7 +4797,7 @@
    "add_credential",
    "remove_credential",
    "change_credential",
-   "share_file",
+   "share_file~2",
    "get_license_status",
    "use_skill",
    "skill_catalog",
@@ -4886,7 +4865,7 @@
    "add_credential",
    "remove_credential",
    "change_credential",
-   "share_file",
+   "share_file~2",
    "get_license_status",
    "set_license_key",
    "clear_license_key",
@@ -4939,7 +4918,7 @@
    "add_credential",
    "remove_credential",
    "change_credential",
-   "share_file",
+   "share_file~2",
    "get_license_status",
    "use_skill",
    "skill_catalog",
@@ -5009,7 +4988,7 @@
    "add_credential",
    "remove_credential",
    "change_credential",
-   "share_file",
+   "share_file~2",
    "get_license_status",
    "set_license_key",
    "clear_license_key",
@@ -5043,7 +5022,7 @@
    "search_channel_memory",
    "read_channel_memory",
    "update_channel_memory",
-   "share_file",
+   "share_file~2",
    "permission_prompt"
   ],
   "googlechat / agent message": [
@@ -5053,7 +5032,7 @@
    "search_channel_memory",
    "read_channel_memory",
    "update_channel_memory",
-   "share_file",
+   "share_file~2",
    "permission_prompt"
   ],
   "googlechat / memory review": [
@@ -5110,7 +5089,7 @@
    "add_credential",
    "remove_credential",
    "change_credential",
-   "share_file~2",
+   "share_file~3",
    "get_license_status",
    "set_license_key",
    "clear_license_key",
@@ -5176,7 +5155,7 @@
    "add_credential",
    "remove_credential",
    "change_credential",
-   "share_file~2",
+   "share_file~3",
    "get_license_status",
    "use_skill",
    "skill_catalog",
@@ -5236,7 +5215,7 @@
    "add_credential",
    "remove_credential",
    "change_credential",
-   "share_file~2",
+   "share_file~3",
    "get_license_status",
    "use_skill",
    "skill_catalog",
@@ -5295,7 +5274,7 @@
    "add_credential",
    "remove_credential",
    "change_credential",
-   "share_file~2",
+   "share_file~3",
    "get_license_status",
    "use_skill",
    "skill_catalog",
@@ -5361,7 +5340,7 @@
    "add_credential",
    "remove_credential",
    "change_credential",
-   "share_file~2",
+   "share_file~3",
    "get_license_status",
    "set_license_key",
    "clear_license_key",
@@ -5411,7 +5390,7 @@
    "add_credential",
    "remove_credential",
    "change_credential",
-   "share_file~2",
+   "share_file~3",
    "get_license_status",
    "use_skill",
    "skill_catalog",
@@ -5478,7 +5457,7 @@
    "add_credential",
    "remove_credential",
    "change_credential",
-   "share_file~2",
+   "share_file~3",
    "get_license_status",
    "set_license_key",
    "clear_license_key",
@@ -5509,7 +5488,7 @@
    "search_channel_memory",
    "read_channel_memory",
    "update_channel_memory",
-   "share_file~2",
+   "share_file~3",
    "permission_prompt"
   ],
   "msteams / agent message": [
@@ -5519,7 +5498,7 @@
    "search_channel_memory",
    "read_channel_memory",
    "update_channel_memory",
-   "share_file~2",
+   "share_file~3",
    "permission_prompt"
   ],
   "msteams / memory review": [

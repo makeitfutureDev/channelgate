@@ -1,21 +1,16 @@
 // Native Slack tools (workspace bot token, hard-scoped to the current channel) for the gateway
-// control MCP server: Slack Lists, file snippets, Block Kit tables and charts, and this-channel
-// history/thread reads. Split out of gateway-server.js — registered via register(server, ctx);
-// the tool contracts are unchanged.
+// control MCP server: Slack Lists, file snippets, Block Kit tables and charts. Split out of
+// gateway-server.js — registered via register(server, ctx). This channel's history, its earlier
+// files and sharing a workspace file are the neutral conversation_history,
+// conversation_download_file and share_file (conversation-history.js, teams-native.js), answered
+// on Slack by the Slack connector (src/platforms/slack.js).
 import { z } from "zod";
 import { parseListId, createList, addItem, updateItem, listItems, describeSchema } from "../../slack/lists.js";
-import { uploadSnippet, uploadOpenedFile, MAX_FILE_UPLOAD_BYTES } from "../../slack/upload.js";
-import { openConfinedFile } from "../../gateway/confined-file.js";
-import { logEvent } from "../../util/logger.js";
+import { uploadSnippet } from "../../slack/upload.js";
 import { postTable } from "../../slack/tables.js";
 import { postChart } from "../../slack/charts.js";
 import { buildReplyBlocks } from "../../slack/reply-blocks.js";
 import { composeReplyInputSchema, describeReplyBlocks, chartFieldsSchema, tableFieldsSchema } from "../../platforms/reply-blocks.ts";
-import { channelHistory, threadReplies } from "../../slack/read.js";
-import { downloadChannelFile, formatBytes, uploadsSubFor } from "../../slack/download.js";
-import { resolveSlackConfig } from "../../config/settings.js";
-import { effectiveWorkDir } from "../../gateway/folders.js";
-import { channelFileRoot } from "../../gateway/channel-file-root.js";
 import { slackThreadFor } from "../../platforms/thread-keys.ts";
 import { platformOfConversation } from "../../platforms/ids.js";
 import { audience } from "../tool-audience.ts";
@@ -26,12 +21,10 @@ import { audience } from "../tool-audience.ts";
 // failed. Resolve it to the launching thread when there is one, or "" to post top-level.
 
 export function register(server, ctx) {
-  const { channelId, text, threadKey, slug, loadMeta, createdBy } = ctx;
+  const { channelId, text, threadKey } = ctx;
   // A Teams/Chat conversation id must never reach a Slack API, even when the gateway
   // also has a connected Slack bot. The signed context fixes the destination surface.
   if (platformOfConversation(channelId) !== "slack") return;
-  // Injectable only so the tests can observe what reaches Slack; production uses the real upload.
-  const uploadFile = ctx.uploadOpenedFile || uploadOpenedFile;
   const currentThreadTs = () => slackThreadFor(threadKey) || "";
 
   // ── Slack Lists (any allowed user) ──────────────────────────────────────────────
@@ -178,7 +171,7 @@ export function register(server, ctx) {
         "tracker people edit; use THIS for a read-only table/export). The filename EXTENSION drives " +
         "rendering: `.csv`/`.tsv` → spreadsheet preview; `.md`/`.txt`/a code extension → a text " +
         "snippet. To send a file that already EXISTS in the working folder (any type, PDF included), use " +
-        "`slack_share_file` instead — don't re-type it into `content`. `title` names the file; `filename` overrides the name/extension (default derived " +
+        "`share_file` instead — don't re-type it into `content`. `title` names the file; `filename` overrides the name/extension (default derived " +
         "from the title, `.csv`); `comment` is an optional message posted with it. It's uploaded to " +
         "the current channel/thread by the bot — no Bash or network needed. For a large export, " +
         "prefer TSV (tab-separated) so values containing commas stay clean.",
@@ -204,70 +197,6 @@ export function register(server, ctx) {
         return text(`✅ Posted the snippet to this thread${permalink ? ` (${permalink})` : ""}. It's a Slack file — don't also paste the table into a message.`);
       } catch (e) {
         return text(`Couldn't upload the snippet: ${e.message}`);
-      }
-    }
-  );
-
-  // ── Share a workspace file into THIS thread (any file type, bot token) ──────────
-  // The agent-side twin of the file explorer's Share button: the same confinement (the path must
-  // be a regular file inside this channel's working folder, never through a symlink), the same
-  // 25 MB cap, the same bot-token upload and the same audit event. Unlike slack_upload_snippet it
-  // carries the file's real BYTES, so a PDF, a spreadsheet or an archive arrives intact — and
-  // unlike a Composio upload it needs no personal account, so it never has to ask "which account?".
-  server.registerTool(
-    "slack_share_file",
-    audience("everyone", {
-      description:
-        "Share a FILE from this channel's working folder into THIS thread as a real Slack file, posted by " +
-        "the bot. Use it whenever the user asks for a file here — 'send it', 'share the file', 'attach the " +
-        "PDF', 'trimite fișierul' — for ANY type: PDF, DOCX, XLSX, PPTX, ZIP, images, HTML, Markdown. The " +
-        "bytes are sent unchanged, so nothing passes through your context. `path` is relative to the working " +
-        "folder (the same path you would name in inline code); `comment` is an optional message posted with " +
-        `it. Limit ${Math.round(MAX_FILE_UPLOAD_BYTES / 1024 / 1024)} MB. Only files inside this channel's folder qualify: ` +
-        "not the operator home, not through a symlink. Prefer this over a Composio Slack upload for this " +
-        "thread — no account choice is needed. After it succeeds, reply with one line; do not paste the content.",
-      inputSchema: {
-        path: z.string().min(1).describe("File path relative to this channel's working folder."),
-        comment: z.string().max(3000).optional().describe("Optional message posted with the file."),
-      },
-    }),
-    async ({ path: relative, comment = "" }) => {
-      if (!channelId) return text("No channel context — can't share a file here.");
-      let opened;
-      try {
-        const meta = await loadMeta();
-        // Into THIS thread, for the people who can already browse the folder: lenient export policy
-        // (hidden and credential-shaped files still never leave; MEMORY.md or a report may).
-        opened = await openConfinedFile(channelFileRoot(slug, meta), relative, { protectedNames: "lenient" });
-      } catch (e) {
-        return text(`Sharing refused: ${String(e?.message || e)}`);
-      }
-      try {
-        const threadTs = currentThreadTs();
-        const { permalink, bytes } = await uploadFile({
-          handle: opened.handle,
-          filename: opened.name,
-          title: opened.name,
-          channelId,
-          threadTs,
-          comment,
-        });
-        await logEvent("channel_file_shared", {
-          channel: channelId,
-          author: createdBy || "",
-          slug,
-          file: opened.relative,
-          bytes,
-          via: "agent",
-        });
-        return text(
-          `✅ Shared \`${opened.name}\` ${threadTs ? "in this thread" : "in the channel"}${permalink ? ` (${permalink})` : ""}. ` +
-          "It's a Slack file — don't also paste its content or re-send it through Composio.",
-        );
-      } catch (e) {
-        return text(`Couldn't share the file: ${String(e?.message || e)}`);
-      } finally {
-        await opened.handle.close().catch(() => {});
       }
     }
   );
@@ -401,115 +330,6 @@ export function register(server, ctx) {
           ? e.issues.map((issue) => `${issue.path?.join(".") || "sections"}: ${issue.message}`).join("; ")
           : String(e?.message || e);
         return text(`Couldn't compose the reply: ${reason}`);
-      }
-    }
-  );
-
-  // ── Slack reads — THIS channel (any allowed user, bot token) ────────────────────
-  // Tier 1: read the CURRENT channel's history / a thread using the workspace bot token, hard-scoped
-  // to this channel id. Safe without a per-user login: the requester is a member here (they're
-  // posting) and so is the bot, so it exposes nothing they couldn't already scroll to. Cross-channel
-  // or workspace search is done via the Slack toolkit in Composio instead.
-  function fmtMessages(rows) {
-    return rows
-      .map((m) => {
-        const when = m.ts ? new Date(Number(m.ts) * 1000).toISOString().replace("T", " ").slice(0, 16) : "";
-        const thread = m.replyCount ? ` (${m.replyCount} repl${m.replyCount === 1 ? "y" : "ies"}, thread_ts ${m.ts})` : "";
-        const files = (m.files || []).map((file) => {
-          const clean = (value) => String(value || "").replace(/\s+/g, " ").replace(/[[\]]/g, "").trim();
-          const details = [
-            file.id ? `id ${clean(file.id)}` : "",
-            file.mimetype ? clean(file.mimetype) : "",
-            Number.isFinite(file.size) ? `${file.size} bytes` : "",
-          ].filter(Boolean);
-          return `[file: ${clean(file.name) || clean(file.id) || "unnamed"}${details.length ? ` · ${details.join(" · ")}` : ""}]`;
-        });
-        return `[${when}] ${m.name}: ${m.text}${files.length ? `\n${files.join("\n")}` : ""}${thread}`;
-      })
-      .join("\n");
-  }
-
-  server.registerTool(
-    "slack_channel_history",
-    audience("everyone", {
-      description:
-        "Read recent messages from THIS channel (the one you're replying in) using the bot token — for " +
-        "'catch me up' / 'summarize this channel'. Scoped to this channel only; it can't read other " +
-        "channels (use the Slack toolkit in Composio for cross-channel search). `limit` defaults to 30 " +
-        "(max 100). Returns messages oldest→newest with author + timestamp, safe attachment metadata, " +
-        "and thread_ts for threaded messages.",
-      inputSchema: { limit: z.number().optional() },
-    }),
-    async ({ limit }) => {
-      if (!channelId) return text("No channel context here.");
-      try {
-        const rows = await channelHistory(channelId, limit || 30);
-        return text(rows.length ? fmtMessages(rows) : "No recent messages in this channel.");
-      } catch (e) {
-        return text(`Couldn't read this channel: ${e.message}`);
-      }
-    }
-  );
-
-  server.registerTool(
-    "slack_thread_replies",
-    audience("everyone", {
-      description:
-        "Read up to `limit` messages in a thread in THIS channel (bot token, this channel only). Pass the " +
-        "`thread_ts` (the parent message's ts — e.g. from slack_channel_history). `limit` defaults to " +
-        "50 (max 200), counting the parent first, then the earliest replies. Includes safe file id/name/MIME/size metadata. Note: the thread you're currently " +
-        "replying in is already in your context.",
-      inputSchema: { thread_ts: z.string(), limit: z.number().optional() },
-    }),
-    async ({ thread_ts, limit }) => {
-      if (!channelId) return text("No channel context here.");
-      try {
-        const rows = await threadReplies(channelId, thread_ts, limit || 50);
-        return text(rows.length ? fmtMessages(rows) : "No messages in that thread.");
-      } catch (e) {
-        return text(`Couldn't read that thread: ${e.message}`);
-      }
-    }
-  );
-
-  // ── On-demand attachment download (this channel only) ──────────────────────────
-  // The pre-run downloader delivers the files on the TRIGGERING message. A file the person posted
-  // earlier in the thread, or elsewhere in this channel, is visible in history (id + name + size)
-  // but was never handed to a run — this fetches it by id with the bot token into the current
-  // thread's uploads/ folder, under the same 500 MB cap and the same no-follow streaming writer.
-  // Fail-closed scope: Slack must report the file as shared in THIS channel; the model gets a
-  // local path, never a private URL or the token.
-  server.registerTool(
-    "slack_download_file",
-    audience("everyone", {
-      description:
-        "Download a Slack file that was shared in THIS channel into this thread's uploads/ folder and " +
-        "return its local path — for an attachment on an earlier message (the thread's first message, " +
-        "a file shared before you were mentioned) that no run delivered to you. Pass the `file_id` " +
-        "(an id like F0BV4TU6T5L, from slack_channel_history / slack_thread_replies, or a pasted Slack " +
-        "file link). Scoped to this channel: a file not shared here is refused. Files up to 500 MB; a " +
-        "file already in the folder is reused without downloading again.",
-      inputSchema: { file_id: z.string() },
-    }),
-    async ({ file_id }) => {
-      if (!channelId || !slug) return text("No channel context here.");
-      const botToken = resolveSlackConfig().botToken;
-      if (!botToken) return text("Slack bot token isn't configured — an admin must set it in the gateway Settings (admin UI).");
-      try {
-        const meta = await loadMeta();
-        const root = effectiveWorkDir(slug, { ...(meta || {}), _slug: slug });
-        const sub = uploadsSubFor(currentThreadTs() || threadKey);
-        const result = await downloadChannelFile({ channelId, fileId: file_id, root, sub, botToken });
-        if (result.skipped) {
-          return text(`Couldn't download ${result.name}: ${result.skipped}. Do NOT pretend to have seen it — tell the user this reason verbatim.`);
-        }
-        const kind = result.mimetype ? ` (${result.mimetype})` : "";
-        return text(
-          `${result.reused ? "Already in the folder" : "Downloaded"}: ${result.path}${kind}, ${formatBytes(result.bytes)}. ` +
-          "Read it with your Read tool (images render visually; for video, follow gateway-usage/references/video-understanding.md)."
-        );
-      } catch (e) {
-        return text(`Couldn't download that file: ${e.message}`);
       }
     }
   );

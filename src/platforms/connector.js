@@ -22,6 +22,13 @@ export function validateConnector(connector) {
   }
   // Optional: the permanent link to a thread, only on a chat system that has such links.
   if (connector.threadLink != null && typeof connector.threadLink !== "function") throw new TypeError(`ChatConnector ${connector.platform} threadLink must be a function`);
+  // Optional conversation reads and file delivery, behind the neutral conversation_history,
+  // conversation_download_file and share_file tools (src/mcp/tools/conversation-history.js,
+  // teams-native.js): `readHistory`, `historyFile` and `shareFile`. A chat system that cannot
+  // leaves them out, and the tools are then not offered there.
+  for (const method of ["readHistory", "historyFile", "shareFile"]) {
+    if (connector[method] != null && typeof connector[method] !== "function") throw new TypeError(`ChatConnector ${connector.platform} ${method} must be a function`);
+  }
   // Optional read-only discovery provider. Capability and live provider are both necessary;
   // disconnected/null connectors deliberately have no provider, even on a capable platform.
   if (connector.agentDirectory) {

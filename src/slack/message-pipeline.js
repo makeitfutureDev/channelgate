@@ -374,7 +374,7 @@ function threadTitleFrom(text, fileCount = 0) {
   return fileCount ? "Shared a file" : "New conversation";
 }
 
-// The downloader itself lives in ./download.js (shared with the on-demand `slack_download_file`
+// The downloader itself lives in ./download.js (shared with the on-demand `conversation_download_file`
 // tool); re-exported here so the pipeline stays the documented home of the pre-run path.
 export { downloadSlackFiles, shouldAnnounceDownload, attachmentFileName };
 

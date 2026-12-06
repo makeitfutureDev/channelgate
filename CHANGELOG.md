@@ -41,6 +41,14 @@
   in 0.7.3 and are gone in 0.7.4. Approval cards, who may do what and the answers are unchanged; a
   secret's value is never shown, saved or logged. Update custom skills or guide overrides that name
   the old tools before 0.7.4.
+- Changed: reading a conversation's history, fetching a file posted earlier and sending a
+  workspace file are the same three tools on Slack, Microsoft Teams and Google Chat:
+  `conversation_history`, `conversation_download_file` and `share_file`. On Slack they replace
+  `slack_channel_history`, `slack_thread_replies`, `slack_download_file` and `slack_share_file`,
+  whose names still answer in 0.7.3 and are gone in 0.7.4; the bot token, the scope to the current
+  conversation, the limits and the upload into the thread are unchanged, and the requester's
+  access to the conversation is now re-checked before each read or share, as on Teams and Google
+  Chat. Update custom skills or guide overrides that name the old tools before 0.7.4.
 - Changed: Slack reminders that ask for an acknowledgement carry an **Acknowledge** button, as on
   Teams and Google Chat, under the reminder's usual line (its @channel or @person ping and the
   author's mentions stay live); the ✅ reaction keeps working. A background job's started notice and a

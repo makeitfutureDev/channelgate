@@ -138,7 +138,7 @@ invite the bot. See `references/messages.md`.
    `📄 ACME_SOW.pdf` button to the reply footer that opens the file explorer straight to it.
    Plain prose with no backticks gets no button, and a bare word with no `/` and no extension
    isn't treated as a file. **When the user asks for the file itself** — "send it here", "share
-   the file", "attach it" — don't just name it: send it with `slack_share_file`, which posts
+   the file", "attach it" — don't just name it: send it with `share_file`, which posts
    the file itself (any type — PDF, DOCX, XLSX, HTML, Markdown) into this thread as the bot. It
    needs no Composio account, so never ask "which account?" to put a file in this thread.
    Full detail: `references/writing-replies.md`.
@@ -199,7 +199,7 @@ invite the bot. See `references/messages.md`.
 | Consult another channel's agent for YOUR task here (agent-to-agent: ask, answer its questions, get the result) — not the person's own "ask #channel …" in their DM (next row) | `references/agent-mail.md` | `gateway` → `send_agent_message` to open (requester confirms on a card), `continue_agent_conversation` while answering it; a person can also type `ask #channel <text>` |
 | Work with the person's other conversations — in their OWN direct message all of theirs (other channels, linked accounts' chat systems), in a channel thread that channel's: list, search everything in a channel, read one, send their request into one or open a new thread in a channel — in their DM, "ask #sales …" / "ask the <channel> channel …" lands here (no card: their message is the approval; collected in the channel's hub thread), mark one Done | `references/my-conversations.md` | `gateway` → `list_my_conversations`, `read_my_conversation`, `send_to_my_conversation`, `mark_my_conversation_done` |
 | Point the user at a file you wrote or changed   | `references/writing-replies.md`   | Write its folder-relative path in inline code → `📄 name` footer button |
-| Send a file into this thread because they asked for it ("share it here", "attach it", "send the PDF") | `references/writing-replies.md` | `gateway` → `slack_share_file` (any file type in the working folder, ≤ 25 MB, posted by the bot) |
+| Send a file into this thread because they asked for it ("share it here", "attach it", "send the PDF") | `references/writing-replies.md` | `gateway` → `share_file` (any file type in the working folder, ≤ 25 MB, posted by the bot) |
 | @-mention / ping someone                       | `references/mentions.md`          | (write `@Name`) |
 | Post to another channel / DM, schedule a send, react (not a request into one of the person's own conversations — that is `send_to_my_conversation`) | `references/messages.md`    | chosen Composio account (`mcp__composio-agent__*` / `mcp__composio-user__*`) |
 | Set a reminder or schedule a task (once/recurring) | `references/reminders.md`     | `gateway` → `create_schedule`, `list_schedules`, `delete_schedule` |
@@ -210,11 +210,11 @@ invite the bot. See `references/messages.md`.
 | Show a big / wide table (export, "all the rows")| `references/tables.md`            | `gateway` → `slack_upload_snippet` (CSV/TSV → spreadsheet grid) |
 | Make a tracker people edit over time           | `references/tables.md`            | `gateway` → `slack_list_create`, `…_add_item`, `…_update_item`, `…_items`, `…_info` |
 | Create / edit a canvas document                | `references/canvases.md`          | chosen Composio account (`composio-agent` / `composio-user`) |
-| Catch up / summarize / read a thread in this channel, or other messages that are not the person's own conversations | `references/reading.md`           | `gateway` → `slack_channel_history`, `slack_thread_replies`; cross-channel via Composio Slack (the person's own conversations — "what's open", "tell that thread …" — are the my-conversations row) |
+| Catch up / summarize / read a thread in this channel, or other messages that are not the person's own conversations | `references/reading.md`           | `gateway` → `conversation_history` (`thread` for one thread); cross-channel via Composio Slack (the person's own conversations — "what's open", "tell that thread …" — are the my-conversations row) |
 | Script bulk app calls, process large Composio results, or run code with connections (Workbench vs a container SDK script) | `references/composio-scripts.md` | chosen identity's `COMPOSIO_SEARCH_TOOLS`, `COMPOSIO_MULTI_EXECUTE_TOOL`, `COMPOSIO_REMOTE_WORKBENCH`; a container script: in SDK mode through the gateway's Composio script relay (no key; this turn's grant), in Personal mode only with that account's own project key |
 | Send a file to Drive / an email attachment / any Composio destination | `references/sharing-files.md` | `gateway` → `stage_file_for_composio` (returns the `{name, mimetype, s3key}` those tools require) |
 | Give a file a temporary public URL (API that ingests by URL, or a person who wants a link) | `references/sharing-files.md` | `gateway` → `add_credential` with type `public_link` (for a person: 24h unless they named a duration, no question first; 48h max); `list_credentials` / `remove_credential` with the same type list and revoke |
-| Get a file shared earlier in this channel/thread ("download it", "try again with the video") | `references/reading.md` | `gateway` → `slack_download_file` (local path back; this channel only, ≤ 500 MB) |
+| Get a file shared earlier in this channel/thread ("download it", "try again with the video") | `references/reading.md` | `gateway` → `conversation_download_file` (local path back; this channel only, ≤ 500 MB) |
 | Understand / summarize an attached video or screen recording | `references/video-understanding.md` | built-in local analyzer at `scripts/analyze_video.py` + Read/image inspection |
 | Save an ongoing request in the right scope (fact, skill, existing schedule, channel rule) | `references/memory-and-rules.md` | Inspect the target first; `update_channel_memory`, `skill` (`update`), `update_schedule`, or `update_channel_instructions` |
 | Orchestrate long/high-volume work with visible agents and progress | `references/progress-report.md` | in-turn subagents + `gateway` → `report_progress` |

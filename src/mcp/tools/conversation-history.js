@@ -1,9 +1,10 @@
-// conversation_history: read earlier messages of THIS conversation on a non-Slack surface whose
-// live connector can (Google Chat, and Teams through Graph; Slack keeps slack_channel_history / slack_thread_replies),
-// and conversation_download_file for a file on one of them (Google Chat media.download, Teams SharePoint).
-// Hard-scoped like the Slack reads: the conversation is the signed run context's, never an
-// argument, and a thread argument must belong to it. Safe without a per-user login for the same
-// reason as Slack's: the requester is a member here and the app is too, so it exposes nothing they
+// conversation_history: read earlier messages of THIS conversation on any chat system whose
+// connector can (Slack through the bot token, Google Chat, and Teams through Graph), and
+// conversation_download_file for a file posted on one of them (Slack by file id, Google Chat
+// media.download, Teams SharePoint). Offered wherever the chat system's connector has the method,
+// never by comparing the chat system's name. Hard-scoped: the conversation is the signed run
+// context's, never an argument, and a thread or file argument must belong to it. Safe without a
+// per-user login: the requester is a member here and the app is too, so it exposes nothing they
 // could not already scroll to — and an app-authenticated read never returns private messages.
 import { z } from "zod";
 import { platformOfConversation } from "../../platforms/ids.js";
@@ -11,6 +12,15 @@ import { liveConnector } from "../../platforms/live.js";
 import { platformOr } from "../../platforms/registry.js";
 import { saveInboundAttachments } from "../../platforms/attachments.js";
 import { audience } from "../tool-audience.ts";
+import { replacesLine } from "../tool-names.ts";
+import { formatBytes as formatSize } from "../../util/bounded-bytes.js";
+
+// The connector a conversation's history and file tools use: the live one, or the chat system's
+// methods that need no connected transport (`standaloneConnector`, Slack's bot-token reads), for
+// a tool server that runs where no transport is connected (the stdio child of a host run).
+export function conversationConnector(platform) {
+  return liveConnector(platform) || platformOr(platform).standaloneConnector?.() || null;
+}
 
 const MAX_TEXT = 2_000;
 
@@ -28,8 +38,13 @@ export function formatHistoryRows(rows, { showThreads = false, messageIds = fals
     const when = m.createTime ? new Date(m.createTime).toISOString().replace("T", " ").slice(0, 16) : "";
     let body = String(m.text || "");
     if (body.length > MAX_TEXT) body = `${body.slice(0, MAX_TEXT)}… [${body.length - MAX_TEXT} more characters]`;
-    const files = (m.attachments || []).map((a) => `[file: ${clean(a.name) || "unnamed"}${a.type ? ` · ${clean(a.type)}` : ""}]`);
-    const thread = showThreads && m.thread ? ` (thread ${m.thread})` : "";
+    // A file's id and size, when the chat system reports them (Slack fetches a file by its id).
+    const files = (m.attachments || []).map((a) => {
+      const details = [a.id ? `id ${clean(a.id)}` : "", a.type ? clean(a.type) : "", Number.isFinite(a.size) ? `${a.size} bytes` : ""].filter(Boolean);
+      return `[file: ${clean(a.name) || "unnamed"}${details.length ? ` · ${details.join(" · ")}` : ""}]`;
+    });
+    const replies = m.replies ? `${m.replies} repl${m.replies === 1 ? "y" : "ies"}, ` : "";
+    const thread = showThreads && m.thread ? ` (${replies}thread ${m.thread})` : "";
     const message = messageIds && files.length && m.id ? ` (message ${clean(m.id)}${m.thread && m.thread !== m.id ? `, thread ${clean(m.thread)}` : ""})` : "";
     return `[${when}] ${clean(m.sender)}: ${body}${files.length ? `\n${files.join("\n")}${message}` : ""}${thread}`;
   }).join("\n");
@@ -38,30 +53,38 @@ export function formatHistoryRows(rows, { showThreads = false, messageIds = fals
 export function register(server, ctx) {
   const { channelId, text } = ctx;
   const platform = platformOfConversation(channelId);
-  if (!platform || platform === "slack") return;
-  const connector = liveConnector(platform);
+  if (!platform) return;
+  const connector = conversationConnector(platform);
   if (typeof connector?.readHistory !== "function") return;
-  const label = platformOr(platform).label;
+  const adapter = platformOr(platform);
+  const label = adapter.label;
+  // Where every message reaches the app, the current thread is already in a turn's context; where
+  // only the messages addressed to it do, the history is how it catches up.
+  const reach = adapter.capabilities.seesUnmentionedMessages
+    ? "The thread you're replying in is usually already in your context; read it for its files or older messages, and read the whole conversation for 'catch me up' / 'summarize this'. "
+    : "You only receive the messages addressed to you, so when you are mentioned in the middle of a thread, or asked to 'catch up' / 'summarize this', read the history first. ";
 
   server.registerTool(
     "conversation_history",
     audience("everyone", {
       description:
-        `Read earlier messages of THIS ${label} conversation (the one you're replying in). You only receive ` +
-        "the messages addressed to you, so when you are mentioned in the middle of a thread, or asked to " +
-        "'catch up' / 'summarize this', read the history first. `thread`: \"current\" for the thread you're " +
-        "replying in, a thread name from an earlier result, or omit it for the whole conversation. `limit` " +
-        "defaults to 30 (max 200). Returns messages oldest→newest with author, time, file names and, for the " +
-        "whole conversation, each message's thread. This conversation only; private messages are never included.",
+        `Read earlier messages of THIS ${label} conversation (the one you're replying in), as the app (its bot token or app ` +
+        `credentials, never a person's account). ${reach}` +
+        "`thread`: \"current\" for the thread you're replying in, a thread id from an earlier result, or omit it for the " +
+        "whole conversation. `limit` defaults to 30 (max 200; one page of the conversation, not an archive). Returns " +
+        "messages oldest→newest with author, time, safe file metadata (never a private download URL) and, for the whole " +
+        "conversation, each message's thread. Scoped to this conversation only: it can't read other conversations (use " +
+        `the ${label} toolkit in Composio for a search across conversations); private messages are never included. ` +
+        replacesLine(["slack_channel_history", "slack_thread_replies"]),
       inputSchema: {
-        thread: z.string().optional().describe('"current", a thread name, or omit for the whole conversation.'),
+        thread: z.string().optional().describe('"current", a thread id from an earlier result, or omit for the whole conversation.'),
         limit: z.number().optional(),
       },
     }),
     async ({ thread, limit }) => {
       try {
         if (ctx.requireChannelAccess && !await ctx.requireChannelAccess()) return text("You are no longer allowed to use this conversation.");
-        const live = liveConnector(platform);
+        const live = conversationConnector(platform);
         if (typeof live?.readHistory !== "function" || live.ready?.() === false) return text(`${label} is not connected right now; try again later.`);
         let threadKey = "";
         if (thread === "current") {
@@ -80,35 +103,47 @@ export function register(server, ctx) {
   );
 
   // A file posted on an earlier message (before you were mentioned, or on another message of the
-  // thread) never reached a run. Fetch it by its message, from THIS conversation only, into the
-  // current thread's uploads/ folder through the same bounded, no-follow writer as intake.
+  // thread) never reached a run. Fetch it from THIS conversation only into the current thread's
+  // uploads/ folder: through the same bounded, no-follow writer as intake, or — for a chat system
+  // whose files have a stable id (Slack) — through the connector's own `save`, which reuses a file
+  // already in the folder.
   if (typeof connector.historyFile !== "function") return;
   server.registerTool(
     "conversation_download_file",
     audience("everyone", {
       description:
-        `Download a file that was posted on an earlier message of THIS ${label} conversation into this thread's ` +
-        "uploads/ folder and return its local path. Pass the `message` id shown under the file in a " +
-        "conversation_history result, the `thread` id shown there when the message is a reply, and the `file` " +
-        "name when the message has several. This conversation only; a file the app cannot reach (a Google " +
-        "Drive share in Google Chat, a Teams file outside the SharePoint drives the administrator allowed) is " +
-        "refused with the reason.",
+        `Download a file that was posted on an earlier message of THIS ${label} conversation (the thread's first message, ` +
+        "a file shared before you were mentioned) into this thread's uploads/ folder and return its local path. Pass what " +
+        "a conversation_history result shows with the file: its `file` id when one is shown (or a pasted file link), " +
+        "otherwise the `message` id, the `thread` id when the message is a reply, and the `file` name when the message " +
+        "has several. Scoped to this conversation: a file not posted here is refused, and so is one the app cannot reach " +
+        "(a Google Drive share in Google Chat, a Teams file outside the SharePoint drives the administrator allowed), with " +
+        "the reason. Files up to the attachment cap (500 MB); you get a local path, never a private URL or a token. " +
+        replacesLine(["slack_download_file"]),
       inputSchema: {
-        message: z.string().describe("The message id from conversation_history."),
+        file: z.string().optional().describe("The file id shown in conversation_history (or a pasted file link), or the file's name when the message has several."),
+        message: z.string().optional().describe("The message id shown under the file in conversation_history, when one is shown."),
         thread: z.string().optional().describe("The thread id shown with a reply's file, if any."),
-        file: z.string().optional().describe("The file name, when the message has several files."),
       },
     }),
-    async ({ message, thread, file }) => {
+    async ({ file, message, thread }) => {
       try {
         if (ctx.requireChannelAccess && !await ctx.requireChannelAccess()) return text("You are no longer allowed to use this conversation.");
-        const live = liveConnector(platform);
+        const live = conversationConnector(platform);
         if (typeof live?.historyFile !== "function" || live.ready?.() === false) return text(`${label} is not connected right now; try again later.`);
         if (!ctx.slug) return text("No conversation folder here.");
-        const found = await live.historyFile({ conversationId: channelId, message, thread: thread || "", file: file || "" });
+        if (!String(file || "").trim() && !String(message || "").trim()) return text("Name the file: pass the `file` id or the `message` id shown with it in a conversation_history result.");
+        const found = await live.historyFile({ conversationId: channelId, message: message || "", thread: thread || "", file: file || "" });
         const meta = await ctx.loadMeta?.();
-        const saved = await saveInboundAttachments({ platform, threadKey: String(ctx.threadKey || "").split("::")[0], attachments: [found] },
-          { slug: ctx.slug, meta: meta || {} });
+        const threadKey = String(ctx.threadKey || "").split("::")[0];
+        if (typeof found?.save === "function") {
+          const saved = await found.save({ slug: ctx.slug, meta: meta || {}, threadKey: ctx.threadKey || "" });
+          if (saved.skipped) return text(`Couldn't download ${saved.name || found.name}: ${saved.skipped}. Do NOT pretend to have seen it — tell the user this reason verbatim.`);
+          const kind = saved.mimetype ? ` (${saved.mimetype})` : "";
+          return text(`${saved.reused ? "Already in the folder" : "Downloaded"}: ${saved.path}${kind}, ${formatSize(saved.bytes)}. ` +
+            "Read it with your Read tool (images render visually; for video, follow gateway-usage/references/video-understanding.md).");
+        }
+        const saved = await saveInboundAttachments({ platform, threadKey, attachments: [found] }, { slug: ctx.slug, meta: meta || {} });
         if (!saved.paths.length) {
           return text(`Couldn't download ${saved.skipped[0] || found.name}. Do NOT pretend to have seen it — tell the user this reason verbatim.`);
         }

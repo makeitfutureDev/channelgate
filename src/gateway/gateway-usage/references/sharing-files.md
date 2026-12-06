@@ -15,8 +15,9 @@ file explorer. No tool call. See `references/writing-replies.md`. A file inside 
 channel's additional mounted folders is addressed as `` `@mounts/<name>/path/to/file` ``.
 
 If they want the **file itself** in this conversation ("send it", "attach the PDF") and the
-`slack_share_file` tool is available, use it: it posts the file into this thread as the bot, any
-type, up to 25 MB. It needs no Composio account, so it never raises a "which account?" question —
+`share_file` tool is available, use it: on Slack it posts the file into this thread as the bot, any
+type, up to 25 MB; on Microsoft Teams and Google Chat it posts private file controls the requester
+opens. It needs no Composio account, so it never raises a "which account?" question —
 do not route a file for THIS thread through Composio.
 
 ## 2. Anywhere reachable through Composio → `stage_file_for_composio`

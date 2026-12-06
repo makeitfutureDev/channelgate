@@ -24,7 +24,7 @@ be visible to the requester.
 
 Inbound files are streamed into the conversation's `uploads/` tree with exclusive no-follow writes
 and a shared 500 MB cap; declared or running over-size bodies are refused without leaving a partial
-destination. Later thread replies can recover a root attachment, and `slack_download_file` can
+destination. Later thread replies can recover a root attachment, and `conversation_download_file` can
 fetch an earlier current-channel Slack file by id/link while enforcing the same channel and size
 scope. Paths are handed to the engine inside the mounted work folder.
 

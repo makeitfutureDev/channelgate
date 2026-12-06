@@ -26,7 +26,7 @@ Export all matched rows as results.tsv and post the file here.
 
 `slack_upload_snippet` takes generated text and uploads it as a Slack file. The extension controls presentation: CSV and TSV receive a spreadsheet-style preview; Markdown or code extensions produce text snippets. TSV is useful when values contain commas, but tabs and line breaks still need correct escaping or normalization.
 
-If the file already exists in the workspace, use `slack_share_file` to send its actual bytes instead of retyping it into a snippet argument. The existing-file upload limit is 25 MB.
+If the file already exists in the workspace, use `share_file` to send its actual bytes instead of retyping it into a snippet argument. The existing-file upload limit is 25 MB.
 
 ## Choose an editable tracker when needed
 

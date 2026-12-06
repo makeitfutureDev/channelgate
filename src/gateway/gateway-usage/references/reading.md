@@ -6,18 +6,20 @@ say", "tell that thread …"): see the first paragraph of the "Other" section be
 ## This channel — always available (gateway, bot token)
 For "catch me up" / "summarize this channel" / "what did the thread say":
 
-- `slack_channel_history` — recent messages from THIS channel (the one you're replying in).
-  `limit` defaults to 30 (max 100). Returns messages oldest→newest with author + timestamp;
-  threaded messages show their `thread_ts`. Shared files include safe id/name/MIME/size metadata.
-- `slack_thread_replies` — all replies in a thread in THIS channel. Pass the `thread_ts` (the
-  parent message's ts, e.g. from `slack_channel_history`). `limit` defaults to 50 (max 200).
-  Shared files include the same safe metadata; private Slack file URLs are never returned.
+- `conversation_history` — recent messages from THIS channel (the one you're replying in).
+  `limit` defaults to 30 (Slack returns at most 100 for the whole channel). Returns messages
+  oldest→newest with author + time; a message with replies shows `(N replies, thread <its ts>)`.
+  Shared files show `[file: name · id F… · MIME · size]`.
+- `conversation_history` with `thread` — the messages of one thread in THIS channel: `"current"`
+  for the thread you're replying in, or the thread ts shown in an earlier result. `limit` defaults
+  to 30 (max 200), counting the parent first. Shared files show the same safe metadata; private
+  Slack file URLs are never returned.
 
-- `slack_download_file` — fetch a file that was shared in THIS channel into this thread's
+- `conversation_download_file` — fetch a file that was shared in THIS channel into this thread's
   `uploads/` folder and get its LOCAL path back. Use it when a file you can see in history (the
   thread's first message, a file posted before you were mentioned, one refused earlier) was never
   delivered to your run, or was delivered earlier but its local copy is now absent — "download it
-  yourself", "try again with the video". Pass the `file_id`
+  yourself", "try again with the video". Pass the file id as `file`
   (from the metadata above, or a pasted Slack file link). Files up to 500 MB; a file already in the
   folder is reused without a second download. A file not shared in this channel is refused. Read
   the returned path with your Read tool (images render visually; for video, follow the built-in
@@ -30,7 +32,7 @@ further back or at a different thread in this channel. Files attached to the mes
 triggered your run are downloaded for you before the run starts (their paths are in your prompt);
 a thread's FIRST-message attachment is retried automatically on a later reply while it is missing
 from the folder and has no successful-delivery receipt. After successful delivery, the receipt
-suppresses automatic downloads even if the local copy is later removed. Use `slack_download_file`
+suppresses automatic downloads even if the local copy is later removed. Use `conversation_download_file`
 to re-fetch that previously delivered file when needed; do not ask for a re-upload.
 
 ## Other channels / workspace search — select the account
@@ -76,7 +78,7 @@ the exception: never Read its binary or install tools for it — follow
 `references/video-understanding.md` and run this skill's built-in `scripts/analyze_video.py`.
 
 History/thread reads show that a file existed and identify it, but do not download historical files
-or expose private URLs. The triggering-message pipeline performs the canonical recovery/download.
+or expose private URLs: `conversation_download_file` fetches one by its id.
 
 Native Slack tables pasted into the triggering message are supplied directly in the prompt as
 structured JSON rows (for both `table` and `data_table` blocks). Read those rows as part of the

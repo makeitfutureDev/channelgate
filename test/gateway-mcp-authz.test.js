@@ -79,43 +79,53 @@ function resultText(result) {
 
 test("every gateway tool call fails closed without an authentic capability", async () => {
   await withGateway({ capability: "forged.payload" }, async (client) => {
-    const result = await client.callTool({ name: "slack_channel_history", arguments: { limit: 1 } });
+    const result = await client.callTool({ name: "conversation_history", arguments: { limit: 1 } });
     assert.match(resultText(result), /Gateway capability rejected/i);
   });
 });
 
+// The signed conversation, with the caller allowed in it: the history and file tools re-check
+// that the requester may still use the conversation before they read anything.
+async function currentChannel(author = "U_MCP_CALLER") {
+  await setUser(author, { approved: true });
+  const entry = await upsertChannelEntry("C_MCP_CURRENT", { name: "mcp-authz-test", type: "channel", isDM: false });
+  await saveChannelMeta(entry.slug, { channelId: "C_MCP_CURRENT", name: "mcp-authz-test", type: "channel", isDM: false, access: "approved" });
+  assert.equal(entry.slug, "mcp-authz-test");
+}
+
 test("Slack history MCP exposes no foreign-channel input and remains pinned to the signed channel", async () => {
+  await currentChannel();
   await withGateway({}, async (client) => {
     const tools = await client.listTools();
-    const history = tools.tools.find((tool) => tool.name === "slack_channel_history");
+    const history = tools.tools.find((tool) => tool.name === "conversation_history");
     assert.ok(history);
-    assert.deepEqual(Object.keys(history.inputSchema.properties), ["limit"]);
+    assert.deepEqual(Object.keys(history.inputSchema.properties), ["thread", "limit"]);
 
-    const result = await client.callTool({
-      name: "slack_channel_history",
-      arguments: { channel_id: "C_FOREIGN", limit: 1 },
-    });
-    assert.match(resultText(result), /Slack bot token isn't configured/i);
-    assert.doesNotMatch(resultText(result), /C_FOREIGN/);
+    // The older name answers through the same tool and the same pin.
+    for (const name of ["conversation_history", "slack_channel_history"]) {
+      const result = await client.callTool({ name, arguments: { channel_id: "C_FOREIGN", limit: 1 } });
+      assert.match(resultText(result), /Slack bot token isn't configured/i);
+      assert.doesNotMatch(resultText(result), /C_FOREIGN/);
+    }
   });
 });
 
-test("slack_download_file takes only a file id, stays pinned to the signed channel, and never leaks a URL", async () => {
+test("conversation_download_file on Slack takes only a file reference, stays pinned to the signed channel, and never leaks a URL", async () => {
+  await currentChannel();
   await withGateway({}, async (client) => {
     const tools = await client.listTools();
-    const tool = tools.tools.find((entry) => entry.name === "slack_download_file");
+    const tool = tools.tools.find((entry) => entry.name === "conversation_download_file");
     assert.ok(tool, "the on-demand download tool is registered in the full toolset");
-    assert.deepEqual(Object.keys(tool.inputSchema.properties), ["file_id"]);
-    assert.match(tool.description, /THIS channel/);
+    assert.deepEqual(Object.keys(tool.inputSchema.properties), ["file", "message", "thread"]);
+    assert.match(tool.description, /THIS Slack conversation/);
 
     // No bot token in the test scratch: the refusal names the remedy and nothing else — no
     // channel id from the arguments, no private Slack URL.
-    const result = await client.callTool({
-      name: "slack_download_file",
-      arguments: { file_id: "F0BV4TU6T5L", channel_id: "C_FOREIGN" },
-    });
-    assert.match(resultText(result), /Slack bot token isn't configured/i);
-    assert.doesNotMatch(resultText(result), /C_FOREIGN|files\.slack\.com|url_private/);
+    for (const [name, args] of [["conversation_download_file", { file: "F0BV4TU6T5L" }], ["slack_download_file", { file_id: "F0BV4TU6T5L" }]]) {
+      const result = await client.callTool({ name, arguments: { ...args, channel_id: "C_FOREIGN" } });
+      assert.match(resultText(result), /Slack bot token isn't configured/i);
+      assert.doesNotMatch(resultText(result), /C_FOREIGN|files\.slack\.com|url_private/);
+    }
   });
 });
 

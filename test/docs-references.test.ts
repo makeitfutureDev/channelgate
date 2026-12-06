@@ -231,8 +231,9 @@ test("the documents read are the manual, the bundled skills and the operator doc
   // it only by the number of tools a slice merges away.
   // 0.7.3 merged the skill tools into tools with actions, the requester's own preferences and
   // Composio key into change_setting, nine credential tools into three, and the public file link
-  // and secret tools into those three plus change_credential: 101 remain.
-  assert.ok(known.tools.size >= 99, `the listing found the tools (${known.tools.size})`);
+  // and secret tools into those three plus change_credential, and Slack's history, earlier-file and
+  // share tools into the neutral ones every chat system offers: 97 remain.
+  assert.ok(known.tools.size >= 95, `the listing found the tools (${known.tools.size})`);
   const names = [...cited.values()].reduce((sum, found) => sum + found.names.length, 0);
   assert.ok(names >= 500, `the scan read the citations (${names})`);
 });
@@ -324,7 +325,7 @@ test("a planted unknown name, elision or path in a copy of a manual page fails t
   const dir = tempDir("cg-docs-references-");
   const copy = path.join(dir, "reminders.md");
   writeFileSync(copy, `${original}\n| Plant | \`gateway\` → \`create_schedule\`, \`schedule_everything_now\`, \`…_teleport\` |\nSee \`src/gateway/no-such-module.ts\` and \`references/no-such-page.md\`.\n`
-    + "| Plant | `gateway` → `teleport`; `gateway` → `thread_ts`, but `thread_ts` as an argument is fine |\n"
+    + "| Plant | `gateway` → `teleport`; `gateway` → `page_size`, but `page_size` as an argument is fine |\n"
     + "See `src/gateway/run.js, src/gateway/no-such-twin.ts` and `scripts/run-tests.mjs scripts/no-such-script.mjs`.\n");
   assert.deepEqual(findings(doc, citations(doc, original)), [], "the page as it is passes");
   const out = findings(doc, citations(doc, readFileSync(copy, "utf8")));
@@ -332,14 +333,14 @@ test("a planted unknown name, elision or path in a copy of a manual page fails t
   assert.deepEqual(out, [
     `${doc}:${line} \`schedule_everything_now\` stands as a tool but is no gateway tool or alias, and not on the allow-list`,
     `${doc}:${line + 2} \`teleport\` stands as a tool but is no gateway tool or alias, and not on the allow-list`,
-    `${doc}:${line + 2} \`thread_ts\` stands as a tool but is no gateway tool or alias, and not on the allow-list`,
+    `${doc}:${line + 2} \`page_size\` stands as a tool but is no gateway tool or alias, and not on the allow-list`,
     `${doc}:${line} \`…_teleport\` after \`schedule_everything_now\` completes to no gateway tool`,
     `${doc}:${line + 1} \`src/gateway/no-such-module.ts\` does not exist`,
     `${doc}:${line + 1} \`references/no-such-page.md\` does not exist`,
     `${doc}:${line + 3} \`src/gateway/no-such-twin.ts\` does not exist`,
     `${doc}:${line + 3} \`scripts/no-such-script.mjs\` does not exist`,
   ]);
-  assert.ok(known.arguments.has("thread_ts") && !known.tools.has("thread_ts"), "the planted argument is one");
+  assert.ok(known.arguments.has("page_size") && !known.tools.has("page_size"), "the planted argument is one");
 });
 
 test("an allow-list entry that is uncited, covered, of an unknown kind or wrongly retired is reported", () => {
