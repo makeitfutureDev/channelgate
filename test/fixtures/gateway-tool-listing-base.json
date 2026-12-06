@@ -3975,6 +3975,18 @@
     "taskSupport": "forbidden"
    }
   },
+  "list_settings~2": {
+   "name": "list_settings",
+   "description": "Show which harnesses and licenses THIS conversation may run on — its approved harnesses (for an organization admin also every entry that can be approved). In an SSH session settings are only read: they are changed from a chat turn in the conversation (`change_setting`) or its Settings. Changes nothing.\nReplaces: get_channel_approved_harnesses",
+   "inputSchema": {
+    "type": "object",
+    "properties": {},
+    "$schema": "http://json-schema.org/draft-07/schema#"
+   },
+   "execution": {
+    "taskSupport": "forbidden"
+   }
+  },
   "share_file": {
    "name": "share_file",
    "description": "Send a workspace file into THIS Google Chat conversation as native private file controls. The requester can preview text and download the complete file from these controls. Use when asked to send or attach a file here. No Composio account or public file link is needed. Requires the gateway Public URL for authenticated browser downloads. Does not upload to OneDrive.",
@@ -4635,6 +4647,7 @@
    "get_gateway_guide",
    "update_gateway_guide",
    "reset_gateway_guide",
+   "list_settings~2",
    "allow_channel_ssh_host",
    "allow_channel_private_host",
    "revoke_channel_private_host",
@@ -4731,6 +4744,7 @@
    "search_channel_memory",
    "read_channel_memory",
    "get_gateway_guide",
+   "list_settings~2",
    "allow_channel_ssh_host",
    "allow_channel_private_host",
    "revoke_channel_private_host",
@@ -5365,6 +5379,7 @@
    "get_gateway_guide",
    "update_gateway_guide",
    "reset_gateway_guide",
+   "list_settings~2",
    "allow_channel_ssh_host",
    "allow_channel_private_host",
    "revoke_channel_private_host",
@@ -5449,6 +5464,7 @@
    "search_channel_memory",
    "read_channel_memory",
    "get_gateway_guide",
+   "list_settings~2",
    "allow_channel_ssh_host",
    "allow_channel_private_host",
    "revoke_channel_private_host",
@@ -6027,6 +6043,7 @@
    "get_gateway_guide",
    "update_gateway_guide",
    "reset_gateway_guide",
+   "list_settings~2",
    "allow_channel_ssh_host",
    "allow_channel_private_host",
    "revoke_channel_private_host",
@@ -6108,6 +6125,7 @@
    "search_channel_memory",
    "read_channel_memory",
    "get_gateway_guide",
+   "list_settings~2",
    "allow_channel_ssh_host",
    "allow_channel_private_host",
    "revoke_channel_private_host",

@@ -35,7 +35,7 @@ import { z } from "zod";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { Origin } from "../../gateway/origins.ts";
 import { networkEnforcedFor } from "../../engines/network-policy.js";
-import { describeApprovedPolicy } from "../../gateway/approved-harnesses.js";
+import { describeApprovedPolicy, describeChannelApprovedHarnesses } from "../../gateway/approved-harnesses.js";
 import { ownsDirectMessage } from "../../gateway/modes.js";
 import { toolDoorRefusal } from "../../gateway/settings/authority.ts";
 import { PERSONAL_COMPOSIO_LABEL } from "../../gateway/settings/personal.ts";
@@ -201,7 +201,8 @@ function networkSaid(on: boolean, enforced: boolean): string {
 /** The sentence for the setting that was asked for, from where it ended up. */
 async function conversationSaid(outcome: SettingOutcome, ctx: SettingsToolContext): Promise<string> {
   const to = outcome.to as SettingValue;
-  if (outcome.key === POSTURE_MODE) return MODE_SAID[to === "worker" && outcome.from === "admin" ? "admin-off" : String(to)] || `${outcome.said}.`;
+  // Leaving Admin mode says so, whichever mode it lands on (Worker, or Read-only with no shell or Auto).
+  if (outcome.key === POSTURE_MODE) return MODE_SAID[outcome.from === "admin" && to !== "admin" ? "admin-off" : String(to)] || `${outcome.said}.`;
   if (outcome.key === POSTURE_NETWORK) return networkSaid(to === true, (networkEnforcedFor as (target: unknown) => boolean)({ meta: (ctx.loadMeta ? await ctx.loadMeta() : null) || {} }));
   if (outcome.key === POLICY_APPROVED_HARNESSES) return `Approved for this channel: ${(describeApprovedPolicy as (policy: unknown) => string)(to === "all" ? null : to)}. Applies to future engine launches, including fallback.`;
   const words = SWITCH_SAID[outcome.key];
@@ -220,8 +221,28 @@ const LIST_REPLACES = ["get_channel_approved_harnesses"];
 const CHANGE_REPLACES = ["set_channel_admin_mode", "set_channel_bash", "set_channel_network", "set_channel_auto_mode", "set_channel_skill_swap", "set_channel_approved_harnesses"];
 const NOT_SET_UP = "Channel isn't set up yet — send a normal message first.";
 
+// The toolset of a session over SSH (SSH_TOOLSET in ../gateway-server.js, which imports this file).
+const SSH_TOOLSET = "ssh";
+
+/**
+ * A session over SSH has no thread a person is watching: the settings layer reads and changes
+ * nothing for it. What it could read before the single-switch tools merged stays readable under
+ * the new name: the conversation's approved harnesses (for an organization admin with every entry
+ * that can be approved), with no origin needed, as `get_channel_approved_harnesses` answered.
+ */
+function registerSshListing(server: McpServer, ctx: SettingsToolContext): void {
+  server.registerTool("list_settings", audience("everyone", {
+    description: "Show which harnesses and licenses THIS conversation may run on — its approved harnesses (for an organization admin also every entry that can be approved). "
+      + "In an SSH session settings are only read: they are changed from a chat turn in the conversation (`change_setting`) or its Settings. Changes nothing.\n"
+      + replacesLine(LIST_REPLACES),
+    inputSchema: {},
+  }), async () => ctx.text((describeChannelApprovedHarnesses as (meta: unknown, options: { isAdmin: boolean }) => string)(
+    ctx.loadMeta ? await ctx.loadMeta() : null, { isAdmin: ctx.requireAdmin ? await ctx.requireAdmin() : false })));
+}
+
 export function register(server: McpServer, ctx: SettingsToolContext, service: SettingsToolService = settings): void {
-  // A session over SSH and the reduced surfaces have no thread a person is watching.
+  if (ctx.toolset === SSH_TOOLSET) return registerSshListing(server, ctx);
+  // The reduced surfaces have no thread a person is watching.
   if (ctx.toolset !== "full") return;
   const refused = (message: string): Reply => ({ ...ctx.text(`🚫 ${message} Nothing was changed.`), isError: true });
 

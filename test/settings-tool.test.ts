@@ -61,10 +61,15 @@ test("both tools are registered on the full surface only, offered to everyone an
         assert.ok(GATEWAY_TOOL_NAMES.includes(name), `${name} runs without a second permission card`);
       }
     }
-    // A session over SSH, a delivered agent message and the memory reviewer have no thread a
-    // person is watching: the tools are not there at all.
+    // A session over SSH changes nothing through the agent: it lists only the read-only listing
+    // (section 6). A delivered agent message and the memory reviewer have no thread a person is
+    // watching: the tools are not there at all.
+    for (const who of [LISTING_ADMIN, LISTING_MEMBER]) {
+      const ssh = await toolListing({ ...place.channel, authorId: who, toolset: SSH_TOOLSET, origin: "ssh_session" });
+      assert.ok(ssh.listed.includes("list_settings") && !ssh.registered.includes("change_setting"), `${place.platform}: ssh, ${who}`);
+      assert.equal(ssh.audiences.get("list_settings"), "everyone");
+    }
     for (const claims of [
-      { ...place.channel, authorId: LISTING_ADMIN, toolset: SSH_TOOLSET, origin: "ssh_session" },
       { ...place.channel, authorId: agentPrincipal("other-channel"), toolset: AGENT_MESSAGE_TOOLSET, origin: "agent_message" },
       { ...place.channel, authorId: LISTING_MEMBER, toolset: "memory-review", origin: "memory_review" },
     ]) {
@@ -374,6 +379,27 @@ test("list_settings shows this conversation's settings with who may change them,
   assert.equal((await call(place.as(fx.PEOPLE.admin), "get_channel_approved_harnesses")).text.includes("Settings of this conversation"), true);
 });
 
+test("a session over SSH still reads the conversation's approved harnesses, under the new name and the older one, and changes nothing", async () => {
+  const place = await conversation();
+  const ssh = { toolset: SSH_TOOLSET, origin: "ssh_session" };
+  const admin = await call(place.as(fx.PEOPLE.admin, ssh), "list_settings");
+  assert.equal(admin.error, false, admin.text);
+  assert.match(admin.text, /^Approved here: every harness and license \(no restriction\)\.\nEntries an admin can approve \(pass them to `change_setting` with key `policy\.approvedHarnesses`\):/);
+  assert.match(admin.text, /harness:codex/);
+  const member = await call(place.as(fx.PEOPLE.member, ssh), "list_settings");
+  assert.equal(member.text, "Approved here: every harness and license (no restriction).\nOnly an organization admin can change this list.");
+  // The older name answers through its alias exactly as the new one does.
+  for (const who of [fx.PEOPLE.admin, fx.PEOPLE.member]) {
+    assert.equal((await call(place.as(who, ssh), "get_channel_approved_harnesses")).text, (await call(place.as(who, ssh), "list_settings")).text, who);
+  }
+  // Nothing is changed over SSH: the change tool is not there, under either name.
+  const before = await flagsOf(place.slug);
+  for (const [name, args] of [["change_setting", { key: "posture.network", value: "on" }], ["set_channel_network", { enabled: true }]] as const) {
+    assert.match((await call(place.as(fx.PEOPLE.admin, ssh), name, args)).text, /not found/i, name);
+  }
+  assert.deepEqual(await flagsOf(place.slug), before);
+});
+
 test("who may change a conversation's setting: admin, manager, member, the owner of a direct message and the run API principal", async () => {
   const place = await conversation();
   const dm = await fx.directMessage(fx.PEOPLE.owner);
@@ -471,6 +497,14 @@ test("entering or leaving Admin mode is an admin's card: refused in the turn, ap
   assert.equal(older.ok, true, older.text);
   assert.match(older.text, /^✅ Admin mode OFF/);
   assert.deepEqual(await flagsOf(place.slug), { adminMode: false, allowBash: true, autoMode: false, allowNetwork: false, cleanMode: false }, "leaving Admin mode keeps Worker where the channel had shell access");
+  // Where the channel had neither shell access nor Auto, leaving Admin mode lands on Read-only,
+  // and the answer still says Admin mode is off, as the older tool did.
+  await patchChannelMeta(place.slug, { adminMode: true, allowBash: false, autoMode: false });
+  const toRead = await createGatewayMcpServer(ctxFromClaims(place.as(fx.PEOPLE.admin, { origin: "approval" }))).invokeApproved("set_channel_admin_mode", { enabled: false });
+  assert.equal(toRead.ok, true, toRead.text);
+  assert.match(toRead.text, /^✅ Admin mode OFF — this channel is back to the restricted tool allowlist/);
+  assert.deepEqual(await flagsOf(place.slug), { adminMode: false, allowBash: false, autoMode: false, allowNetwork: false, cleanMode: false });
+  await patchChannelMeta(place.slug, { allowBash: true });
   // Leaving Admin mode asks for the card too; asking for the mode it already has posts none.
   await patchChannelMeta(place.slug, { adminMode: true });
   approvals.length = 0;
