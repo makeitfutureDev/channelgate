@@ -92,6 +92,9 @@ export interface CardActionResult {
   form?: { form: UiForm; error: string };
   // A dialog to open for the clicker.
   open?: UiCard;
+  // The decision itself failed (it threw or answered nothing): the card may still be live, so a chat
+  // system may say so in its own words instead of the refusal sentence `text` carries.
+  failed?: true;
 }
 
 export interface CardActionDefinition {
@@ -170,7 +173,7 @@ export function createCardActionRouter({ audit = logEvent }: { audit?: (event: s
       // The handler's own words stay in the daemon's log; the clicker gets the fixed sentence.
       await Promise.resolve(audit("card_action_failed", { channel: conversationId, author: actorId, platform, action: name,
         error: String((error as Error)?.message || error).slice(0, 300) })).catch(() => {});
-      return refusal();
+      return { ...refusal(), failed: true };
     }
   }
 

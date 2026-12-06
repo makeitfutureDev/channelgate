@@ -123,6 +123,21 @@ test("the Teams Acknowledge button checks the clicker, the conversation and the 
   assert.match(cardText(again), /no longer waiting/);
 });
 
+test("a Teams reminder with a very long body still answers its clicker with the acknowledged card", async () => {
+  const { reminderAckedCard } = await import("../src/gateway/reminder-acks.ts");
+  const connector = fakeConnector("msteams", teamsAdapter.capabilities);
+  const controls = createTeamsReminderAckControls({ connector });
+  const nativeId = `19:${randomUUID()}@thread.tacv2`;
+  const { conversationId } = await teamsConversation(nativeId);
+  // Long enough that the router's notice (body + closing line) is clipped at the card model's limit.
+  const body = `rotate ${"the keys ".repeat(443)}`.trim();
+  assert.ok(body.length > 3950);
+  const ack = addAck({ channelId: conversationId, messageTs: "200", messageTsList: ["200"], title: body, nextAt: new Date(Date.now() + 3_600_000).toISOString() });
+  const done = await controls.onAction(invoke({ nativeId, actor: "29:ack-other", replyToId: "200", data: { a: ack.id } }), { respond });
+  assert.deepEqual(done, reminderAckedCard({ heading: "⏰ Reminder", body, by: "Ack Other" }), "the card Teams has always answered with");
+  assert.match(cardText(done), /✅ Acknowledged by Ack Other — reminder closed\./);
+});
+
 test("a ✅ on a Teams reminder closes it and its cards; a robot reaction never acknowledges", async () => {
   const connector = fakeConnector("msteams", teamsAdapter.capabilities);
   const runs = [];

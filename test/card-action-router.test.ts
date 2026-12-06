@@ -99,6 +99,7 @@ test("a handler's failure reaches the clicker as the fixed sentence, never its o
   for (const action of ["demo.fail", "demo.empty"]) {
     const result = await router.route(clickOf({ action, data: { r: "x" } }));
     assert.equal(result.text, CARD_ACTION_REFUSED_TEXT);
+    assert.equal(result.failed, true, "a failed decision is told apart from a refusal");
     assert.doesNotMatch(JSON.stringify(result), /SQLITE|secret/);
   }
   assert.equal(audits[0][0], "card_action_failed");
@@ -406,7 +407,8 @@ test("bgjob.status reports a job as the Teams status card does, only for the env
   ]);
   const jobs = { status: (id: string) => all.get(id) || null, listForChannel: () => [] };
   const router = registerNeutralCardActions(createCardActionRouter({ audit: () => {} }), { jobs });
-  const teams = createTeamsBackgroundControls({ connector: { post: async () => ({}) }, status: (args: any) => backgroundJobStatus({ ...args, jobs }) });
+  // Teams routes its click through the router too; this one reads the same fake jobs.
+  const teams = createTeamsBackgroundControls({ connector: { post: async () => ({}) }, route: router.route });
   const viaTeams = async (id: string, actor = AUTHOR) => teams.onAction({ action: "bgjob.status", data: { id }, conversationId, actorId: actor,
     invokeName: "adaptiveCard/action", nativeConversationId: nativeId }, { respond });
   const viaRouter = (id: string, actor = AUTHOR) => router.route(clickOf({ action: "bgjob.status", conversationId, actorId: actor, data: { id } }));

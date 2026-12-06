@@ -2,14 +2,13 @@
 // gets an Adaptive Card with Switch and Try again instead of a silent switch of harness.
 //
 // The decision (what the card says, who may answer, what an answer does) is the shared one in
-// ../harness-switch-choice.ts; this module renders it as Adaptive Cards and answers in the invoke
-// response, like the busy-thread card beside it (queue-controls.js).
-import {
-  answerHarnessSwitchChoice, isHarnessSwitchAction, type AcceptHarnessRerun, type HarnessSwitchAsk,
-} from "../harness-switch-choice.ts";
+// ../harness-switch-choice.ts, reached through the card action router (gateway/card-actions.ts,
+// harness.switch / harness.retry). This module posts the card, hands the router this transport's
+// durable intake of an accepted choice, and keeps the card's Teams look: every answer one plain line.
+import { HARNESS_RETRY_ACTION, HARNESS_SWITCH_ACTION, type AcceptHarnessRerun, type HarnessSwitchAsk } from "../harness-switch-choice.ts";
+import { routeCardAction } from "../../gateway/card-actions.ts";
+import { routeTeamsCardClick, type CardRoute, type TeamsCardInteraction, type TeamsCardRoute, type TeamsRespond } from "./ui-actions.ts";
 
-interface Interaction { action: string; data: Record<string, unknown>; actorId: string; conversationId: string; nativeConversationId?: string; responseMessageId?: string }
-type Respond = (card: unknown) => unknown;
 type Connector = {
   platform: string;
   // The transport's durable intake of an accepted choice (msteams/transport.js).
@@ -29,7 +28,7 @@ export function harnessSwitchCard({ choiceId, text, buttons }: Pick<Notice, "cho
   return card(text, buttons.map(item => button(item.label, item.action, { h: choiceId })));
 }
 
-export function createTeamsHarnessSwitchControls({ connector }: { connector: Connector; log?: Pick<Console, "warn"> }) {
+export function createTeamsHarnessSwitchControls({ connector, route = routeCardAction }: { connector: Connector; log?: Pick<Console, "warn">; route?: CardRoute }) {
   // Without the transport's durable intake an accepted click could run nothing.
   const available = () => typeof connector.postCard === "function" && typeof connector.rerunTurn === "function";
   async function notice({ message, choiceId, text, buttons }: Notice) {
@@ -37,16 +36,13 @@ export function createTeamsHarnessSwitchControls({ connector }: { connector: Con
     return connector.postCard!({ conversationId: message.rawConversationId, threadKey: message.threadKey,
       card: harnessSwitchCard({ choiceId, text, buttons }), text });
   }
-  async function onAction(interaction: Interaction, { respond }: { respond: Respond }) {
-    const result = await answerHarnessSwitchChoice({ action: interaction.action, data: interaction.data,
-      conversationId: interaction.conversationId, actorId: interaction.actorId, platform: connector.platform,
-      accept: connector.rerunTurn && (run => connector.rerunTurn!(run)) });
-    // A refusal is the clicker's own answer: the shared card stays as it is for whoever may answer.
-    if (result.final && interaction.responseMessageId && typeof connector.updateCard === "function") {
-      await connector.updateCard({ conversationId: interaction.nativeConversationId, messageId: interaction.responseMessageId,
-        card: card(result.text), text: result.text }).catch(() => {});
-    }
-    return respond(card(result.text));
-  }
-  return { available, notice, onAction, isAction: isHarnessSwitchAction };
+  const cardRoute: TeamsCardRoute = {
+    actions: [HARNESS_SWITCH_ACTION, HARNESS_RETRY_ACTION],
+    transport: () => (connector.rerunTurn ? { rerunTurn: (run) => connector.rerunTurn!(run) } : {}),
+    look: { lineWhenSettled: true },
+  };
+  // One click on this card alone, through the router (controls.js routes every card click at once).
+  const onAction = (interaction: TeamsCardInteraction, { respond }: { respond: TeamsRespond }) =>
+    routeTeamsCardClick(interaction, { respond, connector, routes: [cardRoute], route });
+  return { available, notice, onAction, cardRoute };
 }

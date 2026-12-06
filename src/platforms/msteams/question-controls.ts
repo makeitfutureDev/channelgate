@@ -4,11 +4,12 @@
 // Submit answers and Cancel — and a click decoded back into `{ input → strings }`.
 //
 // Everything that decides (who may answer, what an answer may be, when the form closes and the
-// answers become the requester's next message) is the shared ../question-forms.ts; this module
+// answers become the requester's next message) is the shared ../question-forms.ts, reached through
+// the card action router (gateway/card-actions.ts, questions.submit / questions.cancel); this module
 // renders, decodes and delivers. The clicker and the conversation come from the verified invoke
 // (interactions.js), never from the card's data, which names the durable record only.
 import {
-  QUESTION_CANCEL_ACTION, answerQuestionForm, isQuestionAction, postQuestionForm, questionCardAction, settleQuestionForms,
+  QUESTION_CANCEL_ACTION, QUESTION_SUBMIT_ACTION, postQuestionForm, questionCardAction, settleQuestionForms,
   type AcceptQuestionContinuation, type QuestionContext, type QuestionSurface,
 } from "../question-forms.ts";
 import type { QuestionRecord } from "../../gateway/question-form.ts";
@@ -17,9 +18,10 @@ import { renderUiCard, renderUiNotice, teamsUiSubmission } from "./ui-render.ts"
 import { makeInbound } from "../inbound.js";
 import { rememberReplySession } from "../reply-sessions.js";
 import { getChannelEntry } from "../../config/store.js";
+import { getQuestion } from "../../gateway/questions.js";
+import { routeCardAction } from "../../gateway/card-actions.ts";
+import { routeTeamsCardClick, type CardRoute, type TeamsCardInteraction, type TeamsCardRoute, type TeamsRespond } from "./ui-actions.ts";
 
-interface Interaction { action: string; data: Record<string, unknown>; actorId: string; conversationId: string; nativeConversationId?: string; serviceUrl?: string; responseMessageId?: string }
-type Respond = (card: unknown) => unknown;
 type Connector = {
   platform: string;
   capabilities?: Record<string, unknown>;
@@ -32,7 +34,6 @@ type Connector = {
   settleQuestions?: (records: QuestionRecord[]) => Promise<void>;
 };
 
-const block = (text: string, extra: Record<string, unknown> = {}) => ({ type: "TextBlock", text, wrap: true, ...extra });
 const STORE_KIND: Record<string, "dm" | "group" | "channel"> = { im: "dm", mpim: "group" };
 
 // The form as a card: its own actions become the question card actions a click names.
@@ -56,7 +57,7 @@ export function teamsQuestionSubmission(form: UiForm, data: Record<string, unkno
   return teamsUiSubmission(form.fields, data);
 }
 
-export function createTeamsQuestionControls({ connector, log = console }: { connector: Connector; log?: Pick<Console, "warn"> }) {
+export function createTeamsQuestionControls({ connector, log = console, route = routeCardAction }: { connector: Connector; log?: Pick<Console, "warn">; route?: CardRoute }) {
   // Without the transport's durable intake a submitted form could continue nothing.
   const available = () => connector.capabilities?.questionForms === true && typeof connector.postCard === "function" && typeof connector.continueWithAnswers === "function";
   const surface: QuestionSurface = {
@@ -77,10 +78,12 @@ export function createTeamsQuestionControls({ connector, log = console }: { conn
   connector.settleQuestions = (records) => settleQuestionForms(records, surface,
     (error) => log.warn?.(`[msteams] question card could not be updated: ${(error as Error)?.message || error}`));
 
-  async function onAction(interaction: Interaction, { respond }: { respond: Respond }) {
-    // The continuation is the REQUESTER's message, whoever clicked Submit (the shared decision
-    // admits the requester or an organization admin on their behalf). The conversation's kind is
-    // read here, before the synchronous step that closes the form and queues it.
+  // The hooks a click hands the router: this connection's question surface, its decoder of a
+  // submitted form, and the durable intake of the answers as the REQUESTER's message, whoever
+  // clicked Submit (the shared decision admits the requester or an organization admin on their
+  // behalf). The conversation's kind is read here, before the synchronous step that closes the form
+  // and queues it.
+  async function transport(interaction: TeamsCardInteraction) {
     const entry = interaction.action === QUESTION_CANCEL_ACTION ? null
       : await getChannelEntry(interaction.conversationId).catch(() => null) as { name?: string; type?: string } | null;
     const accept: AcceptQuestionContinuation = ({ record, text, requester }) => {
@@ -97,14 +100,29 @@ export function createTeamsQuestionControls({ connector, log = console }: { conn
       if (!thread) rememberReplySession(record.channelId, messageId, record.threadKey);
       return connector.continueWithAnswers!({ id: record.id, inbound, sessionKey: record.threadKey, serviceUrl: interaction.serviceUrl || "" });
     };
-    const result = await answerQuestionForm({ action: interaction.action, data: interaction.data, read: (form) => teamsQuestionSubmission(form, interaction.data),
-      conversationId: interaction.conversationId, actorId: interaction.actorId, surface, accept: connector.continueWithAnswers && accept });
-    // A settled form replaces the shared card; a refusal is the clicker's own answer.
-    if (result.final && result.notice && result.record) {
-      await Promise.resolve(surface.settle(result.record, result.notice)).catch((error) => log.warn?.(`[msteams] question card could not be updated: ${(error as Error)?.message || error}`));
-    }
-    if (result.form) return respond(questionFormCard(result.form, { error: result.text }));
-    return respond(result.final && result.notice ? questionNoticeCard(result.notice) : { type: "AdaptiveCard", version: "1.4", body: [block(result.text)] });
+    return { questions: surface, readSubmission: (form: UiForm) => teamsQuestionSubmission(form, interaction.data),
+      ...(connector.continueWithAnswers ? { continueWithAnswers: accept } : {}) };
   }
-  return { available, post, onAction, isAction: isQuestionAction };
+  // A settled form becomes its notice on the shared card (the router's answer); a refusal is the
+  // clicker's own plain line; a form not yet submittable comes back with its reason.
+  const cardRoute: TeamsCardRoute = {
+    actions: [QUESTION_SUBMIT_ACTION, QUESTION_CANCEL_ACTION],
+    transport,
+    bindsMessage: false,
+    look: {
+      form: (form, error) => questionFormCard(form, { error }),
+      // The record's own card (its saved message) is the shared one, whichever copy was clicked.
+      repaint: async (interaction, result) => {
+        const id = interaction.data.r ?? interaction.data.q;
+        const record = typeof id === "string" ? getQuestion(id) as QuestionRecord | null : null;
+        if (!record || !result.replace) return;
+        await Promise.resolve(surface.settle(record, { title: result.replace.title, text: result.replace.text }))
+          .catch((error) => log.warn?.(`[msteams] question card could not be updated: ${(error as Error)?.message || error}`));
+      },
+    },
+  };
+  // One click on this card alone, through the router (controls.js routes every card click at once).
+  const onAction = (interaction: TeamsCardInteraction, { respond }: { respond: TeamsRespond }) =>
+    routeTeamsCardClick(interaction, { respond, connector, routes: [cardRoute], route });
+  return { available, post, onAction, cardRoute };
 }

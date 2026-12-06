@@ -20,6 +20,7 @@ const { withInboundAnswerScope } = await load("../src/gateway/turn-answer.ts");
 const { readEvents } = await load("../src/util/logger.js");
 const { mintGatewayCapability, verifyGatewayCapability } = await load("../src/gateway/mcp-capability.js");
 const { questionFormCard, questionNoticeCard, teamsQuestionSubmission } = await load("../src/platforms/msteams/question-controls.ts");
+const { CARD_ACTION_REFUSED_TEXT } = await load("../src/gateway/card-actions.ts");
 const { questionFormChatCard, googleChatQuestionSubmission } = await load("../src/platforms/googlechat/question-controls.ts");
 const { validateChatCard } = await load("../src/platforms/googlechat/cards.js");
 const { startTeams } = await load("../src/platforms/msteams/transport.js");
@@ -235,7 +236,8 @@ test("Teams: only the requester or an organization admin, still members, on that
   const elsewhere = await teams(t);
   assert.match(await elsewhere.click(submit(record, answers)), /does not belong to this question card/);
   assert.equal(await h.click(submit({ id: randomUUID() }, answers)), QUESTION_CLOSED_TEXT);
-  assert.equal(await h.click(submit({ id: "../../x" }, answers)), QUESTION_CLOSED_TEXT);
+  // A reference no question can have is refused by the card action router before any decision.
+  assert.equal(await h.click(submit({ id: "../../x" }, answers)), CARD_ACTION_REFUSED_TEXT);
   // The requester left the conversation, or the roster cannot be read: not a yes.
   h.connector.members = [{ id: OTHER }];
   assert.match(await h.click(submit(record, answers)), /Only current conversation members can answer/);
