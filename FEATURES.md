@@ -234,13 +234,58 @@ format). Slack's Block Kit card is unchanged in this step and moves onto the mod
 - Unchanged: who may decide (`canResolveApproval`), the scopes, the durable re-post after a
   restart, the browser-link paths (`requiresLinks`, `decidedElsewhere`, Pub/Sub) and Slack's card.
 
+## The Teams and Google Chat settings card sets the VPN, the folders and the agent profile through the settings layer (0.7.3, 2026-12-06)
+
+The General card Microsoft Teams and Google Chat share (`src/platforms/msteams/settings-general.js`:
+the Teams settings window, Google Chat's Agent page on a posted card and in the settings dialog)
+shows and changes a conversation's VPN, work folder, additional folders, Google Drive folder and
+agent-directory profile as settings of the settings layer, as Slack's Settings page is to (Slack is
+the reference where the two differ). No harness starts for any of these changes; the next turn of
+Claude Code or Codex runs in the folders saved.
+
+- **Configuration from the layer's views.** The work folder, additional folders and Drive folder
+  (group `workspace`) and, in a shared conversation, the agent's description, examples and
+  *Hidden from the agent directory* (group `directory`) are asked in the SAME read as the mode and
+  access controls (`describeConversationSettings` through the card's door). Each is a control
+  (input id `config_<field>`: `config_workDir`, `config_extraFolders`, `config_driveFolder`,
+  `config_agentDescription`, `config_agentExamples`, `config_agentHidden`) only where its view is
+  editable for the person, else one line with the value and the layer's reason ("Work folder: Not
+  set — …"). The work folder's and the Drive folder's detail lines are shown under them. A direct
+  message has no agent profile. Additional folders (one `rw /path` or `ro /path` per line) and the
+  examples (one per line) are multiline inputs on both chat systems (Teams `isMultiline`, Google
+  Chat `MULTIPLE_LINE`); the layer also accepts `;` between entries. A read that fails draws no
+  configuration.
+- **Saving.** On Teams' batch window the controls join General's pending changes and are saved by
+  *Apply to channel* in the same prepared change and write as the access controls; *Apply to
+  thread* refuses them (they belong to the whole conversation), and a value somebody changed after
+  the card showed it is refused ("These settings changed while you were editing…"). On a card that
+  saves each control (Google Chat), each has its own Apply. Only a value that differs from what the
+  card showed is handed to the layer, so a stored work folder the layer would no longer accept is
+  never checked again by an unrelated save; applying what is shown says "… is unchanged.". A
+  refusal names the field in the layer's words ("Work folder: That path doesn't exist or is outside
+  the allowed root …"), and nothing is saved.
+- **VPN.** The VPN section reads the layer's view of `vpn.enabled` on its own (its status helper is
+  slow, `listedOnRequest`): the status sentence is the view's detail, the *Enable VPN* / *Disable
+  VPN* button appears only when the view accepts the other value from the person, else the
+  layer's reason (for example "Turn on Network for this channel before enabling VPN." or "Only
+  someone who manages this conversation can change that."). A click changes it through
+  `changeSettings` on the card's door, whose external writer hands it to the VPN control with an
+  `authorize` judged again at that instant; the control's own refusals keep their words on Google
+  Chat. A conversation without a prepared VPN shows "VPN is not configured. …" and never runs the
+  status helper. The heading, the notice "VPN request completed. Status reflects the current
+  service state." and the batch window's note that VPN buttons act immediately are unchanged.
+- Google Chat's click reader accepts the six `config_` inputs (`FORMS` in
+  `src/platforms/googlechat/controls.js`, mirrored in `ui-render.ts`). Input ids `access_<field>`,
+  the runtime rows, the named-member roster and the membership lock are unchanged.
+  → TEST-PLAN: The Teams and Google Chat settings card sets the VPN, the folders and the agent profile.
+
 ## A conversation's VPN switch is a setting: `/vpn` (0.7.3, 2026-12-06)
 
 Turning a conversation's prepared VPN on or off is a setting of the settings layer, `vpn.enabled`
 (`src/gateway/settings/vpn.ts`, group `vpn`), the same on Slack, Microsoft Teams and Google Chat,
 with Claude Code and with Codex (no harness starts for the change). Its value lives in the host VPN
 service the operator prepared (docs/CHANNEL-VPN.md), not in the conversation's record. The chat
-menus' VPN buttons, `PUT /api/channels/:id/vpn`, the agent's `get_channel_vpn_status` and
+menus' VPN buttons (the Teams and Google Chat settings card's moved onto the setting, see above), `PUT /api/channels/:id/vpn`, the agent's `get_channel_vpn_status` and
 `set_channel_vpn` tools and the VPN control itself (`src/gateway/channel-vpn-control.js`: its
 helper, keyed lock, two permission checks and `channel_vpn_requested` / `channel_vpn_controlled` /
 `channel_vpn_control_failed` audit events) are unchanged; the doors move onto the setting in their

@@ -59,7 +59,7 @@ export interface ChatUiClick { action: string; ref: string; values: UiSubmission
 // must not use one, or its click would not read it back.
 const RESERVED = new Set(["__proto__", "prototype", "constructor", "actorId", "userId", "ownerId", "channelId", "conversationId", "threadKey",
   "cgAction", "stateId", "cgInputs"]);
-const READER_FORMS = /^(?:(?:channel|thread)_(?:engine|license|also|model|effort)|access_(?:mode|access|manageAccess|autoMode|cleanMode|allowNetwork|skillRuntimeSwap|approvedEngines|allowedUsers|managers)|skillTemplate|resumeCommand|scope|comment|settingsPage)$/;
+const READER_FORMS = /^(?:(?:channel|thread)_(?:engine|license|also|model|effort)|access_(?:mode|access|manageAccess|autoMode|cleanMode|allowNetwork|skillRuntimeSwap|approvedEngines|allowedUsers|managers)|config_(?:workDir|extraFolders|driveFolder|agentDescription|agentExamples|agentHidden)|skillTemplate|resumeCommand|scope|comment|settingsPage)$/;
 const READER_DIALOG_FORMS = /^(?:variable(?:Scope|Name|Value|HostsMode|Hosts)|composioToken(?:Label)?|makeToolbox(?:Url|Key)|personalComposioToken|emailScope|name|address|displayName|(?:imap|smtp)(?:Host|Port|User|Password))$/;
 const readerOwns = (key: string): boolean => RESERVED.has(key) || READER_FORMS.test(key) || READER_DIALOG_FORMS.test(key);
 // The click reader refuses a parameter value over 8000 characters and parameters over 16 KiB

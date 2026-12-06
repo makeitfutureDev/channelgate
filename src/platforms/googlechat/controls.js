@@ -32,7 +32,7 @@ import { createGoogleChatQuestionControls } from './question-controls.ts';
 import { createGoogleChatBackgroundControls } from './background-controls.js';
 import { createGoogleChatReminderAckControls } from './reminder-ack-controls.ts';
 
-const FORMS = /^(?:(?:channel|thread)_(?:engine|license|also|model|effort)|access_(?:mode|access|manageAccess|autoMode|cleanMode|allowNetwork|skillRuntimeSwap|approvedEngines|allowedUsers|managers)|skillTemplate|resumeCommand|scope|comment|settingsPage)$/;
+const FORMS = /^(?:(?:channel|thread)_(?:engine|license|also|model|effort)|access_(?:mode|access|manageAccess|autoMode|cleanMode|allowNetwork|skillRuntimeSwap|approvedEngines|allowedUsers|managers)|config_(?:workDir|extraFolders|driveFolder|agentDescription|agentExamples|agentHidden)|skillTemplate|resumeCommand|scope|comment|settingsPage)$/;
 // The private settings DIALOG (dialogs.ts) also takes the credential forms a posted card never may:
 // variables, connections and email accounts. Their values are used once and never stored here.
 const DIALOG_FORMS = /^(?:variable(?:Scope|Name|Value|HostsMode|Hosts)|composioToken(?:Label)?|makeToolbox(?:Url|Key)|personalComposioToken|emailScope|name|address|displayName|(?:imap|smtp)(?:Host|Port|User|Password))$/;
