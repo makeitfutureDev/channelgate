@@ -1,5 +1,63 @@
 # ChannelGate — Features
 
+## Gateway tools with actions, older tool names and a frozen gate (0.7.3, 2026-12-06)
+
+Foundation for merging families of gateway tools into one tool each. No tool is renamed or merged
+yet: every listed tool, schema, description, gate tier and approval card is what it was.
+
+- **Tools with an action** (`src/mcp/tool-actions.ts`, `actionTool(server, ctx, { name, header,
+  actions, replaces })`): one registered tool whose `action` argument picks the operation. Its
+  input schema is one flat object (the `action` enum plus every action's fields, each optional),
+  because an OpenAI/Codex function schema must be an object at the top. The chosen action's own
+  fields are then checked strictly, and a field of another action, or a missing one, is answered in
+  words ("`<tool>` with action `<a>`: `<field>` is not an argument of this action. It takes …
+  Nothing was changed."). The gateway server's chokepoint makes that check right after the
+  capability and BEFORE the control-plane gate, so a call that could never apply posts no approval
+  card, and the gate and a saved card see only the action and its own fields; the handler checks
+  again. The description is the header, one line per action and, for a merged tool,
+  `Replaces: <older names>`.
+- **Per-action audience** (`src/mcp/tool-audience.ts`): each action declares who it is listed for.
+  The tool's own audience is the most open of its actions; the listing deep-copies the tool for
+  each caller and narrows the `action` enum and the description lines to the actions offered to
+  that caller (admin, manager, member, the owner of a direct message, no standing), and drops a
+  tool none of whose actions is offered. Listing never authorizes: a hidden action called by name
+  reaches the gate and the handler, which refuse it in words. The warm pool's audience stamp is
+  unchanged.
+- **Per-action gate** (`gateByAction` in `src/mcp/gateway-server.js`): a gated tool with actions
+  holds one gate entry per action (or per `action:type`), each with its own authz, card tier,
+  details, precheck and declared fields. An action without an entry is refused before any card.
+  The gate's former name-keyed special cases are now declared fields of an entry: `prepare` (the
+  SSH and private-destination self-grants), `durablePrepare` (standing instructions, thread forks),
+  `inline` (public file links) and `labels` (the fork card's buttons). Same decisions, same cards.
+- **Older tool names** (`src/mcp/tool-names.ts`, `TOOL_ALIASES`, empty today): an alias maps an
+  older name to the tool that answers it now, with an optional argument mapper and the release it
+  must be gone by (`removeAfter`). A call by an older name is translated, logged as
+  `tool_alias_called` (ids only), and goes through the SAME capability check, gate and handler as
+  the new name; a run whose capability no longer verifies is refused before its old name is
+  mapped or logged. An alias is never listed and never in the per-tool allow-list. A saved
+  approval card under an older name is applied by the tool that answers it (`server.invokeApproved`
+  and `executeControlPlaneApproval`, which logs it as `tool_alias_called` with `via: "approval"`).
+  The manual's `references/renamed-tools.md` page is generated from the table and shipped, with
+  its row in the manual's capability map, only while the table is non-empty; the gateway server
+  instructions end with
+  "Older tool names were merged in 0.7.3: each tool's description lists the names it replaces."
+  only while it is non-empty too, so today's instructions are byte-identical.
+- **Secrets on saved cards**: `SECRET_ARGS` entries may be a function of the call's arguments, so a
+  merged tool can declare a secret for one action only. `add_skill_source`'s `token` is still never
+  saved with its card.
+- **Progress lines** (Claude Code and Codex alike): a gateway tool call with an `action` shows
+  `<action> [type] <name|path|id>`; an argument whose name ends like a credential (value, token,
+  secret, password, passphrase, key, credentials, authorization), compared without case, `_` or
+  `-` (`api_key`, `apiKey`, `api-key`, `APIKEY`), is never shown for any tool.
+  `update_channel_memory` now shows its action (for example `add`) instead of the start of its
+  text.
+- `GATEWAY_TOOL_NAMES` (`src/gateway/mcp-catalog.js`) and the gate table are laid out as one
+  commented block per tool family; their contents and the allow-list's order are unchanged.
+- `test/gateway-tool-listing-base.test.ts` freezes the full listing (names, descriptions, schemas)
+  for ten caller kinds on Slack, Microsoft Teams and Google Chat in
+  `test/fixtures/gateway-tool-listing-base.json`, taken from the code before this change.
+  → TEST-PLAN: Gateway tools with actions, older tool names and a frozen gate.
+
 ## Adding or removing an Activity passkey needs the passkeys page and a recent sign-in (0.7.3, 2026-12-06)
 
 A dashboard page holds the person's session csrf (the shell hands it to every module of the

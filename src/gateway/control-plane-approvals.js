@@ -13,6 +13,8 @@
 import { getChannelEntry, getChannelMeta, isAdminPrincipal, isApproved } from "../config/store.js";
 import { isChannelWorker } from "./egress-hosts.js";
 import { canManage, isAuthorized } from "./modes.js";
+import { resolveToolAlias, toolAliasTarget } from "../mcp/tool-names.ts";
+import { logEvent } from "../util/logger.js";
 
 export const CONTROL_PLANE_ACTION = "control_plane";
 // Who may click Approve: a gateway admin, a channel manager, the requester themself (a personal
@@ -21,8 +23,18 @@ export const CONTROL_PLANE_TIERS = Object.freeze(["admin", "manage", "owner", "w
 
 // Arguments that must never be persisted with the saved action. They are held in daemon memory
 // under the approval id until the click; a restart in between loses them, and the executor then
-// says so instead of applying a half-formed call.
-const SECRET_ARGS = Object.freeze({ add_skill_source: ["token"] });
+// says so instead of applying a half-formed call. A value is the list of argument names, or a
+// function of the call's arguments returning it, for a tool with actions (src/mcp/tool-actions.ts)
+// whose secret belongs to one action only. A merged tool keeps the old name's entry too, for a
+// call saved under it before the upgrade.
+export const SECRET_ARGS = Object.freeze({ add_skill_source: ["token"] });
+
+/** The arguments of this saved call that must never be persisted. */
+export function secretArgNames(tool, args = {}, table = SECRET_ARGS) {
+  const declared = Object.hasOwn(table, String(tool || "")) ? table[tool] : [];
+  const names = typeof declared === "function" ? declared(args || {}) : declared;
+  return Array.isArray(names) ? names.map(String) : [];
+}
 const secretStash = new Map();
 let invoker = null;
 
@@ -46,18 +58,18 @@ export function buildControlPlaneAction(ctx, { tool, args = {}, tier = "", reque
 
 // Split the arguments the row may hold from the ones it must not. `secretArgNames` records which
 // were given, so a click after a restart can tell "not kept" from "never passed".
-export function splitControlPlaneSecrets(action) {
-  const names = SECRET_ARGS[action?.tool] || [];
+export function splitControlPlaneSecrets(action, table = SECRET_ARGS) {
   const args = { ...(action?.args || {}) };
+  const names = secretArgNames(action?.tool, args, table);
   const secrets = {};
-  const secretArgNames = [];
+  const given = [];
   for (const name of names) {
     if (args[name] === undefined || args[name] === "") { delete args[name]; continue; }
     secrets[name] = args[name];
-    secretArgNames.push(name);
+    given.push(name);
     delete args[name];
   }
-  return { action: { ...action, args, secretArgNames }, secrets: secretArgNames.length ? secrets : null };
+  return { action: { ...action, args, secretArgNames: given }, secrets: given.length ? secrets : null };
 }
 
 export function stashControlPlaneSecrets(approvalId, secrets) {
@@ -136,12 +148,21 @@ export async function executeControlPlaneApproval(record) {
     const secrets = takeControlPlaneSecrets(record.id) || {};
     for (const name of action.secretArgNames || []) {
       if (secrets[name] === undefined) {
-        throw new Error(`The \`${name}\` given with this request was not kept across a gateway restart. Call ${action.tool} again.`);
+        throw new Error(`The \`${name}\` given with this request was not kept across a gateway restart. Call ${toolAliasTarget(action.tool) || action.tool} again.`);
       }
     }
+    // A card saved under a tool name that was merged since (it never expires) is applied by the
+    // tool that answers that name now, with the arguments mapped as a call by the old name is.
+    const given = { ...action.args, ...secrets };
+    const resolved = await resolveToolAlias(action.tool, given, {
+      channelId: action.channelId, slug: action.slug, createdBy: action.authorId, threadKey: action.threadKey, loadMeta: async () => getChannelMeta(action.slug),
+    });
+    const tool = resolved?.tool || action.tool;
+    // Ids only, as for a call by the old name: a card saved under it is still in use.
+    if (resolved) await logEvent("tool_alias_called", { channel: action.channelId, slug: action.slug, author: action.authorId, alias: action.tool, tool, via: "approval" });
     const outcome = await invoker({
-      tool: action.tool,
-      args: { ...action.args, ...secrets },
+      tool,
+      args: resolved?.args || given,
       channelId: action.channelId,
       slug: action.slug,
       authorId: action.authorId,
@@ -152,9 +173,9 @@ export async function executeControlPlaneApproval(record) {
     });
     const message = String(outcome?.text ?? outcome ?? "").trim();
     if (outcome?.ok === false || /^(🚫|❌|Only |Couldn't|Could not|Channel isn't|No channel)/u.test(message)) {
-      throw new Error(message || `${action.tool} refused the saved call.`);
+      throw new Error(message || `${tool} refused the saved call.`);
     }
-    return { ok: true, completed: true, label: action.tool, message: message || "Applied." };
+    return { ok: true, completed: true, label: tool, message: message || "Applied." };
   } catch (error) {
     return { ok: false, error: error.message };
   }
