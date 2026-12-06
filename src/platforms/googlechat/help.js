@@ -37,7 +37,7 @@ const ALL_TOPICS = [
     '`/mode [read|worker|admin]`, `/auto [on|off]`, `/lean channel [on|off]`, `/network [on|off]` — Show the conversation’s mode and options, or change them: an organization admin changes a space’s, the owner of a direct message their own mode and Auto; Lean and network are an organization admin’s everywhere.',
     '`/workdir [path|none]`, `/folders [add <path> [ro|rw]|remove <path>|none]`, `/drive [link|off]` — Show the conversation’s work folder, additional folders and Google Drive folder, or change them: an organization admin changes them.',
     '`/agent-description <text>`, `/agent-examples <one; two; three>`, `/agent-hidden [on|off]` — Show or change how this space’s agent is described in the agent directory: whoever manages the space changes it.',
-    '`/vpn [on|off]` — Where an administrator prepared a VPN for this space: show it, or turn it on or off. Whoever manages the space (in a direct message, its owner) changes it; turning it on needs Network on.',
+    '`/vpn [on|off]` — Where an administrator prepared a VPN for this space: show it, or turn it on or off. Whoever manages the space (in a direct message, its owner; in an older one, an organization admin) changes it; turning it on needs Network on.',
     '`/effort [channel] [level|default]` — Show or change reasoning effort: this session’s, or with `channel` first the conversation’s default.',
     '`/tasks` — See this session’s running and queued requests and its loop.',
     '`/context` — See how much of the context window the last turn used.',

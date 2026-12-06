@@ -4,6 +4,9 @@
 // LEGACY_MANAGE_ACCESS). Every door reads the same settings-layer rule, so the matrix is judged
 // once through the service and the decisive row again through each door, the typed /vpn included
 // (in a child process: replacing the control the built-in command uses needs a module mock).
+// Owner decision 2026-12-06: in such an older direct message only an organization admin may (the
+// rule owner-or-manager-strict); a direct message whose record names its manager rule keeps "its
+// owner controls its VPN", a channel keeps its managers, and an organization admin always may.
 // The VPN control is a fake throughout: no host helper runs.
 import test from "node:test";
 import { mock } from "node:test";
@@ -111,7 +114,8 @@ async function parentTests(): Promise<void> {
   const menu = (account: string) => doorOf("menu", person(account));
   const CONSOLE: SettingActor = { accountId: "admin-ui", principal: "admin-console", trusted: true };
 
-  const OWNER_TEXT = "authority: Only the owner of this direct message, or someone who manages this conversation, can change that.";
+  const OWNER_TEXT = "authority: Only the owner of this direct message, or an organization admin, can change that.";
+  const OLDER_TEXT = "authority: Only an organization admin can change that in this older direct message.";
   const MANAGER_TEXT = "authority: Only someone who manages this conversation can change that.";
 
   test("who may switch the VPN: the conversation matrix", async () => {
@@ -121,13 +125,17 @@ async function parentTests(): Promise<void> {
       ["an organization admin in a channel", at.channel, menu(PEOPLE.admin), "ok"],
       ["a direct message's owner", at.dm, menu(PEOPLE.owner), "ok"],
       ["somebody else in a direct message", at.dm, menu(PEOPLE.member), OWNER_TEXT],
-      ["an organization admin in somebody's direct message", at.dm, menu(PEOPLE.admin), OWNER_TEXT],
-      ["an older direct message's non-admin owner", at.legacyDm, menu(PEOPLE.owner), "ok"],
-      ["somebody else in an older direct message", at.legacyDm, menu(PEOPLE.member), OWNER_TEXT],
-      ["an organization admin in somebody's older direct message", at.legacyDm, menu(PEOPLE.admin), OWNER_TEXT],
+      // Was refused (owner-or-manager: a direct message's owner only); an organization admin always may.
+      ["an organization admin in somebody's direct message", at.dm, menu(PEOPLE.admin), "ok"],
+      // Was "ok": the owner decision this file exists for.
+      ["an older direct message's non-admin owner", at.legacyDm, menu(PEOPLE.owner), OLDER_TEXT],
+      ["somebody else in an older direct message", at.legacyDm, menu(PEOPLE.member), OLDER_TEXT],
+      // Was refused, as above.
+      ["an organization admin in somebody's older direct message", at.legacyDm, menu(PEOPLE.admin), "ok"],
       ["an organization admin in their own older direct message", at.adminLegacyDm, menu(PEOPLE.admin), "ok"],
-      ["a person in an older direct message without a stored owner", at.ownerlessLegacyDm, menu(PEOPLE.owner), OWNER_TEXT],
-      ["an organization admin in an older direct message without a stored owner", at.ownerlessLegacyDm, menu(PEOPLE.admin), OWNER_TEXT],
+      ["a person in an older direct message without a stored owner", at.ownerlessLegacyDm, menu(PEOPLE.owner), OLDER_TEXT],
+      // Was refused, as above.
+      ["an organization admin in an older direct message without a stored owner", at.ownerlessLegacyDm, menu(PEOPLE.admin), "ok"],
       ["the admin console in an older direct message", at.legacyDm, doorOf("admin", CONSOLE), "ok"],
     ];
     const seen: string[] = [];
@@ -141,22 +149,28 @@ async function parentTests(): Promise<void> {
       ["activity", doorOf("activity", person(PEOPLE.owner))], ["tool", tool]];
     for (const [name, door] of doors) {
       const control = fakeControl();
-      assert.equal(outcome(await change(serviceWith(control), at.legacyDm, true, door)), "ok", name);
-      assert.deepEqual(control.setCalls, [{ enabled: true, actor: PEOPLE.owner }], name);
+      assert.equal(outcome(await change(serviceWith(control), at.legacyDm, true, door)), OLDER_TEXT, name);
+      // Refused before the control is asked.
+      assert.deepEqual(control.setCalls, [], name);
     }
     // Never by voice, whoever asks.
     const voice = await change(serviceWith(fakeControl()), at.legacyDm, true, doorOf("voice", person(PEOPLE.owner, { origin: "voice_call" })));
     assert.equal(voice.ok ? "ok" : voice.refusal.code, "door");
     const [view] = await serviceWith(fakeControl()).describeSettings(at.legacyDm, menu(PEOPLE.owner), { scope: "channel", group: "vpn" });
-    assert.deepEqual({ editable: view.editable, reason: view.reason || "", accepts: view.accepts }, { editable: true, reason: "", accepts: [true, false] });
+    assert.deepEqual({ editable: view.editable, reason: view.reason || "", accepts: view.accepts }, { editable: false, reason: OLDER_TEXT.replace("authority: ", ""), accepts: [] });
+    // Its owner once the record names its manager rule (a direct message created today says "members").
+    await patch(at.legacyDm.slug, { manageAccess: "members" });
+    try {
+      assert.equal(outcome(await change(serviceWith(fakeControl()), at.legacyDm, true, menu(PEOPLE.owner))), "ok");
+    } finally { await patch(at.legacyDm.slug, { manageAccess: "" }); }
   });
 
   test("the typed /vpn in an older direct message", () => {
     const out = runChild("commands");
     assert.deepEqual(out, {
-      ownerOn: "✅ VPN is now on for this conversation. VPN connected.",
+      ownerOn: "Nothing was changed: Only an organization admin can change that in this older direct message.",
       adminOn: "✅ VPN is now on for this conversation. VPN connected.",
-      setCalls: [{ enabled: true, actor: PEOPLE.owner }, { enabled: true, actor: PEOPLE.admin }],
+      setCalls: [{ enabled: true, actor: PEOPLE.admin }],
     });
   });
 }

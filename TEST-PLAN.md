@@ -11,6 +11,48 @@
 > Nothing was executed or passed by the move. To revive an archived item, move it back here
 > with a QA registry case. A new section's heading carries its date or release.
 
+## An older direct message's VPN is an organization admin's (0.7.3, 2026-12-06)
+
+Automated:
+
+```sh
+node scripts/run-tests.mjs test/settings-vpn-legacy-dm.test.ts test/settings-vpn.test.ts test/settings-layer.test.ts test/command-text-identity.test.ts test/settings-workspace-directory.test.ts test/settings-posture-access.test.ts test/googlechat-help.test.js
+node scripts/run-tests.mjs test/admin-config-door.test.ts test/chat-settings-screens.test.ts test/slack-vpn-settings.test.js test/channel-vpn-web.test.js test/settings-tool.test.ts test/settings-api.test.ts test/slack-settings-screens.test.ts test/shared-commands.test.ts test/unvouched-run-standing.test.ts
+npm run check:static && npm run check:types && npm run test:security-coverage
+```
+
+- [x] `test/settings-vpn-legacy-dm.test.ts` (its first commit recorded the unchanged code: the
+  older direct message's non-admin owner switched the VPN on every door and through `/vpn`): the
+  matrix over a channel (manager yes, member no, admin yes), a direct message created today (owner
+  yes, somebody else no, an organization admin yes), an older one (no `manageAccess`: its non-admin
+  owner and anybody else refused with "Only an organization admin can change that in this older
+  direct message.", an organization admin yes, the admin console yes) and an older one without a
+  stored owner (refused the same, an organization admin yes); the older owner is refused on the
+  command, menu, Activity and tool doors before the VPN control is asked, voice is refused as
+  before, the view is read-only with that reason, and the owner may again once the record names
+  "members"; the typed `/vpn on` answers "Nothing was changed: Only an organization admin can
+  change that in this older direct message." to the owner and turns it on for an admin.
+- [x] `test/settings-layer.test.ts`: the authority matrix has the `owner-or-manager-strict` column;
+  `test/settings-vpn.test.ts`: the definition's rule and the legacy direct-message case;
+  `test/command-text-identity.test.ts`: the `/vpn` help line names the older direct message.
+
+Live acceptance (not yet executed; testing gateway, Slack). Fixture: a Slack direct message between
+an approved non-admin test user and the bot, with a prepared VPN service (`npm run vpn` setup,
+Network on, the VPN's channel secrets set), and its record made older by the operator:
+`sqlite3 ~/.channelgate/gateway.db` on the testing gateway, removing `manageAccess` from that
+direct message's `channel_meta` JSON (`json_remove(data, '$.manageAccess')`). Run (a) and (b) once
+with Claude Code and once with Codex as the direct message's harness, in a fresh thread each:
+
+- [ ] (a) As the non-admin owner: type `/vpn on`, then ask the agent "turn the VPN on for this
+  conversation". Expected: the command answers "Nothing was changed: Only an organization admin
+  can change that in this older direct message."; the agent's `change_setting` (`vpn.enabled`) is
+  refused and the reply says only an admin (or a manager) can change it; ⚙️ Settings shows the VPN
+  row without a switch, with the same reason. Pass: the VPN stays off (`/vpn` shows "VPN: off").
+- [ ] (b) Restore `manageAccess` "members" in that record, or repeat in an organization admin's
+  own older direct message with an admin account: `/vpn on`, then `/vpn off`. Expected: "✅ VPN is
+  now on for this conversation." then off; with "members" restored the non-admin owner succeeds
+  too. Pass: the status follows each change and the `channel_vpn_*` audit events name the actor.
+
 ## The dashboards read engine facts, not harness names (0.7.3, 2026-12-06)
 
 Internal change, no behaviour change: the admin dashboard's browser code stops comparing harness

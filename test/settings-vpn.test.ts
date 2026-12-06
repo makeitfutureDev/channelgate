@@ -1,10 +1,10 @@
 // A conversation's VPN switch as a settings-layer setting (src/gateway/settings/vpn.ts): who sees
 // and changes it, what the deployment withholds whoever asks, the external writer that hands the
 // change to the VPN control with an `authorize` judged again at that instant, the control's errors
-// in words, the typed /vpn on both intakes, and the one documented difference from the older
-// doors (the owner of a legacy direct message). The control is a fake throughout: no host helper
-// runs. The typed command is checked in a child process, because replacing the control the
-// built-in command uses needs a module mock and its own loader.
+// in words, the typed /vpn on both intakes, and the owner of a legacy direct message (only an
+// organization admin there; test/settings-vpn-legacy-dm.test.ts has the whole matrix). The control
+// is a fake throughout: no host helper runs. The typed command is checked in a child process,
+// because replacing the control the built-in command uses needs a module mock and its own loader.
 import test from "node:test";
 import { mock } from "node:test";
 import assert from "node:assert/strict";
@@ -162,7 +162,7 @@ async function parentTests(): Promise<void> {
     const definition = SETTINGS.get(VPN_ENABLED)!;
     assert.deepEqual([definition.group, definition.writer, definition.kind, definition.scopes, definition.dependsOn, definition.command],
       ["vpn", "vpn", "toggle", ["channel"], ["posture.network"], { name: "vpn", usage: "/vpn [on|off]", appliesNow: true }]);
-    assert.deepEqual([definition.authority("channel", { from: false, to: true }), definition.readable!("channel")], ["owner-or-manager", "participant"]);
+    assert.deepEqual([definition.authority("channel", { from: false, to: true }), definition.readable!("channel")], ["owner-or-manager-strict", "participant"]);
     const doors = Object.fromEntries(SETTING_DOORS.map((door) => {
       const rule = doorOfRule(definition, doorOf(door, person(PEOPLE.admin, { origin: "slack_foreground" })), { scope: "channel", from: false, to: true });
       return [door, rule === "open" ? "open" : "excluded" in rule ? `excluded:${rule.excluded}` : "other"];
@@ -249,7 +249,7 @@ async function parentTests(): Promise<void> {
     assert.deepEqual([again.changed.length, control.setCalls.length, posted.length], [0, 1, 1]);
     // A member is refused before the control is asked, whatever they send.
     const refused = refusalOf(await change(service, at, false, menu(PEOPLE.member)));
-    assert.deepEqual([refused.code, refused.needs, refused.text], ["authority", "owner-or-manager", "Only someone who manages this conversation can change that."]);
+    assert.deepEqual([refused.code, refused.needs, refused.text], ["authority", "owner-or-manager-strict", "Only someone who manages this conversation can change that."]);
     // The admin console and an organization admin may.
     okOf(await change(service, at, false, doorOf("admin", { accountId: "admin-ui", principal: "admin-console", trusted: true })));
     okOf(await change(service, at, true, menu(PEOPLE.admin)));
@@ -342,7 +342,7 @@ async function parentTests(): Promise<void> {
     assert.equal(control.setCalls.length, 0);
   });
 
-  test("direct messages: the owner changes it; the owner of a legacy record gains the switch (documented difference)", async () => {
+  test("direct messages: the owner changes it; in a legacy record only an organization admin does (owner decision 2026-12-06)", async () => {
     const control = fakeControl();
     const { service } = serviceWith(control);
     const dm = await fx.directMessage(PEOPLE.owner);
@@ -350,14 +350,16 @@ async function parentTests(): Promise<void> {
     // A direct message created today: its owner may manage it (manageAccess "members"), as before.
     assert.equal(((await getChannelMeta(dm.slug)) as Loose).manageAccess, "members");
     okOf(await change(service, dm, true, menu(PEOPLE.owner)));
-    // A record from before manageAccess was stored reads as admins-only: the older doors (canManage)
-    // refused its non-admin owner; the layer's owner-or-manager rule lets the owner switch it.
+    // A record from before manageAccess was stored reads as admins-only, as the older doors
+    // (canManage) read it: its non-admin owner is refused, an organization admin may.
     await patchMeta(dm.slug, { manageAccess: "" });
     const legacy = (await getChannelMeta(dm.slug)) as Loose;
     assert.equal(legacy.manageAccess || "", "");
     assert.equal(canManage(legacy, { authorId: PEOPLE.owner, isAdminUser: false, isApprovedUser: true }), false, "the older doors' rule");
-    okOf(await change(service, dm, false, menu(PEOPLE.owner)));
-    assert.deepEqual(control.setCalls.map(({ enabled, actor }) => [enabled, actor]), [[true, PEOPLE.owner], [false, PEOPLE.owner]]);
+    const refused = refusalOf(await change(service, dm, false, menu(PEOPLE.owner)));
+    assert.deepEqual([refused.code, refused.needs, refused.text], ["authority", "owner-or-manager-strict", "Only an organization admin can change that in this older direct message."]);
+    okOf(await change(service, dm, false, menu(PEOPLE.admin)));
+    assert.deepEqual(control.setCalls.map(({ enabled, actor }) => [enabled, actor]), [[true, PEOPLE.owner], [false, PEOPLE.admin]]);
     // Anybody else is no owner of it.
     assert.equal(refusalOf(await change(service, dm, true, menu(PEOPLE.member))).code, "authority");
   });

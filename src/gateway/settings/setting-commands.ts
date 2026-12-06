@@ -47,6 +47,7 @@ const WHO_CHANGES: Record<AuthorityRule, string> = {
   admin: "Only an organization admin changes it",
   manager: "Whoever manages the conversation changes it",
   "owner-or-manager": "Whoever manages the conversation (in a direct message, its owner) changes it",
+  "owner-or-manager-strict": "Whoever manages the conversation (in a direct message, its owner; in an older one, an organization admin) changes it",
   "owner-or-admin": "An organization admin changes a channel's; a direct message's owner their own",
   participant: "Anyone taking part in the conversation changes it",
   self: "Only the person it belongs to changes it",

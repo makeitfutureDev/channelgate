@@ -15,6 +15,9 @@ export type SettingDoor = "command" | "menu" | "activity" | "admin" | "voice" | 
  * Who may make a change:
  *   participant      — anyone the door admitted (the door's `admission` is the whole check);
  *   owner-or-manager — in a direct message its owner, elsewhere whoever may manage the conversation;
+ *   owner-or-manager-strict — the same, except that in a direct message the owner must also be
+ *                      admitted by its stored manager rule (an older one, stored before that rule
+ *                      was recorded, reads as admins-only), and an organization admin always may;
  *   manager          — not a direct message, and whoever may manage the conversation;
  *   admin            — a live organization admin;
  *   self             — the person the setting belongs to;
@@ -24,7 +27,7 @@ export type SettingDoor = "command" | "menu" | "activity" | "admin" | "voice" | 
  * Who may change a setting. `owner-or-admin`: in a direct message its owner, in a shared
  * conversation an organization admin only (a conversation's posture, owner decision 3).
  */
-export type AuthorityRule = "participant" | "owner-or-manager" | "manager" | "owner-or-admin" | "admin" | "self" | "operator";
+export type AuthorityRule = "participant" | "owner-or-manager" | "owner-or-manager-strict" | "manager" | "owner-or-admin" | "admin" | "self" | "operator";
 
 export type PlainValue = string | boolean | string[];
 /** All that ever leaves the layer of a secret: whether one is stored. */

@@ -9,10 +9,12 @@
 // `authorize` that judges the door's admission and the actor's authority again at that instant.
 // The control is injectable (createVpnSetting) so a test never runs the host helper.
 //
-// Who may: whoever manages the conversation, in a direct message its owner (owner-or-manager);
-// everybody in the conversation reads it (the status tool was everyone's). A conversation without
-// a prepared service has no VPN setting at all: it is not shown, offers nothing and never runs the
-// helper.
+// Who may: whoever manages the conversation, in a direct message its owner, and an organization
+// admin always (owner-or-manager-strict). A direct message stored before its manager rule was
+// recorded reads as admins-only, so there only an organization admin may (owner decision
+// 2026-12-06). Everybody in the conversation reads it (the status tool was everyone's). A
+// conversation without a prepared service has no VPN setting at all: it is not shown, offers
+// nothing and never runs the helper.
 //
 // PERFORMANCE CONTRACT FOR DOORS. Reading this setting for a conversation with a prepared service
 // runs the status helper (up to 45 seconds; one read per call, shared through the call's cache,
@@ -86,7 +88,7 @@ function detailOf(status: VpnStatus): string {
   return [status.message, status.missingSecrets?.length ? missingText(status.missingSecrets) : ""].filter(Boolean).join(" ");
 }
 
-const ownerOrManager = (): AuthorityRule => "owner-or-manager";
+const ownerOrManagerStrict = (): AuthorityRule => "owner-or-manager-strict";
 const anyParticipant = (): AuthorityRule => "participant";
 const DOORS: Record<SettingDoor, DoorEntry> = Object.freeze({ command: "open", menu: "open", activity: "open", admin: "open", voice: { excluded: BY_VOICE }, tool: "open" });
 
@@ -101,7 +103,7 @@ export function createVpnSetting(control: VpnControl): { settings: readonly Sett
     description: "This conversation's isolated VPN service, with its automatic startup, on or off. An administrator imports its profile and prepares the service first; "
       + "turning it on needs Network on and the VPN's channel secrets. A VPN that is starting is not connected yet. Nothing here configures profiles, routes or container rights.",
     kind: "toggle",
-    authority: ownerOrManager,
+    authority: ownerOrManagerStrict,
     readable: anyParticipant,
     doors: DOORS,
     dependsOn: [POSTURE_NETWORK],
