@@ -1,5 +1,4 @@
 import { assertChannelEngineApproved, harnessPolicyEntry, isChannelEngineApproved, licenseFitsConversation } from "../gateway/channel-engines.js";
-import { getLicenseStatus } from "../ee/license.js";
 import { assertEngineSelectable } from "../engines/selection.js";
 import { randomUUID } from "node:crypto";
 // Slack Socket Mode gateway. Receives message events across DM / group DM / public & private
@@ -98,7 +97,7 @@ import {
   CHANNEL_SETTINGS_CONFIRM_ACTION_ID, CHANNEL_SETTINGS_CONFIRM_CANCEL_ACTION_ID, CHANNEL_SETTINGS_MEMBER_ACTION_ID,
   ACCESS_MEMBER_BLOCK_PREFIX, CHANNEL_SETTINGS_MEMBER_CLEAR_ACTION_ID, CHANNEL_SETTINGS_MEMBER_FIND_ACTION_ID, CHANNEL_SETTINGS_CLOUD_SELECT_PREFIX,
   CHANNEL_SETTINGS_SKILLS_SELECT_ACTION_ID, CHANNEL_SETTINGS_MY_SKILLS_SELECT_ACTION_ID, CHANNEL_SETTINGS_DM_MODE_ACTION_ID,
-  CHANNEL_SETTINGS_DM_FLAGS_ACTION_ID, readSettingsForm, settingsFieldBlockId, SETTINGS_DRAFT_FIELDS,
+  CHANNEL_SETTINGS_DM_FLAGS_ACTION_ID, offeredModeFlags, readSettingsForm, settingsFieldBlockId, SETTINGS_DRAFT_FIELDS,
   CHANNEL_SETTINGS_CLOUD_PAGE_PREFIX, CHANNEL_SETTINGS_CLOUD_TOGGLE_PREFIX,
   CHANNEL_SETTINGS_CONNECTIONS_CALLBACK_ID, CHANNEL_SETTINGS_CONNECTIONS_EDIT_ACTION_ID,
   CHANNEL_SETTINGS_THREAD_RESET_ACTION_ID,
@@ -116,9 +115,10 @@ import { listEmailAccounts, normalizeEmailAccountInput } from "../gateway/email-
 import { listUserEmailAccounts, removeChannelEmailAccount, removeUserEmailAccount, saveChannelEmailAccount, saveUserEmailAccount } from "../gateway/email-account-store.js";
 import { ACCESS_EDIT_ACTION_ID, ACCESS_CALLBACK_ID, accessFieldForm, accessFieldTarget, accessFormChanges, accessSettingsPatch, assertAccessManager, memberAccessForm, memberCanUse } from "./access-settings.js";
 import { ACCESS_MANAGER_REFUSAL, namedMembersChange } from "../gateway/settings/access.ts";
-import { changeSettings } from "../gateway/settings/service.ts";
+import { changeSettings, describeSettings } from "../gateway/settings/service.ts";
+import { SETTINGS } from "../gateway/settings/registry.ts";
 import { POLICY_APPROVED_HARNESSES } from "../gateway/settings/policy.ts";
-import { POSTURE_AUTO, POSTURE_LEAN, POSTURE_MODE, POSTURE_SKILL_SWAP } from "../gateway/settings/posture.ts";
+import { POSTURE_AUTO, POSTURE_LEAN, POSTURE_MODE, POSTURE_NETWORK, POSTURE_SKILL_SWAP } from "../gateway/settings/posture.ts";
 import { assertValidEnvName, assertValidEnvValue, listChannelEnv, patchChannelEnv } from "../config/channel-env.js";
 import { assertValidSwapRuleFields } from "../gateway/egress/catalog-rules.js";
 // The two scopes that are not the channel's (config/scoped-env.js).
@@ -1407,10 +1407,11 @@ function channelSettingsSnapshot(meta = {}) {
   };
 }
 
+// What the page lets this person change beyond the settings layer's own settings. The mode, its
+// options, the approved harnesses and who may use and manage the conversation are drawn from the
+// layer's views instead (settingsModalViews).
 export function channelSettingsEditOptions(meta, userIsAdmin, { authorId = "", isApprovedUser = false } = {}) {
   return {
-    canEnableAdmin: Boolean(userIsAdmin),
-    canApproveHarnesses: Boolean(userIsAdmin && getLicenseStatus().features.channelHarnessPolicy),
     canEditSecrets: true,
     // The shared Composio account and the Make toolbox: managers, an admin, or a direct message's
     // owner (gateway/channel-connections.ts). The handlers ask the same rule again before writing.
@@ -1423,8 +1424,24 @@ export function channelSettingsEditOptions(meta, userIsAdmin, { authorId = "", i
     // a person's own (`my-<name>`) are always theirs to edit. The conversation's email accounts
     // follow the same gate (they read and send mail for every run here).
     canManageCustomMcp: canManage(meta, { authorId, isAdminUser: userIsAdmin, isApprovedUser }),
-    canEditAccess: !meta.isDM && canManage(meta, { authorId, isAdminUser: userIsAdmin, isApprovedUser }),
   };
+}
+
+// The settings the page draws from the settings layer: a conversation's mode and options, who may
+// use and manage it, and its approved harnesses.
+const MODAL_SETTING_KEYS = Object.freeze(SETTINGS.all().filter((definition) => ["posture", "access", "policy"].includes(definition.group)).map((definition) => definition.key));
+
+/**
+ * The settings layer's answer for one person's Settings page (src/gateway/settings/service.ts
+ * describeSettings): which of those settings they may change here, and to which values. Asked
+ * through the very door the page's controls write through (settingsRuntimeDoor, the same person),
+ * so the page offers exactly what a click is accepted for. One call per page build: Slack gives a
+ * modal three seconds to open. Its caller has just admitted the viewer (channelSettingsContext);
+ * a read only decides what is shown, and every write admits the clicker again.
+ */
+export async function settingsModalViews(entry, meta, viewerId) {
+  return describeSettings({ channelId: String(meta?.channelId || entry.channelId || ""), slug: entry.slug, ...(meta ? { meta } : {}) },
+    settingsRuntimeDoor(viewerId, admittedByCaller), { scope: "channel", keys: MODAL_SETTING_KEYS });
 }
 
 // What a channel field falls back to once its own value is cleared: a DM following an org template
@@ -1729,6 +1746,34 @@ async function changePostureFromSettings(entry, clicker, admission, changes) {
   return saved;
 }
 
+// The direct message's switches each checkbox changes, in the order a save submits them.
+const DM_FLAG_SETTINGS = Object.freeze([["autoMode", POSTURE_AUTO], ["cleanMode", POSTURE_LEAN], ["allowNetwork", POSTURE_NETWORK], ["skillRuntimeSwap", POSTURE_SKILL_SWAP]]);
+// The boxes a direct message's page offered before it drew them from the settings layer.
+const DM_FLAGS_BEFORE_VIEWS = Object.freeze(["autoMode", "cleanMode", "skillRuntimeSwap"]);
+
+/**
+ * A direct message's mode dropdown or option checkboxes, after channelSettingsContext admitted the
+ * clicker. The checkbox group reports its whole selection, so each box the clicked view offered
+ * (offeredModeFlags) is submitted as ticked or not, and a switch it did not offer is left alone.
+ * Returns the stored record.
+ */
+export async function applyDmPostureControl({ entry, meta, clicker, admission, actionId, action, view }) {
+  if (!meta.isDM) throw new Error("This control belongs to a direct message. Reopen Settings.");
+  let changes;
+  if (actionId === CHANNEL_SETTINGS_DM_MODE_ACTION_ID) {
+    const mode = String(action?.selected_option?.value || "");
+    if (!["read", "worker", "admin"].includes(mode)) throw new Error("Unknown mode.");
+    changes = [{ key: POSTURE_MODE, value: mode }];
+  } else {
+    const offered = offeredModeFlags(view) || DM_FLAGS_BEFORE_VIEWS;
+    const ticked = new Set((action?.selected_options || []).map((entry) => entry.value));
+    changes = DM_FLAG_SETTINGS.filter(([field]) => offered.includes(field)).map(([field, key]) => ({ key, value: ticked.has(field) }));
+  }
+  // Through the settings layer: the one mode function, the direct message made custom when it
+  // followed a template, and who may change each setting (src/gateway/settings/posture.ts).
+  return changePostureFromSettings(entry, clicker, admission, changes);
+}
+
 // The access form was a pushed modal until its controls moved onto General Settings itself. One
 // left open across that deploy still submits here: answer it with where the controls went rather
 // than saving a form nothing builds any more, or leaving the submit unhandled.
@@ -1780,13 +1825,19 @@ export async function saveAccessSettings(client, state, userId, form) {
 async function settingsRootView(entry, meta, state, userIsAdmin, { tab = state.tab, notice = "", vpn, quick = false } = {}) {
   const snapshot = channelSettingsSnapshot(meta);
   const threadTs = state.threadTs || "";
-  const [scopes, resume, secretScopes] = await Promise.all([
+  const [scopes, resume, secretScopes, settings] = await Promise.all([
     runtimeScopes(entry.slug, meta, snapshot, threadTs),
     resolveResumeSession({ entry, meta: effectiveMeta(meta), isAdminAuthor: userIsAdmin }, threadTs)
       .catch(() => ({ inThread: Boolean(threadTs), sessionId: "", engine: "", workDir: "", command: "" })),
     // The other two credential scopes, so the Secrets tab shows what a run will ACTUALLY receive.
     // `personal` is the VIEWER's own — state.ownerId is the only person this modal answers to.
     secretScopeLists(meta, state.ownerId).catch(() => ({ organization: [], personal: [], channel: [] })),
+    // What the mode, option, approved-harness and access controls offer this person. A read that
+    // fails leaves those settings shown read-only rather than taking the page down.
+    settingsModalViews({ ...entry, channelId: state.channelId }, meta, state.ownerId).catch((error) => {
+      console.warn(`[slack] settings views for ${entry.slug}: ${error?.message || error}`);
+      return null;
+    }),
   ]);
   snapshot.runtime.scopes = scopes;
   if (snapshot.runtime.channelLogin) {
@@ -1851,6 +1902,7 @@ async function settingsRootView(entry, meta, state, userIsAdmin, { tab = state.t
     channelName: entry.name,
     tab,
     notice,
+    settings,
     ...editOptions,
   });
 }
@@ -2594,16 +2646,7 @@ async function connectAndWire(app) {
         return;
       }
       if (actionId === CHANNEL_SETTINGS_DM_MODE_ACTION_ID || actionId === CHANNEL_SETTINGS_DM_FLAGS_ACTION_ID) {
-        if (!meta.isDM) throw new Error("This control belongs to a direct message. Reopen Settings.");
-        const change = actionId === CHANNEL_SETTINGS_DM_MODE_ACTION_ID
-          ? { mode: String(action?.selected_option?.value || "") }
-          : Object.fromEntries(["autoMode", "cleanMode", "skillRuntimeSwap"].map((key) => [key, (action?.selected_options || []).some((entry) => entry.value === key)]));
-        if (change.mode !== undefined && !["read", "worker", "admin"].includes(change.mode)) throw new Error("Unknown mode.");
-        // Through the settings layer: the one mode function, the direct message made custom when
-        // it followed a template, and who may change each setting (src/gateway/settings/posture.ts).
-        const changes = change.mode !== undefined ? [{ key: POSTURE_MODE, value: change.mode }]
-          : [[POSTURE_AUTO, "autoMode"], [POSTURE_LEAN, "cleanMode"], [POSTURE_SKILL_SWAP, "skillRuntimeSwap"]].map(([key, field]) => ({ key, value: change[field] }));
-        meta = await changePostureFromSettings(entry, clicker, admitClicker, changes);
+        meta = await applyDmPostureControl({ entry, meta, clicker, admission: admitClicker, actionId, action, view: body.view });
         await repaint({ meta }, { notice: "✅ Saved. Applies to the next turn." });
         return;
       }
@@ -2622,7 +2665,7 @@ async function connectAndWire(app) {
       // boundary — exactly as it did when a submitted form called it.
       const accessField = accessFieldTarget(actionId);
       if (accessField) {
-        const form = accessFieldForm(meta, accessField, action);
+        const form = accessFieldForm(meta, accessField, action, { offered: offeredModeFlags(body.view) });
         const saved = await saveAccessSettings(client, state, clicker, form);
         // Mode and its options live on Agent; who may use and manage the channel on Access.
         const page = ["mode", "flags"].includes(accessField) ? "agent" : normalizeSettingsTab(state.tab) === "access" ? "access" : "agent";

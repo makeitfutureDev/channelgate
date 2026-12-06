@@ -917,8 +917,10 @@ npm run check:static
 - [ ] Live, Claude Code AND Codex, on Slack, Microsoft Teams and Google Chat — **not yet executed**:
   1. In a private test channel where a non-admin is a named manager, the manager opens Settings
      (Slack: Agent page; Teams/Google Chat: General card). Expected: the mode, Auto, Lean and
-     Internet/network show read-only with "Organization admins change the mode and its options";
-     skill model swap and the Access controls stay editable. Pass: no posture control is offered.
+     Internet/network show read-only (Slack: each with the settings layer's reason, "Only
+     organization admins change a shared conversation's mode, Auto and Lean."; Teams/Google Chat:
+     "Organization admins change the mode and its options"); skill model swap and the Access
+     controls stay editable. Pass: no posture control is offered.
   2. The same manager types `@agent /auto on`. Expected: "Nothing was changed: Only organization
      admins change a shared conversation's mode, Auto and Lean." Pass: the record is unchanged and
      no turn starts.
@@ -986,6 +988,52 @@ npm run check:static
   "Skill-specific engine and model switching requires an active Enterprise license.". Then a
   POST turning it on. Expected: 403 with refusal code `withheld` and the same words. Pass: the
   stored switch stays off.
+
+## Slack's Settings page offers what the settings layer accepts (0.7.3, 2026-12-06)
+
+Automated:
+
+```sh
+node scripts/run-tests.mjs test/slack-settings-screens.test.ts test/access-settings.test.js test/channel-settings-modal.test.js test/settings-runtime-policy.test.js test/channel-engines-web.test.js test/slack-settings-redesign.test.js test/slack-settings-blockkit-limits.test.js
+npm run check:types
+npm run check:static
+```
+
+- [x] `slack-settings-screens`: the page built as `settingsRootView` builds it, from the layer's
+  views for the viewer: a direct message's non-admin owner gets Read-only and Worker, Auto and skill
+  model swap, and one line "*Lean* · off · *Internet* · off · 🔒 Only organization admins can change
+  that."; a direct message left in Admin mode and Lean keeps Admin listed as current and Lean shown
+  on; an organization admin in a channel gets the three modes, the four boxes, the approved-harness
+  picker and both Access dropdowns; an approved member gets no control and the layer's reasons;
+  without Enterprise skill model swap that is on is offered as a box to untick, off is a line in
+  the Enterprise words, and the approved harnesses have no picker and say why. Every mode and box
+  offered is dispatched through the page's handler path (`applyDmPostureControl`, or
+  `accessFieldForm` + `saveAccessSettings`) and is stored; a box not offered keeps its value. One
+  `describeSettings` call per page build.
+- [x] `access-settings`, `channel-settings-modal`, `settings-runtime-policy`, `channel-engines-web`:
+  the controls follow the viewer's real views; the page flags `canEnableAdmin`,
+  `canApproveHarnesses` and `canEditAccess` are gone.
+- [ ] Live, engine-independent (opening Settings and changing a mode or an option starts no
+  harness; the next turn's use of the stored mode is covered by the mode cases above) — **not yet
+  executed**, on the test gateway's Slack app:
+  1. A non-admin approved user opens ⚙️ Settings in their own direct message with the agent.
+     Expected: the mode dropdown offers Read-only and Worker; the boxes are Auto-approve and Skill
+     model swap; one line reads "*Lean* · off · *Internet* · off · 🔒 Only organization admins
+     can change that.". Tick Auto-approve. Pass: "✅ Saved. Applies to the next turn." and the box
+     stays ticked after reopening.
+  2. An organization admin opens Settings in a private test channel. Expected: Read-only, Worker
+     and Admin; Auto-approve, Lean, Internet and Skill model swap; the Approved harnesses picker.
+     Pick Admin. Pass: "✅ Saved." and the dropdown shows Admin after reopening.
+  3. An approved member who does not manage that channel opens Settings there. Expected: no mode
+     or option control; "*Mode* · Admin · … · 🔒 Only organization admins change a shared
+     conversation's mode, Auto and Lean."; Access shows both policies read-only with "🔒 Only
+     someone who manages this conversation can change that.". Pass: nothing there is clickable.
+  4. On a gateway without an Enterprise license, in a channel whose skill model swap was turned on
+     earlier, an organization admin opens Settings. Expected: Skill model swap is a ticked box with
+     no "(Enterprise required …)" suffix; the approved-harness line ends "🔒 Changing a channel's
+     approved harnesses requires an active Enterprise license.". Untick Skill model swap. Pass: it
+     saves, and the row then reads "*Skill model swap* · off · 🔒 Skill-specific engine and model
+     switching requires an active Enterprise license.".
 
 ## Lean in a person's own direct message is an organization admin's (0.7.3, 2026-12-06)
 

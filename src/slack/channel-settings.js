@@ -1,13 +1,15 @@
 import { engineLabel, harnessOf } from "../engines/registry.js";
 import { LICENSE_POOL_ANY, harnessLabel } from "../engines/license-state.js";
 import { ALSO_USE_LABEL, LICENSE_HELP_TEXT, clipLabel } from "./license-controls.js";
-import { enterpriseFeatureEnabled } from "../ee/feature-entitlements.js";
 // Channel Settings modal for Slack. It mirrors the web conversation editor's safe channel-level
 // controls while keeping credential values write-only and re-authorizing every interaction in the
 // controller. Dangerous gateway-wide/admin-only settings remain in the web admin UI.
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { ACCESS_FIELD_PREFIX, ACCESS_FLAGS, ACCESS_LABELS, ACCESS_SELECTS, ACCESS_USER_LISTS, accessSettingsSnapshot } from "./access-settings.js";
 import { channelMode, modeLabel } from "../gateway/modes.js";
+import { POSTURE_AUTO, POSTURE_LEAN, POSTURE_MODE, POSTURE_NETWORK, POSTURE_SKILL_SWAP } from "../gateway/settings/posture.ts";
+import { ACCESS_MANAGE_POLICY, ACCESS_NAMED_USERS, ACCESS_WHO } from "../gateway/settings/access.ts";
+import { ALL_HARNESSES, POLICY_APPROVED_HARNESSES } from "../gateway/settings/policy.ts";
 import { MIN_MASKABLE_LENGTH } from "../config/channel-env.js";
 import { getEmailAccountsEnabled } from "../config/settings.js";
 import { nextCronRun } from "../util/cron.js";
@@ -771,39 +773,80 @@ function runtimeRow(scope, data = {}, state, { reset = false } = {}) {
 
 const MODE_LABELS = Object.freeze({ read: "Read-only", worker: "Worker", admin: "Admin" });
 const FLAG_LABELS = Object.freeze({ autoMode: "Auto-approve", cleanMode: "Lean", allowNetwork: "Internet", skillRuntimeSwap: "Skill model swap" });
+// Each checkbox and the setting it changes (src/gateway/settings/posture.ts).
+const FLAG_SETTINGS = Object.freeze({ autoMode: POSTURE_AUTO, cleanMode: POSTURE_LEAN, allowNetwork: POSTURE_NETWORK, skillRuntimeSwap: POSTURE_SKILL_SWAP });
+const MODE_FLAGS_BLOCK_ID = "cg_mode_flags";
 
-function modeRows(snapshot, state, { canEditAccess = false, canEnableAdmin = false } = {}) {
+// The settings layer's views the page was built with (src/gateway/settings/service.ts
+// describeSettings, asked by src/slack/app.js through the door the page writes through): which of
+// the conversation's posture, access and approved-harness settings this person may change here,
+// and to what. The page draws its controls from that answer and decides none itself; without it
+// (the views could not be read) everything is shown read-only.
+const viewOf = (opts, key) => (Array.isArray(opts.settings) && opts.settings.find((view) => view?.key === key)) || null;
+// A choice's options this person may pick, and the stored value they could not pick again
+// (`locked`), kept so the control shows the truth. An option only an approval card accepts is not
+// offered: this page posts no card.
+const pickable = (view) => (view.options || []).filter((entry) => !entry.card);
+// A switch is offered when the layer accepts turning it the other way.
+const offersOther = (view) => Array.isArray(view?.accepts) && view.accepts.includes(!view.value);
+const lockedText = (reason) => (reason ? ` · 🔒 ${escapeMrkdwn(reason)}` : "");
+
+/**
+ * The checkboxes the clicked view offered (Slack hands the view back with a click), or null when
+ * the view has none to read (a view built before the page drew them from the settings layer). A
+ * box that was not offered was not a choice the person made: its setting keeps its value.
+ */
+export function offeredModeFlags(view) {
+  const block = (view?.blocks || []).find((entry) => entry?.block_id === MODE_FLAGS_BLOCK_ID);
+  const options = block?.elements?.[0]?.options;
+  return Array.isArray(options) ? options.map((entry) => String(entry?.value || "")).filter((value) => Object.hasOwn(FLAG_SETTINGS, value)) : null;
+}
+
+function modeRows(snapshot, state, opts) {
   const mode = snapshot.mode || {};
-  const current = channelMode(mode);
   const dm = Boolean(snapshot.isDM);
+  const modeView = viewOf(opts, POSTURE_MODE);
+  const current = modeView ? String(modeView.value) : channelMode(mode);
+  const modeText = MODE_LABELS[current] || modeLabel(mode);
   const flags = dm ? ["autoMode", "cleanMode", "skillRuntimeSwap"] : ["autoMode", "cleanMode", "allowNetwork", "skillRuntimeSwap"];
-  // A shared conversation's mode, Auto, Lean and Internet are an organization admin's
-  // (src/gateway/settings/posture.ts); a direct message's owner keeps their own.
-  if (!dm && !(canEditAccess && canEnableAdmin)) {
+  if (!Array.isArray(opts.settings)) {
     const on = flags.filter((flag) => mode[flag]).map((flag) => FLAG_LABELS[flag]);
-    return [context(`*Mode* · ${MODE_LABELS[current] || modeLabel(mode)}${on.length ? ` · ${on.join(" · ")}` : ""}`), context("🔒 Organization admins change the mode and its options.")];
+    return [context(`*Mode* · ${modeText}${on.length ? ` · ${on.join(" · ")}` : ""}`)];
   }
-  // "Admin" is offered only to someone who may enable it (an organization admin) or when it is
-  // already the current mode, so the view shows the truth and can still leave Admin.
-  const modes = ["read", "worker", ...(canEnableAdmin || current === "admin" ? ["admin"] : [])];
-  const modeOptions = modes.map((value) => option(MODE_LABELS[value], value));
-  const skillRoutingEnabled = enterpriseFeatureEnabled("skillModelRouting");
-  const flagOptions = flags.filter(flag => flag !== "skillRuntimeSwap" || skillRoutingEnabled || mode.skillRuntimeSwap).map((flag) => option(FLAG_LABELS[flag] + (flag === "skillRuntimeSwap" && !skillRoutingEnabled ? " (Enterprise required; turn off to clear)" : ""), flag));
-  const chosen = flagOptions.filter((entry) => mode[entry.value]);
+  // Each setting this person may change is a control holding the values the layer accepts from
+  // them; each one they may not is shown with its value and the layer's reason, one line per reason.
+  const shown = [];
+  const modeOptions = modeView?.editable ? pickable(modeView).map((entry) => option(entry.label, entry.value)) : [];
+  if (!modeOptions.length) shown.push({ text: `*Mode* · ${modeText}`, reason: modeView?.reason || "" });
+  const offered = [], chosen = [];
+  for (const flag of Object.keys(FLAG_SETTINGS)) {
+    const view = viewOf(opts, FLAG_SETTINGS[flag]);
+    if (!view) continue;
+    if (offersOther(view)) {
+      offered.push(option(FLAG_LABELS[flag], flag));
+      if (view.value === true) chosen.push(offered.at(-1));
+    } else if (!view.editable) {
+      shown.push({ text: `*${FLAG_LABELS[flag]}* · ${view.value === true ? "on" : "off"}`, reason: view.reason || "" });
+    }
+  }
+  const reasons = [...new Set(shown.map((entry) => entry.reason))];
+  const lines = reasons.map((reason) => context(`${shown.filter((entry) => entry.reason === reason).map((entry) => entry.text).join(" · ")}${lockedText(reason)}`));
+  if (!modeOptions.length && !offered.length) return lines;
   return [
-    context("*Mode*" + (!skillRoutingEnabled ? " · Skill model swap requires Enterprise" : "")),
-    { type: "actions", block_id: "cg_mode_row", elements: [{
+    context("*Mode*"),
+    ...(modeOptions.length ? [{ type: "actions", block_id: "cg_mode_row", elements: [{
       type: "static_select",
       action_id: dm ? CHANNEL_SETTINGS_DM_MODE_ACTION_ID : `${ACCESS_FIELD_PREFIX}mode`,
       options: modeOptions,
       initial_option: selected(modeOptions, current),
-    }] },
-    { type: "actions", block_id: "cg_mode_flags", elements: [{
+    }] }] : []),
+    ...(offered.length ? [{ type: "actions", block_id: MODE_FLAGS_BLOCK_ID, elements: [{
       type: "checkboxes",
       action_id: dm ? CHANNEL_SETTINGS_DM_FLAGS_ACTION_ID : `${ACCESS_FIELD_PREFIX}flags`,
-      options: flagOptions,
+      options: offered,
       ...(chosen.length ? { initial_options: chosen } : {}),
-    }] },
+    }] }] : []),
+    ...lines,
   ];
 }
 
@@ -822,12 +865,18 @@ function harnessRows(runtime, opts) {
   const policy = runtime.approvedEngines;
   const labels = (runtime.harnessOptions || []).filter((o) => policy?.includes(o.value)).map((o) => o.label);
   const summary = policy == null ? "All harnesses" : labels.join(", ") || "No available harnesses";
-  const heading = context(`*Approved harnesses · Enterprise* · ${escapeMrkdwn(summary)}`);
-  if (!opts.canApproveHarnesses) return [heading];
+  // The control is shown only to someone the settings layer lets change the list here; anyone
+  // else reads it with the layer's reason (an organization admin's setting, an Enterprise one).
+  const view = viewOf(opts, POLICY_APPROVED_HARNESSES);
+  const heading = context(`*Approved harnesses · Enterprise* · ${escapeMrkdwn(summary)}${view && !view.editable ? lockedText(view.reason) : ""}`);
+  if (!view?.editable) return [heading];
   const selectedValues = policy == null ? [SETTINGS_DEFAULT_VALUE] : policy;
+  // The entries the layer lists, and a removed license the stored lock still names (the page's
+  // snapshot keeps it) so it can still be read and unticked, never approved anew.
+  const listed = pickable(view).filter((entry) => entry.value !== ALL_HARNESSES);
+  const offered = [...listed, ...(runtime.harnessOptions || []).filter((entry) => policy?.includes(entry.value) && !listed.some((known) => known.value === entry.value))];
   // Slack caps a select at 100 options. Licenses are added by admins without a ceiling this view
   // controls, so the approved entries are kept first when the list has to be cut.
-  const offered = runtime.harnessOptions || [];
   const kept = offered.length > 99 ? [...offered.filter((o) => selectedValues.includes(o.value)), ...offered.filter((o) => !selectedValues.includes(o.value))].slice(0, 99) : offered;
   const options = [option("All harnesses", SETTINGS_DEFAULT_VALUE), ...kept.map((o) => option(o.label, o.value))];
   // Slack refuses the whole view (`invalid_arguments`) when `initial_options` is an empty list, so
@@ -921,11 +970,11 @@ function diagnosticsPage(snapshot) {
 // accessory (Use, plus Manage when the channel names its managers), so a tick saves on its own.
 export const ACCESS_PEOPLE_LIMIT = 60;
 
-function memberRow(member, { canEditAccess, named }) {
+function memberRow(member, { editable, named }) {
   const role = member.isAdmin ? "admin" : member.excluded ? "excluded here" : member.guest ? "named here" : member.approved ? "approved" : "not approved";
   const text = `<@${escapeMrkdwn(member.id)}>  _${role}_`;
   if (member.isAdmin) return { type: "section", text: mrkdwn(`${text} · always`) };
-  if (!canEditAccess) return { type: "section", text: mrkdwn(`${text} · ${member.use ? "✅ can use" : "—"}${named && member.manage ? " · manages" : ""}`) };
+  if (!editable) return { type: "section", text: mrkdwn(`${text} · ${member.use ? "✅ can use" : "—"}${named && member.manage ? " · manages" : ""}`) };
   const options = [option("Use", "use"), ...(named ? [option("Manage", "manage")] : [])];
   const initial = options.filter((entry) => (entry.value === "use" ? member.use : member.manage));
   return {
@@ -936,19 +985,25 @@ function memberRow(member, { canEditAccess, named }) {
   };
 }
 
-function accessPage(snapshot, state, { canEditAccess = false } = {}) {
+function accessPage(snapshot, state, opts) {
   const access = accessSettingsSnapshot(snapshot.access || {});
   const named = access.manageAccess === "custom";
   const label = (field) => ACCESS_SELECTS[field].find((entry) => entry.value === access[field])?.label || access[field];
-  const rows = [];
-  if (canEditAccess) {
-    rows.push(
-      selectRow({ label: "Who can use it", actionId: `${ACCESS_FIELD_PREFIX}access`, options: ACCESS_SELECTS.access.map((entry) => ({ ...entry })), initialValue: access.access }),
-      selectRow({ label: "Who can manage it", actionId: `${ACCESS_FIELD_PREFIX}manageAccess`, options: ACCESS_SELECTS.manageAccess.map((entry) => ({ ...entry })), initialValue: access.manageAccess }),
-    );
-  } else {
-    rows.push(context("🔒 Only managers and admins change access."), fieldBlock("Who can use it", escapeMrkdwn(label("access"))), fieldBlock("Who can manage it", escapeMrkdwn(label("manageAccess"))));
+  // Each policy is a dropdown of the values the settings layer accepts from this person, or its
+  // value read-only with the layer's reason; the member ticks change the named lists.
+  const rows = [], reasons = [];
+  for (const [field, key, title] of [["access", ACCESS_WHO, "Who can use it"], ["manageAccess", ACCESS_MANAGE_POLICY, "Who can manage it"]]) {
+    const view = viewOf(opts, key);
+    const choices = view?.editable ? pickable(view).map(({ label: text, value }) => ({ label: text, value })) : [];
+    if (choices.length) {
+      rows.push(selectRow({ label: title, actionId: `${ACCESS_FIELD_PREFIX}${field}`, options: choices, initialValue: String(view.value) }));
+    } else {
+      if (view?.reason) reasons.push(view.reason);
+      rows.push(fieldBlock(title, escapeMrkdwn(label(field))));
+    }
   }
+  rows.unshift(...[...new Set(reasons)].map((reason) => context(`🔒 ${escapeMrkdwn(reason)}`)));
+  const editable = Boolean(viewOf(opts, ACCESS_NAMED_USERS)?.editable);
   rows.push(header("People"));
   rows.push({ type: "actions", block_id: "cg_member_find", elements: [
     {
@@ -961,7 +1016,7 @@ function accessPage(snapshot, state, { canEditAccess = false } = {}) {
     const focus = snapshot.focusMember;
     if (!focus || focus.id !== state.memberFocus) rows.push(context("_Couldn't look that person up. Try again._"));
     else if (focus.inChannel === false) rows.push(context(`<@${escapeMrkdwn(focus.id)}> isn't in this channel. Invite them first, then tick Use.`));
-    else rows.push(memberRow(focus, { canEditAccess, named }));
+    else rows.push(memberRow(focus, { editable, named }));
     return rows;
   }
   const people = Array.isArray(snapshot.people) ? snapshot.people : [];
@@ -969,7 +1024,7 @@ function accessPage(snapshot, state, { canEditAccess = false } = {}) {
     rows.push(context("_No one has a setting of their own here._"));
     return rows;
   }
-  for (const person of people.slice(0, ACCESS_PEOPLE_LIMIT)) rows.push(memberRow(person, { canEditAccess, named }));
+  for (const person of people.slice(0, ACCESS_PEOPLE_LIMIT)) rows.push(memberRow(person, { editable, named }));
   if (people.length > ACCESS_PEOPLE_LIMIT) rows.push(context(`${people.length - ACCESS_PEOPLE_LIMIT} more — search for a person to change them.`));
   return rows;
 }
@@ -1257,8 +1312,9 @@ const MAX_VIEW_BLOCKS = 100;
 
 export function buildChannelSettingsView(snapshot = {}, state = {}, {
   tab = state.tab,
-  canApproveHarnesses = false,
-  canEnableAdmin = false,
+  // The settings layer's views of the conversation's posture, access and approved harnesses for
+  // this person on this page (see viewOf above).
+  settings = null,
   canEditSecrets = false,
   // The organization scope reaches every conversation, so it is admin-only even for someone who
   // may edit this channel's own secrets.
@@ -1266,14 +1322,13 @@ export function buildChannelSettingsView(snapshot = {}, state = {}, {
   canManageCloudMcp = false,
   canManageCustomMcp = false,
   canManageConnections = false,
-  canEditAccess = false,
   canManageVpn = false,
   notice = "",
 } = {}) {
   const pages = settingsPages({ isDM: snapshot.isDM });
   const wanted = normalizeTab(tab);
   const active = pages.includes(wanted) ? wanted : pages[0];
-  const opts = { canApproveHarnesses, canEnableAdmin, canEditSecrets, canEditOrgSecrets, canManageCloudMcp, canManageCustomMcp, canManageConnections, canEditAccess, canManageVpn };
+  const opts = { settings, canEditSecrets, canEditOrgSecrets, canManageCloudMcp, canManageCustomMcp, canManageConnections, canManageVpn };
   const content = snapshot.workspaceLink && ["access", "mcp", "skills"].includes(active)
     ? [context("These shared settings are managed in the source conversation. Your personal settings remain under You.")]
     : {

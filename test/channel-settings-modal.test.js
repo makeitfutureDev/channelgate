@@ -50,6 +50,7 @@ import {
 } from "../src/slack/channel-settings.js";
 import { footerButtons, settingsButton } from "../src/slack/footer.js";
 import { CHANNEL_SETTINGS_AUTOMATION_DELETE_ACTION_ID, CHANNEL_SETTINGS_AUTOMATION_TOGGLE_ACTION_ID } from "../src/slack/channel-settings.js";
+import { settingViews } from "./fixtures/setting-views.ts";
 
 const [{ channelSettingsContext, channelSettingsEditOptions, secretsContext, cloudSelectionsAfterToggle, connectionSettingsPatch, runtimeSettingsPatch, nextRuntimeTriple, runtimeScopes, applyThreadRuntimeSelection }, store] = await Promise.all([
   import("../src/slack/app.js"),
@@ -165,7 +166,7 @@ test("every reply footer carries the same fixed menu: Files, Variables, Settings
 });
 
 test("Settings pages are one dropdown on the first line, with the open page selected", () => {
-  const view = buildChannelSettingsView(snapshot, state, { channelName: "project-alpha", tab: "mcp", canManageCloudMcp: true, canEditAccess: true });
+  const view = buildChannelSettingsView(snapshot, state, { channelName: "project-alpha", tab: "mcp", canManageCloudMcp: true, settings: settingViews() });
   const nav = tabRow(view);
   assert.equal(view.blocks.indexOf(nav), 0, "navigation is the first line");
   // Slack lays out a modal's button rows as a two-column grid, so seven tab buttons would be four
@@ -198,8 +199,8 @@ test("a settings control's command is read from a button value or from the picke
 });
 
 test("Agent holds this thread's and the channel's runtime rows, the mode and the VPN line", () => {
-  // The mode and its options are an organization admin's controls.
-  const view = buildChannelSettingsView(snapshot, state, { tab: "agent", canEditRuntime: true, canEditAccess: true, canEnableAdmin: true, canManageVpn: true });
+  // The mode and its options, for someone the settings layer lets change them all.
+  const view = buildChannelSettingsView(snapshot, state, { tab: "agent", settings: settingViews(), canManageVpn: true });
   const text = rendered(view);
   assert.match(text, /\*This thread\* · 📌 pinned/);
   assert.match(text, /\*Channel default\*/);
@@ -577,16 +578,17 @@ test("Settings and secrets admit authorized members, never a listed person who i
     // that scope reaches every conversation in the deployment.
     // Nothing here gates the runtime pickers: any participant may pick the harness, license, model
     // and effort. What a member cannot do is change which harnesses the channel approves.
+    // The mode, its options, the approved harnesses and access are the settings layer's views
+    // (settingsModalViews), not flags of this page.
     assert.deepEqual(channelSettingsEditOptions({ ...base, ...flags }, false), {
-      canEnableAdmin: false, canApproveHarnesses: false, canEditSecrets: true, canManageConnections: false, canEditOrgSecrets: false, canManageCloudMcp: false, canManageVpn: false,
-      canManageCustomMcp: false, canEditAccess: false,
+      canEditSecrets: true, canManageConnections: false, canEditOrgSecrets: false, canManageCloudMcp: false, canManageVpn: false,
+      canManageCustomMcp: false,
     });
     // The shared Composio account and the Make toolbox follow the channel's managers: a listed
     // manager and an admin may change them, a plain member may not.
     assert.equal(channelSettingsEditOptions({ ...base, ...flags }, false, { authorId: "U_SETTINGS_MEMBER", isApprovedUser: true }).canManageConnections, false);
     assert.equal(channelSettingsEditOptions({ ...base, ...flags }, false, { authorId: "U_SETTINGS_MANAGER", isApprovedUser: true }).canManageConnections, true);
     assert.equal(channelSettingsEditOptions({ ...base, ...flags }, true).canManageConnections, true);
-    assert.equal(channelSettingsEditOptions({ ...base, ...flags }, true).canApproveHarnesses, true);
     assert.equal(channelSettingsEditOptions({ ...base, ...flags }, true).canEditOrgSecrets, true);
   }
   await store.setUser(args.userId, { approved: false });
@@ -627,16 +629,19 @@ test("Settings and secrets admit authorized members, never a listed person who i
 });
 
 
-test("DM Settings has a mode dropdown (Admin only for admins) and independent Auto/Lean ticks", () => {
-  const data = { ...snapshot, isDM: true, mode: { adminMode: true, autoMode: true, cleanMode: true } };
-  const admin = buildChannelSettingsView(data, state, { tab: "agent", canEnableAdmin: true });
+test("DM Settings has a mode dropdown and independent option ticks, as the settings layer offers them", () => {
+  const flagsOn = { isDM: true, adminMode: true, allowBash: true, autoMode: true, cleanMode: true };
+  const data = { ...snapshot, isDM: true, mode: flagsOn };
+  // Someone the layer lets change everything (an organization admin): Admin, and the Internet box.
+  const admin = buildChannelSettingsView(data, state, { tab: "agent", settings: settingViews(flagsOn) });
   const mode = byActionId(admin, "cg_channel_settings_dm_mode");
   assert.deepEqual(mode.options.map((entry) => entry.text.text), ["Read-only", "Worker", "Admin"]);
   assert.equal(mode.initial_option.value, "admin");
   const flags = byActionId(admin, "cg_channel_settings_dm_flags");
-  assert.deepEqual(flags.options.map((entry) => entry.value), ["autoMode", "cleanMode", "skillRuntimeSwap"]);
+  assert.deepEqual(flags.options.map((entry) => entry.value), ["autoMode", "cleanMode", "allowNetwork", "skillRuntimeSwap"]);
   assert.deepEqual(flags.initial_options.map((entry) => entry.value), ["autoMode", "cleanMode"]);
-  const member = buildChannelSettingsView({ ...data, mode: { autoMode: true } }, state, { tab: "agent", canEnableAdmin: false });
+  // The dropdown lists exactly the modes the layer offers.
+  const member = buildChannelSettingsView({ ...data, mode: { autoMode: true } }, state, { tab: "agent", settings: settingViews({ isDM: true, autoMode: true }, { modes: ["read", "worker"] }) });
   assert.equal(byActionId(member, "cg_channel_settings_dm_mode").options.some((entry) => entry.value === "admin"), false);
 });
 
