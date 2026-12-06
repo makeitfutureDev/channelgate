@@ -14,6 +14,8 @@ import { getUsers, getChannelMeta } from "../config/store.js";
 
 // scope → field → how to read it. `id` is the user id / channel slug for the scoped kinds.
 const READERS = {
+  // The settings table's `secret: "revealable"` (src/config/gateway-settings.ts) must name exactly
+  // these keys: test/gateway-settings-table.test.ts fails on a difference either way.
   settings: {
     slackBotToken: (s) => s.slackBotToken,
     slackAppToken: (s) => s.slackAppToken,
