@@ -1,6 +1,7 @@
 // The sections of Activity → Settings, in order: the one list the page's section navigation, its
-// URLs and the section a URL opens are read from. (The server-rendered page keeps its own copy,
-// SECTIONS and SETTINGS_SECTION_LINKS in src/web/activity-page.js, until it retires.)
+// URLs and the section a URL opens are read from, on the Settings page and on the Skills page
+// (../pages/skills.ts) alike. (The server-rendered page keeps its own copy, SECTIONS and
+// SETTINGS_SECTION_LINKS in src/web/activity-page.js, until it retires.)
 //
 // A section lives at `settings#<id>`, except Email accounts (`settings/email`) and Connections
 // (`settings/connections`, with `settings/connections/new`), which have paths of their own, and

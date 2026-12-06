@@ -9,6 +9,7 @@ import type { Api } from "../../kit/api.ts";
 import { type Child, h } from "../../kit/dom.ts";
 import { formatDate } from "../../kit/format.ts";
 import type { platformCopy } from "../../kit/platform-copy.ts";
+import type { ConnectionsState } from "./connections.ts";
 import type { SectionId } from "./nav.ts";
 
 export type Theme = "system" | "light" | "dark";
@@ -43,6 +44,7 @@ export interface SettingsState {
   draft: { form: string; values: Readonly<Record<string, string>> } | null;
   theme: Theme;
   tokens: TokenState;
+  connections: ConnectionsState;
 }
 
 // What a section's actions may do. The page implements it.

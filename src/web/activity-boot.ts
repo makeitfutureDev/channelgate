@@ -118,7 +118,8 @@ const hrefOf = (base: string, path: string) => path ? `${base}/${path}` : base;
 
 // The dashboard's navigation, for the release pages and the legacy pages alike: the legacy views,
 // each replaced by an admitted release page of the same view, plus every other admitted release
-// page, ordered by their order. `current` names the view being shown.
+// page, ordered by their order. A view the navigation hides (Skills, a section of Settings) stays
+// hidden when a release page provides it. `current` names the view being shown.
 export function activityNav(base: string, admitted: readonly UiPage[], current: string): ActivityNavPage[] {
   const shown = NAV_OWNER[current] ?? current;
   const entries: { view: string; label: string; href: string; order: number }[] = [];
@@ -126,7 +127,7 @@ export function activityNav(base: string, admitted: readonly UiPage[], current: 
     if (NAV_HIDDEN.has(legacy.view) || admitted.some(page => page.view === legacy.view)) continue;
     entries.push({ view: legacy.view, label: legacy.label, href: hrefOf(base, legacy.paths[0]), order: legacy.order });
   }
-  for (const page of admitted) entries.push({ view: page.view, label: page.label, href: hrefOf(base, page.paths[0]), order: page.order });
+  for (const page of admitted) if (!NAV_HIDDEN.has(page.view)) entries.push({ view: page.view, label: page.label, href: hrefOf(base, page.paths[0]), order: page.order });
   return entries.map((entry, index) => ({ entry, index }))
     .sort((a, b) => (a.entry.order - b.entry.order) || (a.index - b.index))
     .map(({ entry }) => ({ view: entry.view, label: entry.label, href: entry.href, current: entry.view === shown }));

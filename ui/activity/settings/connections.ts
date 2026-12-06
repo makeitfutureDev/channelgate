@@ -1,0 +1,526 @@
+// Settings → Connections: the person's own application accounts (Composio), which only their runs
+// use, in every conversation. Served at settings/connections; settings/connections/new opens the
+// catalog of every application, and an authorization page sends the person back to
+// settings/connections (both arrive as `boot.sub`).
+//
+// - Overview: the applications the person has accounts on ("Connected"), and in SDK mode the
+//   whole catalog ("All apps"), searched and paged 24 at a time by the provider's cursor. A
+//   newer list or catalog request supersedes an older one, and a search waits for a pause in
+//   typing.
+// - An application's page: its accounts, deleting a verified private one after a confirmation,
+//   and in SDK mode a new account by alias, which answers with a link to the provider's
+//   authorization page (https://connect.composio.dev only), opened in a new tab.
+// - With a personal token (not SDK mode) the token itself is set here too: write-only, listed by
+//   its last four characters.
+// - Logos load from the provider's CDN only (the page's img-src); a logo that fails shows the
+//   application's initials.
+// - A session refused on any of these routes ends the section: nothing of the person's accounts
+//   stays on screen.
+import type { ConnectionAccount, ConnectionApp, ConnectionApps, ConnectionInventory, CreatedConnection } from "../../contracts/connections.ts";
+import { ApiError } from "../../kit/api.ts";
+import { type Child, h } from "../../kit/dom.ts";
+import { SESSION_ENDED } from "../chrome.ts";
+import { button, card, drafted, field, form, input, isRecord, list, row, type Section, type SectionView, type SettingsPage, text, value } from "./parts.ts";
+
+export const PAGE_SIZE = 24;
+// How long a search waits for a pause in typing before asking the catalog.
+const SEARCH_DELAY_MS = 250;
+const LOAD_FAILED = "Connections could not be loaded. Please try again.";
+const INVALID_LINK = "The connection service returned an invalid authorization link.";
+const UNUSABLE = new Set(["unconfigured", "error", "unavailable"]);
+
+export interface ConnectionsState {
+  // The person's accounts (null until loaded).
+  inventory: ConnectionInventory | null;
+  loading: boolean;
+  // Why the accounts could not be loaded ("" when they could).
+  failed: string;
+  // A connections route refused the session: the section shows nothing more.
+  ended: boolean;
+  tab: "connected" | "all";
+  // What is typed into the search field, as typed.
+  search: string;
+  page: number;
+  // The provider's cursor of each catalog page seen so far (the first is null).
+  cursors: (string | null)[];
+  apps: ConnectionApp[];
+  nextCursor: string | null;
+  appsLoading: boolean;
+  appsFailed: string;
+  pageLoaded: boolean;
+  // The application whose accounts are shown, or null for the overview.
+  detail: ConnectionApp | null;
+  // The application a new account is being connected to, and the answer's authorization link.
+  connecting: ConnectionApp | null;
+  authorize: { href: string; name: string } | null;
+  connectError: string;
+  // The account whose deletion is being confirmed ("" for none).
+  confirming: string;
+  deleteError: string;
+  // A change is being sent: every control of the section is locked.
+  posting: boolean;
+  // Logos that failed to load, shown as initials.
+  brokenLogos: readonly string[];
+}
+
+export function initialConnections(connectionsNew: boolean): ConnectionsState {
+  return {
+    inventory: null, loading: false, failed: "", ended: false, tab: connectionsNew ? "all" : "connected", search: "",
+    page: 0, cursors: [null], apps: [], nextCursor: null, appsLoading: false, appsFailed: "", pageLoaded: false,
+    detail: null, connecting: null, authorize: null, connectError: "", confirming: "", deleteError: "", posting: false, brokenLogos: [],
+  };
+}
+
+// The newest list and catalog requests; an answer to an older one is dropped. One Settings page per
+// tab, so these live with the module.
+let listGeneration = 0, catalogGeneration = 0;
+let searchTimer: ReturnType<typeof setTimeout> | undefined;
+let current: SettingsPage | null = null;
+let watchingLogos = false;
+
+// Drop every answer still on its way (the page ended).
+export function stopConnections(): void {
+  listGeneration++;
+  catalogGeneration++;
+  clearTimeout(searchTimer);
+}
+
+const state = (page: SettingsPage) => page.state().connections;
+const set = (page: SettingsPage, fields: Partial<ConnectionsState> | ((state: ConnectionsState) => Partial<ConnectionsState>)) =>
+  page.set(s => ({ connections: { ...s.connections, ...(typeof fields === "function" ? fields(s.connections) : fields) } }));
+const resetPages = (): Partial<ConnectionsState> => ({ page: 0, cursors: [null], apps: [], nextCursor: null, pageLoaded: false });
+
+// ---------------------------------------------------------------------------------------------
+// Values.
+
+// Display names the provider's slugs do not spell out; any other slug is title-cased.
+const NAMES: Readonly<Record<string, string>> = {
+  gmail: "Gmail", googlecalendar: "Google Calendar", googlesheets: "Google Sheets", googledrive: "Google Drive", googledocs: "Google Docs",
+  hubspot: "HubSpot", linkedin: "LinkedIn", onedrive: "OneDrive", clickup: "ClickUp", sharepoint: "SharePoint", airtable: "Airtable", outlook: "Outlook", make: "Make",
+};
+export const appName = (slug: string): string => (Object.hasOwn(NAMES, slug) ? NAMES[slug]
+  : String(slug || "Application").replace(/[_-]+/g, " ").replace(/\b\w/g, letter => letter.toUpperCase()));
+const nameOf = (app: ConnectionApp) => text(app.name) || appName(app.slug);
+const initials = (name: string) => name.split(/\s+/).map(word => word[0] ?? "").join("").slice(0, 2).toUpperCase();
+
+const LOGO_PATH = /^\/[a-zA-Z0-9_./-]+$/;
+const dotted = (path: string) => path.split("/").some(part => part === ".." || part === ".");
+
+// An application's logo on the provider's CDN, or null. A logo the catalog names is used only when
+// it is exactly an https URL of logos.composio.dev or assets.composio.dev with a plain path; else
+// the canonical logo of a well-formed slug.
+export function logoUrl(app: ConnectionApp): string | null {
+  const logo = app.logo;
+  if (typeof logo === "string" && logo.length <= 2048 && /^https:\/\/(logos|assets)\.composio\.dev\/[a-zA-Z0-9_./-]+$/.test(logo) && !dotted(logo)) {
+    try {
+      const url = new URL(logo);
+      if (url.protocol === "https:" && ["logos.composio.dev", "assets.composio.dev"].includes(url.hostname) && !url.port && !url.username && !url.password
+        && !url.search && !url.hash && LOGO_PATH.test(url.pathname) && !dotted(url.pathname)) return url.href;
+    } catch { /* the canonical logo below */ }
+  }
+  return typeof app.slug === "string" && /^[a-z0-9_][a-z0-9_-]{0,99}$/.test(app.slug) ? `https://logos.composio.dev/api/${app.slug}` : null;
+}
+
+// The provider's authorization link, only on its own host.
+function authorizationLink(value: unknown): string {
+  let url: URL;
+  try { url = new URL(String(value)); } catch { throw new Error(INVALID_LINK); }
+  if (url.protocol !== "https:" || url.hostname !== "connect.composio.dev" || url.port || url.username || url.password) throw new Error(INVALID_LINK);
+  return url.href;
+}
+
+function readInventory(answer: unknown): ConnectionInventory {
+  if (!isRecord(answer)) throw new TypeError("The connections are not an object");
+  const policy = isRecord(answer.policy) ? answer.policy : null;
+  return {
+    mode: text(answer.mode), state: text(answer.state), message: text(answer.message),
+    accounts: list<ConnectionAccount>(answer.accounts).filter(account => typeof account.app === "string"),
+    canAdd: answer.canAdd === true,
+    ...(policy ? { policy: { multiAccount: policy.multiAccount !== false, maxAccountsPerToolkit: Number(policy.maxAccountsPerToolkit) || 0 } } : {}),
+  };
+}
+
+const ended = (error: unknown) => error instanceof ApiError && (error.status === 401 || error.status === 403);
+// Why a connections request failed: the server's words when it gave any, else `fallback`.
+function reason(error: unknown, fallback = LOAD_FAILED): string {
+  if (error instanceof ApiError) return isRecord(error.body) && typeof error.body.error === "string" && error.body.error ? error.body.error : fallback;
+  return error instanceof Error && error.message === INVALID_LINK ? INVALID_LINK : fallback;
+}
+
+function end(page: SettingsPage): void {
+  stopConnections();
+  set(page, { ...initialConnections(false), ended: true });
+}
+
+const accountsOf = (s: ConnectionsState, slug: string) => (s.inventory?.accounts ?? []).filter(account => account.app === slug);
+
+// The applications the person has accounts on, matching the search, by name.
+function connectedApps(s: ConnectionsState): ConnectionApp[] {
+  const query = s.search.trim().toLowerCase();
+  const slugs = [...new Set((s.inventory?.accounts ?? []).map(account => account.app))];
+  return slugs.map(slug => ({ slug, name: appName(slug) }))
+    .filter(app => `${app.name} ${app.slug}`.toLowerCase().includes(query))
+    .sort((left, right) => left.name.localeCompare(right.name));
+}
+
+// ---------------------------------------------------------------------------------------------
+// Requests.
+
+async function load(page: SettingsPage, returnTo: ConnectionApp | null = null): Promise<void> {
+  if (state(page).ended || state(page).posting) return;
+  const generation = ++listGeneration;
+  catalogGeneration++;
+  clearTimeout(searchTimer);
+  set(page, { inventory: null, loading: true, failed: "", detail: null, connecting: null, authorize: null, connectError: "", confirming: "", deleteError: "", appsLoading: false, appsFailed: "", ...resetPages() });
+  let inventory: ConnectionInventory;
+  try {
+    inventory = readInventory(await page.api.get("/api/connections"));
+  } catch (error) {
+    if (generation !== listGeneration) return;
+    if (ended(error)) { end(page); return; }
+    set(page, { loading: false, failed: reason(error) });
+    return;
+  }
+  if (generation !== listGeneration) return;
+  const usable = !UNUSABLE.has(inventory.state);
+  set(page, s => ({ inventory, loading: false, detail: returnTo && usable ? returnTo : null, tab: inventory.mode === "sdk" ? s.tab : "connected" }));
+  if (usable && !returnTo && state(page).tab === "all") await loadApps(page, 0);
+}
+
+async function loadApps(page: SettingsPage, target: number): Promise<void> {
+  const s = state(page);
+  if (s.ended || s.posting || s.detail || s.tab !== "all") return;
+  const generation = ++catalogGeneration;
+  const cursor = s.cursors[target] ?? null;
+  const query = s.search.trim();
+  set(page, { page: target, pageLoaded: false, appsLoading: true, appsFailed: "", apps: [], nextCursor: null });
+  let answer: ConnectionApps;
+  try {
+    answer = await page.api.get<ConnectionApps>(`/api/connections/apps?query=${encodeURIComponent(query)}${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`);
+  } catch (error) {
+    if (generation !== catalogGeneration) return;
+    if (ended(error)) { end(page); return; }
+    set(page, { appsLoading: false, appsFailed: reason(error) });
+    return;
+  }
+  if (generation !== catalogGeneration) return;
+  const apps: ConnectionApp[] = [];
+  const seen = new Set<string>();
+  for (const app of list<ConnectionApp>(isRecord(answer) ? answer.apps : null)) {
+    if (typeof app.slug !== "string" || seen.has(app.slug) || apps.length >= PAGE_SIZE) continue;
+    apps.push(app);
+    seen.add(app.slug);
+  }
+  set(page, current => {
+    const offered = isRecord(answer) && typeof answer.nextCursor === "string" ? answer.nextCursor : null;
+    // A cursor seen before would page in a circle: the catalog ends there.
+    const nextCursor = offered && offered !== cursor && !current.cursors.slice(0, target + 1).includes(offered) ? offered : null;
+    const cursors = current.cursors.slice(0, target + 1);
+    if (nextCursor) cursors.push(nextCursor);
+    return { apps, nextCursor, cursors, pageLoaded: true, appsLoading: false };
+  });
+}
+
+// Leave the catalog's pending work behind (a new view of it is about to be shown).
+function settleCatalog(page: SettingsPage): void {
+  catalogGeneration++;
+  clearTimeout(searchTimer);
+  set(page, { appsLoading: false, appsFailed: "" });
+}
+
+function overview(page: SettingsPage, fields: Partial<ConnectionsState> = {}): Promise<void> | undefined {
+  const s = state(page);
+  if (s.posting || s.ended) return undefined;
+  settleCatalog(page);
+  set(page, { detail: null, connecting: null, authorize: null, connectError: "", confirming: "", deleteError: "", ...fields });
+  const next = state(page);
+  if (next.inventory && !UNUSABLE.has(next.inventory.state) && next.tab === "all" && !next.pageLoaded) return loadApps(page, next.page);
+  return undefined;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Views.
+
+function icon(app: ConnectionApp, name: string, broken: readonly string[]): HTMLElement {
+  const source = logoUrl(app);
+  return h("span", { class: "connection-app-icon", aria: { hidden: true } },
+    source && !broken.includes(source)
+      ? h("img", { class: "connection-app-logo", attrs: { src: source, alt: "", loading: "lazy", decoding: "async", referrerpolicy: "no-referrer" }, aria: { hidden: true } })
+      : initials(name));
+}
+
+function heading(title: Child, copy: string, actions: Child[], className = ""): HTMLElement {
+  return h("div", { class: ["settings-row", className] },
+    h("div", { class: "settings-row-text" }, h("h2", null, title), h("p", { class: "settings-copy" }, copy)),
+    actions.length ? h("div", { class: "settings-row-actions" }, actions) : null);
+}
+
+function catalogView(s: ConnectionsState, inventory: ConnectionInventory, busy: boolean): Child[] {
+  const connected = connectedApps(s);
+  const all = s.tab === "all";
+  const page = all ? s.page : Math.min(s.page, Math.max(0, Math.ceil(connected.length / PAGE_SIZE) - 1));
+  const visible = all ? s.apps : connected.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE);
+  const sdk = inventory.mode === "sdk";
+  const connectedCount = new Set(inventory.accounts.map(account => account.app)).size;
+  const tab = (id: ConnectionsState["tab"], label: string) => h("button", { attrs: { type: "button", disabled: busy }, aria: { pressed: s.tab === id }, dataset: { action: "connections-tab", tab: id } }, label);
+  const toolbar = h("div", { class: "connections-toolbar" },
+    h("div", { class: "connections-tabs", aria: { label: "Application views" } }, tab("connected", `Connected (${connectedCount})`), sdk ? tab("all", "All apps") : null),
+    h("input", { class: "settings-input connections-search", attrs: { type: "search", placeholder: "Search applications", value: s.search, maxlength: 120, autocomplete: "off", disabled: busy },
+      aria: { label: "Search applications" }, dataset: { action: "connections-search", key: `search:${s.tab}` } }));
+  const status = h("p", { class: "settings-copy", attrs: { role: "status" }, aria: { live: "polite" } },
+    s.appsLoading ? h("span", null, "Loading applications…") : null,
+    s.appsFailed ? [h("span", { class: "settings-error" }, s.appsFailed), button("Retry applications", "connections-retry-apps", { disabled: busy })] : null);
+  const cards = visible.map(app => {
+    const name = nameOf(app), accounts = accountsOf(s, app.slug);
+    const active = accounts.filter(account => String(account.status).toUpperCase() === "ACTIVE").length;
+    return h("button", { class: "connection-app-card", attrs: { type: "button", disabled: busy }, aria: { label: `View ${name} connections` }, dataset: { action: "connections-open", slug: app.slug, key: `app:${app.slug}` } },
+      icon(app, name, s.brokenLogos),
+      h("span", { class: "connection-app-text" },
+        h("span", { class: "connection-app-name" }, name),
+        h("span", { class: "connection-app-status" }, accounts.length ? `${accounts.length} ${accounts.length === 1 ? "account" : "accounts"} · ${active} active` : "Not connected")));
+  });
+  const emptyText = visible.length || s.appsLoading || s.appsFailed || (all && !s.pageLoaded) ? ""
+    : all && (s.page || s.nextCursor) ? "No applications on this page."
+      : s.search.trim() ? "No applications match your search."
+        : all ? "No applications are available." : "No applications are connected to your account yet.";
+  const hidden = all ? !s.page && !s.nextCursor && !s.appsLoading : connected.length <= PAGE_SIZE;
+  const pager = h("div", { class: "connections-pagination", attrs: { hidden }, aria: { label: "Applications pagination" } },
+    button("Previous", "connections-page", { data: { step: "-1" }, disabled: busy || s.appsLoading || page === 0 }),
+    h("span", { class: "connections-page-label" }, `Page ${page + 1}`),
+    button("Next", "connections-page", { data: { step: "1" }, disabled: busy || s.appsLoading || Boolean(s.appsFailed) || (all ? !s.nextCursor : (page + 1) * PAGE_SIZE >= connected.length) }));
+  return [toolbar, status, h("div", { class: "connections-grid" }, cards, emptyText ? h("p", { class: "settings-empty", dataset: { key: "empty" } }, emptyText) : null), pager];
+}
+
+function overviewView(s: ConnectionsState, inventory: ConnectionInventory, base: string, connectionsNew: boolean, busy: boolean): Child[] {
+  const out: Child[] = [heading("Connections", "Choose an application to view and manage your connected accounts.", [
+    button("Refresh", "connections-load", { disabled: busy }),
+    inventory.mode === "sdk" && inventory.canAdd && !connectionsNew ? h("a", { class: "settings-button primary", attrs: { href: `${base}/settings/connections/new` } }, "Add connection") : null,
+  ])];
+  if (inventory.message) out.push(h("p", { class: inventory.state === "error" ? "settings-error" : "settings-copy" }, inventory.message));
+  if (inventory.mode === "personal") out.push(h("p", { class: "settings-copy" }, "Your personal Composio token provides these applications. Add applications in Composio, then refresh this page. Open an app to manage its connected accounts."));
+  if (inventory.state === "unconfigured") {
+    if (!inventory.message) out.push(h("p", { class: "settings-copy" }, inventory.mode === "personal" ? "Add your personal Composio token below to show connected applications." : "Composio SDK is not configured. Ask an administrator to finish setup."));
+    return out;
+  }
+  if (UNUSABLE.has(inventory.state)) return out;
+  return [...out, ...catalogView(s, inventory, busy)];
+}
+
+function accountRow(s: ConnectionsState, account: ConnectionAccount, busy: boolean): Child[] {
+  const title = text(account.alias) || text(account.account) || "Connected account";
+  const details = [account.account && account.account !== account.alias ? account.account : "", text(account.status) || "Unknown status", account.isDefault ? "Default account" : ""].filter(Boolean);
+  const deletable = account.canDelete === true && Boolean(account.id);
+  const confirming = deletable && s.confirming === account.id;
+  return [
+    h("div", { class: "settings-row connection-account-row", dataset: { key: `account:${account.id}` } },
+      h("div", { class: "settings-row-text" }, h("div", { class: "settings-row-title" }, title), h("div", { class: "settings-row-meta" }, details.join(" · "))),
+      deletable ? h("div", { class: "connection-account-actions" }, button("Delete connection", "connections-delete", { data: { id: account.id }, disabled: busy })) : null),
+    deletable ? h("div", { class: "connection-delete-confirm", dataset: { key: `confirm:${account.id}` } },
+      confirming ? [
+        h("p", { class: "settings-copy" }, `Delete ${text(account.alias) || text(account.account) || "this connection"}? Your agent will lose access through this connection.`),
+        h("p", { class: "settings-error", attrs: { role: "alert" } }, s.deleteError),
+        button("Cancel deletion", "connections-delete-cancel", { disabled: busy }),
+        button("Confirm deletion", "connections-delete-confirm", { kind: "danger", data: { id: account.id }, disabled: busy }),
+      ] : null) : null,
+  ];
+}
+
+function selectionView(s: ConnectionsState, inventory: ConnectionInventory, base: string, busy: boolean): Child {
+  if (s.authorize) {
+    return [
+      h("p", { class: "settings-copy" }, "Open the authorization page to sign in and approve access. Return to your connections when finished."),
+      h("a", { class: "settings-button primary", attrs: { href: s.authorize.href, target: "_blank" } }, `Continue to ${s.authorize.name}`),
+      h("a", { class: "settings-button", attrs: { href: `${base}/settings/connections` } }, "View your connections"),
+    ];
+  }
+  if (!s.connecting) return null;
+  const name = nameOf(s.connecting);
+  return h("form", { class: "settings-form", attrs: { novalidate: true }, dataset: { action: "connections-create", key: `connect:${s.connecting.slug}` } },
+    h("h3", null, `Connect ${name}`),
+    h("label", { class: "settings-field" },
+      h("span", { class: "settings-label" }, "Account alias"),
+      h("input", { class: "settings-input", attrs: { type: "text", name: "alias", maxlength: 80, autocomplete: "off", required: inventory.policy?.multiAccount !== false, disabled: busy } }),
+      h("span", { class: "settings-hint" }, "Use a name you recognize, such as work or personal.")),
+    h("p", { class: "settings-error", attrs: { role: "alert" } }, s.connectError),
+    h("div", { class: "settings-form-actions" },
+      button("Cancel", "connections-connect-cancel", { disabled: busy }),
+      h("button", { class: "settings-button primary", attrs: { type: "submit", disabled: busy } }, "Create connection link")));
+}
+
+function detailView(s: ConnectionsState, inventory: ConnectionInventory, app: ConnectionApp, base: string, busy: boolean): Child[] {
+  const name = nameOf(app);
+  const canConnect = app.canConnect !== false;
+  const accounts = accountsOf(s, app.slug);
+  return [
+    button("Back to apps", "connections-back", { disabled: busy }),
+    heading([icon(app, name, s.brokenLogos), name], text(app.description) || `Manage your connected accounts for ${name}.`,
+      inventory.mode === "sdk" && inventory.canAdd ? [button("Connect new", "connections-connect", { kind: "primary", data: { slug: app.slug }, disabled: busy || !canConnect })] : [], "connection-detail"),
+    app.reason ? h("p", { class: "settings-copy" }, app.reason) : null,
+    h("h3", null, "Your connected accounts"),
+    h("div", { class: "connections-accounts" },
+      accounts.flatMap(account => accountRow(s, account, busy)),
+      accounts.length ? null : h("p", { class: "settings-empty", dataset: { key: "empty" } }, "You have no connected accounts for this application.")),
+    h("div", { class: "connections-selection" }, selectionView(s, inventory, base, busy)),
+  ];
+}
+
+// The personal Composio token (not SDK mode): write-only, by its last four characters.
+function tokenCard(view: SectionView): HTMLElement {
+  const { data, state: settingsState, platforms, locked } = view;
+  const composio = data.connections.composio ?? {};
+  const label = text(composio.label);
+  const native = platforms.labelsWith("nativePersonalSettings");
+  return card("Composio · your account", "Your own apps (Gmail, Calendar, HubSpot, …) as composio-user. Only your runs use it, in every conversation.",
+    row(composio.configured ? `Connected${composio.last4 ? ` · ••••${composio.last4}` : ""}` : "Not connected", label,
+      composio.configured ? [button("Remove", "composio-remove", { kind: "danger", disabled: locked })] : [], "composio"),
+    form("composio", "", [
+      field(composio.configured ? "Replace token" : "Token", input("token", { type: "password", max: 4096, placeholder: composio.configured ? "Leave blank to keep the current token" : "", disabled: locked })),
+      field("Label", input("label", { value: drafted(settingsState, "composio", "label", label), max: 80, placeholder: "e.g. Work account", disabled: locked }),
+        `Optional. Shown here${native ? ` and in ${native} Settings` : ""}.`),
+    ], "Save", "composio-save", { locked, state: settingsState }));
+}
+
+// ---------------------------------------------------------------------------------------------
+// The section.
+
+// A logo that fails to load is shown as initials from then on. (An image's error does not bubble:
+// one listener in the capture phase, for the page's life.)
+function watchLogos(): void {
+  if (watchingLogos) return;
+  watchingLogos = true;
+  document.addEventListener("error", event => {
+    const image = event.target as Element | null;
+    if (image?.localName !== "img" || !image.classList.contains("connection-app-logo") || !current) return;
+    const source = image.getAttribute("src") ?? "";
+    set(current, s => (s.brokenLogos.includes(source) ? {} : { brokenLogos: [...s.brokenLogos, source] }));
+  }, true);
+}
+
+// An application of the list being shown.
+const appBySlug = (s: ConnectionsState, slug: string): ConnectionApp | null =>
+  (s.tab === "all" ? s.apps : connectedApps({ ...s, search: "" })).find(app => app.slug === slug) ?? null;
+
+export const connections: Section = {
+  enter(page) {
+    current = page;
+    watchLogos();
+    const s = state(page);
+    if (!s.inventory && !s.loading && !s.ended) return load(page);
+    return undefined;
+  },
+  view(view) {
+    const { state: settingsState, data, boot, locked } = view;
+    const s = settingsState.connections;
+    const busy = locked || s.posting;
+    const base = boot.base;
+    let body: Child[];
+    if (s.ended) body = [h("p", { class: "settings-error" }, SESSION_ENDED)];
+    else if (s.failed) body = [h("p", { class: "settings-error" }, s.failed), button("Retry connections", "connections-load", { disabled: busy })];
+    else if (!s.inventory) body = [h("p", { class: "settings-copy" }, "Loading your connections…")];
+    else if (s.detail) body = detailView(s, s.inventory, s.detail, base, busy);
+    else body = overviewView(s, s.inventory, base, boot.sub.connectionsNew, busy);
+    const browser = h("section", { class: "settings-card connections-card", aria: { label: "Your application connections" }, dataset: { key: s.detail ? `connections:${s.detail.slug}` : "connections" } }, body);
+    return data.connections.composioMode === "sdk" || s.ended ? [browser] : [browser, tokenCard(view)];
+  },
+  actions: {
+    // Browsing is never marked busy by the kit: a control's own state (Next on the last page, a
+    // tab) comes from the view alone.
+    "connections-load": page => { void load(page); },
+    "connections-retry-apps": page => { void loadApps(page, state(page).page); },
+    "connections-tab": (page, action) => {
+      const tab = action.data.tab === "all" ? "all" : "connected";
+      if (!state(page).posting && !state(page).ended) void overview(page, { tab, search: "", ...resetPages() });
+    },
+    "connections-search": (page, action) => {
+      const s = state(page);
+      if (s.posting || s.ended) return;
+      settleCatalog(page);
+      set(page, { search: action.value, ...resetPages() });
+      if (s.tab === "all") searchTimer = setTimeout(() => { void loadApps(page, 0); }, SEARCH_DELAY_MS);
+    },
+    "connections-page": (page, action) => {
+      const s = state(page);
+      const step = action.data.step === "-1" ? -1 : 1;
+      if (s.posting || s.ended || s.appsLoading || (step < 0 && s.page === 0)) return;
+      if (s.tab === "all") {
+        if (step > 0 && (!s.nextCursor || s.appsFailed)) return;
+        void loadApps(page, s.page + step);
+        return;
+      }
+      if (step > 0 && (s.page + 1) * PAGE_SIZE >= connectedApps(s).length) return;
+      set(page, { page: s.page + step });
+    },
+    "connections-open": (page, action) => {
+      const s = state(page);
+      const app = appBySlug(s, action.data.slug ?? "");
+      if (!app || s.posting || s.ended) return;
+      settleCatalog(page);
+      set(page, { detail: app, connecting: null, authorize: null, connectError: "", confirming: "", deleteError: "" });
+    },
+    "connections-back": page => { void overview(page); },
+    "connections-connect": page => {
+      const s = state(page);
+      if (s.posting || s.ended || !s.detail || s.detail.canConnect === false) return;
+      set(page, { connecting: { ...s.detail, name: nameOf(s.detail), canConnect: true }, authorize: null, connectError: "" });
+      // The alias field, once it is on the page.
+      setTimeout(() => document.querySelector<HTMLInputElement>('.connections-selection input[name="alias"]')?.focus(), 0);
+    },
+    "connections-connect-cancel": page => { if (!state(page).posting) set(page, { connecting: null, connectError: "" }); },
+    "connections-create": async (page, action) => {
+      const s = state(page);
+      const app = s.connecting;
+      if (s.posting || s.ended || !app) return;
+      const alias = value(action, "alias").trim();
+      // A refused create answers false, so the form keeps the alias the person typed.
+      if (s.inventory?.policy?.multiAccount !== false && !alias) { set(page, { connectError: "Enter an account alias." }); return false; }
+      const generation = listGeneration;
+      set(page, { posting: true, connectError: "" });
+      try {
+        const answer = await page.api.post<CreatedConnection>("/api/connections", { app: app.slug, alias });
+        if (generation !== listGeneration || state(page).connecting !== app) return;
+        const href = authorizationLink(isRecord(answer) ? answer.redirectUrl : "");
+        set(page, { posting: false, connecting: null, authorize: { href, name: nameOf(app) } });
+      } catch (error) {
+        if (generation !== listGeneration) return;
+        if (ended(error)) { end(page); return; }
+        set(page, { posting: false, connectError: reason(error, "The connection link could not be created. Please try again.") });
+        return false;
+      }
+    },
+    "connections-delete": (page, action) => {
+      if (state(page).posting || state(page).ended) return;
+      set(page, { confirming: action.data.id ?? "", deleteError: "" });
+    },
+    "connections-delete-cancel": page => { if (!state(page).posting) set(page, { confirming: "", deleteError: "" }); },
+    "connections-delete-confirm": async (page, action) => {
+      const s = state(page);
+      const id = action.data.id ?? "";
+      if (s.posting || s.ended || !id || s.confirming !== id) return;
+      const generation = listGeneration;
+      set(page, { posting: true, deleteError: "" });
+      try {
+        await page.api.del(`/api/connections/${encodeURIComponent(id)}`);
+      } catch (error) {
+        if (generation !== listGeneration) return;
+        if (ended(error)) { end(page); return; }
+        set(page, { posting: false, deleteError: reason(error, "The connection could not be deleted. Please try again.") });
+        return;
+      }
+      if (generation !== listGeneration) return;
+      set(page, { posting: false });
+      await load(page, s.detail);
+    },
+    // The personal token, through the person's settings: the accounts it provides change with it.
+    "composio-save": async (page, action) => {
+      const saved = await page.send({ action: "composio.save", token: value(action, "token"), label: value(action, "label") }, action);
+      if (saved) void load(page);
+      return saved;
+    },
+    "composio-remove": async page => {
+      if (!page.confirm("Remove your Composio account? Runs in progress stop using it.")) return undefined;
+      const saved = await page.send({ action: "composio.remove" });
+      if (saved) void load(page);
+      return saved;
+    },
+  },
+};

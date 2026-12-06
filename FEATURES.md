@@ -3425,11 +3425,9 @@ dashboard-only update path with no gateway restart. Its sections are General, Vo
 Connections, Email accounts, MCP servers, Variables, Skills, SSH keys and API tokens, listed once
 in `ui/activity/settings/nav.ts`; Skills keeps its own page and is only linked, Email accounts is
 listed only while the gateway has them on, and `settings#<section>` opens a section directly.
-On a gateway serving this release, Connections (with `settings/connections` and
-`settings/connections/new`, where a Composio sign-in returns) shows only a placeholder until its
-own page module ships: the server's own Connections page is reached again only on a rollback to a
-release without the Settings page. This is an intermediate state: this page does not ship to
-`beta` or `main` ahead of the Activity Connections page.
+Connections (with `settings/connections` and `settings/connections/new`, where a Composio
+sign-in returns) is a full section of this page (→ Activity Connections and Skills on the
+dashboard release); it no longer shows a placeholder.
 
 What a section shows and changes is what the server's own page did, through the same
 `/activity/<session>/api/settings` and API-token routes, with the session's CSRF token on every
@@ -3455,6 +3453,46 @@ person's three stream slots): it learns of a new release and of the end of the s
 answers to its own calls. A gateway whose served release lacks the page (a rollback) serves the server's own Settings
 page again. This is the same on Slack, Microsoft Teams and Google Chat and does not depend on the
 engine. → TEST-PLAN: Activity Settings on the dashboard release.
+
+## Activity Connections and Skills on the dashboard release (0.7.3, 2026-12-06)
+
+**Connections** is a section of the release Settings page (`ui/activity/settings/connections.ts`),
+at `settings/connections` and `settings/connections/new`; the Composio sign-in returns to the
+first (with `?status=…`), and the boot's `sub.connectionsNew` opens the catalog directly. It uses
+only the existing `/activity/<session>/api/connections` routes, with the session's CSRF token on
+every write, and shows what the server's own page did: Connected (the person's applications, each
+with its account and active counts) and All apps (the Composio catalog, 24 applications a page,
+the next page asked for only on Next, searched after a short pause), an application's accounts as
+text (the default marked; Delete only on an account the inventory says the person may delete,
+behind an inline Cancel / Confirm, a refusal shown beside it), and Connect new: an account alias,
+then a "Continue to <app>" link that opens Composio's authorization page in a new tab
+(`noopener noreferrer`); a link to any other host is refused. Logos load from Composio's CDN
+(`logos.composio.dev`, `assets.composio.dev`, admitted by the page's `img-src`), lazily and without
+a referrer; a logo that fails shows the application's initials. With a personal Composio token
+there is no catalog and no new account, and the section carries the "Composio · your account"
+card to set or remove the token, whose label hint names only the person's chat systems that
+declare `nativePersonalSettings`. A 401 on a connections route ends the page with "Your session
+has ended…" and a Sign in link; a 403 there (the CSRF refusal, access refused by the provider
+service) ends only the Connections section, which says the same and keeps nothing of the accounts
+on screen, while the other Settings sections stay usable, as on the server's own page. A refused
+Connect new keeps the alias and counts as unsaved, like every other refused Settings form.
+
+**Skills** is a release page (`ui/activity/pages/skills.ts` + `skills.page.json`, view `skills`,
+path `skills`) that ports the server's own Skills page through the existing `/activity/<session>/api/skills`
+routes: the Settings sections beside it (Skills current), the conversations ("Only me" first, then
+the person's own direct message and the conversations they can reach, each with its skill count
+and the requests waiting for approval), search and the All / On / Off filter, organization skills
+on and locked, the save bar (Discard, Save skills; a refused save stays unsaved), the requests
+waiting in a conversation with who decides each and the request's note as text, a question before
+unsaved ticks are left, and the end of the session. Skills stays a section of Settings in the
+navigation: the dashboard's top navigation leaves a hidden view out (`NAV_HIDDEN` in
+`src/web/activity-boot.ts`) for a release page as well as for the server's own page, and shows
+Settings as the current page. That check is a full-path change that ships first; the page itself
+is then a dashboard-only update. A gateway whose served release lacks the page (a rollback) serves
+the server's own Skills page again.
+
+Both are the same on Slack, Microsoft Teams and Google Chat and do not depend on the engine.
+→ TEST-PLAN: Activity Connections and Skills on the dashboard release.
 
 ## Activity feed table in the dashboard release (0.7.3, 2026-12-06)
 

@@ -136,6 +136,14 @@
   system, and Connections (with the Composio sign-in return) shows a placeholder until its own
   page ships, which must ship with or before this one. A dashboard-only release.
 
+- Changed: Activity → Settings → Connections is a full section of the release Settings page:
+  Connected and All apps (24 applications a page, logos from Composio's CDN, search), an
+  application's accounts with a confirmed Delete, Connect new with a link to Composio's
+  authorization page in a new tab, and the personal Composio token card; the Composio sign-in
+  returns to it. The placeholder is gone. Activity → Skills is served from the release too, still
+  a section of Settings in the navigation. A dashboard-only release, after the full-path change
+  that keeps a release Skills page out of the top navigation.
+
 - Contributors: the Activity feed's table ships in the release as modules (`ui/activity/feed/`
   table, rows, groups, columns, filters; no page mounts them yet): the filters and search, status
   and conversation groups with the saved group order, the Columns dialog with header drag, edge
