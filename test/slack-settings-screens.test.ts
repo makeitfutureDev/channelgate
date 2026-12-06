@@ -209,10 +209,15 @@ test("without Enterprise, skill model swap is offered only as turning it off, an
 
 test("the page asks the settings layer once per build, through the door its controls write through", async () => {
   const { readFileSync } = await import("node:fs");
-  const src = readFileSync(new URL("../src/slack/app.js", import.meta.url), "utf8");
+  // The page's builder and its settings-layer reads (src/slack/settings-modal/snapshot.ts); the
+  // modal is opened, and its other controls handled, from app.js and the folder's other modules.
+  const src = readFileSync(new URL("../src/slack/settings-modal/snapshot.ts", import.meta.url), "utf8");
+  const app = readFileSync(new URL("../src/slack/app.js", import.meta.url), "utf8");
+  const others = ["access", "save", "custom-mcp", "composio", "vpn-automation"]
+    .map((name) => readFileSync(new URL(`../src/slack/settings-modal/${name}.ts`, import.meta.url), "utf8")).join("\n");
   const root = src.match(/async function settingsRootView\([\s\S]*?\n}\n/)?.[0] || "";
   assert.equal((root.match(/settingsModalViews\(/g) || []).length, 1);
-  assert.equal((src.match(/describeSettings\(/g) || []).length, 1, "one describeSettings call, in settingsModalViews");
+  assert.equal(([src, app, others].join("\n").match(/describeSettings\(/g) || []).length, 1, "one describeSettings call, in settingsModalViews");
   const views = src.match(/export async function settingsModalViews\([\s\S]*?\n}\n/)?.[0] || "";
   assert.match(views, /settingsRuntimeDoor\(viewerId,/);
   // The VPN's status helper is slow: its view is read on its own, after the modal opened, through
@@ -221,7 +226,7 @@ test("the page asks the settings layer once per build, through the door its cont
   assert.match(vpn, /describe = describeSettings/);
   assert.match(vpn, /settingsRuntimeDoor\(viewerId,/);
   assert.doesNotMatch(root, /settingsVpnView|VPN_ENABLED/);
-  const open = src.match(/async function openChannelSettings\([\s\S]*?\n}\n/)?.[0] || "";
+  const open = app.match(/async function openChannelSettings\([\s\S]*?\n}\n/)?.[0] || "";
   assert.ok(open.indexOf("views.open") < open.indexOf("hydrateChannelVpnSettings"), "the VPN is read after the modal opened");
   // The page's own rules are gone: no flag of its own decides the mode, the options, the approved
   // harnesses or access.

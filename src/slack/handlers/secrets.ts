@@ -43,7 +43,7 @@ type ContextResult = Awaited<ReturnType<SecretsContext>>;
 export interface SecretsDeps {
   // app.js openChannelMenuControl: opens the manager for a shared 🔐 button as the clicker.
   openMenuControl: (request: { body: ActionArgs["body"]; command: MenuCommand; client: SlackClient; kind: string }) => Promise<void>;
-  // app.js settingsRootView: the Settings page a change made from its Secrets tab returns to.
+  // settings-modal/snapshot.ts settingsRootView (passed in by app.js): the Settings page a change made from its Secrets tab returns to.
   rootView: (entry: ContextResult["entry"], meta: unknown, state: Record<string, unknown>, userIsAdmin: boolean, options: { notice: string }) => Promise<unknown>;
   // Tests replace the authorization context; production always uses secretsContext.
   context?: (client: unknown, request: { channelId: string; userId: string; expectedSlug?: string; verifyMembership?: boolean }) => Promise<
