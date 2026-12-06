@@ -46,6 +46,8 @@
   entering or leaving Admin mode still asks for an organization admin's approval card, and every
   change is audited as before. Asking for the mode a conversation already has now changes nothing
   and posts no card (the older admin-mode tool posted one). Lean stays out of the agent's reach.
+  In an SSH session `list_settings` still reads the conversation's approved harnesses, as
+  `get_channel_approved_harnesses` did; nothing is changed over SSH.
   Custom skills or guide overrides that name the old tools keep working through 0.7.3; update
   them before 0.7.4.
 - Security: adding or removing an Activity passkey needs the **Manage passkeys** page itself and

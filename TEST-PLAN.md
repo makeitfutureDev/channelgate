@@ -5,7 +5,7 @@
 Automated:
 
 ```sh
-node scripts/run-tests.mjs test/settings-tool.test.ts test/approved-harness-tool.test.js test/tool-aliases.test.ts test/channel-policy-audit.test.js test/posture-access-characterization.test.ts test/mcp-control-plane-approval.test.js test/control-plane-cards-auto-mode.test.ts test/gateway-tool-audience.test.ts test/gateway-tool-listing-base.test.ts test/gateway-mcp-authz.test.js test/mcp-socket-server.test.js test/unvouched-run-standing.test.ts test/skill-runtime.test.js test/folders-settings.test.js test/docs-references.test.ts test/modes.test.js
+node scripts/run-tests.mjs test/settings-tool.test.ts test/approved-harness-tool.test.js test/tool-aliases.test.ts test/channel-policy-audit.test.js test/posture-access-characterization.test.ts test/mcp-control-plane-approval.test.js test/control-plane-cards-auto-mode.test.ts test/gateway-tool-audience.test.ts test/gateway-tool-listing-base.test.ts test/gateway-mcp-authz.test.js test/mcp-socket-server.test.js test/unvouched-run-standing.test.ts test/skill-runtime.test.js test/folders-settings.test.js test/docs-references.test.ts test/modes.test.js test/ssh-session.test.js
 npm run check:static && npm run check:types && npm run test:security-coverage
 ```
 
@@ -18,7 +18,10 @@ npm run check:static && npm run check:types && npm run test:security-coverage
   conversation keys never the thread; Lean refused in words for everyone; entering Admin mode
   posts the admin card with the old words, the handler refuses it in the turn, the click (origin
   `approval`) applies it, and a card saved under `set_channel_admin_mode` applies through its
-  alias; leaving Admin mode asks for the card, a request for the current mode posts none; every
+  alias (also when leaving Admin mode lands on Read-only: the answer still says "Admin mode OFF");
+  over SSH `list_settings` answers the approved harnesses as the older read did, under both names,
+  and no change tool is there; leaving Admin mode asks for the card, a request for the current
+  mode posts none; every
   frozen gate row of the seven older tools decides the same authz, tier and precheck, and the card
   differs only on the six reviewed no-change rows.
 - `test/approved-harness-tool.test.js`: ported to `change_setting` / `list_settings` over the
@@ -32,12 +35,13 @@ npm run check:static && npm run check:types && npm run test:security-coverage
   with the six reviewed no-change rows; a saved `set_channel_admin_mode` card resolves to
   `change_setting` on the click.
 - `test/gateway-tool-listing-base.test.ts`: the frozen listing was regenerated in this slice; the
-  diff removes the seven tools and updates the `list_settings` / `change_setting` descriptions.
+  diff removes the seven tools, updates the `list_settings` / `change_setting` descriptions and
+  lists the read-only SSH `list_settings` in the two SSH caller kinds on every chat system.
 - `test/folders-settings.test.js`: 133 allow-listed names.
 
-Live acceptance (not yet executed; run on Claude AND Codex, in a private test channel on Slack
-and on one of Microsoft Teams or Google Chat, with an organization admin and an approved member
-who does not manage the channel; the channel starts in Worker with Auto and network off):
+Live acceptance (not yet executed; run on Claude AND Codex, in a private test channel on each of
+Slack, Microsoft Teams and Google Chat, with an organization admin and an approved member who
+does not manage the channel; the channel starts in Worker with Auto and network off):
 
 1. As the admin, Claude: "turn the network on for this channel". Pass: the agent calls
    `change_setting` with `posture.network` = `on`; the reply says network is on; no card; the
@@ -58,7 +62,12 @@ who does not manage the channel; the channel starts in Worker with Auto and netw
 5. Enterprise only, as the admin: "only allow Claude Code in this channel". Pass:
    `change_setting` with `policy.approvedHarnesses` = `harness:claude`; the reply says "Approved
    for this channel: Claude Code (any license)."; `/harnesses` shows the same.
-6. Repeat steps 1–5 on Codex (the channel's harness switched with `/model codex` first).
+6. Repeat steps 1–5 on Codex (the channel's harness switched with `/model codex` first), and
+   steps 1–6 on each of the three chat systems.
+7. SSH (engine-independent for the read: no turn decides it), with SSH access set up for the
+   admin: in a terminal agent session in the channel's container, ask "which harnesses may this
+   channel use?". Pass: the agent calls `list_settings` and answers "Approved here: …" with the
+   approvable entries; asking it to turn the network on finds no tool that changes it.
 Evidence: the tool calls in the Activity timeline or run log, the reply texts, the cards, and
 `channel_meta_changed` rows; no `approval_requests` row except in step 3.
 

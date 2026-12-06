@@ -33,13 +33,21 @@ Publishing a purpose never widens private channel visibility. See
 
 **Arguments:** none. **Authority:** anyone allowed to talk in the conversation, from a turn a person started.
 
-Lists this thread's own settings (harness, license, model, effort), then **Settings of this conversation**: `posture.mode`, `posture.auto`, `posture.network`, `posture.skillSwap` and `policy.approvedHarnesses`, each with its current value, the values this requester may choose, values that need an approval card (marked `[approval card]`), and why a setting cannot be changed by this requester. An organization admin also sees every harness and license entry that can be approved. Lean is not listed: the agent never changes it. Changes nothing.
+Lists this thread's own settings (harness, license, model, effort), then **Settings of this conversation**: `posture.mode`, `posture.auto`, `posture.network`, `posture.skillSwap` and `policy.approvedHarnesses`, each with its current value, the values this requester may choose, values that need an approval card (marked `[approval card]`), and why a setting cannot be changed by this requester. An organization admin also sees every harness and license entry that can be approved. Lean is not listed: the agent never changes it. Last come the requester's own settings (`personal.*`). Changes nothing.
+
+In an SSH session `list_settings` only reads the conversation's approved harnesses (with the approvable entries for an organization admin); nothing is changed over SSH.
 
 ## change_setting
 
 **Required:** `key`, `value`. **Authority:** per key, as below; only from a turn a person started (a schedule, background agent or loop tick is refused before any card).
 
-Changes one setting of the current conversation, effective on the next message (the network switch on the next request). Every change is audited as the requester (`channel_meta_changed`, source `mcp`). A request for the value the conversation already has changes nothing, posts no card and says so.
+Changes one setting. The key decides what it changes; no argument names a thread, a conversation or a person:
+
+- **This thread:** `runtime.harness` (`claude`, `codex`), `runtime.license`, `runtime.model` and `runtime.effort`, anyone allowed to talk here. The value `default` removes the thread's own choice. A harness set here is a pin: the thread is no longer answered by the other harness when this one fails. It never changes another thread or the conversation's defaults.
+- **The requester's own settings:** `personal.*` (for example `personal.replyMentions`), always the requester's own record, never another person's.
+- **This conversation:** the keys in the table below.
+
+A conversation change is effective on the next message (the network switch on the next request). Every conversation change is audited as the requester (`channel_meta_changed`, source `mcp`). A request for the value the conversation already has changes nothing, posts no card and says so.
 
 | Key | Values | Who may ask |
 | --- | --- | --- |
