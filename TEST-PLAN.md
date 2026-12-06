@@ -5655,7 +5655,8 @@ harness, source and range selectors with their legacy options, each change sent 
 values and drill-ins (Runs by click and Tokens by Enter open `/activity`; back on the Overview it
 reads again); the card order; every column segment coloured from the validated palette and the
 legend's colours the same set; the cost tooltip on hover (positioned by `--ov-x`, flipped on the
-last bucket), on focus and closed by Escape; a bar's readout on focus with its accessible name;
+last bucket), on focus and closed by Escape, and kept open (same text, same position, the
+crosshair too) under a still pointer while a running turn starts and the page re-renders; a bar's readout on focus with its accessible name;
 the three chat systems' conversations as the same row shape and the direct message as
 "Ana Member (DM)"; the people by name; the skill's use. Running turns recorded in the run registry
 reach the tile and the open dialog over the admin stream (opened with `?ui=<64 hex>`) without a
@@ -5665,7 +5666,9 @@ text, the scope choice kept through a live re-render and sent (`{ decision: "app
 "thread" }`), a refusal from the real server shown in the dialog with the row usable again, and a
 busy thread's Queue (`{ choice: "queue" }`). Refresh reads the rollups, the turns and the
 approvals again. A dashboard that cannot be read says so, and an approvals list that cannot be
-read leaves no card. Every request the page makes carries `X-CG-Request: 1`; the run key is in
+read leaves no card. A served release that names no Overview page leaves the home view saying
+"This page could not be loaded. Reload the dashboard to try again." (once, on every visit) while
+the legacy views still open. Every request the page makes carries `X-CG-Request: 1`; the run key is in
 neither the page nor an answer it reads; no inline style but CSS custom properties; zero CSP
 violations and no page error. The Node tests hold the chart geometry, the bar readouts, the card
 order, the harness scope, the palette and its colour map, the Other fold, the KPIs and the readers

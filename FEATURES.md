@@ -3890,6 +3890,11 @@ Differences:
 - A scope chosen on an approval survives the live re-renders around it (a running turn starting
   or ending redraws the page).
 - Leaving the view closes the Active sessions and refused-decision dialogs.
+- A chart's open tooltip is page state, so it stays open through those live re-renders, as the
+  legacy page's did (that page redrew only the two KPI texts on a stream event).
+- When the served release names no Overview page (none could be read), the home view says "This
+  page could not be loaded. Reload the dashboard to try again." instead of staying blank, as a
+  release page that fails to load already did.
 
 The same on Slack, Microsoft Teams and Google Chat: a conversation, a person and a pending approval
 of any of them render the same row. The usage, the running turns and the KPIs are
