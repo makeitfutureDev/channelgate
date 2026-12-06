@@ -331,9 +331,10 @@ test("the stream has the last word on the badge: Updates delayed survives a fail
     await fire("open");
     assert.equal(await badge(), "connection live | Live updates", owner);
     // The feed cannot be read while the stream is down.
-    const failing = (route: any) => route.fulfill({ status: 500, contentType: "application/json", body: "{}" });
+    // Switched off below, never removed while the page runs (see steadyRoutes in ui-browser-fixture.ts).
+    let failing = true;
     const threadsPath = (url: URL) => url.pathname.endsWith("/api/threads");
-    await page.route(threadsPath, failing);
+    await page.route(threadsPath, (route: any) => (failing ? route.fulfill({ status: 500, contentType: "application/json", body: "{}" }) : route.fallback()));
     await fire("error");
     assert.equal(await badge(), "connection reconnecting | Reconnecting…", owner);
     // Two minutes later the last update is older than 90 seconds.
@@ -350,7 +351,7 @@ test("the stream has the last word on the badge: Updates delayed survives a fail
     await fire("open");
     assert.equal(await badge(), "connection reconnecting | Updates delayed", `${owner}: a reopen with stale rows is not live`);
     // A snapshot arrives: live again.
-    await page.unroute(threadsPath, failing);
+    failing = false;
     const snapshot = await page.evaluate(async () => {
       const base = JSON.parse(globalThis.document.getElementById("cg-boot")!.textContent!).base as string;
       return (await fetch(`${base}/api/threads`, { cache: "no-store" })).text();

@@ -21,6 +21,7 @@
 import assert from "node:assert/strict";
 import test, { beforeEach } from "node:test";
 import { ensureTestEnv } from "./helpers.js";
+import type { RouteAnswer } from "./ui-browser-fixture.ts";
 
 ensureTestEnv();
 const { getDb } = await import("../src/db/index.js");
@@ -29,7 +30,7 @@ const { saveSettings } = await import("../src/config/settings.js");
 const { forgetListMemberships } = await import("../src/gateway/dashboard-viewers.ts");
 const { saveUserCustomMcp } = await import("../src/gateway/custom-mcp-store.js");
 const { setUser } = await import("../src/config/store.js");
-const { activityApp, cspCollector, launchBrowser, OWNERS, overlaySource } = await import("./ui-browser-fixture.ts");
+const { activityApp, cspCollector, launchBrowser, OWNERS, overlaySource, steadyRoutes } = await import("./ui-browser-fixture.ts");
 
 type Owner = "slack" | "teams" | "gchat";
 const OWNER_LIST: Owner[] = ["slack", "teams", "gchat"];
@@ -281,7 +282,6 @@ test("the voice choices and each switch's lock are the settings layer's: only pr
     assert.equal(await mentions.locator("button").isDisabled(), true, `${owner}: the held switch is disabled`);
     assert.equal(await mentions.locator('[data-held="replyMentions"]').textContent(), "Held by this test.");
     assert.equal(await page.locator(".settings-card", { hasText: "Quiet-thread reminders" }).locator("button").isDisabled(), false, `${owner}: the others are not`);
-    await page.unroute("**/api/settings");
     assert.deepEqual(await csp.violations(), [], owner);
     assert.deepEqual(errors, [], owner);
     await context.close();
@@ -316,23 +316,25 @@ test("a 401 in the middle of the session ends Settings with the sign-in prompt, 
   for (const owner of OWNER_LIST) {
     const { context, page, errors, csp, home } = await signedIn(browser, f, owner);
     // A conversation's tokens refused is about that conversation: the session goes on.
-    await page.route("**/api/api-tokens/*", (route: any) => route.fulfill({ status: 403, contentType: "application/json", body: JSON.stringify({ error: "Activity is unavailable." }) }));
+    const answers = await steadyRoutes(page, {
+      "**/api/api-tokens/*": { status: 403, contentType: "application/json", body: JSON.stringify({ error: "Activity is unavailable." }) } as RouteAnswer,
+      "**/api/settings": null as RouteAnswer,
+    });
     await page.goto(`${home}/settings#api`);
     await page.getByText("You no longer have access to that conversation.").waitFor();
-    await page.unroute("**/api/api-tokens/*");
+    answers["**/api/api-tokens/*"] = null;
     await openSection(page, "Variables", "variables");
     assert.equal(await page.locator("#settings-status").isHidden(), true, `${owner}: the session goes on`);
     await page.locator('input[name="name"]').fill("CG_ENDED");
     await page.locator('textarea[name="value"]').fill("ended-value-1234");
     // The session is gone by the time the next change arrives.
-    await page.route("**/api/settings", (route: any) => route.fulfill({ status: 401, contentType: "application/json", body: JSON.stringify({ error: "Activity is unavailable." }) }));
+    answers["**/api/settings"] = { status: 401, contentType: "application/json", body: JSON.stringify({ error: "Activity is unavailable." }) };
     await page.getByRole("button", { name: "Add variable" }).click();
     await page.waitForFunction((expected: string) => globalThis.document.getElementById("settings-status")!.textContent!.startsWith(expected), SESSION_ENDED);
     assert.equal(await page.locator("#settings-status a").getAttribute("href"), "/activity/login");
     assert.equal(await page.locator("#settings-panel .settings-card").count(), 0, `${owner}: nothing of the ended session stays on screen`);
     assert.equal(await page.locator("#connection").count(), 0, `${owner}: Settings has no live badge`);
     assert.ok(!(await pageHolds(page)).includes("ended-value-1234"), "the typed value is gone");
-    await page.unroute("**/api/settings");
     assert.deepEqual(await csp.violations(), [], owner);
     assert.deepEqual(errors, [], owner);
     await context.close();
@@ -346,17 +348,18 @@ test("a change refused for the session (403 naming no field) ends Settings, keep
     const { context, page, errors, csp, home } = await signedIn(browser, f, owner);
     const streams: string[] = [];
     page.on("request", (request: any) => { if (/\/stream(?:\?|$)/.test(new URL(request.url()).pathname + new URL(request.url()).search)) streams.push(request.url()); });
+    const answers = await steadyRoutes(page, { "**/api/settings": null as RouteAnswer });
     await page.goto(`${home}/settings#ssh`);
     await page.waitForFunction(() => globalThis.document.querySelector("#settings-panel .settings-card h2")?.textContent === "Your SSH keys");
     // A refusal of the change itself names its field: it stays beside the form.
-    await page.route("**/api/settings", (route: any) => (route.request().method() === "POST"
+    answers["**/api/settings"] = (route: any) => (route.request().method() === "POST"
       ? route.fulfill({ status: 403, contentType: "application/json", body: JSON.stringify({ error: "Only you can change that.", field: "" }) })
-      : route.continue()));
+      : route.continue());
     await page.locator('textarea[name="publicKey"], input[name="publicKey"]').first().fill("ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIrefused qa");
     await page.getByRole("button", { name: "Add key" }).click();
     await page.waitForFunction(() => Array.from(globalThis.document.querySelectorAll("#settings-panel .settings-error")).some(node => /Only you can change that\./.test(node.textContent ?? "")));
     assert.equal(await page.locator("#settings-status").isHidden(), true, `${owner}: a refused change is not the end of the session`);
-    await page.unroute("**/api/settings");
+    answers["**/api/settings"] = null;
     // A kit message dialog is open when the session ends: it stays.
     await page.evaluate(() => {
       const kit = globalThis.document.createElement("dialog");
@@ -366,16 +369,15 @@ test("a change refused for the session (403 naming no field) ends Settings, keep
       kit.show();
     });
     // The session is refused for the change (origin, CSRF or access ended): no field.
-    await page.route("**/api/settings", (route: any) => (route.request().method() === "POST"
+    answers["**/api/settings"] = (route: any) => (route.request().method() === "POST"
       ? route.fulfill({ status: 403, contentType: "application/json", body: JSON.stringify({ error: "Activity is unavailable." }) })
-      : route.continue()));
+      : route.continue());
     await page.getByRole("button", { name: "Add key" }).click();
     await page.waitForFunction((expected: string) => globalThis.document.getElementById("settings-status")!.textContent!.startsWith(expected), SESSION_ENDED);
     assert.equal(await page.locator("#settings-status a").getAttribute("href"), "/activity/login");
     assert.equal(await page.locator("#settings-panel .settings-card").count(), 0, `${owner}: nothing stays on screen`);
     assert.equal(await page.evaluate(() => (globalThis.document.getElementById("kit-dialog") as HTMLDialogElement).open), true, `${owner}: the kit's dialog stays open`);
     assert.deepEqual(streams, [], `${owner}: Settings opens no live stream`);
-    await page.unroute("**/api/settings");
     assert.deepEqual(await csp.violations(), [], owner);
     assert.deepEqual(errors, [], owner);
     await context.close();
@@ -401,7 +403,6 @@ test("a refused form stays unsaved: a revoked release blocks with the banner ins
     await page.locator("#cg-reload-banner").waitFor();
     assert.equal(await page.evaluate(() => (globalThis as any).__sameTab === true), true, `${owner}: the tab was not reloaded under the refused form`);
     assert.equal(await page.locator('input[name="name"]').inputValue(), "CG_RESERVED", `${owner}: what was typed is still there`);
-    await page.unroute("**/api/theme");
     assert.deepEqual(await csp.violations(), [], owner);
     assert.deepEqual(errors, [], owner);
     await context.close();

@@ -197,7 +197,6 @@ test("Skills on the kit for every owner: the conversations, saving 'Only me', se
     await page.waitForFunction((expected: string) => globalThis.document.getElementById("skills-status")!.textContent!.startsWith(expected), SESSION_ENDED);
     assert.equal(await page.locator(".skills-row").count(), 0, `${owner}: nothing of the skills stays on screen`);
     assert.equal(await page.locator("#skills-channel option").count(), 0);
-    await page.unroute("**/api/skills");
 
     assert.deepEqual(await csp.violations(), [], `${owner}: no violation`);
     assert.deepEqual(csp.console, [], `${owner}: no policy message`);

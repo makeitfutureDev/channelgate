@@ -115,7 +115,11 @@ test("conversation and template skill pickers preserve grants, drafts, filtering
   await screenshot("skill-assignment-mobile.png");
 
   // An unavailable metadata read must not overwrite grants during an unrelated change.
-  await page.route("**/api/skills/catalog?deleted=1", (route) => route.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ error: "fixture catalog outage" }) }));
+  // Switched off below, never removed while the page runs (see steadyRoutes in ui-browser-fixture.ts).
+  let catalogOutage = true;
+  await page.route("**/api/skills/catalog?deleted=1", (route) => (catalogOutage
+    ? route.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ error: "fixture catalog outage" }) })
+    : route.fallback()));
   await page.reload();
   await page.locator('#channel-detail .subtab[data-pane="skills"]').click();
   await picker.getByText(/Skill assignments unavailable/).waitFor();
@@ -124,7 +128,7 @@ test("conversation and template skill pickers preserve grants, drafts, filtering
   await saveChannel();
   assert.deepEqual((await getChannelMeta(channel.slug)).skills.sort(), expectedOwn);
   assert.equal((await getChannelMeta(channel.slug)).skillTemplate, "picker-empty");
-  await page.unroute("**/api/skills/catalog?deleted=1");
+  catalogOutage = false;
 
   // Deleting a template leaves existing references in stored channel metadata. The UI must
   // preserve that unavailable link without resubmitting it as a new, invalid assignment.

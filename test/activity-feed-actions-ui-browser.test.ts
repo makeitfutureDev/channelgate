@@ -351,19 +351,22 @@ test("Load more widens the window and Load older threads finds older Slack threa
   }
 });
 
-// A route held until the test releases it, then answered with `status` and `body`.
+// A route held until the test releases it, then answered with `status` and `body`. Once released
+// it lets the next requests through, and stays installed (see steadyRoutes in ui-browser-fixture.ts:
+// a route is never removed while the page runs).
 async function hold(page: any, path: string, status: number, body: unknown) {
-  let release!: () => void;
+  let release!: () => void, released = false;
   const gate = new Promise<void>(resolve => { release = resolve; });
   const matches = (url: URL) => url.pathname.endsWith(path);
   const seen = new Promise<void>(resolve => {
     void page.route(matches, async (route: any) => {
+      if (released) return route.fallback();
       resolve();
       await gate;
       await route.fulfill({ status, contentType: "application/json; charset=utf-8", body: JSON.stringify(body) });
     });
   });
-  return { seen, release: async () => { release(); await page.waitForResponse((r: any) => r.url().endsWith(path)); await page.unroute(matches); } };
+  return { seen, release: async () => { release(); await page.waitForResponse((r: any) => r.url().endsWith(path)); released = true; } };
 }
 // A snapshot from the server, accepted by the feed (a re-render of every row).
 const snapshot = (page: any) => page.evaluate(() => (globalThis as any).__feed.refresh());
