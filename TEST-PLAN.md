@@ -5682,10 +5682,13 @@ feature is not complete until a maintainer adds them.
    shows the same `instanceId` before and after.
 2. As an organization administrator open the admin dashboard and choose Variables. Add
    `QA_FIXTURE_TOKEN` with a throwaway value. Pass: the row shows only `••••` and the last four,
-   your name as the setter, and the value box is empty; a reload lists the name and never the
+   "admin UI" as the setter (a variable added on the admin page is recorded under that name;
+   one set from a conversation names its person), and the value box is empty; a reload lists
+   the name and never the
    value; the browser console shows no Content-Security-Policy message.
-3. Make it readable (confirm), make it secret again, then Remove it (confirm). Pass: each step
-   asks first and the list follows; nothing is left.
+3. Make it readable (confirm), make it secret again, then Remove it (confirm). Pass: Make
+   readable and Remove ask first, Make secret applies at once, and the list follows each step;
+   nothing is left.
 4. Choose HTTP run API. Pass: the base URL is the gateway's public address, the Make message
    trigger names the connected Slack bot's member ID, and the channel tokens of every chat system
    are listed alike.
