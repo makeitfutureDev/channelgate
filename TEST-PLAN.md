@@ -4690,10 +4690,7 @@ Google Chat person's own session.
 
 Automated: `node scripts/run-tests.mjs test/ui-kit-format.test.ts`, then
 `npm run test:browser -- test/ui-kit-browser.test.ts`, `npm run check:types` and
-`npm run check:static`. Pass: every file and command passes. Not yet passing on this branch alone:
-the build must emit the kit loader's one computed `import()` without TypeScript's
-extension-rewrite helper and the release validator must accept it in `kit/modules.js`; until
-then `check:static` and `check:types` fail and the release is refused. Covered: the clocks and ages read
+`npm run check:static`. Pass: every file and command passes. Covered: the clocks and ages read
 like the server's Activity pages, money keeps sub-cent costs, lists join without repeats, and
 chat-system copy joins the declared labels of the accounts whose fact holds, never an id, and
 says nothing when none does; the page contract (`ui/contracts/boot.ts`) accepts what the server
