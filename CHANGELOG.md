@@ -26,6 +26,9 @@
   under your control, and review which accounts hold the admin role on the Users page.
 - Rebuild the channel image once with `npm run build:image -- --no-cache` to pick up the
   refreshed base image (Node inside the container); a newer base alone never triggers a rebuild.
+- `npm run restore:drill` now also fails unless the restored database's schema version equals the
+  installed release's latest migration: after updating, take a fresh `npm run backup` before the
+  drill. docs/OPERATIONS.md lists what a backup contains, leaves out and regenerates.
 
 - Changed: older gateway tool names no longer work. The 62 tool names merged in 0.7.3 (for
   example `set_channel_network`, `list_skills`, `set_secret`, `slack_thread_replies`) are not
