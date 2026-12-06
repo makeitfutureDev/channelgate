@@ -28,10 +28,10 @@ import { createConversationSettingsRouter } from './conversation-settings.js';
 import { createActivityRouter, createActivityBrowserLoginHandler } from "./activity.js";
 import { getSessionMap, getSessionRuntime, getSessionEngine } from "../gateway/sessions.js";
 import { poolStats } from "../engines/session-pool.js";
-import { getAppleAppIds, getEngine, isEngineEnabled } from "../config/settings.js";
+import { getAppleAppIds, getEmailAccountsEnabled, getEngine, isEngineEnabled, voiceCallsAvailable } from "../config/settings.js";
 import { resumeCommandFor } from "../engines/registry.js";
 import { createAdminAuthRouter } from "./admin-auth.js";
-import { authMiddleware, noPasswordLockdown, handleLogin, handleLogout, authEnabled, isAuthenticated, isApiPath } from "./auth.js";
+import { authMiddleware, noPasswordLockdown, handleLogin, handleLogout, authEnabled, isAuthenticated, isApiPath, isOpenPath } from "./auth.js";
 import { isLoopbackHost, hostAllowed, timingSafeEqualStr } from "./security.js";
 import { dropCounts } from "../util/drops.js";
 import { fileExplorerContext } from "../slack/app.js";
@@ -49,6 +49,8 @@ import { activityLayout } from "./activity-layout.ts";
 import { adminAssets, adminShellResponse, assetVersion } from "./admin-assets.ts";
 import { createStaticFiles } from "./static-files.ts";
 import { createUiAssets, serveUiRelease, uiAssets, uiViewHealth } from "./ui-assets.ts";
+import { epochGate, releaseHeaders } from "./ui-headers.ts";
+import { pageAdmitted } from "./activity-boot.ts";
 import { automationBoardModuleSource } from "./automation-board.js";
 import { handleDriveSyncIpc } from "../gateway/drivesync.js";
 import { searchAgentDirectory } from "../gateway/agent-directory.js";
@@ -347,10 +349,12 @@ export function createWebApp({
   // This router sits outside the admin login because ordinary approved channel members are allowed
   // to edit in writable modes; it has its own one-time grant → HttpOnly cookie exchange and repeats
   // the full Slack authorization/membership/mode check on open, page load, and every save.
+  // The versioned dashboard release (src/web/ui-assets.ts) both dashboards and /ui serve.
+  const ui = uiSource ? createUiAssets({ anchorSource: uiSource }) : uiAssets();
   app.use('/conversation-settings', createConversationSettingsRouter());
   app.get("/activity-sign-in", createActivityBrowserLoginHandler());
   app.use("/activity", createActivityRouter({ getClient: () => slack?.getClient?.(), getTeamId: () => slack?.snapshot?.().teamId,
-    getBotIdentity: () => { const snap = slack?.snapshot?.(); return snap ? { userId: snap.botUserId, handle: snap.user } : null; } }));
+    getBotIdentity: () => { const snap = slack?.snapshot?.(); return snap ? { userId: snap.botUserId, handle: snap.user } : null; }, ui }));
   app.use("/file-editor", createFileEditorRouter({
     authorize: async (grant) => {
       const adapter = platformOr(platformOfConversation(grant.channelId));
@@ -435,7 +439,6 @@ export function createWebApp({
   // The versioned dashboard releases (src/web/ui-assets.ts): a retained revision's committed files,
   // no session needed, never a redirect, and a 404 that ends every other /ui request. Nothing
   // under it is ever read from the checkout.
-  const ui = uiSource ? createUiAssets({ anchorSource: uiSource }) : uiAssets();
   app.use("/ui", serveUiRelease(ui));
 
   // DNS-rebinding guard: refuse API requests whose Host/Origin isn't an address we recognise, so
@@ -497,6 +500,15 @@ export function createWebApp({
 
   app.use(noPasswordLockdown); // no admin password → privileged API refused on every bind (see auth.js)
   app.use(authMiddleware);
+  // The release headers on an authenticated admin's JSON answers, never on an open path (health's
+  // unauthenticated branch included), and the epoch gate for a tab on a revoked release
+  // (src/web/ui-headers.ts). Everything mounted above (webhooks, /ui, Activity) is outside both.
+  const adminAuthorized = (req) => isAuthenticated(req) && !isOpenPath(req.path);
+  const adminReleaseHeaders = releaseHeaders(ui, adminAuthorized), adminEpochGate = epochGate(ui);
+  app.use((req, res, next) => {
+    if (!isApiPath(req.path) || isOpenPath(req.path)) return next();
+    return adminReleaseHeaders(req, res, () => adminEpochGate(req, res, next));
+  });
 
   app.get("/api/health", async (req, res) => {
     // Health is deliberately reachable without a session (it is how the UI detects a restart), so
@@ -550,7 +562,7 @@ export function createWebApp({
     });
   });
 
-  app.use("/api", createAdminRouter({ slack, transports, instanceId, startGatewayUpdate, restartCoordinator }));
+  app.use("/api", createAdminRouter({ slack, transports, instanceId, startGatewayUpdate, restartCoordinator, ui }));
 
   // HTTP run API (start a run + poll status). Gated by the same auth middleware above, which also
   // accepts a matching X-API-Key / Bearer key for these routes specifically.
@@ -591,9 +603,17 @@ export function createWebApp({
 
   // Every sidebar page has a real URL. Serve the same authenticated SPA shell for direct visits
   // and refreshes; app.js restores the matching view and manages in-page browser history.
+  // The admin shell names the served release and the admin pages it may mount (their gates
+  // evaluated now; the admin is an organization administrator by definition).
+  const adminRelease = () => {
+    let release = null;
+    try { release = ui.current(); } catch { release = null; }
+    const features = { admin: true, voiceCalls: voiceCallsAvailable() === true, emailAccounts: getEmailAccountsEnabled() === true };
+    return { release, adminPages: (release?.manifest.admin.pages ?? []).filter((page) => pageAdmitted(page, features)) };
+  };
   const sendAdminShell = (_req, res) => {
     res.setHeader("Cache-Control", "no-cache");
-    const { csp, html } = adminShellResponse(adminShell);
+    const { csp, html } = adminShellResponse(adminShell, adminRelease());
     res.setHeader("Content-Security-Policy", csp);
     res.type("html").send(html);
   };

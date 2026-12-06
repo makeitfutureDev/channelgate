@@ -48,7 +48,12 @@ import { linkedCallThreadUrl } from "../gateway/call-thread-links.ts";
 import { conversationViewers } from "../gateway/dashboard-viewers.ts";
 import { apiTokenChannels, apiTokenChannelView, createDashboardApiToken, revokeDashboardApiToken } from "../gateway/api-tokens-view.js";
 import { ApiTokenError } from "../gateway/api-tokens.js";
-import { voiceCallsAvailable } from "../config/settings.js";
+import { getEmailAccountsEnabled, voiceCallsAvailable } from "../config/settings.js";
+import { activityBoot, activityNav, admittedPages, legacyView, LEGACY_VIEWS } from "./activity-boot.ts";
+import { activityShell } from "./activity-shell.ts";
+import { uiAssets } from "./ui-assets.ts";
+import { epochGate, releaseEvents, releaseHeaders } from "./ui-headers.ts";
+import { reservedPagePath } from "./ui-contract.ts";
 
 import { platformOfConversation } from '../platforms/ids.js';
 import { DEFAULT_PLATFORM, isPlatformId, platformLabel } from '../platforms/registry.js';
@@ -259,7 +264,13 @@ export function createActivityRouter({
   connectionServices = {},
   // The settings service the thread Settings panel is served by (a test hands over its own).
   settingsService = /** @type {any} */ (undefined),
+  // The versioned dashboard release store (ui-assets.ts): the web app hands over its own.
+  ui = /** @type {import("./ui-assets.ts").UiStore | null} */ (null),
 } = {}) {
+  const releases = ui || uiAssets();
+  // The served release, or null when the anchor has none or it is refused: every view then falls
+  // back to its legacy page.
+  const releaseNow = () => { try { return releases.current(); } catch { return null; } };
   const callsFor = () => calls || defaultCallManager();
   const incomingFor = () => incoming || incomingCalls();
   if (!incoming) incomingFor().start();
@@ -306,6 +317,12 @@ export function createActivityRouter({
   const smallJson = express.json({ limit: "8kb" }), settingsJson = express.json({ limit: "48kb" }), offerJson = express.json({ limit: "96kb" });
   router.use((req, res, next) => (req.method === "POST" && /^\/[^/]+\/api\/(?:settings|automations\/[^/]+\/[^/]+\/update)$/.test(req.path) ? settingsJson
     : req.method === "POST" && /^\/[^/]+\/call\/[^/]+\/offer$/.test(req.path) ? offerJson : smallJson)(req, res, next));
+  // The release headers go only on a JSON answer to a request context() authorized (ui-headers.ts);
+  // a tab running a revoked release is refused before any route runs. Its stream is told so by
+  // the stream itself.
+  router.use("/:id/api", releaseHeaders(releases, (req) => req.cgAuthorized === true));
+  const gate = epochGate(releases);
+  router.use("/:id", (req, res, next) => (req.path === "/stream" ? next() : gate(req, res, next)));
   const authorize = async (session) => {
     if (!session || session.expiresAt <= now() || session.origin !== baseFor(getBaseUrl())?.origin) throw Object.assign(new Error("Activity expired"), { status: 401 });
     const user = await getUser(session.ownerId);
@@ -356,10 +373,14 @@ export function createActivityRouter({
     const secret = pair?.slice(pair.indexOf("=") + 1);
     return session && validToken(secret) && timingSafeEqualStr(hash(secret), session.cookieHash) ? session : null;
   };
+  // Marks the request authorized while its latest check holds, for the release headers.
   const context = async (req) => {
+    req.cgAuthorized = false;
     const session = sessionFor(req);
     if (!session || sessions.get(req.params.id) !== session) throw Object.assign(new Error("Activity session missing"), { status: 401 });
-    return { session, client: await authorize(session) };
+    const client = await authorize(session);
+    req.cgAuthorized = true;
+    return { session, client };
   };
   const issueSession = (res, identity, { redirect = false } = {}) => {
     const id = token(12), secret = token(); prune(now());
@@ -511,18 +532,57 @@ export function createActivityRouter({
     if (name) agentCache = { key, name, at: now() };
     return name;
   };
+  // The server feature gates of this session, evaluated now (ui-contract.ts PAGE_REQUIREMENTS).
+  const featuresOf = async (session) => ({ voiceCalls: voiceAvailable() === true, emailAccounts: getEmailAccountsEnabled() === true,
+    admin: (await getUser(session.ownerId))?.isAdmin === true });
+  // A page's path below /activity/<id>/ ("" for the dashboard's home).
+  const pagePathOf = (req) => req.path.split("/").slice(2).join("/").replace(/\/$/, "");
+  const notFound = (res) => res.status(404).json({ error: "There is no such page." });
+  const bootFor = async (req, { session, client, release, view, features, pagePath = "", callTarget = null }) => activityBoot({
+    release, base: `/activity/${encodeURIComponent(req.params.id)}`, view, features,
+    theme: activityTheme((await getUser(session.ownerId))?.activityTheme), agent: await agentName(client).catch(() => ""), logoColor: getLogoColor(),
+    sub: { connections: pagePath.startsWith("settings/connections"), connectionsNew: pagePath === "settings/connections/new", emailPage: pagePath === "settings/email" },
+    callTarget,
+  });
+  // `?call=<channel>[&thread=<ts>]` opens the voice-call overlay bound to that conversation.
+  const launchTarget = (req, view, voiceCalls) => {
+    const launch = view === "activity" && voiceCalls && typeof req.query?.call === "string" ? callTarget({ query: { channel: req.query.call, thread: req.query.thread } }) : null;
+    return launch?.channelId ? launch : null;
+  };
+  // Every dashboard page. A path a page of the served release claims, and this session is
+  // admitted to (its `requires` gates, re-evaluated on every request), gets the release shell;
+  // a legacy view the release does not provide gets its server-rendered page, with the same
+  // navigation; a reserved or unknown path is a 404.
   const serveDashboard = async (req, res) => {
+    const pagePath = pagePathOf(req);
+    if (reservedPagePath(pagePath)) return notFound(res);
+    const release = releaseNow();
+    const claimed = release?.manifest.activity.pages.find((page) => page.paths.includes(pagePath));
+    const view = legacyView(pagePath);
+    if (!claimed && !view) return notFound(res);
     try {
       const { session, client } = await context(req);
+      const features = await featuresOf(session);
+      const admitted = admittedPages(release, features);
+      const page = claimed && admitted.includes(claimed) ? claimed : null;
+      if (!page && !view) return notFound(res);
+      if (page) {
+        const boot = await bootFor(req, { session, client, release, view: page.view, features, pagePath, callTarget: launchTarget(req, page.view, features.voiceCalls) });
+        await context(req);
+        const shell = activityShell({ origin: req.activityOrigin, release, page, boot: { ...boot, base: `/activity/${encodeURIComponent(req.params.id)}`, csrf: session.csrf } });
+        headers(res);
+        res.set("Content-Security-Policy", shell.csp);
+        return res.type("html").send(shell.html);
+      }
       const agent = await agentName(client).catch(() => "");
       const theme = activityTheme((await getUser(session.ownerId))?.activityTheme);
-      const view = req.path.endsWith("/automations") ? "automations" : req.path.endsWith("/roi") ? "roi" : req.path.endsWith("/skills") ? "skills" : req.path.endsWith("/calls") ? "calls" : req.path.endsWith("/subscriptions") ? "subscriptions" : /\/settings(?:\/(?:connections(?:\/new)?|email))?$/.test(req.path) ? "settings" : "activity";
-      const voiceCalls = voiceAvailable();
-      // `?call=<channel>[&thread=<ts>]` opens the voice-call overlay bound to that conversation.
-      const launch = view === "activity" && voiceCalls && typeof req.query?.call === "string" ? callTarget({ query: { channel: req.query.call, thread: req.query.thread } }) : null;
-      const page = activityPage({ sessionId: req.params.id, csrf: session.csrf, agent, theme, teamId: nativeTeam(session), view, voiceCalls,
-        emailPage: req.path.endsWith("/settings/email"), connectionsPage: req.path.includes("/settings/connections"), connectionsNew: req.path.endsWith("/settings/connections/new"), callTarget: launch?.channelId ? launch : null });
-      headers(res, page.nonce, { worklet: voiceCalls && view === "activity" }); return res.type("html").send(page.html);
+      const voiceCalls = features.voiceCalls;
+      const launch = launchTarget(req, view, voiceCalls);
+      const base = `/activity/${encodeURIComponent(req.params.id)}`;
+      const legacyPage = activityPage({ sessionId: req.params.id, csrf: session.csrf, agent, theme, teamId: nativeTeam(session), view, voiceCalls,
+        emailPage: pagePath === "settings/email", connectionsPage: pagePath.startsWith("settings/connections"), connectionsNew: pagePath === "settings/connections/new", callTarget: launch,
+        nav: activityNav(base, admitted, view) });
+      headers(res, legacyPage.nonce, { worklet: voiceCalls && view === "activity" }); return res.type("html").send(legacyPage.html);
     } catch (error) { return sendPage(res.status(error.status || 401), activityAccessPage({ mode: "login" })); }
   };
   // ── Voice calls (gateway/voice/calls.js) ─────────────────────────────────────
@@ -752,16 +812,22 @@ export function createActivityRouter({
     if (session && session.expiresAt > now() && session.origin === req.activityOrigin) return res.redirect(303, `/activity/${id}`);
     return res.redirect(303, "/activity/login");
   });
-  router.get("/:id", serveDashboard);
-  router.get("/:id/subscriptions", serveDashboard);
-  router.get("/:id/settings", serveDashboard);
-  router.get("/:id/settings/email", serveDashboard);
-  router.get("/:id/settings/connections", serveDashboard);
-  router.get("/:id/settings/connections/new", serveDashboard);
-  router.get("/:id/calls", serveDashboard);
-  router.get("/:id/automations", serveDashboard);
-  router.get("/:id/roi", serveDashboard);
-  router.get("/:id/skills", serveDashboard);
+  // The legacy views' own paths; every other page path reaches the same resolver through the
+  // generic route registered last.
+  for (const path of new Set(LEGACY_VIEWS.flatMap((entry) => entry.paths))) router.get(path ? `/:id/${path}` : "/:id", serveDashboard);
+  // What a release page is told about its session (activity-boot.ts), re-read between two checks of
+  // the session. The CSRF token is only ever in the shell's own data block.
+  router.get("/:id/api/boot", async (req, res) => {
+    try {
+      const { session, client } = await context(req);
+      const release = releaseNow(), features = await featuresOf(session);
+      const requested = typeof req.query.view === "string" ? req.query.view : "";
+      const known = new Set([...LEGACY_VIEWS.map((entry) => entry.view), ...admittedPages(release, features).map((page) => page.view)]);
+      const boot = await bootFor(req, { session, client, release, view: known.has(requested) ? requested : "", features });
+      await context(req);
+      return res.json(boot);
+    } catch (error) { return unavailable(res, error.status || 503); }
+  });
   // One thread's Settings panel: what the thread runs on, through the settings layer. The page
   // supplies its own checks and nothing else (activity-thread-settings.ts): this session, the
   // conversation as the account the person holds on its chat system, their part in the thread.
@@ -1414,7 +1480,7 @@ export function createActivityRouter({
       || [...streams].filter((stream) => stream.ownerId === initial.session.ownerId).length >= 3) return unavailable(res, 429);
     res.status(200).set({ "Content-Type": "text/event-stream; charset=utf-8", "Cache-Control": "no-store, no-transform", "X-Accel-Buffering": "no", Connection: "keep-alive" });
     res.flushHeaders(); res.write("retry: 2000\n\n");
-    let closed = false, sending = false, dirty = false, lastKey, lastAccess = 0, queued, timer, unthread, unruns, release, grace;
+    let closed = false, sending = false, dirty = false, lastKey, lastAccess = 0, queued, timer, unthread, unruns, release, grace, stopRelease;
     const queue = () => { if (!closed && !queued) queued = setTimeout(() => { queued = null; void send(); }, 25); };
     // Every way a stream stops (client gone, drain timeout, access ended, test reset) goes through
     // here once: a stalled client never fires 'close' after res.end(), so the poll timer, the
@@ -1425,7 +1491,7 @@ export function createActivityRouter({
       if (closed) return;
       closed = true;
       clearInterval(timer); clearTimeout(queued); queued = null;
-      unthread?.(); unruns?.(); streams.delete(stream); release?.();
+      unthread?.(); unruns?.(); stopRelease?.(); streams.delete(stream); release?.();
       if (res.destroyed) return;
       if (destroy) { res.destroy(); return; }
       if (!res.writableEnded) { if (last) res.write(last); res.end(); }
@@ -1488,8 +1554,13 @@ export function createActivityRouter({
     }, pollMs);
     timer.unref?.();
     res.on("close", () => { clearTimeout(grace); finish(); });
-    if (res.destroyed) finish(); else void send();
+    // The served release, now and whenever it changes; a tab on a revoked one must reload.
+    if (!res.destroyed) stopRelease = releaseEvents(releases, (chunk) => { if (!closed && !res.destroyed) res.write(chunk); },
+      { client: req.query.ui, onStale: () => finish(), pollMs });
+    if (res.destroyed || closed) finish(); else void send();
   });
+  // Any other page path, after every route of the server's own: the release's pages and a 404.
+  router.get("/:id/*rest", serveDashboard);
   router.use((_error, _req, res, _next) => unavailable(res, 400));
   return router;
 }

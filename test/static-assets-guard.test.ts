@@ -79,7 +79,7 @@ test("the gateway reserves /ui/, serves admin modules only from the served commi
     assert.equal(response.status, 404, reserved);
   }
   // Not a script, style or page from disk, signed in or not.
-  for (const file of ["/fonts/OFL.txt", "/activity/dashboard.css", "/activity/call-history.ts"]) {
+  for (const file of ["/fonts/OFL.txt", "/activity/dashboard.css", "/ui/activity/layout.css", "/activity/call-history.ts"]) {
     assert.notEqual((await fetch(`${base}${file}`, { redirect: "manual" })).status, 200, file);
   }
   const font = await fetch(`${base}/fonts/geist-latin.woff2`);

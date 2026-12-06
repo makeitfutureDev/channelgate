@@ -14,7 +14,10 @@ export const callsFiles = {
   css: "public/activity/call-history.css",
   ts: "public/activity/call-history.ts",
 } as const;
-export const activityLayoutFile = "public/activity/dashboard.css";
+// The common Activity stylesheets are part of the versioned release (public/ui), so the ui rule
+// below covers them; the legacy pages inline both from there.
+export const activityLayoutFile = "public/ui/activity/layout.css";
+export const activityThemeFile = "public/ui/activity/theme.css";
 
 const records = ["CHANGELOG.md", "FEATURES.md", "TEST-PLAN.md"];
 const callsAssets: string[] = Object.values(callsFiles);
@@ -58,7 +61,7 @@ function isUiModule(repo: string, to: string, file: string, deleted: boolean) {
   return deleted ? entries.length === 0 : entries.length === 2 && entries.every(entry => entry.startsWith("100644 blob "));
 }
 
-export interface ViewsChanged { calls: boolean; admin: boolean; layout: boolean; ui: boolean }
+export interface ViewsChanged { calls: boolean; admin: boolean; ui: boolean }
 
 // Which dashboards a diff changes, or the first path that makes it more than a dashboard update.
 export function explainDashboardChanges(repo: string, from: string, to: string): { changes: ViewsChanged } | { refused: string } {
@@ -71,7 +74,7 @@ export function explainDashboardChanges(repo: string, from: string, to: string):
   try {
     const entries = git(repo, "diff", "--no-ext-diff", "--raw", "--no-renames", "-z", from, to).split("\0");
     entries.pop();
-    const changes = { calls: false, admin: false, layout: false, ui: false };
+    const changes = { calls: false, admin: false, ui: false };
     let tests = "";
     for (let i = 0; i < entries.length; i += 2) {
       const mode = entries[i], file = entries[i + 1];
@@ -80,7 +83,6 @@ export function explainDashboardChanges(repo: string, from: string, to: string):
       const remove = /^:100644 000000 [0-9a-f]+ [0-9a-f]+ D$/.test(mode);
       if (edit && records.includes(file)) continue;
       if (edit && callsAssets.includes(file)) changes.calls = true;
-      else if (edit && file === activityLayoutFile) changes.layout = true;
       else if (edit && adminAssets.includes(file)) changes.admin = true;
       else if ((edit || add) && isTypedAsset(repo, to, file)) changes.admin = true;
       else if ((edit || add) && (UI_DATA_FILE.test(file) || isUiModule(repo, to, file, false))) changes.ui = true;
@@ -104,5 +106,5 @@ export function dashboardChanges(repo: string, from: string, to: string): ViewsC
 
 export function isDashboardOnlyUpdate(repo: string, from: string, to: string, allowRevertedAssets = false) {
   const changes = dashboardChanges(repo, from, to);
-  return Boolean(changes && (changes.calls || changes.admin || changes.layout || changes.ui || allowRevertedAssets));
+  return Boolean(changes && (changes.calls || changes.admin || changes.ui || allowRevertedAssets));
 }

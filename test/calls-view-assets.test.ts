@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { ensureTestEnv } from "./helpers.js";
+import { uiReleaseFiles } from "./ui-release-fixture.ts";
 ensureTestEnv();
 const { buildCallsView, createCallsViewAssets } = await import("../src/web/calls-view-assets.ts");
 const { callsFiles, callsReleaseSession, pinDashboardAnchor, useDashboardSource } = await import("../src/web/dashboard-release.ts");
@@ -44,7 +45,8 @@ test("the served Calls view is the anchor commit's, never the working tree's", t
     mkdirSync(path.join(repo, "public/activity"), { recursive: true });
     for (const part of ["html", "css", "ts"] as const) writeFileSync(path.join(repo, callsFiles[part]), source[part]);
     // A pin is accepted only when every served surface of its commit verifies.
-    writeFileSync(path.join(repo, "public/activity/dashboard.css"), ".layout{}");
+    mkdirSync(path.join(repo, "public/ui/activity"), { recursive: true });
+    for (const [name, bytes] of Object.entries(uiReleaseFiles({ files: { "activity/layout.css": ".layout{}", "activity/theme.css": ":root{}" }, activity: [] }))) writeFileSync(path.join(repo, "public/ui", name), bytes);
   };
   const commit = () => { git("add", "-A"); git("commit", "-qm", "release"); return git("rev-parse", "HEAD"); };
   const first = { html: "<section>Calls</section>", css: "section{margin:0}", ts: "const first: number = 1;" };

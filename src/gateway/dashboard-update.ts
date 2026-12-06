@@ -49,6 +49,9 @@ function loadRelease(repo: string, boot: string, anchor: string): Snapshot {
     throw new Error("Admin shell is missing its versioned asset entry points");
   }
   const ui = source.ui.size ? buildUiRelease(source.ui) : null;
+  // The legacy Activity pages inline the shared theme as well as the layout: a candidate without a
+  // valid one is refused here, before it is pinned.
+  buildActivityLayout(source.activityTheme);
   return { anchor, source: { calls: source.calls, admin: source.admin, activityLayout: source.activityLayout, ui }, revisions: {
     callsView: buildCallsView(source.calls).revision,
     adminView: adminVersion(source.admin),
@@ -89,7 +92,7 @@ export function prepareDashboardUpdate(repo: string, _oldRevision: string, targe
   if (served.anchor === targetRevision) return skip("The gateway already serves the target commit's dashboards.");
   const changes = dashboardChanges(repo, served.anchor, targetRevision);
   if (!changes) return skip("The update changes more than the served dashboards.");
-  if (!changes.calls && !changes.admin && !changes.layout && !changes.ui) return skip("The update changes no served dashboard.");
+  if (!changes.calls && !changes.admin && !changes.ui) return skip("The update changes no served dashboard.");
   // The daemon accepts a pin only as a dashboard-only change of the commit it booted from.
   if (targetRevision !== boot && !dashboardChanges(repo, boot, targetRevision)) return skip("The update changes more than dashboards since the gateway started.");
   let previous: Snapshot, candidate: Snapshot;

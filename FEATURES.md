@@ -3179,6 +3179,40 @@ imports the dashboard, release modules load only each other, and they use no HTM
 worker, browser storage or chat-system name (CONTRIBUTING.md lists the rules). The gateway's own
 checkout now carries an empty release, so `uiView.revision` is set while no pages ship.
 
+The Activity dashboard mounts the release's pages. A path below `/activity/<session>/` that a
+release page claims gets the Activity shell when the person is admitted to that page: its
+`requires` gates (`admin`, `voiceCalls`, `emailAccounts`) are evaluated on every request, so a
+revoked role or a feature switched off refuses the page on the next load. The shell holds the
+PWA head, the release's shared theme and layout, the page's own stylesheets, one module script
+and a `cg-boot` data block (the page's view, the navigation the person may open, the features
+that are on, the feed's constants, theme and agent name, the session's base path and CSRF token;
+never another secret). Its policy is exact and path-scoped: scripts and styles only from
+`<origin>/ui/<revision>/` of the release it was built from, no inline script, no nonce, no eval,
+no worker or frame, `connect-src 'self'`, and Trusted Types refuse every HTML string sink. A
+view the release does not provide is still the server's own page, with the same navigation (a
+release page of a new view is listed by its declared order on both kinds of page); a path the
+server keeps for itself, or that nobody claims, is a 404. `GET /activity/<session>/api/boot`
+answers the same facts as JSON without the CSRF token. The shared theme and layout now ship in
+the release (`public/ui/activity/theme.css` and `layout.css`), and the server's own pages inline
+both from it, so the two kinds of page cannot drift apart; health's `activityLayout` still
+reports the layout's hash.
+
+Every authorized JSON answer of the Activity API and the admin API carries the release it was
+served with: `X-CG-UI` (revision), `X-CG-API` (the server's page API version) and
+`X-CG-UI-Epoch`; a refusal, an unauthenticated route, `/api/health` for a stranger, a webhook
+and `/ui` carry none. Their live streams (`/activity/<session>/stream` and
+`/api/active-runs/stream`) send a `release` event when they open, whenever the served release
+changes and every minute. A release page names the revision it runs (`X-CG-UI-Client`, or `?ui=`
+on a stream): a tab on a revision a raised security epoch revoked is refused every read and
+write with 409 `ui_reload_required`, and its stream is told `reload-required` and closed; a
+release of the same epoch never interrupts an open tab (it is told a newer version exists, for a
+non-blocking Reload notice). The admin dashboard's import map maps
+`cg-ui/` to the served release and a data block names it with the admin pages the
+administrator may mount; a release that changes only `public/ui` moves the map (and its CSP
+hash) but not the admin version. The shell, the routing and the headers came with a full update;
+pages and styles of later releases ship on the dashboard-only path. This is the same on Slack,
+Microsoft Teams and Google Chat (each person's own session) and does not depend on the engine.
+
 Both update paths check a candidate in a real browser when the host can. After `npm test`, the
 test phase runs `npm run test:browser` in the same throwaway home when a Playwright module and a
 Chromium are found (`scripts/run-browser-tests.ts` resolves them from the service account's

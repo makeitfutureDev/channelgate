@@ -6,15 +6,20 @@ import path from "node:path";
 import test, { type TestContext } from "node:test";
 import { fileURLToPath } from "node:url";
 import { applyDashboardUpdate, isDashboardOnlyUpdate, moveDashboardCheckout, prepareDashboardUpdate, withDashboardCheckout } from "../src/gateway/dashboard-update.ts";
-import { activityLayoutFile, buildActivityLayout } from "../src/web/activity-layout.ts";
+import { activityLayout, activityLayoutFile, activityThemeCss, buildActivityLayout } from "../src/web/activity-layout.ts";
 import { adminVersion, createAdminAssets } from "../src/web/admin-assets.ts";
 import { buildCallsView } from "../src/web/calls-view-assets.ts";
 import { callsFiles, dashboardState, KEEP_ANCHORS, pinDashboardAnchor, readDashboardView, recentAdminSources, recordServedAnchors, servedAnchors,
   useDashboardSource } from "../src/web/dashboard-release.ts";
-import { anchoredUiSource, createUiAssets, uiViewHealth } from "../src/web/ui-assets.ts";
-import { uiReleaseFiles } from "./ui-release-fixture.ts";
+import { anchoredUiSource, createUiAssets, uiRevision, uiViewHealth } from "../src/web/ui-assets.ts";
+import { asMap, uiReleaseFiles } from "./ui-release-fixture.ts";
 
 const SESSION = "boot";
+const layoutName = activityLayoutFile.slice("public/ui/".length);
+// A release holding only the common Activity stylesheet, as a commit before any page ships.
+const themeFile = { "activity/theme.css": ":root{}" };
+const layoutRelease = (css: string) => uiReleaseFiles({ files: { [layoutName]: css, ...themeFile }, activity: [] });
+const layoutRevision = uiRevision(asMap(layoutRelease(".layout{}")));
 const shell = '<!--ASSET_IMPORTMAP--><link href="/styles.css?v={{ASSET_V}}">';
 
 // A checkout with every served dashboard surface, booted (served) at its first commit.
@@ -29,7 +34,8 @@ function fixture(t: TestContext) {
   const commit = () => { git("add", "."); git("commit", "-qm", "fixture"); return git("rev-parse", "HEAD"); };
   const initial = { ts: 'const fixture: string = "A";', css: ".a{}", html: "<div>A</div>" };
   for (const key of Object.keys(callsFiles) as (keyof typeof callsFiles)[]) write(callsFiles[key], initial[key]);
-  write(activityLayoutFile, ".layout{}");
+  // The common Activity stylesheet ships in the versioned release, with its manifest.
+  for (const [name, bytes] of Object.entries(layoutRelease(".layout{}"))) write(`public/ui/${name}`, String(bytes));
   write("public/index.html", shell); write("public/styles.css", ".alpha{}"); write("public/app.js", "// app A");
   write("public/login.html", "<form>{{ASSET_V}}</form>"); write("public/login.js", "// sign in"); write("public/passkeys.js", "// passkeys");
   write("src/server.js", "// server");
@@ -225,7 +231,7 @@ test("browser-only typed modules ship at their .js URL and new modules require a
 
 test("the common Activity stylesheet can release alone and must match its serving session", t => {
   const f = fixture(t);
-  f.write(activityLayoutFile, ".top{color:blue}");
+  for (const [name, bytes] of Object.entries(layoutRelease(".top{color:blue}"))) f.write(`public/ui/${name}`, String(bytes));
   const target = f.commit();
   assert.equal(isDashboardOnlyUpdate(f.repo, f.oldRevision, target), true);
   assert.equal(prepareDashboardUpdate(f.repo, f.oldRevision, target, { ...f.health(), activityLayout: { session: "other", revision: "x" } }), null);
@@ -234,6 +240,37 @@ test("the common Activity stylesheet can release alone and must match its servin
   assert.notEqual(release?.candidate.revisions.activityLayout, release?.previous.revisions.activityLayout);
   assert.equal(release?.candidate.revisions.callsView, release?.previous.revisions.callsView);
   assert.throws(() => buildActivityLayout("/* </style> */"), /Invalid Activity layout/);
+});
+
+test("a candidate without the shared Activity theme is refused before it is pinned", t => {
+  const f = fixture(t);
+  // A release whose manifest no longer lists the theme, and the theme deleted: the diff alone is
+  // dashboard-only, but the legacy Activity pages inline that file.
+  for (const [name, bytes] of Object.entries(uiReleaseFiles({ files: { [layoutName]: ".layout{}" }, activity: [] }))) f.write(`public/ui/${name}`, String(bytes));
+  f.git("rm", "-q", "public/ui/activity/theme.css");
+  const target = f.commit();
+  assert.equal(isDashboardOnlyUpdate(f.repo, f.oldRevision, target), true);
+  const reasons: string[] = [];
+  assert.equal(prepareDashboardUpdate(f.repo, f.oldRevision, target, f.health(), f.root, why => reasons.push(why)), null);
+  assert.match(reasons.join("\n"), /failed verification: public\/ui\/activity\/theme\.css is missing/);
+  // And a pin to it is refused by the daemon too.
+  pinDashboardAnchor(f.root, SESSION, target);
+  assert.equal(f.health().dashboard.refused, true);
+  assert.match(f.health().dashboard.error ?? "", /theme\.css is missing/);
+});
+
+test("the shared Activity stylesheets are read on their own, so an unreadable release file elsewhere leaves them served", t => {
+  const f = fixture(t);
+  f.write("public/ui/activity/x.css", ".x{}\n");
+  f.git("add", ".");
+  f.git("update-index", "--chmod=+x", "public/ui/activity/x.css");
+  f.git("commit", "-qm", "executable release file");
+  const executable = f.git("rev-parse", "HEAD");
+  f.reboot(executable);
+  assert.throws(() => readDashboardView(view => view.ui(), f.root, SESSION), /not a regular file/);
+  const styles = readDashboardView(view => ({ layout: activityLayout(view).css, theme: activityThemeCss(view) }), f.root, SESSION);
+  assert.deepEqual(styles, { layout: ".layout{}", theme: ":root{}" });
+  assert.equal(f.health().activityLayout.revision, buildActivityLayout(".layout{}").revision);
 });
 
 test("a working-tree edit after checkout never changes what is served", t => {
@@ -309,7 +346,7 @@ test("the last four served anchors persist, and a restarted store still answers 
     anchors.push(anchor);
   }
   assert.deepEqual(servedAnchors(f.root), anchors.slice(-KEEP_ANCHORS).reverse()
-    .map(anchor => ({ anchor, boot: f.oldRevision, version: versions[anchors.indexOf(anchor)], ui: "" })));
+    .map(anchor => ({ anchor, boot: f.oldRevision, version: versions[anchors.indexOf(anchor)], ui: layoutRevision })));
   assert.equal(statSync(path.join(f.root, "dashboard-anchors.json")).mode & 0o777, 0o600);
   // A new process booted from the checkout's HEAD: its own session, a fresh store, nothing in memory.
   useDashboardSource({ repo: f.repo, boot: anchors.at(-1)! });
@@ -344,15 +381,15 @@ test("a restart that also changes a sign-in file still answers the versions serv
   assert.equal(restarted.asset("login.js", before), "// sign in");
   assert.equal(restarted.asset("app.js", pinnedVersion), "// app pinned");
   assert.equal(restarted.asset("login.js", restarted.current().version), "// sign in v2");
-  assert.deepEqual(servedAnchors(f.root), [{ anchor: nextBoot, boot: nextBoot, version: restarted.current().version, ui: "" },
-    { anchor: pinned, boot: f.oldRevision, version: pinnedVersion, ui: "" }, { anchor: f.oldRevision, boot: f.oldRevision, version: before, ui: "" }]);
+  assert.deepEqual(servedAnchors(f.root), [{ anchor: nextBoot, boot: nextBoot, version: restarted.current().version, ui: layoutRevision },
+    { anchor: pinned, boot: f.oldRevision, version: pinnedVersion, ui: layoutRevision }, { anchor: f.oldRevision, boot: f.oldRevision, version: before, ui: layoutRevision }]);
 });
 
 // A page of the versioned release, committed as the build will commit it: the typed source, its
 // browser module, the page declaration, a stylesheet, the generated manifest and a browser test.
 const pageModules = { "activity/pages/x.js": "export const mount = (root) => root.append(document.createElement(\"div\"));\n", "activity/x.css": ".x{}\n" };
 function writeUiPage(f: Fixture, { epoch = 0, css = ".x{}\n" } = {}) {
-  const release = uiReleaseFiles({ files: { ...pageModules, "activity/x.css": css }, epoch });
+  const release = uiReleaseFiles({ files: { ...pageModules, "activity/x.css": css, [layoutName]: ".layout{}", ...themeFile }, epoch });
   for (const [name, bytes] of Object.entries(release)) f.write(`public/ui/${name}`, String(bytes));
   f.write("ui/activity/pages/x.ts", "export const mount = (root: HTMLElement) => root.append(document.createElement(\"div\"));\n");
   f.write("ui/activity/pages/x.page.json", JSON.stringify({ view: "x", label: "X", order: 1, paths: ["x"], requires: [] }) + "\n");
@@ -366,11 +403,12 @@ test("a release of pages, styles, manifest, a browser test and the records ships
   const target = f.commit();
   f.git("reset", "-q", "--hard", f.oldRevision);
   const baseline = f.health();
-  assert.deepEqual(baseline.uiView, { session: SESSION, revision: null, api: 1, epoch: 0 });
+  assert.deepEqual(baseline.uiView, { session: SESSION, revision: baseline.uiView.revision, api: 1, epoch: 0 });
+  assert.match(String(baseline.uiView.revision), /^[0-9a-f]{64}$/, "the layout-only release is served");
   const uiRelease = prepareDashboardUpdate(f.repo, f.oldRevision, target, baseline);
   assert.ok(uiRelease);
-  assert.deepEqual(uiRelease.changes, { calls: false, admin: false, layout: false, ui: true });
-  assert.equal(uiRelease.previous.revisions.uiView, null);
+  assert.deepEqual(uiRelease.changes, { calls: false, admin: false, ui: true });
+  assert.equal(uiRelease.previous.revisions.uiView, baseline.uiView.revision);
   const fetched: string[] = [];
   const result = await applyDashboardUpdate(f.root, { oldRevision: f.oldRevision, targetRevision: target, baselineHealth: baseline, uiRelease }, ops(f, {
     checkout: async () => { f.git("merge", "-q", "--ff-only", target); },
@@ -379,7 +417,7 @@ test("a release of pages, styles, manifest, a browser test and the records ships
   assert.equal(result.result, "updated");
   assert.equal(f.health().uiView.revision, uiRelease.candidate.revisions.uiView);
   // Publication verifies twice, each time every file of the release.
-  const files = ["activity/pages/x.js", "activity/x.css", "release.json"];
+  const files = [layoutName, "activity/pages/x.js", "activity/theme.css", "activity/x.css", "release.json"];
   assert.deepEqual([...uiRelease.candidate.source.ui!.files.keys()].sort(), files);
   assert.deepEqual(fetched.sort(), [...files, ...files].sort());
 });

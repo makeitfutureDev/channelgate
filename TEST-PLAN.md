@@ -4532,6 +4532,61 @@ a module the release has. This checkout passes both.
 Live: none beyond step 1 of the release store above, which this commit now satisfies with its
 empty release (not yet executed).
 
+### Activity shell, release routing, release headers and the epoch gate
+
+Engine-independent: page routing, the shell, its policy, the headers and the reload contract are
+decided by the web server before and without any engine turn; they are the same for a Slack,
+Microsoft Teams or Google Chat person's own session.
+
+Automated: `node scripts/run-tests.mjs test/activity-shell.test.ts test/ui-headers.test.ts
+test/activity-page.test.js test/dashboard-update.test.ts test/ui-assets.test.ts
+test/calls-view-assets.test.ts test/activity-font-assets.test.ts test/update-runner-builtins.test.ts
+test/static-assets-guard.test.ts test/activity.test.js test/active-runs-stream.test.js`, then
+`npm run test:browser -- test/activity-shell-browser.test.ts test/admin-ui-bridge-browser.test.ts
+test/call-history-browser.test.js`. Pass: every file passes. Covered: every release page's policy
+is exactly the path-scoped one for its revision, with one module script, one JSON data block, no
+nonce, no inline code and the shared theme and layout linked first; the boot block holds only the
+allowlisted keys, no secret-shaped value and no `<`, and the JSON route carries no CSRF token; a
+view the release lacks is the legacy page listing the release's pages in the same navigation;
+reserved, nested-unclaimed and unknown paths are 404; a page requiring `admin` is refused for a
+member and admitted, then refused again, as the role changes on the same session; the boot route
+is 401 without the cookie and 403 for a revoked approval; no `X-CG-*` header on a 401 from
+`/api/x` or `/activity/<id>/api/threads`, on a stranger's `/api/health`, on the Teams webhook or on
+an authorized error; all three on an authorized JSON answer of both APIs; a same-epoch release
+leaves the old revision allowed, a raised epoch refuses its reads and writes with 409 and tells its
+stream `reload-required` and closes it, on both APIs; the legacy page inlines the release's theme
+then layout; a candidate that deletes the shared theme is refused before it is pinned, and an
+executable file elsewhere in `public/ui` leaves the shared theme and layout served. In Chromium,
+for a Slack person with a linked Teams account, a Teams-only and a Google-Chat-only person each signed in through the real link exchange: the fixture release page
+renders, appears in the legacy and the release navigation, its styles and the theme apply, with
+zero policy violations; an inline script, `innerHTML`, a module of another revision or outside
+`/ui`, a public file link (`/f/x.js`), another origin, a stylesheet from elsewhere and a worker
+are refused, the two imports each with a `script-src-elem` violation; a same-epoch release shows
+every tab the non-blocking reload notice without reloading any of them, the stream-only tab with
+no request in between, and the old revision's save still succeeds; a raised epoch reloads the idle
+tabs onto the new revision and keeps the tab with an open dialog on a blocking banner, its save
+answering 409; in the admin dashboard `cg-ui/kit/dom.js` resolves to the current revision, and
+after a ui-only change `adminView.revision` is unchanged while the map names the new revision and
+the CSP hash matches it.
+
+Live, on the testing gateway (not yet executed):
+
+1. After the full update that installs this support, open the Activity dashboard from a private
+   link on Slack, on Microsoft Teams and on Google Chat. Pass: each loads the server's own pages
+   with the usual navigation, `GET /activity/<session>/api/threads` carries `X-CG-UI` equal to
+   health's `uiView.revision`, `X-CG-API: 1` and `X-CG-UI-Epoch: 0`, and a signed-out request
+   to the same URL is 401 with none of them.
+2. Land a release that adds one fixture page (`ui/activity/pages/…` with its page declaration)
+   and run the updater. Pass: the dashboard path is taken, the page opens at its path with the
+   exact policy and no console violation, and it is listed in the navigation of every page.
+3. With that page open, land a release of the same `securityEpoch` that changes its stylesheet and
+   run the updater. Pass: the open tab shows a non-blocking reload notice and does not reload by
+   itself; after a manual reload it shows the new style.
+4. With that page open in one tab (idle) and another tab holding an open dialog, land a release
+   that raises `securityEpoch` and run the updater. Pass: the idle tab reloads onto the new
+   revision; the other tab keeps its dialog behind a blocking banner and its next request answers
+   409 `ui_reload_required`.
+
 ### Updates run the real-browser suite when the host can
 
 Engine-independent: the update's checks run no engine turn and read no engine output; what they

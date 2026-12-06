@@ -1274,8 +1274,9 @@ automated: legal and operational owners must define it before enabling destructi
 ## Upgrade and rollback canary
 
 Once the dashboard release support is running, eligible changes to the admin browser modules,
-styles and shell, the common Activity layout (`public/activity/dashboard.css`), and the Calls
-view can ship during an agent turn. Use the normal update entry
+styles and shell, the common Activity theme and layout (`public/ui/activity/theme.css` and
+`layout.css`, part of the versioned release), the release's pages, and the Calls view can ship
+during an agent turn. Use the normal update entry
 point. It holds the previous UI active during checks, activates the complete view, and verifies
 the new content revision against the original gateway instance. A failed candidate restores the
 previous view. A failed retry keeps the original verified views available. Open tabs can still
@@ -1295,6 +1296,23 @@ error }`. The sign-in page and its scripts (`login.html`, `login.js`, `passkeys.
 `/activity/passkeys.js`) always come from the boot commit. Only fonts and images (`.woff2`,
 `.png`, `.svg`, `.ico`, `.webmanifest`) are still read from `public/` on disk, never through a
 symlink, and `/ui/` is reserved (every request there answers 404).
+
+**Release pages in the Activity dashboard.** A page of the versioned release (`public/ui`) is
+served at the path its manifest claims below `/activity/<session>/`, re-checking the person's
+access and the page's feature gates on every load; any other dashboard view is still the server's
+own page, with the same navigation. Release pages run under an exact, path-scoped policy (only
+`/ui/<revision>/` of their own release) and learn the served release from the `X-CG-UI`,
+`X-CG-API` and `X-CG-UI-Epoch` headers of every authorized API answer and from the `release`
+event of their live stream. A release of the same security epoch never interrupts anyone: open
+tabs show a non-blocking Reload notice and keep working on the revision they loaded until the
+person reloads. Raise `securityEpoch` (in `ui/security.json`) only to revoke a vulnerable
+release: every open tab on an older revision then gets 409 `ui_reload_required` on its next
+request (reads and writes alike) and its stream asks it to reload; an idle tab reloads by itself,
+and a tab with an open dialog or unsaved input stays on a blocking banner whose writes are still
+refused, so that input is lost on reload. The admin dashboard reaches the same release through the
+`cg-ui/` import-map prefix; a release that changes only `public/ui` leaves health's
+`adminView.revision` unchanged. Installing this support itself needs the full update (it changes
+server code); later page and style releases take the dashboard path.
 
 What this changes for operators and developers:
 

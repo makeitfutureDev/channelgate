@@ -137,7 +137,7 @@ console.log(JSON.stringify({ loaded: typeof runner.executeUpdateTransaction, das
       `const { dashboardChanges } = await import(${JSON.stringify(diff)}); console.log(JSON.stringify(dashboardChanges(${JSON.stringify(repo)}, ${JSON.stringify(to)}, ${JSON.stringify(ui)})));`],
     { cwd: tree, encoding: "utf8" });
     assert.equal(uiCheck.status, 0, uiCheck.stderr);
-    assert.deepEqual(JSON.parse(uiCheck.stdout.trim()), { calls: false, admin: false, layout: false, ui: true });
+    assert.deepEqual(JSON.parse(uiCheck.stdout.trim()), { calls: false, admin: false, ui: true });
   } finally {
     rmSync(tree, { recursive: true, force: true });
   }

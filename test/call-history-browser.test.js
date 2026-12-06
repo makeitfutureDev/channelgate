@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import express from "express";
 import { fileURLToPath } from "node:url";
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -61,9 +62,14 @@ test("Calls page renders, expands, retries and paginates safely in Chromium", { 
   const main = await context.newPage();
   await main.goto(base + url);
   const design = tab => tab.locator("html").evaluate(el => globalThis.getComputedStyle(el).getPropertyValue("--layout-test").trim());
-  const layout = readFileSync(path.join(repo, "public/activity/dashboard.css"), "utf8");
   const release = (file, value) => writeFileSync(path.join(repo, file), value);
-  release("public/activity/dashboard.css", layout + "\n:root{--layout-test:second}");
+  // The common layout ships in the versioned release, so its manifest carries the new hash.
+  const layoutFile = "public/ui/activity/layout.css", manifestFile = "public/ui/release.json";
+  const layout = readFileSync(path.join(repo, layoutFile), "utf8"), next = layout + "\n:root{--layout-test:second}";
+  const manifest = JSON.parse(readFileSync(path.join(repo, manifestFile), "utf8"));
+  manifest.files["activity/layout.css"] = createHash("sha256").update(next).digest("hex");
+  release(layoutFile, next);
+  release(manifestFile, JSON.stringify(manifest, null, 2) + "\n");
   release(callsFiles.html, readSource("html").replace("<h1>Calls</h1>", "<h1>Updated calls</h1>"));
   release(callsFiles.css, readSource("css") + "\n#calls-status { color: rgb(30, 70, 110); }");
   release(callsFiles.ts, readSource("ts") + '\ndocument.documentElement.dataset.release = "second";');
