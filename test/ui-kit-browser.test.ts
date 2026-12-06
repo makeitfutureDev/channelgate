@@ -10,9 +10,13 @@ import { ensureTestEnv } from "./helpers.js";
 
 ensureTestEnv();
 const { activityApp, cspCollector, launchBrowser, overlaySource } = await import("./ui-browser-fixture.ts");
+const { UI_API_VERSION } = await import("../src/web/ui-contract.ts");
 
 type Owner = "slack" | "teams" | "gchat";
 const OWNERS: Owner[] = ["slack", "teams", "gchat"];
+// What the kit's platform copy says for "starts a voice clip by itself" from each owner's declared
+// chat-system facts (the Slack owner also has a linked Teams account).
+const VOICE_AUTO_START_COPY: Record<Owner, string> = { slack: "Slack and Microsoft Teams", teams: "Microsoft Teams", gchat: "Google Chat" };
 
 const LAB_JS = `import * as dom from "../../kit/dom.js";
 import * as patch from "../../kit/patch.js";
@@ -364,23 +368,29 @@ test("the kit builds safe DOM, patches in place, delegates actions, polls only w
       return { ui: boot.ui, view: boot.view, platforms: Array.isArray(boot.platforms), copy: kit.platformCopy.platformCopy(boot.platforms).labelsWith("voiceClipAutoStart"),
         surface: kit.surface.kind, release: kit.release.ownRelease() };
     });
-    assert.deepEqual(facts, { ui: rev, view: "kit-lab", platforms: true, copy: "", surface: "activity", release: { ui: rev, api: 1, epoch: 0 } });
+    assert.deepEqual(facts, { ui: rev, view: "kit-lab", platforms: true, copy: VOICE_AUTO_START_COPY[owner], surface: "activity", release: { ui: rev, api: UI_API_VERSION, epoch: 0 } }, `${owner}: the boot block, its platform copy and the page API version`);
 
-    // The admin surface names no page API version, so an answer's X-CG-API is not a new release;
-    // another X-CG-UI is.
-    let adminRelease = rev;
+    // The admin surface runs the page API version its shell block names (the X-CG-API every
+    // authenticated admin answer carries): the same revision and version is no new release;
+    // another X-CG-API (a restart onto another version) or another X-CG-UI is.
+    let adminRelease = rev, adminApi = "1";
     await page.route("**/api/kit-admin-release", (route: any) => route.fulfill({ status: 200, contentType: "application/json", body: "{}",
-      headers: { "X-CG-UI": adminRelease, "X-CG-API": "1", "X-CG-UI-Epoch": "0" } }));
+      headers: { "X-CG-UI": adminRelease, "X-CG-API": adminApi, "X-CG-UI-Epoch": "0" } }));
     // The admin shell's release block as readAdminRelease returns it (this page is under Trusted
     // Types, so the test hands the block over rather than writing a data block into the page).
     const adminNotice = async () => page.evaluate(async (ui: string) => {
       const kit = (globalThis as any).__kit;
-      (globalThis as any).__admin ??= kit.page.adminSurface({ rev: ui, epoch: 0, adminPages: [] });
+      (globalThis as any).__admin ??= kit.page.adminSurface({ rev: ui, epoch: 0, api: 1, adminPages: [] });
       await (globalThis as any).__admin.api.get("/api/kit-admin-release");
       return { notice: Boolean(globalThis.document.getElementById("cg-reload-notice")), release: kit.release.ownRelease() };
     }, rev);
-    await page.evaluate(() => globalThis.document.getElementById("cg-reload-notice")?.remove());
-    assert.deepEqual(await adminNotice(), { notice: false, release: { ui: rev, api: 0, epoch: 0 } }, `${owner}: an unchanged admin release shows no notice`);
+    const dismiss = () => page.evaluate(() => globalThis.document.getElementById("cg-reload-notice")?.remove());
+    await dismiss();
+    assert.deepEqual(await adminNotice(), { notice: false, release: { ui: rev, api: 1, epoch: 0 } }, `${owner}: an unchanged admin release shows no notice`);
+    adminApi = "2";
+    assert.equal((await adminNotice()).notice, true, `${owner}: another admin page API version shows the notice`);
+    await dismiss();
+    adminApi = "1";
     adminRelease = "f".repeat(64);
     assert.equal((await adminNotice()).notice, true, `${owner}: another admin revision shows the notice`);
     await page.evaluate(() => globalThis.document.getElementById("cg-reload-notice")?.remove());

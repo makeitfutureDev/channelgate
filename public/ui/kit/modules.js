@@ -1,12 +1,4 @@
 // Generated from ui/kit/modules.ts by npm run build:ui.
-var __rewriteRelativeImportExtension = (this && this.__rewriteRelativeImportExtension) || function (path, preserveJsx) {
-    if (typeof path === "string" && /^\.\.?\//.test(path)) {
-        return path.replace(/\.(tsx)$|((?:\.d)?)((?:\.[^./]+?)?)\.([cm]?)ts$/i, function (m, tsx, d, ext, cm) {
-            return tsx ? preserveJsx ? ".jsx" : ".js" : d && (!ext || !cm) ? m : (d + ext + "." + cm.toLowerCase() + "js");
-        });
-    }
-    return path;
-};
 // Lazy modules and the release's own manifest.
 //
 // loadModule(entry) imports a module of the release this tab runs, named as the manifest names it
@@ -57,7 +49,7 @@ export async function loadModule(spec) {
     try {
         if (!(await isReleaseFile(entry, "module")))
             throw new TypeError(`${JSON.stringify(spec)} is not a module of this release`);
-        return await import(__rewriteRelativeImportExtension("../" + entry, true));
+        return await import("../" + entry);
     }
     catch (error) {
         showReloadNotice(LOAD_FAILED);

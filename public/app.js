@@ -176,9 +176,9 @@ function mountReleasePage(page) {
   if (releaseMounts.has(page.view)) return releaseMounts.get(page.view);
   linkReleaseStyles(page);
   const section = document.getElementById(`view-${page.view}`);
-  const kit = (name) => import(`${UI_PREFIX}kit/${name}.js`);
   const mounted = (async () => {
-    const [{ loadModule }, { mountPage, adminSurface }] = await Promise.all([kit("modules"), kit("page")]);
+    // Literal specifiers, so the UI boundary check can prove each is a module of the release.
+    const [{ loadModule }, { mountPage, adminSurface }] = await Promise.all([import("cg-ui/kit/modules.js"), import("cg-ui/kit/page.js")]);
     const module = await loadModule(`${UI_PREFIX}${page.entry}`);
     releaseSurface ??= adminSurface();
     return mountPage(section, module.default ?? module.page, releaseSurface);

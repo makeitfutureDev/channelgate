@@ -5,7 +5,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { tempDir } from "./helpers.js";
@@ -154,4 +154,13 @@ test("the tree scan applies every rule, and wires the baseline", () => {
 
 test("this checkout passes the boundary", () => {
   assert.deepEqual(scanUiBoundary(repoRoot), []);
+});
+
+test("the admin shell loads the kit through literal cg-ui/ specifiers, so (b) proves each one exists", () => {
+  const references = rule.moduleReferences("public/app.js", readFileSync(path.join(repoRoot, "public/app.js"), "utf8"));
+  const kit = references.filter((reference: { specifier: string | null }) => reference.specifier?.startsWith("cg-ui/"))
+    .map((reference: { specifier: string }) => reference.specifier).sort();
+  assert.deepEqual(kit, ["cg-ui/kit/modules.js", "cg-ui/kit/page.js"]);
+  assert.equal(references.filter((reference: { specifier: string | null; dynamic: boolean }) => reference.dynamic && reference.specifier === null).length, 0,
+    "no computed import() the rule cannot check");
 });

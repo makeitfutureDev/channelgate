@@ -4662,9 +4662,13 @@ the admitted fixture page is in the nav with its label and address (the page req
 calls is not), mounts through the fixture kit on the admin surface with its stylesheet, opens at
 its second path and through history; zero policy violations; a script pointing at `/f/x.js` is
 refused with a `script-src-elem` violation; behind a proxy that rewrites the Host to its loopback
-upstream, the shell keeps `'self'` and the release page still mounts with zero violations. The
-fixture kit has the ui-kit's export shapes (`mountPage` and `adminSurface()` from `kit/page.js`);
-run the browser file once more against the built ui-kit after both land.
+upstream, the shell keeps `'self'` and the release page still mounts with zero violations. With
+the built kit instead of the fixture one, a page declared with `definePage` mounts through
+`cg-ui/kit/modules.js` and `cg-ui/kit/page.js` on the admin surface, its resource loads from a real
+admin answer whose `X-CG-API` equals the page API version the shell's release block names (and
+the surface runs), no Reload notice appears, and there are zero policy violations and no page
+error. The admin shell names both kit modules with literal `cg-ui/` specifiers, which the UI
+boundary check proves exist.
 
 Live, on the testing gateway (not yet executed):
 
@@ -4686,10 +4690,7 @@ Google Chat person's own session.
 
 Automated: `node scripts/run-tests.mjs test/ui-kit-format.test.ts`, then
 `npm run test:browser -- test/ui-kit-browser.test.ts`, `npm run check:types` and
-`npm run check:static`. Pass: every file and command passes. Not yet passing on this branch alone:
-the build must emit the kit loader's one computed `import()` without TypeScript's
-extension-rewrite helper and the release validator must accept it in `kit/modules.js`; until
-then `check:static` and `check:types` fail and the release is refused. Covered: the clocks and ages read
+`npm run check:static`. Pass: every file and command passes. Covered: the clocks and ages read
 like the server's Activity pages, money keeps sub-cent costs, lists join without repeats, and
 chat-system copy joins the declared labels of the accounts whose fact holds, never an id, and
 says nothing when none does; the page contract (`ui/contracts/boot.ts`) accepts what the server
@@ -4715,8 +4716,9 @@ request `X-CG-UI-Client` and `X-CG-Request: 1` and no CSRF header, and a page ca
 them; `loadModule` loads a module the manifest lists (plain or `cg-ui/`), refuses another origin,
 an absolute or climbing path and an unlisted module before importing, and a failing import shows
 the Reload notice; `ensureStyles` adds a listed stylesheet once (reusing the shell's links) and
-refuses a path outside the release, an unlisted one and a script; on the admin surface an answer
-with the same `X-CG-UI` and `X-CG-API: 1` shows no notice and another `X-CG-UI` shows it; a
+refuses a path outside the release, an unlisted one and a script; on the admin surface (whose
+release block names page API version 1) an answer with the same `X-CG-UI` and `X-CG-API: 1` shows
+no notice, while `X-CG-API: 2` or another `X-CG-UI` shows it; a
 revoked tab with input in both a page form and a modal dialog's form shows the banner in the
 dialog, in the page once the dialog is cancelled, and reloads when the page form is saved, and a
 revoked tab whose only input is in a dialog's form reloads when that dialog is cancelled; zero

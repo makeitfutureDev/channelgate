@@ -85,6 +85,27 @@ test("a dynamic import is not part of a page's style closure", () => {
   assert.deepEqual(buildUi(t.root).release.manifest.activity.pages[0].styles, ["kit/kit.css", "activity/pages/settings/general.css"]);
 });
 
+// kit/modules.ts is the one module the release validator lets hold a computed import().
+test("literal relative .ts specifiers become .js; a computed import() is left as written, with no helper", () => {
+  const t = tree({
+    "ui/kit/dom.ts": 'export const h = 1;\n',
+    "ui/kit/modules.ts": [
+      'import { h } from "./dom.ts";',
+      'export { h as again } from "./dom.ts";',
+      'export const lazy = () => import("./dom.ts");',
+      'export const load = (entry: string) => import("../" + entry);',
+      "",
+    ].join("\n"),
+  });
+  buildUi(t.root);
+  const js = t.read("public/ui/kit/modules.js");
+  assert.match(js, /import \{ h \} from "\.\/dom\.js";/, "a static import");
+  assert.match(js, /export \{ h as again \} from "\.\/dom\.js";/, "a re-export");
+  assert.match(js, /import\("\.\/dom\.js"\)/, "a literal dynamic import");
+  assert.match(js, /import\("\.\.\/" \+ entry\)/, "the computed import is unchanged");
+  assert.doesNotMatch(js, /__rewriteRelativeImportExtension|\bthis\b|\.ts"/, "no rewrite helper and no .ts specifier is left");
+});
+
 test("--check fails on drift: an edited source, a missing module and a stale manifest", () => {
   const t = tree(nested);
   buildUi(t.root);

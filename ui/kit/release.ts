@@ -111,8 +111,7 @@ export function observeRelease(facts: Partial<ReleaseFacts>): void {
   if (!own) return;
   if (typeof facts.epoch === "number" && facts.epoch > own.epoch) { reloadRequired(); return; }
   const otherUi = typeof facts.ui === "string" && facts.ui !== "" && facts.ui !== own.ui;
-  // A tab that names no page API version (0, the admin shell) does not compare it.
-  const otherApi = own.api !== 0 && typeof facts.api === "number" && facts.api !== own.api;
+  const otherApi = typeof facts.api === "number" && facts.api !== own.api;
   if (otherUi || otherApi) showReloadNotice();
 }
 

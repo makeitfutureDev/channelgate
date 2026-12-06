@@ -57,14 +57,45 @@ function filesBelow(root: string, dir: string): string[] {
   return out.sort();
 }
 
+// A relative `.ts` specifier written as a string literal becomes `.js`: `./x.ts` -> `./x.js`.
+const rewriteSpecifier = (factory: ts.NodeFactory, node: ts.Expression): ts.Expression =>
+  ts.isStringLiteral(node) && /^\.\.?\//.test(node.text) && node.text.endsWith(".ts")
+    ? factory.createStringLiteral(node.text.slice(0, -3) + ".js")
+    : node;
+
+// Rewrites the relative `.ts` specifiers of import/export declarations and of literal import()
+// calls. TypeScript's own rewriteRelativeImportExtensions would also wrap a COMPUTED import() in a
+// `__rewriteRelativeImportExtension` helper that reads `this` at module scope (which the static
+// check refuses and which a release module has no need for: a computed import names a .js path
+// from release.json). A computed import() is therefore left exactly as written.
+const rewriteRelativeImports: ts.TransformerFactory<ts.SourceFile> = context => {
+  const f = context.factory;
+  const visit = (node: ts.Node): ts.Node => {
+    if (ts.isImportDeclaration(node)) {
+      return f.updateImportDeclaration(node, node.modifiers, node.importClause, rewriteSpecifier(f, node.moduleSpecifier), node.attributes);
+    }
+    if (ts.isExportDeclaration(node) && node.moduleSpecifier) {
+      return f.updateExportDeclaration(node, node.modifiers, node.isTypeOnly, node.exportClause, rewriteSpecifier(f, node.moduleSpecifier), node.attributes);
+    }
+    if (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword && node.arguments.length > 0) {
+      const updated = ts.visitEachChild(node, visit, context);
+      const [first, ...rest] = updated.arguments;
+      return f.updateCallExpression(updated, updated.expression, updated.typeArguments, [rewriteSpecifier(f, first), ...rest]);
+    }
+    return ts.visitEachChild(node, visit, context);
+  };
+  return file => ts.visitNode(file, visit) as ts.SourceFile;
+};
+
 function transpile(source: string, text: string): string {
   const result = ts.transpileModule(text, {
     fileName: source,
     reportDiagnostics: true,
     compilerOptions: {
       module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2023, newLine: ts.NewLineKind.LineFeed,
-      rewriteRelativeImportExtensions: true, verbatimModuleSyntax: true,
+      allowImportingTsExtensions: true, verbatimModuleSyntax: true,
     },
+    transformers: { before: [rewriteRelativeImports] },
   });
   const problem = result.diagnostics?.find(item => item.category === ts.DiagnosticCategory.Error);
   if (problem) throw new Error(`${source}: ${ts.flattenDiagnosticMessageText(problem.messageText, "\n")}`);

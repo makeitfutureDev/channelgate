@@ -58,6 +58,6 @@ export function readActivityBoot(doc: Document = document): ActivityShellBoot {
 // The admin shell's release facts.
 export function readAdminRelease(doc: Document = document): AdminUiRelease {
   const data = readBlock("cg-ui-release", doc);
-  check(data, { rev: value => value === null || (typeof value === "string" && /^[0-9a-f]{64}$/.test(value)), epoch: number, adminPages: list(releasePage) }, "admin release block");
+  check(data, { rev: value => value === null || (typeof value === "string" && /^[0-9a-f]{64}$/.test(value)), epoch: number, api: number, adminPages: list(releasePage) }, "admin release block");
   return data as AdminUiRelease;
 }
