@@ -1,0 +1,343 @@
+// The gateway-wide settings table — one declaration per key of ~/.channelgate/config/settings.json:
+// what shape its value has, where it starts, which environment variable it feeds or falls back to,
+// whether it is a secret and of which kind, who writes it, who may change it, from when a change
+// counts, and which admin screen shows it.
+//
+// The file stays one JSON object read wholesale by ./settings.js, and each getter there keeps its
+// own normalisation: this table DESCRIBES, it validates nothing and nobody reads a value through
+// it. What it replaces so far is the hand-written environment map (`ENV_MAP` in ./settings.js,
+// derived from `env` below). test/gateway-settings-table.test.ts proves the table against the
+// code: every key the settings form or another writer stores is declared, the secrets match the
+// reveal allowlist (src/web/secrets.js), the Enterprise features match saveSettings, and each key
+// family matches the live engine and provider tables.
+//
+// This module imports nothing, so ./settings.js, the web layer and the admin pages under ui/ can
+// all read it without closing a cycle (as ./channel-settings.ts does for a conversation's record).
+
+/** The shape of a stored value. Describes; validates nothing. */
+export type GatewaySettingType = "string" | "boolean" | "integer" | "number" | "list" | "record" | "mixed";
+
+/**
+ * A secret, by how it may leave the process:
+ *   revealable — listings carry `has…`/`…Last4` only; an admin fetches the value one at a time from
+ *                POST /api/secrets/reveal. Must equal src/web/secrets.js READERS.settings, which
+ *                stays hand-written on purpose (declaring it here never makes a value revealable);
+ *   write-only — listings carry presence (and `…Last4` where they do today); no reveal path at all;
+ *   hash       — stored as a one-way hash (the admin password): nothing to reveal.
+ */
+export type GatewaySecretKind = "revealable" | "write-only" | "hash";
+
+/**
+ * Who writes the key into settings.json:
+ *   form                   — PUT /api/settings (src/web/routes/settings.js);
+ *   internal               — saveSettings itself, or a stamp no person edits;
+ *   legacy                 — nobody any more: an older release wrote it, a getter may still read it;
+ *   server-boot            — src/server.js and the boot-time helpers it calls in ./settings.js;
+ *   the owning module      — the module that holds the key's rules.
+ */
+export type GatewaySettingWriter =
+  | "form" | "internal" | "legacy" | "server-boot"
+  | "admin-auth" | "channel-codex-migration" | "default-license" | "ee-license" | "engine-licenses"
+  | "scoped-env" | "skills" | "user-auto-approval";
+
+/** `admin-recent-auth`: an admin whose sign-in was verified again just now (passkey or password). */
+export type GatewaySettingAuthority = "admin" | "admin-recent-auth";
+
+/**
+ * From when a saved change counts:
+ *   live      — the next read (a request, an event, a timer tick, a new conversation or call);
+ *   next-turn — the next turn, background job or review that starts;
+ *   reconnect — the next (re)connection of the chat system it configures;
+ *   container — the next time a channel container is created (a changed value recreates it);
+ *   restart   — only after the daemon restarts (each such entry says why).
+ */
+export type GatewaySettingApplies = "live" | "next-turn" | "reconnect" | "container" | "restart";
+
+/**
+ * Where an admin edits it: a section of the Settings page (ui/admin-pages/settings.ts
+ * SECTION_ORDER), another admin page (`page:<page>`, ui/admin-pages/<page>.ts), or `internal`
+ * when no admin screen shows it (a stamp, a retired key, or a value only the API still accepts).
+ */
+export type GatewaySettingSection =
+  | "connection" | "messaging" | "calls" | "integrations" | "appearance" | "agent" | "engine-licenses"
+  | "automation" | "access" | "admin-access" | "license" | "system"
+  | `page:${string}` | "internal";
+
+/** A declaration that stands for every key of one shape. */
+export interface GatewaySettingFamily {
+  /** Keys made of this text followed by an engine license id. */
+  prefix?: string;
+  /** Keys matching this pattern exactly. */
+  pattern?: RegExp;
+}
+
+export interface GatewaySettingField {
+  /** The key; for a family, a readable placeholder (the keys are matched by `family`). */
+  name: string;
+  family?: GatewaySettingFamily;
+  type: GatewaySettingType;
+  /** The value an unset key reads as, where its getter states it literally. */
+  default?: unknown;
+  /** The environment variable the value is copied into (applySettingsToEnv); unset restores the boot value. */
+  env?: string;
+  /** The environment variable read when the key is unset. */
+  envFallback?: string;
+  secret?: GatewaySecretKind;
+  /** The key's owner. */
+  writer: GatewaySettingWriter;
+  /** Other modules that also store it (a move, a migration, a removal). */
+  alsoWrittenBy?: readonly GatewaySettingWriter[];
+  authority: GatewaySettingAuthority;
+  /** The Enterprise feature saveSettings requires for a new value. Declaration only: saveSettings enforces it. */
+  entitlement?: string;
+  applies: GatewaySettingApplies;
+  section: GatewaySettingSection;
+}
+
+// The argv-bound container values (`--memory 2g`, `--cpus 1.5`, the image ref) are validated at
+// the admin boundary (src/web/routes/settings.js) against these, so a pasted value can never carry
+// a flag, a space or a shell metacharacter into the run command. Re-exported by ./settings.js.
+export const CONTAINER_IMAGE_RE = /^[A-Za-z0-9][A-Za-z0-9._:/@-]{0,200}$/;
+export const CONTAINER_MEMORY_RE = /^[0-9]+(\.[0-9]+)?[bkmgBKMG]?$/;
+export const CONTAINER_CPUS_RE = /^[0-9]+(\.[0-9]+)?$/;
+// Opt-in recipients of supplemental Slack button links. Missing/invalid legacy values fail closed.
+export const AI_TESTING_USER_ID_RE = /^[UW][A-Z0-9]+$/;
+
+type Field = GatewaySettingField;
+const admin = "admin" as const;
+
+// Order is free except for the eight `env` entries, which keep the historical ENV_MAP order
+// (applySettingsToEnv walks them in table order).
+export const GATEWAY_SETTINGS_FIELDS: readonly Readonly<Field>[] = Object.freeze(([
+  // ── Slack connection ──
+  { name: "slackBotToken", type: "string", env: "SLACK_BOT_TOKEN", secret: "revealable", writer: "form", authority: admin, applies: "reconnect", section: "connection" },
+  { name: "slackAppToken", type: "string", env: "SLACK_APP_TOKEN", secret: "revealable", writer: "form", authority: admin, applies: "reconnect", section: "connection" },
+  { name: "slackSigningSecret", type: "string", env: "SLACK_SIGNING_SECRET", secret: "revealable", writer: "form", authority: admin, applies: "reconnect", section: "connection" },
+  // Read on each /delete, never handed to a run.
+  { name: "slackAdminUserToken", type: "string", secret: "revealable", writer: "form", authority: admin, applies: "live", section: "connection" },
+
+  // ── Agent defaults ──
+  // How long a warm session stays idle; read when one goes idle (gateway/run.js keepAliveMs).
+  { name: "sessionKeepalive", type: "string", default: "10m", env: "SESSION_KEEPALIVE", writer: "form", authority: admin, applies: "next-turn", section: "agent" },
+  { name: "contextWindow", type: "number", default: 200_000, writer: "form", authority: admin, applies: "next-turn", section: "agent" },
+  { name: "engine", type: "string", default: "claude", writer: "form", alsoWrittenBy: ["default-license", "engine-licenses"], authority: admin, applies: "next-turn", section: "agent" },
+  { name: "enginePool", type: "mixed", writer: "form", alsoWrittenBy: ["default-license", "engine-licenses"], authority: admin, applies: "next-turn", section: "agent" },
+  { name: "engineEnabled", type: "record", writer: "form", alsoWrittenBy: ["engine-licenses", "channel-codex-migration"], authority: admin, applies: "next-turn", section: "agent" },
+  { name: "modelShortcuts", type: "record", writer: "form", authority: admin, applies: "next-turn", section: "agent" },
+  // The gateway default model and effort of each shipped engine (the adapters' defaultModelKey /
+  // defaultEffortKey: engines/adapters.js, engines/qwen.js). A license an admin adds has its own
+  // pair under the `licenseDefault…:` families below.
+  { name: "default<Engine>Model", family: { pattern: /^default(?:Claude|Codex|CodexEu|Bedrock|Qwen|QwenEu)Model$/ }, type: "string", writer: "form", alsoWrittenBy: ["engine-licenses"], authority: admin, applies: "next-turn", section: "agent" },
+  { name: "default<Engine>Effort", family: { pattern: /^default(?:Claude|Codex|CodexEu|Bedrock|Qwen|QwenEu)Effort$/ }, type: "string", writer: "form", alsoWrittenBy: ["engine-licenses"], authority: admin, applies: "next-turn", section: "agent" },
+  { name: "engineFallback", type: "boolean", default: true, writer: "form", authority: admin, applies: "next-turn", section: "agent" },
+  { name: "engineFallbackMode", type: "string", default: "auto", writer: "form", authority: admin, applies: "next-turn", section: "agent" },
+  // The pre-rename failover switch: read only while engineFallback was never written.
+  { name: "codexFallback", type: "boolean", writer: "legacy", authority: admin, applies: "next-turn", section: "internal" },
+  // Run slots are resized at once after a save (gateway/run.js refreshRunSlots).
+  { name: "maxConcurrentRuns", type: "integer", default: 8, envFallback: "MAX_CONCURRENT_RUNS", writer: "form", authority: admin, applies: "live", section: "agent" },
+  { name: "reservedInteractiveRuns", type: "integer", default: 2, envFallback: "RESERVED_INTERACTIVE_RUNS", writer: "form", authority: admin, applies: "live", section: "agent" },
+  { name: "agentsFile", type: "boolean", default: true, writer: "form", authority: admin, applies: "next-turn", section: "agent" },
+  { name: "agentsInstructions", type: "string", default: "", writer: "form", authority: admin, entitlement: "organizationInstructions", applies: "next-turn", section: "agent" },
+  { name: "agentMemory", type: "boolean", default: true, writer: "form", authority: admin, applies: "next-turn", section: "agent" },
+  { name: "memoryReviewEvery", type: "integer", default: 5, writer: "form", authority: admin, applies: "next-turn", section: "agent" },
+  { name: "memoryReviewModel", type: "string", writer: "form", authority: admin, applies: "next-turn", section: "agent" },
+  { name: "memoryReviewCodexModel", type: "string", writer: "form", authority: admin, applies: "next-turn", section: "agent" },
+  { name: "memoryReviewNotify", type: "boolean", default: true, writer: "form", authority: admin, applies: "next-turn", section: "agent" },
+
+  // ── Integrations ──
+  { name: "composioMcpUrl", type: "string", default: "https://connect.composio.dev/mcp", env: "COMPOSIO_MCP_URL", writer: "form", authority: admin, applies: "next-turn", section: "integrations" },
+  { name: "composioMode", type: "string", default: "personal", writer: "form", authority: admin, applies: "next-turn", section: "integrations" },
+  { name: "composioSdkApiKey", type: "string", secret: "revealable", writer: "form", authority: admin, applies: "next-turn", section: "integrations" },
+  { name: "composioSdkPolicy", type: "record", writer: "form", authority: admin, applies: "next-turn", section: "integrations" },
+  { name: "perplexityResearchEnabled", type: "boolean", default: false, writer: "form", authority: admin, applies: "next-turn", section: "integrations" },
+  // A subscription session cookie: listed as presence only, never revealable.
+  { name: "perplexitySessionToken", type: "string", secret: "write-only", writer: "form", authority: admin, applies: "next-turn", section: "integrations" },
+  { name: "emailAccountsEnabled", type: "boolean", default: false, writer: "form", authority: admin, applies: "live", section: "integrations" },
+  { name: "publicFileLinksEnabled", type: "boolean", default: false, writer: "form", authority: admin, applies: "live", section: "integrations" },
+  // Google Drive sync: every sweep re-reads them, the interval included (gateway/drivesync.js).
+  { name: "driveSyncEnabled", type: "boolean", default: false, writer: "form", authority: admin, entitlement: "driveSync", applies: "live", section: "integrations" },
+  { name: "driveSyncKeyFile", type: "string", default: "", writer: "form", authority: admin, entitlement: "driveSync", applies: "live", section: "integrations" },
+  { name: "driveSyncKeyJson", type: "string", secret: "revealable", writer: "form", authority: admin, entitlement: "driveSync", applies: "live", section: "integrations" },
+  { name: "driveSyncSubject", type: "string", default: "", writer: "form", authority: admin, entitlement: "driveSync", applies: "live", section: "integrations" },
+  { name: "driveSyncRclonePath", type: "string", default: "rclone", writer: "form", authority: admin, entitlement: "driveSync", applies: "live", section: "integrations" },
+  { name: "driveSyncIntervalMinutes", type: "integer", default: 15, writer: "form", authority: admin, entitlement: "driveSync", applies: "live", section: "integrations" },
+  { name: "driveSyncConflict", type: "string", default: "newer", writer: "form", authority: admin, entitlement: "driveSync", applies: "live", section: "integrations" },
+
+  // ── The gateway's address, the license platform, Apple app links ──
+  // A changed address needs a recently verified passkey once passkeys are configured.
+  { name: "publicUrl", type: "string", default: "", env: "GATEWAY_PUBLIC_URL", writer: "form", authority: "admin-recent-auth", applies: "live", section: "system" },
+  { name: "platformUrl", type: "string", env: "CHANNELGATE_PLATFORM_URL", writer: "form", authority: admin, applies: "live", section: "license" },
+  { name: "appleAppIds", type: "string", env: "GATEWAY_APPLE_APP_IDS", writer: "form", authority: admin, applies: "live", section: "system" },
+  { name: "trustProxy", type: "string", default: "", envFallback: "CG_TRUST_PROXY", writer: "form", authority: admin, applies: "live", section: "system" },
+
+  // ── Messages ──
+  // Activation reactions, one list per chat system; read on each reaction event.
+  { name: "mentionReactions", type: "list", default: Object.freeze(["robot_face"]), writer: "form", authority: admin, applies: "live", section: "messaging" },
+  { name: "teamsMentionReactions", type: "list", writer: "form", authority: admin, applies: "live", section: "messaging" },
+  { name: "googleChatMentionReactions", type: "list", default: Object.freeze(["🤖"]), writer: "form", authority: admin, applies: "live", section: "messaging" },
+  { name: "approvalLinks", type: "string", default: "auto", writer: "form", authority: admin, applies: "live", section: "messaging" },
+  { name: "aiTestingUsers", type: "list", writer: "form", authority: admin, applies: "live", section: "messaging" },
+  { name: "showMessageCost", type: "boolean", default: true, writer: "form", authority: admin, applies: "next-turn", section: "messaging" },
+  { name: "whisperEnabled", type: "boolean", default: true, writer: "form", authority: admin, applies: "live", section: "messaging" },
+  // The retired progress view: the getter is a constant now.
+  { name: "progressView", type: "string", writer: "legacy", authority: admin, applies: "live", section: "internal" },
+
+  // ── Google Chat connection ──
+  { name: "googleChatServiceAccountJson", type: "string", envFallback: "GOOGLE_CHAT_SERVICE_ACCOUNT_JSON", secret: "revealable", writer: "form", authority: admin, applies: "reconnect", section: "connection" },
+  { name: "googleChatConnection", type: "string", envFallback: "GOOGLE_CHAT_CONNECTION", writer: "form", authority: admin, applies: "reconnect", section: "connection" },
+  { name: "googleChatSubscription", type: "string", envFallback: "GOOGLE_CHAT_SUBSCRIPTION", writer: "form", authority: admin, applies: "reconnect", section: "connection" },
+  { name: "googleChatReactionTopic", type: "string", envFallback: "GOOGLE_CHAT_REACTION_TOPIC", writer: "form", authority: admin, applies: "reconnect", section: "connection" },
+  // Read through a callback on every message (platforms/boot.js).
+  { name: "googleChatTextTriggers", type: "string", envFallback: "GOOGLE_CHAT_TEXT_TRIGGERS", writer: "form", authority: admin, applies: "live", section: "connection" },
+  { name: "googleChatAppServiceAccount", type: "string", envFallback: "GOOGLE_CHAT_APP_SERVICE_ACCOUNT", writer: "form", authority: admin, applies: "reconnect", section: "connection" },
+  { name: "googleChatCodeSpaces", type: "boolean", default: false, envFallback: "GOOGLE_CHAT_CODE_SPACES", writer: "form", authority: admin, applies: "live", section: "connection" },
+  { name: "googleChatProjectNumber", type: "string", envFallback: "GOOGLE_CHAT_PROJECT_NUMBER", writer: "form", authority: admin, applies: "reconnect", section: "connection" },
+  { name: "googleChatBotUserId", type: "string", envFallback: "GOOGLE_CHAT_BOT_USER_ID", writer: "form", authority: admin, applies: "reconnect", section: "connection" },
+
+  // ── Microsoft Teams connection ──
+  { name: "teamsAppId", type: "string", envFallback: "TEAMS_APP_ID", writer: "form", authority: admin, applies: "reconnect", section: "connection" },
+  { name: "teamsAppPassword", type: "string", envFallback: "TEAMS_APP_PASSWORD", secret: "revealable", writer: "form", authority: admin, applies: "reconnect", section: "connection" },
+  { name: "teamsTenantId", type: "string", envFallback: "TEAMS_TENANT_ID", writer: "form", authority: admin, applies: "reconnect", section: "connection" },
+  { name: "teamsAllMessageEvents", type: "boolean", default: false, writer: "form", authority: admin, applies: "reconnect", section: "connection" },
+  // Read through a callback for each meeting (platforms/boot.js).
+  { name: "teamsMeetingTranscripts", type: "record", writer: "form", authority: admin, applies: "live", section: "connection" },
+  { name: "teamsFilesEnabled", type: "boolean", default: false, writer: "form", authority: admin, applies: "reconnect", section: "connection" },
+  { name: "teamsFileDriveIds", type: "list", writer: "form", authority: admin, applies: "reconnect", section: "connection" },
+
+  // ── Calls ──
+  { name: "voiceCallsEnabled", type: "boolean", default: false, writer: "form", authority: admin, applies: "live", section: "calls" },
+  { name: "geminiApiKey", type: "string", envFallback: "GEMINI_API_KEY", secret: "revealable", writer: "form", authority: admin, applies: "live", section: "calls" },
+  { name: "voiceCallModel", type: "string", writer: "form", authority: admin, applies: "live", section: "calls" },
+  { name: "voiceCallVoice", type: "string", writer: "form", authority: admin, applies: "live", section: "calls" },
+  { name: "voiceDefaultProvider", type: "string", writer: "form", authority: admin, applies: "live", section: "calls" },
+  { name: "voiceChatgptEnabled", type: "boolean", default: false, writer: "form", authority: admin, applies: "live", section: "calls" },
+  { name: "voiceChatgptLogin", type: "string", writer: "form", authority: admin, applies: "live", section: "calls" },
+  { name: "voiceChatgptModel", type: "string", writer: "form", authority: admin, applies: "live", section: "calls" },
+  { name: "voiceChatgptAllowanceMinutes", type: "integer", default: 0, writer: "form", authority: admin, applies: "live", section: "calls" },
+  { name: "iosCallsEnabled", type: "boolean", default: false, writer: "form", authority: admin, applies: "live", section: "calls" },
+  { name: "apnsTeamId", type: "string", default: "", writer: "form", authority: admin, applies: "live", section: "calls" },
+  { name: "apnsKeyId", type: "string", default: "", writer: "form", authority: admin, applies: "live", section: "calls" },
+  { name: "apnsBundleId", type: "string", default: "com.makeitfuture.channelgate", writer: "form", authority: admin, applies: "live", section: "calls" },
+  // The APNs signing key: listed as presence only, never revealable.
+  { name: "apnsPrivateKey", type: "string", secret: "write-only", writer: "form", authority: admin, applies: "live", section: "calls" },
+
+  // ── Appearance ──
+  { name: "logoColor", type: "string", writer: "form", authority: admin, applies: "live", section: "appearance" },
+
+  // ── Engine licenses ──
+  // The Anthropic-compatible providers' credentials and endpoints (engines/qwen.js QWEN_PROVIDERS
+  // `settings`), cleared by engine-licenses when a provider license is removed.
+  { name: "qwen<Provider>ApiKey", family: { pattern: /^qwen(?:|Eu)ApiKey$/ }, type: "string", secret: "revealable", writer: "form", alsoWrittenBy: ["engine-licenses"], authority: admin, applies: "next-turn", section: "engine-licenses" },
+  { name: "qwen<Provider>BaseUrl", family: { pattern: /^qwen(?:|Eu)BaseUrl$/ }, type: "string", writer: "form", alsoWrittenBy: ["engine-licenses"], authority: admin, applies: "next-turn", section: "engine-licenses" },
+  // An added license's own default model and effort (engines/license-adapters.js licenseDefault…Key).
+  { name: "licenseDefaultModel:<license id>", family: { prefix: "licenseDefaultModel:" }, type: "string", writer: "engine-licenses", authority: admin, applies: "next-turn", section: "engine-licenses" },
+  { name: "licenseDefaultEffort:<license id>", family: { prefix: "licenseDefaultEffort:" }, type: "string", writer: "engine-licenses", authority: admin, applies: "next-turn", section: "engine-licenses" },
+  // The added licenses (their own credentials inside: listed by /api/engine-licenses as presence only).
+  { name: "engineLicenses", type: "list", secret: "write-only", writer: "engine-licenses", alsoWrittenBy: ["channel-codex-migration"], authority: admin, applies: "live", section: "engine-licenses" },
+  { name: "licenseNames", type: "record", writer: "engine-licenses", authority: admin, applies: "live", section: "engine-licenses" },
+  { name: "removedLicenses", type: "list", writer: "engine-licenses", authority: admin, applies: "live", section: "engine-licenses" },
+
+  // ── Schedules and reminders ──
+  { name: "scheduleMinIntervalMinutes", type: "integer", default: 60, writer: "form", authority: admin, applies: "live", section: "automation" },
+  { name: "scheduleMaxPerChannel", type: "integer", default: 20, writer: "form", authority: admin, applies: "live", section: "automation" },
+  { name: "noResponseReminderHours", type: "number", default: 24, writer: "form", authority: admin, applies: "live", section: "automation" },
+  { name: "defaultNudges", type: "boolean", default: false, writer: "form", authority: admin, applies: "live", section: "automation" },
+  // Accepted by PUT /api/settings; no admin screen shows them.
+  { name: "followupRemindersEnabled", type: "boolean", default: true, writer: "form", authority: admin, applies: "live", section: "internal" },
+  { name: "followupDigestHours", type: "list", default: Object.freeze([8, 14]), writer: "form", authority: admin, applies: "live", section: "internal" },
+  { name: "followupTimeZone", type: "string", default: "Europe/Bucharest", writer: "form", authority: admin, applies: "live", section: "internal" },
+  { name: "followupDoneReactions", type: "list", default: Object.freeze(["white_check_mark", "heavy_check_mark"]), writer: "form", authority: admin, applies: "live", section: "internal" },
+  { name: "errorDiagnosisChannel", type: "string", envFallback: "ERROR_DIAGNOSIS_CHANNEL", writer: "form", authority: admin, applies: "live", section: "internal" },
+
+  // ── Access ──
+  { name: "trustedBotApps", type: "list", writer: "form", authority: admin, applies: "live", section: "access" },
+  // Copied onto a conversation when the gateway first meets it.
+  { name: "defaultChannelAccess", type: "string", default: "approved", writer: "form", authority: admin, applies: "live", section: "access" },
+
+  // ── Admin access ──
+  // The shared admin password, as a scrypt hash. Changing it needs the current one (or, with
+  // passkeys, is refused); the boot writes the first one, a login upgrades a legacy cleartext one.
+  { name: "adminPassword", type: "string", envFallback: "ADMIN_PASSWORD", secret: "hash", writer: "form", alsoWrittenBy: ["admin-auth", "server-boot"], authority: "admin-recent-auth", applies: "live", section: "admin-access" },
+  { name: "adminPasswordSlackEnabled", type: "boolean", writer: "admin-auth", authority: "admin-recent-auth", applies: "live", section: "admin-access" },
+  // Bumped by saveSettings whenever the password or the switch above changes.
+  { name: "adminPasswordSlackVersion", type: "integer", writer: "internal", authority: admin, applies: "live", section: "internal" },
+
+  // ── License and usage pricing ──
+  { name: "licenseKey", type: "string", envFallback: "CHANNELGATE_LICENSE_KEY", secret: "revealable", writer: "form", alsoWrittenBy: ["ee-license"], authority: admin, applies: "live", section: "license" },
+  // The legacy blended Codex rate: accepted by PUT /api/settings; no admin screen shows it.
+  { name: "codexRatePer1MTokens", type: "number", default: 0, writer: "form", authority: admin, applies: "live", section: "internal" },
+  { name: "codexModelRates", type: "record", writer: "form", authority: admin, applies: "live", section: "license" },
+  { name: "claudeModelRates", type: "record", writer: "form", authority: admin, applies: "live", section: "license" },
+  { name: "assumedModels", type: "record", writer: "form", authority: admin, applies: "live", section: "license" },
+
+  // ── Container runtime ──
+  // The CLI is probed again for each spawn under the stored choice (runtimes/container/cli.js).
+  { name: "containerCli", type: "string", default: "auto", writer: "form", authority: admin, applies: "next-turn", section: "system" },
+  { name: "containerImage", type: "string", writer: "form", authority: admin, applies: "container", section: "system" },
+  // Handed to the idle reaper and the slot gate with each spawn's target.
+  { name: "containerIdleMinutes", type: "integer", default: 10, writer: "form", authority: admin, applies: "next-turn", section: "system" },
+  { name: "containerMaxRunning", type: "integer", default: 8, writer: "form", authority: admin, applies: "next-turn", section: "system" },
+  { name: "containerPidsLimit", type: "integer", writer: "form", alsoWrittenBy: ["server-boot"], authority: admin, applies: "container", section: "system" },
+  { name: "containerMemory", type: "string", default: "", writer: "form", authority: admin, applies: "container", section: "system" },
+  { name: "containerCpus", type: "string", default: "", writer: "form", authority: admin, applies: "container", section: "system" },
+  { name: "containerFullAccessHome", type: "boolean", default: false, writer: "form", authority: admin, applies: "container", section: "system" },
+  { name: "fsRoots", type: "list", writer: "form", authority: admin, applies: "live", section: "system" },
+  { name: "privateMcpHosts", type: "list", writer: "form", authority: admin, applies: "live", section: "system" },
+  { name: "containerEgressMode", type: "string", default: "proxy", writer: "form", authority: admin, applies: "container", section: "system" },
+  // Pinned once at boot when unset (old installs off, new ones on); read at each spawn.
+  { name: "containerEgressSecretsStrict", type: "boolean", default: true, writer: "form", alsoWrittenBy: ["server-boot"], authority: admin, applies: "next-turn", section: "system" },
+  { name: "containerClaudeOauthToken", type: "string", secret: "revealable", writer: "form", authority: admin, applies: "next-turn", section: "system" },
+  // restart: read only by the boot-time upgrade of a stored legacy process limit (raiseLegacyPidsLimitDefault).
+  { name: "containerPidsLimitRev", type: "integer", writer: "server-boot", authority: admin, applies: "restart", section: "internal" },
+
+  // ── Run API (Admin → API) ──
+  { name: "apiKey", type: "string", envFallback: "CG_API_KEY", secret: "revealable", writer: "form", authority: admin, applies: "live", section: "page:api" },
+
+  // ── Skills (Admin → Skills) ──
+  // The legacy shared GitHub token: kept revealable for rollback and export; nothing reads it now.
+  { name: "skillsGithubToken", type: "string", secret: "revealable", writer: "form", authority: admin, applies: "live", section: "internal" },
+  // restart: the skills sync timer reads it once, when it starts at boot (skills/index.js startSkillsSync).
+  { name: "skillsSyncIntervalMinutes", type: "integer", default: 60, writer: "form", authority: admin, applies: "restart", section: "page:skills" },
+  { name: "skillsContextWarnTokens", type: "integer", default: 6000, writer: "form", authority: admin, applies: "live", section: "page:skills" },
+  { name: "skillsPublishRepo", type: "string", default: "", writer: "form", authority: admin, applies: "live", section: "page:skills" },
+  { name: "skillsPublishBranch", type: "string", default: "main", writer: "form", authority: admin, applies: "live", section: "page:skills" },
+  { name: "skillsPublishSubpath", type: "string", default: "skills", writer: "form", authority: admin, applies: "live", section: "page:skills" },
+  { name: "skillsPublishMode", type: "string", default: "commit", writer: "form", authority: admin, applies: "live", section: "page:skills" },
+  { name: "skillsPublishGithubToken", type: "string", secret: "revealable", writer: "form", authority: admin, applies: "live", section: "page:skills" },
+  { name: "skillsWebhookSecret", type: "string", secret: "revealable", writer: "form", authority: admin, applies: "live", section: "page:skills" },
+  // The organization tier of skill and connector grants, also changed by the agent's skill tools.
+  { name: "accessGrants", type: "record", writer: "form", alsoWrittenBy: ["skills"], authority: admin, entitlement: "mandatoryOrgSkills", applies: "next-turn", section: "page:skills" },
+
+  // ── Conversation templates (Admin → Conversations) ──
+  // DM templates are resolved on every turn; the channel template is copied once into a new channel.
+  { name: "dmTemplates", type: "record", writer: "form", alsoWrittenBy: ["skills"], authority: admin, entitlement: "skillTemplates", applies: "next-turn", section: "page:channels" },
+  { name: "channelTemplate", type: "record", writer: "form", alsoWrittenBy: ["skills"], authority: admin, entitlement: "skillTemplates", applies: "live", section: "page:channels" },
+
+  // ── People (Admin → Users) and organization variables (Admin → Variables) ──
+  { name: "userAutoApprovalEnabled", type: "boolean", writer: "user-auto-approval", authority: admin, entitlement: "companyDomainApproval", applies: "live", section: "page:users" },
+  { name: "userAutoApprovalDomains", type: "list", writer: "user-auto-approval", authority: admin, applies: "live", section: "page:users" },
+  // Organization-wide environment secrets: name, provider and last four only, never revealable.
+  { name: "orgEnv", type: "record", secret: "write-only", writer: "scoped-env", authority: admin, applies: "next-turn", section: "page:variables" },
+
+  // ── Stamps saveSettings writes ──
+  // The settings version a compare-and-swap save checks.
+  { name: "settingsRev", type: "integer", writer: "internal", authority: admin, applies: "live", section: "internal" },
+  // When the Teams activation reactions last changed (the Graph subscription refresh compares it).
+  { name: "teamsMentionReactionsUpdatedAt", type: "string", writer: "internal", authority: admin, applies: "live", section: "internal" },
+] satisfies Field[]).map((field) => Object.freeze(field)));
+
+/** The declaration a settings.json key belongs to: its own entry, or the family that matches it. */
+export function gatewaySettingField(key: string): Readonly<GatewaySettingField> | undefined {
+  const named = GATEWAY_SETTINGS_FIELDS.find((field) => !field.family && field.name === key);
+  if (named) return named;
+  return GATEWAY_SETTINGS_FIELDS.find(({ family }) => family
+    && ((family.prefix !== undefined && key.startsWith(family.prefix) && key.length > family.prefix.length)
+      || (family.pattern !== undefined && family.pattern.test(key))));
+}
+
+/** settings.json key → the environment variable it feeds, in table order (./settings.js ENV_MAP). */
+export function gatewaySettingsEnvMap(): Record<string, string> {
+  const map: Record<string, string> = {};
+  for (const field of GATEWAY_SETTINGS_FIELDS) if (field.env) map[field.name] = field.env;
+  return map;
+}

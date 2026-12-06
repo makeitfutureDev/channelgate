@@ -32,18 +32,12 @@ import { enterpriseFeatureEnabled, requireEnterpriseFeature } from "../ee/featur
 import { teamsReactionKey, teamsActivationFingerprint, DEFAULT_TEAMS_ACTIVATION_REACTIONS } from "../platforms/msteams/reactions.js";
 import { googleChatConnection, googleChatConfigured, googleChatConfigProblem, googleChatInteractive, googleChatConnectionSummary } from "../platforms/googlechat/connection.ts";
 import { readMeetingTranscriptSettings } from "../platforms/msteams/meeting-transcript-settings.ts";
+// The settings table (dependency-free): the environment map and the pure validation patterns.
+import { AI_TESTING_USER_ID_RE, gatewaySettingsEnvMap } from "./gateway-settings.ts";
+export { AI_TESTING_USER_ID_RE, CONTAINER_CPUS_RE, CONTAINER_IMAGE_RE, CONTAINER_MEMORY_RE } from "./gateway-settings.ts";
 
-// settings.json key → environment variable it feeds.
-const ENV_MAP = {
-  slackBotToken: "SLACK_BOT_TOKEN",
-  slackAppToken: "SLACK_APP_TOKEN",
-  slackSigningSecret: "SLACK_SIGNING_SECRET",
-  sessionKeepalive: "SESSION_KEEPALIVE",
-  composioMcpUrl: "COMPOSIO_MCP_URL",
-  publicUrl: "GATEWAY_PUBLIC_URL",
-  platformUrl: "CHANNELGATE_PLATFORM_URL",
-  appleAppIds: "GATEWAY_APPLE_APP_IDS",
-};
+// settings.json key → environment variable it feeds (each key's `env` in the settings table).
+const ENV_MAP = gatewaySettingsEnvMap();
 
 export function getSettings() {
   let settings;
@@ -424,8 +418,8 @@ export function getTrustProxy() {
   return normalizeTrustProxy(process.env.CG_TRUST_PROXY) ?? "";
 }
 
-// Opt-in recipients of supplemental Slack button links. Missing/invalid legacy values fail closed.
-export const AI_TESTING_USER_ID_RE = /^[UW][A-Z0-9]+$/;
+// Opt-in recipients of supplemental Slack button links. Missing/invalid legacy values fail closed
+// (AI_TESTING_USER_ID_RE lives in ./gateway-settings.ts).
 export function getAiTestingUsers() {
   const ids = getSettings().aiTestingUsers;
   return Array.isArray(ids)
@@ -794,11 +788,8 @@ export function getContainerClaudeOauthToken() {
   return String(getSettings().containerClaudeOauthToken || "");
 }
 // `--memory 2g` / `--cpus 1.5` ride the container CLI's argv as single tokens, and `image` names a
-// program to run. Validated at the ADMIN BOUNDARY (src/web/routes/settings.js) against these, so a
-// pasted value can never carry a flag, a space, or a shell metacharacter into the run command.
-export const CONTAINER_IMAGE_RE = /^[A-Za-z0-9][A-Za-z0-9._:/@-]{0,200}$/;
-export const CONTAINER_MEMORY_RE = /^[0-9]+(\.[0-9]+)?[bkmgBKMG]?$/;
-export const CONTAINER_CPUS_RE = /^[0-9]+(\.[0-9]+)?$/;
+// program to run: CONTAINER_IMAGE_RE, CONTAINER_MEMORY_RE and CONTAINER_CPUS_RE (re-exported above
+// from ./gateway-settings.ts) validate them at the ADMIN BOUNDARY (src/web/routes/settings.js).
 
 // Agent instruction files: when on, each channel folder gets a CLAUDE.md (the editable
 // instructions, read by Claude) + an AGENTS.md symlink → CLAUDE.md (read by Codex), so the same

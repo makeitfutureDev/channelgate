@@ -131,6 +131,13 @@
   today's gate decisions in `test/fixtures/gate-decisions-base.json` and
   `test/gateway-tool-listing-base.test.ts` the full tool listing. No tool's progress line shows an
   argument named like a credential, in any spelling (`api_key`, `apiKey`, `api-key`).
+- Contributors: every key of the gateway's `settings.json` is declared once in
+  `src/config/gateway-settings.ts` (type, literal default, environment variable, secret kind,
+  writer, authority, Enterprise feature, when a change applies, admin section).
+  `src/config/settings.js` derives its environment map from it; nothing else reads it yet, and no
+  value, listing or save changes. `test/gateway-settings-table.test.ts` proves it against the
+  settings form, every `saveSettings(` caller, the reveal allowlist, saveSettings' Enterprise
+  checks and the live engine and provider keys.
 - Contributors: the settings layer now says which values a person may choose through a door.
   Each choice and toggle view carries `accepts` (the values a change would be accepted for,
   without a card), its options mark the stored value `locked` when that person could not choose

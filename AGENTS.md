@@ -76,7 +76,10 @@ post/edit the reply in the thread (degraded to the surface's capabilities) → u
 - `src/config/` — `paths.js` (every location; env `CHANNELGATE_DIR`, `CHANNELGATE_DB`,
   `CG_WORKSPACE_DIR`; the pre-rename `CLAUDE_GATEWAY_*` names still resolve with a one-time
   warning), `settings.js` (UI-managed settings, getters, engine enablement, the runtime-change
-  policy), `store.js` (users/channels CRUD), `schedules.js`, `acks.js`, `harden.js` (0700/0600
+  policy), `gateway-settings.ts` (the settings.json field table: one declaration per key — type,
+  literal default, environment variable, secret kind, writer, authority, Enterprise feature, when
+  a change applies, admin section; a new gateway setting is declared there first), `store.js`
+  (users/channels CRUD), `schedules.js`, `acks.js`, `harden.js` (0700/0600
   on the runtime root and its secret files at boot, fatal on failure; the first-boot admin
   password), `channel-env.js` (per-channel environment secrets: write-only, provider-shaped,
   reserved-name validation, `safeSpawnEnv`), `cli-catalog.js` (the deploy CLIs the image ships
