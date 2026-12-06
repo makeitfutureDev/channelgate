@@ -4137,8 +4137,8 @@ node scripts/run-tests.mjs test/command-text-identity.test.ts test/command-regis
   the one control list (`/loop 5m <task>` and `/loop stop now` are not the command), a command's
   own rule is per intake (`/compact <text>` is Slack's, a message elsewhere), and a handler may
   pass the text on (`/compact` on a harness that compacts natively).
-- Text identity: 305 command messages on the shared ingest (member, admin, Claude, Codex, a
-  pinned model, a busy session, a session with a loop) and 33 on Slack get the answer recorded
+- Text identity: every recorded command message on the shared ingest (member, admin, Claude,
+  Codex, a pinned model, a busy session, a session with a loop) and on Slack gets the answer recorded
   from the implementations the registry replaced, byte for byte (six of the Slack answers and
   the shared help line changed on purpose with the typed runtime grammar, see the first section
   of this file). Slack's guide is the previous text (checked by hash) plus the new command lines.
@@ -5162,7 +5162,7 @@ node --test test/slack-home-command.test.js test/chat-home-pending.test.js test/
   (`<url|label>`) and lists only Slack's own conversations. The registered `/home` slash command:
   one ephemeral `respond`, Slack links, refused (`HOME_NOT_HERE`, nothing read) where the
   conversation does not admit the person, a failed `respond` never retried publicly; `app.js`
-  handles the manifest's `/home` (`test/slack-manifest.test.js` pins the six commands).
+  handles the manifest's `/home` (`test/slack-manifest.test.js` pins the manifest's commands).
 - Stop rule (`test/session-controls.test.js`, `test/platform-googlechat.test.js`): `/stop`,
   `/cancel`, 🛑 and `/clear` from an approved non-admin who did not author the work abort another
   person's running request, keep a request waiting in the lane from ever starting, cancel the
@@ -5209,7 +5209,7 @@ Live acceptance (not executed from the development host):
 
 The "Everyone in this channel" mode this section first covered is withdrawn, and the access
 request card is now for approved users only: see "One kind of user" above, whose
-`test/one-kind-of-user.test.ts` replaces `test/channel-access-everyone.test.js`.
+`test/one-kind-of-user.test.ts` replaces the removed `channel-access-everyone` test.
 
 Automated fixtures: `test/googlechat-text-triggers.test.js` (trigger parsing, defaults,
 whole-word matching and stripping; Workspace Events vs interaction payloads; message.created in the
@@ -5806,11 +5806,9 @@ came back as `line A line B`, while two-space and backslash hard breaks kept the
 how a Chat client draws the table, headings and the zero-width character (the API returns text,
 not pixels) — that is `GCHAT-FORMAT-RENDER-01` below.
 
-Validation (this candidate): the new files `test/googlechat-format.test.js` 6/6,
-`test/googlechat-dm-threads.test.js` 3/3, `test/googlechat-api-pacing.test.js` 6/6; `npm test`
-**5,968 tests, 5,883 passed, 1 failed, 84 skipped** — the one failure is the known pre-existing
-`automation-release-regressions` "API recovery retries delivery checkpoints…" case on this branch;
-`npm run check:types`, `npm run check:static` and `npm run secret-scan` clean.
+Validation: `node scripts/run-tests.mjs test/googlechat-format.test.js
+test/googlechat-dm-threads.test.js test/googlechat-api-pacing.test.js`, then `npm test`,
+`npm run check:types`, `npm run check:static` and `npm run secret-scan`.
 
 Live fixtures: a threaded Google Chat space with the app installed, the DM of approved author A
 with the app, both engines configured; the gateway Public URL set.
@@ -5985,7 +5983,7 @@ Live, separately with Claude and Codex in private Worker fixtures (Auto off): st
 
 ## Explicit reply mentions preserve sentence punctuation
 
-Automated: `node --test test/format.test.js test/platform-format.test.js test/slack-reply-mentions-pipeline.test.js`. Check `. , ! ? ; : )` and ellipses, multiple-word and dotted names, every streaming split, exact dotted aliases, and unresolved prefixes/emails/code.
+Automated: `node --test test/format.test.js test/slack-reply-mentions-pipeline.test.js`. Check `. , ! ? ; : )` and ellipses, multiple-word and dotted names, every streaming split, exact dotted aliases, and unresolved prefixes/emails/code.
 
 Live, separately with Claude and Codex in a private Slack Worker fixture: with automatic requester tags off and one unambiguous member named Sample Member, request the exact sentence `Hello, @Sample Member.`; repeat with each punctuation mark. Pass: raw Slack has the correct user mention, punctuation immediately follows it, and the native client renders a member link. Verify ambiguous names, emails and inline code stay plain. Live retests pending coordinator deployment.
 
@@ -8440,27 +8438,6 @@ fixture (Worker, Auto off). Pending live execution.
   ordinary section moves B's card first. No Claude or Codex turn is needed. Private QA:
   ACTIVITY-WEB-CHANNEL-GROUPING.
 
-## SSH sessions repair a group-readable channel host key (2026-11-27)
-
-Automated:
-
-```sh
-node scripts/run-tests.mjs test/ssh-access.test.js
-```
-
-- [x] `container side: … files are private` (`test/ssh-access.test.js`): a `host_key` written at
-      `0640` is `0600` after the next `materializeContainerSshFiles`, which reports
-      `hostKeyPresent: true`. A symlink planted as `host_key` is reported as no host key and its
-      `0644` target keeps its mode. Reproduced red against the pre-fix code (the `0600` assertion
-      fails). Engine-independent: host file handling before sshd, no engine involved.
-- [ ] Live on the gateway host (engine-independent): with SSH access installed and a developer
-      key granted on a test channel, open one session so `cg-sshd` creates
-      `~/ChannelGate/.runtime/<platform>/<slug>/ssh/host_key`, exit, then
-      `chmod 0640` that file. Connect again with `ssh -v`. Pass: the session reaches a shell, no
-      `UNPROTECTED PRIVATE KEY FILE` appears in the gateway log or the client output, the file is
-      `0600` afterwards, and the host-key fingerprint the client records is unchanged. Repeat once
-      from a macOS client.
-
 ## A channel's own account is a license limited to it (2026-11-24)
 
 Automated:
@@ -9140,10 +9117,9 @@ node --test test/googlechat-edits.test.js test/googlechat-reactions.test.js
   runs once; batch updates act per message; no topic = inert and never read as a new message; the
   learned own id survives a restart and then enables edits.
 
-Validation (this candidate): `test/googlechat-edits.test.js` 14/14; Google Chat files + platform
-reaction settings + inbox retention 150 passed, 1 skipped; `npm test` **5,687 tests, 5,609
-passed, 0 failed, 78 skipped**; `npm run check:static` clean. No live Google Chat run: every LIVE
-case below is unexecuted.
+Validation: `node scripts/run-tests.mjs test/googlechat-edits.test.js
+test/googlechat-reactions.test.js` with the other Google Chat, platform reaction settings and
+inbox retention files, then `npm test` and `npm run check:static`. No live Google Chat run: every LIVE case below is unexecuted.
 
 Live fixtures: the Google Chat reaction fixtures below (Setup step 8 complete, `reactions N/M
 spaces` with no error, the named threaded space and the DM, approved author A, approved non-admin
@@ -10058,7 +10034,7 @@ further licenses of the same harness, and failover walks the selection before it
       `test/teams-model-command.test.js`, `test/teams-controls.test.js`,
       `test/teams-settings-general.test.js`, `test/help-text.test.js`,
       `test/googlechat-help.test.js`, `test/engine-enable-api.test.js`,
-      `test/channel-engine-picker-browser.test.js`, `test/channel-codex-login-browser.test.js`.
+      `test/channel-engine-picker-browser.test.js`.
 
 ## Retired harness ids (2026-11-19)
 
@@ -12412,7 +12388,7 @@ reaction users and Activity status. Restore fixtures; live acceptance is pending
 
 Regression: `node --test test/home-threads.test.js test/thread-completion.test.js
  test/home-tabs.test.js test/app-home-channels.test.js test/home-nudges.test.js
- test/nudges-ttl.test.js test/followups.test.js` plus pipeline/recovery/background and digest suites.
+ test/nudges-ttl.test.js test/followups-store.test.js` plus pipeline/recovery/background and digest suites.
 Root attribution, current channel membership/admission/sudo checks and stale/forged actions remain
 required. For open threads, test queued/background Working, question/approval Waiting, Idle and
 Error/retry. Done and ✅/✔️ on roots and older replies (when no work is live — live work outranks them, see 2026-11-28) must disappear from Active
@@ -12722,11 +12698,10 @@ Cases EE-POLICY-01 and EE-POLICY-02: for both Claude and Codex, on a disposable 
 
 ## Slack email for password and code sign-in (2026-11-05)
 
-- Local automated verification (2026-11-05): 4,246 passed / 40 opt-in skipped / zero failed in
-  the full coverage suite at concurrency 4; coverage 94.09% lines, 86.63% branches, 90.42%
-  functions. All 16 combined Chromium checks passed. Static (994 JavaScript files), secret scan,
-  security coverage, DCO and root high-threshold dependency audit passed. Documentation build
-  verified 153 pages, 27,783 internal links and all 130 gateway controls.
+- Local automated verification (2026-11-05): `npm run test:coverage` at concurrency 4, the
+  combined Chromium checks, `npm run check:static`, `npm run secret-scan`,
+  `npm run test:security-coverage`, DCO, the root high-threshold dependency audit and the
+  documentation build with its gateway controls check.
 - Engine-independent: the HTTP/browser authentication path never launches an engine. Use scratch
   databases, disposable passwords and simulated Slack lookup/private delivery only.
 - Verify whitespace/case normalization, exact provider email and stable user ID matching, current
@@ -12893,13 +12868,13 @@ Cases EE-POLICY-01 and EE-POLICY-02: for both Claude and Codex, on a disposable 
 
 ## Catalog-first skill authoring instructions (2026-11-03)
 
-Validation: 42/42 existing workspace materialization and reconciliation checks passed.
+Validation: the existing workspace materialization and reconciliation checks.
 
 Documentation verification: compare the bundled gateway skills reference, `skill-authoring`, ChannelGate MCP/skills reference and `docs/SKILLS.md`: all require catalog creation, distinguish exports from active skills, allow read-only source use and require verified write access before source edits. Verify the existing workspace materialization regression suite still preserves the archive/replace behavior described here. No runtime enforcement or live engine acceptance is claimed by this instruction-only change.
 
 ## Generated skill dependencies (2026-11-03)
 
-Validation: focused suite 25/25 passed; full `npm test` 4,144 passed, 33 skipped, zero failures; static checks and secret scan passed.
+Validation: the focused suite below, then `npm test`, `npm run check:static` and `npm run secret-scan`.
 
 Automated: `node --test test/run-grant-isolation.test.js` covers shared/personal dependencies on both generated protocols, preservation of unrelated omissions, and absent, manifest-less or symlinked sources.
 
@@ -12946,7 +12921,7 @@ Live acceptance (pending, both Claude and Codex): private `cg-testing-claude-bas
 
 - Build the documentation and run its export checks; verify the new route, canonical URL, sidebar, search index, installation/deployment links, and the production/pilot/busy sizing tables.
 - Preview the combined website, then publish and verify `/docs/configuration/vps-sizing` plus installation/deployment entry points. Preserve existing website, blog, sitemap, and API configuration.
-- Validation (2026-11-03): documentation build passed (153 pages, 27,738 internal links, Pagefind index); export preservation/idempotency checks passed. Independent source/navigation review found no blocking issues. Preview `dpl_2PsLP2yutu3VUEqKfqLjUpxY5GLT` and production `dpl_2cu28Ho4ZJXvRvS4CStvma1aiBr3` passed 13 route/content/preservation checks each. Live browser verified desktop (1280 px) and mobile (390 px) with no horizontal page overflow; Pagefind returns the VPS page first for “VPS sizing”. Published source: `70a8f5c4df378d6b1b24acbf736b8c2f7708f744`. DCO and secret scan passed.
+- Validation (2026-11-03): documentation build passed (pages, internal links, Pagefind index); export preservation/idempotency checks passed. Independent source/navigation review found no blocking issues. Preview `dpl_2PsLP2yutu3VUEqKfqLjUpxY5GLT` and production `dpl_2cu28Ho4ZJXvRvS4CStvma1aiBr3` passed 13 route/content/preservation checks each. Live browser verified desktop (1280 px) and mobile (390 px) with no horizontal page overflow; Pagefind returns the VPS page first for “VPS sizing”. Published source: `70a8f5c4df378d6b1b24acbf736b8c2f7708f744`. DCO and secret scan passed.
 
 
 Terra pricing regression: `test/usage-pricing.test.js` covers launch/snapshot pricing, strict >272K request uplift, aggregate fallback, upgrades from absent/older/October22 bases, backup-once and zero-delta reruns. Live production ledger rehearsal/integrity/balance verification remains pending host access; this is engine-independent accounting.
@@ -12959,9 +12934,8 @@ opt-out and current admin-session validation after asynchronous user edits. The 
 fixture now uses an actual linked admin session and authentication router; no production gate
 was relaxed to support the fixture.
 
-Local combined coverage run: 4,126 passed, 39 opt-in skipped, zero failed; line/branch/function
-coverage 93.90% / 86.56% / 90.28%. Static, secret scan, security-coverage, DCO and high-threshold
-production audit passed. Documentation build verified 152 pages and 27,245 internal links.
+Local checks: `npm run test:coverage`, static, secret scan, security coverage, DCO, the
+high-threshold production audit and the documentation build.
 Existing physical-authenticator/live Slack delivery and other applicable beta live gates remain
 unexecuted; private QA registry remains pending. These automated checks are not live acceptance.
 
@@ -13171,9 +13145,8 @@ Running label acceptance (Claude and Codex; updated 2026-11-12): in a Slack agen
 - [x] Independent review plus an HTTP race regression: an actor demoted during asynchronous
   user validation cannot finish a pending self-promotion. Static checks (946 JavaScript files),
   secret scan and security-coverage gates pass.
-- [x] Full `npm test`: 4,099 passed, 33 opt-in skips, zero failures. The question-continuation
-  fixture now disables its unrelated background memory reviewer; its 12 assertions also pass
-  independently without starting that external process.
+- [x] Full `npm test`. The question-continuation fixture now disables its unrelated background
+  memory reviewer; its assertions also pass independently without starting that external process.
 - Private QA: all seven existing passkey case definitions updated for the new identity model;
   human native-chat proof and deployed physical-key acceptance remain pending.
 
@@ -13211,9 +13184,9 @@ Running label acceptance (Claude and Codex; updated 2026-11-12): in a Slack agen
 - [x] Independent security review covers exact origin/RP, required UV, single-use/browser/session
   binding, durable password retirement, atomic enrollment/counter updates, revocation races and
   host-only recovery. Secret reveal rechecks mode/session after asynchronous verification/read.
-- [x] `npm test`: 4,076 passed, 32 existing opt-in skips, zero failures. The new always-on HTTP
-  and recovery CLI tests pass separately (4/4), including `.env` selection of a scratch runtime.
-  Final combined storage/HTTP/CLI/Chromium acceptance passes 25/25 with zero skips.
+- [x] `npm test`. The new always-on HTTP and recovery CLI tests pass separately, including
+  `.env` selection of a scratch runtime, and so does the combined storage/HTTP/CLI/Chromium
+  acceptance, with zero skips.
 - [x] `npm run check:static`, `npm run secret-scan`, `npm run test:security-coverage`, and
   `npm audit --omit=dev --audit-level=high` pass; npm reports zero vulnerabilities.
 
@@ -13504,8 +13477,7 @@ Engine-independent: none of this is reachable from an engine turn.
   Busy-thread/engine-switch fixtures verify admin access, original incoming-event identity and
   responder audit, plus rejection for ordinary foreign members, demotion, removed membership,
   dormant access, a different channel and duplicate decisions.
-- [x] Final development validation: `npm run test:coverage` — 4,025 passed, 34 skipped,
-  zero failures; coverage floors passed (lines 94.30%, branches 86.65%, functions 90.28%).
+- [x] Final development validation: `npm run test:coverage` with its coverage floors.
   `npm run check:static`, `npm run secret-scan`, `npm run test:security-coverage` and DCO passed.
   Corresponding private QA definitions are updated; live acceptance remains unexecuted.
 
@@ -13604,8 +13576,7 @@ inbox). Record the address and the servers; never the password.
 - [x] Chromium smoke using the actual admin template and policy controls in a local fixture:
   Enterprise supports one/multiple/all approvals, Registered controls stay disabled, and the
   engine selector disables unapproved choices. This is a local browser check, not live Slack.
-- [x] Full regression with coverage: 3,987 tests, 3,953 passed, 34 explicit skips, zero failures;
-  line/branch/function coverage 93.91% / 86.40% / 89.89%. Additional picker regression passed
+- [x] Full regression with coverage: `npm run test:coverage`. Additional picker regression passed
   after its per-click transition refinement. Dedicated security coverage and secret scan passed.
   Dependency audit passes the high-severity threshold (two pre-existing moderate advisories).
 
@@ -13861,13 +13832,12 @@ real downloads with spaces, escaped quotes and Unicode filenames. `test/composio
 uses the installed SDK with a mocked HTTP boundary to verify create/resume requests, identity,
 connection-management restrictions and non-exposure of the daemon key to callers.
 
-Validation: clean `npm ci --ignore-scripts --no-fund` installs 189 packages with zero reported
-vulnerabilities; `npm audit --omit=dev --audit-level=high`, static checking (874 JS files), secret
-scan and `git diff --check` pass. On Node 22.23.2, the focused public-file-links, file-download,
-file-editor, file-upload, web-security, admin-auth-bind, mcp-socket-server, composio-sdk,
-composio-sdk-bridge, composio-sdk-run, composio-sdk-settings, composio-sessions and
-composio-entitlement suites pass **93/93**, no skips. The two changed suites also pass **20/20**,
-no skips, on Node **22.13.0** and **24.21.0**.
+Validation: clean `npm ci --ignore-scripts --no-fund` with zero reported vulnerabilities;
+`npm audit --omit=dev --audit-level=high`, `npm run check:static`, `npm run secret-scan` and
+`git diff --check`. On Node 22.23.2, the focused public-file-links, file-download, file-editor,
+file-upload, web-security, admin-auth-bind, mcp-socket-server, composio-sdk, composio-sdk-bridge,
+composio-sdk-run, composio-sdk-settings, composio-sessions and composio-entitlement suites, with
+no skips; the two changed suites also on Node **22.13.0** and **24.21.0**.
 
 Compatibility limitation: published npm metadata for both the previous Composio core 0.19.0 and
 0.22.0 declares Node >=22.22.3, above the gateway's existing >=22.13 floor. The lower-floor result
@@ -13891,8 +13861,8 @@ the command list; `eventShape` carries keys/types only) and `test/platform-googl
 (an accepted Pub/Sub click logs `card click received via pubsub: settings.page`; a foreign-space
 click logs `card click dropped … via http`; an unknown CloudEvent logs `event ignored`; no line
 contains message text or an email).
-Validation (this worktree, 2026-10-21): `npm run test:coverage` **3,946 tests, 3,916 passed, 0 failed,
-30 skipped**, coverage floors met; `npm run check:static` and `npm run secret-scan` clean.
+Validation: `npm run test:coverage` (with its coverage floors), `npm run check:static` and
+`npm run secret-scan`.
 
 ## Google Chat add-on card actions name the endpoint URL (2026-10-21)
 
@@ -13923,14 +13893,11 @@ nothing, invalid clicks are acknowledged and dropped; the public route through `
 answers 503 unconnected, reaches the handler with no admin cookie and a foreign Host, 500 on a
 throwing handler) and `test/platform-reaction-settings.test.js` (service-account and project-number
 validation, listing, clearing, the derived endpoint URL following the Public URL).
-Validation (this worktree, 2026-10-14): `npm run test:coverage` **3,748 passed, 3 failed, 32
-skipped** of 3,783; the three failures (`test/container-job-log-redaction.test.js:45` and `:54`,
-`test/subagent-completion.test.js:84`) assert exact child stderr and only capture Node's undici
-`EnvHttpProxyAgent` experimental warning, emitted because this container runs behind
-`HTTPS_PROXY`; the same files pass 4/4 with `NODE_NO_WARNINGS=1` and none touch this change.
-The five Google Chat suites pass (45 + 12 + 18 + 13 + 9 cases); `npm run check:static`,
-`npm run secret-scan` and `npm run check:dco -- origin/beta..HEAD` clean;
-`npm run test:security-coverage` passes apart from the same environment case.
+Validation: `npm run test:coverage` (behind an `HTTPS_PROXY`, run with `NODE_NO_WARNINGS=1`:
+`test/container-job-log-redaction.test.js` and `test/subagent-completion.test.js` assert exact
+child stderr, which Node's undici proxy warning would otherwise join), the Google Chat suites,
+`npm run check:static`, `npm run secret-scan`, `npm run check:dco -- origin/beta..HEAD` and
+`npm run test:security-coverage`.
 
 ## Google Chat reaction controls via Workspace Events (2026-10-14)
 
@@ -13949,10 +13916,9 @@ throw for redelivery; lifecycle and membership events reconcile; no topic = iner
 and ordinary messages unaffected. Reconciler: create, renew under two hours, reactivate + renew
 suspended, recreate vanished, retire orphan/duplicate, ignore foreign topics, adopt 409, degrade
 on errors, coalesce concurrent passes.
-Validation (this candidate, container with the egress-proxy env cleared for Node warnings):
-`npm run test:coverage` **3,773 tests, 3,741 passed, 0 failed, 32 skipped**; Google Chat files
-93/93; Teams files 323/323; platform/ingest/inbox 215 passed, 1 skipped; `check:static`,
-`secret-scan`, `test:security-coverage` and `npm audit --omit=dev --audit-level=high` clean.
+Validation (with the egress-proxy env cleared for Node warnings): `npm run test:coverage`, the
+Google Chat, Teams and platform/ingest/inbox files, `check:static`, `secret-scan`,
+`test:security-coverage` and `npm audit --omit=dev --audit-level=high`.
 
 Live fixtures (operator-owned, disposable): Google Chat app with Pub/Sub configured and Setup
 step 8 complete (Workspace Events API enabled, `chat.app.messages.readonly` admin-approved, Reaction
@@ -13982,10 +13948,10 @@ Exercise Pub/Sub → intake → Cards v2 REST requests, real add-on parameter-on
 registered-command payloads, typed forms, private viewers, runtime Apply, caller/source binding,
 stale panels, revocation during roster reads, path/symlink containment, browser edit limits,
 single-use browser grants, cookie/CSRF/origin checks and no returned secret values.
-Validation: full deterministic suite **3,708 passed, 0 failed, 32 skipped**; static checks passed
-(868 JavaScript files) and secret scan passed. Focused checks included 71 Google Chat/native file
-cases and 95 existing Teams settings/approval/menu cases; the added Google native approval
-integration and unapproved-person identity cases are included in the full-suite result.
+Validation: the full deterministic suite (`npm test`), `npm run check:static` and
+`npm run secret-scan`. The focused checks are the Google Chat/native file cases and the existing
+Teams settings/approval/menu cases; the added Google native approval integration and
+unapproved-person identity cases run in the full suite.
 
 - [x] Audit regressions (2026-10-14, automated): `test/platform-googlechat.test.js` documented
   slash-command payloads (`text "/model claude opus"`, `argumentText " claude opus"`, SLASH_COMMAND
@@ -14028,7 +13994,7 @@ must run applicable gates before stable promotion; no live pass is implied by au
 
 ## Open functionality integration validation (2026-10-08)
 
-- Clean-install combined coverage: 3,499 tests; 3,467 passed, zero failed, 32 skipped.
+- Clean-install combined coverage: `npm run test:coverage`.
   Static, secret scan, dedicated security coverage floors, production dependency audit and DCO
   passed. Patched production lockfile resolves zero advisories.
 - Isolated actual admin router and Chromium checks passed for duplicate-folder warnings and
@@ -14375,13 +14341,15 @@ node --test test/teams-text-model-lock.test.js test/teams-routing-timeout.test.j
   checks await. The command must refuse without overwriting that work. Read a single complete
   runtime triple, never a partially written engine/model/effort combination.
 - Durable intake: verify a signed message is stored before HTTP 200, redelivery is deduplicated,
-  queue saturation/persistence errors receive retryable failure, and restart resumes only queued
-  work. Recovered running work produces a notice instead of another engine/tool execution. Raw
+  queue saturation/persistence errors receive retryable failure, and restart resumes queued work.
+  A running turn a restart interrupted is re-run once; interrupted again during that re-run it
+  gets the notice with Run again instead of another engine/tool execution (since 2026-12-05,
+  `test/teams-restart-recovery.test.js`). Raw
   attachments must rebuild download handlers rather than persisting executable callbacks.
 - Queue controls: occupy four ordinary dispatch slots and queue two more same-session turns.
-  `/status` reports pending work; owner/admin Stop/Clear and authorized reaction Stop cancel it
-  before any queued provider turn. A quoted group-root nonauthor cannot cancel another actor's
-  work. Unapproved and unmentioned queued messages cannot block the owner's controls. Verify
+  `/status` reports pending work; Stop/Clear and reaction Stop by any approved participant or
+  an admin cancel it before any queued provider turn, another actor's work included (Slack's rule
+  since 2026-12-03, `test/session-controls.test.js`); an unapproved person's cannot. Unapproved and unmentioned queued messages cannot block the owner's controls. Verify
   native model Apply refuses a durable pending turn, legacy Graph dispatch queue keys recover,
   and a Graph Stop notification reaches control intake while all ordinary slots are occupied.
 - Routing: persist a verified EMEA source for one bot/conversation; recreate its connector and
@@ -14488,8 +14456,9 @@ Record blocked fixtures and unexecuted gates explicitly for both engines.
 
 - Automated: `test/teams-reaction-actions.test.js` exercises native reaction → normalization →
   shared ingest → control/ack store. Native and Graph Stop additions cancel active and queued
-  requests for personal, group and channel sessions; reject an approved non-author; permit
-  administrators; leave another
+  requests for personal, group and channel sessions for any admitted person, an approved
+  non-author included (Slack's rule since 2026-12-03), and for administrators; reject an
+  unapproved reactor; leave another
   group session running; maps a native channel reply reaction back to its recorded root. Tick
   closes original and escalation reminders, rejects unapproved reactors and sudo non-admins,
   retains custom-emoji reminders, preserves engine sessions and never starts an engine turn.
@@ -14568,9 +14537,8 @@ Record blocked fixtures and unexecuted gates explicitly for both engines.
   names, rename-over-destination, mounted-path refusal and staging cleanup.
 - Live cases are registered in the private QA catalog. They require host/deployment access and
   are not claimed as executed from the development container.
-- Verification: 107 focused tests passed. Full `npm run test:coverage`: 3,270 passed, 30 skipped,
-  zero failures; lines 93.84%, branches 84.84%, functions 89.42%. Static checks (791 JS files),
-  secret scanning and required security coverage passed. Production dependency audit exited 0
+- Verification: the focused tests, then `npm run test:coverage`, `npm run check:static`,
+  `npm run secret-scan` and `npm run test:security-coverage`. Production dependency audit exited 0
   at the high-severity threshold, with two existing moderate findings. Independent credential
   boundary review found no remaining blockers; live provider gates above remain unexecuted.
 
@@ -14628,7 +14596,7 @@ Record blocked fixtures and unexecuted gates explicitly for both engines.
 - [x] Automated: `test/model-shortcuts.test.js` checks parsing, saving, repointing, clearing and refusing invalid mappings.
 - [x] Browser: `test/model-shortcuts-browser.test.js` ran in Chromium against a disposable admin API and store. Added a Codex shortcut from the current catalog, saved and reloaded it, repointed its model and engine, and removed it; no page errors.
 - [x] Pipeline: `test/model-shortcut-pipeline.test.js` ran the real Slack pipeline with spawned Claude/Codex fixture CLIs. Verified Slack's inserted space, model flags on new/resumed turns, a Codex→Claude switch, stable pins after repointing a shortcut, stripped prefixes on runtime-card retries, and refusal before pin changes for runtime permissions, disabled engines and a dedicated Codex login. These are integration fixtures, not live provider acceptance.
-- Integration check: static checks passed (781 JavaScript files). Full suite: 3,211 passed, 30 skipped, one existing failure in `test/readme.test.js` asserting a single non-partner website link; the new documentation link makes the count two. `README.md` and that test are identical to the beta base. Focused shortcut tests and the explicit Chromium run passed.
+- Integration check: `npm run check:static`, `npm test`, the focused shortcut tests and the explicit Chromium run.
 
 ## Complete functionality handbook (2026-10-06)
 
@@ -16193,10 +16161,8 @@ Regression: `test/scheduled-questions.test.js`, `test/schedule-sudo.test.js`,
 Use scratch SQLite, fake Slack clients and the existing Claude/Codex CLI fixtures; no real host
 commands or private engine logins are required for automated regression.
 
-Automated validation (2026-10-22): full `npm run test:coverage` passed 3,933 tests with 34
-skipped and zero failures; coverage 94.33% lines, 86.53% branches, 90.22% functions. Static,
-secret-scan and security-coverage checks passed. The schedule editor browser smoke passed with
-Playwright. These results establish fixture/control-plane behavior; real Slack cases below are
+Automated validation: `npm run test:coverage`, static, secret-scan and security-coverage
+checks, and the schedule editor browser smoke with Playwright. These results establish fixture/control-plane behavior; real Slack cases below are
 still unexecuted.
 
 Run every live case below with **both Claude and Codex** on the exact beta candidate. Fixtures:
@@ -16477,8 +16443,8 @@ Use a non-admin approved test author and verify connection metadata before fixtu
 Pass only when all cases have exact tool identity/account evidence and thread links for each
 engine. A prompt string or mock pass alone is not live acceptance.
 
-Latest `teams-ms` verification (2026-09-09): 2,448 passed, 10 skipped under
-`npm run test:coverage`; coverage floors, static checks and security coverage passed.
+Latest `teams-ms` verification (2026-09-09): `npm run test:coverage` with its coverage floors,
+static checks and security coverage.
 The dependency audit passed the high-severity threshold with one existing moderate
 transitive Hono advisory group reported; no dependencies changed in this feature.
 Live Microsoft/Claude/Codex gates remain unexecuted.
@@ -16525,8 +16491,8 @@ failed source remains byte-for-byte available for retry.
       retry guidance and leaves no pending request. Slack/Google Chat existing link behavior remains covered.
 
 
-Verification on 2026-09-09: full coverage suite passed (2,404 passed, 10 skipped);
-static checks, secret scan, security coverage and production dependency audit passed.
+Verification on 2026-09-09: `npm run test:coverage`, static checks, secret scan, security
+coverage and the production dependency audit.
 The skipped/live cases below remain unverified; this branch is not a release candidate.
 
 - [x] Automated, engine-independent transport/control tests:
@@ -16690,7 +16656,7 @@ session resumption and steering can change the outcome.
 ## Channel credential discovery
 
 - [x] Automated: `node --test test/channel-credentials.test.js test/channel-credential-guide.test.js
-  test/channel-env.test.js test/run.test.js test/background.test.js
+  test/channel-env.test.js
   test/container-access-guide.test.js test/composio-guide.test.js`. Require names-only inventory
   from supplied channel environment, deterministic order, reserved/invalid/empty exclusions,
   no values or suffixes, refreshed names on resume and fallback/recovery attempts, explicit empty
@@ -16849,8 +16815,8 @@ pass. Many checks are manual (require a real Slack workspace + an authenticated 
 - [x] `container-image.test.js` publishes the escaped child's PID only after entering its new
   session. The prior parent-side `$!` publication could race `setsid` under parallel-suite load,
   failing before the stop behavior was exercised. The real process-group/session assertions and
-  descendant cleanup checks remain intact. Focused suite: 13 passed; full suite: 2,186 passed,
-  4 optional cases skipped, 0 failed. This is engine-independent test-fixture evidence.
+  descendant cleanup checks remain intact (the focused suite, then `npm test`). This is
+  engine-independent test-fixture evidence.
 - [x] Real Chromium disposable-admin fixtures: `user-skills-browser.test.js` and
   `ai-testing-picker-browser.test.js`, with `CG_BROWSER_MODULE` pointing to the installed
   Playwright module: 2 passed, no skips. These prove their browser/API fixtures, not live Slack
@@ -18258,9 +18224,7 @@ API-CONV-01–05 are registered for both engines (2026-10-11). The native-engine
 results and remaining interactive/access checks are recorded below; automated results alone
 do not certify these live gates.
 
-Stable backport validation (2026-10-11): full suite on the stable base passed with 3,196
-passing tests, 24 environment-dependent skips and zero failures; coverage 93.82% lines,
-84.72% branches and 89.32% functions. Static, secret scan, security coverage, DCO and production
+Stable backport validation (2026-10-11): `npm run test:coverage` on the stable base. Static, secret scan, security coverage, DCO and production
 advisory checks passed; production dependencies have no advisories. CI passed on Node 22.13
 and 24. Independent review verified the additive migration 31→33 upgrade preserves existing
 schema definitions and matches beta's migration ordering.
@@ -18670,7 +18634,7 @@ placeholders and `--network none`).
 - [x] **Retired 2026-09-03 (Linux + containers only):** Unit: semantic network compiler maps off/approved/unrestricted intent identically for Claude
       and Codex, normalizes/deduplicates public DNS patterns, refuses empty/global/local/IP/URL-shaped
       lists, and keeps explicit admin bypass unrestricted. Slack/admin capability labels expose the
-      same boundary (`test/network-domains.test.js`, `test/network-policy.test.js`, `test/modes.test.js`,
+      same boundary (the since-removed `network-domains` test, `test/network-policy.test.js`, `test/modes.test.js`,
       admin shell assertions).
 - [x] **Retired 2026-09-03 (Linux + containers only):** the permission-profile half; `--ignore-user-config` stands. Unit: non-Full Codex argv (fresh, resumed, clean, network-enabled) emits `--ignore-user-config`
       plus the Gateway-owned permission profile (`default_permissions` + `permissions.gateway-readonly`
@@ -19121,8 +19085,7 @@ none` for its cases and live gates. Kept as history.
       explorer's authorization, membership, and realpath checks.
 
 ### MCP injection & tokens
-- [x] Cumulative automated regression after Composio SDK mode: `npm test` — 412/412 passing on
-      merged `main`.
+- [x] Cumulative automated regression after Composio SDK mode: `npm test` on merged `main`.
 - [x] Unit: Composio mode defaults to Personal; selecting SDK through the admin route does not
       clear any saved user/channel token, and switching back restores the exact token paths.
 - [x] Unit: SDK settings expose only key presence/last four characters; the UI sends a replacement
@@ -19159,7 +19122,7 @@ none` for its cases and live gates. Kept as history.
       both identities. A stored `defaultComposioToken`/`defaultComposioTokenLabel` is purged from
       `settings.json` at boot, the settings API ignores both fields and reports neither, the
       reveal allowlist refuses `defaultComposioToken`, and `noDefaultTokens` is stripped from a
-      channel record on write (`test/composio-resolution.test.js`, `test/dead-fields.test.js`).
+      channel record on write (`test/composio-resolution.test.js`).
 - [x] Unit: the injected operating guide frames `composio-agent` as the model's OWN account and
       `composio-user` as the requester's, resolves by pronoun app-agnostically (“verify my email” /
       “verify your email”), uses the only-connected account when there is no pronoun and asks when
@@ -19506,7 +19469,7 @@ and *Allow network* is a switch the engines are told about, with no domain filte
 history.
 
 - [x] Every catalog entry's domains pass the shared network-domain normalizer; credential paths
-      are HOME-relative and cannot escape upward (automated: `test/cli-integrations.test.js`).
+      are HOME-relative and cannot escape upward (automated: the since-removed `cli-integrations` test).
 - [x] The `/secrets` suggestions cover every catalog env name with no per-gateway switch; a stored
       `cliIntegrations` value is inert — the effective egress list equals the admin-typed base
       list, the credential read paths are the git/gh baseline only, and `/api/settings` carries no
@@ -19523,14 +19486,14 @@ history.
       refuses IPs, localhost, single-label hosts; stored channel extras degrade to NO extras on
       any malformed entry; extras join only that channel's sandbox list (automated).
 - [x] Retired 2026-09-03: CLI install detection and the Settings "installed" badges
-      (`test/cli-detect.test.js` removed; `resolveBinPath` stays covered by
-      `test/sandbox-toolchain.test.js`).
+      (the `cli-detect` test removed; `resolveBinPath` was then covered by the since-removed
+      `sandbox-toolchain` test).
 - [x] Toolchain read grants: the whole Node prefix is granted (not just the `node` binary); a
       symlinked binary grants BOTH the link and its realpath target; a real binary grants itself;
       `~/.local` is never granted wholesale and `~/.local/share` stays masked; only an ENABLED
       integration makes its CLI reachable; junk integration ids are ignored; paths outside HOME and
       anything inside the gateway root are dropped; a missing binary is skipped without throwing
-      (automated: `test/sandbox-toolchain.test.js`).
+      (automated: the since-removed `sandbox-toolchain` test).
 - [x] Split-globals layout: a CLI whose package lives OUTSIDE the Node prefix grants the package
       root, so the shim's siblings and nested chunks are readable; the grant stops at the package
       and never exposes the whole `node_modules` tree or its parent; the emitted list is minimal
@@ -19545,13 +19508,13 @@ history.
 - [x] Codex launcher preservation: each confined run prepends a private bin containing only
       reviewed HOME-local CLI names as symlinks directly to real package launchers, so npm/npx keep
       their package-relative imports; the private bin is read-only and the full host
-      `~/.local/bin` is never exposed (automated: `test/run-grant-isolation.test.js`,
-      `test/sandbox-toolchain.test.js`; live Airtable cases DRV-01/DRV-02).
+      `~/.local/bin` is never exposed (automated: `test/run-grant-isolation.test.js` and the
+      since-removed `sandbox-toolchain` test; live Airtable cases DRV-01/DRV-02).
 - [x] Claude launcher preservation: the stable content-addressed launcher dir under
       `<gateway>/runtime/toolchain-bin/` holds direct symlinks to resolved targets, is idempotent
       for an unchanged toolchain, materializes nothing on an empty toolchain, is prepended to
       PATH by `buildClaudeEnv` where a channel secret cannot override it, and its container is
-      re-allowed only for write-capable channels (automated: `test/sandbox-toolchain.test.js`;
+      re-allowed only for write-capable channels (automated: the since-removed `sandbox-toolchain` test;
       live Airtable case CLI-12 — regression: a symlink-shim host lost node/npm/npx/supabase/vercel
       inside the Claude sandbox because per-file binds cannot materialize symlink entries).
 
@@ -20683,7 +20646,7 @@ companion skill; every change is announced in the reply.
       durable browser polling are covered.
 - [x] Automated acceptance (2026-07-24): `npm audit --omit=dev --audit-level=high` exits 0 with
       zero high/critical findings; the two reviewed moderate transitive findings are documented in
-      `SECURITY.md`; `npm test` passes 493/493 with 0 failed and 0 cancelled.
+      `SECURITY.md`; `npm test` passes with none failed or cancelled.
 - [x] Unit (2026-08-25): the updater reads a health payload it can actually gate on — the real
       `healthAt()` against the real `/api/health` returns a `revision` that satisfies
       `baselineFailure()`; the same-machine internal secret unlocks the detail view while a wrong
@@ -20807,8 +20770,9 @@ companion skill; every change is announced in the reply.
       roots survives verbatim; rewrite rules are boundary-aware (`channels/ops` never matches
       `channels/ops-archive`) and most-specific-first (`test/migrate-channelgate.test.js`).
 - [x] Unit (migration): every channel's `.claude/settings.json` is regenerated through
-      `ensureChannelFolder`, replacing the stale pre-rename file with one whose sandbox names the
-      new absolute paths (`test/migrate-channelgate.test.js`).
+      `ensureChannelFolder`, replacing the stale pre-rename file with today's policy file
+      (permissions and the Stop hook, no `sandbox` key, no path into the legacy tree)
+      (`test/migrate-channelgate.test.js`).
 - [x] Unit (migration): `--dry-run` prints the plan — including each channel's source → destination
       and "custom workDir — left untouched" — and creates neither new root, moves nothing, and
       writes no breadcrumb (`test/migrate-channelgate.test.js`).
@@ -21157,9 +21121,8 @@ acceptance gates; no production restart or external message was performed by the
   both and returned `alpha`/`beta`. The reducer recovered both names, exact request accounting,
   15,219 tokens per child and elapsed times of 4,196 / 4,424 ms. This exercises real provider
   rollouts, but does **not** mark the separate host-rootless/Slack acceptance above passed.
-- [x] Full suite with isolated HOME/TMPDIR and `--test-concurrency=4`: 2,122 passed, 0 failed,
-  2 live cases skipped; coverage lines 92.66%, branches 82.43%, functions 87.44%. Static, secret
-  scan and DCO checks passed. Default `/tmp` in the development container is private (0700),
+- [x] Full suite with isolated HOME/TMPDIR and `--test-concurrency=4`
+  (`npm run test:coverage`; the live cases skip). Static, secret scan and DCO checks passed. Default `/tmp` in the development container is private (0700),
   causing the unrelated service-path preflight fixture to fail on unchanged main too; the
   isolated run uses public ancestors without modifying container/production permissions.
 
@@ -21386,9 +21349,8 @@ Engine-filtered model lists (2026-10-07): the focused suite below passed 152 tes
 failures/skips; static checks and secret scanning passed. Scratch fixtures verify different channel/session engines, retained-session
 default resolution, draft refresh without writes, incompatible draft clearing, compatible saved
 full IDs, stale/disabled/locked/revoked forms and same-message Execute/Submit refresh.
-Live Teams client acceptance and private QA registry updates remain unexecuted. This run has
-only the shared connector identity; the deployment requires the requester's selected personal
-connection for registry writes, so an agent connection must not substitute.
+Live Teams client acceptance and private QA registry updates remain unexecuted. Cases are
+written to the QA registry (the Airtable base it replaced is a read-only archive since 2026-12-02).
 
 Automated:
 
@@ -21413,8 +21375,8 @@ attempts without card writes. Existing Slack
 modal/wizard cases exercise the shared runtime validators.
 
 Live acceptance — **unexecuted; must run once with Claude and once with Codex**. Private QA
-registry records are also **pending**: this task's available connector is the shared identity,
-while deployment rules require the requester's selected personal connection for registry writes.
+registry records are also **pending**; they are written to the QA registry (the Airtable base it
+replaced is a read-only archive since 2026-12-02).
 No fixture result counts as live Microsoft client evidence.
 
 Fixtures: a disposable registered Teams channel/thread; a registered group chat; the owner's
@@ -21567,8 +21529,8 @@ each case in the private registry. Any unexecuted, blocked or failed case remain
   definitions were updated and reread in the private registry for both engines; four unexecuted
   attempts explicitly record the missing host Podman/runtime access and unserved candidate.
 
-- Final local validation: full regression **3,217 passed, 29 skipped, 0 failed**; static check,
-  secret scan and security coverage passed. Live kernel enforcement remains unexecuted.
+- Final local validation: `npm test`, `npm run check:static`, `npm run secret-scan` and
+  `npm run test:security-coverage`. Live kernel enforcement remains unexecuted.
 
 ## Automation health, logs and silent execution
 
@@ -21632,7 +21594,7 @@ each case in the private registry. Any unexecuted, blocked or failed case remain
 
 ### Hard-kill tool lifecycle acceptance
 
-- Automated: `node --test test/mid-tool-kill.test.js test/process-outcome.test.js test/codex-failover-e2e.test.js test/persistent-session-stdin.test.js test/stream.test.js` tests cold/warm Claude and Codex hard kills both before and after recorded tool results. Require metadata only for pending tools, no argument/result leakage, cause unknown, diagnostic eligibility retained and no automatic continuation/replay.
+- Automated: `node --test test/mid-tool-kill.test.js test/process-outcome.test.js test/codex-failover-e2e.test.js test/persistent-session-stdin.test.js` tests cold/warm Claude and Codex hard kills both before and after recorded tool results. Require metadata only for pending tools, no argument/result leakage, cause unknown, diagnostic eligibility retained and no automatic continuation/replay.
 - LIVE Claude and Codex: in separate disposable Admin QA channels, use a controlled engine fixture which starts a shell tool and exits 137 before the result. Ask “Run the isolated hard-kill lifecycle fixture once.” Require one failed reply noting the missing tool result and unknown cause, bounded `killedDuringTool`/tool names in `run_error`, no second execution and diagnosis still eligible. Repeat after the fixture records a tool result: require ordinary hard-kill wording and no pending-tool metadata. Claude must cover cold and warm settings. Do not kill an actual gateway or production turn. Live acceptance remains pending.
 
 ### Composio scripting guide
@@ -21773,10 +21735,10 @@ failures or skips. Static checks, documentation coverage and secret scanning pas
 
 Ported from the stale PR #157 onto beta's durable-launcher design. Engine-independent: `/files`
 and its dialog callbacks never invoke an engine, so one run covers Claude and Codex.
-Validation: 320 focused Teams/file regressions (`test/teams-*.test.js`,
-`test/platform-teams-*.test.js`, file upload/download/editor) passed with no failures or skips;
-`npm run test:coverage` 5,547 tests, 5,469 passed, 0 failed, 78 skipped (browser-only cases
-without Chromium); static checks and secret scanning passed. No live Teams client was used.
+Validation: the focused Teams/file regressions (`test/teams-*.test.js`,
+`test/platform-teams-*.test.js`, file upload/download/editor), then `npm run test:coverage`
+(browser-only cases skip without Chromium), static checks and secret scanning. No live Teams
+client was used.
 
 ```sh
 node --test test/teams-files-navigation.test.js test/teams-controls.test.js \
@@ -21982,7 +21944,7 @@ Documentation-only, engine-independent: no gateway runtime or Microsoft grants c
 
 - Automated: `node --test test/slack-stream-recipient.test.js test/slack-agent-sessions.test.js test/slack-progress.test.js test/slack-stop-progress.test.js`. Cover sender-team metadata and lookup/cache fallback, failed stream start/stop with classic delivery, native active after all delivery, and an obsolete clear held behind a legacy request while its successor starts.
 - Live Claude/Codex acceptance: in a Slack Connect fixture where the requester and bot belong to different workspaces, send `@bot Reply CONNECT_STATUS_OK` with each engine. Require one complete answer, no `user_not_found` stream error, and the Stop/spinner to disappear after delivery. Repeat a second turn and Stop during a longer turn; require the successor's spinner to remain while it is actually running. Engine output is part of the live check; both engines must be recorded separately.
-- QA catalog cases: SLK-CONNECT-CLAUDE and SLK-CONNECT-CODEX (registered through the authorized personal Airtable connection). Deployment evidence and remaining live outcomes are recorded with the task handoff; automated passes do not substitute for human-visible acceptance.
+- QA catalog cases: SLK-CONNECT-CLAUDE and SLK-CONNECT-CODEX (registered in the Airtable base that the QA registry replaced; that base is a read-only archive since 2026-12-02). Deployment evidence and remaining live outcomes are recorded with the task handoff; automated passes do not substitute for human-visible acceptance.
 
 ### Slack installer manifest compatibility
 
@@ -22183,7 +22145,7 @@ Enterprise deployment without deleting saved data. Never record a live pass from
 
 ### Native thumbs-up checks the liked answer (2026-11-12)
 
-- Automated: `node --test test/home-threads.test.js test/thread-completion.test.js test/activity.test.js test/slack-agent-interface.test.js`.
+- Automated: `node --test test/home-threads.test.js test/thread-completion.test.js test/activity.test.js`.
   Require a single check on the root and liked answer after repeated clicks, no change to other
   answers, no writes for rejected ownership/access, preserved Done on thrown/returned Slack
   failures, and repair on another click. Reopen removes the root check and survives a subsequent
