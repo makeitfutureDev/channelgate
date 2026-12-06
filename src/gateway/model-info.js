@@ -1,4 +1,5 @@
-import { engineLabel, harnessOf, modelsForEngine, fallbackEffortFor } from "../engines/registry.js";
+import { engineLabel, modelsForEngine, fallbackEffortFor } from "../engines/registry.js";
+import { runsCatalogFirstModel } from "../engines/harness-usage.ts";
 
 function firstNonEmpty(...values) {
   for (const value of values) {
@@ -19,10 +20,11 @@ export function effortLabel({ effort, engine = "", model = "" } = {}) {
 // is known (a Claude run with nothing configured, until its init event); callers keep their
 // generic name meanwhile.
 export function runtimeStatusLabel({ engine = "", model: configured = "", effort = "" } = {}, { display = false } = {}) {
-  // Codex with no model chosen anywhere runs its catalog's first (priority-ordered) model. Claude
-  // reports its model at start-up instead (stream.js runtime_model), so it waits for that.
+  // A harness that runs its catalog's first (priority-ordered) model when none is chosen anywhere
+  // (Codex) names that one. One that reports its model at start-up instead (Claude, stream.js
+  // runtime_model) waits for that.
   let model = configured;
-  if (!model && harnessOf(engine) === "codex") {
+  if (!model && runsCatalogFirstModel(engine)) {
     try { model = modelsForEngine(engine)[0]?.value || ""; } catch { model = ""; }
   }
   if (!model) return "";

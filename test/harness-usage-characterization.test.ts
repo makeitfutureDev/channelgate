@@ -22,6 +22,7 @@ const externalModule: Loose = await import("../src/gateway/external-usage.js");
 const modelInfo: Loose = await import("../src/gateway/model-info.js");
 
 // ── adapter: the only block a later slice may edit ─────────────────────────────────────────────
+const harnessUsage: Loose = await import("../src/engines/harness-usage.ts");
 const adapter = {
   normalize: (engine: string, usage: Loose, extra: Loose = {}) => usageModule.normalizeUsage({ engine, usage, ...extra }),
   estimateCodex: (usage: Loose, model: string, requests: Loose[], rates: Loose) => usageModule.estimateCodexCost(usage, model, requests, { rates }),
@@ -40,7 +41,7 @@ const adapter = {
     return (db.prepare("SELECT * FROM external_usage WHERE scope_key = ? AND engine = ? ORDER BY bucket, model").all(args.scopeKey, engine) as Loose[])
       .map(({ id: _id, ...row }) => ({ ...row }));
   },
-  shared: (engine: string, mountInfo: string, stateDir: string) => externalModule.hasSharedHistoryMount(mountInfo, stateDir, engine),
+  shared: (engine: string, mountInfo: string, stateDir: string) => externalModule.hasSharedHistoryMount(mountInfo, stateDir, harnessUsage.historyDirOf(engine)),
   fingerprint: () => externalModule.externalScanFingerprint(),
 };
 // ── end of adapter ──────────────────────────────────────────────────────────────────────────────

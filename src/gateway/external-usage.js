@@ -45,6 +45,9 @@ import { logEvent } from "../util/logger.js";
 import { claudeStateDir, codexStateDir } from "./session-adopt.js";
 import { scanClaudeState, claudeBillingModel } from "./claude-usage.js";
 import { scanCodexState } from "../engines/codex-usage.js";
+import { HARNESS_IDS } from "../engines/license-state.js";
+import { engineSessionState } from "../engines/registry.js";
+import { historyDirOf } from "../engines/harness-usage.ts";
 import { resolveRuntime } from "../runtimes/resolve.js";
 
 export const EXTERNAL_SCAN_INTERVAL_MS = 60 * 60_000;
@@ -88,15 +91,16 @@ export function priceCodexTokens(usage = {}, model = "", rates = getCodexModelRa
 }
 
 // The two engines report their token classes under different names; the dashboard stores one shape.
-function tokenColumns(engine, usage = {}) {
-  if (engine === "codex") {
-    return {
-      tokens_in: num(usage.input_tokens),
-      tokens_cached: num(usage.cached_input_tokens),
-      tokens_cache_write: num(usage.cache_write_input_tokens),
-      tokens_out: num(usage.output_tokens),
-    };
-  }
+function codexTokenColumns(usage = {}) {
+  return {
+    tokens_in: num(usage.input_tokens),
+    tokens_cached: num(usage.cached_input_tokens),
+    tokens_cache_write: num(usage.cache_write_input_tokens),
+    tokens_out: num(usage.output_tokens),
+  };
+}
+
+function claudeTokenColumns(usage = {}) {
   // Claude's `input_tokens` is the fresh part only, so the full input side is the sum — the same
   // definition normalizeUsage() uses for a ledger row, which is what keeps the two comparable.
   const cached = num(usage.cached_input_tokens);
@@ -107,6 +111,40 @@ function tokenColumns(engine, usage = {}) {
     tokens_cache_write: writes,
     tokens_out: num(usage.output_tokens),
   };
+}
+
+// ── where each harness keeps its evidence ───────────────────────────────────────────────────────
+// One entry per harness (license-state.js HARNESS_IDS, in that order): where its CLI keeps its state
+// on this host, the scanner that reads it there, the reducer the container half runs (the module
+// shipped as inline source, its entry point and the operation that scans), the rate table and the
+// pricer for its token classes, and how those classes map onto the stored columns. The columns
+// differ from the ledger's on purpose: a transcript splits Claude's cache writes into 5m and 1h.
+// A harness without an entry is refused, never read with another harness's parser or prices.
+// Inside a container, the state directory is the one the engine's own adapter names
+// (engineSessionState().containerDirKey on the target's path table).
+export const HARNESS_USAGE_SOURCES = Object.freeze({
+  claude: Object.freeze({
+    hostStateDir: claudeStateDir,
+    scanHost: scanClaudeState,
+    reducer: Object.freeze({ url: new URL("./claude-usage.js", import.meta.url), exportName: "reduceClaudeUsage", operation: "scan" }),
+    rates: getClaudeModelRates,
+    price: priceClaudeTokens,
+    tokenColumns: claudeTokenColumns,
+  }),
+  codex: Object.freeze({
+    hostStateDir: codexStateDir,
+    scanHost: scanCodexState,
+    reducer: Object.freeze({ url: new URL("../engines/codex-usage.js", import.meta.url), exportName: "reduceCodexUsage", operation: "external" }),
+    rates: getCodexModelRates,
+    price: priceCodexTokens,
+    tokenColumns: codexTokenColumns,
+  }),
+});
+
+function usageSourceOf(engine) {
+  const source = Object.hasOwn(HARNESS_USAGE_SOURCES, engine) ? HARNESS_USAGE_SOURCES[engine] : null;
+  if (!source) throw new Error(`no outside-usage source for "${engine}"`);
+  return source;
 }
 
 // ── how far back the answer reaches ─────────────────────────────────────────────────────────────
@@ -356,9 +394,9 @@ export function saveScopeSessions(db, { scope, scopeKey, engine, sessions, index
   // its earlier hours in with it. Bucket keys are UTC-hour strings, so the limit is a string
   // comparison. Unset (the default) this is empty and the whole history is kept.
   const sinceBucket = sinceMs ? new Date(sinceMs).toISOString().slice(0, 13) : "";
+  const source = usageSourceOf(engine);
   const writer = externalUsageWriter(db);
-  const claudeRates = getClaudeModelRates();
-  const codexRates = getCodexModelRates();
+  const rates = source.rates();
   let rows = 0;
   let cost = 0;
   let outside = 0;
@@ -391,10 +429,8 @@ export function saveScopeSessions(db, { scope, scopeKey, engine, sessions, index
     for (const bucket of buckets) {
       if (sinceBucket && String(bucket.bucket || "") < sinceBucket) continue;
       const model = String(bucket.model || "");
-      const tokens = tokenColumns(engine, bucket.usage || {});
-      const priced = model
-        ? (engine === "codex" ? priceCodexTokens(bucket.usage, model, codexRates) : priceClaudeTokens(bucket.usage, model, claudeRates))
-        : 0;
+      const tokens = source.tokenColumns(bucket.usage || {});
+      const priced = model ? source.price(bucket.usage, model, rates) : 0;
       writer.insertRow({
         scope,
         scope_key: scopeKey,
@@ -435,15 +471,17 @@ function knownFiles(db, scope, scopeKey, engine) {
 // ── scopes ──────────────────────────────────────────────────────────────────────────────────────
 // The container half runs the SAME scanner the daemon does, shipped as inline module source, so the
 // side that owns the rootless HOME volume does the reading and the two can never drift. Mirrors
-// createCodexUsageReader; the Claude reducer needs its module text the same way.
-let claudeReducerSource;
+// createCodexUsageReader; each harness's reducer module text is read once and kept.
+const reducerSources = new Map();
 
 // A freshly prepared target describes the next container, while hourly usage may inspect an
 // older, still-running one. Only its actual engine-history mount makes the two role views one
 // accounting scope. The function is self-contained because it also runs inside that container.
-export function hasSharedHistoryMount(mountInfo, stateDir, engine) {
-  if (!stateDir || !["claude", "codex"].includes(engine)) return false;
-  const target = `${String(stateDir).replace(/\/+$/, "")}/${engine === "codex" ? "sessions" : "projects"}`;
+// `historyDir` is the harness's history subdirectory (harness-usage.ts historyDirOf) passed as DATA,
+// because this text is all the container receives; "" (no harness) never matches.
+export function hasSharedHistoryMount(mountInfo, stateDir, historyDir) {
+  if (!stateDir || !historyDir || typeof historyDir !== "string") return false;
+  const target = `${String(stateDir).replace(/\/+$/, "")}/${historyDir}`;
   const unescape = (value) => String(value || "").replace(/\\(040|011|012|134)/g, (_match, octal) => String.fromCharCode(parseInt(octal, 8)));
   return String(mountInfo || "").split("\n").some((line) => {
     const fields = line.split(" ");
@@ -457,24 +495,19 @@ function containerScanSource(source, reducer, engine) {
   return `${source.replaceAll("\0", "\\u0000")}
 const cgExternalArgs = JSON.parse(process.argv[1]);
 const cgExternalMounts = await (await import("node:fs/promises")).readFile("/proc/self/mountinfo", "utf8");
-const cgExternalShared = (${hasSharedHistoryMount.toString()})(cgExternalMounts, cgExternalArgs.stateDir, ${JSON.stringify(engine)});
+const cgExternalShared = (${hasSharedHistoryMount.toString()})(cgExternalMounts, cgExternalArgs.stateDir, ${JSON.stringify(historyDirOf(engine))});
 const cgExternalScan = await ${reducer}({ ...cgExternalArgs, known: cgExternalShared ? cgExternalArgs.sharedKnown : cgExternalArgs.known });
 process.stdout.write(JSON.stringify({ ...cgExternalScan, sharedHistory: cgExternalShared }));`;
 }
 
 async function scanInContainer(target, engine, args) {
   if (typeof target?.runtime?.inspectUsage !== "function") throw new Error("runtime cannot inspect usage");
-  if (engine === "codex") {
-    const source = await readFile(new URL("../engines/codex-usage.js", import.meta.url), "utf8");
-    return target.runtime.inspectUsage(target, {
-      source: containerScanSource(source, "reduceCodexUsage", engine),
-      args: { ...args, operation: "external", stateDir: target.container?.codexHome || "" },
-    });
-  }
-  claudeReducerSource ||= readFile(new URL("./claude-usage.js", import.meta.url), "utf8");
+  const { reducer } = usageSourceOf(engine);
+  if (!reducerSources.has(engine)) reducerSources.set(engine, readFile(reducer.url, "utf8"));
+  const stateDirKey = engineSessionState(engine)?.containerDirKey || "";
   return target.runtime.inspectUsage(target, {
-    source: containerScanSource(await claudeReducerSource, "reduceClaudeUsage", engine),
-    args: { ...args, operation: "scan", stateDir: target.container?.claudeConfigDir || "" },
+    source: containerScanSource(await reducerSources.get(engine), reducer.exportName, engine),
+    args: { ...args, operation: reducer.operation, stateDir: (stateDirKey && target.container?.[stateDirKey]) || "" },
   });
 }
 
@@ -485,7 +518,7 @@ async function scanOneScope({ scope, scopeKey, target = null, stateDirs, index, 
   // recognise the same sessions when they arrive from a container's own copy of the scanner.
   const knownIds = gatewaySessionIds({ slug: scope === "container" ? target?.slug || scopeKey : "" });
   const skip = [...knownIds];
-  for (const engine of ["claude", "codex"]) {
+  for (const engine of HARNESS_IDS) {
     const stateDir = stateDirs[engine];
     if (!stateDir && !target) continue;
     const known = knownFiles(db, scope, scopeKey, engine);
@@ -498,9 +531,7 @@ async function scanOneScope({ scope, scopeKey, target = null, stateDirs, index, 
     try {
       const scan = target
         ? await scanInContainer(target, engine, args)
-        : engine === "claude"
-          ? await scanClaudeState(stateDir, args)
-          : await scanCodexState(stateDir, args);
+        : await usageSourceOf(engine).scanHost(stateDir, args);
       const sessions = Array.isArray(scan?.sessions) ? scan.sessions : [];
       const shared = scope === "container" && scan?.sharedHistory === true;
       const writeKey = shared ? canonicalKey : scopeKey;
@@ -592,7 +623,7 @@ export async function scanExternalUsage({ limit = EXTERNAL_SCAN_FILE_LIMIT, incl
     { scope: "host", scopeKey: "", target: null },
     ...(includeContainers ? await runningContainerScopes() : []),
   ];
-  const stateDirs = { claude: claudeStateDir(), codex: codexStateDir() };
+  const stateDirs = Object.fromEntries(HARNESS_IDS.map((harness) => [harness, usageSourceOf(harness).hostStateDir()]));
   const sinceMs = externalTrackingSince({ now });
   // An explicit --rescan, or a scanner/rate change since the last completed pass. Either way the
   // bookmarks go once and the normal incremental drain does the rest.
