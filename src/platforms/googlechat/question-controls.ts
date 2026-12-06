@@ -1,7 +1,7 @@
 // Google Chat's question form (`ask_questions`): the neutral form intent (../ui-intent.ts, built
-// by src/gateway/question-form.ts) rendered as ONE Cards v2 card — a selectionInput per choice
-// question, a textInput per written answer, Submit answers and Cancel — and a click decoded back
-// into `{ input → strings }`.
+// by src/gateway/question-form.ts) rendered by the Chat card renderer (./ui-render.ts) as ONE
+// Cards v2 card — a selectionInput per choice question, a textInput per written answer, Submit
+// answers and Cancel — and a click decoded back into `{ input → strings }`.
 //
 // Everything that decides (who may answer, what an answer may be, when the form closes and the
 // answers become the requester's next message) is the shared ../question-forms.ts; this module
@@ -10,14 +10,15 @@
 // tool is not registered. Clicks arrive through the ordinary card path (verified event →
 // controls.onCard), so the conversation, the card's message and the clicker come from Google's
 // envelope, never the card data, which names the durable record only.
-import { chatAction, chatButtons, chatCard, chatText } from "./cards.js";
+import { chatCard, chatText } from "./cards.js";
 import { isThreadName } from "./api.js";
+import { chatUiSubmission, renderUiCard, renderUiNotice } from "./ui-render.ts";
 import {
   answerQuestionForm, isQuestionAction, postQuestionForm, questionCardAction, settleQuestionForms,
   type AcceptQuestionContinuation, type QuestionContext, type QuestionSurface,
 } from "../question-forms.ts";
 import type { QuestionRecord } from "../../gateway/question-form.ts";
-import type { UiField, UiForm, UiNotice, UiRawSubmission } from "../ui-intent.ts";
+import { uiActionButton, uiCard, type UiForm, type UiNotice, type UiRawSubmission } from "../ui-intent.ts";
 
 type Json = Record<string, any>;
 type Connector = {
@@ -36,28 +37,21 @@ interface CardEvent {
   formInputs?: Json | null; raw?: { senderName?: string; space?: Json; user?: Json } | null;
 }
 
-// The question itself is a paragraph above its input: Chat cuts a long input label short.
-function widgets(field: UiField): Json[] {
-  if (field.kind === "text") {
-    return [chatText(field.label), { textInput: { name: field.id, label: "Your answer", type: field.multiline ? "MULTIPLE_LINE" : "SINGLE_LINE",
-      ...(field.value ? { value: field.value } : {}) } }];
-  }
-  return [chatText(field.label), { selectionInput: { name: field.id, label: field.kind === "multi-choice" ? "Choose any" : "Choose one",
-    type: field.kind === "multi-choice" ? "CHECK_BOX" : "RADIO_BUTTON",
-    items: field.options.map((item) => ({ text: item.label, value: item.value, selected: field.selected.includes(item.value) })) } }];
+// The form as a card: its own actions become the question card actions a click names.
+export function questionChatUiCard(form: UiForm) {
+  return uiCard({ ref: form.ref, title: form.title, text: form.text, fields: form.fields, actions: form.actions.map((item) =>
+    uiActionButton({ action: questionCardAction(item.id), label: item.label, ...(item.primary ? { style: "primary" as const } : {}), submitsInputs: item.submitsInputs })) });
 }
 
-// The card names the durable record only; never an identity, a session or an answer.
-export function questionFormChatCard(form: UiForm, { error = "" }: { error?: string } = {}) {
-  return chatCard(form.title, [
-    ...(error ? [chatText(`⚠️ ${error}`)] : []),
-    ...form.fields.flatMap(widgets),
-    chatButtons(form.actions.map((item) => chatAction(item.label, questionCardAction(item.id), "", { q: form.ref }))),
-  ]);
+// The card names the durable record only (as `q`, the shape posted cards already carry); never an
+// identity, a session or an answer. A form is shown only where clicks arrive (`available()`), so the
+// default connection is one with buttons; where none could arrive the form is its plain text.
+export function questionFormChatCard(form: UiForm, { error = "", capabilities = { buttons: true } }: { error?: string; capabilities?: Record<string, unknown> } = {}) {
+  return renderUiCard(questionChatUiCard(form), { capabilities, error, refKey: "q" }) ?? chatCard(form.title, [chatText(form.text)]);
 }
 
 export function questionNoticeChatCard(notice: UiNotice) {
-  return chatCard(notice.title, [chatText(notice.text)]);
+  return renderUiNotice(notice);
 }
 
 // The requester as a Chat message sender, from the gateway's own record of them.
@@ -69,12 +63,7 @@ function requesterSender(authorId: string, requester: Json | null): Json | null 
 
 // Chat hands every input back as a list of strings under its name (`formInputs`).
 export function googleChatQuestionSubmission(form: UiForm, formInputs: Json | null | undefined): UiRawSubmission {
-  const out: UiRawSubmission = {};
-  for (const field of form.fields) {
-    const values = formInputs && Object.hasOwn(formInputs, field.id) ? formInputs[field.id]?.stringInputs?.value : undefined;
-    if (Array.isArray(values)) out[field.id] = values;
-  }
-  return out;
+  return chatUiSubmission(form.fields, formInputs);
 }
 
 export function createGoogleChatQuestionControls({ connector, log = console }: { connector: Connector; log?: Pick<Console, "warn"> }) {
@@ -87,7 +76,7 @@ export function createGoogleChatQuestionControls({ connector, log = console }: {
     platform: connector.platform,
     connector,
     available,
-    show: (record, form) => connector.postCard!({ conversationId: record.channelId, threadKey: native(record.threadKey), card: questionFormChatCard(form), text: form.title }),
+    show: (record, form) => connector.postCard!({ conversationId: record.channelId, threadKey: native(record.threadKey), card: questionFormChatCard(form, { capabilities: connector.capabilities }), text: form.title }),
     settle: async (record, notice) => {
       if (!record.messageTs || typeof connector.updateCard !== "function") return;
       await connector.updateCard({ conversationId: record.channelId, messageId: record.messageTs, card: questionNoticeChatCard(notice), text: notice.title });
@@ -135,7 +124,7 @@ export function createGoogleChatQuestionControls({ connector, log = console }: {
     }
     // Not submitted yet: the requester's saved draft goes back into the card, the reason to them.
     if (result.form && typeof connector.updateCard === "function") {
-      await connector.updateCard({ conversationId: event.rawConversationId, messageId: event.messageId, card: questionFormChatCard(result.form), text: result.form.title }).catch(warn);
+      await connector.updateCard({ conversationId: event.rawConversationId, messageId: event.messageId, card: questionFormChatCard(result.form, { capabilities: connector.capabilities }), text: result.form.title }).catch(warn);
     }
     return privately();
   }
