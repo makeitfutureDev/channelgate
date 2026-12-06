@@ -239,10 +239,14 @@ export const PLATFORM_STATUSES = Object.freeze(["ga", "beta", "preview", "scaffo
 //     an answer.
 //   postQuestionForm(context, input) — shows an `ask_questions` form.
 //   health(options) — the transport's readiness (also required, above).
+//   adminRouter({ transports }) — an Express Router of the chat system's own admin console routes,
+//     built synchronously; src/web/routes/admin.js mounts it inside the admin router, behind the
+//     admin auth stack, for every adapter that declares one.
 export const ADAPTER_SERVICES = Object.freeze({
   workspaceAccess: Object.freeze({ capability: null, purpose: "open their workspace from here" }),
   postQuestionForm: Object.freeze({ capability: "questionForms", purpose: "show question forms" }),
   health: Object.freeze({ capability: null, purpose: "report their health" }),
+  adminRouter: Object.freeze({ capability: null, purpose: "add admin console routes" }),
 });
 
 function normalizeCapabilities(id, declared) {

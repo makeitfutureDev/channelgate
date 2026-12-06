@@ -24,7 +24,7 @@ import { createSystemHealthRouter } from "./system-health.js";
 import { createApiTokensRouter } from "./api-tokens.js";
 import { createSubscriptionsRouter } from "./subscriptions.js";
 import { createLicensesRouter } from "./licenses.js";
-import { createTeamsDoctorRouter } from "./teams-doctor.ts";
+import { PLATFORM_IDS, platformFor } from "../../platforms/registry.js";
 
 export function createAdminRouter({
   slack,
@@ -49,7 +49,12 @@ export function createAdminRouter({
   router.use(createSkillsRouter());
   router.use(createApiTokensRouter());
   router.use(createLicensesRouter());
-  router.use(createTeamsDoctorRouter({ transports }));
+  // A chat system's own admin routes (the Teams doctor): the adapter's optional `adminRouter`
+  // service (src/platforms/contract.js ADAPTER_SERVICES), behind this router's admin auth stack.
+  for (const id of PLATFORM_IDS) {
+    const adapter = platformFor(id);
+    if (typeof adapter?.adminRouter === "function") router.use(adapter.adminRouter({ transports }));
+  }
 
   return router;
 }

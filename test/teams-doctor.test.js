@@ -7,7 +7,7 @@ delete process.env.ADMIN_PASSWORD;
 delete process.env.CG_API_KEY;
 process.env.CG_BIND_HOST = "127.0.0.1";
 const { runTeamsDoctor, decodeTokenClaims, evaluatePermissions, tokenRemedy } = await import("../src/platforms/msteams/doctor.ts");
-const { recentTeamsInstallers } = await import("../src/web/routes/teams-doctor.ts");
+const { recentTeamsInstallers } = await import("../src/platforms/msteams/doctor-route.ts");
 const { saveSettings } = await import("../src/config/settings.js");
 const { setUser } = await import("../src/config/store.js");
 const { logEvent } = await import("../src/util/logger.js");
