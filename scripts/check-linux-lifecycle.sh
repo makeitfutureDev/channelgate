@@ -152,6 +152,9 @@ as_service env -u CHANNELGATE_DIR -u CHANNELGATE_DB -u CLAUDE_GATEWAY_DIR -u CLA
   bash -c 'cd "$1" && node --test --test-reporter=tap test/update-runner.test.js test/update-state.test.js test/update-smoke.test.js' bash "$APP_DIR" \
   > "$EVIDENCE/update-fixture-tests.tap" 2>&1
 pass 'injected update failure/rollback and container smoke regression tests'
+# The real updater against a local fixture remote: rollback on two failures, a successful full
+# update, a dashboard-only update on the same process, and an executable asset the dashboard path
+# refuses. It prints its own PASS lines.
 as_service env CG_DISPOSABLE_LIFECYCLE=1 node "$APP_DIR/scripts/check-update-rollback-hosted.mjs"
 sudo bash "$APP_DIR/scripts/uninstall-systemd.sh" --system
 [ ! -e /etc/systemd/system/channelgate.service ]
@@ -163,4 +166,7 @@ pass 'uninstall removes and stops system unit while preserving account, database
 printf '%s\n' \
   'NOT RUN: actual host reboot and post-reboot recovery (hosted job does not survive reboot).' \
   'NOT RUN: authenticated Claude/Codex update smoke (real Git/service rollback uses a controlled smoke fixture).' \
+  'NOT RUN: dashboard-only update of the versioned public/ui release (needs build:ui; a plain admin stylesheet is proved).' \
+  'NOT RUN: dashboard-only rollback after a failed candidate check on the same process.' \
+  'NOT RUN: Activity calls view and Activity layout dashboard-only updates (only the admin surface is proved).' \
   'NOT RUN: Slack/Airtable/Composio or other external acceptance campaigns.'
