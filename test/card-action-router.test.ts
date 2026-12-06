@@ -99,6 +99,7 @@ test("a handler's failure reaches the clicker as the fixed sentence, never its o
   for (const action of ["demo.fail", "demo.empty"]) {
     const result = await router.route(clickOf({ action, data: { r: "x" } }));
     assert.equal(result.text, CARD_ACTION_REFUSED_TEXT);
+    assert.equal(result.failed, true, "a failed decision is told apart from a refusal");
     assert.doesNotMatch(JSON.stringify(result), /SQLITE|secret/);
   }
   assert.equal(audits[0][0], "card_action_failed");

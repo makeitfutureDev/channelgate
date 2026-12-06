@@ -125,6 +125,23 @@ test("an action no Teams card offers is refused by the router in its one sentenc
   assert.match(result.body.value.body[0].text, /no longer available/);
 });
 
+test("a decision that fails answers as Teams always has, not as a dead button", async () => {
+  const audits: string[] = [];
+  const router = createCardActionRouter({ audit: (event: string) => { audits.push(event); } });
+  for (const definition of [...neutralCardActions(), recoveryRetryAction]) {
+    router.define({ ...definition, handle: () => { throw new Error("database is locked"); } });
+  }
+  const controls = createTeamsControls({ connector: connector(), route: router.route, authorize: async () => assert.fail("no workspace access") });
+  for (const item of CAPTURED) {
+    const result: any = await controls.onInvoke(execute(item.data));
+    assert.equal(result.status, 200, item.card);
+    assert.deepEqual(result.body.value.body.map((block: any) => block.text),
+      ["Action could not be completed", "Reopen the controls to check the current state before trying again."], item.card);
+    assert.doesNotMatch(JSON.stringify(result), /locked|no longer available/, item.card);
+  }
+  assert.ok(audits.length >= CAPTURED.length && audits.every((event) => event === "card_action_failed"), "the reason stays in the audit log");
+});
+
 // ── applyCardResult ─────────────────────────────────────────────────────────────────────────────
 const interaction = { action: "demo.go", data: {}, actorId: ACTOR, conversationId: CONVERSATION, nativeConversationId: NATIVE,
   responseMessageId: "card-9", invokeName: "adaptiveCard/action" };

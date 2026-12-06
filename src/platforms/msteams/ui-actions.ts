@@ -112,7 +112,8 @@ export async function applyCardResult(interaction: TeamsCardInteraction, result:
 /**
  * One Teams card click through the router: the click is built from the normalized interaction alone,
  * the owning feature (by action) supplies its transport hooks and look, and the answer is applied.
- * An action no route names still goes to the router, which refuses it with its one sentence.
+ * An action no route names still goes to the router, which refuses it with its one sentence. A
+ * decision that fails is thrown back to the interaction handler, which answers it as before.
  */
 export async function routeTeamsCardClick(interaction: TeamsCardInteraction, { respond, connector = {}, routes = [], route = routeCardAction }:
   { respond: TeamsRespond; connector?: TeamsCardConnector; routes?: readonly TeamsCardRoute[]; route?: CardRoute }) {
@@ -123,5 +124,8 @@ export async function routeTeamsCardClick(interaction: TeamsCardInteraction, { r
     messageId: owner?.bindsMessage === false ? "" : interaction.responseMessageId || "", threadKey: interaction.threadKey || "",
     action: interaction.action, data: interaction.data, values: {}, transport,
   });
+  // A decision that failed (the router logged why) is not a dead button: Teams answers it as it always
+  // has, with the interaction handler's "Action could not be completed" card (interactions.js).
+  if (result.failed) throw new Error("The card action could not be completed.");
   return applyCardResult(interaction, result, respond, { connector, look: owner?.look });
 }
