@@ -213,7 +213,8 @@ test("every literal key passed to saveSettings( anywhere in src/ is declared und
 
 // file → the keys it reads off the settings object: `getSettings().X` / `getSettings()?.X` /
 // `getSettings()["X"]`, a `const { X } = getSettings()`, and `<v>.X` / `<v>["X"]` within the block
-// of a `const <v> = getSettings()`. Only files that import getSettings from config/settings.js
+// of a `const <v> = getSettings()`, and config/settings.js's `declaredValue("X", …)` /
+// `declaredField("X")`. Only files that import getSettings from config/settings.js
 // (another module's injected `getSettings` reads its own record).
 function readKeys(): Map<string, Set<string>> {
   const out = new Map<string, Set<string>>();
@@ -236,6 +237,8 @@ function readKeys(): Map<string, Set<string>> {
     const keys = new Set<string>();
     for (const m of src.matchAll(/\bgetSettings\(\)\s*(?:\?\.|\.)\s*([A-Za-z_$][\w$]*)/g)) keys.add(m[1]);
     for (const m of src.matchAll(/\bgetSettings\(\)\s*(?:\?\.)?\[\s*["']([^"']+)["']\s*\]/g)) keys.add(m[1]);
+    // config/settings.js's simple getters read a key through its declaration.
+    if (file === "src/config/settings.js") for (const m of src.matchAll(/\bdeclared(?:Value|Field)\(\s*["']([^"']+)["']/g)) keys.add(m[1]);
     for (const m of src.matchAll(/\b(?:const|let|var)\s+\{([^}]*)\}\s*=\s*getSettings\(\)/g)) {
       for (const part of m[1].split(",")) { const key = /^\s*([A-Za-z_$][\w$]*)/.exec(part); if (key) keys.add(key[1]); }
     }
