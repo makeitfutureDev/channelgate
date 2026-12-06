@@ -191,6 +191,12 @@
   `src/slack/turn/attachments.ts` and `src/slack/turn/thread-context.ts`; the pipeline delegates
   and re-exports them unchanged. `test/slack-attachment-prompt-characterization.test.ts` pins the
   exact prompt for a message with two saved files and one failed download on Claude and Codex.
+- Contributors: Slack's typed in-thread commands (stop words, `pending`, the personal commands,
+  the registry's commands, `/fork`, `/menu`, `/delete`, `/resume`, `/update` and `/next`) moved
+  out of `slackMessages.admitted` in `src/slack/message-pipeline.js` into
+  `src/slack/turn/in-thread-commands.ts` (`handleInThreadCommand`); every answer, where it lands
+  and the recognition order are unchanged. `test/slack-in-thread-commands.test.ts` pins each
+  typed command's reply and lane through the real pipeline.
 - Contributors: Google Chat card clicks (approvals, queued messages, harness switch, question
   forms, background job status, reminder Acknowledge) go through the one card action router
   (`routeCardAction`) from `src/platforms/googlechat/controls.js`, applied by

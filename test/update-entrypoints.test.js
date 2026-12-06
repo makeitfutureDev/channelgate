@@ -3,11 +3,11 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
 test("Slack and MCP update entry points delegate to the shared transactional starter", () => {
-  // The in-thread /update command lives in the message pipeline; app.js keeps the confirmation
-  // watcher. Both must go through the shared transactional starter, so check them together.
+  // The in-thread /update command lives with the other typed thread commands; app.js keeps the
+  // confirmation watcher. Both must go through the shared transactional starter, so check them together.
   const slack =
     readFileSync(new URL("../src/slack/app.js", import.meta.url), "utf8") +
-    readFileSync(new URL("../src/slack/message-pipeline.js", import.meta.url), "utf8");
+    readFileSync(new URL("../src/slack/turn/in-thread-commands.ts", import.meta.url), "utf8");
   const mcp = readFileSync(new URL("../src/mcp/tools/channel-admin.js", import.meta.url), "utf8");
 
   assert.doesNotMatch(slack, /function triggerUpdate/);
