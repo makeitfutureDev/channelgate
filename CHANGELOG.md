@@ -235,6 +235,13 @@
   computed `import()` is accepted in the kit's loader (`kit/modules.js`) alone, and a template
   literal counts as computed in both the build check and the release validator. Needs the full
   update once.
+- Dependencies: `@slack/bolt` 5.1.0 → 5.2.0, `@simplewebauthn/server` 14.0.3 → 14.1.0 (passkey
+  checks now refuse a malformed expected origin or RP ID; the gateway passes the URL-normalized
+  ones), `mcp-remote` 0.17.2 → 0.17.4 (also the runtime image pin, so the image is rebuilt on
+  update), the `qs` override (kept to patch the copy Express and `mcp-remote` pull in) 6.16.1 →
+  6.17.1, and `@types/node` 24.19.2 → 24.19.4. TypeScript stays at 5.9.3 (docs/COMPATIBILITY.md
+  says why). The documentation site moves to `astro` 7.4.14 and `@astrojs/starlight` 0.42.11.
+  `npm audit` reports no vulnerabilities in either.
 - Contributors: what a new default license would move can be counted before anyone confirms:
   `previewDefaultLicense` in `src/gateway/default-license.ts`, served at
   `GET /api/engine-licenses/:id/default-preview` and, for an organization-admin Activity owner,
