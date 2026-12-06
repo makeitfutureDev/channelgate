@@ -209,7 +209,8 @@ npm run check:static
   both chat systems: a conversation without a prepared VPN shows "VPN is not configured. …" and
   never asks for status; a manager sees the status and *Enable VPN* (Teams' window also the note
   that VPN buttons act immediately), the click is made by the control with the card's source
-  (`teams_settings` / `googlechat_settings`) and an `authorize` that passes, the notice is
+  (`teams_settings` / `googlechat_settings`, or `googlechat_settings_dialog` from the Google Chat
+  settings dialog) and an `authorize` that passes, the notice is
   unchanged, the card then offers *Disable VPN*; with Network off the button is replaced by "Turn
   on Network for this channel before enabling VPN."; a member reads the status and "Only someone
   who manages this conversation can change that.", and their click is refused before the control.
@@ -729,18 +730,21 @@ npm run check:static
      row naming `workDir`, and the reply names `workdir-a`. Pass: the same on Claude Code and on
      Codex (switch the channel's harness between the two runs).
   b. Add an additional folder outside the allowed root (for example `/etc`) and Save. Expected:
-     "Couldn't save: That path doesn't exist or is outside the allowed root (…)" or the folder's
-     own "Refused: …" sentence. Pass: the channel's stored additional folders are unchanged (reopen
+     "Couldn't save: /etc does not exist or is outside the allowed root (…; an admin can add roots
+     under Settings → Container runtime → Additional allowed roots)" or the folder's own
+     "Refused: …" sentence. Pass: the channel's stored additional folders are unchanged (reopen
      the channel).
   c. On a testing gateway with Enterprise off (if the license can be toggled there; otherwise
-     record the case as pending), paste a Drive folder link into the Google Drive sync folder of a
-     channel with none and Save. Expected: 403, "Couldn't save: Google Drive synchronization
-     requires an active Enterprise license." and the field read-only before typing when nothing is
-     linked. With a link stored, clearing it and saving works. Pass: nothing linked after the
+     record the case as pending), open a channel with no Drive folder: the Google Drive sync folder
+     field is read-only before typing. The 403 itself is reached by a direct save of a link (the
+     field's read-only lock removed in the browser's developer tools, or the same PUT sent by
+     script). Expected: 403, "Couldn't save: Google Drive synchronization requires an active
+     Enterprise license.". With a link stored, clearing it and saving works. Pass: nothing linked after the
      refusal; the link gone after the clear.
   d. Open the VPN fixture channel → Access and toggle VPN on, then off. Expected: the status line
-     shows Starting/Connected, then Off; with Network off the toggle is refused with "Turn on
-     Network for this channel before enabling VPN.". Pass: `channel_vpn_requested` and
+     shows Starting/Connected, then Off; with Network off the switch is greyed with "Off · Enable
+     Network and save the channel before starting VPN.", and a direct request to turn it on answers
+     409 "Turn on Network for this channel before enabling VPN.". Pass: `channel_vpn_requested` and
      `channel_vpn_controlled` events name `admin:<account>` with source `admin_ui`.
   e. In the Slack test channel's Runtime tab fill the Agent directory card (a description, two
      example tasks, Hidden off) and Save. From another test channel ask the agent "find an agent

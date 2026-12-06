@@ -15,9 +15,11 @@ const gchat = read("docs/GOOGLE-CHAT-PARITY.md");
 test("Slack's busy-thread card is posted for a message that is already queued", () => {
   const queue = read("src/slack/turn/queue.ts");
   const choice = read("src/slack/busy-thread-choice.js");
+  const card = read("src/platforms/queue-choice.ts");
   assert.match(queue, /runQueue\.acquire\(runKey[\s\S]*postQueuedMessageControls\(/, "the queue slot is taken before the card is posted");
-  assert.match(choice, /already queued and will run automatically/);
-  assert.match(choice, /busyThreadChoiceBlocks\(id, \{ queued: true/);
+  // Since the shared card (0.7.3), Slack posts the core's queuedCard, whose line says no action is needed.
+  assert.match(choice, /renderUiBlocks\(queuedCard\(/);
+  assert.match(card, /QUEUED_CARD_LINE = "[^"]*pick it up automatically — no action needed/);
 });
 
 test("the docs never say Slack asks before queueing a busy-thread message", () => {
