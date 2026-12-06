@@ -1,8 +1,8 @@
 # Voice calls with a channel's agent (Beta)
 
 Talk to your agents from a voice-call overlay on your personal Activity dashboard instead of
-typing. A call is in one Slack conversation at a time: what you ask for runs there, as you, and
-everything said is logged there. You can ask what you are working on, move the call to another
+typing. A call is in one conversation at a time, on Slack, Microsoft Teams or Google Chat: what
+you ask for runs there, as you, and everything said is logged there. You can ask what you are working on, move the call to another
 conversation or channel, and keep talking.
 
 ## What a call does
@@ -12,8 +12,9 @@ conversation or channel, and keep talking.
    valid ten minutes, opens the dashboard with the overlay bound to that thread), the **Call
    the agent** icon on an Activity row, or the dashboard's own **📞 Call** button, which starts
    a call in no conversation yet. The reply button is only shown while the gateway has voice
-   calls configured; on Teams and Google Chat it works for the person who asked, and on Google
-   Chat it needs the HTTP endpoint connection (`/call` works on both).
+   calls configured. Whoever presses it, or types `/call`, gets a link for their own account when
+   they may talk in that conversation, and a private refusal otherwise. On Google Chat the button
+   needs the HTTP endpoint connection; over Pub/Sub the reply lists `/call` instead.
 2. Press **Start call**, allow the microphone and talk. The voice knows your eight most recent
    open conversations (the same list as your Activity page) and, when the call is in a thread,
    its recent messages (up to 40, read before it says a word). You can interrupt it.
@@ -40,10 +41,11 @@ conversation or channel, and keep talking.
 4. Ask for work: "build the export, run the tests, tell me when it is done". The voice hands the
    request to that channel's agent, which runs it as a normal turn in the current thread — in the
    channel's container, with its files, tools, memory and credentials, under the channel's mode
-   and queue. The thread shows your request under your own Slack name and picture, starting with
-   🎙️ and ending with "↪ from voice call", a link to the call's hub in that channel (Slack adds
-   its small "APP" tag), followed by the live progress card
-   and the agent's answer with the usual footer. At a channel's top level the request itself
+   and queue. On Slack the thread shows your request under your own name and picture, starting
+   with 🎙️ and ending with "↪ from voice call", a link to the call's hub in that channel (Slack
+   adds its small "APP" tag); on Teams and Google Chat, where an app cannot post under a person's
+   name, it is the agent's line "🎙️ **<you> (voice call):** …" with the same link. Then come the thread's usual
+   progress and the agent's answer with the usual reply menu. At a channel's top level the request itself
    becomes a **new channel message**, exactly like a typed @mention: everyone sees it in the
    channel, the agent answers in its thread, and the call follows that thread for your next
    requests (say "switch to #channel" again for a fresh top-level message). The voice tells you
@@ -59,9 +61,9 @@ conversation or channel, and keep talking.
 5. Say **“mark this thread done”** or **“close this conversation”** to complete it directly.
    You must be the thread's starter with current access. For another conversation, open it first;
    the voice resolves ambiguous references and names the conversation in its acknowledgement.
-   Completion updates Activity and the Slack root checkmark without dispatching a task, cancelling
-   work or ending the call. If Slack cannot add the checkmark immediately, Done stays saved and
-   the marker retries. “The agent finished” alone does not request completion. Participants can
+   Completion updates Activity (and, on Slack, the ✅ on the thread's first message) without
+   dispatching a task, cancelling work or ending the call. If Slack cannot add the checkmark
+   immediately, Done stays saved and the marker retries. “The agent finished” alone does not request completion. Participants can
    use personal Hide in Activity instead. A new spoken task in the thread reopens it. New threads started by a spoken task belong to the caller.
 6. Ask **“which model is this thread on?”** or say **“switch this thread to Codex”**, **“use
    Opus here”**, **“set the effort to high”**. With the Gemini voice this is answered and done by
@@ -186,7 +188,7 @@ An administrator can also offer OpenAI's GPT-Live, running on a ChatGPT sign-in 
 holds for Codex. Minutes come from that ChatGPT plan's voice allowance (it renews on a rolling
 window; heavier plans have more), not from an API bill, so the end summary says "ChatGPT plan
 voice" instead of a dollar estimate. Everything else is the same call: the same thread binding,
-Slack logging, tasks, summary and DM memory line.
+logging in the conversation, tasks, summary and DM memory line.
 
 What differs:
 
@@ -256,7 +258,7 @@ before the write. The audit row (`thread_setting_changed`) names that account an
 Tasks dispatched by voice are turns **authored by the caller** with origin `voice_call`. They are
 interactive (progress, queue position) but never get the admin permission bypass, even for an
 admin caller in an Admin channel: the task runs as Worker and tool requests appear as approval
-cards in the thread. Open the thread in Slack to answer them.
+cards in the thread. Open the thread in its chat system to answer them.
 
 ## Limits
 
@@ -310,7 +312,7 @@ needed after the first deployment of the feature, like any server-side change.
 `~/.channelgate/models/whisper/`: `ggml-tiny.bin` (multilingual, 75 MB) and the Silero
 voice-activity model `ggml-silero-v5.1.2.bin` (0.9 MB), which keeps a hum, a cough or a click from
 being "heard" as the phrase. `npm run whisper:install` provisions both, checksum-verified, next to
-the large model used for Slack voice clips. Override the paths with `WHISPER_LISTENER_MODEL_PATH`
+the large model used for voice clips. Override the paths with `WHISPER_LISTENER_MODEL_PATH`
 and `WHISPER_VAD_MODEL_PATH`. A check takes about 0.7 s on a CPU and at most two run at once
 gateway-wide; it runs only while someone is muted by voice and only on short utterances.
 
@@ -327,10 +329,30 @@ the call id, thread, caller, duration, cost, conversations visited and reason.
 
 ## How it is built
 
-The Activity Calls view uses `public/activity/call-history.html`, `call-history.css` and
-`call-history.ts`. The gateway renders the selected HTML and CSS in the authenticated shell
-and serves the stripped browser script under a URL derived from all three files. Browser
-requests for call history continue to use the caller’s Activity session.
+The browser side is part of the versioned dashboard release (`ui/`, built into `public/ui/` by
+`npm run build:ui` and served under `/ui/<revision>/`): the Activity pages are release pages that
+the gateway's authenticated shell boots with the session's facts (`src/web/activity-boot.ts`;
+`boot.voice` carries the worklet's release path and the sample rates while voice calls are on).
+The call is a view composed into the Activity feed, not a page of its own:
+
+- `ui/activity/call-overlay.ts` — the overlay: a docked side panel (never a modal) and the
+  header's **📞 Call** button. Microphone capture through an AudioWorklet
+  (`ui/activity/call-worklet.ts`, served as the release's `activity/call-worklet.js`, which the
+  page's script policy admits), 120 ms batches at the call's input rate, gapless playback of the
+  replies with interruption support, the screen wake lock, the suspend notice on `pagehide` (a
+  keepalive request that carries the CSRF token in its `X-CG-CSRF` header; the token is never put
+  in a URL), the current conversation, live transcript and task list. Its words never name a chat
+  system. `ui/activity/feed/compose.ts` mounts it and wires the row and top-bar actions.
+- `ui/activity/pages/calls.ts` — Activity → Calls, the person's own completed calls with the
+  estimated cost, read from `GET /activity/<id>/api/calls` and `…/api/calls/<call>`; a visited
+  thread is a link (`…/calls/<call>/thread/<index>`) only while the server says the person may
+  still open it, on whichever chat system it lives.
+
+The transport is unchanged and plain HTTP on the session's call routes: an SSE stream down
+(`…/events`) and small `application/octet-stream` POSTs up (`…/audio`), so a deployment needs no
+WebSocket support. The server-rendered pages (`src/web/activity-page.js` with
+`src/web/call-overlay.js`, and `public/activity/call-history.*`) are kept only as the fallback a
+retained release that does not claim a page still reaches.
 
 - `src/gateway/voice/gemini-live.js` — the Gemini Live client: one WebSocket per connection
   (Node's built-in client, binary frames), the `setup` message (audio response, prebuilt voice,
@@ -374,9 +396,8 @@ requests for call history continue to use the caller’s Activity session.
   `POST /:id/call/:callId/offer` (ChatGPT: the browser's WebRTC offer in, OpenAI's answer out; up to
   96 KB) and `POST /:id/call/:callId/alive` (ChatGPT heartbeat),
   `POST /:id/call/:callId/unmute` (the Unmute button on a call muted by voice),
-  `POST /:id/call/:callId/end`, the AudioWorklet module at `/activity/call-worklet.js`, and a
-  redirect for the older standalone-page links. The Activity view's CSP additionally allows
-  same-origin scripts for that worklet.
+  `POST /:id/call/:callId/end`, and a redirect for the older standalone-page links (the
+  fallback page's AudioWorklet module stays at `/activity/call-worklet.js`).
 - `src/gateway/voice/providers.ts` — the provider ids, the ChatGPT models and sign-in ids, and the
   choice of provider per call (the caller's preference, the default, WebRTC capability).
 - `src/gateway/voice/chatgpt-live.ts` — ChatGPT voice: resolves the chosen sign-in's access token
@@ -397,19 +418,14 @@ requests for call history continue to use the caller’s Activity session.
   the phrases) transcribes each one in a private temporary directory, and the first match unmutes.
 - `src/gateway/voice/voice-task.ts` — the voice note added to a spoken task and the short activity
   phrases.
-- `src/web/call-overlay.js` — the overlay: microphone capture through an AudioWorklet
-  (ScriptProcessor fallback), 120 ms batches resampled to 16 kHz, gapless playback of the 24 kHz
-  replies with interruption support, the screen wake lock, the suspend notice on `pagehide` (a keepalive request that carries the
-  CSRF token in its `X-CG-CSRF` header; the token is never put in a URL),
-  the current conversation, live
-  transcript and task list; `src/web/activity-page.js` mounts it and wires the row and top-bar
-  actions.
-- `src/slack/call-button.js` + `src/slack/footer.js` — the reply-menu button and its private
-  launch.
+- `src/gateway/reply-menu.ts` + `src/gateway/dashboard-launch.ts` + `src/web/activity-launch.ts` —
+  the reply menu's **📞 Call** button on every chat system (Slack draws it in
+  `src/slack/footer.js` and launches it in `src/slack/call-button.js`), who may use it
+  (`replyButtonAccess`) and the private launch link.
 
 ## Incoming iPhone calls
 
-On the incoming-calls feature branch, set up **Settings → Incoming iPhone calls** after enabling
+Set up **Settings → Incoming iPhone calls** after enabling
 voice calls. Supply your Apple team ID, APNs key ID, iPhone bundle ID and the private `.p8` text.
 The key must support APNs VoIP for that app. Keep it on the gateway; never put it in the iPhone
 bundle, source control, prompts or logs. Empty key input preserves the stored key; use Remove
@@ -454,9 +470,9 @@ the ring a notice that still cannot be posted is abandoned and recorded once in 
 notification retry; do not treat chat notices as an exactly-once transport. Apple may also delay or
 reject a push: delivery submission is not proof of receipt or answer.
 
-TypeScript modules use erasable syntax and explicit `.ts` imports, which Node >=24.0.0 runs
-without a build step. `npm run check:types` performs strict checking; CI also runs it on Node
-24.0.0. Static/security checks inspect stripped source, and test discovery includes `.test.ts`.
+TypeScript modules use erasable syntax and explicit `.ts` imports, which Node >=24.22.3 (the
+gateway's floor) runs without a build step. `npm run check:types` performs strict checking; CI
+also runs it on Node 24.22.3. Static/security checks inspect stripped source, and test discovery includes `.test.ts`.
 Release source archives and Git-based install/update retain those source files. Container helpers
 remain JavaScript: the image's closure bundler copies explicit relative imports verbatim; no new
 APNs or private-key code is staged into a conversation container.
