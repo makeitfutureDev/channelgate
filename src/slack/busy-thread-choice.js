@@ -20,8 +20,9 @@ import { listConversationMemberIds } from "./members.js";
 import { logEvent } from "../util/logger.js";
 import { finishActiveRun, getPendingRunChoice, listPendingRunChoices, prioritizeActiveRun } from "../gateway/active-runs.js";
 import {
-  BUSY_THREAD_CHOICE_KIND, BUSY_THREAD_CHOICES, answerQueueChoice, busyThreadChoices, createBusyThreadChoiceStore, isQueueAction,
-  queueActionOf, queueChoiceResult, queueChoiceTaken, queueRef, queuedCard, setThreadChoiceApplier, stillQueuedCard,
+  BUSY_THREAD_CHOICE_KIND, BUSY_THREAD_CHOICES, QUEUE_SETTLED_TITLE, answerQueueChoice, busyThreadChoices, closesByDeleting,
+  createBusyThreadChoiceStore, isQueueAction, queueActionOf, queueChoiceResult, queueChoiceTaken, queueRef, queuedCard,
+  setThreadChoiceApplier, stillQueuedCard,
 } from "../platforms/queue-choice.ts";
 import { uiNotice } from "../platforms/ui-intent.ts";
 import { applySlackCardResult, slackClickEnvelope } from "./ui-actions.ts";
@@ -79,7 +80,27 @@ const slackQueueStore = {
     busyThreadChoices.discard(eventId);
     try { retireApprovalLinkTokens(eventId); } catch { /* best-effort */ }
   },
+  // A Slack steer moves the message to the front whoever else is waiting (Slack's behaviour).
+  othersAheadKeepPlace: false,
 };
+// The lane for one answer given through `client`. `answeredTs` is the shared card the answer was
+// given on, which the answering surface repaints itself; when the answer came from anywhere else (a
+// private "still queued" copy, the admin API without a stored card), settling also retires the
+// shared card the record names, so it never keeps live buttons for a settled message.
+function slackQueueStoreFor(client, answeredTs = "") {
+  return {
+    ...slackQueueStore,
+    async settleQueuedEvent(event, { text = "", close = false } = {}) {
+      const record = getPendingRunChoice(String(event?.eventId || ""));
+      slackQueueStore.settleQueuedEvent(event);
+      const shared = record && kindOf(record) === BUSY_THREAD_CHOICE_KIND ? record.choiceMessageTs || "" : "";
+      const channel = record?.channelId || record?.event?.channel || "";
+      if (!shared || shared === answeredTs || !channel || !client?.chat) return;
+      if (close && closesByDeleting(slackAdapter.id)) await client.chat.delete?.({ channel, ts: shared }).catch(() => {});
+      else await client.chat.update?.({ channel, ts: shared, ...renderUiNoticeBlocks(uiNotice(QUEUE_SETTLED_TITLE, text)) }).catch(() => {});
+    },
+  };
+}
 const slackQueueConversation = {
   // Synchronous, like every lane's: the run inspected is the run a steer interrupts.
   steerState(_conversationId, key, authorId, target) {
@@ -97,6 +118,7 @@ const slackQueueConversation = {
   },
 };
 export const slackQueuePort = Object.freeze({ lanes: LANES, store: slackQueueStore, conversation: slackQueueConversation, auditEvent: "slack_queue_choice" });
+const slackQueuePortFor = (client, answeredTs = "") => Object.freeze({ ...slackQueuePort, store: slackQueueStoreFor(client, answeredTs) });
 const slackMembership = (client) => async (conversationId, userId) => (await listConversationMemberIds(client, conversationId)).includes(userId);
 
 // What a Slack click on a queued-message card hands the router: this lane, and Slack's live
@@ -104,7 +126,7 @@ const slackMembership = (client) => async (conversationId, userId) => (await lis
 // other action goes to `next`.
 export function slackQueueTransport(next = () => ({})) {
   return (action, envelope, client) => (isQueueAction(action)
-    ? { queue: slackQueuePort, isMember: slackMembership(client) }
+    ? { queue: slackQueuePortFor(client, envelope?.ephemeral ? "" : envelope?.messageTs), isMember: slackMembership(client) }
     : next(action, envelope, client));
 }
 
@@ -189,7 +211,8 @@ export async function handleBusyThreadChoice({ ack, body, action, client, respon
   const envelope = slackClickEnvelope(body);
   if (envelope && queuedRecord(choiceId)) {
     const answer = await answerQueueChoice({ action: queueActionOf(choice), data: { q: RUN_CHOICE_LANE, e: choiceId },
-      conversationId: envelope.channel, actorId: envelope.userId, ...slackQueuePort, isMember: slackMembership(client) });
+      conversationId: envelope.channel, actorId: envelope.userId, ...slackQueuePortFor(client, envelope.ephemeral ? "" : envelope.messageTs),
+      isMember: slackMembership(client) });
     await applySlackCardResult(client, envelope, queueChoiceResult(answer, { platform: slackAdapter.id, event: { kind: RUN_CHOICE_LANE, eventId: choiceId } }), { respond });
     return queueChoiceSummary(answer, choice);
   }
@@ -228,9 +251,9 @@ const queueChoiceSummary = (answer, choice) => {
 // minted for the sender); a record from before queued cards re-enters the pipeline with the exact
 // stored event (steer/queue) or drops it (cancel). Whoever calls this has already claimed the card
 // through the store (take / takeAsAdmin), which is what makes a double resolution impossible.
-export async function applyBusyThreadChoice({ choiceId, record, choice, client, channel = "", messageTs = "", processMessage, responderId = "" }) {
+export async function applyBusyThreadChoice({ choiceId, record, choice, client, channel = "", messageTs = "", processMessage, responderId = "", decidedBy = "" }) {
   if (record.queuedRunId) {
-    return applyQueuedMessageChoice({ choiceId, record, choice, client, channel, messageTs, responderId });
+    return applyQueuedMessageChoice({ choiceId, record, choice, client, channel, messageTs, actorId: responderId || decidedBy });
   }
   // The card is being answered, so every unused LINK for it dies with it — whichever surface
   // answered (a button, the admin API, or one of the links themselves).
@@ -356,12 +379,13 @@ export async function retireQueuedMessageControls(runId, client) {
 
 // A queued message's choice decided outside a click (the admin approvals API, a signed link, whose
 // authority the caller established): the shared decision, then the stored card shows its outcome.
-async function applyQueuedMessageChoice({ choiceId, record, choice, client, channel, messageTs, responderId }) {
+async function applyQueuedMessageChoice({ choiceId, record, choice, client, channel, messageTs, actorId }) {
   try {
     const event = { kind: RUN_CHOICE_LANE, eventId: choiceId };
-    const answer = await answerQueueChoice({ action: queueActionOf(choice), data: { q: RUN_CHOICE_LANE, e: choiceId },
-      conversationId: record.channelId || channel, actorId: responderId, ...slackQueuePort, preauthorized: true });
     const where = channel || record.channelId || "";
+    // The card repainted below is the answered one; settling retires the record's card otherwise.
+    const answer = await answerQueueChoice({ action: queueActionOf(choice), data: { q: RUN_CHOICE_LANE, e: choiceId },
+      conversationId: record.channelId || channel, actorId, ...slackQueuePortFor(client, where ? messageTs : ""), preauthorized: true });
     if (where && messageTs) {
       const result = queueChoiceResult(answer, { platform: slackAdapter.id, event });
       if (result.remove) await client?.chat?.delete?.({ channel: where, ts: messageTs }).catch(() => {});

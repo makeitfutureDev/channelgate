@@ -141,8 +141,14 @@ export interface QueueLaneStore {
   cancelQueuedEvent: (event: QueuedEventRef) => boolean;
   queuedAhead: (event: QueuedEventRef) => { authorId?: string }[] | null;
   prioritizeQueuedEvent: (event: QueuedEventRef) => boolean;
-  // Told once a row's card is settled (Slack retires its choice record and its links).
-  settleQueuedEvent?: (event: QueuedEventRef) => void;
+  // Told once a row's card is settled, with the card's outcome line and whether Added to queue closed
+  // it (Slack retires its choice record and its links, and the shared card when the answer came from
+  // somewhere else, such as a private "still queued" copy). Best effort: it never fails the answer.
+  settleQueuedEvent?: (event: QueuedEventRef, settled: { text: string; close: boolean }) => void | Promise<void>;
+  // A steer waits while another person's message is queued ahead of this one (Teams and Google
+  // Chat). Slack's lane says false: there a steer moves the message to the front of the queue
+  // whoever is waiting, as it always has. Default true.
+  othersAheadKeepPlace?: boolean;
 }
 export interface QueueLaneConversation {
   // "idle" | "own" | "other-author" | "clearing" | "changed" (the run the card was posted behind is gone)
@@ -185,13 +191,18 @@ export async function answerQueueChoice({ action, data, conversationId, actorId,
   const kind = data?.q, eventId = data?.e;
   if (!choice || typeof kind !== "string" || !lanes.has(kind) || typeof eventId !== "string" || !QUEUE_EVENT_ID.test(eventId)) throw new Error("Invalid queue control.");
   const event = { kind, eventId };
-  const settled = (text: string, outcome: string, extra: Partial<QueueChoiceAnswer> = {}): QueueChoiceAnswer => {
-    store.settleQueuedEvent?.(event);
-    return { text, final: true, outcome, ...extra };
+  // A lane whose settling is synchronous answers in the same step (no extra turn of the event loop).
+  const settled = (text: string, outcome: string, extra: Partial<QueueChoiceAnswer> = {}): QueueChoiceAnswer | Promise<QueueChoiceAnswer> => {
+    const answer: QueueChoiceAnswer = { text, final: true, outcome, ...extra };
+    let pending: void | Promise<void> = undefined;
+    try { pending = store.settleQueuedEvent?.(event, { text, close: extra.close === true }); } catch { /* best effort */ }
+    return pending instanceof Promise ? pending.catch(() => {}).then(() => answer) : answer;
   };
   const target = store.queuedEvent?.(event);
   if (!target || target.status !== "queued") return settled(QUEUE_DONE_TEXT, "not-queued");
-  const allowed: Authority = preauthorized ? { ok: true, admin: true } : await authority({ conversationId, actorId, isMember }, target);
+  // A preauthorized answer is an admin's only when someone other than the sender gave it (a signed
+  // link is spent by the sender it was minted for).
+  const allowed: Authority = preauthorized ? { ok: true, admin: actorId !== target.authorId } : await authority({ conversationId, actorId, isMember }, target);
   if (!allowed.ok) {
     return { text: allowed.reason === "owner" ? QUEUE_OWNER_TEXT : allowed.reason === "access" ? QUEUE_ACCESS_TEXT : QUEUE_ELSEWHERE_TEXT,
       final: false, denied: true, outcome: "denied" };
@@ -218,7 +229,7 @@ export async function answerQueueChoice({ action, data, conversationId, actorId,
   // the run it interrupts and no other message can start in between.
   const ahead = store.queuedAhead(event);
   if (!ahead) { await audit("not-queued"); return settled(QUEUE_DONE_TEXT, "not-queued"); }
-  if (ahead.some((row) => row.authorId !== target.authorId)) {
+  if (store.othersAheadKeepPlace !== false && ahead.some((row) => row.authorId !== target.authorId)) {
     await audit("other-author-queued");
     return { text: QUEUE_AHEAD_TEXT, final: false, outcome: "other-author-queued" };
   }
@@ -377,6 +388,9 @@ export const busyThreadChoices = createBusyThreadChoiceStore();
 export interface ThreadChoiceApplication {
   choiceId: string; record: ChoiceRecord; choice: string; client?: unknown; channel?: string; messageTs?: string;
   processMessage?: unknown; responderId?: string;
+  // Who decided, for the audit row, when no clicker did: the admin approvals API's principal, or
+  // the sender a signed link was minted for.
+  decidedBy?: string;
 }
 export type ThreadChoiceApplier = (args: ThreadChoiceApplication) => Promise<{ ok: boolean; choice: string; accepted?: boolean; cancelled?: boolean }>;
 const appliers: { current: ThreadChoiceApplier | null } = { current: null };

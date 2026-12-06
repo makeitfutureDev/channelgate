@@ -180,6 +180,7 @@ export function createApprovalsRouter({ slack, processMessage = processMessageEv
         channel,
         messageTs: record.choiceMessageTs || "",
         processMessage,
+        decidedBy: ADMIN_PRINCIPAL,
       });
       await logEvent("approval_resolved_by_admin", {
         channel,

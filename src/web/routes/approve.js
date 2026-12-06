@@ -412,6 +412,8 @@ export function createApprovalLinkRouter({
           channel,
           messageTs: record.choiceMessageTs || "",
           processMessage,
+          // A thread_choice link is minted for, and delivered only to, the sender.
+          decidedBy: target.requesterId,
         });
         retireApprovalLinkTokens(claims.id, now());
         await logEvent("approval_resolved_by_link", {

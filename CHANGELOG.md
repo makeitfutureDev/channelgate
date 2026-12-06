@@ -50,7 +50,9 @@
   ("⏳ Your message is queued (position N).", Added to queue, Steer Conversation, Cancel Request);
   Added to queue closes the card without touching the queue. An admin may answer another
   person's card only while a member of the conversation. On Google Chat over Pub/Sub the sender
-  gets Steer and Cancel as private single-use links.
+  gets Steer and Cancel as private single-use links. Steer keeps each chat system's order: on
+  Slack it moves the message ahead of other people's queued messages, on Teams and Google Chat
+  it waits behind them.
 - Added: on Google Chat connected over Pub/Sub, where Google delivers no button clicks,
   `ask_questions` now works: the thread gets a short notice and the requester gets two private
   links by direct message, one opening the form in a browser and one cancelling it. The

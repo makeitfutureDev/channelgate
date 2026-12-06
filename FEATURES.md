@@ -26,18 +26,25 @@ system's card-model renderer), with Slack's wording:
   the card is replaced by one line without buttons: "Added to queue — it runs automatically when
   the work ahead of it finishes." On a message that already started, finished or was cancelled
   every button answers "This message has already started, finished or been cancelled."
-- **Steer and Cancel** keep their behaviour and now answer in Slack's words on every chat system
-  ("↪️ Steering — interrupting the current run to pick up your queued message next…", "🚫 Queued
-  message cancelled. The run already in progress is still going."). A "still queued" answer (the
-  active run belongs to another person or changed, someone else's message is ahead) goes to the
-  clicker privately with the three buttons again.
+- **Steer and Cancel** answer in Slack's words on every chat system ("↪️ Steering — interrupting
+  the current run to pick up your queued message next…", "🚫 Queued message cancelled. The run
+  already in progress is still going."). Steer waits while the active run belongs to another
+  person or changed since the card was posted. A "still queued" answer goes to the clicker
+  privately with the three buttons again; a decision taken from that private copy (or from the
+  admin API or a link) also settles the shared card, so it never keeps live buttons.
+- **Known difference (steer past other people's queued messages).** On Slack a steer moves the
+  message to the front of the thread's queue whoever else is waiting, as before. On Teams and
+  Google Chat a steer still waits while another person's message is queued ahead of it ("Another
+  person's message is waiting ahead of this one…"), as before; the lane declares this
+  (`othersAheadKeepPlace`). Unifying it is an owner decision.
 - **Slack.** New cards carry `cgui:queue.*` buttons from the card-model renderer (`src/slack/ui-render.ts`)
   and reach the decision through `src/slack/ui-actions.ts`; a card posted before 0.7.3
   (`cg_busy_thread_*`) still works and reaches the same decision (those handlers are removed in
   the release after 0.7.3). The tester's private `thread_choice` links, the admin approvals API
   (`POST /api/approvals/thread-choices/:id`, still validated against `BUSY_THREAD_CHOICES`) and
   the `/approve` page keep their behaviour; they decide through the shared `applyThreadChoice`
-  instead of importing Slack's module.
+  instead of importing Slack's module. Their `slack_queue_choice` row names who decided: the admin
+  API's principal (`admin: true`), or the sender spending their own link (`admin: false`).
 - **Google Chat over Pub/Sub** (no clicks arrive): the thread keeps the plain "Queued in this
   session (position N)." line, and the sender gets **Steer Conversation** and **Cancel Request**
   as private single-use links by direct message (the card link rung, `src/platforms/ui-plan.ts`;

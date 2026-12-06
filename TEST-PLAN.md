@@ -21,8 +21,11 @@ Slack card and replaces the Teams / Google Chat card with its line while the int
 `active_runs` and the queue position stay unchanged; a stranger's private refusal with the card
 untouched; an admin who is not a live member refused, an admitted one allowed and audited; the
 done text once the message started; the "still queued" answer with three buttons; a pre-0.7.3
-`cg_busy_thread_queue` click on a queued Slack card still acknowledging; and Google Chat over
-Pub/Sub sending only Steer and Cancel links, each single use.
+`cg_busy_thread_queue` click on a queued Slack card still acknowledging; a Slack decision taken
+from the private "still queued" copy also closing or repainting the shared card; a Slack steer
+moving past another person's queued message (Teams keeps it waiting); the audit row of a link
+or admin API decision naming the sender (`admin: false`) or the admin principal (`admin: true`);
+and Google Chat over Pub/Sub sending only Steer and Cancel links, each single use.
 
 Automated:
 
