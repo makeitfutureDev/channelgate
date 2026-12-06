@@ -203,7 +203,7 @@ download URL when authorized. Do not present a raw sandbox path as a user downlo
 For a file **in this channel's working folder**, retain `references/sharing-files.md`: call
 `gateway` → `stage_file_for_composio` with the executing identity (`user` or `agent`) and destination
 tool, then pass its `{name, mimetype, s3key}` result unchanged to that identity's file-taking tool.
-A URL-only ingestion tool uses `create_public_file_link` with purpose `upload`. Never transfer
+A URL-only ingestion tool uses `add_credential` with type `public_link` and purpose `upload`. Never transfer
 file bytes as base64 or chunks through Python, bash or app tools to bypass staging, including when
 staging fails or the file is too large. To share a local file in this thread, use the gateway's
 native file-sharing tool instead.

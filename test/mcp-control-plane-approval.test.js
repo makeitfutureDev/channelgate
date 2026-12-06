@@ -825,12 +825,16 @@ test("every registered gateway tool is consciously classified as gated or open (
     // only when the change enters or leaves Admin mode, and the settings layer decides the rest (the
     // person's own preferences and Composio key are automatic; the layer refuses untrusted principals)
     "change_setting",
-    // environment secret scopes that are not the channel's: each changes which account future runs
-    // authenticate as, and the organization one does it for every conversation at once
-    "set_secret", "remove_secret",
+    // credentials, per type (src/mcp/tools/credentials.ts): a person's own tokens and SSH keys are
+    // open (the gate admits anyone and the handler checks the author); environment secret scopes
+    // that are not the channel's change which account future runs authenticate as, and the
+    // organization one does it for every conversation at once; a public link's "share" puts a
+    // channel file at an unauthenticated URL for up to 48h and cannot be recalled once fetched
+    // (its card is answered inline; an "upload" link has none; revoking is open)
+    "add_credential", "remove_credential",
     // hidden/readable and approved servers: readable hands containers the raw value, an approved
     // server is where the real value may go (src/gateway/secret-host-approvals.js)
-    "set_secret_mode", "allow_secret_host",
+    "change_credential",
     "set_license_key", "clear_license_key", // gateway-wide licensing state (src/ee/)
     // SSH grants for OTHER people retain the manager approval; own changes return null details.
     "grant_channel_ssh", "revoke_channel_ssh", "set_channel_agent_profile",
@@ -846,11 +850,6 @@ test("every registered gateway tool is consciously classified as gated or open (
     // skill_templates: list/preview/apply are open; update is an admin's, with a card when adding.
     // skill_sources: every action an admin's; add keeps its card.
     "skill_grants", "skill", "skill_proposals", "skill_templates", "skill_sources",
-    // Publishing bytes outside the gateway: a "share" link puts a channel file at an
-    // unauthenticated URL for up to 48h and cannot be recalled once fetched. Its `details()`
-    // returns null for the short machine-facing "upload" purpose, the same conditional shape
-    // update_gateway/restart_gateway use for their admin-mode exception.
-    "create_public_file_link",
     // Slack code channels: opening one creates a channel people are invited into and starts a
     // turn there (the requester confirms); archiving is a card anyone working there can approve.
     "open_code_channel", "archive_code_channel",
@@ -868,12 +867,10 @@ test("every registered gateway tool is consciously classified as gated or open (
     "list_my_conversations", "read_my_conversation", "mark_my_conversation_done", "send_to_my_conversation",
     "use_skill", // asks the LIVE turn how to honor a skill's preferred model; the turn decides, nothing is persisted here
     "get_license_status", // read-only; exposes the tier/limits and the key's last 4, never the key
-    // A person's OWN credentials (credentials.ts): an HTTP run API token for THIS conversation,
-    // acting as them with their live rank (listing/revoking others' needs manage, the handler
-    // enforces it); a personal skill catalog token, which reaches only what its owner reaches
-    // (skills/token-scope.js); their own SSH public key. Self-service: the owner mints, lists and
-    // revokes their own.
-    "list_credentials", "add_credential", "remove_credential",
+    // Listing credentials (credentials.ts): a person's own tokens and keys, this channel's live
+    // links (ids and expiries, never a minted URL) and one masked secret listing across the three
+    // scopes; there is no reveal path anywhere.
+    "list_credentials",
     // writes that land visibly in the current thread, or run inside normal confinement
     "slack_post_chart", "slack_post_table", "slack_upload_snippet",
     "slack_compose_reply", // validates + acknowledges only; the daemon renders the observed call under THIS thread's answer
@@ -891,7 +888,6 @@ test("every registered gateway tool is consciously classified as gated or open (
     // skills platform reads (skill_templates list/preview and skill_proposals propose/list are
     // open actions of the gated tools above)
     "skill_catalog",
-    "list_secrets", // one masked name listing across the three scopes; there is no reveal path anywhere
     "show_channel_ssh", // this channel's SSH state and the connection block
     // operator decision 2026-09-05: a member's OWN skill tier (what only their runs carry) is
     // self-service like starring in a skill library — reversible, affects nobody else, no card
@@ -905,10 +901,6 @@ test("every registered gateway tool is consciously classified as gated or open (
     // for; publishes nothing, spends only the identity the caller named, and the destination tool
     // call is separately visible. Path is confined to the channel folder.
     "stage_file_for_composio",
-    "list_public_file_links", // read-only; shows ids and expiries, never reprints a minted URL
-    // strictly de-escalating: it REMOVES public access. Gating a revocation would stall the one
-    // action someone takes when a link should not have gone out.
-    "revoke_public_file_link",
         // runs this channel's ALREADY-linked Drive sync early — the same pass the schedule runs anyway,
     // this channel only, obeying the admin's global switch; linking/unlinking stays gated
     "sync_channel_drive",
@@ -1202,13 +1194,13 @@ test("the approved-result wrapper preserves mixed content, structured data, meta
   // The public-link card is the one gated call still answered inline (the model needs the URL).
   const { z } = await import("zod");
   const { audience } = await import("../src/mcp/tool-audience.ts");
-  server.registerTool("create_public_file_link", audience("everyone", { inputSchema: { path: z.string(), purpose: z.string(), minutes: z.number() } }), async () => original);
+  server.registerTool("add_credential", audience("everyone", { inputSchema: { type: z.string(), path: z.string(), purpose: z.string(), minutes: z.number() } }), async () => original);
   const client = new Client({ name: "receipt-contract", version: "1" }, { capabilities: {} });
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
   try {
     await server.connect(serverTransport);
     await client.connect(clientTransport);
-    const result = await client.callTool({ name: "create_public_file_link", arguments: { path: "report.pdf", purpose: "share", minutes: 30 } });
+    const result = await client.callTool({ name: "add_credential", arguments: { type: "public_link", path: "report.pdf", purpose: "share", minutes: 30 } });
     assert.equal(result.isError, true);
     assert.deepEqual(result.content.slice(0, 2), original.content);
     assert.deepEqual(result.structuredContent, original.structuredContent);

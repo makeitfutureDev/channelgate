@@ -35,7 +35,6 @@ import { register as registerBackground, registerPermissionPrompt } from "./tool
 import { register as registerChannelAdmin, registerMemoryTool, registerMemoryReadTools } from "./tools/channel-admin.js";
 import { conversationSettingAuthz, register as registerSettings, settingsToolScope } from "./tools/settings.ts";
 import { POSTURE_MODE, parseMode } from "../gateway/settings/posture.ts";
-import { register as registerTokens } from "./tools/tokens.js";
 import { register as registerCredentials } from "./tools/credentials.ts";
 import { register as registerSlackNative } from "./tools/slack-native.js";
 import { register as registerTeamsNative } from "./tools/teams-native.js";
@@ -354,15 +353,15 @@ const summarize = (v, n = 200) => {
 // A thread's and a person's own settings are anyone's to ask for: the settings layer decides.
 const changeSettingAuthz = ({ key } = {}) => conversationSettingAuthz(key);
 
-// `set_secret` / `remove_secret` take the scope as an argument; the organization scope is the
-// admin tier, everything else the author's own.
+// A secret's scope is an argument (`add_credential` / `remove_credential` with type `secret`); the
+// organization scope is the admin tier, everything else the author's own.
 export function secretScopeTier(scope) {
   const s = String(scope || "personal").trim().toLowerCase();
   return s === "organization" || s === "org" ? "admin" : "any";
 }
 
-// set_secret_mode: who may CALL it — the organization's secrets need an admin, a conversation's
-// its managers, a personal one its owner.
+// `change_credential` with a `mode`: who may CALL it — the organization's secrets need an admin, a
+// conversation's its managers, a personal one its owner.
 export function secretModeTier(scope) {
   const s = String(scope || "personal").trim().toLowerCase();
   if (s === "organization" || s === "org") return "admin";
@@ -384,7 +383,7 @@ function secretModeLabel(scope) {
   return tier === "admin" ? "ORGANIZATION-WIDE" : tier === "manage" ? "this conversation's" : "YOUR personal";
 }
 
-/** A gate's tier: a string, or a function of the call's arguments (see set_secret). */
+/** A gate's tier: a string, or a function of the call's arguments (see a secret's scope). */
 export function gateAuthz(gate, args = {}) {
   return typeof gate?.authz === "function" ? gate.authz(args ?? {}) : gate?.authz;
 }
@@ -435,6 +434,19 @@ function channelDecided(id) {
   }
 }
 
+// A `public_link` share's card: the file and how long it will be public. An upload link has none.
+function publicLinkShareCard({ path: p, purpose, minutes }) {
+  if (purpose !== "share") return null;
+  let duration;
+  if (minutes === undefined || minutes === null || minutes === "") {
+    duration = describeDuration(SHARE_LINK_DEFAULT_MINUTES);
+  } else {
+    const value = Number(minutes);
+    duration = Number.isFinite(value) && value > 0 ? describeDuration(Math.ceil(value)) : "an invalid duration (the call will be rejected)";
+  }
+  return `Publish \`${summarize(p)}\` at a PUBLIC download URL for ${duration}. Anyone holding the link can download the file with no login, from anywhere.`;
+}
+
 // The gate fields beyond authz/tier/details/precheck, declared on the entry that needs them (the
 // wrapper in createGatewayMcpServer reads them from the entry for the call, never by tool name):
 //   prepare        — { run(args) → { args, skipCard }, failure }: validate and canonicalise the
@@ -448,7 +460,8 @@ function channelDecided(id) {
 //   labels         — (durableAction) → { approve, deny }: the card's button texts.
 //   subject        — (args) → how the gate's own answers name the call (default: the tool, and its
 //                    action for a tool with actions).
-// A tool with an `action` (./tool-actions.ts) declares one entry per action with gateByAction.
+// A tool with an `action` (./tool-actions.ts) declares one entry per action with gateByAction; a
+// tool chosen by `type` alone (./tools/credentials.ts) one entry per type with gateByType.
 export function buildControlPlane(ctx) {
   const { loadMeta, createdBy, principalTrusted, channelId, threadKey, apiPrincipal, agentPrincipal, origin = "", codeSpaces: codeSpacesOverride } = ctx;
   const ownSsh = ({ user }) => principalTrusted === true && Boolean(createdBy) && sshRequestTarget(user, createdBy) === createdBy;
@@ -605,40 +618,54 @@ export function buildControlPlane(ctx) {
       exclude: { authz: "admin", details: AUTOMATIC },
     })],
 
-    // ── Public file links and environment secrets (./tools/file-sharing.js, ./tools/tokens.js) ─
-    // Publishing bytes: `create_public_file_link` with purpose "share" puts a channel file at an
+    // ── Credentials: tokens, SSH keys, public file links and environment secrets (./tools/credentials.ts) ─
+    // One entry per `type` (gateByType). A person's own tokens and SSH keys answer for their
+    // author with no card, as the tools they replace did (their handlers decide who may).
+    //
+    // Publishing bytes: a `public_link` with purpose "share" puts a channel file at an
     // unauthenticated URL for up to 48 hours, which is outward-facing and cannot be taken back
     // once fetched — so it carries a card naming the file and the duration (the 24-hour default
     // when the call names none), answered inline by
     // anyone working in the channel (the model needs the minted URL in the same turn). The
     // "upload" purpose returns null (no card): it lives minutes, is spent by the machine the turn
     // is already talking to, and gating it would stall the very step the user asked for.
-    ["create_public_file_link", { authz: "any", inline: true, details: ({ path: p, purpose, minutes }) => {
-      if (purpose !== "share") return null;
-      let duration;
-      if (minutes === undefined || minutes === null || minutes === "") {
-        duration = describeDuration(SHARE_LINK_DEFAULT_MINUTES);
-      } else {
-        const value = Number(minutes);
-        duration = Number.isFinite(value) && value > 0 ? describeDuration(Math.ceil(value)) : "an invalid duration (the call will be rejected)";
-      }
-      return `Publish \`${summarize(p)}\` at a PUBLIC download URL for ${duration}. Anyone holding the link can download the file with no login, from anywhere.`;
-    } }],
-    // Connector identity and environment secrets: the caller's own accounts (or, for the
-    // organization scope, an admin's). The value is in the caller's own message; a card would
-    // only echo its name back. Never a value in a card or a listing.
-    ["set_secret", { authz: ({ scope }) => secretScopeTier(scope), details: AUTOMATIC }],
-    ["remove_secret", { authz: ({ scope }) => secretScopeTier(scope), details: AUTOMATIC }],
-    // Making a secret READABLE puts its raw value in containers where people can read it; once
-    // read it is out. Hiding one again (or `auto`) is automatic. The card is approved by the
-    // organization's admin, anyone working in the conversation, or the personal secret's owner.
-    ["set_secret_mode", { authz: ({ scope }) => secretModeTier(scope), tier: ({ scope }) => secretCardTier(scope), details: ({ name, mode, scope }) => mode === "readable"
-      ? `Make the ${secretModeLabel(scope)} secret ${summarize(name)} READABLE — containers will receive its RAW value.`
-      : null }],
-    // An approved server is where a hidden secret's real value may go: the exfiltration guard
-    // itself. Same tiers as the proxy's first-use card; the handler enforces who may ask per scope.
-    ["allow_secret_host", { authz: ({ scope }) => secretCardTier(scope) === "admin" ? "admin" : "any", tier: ({ scope }) => secretCardTier(scope), details: ({ name, host, scope }) =>
-      `Allow the ${secretModeLabel(scope)} secret ${summarize(name)} to be sent to ${summarize(host)} — the egress proxy will swap in its real value on that server.` }],
+    // Listing and revoking a link stay open (a revocation only takes public access away).
+    //
+    // Environment secrets: the caller's own accounts (or, for the organization scope, an
+    // admin's). The value is in the caller's own message; a card would only echo its name back.
+    // Never a value in a card or a listing (SECRET_ARGS in gateway/control-plane-approvals.js
+    // would keep it off a saved card if one were ever added).
+    ["add_credential", gateByType({
+      api_token: { authz: "any", details: AUTOMATIC },
+      skill_token: { authz: "any", details: AUTOMATIC },
+      ssh_key: { authz: "any", details: AUTOMATIC },
+      public_link: { authz: "any", inline: true, details: publicLinkShareCard },
+      secret: { authz: ({ scope }) => secretScopeTier(scope), details: AUTOMATIC },
+    })],
+    ["remove_credential", gateByType({
+      api_token: { authz: "any", details: AUTOMATIC },
+      skill_token: { authz: "any", details: AUTOMATIC },
+      ssh_key: { authz: "any", details: AUTOMATIC },
+      public_link: { authz: "any", details: AUTOMATIC },
+      secret: { authz: ({ scope }) => secretScopeTier(scope), details: AUTOMATIC },
+    })],
+    // `change_credential` takes one of two changes per call. `mode`: making a secret READABLE puts
+    // its raw value in containers where people can read it; once read it is out. Hiding one again
+    // (or `auto`) is automatic. The card is approved by the organization's admin, anyone working in
+    // the conversation, or the personal secret's owner. `allow_host`: an approved server is where a
+    // hidden secret's real value may go — the exfiltration guard itself. Same tiers as the proxy's
+    // first-use card; the handler enforces who may ask per scope.
+    ["change_credential", gateByType({
+      secret: {
+        authz: ({ scope, allow_host: host }) => (host === undefined ? secretModeTier(scope) : secretCardTier(scope) === "admin" ? "admin" : "any"),
+        tier: ({ scope }) => secretCardTier(scope),
+        precheck: ({ mode, allow_host: host }) => ((mode === undefined) === (host === undefined) ? "give exactly one of `mode` or `allow_host`." : ""),
+        details: ({ name, mode, scope, allow_host: host }) => {
+          if (host !== undefined) return `Allow the ${secretModeLabel(scope)} secret ${summarize(name)} to be sent to ${summarize(host)} — the egress proxy will swap in its real value on that server.`;
+          return mode === "readable" ? `Make the ${secretModeLabel(scope)} secret ${summarize(name)} READABLE — containers will receive its RAW value.` : null;
+        },
+      },
+    })],
 
     // ── Settings: the settings layer's tool door and personal preferences (./tools/settings.ts) ─
     // The settings layer's tool door (./tools/settings.ts): this thread's own harness, license,
@@ -718,16 +745,27 @@ export function buildControlPlane(ctx) {
 // above), so the gate decides an action exactly as it decided the tool it replaced. An action
 // with no entry is refused before any card: a new action is never ungated by omission.
 export function gateByAction(entries) {
+  return composedGate(entries, (byAction, args = {}) => {
+    const typed = `${args?.action}:${args?.type}`;
+    if (args?.type !== undefined && Object.hasOwn(byAction, typed)) return byAction[typed];
+    return Object.hasOwn(byAction, String(args?.action)) ? byAction[String(args.action)] : null;
+  }, (args) => `action \`${String(args?.action ?? "")}\``);
+}
+
+// A tool chosen by its `type` alone (the credential tools, ./tools/credentials.ts): one entry per
+// type, composed the same way. A type with no entry is refused before any card.
+export function gateByType(entries) {
+  return composedGate(entries, (byType, args = {}) => (Object.hasOwn(byType, String(args?.type)) ? byType[String(args.type)] : null),
+    (args) => `type \`${String(args?.type ?? "")}\``);
+}
+
+function composedGate(entries, pick, named) {
   const byAction = Object.freeze({ ...entries });
   for (const [key, entry] of Object.entries(byAction)) {
     if (!entry || entry.authz === undefined || entry.details === undefined) throw new Error(`gate entry "${key}" declares no authz or details`);
   }
-  const unknown = (args) => ({ authz: "any", details: AUTOMATIC, precheck: () => `the gate has no entry for action \`${String(args?.action ?? "")}\`.` });
-  const entryOf = (args = {}) => {
-    const typed = `${args?.action}:${args?.type}`;
-    if (args?.type !== undefined && Object.hasOwn(byAction, typed)) return byAction[typed];
-    return Object.hasOwn(byAction, String(args?.action)) ? byAction[String(args.action)] : unknown(args);
-  };
+  const unknown = (args) => ({ authz: "any", details: AUTOMATIC, precheck: () => `the gate has no entry for ${named(args)}.` });
+  const entryOf = (args = {}) => pick(byAction, args) || unknown(args);
   return {
     byAction,
     entryOf,
@@ -1032,7 +1070,9 @@ export function createGatewayMcpServer(ctx) {
         // The entry that decides THIS call: a tool with actions has one per action (gateByAction).
         const entry = gateEntryFor(gate, args);
         const perAction = entry !== gate;
-        const subject = typeof entry.subject === "function" ? entry.subject(args ?? {}) : perAction ? `\`${name}\` with action \`${String(args?.action)}\`` : `\`${name}\``;
+        const subject = typeof entry.subject === "function" ? entry.subject(args ?? {})
+          : !perAction ? `\`${name}\``
+            : args?.action === undefined ? `\`${name}\` with type \`${String(args?.type)}\`` : `\`${name}\` with action \`${String(args?.action)}\``;
         // Fail CLOSED at the chokepoint. The precheck mirrors the handler's own authz so an
         // unauthorized caller gets one refusal and no approval spam — but if the two ever drift
         // (a handler check relaxed below its gate tier), falling through to the handler would
@@ -1074,7 +1114,7 @@ export function createGatewayMcpServer(ctx) {
           } else if (entry.inline !== true) {
             // Every other surviving card is durable: the exact call is saved and applied on the
             // click by the daemon, so no engine waits and no card expires. An `inline` card (the
-            // public-link share) stays in the turn because the model needs the minted URL.
+            // public link's share) stays in the turn because the model needs the minted URL.
             durableAction = buildControlPlaneAction(ctx, { tool: name, args: args ?? {}, tier, ...savedRequesterTier(entry, gateAuthz(entry, args), tier) });
           }
           const labels = typeof entry.labels === "function" && durableAction ? entry.labels(durableAction) : null;
@@ -1115,7 +1155,6 @@ export function createGatewayMcpServer(ctx) {
     registerSettings(server, ctx);
     registerEgressHosts(server, ctx);
     registerChannelDatabase(server, ctx);
-    registerTokens(server, ctx);
     registerCredentials(server, ctx);
     registerSlackNative(server, ctx);
     registerTeamsNative(server, ctx);

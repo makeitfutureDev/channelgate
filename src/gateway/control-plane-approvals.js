@@ -31,6 +31,9 @@ export const SECRET_ARGS = Object.freeze({
   // A peer gateway's access token, given when a skill source is added (src/mcp/tools/skills.js).
   skill_sources: (args) => (args.action === "add" ? ["token"] : []),
   add_skill_source: ["token"],
+  // An environment secret's value (src/mcp/tools/credentials.ts, type `secret`). Its gate never
+  // posts a card today; should one ever be added, the value still stays off the saved row.
+  add_credential: (args) => (args.type === "secret" ? ["value"] : []),
 });
 
 /** The arguments of this saved call that must never be persisted. */

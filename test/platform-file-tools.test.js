@@ -39,7 +39,7 @@ for (const engine of ['claude', 'codex']) test(`${engine}: Teams and Chat advert
       const names = (await client.listTools()).tools.map(tool => tool.name);
       assert.ok(!names.some(name => name.startsWith('slack_')));
       assert.ok(names.includes('share_file'));
-      assert.ok(names.includes('create_public_file_link'));
+      assert.ok(names.includes('add_credential'));
       assert.ok(GATEWAY_TOOL_NAMES.includes('share_file'));
       const result = await client.callTool({ name: 'share_file', arguments: { path: 'work/report.docx' } });
       assert.match(result.content[0].text, /Posted Open file/);
@@ -57,7 +57,7 @@ for (const engine of ['claude', 'codex']) test(`${engine}: Teams and Chat advert
       const names = (await client.listTools()).tools.map(tool => tool.name);
       assert.ok(!names.some(name => name.startsWith('slack_')));
       assert.ok(names.includes('share_file'));
-      assert.ok(names.includes('create_public_file_link'));
+      assert.ok(names.includes('add_credential'));
       const result = await client.callTool({ name: 'share_file', arguments: { path: 'work/report.docx' } });
       assert.match(result.content[0].text, /Google Chat.*No public link/);
       assert.deepEqual(sent.at(-1), { channelId: 'gchat:spaces/source', slug: 'tool-source', authorId: '29:file-owner', threadKey: '123456', relative: 'work/report.docx' });
@@ -88,7 +88,7 @@ for (const engine of ['claude', 'codex']) test(`${engine}: Teams public-link app
   }) });
   try {
     await session(channelId, engine, async client => {
-      const pending = client.callTool({ name: 'create_public_file_link', arguments: { path: 'report.docx', purpose: 'share', minutes: 60 } });
+      const pending = client.callTool({ name: 'add_credential', arguments: { type: 'public_link', path: 'report.docx', purpose: 'share', minutes: 60 } });
       await displayed; await new Promise(resolve => setImmediate(resolve));
       const id = cards[0].card.actions[0].data.id;
       assert.ok(lookupApproval(id).entry, 'native card remains actionable after supplemental delivery');

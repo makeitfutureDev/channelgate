@@ -14,8 +14,8 @@
 //
 // An audience is DERIVED from what the tool's handler and gate entry already enforce, never chosen:
 // it is the set of callers the handler does not refuse for who they are. A tool that serves
-// everyone for reading and admins for writing (`list_secrets`, `update_channel_instructions`,
-// `create_schedule` with `sudo`) is therefore `everyone`. test/gateway-tool-audience.test.ts calls
+// everyone and admins for some of its calls (`add_credential` with an organization secret,
+// `update_channel_instructions`, `create_schedule` with `sudo`) is therefore `everyone`. test/gateway-tool-audience.test.ts calls
 // every tool as every kind of caller and fails when a tool is hidden from someone it would serve.
 //
 // This module imports nothing, so every tool module can import it without closing a cycle.

@@ -183,11 +183,13 @@ export function registerPermissionPrompt(server, ctx) {
   // Mask secret-bearing argument values in the COPY of the input that travels to the daemon: it
   // gets rendered in approval buttons and could end up logged. A value is secret when its own
   // argument name says so (token/secret/password/api-key), or when it is the `value` of a pair
-  // whose `key` or `name` names a secret — change_setting's `personal.composioToken`, set_secret's
-  // `value`. The original input is still returned untouched in `updatedInput` so the approved tool
-  // call runs with the real value.
+  // whose `key` or `name` names a secret — change_setting's `personal.composioToken`, an
+  // environment secret's `value` (add_credential with type `secret`, or the older set_secret). The
+  // original input is still returned untouched in `updatedInput` so the approved tool call runs
+  // with the real value.
   const SECRET_KEY_RE = /token|secret|password|api[-_]?key|credential/i;
   const secretPair = (object, toolName) => /(^|__)set_secret$/.test(String(toolName || ""))
+    || (/(^|__)add_credential$/.test(String(toolName || "")) && object.type === "secret")
     || ["key", "name"].some((field) => typeof object[field] === "string" && SECRET_KEY_RE.test(object[field]));
   function maskSecrets(value, toolName) {
     if (Array.isArray(value)) return value.map((item) => maskSecrets(item));

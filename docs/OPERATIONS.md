@@ -695,7 +695,7 @@ personal secret that has an egress rule, nor the relayed Claude login: it holds 
 (`cgph_…`; the Claude token keeps its `sk-ant-oat01-` shape). The proxy swaps the placeholder for
 the real value only on that secret's declared hosts and headers — GitHub, Vercel, Supabase, Make
 and Composio token names have built-in rules; any other secret is protected once an admin fills
-**Used on hosts** in the secrets editor (or passes `hosts` to `set_secret`) — and only while the
+**Used on hosts** in the secrets editor (or passes `hosts` to `add_credential` with type `secret`) — and only while the
 channel has live work (a turn, a background job, a memory review or an SSH session); a personal
 secret additionally only while its owner is the one working there and NO work that is not theirs
 is live there. Another author's turn, background job or SSH session pauses it (`403
@@ -718,11 +718,11 @@ mints a new one. An automatically readable secret with no rule is withheld entir
 *Withhold automatically readable variables* is on (the default on a new install; the run's
 credential note names it as withheld), or injected
 raw and listed as **unprotected** in the admin UI and the run's own credential note while it is
-off. Either way `list_secrets` ends with a **Finding** naming each such secret; declare its *Used on
-hosts* (or `hosts` with `set_secret`) to give containers a placeholder instead. If a CLI or another
-program needs the raw value, explicitly choose `set_secret_mode` with `mode: "readable"` in the
+off. Either way `list_credentials` (type `secret`) ends with a **Finding** naming each such secret; declare its *Used on
+hosts* (or `hosts` with `add_credential`, type `secret`) to give containers a placeholder instead. If a CLI or another
+program needs the raw value, explicitly choose `change_credential` (type `secret`) with `mode: "readable"` in the
 owning conversation and scope, then approve its durable card. That stored choice permits raw
-injection even with strict mode on; no other secret receives an exception. `list_secrets` reports
+injection even with strict mode on; no other secret receives an exception. `list_credentials` reports
 these separately as **Explicit readable**. Only a new process receives the change. Returning to
 `auto` or `hidden` restores normal classification and strict withholding when no rule applies.
 **A secret with no rule is decided by its kind.** One that looks like a web API token is
@@ -734,11 +734,11 @@ for the organization's, anyone working in the conversation for its own, the owne
 one (anyone eligible may Deny). The card never expires. Approving remembers the
 server on the secret, for every later run, schedule and SSH session; it takes effect within five
 seconds, so the agent just retries. No card is posted when there is no active thread (an SSH
-session or a background job alone) — approve with `allow_secret_host` instead. The engines' own
+session or a background job alone) — approve with `change_credential` (type `secret`, `allow_host`) instead. The engines' own
 APIs are never approvable. A secret whose name or value shows it is used outside an HTTPS request —
 a mail or database password, a connection string, a signing key — or that is configuration (an
-`…_ID`, `…_REPO`, `…_REGION`) stays **readable** (raw, listed unprotected). `set_secret_mode`
-overrides the decision either way.
+`…_ID`, `…_REPO`, `…_REGION`) stays **readable** (raw, listed unprotected). `change_credential`
+(type `secret`, `mode`) overrides the decision either way.
 `SUPABASE_DB_PASSWORD` and other raw-protocol passwords can never be swapped: they stay raw
 (withheld under strict unless explicitly made readable).
 

@@ -5,87 +5,6 @@ description: Controls for connected accounts, email, and scoped environment cred
 
 Credential tools change saved account or environment state. Prefer the private UI fields so secrets never enter chat history. No tool on this page reveals a stored secret value. Process environment availability and connected-account identity are separate concepts. A person's reply mentions, voice auto-start and personal Composio key are settings: see [`change_setting`](/docs/controls/conversation-settings#change_setting).
 
-## list_secrets
-
-List configured environment secret metadata without values.
-
-| Argument | Required | Meaning and default |
-| --- | --- | --- |
-| `scope` | No | `all` (default), `organization`, `personal`, `conversation`; aliases `org`, `my`, `channel`. |
-
-**Authority and scope:** Admitted current conversation; personal details require a verified author, organization masked tails/setter details require admin.
-
-**Result:** Names, providers, protection/exposure/host state, resolvability and authorized masked metadata by scope.
-
-**Restrictions:** Never returns raw values. Effective precedence is conversation over personal over organization. Listings are live; an already-running process retains its start environment. Strict runtime guard can withhold readable/unprotected secrets.
-
-## set_secret
-
-Write a personal or organization environment secret.
-
-| Argument | Required | Meaning and default |
-| --- | --- | --- |
-| `name` | Yes | Environment-variable name; validated and normalized by storage. |
-| `value` | Yes | Secret value; never returned. |
-| `scope` | No | `personal` (default), `organization`; aliases `my`, `org`. |
-| `hosts` | No | Up to 16 declared destination patterns; omitted preserves existing rule choice. |
-| `mode` | No | `auto`, `hidden`, `readable`; new entries default auto, omitted on updates preserves choice. |
-| `headers` | No | Up to 8 supported credential header names; optional. |
-| `format` | No | `bearer`, `raw`, `basic-password`, `basic-user`; optional credential-format rule. |
-
-**Authority and scope:** Verified self for personal; administrator for organization, subject to scope-dependent approval policy.
-
-**Result:** Saved name and protection state, without value.
-
-**Restrictions:** Conversation values use its Variables/Secrets form or admin UI. Never paste into a shared channel. Built-in and declared HTTPS rules determine placeholder use; broad multi-tenant destination suffixes are refused. Delete a chat credential source message after saving.
-
-## remove_secret
-
-Remove an environment secret entry.
-
-| Argument | Required | Meaning and default |
-| --- | --- | --- |
-| `name` | Yes | Variable name. |
-| `scope` | No | `personal` (default), `organization`; aliases `my`, `org`. |
-
-**Authority and scope:** Verified self for personal; administrator for organization; scope-dependent approval applies.
-
-**Result:** Removed-name confirmation.
-
-**Restrictions:** Conversation entries are managed through their private form. Other scopes remain; in-flight processes retain their existing environment.
-
-## set_secret_mode
-
-Change hidden/readable exposure without changing its value.
-
-| Argument | Required | Meaning and default |
-| --- | --- | --- |
-| `name` | Yes | Existing secret name. |
-| `mode` | Yes | `hidden`, `readable`, or `auto`. |
-| `scope` | No | `personal` (default), `organization`, `conversation`; aliases `my`, `org`, `channel`. |
-
-**Authority and scope:** Verified self for personal; administrator for organization; conversation manager/admin for conversation. For personal `readable`, the control-plane gate also requires an administrator; personal hidden/auto stays the owner’s call.
-
-**Result:** Resolved exposure and destination metadata; next-process effect.
-
-**Restrictions:** Hidden requests carry placeholders; readable is for non-HTTPS use, subject to the strict runtime guard. Declared/known destination rules and automatic non-HTTPS recognition still apply. Existing process env is unchanged.
-
-## allow_secret_host
-
-Approve an exact host for a hidden secret awaiting destination approval.
-
-| Argument | Required | Meaning and default |
-| --- | --- | --- |
-| `name` | Yes | Existing secret name. |
-| `host` | Yes | One hostname, no wildcard. |
-| `scope` | No | `personal` (default), `organization`, `conversation`; aliases `my`, `org`, `channel`. |
-
-**Authority and scope:** Organization administrator acting from the conversation chat; scope access is checked too.
-
-**Result:** Approved-host confirmation or note that known/declared rules still govern this entry.
-
-**Restrictions:** Model API hosts are refused. Does not enable arbitrary network access or override known destination restrictions. Useful when a background job/SSH request posted no approval card.
-
 ## Email account tools
 
 An email account is a mailbox's IMAP and SMTP settings entered once on one form — in the admin UI (a conversation's Connections, or a person under Users), in Slack's ⚙️ Settings (the **MCP** page for the conversation's account, the **You** page for your own), in Teams' Settings → MCPs, or through Google Chat's private settings form. Both logins are tested before the account is stored, passwords are write-only, and the mail clients run in the gateway. There is no tool that connects an account: a password typed into chat would stay in the conversation's history.
@@ -164,7 +83,7 @@ An email account is a mailbox's IMAP and SMTP settings entered once on one form 
 
 ## list_credentials
 
-List the requester's own credentials: one tool with an optional `type` (`api_token`, `skill_token` or `ssh_key`). Without a `type` it lists every type. It replaces `list_api_tokens`, `list_my_skill_tokens` and `list_my_ssh_keys`, whose names are still accepted in 0.7.3. A list never shows a token's or a key's value.
+List credentials: one tool with an optional `type` (`api_token`, `skill_token`, `ssh_key`, `public_link` or `secret`). Without a `type` it lists every type. It replaces `list_api_tokens`, `list_my_skill_tokens`, `list_my_ssh_keys`, `list_public_file_links` and `list_secrets`, whose names are still accepted in 0.7.3. A list never shows a token's, a key's, a link's or a secret's value.
 
 ### `api_token` (was `list_api_tokens`)
 
@@ -178,9 +97,29 @@ List the requester's own credentials: one tool with an optional `type` (`api_tok
 
 **Scope and result:** Lists the requesting user's registered SSH key IDs, fingerprints, types, labels, added time, and last-use time. It never lists another person's keys. No user selector is accepted.
 
+### `public_link` (was `list_public_file_links`)
+
+**Arguments:** none besides `type`.
+
+**Scope and result:** Read-only listing of live public links belonging to the current conversation. Returns IDs, file paths, purpose, expiry, and fetch counts; empty state is explicit.
+
+**Limits:** The actual token URLs are not recoverable from the listing. Other conversations’ links are not returned. Use the returned ID with `remove_credential`.
+
+### `secret` (was `list_secrets`)
+
+| Argument | Required | Meaning and default |
+| --- | --- | --- |
+| `scope` | No | `all` (default), `organization`, `personal`, `conversation`; aliases `org`, `my`, `channel`. |
+
+**Authority and scope:** Admitted current conversation; personal details require a verified author, organization masked tails/setter details require admin.
+
+**Result:** Names, providers, protection/exposure/host state, resolvability and authorized masked metadata by scope, ending with a **Finding** for each automatically readable secret with no rule.
+
+**Restrictions:** Never returns raw values. Effective precedence is conversation over personal over organization. Listings are live; an already-running process retains its start environment. Strict runtime guard can withhold readable/unprotected secrets.
+
 ## add_credential
 
-Create or register one of the requester's own credentials: one tool with a `type` (`api_token`, `skill_token` or `ssh_key`). It replaces `create_api_token`, `create_my_skill_token` and `add_my_ssh_key`, whose names are still accepted in 0.7.3. A field of another type is refused in words and nothing is created.
+Create or register a credential: one tool with a `type` (`api_token`, `skill_token`, `ssh_key`, `public_link` or `secret`). It replaces `create_api_token`, `create_my_skill_token`, `add_my_ssh_key`, `create_public_file_link` and `set_secret`, whose names are still accepted in 0.7.3. A field of another type is refused in words and nothing is created.
 
 ### `api_token` (was `create_api_token`)
 
@@ -214,9 +153,46 @@ Create or register one of the requester's own credentials: one tool with a `type
 
 **Limits:** Only public keys; never private key material. Accepted families include ED25519, supported ECDSA and security-key forms, and RSA of at least 2,048 bits. DSA, malformed blobs, and multiline input are refused. The example demonstrates argument shape; replace it with your actual `.pub` line.
 
+### `public_link` (was `create_public_file_link`)
+
+**Required:** `path` (workspace-relative string), `purpose` (`upload` or `share`). **Optional:** `minutes` (positive integer): a `share` link defaults to 1,440 (24 hours), an `upload` link to 5.
+
+```json
+{
+  "type": "public_link",
+  "path": "deliverables/report.pdf",
+  "purpose": "share",
+  "minutes": 120
+}
+```
+
+**Scope and result:** Creates a temporary unauthenticated download URL for one confined file and returns the URL and expiry. An administrator must enable Public file links and configure Public URL. Human `share` requires an approval decision naming the file/duration, answered within the same turn; channel Auto does not supply that human decision. An `upload` link needs no approval.
+
+**Limits:** `share` lasts at most 2,880 minutes (48 hours), with no configured fetch-count cap. `upload` lasts at most 15 minutes and permits 5 fetches; send it to the authorized ingest API, not the chat. Hidden files, the managed `.claude` tree and credential-shaped names are refused. The file is re-confined on each fetch. Turning the global switch off, revocation, or expiry stops future downloads. Public bytes already fetched cannot be recalled.
+
+### `secret` (was `set_secret`)
+
+Write a personal or organization environment secret.
+
+| Argument | Required | Meaning and default |
+| --- | --- | --- |
+| `name` | Yes | Environment-variable name; validated and normalized by storage. |
+| `value` | Yes | Secret value; never returned, shown in progress, or saved on an approval. |
+| `scope` | No | `personal` (default), `organization`; aliases `my`, `org`. |
+| `hosts` | No | Up to 16 declared destination patterns; omitted preserves existing rule choice. |
+| `mode` | No | `auto`, `hidden`, `readable`; new entries default auto, omitted on updates preserves choice. |
+| `headers` | No | Up to 8 supported credential header names; optional. |
+| `format` | No | `bearer`, `raw`, `basic-password`, `basic-user`; optional credential-format rule. |
+
+**Authority and scope:** Verified self for personal; administrator for organization. No approval card is posted.
+
+**Result:** Saved name and protection state, without value.
+
+**Restrictions:** Conversation values use its Variables/Secrets form or admin UI. Never paste into a shared channel. Built-in and declared HTTPS rules determine placeholder use; broad multi-tenant destination suffixes are refused. Delete a chat credential source message after saving.
+
 ## remove_credential
 
-Revoke or remove one of the requester's own credentials: one tool with a `type` (`api_token`, `skill_token` or `ssh_key`) and an `id`. It replaces `revoke_api_token`, `revoke_my_skill_token` and `remove_my_ssh_key`, whose names are still accepted in 0.7.3.
+Revoke or remove a credential: one tool with a `type` (`api_token`, `skill_token`, `ssh_key`, `public_link` or `secret`) and an `id` (a `name` for a secret). It replaces `revoke_api_token`, `revoke_my_skill_token`, `remove_my_ssh_key`, `revoke_public_file_link` and `remove_secret`, whose names are still accepted in 0.7.3.
 
 ### `api_token` (was `revoke_api_token`)
 
@@ -239,3 +215,43 @@ Revoke or remove one of the requester's own credentials: one tool with a `type` 
 **Scope and result:** Removes a matching key belonging to the requesting person and refreshes host authorized-key export. Returns the removed fingerprint or a no-match notice.
 
 **Limits:** New connections using that key are refused at once across every conversation grant; open sessions using it are closed on the next refresh.
+
+### `public_link` (was `revoke_public_file_link`)
+
+**Required:** `id` (string, from the live-link listing).
+
+**Scope and result:** Revokes the named link in the current conversation and returns its file path and completed fetch count, or a no-such-link/already-expired notice. No approval card is posted.
+
+**Limits:** An ID learned from another conversation cannot be revoked here. Revocation does not recall completed downloads.
+
+### `secret` (was `remove_secret`)
+
+| Argument | Required | Meaning and default |
+| --- | --- | --- |
+| `name` | Yes | Variable name. |
+| `scope` | No | `personal` (default), `organization`; aliases `my`, `org`. |
+
+**Authority and scope:** Verified self for personal; administrator for organization.
+
+**Result:** Removed-name confirmation.
+
+**Restrictions:** Conversation entries are managed through their private form. Other scopes remain; in-flight processes retain their existing environment.
+
+## change_credential
+
+Change a stored credential without changing its value: one tool with a `type` (today only `secret`) and exactly one change per call, `mode` or `allow_host`. It replaces `set_secret_mode` and `allow_secret_host`, whose names are still accepted in 0.7.3.
+
+### `secret` (was `set_secret_mode` and `allow_secret_host`)
+
+| Argument | Required | Meaning and default |
+| --- | --- | --- |
+| `name` | Yes | Existing secret name. |
+| `scope` | No | `personal` (default), `organization`, `conversation`; aliases `my`, `org`, `channel`. |
+| `mode` | One of the two | `hidden`, `readable`, or `auto`: the hidden/readable exposure. |
+| `allow_host` | One of the two | One exact hostname, no wildcard, to approve for a hidden secret awaiting destination approval. |
+
+**Authority and scope:** `mode`: verified self for personal, administrator for organization, conversation manager/admin for conversation; `readable` posts a durable approval card at the scope's tier (the owner for personal, an administrator for organization, anyone working in the conversation for its own), `hidden`/`auto` post none. `allow_host`: posts an approval card naming the secret and the server, approved at the scope's tier; asking for an organization secret needs an administrator, and the handler checks scope access too.
+
+**Result:** Resolved exposure and destination metadata (next-process effect), or the approved-host confirmation, or a note that known/declared rules still govern this entry. Both or neither of `mode` and `allow_host` is refused before any card, and nothing is changed.
+
+**Restrictions:** Hidden requests carry placeholders; readable is for non-HTTPS use, subject to the strict runtime guard. Model API hosts are refused. Approving a host does not enable arbitrary network access or override known destination restrictions; it is useful when a background job/SSH request posted no approval card. Existing process env is unchanged.

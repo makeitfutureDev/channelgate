@@ -3,8 +3,9 @@
 // turn, every creation is announced in the thread without its value, and a notice that cannot be
 // posted never hides the result. Each type is created, listed and removed as the owner, a manager,
 // another member, the run API principal and another conversation's agent; a minted value appears
-// once and never in a list; none of the three tools is behind the control-plane gate, as none of
-// the nine tools it replaces was.
+// once and never in a list; the gate lets each of these three types through for its author with
+// no card, as none of the nine tools they replace was gated (the public link and secret types are
+// gated per type: test/secrets-tool.test.js, test/credential-links-secrets.test.ts).
 import assert from "node:assert/strict";
 import test, { after } from "node:test";
 import { ensureTestEnv, tempDir } from "./helpers.js";
@@ -322,16 +323,18 @@ test("list_credentials without a type lists every type, by name only, and never 
 
 test("a call is checked against its type's own fields, in words, before anything is changed", async () => {
   const apiBefore = apiTokens.listApiTokens({ channelId: MATRIX }).length;
-  assert.match(await call("owner", "add_credential", { type: "password", name: "x" }), /`add_credential` has no type `password`\. Its types: `api_token`, `skill_token`, `ssh_key`\. Nothing was changed\./);
+  assert.match(await call("owner", "add_credential", { type: "password", name: "x" }), /`add_credential` has no type `password`\. Its types: `api_token`, `skill_token`, `ssh_key`, `public_link`, `secret`\. Nothing was changed\./);
   assert.match(await call("owner", "add_credential", { type: "api_token", public_key: ED25519 }), /`add_credential` with type `api_token`: `name`: .*; `public_key` is not an argument of this type\. It takes `name`\. Nothing was changed\./);
   assert.match(await call("owner", "add_credential", { type: "ssh_key", name: "x" }), /`name` is not an argument of this type[\s\S]*It takes `public_key`, `label`/);
   assert.match(await call("owner", "remove_credential", { type: "api_token", id: "12" }), /`remove_credential` with type `api_token`: `id`: /);
   assert.match(await call("owner", "remove_credential", { type: "ssh_key", id: 12 }), /`remove_credential` with type `ssh_key`: `id`: /);
   assert.match(await call("owner", "list_credentials", { name: "x" }), /`list_credentials` takes only `type`/);
+  assert.match(await call("owner", "list_credentials", { type: "api_token", scope: "all" }), /`scope` is not an argument of this type/);
+  assert.match(await call("owner", "change_credential", { type: "api_token", name: "x" }), /`change_credential` has no type `api_token`\. Its types: `secret`\. Nothing was changed\./);
   assert.equal(apiTokens.listApiTokens({ channelId: MATRIX }).length, apiBefore, "nothing was created");
 });
 
-test("the three tools are named in the allow-list, behind no gate, and answer for the nine older names", async () => {
+test("the three tools are named in the allow-list, automatic for these types, and answer for the nine older names", async () => {
   const NEW = ["list_credentials", "add_credential", "remove_credential"];
   const OLD: Record<string, [string, Record<string, unknown>, Record<string, unknown>]> = {
     create_api_token: ["add_credential", { name: "n" }, { name: "n", type: "api_token" }],
@@ -352,13 +355,25 @@ test("the three tools are named in the allow-list, behind no gate, and answer fo
     // An old call can never choose another type.
     assert.equal((await resolveToolAlias(old, { ...args, type: "api_token" }))?.args.type, mapped.type, `${old}: the type is fixed`);
   }
-  // Gate equivalence: none of the nine older tools had a gate entry or a frozen gate decision,
-  // and none of the three new ones has an entry, in any kind of conversation.
+  // Gate equivalence: none of the nine older tools had a gate entry or a frozen gate decision.
+  // The new tools gate per type (for the public link and secret types); for these three types the
+  // gate lets anyone through with no card and no precheck, in every kind of conversation, as no
+  // gate at all did. The listing has no entry.
+  const { gateAuthz, gateEntryFor } = await load("../src/mcp/gateway-server.js");
   const base = readGateBase();
   for (const old of Object.keys(OLD)) assert.ok(!base.some((row: any) => row.tool === old), `${old} had no gate decision`);
   for (const context of GATE_CONTEXTS) {
     const plane = await gatePlaneFor(context);
-    for (const name of [...NEW, ...Object.keys(OLD)]) assert.equal(plane.has(name), false, `${context.name}: ${name} is automatic`);
+    assert.equal(plane.has("list_credentials"), false, `${context.name}: list_credentials is not gated`);
+    for (const old of Object.keys(OLD)) assert.equal(plane.has(old), false, `${context.name}: ${old} has no entry`);
+    for (const [old, [tool, args]] of Object.entries(OLD)) {
+      if (tool === "list_credentials") continue;
+      const mapped = (await resolveToolAlias(old, args))!.args;
+      const entry = gateEntryFor(plane.get(tool), mapped);
+      assert.equal(gateAuthz(entry, mapped), "any", `${context.name}: ${old}`);
+      assert.equal(await entry.details(mapped), null, `${context.name}: ${old} posts no card`);
+      assert.equal(typeof entry.precheck === "function" ? await entry.precheck(mapped) : "", "", `${context.name}: ${old} is never refused by the gate`);
+    }
   }
 });
 

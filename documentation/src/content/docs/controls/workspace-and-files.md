@@ -86,47 +86,7 @@ Slack-only tools are unavailable in Teams and Google Chat.
 
 **Limits:** The selected identity must have a usable token-mode key; Enterprise SDK sessions do not supply this staging key. The consumer/MCP-key limit is 25 MiB, project API-key limit 100 MiB. Staging on one identity does not allow the other identity to use its file. This does not itself authorize a subsequent upload or email send.
 
-## create_public_file_link
-
-**Required:** `path` (workspace-relative string), `purpose` (`upload` or `share`). **Optional:** `minutes` (positive integer); required for `share`, defaults to 5 for `upload`.
-
-```json
-{
-  "path": "deliverables/report.pdf",
-  "purpose": "share",
-  "minutes": 120
-}
-```
-
-**Scope and result:** Creates a temporary unauthenticated download URL for one confined file and returns the URL and expiry. An administrator must enable Public file links and configure Public URL. Human `share` requires an approval decision naming the file/duration; channel Auto does not supply that human decision.
-
-**Limits:** `share` lasts at most 2,880 minutes (48 hours), with no configured fetch-count cap. `upload` lasts at most 15 minutes and permits 5 fetches; send it to the authorized ingest API, not the chat. The file is re-confined on each fetch. Turning the global switch off, revocation, or expiry stops future downloads. Public bytes already fetched cannot be recalled.
-
-## list_public_file_links
-
-**Arguments:** none.
-
-```json
-{}
-```
-
-**Scope and result:** Read-only listing of live public links belonging to the current conversation. Returns IDs, file paths, purpose, expiry, and fetch counts; empty state is explicit.
-
-**Limits:** The actual token URLs are not recoverable from the listing. Other conversations’ links are not returned. Use the returned ID for revocation.
-
-## revoke_public_file_link
-
-**Required:** `id` (string, from the live-link listing).
-
-```json
-{
-  "id": "example-link-id"
-}
-```
-
-**Scope and result:** Revokes the named link in the current conversation and returns its file path and completed fetch count, or a no-such-link/already-expired notice.
-
-**Limits:** An ID learned from another conversation cannot be revoked here. Revocation does not recall completed downloads.
+A temporary public download URL for a file is a credential type since 0.7.3: create, list and revoke one with [`add_credential`, `list_credentials` and `remove_credential`](/docs/controls/accounts-and-secrets#add_credential) and type `public_link` (the older `create_public_file_link`, `list_public_file_links` and `revoke_public_file_link` names are still accepted in 0.7.3).
 
 ## conversation_history
 

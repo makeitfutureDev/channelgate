@@ -1,5 +1,50 @@
 # ChannelGate — Features
 
+## Public file links and environment secrets are credential types (0.7.3, 2026-12-06)
+
+Eight gateway tools become types of the credential tools (`src/mcp/tools/credentials.ts`), plus
+one new tool, `change_credential`, on every chat system (Slack, Microsoft Teams, Google Chat) and
+for both harnesses. The handlers are the older tools' own, now exported from
+`src/mcp/tools/file-sharing.js` (`publicLinkHandlers`) and `src/mcp/tools/tokens.js`
+(`secretHandlers`); who may do what, the refusals, the answers' wording, the audit events and the
+proxy's first-use host card are unchanged. `stage_file_for_composio` stays its own tool.
+
+- **`public_link`**: `add_credential` mints a temporary public download URL (`path`, `purpose`
+  `share` or `upload`, optional `minutes`; a share link lives 24 hours unless a duration is named,
+  48 hours at most), `list_credentials` lists this conversation's live links (never a URL),
+  `remove_credential` revokes one by `id`. A share link still asks for a human Approve click
+  answered inside the turn (an inline card: the model needs the URL); an upload link, a listing and
+  a revocation post no card. The share answer now names `remove_credential` for revoking early.
+- **`secret`**: `list_credentials` lists the three scopes' names in one call (with `scope` and the
+  unprotected finding); `add_credential` (`name`, `value`, `scope`, `hosts`, `mode`, `headers`,
+  `format`) and `remove_credential` (`name`, `scope`) write and remove personal or organization
+  secrets; the scope decides who may (an admin for the organization's), and no card is posted.
+- **`change_credential`** (type `secret` only): exactly one change per call, `mode`
+  (`hidden`/`readable`/`auto`) or `allow_host` (one server). Readable posts a durable card at the
+  scope's tier (owner, anyone working here, or an admin); an approved server posts a durable card
+  at the same tiers, and asking for an organization secret needs an admin. Both or neither of
+  `mode` and `allow_host` is refused before any card ("give exactly one of `mode` or
+  `allow_host`"), and nothing is changed.
+- **A secret's value** is never in an answer, a progress line (`src/engines/stream.js` hides
+  `value` and shows `secret <NAME>`), an audit event or a permission card (`add_credential` with
+  type `secret` is masked like `set_secret`, `src/mcp/tools/background.js`), and never on a saved
+  approval row: `SECRET_ARGS` (`src/gateway/control-plane-approvals.js`) strips it from
+  `add_credential` with type `secret` should that type ever gain a card.
+- **The gate** decides per type (`gateByType` in `src/mcp/gateway-server.js`) exactly as each
+  older tool's entry did; the three token and key types are admitted for anyone with no card, as
+  before. The frozen gate decisions are equivalent through the aliases.
+- **Older names**: `create_public_file_link`, `list_public_file_links`, `revoke_public_file_link`,
+  `list_secrets`, `set_secret`, `remove_secret`, `set_secret_mode` and `allow_secret_host` (`host`
+  becomes `allow_host`) are `TOOL_ALIASES` for 0.7.3 only (`removeAfter` 0.7.4); a call saved
+  under an old name before the upgrade is still applied on its click. The egress proxy's refusal
+  text still names `allow_secret_host` (owner decision pending; the alias answers it).
+- **Allow-list and texts**: `GATEWAY_TOOL_NAMES` drops the eight names and adds `change_credential`
+  (101 names). The run's channel credential note, the SSH session note, the Composio file handoff
+  line, the manual (`SKILL.md`, `sharing-files.md`, `administration.md`, `composio-scripts.md`,
+  the Teams platform page), `AGENTS.md`, `docs/OPERATIONS.md`, `docs/SSH-ACCESS.md` and the
+  documentation site's control pages name the new tools.
+  → TEST-PLAN: Public file links and environment secrets are credential types.
+
 ## A person's own credentials are three tools with a `type` (0.7.3, 2026-12-06)
 
 Nine gateway tools become `list_credentials`, `add_credential` and `remove_credential`
@@ -31,8 +76,9 @@ and the thread notice are unchanged.
   never a token or a key (`src/engines/stream.js`).
 - **Who calls**: the run API principal and another conversation's agent create no credential of
   any type and see or remove nobody's, as before (the token types refuse them in words; an SSH
-  key list or removal finds no key of theirs). None of the three tools has a control-plane gate
-  entry, as none of the nine had.
+  key list or removal finds no key of theirs). None of the three types is behind a control-plane
+  card, as none of the nine was (the tools gate per type since the public link and secret types
+  joined them; these three types are admitted for anyone with no card).
 - **Older names**: `create_api_token`, `list_api_tokens`, `revoke_api_token`,
   `create_my_skill_token`, `list_my_skill_tokens`, `revoke_my_skill_token`, `add_my_ssh_key`,
   `list_my_ssh_keys` and `remove_my_ssh_key` (`key` becomes `id`) are `TOOL_ALIASES` for 0.7.3

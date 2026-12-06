@@ -91,7 +91,7 @@ leak a secret and no later message could undo it: `change_setting` entering or l
 mode (`posture.mode`),
 `update_gateway_guide`, `skill_sources` `add`, `skill_grants` `add` at organization scope, `skill_templates` `update` when it
 ADDS skills, `skill_proposals` `decide` when it APPROVES (except a channel deciding an edit of its own
-skill), `allow_secret_host`, `set_secret_mode` to
+skill), `change_credential` (type `secret`) approving a server with `allow_host` or setting `mode`
 READABLE, appending to the channel instructions, and creating or editing a schedule that remains
 sudo. Every such card is **durable**: the tool
 returns *pending* at once with the exact saved call, the card never expires, it survives gateway
@@ -312,7 +312,7 @@ retry another way.
   approval. This is separate from a person's key for SSH *into* a channel container.
 - **Secrets behind the proxy.** In a proxy-mode container a secret with an egress rule — GitHub,
   Vercel, Supabase, Make and Composio token names are built in; any other one once an admin sets
-  **Used on hosts** (admin UI) or `hosts` (`set_secret`) — is a **placeholder** (`cgph_…`) that
+  **Used on hosts** (admin UI) or `hosts` (`add_credential`, type `secret`) — is a **placeholder** (`cgph_…`) that
   only works through the proxy, on its declared hosts, while the channel has live work (a personal
   one only while its owner is working here and no other person's turn, background job or SSH
   session is active). Use it
@@ -326,10 +326,10 @@ retry another way.
   approval takes effect within seconds), and retry on the next message. When the 403 says NO card
   was posted (several conversations, or other work such as another thread's background job or an
   SSH session, are active in the channel, so the gateway cannot tell which one asked): tell the
-  user an admin can approve the server with `allow_secret_host`, then retry. `list_secrets` and this attempt's credential note
+  user an admin can approve the server with `change_credential` (type `secret`, `allow_host`), then retry. `list_credentials` (type `secret`) and this attempt's credential note
   say which names are protected, hidden (with their approved servers), readable (raw) and withheld.
-  If a hidden secret really needs its real value (it is used outside HTTPS), `set_secret_mode`
-  readable posts a durable card the same tier approves. A 403 `secret-refused` from the proxy names the secret and the reason
+  If a hidden secret really needs its real value (it is used outside HTTPS), `change_credential`
+  (type `secret`) with `mode: "readable"` posts a durable card the same tier approves. A 403 `secret-refused` from the proxy names the secret and the reason
   (`channel-idle`, `owner-not-live`, `another-author-active`, `another-person-ssh-session`,
   `unattended-run-active`, `memory-review-active`, `approval-required`) — report it; never try to
   route around the proxy. The four middle reasons are PAUSES of a personal secret while work that
@@ -494,15 +494,15 @@ specific last):
 
 - **organization** — shared by every conversation in this deployment (e.g. a `GH_TOKEN` every
   channel can push with). Admins manage it in Settings → Integrations → *Organization secrets*,
-  or from chat with `set_secret` / `remove_secret` with `scope: "organization"`.
+  or from chat with `add_credential` / `remove_credential` (type `secret`) with `scope: "organization"`.
 - **personal** — belongs to the person who sent THIS message and is injected only into runs they
-  author, in any conversation. Anyone sets their own with `set_secret` / `remove_secret` (the
-  default scope) — tell them to send it in a DM and delete the message afterwards. It is never
+  author, in any conversation. Anyone sets their own with `add_credential` / `remove_credential` (type `secret`;
+  personal is the default scope) — tell them to send it in a DM and delete the message afterwards. It is never
   injected into another person's turn, so do not suggest one person's secret as a fix for another's
   missing access.
 - **channel** — this conversation's own, below.
 
-`list_secrets` shows all three scopes in ONE call (names, provider, masked tail, who set them —
+`list_credentials` with type `secret` shows all three scopes in ONE call (names, provider, masked tail, who set them —
 never a value), filterable with `scope`. It is live: a secret added a moment ago is listed at once.
 A process that already started keeps the environment it started with; a chat turn gets the
 current set at its start, and in an SSH session `CG_SESSION_ENV` names the session's current env

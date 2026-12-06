@@ -32,6 +32,15 @@
   token, the thread notice and the refusals are unchanged; the answers and the notice now name
   `remove_credential`. Custom skills or guide overrides that name the old tools keep working;
   update them before 0.7.4.
+- Changed: public file links and environment secrets are types of the credential tools:
+  `add_credential`, `list_credentials` and `remove_credential` with type `public_link` or
+  `secret`, and a new `change_credential` (type `secret`) chooses hidden or readable (`mode`) or
+  approves a server (`allow_host`), one change per call. They replace eight tools
+  (`create_public_file_link`, `list_public_file_links`, `revoke_public_file_link`, `list_secrets`,
+  `set_secret`, `remove_secret`, `set_secret_mode`, `allow_secret_host`), whose names still answer
+  in 0.7.3 and are gone in 0.7.4. Approval cards, who may do what and the answers are unchanged; a
+  secret's value is never shown, saved or logged. Update custom skills or guide overrides that name
+  the old tools before 0.7.4.
 - Changed: on Slack, a background job's **Check status** button is answered by the shared card
   action router, so its status reads as on Teams and Google Chat, carries a **Refresh** button
   while the job runs, and a person the conversation does not admit is told so privately. Every
