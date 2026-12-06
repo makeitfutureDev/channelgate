@@ -32,6 +32,7 @@ export function validateRunContext(context) {
 const REQUIRED_METHODS = ["compileConfinement", "run", "interrupt", "discoverMcps", "health"];
 const REQUIRED_MANIFEST = ["id", "label", "cli", "defaultModelKey", "defaultEffortKey", "mcpMetaKey", "instructionFile", "skillsDir", "mcpTransport", "contextWindow"];
 const REQUIRED_BOOLEAN_FACTS = ["nativeFileRead"];
+export const MCP_SELECTION_SHAPES = Object.freeze(["pattern", "inventory"]);
 
 export function validateEngineAdapter(adapter) {
   if (!adapter || typeof adapter !== "object") throw new TypeError("EngineAdapter must be an object");
@@ -88,6 +89,14 @@ export function validateEngineAdapter(adapter) {
   // it, so a license whose session is not that harness's own must set it false.
   if (adapter.capacityContinuation !== undefined && typeof adapter.capacityContinuation !== "boolean") {
     throw new TypeError(`EngineAdapter ${adapter.id || "?"} declares a malformed capacityContinuation fact`);
+  }
+  // OPTIONAL: `mcpSelection` names the shape a selected catalog connection is stored in for this
+  // license (gateway/mcp-discovery.js persistedSelectionForEngine): "pattern" ({name, match,
+  // namespace}, the default) or "inventory" ({id, name, kind, serverName, toolPrefix?}, a runtime
+  // inventory's entry). A license built by spreading a base adapter inherits it, so one whose
+  // inventory is not that harness's own must set it back.
+  if (adapter.mcpSelection !== undefined && !MCP_SELECTION_SHAPES.includes(adapter.mcpSelection)) {
+    throw new TypeError(`EngineAdapter ${adapter.id || "?"} declares a malformed mcpSelection fact`);
   }
   // OPTIONAL: `ownCredential` names what this license stores for ITSELF — settings keys, or a
   // sign-in directory on the gateway host — so removing a shipped license (config/engine-licenses.js)

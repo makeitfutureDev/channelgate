@@ -326,6 +326,9 @@ export function effortsForModel(engine, model = "") { return modelCatalog.effort
 // Whether a capacity refusal after tools ran may continue in the same session (contract.js
 // `capacityContinuation`). An unknown engine never does.
 export function continuesAfterCapacity(engine) { return adapterFor(engine)?.capacityContinuation === true; }
+// The shape a selected catalog connection is stored in for this engine (contract.js
+// `mcpSelection`): "inventory" or the default "pattern". An unknown engine throws.
+export function mcpSelectionShape(engine) { return requireAdapter(engine).mcpSelection || "pattern"; }
 // The models a capacity continuation may move to, in catalog order: the built-in Codex catalog
 // (the one harness that continues after capacity) without its generic "codex" alias and without
 // the model that was at capacity.

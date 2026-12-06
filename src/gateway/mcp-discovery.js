@@ -8,7 +8,7 @@ import { resolveClaudeMcpConfig } from "../engines/claude-mcp.js";
 // interface that sees both. Its `codex_apps` tools are grouped by the prefix before the first dot
 // so the Admin UI can offer Boost.space, GitHub, Sites, etc. as separate checkboxes.
 import { spawn } from "node:child_process";
-import { requireAdapter } from "../engines/registry.js";
+import { mcpSelectionShape, requireAdapter } from "../engines/registry.js";
 import { processFailureMessage } from "../util/process-outcome.js";
 import { codexNoTelemetryArgs } from "../engines/codex-telemetry.js";
 import { channelCodexHome, codexAuthProcessEnv } from "./channel-codex-paths.js";
@@ -104,7 +104,8 @@ export function selectionFieldForEngine(engine) {
 
 export function persistedSelectionForEngine(engine, entry) {
   if (!entry || typeof entry !== "object" || entry.selectable === false) return null;
-  if ((requireAdapter(engine).modelFamily || engine) !== "codex") {
+  // The engine's declared shape (contract.js `mcpSelection`); an unknown engine throws.
+  if (mcpSelectionShape(engine) !== "inventory") {
     if (!entry.name || !entry.match || !entry.namespace) return null;
     return { name: entry.name, match: entry.match, namespace: entry.namespace };
   }
@@ -463,16 +464,32 @@ export function codexMcpPolicyFor(catalog = [], allowed = []) {
   };
 }
 
+// How each harness lists its optional MCP capabilities, keyed by harness id. `perChannel`: a
+// channel's own sign-in has its own inventory, cached under `<engine>:<channelId>`;
+// `channelEntitlement`: the Enterprise feature such a per-channel listing needs. An engine id
+// with no entry (a variant, a license, Qwen) lists as Claude does, as it always has — a candidate
+// for failing closed later.
+export const MCP_LISTERS = Object.freeze({
+  claude: Object.freeze({ list: async () => catalogFromClaudeList(await run("claude", ["mcp", "list"])), perChannel: false }),
+  codex: Object.freeze({ list: ({ channelId = "" } = {}) => listCodexRuntimeMcps({ failClosed: false, channelId }), perChannel: true, channelEntitlement: "channelCodexLogin" }),
+});
+export const listerFor = (engine) => (Object.hasOwn(MCP_LISTERS, engine) ? MCP_LISTERS[engine] : MCP_LISTERS.claude);
+// The cache key of one engine's listing: per channel only for a harness whose channel sign-in has
+// its own inventory.
+export function engineMcpCacheKey(engine, channelId = "") {
+  return listerFor(engine).perChannel && channelId ? `${engine}:${channelId}` : engine;
+}
+
 // Re-run the engine's `mcp list` and update the cache. Dedupes concurrent refreshes.
 function refresh(engine, channelId = "") {
-  const key = engine === "codex" && channelId ? `codex:${channelId}` : engine;
+  const lister = listerFor(engine);
+  const key = engineMcpCacheKey(engine, channelId);
   if (refreshing.has(key)) return refreshing.get(key);
   const version = cacheVersions.get(key) || 0;
   const p = (async () => {
     let data = cache.get(key)?.data ?? [];
     try {
-      if (engine === "codex") data = await listCodexRuntimeMcps({ failClosed: false, channelId });
-      else data = await catalogFromClaudeList(await run("claude", ["mcp", "list"]));
+      data = await lister.list({ channelId });
     } catch {
       /* keep previous data on failure */
     }
@@ -487,11 +504,12 @@ function refresh(engine, channelId = "") {
 // immediately and refresh in the background when stale (stale-while-revalidate). Only the very
 // first call (cold cache) waits — and the admin UI loads this off the page's critical path.
 export async function listEngineMcps(engine = "claude", { channelId = "" } = {}) {
-  if (engine === "codex" && channelId) {
+  const lister = listerFor(engine);
+  if (lister.channelEntitlement && channelId) {
     const { requireEnterpriseFeature } = await import("../ee/feature-entitlements.js");
-    requireEnterpriseFeature("channelCodexLogin");
+    requireEnterpriseFeature(lister.channelEntitlement);
   }
-  const key = engine === "codex" && channelId ? `codex:${channelId}` : engine;
+  const key = engineMcpCacheKey(engine, channelId);
   const hit = cache.get(key);
   if (hit) {
     if (Date.now() - hit.ts >= TTL_MS) refresh(engine, channelId); // background; don't await
@@ -501,7 +519,7 @@ export async function listEngineMcps(engine = "claude", { channelId = "" } = {})
 }
 
 export function invalidateEngineMcps(engine = "codex", { channelId = "" } = {}) {
-  const key = engine === "codex" && channelId ? `codex:${channelId}` : engine;
+  const key = engineMcpCacheKey(engine, channelId);
   cacheVersions.set(key, (cacheVersions.get(key) || 0) + 1);
   refreshing.delete(key);
   cache.delete(key);
