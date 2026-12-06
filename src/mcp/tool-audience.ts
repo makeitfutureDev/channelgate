@@ -8,7 +8,9 @@
 // LISTING IS NOT AUTHORIZATION. A tool that is not listed stays registered: called by name it runs
 // the same capability check, control-plane gate and handler as before and is refused there, in the
 // handler's own words. Nothing in this file is read by a handler or a gate, and no check may ever
-// be replaced by an audience.
+// be replaced by an audience. The same holds for each action of a tool with actions: the listing
+// shows a caller only the actions offered to them, and a hidden action called by name is refused
+// by its gate entry or handler.
 //
 // An audience is DERIVED from what the tool's handler and gate entry already enforce, never chosen:
 // it is the set of callers the handler does not refuse for who they are. A tool that serves
@@ -44,18 +46,61 @@ export const NO_STANDING: AudienceFacts = Object.freeze({ admin: false, manager:
 
 // Kept beside the definition object instead of on it: the object goes to the MCP SDK unchanged, so
 // the audience can never ride a `tools/list` answer or collide with a field the SDK adds later.
-const declared = new WeakMap<object, ToolAudience>();
+// A tool with an `action` (./tool-actions.ts) also records each action's own audience.
+interface Declared {
+  who: ToolAudience;
+  actions?: Readonly<Record<string, ToolAudience>>;
+}
+const declared = new WeakMap<object, Declared>();
+
+function known(who: ToolAudience): ToolAudience {
+  if (!TOOL_AUDIENCES.includes(who)) throw new Error(`unknown gateway tool audience "${String(who)}"`);
+  return who;
+}
 
 /** Declare a tool's audience. Returns the same definition object, for `registerTool`. */
 export function audience<T extends object>(who: ToolAudience, definition: T): T {
-  if (!TOOL_AUDIENCES.includes(who)) throw new Error(`unknown gateway tool audience "${String(who)}"`);
-  declared.set(definition, who);
+  declared.set(definition, { who: known(who) });
+  return definition;
+}
+
+/**
+ * The audience of a tool whose actions serve different callers: offered to whoever any action is
+ * offered to. "always" and "everyone" win; actions all for admins stay "admin"; admins and
+ * managers together are "manager" (an admin is a manager); one owner-only audience alone stays
+ * itself; any other mix is "everyone", and the listing then narrows the actions per caller.
+ */
+export function mostOpenAudience(list: readonly ToolAudience[]): ToolAudience {
+  const set = new Set(list.map(known));
+  if (!set.size) throw new Error("a gateway tool with actions declares at least one action");
+  if (set.has("always")) return "always";
+  if (set.has("everyone")) return "everyone";
+  if (set.size === 1) return [...set][0];
+  if ([...set].every((who) => who === "admin" || who === "manager")) return "manager";
+  return "everyone";
+}
+
+/** Declare the audience of each action of a tool; the tool's own is the most open of them. */
+export function actionAudiences<T extends object>(definition: T, map: Readonly<Record<string, ToolAudience>>): T {
+  const actions = Object.freeze(Object.fromEntries(Object.entries(map).map(([action, who]) => [action, known(who)])));
+  declared.set(definition, { who: mostOpenAudience(Object.values(actions)), actions });
   return definition;
 }
 
 /** The audience a definition was declared with, or undefined when it declared none. */
 export function audienceOf(definition: unknown): ToolAudience | undefined {
-  return definition && typeof definition === "object" ? declared.get(definition) : undefined;
+  return definition && typeof definition === "object" ? declared.get(definition)?.who : undefined;
+}
+
+/** Each action's audience, for a tool declared with actionAudiences; undefined for any other tool. */
+export function actionAudiencesOf(definition: unknown): Readonly<Record<string, ToolAudience>> | undefined {
+  return definition && typeof definition === "object" ? declared.get(definition)?.actions : undefined;
+}
+
+/** The actions of a tool offered to a caller with these facts, in declaration order; undefined for a tool without actions. */
+export function offeredActions(definition: unknown, facts: AudienceFacts): string[] | undefined {
+  const actions = actionAudiencesOf(definition);
+  return actions ? Object.keys(actions).filter((action) => offeredTo(actions[action], facts)) : undefined;
 }
 
 /** Whether a tool of this audience is listed for a caller with these facts. */

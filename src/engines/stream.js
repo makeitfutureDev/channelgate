@@ -100,6 +100,11 @@ function base(p) {
   return p.split("/").filter(Boolean).pop() || p;
 }
 
+// An argument that may carry a credential is never shown on a progress line, whatever the tool:
+// a pasted token, key, password or secret value (set_secret's `value`, add_skill_source's
+// `token`, a license `key`, an SSH `public_key` …).
+const CREDENTIAL_ARG = /(?:^|_)(?:value|token|secret|password|passphrase|key|credentials?|authorization)$/i;
+
 // Surface the most useful-looking string argument for tools we don't special-case (MCP tools,
 // custom tools). Prefers obviously-meaningful keys, else the first short string value.
 function firstStringArg(input) {
@@ -107,10 +112,18 @@ function firstStringArg(input) {
   for (const k of preferred) {
     if (typeof input[k] === "string" && input[k].trim()) return clip(input[k], 60);
   }
-  for (const v of Object.values(input)) {
+  for (const [k, v] of Object.entries(input)) {
+    if (CREDENTIAL_ARG.test(k)) continue;
     if (typeof v === "string" && v.trim()) return clip(v, 60);
   }
   return "";
+}
+
+// A gateway tool with an `action` (src/mcp/tool-actions.ts): "<action> [type] <name|path|id>", so
+// the line says what was done to what — and never a credential, which the fields named do not carry.
+function gatewayActionTarget(input) {
+  const subject = ["name", "path", "id"].map((k) => input[k]).find((v) => (typeof v === "string" && v.trim()) || typeof v === "number");
+  return clip([input.action, input.type, subject].filter((v) => (typeof v === "string" && v.trim()) || typeof v === "number").map(String).join(" "), 60);
 }
 
 // Pull a short, human-readable "target" out of a tool's assembled input.
@@ -143,6 +156,7 @@ export function toolTarget(name, input) {
       // The skill the model invoked — exact usage telemetry keys on it (gateway/skills/usage.js).
       return clip(input.skill || input.name || input.skill_name || "", 60);
     default:
+      if (/^mcp__gateway__/.test(String(name || "")) && typeof input.action === "string" && input.action.trim()) return gatewayActionTarget(input);
       return firstStringArg(input);
   }
 }

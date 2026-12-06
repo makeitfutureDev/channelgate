@@ -13,6 +13,8 @@
 // Regenerate the base only for a reviewed change of the gate itself:
 //   WRITE_GATE_DECISIONS_BASE=1 node scripts/run-tests.mjs test/tool-aliases.test.ts
 // Call ensureTestEnv() before importing this module.
+import { readFileSync } from "node:fs";
+
 const load = (name: string) => import(name);
 
 export const GATE_BASE_FILE = new URL("./gate-decisions-base.json", import.meta.url);
@@ -154,29 +156,48 @@ async function planeFor(context: GateContext) {
   });
 }
 
-/** Today's decision for one call, read through the gate's own helpers. */
+/**
+ * Today's decision for one call, read through the gate's own helpers: the entry that decides the
+ * call (an action's own, for a tool with actions) and the fields it declares. A tool the gate no
+ * longer holds under that name is looked up through the alias table, with the arguments the alias
+ * maps to, so a merged tool is held to the decisions of every tool it replaced.
+ */
 export async function gateDecision(plane: Map<string, any>, tool: string, recorded: Args, context: string): Promise<GateDecision | null> {
   const server = await load("../../src/mcp/gateway-server.js");
-  const gate = plane.get(tool);
-  if (!gate) return null;
+  const { resolveToolAlias } = await load("../../src/mcp/tool-names.ts");
   const sudoScheduleId = await seed();
-  const args = recorded.id === SUDO_SCHEDULE ? { ...recorded, id: sudoScheduleId } : recorded;
-  const authz = server.gateAuthz(gate, args);
-  const precheck = typeof gate.precheck === "function" ? String((await gate.precheck(args)) || "") : "";
-  const details = await gate.details(args);
+  let name = tool;
+  let args: Args = recorded.id === SUDO_SCHEDULE ? { ...recorded, id: sudoScheduleId } : recorded;
+  if (!plane.has(name)) {
+    const resolved = await resolveToolAlias(name, args, { channelId: CHANNEL, slug: SLUG, createdBy: contextNamed(context).createdBy, loadMeta: async () => contextNamed(context).meta });
+    if (!resolved) return null;
+    ({ tool: name, args } = resolved);
+  }
+  const gate = plane.get(name);
+  if (!gate) return null;
+  const entry = server.gateEntryFor(gate, args);
+  const authz = server.gateAuthz(entry, args);
+  const precheck = typeof entry.precheck === "function" ? String((await entry.precheck(args)) || "") : "";
+  const details = await entry.details(args);
   const card = details !== null;
-  const tier = server.gateCardTier(gate, args);
+  const tier = server.gateCardTier(entry, args);
   const decision: GateDecision = { tool, context, args: recorded, authz, tier, card, precheck };
-  if (tool === "allow_channel_ssh_host" || tool === "allow_channel_private_host") decision.prepare = true;
+  if (entry.prepare) decision.prepare = true;
   if (card) {
-    decision.save = tool === "create_public_file_link" ? "inline" : tool === "propose_thread_forks" || tool === "update_channel_instructions" ? "prepared" : "saved";
+    decision.save = entry.durablePrepare ? "prepared" : entry.inline === true ? "inline" : "saved";
     if (decision.save === "saved") {
-      const saved = server.savedRequesterTier(gate, authz, tier);
+      const saved = server.savedRequesterTier(entry, authz, tier);
       if (saved.requesterTier !== undefined) decision.requesterTier = saved.requesterTier;
     }
   }
   return decision;
 }
+
+const contextNamed = (name: string) => {
+  const found = CONTEXTS.find((context) => context.name === name);
+  if (!found) throw new Error(`no gate context named "${name}"`);
+  return found;
+};
 
 /** Every decision of the matrix, in a stable order. */
 export async function gateDecisions(): Promise<GateDecision[]> {
@@ -193,6 +214,16 @@ export async function gateDecisions(): Promise<GateDecision[]> {
     }
   }
   return out;
+}
+
+/** The frozen base: the gate's decisions when the per-action gate was introduced. */
+export function readGateBase(): GateDecision[] {
+  return JSON.parse(readFileSync(GATE_BASE_FILE, "utf8"));
+}
+
+/** Today's decision for one row of the base: the same call, in the same kind of conversation. */
+export async function decisionNow(row: Pick<GateDecision, "tool" | "context" | "args">): Promise<GateDecision | null> {
+  return gateDecision(await planeFor(contextNamed(row.context)), row.tool, row.args, row.context);
 }
 
 /** The tools of today's gate, for the test that keeps the matrix complete. */

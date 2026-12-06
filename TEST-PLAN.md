@@ -1,5 +1,50 @@
 # ChannelGate — Test Plan
 
+## Gateway tools with actions, older tool names and a frozen gate (0.7.3, 2026-12-06)
+
+Automated:
+
+```sh
+node scripts/run-tests.mjs test/tool-actions.test.ts test/tool-aliases.test.ts test/gateway-tool-audience.test.ts test/folders-settings.test.js test/mcp-control-plane-approval.test.js test/control-plane-approvals.test.js test/progress-report-mcp.test.js test/guide-dropped-pages.test.ts test/docs-references.test.ts
+npm run check:static && npm run check:types
+```
+
+- `test/tool-aliases.test.ts` re-asks every row of `test/fixtures/gate-decisions-base.json` (630
+  sample calls of every gated tool under six kinds of caller: a member and an admin in a channel,
+  a member in their own direct message, an admin in an Admin-mode channel, a member's scheduled
+  run, an unvouched run naming a member) and requires today's decision to be identical: authz, card
+  tier, whether a card is posted, how the call is kept, the requester's held rank, prepared
+  arguments and the precheck's refusal. It fails when a gated tool has no row. Regenerate the base
+  only for a reviewed gate change: `WRITE_GATE_DECISIONS_BASE=1 node scripts/run-tests.mjs
+  test/tool-aliases.test.ts`.
+- The same file holds a call by an older name (test alias table): translated, logged with ids only,
+  posting the target's card (admin) or refused with the target's words (member), refused when the
+  capability no longer verifies, never listed, never shadowing a registered name; a saved card
+  under an older name applied through both paths; secrets split per action; every shipped alias
+  has a `removeAfter` and the suite fails once `package.json` reaches it; the renamed-tools page
+  and the instructions note appear only with a non-empty table, and the namespace-line window
+  still holds the critical clauses.
+- `test/tool-actions.test.ts`: the schema is a top-level object; strict per-action checks answered
+  in words; the enum and description narrowed for admin, manager, member, direct-message owner and
+  callers with no standing on Slack, Microsoft Teams and Google Chat; a tool with no offered action
+  dropped and every other tool listed byte-for-byte as before; a hidden action refused by its gate
+  entry in words with no handler run and no card; per-action cards, tiers, prepared arguments,
+  labels and inline answers; progress lines never showing a credential argument.
+- Listing evidence for the slice: a dump of the full listing for ten caller kinds on all three chat
+  systems was byte-identical before and after the change.
+
+Live (engine-independent: no tool is renamed or merged in this slice, so neither engine sees a
+different tool, schema, description or card; the per-action paths are exercised only by test
+probes until a family is merged):
+
+1. Any Slack channel where you are a member, on Claude Code and again on Codex: "list the
+   schedules of this channel, then try to restart the gateway". Pass: the schedules are listed,
+   the restart is refused with "Only admins can run `restart_gateway`", exactly as before.
+   Not yet executed.
+2. As an admin in the same channel: "add the skill source https://github.com/example/skills.git
+   with token test-token". Pass: an approval card is posted as before, and the stored approval
+   (Approvals page) shows no token. Not yet executed.
+
 ## Adding or removing an Activity passkey needs the passkeys page and a recent sign-in (0.7.3, 2026-12-06)
 
 ## The Automations board's and ROI page's day ranges live on the person's record (0.7.3, 2026-12-06)

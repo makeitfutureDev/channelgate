@@ -323,7 +323,11 @@ function registeredGatewayTools() {
     const names = [...source.matchAll(/\.registerTool\(\s*"([^"]+)"/g)].map((m) => m[1]);
     // A name built at runtime would be invisible to this scan, and so to both lists.
     assert.equal(names.length, calls, `${label}: every registerTool call names its tool with a string literal`);
-    for (const name of names) byName.set(name, [...(byName.get(name) || []), label]);
+    // A tool with actions (src/mcp/tool-actions.ts) is registered by actionTool(server, ctx, { name: "…" }).
+    const actionCalls = [...source.matchAll(/\bactionTool\(/g)].length;
+    const actionNames = [...source.matchAll(/\bactionTool\(\s*[\w.]+\s*,\s*[\w.]+\s*,\s*\{\s*name:\s*"([^"]+)"/g)].map((m) => m[1]);
+    assert.equal(actionNames.length, actionCalls, `${label}: every actionTool call names its tool with a string literal \`name: "…"\` first`);
+    for (const name of [...names, ...actionNames]) byName.set(name, [...(byName.get(name) || []), label]);
   }
   return { byName, modules: files.map((file) => path.basename(file.pathname)) };
 }

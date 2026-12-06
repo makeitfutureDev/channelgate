@@ -19,6 +19,7 @@ import { getComposioMode, getEmailAccountsEnabled } from "../config/settings.js"
 import { gatewayRoot } from "../config/paths.js";
 import { readNoFollow, writeNoFollow, ensureRealDir } from "./safe-fs.js";
 import { DEFAULT_PLATFORM, platformOr, platformSupports, isPlatformId } from "../platforms/registry.js";
+import { renamedToolsTable } from "../mcp/tool-names.ts";
 
 const SKILL = "gateway-usage";
 const MARKER = ".gateway-usage-skill"; // ours to refresh/prune (≠ granted skills / library stubs)
@@ -137,6 +138,7 @@ export async function resolvedGuideFiles(platform = DEFAULT_PLATFORM) {
     if (platformOwned.has(rel)) continue; // the platform supplies its own version
     if (adapter.guideDrop.includes(rel) || lacksCapability(adapter, rel)) continue;
     if (rel === EMAIL_GUIDE_FILE && !getEmailAccountsEnabled()) continue; // admin switch is off
+    if (rel === RENAMED_TOOLS_FILE && !renamedToolsTable()) continue; // nothing was renamed
     out.set(rel, entry);
   }
   return out;
@@ -153,6 +155,9 @@ export async function resolvedGuideFiles(platform = DEFAULT_PLATFORM) {
 // A condition may also be a fact of the channel's chat system (`question-forms`): it is asked
 // with the platform id the file is being materialized for.
 const EMAIL_GUIDE_FILE = "references/email.md";
+// The older tool names still answered (src/mcp/tool-names.ts), as the table `{{RENAMED_TOOLS}}`
+// stands for: shipped only while that table has a row, like a page the adapter's guideDrop removes.
+const RENAMED_TOOLS_FILE = "references/renamed-tools.md";
 const GUIDE_CONDITIONS = {
   email: () => getEmailAccountsEnabled(),
   "composio-sdk": () => getComposioMode() === "sdk",
@@ -212,7 +217,8 @@ function substitutePlatform(content, adapter, target) {
   return applyGuideConditions(applyPlatformSections(content, adapter.id), adapter.id)
     .replaceAll("{{PLATFORM}}", adapter.label)
     .replaceAll("{{PLATFORM_ID}}", adapter.id)
-    .replaceAll("{{CONTAINER_ACCESS}}", containerAccessNote(target));
+    .replaceAll("{{CONTAINER_ACCESS}}", containerAccessNote(target))
+    .replaceAll("{{RENAMED_TOOLS}}", renamedToolsTable());
 }
 
 // SKILL.md is the guide's index: its capability map is a table whose rows each send the agent to

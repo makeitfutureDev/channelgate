@@ -67,9 +67,11 @@ import { prepareThreadForkApproval, describeThreadForks } from "../gateway/threa
 import { prepareInstructionApproval } from "../gateway/instruction-approvals.js";
 import { buildControlPlaneAction, describeControlPlaneTier } from "../gateway/control-plane-approvals.js";
 import { CREDENTIAL_NOTICE_IPC } from "../gateway/credential-tools.ts";
-import { ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
+import { CallToolRequestSchema, ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
 import { ownsDirectMessage } from "../gateway/modes.js";
-import { NO_STANDING, audienceOf, audienceStamp, offeredTo } from "./tool-audience.ts";
+import { NO_STANDING, actionAudiencesOf, audienceOf, audienceStamp, offeredActions, offeredTo } from "./tool-audience.ts";
+import { actionToolDescription } from "./tool-actions.ts";
+import { resolveToolAlias, toolAliases } from "./tool-names.ts";
 import { logEvent } from "../util/logger.js";
 
 export const text = (t) => ({ content: [{ type: "text", text: t }] });
@@ -427,7 +429,20 @@ function channelDecided(id) {
   }
 }
 
-export function buildControlPlane({ loadMeta, createdBy, principalTrusted, channelId, slug, threadKey, apiPrincipal, agentPrincipal, daemon, origin = "", codeSpaces: codeSpacesOverride }) {
+// The gate fields beyond authz/tier/details/precheck, declared on the entry that needs them (the
+// wrapper in createGatewayMcpServer reads them from the entry for the call, never by tool name):
+//   prepare        — { run(args) → { args, skipCard }, failure }: validate and canonicalise the
+//                    arguments before anything else; the canonical arguments are the ones saved
+//                    and applied, and `skipCard` makes the call automatic (already allowed).
+//                    A throw is answered as `${failure}: <reason>` and nothing is posted.
+//   durablePrepare — { run(args) → { action, details }, failure }: the gate builds the saved
+//                    action and the card text itself instead of saving the bare call.
+//   inline         — true: the card is answered inside the turn (nothing is saved), because the
+//                    model needs the result of the approved call in the same turn.
+//   labels         — (durableAction) → { approve, deny }: the card's button texts.
+// A tool with an `action` (./tool-actions.ts) declares one entry per action with gateByAction.
+export function buildControlPlane(ctx) {
+  const { loadMeta, createdBy, principalTrusted, channelId, threadKey, apiPrincipal, agentPrincipal, origin = "", codeSpaces: codeSpacesOverride } = ctx;
   const ownSsh = ({ user }) => principalTrusted === true && Boolean(createdBy) && sshRequestTarget(user, createdBy) === createdBy;
   // A person's own SSH access (gateway/ssh-self-grant.ts): automatic for an admin, the channel's
   // managers and a direct message's owner; anyone else's waits for a manager's click. Read fresh
@@ -441,21 +456,22 @@ export function buildControlPlane({ loadMeta, createdBy, principalTrusted, chann
   // A conversation's settings change only from a turn a person started and is watching
   // (src/gateway/settings/authority.ts toolDoorRefusal): said before a card is ever posted.
   const postureRun = () => (isInteractiveOrigin(origin) ? "" : "Settings can be changed only from a turn a person started and is watching, not from scheduled or background work.");
+  // Appending a standing rule: the card shows the exact text the saved action will append.
+  const instructionDetails = ({ mode, text: t }) => mode === "replace" ? null : `Append to this channel's standing instructions:\n${t}`;
   return new Map([
+    // ── Schedules (./tools/schedules.js) ──────────────────────────────────────────────────────
     ["create_schedule", { authz: ({ sudo }) => sudo === true ? "admin" : "any", details: ({ sudo, description, prompt }) => sudo === true
       ? `Create a SUDO schedule that runs directly on the gateway HOST with permission bypass: ${summarize(description || prompt)}.\nTask instructions:\n${String(prompt || "")}` : null }],
     ["update_schedule", { authz: (args) => sudoEdit(args) || args.sudo !== undefined ? "admin" : "any", tier: "admin", details: (args) => sudoEdit(args)
       ? `Update SUDO schedule ${summarize(args.id)}; future runs execute directly on the gateway HOST with permission bypass.\nTask instructions:\n${String(args.prompt ?? args.expected_prompt ?? "Read the complete task before approving.")}` : null }],
-    // ── Channel settings: automatic for an admin (or the channel's managers), announced in the thread.
+
+    // ── Channel posture and policy (./tools/channel-admin.js) ─────────────────────────────────
+    // Channel settings: automatic for an admin (or the channel's managers), announced in the thread.
     // Admin mode is the one exception: it turns the engine's own permission prompts off for admin
     // authors in this channel, which is the posture every other card relies on — so it keeps its card.
     // The posture tools write through the settings layer, which refuses a run nobody started; the
     // same refusal comes before any card is posted (postureRun).
     ["set_channel_admin_mode", { authz: "admin", precheck: postureRun, details: ({ enabled }) => `Turn ADMIN MODE (no sandbox, no prompts for admin authors) ${onOff(enabled)} for this channel.` }],
-    ["set_channel_vpn", { authz: "manage", details: AUTOMATIC }],
-    ["allow_channel_ssh_host", { authz: "worker", details: ({ host, port }) => `Allow raw TCP connections to ${host} for THIS channel on ${port === undefined ? "ports 22 (SSH), 5432 and 6543 (PostgreSQL)" : `TCP port ${port} only`}? This persists for future channel runs. Network must remain on; private addresses stay blocked. No SSH key or secret access is granted.` }],
-    ["allow_channel_private_host", { authz: "worker", tier: "admin", details: ({ host, port, address }) => `Allow THIS channel to reach the PRIVATE destination ${host}:${port}, pinned to ${address}? Only an organization admin can approve. Traffic is tunnelled through the egress proxy to that exact address and port only (no other port, no other host on that network) and persists for future channel runs until revoked. No SSH key or secret access is granted.` }],
-    ["revoke_channel_private_host", { authz: "worker", details: AUTOMATIC }],
     ["set_channel_network", { authz: "admin", precheck: postureRun, details: AUTOMATIC }],
     // Which licenses the channel may run on: admins only, and reversible with one more call. The
     // handler keeps the Enterprise entitlement check and refuses a list that excludes the license
@@ -470,7 +486,9 @@ export function buildControlPlane({ loadMeta, createdBy, principalTrusted, chann
       ? "Turn shell access OFF for this channel: this LEAVES Admin mode (no sandbox, no prompts for admin authors) and makes the channel Read-only." : null) }],
     ["set_channel_auto_mode", { authz: "admin", precheck: postureRun, details: AUTOMATIC }],
     ["set_channel_skill_swap", { authz: "manage", precheck: postureRun, details: AUTOMATIC }],
-    ["set_channel_agent_profile", { authz: "manage", details: AUTOMATIC }],
+
+    // ── Channel configuration: VPN, folders, Drive, MCP connections (./tools/channel-admin.js) ─
+    ["set_channel_vpn", { authz: "manage", details: AUTOMATIC }],
     // The folder is contained to the allowlisted root (web/security.js), so it cannot point at
     // the operator home, the gateway root or another channel; a wrong change is one message away.
     ["set_channel_workdir", { authz: "admin", details: AUTOMATIC }],
@@ -485,7 +503,53 @@ export function buildControlPlane({ loadMeta, createdBy, principalTrusted, chann
     ["clear_channel_drive_folder", { authz: "admin", details: AUTOMATIC }],
     ["add_channel_mcps", { authz: "manage", details: AUTOMATIC }],
     ["remove_channel_mcps", { authz: "manage", details: AUTOMATIC }],
-    // ── Skills. Personal and channel skills are their author's / the channel members' and never
+
+    // ── Egress destinations and SSH access (./tools/egress-hosts.js, ./tools/ssh-access.js) ──
+    // Validated before any card, and the canonical destination is what the saved call applies.
+    ["allow_channel_ssh_host", { authz: "worker",
+      prepare: { failure: "Couldn't request SSH egress", run: async (args) => {
+        const prepared = await prepareEgressHost(ctx, args?.host, { port: args?.port });
+        return { args: { host: prepared.host, ...(prepared.port === undefined ? {} : { port: prepared.port }) }, skipCard: prepared.alreadyAllowed };
+      } },
+      details: ({ host, port }) => `Allow raw TCP connections to ${host} for THIS channel on ${port === undefined ? "ports 22 (SSH), 5432 and 6543 (PostgreSQL)" : `TCP port ${port} only`}? This persists for future channel runs. Network must remain on; private addresses stay blocked. No SSH key or secret access is granted.` }],
+    ["allow_channel_private_host", { authz: "worker", tier: "admin",
+      prepare: { failure: "Couldn't request private egress", run: async (args) => {
+        const prepared = await preparePrivateHost(ctx, args?.host, { port: args?.port, address: args?.address });
+        return { args: { host: prepared.host, port: prepared.port, address: prepared.address }, skipCard: prepared.alreadyAllowed };
+      } },
+      details: ({ host, port, address }) => `Allow THIS channel to reach the PRIVATE destination ${host}:${port}, pinned to ${address}? Only an organization admin can approve. Traffic is tunnelled through the egress proxy to that exact address and port only (no other port, no other host on that network) and persists for future channel runs until revoked. No SSH key or secret access is granted.` }],
+    ["revoke_channel_private_host", { authz: "worker", details: AUTOMATIC }],
+    // Personal keys are self-service. A person's OWN SSH grant is automatic for an admin, the
+    // channel's managers and a direct message's owner; anyone else's is saved and one of the
+    // channel's managers clicks it (security review 2026-12-05, recommendation 7: an interactive
+    // shell in the container is never one unapproved sentence away for a member). A grant
+    // for ANOTHER person is a manager's own call and automatic for them; removing access only
+    // reduces.
+    ["grant_channel_ssh", { authz: args => ownSsh(args) ? "any" : "manage", tier: SSH_SELF_GRANT_TIER,
+      // Only a request that would post a card is refused here; every other refusal is the tool's own.
+      precheck: async (args) => {
+        if (!ownSsh(args)) return "";
+        const own = await ownSshState();
+        return own.automatic ? "" : sshSelfGrantProblem(own.meta, createdBy, own.roles);
+      },
+      details: async (args) => {
+        if (!ownSsh(args)) return null;
+        const own = await ownSshState();
+        return own.automatic ? null : sshSelfGrantCard(own.name);
+      } }],
+    ["revoke_channel_ssh", { authz: args => ownSsh(args) ? "any" : "manage", details: AUTOMATIC }],
+
+    // ── Agent directory and agent mail (./tools/agent-directory.js, ./tools/agent-mail.js) ────
+    ["set_channel_agent_profile", { authz: "manage", details: AUTOMATIC }],
+    // Agent mail (gateway/agent-mail.js): the message lands in ANOTHER channel, attributed to the
+    // requester and answered on their access, so the requester (or an admin) confirms the exact text
+    // on a card first. The daemon re-runs the access gate itself; the click is the human factor
+    // against an injected "ask #sales for …" — never auto-approved, in Auto mode too.
+    ["send_agent_message", { authz: "any", tier: "owner", details: ({ to, message }) =>
+      `Send a message to the agent in ${summarize(String(to || ""))} on your behalf:\n${summarize(String(message || ""), 1200)}\nIts reply will be posted back into this thread.` }],
+
+    // ── Skills (./tools/skills.js) ────────────────────────────────────────────────────────────
+    // Personal and channel skills are their author's / the channel members' and never
     // wait for anyone (create_skill, update_skill, delete_skill, add_/remove_channel_skills,
     // set_channel_skill_template are OPEN; their handlers enforce the tier). The organization tier
     // keeps a card ONLY where content enters every conversation: admitting a source, granting a
@@ -511,6 +575,8 @@ export function buildControlPlane({ loadMeta, createdBy, principalTrusted, chann
     ["remove_skill_source", { authz: "admin", details: AUTOMATIC }],
     ["set_skill_excluded", { authz: "admin", details: AUTOMATIC }],
     ["set_skill_governance", { authz: "admin", details: AUTOMATIC }],
+
+    // ── Public file links and environment secrets (./tools/file-sharing.js, ./tools/tokens.js) ─
     // Publishing bytes: `create_public_file_link` with purpose "share" puts a channel file at an
     // unauthenticated URL for up to 48 hours, which is outward-facing and cannot be taken back
     // once fetched — so it carries a card naming the file and the duration (the 24-hour default
@@ -518,7 +584,7 @@ export function buildControlPlane({ loadMeta, createdBy, principalTrusted, chann
     // anyone working in the channel (the model needs the minted URL in the same turn). The
     // "upload" purpose returns null (no card): it lives minutes, is spent by the machine the turn
     // is already talking to, and gating it would stall the very step the user asked for.
-    ["create_public_file_link", { authz: "any", details: ({ path: p, purpose, minutes }) => {
+    ["create_public_file_link", { authz: "any", inline: true, details: ({ path: p, purpose, minutes }) => {
       if (purpose !== "share") return null;
       let duration;
       if (minutes === undefined || minutes === null || minutes === "") {
@@ -529,28 +595,9 @@ export function buildControlPlane({ loadMeta, createdBy, principalTrusted, chann
       }
       return `Publish \`${summarize(p)}\` at a PUBLIC download URL for ${duration}. Anyone holding the link can download the file with no login, from anywhere.`;
     } }],
-    // Appending a standing rule is a durable card anyone working in the channel approves — rules
-    // shape every member's turns, so a second pair of eyes sees them land. Replacing the whole
-    // section is an admin's call (the handler enforces it) and is automatic: the handler makes
-    // the model quote the complete new text in its reply, so the thread shows what changed.
-    ["update_channel_instructions", { authz: "any", details: ({ mode, text: t }) => mode === "replace" ? null : `Append to this channel's standing instructions:\n${t}` }],
-    ["update_gateway", { authz: "admin", details: AUTOMATIC }],
-    ["restart_gateway", { authz: "admin", details: AUTOMATIC }],
-    // The guide is model-written text that becomes standing instructions in EVERY channel, read by
-    // nobody afterwards: the one tool where a wrong call is both silent and global. Reset is safe.
-    ["update_gateway_guide", { authz: "admin", details: ({ file }) => `Overwrite gateway-usage guide file ${file || "SKILL.md"} for EVERY channel.` }],
-    ["reset_gateway_guide", { authz: "admin", details: AUTOMATIC }],
     // Connector identity and environment secrets: the caller's own accounts (or, for the
     // organization scope, an admin's). The value is in the caller's own message; a card would
     // only echo its name back. Never a value in a card or a listing.
-    // The settings layer's tool door (./tools/settings.ts): this thread's own harness, license,
-    // model and effort, for the person whose turn it is. Who may is the layer's decision, made on
-    // the capability's principal and origin; no setting that door offers needs a card.
-    ["change_setting", { authz: "any", details: AUTOMATIC }],
-    ["set_my_reply_mentions", { authz: "any", details: AUTOMATIC }],
-    ["set_my_voice_auto_start", { authz: "any", details: AUTOMATIC }],
-    ["set_my_composio_token", { authz: "any", details: AUTOMATIC }],
-    ["clear_my_composio_token", { authz: "any", details: AUTOMATIC }],
     ["set_secret", { authz: ({ scope }) => secretScopeTier(scope), details: AUTOMATIC }],
     ["remove_secret", { authz: ({ scope }) => secretScopeTier(scope), details: AUTOMATIC }],
     // Making a secret READABLE puts its raw value in containers where people can read it; once
@@ -563,34 +610,51 @@ export function buildControlPlane({ loadMeta, createdBy, principalTrusted, chann
     // itself. Same tiers as the proxy's first-use card; the handler enforces who may ask per scope.
     ["allow_secret_host", { authz: ({ scope }) => secretCardTier(scope) === "admin" ? "admin" : "any", tier: ({ scope }) => secretCardTier(scope), details: ({ name, host, scope }) =>
       `Allow the ${secretModeLabel(scope)} secret ${summarize(name)} to be sent to ${summarize(host)} — the egress proxy will swap in its real value on that server.` }],
-    // Personal keys are self-service. A person's OWN SSH grant is automatic for an admin, the
-    // channel's managers and a direct message's owner; anyone else's is saved and one of the
-    // channel's managers clicks it (security review 2026-12-05, recommendation 7: an interactive
-    // shell in the container is never one unapproved sentence away for a member). A grant
-    // for ANOTHER person is a manager's own call and automatic for them; removing access only
-    // reduces.
-    ["grant_channel_ssh", { authz: args => ownSsh(args) ? "any" : "manage", tier: SSH_SELF_GRANT_TIER,
-      // Only a request that would post a card is refused here; every other refusal is the tool's own.
-      precheck: async (args) => {
-        if (!ownSsh(args)) return "";
-        const own = await ownSshState();
-        return own.automatic ? "" : sshSelfGrantProblem(own.meta, createdBy, own.roles);
-      },
-      details: async (args) => {
-        if (!ownSsh(args)) return null;
-        const own = await ownSshState();
-        return own.automatic ? null : sshSelfGrantCard(own.name);
-      } }],
-    ["revoke_channel_ssh", { authz: args => ownSsh(args) ? "any" : "manage", details: AUTOMATIC }],
+
+    // ── Settings: the settings layer's tool door and personal preferences (./tools/settings.ts, ./tools/tokens.js) ─
+    // The settings layer's tool door (./tools/settings.ts): this thread's own harness, license,
+    // model and effort, for the person whose turn it is. Who may is the layer's decision, made on
+    // the capability's principal and origin; no setting that door offers needs a card.
+    ["change_setting", { authz: "any", details: AUTOMATIC }],
+    ["set_my_reply_mentions", { authz: "any", details: AUTOMATIC }],
+    ["set_my_voice_auto_start", { authz: "any", details: AUTOMATIC }],
+    ["set_my_composio_token", { authz: "any", details: AUTOMATIC }],
+    ["clear_my_composio_token", { authz: "any", details: AUTOMATIC }],
+
+    // ── Standing instructions (./tools/channel-admin.js) ──────────────────────────────────────
+    // Appending a standing rule is a durable card anyone working in the channel approves — rules
+    // shape every member's turns, so a second pair of eyes sees them land. Replacing the whole
+    // section is an admin's call (the handler enforces it) and is automatic: the handler makes
+    // the model quote the complete new text in its reply, so the thread shows what changed.
+    ["update_channel_instructions", { authz: "any", details: instructionDetails,
+      durablePrepare: { failure: "Couldn't request the instruction update", run: async (args) => {
+        const action = await prepareInstructionApproval(ctx, args);
+        return { action, details: instructionDetails(action) };
+      } } }],
+
+    // ── The gateway itself: updates, restarts, the guide, the license (./tools/channel-admin.js, ./tools/license.js) ─
+    ["update_gateway", { authz: "admin", details: AUTOMATIC }],
+    ["restart_gateway", { authz: "admin", details: AUTOMATIC }],
+    // The guide is model-written text that becomes standing instructions in EVERY channel, read by
+    // nobody afterwards: the one tool where a wrong call is both silent and global. Reset is safe.
+    ["update_gateway_guide", { authz: "admin", details: ({ file }) => `Overwrite gateway-usage guide file ${file || "SKILL.md"} for EVERY channel.` }],
+    ["reset_gateway_guide", { authz: "admin", details: AUTOMATIC }],
     // The license key is in the admin's own message, the admin UI sets it with no second step,
     // and the worst unasked outcome (the no-key limits) is undone by setting it again.
     ["set_license_key", { authz: "admin", details: AUTOMATIC }],
     ["clear_license_key", { authz: "admin", details: AUTOMATIC }],
+
+    // ── Code channels and thread forks (./tools/code-channels.js, ./tools/code-spaces.ts, ./tools/thread-forks.js) ─
     // Slack code channels: opening one creates a Slack channel other people are invited into and
     // starts a turn there, so the person who asked for it confirms on a card (the model may only
     // relay the request). Archiving is reversible in Slack and open to anyone working in the
     // channel; the in-channel artifact/context updates are open (they land visibly in that channel).
-    ["propose_thread_forks", { authz: "any", tier: "owner", details: () => "" }],
+    ["propose_thread_forks", { authz: "any", tier: "owner", details: () => "",
+      durablePrepare: { failure: "Could not propose forks", run: async (args) => {
+        const action = await prepareThreadForkApproval(ctx, args);
+        return { action, details: describeThreadForks(action.forks) };
+      } },
+      labels: (durableAction) => ({ approve: `Create ${durableAction.forks.length} forks`, deny: "Cancel" }) }],
     // A "space" surface (Google Chat) refuses before the card when it cannot open one at all.
     ["open_code_channel", { authz: "any", tier: "owner", precheck: () => codeSpaceOpenProblem({ channelId, codeSpaces: codeSpacesOverride }), details: ({ task, name, mode }) => {
       const files = mode === "in_place" ? "this channel's own files"
@@ -601,20 +665,50 @@ export function buildControlPlane({ loadMeta, createdBy, principalTrusted, chann
       }
       return `Open a Slack code channel${name ? ` "${summarize(name)}"` : ""} for: ${summarize(task)}\nFiles: ${files}. Members of this channel may join it; the agent starts working there once approved.`;
     } }],
-    // Agent mail (gateway/agent-mail.js): the message lands in ANOTHER channel, attributed to the
-    // requester and answered on their access, so the requester (or an admin) confirms the exact text
-    // on a card first. The daemon re-runs the access gate itself; the click is the human factor
-    // against an injected "ask #sales for …" — never auto-approved, in Auto mode too.
+    ["archive_code_channel", { authz: "any", tier: "", details: ({ summary }) => `Archive this code channel${summary ? " after posting the wrap-up" : ""}. History and artifact tabs stay readable and searchable; the task branch stays on disk.` }],
+
+    // ── Calls (./tools/incoming-calls.ts) ─────────────────────────────────────────────────────
     // `precheck` answers why the call cannot be placed at all (not configured, no iPhone, one
     // already pending): the caller is told at once and no card asks for a pointless approval.
     ["call_user", { authz: "worker", tier: "owner",
       precheck: ({ reason, in_minutes = 0 }) => incomingCallProblem({ principalTrusted: principalTrusted === true, apiPrincipal, agentPrincipal, channelId, threadKey, createdBy }, reason, in_minutes),
       details: ({ reason, in_minutes = 0 }) =>
       `Ring your registered iPhone ${in_minutes ? `in ${in_minutes} minutes` : "now"} for this conversation: ${summarize(String(reason || ""), 160)}. The call can access only conversations you are currently allowed to open.` }],
-    ["send_agent_message", { authz: "any", tier: "owner", details: ({ to, message }) =>
-      `Send a message to the agent in ${summarize(String(to || ""))} on your behalf:\n${summarize(String(message || ""), 1200)}\nIts reply will be posted back into this thread.` }],
-    ["archive_code_channel", { authz: "any", tier: "", details: ({ summary }) => `Archive this code channel${summary ? " after posting the wrap-up" : ""}. History and artifact tabs stay readable and searchable; the task branch stays on disk.` }],
   ]);
+}
+
+// A tool with an `action` (./tool-actions.ts) keeps ONE entry in the table above, composed from
+// one entry per action — or per `action:type` when the type changes the decision. Every field of
+// the action's entry applies to the call (authz, tier, details, precheck and the fields declared
+// above), so the gate decides an action exactly as it decided the tool it replaced. An action
+// with no entry is refused before any card: a new action is never ungated by omission.
+export function gateByAction(entries) {
+  const byAction = Object.freeze({ ...entries });
+  for (const [key, entry] of Object.entries(byAction)) {
+    if (!entry || entry.authz === undefined || entry.details === undefined) throw new Error(`gate entry "${key}" declares no authz or details`);
+  }
+  const unknown = (args) => ({ authz: "any", details: AUTOMATIC, precheck: () => `the gate has no entry for action \`${String(args?.action ?? "")}\`.` });
+  const entryOf = (args = {}) => {
+    const typed = `${args?.action}:${args?.type}`;
+    if (args?.type !== undefined && Object.hasOwn(byAction, typed)) return byAction[typed];
+    return Object.hasOwn(byAction, String(args?.action)) ? byAction[String(args.action)] : unknown(args);
+  };
+  return {
+    byAction,
+    entryOf,
+    authz: (args) => gateAuthz(entryOf(args), args),
+    tier: (args) => gateCardTier(entryOf(args), args),
+    precheck: async (args) => {
+      const entry = entryOf(args);
+      return typeof entry.precheck === "function" ? entry.precheck(args) : "";
+    },
+    details: (args) => (typeof entryOf(args).details === "function" ? entryOf(args).details(args) : entryOf(args).details),
+  };
+}
+
+/** The entry that decides this call: the action's own for a tool with actions, else the tool's. */
+export function gateEntryFor(gate, args = {}) {
+  return typeof gate?.entryOf === "function" ? gate.entryOf(args ?? {}) : gate;
 }
 
 // The server's MCP `instructions`. A harness that DEFERS MCP tools shows the model only a namespace
@@ -642,6 +736,9 @@ export const LISTED_FOR_REQUESTER = "Only tools this requester may use are liste
   + "is listed for them alone: when one is absent, say who can ask for it; do not call it anyway or work around the rank with a shell command. "
   + "A request path that is listed still applies: propose_skill_change files a skill or template request for an admin to decide.";
 
+/** The closing sentence of the server instructions while older tool names are still answered (./tool-names.ts). */
+export const RENAMED_TOOLS_NOTE = "Older tool names were merged in 0.7.3: each tool's description lists the names it replaces.";
+
 export function gatewayServerInstructions(ctx) {
   const full = ctx.toolset === "full";
   const parts = ["ChannelGate control plane."];
@@ -659,6 +756,9 @@ export function gatewayServerInstructions(ctx) {
     parts.push(DM_ASK_ROUTING);
   } else if (ctx.toolset === SSH_TOOLSET) parts.push("Also: Slack/Teams posting, schedules, memory, settings, skills.");
   else parts.push("Reduced tool set: channel memory and conversation tools.");
+  // Last, where the namespace line's truncation is harmless: a skill or guide naming an older
+  // tool is answered by the tool whose description lists it. Said only once a name was merged.
+  if (Object.keys(toolAliases()).length) parts.push(RENAMED_TOOLS_NOTE);
   return parts.join(" ");
 }
 
@@ -718,23 +818,71 @@ export async function toolAudienceStampFor(claims) {
 export function createGatewayMcpServer(ctx) {
   const server = new McpServer({ name: "channelgate", version: "1.0.0" }, { instructions: gatewayServerInstructions(ctx) });
   const CONTROL_PLANE = buildControlPlane(ctx);
+  // Read at each registration (a test registers a probe tool with an entry of its own).
+  server.controlPlane = CONTROL_PLANE;
 
   // Listing by audience. The SDK installs its own `tools/list` handler at the first registration;
   // it is wrapped as it is installed, so the answer keeps the SDK's exact shape and only loses the
   // tools this caller is not offered. Nothing else changes: a tool that is not listed is still
   // registered, so a call by name reaches the chokepoint, the gate and the handler below and is
   // refused there in their own words ("Only admins can …"). Hiding is never the authorization.
+  //
+  // A tool with an `action` (./tool-actions.ts) is listed when the caller is offered at least one
+  // of its actions, as a copy whose `action` enum and description lines name only those actions;
+  // a call with any other action still reaches the gate and the handler and is refused in words.
+  //
+  // Calls by an older name. The SDK's `tools/call` handler is wrapped the same way: a name that
+  // is not registered but is an alias (./tool-names.ts) is translated to the tool that answers it
+  // and sent through the SDK's own handler again, so it meets the same registration, schema check,
+  // capability chokepoint, gate and handler as a call by the new name (never `rawHandlers`).
   const audiences = new Map();
+  const actionDefinitions = new Map();
   server.toolAudiences = audiences;
+  // name → each action's audience, for a tool with actions (read by the audience tests).
+  server.toolActionAudiences = new Map();
   let listingByAudience = false;
+  let callsTranslateAliases = false;
   const protocol = server.server;
   const setRequestHandler = protocol.setRequestHandler.bind(protocol);
   protocol.setRequestHandler = (schema, handler) => {
+    if (schema === CallToolRequestSchema) {
+      callsTranslateAliases = true;
+      return setRequestHandler(schema, async (request, extra) => {
+        const name = request?.params?.name;
+        if (typeof name !== "string" || audiences.has(name)) return handler(request, extra);
+        let resolved;
+        try {
+          resolved = await resolveToolAlias(name, request.params.arguments, ctx);
+        } catch (error) {
+          return { ...text(`Couldn't translate the older tool name \`${name}\`: ${error?.message || error}. Nothing was changed.`), isError: true };
+        }
+        if (!resolved || !audiences.has(resolved.tool)) return handler(request, extra);
+        // Ids only: which old name is still in use, by whom and where; never the arguments.
+        await logEvent("tool_alias_called", { channel: ctx.channelId, slug: ctx.slug, author: ctx.createdBy, alias: name, tool: resolved.tool, via: "call" });
+        return handler({ ...request, params: { ...request.params, name: resolved.tool, arguments: resolved.args } }, extra);
+      });
+    }
     if (schema !== ListToolsRequestSchema) return setRequestHandler(schema, handler);
     listingByAudience = true;
     return setRequestHandler(schema, async (request, extra) => {
       const [listed, facts] = await Promise.all([handler(request, extra), toolAudienceFacts(ctx)]);
-      return { ...listed, tools: listed.tools.filter((tool) => offeredTo(audiences.get(tool.name), facts)) };
+      const tools = [];
+      for (const tool of listed.tools) {
+        const definition = actionDefinitions.get(tool.name);
+        if (!definition) {
+          if (offeredTo(audiences.get(tool.name), facts)) tools.push(tool);
+          continue;
+        }
+        const offered = offeredActions(definition, facts) || [];
+        const all = tool.inputSchema?.properties?.action?.enum || [];
+        if (!offered.length) continue;
+        if (offered.length === all.length) { tools.push(tool); continue; }
+        const narrowed = structuredClone(tool);
+        narrowed.inputSchema.properties.action.enum = all.filter((action) => offered.includes(action));
+        narrowed.description = actionToolDescription(definition, narrowed.inputSchema.properties.action.enum);
+        tools.push(narrowed);
+      }
+      return { ...listed, tools };
     });
   };
 
@@ -747,7 +895,7 @@ export function createGatewayMcpServer(ctx) {
 
   // Ask the daemon to post Slack Approve/Deny buttons and block for the click. Fail closed: no
   // reachable daemon, no secret, or an error means NOT approved.
-  async function requireToolApproval(toolName, details, requiredTier = "", durableAction = null) {
+  async function requireToolApproval(toolName, details, requiredTier = "", durableAction = null, labels = null) {
     if (!ctx.daemon.available("approval")) return { allow: false, reason: "approvals are unavailable right now" };
     try {
       const data = await ctx.daemon.call("approval", {
@@ -758,8 +906,8 @@ export function createGatewayMcpServer(ctx) {
         threadKey: ctx.threadKey,
         toolName,
         toolInput: { details },
-        approveText: toolName === "propose_thread_forks" ? `Create ${durableAction.forks.length} forks` : "Approve",
-        denyText: toolName === "propose_thread_forks" ? "Cancel" : "Deny",
+        approveText: labels?.approve || "Approve",
+        denyText: labels?.deny || "Deny",
         requiredTier,
         ...(durableAction ? { durableAction } : {}),
       }, { timeoutMs: 280_000 });
@@ -776,7 +924,17 @@ export function createGatewayMcpServer(ctx) {
   // click (gateway/control-plane-approvals.js): the card WAS the human factor, so the executor
   // runs the handler directly — the handler's own authz check still runs, as the requester.
   const rawHandlers = new Map();
-  server.invokeApproved = async (name, args) => {
+  server.invokeApproved = async (requested, given) => {
+    // A card saved under a name that was merged since is applied by the tool that answers it now.
+    let name = requested;
+    let args = given;
+    if (!rawHandlers.has(requested)) {
+      const resolved = await resolveToolAlias(requested, given, ctx);
+      if (resolved) {
+        ({ tool: name, args } = resolved);
+        await logEvent("tool_alias_called", { channel: ctx.channelId, slug: ctx.slug, author: ctx.createdBy, alias: requested, tool: name, via: "approval" });
+      }
+    }
     const handler = rawHandlers.get(name);
     if (!handler) throw new Error(`unknown gateway tool "${name}"`);
     if (!CONTROL_PLANE.has(name)) throw new Error(`"${name}" is not a control-plane tool`);
@@ -792,6 +950,10 @@ export function createGatewayMcpServer(ctx) {
     const who = audienceOf(def);
     if (!who) throw new Error(`gateway tool "${name}" declares no audience: wrap its definition in audience(…) (src/mcp/tool-audience.ts)`);
     audiences.set(name, who);
+    if (actionAudiencesOf(def)) {
+      actionDefinitions.set(name, def);
+      server.toolActionAudiences.set(name, actionAudiencesOf(def));
+    }
     const gate = CONTROL_PLANE.get(name);
     rawHandlers.set(name, handler);
     return realRegisterTool(name, def, async (args, extra) => {
@@ -810,75 +972,64 @@ export function createGatewayMcpServer(ctx) {
       // and approvals never auto-pass as an admin.
       let humanApproved = false;
       if (gate) {
+        // The entry that decides THIS call: a tool with actions has one per action (gateByAction).
+        const entry = gateEntryFor(gate, args);
+        const perAction = entry !== gate;
+        const subject = perAction ? `\`${name}\` with action \`${String(args?.action)}\`` : `\`${name}\``;
         // Fail CLOSED at the chokepoint. The precheck mirrors the handler's own authz so an
         // unauthorized caller gets one refusal and no approval spam — but if the two ever drift
         // (a handler check relaxed below its gate tier), falling through to the handler would
         // execute a gated change with NO approval at all. Refuse here instead.
-        const authz = gateAuthz(gate, args);
+        const authz = gateAuthz(entry, args);
         if (!(await passesAuthzPrecheck(authz))) {
           return text(authz === "admin"
-            ? `🚫 Only admins can run \`${name}\`. Nothing was changed.`
-            : authz === "worker" ? `🚫 Only authorized channel members with write access can run \`${name}\`. Nothing was changed.`
-            : `🚫 Only this channel's managers (or an admin) can run \`${name}\`. Nothing was changed.`);
+            ? `🚫 Only admins can run ${subject}. Nothing was changed.`
+            : authz === "worker" ? `🚫 Only authorized channel members with write access can run ${subject}. Nothing was changed.`
+            : `🚫 Only this channel's managers (or an admin) can run ${subject}. Nothing was changed.`);
         }
-        // Validate before posting a card, and use canonical args for the exact saved action.
-        let hostAlreadyAllowed = false;
-        if (name === "allow_channel_ssh_host") {
+        // Validate before posting a card, and use canonical args for the exact saved action. A
+        // tool with actions keeps the `action` (and `type`) its handler dispatches on.
+        let skipCard = false;
+        if (entry.prepare) {
           try {
-            const prepared = await prepareEgressHost(ctx, args?.host, { port: args?.port });
-            args = { host: prepared.host, ...(prepared.port === undefined ? {} : { port: prepared.port }) };
-            hostAlreadyAllowed = prepared.alreadyAllowed;
+            const prepared = await entry.prepare.run(args ?? {});
+            args = perAction ? { action: args.action, ...(args.type === undefined ? {} : { type: args.type }), ...prepared.args } : prepared.args;
+            skipCard = prepared.skipCard === true;
           } catch (error) {
-            return text(`Couldn't request SSH egress: ${error.message}`);
-          }
-        }
-        if (name === "allow_channel_private_host") {
-          try {
-            const prepared = await preparePrivateHost(ctx, args?.host, { port: args?.port, address: args?.address });
-            args = { host: prepared.host, port: prepared.port, address: prepared.address };
-            hostAlreadyAllowed = prepared.alreadyAllowed;
-          } catch (error) {
-            return text(`Couldn't request private egress: ${error.message}`);
+            return text(`${entry.prepare.failure}: ${error.message}`);
           }
         }
         // A gate may know the saved call could not be applied: say so now instead of posting a card.
-        const problem = typeof gate.precheck === "function" ? await gate.precheck(args ?? {}) : "";
-        if (problem) return { ...text(`Couldn't request \`${name}\`: ${problem} No approval card was posted and nothing was changed.`), isError: true };
-        let details = hostAlreadyAllowed ? null : await gate.details(args ?? {});
+        const problem = typeof entry.precheck === "function" ? await entry.precheck(args ?? {}) : "";
+        if (problem) return { ...text(`Couldn't request ${subject}: ${problem} No approval card was posted and nothing was changed.`), isError: true };
+        let details = skipCard ? null : await entry.details(args ?? {});
         if (details !== null) {
           // The clicker must independently hold the card's tier ("" needs no extra rank): the
           // human factor for an admin-tier change must come from an admin, never a bystander.
-          const tier = gateCardTier(gate, args);
+          const tier = gateCardTier(entry, args);
           let durableAction = null;
-          if (name === "propose_thread_forks") {
+          if (entry.durablePrepare) {
             try {
-              durableAction = await prepareThreadForkApproval(ctx, args);
-              details = describeThreadForks(durableAction.forks);
+              ({ action: durableAction, details } = await entry.durablePrepare.run(args));
             } catch (error) {
-              return text(`Could not propose forks: ${error.message}`);
+              return text(`${entry.durablePrepare.failure}: ${error.message}`);
             }
-          } else if (name === "update_channel_instructions") {
-            try {
-              durableAction = await prepareInstructionApproval(ctx, args);
-              details = await gate.details(durableAction);
-            } catch (error) {
-              return text(`Couldn't request the instruction update: ${error.message}`);
-            }
-          } else if (name !== "create_public_file_link") {
+          } else if (entry.inline !== true) {
             // Every other surviving card is durable: the exact call is saved and applied on the
-            // click by the daemon, so no engine waits and no card expires. The public-link card
-            // stays inline because the model needs the minted URL in the same turn.
-            durableAction = buildControlPlaneAction(ctx, { tool: name, args: args ?? {}, tier, ...savedRequesterTier(gate, gateAuthz(gate, args), tier) });
+            // click by the daemon, so no engine waits and no card expires. An `inline` card (the
+            // public-link share) stays in the turn because the model needs the minted URL.
+            durableAction = buildControlPlaneAction(ctx, { tool: name, args: args ?? {}, tier, ...savedRequesterTier(entry, gateAuthz(entry, args), tier) });
           }
-          const d = await requireToolApproval(name, details, tier, durableAction);
+          const labels = typeof entry.labels === "function" && durableAction ? entry.labels(durableAction) : null;
+          const d = await requireToolApproval(name, details, tier, durableAction, labels);
           if (d.pending) {
-            return text(`⏳ \`${name}\` is awaiting approval (request ${d.approvalId}). The exact change is saved with no deadline and survives gateway restarts. End your turn; the gateway applies it when ${describeControlPlaneTier(tier)} clicks Approve, and posts the outcome on the card. Deny or Comment cancels it. Nothing has changed yet.`);
+            return text(`⏳ ${subject} is awaiting approval (request ${d.approvalId}). The exact change is saved with no deadline and survives gateway restarts. End your turn; the gateway applies it when ${describeControlPlaneTier(tier)} clicks Approve, and posts the outcome on the card. Deny or Comment cancels it. Nothing has changed yet.`);
           }
           // Durable actions are applied only by the daemon's single-use executor. An unexpected
           // transport response must never also run the live handler and duplicate the write.
-          if (durableAction) return text(`Couldn't save the approval for \`${name}\`: ${d.reason || "the gateway did not return a pending request"}. Nothing was changed.`);
+          if (durableAction) return text(`Couldn't save the approval for ${subject}: ${d.reason || "the gateway did not return a pending request"}. Nothing was changed.`);
           if (!d.allow) {
-            return text(`🚫 \`${name}\` needs a human Approve click — and it was not approved${d.reason ? ` (${d.reason})` : ""}. Nothing was changed.`);
+            return text(`🚫 ${subject} needs a human Approve click — and it was not approved${d.reason ? ` (${d.reason})` : ""}. Nothing was changed.`);
           }
           humanApproved = true;
         }

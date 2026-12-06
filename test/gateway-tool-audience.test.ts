@@ -53,6 +53,9 @@ test("every gateway tool registration declares its audience, in the source", () 
     // A tool registered behind a switch (a chat system, a setting, a toolset) is read here even
     // when no test builds the server that registers it.
     assert.equal([...source.matchAll(declared)].length, calls, `${path.basename(file.pathname)}: every registerTool call wraps its definition in audience("…", {…})`);
+    // A tool with actions (src/mcp/tool-actions.ts) declares an audience per action; actionTool
+    // refuses an action without one, and test/tool-actions.test.ts holds that rule.
+    total += [...source.matchAll(/\bactionTool\(\s*[\w.]+\s*,\s*[\w.]+\s*,\s*\{\s*name:\s*"[^"]+"/g)].length;
   }
   assert.ok(total >= 147, `the scan found the registrations (${total})`);
 });
@@ -104,6 +107,26 @@ test("the declared audience agrees with the control-plane gate, and the exceptio
   }
   const plane = buildControlPlane({ loadMeta: async () => ({}) });
   const ungated: string[] = [];
+  // A tool with actions (src/mcp/tool-actions.ts) is held to the same rule per action: the
+  // action's own gate entry against the action's own audience.
+  const actionAudiences = new Map<string, Record<string, string>>();
+  for (const place of places) {
+    for (const claims of [place.channel, place.dm]) {
+      await withGatewayClient({ ...claims, authorId: LISTING_ADMIN }, async (_client, server) => {
+        for (const [name, actions] of server.toolActionAudiences as Map<string, Record<string, string>>) actionAudiences.set(name, actions);
+      });
+    }
+  }
+  for (const [name, actions] of actionAudiences) {
+    const entries = plane.get(name)?.byAction || {};
+    for (const [action, who] of Object.entries(actions)) {
+      const authz = entries[action]?.authz;
+      if (authz === "admin") assert.equal(who, "admin", `${name} ${action}: the gate admits admins only`);
+      else if (authz === "manage") assert.equal(who, "manager", `${name} ${action}: the gate admits managers only`);
+      else if (Object.hasOwn(entries, action)) assert.ok(who === "everyone", `${name} ${action}: its gate tier depends on the call, so it is listed for everyone`);
+    }
+    audiences.delete(name);
+  }
   for (const [name, who] of audiences) {
     assert.ok(TOOL_AUDIENCES.includes(who as any), `${name}: ${who}`);
     const authz = plane.get(name)?.authz;

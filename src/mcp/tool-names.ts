@@ -1,0 +1,110 @@
+// Older gateway tool names, kept callable for one release after tools are merged.
+//
+// When a family of tools becomes one tool with an `action` (./tool-actions.ts), the old names are
+// NOT registered and NOT listed, so a caller's tool list shrinks at once. They stay understood
+// where something may still say them:
+//   • an approval card saved under the old name before the upgrade (cards never expire), applied by
+//     server.invokeApproved and executeControlPlaneApproval (src/gateway/control-plane-approvals.js);
+//   • a client that calls a tool by name, through the gateway server's CallTool wrapper, which
+//     logs `tool_alias_called` and sends the translated call through the SAME gate and handler;
+//   • a skill or a guide override that names an old tool: each merged tool's description ends with
+//     `replacesLine(…)`, and the manual's references/renamed-tools.md is generated from this table.
+// An alias is never named in GATEWAY_TOOL_NAMES (src/gateway/mcp-catalog.js): a harness can only
+// call listed tools, and anything else reaches the permission card.
+//
+// Each entry names the release from which it must be gone (`removeAfter`); test/tool-aliases.test.ts
+// fails once package.json reaches it with the entry still here.
+//
+// This module imports nothing, so the gateway server, the approval executor, the guide and the
+// tests can all read it without closing a cycle.
+
+/** What an alias's argument mapper may read: the calling run's own context (never an argument). */
+export interface ToolAliasContext {
+  channelId?: string;
+  slug?: string;
+  createdBy?: string;
+  threadKey?: string;
+  loadMeta?: () => Promise<unknown>;
+}
+
+export type ToolArgs = Record<string, unknown>;
+
+export interface ToolAlias {
+  /** The tool that answers the old name now. Never itself an alias. */
+  tool: string;
+  /** The old call's arguments as the new tool takes them (an `action`, a renamed field …). Default: unchanged. */
+  mapArgs?: (args: ToolArgs, ctx: ToolAliasContext) => ToolArgs | Promise<ToolArgs>;
+  /** The first release (package.json version) that must no longer carry this alias, e.g. "0.7.4". */
+  removeAfter: string;
+}
+
+export type ToolAliasTable = Readonly<Record<string, ToolAlias>>;
+
+/** old name → the tool that answers it. Empty until the first family is merged. */
+export const TOOL_ALIASES: ToolAliasTable = Object.freeze({});
+
+let active: ToolAliasTable = TOOL_ALIASES;
+
+/** The alias table in force (TOOL_ALIASES, unless a test put another in place). */
+export function toolAliases(): ToolAliasTable {
+  return active;
+}
+
+/** Tests only: answer with another alias table until the returned function restores the shipped one. */
+export function __useToolAliases(table: ToolAliasTable): () => void {
+  active = table;
+  return () => { active = TOOL_ALIASES; };
+}
+
+/** The tool an old name maps to, or "" when the name is not an alias. */
+export function toolAliasTarget(name: string, table: ToolAliasTable = active): string {
+  return Object.hasOwn(table, name) ? table[name].tool : "";
+}
+
+/**
+ * Translate a call by an old name: the tool that answers it and its arguments as that tool takes
+ * them. Null when `name` is not an alias. A mapper that throws rejects the promise: the caller
+ * answers that in words, it never falls back to some other tool.
+ */
+export async function resolveToolAlias(name: string, args: ToolArgs | undefined, ctx: ToolAliasContext = {}, table: ToolAliasTable = active): Promise<{ alias: string; tool: string; args: ToolArgs } | null> {
+  if (!Object.hasOwn(table, name)) return null;
+  const entry = table[name];
+  const given = { ...(args || {}) };
+  const mapped = typeof entry.mapArgs === "function" ? await entry.mapArgs(given, ctx) : given;
+  return { alias: name, tool: entry.tool, args: { ...(mapped || {}) } };
+}
+
+/** The old names a text still mentions (a guide override, a catalog skill), in table order. */
+export function retiredToolMentions(text: string, table: ToolAliasTable = active): string[] {
+  const body = String(text || "");
+  return Object.keys(table).filter((name) => new RegExp(`(?<![A-Za-z0-9_])${name}(?![A-Za-z0-9_])`).test(body));
+}
+
+/** The last line of a merged tool's description: the names it replaces, for a search by an old name. */
+export function replacesLine(names: readonly string[] = []): string {
+  const list = names.map(String).filter(Boolean);
+  return list.length ? `Replaces: ${list.join(", ")}` : "";
+}
+
+/** The manual's renamed-tools table (references/renamed-tools.md), or "" while nothing was renamed. */
+export function renamedToolsTable(table: ToolAliasTable = active): string {
+  const rows = Object.entries(table).map(([name, entry]) => `| \`${name}\` | \`${entry.tool}\` |`);
+  return rows.length ? ["| Older name | Use now |", "| --- | --- |", ...rows].join("\n") : "";
+}
+
+/** Numeric comparison of dotted versions ("0.7.10" > "0.7.9"); a pre-release suffix is ignored. */
+export function compareVersions(a: string, b: string): number {
+  const parts = (value: string) => String(value || "").split(/[-+]/)[0].split(".").map((part) => Number.parseInt(part, 10) || 0);
+  const left = parts(a);
+  const right = parts(b);
+  for (let index = 0; index < Math.max(left.length, right.length); index += 1) {
+    const difference = (left[index] || 0) - (right[index] || 0);
+    if (difference) return difference < 0 ? -1 : 1;
+  }
+  return 0;
+}
+
+/** Aliases a release at `version` must no longer carry. */
+export function expiredToolAliases(version: string, table: ToolAliasTable = active): string[] {
+  return Object.entries(table).filter(([, entry]) => !entry.removeAfter || compareVersions(version, entry.removeAfter) >= 0).map(([name]) => name);
+}

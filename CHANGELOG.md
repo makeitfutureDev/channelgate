@@ -83,6 +83,12 @@
   computed `import()` is accepted in the kit's loader (`kit/modules.js`) alone, and a template
   literal counts as computed in both the build check and the release validator. Needs the full
   update once.
+- Contributors: a family of gateway tools can now be one tool chosen by its `action`
+  (`actionTool` in `src/mcp/tool-actions.ts`), listed per caller action by action, gated per action
+  (`gateByAction`), with older names kept callable for one release through `TOOL_ALIASES`
+  (`src/mcp/tool-names.ts`, empty today). No tool changes yet; `test/tool-aliases.test.ts` freezes
+  today's gate decisions in `test/fixtures/gate-decisions-base.json`. A gateway tool's progress line
+  never shows an argument named like a credential.
 - Contributors: dashboard pages are built with `npm run build:ui` from TypeScript under `ui/` into
   `public/ui` with a generated `release.json`; `npm run check:types` fails on a stale build and
   `npm run check:static` validates the release and enforces the dashboard boundary
