@@ -100,8 +100,13 @@ export const SHARED_ADMIN_REFUSAL = "Only organization admins change a shared co
  * Why `rule` refused, worded for where it was judged: `meta` is the stored conversation record,
  * so a shared conversation is never told about a direct message's owner.
  */
-export const authorityRefusal = (rule: AuthorityRule, meta?: Meta): string =>
-  (rule === "owner-or-admin" && meta && !(meta.isDM === true || meta.type === "im") ? SHARED_ADMIN_REFUSAL : NEEDS[rule]);
+export const authorityRefusal = (rule: AuthorityRule, meta?: Meta): string => {
+  const shared = Boolean(meta) && !(meta!.isDM === true || meta!.type === "im");
+  if (shared && rule === "owner-or-admin") return SHARED_ADMIN_REFUSAL;
+  // Nobody owns a shared conversation: only its managers are left.
+  if (shared && rule === "owner-or-manager") return NEEDS.manager;
+  return NEEDS[rule];
+};
 
 // ── Door rules ────────────────────────────────────────────────────────────────────────────────
 // Least to most demanding, to name the stricter of two rules.

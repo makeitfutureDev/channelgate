@@ -155,7 +155,9 @@ test("an approved member of a channel reads the mode and access with the layer's
   assert.equal(elements(view).some((element) => String(element.action_id || "").startsWith(ACCESS_PREFIX)), false);
   assert.ok(text(view).includes(`*Mode* · Worker · *Auto-approve* · on · 🔒 ${SHARED_ADMIN_REFUSAL}`));
   assert.match(text(view), /\*Lean\* · off · \*Internet\* · off · 🔒 Only organization admins can change that\./);
-  assert.match(text(view), /\*Skill model swap\* · off · 🔒 Only the owner of this direct message, or someone who manages this conversation, can change that\./);
+  // A channel has no owner: the reason names its managers only, never a direct message.
+  assert.match(text(view), /\*Skill model swap\* · off · 🔒 Only someone who manages this conversation can change that\./);
+  assert.doesNotMatch(text(view), /direct message/);
   assert.equal(byAction(view, CHANNEL_SETTINGS_HARNESSES_ACTION_ID), undefined);
   assert.match(text(view), /Approved harnesses · Enterprise\* · All harnesses · 🔒 Only organization admins can change that\./);
   const access = (await page(entry, "U_SCREEN_MEMBER", "access")).view;

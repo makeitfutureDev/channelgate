@@ -34,6 +34,7 @@ import { clearUpdateMarker, formatUpdateResult, readTerminalUpdateMarker } from 
 
 import { recordActivity, markDone, clearDone, applyDigestDoneReaction, removeDigestDoneReaction } from "../gateway/followups.js";
 import { findAckByMessage, deleteAck } from "../config/acks.js";
+import { closeReminderCards } from "../gateway/reminder-acks.ts";
 
 import { resolveSlackConfig, getContextWindow, getEngine, getEnginePool, getDefaultModel, getMentionReactions, getDefaultChannelAccess, applyChannelTemplate, userNudgesEnabled, getFollowupDoneReactions, getFollowupRemindersEnabled, getComposioMode, getComposioSdkApiKey, getOrgAccessGrants, getPublicUrl, getScheduleMaxPerChannel } from "../config/settings.js";
 import { listForChannel, deleteSchedule, updateSchedule, countEnabledForChannel } from "../config/schedules.js";
@@ -3440,6 +3441,9 @@ async function connectAndWire(app) {
       if (ack && event.reaction === ack.ackEmoji) {
         deleteAck(ack.id);
         await logEvent("ack_resolved", { id: ack.id, by: event.user });
+        // Every notice of the reminder loses its Acknowledge button, as a click on it does.
+        const by = (await getUser(event.user).catch(() => null))?.name || "a participant";
+        await closeReminderCards(null, ack, by).catch(() => {});
         try {
           await client.chat.postMessage({ channel: channelId, thread_ts: ack.threadTs || event.item.ts, text: `✅ Acknowledged by <@${event.user}> — reminder closed.` });
         } catch {

@@ -80,6 +80,12 @@ test("the authority matrix: every rule against every kind of actor", () => {
   // `self` is the person the setting belongs to, never somebody else.
   assert.equal(mayChange("self", standingAt(admin, person(PEOPLE.admin), channel, { userId: PEOPLE.member }), person(PEOPLE.admin)), false);
   for (const rule of rules) assert.match(authorityRefusal(rule), /\.$/);
+  // In a shared conversation nobody owns it: neither owner rule names a direct message there.
+  const shared = { isDM: false, type: "channel" } as never, dm = { isDM: true, type: "im" } as never;
+  for (const rule of ["owner-or-manager", "owner-or-admin"] as const) {
+    assert.doesNotMatch(authorityRefusal(rule, shared), /direct message/, rule);
+    assert.match(authorityRefusal(rule, dm), /direct message/, rule);
+  }
 });
 
 test("an account the gateway did not authenticate changes nothing, even a setting open to every participant", async () => {

@@ -38,10 +38,10 @@ now one card in the neutral model (`src/platforms/ui-intent.ts`), rendered by ea
 - The Slack DM to a reminder's creator after two unacknowledged notices is a card titled "⏰ Reminder
   not acknowledged" with **View conversation** when the reminder's link resolves, and its plain line
   otherwise.
-- Known limit: acknowledging a Slack reminder with the ✅ reaction closes the reminder but leaves
-  its card's button in place until clicked (the repaint belongs in the Slack reaction handler,
-  `src/slack/app.js`, left to a follow-up); a later click answers "This reminder is no longer
-  waiting for an acknowledgement."
+- Acknowledging a Slack reminder with the ✅ reaction closes the reminder and repaints every
+  notice of it the way the button does (no button left, "✅ Acknowledged by … — reminder closed."),
+  through the live Slack connection (`closeReminderCards` from the reaction handler in
+  `src/slack/app.js`).
 - The look on Teams and Google Chat of the started notice and the reminder cards is now the generic
   renderer's (a title line, the body, the button); the private status card and `/jobs` look as
   before.
