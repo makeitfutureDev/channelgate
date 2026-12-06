@@ -207,6 +207,8 @@ export const PERSONAL_SETTINGS: readonly SettingDefinition[] = Object.freeze([
       if (raw === null) return "";
       if (typeof raw !== "string") throw invalid("Paste your Composio API key.");
       const token = raw.trim();
+      // `default` removes a thread's own choice elsewhere; here it is never taken for the key.
+      if (token.toLowerCase() === "default") throw invalid("That isn't a Composio key. To remove your key, send an empty value.");
       const problem = composioTokenProblem(token);
       if (problem) throw invalid(problem);
       return token;

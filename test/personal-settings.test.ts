@@ -97,6 +97,16 @@ test("a key never leaves the layer: views, outcomes, read-back and audit rows sa
   assert.doesNotMatch(JSON.stringify(eventRows()), new RegExp(TOKEN));
 });
 
+test("`default` is never stored as a Composio key", async () => {
+  await store.setUser(MINE, { composioToken: "" });
+  for (const value of ["default", " Default "]) {
+    const refused = await change(door("menu", { accountId: MINE }), { "personal.composioToken": value });
+    assert.equal(refused.ok, false, value);
+    assert.match(JSON.stringify(refused), /isn't a Composio key/);
+  }
+  assert.equal((await store.getUser(MINE))?.composioToken, "");
+});
+
 test("a shared surface lists no key and refuses one, but a removal works there", async () => {
   const shared = door("menu", { accountId: MINE }, "shared");
   assert.equal((await describeSettings({}, shared, { scope: "person" })).some((view) => view.key === "personal.composioToken"), false);

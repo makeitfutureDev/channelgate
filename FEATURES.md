@@ -1530,7 +1530,7 @@ Platform scope: the listing is the shared core's, the same on Slack, Microsoft T
 Chat. Harness scope: Claude Code and Codex both read the list from the server, so both get the
 caller's list. Limits, recorded: a member in their own direct message is offered the same list
 as in a channel (no shipped tool is for the owner of a direct message alone); tools that act for
-a verified person (`set_my_*`, own skills, own tokens) are still listed for a run API turn,
+a verified person (`change_setting` `personal.*`, own skills, own tokens) are still listed for a run API turn,
 which their handlers refuse; the code-channel tools are still listed in a direct message; an
 open SSH session keeps its list until its harness is started again.
 → TEST-PLAN: The gateway lists only the tools the caller can use (2026-12-05).
@@ -2436,7 +2436,7 @@ it again, with the person's roles of that moment, before writing:
 - **Private browser settings.** *Channel connections* lists the state without the form or the
   Disconnect buttons; a hand-built POST is refused with "Not saved. Only this conversation's
   managers or an admin can change its shared connections …" and stores nothing.
-- A person's own Composio account (the You page, *My connections*, `set_my_composio_token`) is
+- A person's own Composio account (the You page, *My connections*, `change_setting` `personal.composioToken`) is
   theirs to set and clear, whether or not they manage the conversation. A person who is not an
   approved user is admitted to no conversation and reaches none of these controls, whatever list
   still names them. No gateway tool writes a conversation's connection
@@ -7282,7 +7282,7 @@ themselves, from a browser, without opening Slack Settings → You:
 
 - **General** — their account (name, role, id), the dashboard theme (Match system / Light /
   Dark, saved to the account), quiet-thread reminders and **Mention me in replies** on/off (the
-  same settings as the App Home toggles and `set_my_reply_mentions`) and a link to passkey
+  same settings as the App Home toggles and `change_setting` `personal.replyMentions`) and a link to passkey
   management.
 - **Connections** — their own Composio account (`composio-user`: token + label, replace, remove;
   informational in Composio SDK mode), their personal email accounts
