@@ -79,6 +79,13 @@
   do what, the cards and their tiers are unchanged. The egress proxy's refusal of an unapproved
   private destination and `cg-egress-connect`'s hint now name the new tool. Update custom skills
   or guide overrides that name the old tools.
+- Changed: Slack's native table, chart, file snippet and composed-reply tools are renamed:
+  `post_table`, `post_chart`, `upload_snippet` and `compose_reply` replace `slack_post_table`,
+  `slack_post_chart`, `slack_upload_snippet` and `slack_compose_reply`, with the same fields and
+  limits. They are offered wherever the chat system declares the native capability (today Slack;
+  Microsoft Teams and Google Chat keep answering a table in Markdown and no longer ship the
+  composed-replies manual page). The older names are refused (see above). Update custom skills
+  or guide overrides that name the old tools.
 - Changed: schedules and code channels are two tools with an `action`: `schedules` (`create`,
   `list`, `runs`, `update`, `delete`) replaces `create_schedule`, `list_schedules`,
   `get_schedule_runs`, `update_schedule` and `delete_schedule`, on every chat system;

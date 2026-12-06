@@ -11,6 +11,49 @@
 > Nothing was executed or passed by the move. To revive an archived item, move it back here
 > with a QA registry case. A new section's heading carries its date or release.
 
+## Native tables, charts, file snippets and composed replies are offered by capability (0.7.3, 2026-12-06)
+
+Automated:
+
+```sh
+node scripts/run-tests.mjs test/rich-reply-tools.test.ts test/slack-reply-blocks.test.js test/slack-native-channel-binding.test.ts test/mcp-thread-ts.test.js test/slack-tables.test.js test/slack-charts.test.js test/guide-dropped-pages.test.ts test/platforms.test.js test/codex-event-streams.test.js test/turn-status-surfaces.test.js test/retired-tool-names.test.ts test/gateway-tool-listing-base.test.ts test/folders-settings.test.js test/mcp-control-plane-approval.test.js test/agent-mail-tools.test.js test/docs-references.test.ts
+npm run check:static && npm run check:types && npm run test:security-coverage
+node documentation/scripts/check-functionality.mjs
+```
+
+- [x] `test/rich-reply-tools.test.ts`: on Slack `post_table`, `post_chart`, `upload_snippet` and
+  `compose_reply` are listed to an admin and a member (`compose_reply` only with a progress
+  writer); on Microsoft Teams and Google Chat none is, also from a connector that has every
+  method; a test chat system declaring the capabilities gets them, one capability per tool, and an
+  undeclared capability or a missing connector method offers nothing; each tool hands the connector
+  the signed conversation and the run's session key; each older Slack name is refused with the new
+  tool and nothing reaches Slack.
+- [x] `test/slack-reply-blocks.test.js`: Claude's `mcp__gateway__compose_reply` tool_use and Codex's
+  `compose_reply` `mcp_tool_call` become the `reply_blocks` event with no tool row; the retired
+  `slack_compose_reply` stages nothing under either harness.
+- [x] `test/mcp-thread-ts.test.js`: the Slack connector's table and chart post into the launching
+  thread for a background agent's key and top level for a schedule's.
+- [x] `test/guide-dropped-pages.test.ts`: the table, chart, composed-reply and canvas pages ship
+  only on Slack; Teams' and Google Chat's index names none of the four tools.
+- [x] `test/gateway-tool-listing-base.test.ts`: the frozen listing was regenerated in this slice;
+  the diff renames the four Slack tools (descriptions differ only in tool names, `blocks` for
+  `Block Kit`, the chart's posting sentence and the `Replaces:` line); Teams and Google Chat
+  listings unchanged. 92 retired names.
+
+Live acceptance (not yet executed). Run (a) once on Claude Code and once on Codex, in a fresh
+thread per harness:
+
+- [ ] (a) Slack, a private test channel in Worker mode, as an approved member, with a small
+  signups CSV in the work folder: "chart last week's signups and put the table under it".
+  Expected: a native bar or line chart and a native data table, either as `post_chart` +
+  `post_table` posts or as `compose_reply` sections under the answer; no call names a `slack_*`
+  rich-reply tool. Pass: the chart and the sortable table render natively in the thread and the
+  answer text does not repeat the data.
+- [ ] (b) Engine-independent (rendering only: neither tool exists there, so the harness cannot
+  change the outcome): Microsoft Teams and Google Chat, a test conversation, the same request.
+  Expected: the answer carries a Markdown table (degraded by the chat system's formatter) and no
+  native chart or table tool is called or offered. Pass: a readable table in the reply.
+
 ## A card's dialog still decides after a gateway restart (0.7.3, 2026-12-06)
 
 A Slack card's dialog carries its origin sealed with the card key (`sealCardDialog`,

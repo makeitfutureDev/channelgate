@@ -212,12 +212,12 @@ test("gateway-usage skill routes tables to streamed, native, export, or editable
 
   assert.match(skill, /description:[\s\S]*inline Markdown table[\s\S]*sortable\/filterable data[\s\S]*chart, graph, data visualization/i);
   assert.match(skill, /small explanatory table[\s\S]*GFM pipe table/i);
-  assert.match(skill, /sortable\/filterable read-only dataset[\s\S]*slack_post_table/i);
+  assert.match(skill, /sortable\/filterable read-only dataset[\s\S]*post_table/i);
   assert.match(tables, /native streaming with `markdown_text`[\s\S]*GFM pipe tables/i);
   assert.match(tables, /Do not call a tool for this case/);
   assert.match(tables, /pagination, sorting, and filtering/);
-  assert.match(tables, /200 rows \/ 20 columns \/ 20,000[\s\S]*slack_post_table/);
-  assert.match(tables, /Larger or wider read-only export[\s\S]*slack_upload_snippet/);
+  assert.match(tables, /200 rows \/ 20 columns \/ 20,000[\s\S]*post_table/);
+  assert.match(tables, /Larger or wider read-only export[\s\S]*upload_snippet/);
   assert.match(tables, /People will edit it over time[\s\S]*Slack List/);
   assert.match(replies, /native streaming API as `markdown_text`/);
   assert.match(replies, /Wide pipe tables or hand-aligned fenced-code tables/);

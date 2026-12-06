@@ -1,6 +1,6 @@
 # Charts in Slack
 
-Use `slack_post_chart` when the user asks for a chart/graph or when a compact visual makes a real
+Use `post_chart` when the user asks for a chart/graph or when a compact visual makes a real
 comparison or trend easier to see. It posts a **native Slack Block Kit chart** into THIS channel and
 thread as the bot. It needs no image renderer, public URL, Composio connection, Bash, or network
 access from the channel.
@@ -17,7 +17,7 @@ say so or ask for it before charting.
 
 ## Tool shape
 
-`slack_post_chart` fields:
+`post_chart` fields:
 
 - `chart_type` — `line`, `bar`, `area`, or `pie`.
 - `title` — required, at most 50 characters.
@@ -43,12 +43,12 @@ Pie example: `chart_type:"pie"`, `title:"Tickets by status"`,
 
 - Do **not** silently truncate data to fit Slack's 20-point / 12-series limits. Aggregate only when
   that preserves the user's intent and say what aggregation you used. Otherwise use
-  `slack_upload_snippet` for the exact dataset or ask which slice to chart.
-- For a large/wide exact report, use CSV/TSV via `slack_upload_snippet`; charts summarize patterns,
+  `upload_snippet` for the exact dataset or ask which slice to chart.
+- For a large/wide exact report, use CSV/TSV via `upload_snippet`; charts summarize patterns,
   tables carry exact detail. Use both only when both genuinely help.
 - After the tool succeeds, write only a short takeaway in the normal reply. Do not redraw an ASCII
   chart or paste all chart values again unless the user asked for them.
 - The tool is already hard-scoped to the current channel/thread. There is no channel-id argument.
 - To show the chart **inside the final answer** (takeaway + chart + table in one message), pass the
-  same fields as a `chart` section of `slack_compose_reply` instead — see
+  same fields as a `chart` section of `compose_reply` instead — see
   `references/composed-replies.md`.

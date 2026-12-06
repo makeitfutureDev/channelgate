@@ -802,8 +802,8 @@ Config that stays as **files** (read wholesale / bootstrap, hand-editable):
   `connect_slack`/`xoxp` OAuth (removed). Slack actions beyond the gateway's own bot tools —
   cross-channel search, sending elsewhere, scheduled sends, canvases, reactions — go through the
   **Slack toolkit inside Composio** (acting as the explicitly selected personal or shared
-  account). The gateway's own bot-token Slack tools (`slack_post_chart`, `slack_post_table`, Slack
-  Lists, `slack_upload_snippet`, and the Slack connector behind `conversation_history`,
+  account). The gateway's own bot-token Slack tools (Slack Lists, and the Slack connector behind
+  `post_chart`, `post_table`, `upload_snippet`, `compose_reply`, `conversation_history`,
   `conversation_download_file` and `share_file`) act as the BOT and MUST stay hard-scoped to the
   current channel id, never an arbitrary one.
 - **Platform capabilities are declared once and fail closed.** Every difference between chat

@@ -97,7 +97,7 @@ share_file
   one line.
 - **Images in an answer are already handled** — `![alt](reports/chart.png)` (above) uploads them
   with an inline thumbnail. Use `share_file` for an image only when they asked for the file.
-- **Text you generate that isn't on disk** — a table, an export — goes through `slack_upload_snippet`
+- **Text you generate that isn't on disk** — a table, an export — goes through `upload_snippet`
   instead (CSV/TSV renders as a spreadsheet grid; see `references/tables.md`).
 - **JSON, YAML and manifests the person will paste are not such text.** They stay in a fenced
   code block in the reply (rule 1 of the skill), not a snippet or a file, unless they asked for a
@@ -112,7 +112,7 @@ share_file
   image syntax only with a public HTTP(S) asset that Slack can fetch.
 - Markdown links whose target is a local filesystem path; use the inline-code form above.
 - Wide pipe tables or hand-aligned fenced-code tables; both wrap badly on narrow Slack clients.
-  Use `slack_post_table` for a sortable/filterable dataset and `slack_upload_snippet` for a large
+  Use `post_table` for a sortable/filterable dataset and `upload_snippet` for a large
   or wide export.
 
 ## Bold the label, not the whole sentence

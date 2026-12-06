@@ -13,6 +13,7 @@ import { getDirectory, normalizeName } from "../slack/directory.js";
 import { MAX_SLACK_CHARS } from "../slack/util.js";
 import { createSlackAgentDirectory } from "../slack/agent-directory.js";
 import { slackPersonaPayload } from "../slack/person-requests.ts";
+import { buildReplyBlocks } from "../slack/reply-blocks.js";
 
 // Engines turn an observed composed reply into Slack's blocks through the chat-surface adapter;
 // which tool call carries one is the shared model's fact (./reply-blocks.ts).
@@ -48,6 +49,25 @@ export const slackConversationMethods = Object.freeze({
   async readHistory(args) { return (await import("../slack/read.js")).readSlackHistory(args); },
   async historyFile(args) { return (await import("../slack/download.js")).slackHistoryFile(args); },
   async shareFile(args) { return (await import("../slack/upload.js")).shareSlackFile(args); },
+  // The rich replies behind post_table, post_chart, upload_snippet and compose_reply: today's
+  // Slack code (src/slack/tables.js, charts.js, upload.js, reply-blocks.js) with the same bot
+  // token and limits, posted into the conversation the tool passes and the Slack thread its
+  // session key resolves to (none: top level, as a scheduled run's synthetic key does).
+  async postTable({ conversationId, threadKey = "", caption, headers, rows, pageSize, rowHeaderColumn, summary } = {}) {
+    const { postTable } = await import("../slack/tables.js");
+    return postTable({ channelId: conversationId, threadTs: slackThreadFor(threadKey) || "", caption, headers, rows, pageSize, rowHeaderColumn, summary });
+  },
+  async postChart({ conversationId, threadKey = "", chartType, title, series, segments, xLabel, yLabel, summary } = {}) {
+    const { postChart } = await import("../slack/charts.js");
+    return postChart({ channelId: conversationId, threadTs: slackThreadFor(threadKey) || "", chartType, title, series, segments, xLabel, yLabel, summary });
+  },
+  async uploadSnippet({ conversationId, threadKey = "", content, title = "", filename = "", comment = "" } = {}) {
+    const { uploadSnippet } = await import("../slack/upload.js");
+    return uploadSnippet({ content, title, filename, channelId: conversationId, threadTs: slackThreadFor(threadKey) || "", comment });
+  },
+  // A composed reply posts nothing here: the daemon reads the call from the engine stream. This
+  // only checks the sections become blocks Slack accepts, and throws the reason when they don't.
+  composeReply: (sections) => ({ blocks: buildReplyBlocks(sections).length }),
 });
 // Slack's cached workspace name → id directory, for the shared port (./mention-directory.ts).
 export const slackMentionDirectory = getDirectory;
@@ -77,6 +97,10 @@ export function createSlackConnector(client, { capabilities, teamId = "" } = {})
     readHistory: slackConversationMethods.readHistory,
     historyFile: slackConversationMethods.historyFile,
     shareFile: slackConversationMethods.shareFile,
+    postTable: slackConversationMethods.postTable,
+    postChart: slackConversationMethods.postChart,
+    uploadSnippet: slackConversationMethods.uploadSnippet,
+    composeReply: slackConversationMethods.composeReply,
 
     // One message. `threadKey` is a SESSION key, not necessarily a Slack ts — slackThreadFor is the
     // single rule that turns it into a legal thread_ts (or null = post top-level), shared with the
@@ -193,6 +217,7 @@ export const slackAdapter = validatePlatformAdapter({
     scheduledQuestionForms: true,
     nativeTables: true,
     nativeCharts: true,
+    composedReplies: true, // Block Kit under the final answer on chat.stopStream (src/slack/progress.js)
     lists: true,
     canvases: true,
     fileUpload: true,

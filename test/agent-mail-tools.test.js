@@ -151,7 +151,7 @@ test("a delivered agent message's context has no rank and is scoped to its regis
 test("the agent-message toolset keeps the channel's knowledge and approvals but nothing that reaches beyond the thread", async () => {
   await withClient("claude", async (client) => {
     const names = (await client.listTools()).tools.map((tool) => tool.name);
-    for (const kept of ["search_channel_memory", "read_channel_memory", "update_channel_memory", "permission_prompt", "slack_post_table", "conversation_history"]) {
+    for (const kept of ["search_channel_memory", "read_channel_memory", "update_channel_memory", "permission_prompt", "post_table", "conversation_history"]) {
       assert.ok(names.includes(kept), `${kept} available to a delivered agent message`);
     }
     // The channel's files are read with the harness's own file tools (engine fact nativeFileRead).

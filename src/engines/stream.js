@@ -519,7 +519,7 @@ export function createStreamConsumer({ onDelta = null, onEvent = null } = {}) {
           if (event) onEvent?.(event);
           return;
         }
-        // Composed-reply blocks (slack_compose_reply): observed here, rendered by the Slack
+        // Composed-reply blocks (compose_reply): observed here, rendered by the Slack
         // progress writer on the final stopStream — the same posture as a progress report.
         if (isReplyBlocksTool(b.name)) {
           const event = normalizeReplyBlocks(input);

@@ -236,7 +236,7 @@ export function buildTableBlock({ caption, headers, rows, pageSize, rowHeaderCol
   const rawChars = rowList.flat().reduce((total, cell) => total + rawCellLength(cell), 0)
     + headerList.reduce((total, header) => total + String(header ?? "").length, 0);
   if (rawChars > MAX_CELL_CHARS * 2) {
-    throw new Error("Table cells exceed Slack's 20,000-character limit; use `slack_upload_snippet` for a large export.");
+    throw new Error("Table cells exceed Slack's 20,000-character limit; use `upload_snippet` for a large export.");
   }
   const cleanHeaders = headerList
     .map((header, index) => {
@@ -263,7 +263,7 @@ export function buildTableBlock({ caption, headers, rows, pageSize, rowHeaderCol
   const blockRows = [cleanHeaders, ...cleanRows];
   const charCount = blockRows.flat().reduce((total, cell) => total + cellChars(cell), 0);
   if (charCount > MAX_CELL_CHARS) {
-    throw new Error("Table cells exceed Slack's 20,000-character limit; use `slack_upload_snippet` for a large export.");
+    throw new Error("Table cells exceed Slack's 20,000-character limit; use `upload_snippet` for a large export.");
   }
 
   return {

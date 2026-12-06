@@ -226,7 +226,7 @@ test("the documents read are the manual, the bundled skills and the operator doc
   }
   // The union is the whole assembly: the tools behind the email switch and a connected Teams or
   // Google Chat transport are in it, so a page about them is checked like any other.
-  for (const name of ["list_settings", "slack_post_chart", "email_search", "conversation_history", "conversation_download_file", "send_agent_message"]) assert.ok(known.tools.has(name), name);
+  for (const name of ["list_settings", "post_chart", "email_search", "conversation_history", "conversation_download_file", "send_agent_message"]) assert.ok(known.tools.has(name), name);
   // A floor just under the assembled count, so a listing that silently drops tools fails: lower
   // it only by the number of tools a slice merges away.
   // 0.7.3 merged the skill tools into tools with actions, the requester's own preferences and

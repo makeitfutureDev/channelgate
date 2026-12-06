@@ -1,5 +1,39 @@
 # ChannelGate — Features
 
+## Native tables, charts, file snippets and composed replies are offered by capability (0.7.3, 2026-12-06)
+
+Slack's four rich-reply tools get neutral names and are registered because the conversation's
+chat system declares the capability and its connector has the method, never because of its name
+(`registerRichReplies` in `src/mcp/tools/slack-native.js`), for Claude Code and Codex alike:
+
+- **`post_table`** (was `slack_post_table`): `nativeTables` + the connector's `postTable`.
+- **`post_chart`** (was `slack_post_chart`): `nativeCharts` + `postChart`.
+- **`upload_snippet`** (was `slack_upload_snippet`): `snippets` + `uploadSnippet`.
+- **`compose_reply`** (was `slack_compose_reply`): the new capability key `composedReplies`
+  (`src/platforms/contract.js`, default false) + `composeReply`, and still only for a run with a
+  live progress writer. It stays ack-only: the daemon reads the call from the engine stream.
+- **The Slack connector** (`createSlackConnector`, and the same methods through
+  `standaloneConnector()` for a tool server without a live transport) answers with today's Slack
+  code loaded on first use (`src/slack/tables.js`, `charts.js`, `upload.js`, `reply-blocks.js`):
+  the same bot token, limits and fields, posted into the signed conversation and the thread its
+  session key resolves to. `validateConnector` checks the four as optional methods. Slack declares
+  `composedReplies: true`; Microsoft Teams and Google Chat declare none of the four capabilities,
+  are offered none of the tools and keep answering a table with Markdown.
+- **Descriptions** name the chat system from its adapter label (`native Slack blocks`, `Slack's
+  20,000-character limit`), keep the limits and the no-new-scope statement, name a List or the
+  snippet tool only where that chat system has one, and end with their `Replaces:` line.
+- **The stream** treats `compose_reply` as a composed reply under the names Claude Code
+  (`mcp__gateway__compose_reply`) and Codex (`compose_reply`, `gateway.compose_reply`) give it
+  (`src/platforms/reply-blocks.ts`); the retired name runs nothing, so it stages nothing.
+- **Older names**: the four are `RETIRED_TOOLS` entries (`src/mcp/tool-names.ts`): a call by one is
+  refused with the new tool and runs nothing. `GATEWAY_TOOL_NAMES` names the new tools (still 75).
+- **The manual**: `SKILL.md`, `tables.md`, `charts.md`, `canvases.md`, `messages.md`,
+  `composed-replies.md` and Slack's `platform.md` and `writing-replies.md` name the new tools.
+  Teams and Google Chat now also drop `references/composed-replies.md` (`guideDrop`), as they
+  already dropped the table, chart and canvas pages. AGENTS.md and the documentation site's Slack
+  control page follow. The Slack-only Lists tools are unchanged.
+  → TEST-PLAN: Native tables, charts, file snippets and composed replies are offered by capability.
+
 ## The agent reaches the work folder, folders, Drive folder, VPN and agent profile through the settings tools (0.7.3, 2026-12-06)
 
 Twelve gateway tools are folded into `list_settings` and `change_setting`, the same on Slack,
@@ -12787,7 +12821,7 @@ A categorized catalog of what's shipped. Cross-linked to `TEST-PLAN.md` checks.
   pasted List URL. A newly created standalone List is immediately granted write access to the current
   conversation, so members can see and edit it; sharing failure is reported instead of returning an
   invisible tracker. Available to any allowed user (no admin gate). → TEST-PLAN: Slack Lists.
-- Native Slack **data tables**: `slack_post_table` (gateway control MCP) posts a Block Kit
+- Native Slack **data tables**: `post_table` (gateway control MCP) posts a Block Kit
   `data_table` into the current channel + thread using the workspace bot token and existing
   `chat:write` scope. Standalone read-only datasets render with a native header row, pagination,
   sorting, and filtering. Supports 1–20 columns and 1–200 data
@@ -12813,7 +12847,7 @@ A categorized catalog of what's shipped. Cross-linked to `TEST-PLAN.md` checks.
   links, mentions, emoji, lists, and line boundaries. A table-only message counts as content (while
   the normal channel mention gate still applies). No extra Slack scope is needed. Any allowed user.
   → TEST-PLAN: Native Slack data tables.
-- Slack **file snippets** for big/wide tables and generated text: `slack_upload_snippet` (gateway
+- Slack **file snippets** for big/wide tables and generated text: `upload_snippet` (gateway
   control MCP) uploads `content` (CSV/TSV/markdown/code) as a FILE into the current channel + thread,
   so a CSV/TSV renders as a **scrollable spreadsheet grid** — the right shape for a large read-only
   table/export vs. a cramped message code block or a 100-row Slack List. Daemon-side via the
@@ -12833,9 +12867,9 @@ A categorized catalog of what's shipped. Cross-linked to `TEST-PLAN.md` checks.
   run posts top-level. Audited as `channel_file_shared` with `via: "agent"`. Any allowed user, like
   the explorer's Share button. The `gateway-usage` skill (rule 3, the capability map,
   `writing-replies.md`, `sharing-files.md`) routes "send it", "attach the PDF", "trimite fișierul"
-  here, keeps Composio Slack uploads for OTHER channels/DMs, and `slack_upload_snippet` for text
+  here, keeps Composio Slack uploads for OTHER channels/DMs, and `upload_snippet` for text
   the agent generates. → TEST-PLAN: Agent file sharing into the thread.
-- Native Slack **charts**: `slack_post_chart` (gateway control MCP) posts Block Kit
+- Native Slack **charts**: `post_chart` (gateway control MCP) posts Block Kit
   `data_visualization` blocks into the current channel + thread using the workspace bot token and
   existing `chat:write` scope. Supports line/bar/area charts (1–12 series, 1–20 shared category
   points each; negative values allowed) and pie charts (1–12 positive segments), with Slack-length,
@@ -12845,10 +12879,10 @@ A categorized catalog of what's shipped. Cross-linked to `TEST-PLAN.md` checks.
   channel/thread ids come only from trusted gateway context. The injected `gateway-usage` skill
   routes chart requests to the tool and tells the AI not to truncate silently or duplicate the chart
   in its prose. Any allowed user. → TEST-PLAN: Native Slack charts.
-- **Composed replies** — `slack_compose_reply` (gateway control MCP, `src/slack/reply-blocks.js`)
+- **Composed replies** — `compose_reply` (gateway control MCP, `src/slack/reply-blocks.js`)
   attaches native Block Kit to the agent's FINAL answer so one message carries the takeaway and
   its visuals: 1–12 ordered `sections` of type `text` (Markdown → mrkdwn section), `chart` (the
-  same fields and validation as `slack_post_chart`), `table` (the same as `slack_post_table`, rich
+  same fields and validation as `post_chart`), `table` (the same as `post_table`, rich
   cells included), `collapsible` (a `container` block, collapsible, collapsed by default — sources,
   validation detail), `card` (title, subtitle, body, subtext, public hero image, up to three link
   buttons), `links` (an actions row of up to five link buttons) and `divider`; at most 40 blocks.

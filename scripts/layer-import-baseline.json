@@ -17,11 +17,7 @@
       "src/slack/code-channels.js"
     ],
     "src/mcp/tools/slack-native.js": [
-      "src/slack/charts.js",
-      "src/slack/lists.js",
-      "src/slack/reply-blocks.js",
-      "src/slack/tables.js",
-      "src/slack/upload.js"
+      "src/slack/lists.js"
     ],
     "src/platforms/googlechat/controls.js": [
       "src/platforms/msteams/settings-general.js"

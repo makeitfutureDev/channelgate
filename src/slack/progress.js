@@ -789,7 +789,7 @@ function startStreamingProgress(client, { channel, threadTs, reactionThreadTs = 
   const prefaceParts = [];
   let pendingPreface = "";
   let truncated = false; // the live stream hit the length cap — the rest arrives as follow-up messages
-  let replyBlocks = []; // Block Kit the agent composed for the final answer (slack_compose_reply)
+  let replyBlocks = []; // Block Kit the agent composed for the final answer (compose_reply)
   // A caller with no Slack user to stream to (`nativeStream: false`) skips chat.startStream
   // entirely: Slack refuses a stream outside a DM without a real recipient, so the answer goes out
   // the classic way from the start (finalize's fallback below) instead of a doomed start per write.
@@ -1333,7 +1333,7 @@ function startStreamingProgress(client, { channel, threadTs, reactionThreadTs = 
       }
       else if (e.kind === "report_progress") timeline.report(e);
       else if (e.kind === "reply_blocks" && Array.isArray(e.blocks)) {
-        // The agent staged Block Kit sections for the final answer (slack_compose_reply). The
+        // The agent staged Block Kit sections for the final answer (compose_reply). The
         // latest snapshot wins; finalize() appends it under the answer text, above the footer.
         // No heartbeat pulse here: a quick text answer must not grow a card just because it
         // carries a chart. The next liveness tick names the activity if the turn runs on.

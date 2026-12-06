@@ -186,6 +186,14 @@ export const RETIRED_TOOLS: RetiredToolTable = Object.freeze({
   slack_thread_replies: r("conversation_history", { rename: { thread_ts: "thread" } }),
   slack_download_file: r("conversation_download_file", { rename: { file_id: "file" } }),
   slack_share_file: r("share_file"),
+
+  // ── Slack's native table, chart, file snippet and composed-reply tools became the tools a chat
+  //    system with the capability offers (src/mcp/tools/slack-native.js registerRichReplies), in
+  //    0.7.3. Same fields.
+  slack_compose_reply: r("compose_reply"),
+  slack_post_table: r("post_table"),
+  slack_post_chart: r("post_chart"),
+  slack_upload_snippet: r("upload_snippet"),
 });
 
 let active: RetiredToolTable = RETIRED_TOOLS;

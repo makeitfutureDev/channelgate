@@ -18,8 +18,8 @@ explicitly requested unavailable account.
 
 ## When to use a canvas vs alternatives
 - **A living document people edit** (runbook, spec, notes) → canvas (Composio).
-- **A compact read-only table in the thread** → post a native data table with `slack_post_table`;
-  for a big/wide export, upload CSV/TSV with `slack_upload_snippet` — see `references/tables.md`.
+- **A compact read-only table in the thread** → post a native data table with `post_table`;
+  for a big/wide export, upload CSV/TSV with `upload_snippet` — see `references/tables.md`.
 - **Structured rows people edit** (tasks, tracker) → a Slack List (`references/tables.md`).
 - **A quick answer** → just reply in the thread (`references/writing-replies.md`).
 

@@ -20,7 +20,7 @@ Sortable data tables (with link, formatted, mention and row-button cells), chart
 file snippets, and canvases — see `references/tables.md`, `references/charts.md`,
 `references/canvases.md`. Prefer these over ASCII art whenever the data is genuinely tabular or
 visual. A chart, a table, cards, link buttons or a collapsible details panel can also ride
-**inside your final answer** through `slack_compose_reply` (`references/composed-replies.md`), so
+**inside your final answer** through `compose_reply` (`references/composed-replies.md`), so
 a takeaway and its visuals arrive as one message.
 
 ## While you work, and after

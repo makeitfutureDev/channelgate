@@ -26,7 +26,11 @@ export function validateConnector(connector) {
   // conversation_download_file and share_file tools (src/mcp/tools/conversation-history.js,
   // teams-native.js): `readHistory`, `historyFile` and `shareFile`. A chat system that cannot
   // leaves them out, and the tools are then not offered there.
-  for (const method of ["readHistory", "historyFile", "shareFile"]) {
+  // Optional rich replies, behind post_table, post_chart, upload_snippet and compose_reply
+  // (src/mcp/tools/slack-native.js): `postTable`, `postChart`, `uploadSnippet` and `composeReply`,
+  // each offered only where the adapter also declares its capability (nativeTables, nativeCharts,
+  // snippets, composedReplies).
+  for (const method of ["readHistory", "historyFile", "shareFile", "postTable", "postChart", "uploadSnippet", "composeReply"]) {
     if (connector[method] != null && typeof connector[method] !== "function") throw new TypeError(`ChatConnector ${connector.platform} ${method} must be a function`);
   }
   // Optional read-only discovery provider. Capability and live provider are both necessary;

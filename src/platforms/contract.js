@@ -90,8 +90,14 @@ export const CAPABILITY_SPEC = Object.freeze({
   scheduledQuestionForms: { default: false },
 
   // ── Native artifacts (these gate MCP tool registration) ───────────────────
+  // post_table, post_chart and upload_snippet (src/mcp/tools/slack-native.js) are offered where
+  // the capability holds AND the connector has the method (postTable, postChart, uploadSnippet).
   nativeTables: { default: false },
   nativeCharts: { default: false },
+  // compose_reply: native blocks attached UNDER the final streamed answer, read by the daemon from
+  // the engine stream (./reply-blocks.ts) and rendered by the progress writer. Offered where this
+  // holds, the connector can check the sections (composeReply) and the run has a live progress writer.
+  composedReplies: { default: false },
   lists: { default: false },
   canvases: { default: false },
   fileUpload: { default: false },

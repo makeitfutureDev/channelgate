@@ -4,10 +4,13 @@
 // in their own stream and the control tool validates its input against this model, so it lives in
 // the chat-surface layer; turning sections into Block Kit is Slack's renderer
 // (src/slack/reply-blocks.js). The limits are the ones Slack's blocks impose, the only surface
-// that renders a composed reply today.
+// that renders a composed reply today (the `composedReplies` capability).
 import { z } from "zod";
 
-const TOOL_NAMES = new Set<unknown>(["slack_compose_reply", "mcp__gateway__slack_compose_reply"]);
+// `compose_reply` as Claude Code names it (mcp__gateway__…) and as Codex may (the bare tool, or
+// gateway.<tool>). The retired `slack_compose_reply` is not one: a call by it runs nothing
+// (src/mcp/tool-names.ts), so it never stages blocks either.
+const TOOL_NAMES = new Set<unknown>(["compose_reply", "mcp__gateway__compose_reply", "gateway.compose_reply"]);
 
 export function isReplyBlocksTool(name: unknown): boolean {
   return TOOL_NAMES.has(name);

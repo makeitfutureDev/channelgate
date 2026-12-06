@@ -875,8 +875,8 @@ test("every registered gateway tool is consciously classified as gated or open (
     // scopes; there is no reveal path anywhere.
     "list_credentials",
     // writes that land visibly in the current thread, or run inside normal confinement
-    "slack_post_chart", "slack_post_table", "slack_upload_snippet",
-    "slack_compose_reply", // validates + acknowledges only; the daemon renders the observed call under THIS thread's answer
+    "post_chart", "post_table", "upload_snippet",
+    "compose_reply", // validates + acknowledges only; the daemon renders the observed call under THIS thread's answer
     "share_file", // one confined conversation file into THIS thread, like the explorer's Share button
     "slack_list_create", "slack_list_add_item", "slack_list_update_item", "slack_list_info", "slack_list_items",
     "conversation_history",

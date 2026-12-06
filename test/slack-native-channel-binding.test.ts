@@ -66,7 +66,7 @@ test.before(async () => {
 
 test("the module's registrations are found, and include the tools the product names", () => {
   assert.ok(registered.length >= 12, `registrations: ${registered.join(", ")}`);
-  for (const name of ["slack_post_chart", "slack_post_table", "slack_upload_snippet", "slack_list_create"]) {
+  for (const name of ["post_chart", "post_table", "upload_snippet", "compose_reply", "slack_list_create"]) {
     assert.ok(registered.includes(name), name);
   }
   assert.equal(new Set(registered).size, registered.length);
