@@ -5,7 +5,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import express from "express";
 import { ADMIN_CONVERSATION_PATH_RE } from "../public/admin-routes.js";
-import { openSetting } from "./settings-navigation-helper.js";
+import { adminShell, openSetting } from "./settings-navigation-helper.js";
 import { ensureTestEnv } from "./helpers.js";
 ensureTestEnv();
 
@@ -23,7 +23,7 @@ test("conversation templates and Settings can each save while the other has a dr
   app.use("/api", createAdminRouter({ slack: { snapshot: () => ({ status: "disconnected", connected: false }) } }));
   const publicDir = fileURLToPath(new URL("../public", import.meta.url));
   app.use(express.static(publicDir, { dotfiles: "allow" }));
-  app.get(["/settings", ADMIN_CONVERSATION_PATH_RE], (_req, res) => res.sendFile(path.join(publicDir, "index.html"), { dotfiles: "allow" }));
+  app.get(["/settings", ADMIN_CONVERSATION_PATH_RE], adminShell(app, publicDir));
   const server = await new Promise((resolve) => { const s = app.listen(0, "127.0.0.1", () => resolve(s)); });
   t.after(() => new Promise((resolve) => { server.closeAllConnections(); server.close(resolve); }));
   const browser = await chromium.launch({ headless: true, executablePath: process.env.CG_BROWSER_EXECUTABLE, args: ["--no-sandbox"] });

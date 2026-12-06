@@ -4,7 +4,7 @@
 // what it can never be (the gateway default, part of its pool, "the last license left"), and that
 // both setting a limit and running on one need the Enterprise entitlement. ("License" here is an
 // engine license, never the product license of src/ee/ — which is what the entitlement reads.)
-import { openSetting } from "./settings-navigation-helper.js";
+import { adminShell, openSetting } from "./settings-navigation-helper.js";
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
@@ -382,7 +382,8 @@ test("the admin UI: 'Available in' limits a license, and only that conversation'
   pageApp.use("/api", createAdminRouter({ slack: { getClient: () => null, snapshot: () => ({ status: "disconnected", connected: false }) } }));
   const publicDir = fileURLToPath(new URL("../public", import.meta.url));
   pageApp.use(express.static(publicDir, { dotfiles: "allow" }));
-  for (const route of ["/conversations/channel/:id", "/settings", "/settings/:section"]) pageApp.get(route, (_req, res) => res.sendFile(path.join(publicDir, "index.html"), { dotfiles: "allow" }));
+  const shell = adminShell(pageApp, publicDir);
+  for (const route of ["/conversations/channel/:id", "/settings", "/settings/:section"]) pageApp.get(route, shell);
   const pageServer = await new Promise((resolve) => { const s = pageApp.listen(0, "127.0.0.1", () => resolve(s)); });
   t.after(() => new Promise((resolve) => { pageServer.closeAllConnections(); pageServer.close(resolve); }));
   const browser = await chromium.launch({ headless: true, ...(process.env.CG_BROWSER_EXECUTABLE ? { executablePath: process.env.CG_BROWSER_EXECUTABLE } : {}) });

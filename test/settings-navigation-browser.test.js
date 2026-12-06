@@ -5,6 +5,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import express from "express";
 import { ensureTestEnv } from "./helpers.js";
+import { adminShell } from "./settings-navigation-helper.js";
 ensureTestEnv();
 
 test("settings categories, targeted search and drafts work at desktop and mobile widths", { skip: !process.env.CG_BROWSER_MODULE }, async (t) => {
@@ -21,7 +22,7 @@ test("settings categories, targeted search and drafts work at desktop and mobile
   app.use("/api", createAdminRouter({ slack: { snapshot: () => ({ status: "disconnected", connected: false }) } }));
   const publicDir = fileURLToPath(new URL("../public", import.meta.url));
   app.use(express.static(publicDir, { dotfiles: "allow" }));
-  app.get("/settings", (_req, res) => res.sendFile(path.join(publicDir, "index.html"), { dotfiles: "allow" }));
+  app.get("/settings", adminShell(app, publicDir));
   const server = await new Promise((resolve) => { const s = app.listen(0, "127.0.0.1", () => resolve(s)); });
   t.after(() => new Promise((resolve) => { server.closeAllConnections(); server.close(resolve); }));
   const browser = await chromium.launch({ headless: true, args: ["--no-sandbox"] });

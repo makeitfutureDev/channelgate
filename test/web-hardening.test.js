@@ -15,6 +15,7 @@ import http from "node:http";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { ensureTestEnv } from "./helpers.js";
+import { settingsPageSource, settingsReleased } from "./settings-release.js";
 
 ensureTestEnv();
 process.env.CG_BIND_HOST = "127.0.0.1";
@@ -204,6 +205,16 @@ test("the file explorer's share and send-to-me hand the resolved channel root to
 
 // ── Browser side and service unit ───────────────────────────────────────────────
 test("the License card escapes every platform-supplied value it renders as HTML", () => {
+  if (settingsReleased()) {
+    // On the dashboard release (ui/admin-pages/settings/license.ts) there is no HTML to escape: every
+    // value becomes a text node of the kit's h(), and the UI boundary check refuses an HTML sink.
+    const page = settingsPageSource();
+    const facts = page.match(/export function licenseFacts\(l: Settings\)[\s\S]*?\n\}/)?.[0] || "";
+    assert.match(facts, /\["Organization", String\(l\.organization \|\| "—"\)\]/);
+    assert.match(page, /h\("dt", null, label\), h\("dd", null, value\)/);
+    assert.doesNotMatch(page, /innerHTML|insertAdjacentHTML|outerHTML/);
+    return;
+  }
   const src = read("public/app.js");
   const paint = src.match(/function paintLicense\(l\) \{[\s\S]*?\n\}/)?.[0] || "";
   assert.match(paint, /escapeHtml\(l\.organization \|\| "—"\)/);

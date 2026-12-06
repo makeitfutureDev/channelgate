@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { confirmDialog } from "../public/admin-view.js";
+import { settingsReleased } from "./settings-release.js";
 
 function dialogFixture(t) {
   const previous = globalThis.document;
@@ -46,25 +47,43 @@ test("restart dialog defaults to wait, supports explicit force, and keeps cancel
   assert.equal(await ordinary, false);
 });
 
+// The Settings page's restart is the admin shell's listener, or the dashboard release's
+// restartDaemon (ui/admin-pages/settings/restart.ts) once the release serves the Settings page.
 const source = readFileSync(new URL("../public/app.js", import.meta.url), "utf8");
 const start = source.indexOf('  document.getElementById("restart-daemon").addEventListener');
 const endMarker = "\n  });";
-const listener = source.slice(start, source.indexOf(endMarker, start) + endMarker.length);
+const listener = start < 0 ? "" : source.slice(start, source.indexOf(endMarker, start) + endMarker.length);
+const released = settingsReleased() ? await import("../ui/admin-pages/settings/restart.ts") : null;
+
+async function restartWith(choice, calls) {
+  let dialog;
+  const api = async (url, options) => { calls.push({ url, options }); return url.includes("health") ? { instanceId: "before" } : { id: "restart", waitMs: 300_000 }; };
+  if (released) {
+    await released.restartDaemon({
+      api: { get: (url) => api(url), post: (url, body) => api(url, { method: "POST", body: JSON.stringify(body) }) },
+      confirm: async (options) => { dialog = options; return choice; },
+      say() {}, reload() {}, every() {}, stop() {},
+    });
+    return dialog;
+  }
+  let handler;
+  const msg = { textContent: "" };
+  const context = {
+    document: { getElementById: (id) => id === "restart-daemon" ? { addEventListener: (_event, fn) => { handler = fn; } } : msg },
+    confirmDialog: async (options) => { dialog = options; return choice; },
+    api,
+    setInterval() {}, clearInterval() {}, Date, Number, JSON,
+  };
+  runInNewContext(listener, context);
+  await handler();
+  return dialog;
+}
 
 test("Settings sends the selected restart policy and sends nothing on cancellation", async () => {
+  assert.ok(released || listener, "the restart handler is found");
   for (const [choice, expected] of [[true, false], ["alternative", true], [false, null]]) {
-    let handler;
-    let dialog;
     const calls = [];
-    const msg = { textContent: "" };
-    const context = {
-      document: { getElementById: (id) => id === "restart-daemon" ? { addEventListener: (_event, fn) => { handler = fn; } } : msg },
-      confirmDialog: async (options) => { dialog = options; return choice; },
-      api: async (url, options) => { calls.push({ url, options }); return url.includes("health") ? { instanceId: "before" } : { id: "restart", waitMs: 300_000 }; },
-      setInterval() {}, clearInterval() {}, Date, Number, JSON,
-    };
-    runInNewContext(listener, context);
-    await handler();
+    const dialog = await restartWith(choice, calls);
     assert.match(dialog.body, /interrupts active turns and jobs/);
     assert.equal(dialog.confirmLabel, "Wait until idle");
     assert.equal(dialog.alternativeLabel, "Force restart");

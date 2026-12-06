@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { ensureTestEnv } from "./helpers.js";
+import { settingsPageSource, settingsReleased } from "./settings-release.js";
 
 ensureTestEnv();
 
@@ -106,6 +107,14 @@ test("Admin UI exposes, loads, and saves the global message-cost checkbox", () =
   const html = readFileSync(new URL("../public/index.html", import.meta.url), "utf8");
   const client = readFileSync(new URL("../public/app.js", import.meta.url), "utf8");
 
+  if (settingsReleased()) {
+    // The Settings page of the dashboard release (ui/admin-pages/settings/general.ts).
+    const page = settingsPageSource();
+    assert.match(page, /id: "set-show-message-cost"/);
+    assert.match(page, /cost\.checked = s\.showMessageCost !== false/);
+    assert.match(page, /form\.showMessageCost = cost\.checked/);
+    return;
+  }
   assert.match(html, /id="set-show-message-cost"/);
   assert.match(client, /set-show-message-cost"\)\.checked = s\.showMessageCost !== false/);
   assert.match(client, /showMessageCost: document\.getElementById\("set-show-message-cost"\)\.checked/);

@@ -5,6 +5,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import express from "express";
 import { ensureTestEnv } from "./helpers.js";
+import { adminShell } from "./settings-navigation-helper.js";
 ensureTestEnv();
 
 test("logo color previews, persists and reaches real PNGs, manifests and Activity pages", { skip: !process.env.CG_BROWSER_MODULE }, async (t) => {
@@ -26,7 +27,7 @@ test("logo color previews, persists and reaches real PNGs, manifests and Activit
   app.use("/activity", createActivityRouter({ getClient: () => null, getTeamId: () => "T_FIXTURE", getBaseUrl: () => base }));
   const publicDir = fileURLToPath(new URL("../public", import.meta.url));
   app.use(express.static(publicDir, { dotfiles: "allow" }));
-  app.get("/settings", (_req, res) => res.sendFile(path.join(publicDir, "index.html"), { dotfiles: "allow" }));
+  app.get("/settings", adminShell(app, publicDir));
   const server = await new Promise((resolve) => { const s = app.listen(0, "127.0.0.1", () => resolve(s)); });
   base = `http://127.0.0.1:${server.address().port}`;
   t.after(() => new Promise((resolve) => { server.closeAllConnections(); server.close(resolve); }));

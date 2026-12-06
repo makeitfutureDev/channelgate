@@ -7,6 +7,7 @@ import path from "node:path";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { ensureTestEnv } from "./helpers.js";
+import { adminShell } from "./settings-navigation-helper.js";
 
 ensureTestEnv();
 
@@ -32,7 +33,7 @@ test("Settings → Licenses makes a license the default and lists where each is 
   const publicDir = fileURLToPath(new URL("../public", import.meta.url));
   app.use("/api", createAdminRouter({ slack: { getClient: () => null, snapshot: () => ({ status: "disconnected" }) } }));
   app.use(express.static(publicDir, { dotfiles: "allow" }));
-  app.get("/settings", (_req, res) => res.sendFile(path.join(publicDir, "index.html"), { dotfiles: "allow" }));
+  app.get("/settings", adminShell(app, publicDir));
   const server = await new Promise((resolve) => { const s = app.listen(0, "127.0.0.1", () => resolve(s)); });
   t.after(() => new Promise((resolve) => { server.closeAllConnections(); server.close(resolve); }));
   const browser = await chromium.launch({ headless: true, executablePath: process.env.CG_BROWSER_EXECUTABLE });

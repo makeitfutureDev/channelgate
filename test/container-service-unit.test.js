@@ -9,6 +9,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createFakeCli, inspectLine } from "./container-fake-cli.js";
 import { ensureTestEnv, tempDir } from "./helpers.js";
+import { settingsPageSource, settingsReleased } from "./settings-release.js";
 
 ensureTestEnv();
 
@@ -219,7 +220,8 @@ test("boot logs the advice once and the health status carries it; a safe unit sa
 });
 
 test("the admin UI prints the advice in the container runtime status line", () => {
-  const ui = readFileSync(path.join(root, "public/app.js"), "utf8");
+  // The admin shell's, or the Settings page of the dashboard release once it serves it.
+  const ui = settingsReleased() ? settingsPageSource() : readFileSync(path.join(root, "public/app.js"), "utf8");
   assert.match(ui, /if \(state\.service\?\.advice\) bits\.push\(state\.service\.advice\);/);
 });
 

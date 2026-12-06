@@ -5,7 +5,7 @@
 // time. Everything that used to be guaranteed by a fixed element id — the key reveals, the clear
 // button, the model picker, and above all which provider a typed key is saved under — is now
 // produced by code, so it is checked in a real browser against the real admin API.
-import { openSetting } from "./settings-navigation-helper.js";
+import { adminShell, openSetting } from "./settings-navigation-helper.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import path from "node:path";
@@ -31,7 +31,7 @@ test("each provider gets its own settings card, and a key typed in one is saved 
   app.use("/api", createAdminRouter({ slack: { snapshot: () => ({ status: "disconnected", connected: false }) } }));
   const publicDir = fileURLToPath(new URL("../public", import.meta.url));
   app.use(express.static(publicDir, { dotfiles: "allow" }));
-  app.get("/settings", (_req, res) => res.sendFile(path.join(publicDir, "index.html"), { dotfiles: "allow" }));
+  app.get("/settings", adminShell(app, publicDir));
   const server = await new Promise((resolve) => { const s = app.listen(0, "127.0.0.1", () => resolve(s)); });
   t.after(() => new Promise((resolve) => { server.closeAllConnections(); server.close(resolve); }));
   const browser = await chromium.launch({ headless: true, args: ["--no-sandbox"] });

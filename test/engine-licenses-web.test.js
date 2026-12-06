@@ -5,7 +5,7 @@
 //      own picker (src/gateway/license-pool.js) — the admin UI must offer what the gateway accepts.
 //   2. The real page in a browser (only with CG_BROWSER_MODULE): the Settings licenses manager, the
 //      channel card's Harness → License → "If it fails, also use" controls, and the lock.
-import { openSetting } from "./settings-navigation-helper.js";
+import { adminShell, openSetting } from "./settings-navigation-helper.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import express from "express";
@@ -173,7 +173,8 @@ test("the admin UI: licenses manager, harness → license picker and the lock", 
   app.use("/api", createAdminRouter({ slack: { getClient: () => null, snapshot: () => ({ status: "disconnected", connected: false }) } }));
   const publicDir = fileURLToPath(new URL("../public", import.meta.url));
   app.use(express.static(publicDir, { dotfiles: "allow" }));
-  for (const route of ["/conversations/channel/:id", "/settings", "/settings/:section"]) app.get(route, (_req, res) => res.sendFile(path.join(publicDir, "index.html"), { dotfiles: "allow" }));
+  const shell = adminShell(app, publicDir);
+  for (const route of ["/conversations/channel/:id", "/settings", "/settings/:section"]) app.get(route, shell);
   const server = await new Promise((resolve) => { const s = app.listen(0, "127.0.0.1", () => resolve(s)); });
   t.after(() => new Promise((resolve) => { server.closeAllConnections(); server.close(resolve); }));
   const browser = await chromium.launch({ headless: true });
