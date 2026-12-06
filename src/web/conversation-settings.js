@@ -47,6 +47,8 @@ function sessionFor(req) {
   const secret = pair?.slice(pair.indexOf('=') + 1);
   return session && secret && timingSafeEqualStr(hash(secret), session.cookieHash) ? session : null;
 }
+// A missing Origin (a top-level GET) or exactly the grant's origin; `null` and any other origin are
+// refused.
 function trustedOrigin(req, grant) {
   const expected = new URL(grant.origin);
   if (String(req.headers.host || '').toLowerCase() !== expected.host.toLowerCase()) return false;
@@ -57,7 +59,10 @@ function headers(res) {
   // No script at all and one nonce'd stylesheet: the page stays a plain credential form.
   const nonce = token(16);
   res.locals.styleNonce = nonce;
-  res.set({ 'Cache-Control': 'no-store, max-age=0', Pragma: 'no-cache', 'Referrer-Policy': 'no-referrer',
+  // `same-origin`, not `no-referrer`: under no-referrer a browser posts the page's own forms with
+  // `Origin: null`, which trustedOrigin() refuses (as it must: a sandboxed frame or a data: page
+  // sends null too), so no save would ever land. same-origin still sends nothing to another site.
+  res.set({ 'Cache-Control': 'no-store, max-age=0', Pragma: 'no-cache', 'Referrer-Policy': 'same-origin',
     'X-Content-Type-Options': 'nosniff', 'X-Frame-Options': 'DENY',
     'Content-Security-Policy': `default-src 'none'; style-src 'nonce-${nonce}'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'` });
 }

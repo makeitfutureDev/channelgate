@@ -133,6 +133,12 @@
   where the chat system has one. The same on Slack, Microsoft Teams and Google Chat and for Claude
   Code and Codex. A gateway whose admin saved an override of the manual's `SKILL.md` keeps that
   override until it is reset (`reset_gateway_guide`).
+- Fixed (Microsoft Teams, Google Chat): the private settings page opened from *Open private
+  settings* saves and removes variables and connections from a real browser again. Every press
+  was refused ("Private settings unavailable") because the page asked the browser to send no
+  referrer, which also hides the page's own origin from the server; the page now keeps the
+  referrer to the gateway itself. The page still opens once, and a post from another site is
+  still refused.
 - Fixed (Slack): a streamed answer longer than one Slack message that is cut inside a code block
   keeps its code block. The part posted below the streamed message now reopens the block with the
   same fence and language tag (the line the cut fell in continues there), so its code no longer

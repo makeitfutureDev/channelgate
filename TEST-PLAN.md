@@ -252,6 +252,39 @@ QA registry: the coordinator adds cases 1 to 6 (through the ohmyho.st route, nev
 Airtable base) for Claude Code and Codex, the Teams and Google Chat runs of 1, 2 and 4 pending
 their test conversations; the screen sections' own cases are listed there.
 
+## The private settings page saves from a real browser (0.7.3, 2026-12-06)
+
+Automated:
+
+```sh
+CG_BROWSER_MODULE=<playwright index.mjs> node scripts/run-tests.mjs test/conversation-settings-browser.test.ts test/approval-links.test.js test/file-session-browser.test.js
+node scripts/run-tests.mjs test/googlechat-private-settings.test.js test/conversation-settings-email.test.js test/conversation-settings-cards.test.ts
+npm run check:static && npm run check:types && npm run test:security-coverage
+```
+
+- [x] `test/conversation-settings-browser.test.ts` (Chromium): the page answers
+  `Referrer-Policy: same-origin`; a variable saved from its form is stored and listed without its
+  value, then removed from its Remove button; both posts carried the page's own origin; the used
+  link answers 410; the same cookie and CSRF field posted with `Origin: https://hostile.example`
+  and with `Origin: null` answer 403 and store nothing. With the old `no-referrer` header the test
+  fails.
+- [x] `test/approval-links.test.js` (Chromium): the approval-link page is still served
+  `no-referrer`, its Confirm form posts `Origin: null`, and the decision lands (200, approved,
+  decided by `link`); the link then answers 410.
+- [x] `test/file-session-browser.test.js` (Chromium, unchanged): the file editor's save and the
+  upload page's uploads succeed from their `no-referrer` pages (`fetch()` keeps the real origin).
+
+Live (not yet executed; engine-independent: no turn runs, the page writes through the settings
+engine directly). On the testing gateway, in a Google Chat space (and once in a Microsoft Teams
+channel) where the tester is an approved member, with the gateway's Public URL set:
+
+- [ ] Open Settings → *Open private settings* in Chrome. Under *Add or update a variable* type the
+  name `QA_BROWSER_TOKEN`, any value, *Available to* "This conversation", and press *Save variable*.
+  Expected: the page reloads with "Saved. Credential values remain hidden." and lists
+  `QA_BROWSER_TOKEN` without its value. Press *Remove* on that row: "No variables yet." (or the
+  row is gone). Open the same link again: "Private settings unavailable". Pass: all, and no
+  "Private settings unavailable" after either press.
+
 ## A card's dialog still decides after a gateway restart (0.7.3, 2026-12-06)
 
 A Slack card's dialog carries its origin sealed with the card key (`sealCardDialog`,

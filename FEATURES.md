@@ -1,5 +1,22 @@
 # ChannelGate — Features
 
+## The private settings page saves from a real browser (0.7.3, 2026-12-06)
+
+Fixed: the private browser settings page that Microsoft Teams and Google Chat open from a one-use
+link (*Open private settings*; `src/web/conversation-settings.js`) refused every save and remove
+from a real browser. It was served `Referrer-Policy: no-referrer`, under which a browser posts the
+page's own forms with `Origin: null`, and the page's origin check refuses `null`. It is now served
+`Referrer-Policy: same-origin`: its forms carry the gateway's own origin, and no address of the
+page is ever sent to another site (the page loads nothing from one and links nowhere). Nothing else
+is loosened: a post still needs the session cookie, the form's CSRF field and the gateway's exact
+origin (a foreign or `null` origin is still refused with 403), and the link still opens once.
+
+The other private browser pages served `no-referrer` that take a post keep it, because they work:
+the approval-link and card-link Confirm pages (`/approve/<token>`) check no origin, the one-use
+signed token in their address being the authority; the file editor and the file upload page post with `fetch()`,
+which keeps the real origin, behind their `X-CG-CSRF` header; the Activity dashboard's and the
+sign-in pages' posts are `fetch()` calls too.
+
 ## Native tables, charts, file snippets and composed replies are offered by capability (0.7.3, 2026-12-06)
 
 Slack's four rich-reply tools get neutral names and are registered because the conversation's
