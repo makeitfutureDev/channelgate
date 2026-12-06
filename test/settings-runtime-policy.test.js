@@ -47,17 +47,21 @@ test("the retired gateway setting is neither reported nor honored when an earlie
 });
 
 test("the Settings handlers keep the allow list with administrators and check a pick against it before writing", () => {
-  const src = readFileSync(new URL("../src/slack/app.js", import.meta.url), "utf8");
-  const harnesses = src.match(/if \(actionId === CHANNEL_SETTINGS_HARNESSES_ACTION_ID\) \{[\s\S]*?patchAuditedChannelSettings/)?.[0] || "";
+  // The Settings controls' handlers (src/slack/settings-modal/actions.ts, routed by action id).
+  const src = readFileSync(new URL("../src/slack/settings-modal/actions.ts", import.meta.url), "utf8");
+  assert.match(src, /\{ branch: "harnesses", kind: "page", match: is\(CHANNEL_SETTINGS_HARNESSES_ACTION_ID\), run: approvedHarnesses \}/);
+  const harnesses = src.match(/async function approvedHarnesses\([\s\S]*?\n}\n/)?.[0] || "";
   assert.match(harnesses, /if \(!\(await isAdmin\(clicker\)\)\) throw new Error\("Only organization admins can approve channel harnesses\."\)/);
+  assert.ok(harnesses.indexOf("isAdmin(clicker)") < harnesses.indexOf("changePostureFromSettings("), "the admin check comes before the write");
   // The channel-default runtime control of the Settings page (the handler calls it for every pick).
-  assert.match(src, /const runtimeTarget = runtimeSelectTarget\(actionId\);\s*if \(runtimeTarget\) \{[\s\S]*?await applyChannelRuntimeSelection\(/);
+  assert.match(src, /match: \(actionId\) => Boolean\(runtimeSelectTarget\(actionId\)\), run: runtimeSelect \}/);
+  assert.match(src.match(/async function runtimeSelect\([\s\S]*?\n}\n/)?.[0] || "", /await applyChannelRuntimeSelection\(/);
   // The write is the settings layer's, through this page's door (src/slack/runtime-door.ts).
   const save = readFileSync(new URL("../src/slack/settings-modal/save.ts", import.meta.url), "utf8");
   const select = save.match(/export async function applyChannelRuntimeSelection\([\s\S]*?storeSlackRuntime\(/)?.[0] || "";
   assert.match(select, /assertChannelEngineApproved\(meta, actualEngine\)/);
   assert.ok(select.indexOf("assertChannelEngineApproved") < select.indexOf("storeSlackRuntime("));
-  for (const file of ["../src/slack/app.js", "../src/slack/settings-modal/save.ts", "../src/slack/settings-modal/snapshot.ts", "../src/slack/message-pipeline.js", "../src/slack/turn/in-thread-commands.ts", "../src/slack/model-wizard.js", "../src/platforms/conversation-controls.js", "../src/platforms/msteams/controls.js", "../src/config/settings.js"]) {
+  for (const file of ["../src/slack/app.js", "../src/slack/settings-modal/actions.ts", "../src/slack/settings-modal/save.ts", "../src/slack/settings-modal/snapshot.ts", "../src/slack/message-pipeline.js", "../src/slack/turn/in-thread-commands.ts", "../src/slack/model-wizard.js", "../src/platforms/conversation-controls.js", "../src/platforms/msteams/controls.js", "../src/config/settings.js"]) {
     assert.doesNotMatch(readFileSync(new URL(file, import.meta.url), "utf8"), /canChangeChannelRuntime|getModelChangeAccess/, file);
   }
 });
