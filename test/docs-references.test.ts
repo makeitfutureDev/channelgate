@@ -5,12 +5,14 @@
 // CONTRIBUTING.md, docs/*.md) name gateway tools and repository files in inline code. A tool that
 // is renamed or removed, or a file that moves, leaves those names behind, and nothing failed until
 // someone followed one. This file holds every such citation to:
-//   1. a backticked snake_case name (`list_settings`, `gateway` → `create_schedule`, an elided
-//      `…_add_item` after a full name, `mcp__gateway__<name>`) is a gateway tool from the real
-//      server assembly, one of those tools' argument names or enumerated values, a declared tool
-//      alias (src/mcp/tool-names.ts `TOOL_ALIASES`, once it exists), or an entry of the reviewed
-//      allow-list test/docs-references-allowlist.json (an audit event, a table, a column, another
-//      system's tool, an example, …) whose kind the code confirms where the code can;
+//   1. a backticked snake_case name (`list_settings`, an elided `…_add_item` after a full name) is
+//      a gateway tool from the real server assembly, one of those tools' argument names or
+//      enumerated values, a declared tool alias (src/mcp/tool-names.ts `TOOL_ALIASES`, once it
+//      exists), or an entry of the reviewed allow-list test/docs-references-allowlist.json (an audit
+//      event, a table, a column, another system's tool, an example, …) whose kind the code confirms
+//      where the code can. A name in a tool's place — `gateway` → `<name>` and the comma-separated
+//      names after it, single words included, or `mcp__gateway__<name>` — must be a tool, an alias
+//      or allow-listed: an argument name or value never stands in for a tool there;
 //   2. a backticked repository path (src/, scripts/, public/, ui/, docs/, containers/, test/; in a
 //      skill also its own references/ and scripts/) exists, unless the allow-list names it;
 //   3. the allow-list only shrinks: an entry nothing cites any more, or that a tool now covers, fails.
@@ -73,11 +75,14 @@ function documents(): string[] {
   ].sort();
 }
 
-interface Citation { name: string; at: string }
+interface Citation { name: string; at: string; tool: boolean }
 interface PathCitation { path: string; at: string }
 interface Cited { names: Citation[]; elided: { suffix: string; after: string; at: string }[]; paths: PathCitation[] }
 
 const SNAKE = /^([a-z][a-z0-9]*(?:_[a-z0-9]+)+)(?:\(.*\))?$/;
+const WORD = /^([a-z][a-z0-9]*)(?:\(.*\))?$/;
+// What precedes a span in a tool's place: `gateway` → and any comma-separated spans after it.
+const TOOL_PLACE = /`gateway`\s*(?:→|->)\s*(?:`[^`]+`\s*,\s*)*$/;
 const ELIDED = /^(?:…|\.\.\.)(_[a-z0-9_]+)$/;
 const REPO_PATH = /^(?:src|scripts|public|ui|docs|containers|test)\//;
 const SKILL_PATH = /^(?:references|scripts)\//;
@@ -91,9 +96,10 @@ function citations(doc: string, text: string): Cited {
     let previous = "";
     for (const match of line.matchAll(/`([^`]+)`/g)) {
       const span = match[1].trim();
-      const name = span.match(SNAKE)?.[1];
-      if (name) { out.names.push({ name, at }); previous = name; }
-      for (const prefixed of span.matchAll(/\bmcp__gateway__([a-z0-9_]+)/g)) out.names.push({ name: prefixed[1], at });
+      const tool = TOOL_PLACE.test(line.slice(0, match.index));
+      const name = span.match(SNAKE)?.[1] ?? (tool ? span.match(WORD)?.[1] : undefined);
+      if (name) { out.names.push({ name, at, tool }); previous = name; }
+      for (const prefixed of span.matchAll(/\bmcp__gateway__([a-z0-9_]+)/g)) out.names.push({ name: prefixed[1], at, tool: true });
       const elided = span.match(ELIDED);
       if (elided && previous) out.elided.push({ suffix: elided[1], after: previous, at });
       if (REPO_PATH.test(span) || SKILL_PATH.test(span)) out.paths.push({ path: span, at });
@@ -108,11 +114,13 @@ const expandBraces = (value: string): string[] => {
   return group[1].split(",").flatMap((alternative) => expandBraces(value.replace(group[0], alternative.trim())));
 };
 
-/** The file paths one cited span stands for, or none when it is a pattern (`<slug>`, `*`, `…`). */
+/** The file paths one cited span stands for: every path in it (a span may list several, separated
+ *  by commas or spaces), skipping patterns (`<slug>`, `*`, `…`). */
 function pathsOf(span: string): string[] {
-  const first = span.split(/\s+(?![^{]*\})/)[0].replace(/[),.;:]+$/, "").replace(/:\d+(?:[-–]\d+)?$/, "").replace(/#.*$/, "");
-  if (/[<>*…$]|\.\.\./.test(first)) return [];
-  return expandBraces(first);
+  return span.split(/(?:,\s*|\s+)(?![^{]*\})/)
+    .map((token) => token.replace(/[),.;:]+$/, "").replace(/:\d+(?:[-–]\d+)?$/, "").replace(/#.*$/, ""))
+    .filter((token) => (REPO_PATH.test(token) || SKILL_PATH.test(token)) && !/[<>*…$]|\.\.\./.test(token))
+    .flatMap(expandBraces);
 }
 
 const skillRootOf = (doc: string): string => {
@@ -191,8 +199,10 @@ const isKnown = (name: string) => known.tools.has(name) || known.arguments.has(n
 /** Where a citation fails, for one document's citations. */
 function findings(doc: string, found: Cited, repo = REPO): string[] {
   const out: string[] = [];
-  for (const { name, at } of found.names) {
-    if (!isKnown(name) && !Object.hasOwn(allowlist.names, name)) out.push(`${at} \`${name}\` is no gateway tool, argument or alias, and not on the allow-list`);
+  for (const { name, at, tool } of found.names) {
+    if (Object.hasOwn(allowlist.names, name)) continue;
+    if (tool && !known.tools.has(name) && !known.aliases.has(name)) out.push(`${at} \`${name}\` stands as a tool but is no gateway tool or alias, and not on the allow-list`);
+    else if (!tool && !isKnown(name)) out.push(`${at} \`${name}\` is no gateway tool, argument or alias, and not on the allow-list`);
   }
   for (const { suffix, after, at } of found.elided) {
     const parts = after.split("_");
@@ -236,26 +246,46 @@ test("every repository path the documents cite exists", () => {
 
 // ── 3. The allow-list ────────────────────────────────────────────────────────────────────────
 
-test("the allow-list only shrinks: every entry is still cited, needed and reasoned", () => {
-  const names = new Set([...cited.values()].flatMap((found) => found.names.map(({ name }) => name)));
-  const paths = new Set([...cited.values()].flatMap((found) => found.paths.flatMap(({ path: span }) => pathsOf(span))));
+/** Why an allow-list entry should go: nothing cites it, the code covers it, or it is unreviewed. */
+function allowlistProblems(list: Allowlist, names: Set<string>, paths: Set<string>, covered: (name: string) => boolean, repo = REPO): string[] {
   const problems: string[] = [];
-  for (const [name, entry] of Object.entries(allowlist.names)) {
+  for (const [name, entry] of Object.entries(list.names)) {
     if (!names.has(name)) problems.push(`names.${name}: no document cites it any more; remove the entry`);
-    if (isKnown(name)) problems.push(`names.${name}: it is a gateway tool, argument or alias now; remove the entry`);
+    if (covered(name)) problems.push(`names.${name}: it is a gateway tool, argument or alias now; remove the entry`);
     if (!Object.hasOwn(NAME_KINDS, entry.kind)) problems.push(`names.${name}: unknown kind "${entry.kind}"`);
     if (!entry.reason?.trim() || entry.reason.includes("\n")) problems.push(`names.${name}: give a one-line reason`);
   }
-  for (const [cite, entry] of Object.entries(allowlist.paths)) {
+  for (const [cite, entry] of Object.entries(list.paths)) {
     if (!paths.has(cite)) problems.push(`paths.${cite}: no document cites it any more; remove the entry`);
-    if (existsSync(path.join(REPO, cite))) problems.push(`paths.${cite}: it exists now; remove the entry`);
+    if (existsSync(path.join(repo, cite))) problems.push(`paths.${cite}: it exists now; remove the entry`);
     if (!PATH_KINDS.includes(entry.kind)) problems.push(`paths.${cite}: unknown kind "${entry.kind}"`);
     if (!entry.reason?.trim() || entry.reason.includes("\n")) problems.push(`paths.${cite}: give a one-line reason`);
   }
+  return problems;
+}
+
+interface CodeFacts { inCode: (name: string) => boolean; tables: Set<string>; skillsMcp: string }
+
+/** Where an allow-listed name is not what its kind says, as far as the code can tell. */
+function kindProblems(list: Allowlist, code: CodeFacts): string[] {
+  const problems: string[] = [];
+  for (const [name, { kind }] of Object.entries(list.names)) {
+    const rule = NAME_KINDS[kind];
+    if (rule === "present" && !code.inCode(name)) problems.push(`${name} (${kind}): the code no longer has it; fix the documents that cite it`);
+    if (rule === "absent" && code.inCode(name)) problems.push(`${name} (${kind}): the code has it again; it is not retired`);
+    if (rule === "table" && !code.tables.has(name)) problems.push(`${name} (${kind}): no such table in the migrated database`);
+    if (rule === "skills-mcp" && !code.skillsMcp.includes(`"${name}"`)) problems.push(`${name} (${kind}): the skills catalog's MCP endpoint does not register it`);
+  }
+  return problems;
+}
+
+test("the allow-list only shrinks: every entry is still cited, needed and reasoned", () => {
+  const names = new Set([...cited.values()].flatMap((found) => found.names.map(({ name }) => name)));
+  const paths = new Set([...cited.values()].flatMap((found) => found.paths.flatMap(({ path: span }) => pathsOf(span))));
   const sorted = (keys: string[]) => [...keys].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
   assert.deepEqual(Object.keys(allowlist.names), sorted(Object.keys(allowlist.names)), "names are kept sorted");
   assert.deepEqual(Object.keys(allowlist.paths), sorted(Object.keys(allowlist.paths)), "paths are kept sorted");
-  assert.deepEqual(problems, []);
+  assert.deepEqual(allowlistProblems(allowlist, names, paths, isKnown), []);
 });
 
 // The gateway's own code, without its Markdown: where an event, a column or a value is written.
@@ -277,16 +307,8 @@ test("an allow-listed name is what its kind says, wherever the code can tell", (
   const inCode = (name: string) => new RegExp(`(?<![A-Za-z0-9_])${name}(?![A-Za-z0-9_])`).test(code);
   const tables = new Set((getDb().prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all() as { name: string }[]).map(({ name }) => name));
   const skillsMcp = readFileSync(path.join(REPO, "src/web/skills-mcp.js"), "utf8");
-  const problems: string[] = [];
-  for (const [name, { kind }] of Object.entries(allowlist.names)) {
-    const rule = NAME_KINDS[kind];
-    if (rule === "present" && !inCode(name)) problems.push(`${name} (${kind}): the code no longer has it; fix the documents that cite it`);
-    if (rule === "absent" && inCode(name)) problems.push(`${name} (${kind}): the code has it again; it is not retired`);
-    if (rule === "table" && !tables.has(name)) problems.push(`${name} (${kind}): no such table in the migrated database`);
-    if (rule === "skills-mcp" && !skillsMcp.includes(`"${name}"`)) problems.push(`${name} (${kind}): the skills catalog's MCP endpoint does not register it`);
-  }
   assert.ok(tables.has("channel_meta") && tables.has("events"), "the migrated schema was read");
-  assert.deepEqual(problems, []);
+  assert.deepEqual(kindProblems(allowlist, { inCode, tables, skillsMcp }), []);
 });
 
 // ── The guard fails on what it is for ────────────────────────────────────────────────────────
@@ -296,25 +318,64 @@ test("a planted unknown name, elision or path in a copy of a manual page fails t
   const original = readFileSync(path.join(REPO, doc), "utf8");
   const dir = tempDir("cg-docs-references-");
   const copy = path.join(dir, "reminders.md");
-  writeFileSync(copy, `${original}\n| Plant | \`gateway\` → \`create_schedule\`, \`schedule_everything_now\`, \`…_teleport\` |\nSee \`src/gateway/no-such-module.ts\` and \`references/no-such-page.md\`.\n`);
+  writeFileSync(copy, `${original}\n| Plant | \`gateway\` → \`create_schedule\`, \`schedule_everything_now\`, \`…_teleport\` |\nSee \`src/gateway/no-such-module.ts\` and \`references/no-such-page.md\`.\n`
+    + "| Plant | `gateway` → `teleport`; `gateway` → `thread_ts`, but `thread_ts` as an argument is fine |\n"
+    + "See `src/gateway/run.js, src/gateway/no-such-twin.ts` and `scripts/run-tests.mjs scripts/no-such-script.mjs`.\n");
   assert.deepEqual(findings(doc, citations(doc, original)), [], "the page as it is passes");
   const out = findings(doc, citations(doc, readFileSync(copy, "utf8")));
   const line = original.split("\n").length + 1;
   assert.deepEqual(out, [
-    `${doc}:${line} \`schedule_everything_now\` is no gateway tool, argument or alias, and not on the allow-list`,
+    `${doc}:${line} \`schedule_everything_now\` stands as a tool but is no gateway tool or alias, and not on the allow-list`,
+    `${doc}:${line + 2} \`teleport\` stands as a tool but is no gateway tool or alias, and not on the allow-list`,
+    `${doc}:${line + 2} \`thread_ts\` stands as a tool but is no gateway tool or alias, and not on the allow-list`,
     `${doc}:${line} \`…_teleport\` after \`schedule_everything_now\` completes to no gateway tool`,
     `${doc}:${line + 1} \`src/gateway/no-such-module.ts\` does not exist`,
     `${doc}:${line + 1} \`references/no-such-page.md\` does not exist`,
+    `${doc}:${line + 3} \`src/gateway/no-such-twin.ts\` does not exist`,
+    `${doc}:${line + 3} \`scripts/no-such-script.mjs\` does not exist`,
+  ]);
+  assert.ok(known.arguments.has("thread_ts") && !known.tools.has("thread_ts"), "the planted argument is one");
+});
+
+test("an allow-list entry that is uncited, covered, of an unknown kind or wrongly retired is reported", () => {
+  const list: Allowlist = {
+    names: {
+      "list_settings": { kind: "example", reason: "a tool covers it now" },
+      "never_cited_name": { kind: "event", reason: "no document cites it" },
+      "odd_kind_name": { kind: "gadget", reason: "an unknown kind" },
+      "revived_name": { kind: "retired", reason: "the code has it again" },
+    },
+    paths: {},
+  };
+  const cites = new Set(["list_settings", "odd_kind_name", "revived_name"]);
+  const covered = (name: string) => name === "list_settings";
+  const problems = [
+    ...allowlistProblems(list, cites, new Set(), covered),
+    ...kindProblems(list, { inCode: (name) => name === "revived_name" || name === "never_cited_name", tables: new Set(), skillsMcp: "" }),
+  ];
+  assert.deepEqual(problems, [
+    "names.list_settings: it is a gateway tool, argument or alias now; remove the entry",
+    "names.never_cited_name: no document cites it any more; remove the entry",
+    'names.odd_kind_name: unknown kind "gadget"',
+    "revived_name (retired): the code has it again; it is not retired",
   ]);
 });
 
 test("the citation reader keeps line numbers, skips fenced blocks and patterns, and expands braces", () => {
   const found = citations("AGENTS.md", "a `list_settings`\n```sh\n`made_up_name`\n```\n`src/{db,config}/x.js` `src/<id>/x.md` `mcp__gateway__create_schedule` `slack_list_create`, `…_add_item`\n");
   assert.deepEqual(found.names, [
-    { name: "list_settings", at: "AGENTS.md:1" },
-    { name: "create_schedule", at: "AGENTS.md:5" },
-    { name: "slack_list_create", at: "AGENTS.md:5" },
+    { name: "list_settings", at: "AGENTS.md:1", tool: false },
+    { name: "create_schedule", at: "AGENTS.md:5", tool: true },
+    { name: "slack_list_create", at: "AGENTS.md:5", tool: false },
   ]);
+  // A single word in a tool's place is read, a snake_case one is read once, a pattern is skipped.
+  const arrows = citations("AGENTS.md", "| Index | `gateway` → `teleport` |\n`gateway` → `list_settings`, `schedules`, `set_channel_*`\n");
+  assert.deepEqual(arrows.names, [
+    { name: "teleport", at: "AGENTS.md:1", tool: true },
+    { name: "list_settings", at: "AGENTS.md:2", tool: true },
+    { name: "schedules", at: "AGENTS.md:2", tool: true },
+  ]);
+  assert.deepEqual(pathsOf("src/a.js, src/b.ts scripts/c.mjs"), ["src/a.js", "src/b.ts", "scripts/c.mjs"]);
   assert.deepEqual(found.elided, [{ suffix: "_add_item", after: "slack_list_create", at: "AGENTS.md:5" }]);
   assert.deepEqual(found.paths.flatMap(({ path: span }) => pathsOf(span)), ["src/db/x.js", "src/config/x.js"]);
   assert.deepEqual(pathsOf("src/gateway/{background, scheduler}.js:12."), ["src/gateway/background.js", "src/gateway/scheduler.js"]);
