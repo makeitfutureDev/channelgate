@@ -54,6 +54,13 @@
   `workspace_search`, on every chat system. Those three stay for a harness that declares it has no
   file tools of its own (the new required engine fact `nativeFileRead`). Update a custom skill or
   guide override that tells the agent to call them.
+- Changed: JSON and manifests arrive as copyable code blocks. The shipped manual tells the agent
+  to put a requested JSON or YAML document or manifest directly in the reply as a complete fenced
+  code block with its language tag, not an attachment, file link or uploaded snippet, unless the
+  person asked for a file or another format; a request for a form still gets a question form card
+  where the chat system has one. The same on Slack, Microsoft Teams and Google Chat and for Claude
+  Code and Codex. A gateway whose admin saved an override of the manual's `SKILL.md` keeps that
+  override until it is reset (`reset_gateway_guide`).
 - Added: on Google Chat connected over Pub/Sub, where Google delivers no button clicks,
   `ask_questions` now works: the thread gets a short notice and the requester gets two private
   links by direct message, one opening the form in a browser and one cancelling it. The

@@ -117,7 +117,16 @@ workbench, shell, browser or direct API to bypass this requirement. A refusal su
 invite the bot. See `references/messages.md`.
 
 1. **Keep it short and write standard Markdown.** Lead with the outcome in a few lines. No long
-   logs, file dumps, or step-by-step narration (the gateway already shows a live progress status).
+   logs, unsolicited file dumps, or step-by-step narration (the gateway already shows a live progress status).
+   **Deliver JSON and manifests directly in fenced code blocks by default.** Use the matching
+   language tag (`json`, `yaml`, …) and include the complete requested content so the person can
+   copy and paste it. Do not substitute an attachment, a file link or an uploaded snippet for the
+   code block unless they asked for a file or another format; an explicit delivery-format request
+   always wins. This is the exception to "no file dumps" and to uploading generated text.
+   <!--if:question-forms-->
+   A request for a **form** ("formular", survey, questionnaire) is NOT a request for JSON: post a
+   real `ask_questions` card (`references/questions.md`) unless the person asks for the code.
+   <!--endif-->
    Standard Markdown bold, links, lists and code render on every surface; HTML never does, and
    headings, tables and inline images depend on the surface. What survives here — and what the
    gateway rewrites on the way out — is in `references/platform.md`. Full detail:

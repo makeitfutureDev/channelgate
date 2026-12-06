@@ -99,6 +99,9 @@ share_file
   with an inline thumbnail. Use `share_file` for an image only when they asked for the file.
 - **Text you generate that isn't on disk** — a table, an export — goes through `slack_upload_snippet`
   instead (CSV/TSV renders as a spreadsheet grid; see `references/tables.md`).
+- **JSON, YAML and manifests the person will paste are not such text.** They stay in a fenced
+  code block in the reply (rule 1 of the skill), not a snippet or a file, unless they asked for a
+  file.
 - **Send what was asked for** — the file they named, or the few they named, not the whole folder.
 - **Don't do both.** After the share succeeds, reply with a one-line summary; never paste the
   content or also send it another way.
