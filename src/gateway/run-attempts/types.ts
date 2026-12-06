@@ -112,11 +112,37 @@ export interface OwnAttemptCursor {
   capacityNote: string;
 }
 
+/** What `decideSkillSwap` (gateway/skill-runtime.js) answered for one `use_skill` call. */
+export interface SkillSwapDecision {
+  action: string;
+  reason: string;
+  slug: string;
+  model?: string;
+  engine?: string;
+}
+
+/** An inline swap: it always names the skill's preferred model and its harness. */
+export interface InlineSkillSwap extends SkillSwapDecision {
+  model: string;
+  engine: string;
+}
+
+/** A skill's preferred model asked for mid-turn (./skill-swap.ts). */
+export interface SkillSwapState {
+  /** An inline swap the model was told to stop for; the turn resumes on its model once answered. */
+  pending: InlineSkillSwap | null;
+  /** The turn already switched once: a second skill gets the subagent advice. */
+  swapped: boolean;
+  /** The note the continuation's answer leads with, or "". */
+  note: string;
+}
+
 /** Everything the attempts of one turn change. */
 export interface AttemptLoopState {
   /** The model the turn runs on now: a retry on the gateway default or a skill swap moves it. */
   model: string;
   own: OwnAttemptCursor;
+  skillSwap: SkillSwapState;
   /** The gateway's notes the answer leads with; bringing the runtime up may add one. */
   runWarning: string;
   /** The session this turn forks from; cleared when the harness refused the fork. */
@@ -225,7 +251,7 @@ export interface TurnShell {
   /** What the answer stream's redactor still holds back. */
   flushAnswerStream(): string;
   /**
-   * Set when they are taken (the skill-swap handler by the orchestrator, the liveness mark by
+   * Set when they are taken (the skill-swap handler by ./skill-swap.ts, the liveness mark by
    * ./prepare.ts); released by `closeTurn`.
    */
   unregisterSkillSwap: (() => void) | null;

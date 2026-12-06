@@ -302,6 +302,13 @@
   today's gate decisions in `test/fixtures/gate-decisions-base.json` and
   `test/gateway-tool-listing-base.test.ts` the full tool listing. No tool's progress line shows an
   argument named like a credential, in any spelling (`api_key`, `apiKey`, `api-key`).
+- Contributors: the skill-swap handler and everything after the turn's own license answers (the
+  skill-swap continuation, the empty-resume heal, the returned session id, a usage limit that
+  came as the answer, the answerless notice, the leading notes) moved out of `runMessageImpl` in
+  `src/gateway/run.js` into `src/gateway/run-attempts/skill-swap.ts` and `after-answer.ts`, in
+  the same order; the pending swap is turn state (`state.skillSwap`). No answer, note or audit
+  changes: `test/run-failover-paths.test.ts` and the skill-swap, empty-result and answerless
+  tests pass unchanged.
 - Contributors: every key of the gateway's `settings.json` is declared once in
   `src/config/gateway-settings.ts` (type, literal default, environment variable, secret kind,
   writer, authority, Enterprise feature, when a change applies, admin section).
