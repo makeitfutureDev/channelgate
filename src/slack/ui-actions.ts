@@ -15,7 +15,9 @@
 //   container.thread_ts. A button's value names its record (`r`) and nothing else; the router drops
 //   any identity key a card's data might carry. A dialog's submission carries no channel at all, so
 //   the conversation it answers for is the one the opening click came from, kept here by the view
-//   id Slack signs, and only for the person it was opened for.
+//   id Slack signs, and only for the person it was opened for. The dialog's private_metadata carries
+//   the same origin under the card key's seal (../platforms/ui-plan.ts sealCardDialog): a dialog
+//   left open across a restart is answered from it, after the same checks, instead of expiring.
 // - Who may click, and what a click does, is the feature's handler's; nothing here decides it.
 //
 // The `cg_bgjob_status` button of a background job's started message (posted before the card model)
@@ -31,6 +33,7 @@ import {
 } from "../gateway/card-actions.ts";
 import { BACKGROUND_STATUS_ACTION } from "../gateway/background-status.js";
 import { UiSubmissionError, type UiCard, type UiNotice } from "../platforms/ui-intent.ts";
+import { CARD_DIALOG_TTL_MS, openCardDialog, sealCardDialog, withoutCardDialogSeal } from "../platforms/ui-plan.ts";
 import { mdToMrkdwn } from "./format.js";
 import {
   SLACK_UI_ACTION_PREFIX, decodeSlackUiAction, renderUiBlocks, renderUiDialog, renderUiNoticeBlocks,
@@ -46,8 +49,9 @@ const DIALOG_EXPIRED = "This dialog expired. Open it again from the card.";
 // A click whose answer could not be worked out or shown still gets a reply: never silence.
 const CLICK_FAILED = "That didn’t go through. Try the card again in a moment.";
 const VIEW_TITLE_MAX = 24;
-// A dialog is answered within minutes; one held longer than this (or past a restart) is opened again.
-const DIALOG_TTL_MS = 60 * 60_000;
+// A dialog is answered within minutes; one held longer than this is opened again (past a restart
+// too: its sealed origin expires at the same time).
+const DIALOG_TTL_MS = CARD_DIALOG_TTL_MS;
 const DIALOG_MAX = 500;
 
 type Ack = (response?: Record<string, unknown>) => Promise<unknown> | unknown;
@@ -105,6 +109,8 @@ export interface SlackLookSubmission {
   values: Record<string, unknown>;
   // The ack that shows `message` under the dialog's input `id`.
   fieldError: (id: string, message: string) => Record<string, unknown>;
+  // The ack that replaces the dialog with `message`, with nothing left to submit.
+  notice: (message: string) => Record<string, unknown>;
 }
 export interface SlackCardLook {
   // Slack's own checks, answered in Slack's words. False: the click was answered here, nothing is routed.
@@ -183,6 +189,23 @@ const dialogAction = (card: UiCard): string => {
   const button = card.actions.find((item) => item.kind === "action" && item.opens === "dialog");
   return button && button.kind === "action" ? button.action : "";
 };
+// The dialog `action` opens from this card (renderUiDialog: its first button of that action that
+// opens one), with its origin sealed into the view so a restart does not lose it.
+function dialogView(card: UiCard, action: string, envelope: SlackClickEnvelope, now: number) {
+  const button = card.actions.find((item) => item.kind === "action" && item.action === action && item.opens === "dialog");
+  const data = button && button.kind === "action" ? button.data : undefined;
+  const sealed = sealCardDialog(action, card.ref ?? "", data, { conversationId: envelope.channel, actorId: envelope.userId,
+    messageId: envelope.messageTs, threadKey: envelope.threadTs, ephemeral: envelope.ephemeral }, { now, ttlMs: DIALOG_TTL_MS });
+  return renderUiDialog(card, { action, sealed });
+}
+// The origin a dialog's own data carries, for its submitter, as a click envelope (null: none, forged or expired).
+function sealedDialog(decoded: { action: string; ref: string; data: Record<string, unknown> }, userId: string, now: number) {
+  const origin = openCardDialog(decoded.action, decoded.ref, decoded.data, userId, { now });
+  if (!origin) return null;
+  const envelope: SlackClickEnvelope = { channel: origin.conversationId, userId: origin.actorId, messageTs: origin.messageId,
+    threadTs: origin.threadKey, ephemeral: origin.ephemeral === true };
+  return { envelope, action: decoded.action };
+}
 
 // The clicker's private answer: from an ephemeral card it replaces that card; otherwise an ephemeral
 // message. Ephemeral delivery can fail (scope or membership quirks) and a dead-looking button is the
@@ -214,13 +237,13 @@ const privateMessage = (result: CardActionResult): { text: string; blocks?: Slac
 
 /** The router's answer to a click on a message, as Slack shows it. */
 export async function applySlackCardResult(client: SlackUiClient, envelope: SlackClickEnvelope, result: CardActionResult,
-  { respond, triggerId = "", dialogs = defaultDialogs, log = console.warn }:
-  { respond?: Respond; triggerId?: string; dialogs?: SlackDialogSessions; log?: (message: string) => void } = {}) {
+  { respond, triggerId = "", dialogs = defaultDialogs, log = console.warn, now = Date.now }:
+  { respond?: Respond; triggerId?: string; dialogs?: SlackDialogSessions; log?: (message: string) => void; now?: () => number } = {}) {
   if (result.open) {
     const action = dialogAction(result.open);
     if (action && triggerId) {
       try {
-        const opened = await client.views.open({ trigger_id: triggerId, view: renderUiDialog(result.open, { action }) }) as { view?: { id?: string } };
+        const opened = await client.views.open({ trigger_id: triggerId, view: dialogView(result.open, action, envelope, now()) }) as { view?: { id?: string } };
         dialogs.remember(text(opened?.view?.id), envelope, action);
         return;
       } catch (error) { log(`[slack] card dialog failed: ${(error as any)?.data?.error || (error as Error)?.message}`); }
@@ -296,7 +319,7 @@ export async function decideSlackClick(client: SlackUiClient, envelope: SlackCli
   try {
     const openDialog = async (card: UiCard): Promise<boolean> => {
       if (!triggerId) return false;
-      const opened = await client.views.open({ trigger_id: triggerId, view: renderUiDialog(card, { action: click.action }) }) as { view?: { id?: string } };
+      const opened = await client.views.open({ trigger_id: triggerId, view: dialogView(card, click.action, envelope, (options.now || Date.now)()) }) as { view?: { id?: string } };
       dialogs.remember(text(opened?.view?.id), envelope, click.action);
       return true;
     };
@@ -306,7 +329,7 @@ export async function decideSlackClick(client: SlackUiClient, envelope: SlackCli
       if (result.failed) return answerPrivately(client, envelope, { text: CLICK_FAILED }, { respond, log });
       return await look.after(result, { client, envelope });
     }
-    return await applySlackCardResult(client, envelope, result, { respond, triggerId, dialogs, log });
+    return await applySlackCardResult(client, envelope, result, { respond, triggerId, dialogs, log, now: options.now });
   } catch (error) {
     log(`[slack] card click failed: ${(error as Error)?.message || error}`);
     return answerPrivately(client, envelope, { text: CLICK_FAILED }, { respond, log });
@@ -332,7 +355,9 @@ export async function handleLegacyBgjobStatus({ ack, body, action, client, respo
 /**
  * The submission of a dialog a card opened. The modal stays open on a "checking" line (the ack),
  * the router decides, and the dialog then shows either the form again with its error or the outcome;
- * a settled outcome also repaints the card the dialog was opened from.
+ * a settled outcome also repaints the card the dialog was opened from. A dialog this process did not
+ * open (a restart came between) answers for the origin its own sealed data names, after exactly the
+ * same checks; without valid, unexpired sealed data for its submitter it has expired.
  */
 export async function handleSlackUiView({ ack, body, client }: { ack: Ack; body: unknown; client: SlackUiClient },
   options: SlackUiActionOptions = {}) {
@@ -341,12 +366,16 @@ export async function handleSlackUiView({ ack, body, client }: { ack: Ack; body:
   const payload = (body || {}) as Record<string, any>;
   const viewId = text(payload.view?.id);
   const title = text(payload.view?.title?.text);
-  const session = viewId ? dialogs.find(viewId, text(payload.user?.id)) : null;
-  let decoded;
-  try { decoded = session ? decodeSlackUiAction(body) : null; } catch (error) {
-    return ack({ response_action: "update", view: noticeView(title, error instanceof UiSubmissionError ? error.message : UNREADABLE) });
+  const userId = text(payload.user?.id);
+  let session = viewId ? dialogs.find(viewId, userId) : null;
+  let read;
+  try { read = decodeSlackUiAction(body); } catch (error) {
+    if (session) return ack({ response_action: "update", view: noticeView(title, error instanceof UiSubmissionError ? error.message : UNREADABLE) });
   }
-  if (!session || !decoded || decoded.action !== session.action) return ack({ response_action: "update", view: noticeView(title, DIALOG_EXPIRED) });
+  if (!session && read && userId) session = sealedDialog(read, userId, (options.now || Date.now)());
+  if (!session || !read || read.action !== session.action) return ack({ response_action: "update", view: noticeView(title, DIALOG_EXPIRED) });
+  // The seal is the dialog's own, never the action's data.
+  const decoded = { ...read, data: withoutCardDialogSeal(read.data) };
   const look = looks.get(decoded.action);
   if (look?.submit) {
     // The look checks the submission and acks the dialog itself (its errors, or closing it).
@@ -356,7 +385,8 @@ export async function handleSlackUiView({ ack, body, client }: { ack: Ack; body:
     let values: Record<string, unknown> | null;
     try {
       values = await look.submit({ ack: once, envelope: session.envelope, ref: decoded.ref, data, values: decoded.values as Record<string, unknown>,
-        fieldError: (id, message) => ({ response_action: "errors", errors: { [`${SLACK_UI_ACTION_PREFIX}in:${id}`]: message } }) });
+        fieldError: (id, message) => ({ response_action: "errors", errors: { [`${SLACK_UI_ACTION_PREFIX}in:${id}`]: message } }),
+        notice: (message) => ({ response_action: "update", view: noticeView(title, message) }) });
     } catch (error) {
       log(`[slack] card dialog failed: ${(error as Error)?.message || error}`);
       if (!acked) await ack({ response_action: "update", view: noticeView(title, CLICK_FAILED) });
@@ -391,7 +421,7 @@ export async function decideSlackSubmission(client: SlackUiClient, envelope: Sla
     const result = await routeClick(client, click.action, envelope, click.data, click.values, options);
     if (result.failed) return answerPrivately(client, envelope, { text: CLICK_FAILED }, { log });
     if (look?.after) return await look.after(result, { client, envelope });
-    return await applySlackCardResult(client, envelope, result, { dialogs: options.dialogs, log });
+    return await applySlackCardResult(client, envelope, result, { dialogs: options.dialogs, log, now: options.now });
   } catch (error) {
     log(`[slack] card dialog failed: ${(error as Error)?.message || error}`);
     return answerPrivately(client, envelope, { text: CLICK_FAILED }, { log });

@@ -92,14 +92,21 @@ async function whisper(client, { channel, userId, messageTs }, text) {
 
 const TIER_WORDS = { worker: "an authorized channel member with write access", admin: "a gateway *admin*", owner: "the requester (or an admin)" };
 
+// What a click or a comment on a request no longer pending is told: retired for a newer card, or
+// handled (a durable row), or expired or handled (a request held in memory, a restart included).
+function goneNotice(record, durable) {
+  const replaced = replacedCardNotice(record);
+  return replaced ? uiNotice("↪️ Replaced by a newer card", replaced)
+    : uiNotice("Approval handled", durable ? "✅ This durable approval was already handled and cannot be used twice." : "⏱ This approval expired or was already handled.");
+}
+
 async function beforeApprovalClick({ client, envelope, ref, data, openDialog }) {
   const { entry, record, durable } = lookupApproval(ref);
   const { channel, userId: clicker, messageTs: ts } = envelope;
   if (!entry) {
     // A card that was retired for a newer one says so; it was not "handled" by anyone.
     const replaced = replacedCardNotice(record);
-    const notice = replaced ? uiNotice("↪️ Replaced by a newer card", replaced)
-      : uiNotice("Approval handled", durable ? "✅ This durable approval was already handled and cannot be used twice." : "⏱ This approval expired or was already handled.");
+    const notice = goneNotice(record, durable);
     try {
       await client.chat.update({ channel, ts, text: replaced ? "Replaced by a newer card" : "Approval handled", blocks: blocksOf(notice) });
     } catch {
@@ -149,10 +156,12 @@ async function beforeApprovalClick({ client, envelope, ref, data, openDialog }) 
 
 // A comment's own checks, as the comment modal has always made them: the request still pending,
 // something written, and a clicker who may decide it. The comment to route, or null when answered.
-async function commentChecks({ ack, ref, clicker, comment, error }) {
-  const { entry } = lookupApproval(ref);
+// `gone` is the ack that says a request no longer pending is so (the card's dialog); without it the
+// dialog just closes (the modal posted before the card model).
+async function commentChecks({ ack, ref, clicker, comment, error, gone = null }) {
+  const { entry, record, durable } = lookupApproval(ref);
   if (!entry) {
-    await ack();
+    await ack(gone ? gone(goneNotice(record, durable).text) : undefined);
     return null;
   }
   if (!comment) {
@@ -179,11 +188,11 @@ const AFTER_WORDS = new Map([
 
 setSlackCardLook(APPROVAL_ACTION, {
   before: beforeApprovalClick,
-  submit: async ({ ack, envelope, ref, values, fieldError }) => {
+  submit: async ({ ack, envelope, ref, values, fieldError, notice }) => {
     const raw = values[APPROVAL_COMMENT_INPUT];
     const written = String((Array.isArray(raw) ? raw[0] : raw) ?? "").trim();
     const comment = await commentChecks({ ack, ref, clicker: envelope.userId, comment: written,
-      error: (message) => fieldError(APPROVAL_COMMENT_INPUT, message) });
+      error: (message) => fieldError(APPROVAL_COMMENT_INPUT, message), gone: notice });
     return comment === null ? null : { [APPROVAL_COMMENT_INPUT]: comment };
   },
   // A decision repaints its own card (gateway/approvals.ts); a refusal Slack has words for is said privately.

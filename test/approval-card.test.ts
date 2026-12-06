@@ -505,7 +505,12 @@ test("Slack: Comment opens the card's dialog, checks the comment as the modal di
   const opened = client.of("views.open").at(-1);
   assert.equal(opened.trigger_id, "T0TRIGGER");
   assert.equal(opened.view.callback_id, `cgui:${APPROVAL_ACTION}:2`);
-  assert.deepEqual(JSON.parse(opened.view.private_metadata), { r: JSON.parse(slackButton(card, "Comment").value).r, decision: "comment" });
+  // The request and the Comment button's answer, beside the dialog's sealed origin (ui-plan.ts sealCardDialog).
+  const { dc, du, dm, dt, de, dx, ds, ...metadata } = JSON.parse(opened.view.private_metadata);
+  assert.deepEqual(metadata, { r: JSON.parse(slackButton(card, "Comment").value).r, decision: "comment" });
+  assert.deepEqual([dc, du, dm, dt, de], [SLACK, S_MEMBER, card.ts, "", ""]);
+  assert.match(dx, /^\d+$/);
+  assert.match(ds, /^[A-Za-z0-9_-]{43}$/);
   assert.ok(opened.view.blocks.some((block: Json) => block.type === "input" && block.block_id === "cgui:in:comment"), "the comment box");
   assert.ok(lookupApproval(JSON.parse(slackButton(card, "Comment").value).r).entry, "opening the dialog decides nothing");
 

@@ -14,6 +14,9 @@
 // - A private answer is a private message to the clicker (their user resource name, else the
 //   sender name, else the id), or a private card where the feature answers with one.
 // - A form not yet submittable is drawn again on the clicked card, and its reason goes privately.
+// - A dialog's card (`open`) reaches the clicker privately, and its submission is a click like any
+//   other, named by Google's verified event: nothing about it is held in memory, so a restart
+//   between opening and sending it loses nothing (the dialog rung, ../ui-plan.ts).
 // - Each card keeps the look it has always had on Google Chat (ChatCardLook): the router decides,
 //   this module and the feature's look only render. Nothing here decides who may click.
 //

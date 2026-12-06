@@ -320,3 +320,39 @@ test("the approval looks are the two-line Approval recorded and Approval unavail
   decided = { ok: false, error: "this approval was already decided." };
   assert.deepEqual(await clickThrough(router, CAPTURED[0].data), twoLine("Approval unavailable", "this approval was already decided."));
 });
+
+// ── A comment sent after a restart ──────────────────────────────────────────────────────────────
+// Teams' approval card carries its comment box (platforms/approval-delivery.js): Comment is a click
+// like any other, named by Teams' verified envelope, so a process that never saw the card opened
+// decides it exactly as the one that posted it would have.
+
+test("after a restart a comment on a durable approval decides it once; an altered card decides nothing; a decided one answers already handled", async () => {
+  const { setUser, saveChannelMeta } = await load("../src/config/store.js");
+  const { createApprovalRequest, getApprovalRequest } = await load("../src/gateway/approval-requests.js");
+  const { routeCardAction } = await load("../src/gateway/card-actions.ts");
+  const slug = `teams-restart-${randomUUID().slice(0, 8)}`;
+  await setUser(ACTOR, { name: "Restart Clicker", approved: true, platform: "msteams" });
+  await saveChannelMeta(slug, { channelId: CONVERSATION, platform: "msteams", access: "approved" });
+  const durable = (id: string, msgTs: string) => createApprovalRequest({ id, actionKey: `teams-restart:${id}`, status: "pending", channelId: CONVERSATION, msgTs, slug,
+    toolName: "Background shell", authorId: "29:requester", approvalType: "agent", requiredTier: "admin", target: "$ make build", action: { kind: "background_shell" } });
+  const id = randomUUID(), other = randomUUID();
+  durable(id, "card-restart-1");
+  durable(other, "card-restart-2");
+  // Every click reaches a freshly started process: new controls, the gateway's own router.
+  const send = async (data: Record<string, unknown>, replyToId = "card-restart-1") =>
+    (await createTeamsControls({ connector: connector(), route: routeCardAction, authorize: async () => assert.fail("no workspace access") }).onInvoke(execute(data, replyToId))).body.value;
+  const comment = (ref: string, words: string, extra: Record<string, unknown> = {}) => ({ cgAction: "approval.respond", r: ref, decision: "comment", comment: words, ...extra });
+  const lines = (card: any) => card.body.map((block: any) => block.text);
+
+  // Altered: another request's id on this card, or this request's id on another card with its own
+  // card's message and conversation smuggled into the data, decides nothing.
+  assert.deepEqual(lines(await send(comment(other, "Wrong card"))), ["Approval unavailable", "Approval does not belong to this message"]);
+  assert.deepEqual(lines(await send(comment(id, "Elsewhere", { conversationId: CONVERSATION, messageId: "card-restart-1", responseMessageId: "card-restart-1" }), "card-restart-2")),
+    ["Approval unavailable", "Approval does not belong to this message"]);
+  assert.deepEqual([getApprovalRequest(id).status, getApprovalRequest(other).status], ["pending", "pending"]);
+  // The comment decides, once.
+  assert.deepEqual(lines(await send(comment(id, "Not this build")))[0], "Approval recorded");
+  assert.deepEqual([getApprovalRequest(id).status, getApprovalRequest(id).comment, getApprovalRequest(id).decidedBy], ["denied", "Not this build", ACTOR]);
+  assert.deepEqual(lines(await send(comment(id, "Second thoughts"))), ["Approval unavailable", "Approval expired or already handled"]);
+  assert.equal(getApprovalRequest(id).comment, "Not this build");
+});
