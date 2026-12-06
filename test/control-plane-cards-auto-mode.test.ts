@@ -45,6 +45,8 @@ const CARD_ARGUMENTS: Record<string, Row> = {
   update_schedule: { sudo: true },
   update_skill_template: { add: ["some-skill"] },
   set_secret_mode: { mode: "readable" },
+  // A tool with actions: the action and scope whose entry carries the card (an organization grant).
+  skill_grants: { action: "add", scope: "organization", slugs: ["some-skill"] },
 };
 // Entries that need more than arguments before their card is posted. Each is named with where its
 // card is proved; a new name is added here only with such a reason.
@@ -103,7 +105,7 @@ test("every card-bearing entry of the gate table asks for an agent-type approval
       assert.equal(request.toolName, name);
       assert.equal(request.requiredTier, gateCardTier(gate, args), `${name}: the card carries the entry's tier`);
       assert.deepEqual([request.channelId, request.slug, request.authorId], [place.channel.channelId, slug, LISTING_ADMIN], name);
-      assert.match(answer, new RegExp(`^⏳ \`${name}\` is awaiting approval \\(request saved-${requests.length}\\)`), name);
+      assert.match(answer, new RegExp(`^⏳ \`${name}\`(?: with action \`${String(args.action ?? "")}\`)? is awaiting approval \\(request saved-${requests.length}\\)`), name);
       assert.deepEqual(reached, ["approval"], `${name}: no other daemon effect`);
       assert.equal(await state(), before, `${name}: nothing was applied`);
       proved.push(name);

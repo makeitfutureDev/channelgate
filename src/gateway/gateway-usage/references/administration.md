@@ -86,7 +86,7 @@ changing or leaving the catalog is filed with `propose_skill_change` for an admi
 
 These still post a card, because one unasked call would silently reach OTHER channels or
 leak a secret and no later message could undo it: `set_channel_admin_mode`,
-`update_gateway_guide`, `add_skill_source`, `add_org_skills`, `update_skill_template` when it
+`update_gateway_guide`, `add_skill_source`, `skill_grants` `add` at organization scope, `update_skill_template` when it
 ADDS skills, `decide_skill_proposal` when it APPROVES (except a channel deciding an edit of its own
 skill), `allow_secret_host`, `set_secret_mode` to
 READABLE, appending to the channel instructions, and creating or editing a schedule that remains
@@ -126,11 +126,12 @@ gateway applies them; explicitly exempt tools do not receive a human-approval re
   through the `gateway` email tools, never through a password in chat. See `references/email.md`. <!--if:email-->
 
 ## Skills in this channel (any member, no card)
-- `show_channel_skills` — what is active here, by tier, with the context cost.
-- `add_channel_skills` / `remove_channel_skills` — activate/deactivate skills here (by slug),
-  including a template or channel skill turned off for this conversation only.
+- `skill_grants` action `show` — what is active here, by tier, with the context cost.
+- `skill_grants` action `add` / `remove` with `scope: "channel"` — activate/deactivate skills here
+  (by slug), including a template or channel skill turned off for this conversation only.
 - `set_channel_skill_template` — make this channel follow a template (Development, Sales, …) live.
-- `add_my_skills` / `remove_my_skills` — any member's OWN tier (their runs only, no card).
+- `skill_grants` action `add` / `remove` with `scope: "personal"` — any member's OWN tier (their
+  runs only, no card).
 - Authoring, proposals, usage, sources, publishing and the organization tier: `references/skills.md`.
 
 ## Who may talk to you: one kind of user

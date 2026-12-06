@@ -1,5 +1,55 @@
 # ChannelGate — Test Plan
 
+## The skill tools are `skill_catalog` and `skill_grants` (0.7.3, 2026-12-06)
+
+Automated:
+
+```sh
+node scripts/run-tests.mjs test/skill-catalog-grants-tools.test.ts test/tool-aliases.test.ts test/tool-actions.test.ts test/gateway-tool-listing-base.test.ts test/gateway-tool-audience.test.ts test/folders-settings.test.js test/skills-platform.test.js test/skill-usage-report.test.js test/personal-skill-grants-routes.test.js test/mcp-control-plane-approval.test.js test/gateway-mcp-authz.test.js test/unvouched-run-standing.test.ts test/docs-references.test.ts test/approvals-layer.test.js
+npm run check:static && npm run check:types
+```
+
+- `test/skill-catalog-grants-tools.test.ts`: every old name maps to its action and scope (an old
+  call cannot choose another action); the `add_org_skills` / `remove_org_skills` rows of
+  `test/fixtures/gate-decisions-base.json` decide identically through `skill_grants` in all six
+  kinds of conversation (adding: admin, admin card, saved; removing: admin, no card); channel and
+  personal grants and `show` are automatic for anyone; the run API principal is refused a personal
+  grant on Slack, Teams and Google Chat (new and old name) and no record is written; a member adds,
+  shows and removes channel and personal grants and reads the catalog with no card; an old name
+  works and is logged as `tool_alias_called`; a field of another action is refused in words; an
+  admin's organization grant posts the admin card with the saved call `{ action, scope, slugs }`;
+  the `values` declaration is validated and narrowed per caller.
+- `test/gateway-tool-audience.test.ts`: the `scope` enum lists `organization` for an admin only
+  (manager, member, direct-message owner and SSH member see `channel`, `personal`) on all three
+  chat systems, and a member's organization call is refused at the gate with no card.
+- `test/gateway-tool-listing-base.test.ts`: the frozen listing was regenerated in this slice; the
+  diff removes the eleven tools and adds the two (with the narrowed `skill_grants` copy).
+- `test/folders-settings.test.js`: 140 allow-listed names; every named tool with actions records a
+  basis per registered action, and a gateway-gated action has its gate entry.
+
+Live acceptance (not yet executed; run on Claude AND Codex, in a private test channel and the
+tester's own direct message, on Slack and on one of Microsoft Teams or Google Chat):
+
+1. Setup: a catalog skill `pdf` (organization, discoverable, not granted in the test channel) and a
+   skill `brand-guide`. The tester is an approved member (not an admin).
+2. In the channel: "add the pdf skill to this channel". Pass: the agent calls `skill_grants` with
+   `action: add`, `scope: channel`, `slugs: ["pdf"]`; the reply says `pdf` is active here; no
+   approval card; "what skills are active here?" (`skill_grants` `show`) lists `pdf` as added to
+   this channel. Then "remove the pdf skill here" deactivates it with no card.
+3. In the channel or the DM: "give me the brand-guide skill personally". Pass: `skill_grants`
+   `add` with `scope: personal`; the reply lists it under "Added to your skills"; no card; the
+   admin Users page shows it in the member's skills.
+4. As the member: "add pdf for the whole organization". Pass: the agent says an admin must do it
+   (the organization scope is not offered to a member; a call is refused "Only admins can run
+   `skill_grants` with action `add`") and no card is posted.
+5. As an admin: "grant pdf organization-wide". Pass: a durable admin approval card "Grant skill(s)
+   ORGANIZATION-WIDE (every conversation): pdf"; after Approve, every conversation loads `pdf`;
+   "stop granting pdf organization-wide" removes it with no card.
+6. "find skills about invoices and show me the SKILL.md of one" — Pass: `skill_catalog` `list`
+   then `file`; nothing is granted.
+Evidence: the tool calls in the Activity timeline or run log, the reply texts, and no
+`approval_requests` row except in step 5.
+
 ## Gateway tools with actions, older tool names and a frozen gate (0.7.3, 2026-12-06)
 
 Automated:

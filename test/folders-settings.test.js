@@ -9,7 +9,7 @@ ensureTestEnv();
 
 const [
   { buildSettings, ensureChannelFolder },
-  { composioRef, composioUserRef, makeToolboxRef, namespacesFor, GATEWAY_TOOL_NAMES, GATEWAY_TOOL_ALLOW_BASES, GATEWAY_TOOLS_REVIEWED_ALLOWED, GATEWAY_TOOLS_NOT_INDIVIDUALLY_ALLOWED, GATEWAY_TOOLS_NOT_INDIVIDUALLY_ALLOWED_REASONS, gatewayToolRefs, composioUrl, injectedRemoteAllowMatches },
+  { composioRef, composioUserRef, makeToolboxRef, namespacesFor, GATEWAY_TOOL_NAMES, GATEWAY_TOOL_ALLOW_BASES, GATEWAY_TOOLS_REVIEWED_ALLOWED, GATEWAY_ACTION_TOOL_BASES, GATEWAY_TOOLS_NOT_INDIVIDUALLY_ALLOWED, GATEWAY_TOOLS_NOT_INDIVIDUALLY_ALLOWED_REASONS, gatewayToolRefs, composioUrl, injectedRemoteAllowMatches },
   { channelSettingsFile, channelAdminSettingsFile, gatewayRoot },
   { buildControlPlane },
 ] = await Promise.all([
@@ -224,7 +224,7 @@ test("the allow list is exactly the mode's tools, the whole-server rules and the
   const shell = ["Bash", "Write", "Edit", "MultiEdit"];
   const read = ["Read", "Glob", "Grep"];
   const named = GATEWAY_TOOL_NAMES.map((name) => `mcp__gateway__${name}`);
-  assert.equal(named.length, 149);
+  assert.equal(named.length, 140);
   for (const [mode, flags] of Object.entries(MODE_FLAGS)) {
     for (const autoMode of [false, true]) for (const cleanMode of [false, true]) {
       const label = `${mode} auto=${autoMode} lean=${cleanMode}`;
@@ -368,7 +368,7 @@ test("the gateway tools reviewed on 2026-12-05 are named with a recorded basis, 
     "workspace_list", "workspace_read", "workspace_search",
   ]);
   assert.deepEqual(GATEWAY_TOOLS_NOT_INDIVIDUALLY_ALLOWED, []);
-  assert.equal(GATEWAY_TOOL_NAMES.length, 149);
+  assert.equal(GATEWAY_TOOL_NAMES.length, 140);
   const settings = await buildSettings({ _slug: "claude-reviewed-tools", allowedMcps: [] });
   const plane = buildControlPlane({ loadMeta: async () => ({}) });
   const basisOf = Object.fromEntries(Object.entries(GATEWAY_TOOLS_REVIEWED_ALLOWED).map(([name, entry]) => [name, entry.basis]));
@@ -381,6 +381,36 @@ test("the gateway tools reviewed on 2026-12-05 are named with a recorded basis, 
     assert.equal(plane.has(name), entry.basis === "gateway-gated", `${name}: control-plane gate entry`);
   }
   assert.deepEqual(Object.entries(basisOf).filter(([, basis]) => basis === "narrowing").map(([name]) => name), ["revoke_public_file_link"]);
+});
+
+// A tool with actions is admitted whole by Claude Code, whichever action is called: it is named only
+// when every one of its actions has a recorded basis, and the record holds exactly its actions.
+test("every named tool with actions records a basis for each of its actions, and nothing more", async () => {
+  const { LISTING_ADMIN, seedToolListing, withGatewayClient } = await import("./fixtures/gateway-tool-listing.ts");
+  const places = await seedToolListing();
+  const registered = new Map();
+  for (const place of places) {
+    for (const claims of [place.channel, place.dm]) {
+      await withGatewayClient({ ...claims, authorId: LISTING_ADMIN }, async (_client, server) => {
+        for (const [name, actions] of server.toolActionAudiences) registered.set(name, Object.keys(actions));
+      });
+    }
+  }
+  assert.deepEqual(Object.keys(GATEWAY_ACTION_TOOL_BASES).sort(), ["skill_catalog", "skill_grants"]);
+  const plane = buildControlPlane({ loadMeta: async () => ({}) });
+  for (const [name, actions] of registered) {
+    assert.ok(Object.hasOwn(GATEWAY_ACTION_TOOL_BASES, name), `${name}: a named tool with actions records a basis per action in GATEWAY_ACTION_TOOL_BASES`);
+    assert.ok(GATEWAY_TOOL_NAMES.includes(name), `${name} is named in the allow-list`);
+    const bases = GATEWAY_ACTION_TOOL_BASES[name];
+    assert.deepEqual(Object.keys(bases).sort(), [...actions].sort(), `${name}: one basis per registered action`);
+    for (const [action, entry] of Object.entries(bases)) {
+      assert.ok(GATEWAY_TOOL_ALLOW_BASES.includes(entry.basis), `${name} ${action}: basis`);
+      assert.ok(typeof entry.why === "string" && entry.why.length > 20, `${name} ${action}: reason`);
+      // "gateway-gated" is a claim about the gate: the action has an entry of its own there.
+      if (entry.basis === "gateway-gated") assert.ok(Object.hasOwn(plane.get(name)?.byAction || {}, action), `${name} ${action}: control-plane gate entry`);
+    }
+  }
+  for (const name of Object.keys(GATEWAY_ACTION_TOOL_BASES)) assert.ok(registered.has(name), `${name} is registered as a tool with actions`);
 });
 
 // A tool the permission flow itself depends on must never wait for a permission card: the card for

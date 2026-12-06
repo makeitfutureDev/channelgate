@@ -116,6 +116,28 @@ export const GATEWAY_TOOLS_REVIEWED_ALLOWED = Object.freeze({
 
 export const GATEWAY_TOOL_ALLOW_BASES = Object.freeze(["read-only", "own-scope", "gateway-gated", "narrowing"]);
 
+// A tool with actions (src/mcp/tool-actions.ts) is named in GATEWAY_TOOL_NAMES only when EVERY one
+// of its actions satisfies a basis: Claude Code admits the tool whole, whichever action is called.
+// One entry per action, recorded when the family was merged (test/folders-settings.test.js holds
+// the actions here to the registered ones, and "gateway-gated" to an entry in the gate).
+export const GATEWAY_ACTION_TOOL_BASES = Object.freeze({
+  // The skills catalog (src/mcp/tools/skills.js), merged in 0.7.3 from list_skills, get_skill_info,
+  // get_skill_file and skill_usage_report.
+  skill_catalog: Object.freeze({
+    list: { basis: "read-only", why: "Searches the catalog; a member sees discoverable skills and the ones active here." },
+    info: { basis: "read-only", why: "One visible skill's metadata, never its body; changes nothing." },
+    file: { basis: "read-only", why: "Reads one file of a visible skill's effective revision, bounded; grants nothing." },
+    usage: { basis: "read-only", why: "This conversation's own skill usage report." },
+  }),
+  // Skill grants (src/mcp/tools/skills.js), merged in 0.7.3 from show_channel_skills,
+  // add_/remove_channel_skills, add_/remove_my_skills and add_/remove_org_skills.
+  skill_grants: Object.freeze({
+    show: { basis: "read-only", why: "What loads here, by tier, with its context cost; changes nothing." },
+    add: { basis: "gateway-gated", why: "Channel scope: the conversation's members, checked by the handler; personal: the verified author only; organization: admins at the gate, behind its approval card." },
+    remove: { basis: "gateway-gated", why: "Channel scope: the conversation's members; personal: the verified author only; organization: admins at the gate. Only takes grants away." },
+  }),
+});
+
 export const GATEWAY_TOOL_NAMES = [
   // One block per tool family, so a change to one family touches its own lines. The order is
   // the shipped one: it is the order of every channel's generated `permissions.allow`. Aliases of
@@ -211,25 +233,19 @@ export const GATEWAY_TOOL_NAMES = [
   "revoke_channel_ssh",
   "show_channel_ssh",
   // ── Skills: the catalog, grants, templates, authoring and proposals (src/mcp/tools/skills.js).
-  "list_skills",
-  "show_channel_skills",
-  "add_channel_skills",
-  "remove_channel_skills",
+  // skill_catalog and skill_grants have actions: their basis per action is GATEWAY_ACTION_TOOL_BASES.
+  "skill_catalog",
+  "skill_grants",
   "list_skill_templates",
   "preview_skill_template",
   "set_channel_skill_template",
   "update_skill_template",
-  "get_skill_file",
   "create_skill",
   "update_skill",
   "propose_skill_change",
   "list_skill_proposals",
   "decide_skill_proposal",
-  "skill_usage_report",
   "sync_skill_sources",
-  "get_skill_info",
-  "add_my_skills",
-  "remove_my_skills",
   // ── Personal skill catalog tokens (src/mcp/tools/skills.js).
   "create_my_skill_token",
   "list_my_skill_tokens",
@@ -237,8 +253,6 @@ export const GATEWAY_TOOL_NAMES = [
   // ── Skills, continued: deletion, publishing, organization grants, sources and governance.
   "delete_skill",
   "publish_skill",
-  "add_org_skills",
-  "remove_org_skills",
   "list_skill_sources",
   "add_skill_source",
   "set_skill_source",

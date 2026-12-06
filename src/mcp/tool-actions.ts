@@ -25,13 +25,15 @@
 // The description is the header, one line per action and, when the tool replaces older names, a
 // `Replaces: …` line (./tool-names.ts). The listing (./gateway-server.js) shows a caller only the
 // actions offered to them: it narrows the `action` enum and these lines per caller, and drops the
-// tool when no action is offered. Listing never authorizes: a hidden action called by name still
+// tool when no action is offered. An action may also narrow single values of one of its enum fields
+// (`values`: an organization `scope` for admins), which the listing drops from that field's enum for
+// anyone else. Listing never authorizes: a hidden action (or value) called by name still
 // reaches the gate and the handler, which refuse it in words.
 //
 // Name the tool with a string literal (`name: "…"`): the source scans of the allow-list and the
 // audience tests find a tool by that literal.
 import { z } from "zod";
-import { actionAudiences, type ToolAudience } from "./tool-audience.ts";
+import { TOOL_AUDIENCES, actionAudiences, offeredTo, type AudienceFacts, type ToolAudience } from "./tool-audience.ts";
 import { replacesLine } from "./tool-names.ts";
 
 type ToolResult = { content: { type: string; text?: string }[]; isError?: boolean; [key: string]: unknown };
@@ -45,6 +47,13 @@ export interface ToolActionSpec {
   /** One line for the description: what the action does. */
   line: string;
   handler: ActionHandler;
+  /**
+   * Values of one of the action's enum fields that are offered to fewer callers than the action
+   * itself, e.g. `{ scope: { organization: "admin" } }`. The listing drops such a value from the
+   * field's enum for a caller no offered action offers it to. Like any audience this is never the
+   * authorization: a call with the value still reaches the gate and the handler, which decide.
+   */
+  values?: Record<string, Record<string, ToolAudience>>;
 }
 
 export interface ActionToolSpec {
@@ -67,6 +76,37 @@ interface Described { header: string; lines: Readonly<Record<string, string>>; r
 const described = new WeakMap<object, Described>();
 type ArgsCheck = { ok: true; args: Record<string, unknown> } | { ok: false; result: ToolResult };
 const checks = new WeakMap<object, (args: Record<string, unknown>) => ArgsCheck>();
+// Per action: its field names and the narrower audiences of some of their values.
+type ValueAudiences = Readonly<Record<string, { fields: readonly string[]; values: Readonly<Record<string, Readonly<Record<string, ToolAudience>>>> }>>;
+const valueAudiences = new WeakMap<object, ValueAudiences>();
+
+/**
+ * The enum values of an action tool's fields a caller with these facts is not offered, given the
+ * actions they are offered: field → values to drop from its enum. A value is kept while any offered
+ * action that takes the field offers it (an action offers a value unless it narrows that value's
+ * audience). Empty for a tool that narrows no value, or for a definition actionTool did not build.
+ */
+export function hiddenFieldValues(definition: unknown, offered: readonly string[], facts: AudienceFacts): Record<string, string[]> {
+  const declared = definition && typeof definition === "object" ? valueAudiences.get(definition) : undefined;
+  if (!declared) return {};
+  const narrowed = new Map<string, Set<string>>();
+  for (const { values } of Object.values(declared)) {
+    for (const [field, byValue] of Object.entries(values)) {
+      for (const value of Object.keys(byValue)) narrowed.set(field, (narrowed.get(field) || new Set<string>()).add(value));
+    }
+  }
+  const hidden: Record<string, string[]> = {};
+  for (const [field, values] of narrowed) {
+    const gone = [...values].filter((value) => !offered.some((action) => {
+      const spec = declared[action];
+      if (!spec?.fields.includes(field)) return false;
+      const who = spec.values[field]?.[value];
+      return who === undefined || offeredTo(who, facts);
+    }));
+    if (gone.length) hidden[field] = gone;
+  }
+  return hidden;
+}
 
 /**
  * The arguments of a call to an action tool, checked against the chosen action's own fields: the
@@ -134,6 +174,15 @@ export function actionTool(server: ServerLike, _ctx: unknown, spec: ActionToolSp
     if (Object.hasOwn(actions[action].fields || {}, "action")) throw new Error(`gateway tool "${name}": action "${action}" declares a field named "action"`);
     if (typeof actions[action].handler !== "function") throw new Error(`gateway tool "${name}": action "${action}" has no handler`);
     if (!String(actions[action].line || "").trim()) throw new Error(`gateway tool "${name}": action "${action}" has no description line`);
+    for (const [field, byValue] of Object.entries(actions[action].values || {})) {
+      const schema = actions[action].fields?.[field] as unknown as { options?: unknown[]; unwrap?: () => { options?: unknown[] } } | undefined;
+      const options = schema?.options ?? schema?.unwrap?.()?.options;
+      if (!Array.isArray(options)) throw new Error(`gateway tool "${name}": action "${action}" narrows values of "${field}", which is not one of its enum fields`);
+      for (const [value, who] of Object.entries(byValue)) {
+        if (!options.includes(value)) throw new Error(`gateway tool "${name}": action "${action}" narrows "${field}" value "${value}", which the field does not take`);
+        if (!TOOL_AUDIENCES.includes(who)) throw new Error(`gateway tool "${name}": action "${action}" gives "${field}" value "${value}" the unknown audience "${String(who)}"`);
+      }
+    }
   }
   const parts: Described = {
     header: String(header || ""),
@@ -146,6 +195,12 @@ export function actionTool(server: ServerLike, _ctx: unknown, spec: ActionToolSp
   };
   described.set(definition, parts);
   actionAudiences(definition, Object.fromEntries(keys.map((action) => [action, actions[action].audience])));
+  if (keys.some((action) => Object.keys(actions[action].values || {}).length)) {
+    valueAudiences.set(definition, Object.freeze(Object.fromEntries(keys.map((action) => [action, {
+      fields: Object.freeze(Object.keys(actions[action].fields || {})),
+      values: Object.freeze({ ...(actions[action].values || {}) }),
+    }]))));
+  }
   const check = (args: Record<string, unknown>): ArgsCheck => {
     const { action, ...rest } = args;
     const chosen = typeof action === "string" && Object.hasOwn(actions, action) ? actions[action] : null;

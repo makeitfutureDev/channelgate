@@ -258,7 +258,7 @@ test("no shipped doc claims auto mode skips a control-plane skills approval", ()
   // verbs always carry a card that Auto does not skip, and (operator decision 2026-09-27) personal
   // and channel skill changes carry none at all.
   for (const text of [docs, guide]) {
-    for (const verb of ["add_skill_source", "add_org_skills", "update_skill_template", "decide_skill_proposal"]) assert.match(text, new RegExp(verb));
+    for (const verb of ["add_skill_source", "skill_grants", "update_skill_template", "decide_skill_proposal"]) assert.match(text, new RegExp(verb));
     assert.match(text, /durable/i, "the surviving card is described as durable");
   }
   assert.match(docs, /Auto mode never decides a\s+card/i);

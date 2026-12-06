@@ -112,7 +112,7 @@ test("organization skill removal audits actual changes with trusted admin identi
       const receipts = () => readEvents({ limit: 1000 }).filter((e) => e.event === "skill_revoked" && e.author === author);
       approvalRequests.length = 0;
       await withGateway({ author, engine }, async (client) => {
-        const remove = () => client.callTool({ name: "remove_org_skills", arguments: { slugs: [name, name, "absent-org-audit"] } });
+        const remove = () => client.callTool({ name: "skill_grants", arguments: { action: "remove", scope: "organization", slugs: [name, name, "absent-org-audit"] } });
         await setUser(author, { isAdmin: false });
         assert.match(resultText(await remove()), /Only admins/);
         assert.ok(getOrgAccessGrants().skills.includes(name));
@@ -157,30 +157,30 @@ test("personal skill grant mutations leave one trusted audit receipt, excluding 
     const receipts = () => readEvents({ limit: 1000 }).filter((e) => e.event === "user_skills_updated" && e.user === author);
     approvalRequests.length = 0;
     await withGateway({ author, engine }, async (client) => {
-      const call = (name, slugs) => client.callTool({ name, arguments: { slugs } });
-      await call("add_my_skills", [...names, names[0]]);
+      const call = (verb, slugs) => client.callTool({ name: "skill_grants", arguments: { action: verb, scope: "personal", slugs } });
+      await call("add", [...names, names[0]]);
       assert.deepEqual((await getUser(author)).skills, names);
       let events = receipts();
       assert.equal(events.length, 1, "persisted personal grant must have a durable audit receipt");
       assert.deepEqual(events[0].added, names);
       assert.deepEqual(events[0].removed, []);
-      await call("add_my_skills", [names[0]]);
-      await call("add_my_skills", [foreign]);
+      await call("add", [names[0]]);
+      await call("add", [foreign]);
       assert.equal(receipts().length, 1, "duplicate and foreign-scope requests do not claim a mutation");
       assert.deepEqual((await getUser(author)).skills, names);
-      await call("remove_my_skills", [names[0], "unknown-audit-skill"]);
+      await call("remove", [names[0], "unknown-audit-skill"]);
       assert.deepEqual((await getUser(author)).skills, [names[1]]);
       events = receipts();
       assert.equal(events.length, 2);
       assert.deepEqual(events[0].added, []);
       assert.deepEqual(events[0].removed, [names[0]]);
-      await call("remove_my_skills", [names[0]]);
+      await call("remove", [names[0]]);
       assert.equal(receipts().length, 2, "removing an absent grant is not audited as a change");
       await setUser(author, { approved: false });
-      assert.match(resultText(await call("add_my_skills", [names[0]])), /Only approved members/);
+      assert.match(resultText(await call("add", [names[0]])), /Only approved members/);
       assert.equal(receipts().length, 2);
       await setUser(author, { approved: true });
-      await call("remove_my_skills", [names[1]]);
+      await call("remove", [names[1]]);
       assert.deepEqual((await getUser(author)).skills, []);
       events = receipts();
       assert.equal(events.length, 3);
@@ -834,7 +834,9 @@ test("every registered gateway tool is consciously classified as gated or open (
     // skills platform: the ORGANIZATION tier (admin decisions, org grants, sources, governance,
     // moving a skill in or out of the shared library) and Git publishing keep their card
     "decide_skill_proposal", "sync_skill_sources",
-    "publish_skill", "add_org_skills", "remove_org_skills", "update_skill_template",
+    // skill_grants: an organization grant is an admin's, adding one keeps its card (channel and
+    // personal scope are open: the gate entry admits anyone and the handler checks the author)
+    "publish_skill", "skill_grants", "update_skill_template",
     "add_skill_source", "set_skill_source", "remove_skill_source", "set_skill_excluded", "set_skill_governance", "set_skill_scope",    // Publishing bytes outside the gateway: a "share" link puts a channel file at an
     // unauthenticated URL for up to 48h and cannot be recalled once fetched. Its `details()`
     // returns null for the short machine-facing "upload" purpose, the same conditional shape
@@ -876,15 +878,15 @@ test("every registered gateway tool is consciously classified as gated or open (
     // Deleting work is a reduction; ordinary create/update calls conditionally skip their gate.
     "delete_schedule",
     // skills platform reads/previews; a proposal only queues a review for an admin
-    "list_skills", "show_channel_skills", "list_skill_templates", "preview_skill_template",
-    "get_skill_file", "get_skill_info", "propose_skill_change", "list_skill_proposals", "skill_usage_report",
+    "skill_catalog", "list_skill_templates", "preview_skill_template",
+    "propose_skill_change", "list_skill_proposals",
     "list_skill_sources", // admin read
     "list_secrets", // one masked name listing across the three scopes; there is no reveal path anywhere
     "list_my_ssh_keys", "show_channel_ssh", // the requester's own keys; this channel's SSH state and the connection block
     "add_my_ssh_key", "remove_my_ssh_key", // personal keys are self-service
     // operator decision 2026-09-05: a member's OWN skill tier (what only their runs carry) is
-    // self-service like starring in a skill library — reversible, affects nobody else, no card.
-    "add_my_skills", "remove_my_skills",
+    // self-service like starring in a skill library — reversible, affects nobody else, no card
+    // (skill_grants at scope personal, gated above only for the organization scope).
     // personal skill catalog tokens are self-service: the owner mints, lists and revokes their own,
     // and the token reaches only what its owner reaches (skills/token-scope.js)
     "create_my_skill_token", "list_my_skill_tokens", "revoke_my_skill_token",
@@ -893,7 +895,7 @@ test("every registered gateway tool is consciously classified as gated or open (
     // request becomes a channel skill plus an admin proposal; a full catalog delete is an admin's)
     // and tell the model to announce every change in its reply.
     "create_skill", "update_skill", "delete_skill",
-    "add_channel_skills", "remove_channel_skills", "set_channel_skill_template",
+    "set_channel_skill_template", // skill_grants at scope channel is the same: no card
     // sends ONE already-readable channel file to Composio's storage for a tool call the user asked
     // for; publishes nothing, spends only the identity the caller named, and the destination tool
     // call is separately visible. Path is confined to the channel folder.
@@ -965,11 +967,11 @@ test("both engines: an admin's skill writes land at once with no approval card, 
         assert.match(out, /now revision 2/);
         assert.match(out, announce);
       }
-      out = await call("remove_channel_skills", { slugs: [channelSkill] });
+      out = await call("skill_grants", { action: "remove", scope: "channel", slugs: [channelSkill] });
       assert.match(out, /Deactivated here: `/);
       assert.ok(!channelSkillGrants(await getChannelMeta(SLUG)).includes(channelSkill), "a channel skill deactivates in this conversation");
       assert.equal(getSkill(channelSkill).deleted, false, "deactivating is not deleting");
-      out = await call("add_channel_skills", { slugs: [channelSkill] });
+      out = await call("skill_grants", { action: "add", scope: "channel", slugs: [channelSkill] });
       assert.match(out, /turned back on/);
       assert.ok(channelSkillGrants(await getChannelMeta(SLUG)).includes(channelSkill));
       assert.deepEqual((await getChannelMeta(SLUG)).skillsOff, [], "turning a section skill back on clears its deactivation");

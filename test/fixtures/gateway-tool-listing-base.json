@@ -2597,12 +2597,21 @@
     "taskSupport": "forbidden"
    }
   },
-  "list_skills": {
-   "name": "list_skills",
-   "description": "Search the governed skills catalog by slug, name, description, tags, category, or source. Ordinary members see discoverable skills plus skills already active here; admins see all. Use show_channel_skills for what is active HERE.",
+  "skill_catalog": {
+   "name": "skill_catalog",
+   "description": "The governed skills catalog: search it, read a skill's metadata or files without granting it, and see this conversation's skill usage. Ordinary members see discoverable skills plus skills already active here; admins see all. What is active HERE: skill_grants action `show`.\nActions:\n- `list`: search the catalog by slug, name, description, tags, category or source (`query`, `category`, `source`, `limit`)\n- `info`: one skill's metadata (`skill`): description, owner, version, revisions, files, dependencies, publication state — without the body\n- `file`: read a file of a skill (`skill`, `file`, default SKILL.md) — its effective revision — without granting it; binary files are described, not dumped\n- `usage`: this conversation's skill usage over `days` (default 30): one total per skill, recorded user/channel attribution, exact time window, inferred-read provenance and granted skills never used; missing historical identities stay unknown\nReplaces: list_skills, get_skill_info, get_skill_file, skill_usage_report",
    "inputSchema": {
     "type": "object",
     "properties": {
+     "action": {
+      "type": "string",
+      "enum": [
+       "list",
+       "info",
+       "file",
+       "usage"
+      ]
+     },
      "query": {
       "type": "string"
      },
@@ -2617,60 +2626,21 @@
       "type": "integer",
       "minimum": 1,
       "maximum": 200
-     }
-    },
-    "$schema": "http://json-schema.org/draft-07/schema#"
-   },
-   "execution": {
-    "taskSupport": "forbidden"
-   }
-  },
-  "get_skill_info": {
-   "name": "get_skill_info",
-   "description": "Metadata of one catalog skill: description, owner, version, revisions, files, dependencies, publication state — without the body.",
-   "inputSchema": {
-    "type": "object",
-    "properties": {
-     "skill": {
-      "type": "string"
-     }
-    },
-    "required": [
-     "skill"
-    ],
-    "$schema": "http://json-schema.org/draft-07/schema#"
-   },
-   "execution": {
-    "taskSupport": "forbidden"
-   }
-  },
-  "show_channel_skills": {
-   "name": "show_channel_skills",
-   "description": "Show the skills active in this conversation: grants by tier (organization / this channel / your personal), dependencies pulled in automatically, anything missing or awaiting review, compatibility notes, and the estimated always-on context cost.",
-   "inputSchema": {
-    "type": "object",
-    "properties": {},
-    "$schema": "http://json-schema.org/draft-07/schema#"
-   },
-   "execution": {
-    "taskSupport": "forbidden"
-   }
-  },
-  "get_skill_file": {
-   "name": "get_skill_file",
-   "description": "Read a file of a catalog skill (default SKILL.md) — its effective revision — without granting it. Binary files are described, not dumped.",
-   "inputSchema": {
-    "type": "object",
-    "properties": {
+     },
      "skill": {
       "type": "string"
      },
      "file": {
       "type": "string"
+     },
+     "days": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 365
      }
     },
     "required": [
-     "skill"
+     "action"
     ],
     "$schema": "http://json-schema.org/draft-07/schema#"
    },
@@ -2678,91 +2648,40 @@
     "taskSupport": "forbidden"
    }
   },
-  "add_channel_skills": {
-   "name": "add_channel_skills",
-   "description": "Any member of this conversation. Activate one or more catalog skills here (by slug from list_skills) — also turns a deactivated template or channel skill back on. Whatever they require loads with them (as a dependency, not as a separate grant). No approval needed; takes effect on the next message.",
+  "skill_grants": {
+   "name": "skill_grants",
+   "description": "Which catalog skills load: in this conversation (scope `channel`, any member), in your own runs everywhere (scope `personal`), or in every conversation (scope `organization`, admins; adding one asks an admin to approve). Whatever a granted skill requires loads with it as a dependency, not as a grant of its own. Changes take effect on the next message; nothing else needs an approval.\nActions:\n- `show`: the skills active here: grants by tier (organization / this channel / your personal), dependencies pulled in automatically, anything missing or awaiting review, compatibility notes and the estimated always-on context cost\n- `add`: grant skills (`slugs`) in a `scope`; at channel scope it also turns a deactivated template or channel skill back on\n- `remove`: remove skills (`slugs`) from a `scope`. At channel scope an explicit grant is removed, and a skill this channel's template or its own section brings in is turned off for this conversation only — it stays in the catalog (what \"delete this skill\" means for a channel member); organization grants, and skills that load only because another one requires them, are not removed there\nReplaces: show_channel_skills, add_channel_skills, remove_channel_skills, add_my_skills, remove_my_skills, add_org_skills, remove_org_skills",
    "inputSchema": {
     "type": "object",
     "properties": {
+     "action": {
+      "type": "string",
+      "enum": [
+       "show",
+       "add",
+       "remove"
+      ]
+     },
+     "scope": {
+      "type": "string",
+      "enum": [
+       "channel",
+       "personal",
+       "organization"
+      ],
+      "description": "channel: this conversation (any member). personal: your own runs in every conversation. organization: every conversation (organization admins)."
+     },
      "slugs": {
       "minItems": 1,
       "type": "array",
       "items": {
        "type": "string"
-      }
+      },
+      "description": "Skill slugs (skill_catalog action `list`)"
      }
     },
     "required": [
-     "slugs"
-    ],
-    "$schema": "http://json-schema.org/draft-07/schema#"
-   },
-   "execution": {
-    "taskSupport": "forbidden"
-   }
-  },
-  "remove_channel_skills": {
-   "name": "remove_channel_skills",
-   "description": "Any member of this conversation. Deactivate one or more skills HERE (by slug): an explicit grant is removed, and a skill this channel's template or its own channel section brings in is turned off for this conversation only — the skill stays in the catalog. This is what \"delete this skill\" means for a channel member. Organization-wide grants — and skills that load only because another granted skill requires them — cannot be removed here. No approval needed; takes effect on the next message.",
-   "inputSchema": {
-    "type": "object",
-    "properties": {
-     "slugs": {
-      "minItems": 1,
-      "type": "array",
-      "items": {
-       "type": "string"
-      }
-     }
-    },
-    "required": [
-     "slugs"
-    ],
-    "$schema": "http://json-schema.org/draft-07/schema#"
-   },
-   "execution": {
-    "taskSupport": "forbidden"
-   }
-  },
-  "add_my_skills": {
-   "name": "add_my_skills",
-   "description": "Add catalog skills to YOUR OWN grants — they load in your runs in every conversation (like starring in a skill library). Whatever they require loads with them (as a dependency, not as a separate grant). No approval needed; only your own context changes.",
-   "inputSchema": {
-    "type": "object",
-    "properties": {
-     "slugs": {
-      "minItems": 1,
-      "type": "array",
-      "items": {
-       "type": "string"
-      }
-     }
-    },
-    "required": [
-     "slugs"
-    ],
-    "$schema": "http://json-schema.org/draft-07/schema#"
-   },
-   "execution": {
-    "taskSupport": "forbidden"
-   }
-  },
-  "remove_my_skills": {
-   "name": "remove_my_skills",
-   "description": "Remove skills from YOUR OWN grants. Organization and channel grants are unaffected.",
-   "inputSchema": {
-    "type": "object",
-    "properties": {
-     "slugs": {
-      "minItems": 1,
-      "type": "array",
-      "items": {
-       "type": "string"
-      }
-     }
-    },
-    "required": [
-     "slugs"
+     "action"
     ],
     "$schema": "http://json-schema.org/draft-07/schema#"
    },
@@ -2835,7 +2754,7 @@
   },
   "set_channel_skill_template": {
    "name": "set_channel_skill_template",
-   "description": "Any member of this conversation. Make this conversation follow a skill template (Development, Sales, …): it gets the template's CURRENT skills, live, plus whatever add_channel_skills adds on top. `template: \"none\"` stops following. No approval needed; active on the next message.",
+   "description": "Any member of this conversation. Make this conversation follow a skill template (Development, Sales, …): it gets the template's CURRENT skills, live, plus whatever skill_grants `add` (scope `channel`) adds on top. `template: \"none\"` stops following. No approval needed; active on the next message.",
    "inputSchema": {
     "type": "object",
     "properties": {
@@ -3010,7 +2929,7 @@
   },
   "delete_skill": {
    "name": "delete_skill",
-   "description": "Delete a skill from the WHOLE catalog (tombstone; an admin can restore it). Admins: any gateway-owned skill; anyone: their own personal skill. For anyone else it deactivates the skill in this conversation and files a delete request for an admin. When a member says \"delete this skill\" about a channel skill they usually mean remove_channel_skills (deactivate it here).",
+   "description": "Delete a skill from the WHOLE catalog (tombstone; an admin can restore it). Admins: any gateway-owned skill; anyone: their own personal skill. For anyone else it deactivates the skill in this conversation and files a delete request for an admin. When a member says \"delete this skill\" about a channel skill they usually mean skill_grants `remove` at scope `channel` (deactivate it here).",
    "inputSchema": {
     "type": "object",
     "properties": {
@@ -3188,70 +3107,6 @@
     },
     "required": [
      "skill"
-    ],
-    "$schema": "http://json-schema.org/draft-07/schema#"
-   },
-   "execution": {
-    "taskSupport": "forbidden"
-   }
-  },
-  "skill_usage_report": {
-   "name": "skill_usage_report",
-   "description": "This conversation's skill usage: one total per skill, recorded user/channel attribution, exact time window, inferred-read provenance and granted skills never used. Missing historical identities stay unknown.",
-   "inputSchema": {
-    "type": "object",
-    "properties": {
-     "days": {
-      "type": "integer",
-      "minimum": 1,
-      "maximum": 365
-     }
-    },
-    "$schema": "http://json-schema.org/draft-07/schema#"
-   },
-   "execution": {
-    "taskSupport": "forbidden"
-   }
-  },
-  "add_org_skills": {
-   "name": "add_org_skills",
-   "description": "ADMINS. Grant skills organization-wide (every conversation). Whatever they require loads with them (as a dependency, not as a separate grant).",
-   "inputSchema": {
-    "type": "object",
-    "properties": {
-     "slugs": {
-      "minItems": 1,
-      "type": "array",
-      "items": {
-       "type": "string"
-      }
-     }
-    },
-    "required": [
-     "slugs"
-    ],
-    "$schema": "http://json-schema.org/draft-07/schema#"
-   },
-   "execution": {
-    "taskSupport": "forbidden"
-   }
-  },
-  "remove_org_skills": {
-   "name": "remove_org_skills",
-   "description": "ADMINS. Stop granting skills organization-wide.",
-   "inputSchema": {
-    "type": "object",
-    "properties": {
-     "slugs": {
-      "minItems": 1,
-      "type": "array",
-      "items": {
-       "type": "string"
-      }
-     }
-    },
-    "required": [
-     "slugs"
     ],
     "$schema": "http://json-schema.org/draft-07/schema#"
    },
@@ -4221,6 +4076,46 @@
     "taskSupport": "forbidden"
    }
   },
+  "skill_grants~2": {
+   "name": "skill_grants",
+   "description": "Which catalog skills load: in this conversation (scope `channel`, any member), in your own runs everywhere (scope `personal`), or in every conversation (scope `organization`, admins; adding one asks an admin to approve). Whatever a granted skill requires loads with it as a dependency, not as a grant of its own. Changes take effect on the next message; nothing else needs an approval.\nActions:\n- `show`: the skills active here: grants by tier (organization / this channel / your personal), dependencies pulled in automatically, anything missing or awaiting review, compatibility notes and the estimated always-on context cost\n- `add`: grant skills (`slugs`) in a `scope`; at channel scope it also turns a deactivated template or channel skill back on\n- `remove`: remove skills (`slugs`) from a `scope`. At channel scope an explicit grant is removed, and a skill this channel's template or its own section brings in is turned off for this conversation only — it stays in the catalog (what \"delete this skill\" means for a channel member); organization grants, and skills that load only because another one requires them, are not removed there\nReplaces: show_channel_skills, add_channel_skills, remove_channel_skills, add_my_skills, remove_my_skills, add_org_skills, remove_org_skills",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "action": {
+      "type": "string",
+      "enum": [
+       "show",
+       "add",
+       "remove"
+      ]
+     },
+     "scope": {
+      "type": "string",
+      "enum": [
+       "channel",
+       "personal"
+      ],
+      "description": "channel: this conversation (any member). personal: your own runs in every conversation. organization: every conversation (organization admins)."
+     },
+     "slugs": {
+      "minItems": 1,
+      "type": "array",
+      "items": {
+       "type": "string"
+      },
+      "description": "Skill slugs (skill_catalog action `list`)"
+     }
+    },
+    "required": [
+     "action"
+    ],
+    "$schema": "http://json-schema.org/draft-07/schema#"
+   },
+   "execution": {
+    "taskSupport": "forbidden"
+   }
+  },
   "share_file": {
    "name": "share_file",
    "description": "Send a workspace file into THIS Google Chat conversation as native private file controls. The requester can preview text and download the complete file from these controls. Use when asked to send or attach a file here. No Composio account or public file link is needed. Requires the gateway Public URL for authenticated browser downloads. Does not upload to OneDrive.",
@@ -4509,14 +4404,8 @@
    "set_license_key",
    "clear_license_key",
    "use_skill",
-   "list_skills",
-   "get_skill_info",
-   "show_channel_skills",
-   "get_skill_file",
-   "add_channel_skills",
-   "remove_channel_skills",
-   "add_my_skills",
-   "remove_my_skills",
+   "skill_catalog",
+   "skill_grants",
    "list_skill_templates",
    "preview_skill_template",
    "update_skill_template",
@@ -4529,9 +4418,6 @@
    "decide_skill_proposal",
    "set_skill_scope",
    "publish_skill",
-   "skill_usage_report",
-   "add_org_skills",
-   "remove_org_skills",
    "set_skill_governance",
    "list_skill_sources",
    "add_skill_source",
@@ -4631,14 +4517,8 @@
    "slack_download_file",
    "get_license_status",
    "use_skill",
-   "list_skills",
-   "get_skill_info",
-   "show_channel_skills",
-   "get_skill_file",
-   "add_channel_skills",
-   "remove_channel_skills",
-   "add_my_skills",
-   "remove_my_skills",
+   "skill_catalog",
+   "skill_grants~2",
    "list_skill_templates",
    "preview_skill_template",
    "set_channel_skill_template",
@@ -4649,7 +4529,6 @@
    "list_skill_proposals",
    "decide_skill_proposal",
    "publish_skill",
-   "skill_usage_report",
    "create_my_skill_token",
    "list_my_skill_tokens",
    "revoke_my_skill_token",
@@ -4738,14 +4617,8 @@
    "slack_download_file",
    "get_license_status",
    "use_skill",
-   "list_skills",
-   "get_skill_info",
-   "show_channel_skills",
-   "get_skill_file",
-   "add_channel_skills",
-   "remove_channel_skills",
-   "add_my_skills",
-   "remove_my_skills",
+   "skill_catalog",
+   "skill_grants~2",
    "list_skill_templates",
    "preview_skill_template",
    "set_channel_skill_template",
@@ -4755,7 +4628,6 @@
    "propose_skill_change",
    "list_skill_proposals",
    "decide_skill_proposal",
-   "skill_usage_report",
    "create_my_skill_token",
    "list_my_skill_tokens",
    "revoke_my_skill_token",
@@ -4843,14 +4715,8 @@
    "slack_download_file",
    "get_license_status",
    "use_skill",
-   "list_skills",
-   "get_skill_info",
-   "show_channel_skills",
-   "get_skill_file",
-   "add_channel_skills",
-   "remove_channel_skills",
-   "add_my_skills",
-   "remove_my_skills",
+   "skill_catalog",
+   "skill_grants~2",
    "list_skill_templates",
    "preview_skill_template",
    "set_channel_skill_template",
@@ -4860,7 +4726,6 @@
    "propose_skill_change",
    "list_skill_proposals",
    "decide_skill_proposal",
-   "skill_usage_report",
    "create_my_skill_token",
    "list_my_skill_tokens",
    "revoke_my_skill_token",
@@ -4962,14 +4827,8 @@
    "set_license_key",
    "clear_license_key",
    "use_skill",
-   "list_skills",
-   "get_skill_info",
-   "show_channel_skills",
-   "get_skill_file",
-   "add_channel_skills",
-   "remove_channel_skills",
-   "add_my_skills",
-   "remove_my_skills",
+   "skill_catalog",
+   "skill_grants",
    "list_skill_templates",
    "preview_skill_template",
    "update_skill_template",
@@ -4982,9 +4841,6 @@
    "decide_skill_proposal",
    "set_skill_scope",
    "publish_skill",
-   "skill_usage_report",
-   "add_org_skills",
-   "remove_org_skills",
    "set_skill_governance",
    "list_skill_sources",
    "add_skill_source",
@@ -5066,14 +4922,8 @@
    "slack_download_file",
    "get_license_status",
    "use_skill",
-   "list_skills",
-   "get_skill_info",
-   "show_channel_skills",
-   "get_skill_file",
-   "add_channel_skills",
-   "remove_channel_skills",
-   "add_my_skills",
-   "remove_my_skills",
+   "skill_catalog",
+   "skill_grants~2",
    "list_skill_templates",
    "preview_skill_template",
    "set_channel_skill_template",
@@ -5083,7 +4933,6 @@
    "propose_skill_change",
    "list_skill_proposals",
    "decide_skill_proposal",
-   "skill_usage_report",
    "create_my_skill_token",
    "list_my_skill_tokens",
    "revoke_my_skill_token",
@@ -5187,14 +5036,8 @@
    "set_license_key",
    "clear_license_key",
    "use_skill",
-   "list_skills",
-   "get_skill_info",
-   "show_channel_skills",
-   "get_skill_file",
-   "add_channel_skills",
-   "remove_channel_skills",
-   "add_my_skills",
-   "remove_my_skills",
+   "skill_catalog",
+   "skill_grants",
    "list_skill_templates",
    "preview_skill_template",
    "update_skill_template",
@@ -5207,9 +5050,6 @@
    "decide_skill_proposal",
    "set_skill_scope",
    "publish_skill",
-   "skill_usage_report",
-   "add_org_skills",
-   "remove_org_skills",
    "set_skill_governance",
    "list_skill_sources",
    "add_skill_source",
@@ -5360,14 +5200,8 @@
    "set_license_key",
    "clear_license_key",
    "use_skill",
-   "list_skills",
-   "get_skill_info",
-   "show_channel_skills",
-   "get_skill_file",
-   "add_channel_skills",
-   "remove_channel_skills",
-   "add_my_skills",
-   "remove_my_skills",
+   "skill_catalog",
+   "skill_grants",
    "list_skill_templates",
    "preview_skill_template",
    "update_skill_template",
@@ -5380,9 +5214,6 @@
    "decide_skill_proposal",
    "set_skill_scope",
    "publish_skill",
-   "skill_usage_report",
-   "add_org_skills",
-   "remove_org_skills",
    "set_skill_governance",
    "list_skill_sources",
    "add_skill_source",
@@ -5469,14 +5300,8 @@
    "share_file",
    "get_license_status",
    "use_skill",
-   "list_skills",
-   "get_skill_info",
-   "show_channel_skills",
-   "get_skill_file",
-   "add_channel_skills",
-   "remove_channel_skills",
-   "add_my_skills",
-   "remove_my_skills",
+   "skill_catalog",
+   "skill_grants~2",
    "list_skill_templates",
    "preview_skill_template",
    "set_channel_skill_template",
@@ -5487,7 +5312,6 @@
    "list_skill_proposals",
    "decide_skill_proposal",
    "publish_skill",
-   "skill_usage_report",
    "create_my_skill_token",
    "list_my_skill_tokens",
    "revoke_my_skill_token",
@@ -5563,14 +5387,8 @@
    "share_file",
    "get_license_status",
    "use_skill",
-   "list_skills",
-   "get_skill_info",
-   "show_channel_skills",
-   "get_skill_file",
-   "add_channel_skills",
-   "remove_channel_skills",
-   "add_my_skills",
-   "remove_my_skills",
+   "skill_catalog",
+   "skill_grants~2",
    "list_skill_templates",
    "preview_skill_template",
    "set_channel_skill_template",
@@ -5580,7 +5398,6 @@
    "propose_skill_change",
    "list_skill_proposals",
    "decide_skill_proposal",
-   "skill_usage_report",
    "create_my_skill_token",
    "list_my_skill_tokens",
    "revoke_my_skill_token",
@@ -5655,14 +5472,8 @@
    "share_file",
    "get_license_status",
    "use_skill",
-   "list_skills",
-   "get_skill_info",
-   "show_channel_skills",
-   "get_skill_file",
-   "add_channel_skills",
-   "remove_channel_skills",
-   "add_my_skills",
-   "remove_my_skills",
+   "skill_catalog",
+   "skill_grants~2",
    "list_skill_templates",
    "preview_skill_template",
    "set_channel_skill_template",
@@ -5672,7 +5483,6 @@
    "propose_skill_change",
    "list_skill_proposals",
    "decide_skill_proposal",
-   "skill_usage_report",
    "create_my_skill_token",
    "list_my_skill_tokens",
    "revoke_my_skill_token",
@@ -5761,14 +5571,8 @@
    "set_license_key",
    "clear_license_key",
    "use_skill",
-   "list_skills",
-   "get_skill_info",
-   "show_channel_skills",
-   "get_skill_file",
-   "add_channel_skills",
-   "remove_channel_skills",
-   "add_my_skills",
-   "remove_my_skills",
+   "skill_catalog",
+   "skill_grants",
    "list_skill_templates",
    "preview_skill_template",
    "update_skill_template",
@@ -5781,9 +5585,6 @@
    "decide_skill_proposal",
    "set_skill_scope",
    "publish_skill",
-   "skill_usage_report",
-   "add_org_skills",
-   "remove_org_skills",
    "set_skill_governance",
    "list_skill_sources",
    "add_skill_source",
@@ -5853,14 +5654,8 @@
    "share_file",
    "get_license_status",
    "use_skill",
-   "list_skills",
-   "get_skill_info",
-   "show_channel_skills",
-   "get_skill_file",
-   "add_channel_skills",
-   "remove_channel_skills",
-   "add_my_skills",
-   "remove_my_skills",
+   "skill_catalog",
+   "skill_grants~2",
    "list_skill_templates",
    "preview_skill_template",
    "set_channel_skill_template",
@@ -5870,7 +5665,6 @@
    "propose_skill_change",
    "list_skill_proposals",
    "decide_skill_proposal",
-   "skill_usage_report",
    "create_my_skill_token",
    "list_my_skill_tokens",
    "revoke_my_skill_token",
@@ -5962,14 +5756,8 @@
    "set_license_key",
    "clear_license_key",
    "use_skill",
-   "list_skills",
-   "get_skill_info",
-   "show_channel_skills",
-   "get_skill_file",
-   "add_channel_skills",
-   "remove_channel_skills",
-   "add_my_skills",
-   "remove_my_skills",
+   "skill_catalog",
+   "skill_grants",
    "list_skill_templates",
    "preview_skill_template",
    "update_skill_template",
@@ -5982,9 +5770,6 @@
    "decide_skill_proposal",
    "set_skill_scope",
    "publish_skill",
-   "skill_usage_report",
-   "add_org_skills",
-   "remove_org_skills",
    "set_skill_governance",
    "list_skill_sources",
    "add_skill_source",
@@ -6111,14 +5896,8 @@
    "set_license_key",
    "clear_license_key",
    "use_skill",
-   "list_skills",
-   "get_skill_info",
-   "show_channel_skills",
-   "get_skill_file",
-   "add_channel_skills",
-   "remove_channel_skills",
-   "add_my_skills",
-   "remove_my_skills",
+   "skill_catalog",
+   "skill_grants",
    "list_skill_templates",
    "preview_skill_template",
    "update_skill_template",
@@ -6131,9 +5910,6 @@
    "decide_skill_proposal",
    "set_skill_scope",
    "publish_skill",
-   "skill_usage_report",
-   "add_org_skills",
-   "remove_org_skills",
    "set_skill_governance",
    "list_skill_sources",
    "add_skill_source",
@@ -6218,14 +5994,8 @@
    "share_file~2",
    "get_license_status",
    "use_skill",
-   "list_skills",
-   "get_skill_info",
-   "show_channel_skills",
-   "get_skill_file",
-   "add_channel_skills",
-   "remove_channel_skills",
-   "add_my_skills",
-   "remove_my_skills",
+   "skill_catalog",
+   "skill_grants~2",
    "list_skill_templates",
    "preview_skill_template",
    "set_channel_skill_template",
@@ -6236,7 +6006,6 @@
    "list_skill_proposals",
    "decide_skill_proposal",
    "publish_skill",
-   "skill_usage_report",
    "create_my_skill_token",
    "list_my_skill_tokens",
    "revoke_my_skill_token",
@@ -6310,14 +6079,8 @@
    "share_file~2",
    "get_license_status",
    "use_skill",
-   "list_skills",
-   "get_skill_info",
-   "show_channel_skills",
-   "get_skill_file",
-   "add_channel_skills",
-   "remove_channel_skills",
-   "add_my_skills",
-   "remove_my_skills",
+   "skill_catalog",
+   "skill_grants~2",
    "list_skill_templates",
    "preview_skill_template",
    "set_channel_skill_template",
@@ -6327,7 +6090,6 @@
    "propose_skill_change",
    "list_skill_proposals",
    "decide_skill_proposal",
-   "skill_usage_report",
    "create_my_skill_token",
    "list_my_skill_tokens",
    "revoke_my_skill_token",
@@ -6400,14 +6162,8 @@
    "share_file~2",
    "get_license_status",
    "use_skill",
-   "list_skills",
-   "get_skill_info",
-   "show_channel_skills",
-   "get_skill_file",
-   "add_channel_skills",
-   "remove_channel_skills",
-   "add_my_skills",
-   "remove_my_skills",
+   "skill_catalog",
+   "skill_grants~2",
    "list_skill_templates",
    "preview_skill_template",
    "set_channel_skill_template",
@@ -6417,7 +6173,6 @@
    "propose_skill_change",
    "list_skill_proposals",
    "decide_skill_proposal",
-   "skill_usage_report",
    "create_my_skill_token",
    "list_my_skill_tokens",
    "revoke_my_skill_token",
@@ -6504,14 +6259,8 @@
    "set_license_key",
    "clear_license_key",
    "use_skill",
-   "list_skills",
-   "get_skill_info",
-   "show_channel_skills",
-   "get_skill_file",
-   "add_channel_skills",
-   "remove_channel_skills",
-   "add_my_skills",
-   "remove_my_skills",
+   "skill_catalog",
+   "skill_grants",
    "list_skill_templates",
    "preview_skill_template",
    "update_skill_template",
@@ -6524,9 +6273,6 @@
    "decide_skill_proposal",
    "set_skill_scope",
    "publish_skill",
-   "skill_usage_report",
-   "add_org_skills",
-   "remove_org_skills",
    "set_skill_governance",
    "list_skill_sources",
    "add_skill_source",
@@ -6593,14 +6339,8 @@
    "share_file~2",
    "get_license_status",
    "use_skill",
-   "list_skills",
-   "get_skill_info",
-   "show_channel_skills",
-   "get_skill_file",
-   "add_channel_skills",
-   "remove_channel_skills",
-   "add_my_skills",
-   "remove_my_skills",
+   "skill_catalog",
+   "skill_grants~2",
    "list_skill_templates",
    "preview_skill_template",
    "set_channel_skill_template",
@@ -6610,7 +6350,6 @@
    "propose_skill_change",
    "list_skill_proposals",
    "decide_skill_proposal",
-   "skill_usage_report",
    "create_my_skill_token",
    "list_my_skill_tokens",
    "revoke_my_skill_token",
@@ -6699,14 +6438,8 @@
    "set_license_key",
    "clear_license_key",
    "use_skill",
-   "list_skills",
-   "get_skill_info",
-   "show_channel_skills",
-   "get_skill_file",
-   "add_channel_skills",
-   "remove_channel_skills",
-   "add_my_skills",
-   "remove_my_skills",
+   "skill_catalog",
+   "skill_grants",
    "list_skill_templates",
    "preview_skill_template",
    "update_skill_template",
@@ -6719,9 +6452,6 @@
    "decide_skill_proposal",
    "set_skill_scope",
    "publish_skill",
-   "skill_usage_report",
-   "add_org_skills",
-   "remove_org_skills",
    "set_skill_governance",
    "list_skill_sources",
    "add_skill_source",
