@@ -169,8 +169,8 @@
 - Contributors: every key of the gateway's `settings.json` is declared once in
   `src/config/gateway-settings.ts` (type, literal default, environment variable, secret kind,
   writer, authority, Enterprise feature, when a change applies, admin section).
-  `src/config/settings.js` derives its environment map from it; nothing else reads it yet, and no
-  value, listing or save changes. `test/gateway-settings-table.test.ts` proves it against the
+  `src/config/settings.js` derives its environment map from it, and `GET /api/settings` is generated from
+  its `listing` fields; no value, listing or save changes. `test/gateway-settings-table.test.ts` proves it against the
   settings form, every `saveSettings(` caller, every `getSettings()` reader (the hand-edited
   `bindHost` and `fsRoot` included), the installer, the reveal allowlist, saveSettings'
   Enterprise checks and the live engine and provider keys.

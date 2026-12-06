@@ -94,7 +94,7 @@ export function planFailover({ poolEngines, crossEngines, fallbackPolicy }: { po
 
 // ── After the turn's own attempt threw ───────────────────────────────────────────────────────
 
-/** The classifiers of gateway/run.js, called lazily and in the ladder's own order. */
+/** The classifiers of ./classify.ts (FAILURE_CLASSIFIERS), called lazily and in the ladder's own order. */
 export interface FailureClassifiers {
   /** Codex refused for capacity after tools ran: the same session can continue. */
   capacityContinuation(error: unknown): boolean;

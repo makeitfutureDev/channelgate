@@ -569,8 +569,9 @@ post/edit the reply in the thread (degraded to the surface's capabilities) → u
   connector; the Pub/Sub pull loop, or the JWKS-verified webhook at `/api/teams/messages`).
   Setup: `docs/PLATFORMS.md`.
 - `src/slack/` — Bolt Socket Mode. `app.js` (handlers, modals, slash commands, reactions) and
-  `message-pipeline.js` (Slack intake, in-thread commands, durable queue, attachment
-  preparation and native delivery for the shared turn lifecycle) with `message-normalize.js`, `download.js` (`uploads/<thread>/…`),
+  `message-pipeline.js` (Slack intake, in-thread commands, durable queue and native delivery for
+  the shared turn lifecycle; attachment preparation and thread context in `turn/attachments.ts`
+  and `turn/thread-context.ts`) with `message-normalize.js`, `download.js` (`uploads/<thread>/…`),
   `util.js` (dedupe, the per-thread run queue) and `members.js`; `progress.js` (assistant status,
   the timeline card, the heartbeat, the streamed answer), `deliver.js` (Slack's rendering for
   the unattended delivery path in `src/platforms/deliver.ts`), `footer.js` (stats + Resume / Files / Secrets / Settings / file buttons),

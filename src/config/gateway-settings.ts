@@ -137,7 +137,7 @@ export const GATEWAY_SETTINGS_FIELDS: readonly Readonly<Field>[] = Object.freeze
   { name: "slackAdminUserToken", type: "string", secret: "revealable", writer: "form", authority: admin, applies: "live", section: "connection", listing: { has: "tokens.hasAdminUserToken", last4: "tokens.adminUserTokenLast4" } },
 
   // ── Agent defaults ──
-  // How long a warm session stays idle; read when one goes idle (gateway/run.js keepAliveMs).
+  // How long a warm session stays idle; read when one goes idle (gateway/run-attempts/classify.ts keepAliveMs).
   { name: "sessionKeepalive", type: "string", default: "10m", env: "SESSION_KEEPALIVE", writer: "form", authority: admin, applies: "next-turn", section: "agent" },
   { name: "contextWindow", type: "number", default: 200_000, writer: "form", authority: admin, applies: "next-turn", section: "agent" },
   { name: "engine", type: "string", default: "claude", writer: "form", alsoWrittenBy: ["default-license", "engine-licenses"], authority: admin, applies: "next-turn", section: "agent" },
