@@ -57,7 +57,7 @@ export function engineForModel(model) {
 }
 
 // ── Authoring: set or clear `model:` in a SKILL.md's frontmatter ─────────────────────────────
-// Used by create_skill / update_skill's optional `model` argument so an author never has to hand-
+// Used by the `skill` tool's create and update `model` argument so an author never has to hand-
 // edit YAML. Rewrites only the one key: an existing `model:` line is replaced in place, a missing
 // one is appended just before the closing `---`, an empty model removes the line, and a file with
 // no frontmatter gets a minimal header. Throws on a model no engine recognizes.

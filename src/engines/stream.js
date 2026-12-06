@@ -101,7 +101,7 @@ function base(p) {
 }
 
 // An argument that may carry a credential is never shown on a progress line, whatever the tool:
-// a pasted token, key, password or secret value (set_secret's `value`, add_skill_source's
+// a pasted token, key, password or secret value (set_secret's `value`, skill_sources add's
 // `token`, a license `key`, an SSH `public_key` …), in any spelling a third-party tool uses
 // (`api_key`, `apiKey`, `api-key`, `APIKEY`): the name is compared with its case and separators
 // removed, so a name that merely ends like one (`monkey`) is hidden too — a missing progress
