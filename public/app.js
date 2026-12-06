@@ -28,8 +28,6 @@ import { mountSubscriptionActions, SUBSCRIPTION_SIGNIN_CSS } from "./admin-ui-su
 import { mountTeamsDoctor } from "./admin-teams-doctor.js";
 import { attachReveal, confirmDialog, escapeHtml, infoDialog, openDialog, revealSecret, tokenValue } from "./admin-view.js";
 import { freshAdminAuth, mountAdminAccess, mountUserDashboardAccess } from "./admin-access.js";
-import { mountOrganizationGrants } from "./admin-organization-grants.js";
-import { loadSkills, updateOrganizationSkills } from "./admin-skills.js";
 import { mountSkillAssignmentPicker } from "./skill-assignment-picker.js";
 import { mountUserPicker } from "./admin-user-picker.js";
 import { mountSecretEditor, secretEditorMarkup } from "./admin-secrets.js";
@@ -63,7 +61,6 @@ let ENGINE_MANIFESTS = [];
 // global, per channel, or per DM — so every engine picker is built from this filter.
 let ENGINE_ENABLED = {};
 let GLOBAL_COMPOSIO_MODE = "personal";
-let orgGrantsPanel;
 // The Settings page's Save sends a DIFF, so it has to remember what it was painted from:
 // SETTINGS_BASELINE is the form read back immediately after that paint (form shape, compared
 // against the form at save time) and SETTINGS_SNAPSHOT is the server representation itself (API
@@ -197,7 +194,30 @@ function subscriptionsHost() {
     },
   };
 }
-const RELEASE_PAGE_HOSTS = { subscriptions: subscriptionsHost };
+// Skills (ui/admin-pages/skills.ts): the shell's confirmation dialog, the Settings draft's version
+// an organization grant moves, the template list the conversation editors read, and the
+// organization grants editor (the same one Users and Conversations use) with its tier navigation.
+function skillsHost() {
+  return {
+    confirm: confirmDialog,
+    versionMoved: advanceSettingsVersion,
+    templatesLoaded: (templates) => document.dispatchEvent(new CustomEvent("skill-templates-loaded", { detail: templates })),
+    organization: {
+      buildEditor: (grants) => buildAccessGrantsEditor(grants, { tier: "organization" }),
+      loadSkillOptions: async () => {
+        const catalog = await api("/api/skills");
+        SKILLS = catalog.skills;
+        PERSONAL_SKILLS = catalog.personalSkills || [];
+      },
+      openTier: (tier) => {
+        if (tier === "organization") openOrganizationGrants();
+        else if (tier === "channel") setView("channels");
+        else if (tier === "user") setView("users");
+      },
+    },
+  };
+}
+const RELEASE_PAGE_HOSTS = { subscriptions: subscriptionsHost, skills: skillsHost };
 
 // One mount per release page and tab, by the kit the release ships (ui/kit/modules.ts loads only
 // manifest entries; ui/kit/page.ts mounts a page on the admin surface, which it creates once per
@@ -578,7 +598,6 @@ function loadView(name, { refreshIdentity = true } = {}) {
     else if (refreshIdentity) mountAdminAccess(document.getElementById("admin-access"), { confirm: confirmDialog }).catch(() => {});
   }
   if (name === "api") loadApiDocs().catch(() => {});
-  if (name === "skills") loadSkills({ loadOrganization: loadOrganizationGrants, versionMoved: advanceSettingsVersion }).catch(() => {});
   if (name === "variables") loadOrgSecrets();
   if (name === "schedules") loadSchedules().catch(() => {}); // always refresh
   if (name === "roi") loadRoi().catch(() => {});
@@ -1846,24 +1865,6 @@ function selectedMcpEntries(box, list) {
 function openOrganizationGrants() {
   window.history.pushState({ view: "skills" }, "", "/skills#organization");
   setView("skills", { history: "none" });
-}
-
-function loadOrganizationGrants() {
-  if (!orgGrantsPanel) {
-    wireGrantTierNavigation(document.getElementById("org-grant-tier"), "organization");
-    orgGrantsPanel = mountOrganizationGrants({
-      api,
-      buildEditor: (grants) => buildAccessGrantsEditor(grants, { tier: "organization" }),
-      loadSkillOptions: async () => {
-        const catalog = await api("/api/skills");
-        SKILLS = catalog.skills;
-        PERSONAL_SKILLS = catalog.personalSkills || [];
-      },
-      versionMoved: advanceSettingsVersion,
-      onSaved: updateOrganizationSkills,
-    });
-  }
-  return orgGrantsPanel.load();
 }
 
 function wireGrantTierNavigation(select, currentTier) {
