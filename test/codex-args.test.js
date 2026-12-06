@@ -12,7 +12,8 @@ import { ensureTestEnv, tempDir } from "./helpers.js";
 import { createFakeRuntime } from "./fixtures/fake-runtime-backend.js";
 
 const scratch = ensureTestEnv();
-const { buildCodexArgs, buildCodexEnv, codexSecretBundle, codexSpawnDropsCapabilities, createCodexProgressState, headerHelperPath, headerHelperSource, progressFromCodexEvent } = await import("../src/engines/codex.js");
+const { buildCodexArgs, buildCodexEnv, codexSecretBundle, codexSpawnDropsCapabilities, headerHelperPath, headerHelperSource } = await import("../src/engines/codex.js");
+const { createCodexProgressState, progressFromCodexEvent } = await import("../src/engines/codex-events.ts");
 const { CONTAINER_HOME, CONTAINER_PATH } = await import("../src/engines/runtime-target.js");
 const { hostBackend } = await import("../src/runtimes/host.js");
 const { workspaceRoot } = await import("../src/config/paths.js");

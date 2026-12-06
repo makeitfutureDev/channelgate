@@ -25,7 +25,8 @@ ensureTestEnv();
 process.env.PATH = `${fixtureBin}${path.delimiter}${process.env.PATH || ""}`;
 
 const { readCodexAuthState, codexAuthCandidates, describeCodexAuth, CODEX_LOGIN_HINT } = await import("../src/engines/codex-auth.js");
-const { runCodex, classifyCodexLiveStderr, classifyCodexFailure, codexDiagnosticLine, withoutNodeRuntimeNoise } = await import("../src/engines/codex.js");
+const { runCodex } = await import("../src/engines/codex.js");
+const { classifyCodexLiveStderr, classifyCodexFailure, codexDiagnosticLine, withoutNodeRuntimeNoise } = await import("../src/engines/codex-events.ts");
 const { createFakeRuntimeBackend, fakeTarget } = await import("./runtime-fake.js");
 const { credentialError: containerCredentialError } = await import("../src/runtimes/container/credentials.js");
 
