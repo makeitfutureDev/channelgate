@@ -36,6 +36,23 @@
   older name before the upgrade is refused at the click and changes nothing: ask again. Each
   merged tool's description still lists the names it replaces, and the manual's renamed-tools
   page shows what to call instead. Update custom skills or guide overrides that name an old tool.
+- Added: six typed commands, in every chat system: `/workdir [path|none]` (the conversation's work
+  folder), `/folders [add <path> [ro|rw]|remove <path>|none]` (its additional folders),
+  `/drive [link|off]` (its Google Drive folder), and `/agent-description <text>`,
+  `/agent-examples <one; two; three>` and `/agent-hidden [on|off]` (how its agent is described in
+  the agent directory). With no value each shows the setting. The folders and the Drive folder
+  are an organization admin's, the directory profile whoever manages the conversation; the checks
+  on a folder are the same as the agent's tools and the admin dashboard apply, and linking a Drive
+  folder still needs Enterprise. The agent's `list_settings` and `change_setting` now show and
+  change them too (keys `workspace.workDir`, `workspace.extraFolders`, `workspace.driveFolder`,
+  `directory.description`, `directory.examples`, `directory.hidden`); adding a folder or widening
+  one to read-write that way is refused until the approval card for it ships, and the older tools
+  are unchanged. A workflow or custom skill that sends a message starting with one of these six
+  words as a slash command now runs the command instead of reaching the agent.
+- Changed: on Slack, the shared typed commands (`/loop`, `/harnesses`, `/model`, the six above and
+  the others of `/help`) read what follows the command as typed, runs of spaces and line breaks
+  included, as Microsoft Teams and Google Chat already did; Slack's own commands (`/fork`, `/sudo`,
+  `/resume` and the rest) read their text as before.
 - Changed: the agent creates, lists and revokes a person's own HTTP run API tokens, skill
   catalog tokens and SSH keys with three tools: `add_credential`, `list_credentials` and
   `remove_credential`, each with a `type` (`api_token`, `skill_token`, `ssh_key`);

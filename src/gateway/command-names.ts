@@ -28,6 +28,12 @@ export const CONTROL_COMMANDS: readonly ControlCommandSpec[] = Object.freeze([
   { name: "auto", args: "any" },
   { name: "lean", args: "any" },
   { name: "network", args: "any" },
+  { name: "workdir", args: "any" },
+  { name: "folders", args: "any" },
+  { name: "drive", args: "any" },
+  { name: "agent-description", args: "any" },
+  { name: "agent-examples", args: "any" },
+  { name: "agent-hidden", args: "any" },
   { name: "settings", args: "any" },
   { name: "files", args: "any" },
   { name: "secrets", args: "any" },
@@ -50,7 +56,8 @@ export const CONTROL_COMMAND_NAMES: readonly string[] = Object.freeze(CONTROL_CO
 // (src/slack/message-normalize.js), so the names are listed here, dependency-free; the registry
 // refuses to load when this list and its own declarations differ, so a command it serves on
 // Slack can never again be missing from Slack's names and reach the model as a prompt.
-export const SLACK_PIPELINE_COMMAND_NAMES: readonly string[] = Object.freeze(["help", "tasks", "context", "compact", "loop", "clear", "model", "license", "effort", "harnesses", "mode", "auto", "lean", "network"]);
+export const SLACK_PIPELINE_COMMAND_NAMES: readonly string[] = Object.freeze(["help", "tasks", "context", "compact", "loop", "clear", "model", "license", "effort", "harnesses", "mode", "auto", "lean", "network",
+  "workdir", "folders", "drive", "agent-description", "agent-examples", "agent-hidden"]);
 
 function alternative({ name, args }: ControlCommandSpec): string {
   if (args === "any") return `${name}(?:\\s|$)`;

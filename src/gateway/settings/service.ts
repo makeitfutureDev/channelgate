@@ -27,7 +27,10 @@
 // asks) → `appliesTo` → each raw value parsed → each writer plans
 // its changes → every setting the plan would move judged like a submitted one → outcomes and the
 // read-back sentence. Nothing stored is looked at before the door's admission: from there on
-// what a refusal says can depend on the stored values.
+// what a refusal says can depend on the stored values. Each value is parsed early, to know the
+// direction of the change, except a value whose parse reads the host (a path): that one is read
+// only for an actor the setting's own authority admits (`parseReadsHost`), so a refused actor
+// never learns whether a path exists.
 //
 // Committing, the same at every scope: the door's admission AGAIN → the actor's roles read again
 // and authority judged again → the write (thread: one transaction over
@@ -68,6 +71,8 @@ import { policyWriter } from "./policy.ts";
 import { postureWriter } from "./posture.ts";
 import { personalWriter } from "./personal.ts";
 import { runtimeWriter } from "./runtime.ts";
+import { workspaceWriter } from "./workspace.ts";
+import { directoryWriter } from "./directory.ts";
 import { sessionBusy } from "./session-busy.ts";
 import type {
   AuthorityRule, DoorContext, DoorRule, PlainValue, PreparedChange, ReadContext, SecretState, SessionFollowed, SettingChange, SettingDefinition, SettingOption, SettingOutcome,
@@ -204,7 +209,10 @@ async function defaultPost(notice: { channelId: string; sessionKey: string; text
 }
 
 export function createSettingsService(registry: SettingsRegistry = SETTINGS, options: SettingsServiceOptions = {}) {
-  const writers: SettingWriters = { runtime: runtimeWriter, posture: postureWriter, access: accessWriter, policy: policyWriter, person: personalWriter, ...(options.writers || {}) };
+  const writers: SettingWriters = {
+    runtime: runtimeWriter, posture: postureWriter, access: accessWriter, policy: policyWriter, person: personalWriter, workspace: workspaceWriter, directory: directoryWriter,
+    ...(options.writers || {}),
+  };
   const post = options.post || defaultPost;
 
   // ── The target ──────────────────────────────────────────────────────────────────────────────
@@ -334,6 +342,8 @@ export function createSettingsService(registry: SettingsRegistry = SETTINGS, opt
         options: choices.options,
         accepts: choices.accepts,
         dependsOn: [...(definition.dependsOn || [])],
+        ...(definition.multiline ? { multiline: true as const } : {}),
+        ...(typeof current.detail === "string" && current.detail ? { detail: current.detail } : {}),
         editable: !card && !failing && !held,
         reason: card ? (rule as { why: string }).why : failing ? authorityRefusal(failing, at.meta) : held ? choices.onlyStored : "",
         said: settingSaid({ label: definition.label, value, effective, inheritedFrom: current.inheritedFrom }),
@@ -457,7 +467,9 @@ export function createSettingsService(registry: SettingsRegistry = SETTINGS, opt
     const ctx = contextOf(scope, at, door);
     const current = await definition.read(ctx);
     let to: unknown = current.value;
-    if (Object.hasOwn(change, "value")) { try { to = definition.parse(change.value, ctx); } catch { /* an unreadable value is refused when the change is prepared */ } }
+    // A value whose parse reads the host is read only for somebody who may change the setting.
+    const readable = Object.hasOwn(change, "value") && !(await hostReadRefused(definition, scope, current.value, authorityOf(door, at)));
+    if (readable) { try { to = definition.parse(change.value, ctx); } catch { /* an unreadable value is refused when the change is prepared */ } }
     return doorRuleOf(definition, door, { scope, from: shown(definition, current.value), to: shown(definition, to) });
   }
 
@@ -490,7 +502,7 @@ export function createSettingsService(registry: SettingsRegistry = SETTINGS, opt
     const shut = toolDoorRefusal(door);
     if (shut) return refuse({ code: "door", key: firstKey, text: shut });
     const at = await resolve(request.target, scope, door, false);
-    const ctx = contextOf(scope, at, door);
+    const ctx: ReadContext = { ...contextOf(scope, at, door), submitted: new Map(definitions.map(({ definition, raw }) => [definition.key, raw])) };
     for (const { definition, raw } of definitions) {
       const problem = scopeProblem(definition, scope, at.target);
       if (problem) return refuse({ code: "not-applicable", key: definition.key, text: problem });
@@ -516,7 +528,11 @@ export function createSettingsService(registry: SettingsRegistry = SETTINGS, opt
       const current = await definition.read(ctx);
       if (isSecret(definition) && typeof current.value === "string" && current.value) unsayable.add(current.value);
       let value: SettingValue = current.value, parseError: unknown = null;
-      try { value = definition.parse(raw, ctx); } catch (error) { parseError = error || new Error("That value was not accepted."); }
+      // A value whose parse reads the host (a path) is not read for somebody the setting's own
+      // authority refuses: that refusal comes first below, and says nothing about the value.
+      const refused = await hostReadRefused(definition, scope, current.value, may);
+      if (refused) parseError = new SettingProblem({ code: "authority", needs: refused, text: authorityRefusal(refused, await at.stored()) });
+      else { try { value = definition.parse(raw, ctx); } catch (error) { parseError = error || new Error("That value was not accepted."); } }
       const direction = { from: shown(definition, current.value), to: shown(definition, value) };
       const rule = doorRuleOf(definition, door, { scope, ...direction });
       if (rule !== "open" && "excluded" in rule) return refuse({ code: "door", key: definition.key, text: rule.excluded });
@@ -840,6 +856,14 @@ export function createSettingsService(registry: SettingsRegistry = SETTINGS, opt
   }
 
   return { describeSettings, settingOptions, doorRuleFor, prepareSettingsChange, changeSettings };
+}
+
+/**
+ * For a definition whose parse reads the host (SettingDefinition.parseReadsHost): the rule of its
+ * own authority the actor fails on the stored value, or null when the value may be read.
+ */
+async function hostReadRefused(definition: SettingDefinition, scope: SettingScope, stored: SettingValue, may: (rules: readonly AuthorityRule[]) => Promise<AuthorityRule | null>): Promise<AuthorityRule | null> {
+  return definition.parseReadsHost ? may([definition.authority(scope, { from: stored, to: stored })]) : null;
 }
 
 /** The door's own proof that the account is in the conversation now: its refusal, or null. */

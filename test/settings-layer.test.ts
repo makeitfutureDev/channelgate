@@ -305,12 +305,19 @@ test("the registry fails closed", () => {
   assert.deepEqual(SETTINGS.inGroup("runtime").map((definition) => definition.key), [RUNTIME_HARNESS, RUNTIME_LICENSE, RUNTIME_MODEL, RUNTIME_EFFORT]);
   assert.deepEqual(SETTINGS.all().filter((definition) => definition.group !== "runtime" && definition.group !== "personal").map((definition) => definition.key), [
     "posture.mode", "posture.auto", "posture.lean", "posture.network", "posture.skillSwap",
-    "access.who", "access.managePolicy", "access.managers", "access.namedUsers", "access.excluded", "policy.approvedHarnesses"]);
+    "access.who", "access.managePolicy", "access.managers", "access.namedUsers", "access.excluded", "policy.approvedHarnesses",
+    // The conversation's folders and its agent-directory profile (src/gateway/settings/workspace.ts, directory.ts).
+    "workspace.workDir", "workspace.extraFolders", "workspace.driveFolder", "directory.description", "directory.examples", "directory.hidden"]);
+  assert.deepEqual(SETTINGS.inGroup("workspace").map((definition) => definition.writer), ["workspace", "workspace", "workspace"]);
+  assert.deepEqual(SETTINGS.inGroup("directory").map((definition) => definition.writer), ["directory", "directory", "directory"]);
+  assert.deepEqual(SETTINGS.inGroup("vpn"), []);
   // Beside them a person's own settings (src/gateway/settings/personal.ts).
   assert.equal(SETTINGS.all().filter((definition) => definition.group === "personal").length, 15);
   assert.deepEqual(SETTINGS.inGroup("runtime").length, 4);
   // The runtime commands stay declared in the command registry (src/gateway/commands.ts).
-  assert.deepEqual(SETTINGS.commands().map((command) => [command.name, command.setting]), [["mode", "posture.mode"], ["auto", "posture.auto"], ["lean", "posture.lean"], ["network", "posture.network"]]);
+  assert.deepEqual(SETTINGS.commands().map((command) => [command.name, command.setting]), [["mode", "posture.mode"], ["auto", "posture.auto"], ["lean", "posture.lean"], ["network", "posture.network"],
+    ["workdir", "workspace.workDir"], ["folders", "workspace.extraFolders"], ["drive", "workspace.driveFolder"],
+    ["agent-description", "directory.description"], ["agent-examples", "directory.examples"], ["agent-hidden", "directory.hidden"]]);
   assert.deepEqual(layer.registry.commands(), [{ name: "memory", aliases: ["mem"], usage: "/memory on|off", setting: MEMORY }]);
   assert.deepEqual([...SETTING_DOORS], ["command", "menu", "activity", "admin", "voice", "tool"]);
 });

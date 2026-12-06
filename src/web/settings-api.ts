@@ -28,7 +28,7 @@ export type SettingsResolver = (req: Request) => Promise<{ target: SettingTarget
 export type SettingsApiService = Pick<settings.SettingsService, "describeSettings" | "settingOptions" | "changeSettings">;
 
 const SCOPES: readonly SettingScope[] = ["thread", "channel", "person", "gateway"];
-const GROUPS: readonly string[] = ["runtime", "posture", "access", "policy", "personal"];
+const GROUPS: readonly string[] = ["runtime", "posture", "access", "policy", "personal", "workspace", "vpn", "directory"];
 const text = (value: unknown): string => (typeof value === "string" ? value : "");
 
 /**

@@ -43,7 +43,7 @@ import { assertEngineSelectable as assertEngineSelectableJs } from "../../engine
 import { resolveForkSettings } from "../../gateway/fork-settings.ts";
 import { turnReceipt } from "../../gateway/thread-turn-owner.ts";
 import { buildMenuCard } from "../menu.js";
-import { isPendingCommand, isStopCommand, parseNextCommand, parseSlashCommand } from "../message-normalize.js";
+import { isPendingCommand, isStopCommand, parseNextCommand, parseSlashCommand, typedCommandArg } from "../message-normalize.js";
 import { runQueue } from "../message-lifecycle.js";
 import { resumeReplyForThread } from "../resume-session.js";
 import { pendingForkThreads, pendingForkSources } from "../fork-state.js";
@@ -103,10 +103,13 @@ export type InThreadCommandOutcome = { outcome: "handled" } | { outcome: "contin
 const HANDLED: InThreadCommandOutcome = { outcome: "handled" };
 
 // A typed command of this thread. Text the registry declines for a name it serves (`/loop 5m
-// <task>` asks the harness for its own loop) is an ordinary message, not a command.
-export function threadSlashCommand(text: string): { cmd: string; arg: string } | null {
+// <task>` asks the harness for its own loop) is an ordinary message, not a command. `typed` is
+// what follows the name as typed (spaces and line breaks kept): what the registry reads.
+export function threadSlashCommand(text: string): { cmd: string; arg: string; typed: string } | null {
   const command = parseSlashCommand(text);
-  return command && !COMMANDS.declines({ name: command.cmd, arg: command.arg }, "slack-pipeline") ? command : null;
+  if (!command) return null;
+  const typed = (typedCommandArg as (text: string) => string)(text);
+  return COMMANDS.declines({ name: command.cmd, arg: typed }, "slack-pipeline") ? null : { ...command, typed };
 }
 
 export async function handleInThreadCommand(turn: InThreadCommandTurn): Promise<InThreadCommandOutcome> {
@@ -173,7 +176,7 @@ export async function handleInThreadCommand(turn: InThreadCommandTurn): Promise<
   // answers (command-replies.ts). The registry reads the argument as the characters a person
   // typed, so Slack's entities for `&`, `<` and `>` are undone on the way in.
   const reply = (t: string) => post({ text: t });
-  if (sc && await COMMANDS.dispatch({ name: sc.cmd, arg: typedText(sc.arg) }, { intake: "slack-pipeline", channelId: event.channel, slug: entry.slug,
+  if (sc && await COMMANDS.dispatch({ name: sc.cmd, arg: typedText(sc.typed) }, { intake: "slack-pipeline", channelId: event.channel, slug: entry.slug,
     sessionKey: threadKey, actor: event.user, isAdmin: authorIsAdmin, meta, nativeRuntimePicker: true,
     lane: pipeline.threadLane(client, { channelId: event.channel, slug: entry.slug, threadKey, actor: event.user }) as never },
   async (described) => {

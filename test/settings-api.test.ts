@@ -67,6 +67,11 @@ test("GET settings and GET settings/options answer what the service shows this d
     assert.deepEqual((filtered.body.settings as Loose[]).map((view) => [view.key, view.value]), [["runtime.model", "sonnet"], [MEMORY, true]]);
     assert.deepEqual(((await call("GET", "/settings?scope=thread&group=runtime")).body.settings as Loose[]).length, 4);
     assert.deepEqual((await call("GET", "/settings?group=policy")).body.settings, [views.find((view) => view.key === MEMORY)]);
+    // The groups the settings layer names, those this test service declares nothing in included.
+    for (const group of ["workspace", "vpn", "directory"]) {
+      const listed = await call("GET", `/settings?group=${group}`);
+      assert.deepEqual([listed.status, listed.body.settings], [200, []], group);
+    }
 
     const efforts = await call("GET", `/settings/options?key=${RUNTIME_EFFORT}&scope=thread`);
     assert.deepEqual([efforts.status, (efforts.body.options as Loose[]).map((option) => option.value)], [200, ["low", "medium", "high", "xhigh"]]);

@@ -145,6 +145,13 @@ export interface SettingView {
    */
   accepts: SettingValue[] | null;
   dependsOn: string[];
+  /** A text whose value is one entry per line (SettingDefinition.multiline). */
+  multiline?: true;
+  /**
+   * Status words beyond the value, from the definition's read (the default folder a turn uses,
+   * whether a Drive sync is armed). Never a secret, never another conversation's data.
+   */
+  detail?: string;
   editable: boolean;
   /** Why it is not editable, in words; "" when it is. */
   reason: string;
@@ -263,17 +270,33 @@ export interface ReadContext {
   meta: ChannelSettings | null;
   /** Shared by the definitions of one call, so four settings of one session read it once. */
   cache: Map<string, unknown>;
+  /**
+   * While a change is prepared: every value submitted in it, by key, as submitted. For a parse
+   * whose rule depends on another setting changed in the same request (the additional folders
+   * against the work folder that request ends up with). Absent everywhere else.
+   */
+  submitted?: ReadonlyMap<string, unknown>;
 }
 
 export interface SettingDefinition<V = SettingValue> {
   key: string;
-  group: "runtime" | "posture" | "access" | "policy" | "personal";
+  group: "runtime" | "posture" | "access" | "policy" | "personal" | "workspace" | "vpn" | "directory";
   scopes: readonly SettingScope[];
   label: string;
   description: string;
   kind: SettingView["kind"];
   /** Which writer plans and stores it (./service.ts). */
-  writer: "runtime" | "posture" | "access" | "policy" | "person";
+  writer: "runtime" | "posture" | "access" | "policy" | "person" | "workspace" | "directory";
+  /** A text whose value is one entry per line (a list of folders, of examples). Copied onto the view. */
+  multiline?: true;
+  /**
+   * Its parse reads the host (a path is resolved and checked on disk). The service then parses a
+   * submitted value only for an actor who already satisfies the setting's own authority on the
+   * stored value: anybody else is refused for authority without the value being read, so a
+   * refusal never says whether a path exists. Declared only by a setting whose authority does not
+   * depend on the direction of a change.
+   */
+  parseReadsHost?: true;
   authority(scope: SettingScope, change: { from: V; to: V }): AuthorityRule;
   /**
    * Who may read it. Default: its change authority. Somebody who may not read it is never told
@@ -288,7 +311,8 @@ export interface SettingDefinition<V = SettingValue> {
   doors: Record<SettingDoor, DoorEntry>;
   /** Why the setting does not exist for this target, or null. */
   appliesTo?(target: SettingTarget, meta: ChannelSettings | null): string | null;
-  read(ctx: ReadContext): Promise<{ value: V; effective: V; inheritedFrom: SettingView["inheritedFrom"] }>;
+  /** `detail`: status words beyond the value (SettingView.detail); never a secret, never another conversation's data. */
+  read(ctx: ReadContext): Promise<{ value: V; effective: V; inheritedFrom: SettingView["inheritedFrom"]; detail?: string }>;
   options?(ctx: ReadContext, draft: Record<string, SettingValue>): Promise<SettingOption[]>;
   /**
    * A deployment fact that refuses a change whoever asks (an Enterprise entitlement, a provider
@@ -324,4 +348,9 @@ export interface SettingCommandDeclaration {
    * reserved for a narrower scope this build does not offer yet.
    */
   needsScopeWord?: string;
+  /**
+   * The whole text after the name is the value: a leading `channel` is a word of it, not the
+   * scope word (a description may begin with "Channel …").
+   */
+  freeText?: true;
 }

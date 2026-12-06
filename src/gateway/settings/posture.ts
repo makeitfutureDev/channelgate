@@ -59,7 +59,7 @@ const ownerOrManager = (): AuthorityRule => "owner-or-manager";
 const anyParticipant = (): AuthorityRule => "participant";
 
 // ── What each door does with them ─────────────────────────────────────────────────────────────
-const BY_VOICE = "The voice agent changes only what a thread runs on (harness, license, model and effort). Change this in the conversation's settings or by typing it in the chat.";
+export const BY_VOICE = "The voice agent changes only what a thread runs on (harness, license, model and effort). Change this in the conversation's settings or by typing it in the chat.";
 const ADMIN_CARD_WHY = "Switching a conversation into or out of Admin mode through the agent needs an organization admin's approval card.";
 const SKILL_SWAP_ENTERPRISE = `${(ENTERPRISE_FEATURES as Record<string, string>).skillModelRouting} requires an active Enterprise license.`;
 const LEAN_BY_AGENT = "Lean is changed by an organization admin, in the conversation's settings or by typing /lean channel.";

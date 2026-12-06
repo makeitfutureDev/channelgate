@@ -50,7 +50,7 @@ function helpTopics(activationReactions = DEFAULT_TEAMS_ACTIVATION_REACTIONS) {
         '`/model [channel] [harness] [model|default]` — Change the runtime directly, subject to policy: this session’s, or with `channel` first the conversation’s default.',
         '`/license [channel] [any|name[, name…]|default]` — Show this session’s licenses, or choose the one it runs on and the ones it moves to when that fails (`channel` first: the conversation’s).',
         '`/harnesses [all|entry, …]` — Show what this conversation may run on; an admin changes it.',
-        '`/mode`, `/auto`, `/lean`, `/network` — Show or set mode and options.',
+        '`/mode`, `/auto`, `/lean`, `/network` — Show or set mode and options; `/workdir /folders /drive` the folders, `/agent-description /agent-examples /agent-hidden` the directory entry.',
         '`/effort [channel] [level|default]` — Show or change reasoning effort: this session’s, or with `channel` first the conversation’s default.',
         '`/tasks` — See this session’s running and queued requests and its loop.',
         '`/context` — See how much of the context window the last turn used.',
