@@ -413,6 +413,7 @@ test("a ChatGPT call: the offer and the keep-alive carry the session's token and
   await page.waitForFunction(() => globalThis.document.querySelector('[data-call="status"]')!.textContent === "Connected — start talking");
   // No audio passes the gateway; the page says it is still there, with both headers.
   await until(() => calls.log.alive.includes("call-1"), "the keep-alive");
+  await until(() => requests.some(request => request.path === `${sessionPath}/call/call-1/alive`), "the keep-alive seen by the browser");
   const alive = requests.find(request => request.path === `${sessionPath}/call/call-1/alive`)!;
   assert.equal(alive.method, "POST");
   assert.equal(alive.headers["x-cg-csrf"], boot.csrf);
