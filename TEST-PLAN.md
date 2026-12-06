@@ -14860,6 +14860,12 @@ structural invariants are automated; rendered navigation and feature claims also
       batching; an empty buffer is never flushed; the terminal stop carries only the still-buffered
       remainder (no duplicate text, no classic fallback); a helper that returns nothing from an
       append never arms the flush (`test/slack-progress.test.js`).
+- [x] Unit: back-to-back `onDelta` / `tool_use` callbacks send the complete buffered sentence
+      before the tool-row request, with one delta, several deltas, and a shared queue blocked by
+      a gated fake Slack API request. Assertions run before finalization or idle-clock advancement;
+      later idle time adds no duplicate or empty flush (`test/slack-progress.test.js`). These
+      server-order checks do not prove Slack's client text-reveal order; the live check below
+      remains required for both Claude and Codex.
 - [ ] LIVE (SLK-209, Claude and Codex): in a test channel, prompt "Write one short sentence saying
       you will check the repository, then run `ls` with the shell tool, then summarize." Pass: the
       first sentence is visible in full in the streamed reply within ~2 s of being written — before

@@ -7017,7 +7017,9 @@ A categorized catalog of what's shipped. Cross-linked to `TEST-PLAN.md` checks.
   answer streams into a separate later message, so expanding “Thinking completed” can never split
   a sentence. A shared queue preserves creation order, each stream rolls independently before
   Slack's age limit, and answer footer/fallback behavior stays on the answer only. Text-only turns
-  keep their single-message shape. → TEST-PLAN: Observability (Slice 6).
+  keep their single-message shape. Short answer text preceding a tool call is flushed before its
+  tool row, including adjacent callbacks and queued Slack API requests; this orders server requests,
+  while Slack controls its client text animation. → TEST-PLAN: Observability (Slice 6).
 - Native Slack answer image previews: up to five unique image files referenced from the channel
   workspace with standard Markdown image syntax are realpath-confined and uploaded into the thread
   as native Slack files after the answer, giving them Slack's thumbnail, download and full-preview

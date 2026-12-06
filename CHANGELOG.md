@@ -2,6 +2,9 @@
 
 ## 0.7.1 — in development
 
+- Slack: short answer text written immediately before a tool call is sent before its tool row,
+  even when both callbacks arrive together or Slack requests are backlogged.
+
 - Security: a turn nobody typed can no longer change a conversation's settings. A Microsoft
   Teams meeting-transcript summary runs in the organizer's name with the meeting's words in its
   prompt. The gateway's own tools used to treat such a turn as the run API's administrator, so a
