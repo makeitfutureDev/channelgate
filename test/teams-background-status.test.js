@@ -14,6 +14,7 @@ const [status, { postNotice }, { createTeamsControls }, { ensureConversation }, 
   import("../src/config/paths.js"),
   import("../src/gateway/background.js"),
 ]);
+const { renderUiCard } = await import("../src/platforms/msteams/ui-render.ts");
 
 const SERVICE = "https://smba.trafficmanager.net/emea/";
 const NATIVE = "19:jobs@thread.tacv2";
@@ -54,25 +55,30 @@ test("a job's status is reported only for its own conversation, and survives com
   assert.equal(status.backgroundJobStatus({ jobId: finishedId, slug: "someone-else", jobs }).state, "unknown");
 });
 
-test("postNotice sends the Adaptive Card only where Adaptive Cards render, and the text everywhere else", async () => {
-  const card = status.backgroundStartedCard({ id: JOB, kind: "shell", label: "build" });
-  assert.deepEqual(card.actions.map(action => [action.verb, action.data]), [["bgjob.status", { cgAction: "bgjob.status", id: JOB }]]);
+test("postNotice sends the Adaptive Card the Teams connector renders from the started notice, and the text where nothing renders", async () => {
+  const ui = status.backgroundStartedUi({ id: JOB, kind: "shell", label: "build" });
+  const { card } = renderUiCard(ui);
+  assert.deepEqual(card.actions.map(action => [action.verb, action.data]), [["bgjob.status", { cgAction: "bgjob.status", r: JOB }]]);
   const calls = [];
-  const surface = richCards => ({ platform: "x", capabilities: { richCards }, openDm: async () => "",
-    post: async payload => { calls.push(["post", richCards, payload]); return {}; },
-    postCard: async payload => { calls.push(["card", richCards, payload]); return {}; } });
-  for (const richCards of ["adaptive-cards", "cards-v2", "none"]) {
-    await postNotice(surface(richCards), { conversationId: "c", text: "started", card });
-  }
-  assert.deepEqual(calls.map(([kind, richCards]) => [kind, richCards]), [["card", "adaptive-cards"], ["post", "cards-v2"], ["post", "none"]]);
+  const surface = (name, renderUi) => ({ platform: "x", capabilities: {}, openDm: async () => "", ...(renderUi ? { renderUi } : {}),
+    post: async payload => { calls.push(["post", name, payload]); return {}; },
+    postCard: async payload => { calls.push(["card", name, payload]); return {}; } });
+  await postNotice(surface("teams", (value) => ({ card: renderUiCard(value).card })), { conversationId: "c", text: "started", ui });
+  await postNotice(surface("unrendered", () => null), { conversationId: "c", text: "started", ui });
+  await postNotice(surface("legacy"), { conversationId: "c", text: "started", ui });
+  assert.deepEqual(calls.map(([kind, name]) => [kind, name]), [["card", "teams"], ["post", "unrendered"], ["post", "legacy"]]);
+  assert.deepEqual(calls[0][2].card, card);
   assert.equal(calls[0][2].text, "started", "the card keeps its text fallback");
+  assert.match(calls[1][2].text, /Background job: build/, "a renderer that declines gets the card's own text");
   assert.equal(calls[1][2].card, undefined);
+  assert.equal(calls[2][2].text, "started", "a connector without a renderer keeps the caller's text");
 });
 
-test("the started notice of a background job carries the status card", async () => {
+test("the started notice of a background job carries the neutral status card", async () => {
   const source = await import("node:fs").then(fs => fs.readFileSync(new URL("../src/gateway/background.js", import.meta.url), "utf8"));
   const started = source.match(/async _postStarted\(rec\) \{[\s\S]*?\n  \}/)?.[0] || "";
-  assert.match(started, /card: backgroundStartedCard\(rec\)/);
+  assert.match(started, /ui: backgroundStartedUi\(rec\)/);
+  assert.doesNotMatch(started, /blocks:|card:|chatCard:/, "no chat system's markup is built here");
   assert.equal(typeof background.BackgroundJobs, "function");
 });
 

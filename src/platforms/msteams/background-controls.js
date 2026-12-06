@@ -6,17 +6,27 @@
 // The button's decision is the card action router's `bgjob.status` (gateway/card-actions.ts); this
 // module keeps the status card's Teams look and answers a legacy Submit client privately.
 import {
-  BACKGROUND_ACCESS_DENIED, BACKGROUND_STATUS_ACTION, backgroundAccessEntry, backgroundJobsCard, backgroundJobsText, listBackgroundJobs,
+  BACKGROUND_ACCESS_DENIED, BACKGROUND_STATUS_ACTION, backgroundAccessEntry, backgroundJobLine, backgroundJobsText, listBackgroundJobs,
 } from "../../gateway/background-status.js";
 import { routeCardAction } from "../../gateway/card-actions.ts";
 import { routeTeamsCardClick } from "./ui-actions.ts";
 
 const block = (text, extra = {}) => ({ type: "TextBlock", text, wrap: true, ...extra });
-const statusButton = id => ({ type: "Action.Execute", title: "Refresh", verb: BACKGROUND_STATUS_ACTION,
-  data: { cgAction: BACKGROUND_STATUS_ACTION, id }, fallback: { type: "Action.Submit", title: "Refresh", data: { cgAction: BACKGROUND_STATUS_ACTION, id } } });
+const statusButton = (id, title = "Refresh") => ({ type: "Action.Execute", title, verb: BACKGROUND_STATUS_ACTION,
+  data: { cgAction: BACKGROUND_STATUS_ACTION, id }, fallback: { type: "Action.Submit", title, data: { cgAction: BACKGROUND_STATUS_ACTION, id } } });
+const adaptive = (body, actions = []) => ({ type: "AdaptiveCard", version: "1.4", body, ...(actions.length ? { actions } : {}) });
+
+// `/jobs`: one line per job and a status button for each of the first five. A neutral card names one
+// record, and this list names one per button, so it is Teams' own card over the shared lines.
+export function backgroundJobsCard(list) {
+  if (!list.length) return adaptive([block("No background jobs are running in this conversation.")]);
+  return adaptive([block(`**Background work in this conversation** (${list.length})`, { size: "Medium" }),
+    ...list.slice(0, 10).map(job => block(backgroundJobLine(job)))],
+  list.slice(0, 5).map(job => statusButton(job.id, `Status: ${String(job.label).slice(0, 40)}`)));
+}
 
 // The router's status card (headline, recent activity, Refresh while the job lives) as Teams has
-// always shown it (background-status.js backgroundStatusCard): no title, the activity in monospace.
+// always shown it: no title, the activity in monospace.
 export function teamsStatusCard(card) {
   const [headline, ...rest] = card.body;
   const actions = card.actions.length && card.ref ? [statusButton(card.ref)] : [];

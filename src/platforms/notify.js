@@ -15,6 +15,8 @@ import { createSlackConnector, slackAdapter } from "./slack.js";
 import { liveConnector } from "./live.js";
 import { platformOfConversation } from "./ids.js";
 import { rememberPostedOwn } from "./own-posts.ts";
+import { uiNotice } from "./ui-intent.ts";
+import { renderUiText } from "./ui-text.ts";
 import { redactSecretFields, redactSecretValues } from "../util/redact.js";
 
 const wrapped = new WeakMap();
@@ -36,38 +38,58 @@ export function asConnector(clientOrConnector) {
 // which several callers need — the follow-up digest edits its own message later and self-diagnosis
 // uses the posted id as the session key for the thread it just opened.
 //
-// `blocks` is a SLACK-ONLY rich payload. It is accepted here (rather than at a raw client call)
-// precisely so the connector can decide: a platform without Block Kit ignores it and the plain
-// `text` still delivers, instead of the call failing or posting nothing.
-// `card` is an Adaptive Card and `chatCard` a Google Chat Cards v2 card, each sent only where that
-// format renders natively; `text` is still the message's fallback, and the whole notice on every
-// other surface.
+// `ui` is the notice's card in the neutral model (./ui-intent.ts uiCard): defined once, rendered by
+// the connector's own `renderUi` (Block Kit, an Adaptive Card, a Cards v2 card), so no caller builds
+// a chat system's format. `text` stays the message's own line (the notification, and on Teams and
+// Google Chat the text beside the card); without one the card's fallback text is used. Where the
+// connection can show no card (its renderer returns null or refuses the card), the card's text rung
+// (./ui-text.ts) is posted instead, every link written out. A private notice (`ephemeralTo`) is
+// never a shared card: only a renderer whose output rides an ordinary post (Slack's blocks) keeps it.
+//
+// `blocks`, `card` and `chatCard` are the native payloads of callers not yet on the card model:
+// `blocks` is Slack's Block Kit, `card` an Adaptive Card and `chatCard` a Google Chat Cards v2 card,
+// each sent only where that format renders natively; `text` is still the message's fallback, and the
+// whole notice on every other surface. `ui` wins over all three.
 //
 // `mentions` are native mention entities that already match `text` (a surface formatter's output);
 // `ownPost` describes the post for surfaces that let a reply under the bot's own unattended post
 // continue it without a mention (`ownPostReplies`, src/platforms/own-posts.ts): `{ kind,
 // sessionKey, ownerId }`, or `false` for a post nobody replies under. Slack ignores both.
-/** @param {any} target @param {{ conversationId?: string, threadKey?: string, text?: string, blocks?: any, card?: any, chatCard?: any, ephemeralTo?: string, clientMessageId?: string, mentions?: any, ownPost?: any, persona?: any }} [options] */
-export async function postNotice(target, { conversationId, threadKey = "", text, blocks = null, card = null, chatCard = null, ephemeralTo = "", clientMessageId = "", mentions = null, ownPost = {}, persona = null } = {}) {
+/** @param {any} target @param {{ conversationId?: string, threadKey?: string, text?: string, ui?: any, blocks?: any, card?: any, chatCard?: any, ephemeralTo?: string, clientMessageId?: string, mentions?: any, ownPost?: any, persona?: any }} [options] */
+export async function postNotice(target, { conversationId, threadKey = "", text, ui = null, blocks = null, card = null, chatCard = null, ephemeralTo = "", clientMessageId = "", mentions = null, ownPost = {}, persona = null } = {}) {
   const connector = asConnector(target);
   if (!connector) return null;
   // A hidden secret's egress placeholder is never shown on any surface (src/util/redact.js). A
   // turn's own output is already redacted; this backstop covers every unattended post. A rich
   // payload is copied only when it carries one, so callers otherwise keep their own object.
   if (typeof text === "string") text = redactSecretValues(text);
-  const scrub = (payload) => (payload && /cgph_|sbp_c9f0c9f/.test(JSON.stringify(payload)) ? redactSecretFields(payload) : payload);
+  ui = scrub(ui);
   blocks = scrub(blocks);
   card = scrub(card);
   chatCard = scrub(chatCard);
   if (persona?.fallbackText) persona = { ...persona, fallbackText: redactSecretValues(persona.fallbackText) };
   const richCards = connector.capabilities?.richCards;
-  const native = richCards === "adaptive-cards" ? card : richCards === "cards-v2" ? chatCard : null;
+  let native = richCards === "adaptive-cards" ? card : richCards === "cards-v2" ? chatCard : null;
   const remember = (posted) => {
     if (ownPost !== false && !ephemeralTo && connector.capabilities?.ownPostReplies === true) {
       rememberPostedOwn(connector.platform, posted, { kind: ownPost?.kind || "notice", sessionKey: ownPost?.sessionKey || "", ownerId: ownPost?.ownerId || "", root: !threadKey });
     }
     return posted;
   };
+  let uiBlocks = null;
+  if (ui) {
+    native = null;
+    blocks = null;
+    const shown = await renderNoticeUi(connector, ui, mentions);
+    if (shown?.card && !ephemeralTo && typeof connector.postCard === "function") {
+      return remember(await connector.postCard({ conversationId, threadKey, card: shown.card, text: text ?? ui.text }));
+    }
+    if (shown?.blocks) uiBlocks = shown.blocks;
+    // No card here: the whole card as words, mentions in the chat system's own form. A connector
+    // with no renderer at all (a disconnected surface's stand-in) keeps the caller's own line.
+    else if (shown !== undefined || text === undefined) text = redactSecretValues(renderUiText(ui, { mention: mentionOf(mentions) }));
+    if (text === undefined) text = redactSecretValues(ui.text);
+  }
   if (native && !ephemeralTo && typeof connector.postCard === "function") {
     return remember(await connector.postCard({ conversationId, threadKey, card: native, text }));
   }
@@ -78,9 +100,56 @@ export async function postNotice(target, { conversationId, threadKey = "", text,
   const payload = { conversationId, threadKey, text, ephemeralTo };
   if (shownAs) payload.persona = shownAs;
   if (clientMessageId) payload.clientMessageId = clientMessageId;
-  if (blocks && connector.capabilities?.richCards === "block-kit") payload.blocks = blocks;
+  if (uiBlocks) payload.blocks = uiBlocks;
+  else if (blocks && connector.capabilities?.richCards === "block-kit") payload.blocks = blocks;
   if (Array.isArray(mentions) && mentions.length && connector.capabilities?.mentionSyntax !== "slack") payload.mentions = mentions;
   return remember(await connector.post(payload));
+}
+
+// A payload carrying an egress placeholder (or the redactor's own probe) is copied redacted.
+function scrub(payload) {
+  return payload && /cgph_|sbp_c9f0c9f/.test(JSON.stringify(payload)) ? redactSecretFields(payload) : payload;
+}
+
+// The display name of each person the notice's mention entities name (a Teams mention needs one).
+function personNames(mentions) {
+  const names = new Map();
+  for (const item of Array.isArray(mentions) ? mentions : []) {
+    if (item?.mentioned?.id && item.mentioned.name) names.set(String(item.mentioned.id), String(item.mentioned.name));
+  }
+  return (userId) => names.get(String(userId)) || "";
+}
+
+// A person in the text rung: the tag of their mention entity (which rides the post), or nothing (the
+// rung then writes "someone"), never a raw id.
+function mentionOf(mentions) {
+  return (userId) => {
+    const entity = (Array.isArray(mentions) ? mentions : []).find((item) => String(item?.mentioned?.id || "") === String(userId));
+    return entity?.text ? String(entity.text) : "";
+  };
+}
+
+// The connector's native rendering of a card: `{ card }` (posted through postCard) or `{ blocks }`
+// (riding an ordinary post), scrubbed like every rich payload; null where no card can be shown here
+// (nothing left for this connection, or a card the chat system would refuse); undefined when the
+// connector has no renderer.
+async function renderNoticeUi(connector, ui, mentions) {
+  if (typeof connector.renderUi !== "function") return undefined;
+  let shown;
+  try { shown = await connector.renderUi(ui, { personName: personNames(mentions) }); } catch { return null; }
+  if (!shown || (!shown.card && !shown.blocks)) return null;
+  return shown.card ? { card: scrub(shown.card) } : { blocks: scrub(shown.blocks) };
+}
+
+// Repaint a notice this gateway posted with a new card state: a card (./ui-intent.ts uiCard) or a
+// settled notice ({ title, text }). Through the connector's `updateUi`, redacted like a post. Returns
+// false where the connector cannot repaint a card.
+export async function updateNoticeUi(target, { conversationId, messageId, ui, text } = {}) {
+  const connector = typeof target?.updateUi === "function" ? target : asConnector(target);
+  if (!connector || typeof connector.updateUi !== "function" || !ui) return false;
+  const state = scrub(Array.isArray(ui.body) ? ui : uiNotice(ui.title, ui.text));
+  await connector.updateUi({ conversationId, messageId, ui: state, text: redactSecretValues(typeof text === "string" ? text : state.text) });
+  return true;
 }
 
 // Post something that must reach ONE person and nobody else — an approval link is a bearer
@@ -106,12 +175,13 @@ export async function postPrivately(target, { conversationId, threadKey = "", us
 // Open (or find) the 1:1 conversation with a user and post into it. The scheduler's acknowledgement
 // DMs and the follow-up digest both need this, and "open a DM" is a different API on every surface.
 // A 1:1 needs no mention, so its posts are never remembered as own-post reply targets.
-export async function postDirectMessage(target, { userId, text, blocks = null, clientMessageId = "" } = {}) {
+/** @param {any} target @param {{ userId?: string, text?: string, ui?: any, blocks?: any, clientMessageId?: string }} [options] */
+export async function postDirectMessage(target, { userId, text, ui = null, blocks = null, clientMessageId = "" } = {}) {
   const connector = asConnector(target);
   if (!connector) return null;
   const conversationId = await connector.openDm(userId);
   if (!conversationId) return null;
-  return postNotice(connector, { conversationId, text, blocks, clientMessageId, ownPost: false });
+  return postNotice(connector, { conversationId, text, ui, blocks, clientMessageId, ownPost: false });
 }
 
 // What a post into `conversationId` goes through, given the client the caller already holds: that

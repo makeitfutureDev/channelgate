@@ -19,6 +19,8 @@ const { startScheduler, tick, resetSchedulerState, runSchedule } = await import(
 const { setUser } = await import("../src/config/store.js");
 const { notifyMention, noticeWithMention, withNotifyMention } = await import("../src/platforms/notify-mentions.ts");
 const { deliverResult } = await import("../src/platforms/deliver.ts");
+const { renderUiCard: renderTeamsCard } = await import("../src/platforms/msteams/ui-render.ts");
+const { renderUiCard: renderChatCard } = await import("../src/platforms/googlechat/ui-render.ts");
 
 await setUser("29:notify-owner", { name: "Nora Owner", approved: true, platform: "msteams" });
 await setUser("nora@example.com", { name: "Nora Chat", approved: true, platform: "googlechat" });
@@ -29,8 +31,10 @@ function fakeConnector(platform, capabilities, roster = []) {
   const posts = [];
   const cards = [];
   let n = 0;
+  // As the connector renders the neutral card: the chat system's own renderer.
+  const renderUi = (ui, options = {}) => ({ card: platform === "msteams" ? renderTeamsCard(ui, options).card : renderChatCard(ui, { capabilities, ...options }) });
   return {
-    posts, cards, platform, capabilities, ready: () => true,
+    posts, cards, platform, capabilities, ready: () => true, renderUi,
     async post(payload) { posts.push(payload); n++; return { messageId: `${platform}-m${n}`, conversationId: payload.conversationId, threadKey: payload.threadKey || "" }; },
     async postCard(payload) { cards.push(payload); n++; return { messageId: `${platform}-c${n}`, conversationId: payload.conversationId, threadKey: payload.threadKey || "" }; },
     async updateCard() {}, async edit() {}, async remove() {}, async openDm(userId) { return `dm-${userId}`; },

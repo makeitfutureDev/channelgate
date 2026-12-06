@@ -1,8 +1,9 @@
-// Reminder acknowledgement on surfaces with native buttons (Teams Adaptive Cards, Google Chat
-// Cards v2), independent of reaction delivery. The scheduler's acknowledgement row (config/acks.js)
-// is the single record on every surface: its escalation chain (2nd notice, then a DM to the
-// creator, then close) is unchanged; an Acknowledge button or a ✅ reaction on any of its notices
-// deletes the row, which is what ends the chain — exactly as a Slack reaction does.
+// Reminder acknowledgement with a button, on every chat system whose cards carry buttons
+// (`buttons`), independent of reaction delivery. The reminder's card is defined once in the neutral
+// model (src/platforms/ui-intent.ts) and each chat system renders it. The scheduler's
+// acknowledgement row (config/acks.js) is the single record on every surface: its escalation chain
+// (2nd notice, then a DM to the creator, then close) is unchanged; an Acknowledge button or a ✅
+// reaction on any of its notices deletes the row, which is what ends the chain.
 //
 // Card data carries only the ack id. The conversation and the clicker come from the verified
 // envelope, the notice the click came from must be one of the row's own notices, and the caller has
@@ -13,8 +14,9 @@ import { deleteAck, findAckByMessage, getAck } from "../config/acks.js";
 import { logEvent } from "../util/logger.js";
 import { parseConversationId, platformOfConversation } from "../platforms/ids.js";
 import { platformSupports } from "../platforms/registry.js";
-import { chatAction, chatButtons, chatCard, chatText } from "../platforms/googlechat/cards.js";
-import type { NotifyMention } from "../platforms/notify-mentions.ts";
+import { updateNoticeUi } from "../platforms/notify.js";
+import { liveConnector } from "../platforms/live.js";
+import { uiActionButton, uiCard, type UiBlock, type UiCard } from "../platforms/ui-intent.ts";
 
 export const REMINDER_ACK_ACTION = "reminder.ack";
 export const CHECKMARK_ACK_EMOJIS: readonly string[] = ["white_check_mark", "✅", "2705_whiteheavycheckmark"];
@@ -28,53 +30,45 @@ export interface ReminderAck {
 export const newAckId = (): string => randomUUID().slice(0, 8);
 export const ackByCheckmark = (ack: { ackEmoji?: string } | null | undefined): boolean => CHECKMARK_ACK_EMOJIS.includes(String(ack?.ackEmoji || "white_check_mark"));
 
-// Whether this conversation's notices carry the Acknowledge button.
+// Whether this conversation's notices carry the Acknowledge button: wherever its cards carry buttons.
 export function reminderAckButtons(conversationId: string): boolean {
-  const platform = platformOfConversation(conversationId);
-  const cards = platformSupports(platform, "richCards");
-  return platformSupports(platform, "buttons") === true && (cards === "adaptive-cards" || cards === "cards-v2");
+  return platformSupports(platformOfConversation(conversationId), "buttons") === true;
 }
 
 // ── Cards ──────────────────────────────────────────────────────────────────────────────────────
 
-const block = (text: string, extra: Record<string, unknown> = {}) => ({ type: "TextBlock", text, wrap: true, ...extra });
-const adaptive = (body: unknown[], actions: unknown[] = []) => ({ type: "AdaptiveCard", version: "1.4", body, ...(actions.length ? { actions } : {}) });
 const bounded = (value: unknown, max = 2400): string => {
   const text = String(value ?? "").trim();
   return text.length > max ? `${text.slice(0, max - 1)}…` : text;
 };
 
-export function reminderAckHint(ackEmoji = "white_check_mark"): string {
+// `reaction` names the reaction that also acknowledges, where the chat system takes any emoji
+// (Slack's `:eyes:`); otherwise ✅ is offered when it is the reminder's emoji.
+export function reminderAckHint(ackEmoji = "white_check_mark", reaction = ""): string {
+  if (reaction) return `Choose Acknowledge, or react ${reaction}.`;
   return ackByCheckmark({ ackEmoji }) ? "Choose Acknowledge, or react ✅." : "Choose Acknowledge.";
 }
 
-// `mention` is the reminder's notify ping as Teams mention entities (platforms/notify-mentions.ts):
-// the `<at>` tag goes in its own TextBlock and the entities in the card's `msteams.entities`, which
-// is how a bot's Adaptive Card notifies a person. Text-only mentions (Google Chat) ride the message
-// text instead, so a mention without entities is ignored here.
-export function reminderAckCard({ ackId, heading, body, ackEmoji = "white_check_mark", mention = null }:
-  { ackId: string; heading: string; body: string; ackEmoji?: string; mention?: NotifyMention | null }) {
+// The reminder notice with its Acknowledge button. The button names only the ack row (the card's
+// ref). `person` is the reminder's notify ping as a person the renderer mentions in the chat
+// system's own syntax (a Teams mention entity rides the card); a ping that is text in the chat
+// system (Google Chat) rides the message text instead.
+export function reminderAckUi({ ackId, heading, body, ackEmoji = "white_check_mark", reaction = "", person = "" }:
+  { ackId: string; heading: string; body: string; ackEmoji?: string; reaction?: string; person?: string }): UiCard {
   if (!ACK_ID.test(ackId)) throw new Error("A reminder card needs its acknowledgement id");
-  const data = { cgAction: REMINDER_ACK_ACTION, a: ackId };
-  const entities = mention?.tag && mention.mentions?.length ? mention.mentions : [];
-  const card = adaptive([block(bounded(heading, 200), { weight: "Bolder" }), ...(entities.length ? [block(mention!.tag)] : []),
-    block(bounded(body)), block(reminderAckHint(ackEmoji), { isSubtle: true })],
-  [{ type: "Action.Execute", title: "Acknowledge", verb: REMINDER_ACK_ACTION, data, fallback: { type: "Action.Submit", title: "Acknowledge", data } }]);
-  return entities.length ? { ...card, msteams: { entities } } : card;
+  const text = bounded(body);
+  const blocks: UiBlock[] = [...(person ? [{ kind: "person", userId: person } as UiBlock] : []),
+    ...(text ? [{ kind: "text", md: text } as UiBlock] : []), { kind: "text", md: reminderAckHint(ackEmoji, reaction) }];
+  return uiCard({ ref: ackId, title: bounded(heading, 120), text: `${bounded(heading, 120)}: ${text || "Reminder"}`, body: blocks,
+    actions: [uiActionButton({ action: REMINDER_ACK_ACTION, label: "Acknowledge", style: "primary" })] });
 }
 
-export function reminderAckedCard({ heading, body, by }: { heading: string; body: string; by: string }) {
-  return adaptive([block(bounded(heading, 200), { weight: "Bolder" }), block(bounded(body)), block(`✅ Acknowledged by ${bounded(by, 120)} — reminder closed.`)]);
-}
-
-export function reminderAckChatCard({ ackId, heading, body, ackEmoji = "white_check_mark" }: { ackId: string; heading: string; body: string; ackEmoji?: string }) {
-  if (!ACK_ID.test(ackId)) throw new Error("A reminder card needs its acknowledgement id");
-  return chatCard(bounded(heading, 120), [chatText(bounded(body)), chatText(reminderAckHint(ackEmoji)),
-    chatButtons([chatAction("Acknowledge", REMINDER_ACK_ACTION, "", { a: ackId })])]);
-}
-
-export function reminderAckedChatCard({ heading, body, by }: { heading: string; body: string; by: string }) {
-  return chatCard(bounded(heading, 120), [chatText(bounded(body)), chatText(`✅ Acknowledged by ${bounded(by, 120)} — reminder closed.`)]);
+// Every notice of an acknowledged reminder: no button, and who acknowledged it.
+export function reminderAckedUi({ heading, body, by }: { heading: string; body: string; by: string }): UiCard {
+  const closed = `✅ Acknowledged by ${bounded(by, 120)} — reminder closed.`;
+  const text = bounded(body);
+  return uiCard({ title: bounded(heading, 120), text: `${text}\n\n${closed}`,
+    body: [...(text ? [{ kind: "text", md: text } as UiBlock] : []), { kind: "text", md: closed }] });
 }
 
 // ── Resolution ─────────────────────────────────────────────────────────────────────────────────
@@ -96,22 +90,20 @@ export async function acknowledgeReminder({ conversationId, messageId = "", ackI
   return { ok: true, ack };
 }
 
-interface CardConnector { capabilities?: Record<string, unknown>; updateCard?: (payload: Record<string, unknown>) => Promise<unknown> }
+interface CardConnector { platform?: string; capabilities?: Record<string, unknown>; updateUi?: (payload: Record<string, unknown>) => Promise<unknown> }
 
-// Every notice of an acknowledged reminder loses its button and names who acknowledged it.
+// Every notice of an acknowledged reminder loses its button and names who acknowledged it, through
+// the given connector or, without one (a click whose chat system hands none to the router), the
+// conversation's live one.
 export async function closeReminderCards(connector: CardConnector | null | undefined, ack: ReminderAck, by: string): Promise<number> {
-  if (!connector || typeof connector.updateCard !== "function") return 0;
-  const cards = connector.capabilities?.richCards;
-  const heading = "⏰ Reminder";
-  const body = String(ack.title || ack.text || "Reminder");
-  const card = cards === "adaptive-cards" ? reminderAckedCard({ heading, body, by }) : cards === "cards-v2" ? reminderAckedChatCard({ heading, body, by }) : null;
-  if (!card) return 0;
+  const target = connector || liveConnector(platformOfConversation(ack.channelId));
+  if (!target || typeof target.updateUi !== "function") return 0;
+  const ui = reminderAckedUi({ heading: "⏰ Reminder", body: String(ack.title || ack.text || "Reminder"), by });
   let updated = 0;
   const raw = parseConversationId(ack.channelId).id;
   for (const messageId of new Set([ack.messageTs, ...(ack.messageTsList || [])].filter(Boolean))) {
     try {
-      await connector.updateCard({ conversationId: raw, messageId, card, text: `✅ Acknowledged by ${by}` });
-      updated++;
+      if (await updateNoticeUi(target, { conversationId: raw, messageId, ui, text: `✅ Acknowledged by ${by}` })) updated++;
     } catch { /* a notice someone deleted stays deleted */ }
   }
   return updated;

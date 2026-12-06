@@ -23,7 +23,8 @@ import { enterConversationLane } from "../platforms/session-controls.ts";
 import { platformOr, platformSupports } from "../platforms/registry.js";
 import { platformOfConversation } from "../platforms/ids.js";
 import { nameConversationMentions } from "../platforms/automation-mentions.ts";
-import { ackByCheckmark, newAckId, reminderAckButtons, reminderAckCard, reminderAckChatCard } from "./reminder-acks.ts";
+import { ackByCheckmark, newAckId, reminderAckButtons, reminderAckUi } from "./reminder-acks.ts";
+import { uiCard, uiLinkButton } from "../platforms/ui-intent.ts";
 import { notifyMention, noticeWithMention, plainSlackControls, slackNotifyMarkup } from "../platforms/notify-mentions.ts";
 import { rememberOwnPost } from "../platforms/own-posts.ts";
 import { storedAuthorRefused } from "./stored-author.ts";
@@ -206,6 +207,12 @@ function notifyPrefix(sched) {
   if (sched.notify === "user" && sched.notifyUserId) return `<@${sched.notifyUserId}> `;
   return "";
 }
+
+// The person a Slack reminder card mentions (its renderer writes Slack's own mention): the notify
+// user, whose ping the message text also carries.
+const notifyPerson = (setting) => (setting.notify === "user" && setting.notifyUserId ? String(setting.notifyUserId) : "");
+// The reaction a Slack reminder card offers beside its button: Slack takes the reminder's own emoji.
+const slackAckReaction = (emoji) => `:${emoji || "white_check_mark"}:`;
 
 // The same ping on a non-Slack surface (platforms/notify-mentions.ts): a Google Chat inline mention
 // (`users/all` for the space), a Teams mention entity, or null — Teams bots cannot mention a whole
@@ -395,24 +402,27 @@ export async function runSchedule(sched, { runner: runMessage = defaultRunMessag
       const body = reminderBody(raw) || raw;
       const ackTitle = reminderBody(title) || title;
       const ackHint = sched.ack ? `\n\n_React :${sched.ackEmoji || "white_check_mark"}: to acknowledge._` : "";
-      // Teams and Google Chat acknowledge with a native Acknowledge button (and ✅ where the
-      // reaction reaches the gateway); the card names the ack row, so its id is minted first.
+      // Every chat system whose cards carry buttons acknowledges with the Acknowledge button (and
+      // ✅ where the reaction reaches the gateway); the card names the ack row, so its id is minted first.
       const ackId = sched.ack && reminderAckButtons(sched.channelId) ? newAckId() : "";
+      const shown = plainSlackControls(body); // card text is not run through the formatter
       let notice;
       if (slackNotifyMarkup(sched.channelId)) {
-        notice = { text: `${notifyPrefix(sched)}⏰ *Reminder:* ${body}${ackHint}` };
+        // Slack: the ping stays inline in the message text; the card mentions the notify user.
+        notice = { text: `${notifyPrefix(sched)}⏰ *Reminder:* ${body}${ackHint}`,
+          ...(ackId ? { ui: reminderAckUi({ ackId, heading: "⏰ Reminder", body: shown, ackEmoji: sched.ackEmoji,
+            reaction: slackAckReaction(sched.ackEmoji), person: notifyPerson(sched) }) } : {}) };
       } else {
         // Teams/Google Chat: the notify ping in the surface's own mention form. A Teams mention
-        // entity rides the Acknowledge card (msteams.entities); an inline Chat mention the text.
+        // entity rides the Acknowledge card (the card's person); an inline Chat mention the text.
         const mention = await surfaceMention(client, sched.channelId, sched);
         const cardMention = ackId && mention?.mentions.length ? mention : null;
         const plainHint = sched.ack ? `\n\n_React ${plainAckHint(sched.ackEmoji || "white_check_mark")} to acknowledge._` : "";
-        const shown = plainSlackControls(body); // card text is not run through the formatter
         notice = {
           ...noticeWithMention(sched.channelId, ackId ? `⏰ Reminder: ${body}` : `⏰ **Reminder:** ${body}${plainHint}`, cardMention ? null : mention),
           ...(ackId ? {
-            card: reminderAckCard({ ackId, heading: "⏰ Reminder", body: shown, ackEmoji: sched.ackEmoji, mention: cardMention }),
-            chatCard: reminderAckChatCard({ ackId, heading: "⏰ Reminder", body: shown, ackEmoji: sched.ackEmoji }),
+            ui: reminderAckUi({ ackId, heading: "⏰ Reminder", body: shown, ackEmoji: sched.ackEmoji, person: cardMention?.mentions[0]?.mentioned?.id || "" }),
+            ...(cardMention ? { mentions: cardMention.mentions } : {}),
           } : {}),
         };
       }
@@ -706,18 +716,22 @@ async function processAcks(now) {
         if (ack.stage === "sent1") {
           const what = ack.title || ack.text;
           let notice;
+          const buttons = reminderAckButtons(ack.channelId);
+          const second = { ackId: ack.id, heading: "🔔 Reminder — 2nd notice", body: `${plainSlackControls(what)} — still not acknowledged.`, ackEmoji: ack.ackEmoji };
           if (slackNotifyMarkup(ack.channelId)) {
             const prefix = ack.notify === "channel" ? "<!channel> " : ack.notify === "user" && ack.notifyUserId ? `<@${ack.notifyUserId}> ` : "";
-            notice = { text: `${prefix}🔔 *Reminder — 2nd notice:* ${what} — still not acknowledged. React :${ack.ackEmoji}: when done.` };
+            notice = { text: `${prefix}🔔 *Reminder — 2nd notice:* ${what} — still not acknowledged. React :${ack.ackEmoji}: when done.`,
+              ...(buttons ? { ui: reminderAckUi({ ...second, reaction: slackAckReaction(ack.ackEmoji), person: notifyPerson(ack) }) } : {}) };
           } else {
-            const buttons = reminderAckButtons(ack.channelId);
             const mention = await surfaceMention(client, ack.channelId, ack);
             const cardMention = buttons && mention?.mentions.length ? mention : null;
-            const second = { ackId: ack.id, heading: "🔔 Reminder — 2nd notice", body: `${plainSlackControls(what)} — still not acknowledged.`, ackEmoji: ack.ackEmoji };
             notice = {
               ...noticeWithMention(ack.channelId, buttons ? `🔔 Reminder — 2nd notice: ${what}`
                 : `🔔 **Reminder — 2nd notice:** ${what} — still not acknowledged. React ${plainAckHint(ack.ackEmoji || "white_check_mark")} when done.`, cardMention ? null : mention),
-              ...(buttons ? { card: reminderAckCard({ ...second, mention: cardMention }), chatCard: reminderAckChatCard(second) } : {}),
+              ...(buttons ? {
+                ui: reminderAckUi({ ...second, person: cardMention?.mentions[0]?.mentioned?.id || "" }),
+                ...(cardMention ? { mentions: cardMention.mentions } : {}),
+              } : {}),
             };
           }
           const repost = await postNotice(client, {
@@ -739,11 +753,13 @@ async function processAcks(now) {
             let permalink = "";
             try { const p = await client.chat.getPermalink({ channel: ack.channelId, message_ts: ack.messageTs }); permalink = p?.permalink || ""; } catch { /* optional */ }
             const body = `👋 Your reminder — *${ack.title || ack.text}* — still hasn't been acknowledged after two notices.`;
+            // With a link to the conversation the DM is a card with a button; without one, its line.
+            let link = null;
+            try { link = permalink ? uiLinkButton({ label: "View conversation", url: permalink }) : null; } catch { /* not a web address */ }
             const receipt = await postDirectMessage(client, { userId: ack.createdBy, text: body, clientMessageId,
-              blocks: [
-                { type: "section", text: { type: "mrkdwn", text: body } },
-                ...(permalink ? [{ type: "actions", elements: [{ type: "button", text: { type: "plain_text", text: "View conversation" }, url: permalink }] }] : []),
-              ],
+              ...(link ? { ui: uiCard({ title: "⏰ Reminder not acknowledged", text: body,
+                body: [{ kind: "text", md: `👋 Your reminder — **${plainSlackControls(ack.title || ack.text || "Reminder")}** — still hasn't been acknowledged after two notices.` }],
+                actions: [link] }) } : {}),
             });
             if (!receipt?.messageId) throw new Error("Reminder DM returned no message ID");
           }

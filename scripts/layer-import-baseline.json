@@ -23,14 +23,8 @@
     "src/gateway/automations-view.js": [
       "src/slack/home-threads.js"
     ],
-    "src/gateway/background-status.js": [
-      "src/platforms/googlechat/cards.js"
-    ],
     "src/gateway/question-access.js": [
       "src/slack/members.js"
-    ],
-    "src/gateway/reminder-acks.ts": [
-      "src/platforms/googlechat/cards.js"
     ],
     "src/gateway/skills-view.js": [
       "src/slack/home-threads.js"

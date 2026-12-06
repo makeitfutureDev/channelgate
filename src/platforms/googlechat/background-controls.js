@@ -7,14 +7,14 @@
 // The button's decision is the card action router's `bgjob.status` (gateway/card-actions.ts); this
 // module keeps the status card's Chat look and its private delivery (./ui-actions.ts).
 import {
-  BACKGROUND_ACCESS_DENIED, BACKGROUND_STATUS_ACTION, backgroundAccessEntry, backgroundJobsChatCard, backgroundJobsText, listBackgroundJobs,
+  BACKGROUND_ACCESS_DENIED, BACKGROUND_STATUS_ACTION, backgroundAccessEntry, backgroundJobLine, backgroundJobsText, listBackgroundJobs,
 } from "../../gateway/background-status.js";
 import { routeCardAction } from "../../gateway/card-actions.ts";
 import { chatAction, chatButtons, chatCard, chatText } from "./cards.js";
 import { chatViewer, routeChatCardClick } from "./ui-actions.ts";
 
 // The router's status card (headline, recent activity, Refresh while the job lives) as Google Chat
-// has always shown it (background-status.js backgroundStatusChatCard): the headline's own `**bold**`
+// has always shown it: the headline's own `**bold**`
 // as <b>, each later line a paragraph, and the Refresh button naming the job as `id`.
 export function chatStatusCard(card) {
   const [headline, ...rest] = card.body;
@@ -23,6 +23,23 @@ export function chatStatusCard(card) {
   const live = card.actions.length > 0 && card.ref;
   return chatCard(card.title, [line, ...rest.map(item => chatText(item.text ?? item.md)),
     ...(live ? [chatButtons([chatAction("Refresh", BACKGROUND_STATUS_ACTION, "", { id: card.ref })])] : [])]);
+}
+
+// The status line as Chat shows it: escaped by chatText, then only the line's own `**bold**` as <b>.
+const chatLine = text => {
+  const widget = chatText(text);
+  widget.textParagraph.text = widget.textParagraph.text.replace(/\*\*(.+?)\*\*/g, "<b>$1</b>");
+  return widget;
+};
+
+// `/jobs`: one line per job and a status button for each of the first five. A neutral card names one
+// record, and this list names one per button, so it is Chat's own card over the shared lines.
+export function backgroundJobsChatCard(list) {
+  if (!list.length) return chatCard("Background work", [chatText("No background jobs are running in this conversation.")]);
+  return chatCard(`Background work in this conversation (${list.length})`, [
+    ...list.slice(0, 10).map(job => chatLine(backgroundJobLine(job))),
+    chatButtons(list.slice(0, 5).map(job => chatAction(`Status: ${String(job.label).slice(0, 40)}`, BACKGROUND_STATUS_ACTION, "", { id: job.id }))),
+  ]);
 }
 
 export function createGoogleChatBackgroundControls({ connector, list = listBackgroundJobs, log = console, route = routeCardAction } = {}) {

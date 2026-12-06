@@ -1,5 +1,45 @@
 # ChannelGate — Test Plan
 
+## Notice cards defined once; Slack reminder Acknowledge button (0.7.3, 2026-12-06)
+
+A background job's started notice and a reminder's notices are one neutral card each
+(`backgroundStartedUi`, `reminderAckUi`, `src/platforms/ui-intent.ts`) posted through
+`postNotice({ text, ui })` and rendered by the connector's `renderUi`; an acknowledged reminder is
+repainted through `updateUi`. Slack reminders gain an Acknowledge button. The reviewed look change:
+on Teams and Google Chat the started notice and the reminder card are drawn by the generic
+renderer (title line, body, button); new buttons name the record as `r`, and buttons on cards
+already posted (`id`, `a`, Slack's `cg_bgjob_status`) still work.
+
+Automated:
+
+```sh
+node scripts/run-tests.mjs test/notify-ui.test.ts test/teams-background-status.test.js test/googlechat-background-status.test.js test/teams-reminder-ack.test.js test/reminder-notify-mentions.test.js test/slack-followup-ack-regression.test.js test/teams-ui-actions.test.ts test/googlechat-ui-actions.test.ts test/card-action-router.test.ts test/static-guard-rails.test.ts
+npm run check:static && npm run check:types
+```
+
+Live (not yet executed). The reminder cases are engine-independent once the reminder exists (the
+scheduler, not an engine, posts and closes it), but the reminder is created by the agent, so each
+is run once with Claude and once with Codex:
+
+- [ ] Claude, a Slack test channel the tester may talk in: "Remind me in two minutes to rotate the
+  keys, and make me acknowledge it." Expected at the minute: the usual "@you ⏰ *Reminder:* rotate
+  the keys" line plus a card with an **Acknowledge** button and "Choose Acknowledge, or react
+  :white_check_mark:."; you are notified. Click Acknowledge. Expected: the card becomes "✅
+  Acknowledged by <you> — reminder closed." with no button, and no 2nd notice arrives. Pass: all
+  three.
+- [ ] Codex: the same with the channel's harness set to Codex. Pass: the same evidence.
+- [ ] Claude, Slack: the same reminder, but react ✅ instead of clicking. Expected: the reminder
+  closes (no 2nd notice); clicking the button afterwards answers privately "This reminder is no
+  longer waiting for an acknowledgement." Pass: both.
+- [ ] Claude, a Microsoft Teams test channel and a Google Chat test space: the same request.
+  Expected: one card per notice with Acknowledge; clicking closes every notice of the reminder.
+  Pass: on both chat systems.
+- [ ] Codex: the Teams and Google Chat cases with the harness set to Codex. Pass: the same.
+- [ ] Claude, on Slack, Teams and Google Chat: "Run a background agent that waits two minutes and
+  then tells me the time." Expected: the started notice is a card with **Check status**; the click
+  answers privately with the running status and Refresh. Pass: on all three.
+- [ ] Codex: the background case with the harness set to Codex. Pass: the same.
+
 ## Slack card clicks go through the one card action router (0.7.3, 2026-12-06)
 
 `src/slack/ui-actions.ts` registers one Bolt action handler for every `cgui:` button and one view

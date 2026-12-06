@@ -1,5 +1,52 @@
 # ChannelGate — Features
 
+## Notice cards are defined once; Slack reminders gain an Acknowledge button (0.7.3, 2026-12-06)
+
+A background job's started notice and status, and a reminder's notices and acknowledged state,
+were each built three times, once per chat system's card format, inside the gateway core. They are
+now one card in the neutral model (`src/platforms/ui-intent.ts`), rendered by each chat system.
+
+- `postNotice(target, { text, ui })` (`src/platforms/notify.js`): the connector's `renderUi(card)`
+  renders the card (Slack: Block Kit on an ordinary post, through `src/slack/ui-render.ts`, loaded
+  on first use by `src/platforms/slack.js`; Teams: an Adaptive Card; Google Chat: a Cards v2 card).
+  Where the renderer returns nothing or refuses the card, the card's text rung
+  (`src/platforms/ui-text.ts`, every link written out, a person as their mention tag) is posted
+  instead; a connector without a renderer keeps the caller's own line. A private notice is never a
+  shared card. The redactor covers the card and what was rendered from it. `blocks`, `card` and
+  `chatCard` stay for callers not yet on the model; `ui` wins over them.
+- `updateNoticeUi(target, { conversationId, messageId, ui, text })` repaints a posted card through
+  the connector's new `updateUi` (a card, or a settled `{ title, text }` notice), next to
+  `updateCard`.
+- Background work (`src/gateway/background-status.js`): `backgroundStartedUi` (Check status,
+  action `bgjob.status`) and `backgroundStatusUi` (Refresh while the job runs). The started notice
+  on Slack now carries the neutral button (`cgui:bgjob.status:0`); buttons on notices already posted
+  (`cg_bgjob_status` on Slack, `id` on Teams and Google Chat) keep working. `/jobs` keeps its
+  per-job buttons as each chat system's own list card (`backgroundJobsCard` in
+  `src/platforms/msteams/background-controls.js`, `backgroundJobsChatCard` in
+  `src/platforms/googlechat/background-controls.js`), because one neutral card names one record.
+- Reminders (`src/gateway/reminder-acks.ts`): `reminderAckUi` (Acknowledge, action `reminder.ack`)
+  and `reminderAckedUi`. Whether a reminder offers the button is the chat system's `buttons`
+  capability alone, so **Slack reminders now carry an Acknowledge button** on the first and second
+  notice, beside the unchanged Slack text, ping and ✅ reaction ("Choose Acknowledge, or react
+  :white_check_mark:."). A click acknowledges through the card action router and repaints every
+  notice of the reminder ("✅ Acknowledged by … — reminder closed.", no button) through the
+  clicked connection or, on Slack, the live one. Buttons on reminders already posted (`a` on Teams
+  and Google Chat) keep working; new cards name the record as `r`.
+- The Slack DM to a reminder's creator after two unacknowledged notices is a card titled "⏰ Reminder
+  not acknowledged" with **View conversation** when the reminder's link resolves, and its plain line
+  otherwise.
+- Known limit: acknowledging a Slack reminder with the ✅ reaction closes the reminder but leaves
+  its card's button in place until clicked; a later click answers "This reminder is no longer
+  waiting for an acknowledgement."
+- The look on Teams and Google Chat of the started notice and the reminder cards is now the generic
+  renderer's (a title line, the body, the button); the private status card and `/jobs` look as
+  before.
+- `npm run check:static` gains a sixth count that only shrinks, `nativeCardLiterals`
+  (`scripts/static-guard-rails.mjs`): Block Kit, Adaptive Card and Cards v2 markup outside the chat
+  folders and the card renderers. 15 at adoption, 0 now; the two `gateway → googlechat/cards.js`
+  imports left `scripts/layer-import-baseline.json`.
+  → TEST-PLAN: Notice cards defined once; Slack reminder Acknowledge button.
+
 ## A person's own credentials are three tools with a `type` (0.7.3, 2026-12-06)
 
 Nine gateway tools become `list_credentials`, `add_credential` and `remove_credential`
