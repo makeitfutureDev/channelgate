@@ -32,7 +32,7 @@ Rules:
 - Then write the short answer as usual. **Do not repeat the chart or table data in prose.**
 - Buttons and card actions take **public https URLs only**. A local file is named in inline code
   instead (it becomes a `📄` footer button — see `references/writing-replies.md`); a file to hand
-  over is sent with `slack_share_file`.
+  over is sent with `share_file`.
 - At most 40 blocks in total; a `card` and a `links` row count as one block each.
 - The tool refuses a section that breaks a Slack limit and says which — fix it and call again.
 - If Slack rejects the composed blocks when the answer is finalized, the gateway still delivers

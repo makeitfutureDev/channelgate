@@ -11,8 +11,6 @@
     "src/gateway/thread-fork-approvals.js": 1,
     "src/gateway/thread-turn-view.ts": 1,
     "src/gateway/turn-answer-recovery.ts": 1,
-    "src/mcp/tools/conversation-history.js": 1,
-    "src/mcp/tools/file-sharing.js": 2,
     "src/mcp/tools/slack-native.js": 1,
     "src/platforms/answer-delivery.js": 1,
     "src/platforms/approval-delivery.js": 1,

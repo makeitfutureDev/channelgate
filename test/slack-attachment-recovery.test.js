@@ -429,7 +429,8 @@ test("shapeMessages preserves safe file metadata and drops private URLs", () => 
 
 test("Slack ingress hydrates message and app_mention through one trigger-level dedupe boundary", () => {
   const appSource = readFileSync(new URL("../src/slack/app.js", import.meta.url), "utf8");
-  const serverSource = readFileSync(new URL("../src/mcp/tools/slack-native.js", import.meta.url), "utf8");
+  // The history tool every chat system offers (Slack's through its connector) names each file.
+  const serverSource = readFileSync(new URL("../src/mcp/tools/conversation-history.js", import.meta.url), "utf8");
 
   // Canonical hydration and trigger dedupe are behavior-tested above; keep only the Bolt wiring
   // tripwire here instead of coupling the suite to the pipeline's internal module names.

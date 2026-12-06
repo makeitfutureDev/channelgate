@@ -25,7 +25,7 @@ async function session(channelId, engine, run, options = {}) {
     await run(client);
   } finally { await client.close(); await server.close(); }
 }
-for (const engine of ['claude', 'codex']) test(`${engine}: Teams and Chat advertise native source-scoped file controls without Slack tools`, async () => {
+for (const engine of ['claude', 'codex']) test(`${engine}: Teams and Chat advertise native source-scoped file controls without Slack tools, and Slack the same share_file`, async () => {
   const channelId = 'teams:19:source@thread.v2';
   await setUser('29:file-owner', { approved: true });
   await upsertChannelEntry(channelId, { slug: 'tool-source', name: 'tool-source', platform: 'msteams' });
@@ -62,12 +62,44 @@ for (const engine of ['claude', 'codex']) test(`${engine}: Teams and Chat advert
       assert.match(result.content[0].text, /Google Chat.*No public link/);
       assert.deepEqual(sent.at(-1), { channelId: 'gchat:spaces/source', slug: 'tool-source', authorId: '29:file-owner', threadKey: '123456', relative: 'work/report.docx' });
     });
+    // Slack offers the same neutral name, as an upload into the thread (its connector's shareFile).
     await session('C_SOURCE', engine, async client => {
-      const names = (await client.listTools()).tools.map(tool => tool.name);
-      assert.ok(names.includes('slack_share_file'));
-      assert.ok(!names.includes('share_file'));
+      const tools = (await client.listTools()).tools;
+      const names = tools.map(tool => tool.name);
+      assert.ok(!names.includes('slack_share_file'));
+      const share = tools.find(tool => tool.name === 'share_file');
+      assert.ok(share);
+      assert.match(share.description, /THIS Slack thread as a real Slack file/);
+      assert.deepEqual(Object.keys(share.inputSchema.properties), ['path', 'comment']);
     });
   } finally { unregisterTransport('msteams'); unregisterTransport('googlechat'); }
+});
+
+// The same three neutral names on every chat system when its transport is connected (Slack's also
+// without one: its connector methods need only the bot token), and none of Slack's older twins.
+for (const engine of ['claude', 'codex']) test(`${engine}: conversation_history, conversation_download_file and share_file are listed by the same names on Slack, Teams and Google Chat`, async () => {
+  const NEUTRAL = ['conversation_download_file', 'conversation_history', 'share_file'];
+  const OLD = ['slack_channel_history', 'slack_thread_replies', 'slack_download_file', 'slack_share_file'];
+  const connector = { ready: () => true, threadFor: key => key || null, readHistory: async () => [], historyFile: async () => ({}), shareFile: async () => ({}) };
+  registerTransport('msteams', { getConnector: () => connector });
+  registerTransport('googlechat', { getConnector: () => connector });
+  try {
+    const listed = {};
+    for (const channelId of ['C_SOURCE', 'teams:19:source@thread.v2', 'gchat:spaces/source']) {
+      await session(channelId, engine, async client => {
+        const names = (await client.listTools()).tools.map(tool => tool.name);
+        listed[channelId] = NEUTRAL.filter(name => names.includes(name));
+        assert.deepEqual(OLD.filter(name => names.includes(name)), [], `${channelId}: an older Slack name is listed`);
+      });
+    }
+    for (const names of Object.values(listed)) assert.deepEqual(names, NEUTRAL);
+    // A connected Slack transport answers through its live connector, with the same names.
+    registerTransport('slack', { getConnector: () => connector });
+    await session('C_SOURCE', engine, async client => {
+      const names = (await client.listTools()).tools.map(tool => tool.name);
+      assert.deepEqual(NEUTRAL.filter(name => names.includes(name)), NEUTRAL);
+    });
+  } finally { unregisterTransport('msteams'); unregisterTransport('googlechat'); unregisterTransport('slack'); }
 });
 
 for (const engine of ['claude', 'codex']) test(`${engine}: Teams public-link approval remains active without private links and creates a link only after the native Approve click`, async () => {

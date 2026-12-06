@@ -76,11 +76,11 @@ Practical rules:
 
 Naming the path gives the reader a 📄 button to open. When they ask for the **file**, not a pointer
 to it — "send it here", "share the file", "attach the PDF", "trimite fișierul" — send it with
-`slack_share_file` (gateway control tool, bot token, always available). It is the same upload as
+`share_file` (gateway control tool, bot token, always available). It is the same upload as
 the file explorer's Share button:
 
 ```
-slack_share_file
+share_file
   path:    "artifacts/Contract_completat.pdf"   # relative to the working folder
   comment: "Completed and signed."              # optional
 ```
@@ -96,7 +96,7 @@ slack_share_file
 - **`.html` arrives as a download; Slack previews the source**, not the rendered page. Say that in
   one line.
 - **Images in an answer are already handled** — `![alt](reports/chart.png)` (above) uploads them
-  with an inline thumbnail. Use `slack_share_file` for an image only when they asked for the file.
+  with an inline thumbnail. Use `share_file` for an image only when they asked for the file.
 - **Text you generate that isn't on disk** — a table, an export — goes through `slack_upload_snippet`
   instead (CSV/TSV renders as a spreadsheet grid; see `references/tables.md`).
 - **Send what was asked for** — the file they named, or the few they named, not the whole folder.

@@ -1,9 +1,9 @@
 ---
 title: Native Slack controls
-description: Reference for Slack Lists, file snippets, sharing, tables, charts, history, and downloads.
+description: Reference for Slack Lists, file snippets, tables, charts, and composed replies.
 ---
 
-These tools use the gateway’s Slack bot token and trusted current conversation/thread destination, not a personal Composio connection. A signed current-run capability is required. Effective Clean turns omit them; Teams and Google Chat do not acquire equivalent native Slack surfaces. Unattended artifacts resolve to the launching Slack thread when one exists, otherwise the channel timeline. See [report formats](/docs/features/report-artifacts) and [Slack history](/docs/features/slack-history).
+These tools use the gateway’s Slack bot token and trusted current conversation/thread destination, not a personal Composio connection. A signed current-run capability is required. Effective Clean turns omit them; Teams and Google Chat do not acquire equivalent native Slack surfaces. Unattended artifacts resolve to the launching Slack thread when one exists, otherwise the channel timeline. See [report formats](/docs/features/report-artifacts) and [Slack history](/docs/features/slack-history). Reading this conversation, fetching an earlier file and sharing a workspace file are the neutral [`conversation_history`, `conversation_download_file` and `share_file`](/docs/controls/workspace-and-files#share_file), which Slack answers with the same bot token (the older `slack_channel_history`, `slack_thread_replies`, `slack_download_file` and `slack_share_file` names are still accepted in 0.7.3).
 
 ## slack_list_create
 
@@ -101,21 +101,6 @@ These tools use the gateway’s Slack bot token and trusted current conversation
 
 **Limits:** Use for generated text, not to relay an existing binary file through the prompt. Slack upload/service limits apply; the schema itself has no explicit content-length bound. After success, do not duplicate the complete dataset in another message.
 
-## slack_share_file
-
-**Required:** `path` (nonempty workspace-relative string). **Optional:** `comment` (string, maximum 3,000 characters; default empty).
-
-```json
-{
-  "path": "deliverables/report.pdf",
-  "comment": "Reviewed report"
-}
-```
-
-**Scope and result:** Sends the unchanged bytes of a confined workspace file into the current conversation/thread with the bot. Returns filename and a permalink when available. No personal account selection is needed.
-
-**Limits:** Maximum 25 MiB. Files outside the current working folder and symlink file routes are refused. PDF, office documents, archives, images, and text are supported as file bytes. Do not paste file contents or re-upload through Composio after success.
-
 ## slack_post_table
 
 **Required:** `caption` (1–300 characters), `headers` (1–20 strings, each 1–200 characters), `rows` (1–100 arrays, with 1–20 string or finite-number cells each). **Optional:** `page_size` (integer 1–100; default up to 10 visible rows), `row_header_column` (integer 0–19; default 0), `summary` (string, maximum 3,000).
@@ -192,49 +177,6 @@ These tools use the gateway’s Slack bot token and trusted current conversation
 **Scope and result:** Stages native Slack Block Kit under the agent's final answer in the current conversation. Call once with the complete section list; a later call replaces the earlier one. The agent then writes a short answer without repeating the staged content.
 
 **Limits:** Available only when the run has a live Slack progress writer. The tool validates Slack section limits and refuses invalid content with a reason. It does not post a separate message.
-
-## slack_channel_history
-
-**Optional:** `limit` (number; default 30, clamped to 1–100).
-
-```json
-{
-  "limit": 50
-}
-```
-
-**Scope and result:** Reads recent top-level messages in the current Slack conversation and returns oldest-to-newest author/timestamp/text, safe file metadata, and thread information.
-
-**Limits:** Cannot select a different channel. One Slack result page is read, so this is not an exhaustive history archive. The bot needs membership and appropriate history scopes. Returned attachment metadata excludes private URLs.
-
-## slack_thread_replies
-
-**Required:** `thread_ts` (parent Slack timestamp string). **Optional:** `limit` (number; default 50, clamped to 1–200).
-
-```json
-{
-  "thread_ts": "1700000000.000001",
-  "limit": 100
-}
-```
-
-**Scope and result:** Reads replies to the given parent in the current Slack conversation, in chronological order. Returns author/timestamp/text and safe attachment metadata.
-
-**Limits:** This wrapper reads one bounded result page, not an unlimited thread. No other conversation ID can be supplied. The current thread already contributes normal context; use an extra read for a specific evidence need.
-
-## slack_download_file
-
-**Required:** `file_id` (Slack file ID or supported pasted file link).
-
-```json
-{
-  "file_id": "FEXAMPLEFILE"
-}
-```
-
-**Scope and result:** Asks Slack for a file descriptor, proves sharing in the current conversation, and downloads into this thread’s uploads folder. Returns a local path, MIME type when available, and size. A existing confined download is reused.
-
-**Limits:** At most 500 MiB per attachment. The bot must have file access and Slack must report the file shared here. It returns no private URL/token. Download refusals and unavailable metadata do not count as content inspection.
 
 ## open_code_channel
 

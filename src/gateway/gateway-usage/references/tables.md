@@ -78,7 +78,7 @@ Slack renders a scrollable spreadsheet grid instead of cramming it into a messag
 Prefer TSV when values contain commas. Do not also paste the exported rows into the reply.
 
 A file that already exists in the working folder — a report, a PDF, `.json`, `.html` — is not
-re-typed into this tool: send it with `slack_share_file` (see `references/writing-replies.md`).
+re-typed into this tool: send it with `share_file` (see `references/writing-replies.md`).
 
 Example — all duplicate drafts: call `slack_upload_snippet` with
 `title:"107 duplicate drafts — cleanup list"`, `filename:"cleanup.tsv"`, a one-line `comment`,

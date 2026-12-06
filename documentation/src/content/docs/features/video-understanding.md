@@ -12,7 +12,7 @@ Attach a recording and ask for a specific outcome: observed steps, exact errors,
 include timestamps, and distinguish what the screen shows from what I describe.
 ```
 
-Inbound recordings share the 500 MB attachment ceiling. An earlier Slack file can be retrieved from the same channel with `slack_download_file`, so the agent need not ask for another upload when the original remains accessible.
+Inbound recordings share the 500 MB attachment ceiling. An earlier Slack file can be retrieved from the same channel with `conversation_download_file`, so the agent need not ask for another upload when the original remains accessible.
 
 The bundled analyzer probes duration and resolution, selects frames using time and visual changes, creates a contact sheet and manifest, and can generate a timestamped transcript locally. The image includes FFmpeg, OpenCV, and faster-whisper with a cached `small` model for routine video analysis. This media pipeline is separate from the configurable Slack voice-prompt transcription path.
 

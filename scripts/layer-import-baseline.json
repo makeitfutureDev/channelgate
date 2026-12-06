@@ -39,9 +39,7 @@
     ],
     "src/mcp/tools/slack-native.js": [
       "src/slack/charts.js",
-      "src/slack/download.js",
       "src/slack/lists.js",
-      "src/slack/read.js",
       "src/slack/reply-blocks.js",
       "src/slack/tables.js",
       "src/slack/upload.js"

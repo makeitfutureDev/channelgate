@@ -51,7 +51,7 @@ Paths are relative to the current conversation’s effective workspace. A signed
 
 ## share_file
 
-**Required:** `path` (workspace-relative string).
+**Required:** `path` (workspace-relative string). **Optional on Slack:** `comment` (string, maximum 3,000 characters; default empty).
 
 ```json
 {
@@ -59,16 +59,21 @@ Paths are relative to the current conversation’s effective workspace. A signed
 }
 ```
 
-**Scope and result:** Available in Teams sessions only. Posts **Open file** in the current
-conversation for the requester to open a private file window. Current gateway access and Teams
-membership are checked before delivery and again when opening/downloading. Text/Markdown has a
-literal preview of up to 2,600 bytes; the download returns the complete original file.
+**Scope and result:** Available on every chat system; the answer depends on what the chat system declares.
+On Slack it sends the unchanged bytes of a confined workspace file into the current thread with the
+bot (top level when the run has no real thread) and returns the filename and a permalink when
+available; no personal account selection is needed. On Microsoft Teams and Google Chat it posts
+**Open file** in the current conversation for the requester to open a private file window. Current
+gateway access and membership are checked before delivery and again when opening/downloading.
+Text/Markdown has a literal preview of up to 2,600 bytes; the download returns the complete original file.
 
-**Limits:** Requires a connected Teams transport and the gateway Public URL for authenticated
-browser downloads. Binary documents such as DOCX/PDF download for opening in their application.
-This does not upload to OneDrive, create a public link or send a proactive DM. Editing remains
-limited to eligible text and current write access. Slack sessions use `slack_share_file` instead;
-Slack-only tools are unavailable in Teams and Google Chat.
+**Limits:** On Slack at most 25 MiB; files outside the current working folder and symlink file
+routes are refused, and after success the agent does not paste the content or re-upload it through
+Composio. On Teams and Google Chat a connected transport and the gateway Public URL are required for
+authenticated browser downloads; binary documents such as DOCX/PDF download for opening in their
+application. This does not upload to OneDrive, create a public link or send a proactive DM. Editing
+remains limited to eligible text and current write access. The older `slack_share_file` name is
+still accepted in 0.7.3.
 
 ## stage_file_for_composio
 
@@ -90,12 +95,12 @@ A temporary public download URL for a file is a credential type since 0.7.3: cre
 
 ## conversation_history
 
-Read messages from the current Teams or Google Chat conversation when its connector supports history. Pass `{"thread":"current","limit":30}` to read the current thread, use a thread ID from an earlier result, or omit `thread` to read across the conversation. The default limit is 30 messages and the maximum is 200.
+Read messages from the current conversation on any chat system whose connector supports history: Slack (through the bot token), Microsoft Teams and Google Chat. Pass `{"thread":"current","limit":30}` to read the current thread, use a thread ID from an earlier result (on Slack the parent's `thread_ts`), or omit `thread` to read across the conversation. The default limit is 30 messages and the maximum is 200 (a whole Slack channel returns at most 100).
 
-Messages appear oldest first, with author, time, and attachment names. Conversation-wide results identify each message’s thread. When the connector supports downloading attachments, the result includes the message ID needed to retrieve a file.
+Messages appear oldest first, with author, time, and safe attachment metadata (on Slack also each file's ID, MIME type and size; never a private download URL). Conversation-wide results identify each message's thread (on Slack with its reply count). When the connector downloads attachments by message, the result includes the message ID needed to retrieve a file. No other conversation can be named; search beyond it uses the chat system's toolkit in Composio. The older `slack_channel_history` and `slack_thread_replies` names are still accepted in 0.7.3.
 
 ## conversation_download_file
 
-Pass the `message` ID from a history result to retrieve an earlier attachment in this conversation. Include the returned `thread` ID for a reply and the `file` name to select among multiple attachments. The connector saves the attachment in the current thread’s uploads folder and returns its local path.
+Retrieve an earlier attachment in this conversation into the current thread's uploads folder and get its local path. On Slack pass the `file` ID shown in a history result (or a pasted Slack file link); Slack must confirm that the file is shared in this conversation, files over 500 MB are refused and an already downloaded file is reused. On Teams and Google Chat pass the `message` ID from a history result, the returned `thread` ID for a reply and the `file` name to select among multiple attachments. The older `slack_download_file` name (with `file_id`) is still accepted in 0.7.3.
 
-The connector checks current conversation access and the platform’s file permissions. A Google Drive share in Google Chat or a Teams file outside the allowed SharePoint drives returns a reason the download could not proceed.
+The connector checks current conversation access and the platform's file permissions. A Google Drive share in Google Chat or a Teams file outside the allowed SharePoint drives returns a reason the download could not proceed.

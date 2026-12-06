@@ -7,6 +7,8 @@
 import { resolveSlackConfig } from "../config/settings.js";
 import { appendSlackTables } from "./block-content.js";
 import { collectSlackFiles } from "./attachments.js";
+import { platformOfConversation } from "../platforms/ids.js";
+import { isSlackTs } from "../platforms/thread-keys.ts";
 
 const API = "https://slack.com/api";
 
@@ -94,4 +96,25 @@ export async function threadReplies(channelId, threadTs, limit = 50) {
   const msgs = (data.messages || []).slice(0, maxMessages);
   const nameOf = await resolveNames(msgs.map((m) => m.user));
   return shapeMessages(msgs, nameOf);
+}
+
+// The Slack connector's `readHistory` (src/platforms/slack.js), for the neutral
+// `conversation_history` tool: the channel's recent top-level messages, or one thread of it, as
+// the rows every chat system returns ({ createTime, sender, text, thread, replies, attachments }).
+// The conversation is the signed run's, passed by the tool; a conversation of another chat system
+// never reaches Slack. Same bounds as before: 100 messages for the channel, 200 for a thread.
+export async function readSlackHistory({ conversationId, threadKey = "", limit = 30 } = {}) {
+  const channelId = String(conversationId || "").trim();
+  if (!channelId || platformOfConversation(channelId) !== "slack") throw new Error("This is not a Slack conversation.");
+  const thread = String(threadKey || "").trim();
+  if (thread && !isSlackTs(thread)) throw new Error("That is not a Slack thread: pass the thread_ts shown in an earlier result (like 1700000000.000100).");
+  const rows = thread ? await threadReplies(channelId, thread, limit) : await channelHistory(channelId, limit);
+  return rows.map((m) => ({
+    createTime: m.ts ? new Date(Number(m.ts) * 1000).toISOString() : "",
+    sender: m.name,
+    text: m.text,
+    // A parent with replies names its thread (its own ts), which is the handle a later read passes.
+    ...(m.replyCount ? { thread: m.ts, replies: m.replyCount } : {}),
+    attachments: (m.files || []).map((file) => ({ name: file.name || file.id, id: file.id, type: file.mimetype, ...(Number.isFinite(file.size) ? { size: file.size } : {}) })),
+  }));
 }

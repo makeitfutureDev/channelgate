@@ -97,6 +97,13 @@ function composioKeySetting(args: ToolArgs): ToolArgs {
   return asSetting("personal.composioToken", token);
 }
 
+/** `slack_thread_replies`: its `thread_ts` is the thread handle, and it was required. */
+function threadRepliesArgs({ thread_ts, limit }: ToolArgs): ToolArgs {
+  const thread = typeof thread_ts === "string" ? thread_ts.trim() : "";
+  if (!thread) throw new Error("thread_ts is required");
+  return { thread, limit: limit === undefined ? 50 : limit };
+}
+
 /** old name → the tool that answers it. */
 export const TOOL_ALIASES: ToolAliasTable = Object.freeze({
   // ── A conversation's mode, Auto, network, skill model swap and approved harnesses
@@ -177,6 +184,14 @@ export const TOOL_ALIASES: ToolAliasTable = Object.freeze({
   set_secret_mode: { tool: "change_credential", mapArgs: ({ allow_host: _ignored, ...args }) => ({ ...args, type: "secret" }), removeAfter: MERGED_IN_073 },
   // The server was named in `host`; the merged tool takes it as `allow_host` (and never a `mode`).
   allow_secret_host: { tool: "change_credential", mapArgs: ({ host, mode: _ignored, ...args }) => ({ ...args, allow_host: host, type: "secret" }), removeAfter: MERGED_IN_073 },
+
+  // ── Slack's bot-token history, earlier-file and file-share tools became the neutral tools every
+  //    chat system offers (src/mcp/tools/conversation-history.js, teams-native.js), in 0.7.3.
+  //    The channel read never names a thread; the thread read keeps its old default of 50.
+  slack_channel_history: { tool: "conversation_history", mapArgs: ({ limit }) => (limit === undefined ? {} : { limit }), removeAfter: MERGED_IN_073 },
+  slack_thread_replies: { tool: "conversation_history", mapArgs: threadRepliesArgs, removeAfter: MERGED_IN_073 },
+  slack_download_file: { tool: "conversation_download_file", mapArgs: ({ file_id }) => ({ file: file_id }), removeAfter: MERGED_IN_073 },
+  slack_share_file: { tool: "share_file", removeAfter: MERGED_IN_073 },
 });
 
 let active: ToolAliasTable = TOOL_ALIASES;

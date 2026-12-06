@@ -24,7 +24,7 @@ sensitive. Never quote more of a message than the task needs.
 | `email_mailboxes` | Folders of an account with their roles (Inbox, Sent, Drafts, Archive, Trash, Junk). |
 | `email_search` | Newest-first listing with filters (`query`, `from`, `to`, `subject`, `since`, `before`, `unseen`, `flagged`, `limit` ≤ 50). Returns uids. |
 | `email_read` | One message by uid: headers, the text body (HTML converted), attachments with part ids. |
-| `email_download_attachment` | Saves one attachment under `uploads/email/<account>/` in this folder (≤ 50 MB) and returns the path — read it with the Read tool, or share it with `slack_share_file`. |
+| `email_download_attachment` | Saves one attachment under `uploads/email/<account>/` in this folder (≤ 50 MB) and returns the path — read it with the Read tool, or share it with `share_file`. |
 | `email_move` | Move a message to another folder (archive, trash, file it). |
 | `email_set_flag` | Mark seen / unseen / flagged / unflagged / answered. |
 | `email_send` | Send as the account (From is the account's address). Text body, optional HTML, attachments from this folder (10 files, 25 MB total), `in_reply_to` for threading. A copy lands in the Sent folder when the server has one. |

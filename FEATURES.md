@@ -51,6 +51,54 @@ now one card in the neutral model (`src/platforms/ui-intent.ts`), rendered by ea
   imports left `scripts/layer-import-baseline.json`.
   → TEST-PLAN: Notice cards defined once; Slack reminder Acknowledge button.
 
+## A conversation's history, its earlier files and file sharing are the same tools on every chat system (0.7.3, 2026-12-06)
+
+Slack's four bot-token twins become the neutral tools Microsoft Teams and Google Chat already
+had, offered on all three chat systems and to both harnesses because the chat system's connector
+has the method, never because of its name.
+
+- **`conversation_history`** (`thread`: `"current"`, a thread id from an earlier result — on Slack
+  the parent's ts — or omitted for the whole conversation; `limit`, default 30, at most 200, a
+  whole Slack channel at most 100) replaces `slack_channel_history` and `slack_thread_replies`. On
+  Slack the rows keep their metadata: each file's id, MIME type and size, and a parent's reply
+  count and thread ts (`formatHistoryRows` prints id, size and reply count only where a chat system
+  reports them, so Teams and Google Chat rows read as before).
+- **`conversation_download_file`** (`file`, `message`, `thread`, all optional; at least a file or a
+  message) replaces `slack_download_file`. On Slack `file` is the id shown in history (or a pasted
+  file link); Slack must report it shared in THIS conversation before anything downloads, and it
+  lands at `uploads/<thread ts>/<file id>-<name>` through the no-follow writer under the 500 MB
+  cap, reused when already there. Teams and Google Chat keep `message`/`thread`/`file` and the
+  intake writer.
+- **`share_file`** replaces `slack_share_file`. Where the chat system offers the file explorer's
+  native card controls (Teams, Google Chat) it posts private file controls as before; where it
+  uploads files (Slack) it uploads the confined file's own bytes into the thread with the bot
+  (`path`, optional `comment`, 25 MB, no symlink or operator home, audited as
+  `channel_file_shared`), answering "Shared `<name>` in this thread".
+- **The Slack connector** (`createSlackConnector` in `src/platforms/slack.js`) gains `readHistory`,
+  `historyFile` and `shareFile`, each today's Slack code loaded on first use (`readSlackHistory` in
+  `src/slack/read.js`, `slackHistoryFile` in `src/slack/download.js`, `shareSlackFile` in
+  `src/slack/upload.js`): the bot token, hard-scoped to the conversation the tool passes (a
+  conversation of another chat system, or a thread handle that is not a Slack ts, never reaches
+  Slack). `validateConnector` checks the three as optional methods.
+- **Registration**: the history tools are offered where the live connector has the method. Slack's
+  three methods need no live client, so the adapter also offers them through
+  `standaloneConnector()`: the gateway server that runs outside the daemon (the stdio child of a
+  host `/sudo` run) and a daemon whose Slack transport is disconnected keep the tools Slack had
+  before. Teams and Google Chat still need their connected transport.
+- **Access is re-checked on Slack too**: the neutral tools ask, before reading or sharing, whether
+  the requester may still use the conversation, which Slack's twins did not.
+- **Older names**: `slack_channel_history`, `slack_thread_replies` (its `thread_ts` becomes
+  `thread`, default limit 50 kept), `slack_download_file` (`file_id` becomes `file`) and
+  `slack_share_file` are `TOOL_ALIASES` for 0.7.3 only (`removeAfter` 0.7.4).
+- **Allow-list and texts**: `GATEWAY_TOOL_NAMES` drops the four names (97 names). The manual
+  (`SKILL.md`, `reading.md`, `sharing-files.md`, `tables.md`, `email.md`, `composed-replies.md`, the
+  Slack replies page), the `channelgate` skill, `AGENTS.md`, the Slack attachment-recovery note,
+  the Composio staging hint (now `share_file` on every chat system) and the documentation site's
+  control pages name the new tools. `src/mcp/tools/slack-native.js` no longer imports
+  `src/slack/read.js` or `src/slack/download.js` (layer baseline pruned), and the three chat-system
+  name comparisons in the two tool modules are gone (guard-rail baseline pruned).
+  → TEST-PLAN: A conversation's history, earlier files and file sharing are the same tools.
+
 ## Public file links and environment secrets are credential types (0.7.3, 2026-12-06)
 
 Eight gateway tools become types of the credential tools (`src/mcp/tools/credentials.ts`), plus

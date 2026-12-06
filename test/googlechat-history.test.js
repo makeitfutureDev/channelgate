@@ -89,9 +89,9 @@ test("conversation_history reads only the run's own conversation and resolves th
   assert.match(out(await flat({ thread: "current" })), /not in a thread/);
 });
 
-test("conversation_history is absent on Slack and on a disconnected or history-less surface, and re-checks access", async () => {
+test("conversation_history is absent on a disconnected or history-less surface, offered on Slack through its bot-token methods, and re-checks access", async () => {
   const connector = { threadFor: () => null, async readHistory() { return []; } };
-  assert.equal(toolFor({ channelId: "C123" }, connector), undefined, "Slack keeps its own read tools");
+  assert.equal(typeof toolFor({ channelId: "C123" }, connector), "function", "Slack answers it with its connector's bot-token reads, connected or not");
   assert.equal(toolFor({ channelId: "gchat:spaces/AAA" }, null), undefined);
   assert.equal(toolFor({ channelId: "gchat:spaces/AAA" }, { threadFor: () => null }), undefined);
   const tool = toolFor({ channelId: "gchat:spaces/AAA", requireChannelAccess: async () => false }, connector);

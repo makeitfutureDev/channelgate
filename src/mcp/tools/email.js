@@ -184,7 +184,7 @@ export function register(server, ctx) {
     audience("everyone", {
       description:
         "Save one attachment of a message into this conversation's working folder under uploads/email/<account>/ and " +
-        "return its path (read it with the Read tool, or share it with slack_share_file). Capped at 50 MB.",
+        "return its path (read it with the Read tool, or share it with share_file). Capped at 50 MB.",
       inputSchema: {
         account: accountArg,
         uid: z.number().int().min(1),
