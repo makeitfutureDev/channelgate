@@ -20,9 +20,24 @@
 import path from "node:path";
 import { engineStateDir } from "../config/paths.js";
 
+// What usage accounting reads of a harness (src/engines/harness-usage.ts), declared per harness so
+// the ledger, the outside-usage scan and the run labels never compare a harness name:
+//   historyDir             the subdirectory of the CLI's state directory holding its transcripts
+//   tokenShape             how its usage counts input: "anthropic" (fresh + cache reads + cache
+//                          writes reported apart) or "openai" (cached input is a subset of input)
+//   cumulativeSessionCost  its reported dollar cost is the SESSION's running total, not the turn's
+//   defaultModel           with no model configured: "reported" (the CLI names it at start-up) or
+//                          "catalog-first" (it runs the first model of its catalog)
+//   modelAliases           model values that are the CLI's own placeholder, not a model id
 export const HARNESSES = Object.freeze([
-  Object.freeze({ id: "claude", label: "Claude Code" }),
-  Object.freeze({ id: "codex", label: "Codex" }),
+  Object.freeze({
+    id: "claude", label: "Claude Code",
+    historyDir: "projects", tokenShape: "anthropic", cumulativeSessionCost: true, defaultModel: "reported", modelAliases: Object.freeze([]),
+  }),
+  Object.freeze({
+    id: "codex", label: "Codex",
+    historyDir: "sessions", tokenShape: "openai", cumulativeSessionCost: false, defaultModel: "catalog-first", modelAliases: Object.freeze(["codex"]),
+  }),
 ]);
 export const HARNESS_IDS = Object.freeze(HARNESSES.map((harness) => harness.id));
 export const isHarnessId = (value) => HARNESS_IDS.includes(value);

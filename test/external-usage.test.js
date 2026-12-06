@@ -497,12 +497,12 @@ function usageView(slug, { shared = true, sessionId = "shared-session", engines 
 
 test("actual exact history mounts identify a shared view, not a planned flag or a parent mount", () => {
   const line = (mount) => `101 42 0:1 /source ${mount} rw - ext4 /dev/example rw`;
-  assert.equal(hasSharedHistoryMount(line("/home/agent/.claude/projects"), "/home/agent/.claude", "claude"), true);
-  assert.equal(hasSharedHistoryMount(line("/home/agent/.codex/sessions"), "/home/agent/.codex", "codex"), true);
-  assert.equal(hasSharedHistoryMount(line("/home/agent"), "/home/agent/.claude", "claude"), false);
-  assert.equal(hasSharedHistoryMount(line("/home/agent/.claude/projects-other"), "/home/agent/.claude", "claude"), false);
-  assert.equal(hasSharedHistoryMount(line("/a\\040b/projects"), "/a b", "claude"), true);
-  assert.equal(hasSharedHistoryMount(line("/home/agent/.codex/sessions"), "/home/agent/.codex", "other"), false);
+  assert.equal(hasSharedHistoryMount(line("/home/agent/.claude/projects"), "/home/agent/.claude", "projects"), true);
+  assert.equal(hasSharedHistoryMount(line("/home/agent/.codex/sessions"), "/home/agent/.codex", "sessions"), true);
+  assert.equal(hasSharedHistoryMount(line("/home/agent"), "/home/agent/.claude", "projects"), false);
+  assert.equal(hasSharedHistoryMount(line("/home/agent/.claude/projects-other"), "/home/agent/.claude", "projects"), false);
+  assert.equal(hasSharedHistoryMount(line("/a\\040b/projects"), "/a b", "projects"), true);
+  assert.equal(hasSharedHistoryMount(line("/home/agent/.codex/sessions"), "/home/agent/.codex", ""), false);
 });
 
 test("admin and member views of shared Claude and Codex history charge each session once", async () => {

@@ -12,16 +12,13 @@
   "harnessLiterals": {
     "src/db/migrations.js": 2,
     "src/gateway/engine-target.js": 1,
-    "src/gateway/external-usage.js": 5,
     "src/gateway/mcp-discovery.js": 6,
-    "src/gateway/model-info.js": 1,
     "src/gateway/run.js": 1,
     "src/gateway/session-adopt.js": 1,
     "src/gateway/skills/plugin-summary.js": 2,
     "src/gateway/ssh-session.js": 3,
     "src/gateway/subscription-signin.ts": 2,
     "src/gateway/subscription-usage.js": 15,
-    "src/gateway/usage.js": 6,
     "src/runtimes/container/credentials.js": 2,
     "src/runtimes/container/index.js": 1,
     "src/slack/model-wizard.js": 1

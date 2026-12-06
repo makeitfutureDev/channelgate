@@ -24484,3 +24484,46 @@ record which of the two the gateway had when a case is run.
   registry. The 0.7.3 modularity programme works without registry or live-gateway access, so
   they are deferred to the programme's landing step and must be added there before this entry
   counts as complete.
+
+## Usage and outside-usage accounting read harness facts (0.7.3, 2026-12-06)
+
+The usage ledger (`src/gateway/usage.js`), the outside-usage scan (`src/gateway/external-usage.js`)
+and the run label (`src/gateway/model-info.js`) read harness facts declared once in
+`src/engines/license-state.js` `HARNESSES` (history folder, token shape, cumulative session cost,
+default model, CLI model aliases) through `src/engines/harness-usage.ts`, and the scan reads one
+table per harness (`HARNESS_USAGE_SOURCES`). No cost, token count, accounting status, outside-usage
+row, bookmark or scan fingerprint changes; `EXTERNAL_SCAN_LOGIC_VERSION` is not bumped, so no
+deployment rescans its outside usage.
+
+Automated:
+
+```sh
+node scripts/run-tests.mjs test/harness-usage-characterization.test.ts test/harness-usage-facts.test.ts test/external-usage.test.js test/external-usage-store.test.ts test/usage-pricing.test.js test/codex-rates.test.js test/codex-usage-accounting.test.js test/usage-components.test.js test/usage-model-breakdown.test.js test/model-info.test.js test/qwen-engine.test.js test/engine-licenses-providers.test.js test/static-guard-rails.test.ts
+npm run check:types
+npm run check:static
+```
+
+- [x] `harness-usage-characterization`: every pinned ledger, pricing, label and outside-usage figure
+  is unchanged; only its adapter block names the history folder instead of the engine.
+- [x] `harness-usage-facts`: every harness declares the facts and has one outside-usage source, in
+  `HARNESS_IDS` order; the token shape equals the old `codex` test over every engine, one license
+  of each kind and two deleted licenses (which keep the Claude shape); the cumulative-session cost,
+  the catalog-first model and the `codex` model alias decide as the names did; the container's
+  state folder comes from the adapter's own key; the shared-history check runs from its own text;
+  a harness without a source is refused.
+- [x] `static-guard-rails`: `usage.js`, `external-usage.js` and `model-info.js` leave the harness
+  literal baseline (12 comparisons fewer).
+- [ ] Live, Claude and Codex, testing gateway, Slack only — **not yet executed**. Fixture: the
+  testing gateway's testing channel, with Claude Code and Codex both signed in and approved there.
+  1. In the testing channel, mention the bot with "Reply with the single word ok." on Claude, then
+     the same prompt on Codex (pin the thread with `/model`, or start each with `claude` / `codex`).
+     Expected: both reply with a footer. Pass: in Admin → Overview, the Claude row's cost equals the
+     Claude reply footer's figure and is not marked estimated; the Codex row is marked estimated and
+     equals its tokens multiplied by the Settings → Audit rate for its model.
+  2. On the testing host, as the testing gateway's user, in that channel's work folder, open an
+     interactive `claude`, type "say ok", wait for the answer and exit; then the same with an
+     interactive `codex`. (A headless `claude -p` / `codex exec` in a channel folder is counted as
+     the gateway's own run by design, so it never shows as outside usage.) Then run
+     `node scripts/scan-external-usage.mjs` (the dry-run preview). Pass: both sessions are listed
+     under that channel with non-zero tokens, and the dashboard's outside-usage totals after the
+     next scan match the preview.

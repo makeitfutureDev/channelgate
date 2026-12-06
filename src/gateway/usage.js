@@ -13,7 +13,8 @@ import { getDb } from "../db/index.js";
 import { getSettings, getCodexModelRates, getAssumedModels } from "../config/settings.js";
 import { countDrop } from "../util/drops.js";
 import { resolveCurrentModel, modelDisplayLabel } from "./model-info.js";
-import { engineSupports, engineCostRateKey, adapterFor } from "../engines/registry.js";
+import { engineSupports, engineCostRateKey } from "../engines/registry.js";
+import { engineTokenFigures, isCliModelAlias, reportsCumulativeSessionCost } from "../engines/harness-usage.ts";
 import { normalizeCodexTokenUsage } from "../engines/codex-usage.js";
 import { claudeCumulativeSnapshot, claudeSessionDelta, latestClaudeSnapshot } from "../db/claude-session-usage.js";
 import {
@@ -34,7 +35,7 @@ export const CODEX_PRICING_BASIS = "openai-standard-terra-2026-11-01";
 const LONG_CONTEXT_RATE_KEYS = new Set(["gpt-6.2-astra", "gpt-6.2-sol", "gpt-6.1-terra", "gpt-6-astra", "gpt-6.1-sol", "gpt-6-sol", "gpt-6-luna", "gpt-5.6-sol", "gpt-5.6", "gpt-5.6-terra", "gpt-5.6-luna", "gpt-5.5", "gpt-5.4"]);
 function codexRateKey(rates, model) {
   const m = String(model || "").toLowerCase();
-  if (!m || m === "codex") return "";
+  if (!m || isCliModelAlias(m)) return "";
   if (rates[m]) return m;
   return Object.keys(rates)
     // Only inherit a base rate for an official dated snapshot. A named sibling such as
@@ -92,15 +93,7 @@ export function estimateCodexCost(u = {}, model = "", requests = [], { rates = g
 export function normalizeUsage(result = {}) {
   const u = result.usage || {};
   // The token SHAPE is the harness CLI's, whichever license (and so whichever model family) ran.
-  const adapter = adapterFor(result.engine);
-  const isCodex = result.engine === "codex" || adapter?.modelFamily === "codex" || adapter?.cli === "codex";
-  const codexUsage = isCodex ? normalizeCodexTokenUsage(u) : null;
-  const inTok = isCodex
-    ? codexUsage.input_tokens
-    : (u.input_tokens ?? u.prompt_tokens ?? 0) + (u.cache_read_input_tokens || 0) + (u.cache_creation_input_tokens || 0);
-  const outTok = isCodex ? codexUsage.output_tokens : (u.output_tokens ?? u.completion_tokens ?? 0);
-  const cachedTok = isCodex ? codexUsage.cached_input_tokens : (u.cache_read_input_tokens || 0);
-  const cacheWriteTok = isCodex ? codexUsage.cache_write_input_tokens : (u.cache_creation_input_tokens || 0);
+  const { inTok, outTok, cachedTok, cacheWriteTok } = engineTokenFigures(result.engine, u);
   if (result.costUSD != null) return { inTok, outTok, cachedTok, cacheWriteTok, costUSD: result.costUSD, estimated: false };
   // Engines that report a real dollar cost use it as-is; only estimate for those that do not.
   // A `!== "codex"` test here would have handed a third engine Claude's cost semantics silently.
@@ -230,7 +223,7 @@ export function insertComponent(db, usageId, component) {
 export function claudeTurnCostUSD(result = {}) {
   try {
     const engine = result?.engine || "";
-    if (adapterFor(engine)?.cli !== "claude" || !engineSupports(engine, "realCost")) return undefined;
+    if (!reportsCumulativeSessionCost(engine)) return undefined;
     const cumulative = claudeCumulativeSnapshot(result.raw);
     if (!cumulative || cumulative.costUSD == null) return undefined;
     const delta = claudeSessionDelta(cumulative, latestClaudeSnapshot(getDb(), String(result.sessionId || "")));
@@ -264,7 +257,7 @@ export async function recordUsage({ channelId, slug, authorId, engine, model, ta
       // Every license of the Claude harness whose reported cost IS its bill (the default sign-in,
       // an added sign-in, a key on Anthropic's own API) reports this way — the CLI does, not the
       // login. A license whose adapter drops the cost keeps its plain token row.
-      const claudeReportsCost = adapterFor(resolvedEngine)?.cli === "claude" && engineSupports(resolvedEngine, "realCost");
+      const claudeReportsCost = reportsCumulativeSessionCost(resolvedEngine);
       const claudeCumulative = claudeReportsCost ? claudeCumulativeSnapshot(result.raw) : null;
       const claudeDelta = claudeCumulative ? claudeSessionDelta(claudeCumulative, latestClaudeSnapshot(db, sessionId)) : null;
       if (claudeDelta) settledFigures = normalizeUsage({ ...normalizedResult, costUSD: claudeDelta.costUSD });
