@@ -29,19 +29,21 @@ function countingDb() {
   return { counter, open: () => { counter.opened += 1; return handle; } };
 }
 
-test("the Google Chat and Teams reply menus keep one sealing key each in _meta and verify what they sealed", async () => {
+test("the Google Chat and Teams reply menus seal under the one card key in _meta and verify what they sealed", async () => {
   const google = await import("../src/platforms/googlechat/reply-menu.js");
   const teams = await import("../src/platforms/msteams/reply-menu.js");
-  for (const [menu, key] of [[google, "googlechat_reply_menu_key"], [teams, "teams_reply_menu_key"]] as const) {
-    assert.equal(one("SELECT value FROM _meta WHERE key = ?", key), undefined);
+  let stored = "";
+  for (const menu of [google, teams]) {
     const data = menu.menuActionData({ kind: "files", conversationId: "conv-1", sessionKey: "s1", authorId: "u1" });
-    const stored = (one("SELECT value FROM _meta WHERE key = ?", key) as { value: string }).value;
+    stored ||= (one("SELECT value FROM _meta WHERE key = ?", "card_action_key") as { value: string }).value;
     assert.equal(Buffer.from(stored, "base64").length, 32);
     assert.deepEqual(menu.verifyMenuAction("menu.files", data), { kind: "files", conversationId: "conv-1", sessionKey: "s1", authorId: "u1", relative: "" });
     assert.equal(menu.verifyMenuAction("menu.files", { ...data, c: "conv-2" }), null);
     menu.menuActionData({ kind: "settings", conversationId: "conv-1" });
-    assert.equal((one("SELECT value FROM _meta WHERE key = ?", key) as { value: string }).value, stored, "a later seal never replaces the key");
+    assert.equal((one("SELECT value FROM _meta WHERE key = ?", "card_action_key") as { value: string }).value, stored, "a later seal never replaces the key");
   }
+  // The retired per-chat-system keys are only ever read, never created.
+  for (const key of ["googlechat_reply_menu_key", "teams_reply_menu_key"]) assert.equal(one("SELECT value FROM _meta WHERE key = ?", key), undefined);
 });
 
 test("a Teams service URL is remembered per bot and conversation under a hashed _meta key", async () => {

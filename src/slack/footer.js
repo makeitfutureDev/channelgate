@@ -15,6 +15,7 @@ import { REPLY_DASHBOARD_ACTION_ID } from "./reply-dashboard.js";
 import { REPLY_CALL_ACTION_ID } from "./call-button.js";
 import { slackThreadSudoOn, sudoOffButton } from "./sudo-button.js";
 import { voiceCallsAvailable } from "../config/settings.js";
+import { MENU_LABELS, menuFileLabel, replyMenuKinds } from "../gateway/reply-menu.ts";
 
 // The terminal command that reopens a thread's session locally. It `cd`s into the channel's
 // working folder first, because Claude/Codex locate a session by the directory you run them in
@@ -63,7 +64,7 @@ export function resumeCommandReply(cmd, sessionId, engine) {
 // no Slack requester, so its menu is UNBOUND (`u: ""`) and opens for whoever clicks. That grants
 // nothing: every open re-applies the clicker's own live channel authorization, and the modal it
 // opens is bound to that clicker.
-export function filesButton(channelId, threadTs, authorId = "", label = "📂 Files") {
+export function filesButton(channelId, threadTs, authorId = "", label = MENU_LABELS.files) {
   if (!channelId) return null;
   return {
     type: "button",
@@ -76,7 +77,7 @@ export function filesButton(channelId, threadTs, authorId = "", label = "📂 Fi
 
 // Opens this channel's environment variables (config/channel-env.js), including when the channel
 // has none yet, so the first one can be added without knowing `/secrets`.
-export function secretsButton(channelId, threadTs, authorId = "", label = "🔑 Variables") {
+export function secretsButton(channelId, threadTs, authorId = "", label = MENU_LABELS.secrets) {
   if (!channelId) return null;
   return {
     type: "button",
@@ -89,7 +90,7 @@ export function secretsButton(channelId, threadTs, authorId = "", label = "🔑 
 
 // Opens the current channel setup. The action handler applies the live authorization check, so a
 // stale button never preserves old privileges and there is nothing to gate at render time.
-export function settingsButton(channelId, threadTs, authorId = "", label = "⚙️ Settings") {
+export function settingsButton(channelId, threadTs, authorId = "", label = MENU_LABELS.settings) {
   if (!channelId) return null;
   return {
     type: "button",
@@ -106,7 +107,7 @@ export function dashboardButton(channelId, threadTs, authorId = "") {
   return {
     type: "button",
     action_id: REPLY_DASHBOARD_ACTION_ID,
-    text: { type: "plain_text", text: "📊 Dashboard", emoji: true },
+    text: { type: "plain_text", text: MENU_LABELS.dashboard, emoji: true },
     accessibility_label: "Open your personal Activity page",
     value: JSON.stringify({ o: "open", c: channelId, t: threadTs || "", u: authorId || "" }),
   };
@@ -120,26 +121,27 @@ export function callButton(channelId, threadTs, authorId = "") {
   return {
     type: "button",
     action_id: REPLY_CALL_ACTION_ID,
-    text: { type: "plain_text", text: "📞 Call", emoji: true },
+    text: { type: "plain_text", text: MENU_LABELS.call, emoji: true },
     accessibility_label: "Start a voice call with the agent in this thread",
     value: JSON.stringify({ o: "open", c: channelId, t: threadTs || "", u: authorId || "" }),
   };
 }
 
-// The fixed menu, in this order, or nothing (no channel to bind to). A thread in `/sudo` posture
-// LEADS with 🔓 Sudo off (slack/sudo-button.js), read live at render time, so every answer there
-// shows the host posture and a one-click way back to the container. `sudo` overrides the live read
-// (tests, or a caller that already knows the state).
+// Slack's button for each reply-menu kind (the kinds, their order and labels are the core's,
+// src/gateway/reply-menu.ts). Slack keeps its own action ids and values.
+const MENU_BUTTONS = { files: filesButton, secrets: secretsButton, settings: settingsButton, dashboard: dashboardButton, call: callButton };
+
+// The fixed menu, in the core's order, or nothing (no channel to bind to). Dashboard always, Call
+// while the gateway offers voice calls. A thread in `/sudo` posture LEADS with 🔓 Sudo off
+// (slack/sudo-button.js), read live at render time, so every answer there shows the host posture
+// and a one-click way back to the container. `sudo` overrides the live read (tests, or a caller
+// that already knows the state).
 export function menuButtons({ channel = "", threadTs = "", authorId = "", sudo } = {}) {
   if (!channel) return [];
   const sudoOn = typeof sudo === "boolean" ? sudo : slackThreadSudoOn(channel, threadTs);
   return [
     ...(sudoOn ? [sudoOffButton(channel, threadTs, authorId)] : []),
-    filesButton(channel, threadTs, authorId),
-    secretsButton(channel, threadTs, authorId),
-    settingsButton(channel, threadTs, authorId),
-    dashboardButton(channel, threadTs, authorId),
-    ...(voiceCallsAvailable() ? [callButton(channel, threadTs, authorId)] : []),
+    ...replyMenuKinds({ dashboard: true, call: voiceCallsAvailable() }).map(kind => MENU_BUTTONS[kind](channel, threadTs, authorId)),
   ];
 }
 
@@ -169,7 +171,7 @@ export function reviewFileButtons(result, { channel = "", threadTs = "", authorI
     // Slack rejects duplicate action_ids inside one actions block. Keep the stable prefix so the
     // shared FILES_ACTION_PATTERN handler still owns every direct-preview control.
     action_id: `${FILES_ACTION_ID}_review_${index}`,
-    text: { type: "plain_text", text: `📄 ${file.name}`.slice(0, 75), emoji: true },
+    text: { type: "plain_text", text: menuFileLabel(file.name).slice(0, 75), emoji: true },
     accessibility_label: `Open ${file.name} in channel files`.slice(0, 75),
     value: fileActionValue("open_file", { c: channel, t: threadTs || "", u: authorId || "", p: file.relative }),
   }));
