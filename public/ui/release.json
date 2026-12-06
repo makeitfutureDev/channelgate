@@ -4,6 +4,21 @@
   "activity": {
     "pages": [
       {
+        "view": "calls",
+        "label": "Calls",
+        "order": 20,
+        "paths": [
+          "calls"
+        ],
+        "requires": [],
+        "entry": "activity/pages/calls.js",
+        "styles": [
+          "kit/kit.css",
+          "activity/chrome.css",
+          "activity/pages/calls.css"
+        ]
+      },
+      {
         "view": "subscriptions",
         "label": "Subscriptions",
         "order": 50,
@@ -77,6 +92,8 @@
     "activity/feed/table.css": "86bd6c91cc628bc05c8ec56dfebc05aaa072d9fe2617075efbea3ecd8658c2ae",
     "activity/feed/table.js": "209d9ad174931182a01437debb0a4d7da4c6824564ea79dbb7bca3b3207b2199",
     "activity/layout.css": "380a6970e86483bf48dbb355fc2c3ceccca03213891c3a355cd5204ed8b6b28d",
+    "activity/pages/calls.css": "0dc86345489a9d0a8e28364c0a31ef67d7ac8eaf090f9773120273a22b0bd518",
+    "activity/pages/calls.js": "8d8307d9ec99f15ccb445154bf3fa3623f223b1c27a831623551122ac38e70e6",
     "activity/pages/settings.js": "5f8f99e68877021754c6a8ccc4e6a408dbfb4a321abe2018cbb3fb0f2570c46c",
     "activity/pages/skills.css": "c1a0f43342184b881fe2eb04108798be59c4989bbc34941765f3e5faf41da6cc",
     "activity/pages/skills.js": "c343f95a4cbb9c074fd528447a44f7dc15ba7cef98361c144cba50e4ab0f63e6",
@@ -97,6 +114,7 @@
     "activity/theme.css": "29702b488e16a3b2bdd0ea3e61b7e259f6d3928c9f7f1fa044e410611fc22381",
     "contracts/automations.js": "1c522a25dbf03f6637da086ffa949692a854517c90b77d27657c7330b1c831be",
     "contracts/boot.js": "f35f2ad8da44190f14abd6162bb5655f4c2ba2e27dc18c6c5677bc460f9faa5a",
+    "contracts/calls.js": "35aaf93ff77e12656d07a9adcbcd529e1ff103426fab06c4ec5f773e2eff6560",
     "contracts/connections.js": "37ff959f195bbdb7e02be6a4b6b6a7157b556d6cf44d30e18da8971a28a46d55",
     "contracts/feed.js": "453bf44c2c38ca3fb401781d6dc5f63f6e3f4ab4ce8abc2edd25a8caeba69aaa",
     "contracts/settings.js": "d17bd1f766393ad8ff307016874d4b76f846117aa479f5f0e4bac576d42c263b",
