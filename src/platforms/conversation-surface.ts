@@ -76,6 +76,10 @@ export interface ConversationSurface {
    *  `workspaceId` names the workspace when the caller holds it (else the live connection's).
    *  The caller has already checked that the person may open the conversation. */
   channelLink?(client: SurfaceClient, channelId: string, options?: { browser?: boolean; workspaceId?: string }): Promise<string>;
+  /** Optional: a web link to one thread built from its ids alone, with no call to the chat
+   *  system — for lists of many threads (the Automations board's runs). "" when it cannot be
+   *  derived. The caller has already checked that the person may see the thread. */
+  threadLink?(channelId: string, threadKey: string, options?: { workspaceId?: string }): string;
   /** Optional: the name and picture a request posted for this person is shown under, or null
    *  when the chat system cannot post under a person's name (then the plain line names them). */
   persona?(client: SurfaceClient, userId: string, name: string): Promise<{ username: string; iconUrl?: string } | null>;

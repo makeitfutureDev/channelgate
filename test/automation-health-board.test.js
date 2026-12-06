@@ -143,6 +143,11 @@ test("each row carries its own window cost and a link target for its last run", 
   assert.equal(digest.lastRun.thread, "1764000000.000100"); assert.equal(digest.lastRun.costUsd, 0.05);
   assert.equal(board.automations.find((a) => a.id === personal.id).lastRun.thread, "1764000000.000300");
   assert.equal(view.automationRuns(access, { channelId: "CBOARD1" }, mine.id, "U_ANA")[0].thread, "1764000000.000100");
+  // A Slack run links to its thread in the web client, built by Slack's conversation surface from the
+  // workspace, conversation and thread ids alone; with no workspace known there is no link.
+  assert.equal(digest.lastRun.url, "https://app.slack.com/client/T0TEAM1/CBOARD1/thread/CBOARD1-1764000000.000100");
+  assert.equal(view.automationRuns(access, { channelId: "CBOARD1" }, mine.id, "U_ANA")[0].url, undefined);
+  assert.equal((await view.automationBoard(access, "U_ANA", { days: 7, teamId: "not a team" })).automations.find((a) => a.id === mine.id).lastRun.url, undefined);
   // A run with no thread (a channel post, a headless API run) has nothing to open but its conversation.
   assert.equal(health.runThread({}), "");
   assert.equal((await view.automationBoard(access, "U_ANA", { teamId: "not a team" })).teamId, "");
