@@ -3995,6 +3995,58 @@ Engine-independent: the page edits the skill catalog and grants; no engine turn 
 grant then loads in a Claude or a Codex turn is the existing skills behavior). → TEST-PLAN: Admin
 Skills on the dashboard release.
 
+## Admin Users is a page of the dashboard release (0.7.3, 2026-12-06)
+
+The admin dashboard's Users page (`/users`) is an admin page of the versioned dashboard release,
+built on the kit: `ui/admin-pages/users.ts` mounts it, with the directory facts and the table's
+rules (`users/model.ts`), the table (`users/table.ts`), a person's editor (`users/drawer.ts`) and
+the company-domain auto-approval card (`users/auto-approval.ts`), declared by `users.page.json`
+(admin only). The editor's sections are shared views: personal variables
+(`ui/views/secret-editor.ts`), personal MCP servers (`ui/views/custom-mcp-editor.ts`), personal
+email accounts (`ui/views/email-account-editor.ts`), the Composio connections
+(`ui/views/composio-inventory.ts`), dashboard access over the `/api/auth/*` routes as they are
+(`ui/views/dashboard-access.ts`), the linked chat accounts (`ui/views/user-picker.ts`) and the
+masked token field (`ui/views/token-field.ts`). The shell lists the page in the nav from the
+served release and mounts it with what only the admin dashboard has (`usersHost` in
+`public/app.js`): its dialogs, its access-grants editor and grant tier navigation, its re-checked
+reveal of a stored Composio token and its sign-in re-check before a dashboard invitation, the
+Composio mode, the personal skills' authors, and the words that name a chat system. The page hands
+the directory it reads back to the shell, whose own pickers and names use it; when the shell
+changes the directory (Settings → reminders for everyone) the page reads it again.
+`public/index.html` no longer carries the page's section or the editor's template, and
+`public/app.js` no longer renders it; the legacy modules (`public/admin-custom-mcps.js`,
+`public/admin-email-accounts.js`, `public/admin-composio.js`, `public/admin-user-picker.js`,
+`public/admin-access.js`) stay in place, still used by the conversation editors and Settings,
+until the legacy admin pages retire.
+
+The page works as before, with the same requests and messages: the server's search (typing waits
+220 ms, an older answer never replaces a newer one, Escape and × clear it; a person filtered out
+closes their editor); the table by name with role, loaded skill grants (another person's personal
+skill flagged and not counted), reminders and the Composio token dot; Add user, which opens the new
+person; the auto-approval policy, its preview in batches and the approval of the previewed
+members; and a person's editor: name, Approved, Admin, reminders, reply mentions, dashboard
+access (passkeys, a single-use setup link, signing out sessions), linked chat accounts, grants,
+the Composio token and label with the person's Composio connections, and the self-saving personal
+MCP servers, email accounts and variables. Save says what an approval change did to restricted
+conversations' named members. Every request goes through the admin surface's API client, so it
+carries `X-CG-Request: 1` and the tab's release (`X-CG-UI-Client`). Secrets: the listing carries
+has-flags and last four characters only; a stored Composio token is a mask revealed only through
+the shell's re-check; a new token, password or variable value is typed into a password field and
+sent once.
+
+Differences:
+
+- An edited person, the Add user field and the auto-approval policy are unsaved input like typed
+  text: when the tab's dashboard version is revoked it shows the blocking banner instead of
+  reloading over them.
+- The token dot is an `em`, not an `i` (it looks the same).
+
+The same on Slack, Microsoft Teams and Google Chat: a person on any of them is listed, searched
+and edited the same way, and a Teams or Google Chat account is offered as a linked account with
+its chat system named. Engine-independent: the page edits users and their personal settings; no
+engine turn runs (what a personal variable, MCP server or Composio token then reaches in a Claude
+or a Codex turn is the existing behavior). → TEST-PLAN: Admin Users on the dashboard release.
+
 ## Running Slack threads
 
 Slack shows the agent’s ▶️ reaction on the thread root while it processes a turn. It removes its reaction when the last active turn finishes, fails or stops. The marker also follows visible API turns and agent-mail hops in real Slack threads. A lost connection or daemon restart queues unfinished reaction cleanup for retry.

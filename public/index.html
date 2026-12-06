@@ -73,48 +73,6 @@
           </div>
         </section>
 
-        <!-- Users: scannable table + right-side edit drawer -->
-        <section id="view-users" class="view full">
-          <div class="view-head dash-head">
-            <div>
-              <h2>Users</h2>
-              <p class="hint">Approve who may use the bot, mark <strong>admins</strong>, and set each user's personal <strong>Composio</strong> tokens (injected only into their own messages) and personal skill grants. Click a row to edit.</p>
-            </div>
-            <div class="dash-tools">
-              <div class="setsearch user-search">
-                <svg class="setsearch-icon" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="7" cy="7" r="4.5"/><path d="m10.5 10.5 3 3"/></svg>
-                <input id="users-search" type="search" placeholder="Search users…" aria-label="Search users" autocomplete="off" />
-                <button id="users-search-clear" class="setsearch-clear" type="button" aria-label="Clear user search" title="Clear search" hidden>×</button>
-              </div>
-              <button id="add-user-toggle" type="button">+ Add user</button>
-            </div>
-          </div>
-          <details class="card" id="user-auto-approval">
-            <summary>Auto-approval by company email domain · Enterprise</summary>
-            <p class="hint">Approve members automatically when their platform-provided email matches an exact domain. This grants Approved access, never Admin. Manual revocations prevent automatic reapproval. Removing a domain does not revoke existing approvals.</p>
-            <form id="user-auto-approval-form">
-              <label><input id="user-auto-approval-enabled" type="checkbox" /> Enable auto-approval</label>
-              <label class="field"><span>Company email domains</span><textarea id="user-auto-approval-domains" rows="2" placeholder="example.com, example.org"></textarea></label>
-              <button type="submit">Save auto-approval</button>
-              <button id="user-auto-approval-preview" type="button">Preview existing Slack users</button>
-            </form>
-            <p class="hint">Slack requires users:read.email (reinstall the Slack app after adding this scope). Google Chat and Teams check on the next message when the platform supplies an email; missing email or lookup failures require manual approval.</p>
-            <p id="user-auto-approval-status" role="status"></p>
-            <div id="user-auto-approval-candidates"></div>
-            <button id="user-auto-approval-next" type="button" hidden>Preview next batch</button>
-            <button id="user-auto-approval-apply" type="button" hidden>Approve previewed users</button>
-          </details>
-          <form id="add-user" class="add-user" hidden>
-            <input id="add-user-id" placeholder="Slack user ID (e.g. U01ABC…)" />
-            <button type="submit">Add</button>
-            <button type="button" id="add-user-cancel" class="ghost">Cancel</button>
-          </form>
-          <div class="userlayout">
-            <div id="users" class="utable">Loading…</div>
-            <div id="user-drawer" class="drawer" hidden></div>
-          </div>
-        </section>
-
         <!-- Automations: scheduled cron jobs, grouped by channel -->
         <section id="view-schedules" class="view full">
           <div class="view-head">
@@ -1392,70 +1350,6 @@
           <span class="spacer"></span>
           <button type="button" class="ghost discard">Discard</button>
           <button type="button" class="save-channel">Save changes</button>
-        </div>
-      </div>
-    </template>
-
-    <template id="user-drawer-tpl">
-      <div class="drawer-body">
-        <div class="drawer-head">
-          <h3 class="ud-name-title"></h3>
-          <button type="button" class="ud-close ghost" aria-label="Close">×</button>
-        </div>
-        <span class="mono ud-id"></span>
-
-        <div class="ud-row">
-          <label class="fldlab">Display name</label>
-          <input class="ud-name" type="text" placeholder="Display name" />
-        </div>
-        <div class="ud-toggles">
-          <label class="toggle inline"><input type="checkbox" class="ud-approved" /> Approved</label>
-          <label class="toggle inline"><input type="checkbox" class="ud-admin" /> Admin</label>
-          <label class="toggle inline"><input type="checkbox" class="ud-nudges" /> Quiet-thread reminders</label>
-          <label class="toggle inline"><input type="checkbox" class="ud-reply-mentions" /> Mention in replies</label>
-        </div>
-
-        <div class="ud-row ud-dashboard-access"></div>
-        <div class="ud-row">
-          <label class="fldlab">This person's other chat accounts</label>
-          <div id="ud-activity-identities" class="ud-activity-identities user-picker"></div>
-          <p class="hint">Select this person's approved Google Chat and Microsoft Teams accounts. Linked accounts count as the same person: Activity shows their conversations together, and from a direct message with the agent or a voice call the person can read and send requests into conversations any of these accounts can open, acting as that account. Each account keeps its own approval, role, sign-ins, secrets and connected accounts.</p>
-          <button type="button" class="ud-save-activity ghost">Save linked accounts</button>
-          <em class="state ud-activity-saved"></em>
-        </div>
-
-        <div class="ud-row ud-grants"></div>
-
-        <div class="ud-row">
-          <label class="fldlab">Composio token</label>
-          <input class="ud-composio-label tok-label" type="text" placeholder="owner — whose account? (label, optional)" autocomplete="off" />
-          <input class="ud-composio" type="password" placeholder="Composio token (x-consumer-api-key)" />
-          <em class="state ud-composio-state"></em>
-        </div>
-        <div class="ud-row ud-composio-inventory"></div>
-        <p class="hint">This person's personal accounts. Shared accounts are listed on each channel's Connections page. Save key changes before refreshing.</p>
-
-        <div class="ud-row ud-custom-mcps-row">
-          <label class="fldlab">Personal MCP servers<em class="state cmcp-state"></em></label>
-          <p class="desc">Remote MCP servers injected as <code>my-&lt;name&gt;</code> only into runs <strong>this person</strong> authors, in every conversation they talk in. Bearer token or Composio consumer key; HTTPS, public addresses only. Saved and removed immediately, separately from the Save button below. Write-only: a stored token is never shown again.</p>
-          <div class="ud-custom-mcps"></div>
-        </div>
-
-        <div class="ud-row ud-email-accounts-row">
-          <label class="fldlab">Personal email accounts<em class="state emac-state"></em></label>
-          <p class="desc">Mailboxes (IMAP + SMTP) the agent may read and send from only in runs <strong>this person</strong> authors, in every conversation they talk in. Both servers are logged in to before an account is saved. Saved and removed immediately, separately from the Save button below. Write-only: a stored password is never shown again.</p>
-          <div class="ud-email-accounts"></div>
-        </div>
-
-        <div class="ud-row ud-secrets-row">
-          <label class="fldlab">Personal variables<em class="state secret-state"></em></label>
-          <p class="desc">Environment variables injected only into runs <strong>this person</strong> authors, in every conversation they talk in &mdash; never into anyone else's turn in those same conversations. A conversation's own secret of the same name still wins there. Saved and removed immediately, separately from the Save button below. Write-only: a stored value is never shown again.</p>
-          <div class="ud-secrets"></div>
-        </div>
-
-        <div class="drawer-foot">
-          <button type="button" class="ud-save">Save</button>
-          <span class="saved ud-saved"></span>
         </div>
       </div>
     </template>

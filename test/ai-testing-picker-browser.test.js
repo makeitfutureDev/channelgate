@@ -95,32 +95,7 @@ test("testing user search selects, removes and persists with keyboard and pointe
   await openSetting(page, picker);
   await search.waitFor();
   assert.equal(await picker.locator(".user-picker-chip").count(), 0);
-  await page.setViewportSize({ width: 1440, height: 1000 });
-  await page.locator('.nav-item[data-view="users"]').click();
-  await page.locator('#users tr[data-id="UTESTALPHA"]').click();
-  const activity = page.locator('#user-drawer .ud-activity-identities');
-  const activitySearch = activity.getByRole('combobox');
-  assert.equal(await activity.getByRole('listbox').isVisible(), false);
-  await activitySearch.fill('native-picker@example.test');
-  await activity.getByRole('option', { name: /Native Picker/ }).click();
-  await activity.getByRole('button', { name: /Remove Native Picker/ }).waitFor();
-  await activitySearch.fill('Teams Picker');
-  await activitySearch.press('Enter');
-  await activity.getByRole('button', { name: /Remove Teams Picker/ }).waitFor();
-  const saveActivity = async () => {
-    const saved = page.waitForResponse(r => r.url().endsWith('/users/UTESTALPHA/activity-identities') && r.request().method() === 'PUT');
-    await page.locator('.ud-save-activity').click();
-    assert.equal((await saved).status(), 200);
-    await page.locator('.ud-activity-saved').getByText('✓ saved').waitFor();
-  };
-  await saveActivity();
-  assert.equal((await getUser('UTESTALPHA')).activityIdentities.length, 2);
-  for (const width of [1440, 390]) {
-    await page.setViewportSize({ width, height: 1000 });
-    assert.equal(await activity.evaluate(el => el.scrollWidth <= el.clientWidth), true, 'native account picker has no horizontal overflow');
-  }
-  await activity.getByRole('button', { name: /Remove Native Picker/ }).click();
-  await saveActivity();
-  assert.deepEqual((await getUser('UTESTALPHA')).activityIdentities, ['29:' + 'long-native-id-'.repeat(20)]);
+  // The Users page's linked-account picker (the same search over chat accounts) is a page of the
+  // dashboard release now: its half of this test is in test/admin-users-browser.test.ts.
   assert.deepEqual(errors, []);
 });

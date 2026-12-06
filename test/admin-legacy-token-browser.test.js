@@ -40,8 +40,8 @@ test("the admin shell keeps the organization token out of Settings and leaves th
   await page.locator('.nav-item[data-view="api"][aria-current="page"]').waitFor();
   assert.equal(await page.locator("#view-api").count(), 0, "the shell carries no API view of its own");
   assert.equal(await page.locator("#api-legacy-token").count(), 0);
-  await page.locator('.nav-item[data-view="users"]').click();
-  await page.waitForFunction(() => globalThis.document.getElementById("view-users")?.classList.contains("active"));
+  await page.locator('.nav-item[data-view="schedules"]').click();
+  await page.waitForFunction(() => globalThis.document.getElementById("view-schedules")?.classList.contains("active"));
   assert.doesNotMatch(await page.locator(".sidebar-foot").innerText(), /Slack|atlas-fixture/);
   assert.equal(await page.locator("#view-settings").getByText(/deprecated organization-wide key/i).count(), 0);
   assert.equal((await page.content()).includes("mock-gateway-token-7129"), false);
