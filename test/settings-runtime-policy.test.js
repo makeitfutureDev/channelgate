@@ -56,7 +56,7 @@ test("the Settings handlers keep the allow list with administrators and check a 
   const select = src.match(/export async function applyChannelRuntimeSelection\([\s\S]*?storeSlackRuntime\(/)?.[0] || "";
   assert.match(select, /assertChannelEngineApproved\(meta, actualEngine\)/);
   assert.ok(select.indexOf("assertChannelEngineApproved") < select.indexOf("storeSlackRuntime("));
-  for (const file of ["../src/slack/app.js", "../src/slack/message-pipeline.js", "../src/slack/model-wizard.js", "../src/platforms/conversation-controls.js", "../src/platforms/msteams/controls.js", "../src/config/settings.js"]) {
+  for (const file of ["../src/slack/app.js", "../src/slack/message-pipeline.js", "../src/slack/turn/in-thread-commands.ts", "../src/slack/model-wizard.js", "../src/platforms/conversation-controls.js", "../src/platforms/msteams/controls.js", "../src/config/settings.js"]) {
     assert.doesNotMatch(readFileSync(new URL(file, import.meta.url), "utf8"), /canChangeChannelRuntime|getModelChangeAccess/, file);
   }
 });

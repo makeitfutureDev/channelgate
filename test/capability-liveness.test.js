@@ -152,7 +152,7 @@ test("the remote-mcp registry is untouched: a jti registration still authorizes 
   release();
 });
 
-// A turn's registration (run.js: live before the runtime comes up, released in the finally, for
+// A turn's registration (run-attempts/prepare.ts: live before the runtime comes up, released in the finally, for
 // both harnesses and for a turn that fails) and the socket's per-call check are proved by
 // behaviour in test/turn-liveness-window.test.ts. What is left here is the text of the spawn paths
 // that test does not drive: a background job, a recovered job, a memory review, the update smoke,
