@@ -109,6 +109,8 @@ export const teamsAdapter = validatePlatformAdapter({
     composioWorkspace: "entra-tenant", // Settings → Microsoft Teams tenant (src/gateway/composio-workspace.js)
     // An administrator may link a Teams account to a person's main account (src/config/activity-identities.js).
     linkedIdentities: true,
+    // A thread's turns wait in the transport's own session lanes (src/platforms/boot.js).
+    sessionQueue: "transport",
   },
   // Direct messages and group chats are flat (`mixedThreading`): forks need a channel.
   forkUnavailableHint: "Use a Teams channel with reply chains.",
@@ -124,6 +126,24 @@ export const teamsAdapter = validatePlatformAdapter({
     );
   },
   validDeliveryThread: (key, conversationId) => /^[0-9]+$/.test(String(key)) && /@thread\.(?:tacv2|skype)(?:;|$)/.test(String(conversationId)),
+  // The gateway's thread index (gateway/platform-threads.js): a channel post roots its reply chain,
+  // and a group chat message that replies to nothing starts the chat's flow.
+  threadRoot: (message) => message.kind === "channel" ? message.messageId === message.threadKey
+    : message.kind === "group" && !message.replyToId,
+  // The deep link that index records for a thread, built from the normalized ids only: the reply
+  // chain's root in a channel, the message itself in a chat.
+  indexedThreadLink(message, threadKey) {
+    const conversation = message.rawConversationId;
+    if (!conversation || !message.messageId) return "";
+    const root = message.kind === "channel" ? threadKey : message.messageId;
+    const url = new URL(`https://teams.microsoft.com/l/message/${encodeURIComponent(conversation)}/${encodeURIComponent(root)}`);
+    const tenant = message.raw?.tenantId;
+    const team = message.raw?.teamId;
+    if (tenant) url.searchParams.set("tenantId", String(tenant));
+    if (team) url.searchParams.set("groupId", String(team));
+    if (message.kind !== "channel") url.searchParams.set("context", JSON.stringify({ contextType: "chat" }));
+    return url.href;
+  },
   // A link to the conversation itself (the thread surface's `channelLink`), or "". Teams names a
   // channel by its team and tenant, which only an inbound thread's own link carries
   // (gateway/platform-threads.js): `threadUrls` are this conversation's indexed thread links,

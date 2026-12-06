@@ -26,7 +26,8 @@ import { gatewayRoot } from "../config/paths.js";
 import { runMessage, effectiveMeta } from "./run.js";
 import { deliverResult } from "../platforms/deliver.ts";
 import { platformOfConversation } from "../platforms/ids.js";
-import { isSlackTs, slackThreadFor } from "../platforms/thread-keys.ts";
+import { platformOr } from "../platforms/registry.js";
+import { displayThreadFor, slackThreadFor } from "../platforms/thread-keys.ts";
 import { runQueue } from "./thread-turn-owner.ts";
 import { logEvent } from "../util/logger.js";
 import { recordSlackThreadOutcome } from "./slack-threads.js";
@@ -72,9 +73,14 @@ const MAX_DELIVERY_ATTEMPTS = 2;
 
 // For a schedule fire, the scheduler signs its native delivery thread as the admission key.
 // Jobs, including nested and recovered jobs, already retain both that key and their own session.
-// Use the Slack address only for posting. A channel-level fire has no native thread.
-function backgroundDeliveryThread(rec) {
-  if (platformOfConversation(rec.channelId) === "slack" && rec.threadKey?.startsWith("sched-") && isSlackTs(rec.admissionThreadKey)) {
+// Use that address only for posting, and only where the chat system cannot post into the fire's
+// session key itself (its adapter shows no thread for it: Slack, where `sched-…` is no message
+// timestamp) and the signed key is one of its real delivery threads. Elsewhere the connector
+// scopes the session key. A channel-level fire has no native thread. Exported for tests.
+export function backgroundDeliveryThread(rec) {
+  const adapter = platformOr(platformOfConversation(rec.channelId));
+  if (rec.threadKey?.startsWith("sched-") && !displayThreadFor(adapter, rec.threadKey)
+    && adapter.validDeliveryThread?.(rec.admissionThreadKey, rec.channelId) === true) {
     return rec.admissionThreadKey;
   }
   return rec.threadKey;

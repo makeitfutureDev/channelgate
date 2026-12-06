@@ -1,7 +1,8 @@
 // Activity adds these fields only after the viewer's access to the native thread is established.
 import type { PendingTurn } from "../platforms/pending-activity.ts";
 import { platformOfConversation } from "../platforms/ids.js";
-import { slackThreadFor } from "../platforms/thread-keys.ts";
+import { platformOr } from "../platforms/registry.js";
+import { displayThreadFor } from "../platforms/thread-keys.ts";
 import { notifyThreadChanged } from "./thread-changes.js";
 import { runQueue, turnReceipt } from "./thread-turn-owner.ts";
 import type { ThreadSnapshot } from "./thread-turn-queue.ts";
@@ -20,7 +21,8 @@ const address = (channelId: string, threadTs: string) => JSON.stringify([channel
 
 function visibleTurnThread(turn: Item | null): Thread | null {
   if (!turn?.visible || !turn.channelId) return null;
-  const threadTs = platformOfConversation(turn.channelId) === "slack" ? slackThreadFor(turn.threadKey) : turn.threadKey;
+  // The chat system's own thread for the session key (Slack: the message timestamp), or none.
+  const threadTs = displayThreadFor(platformOr(platformOfConversation(turn.channelId)), turn.threadKey);
   return threadTs ? { channelId: turn.channelId, threadTs } : null;
 }
 

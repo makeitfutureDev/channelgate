@@ -144,6 +144,8 @@ export const googleChatAdapter = validatePlatformAdapter({
     composioSubjectFromRecordedResource: true,
     // An administrator may link a Google Chat account to a person's main account (src/config/activity-identities.js).
     linkedIdentities: true,
+    // A thread's turns wait in the transport's own session lanes (src/platforms/boot.js).
+    sessionQueue: "transport",
   },
   // Direct messages, group chats and unthreaded spaces have no threads (`mixedThreading`).
   forkUnavailableHint: "Use a named space that has threads.",
@@ -177,6 +179,17 @@ export const googleChatAdapter = validatePlatformAdapter({
   validDeliveryThread: (key, conversationId) => {
     const space = String(conversationId).replace(/^gchat:/, "");
     return /^spaces\/[^/]+\/threads\/[^/]+$/.test(String(key)) && String(key).startsWith(`${space}/threads/`);
+  },
+  // The gateway's thread index (gateway/platform-threads.js): Google Chat marks a message that
+  // starts a thread (`threadReply: false`).
+  threadRoot: (message) => message.raw?.message?.threadReply === false && Boolean(message.threadKey),
+  // The link that index records for a thread, built from the normalized ids only: the space's
+  // page, or the thread in it when the thread belongs to that space.
+  indexedThreadLink(message, threadKey) {
+    const space = /^spaces\/([A-Za-z0-9_-]+)$/.exec(message.rawConversationId);
+    const thread = /^spaces\/([A-Za-z0-9_-]+)\/threads\/([A-Za-z0-9_-]+)$/.exec(threadKey);
+    if (!space || thread && thread[1] !== space[1]) return "";
+    return `https://chat.google.com/room/${encodeURIComponent(space[1])}${thread ? `/${encodeURIComponent(thread[2])}` : ""}`;
   },
   // A link to the conversation itself (the thread surface's `channelLink`), or "": a space's own
   // page, as the thread links of gateway/platform-threads.js name it.

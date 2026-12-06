@@ -289,6 +289,8 @@ export const slackAdapter = validatePlatformAdapter({
     nativePersonalSettings: true, // App Home (src/slack/home-*.js)
     completionMark: "reaction", // src/slack/thread-done-marker.js
     threadIndex: "native", // src/gateway/slack-threads.js, read per account (src/slack/home-threads.js)
+    // A thread's turns wait in the gateway's run queue (src/slack/turn/queue.ts).
+    sessionQueue: "gateway",
     composioWorkspace: "slack-team", // the team id (src/gateway/composio-workspace.js)
     // A reconnect pauses channel configuration changes until src/slack/bot-membership.js confirms
     // the bot is still a member (src/gateway/channel-membership.js).
@@ -308,6 +310,9 @@ export const slackAdapter = validatePlatformAdapter({
   // A function, so the UI manifest (data only) leaves it out.
   standaloneConnector: () => slackConversationMethods,
   validDeliveryThread: (key) => isSlackTs(key),
+  // The real thread of a session key: the key or its `<ts>::` prefix when it is a message
+  // timestamp, otherwise null (top level), since Slack refuses any other thread_ts.
+  displayThread: (threadKey) => slackThreadFor(threadKey),
   // `ask_questions`: a form belongs to a real Slack thread, and Slack renders it with its own
   // Block Kit cards and modals. Loaded on first use, like the delivery module above.
   questionFormThread: (key) => isSlackTs(key),

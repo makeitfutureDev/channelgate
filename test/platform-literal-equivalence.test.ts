@@ -301,3 +301,194 @@ test("the identity facts are declared per chat system and least on the probe", (
   assert.equal(validatePlatformAdapter({ ...base, capabilities: mixed, forkUnavailableHint: "Use a channel." }).forkUnavailableHint, "Use a channel.");
   assert.throws(() => validatePlatformAdapter({ ...base, capabilities: { composioWorkspace: "slack" } }), /composioWorkspace/);
 });
+
+// ── Thread keys (background delivery, the gateway's thread index, the secret-host continuation,
+// Activity's native thread address). The core used to compare chat-system ids in seven places
+// here. The old expressions are copied verbatim below and must give the same answers on every row.
+const { platformOfConversation, parseConversationId } = await load("../src/platforms/ids.js");
+const { isSlackTs, slackThreadFor, displayThreadFor } = await load("../src/platforms/thread-keys.ts");
+const { backgroundDeliveryThread } = await load("../src/gateway/background.js");
+const { createSecretHostContinuation } = await load("../src/gateway/secret-host-continuation.js");
+const platformThreads = await load("../src/gateway/platform-threads.js");
+const { activeNativeTurns } = await load("../src/gateway/thread-turn-view.ts");
+const { runQueue } = await load("../src/gateway/thread-turn-owner.ts");
+const { getDb } = await load("../src/db/index.js");
+
+const OLD_THREADS = {
+  // background.js backgroundDeliveryThread.
+  delivery: (rec: Row) => {
+    if (platformOfConversation(rec.channelId) === "slack" && rec.threadKey?.startsWith("sched-") && isSlackTs(rec.admissionThreadKey)) {
+      return rec.admissionThreadKey;
+    }
+    return rec.threadKey;
+  },
+  // secret-host-continuation.js enqueue: other platforms own different session queues.
+  continues: (channelId: string) => !(platformOfConversation(channelId) !== "slack"),
+  // thread-turn-view.ts visibleTurnThread: the thread a visible turn is shown in.
+  shown: (channelId: string, threadKey: string) => platformOfConversation(channelId) === "slack" ? slackThreadFor(threadKey) : threadKey,
+  // platform-threads.js recordPlatformThreadMessage / recordPlatformThreadRequest: indexed here.
+  indexed: (platform: unknown) => ["googlechat", "msteams"].includes(platform as string),
+  // platform-threads.js recordPlatformThreadMessage: is the message its thread's root?
+  rootKnown: (message: Row, threadKey: string) => message.isDM === true && threadKey === message.conversationId || (message.platform === "googlechat"
+    ? message.raw?.message?.threadReply === false && Boolean(message.threadKey)
+    : message.kind === "channel" ? message.messageId === message.threadKey
+      : message.kind === "group" && !message.replyToId),
+  // platform-threads.js sourceUrl.
+  sourceUrl: (message: Row, threadKey: string) => {
+    if (message.platform === "googlechat") {
+      const space = /^spaces\/([A-Za-z0-9_-]+)$/.exec(message.rawConversationId);
+      const thread = /^spaces\/([A-Za-z0-9_-]+)\/threads\/([A-Za-z0-9_-]+)$/.exec(threadKey);
+      if (!space || thread && thread[1] !== space[1]) return "";
+      return `https://chat.google.com/room/${encodeURIComponent(space[1])}${thread ? `/${encodeURIComponent(thread[2])}` : ""}`;
+    }
+    if (message.platform === "msteams") {
+      const conversation = message.rawConversationId;
+      if (!conversation || !message.messageId) return "";
+      const root = message.kind === "channel" ? threadKey : message.messageId;
+      const url = new URL(`https://teams.microsoft.com/l/message/${encodeURIComponent(conversation)}/${encodeURIComponent(root)}`);
+      const tenant = message.raw?.tenantId;
+      const team = message.raw?.teamId;
+      if (tenant) url.searchParams.set("tenantId", String(tenant));
+      if (team) url.searchParams.set("groupId", String(team));
+      if (message.kind !== "channel") url.searchParams.set("context", JSON.stringify({ contextType: "chat" }));
+      return url.href;
+    }
+    return "";
+  },
+  // platform-threads.js onVisibleTurnStarted: a starting turn reopens a Done thread here.
+  reopens: (channelId: string) => parseConversationId(channelId).platform !== "slack",
+};
+
+const THREAD_CHANNELS = ["C0THREADS", "D0THREADS", "teams:19:room@thread.tacv2", "teams:a:personal", "gchat:spaces/ROOM", "probe:X", ""];
+const SESSION_KEYS = ["sched-7-1700000000.000100", "sched-x", "1700000000.000100", "1700000000.000100::agent-1", "spaces/ROOM/threads/T", "19:abc", ""];
+
+test("background delivery picks the same thread as the old Slack-only scheduled-fire rule", () => {
+  const admissions = ["1700000000.000200", "schedule-fire-9", "spaces/ROOM/threads/T", "1700000001", "", undefined];
+  for (const channelId of THREAD_CHANNELS) for (const threadKey of [...SESSION_KEYS, undefined]) for (const admissionThreadKey of admissions) {
+    const rec = { channelId, threadKey, admissionThreadKey };
+    assert.equal(backgroundDeliveryThread(rec), OLD_THREADS.delivery(rec), JSON.stringify(rec));
+  }
+  // The frozen rows: only a Slack schedule fire posts into its signed thread.
+  assert.equal(backgroundDeliveryThread({ channelId: "C0THREADS", threadKey: "sched-7-1", admissionThreadKey: "1700000000.000200" }), "1700000000.000200");
+  assert.equal(backgroundDeliveryThread({ channelId: "C0THREADS", threadKey: "sched-7-1", admissionThreadKey: "schedule-fire-9" }), "sched-7-1");
+  assert.equal(backgroundDeliveryThread({ channelId: "teams:19:room@thread.tacv2", threadKey: "sched-7-1", admissionThreadKey: "1700000000" }), "sched-7-1");
+  assert.equal(backgroundDeliveryThread({ channelId: "gchat:spaces/ROOM", threadKey: "sched-7-1", admissionThreadKey: "spaces/ROOM/threads/T" }), "sched-7-1");
+});
+
+test("the secret-host continuation is accepted on exactly the same chat systems", () => {
+  // No transport target: accepted events stay pending and nothing runs.
+  const inbox = createSecretHostContinuation({ target: () => null, runner: async () => { throw new Error("must not run"); } });
+  inbox.start();
+  try {
+    // (An empty conversation id is refused by the inbox itself, before and after.)
+    THREAD_CHANNELS.filter(Boolean).forEach((channelId, i) => {
+      const record = { id: `equiv-continuation-${i}`, action: { channelId, authorId: "U0EQUIV", threadKey: "1700000000.000100", slug: "equiv" } };
+      assert.equal(inbox.enqueue(record), OLD_THREADS.continues(channelId), channelId);
+    });
+  } finally { inbox.stop(); }
+  assert.deepEqual(["C0THREADS", "teams:19:room@thread.tacv2", "gchat:spaces/ROOM"].map(OLD_THREADS.continues), [true, false, false]);
+});
+
+test("a visible turn is shown in the same thread as before", async () => {
+  let n = 0;
+  for (const channelId of THREAD_CHANNELS.filter(Boolean)) for (const threadKey of SESSION_KEYS.filter(Boolean)) {
+    const key = `equiv-shown::${++n}`;
+    const handle = { authorId: "U0EQUIV", runId: `equiv-shown-${n}`, origin: "slack_foreground", channelId, threadKey };
+    await runQueue.acquire(key, handle);
+    try {
+      const shown = [...activeNativeTurns()].filter(turn => turn.channelId === channelId).map(turn => turn.threadKey);
+      const old = OLD_THREADS.shown(channelId, threadKey);
+      assert.deepEqual(shown, old ? [old] : [], `${channelId} ${threadKey}`);
+    } finally { runQueue.release(key, handle); }
+  }
+});
+
+test("the gateway's thread index records the same starters and links as before", () => {
+  let n = 0;
+  const gchat = (over: Row = {}) => {
+    const i = ++n;
+    return { platform: "googlechat", conversationId: `gchat:spaces/EQ${i}`, rawConversationId: `spaces/EQ${i}`, threadKey: `spaces/EQ${i}/threads/T${i}`,
+      kind: "channel", raw: { message: { threadReply: false } }, ...over };
+  };
+  const teams = (over: Row = {}) => {
+    const i = ++n;
+    return { platform: "msteams", conversationId: `teams:19:eq${i}@thread.tacv2`, rawConversationId: `19:eq${i}@thread.tacv2`, threadKey: `${1000 + i}`,
+      messageId: `${1000 + i}`, kind: "channel", raw: { tenantId: "tenant", teamId: "team" }, ...over };
+  };
+  const messages: Row[] = [
+    gchat(), gchat({ raw: { message: { threadReply: true } } }), gchat({ threadKey: undefined }), gchat({ kind: "dm", isDM: true }),
+    gchat({ rawConversationId: "spaces/ELSEWHERE" }), gchat({ rawConversationId: "not a space" }),
+    teams(), teams({ messageId: "reply-1" }), teams({ kind: "group", raw: {} }), teams({ kind: "group", replyToId: "parent", raw: {} }),
+    teams({ kind: "personal", isDM: true }), teams({ kind: "personal" }), teams({ rawConversationId: "" }),
+    { platform: "slack", conversationId: "C0INDEX", threadKey: "1700000000.000100", kind: "channel" },
+    { platform: "googlechat", conversationId: "teams:19:mixed@thread.tacv2", threadKey: "spaces/X/threads/Y", kind: "channel" },
+    { platform: "probe", conversationId: "probe:X", threadKey: "T", kind: "channel" }, { conversationId: "C0NOPLATFORM", threadKey: "T", kind: "channel" },
+  ];
+  for (const [i, base] of messages.entries()) {
+    const threadKey = base.isDM ? base.conversationId : base.threadKey || `${base.conversationId}/threads/fallback`;
+    const message: Row = { messageId: `m-${i}`, userId: `person-${i}`, text: "Please help", trigger: "message", ...base };
+    const row = platformThreads.recordPlatformThreadMessage({ message, slug: `equiv-index-${i}`, threadKey });
+    const label = JSON.stringify(base);
+    if (!OLD_THREADS.indexed(message.platform) || parseConversationId(message.conversationId).platform !== message.platform) {
+      assert.equal(row, null, label);
+      continue;
+    }
+    assert.equal(row.starter_id, OLD_THREADS.rootKnown(message, threadKey) ? message.userId : "", label);
+    assert.equal(row.source_url, OLD_THREADS.sourceUrl(message, threadKey), label);
+  }
+  // The frozen rows.
+  const root = platformThreads.getPlatformThread("gchat:spaces/EQ1", "spaces/EQ1/threads/T1");
+  assert.deepEqual([root.starter_id, root.source_url], ["person-0", "https://chat.google.com/room/EQ1/T1"]);
+  const teamsRoot = platformThreads.getPlatformThread("teams:19:eq7@thread.tacv2", "1007");
+  assert.deepEqual([teamsRoot.starter_id, teamsRoot.source_url],
+    ["person-6", "https://teams.microsoft.com/l/message/19%3Aeq7%40thread.tacv2/1007?tenantId=tenant&groupId=team"]);
+
+  // A request the gateway posted for a person.
+  for (const channelId of ["gchat:spaces/REQ", "teams:19:req@thread.tacv2", "C0REQ", "probe:X"]) for (const opened of [true, false]) for (const threaded of [true, false]) {
+    const i = ++n;
+    const { platform, id: rawConversationId } = parseConversationId(channelId);
+    const threadKey = platform === "googlechat" ? `spaces/REQ/threads/R${i}` : `${2000 + i}`;
+    const request = { channelId, slug: `equiv-request-${i}`, threadKey, messageId: `r-${i}`, userId: `requester-${i}`, title: "Asked", opened, threaded };
+    const row = platformThreads.recordPlatformThreadRequest(request);
+    const label = JSON.stringify(request);
+    if (!OLD_THREADS.indexed(platform)) { assert.equal(row, null, label); continue; }
+    assert.equal(row.starter_id, opened ? request.userId : "", label);
+    assert.equal(row.source_url, opened ? OLD_THREADS.sourceUrl({ platform, rawConversationId, messageId: request.messageId, kind: threaded ? "channel" : "group" }, threadKey) : "", label);
+  }
+});
+
+test("a starting turn reopens a Done thread on exactly the same chat systems", async () => {
+  const db = getDb();
+  let n = 0;
+  for (const channelId of ["C0REOPEN", "teams:19:reopen@thread.tacv2", "gchat:spaces/REOPEN"]) {
+    const threadKey = `reopen-${++n}`;
+    db.prepare(`INSERT INTO platform_threads(channel_id,thread_ts,platform,slug,starter_id,title,updated_ms,last_message_ms,status,done_ms)
+      VALUES(?,?,?,?,?,?,?,?,?,?)`).run(channelId, threadKey, parseConversationId(channelId).platform, `equiv-reopen-${n}`, "U0STARTER", "Done thread", 1000, 1000, "done", 1000);
+    const key = `equiv-reopen::${n}`;
+    const handle = { authorId: "U0EQUIV", runId: `equiv-reopen-${n}`, origin: "slack_foreground", channelId, threadKey };
+    await runQueue.acquire(key, handle);
+    runQueue.release(key, handle);
+    const reopened = db.prepare("SELECT done_ms FROM platform_threads WHERE channel_id=? AND thread_ts=?").get(channelId, threadKey).done_ms === 0;
+    assert.equal(reopened, OLD_THREADS.reopens(channelId), channelId);
+  }
+  assert.deepEqual(["C0REOPEN", "teams:19:reopen@thread.tacv2", "gchat:spaces/REOPEN"].map(OLD_THREADS.reopens), [false, true, true]);
+});
+
+test("the thread facts are declared per chat system and least on the probe", () => {
+  const facts = (id: string, adapter: Row) => ({ sessionQueue: (id === "probe" ? adapter.capabilities : capabilitiesFor(id)).sessionQueue,
+    displayThread: typeof adapter.displayThread, threadRoot: typeof adapter.threadRoot, indexedThreadLink: typeof adapter.indexedThreadLink });
+  assert.deepEqual(facts("slack", platformOr("slack")), { sessionQueue: "gateway", displayThread: "function", threadRoot: "undefined", indexedThreadLink: "undefined" });
+  for (const id of ["msteams", "googlechat"]) {
+    assert.deepEqual(facts(id, platformOr(id)), { sessionQueue: "transport", displayThread: "undefined", threadRoot: "function", indexedThreadLink: "function" }, id);
+  }
+  assert.deepEqual(facts("probe", probe), { sessionQueue: "transport", displayThread: "undefined", threadRoot: "undefined", indexedThreadLink: "undefined" });
+  // Without its own mapping a chat system shows the session key itself; Slack's mapping is slackThreadFor.
+  assert.equal(displayThreadFor(probe, "sched-1"), "sched-1");
+  for (const key of SESSION_KEYS) assert.equal(platformOr("slack").displayThread(key), slackThreadFor(key), key);
+  const base = { id: "rules", label: "Rules", idPrefix: "rules:", folderName: "rules", transport: "test", status: "scaffold", conversationKinds: ["channel"],
+    capabilities: {}, formatOutbound: () => ({ text: "", chunks: [] }), createConnector: () => null, health: async () => ({ ready: false }) };
+  for (const method of ["displayThread", "threadRoot", "indexedThreadLink"]) {
+    assert.throws(() => validatePlatformAdapter({ ...base, [method]: "yes" }), new RegExp(`${method} must be a function`), method);
+  }
+  assert.throws(() => validatePlatformAdapter({ ...base, capabilities: { sessionQueue: "slack" } }), /sessionQueue/);
+});

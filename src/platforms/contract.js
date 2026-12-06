@@ -233,6 +233,15 @@ export const CAPABILITY_SPEC = Object.freeze({
   //   "native"  — the default chat system's own index, read per account through its client
   //               (src/gateway/slack-threads.js)
   threadIndex: { default: "gateway", values: ["gateway", "native"] },
+  // Which queue serializes the turns of one thread, so daemon-driven work started outside a
+  // person's message (the continuation after a server approval, src/gateway/secret-host-continuation.js)
+  // knows whether it may wait in line there:
+  //   "transport" — the chat system's transport keeps its own session lanes (the connector's
+  //                 `conversationLanes`, src/platforms/boot.js); work that does not go through them
+  //                 would bypass their coordination, so it is not started
+  //   "gateway"   — the gateway's shared per-thread run queue (src/gateway/thread-turn-owner.ts
+  //                 `runQueue`, keyed `<slug>::<threadKey>`), which daemon-driven work joins
+  sessionQueue: { default: "transport", values: ["transport", "gateway"] },
 
   // ── Identity (who a person or conversation is, beyond this chat system) ──
   // The workspace half of a Composio SDK identity for this chat system's people and conversations
@@ -344,6 +353,19 @@ export function validatePlatformAdapter(adapter) {
   // conversations (below).
   if (adapter.forkUnavailableHint != null && (typeof adapter.forkUnavailableHint !== "string" || !adapter.forkUnavailableHint.trim())) {
     throw new TypeError(`PlatformAdapter ${adapter.id} forkUnavailableHint must be a non-empty string when declared`);
+  }
+  // Optional thread rules, each read with a fallback where it is absent:
+  //   displayThread(threadKey) — the chat system's own thread for a session key, or null for "top
+  //     level" (Slack: the message timestamp, ./thread-keys.ts). Absent: the key itself, which that
+  //     chat system's connector scopes (displayThreadFor).
+  //   threadRoot(message) — is this inbound message the root of its thread, so its author started
+  //     it (the gateway's thread index, src/gateway/platform-threads.js). Absent: never.
+  //   indexedThreadLink(message, threadKey) — the link to that thread the gateway's index records,
+  //     built from normalized ids only, never a supplied URL. Absent: none.
+  for (const method of ["displayThread", "threadRoot", "indexedThreadLink"]) {
+    if (adapter[method] != null && typeof adapter[method] !== "function") {
+      throw new TypeError(`PlatformAdapter ${adapter.id} ${method} must be a function when declared`);
+    }
   }
   if (!Array.isArray(adapter.conversationKinds) || !adapter.conversationKinds.length) {
     throw new TypeError(`PlatformAdapter ${adapter.id} must declare at least one conversation kind`);

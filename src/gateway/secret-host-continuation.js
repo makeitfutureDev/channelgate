@@ -8,6 +8,7 @@ import { runQueue } from "./thread-turn-owner.ts";
 import { deliverResult } from "../platforms/deliver.ts";
 import { createUsageBank } from "./usage.js";
 import { platformOfConversation } from "../platforms/ids.js";
+import { platformSupports } from "../platforms/registry.js";
 
 export function createSecretHostContinuation({ slack, runner = runMessage, deliver = deliverResult, bank = (payload) => createUsageBank()(payload), target = (id) => automationTarget(slack, id) } = {}) {
   let timer;
@@ -55,8 +56,10 @@ export function createSecretHostContinuation({ slack, runner = runMessage, deliv
     enqueue(record) {
       const action = record.action;
       if (!record.id || !action?.authorId || !action.threadKey) return false;
-      // Other platforms own different session queues; do not bypass their coordination.
-      if (platformOfConversation(action.channelId) !== "slack") return false;
+      // This continuation waits in the gateway's run queue. A chat system whose transport keeps
+      // its own session lanes (`sessionQueue: "transport"`) is not joined: that would bypass their
+      // coordination.
+      if (platformSupports(platformOfConversation(action.channelId), "sessionQueue") !== "gateway") return false;
       inbox.accept({ id: record.id, conversationId: action.channelId, payload: action });
       return true;
     },
