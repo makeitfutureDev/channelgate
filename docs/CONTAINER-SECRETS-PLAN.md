@@ -130,7 +130,7 @@ alone fixes what a run may reach.
   capability (12 h) carries the same claim.
 - stdio catalog MCPs that need a credential keep running in the container; their secret becomes a
   placeholder in P2. No MCP sidecar container.
-- Tests: `test/socket-server.test.js` (relay auth, claim bound, wrong server refused),
+- Tests: `test/mcp-socket-server.test.js` (relay auth, claim bound, wrong server refused),
   `test/mcp-config.test.js` (materialized config contains no token), Codex `-c` args contain no
   token, SSH prepare writes no token. Live gate: a Composio tool call on Claude and on Codex
   through the relay in a container; the artifact dir grepped for token strings during the run.
@@ -145,8 +145,8 @@ only via ALPN. Fail → iron-proxy fork behind the same transport.
 
 Then:
 - `src/gateway/egress/` (server, CA store under `~/.channelgate/config/egress-ca/` 0600,
-  rules, swap, scrub, audit) and `containers/bin/cg-egress` (Node forwarder from `src/`, staged by
-  `build-image.mjs`; `/run` is `noexec` so it lives under `/opt/channelgate/bin`).
+  rules, swap, scrub, audit) and the Node forwarder `src/mcp/egress-forwarder.js`, staged by
+  `build-image.mjs` as `bin/cg-egress.mjs`; `/run` is `noexec` so it lives under `/opt/channelgate/bin`.
 - `src/runtimes/container/lifecycle.js`: `--network none`; per-channel socket dir
   `~/.channelgate/run/channels/<slug>/` mounted read-only at `/run/channelgate/egress`
   (`mcp.sock` stays global); proxy + CA env and `AGENT_BROWSER_ARGS` at create; `network` stays in
