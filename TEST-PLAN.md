@@ -5012,6 +5012,60 @@ Live, on the testing gateway (not yet executed):
    web client, or is plain text when it has no link. Pass: as described, and the console shows no
    Content-Security-Policy message.
 
+### The voice-call panel on the dashboard release
+
+Automated, engine-independent (the panel only renders what the call manager sends and runs no
+engine turn): `CG_BROWSER_MODULE=<playwright index.mjs> npm run test:browser --
+test/call-overlay-ui-browser.test.ts`, then `npm run check:types`, `npm run check:static` and
+`node scripts/check-ui-only.mjs <base>`. Pass: every command passes, and the last prints
+`ui-only: yes` against the commit before the slice. Covered, in Chromium under the release
+page's exact policy, with a fake call manager behind the real call routes and a fake microphone
+(an oscillator's stream): a test page of the release mounts the chrome and the panel; the header's
+Call button shows the panel ("Ready. Start the call when you are.", "📞 Call ChannelGate") and
+Escape hides it; a declined microphone shows "Permission denied" and starts no call; an accepted
+one starts an unbound call with the session's `X-CG-CSRF` and `X-CG-UI-Client`, the event stream
+names the release (`?ui=`), `/ui/<revision>/activity/call-worklet.js` loads and captured audio
+reaches the gateway as `application/octet-stream` with both headers; the stream's snapshot,
+`ready`, a transcript line and its update, a task (running, then done, one row), `bound`, `error`,
+`suspended`, `resumed` and `ended` render; Mute and Unmute show in the panel and the header (🔇); a
+voice mute says to say "unmute" and the button lifts it at the gateway; opening a Microsoft Teams
+thread during the call switches it there; hiding the panel keeps the call; Hang up ends it at the
+gateway and says "Call ended. The transcript is in the conversation the call is in."; a page-hide
+during a call suspends it with the token in the header and never in the URL, also when the page
+really goes. For a Slack, a Teams-only and a Google-Chat-only person each signed in through the
+real link exchange, a `?call=` launch target on their own chat system reaches the boot block and
+the call starts in that conversation. Zero policy violations and no page error; the panel's text
+names no chat system. A ChatGPT call (a stubbed peer connection): the start says the browser can
+do WebRTC, `/offer` and `/alive` carry `X-CG-CSRF` and `X-CG-UI-Client`, no audio reaches the
+gateway, the voice plays in a hidden `playsinline` audio element of the panel, Mute disables the
+microphone track, Hang up closes the connection and removes the element, and an empty answer says
+"ChatGPT voice could not connect." and ends the call at the gateway. A raised security epoch
+during a call, with a dialog open so the tab keeps its banner: Hang up still ends the call at the
+gateway with the CSRF token and no `X-CG-UI-Client`; after the tab reloads into the current
+release, a call whose audio is refused by a second raise is ended at the gateway (not left
+suspended) and the panel says "The call ended."
+
+Live, on the testing gateway (not yet executed; the QA registry cases are still to be added by a
+session allowed to write to the registry):
+
+1. Ship the slice's commit with the real updater (`scripts/update.sh` on the testing gateway,
+   port 4749). Pass: the dashboard-only path is taken, `/api/health` shows the same `instanceId`
+   before and after, and `uiView.revision` changes.
+2. Manual audio, Chrome on a desktop and Safari on an iPhone, once the Activity page that
+   composes the panel is a release page: open the dashboard from a private link on Slack, on
+   Microsoft Teams and on Google Chat, press Call, Start, allow the microphone and say "what am I
+   working on?". Pass: the voice answers audibly, the transcript shows both sides, the network
+   panel shows `call-worklet.js` from `/ui/<revision>/` and the console shows no
+   Content-Security-Policy message. Mute: the voice stops hearing you; Unmute: it hears you again.
+   Repeat on Safari on an iPhone with the voice provider set to ChatGPT. Pass: the voice is
+   audible (it plays over WebRTC, not through the gateway) and the transcript fills.
+3. In that call, ask for a task in a conversation whose engine is Claude, then in one whose engine
+   is Codex ("summarize this thread"). Pass: each task row goes from running to done with its
+   summary, and each answer lands in its conversation.
+4. Lock the phone for a few seconds during a call and come back. Pass: the panel says the call
+   stayed up and continues; Hang up ends it and says "The transcript is in the conversation the
+   call is in."
+
 ### Updates run the real-browser suite when the host can
 
 Engine-independent: the update's checks run no engine turn and read no engine output; what they

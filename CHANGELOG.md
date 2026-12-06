@@ -145,6 +145,12 @@
   carries `channelHref` (Ctrl/⌘-click asks for `?browser=1` only when `canOpenInBrowser`), and are
   plain text otherwise. A dashboard-only release.
 
+- Added: the voice-call panel and its AudioWorklet are modules of the dashboard release
+  (`ui/activity/call-overlay.ts`, `ui/activity/call-worklet.ts`), loaded from `/ui/<revision>/`
+  under the release page's policy, with words that fit every chat system ("Everything said is
+  logged into the conversation the call is in."). The server-rendered Activity page keeps its own
+  panel until the release's Activity page composes this one. A dashboard-only release.
+
 - Added: updates check a candidate in a real browser when the host can. After `npm test`, both
   the dashboard-only and the full path run `npm run test:browser` when a Playwright module and a
   Chromium are found; a failing browser run rolls the candidate back. Without them the update
