@@ -5845,6 +5845,74 @@ not allowed, so the feature is not complete until a maintainer adds them.
    you have loaded? Answer with their names only." Pass: each grant says "Granted <skill> in
    <conversation>"; both engines name the skill in all three conversations.
 
+### Admin Users on the dashboard release
+
+Engine-independent for the page itself: it edits users, their grants and their personal
+settings; no engine turn runs. Step 6 below checks that a personal variable saved on the page
+reaches a Claude and a Codex turn. A person on Slack, Microsoft Teams or Google Chat is listed and
+edited the same way.
+
+Automated: `CG_BROWSER_MODULE=<playwright index.mjs> npm run test:browser --
+test/admin-users-browser.test.ts test/admin-user-bootstrap-browser.test.js
+test/organization-destinations-browser.test.js test/admin-passkeys-browser.test.js
+test/ai-testing-picker-browser.test.js test/admin-legacy-token-browser.test.js
+test/admin-shell-routing-browser.test.ts`, then `node scripts/run-tests.mjs
+test/user-search.test.js test/access-grants.test.js`, `npm run check:types`,
+`npm run check:static` and `node scripts/check-ui-only.mjs <base>`. Pass: every file and command
+passes, and the last prints `ui-only: yes` against the commit before the page's release commit.
+Covered, in Chromium on the real admin web app with the working tree's release, under the
+narrowed admin `script-src`: a Slack, a Teams and a Google Chat person listed with the same row
+and role chip and opened in the same editor, whose dashboard access is read from
+`/api/auth/users/<id>`; typing "Teams" makes one `?q=Teams` read, a filtered-out person's editor
+closes, Escape and × clear the search and an unmatched search says so; a Google Chat and a Teams
+account linked by pointer and by Enter, named with their chat system, saved, then one removed;
+skill counts of 0 and 2 (an offline grant counted), a grant added and reply mentions turned off,
+both kept after a reload, the editor at least 600 px wide on a desktop and before the table
+without overflow at 1100 and 390 px; another person's personal skill counted out with a warning,
+unticked, removed on save, the person's own offered; the auto-approval policy saved and reloaded,
+one member previewed and approved, revoked by hand and no longer eligible, a wildcard domain
+refused in words, no overflow at 390 px; Add user opening the new person; a Composio token typed
+into a password field, saved and shown again only as a mask with its last four characters; a
+personal variable saved from its password field, which is emptied, listed by name; a person's
+editor left with a typed name, a ticked Admin and a typed label, the page left for Automations and
+opened again while the person's reminders changed elsewhere: the table shows the change, the
+editor still holds the typed input and saves it; a stored Composio token revealed only after the
+shell's sign-in check and password (`/api/auth/me`, then `/api/secrets/reveal`), into the field's
+value and never into markup, and masked again by Hide; an approved person named in a restricted
+conversation un-approved, Save saying "No longer a user, so removed from the named members of 1
+conversation: restricted-room."; another admin's dashboard sessions signed out only after the
+confirmation (Cancel sends nothing). Every request
+the page makes carries `X-CG-Request: 1`; no secret is in the page or in an answer it read; no
+inline style but CSS custom properties; zero CSP violations and no page error.
+
+Live, on the testing gateway (not yet executed). The QA registry cases for these steps (the page
+on the testing gateway, a Slack, a Teams and a Google Chat person edited, a personal variable
+reaching a Claude and a Codex turn, the dashboard-only update on port 4749 with the same
+`instanceId`) are still to be added: this change was built where writing to the registry is not
+allowed, so the feature is not complete until a maintainer adds them.
+
+1. Precondition: the testing gateway already serves the test-only commit "test(dashboard): let the
+   Users source checks follow the admin release page" (it changes tests outside the release, so it
+   ships first, on the full path with a restart); `node scripts/check-ui-only.mjs <served commit>`
+   then prints `ui-only: yes` for the page's commit. Ship it with the real updater
+   (`scripts/update.sh` on the testing gateway, port 4749). Pass: the dashboard-only path is taken
+   and `/api/health` shows the same `instanceId` before and after.
+2. As an organization administrator open the admin dashboard and choose Users. Pass: the table
+   lists people from Slack, Microsoft Teams and Google Chat; the browser console shows no
+   Content-Security-Policy message.
+3. Type part of a person's name in the search box. Pass: the table narrows after a moment; Escape
+   shows everyone again.
+4. Open a Slack person, link one of their Microsoft Teams or Google Chat accounts and choose Save
+   linked accounts. Pass: "✓ saved" shows and the account stays linked after a reload.
+5. Open a test person, turn reply mentions off and choose Save. Pass: "✓ saved" shows and the
+   switch is still off after a reload.
+6. On the same test person add a personal variable `QA_USERS_PAGE` with value `users-page-ok`.
+   In a private test conversation on Slack, as that person, ask a Claude turn, then a Codex turn,
+   "Is the environment variable QA_USERS_PAGE set? Answer yes or no, without printing it." Repeat
+   on Microsoft Teams and Google Chat with that person's linked accounts' own variables. Pass: the
+   page lists the variable by name only; both engines answer yes on each chat system; remove the
+   variable afterwards.
+
 ### Updates run the real-browser suite when the host can
 
 Engine-independent: the update's checks run no engine turn and read no engine output; what they
@@ -10366,7 +10434,8 @@ in a thread pinned to that engine (`/model claude` or `/model codex`).
   existing rows, preservation of explicit choices, legacy import, rollback and restart persistence.
   `test/home-reply-mentions.test.js` verifies actor-only self-service, invalid values and UI state;
   `test/user-reply-mentions-api.test.js` verifies masked admin read/save, boolean validation and
-  unrelated field preservation. `test/user-skills-browser.test.js` exercises the real admin drawer,
+  unrelated field preservation. `test/user-skills-browser.test.js` (since 0.7.3:
+  `test/admin-users-browser.test.ts`) exercises the real admin drawer,
   saving/reloading the checkbox and layouts at desktop and mobile widths when the browser fixture
   is configured. `test/gateway-mcp-authz.test.js` verifies the personal tool with signed capabilities,
   schema rejection and refusal of untrusted API attribution and agent principals.
@@ -11600,7 +11669,9 @@ Cases EE-POLICY-01 and EE-POLICY-02: for both Claude and Codex, on a disposable 
   runtime root via `ensureTestEnv()`, Express admin router, fake Slack `users.info` identities
   `UAUTO1`…`UAUTO6` with `example.com`/`elsewhere.com`; never change real user approvals.
 - Browser acceptance passed: `CG_BROWSER_MODULE=/usr/local/lib/node_modules/playwright/index.mjs
-  node --test test/user-auto-approval-browser.test.js` against a disposable admin app. Open
+  node --test test/user-auto-approval-browser.test.js` against a disposable admin app (since 0.7.3
+  these assertions are in `test/admin-users-browser.test.ts`: run `npm run test:browser --
+  test/admin-users-browser.test.ts` instead; the old file only reports a skip). Open
   Users → Auto-approval, add `example.com`, enable and save, reload and confirm persistence.
   Preview known users, verify no approval changed, apply and verify eligible users become Approved
   without Admin. Revoke one in the drawer, repeat preview and confirm exclusion. Invalid wildcard
@@ -21586,7 +21657,9 @@ none` for its cases and live gates. Kept as history.
 - [x] Browser (engine-independent, disposable Chromium fixture): `test/user-skills-browser.test.js` uses the real admin UI/API
       and disposable users U_EMPTY (no skills) and U_SKILLS (alpha + offline-skill), with alpha/beta
       and 30 long names in the available catalog. Run with `CG_BROWSER_MODULE=/path/to/playwright/index.mjs
-      node --test test/user-skills-browser.test.js`. Expect counts 0/2; filter for beta, check it,
+      node --test test/user-skills-browser.test.js` (since 0.7.3 these assertions are in
+      `test/admin-users-browser.test.ts`: run `npm run test:browser -- test/admin-users-browser.test.ts`
+      instead; the old file only reports a skip). Expect counts 0/2; filter for beta, check it,
       Save and reload: count 3, all three grants persisted, drawer stays editable. At 1600px the
       editor is at least 600px wide; at 1100/390px it stacks above the table without horizontal
       editor overflow, with reachable Save/Close. No browser exceptions. No engine is spawned;

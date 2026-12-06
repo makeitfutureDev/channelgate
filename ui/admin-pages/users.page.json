@@ -1,0 +1,7 @@
+{
+  "view": "users",
+  "label": "Users",
+  "order": 60,
+  "paths": ["users"],
+  "requires": ["admin"]
+}

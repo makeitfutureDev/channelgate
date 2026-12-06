@@ -27,7 +27,7 @@ import { setSubscriptionsActive } from "./admin-subscriptions.js";
 import { mountSubscriptionActions, SUBSCRIPTION_SIGNIN_CSS } from "./admin-ui-subscription-signin.js";
 import { mountTeamsDoctor } from "./admin-teams-doctor.js";
 import { attachReveal, confirmDialog, escapeHtml, infoDialog, openDialog, revealSecret, tokenValue } from "./admin-view.js";
-import { freshAdminAuth, mountAdminAccess, mountUserDashboardAccess } from "./admin-access.js";
+import { freshAdminAuth, mountAdminAccess } from "./admin-access.js";
 import { mountSkillAssignmentPicker } from "./skill-assignment-picker.js";
 import { mountUserPicker } from "./admin-user-picker.js";
 import { mountSecretEditor, secretEditorMarkup } from "./admin-secrets.js";
@@ -51,7 +51,6 @@ let AVAILABLE_MCPS = { connections: null }; // list → catalog (null until load
 const MCP_CATALOG_LOADS = {}; // engine → in-flight Promise (dedupe open channel/template editors)
 let USERS = {};
 let aiTestingPicker = null;
-let USER_RESULTS = {}; // server-filtered subset for the Users table; USERS stays the full directory
 let CHANNELS = [];
 let DMS = [];
 let DM_TEMPLATES = {};
@@ -242,7 +241,36 @@ function skillsHost() {
     },
   };
 }
-const RELEASE_PAGE_HOSTS = { subscriptions: subscriptionsHost, api: apiDocsHost, dashboard: dashboardHost, skills: skillsHost };
+// Users (ui/admin-pages/users.ts): the directory the page read becomes the shell's own; a person's
+// grants are edited with the shell's grants editor and its tier navigation; a stored Composio token
+// is revealed, and dashboard access re-checked, through the shell's own sign-in checks. A linkable
+// account's chat system and the copy that names a chat system are the shell's: the server declares
+// no fact for them yet.
+function usersHost() {
+  return {
+    usersChanged: (users) => { USERS = users; },
+    personalSkills: () => PERSONAL_SKILLS,
+    composioMode: () => GLOBAL_COMPOSIO_MODE,
+    grantsEditor: (grants, ownerId) => buildAccessGrantsEditor(grants, { tier: "user", ownerId }),
+    openTier: (tier) => {
+      if (tier === "organization") openOrganizationGrants();
+      else if (tier === "channel") setView("channels");
+    },
+    revealComposioToken: (id) => revealSecret("user", "composioToken", id)(),
+    freshAuth: () => freshAdminAuth(),
+    errorMessage: (error) => window.ChannelGatePasskeys?.errorMessage?.(error) ?? (error?.message || String(error)),
+    confirm: confirmDialog,
+    info: infoDialog,
+    accountLabel: (platform) => (platform === "msteams" ? "Microsoft Teams" : "Google Chat"),
+    copy: {
+      addUserPlaceholder: "Slack user ID (e.g. U01ABC…)",
+      previewButton: "Preview existing Slack users",
+      autoApprovalNote: "Slack requires users:read.email (reinstall the Slack app after adding this scope). Google Chat and Teams check on the next message when the platform supplies an email; missing email or lookup failures require manual approval.",
+      linkedAccountsNote: "Select this person's approved Google Chat and Microsoft Teams accounts. Linked accounts count as the same person: Activity shows their conversations together, and from a direct message with the agent or a voice call the person can read and send requests into conversations any of these accounts can open, acting as that account. Each account keeps its own approval, role, sign-ins, secrets and connected accounts.",
+    },
+  };
+}
+const RELEASE_PAGE_HOSTS = { subscriptions: subscriptionsHost, api: apiDocsHost, dashboard: dashboardHost, skills: skillsHost, users: usersHost };
 
 // One mount per release page and tab, by the kit the release ships (ui/kit/modules.ts loads only
 // manifest entries; ui/kit/page.ts mounts a page on the admin surface, which it creates once per
@@ -619,7 +647,6 @@ function loadView(name, { refreshIdentity = true } = {}) {
   }
   if (name === "subscriptions") setSubscriptionsActive(true);
   if (name === "channels" && !viewLoaded.channels) { viewLoaded.channels = true; loadConversations().catch(() => {}); }
-  if (name === "users" && !viewLoaded.users) { viewLoaded.users = true; loadUsers().catch(() => {}); }
   if (name === "settings") {
     if (!viewLoaded.settings) { viewLoaded.settings = true; loadSettings().catch(() => {}); }
     // The self-saving identity card can change when chat discovers the first admin or a user
@@ -1027,24 +1054,6 @@ function selectedMcpEntries(box, list) {
 function openOrganizationGrants() {
   window.history.pushState({ view: "skills" }, "", "/skills#organization");
   setView("skills", { history: "none" });
-}
-
-function wireGrantTierNavigation(select, currentTier) {
-  if (!select) return;
-  select.value = currentTier;
-  select.onchange = (event) => {
-    // This selector navigates between grant scopes; it does not mutate a grant by itself.
-    event.stopPropagation();
-    const next = select.value;
-    if (next === "organization") {
-      openOrganizationGrants();
-    } else if (next === "channel") {
-      setView("channels");
-    } else if (next === "user") {
-      setView("users");
-    }
-    select.value = currentTier;
-  };
 }
 
 // Skills/connectors share one editor at each tier. Its MCP state keeps independent Claude/Codex
@@ -2493,303 +2502,14 @@ async function openScheduleRun(id, automatic = false) {
   }
 }
 
-// ── Users (scannable table + right-side edit drawer) ─────────────────────────────
-// loadUsers is called at boot to populate the org-wide Users table. The drawer opens on row click
-// and keeps the exact attachReveal/tokenValue masked-input semantics + the same per-user PUT body.
-let userDrawerId = null; // which user the drawer is editing (kept open across a save/refresh)
-let userSearchQuery = "";
-let userSearchRequest = 0;
-
-async function loadUserResults() {
-  const query = userSearchQuery;
-  const request = ++userSearchRequest;
-  const users = query
-    ? (await api(`/api/users?q=${encodeURIComponent(query)}`)).users
-    : USERS;
-  if (request !== userSearchRequest || query !== userSearchQuery) return false;
-  USER_RESULTS = users;
-  renderUsersTable();
-  // A filtered-out selection is no longer represented by a row, so the drawer should not float
-  // beside unrelated results. A visible selection keeps its existing unsaved drawer state.
-  if (userDrawerId && !USER_RESULTS[userDrawerId]) closeUserDrawer();
-  return true;
-}
-
-let userAutoApprovalLoaded = false;
-async function loadUserAutoApproval() {
-  if (userAutoApprovalLoaded) return;
-  const policy = await api("/api/user-auto-approval");
-  userAutoApprovalLoaded = true;
-  const enabled = document.getElementById("user-auto-approval-enabled");
-  const domains = document.getElementById("user-auto-approval-domains");
-  const status = document.getElementById("user-auto-approval-status");
-  const candidates = document.getElementById("user-auto-approval-candidates");
-  const apply = document.getElementById("user-auto-approval-apply");
-  const next = document.getElementById("user-auto-approval-next");
-  let nextOffset = 0;
-  const form = document.getElementById("user-auto-approval-form");
-  enabled.checked = policy.enabled;
-  domains.value = policy.domains.join(", ");
-  let ids = [];
-  let busy = false;
-  function resetPreview() { ids = []; candidates.textContent = ""; apply.hidden = true; next.hidden = true; }
-  form.addEventListener("input", resetPreview);
-  async function perform(action) {
-    if (busy) return;
-    busy = true;
-    for (const button of document.querySelectorAll("#user-auto-approval button")) button.disabled = true;
-    try { await action(); }
-    catch (error) { status.textContent = error.message; }
-    finally {
-      busy = false;
-      for (const button of document.querySelectorAll("#user-auto-approval button")) button.disabled = false;
-    }
-  }
-  form.addEventListener("submit", event => {
-    event.preventDefault();
-    perform(async () => {
-      resetPreview();
-      const saved = await api("/api/user-auto-approval", { method: "PUT", body: JSON.stringify({
-        enabled: enabled.checked, domains: domains.value.split(/[\s,;]+/).filter(Boolean),
-      }) });
-      domains.value = saved.domains.join(", ");
-      status.textContent = "Saved. Applies on the next message. Existing approvals are retained.";
-    });
-  });
-  async function preview(offset = 0) { return perform(async () => {
-    resetPreview();
-    const result = await api("/api/user-auto-approval/preview", { method: "POST", body: JSON.stringify({ offset }) });
-    nextOffset = result.nextOffset;
-    next.hidden = nextOffset === null;
-    ids = result.candidates.map(user => user.id);
-    const list = document.createElement("ul");
-    for (const user of result.candidates) {
-      const item = document.createElement("li");
-      item.textContent = `${user.name} (${user.email})`;
-      list.appendChild(item);
-    }
-    candidates.replaceChildren(list);
-    apply.hidden = !ids.length;
-    status.textContent = `${ids.length} eligible users. ${result.failed} lookups failed.${result.truncated ? " More users available; preview the next batch." : ""}`;
-  }); }
-  document.getElementById("user-auto-approval-preview").addEventListener("click", () => preview());
-  next.addEventListener("click", () => preview(nextOffset));
-  apply.addEventListener("click", () => perform(async () => {
-    const selected = ids;
-    resetPreview();
-    const result = await api("/api/user-auto-approval/apply", { method: "POST", body: JSON.stringify({ userIds: selected }) });
-    status.textContent = `${result.approved} users approved after rechecking current identities and policy. ${result.failed} lookups failed.`;
-    await loadUsers();
-  }));
-}
-
+// ── Users ───────────────────────────────────────────────────────────────────────
+// The organization-wide user directory the shell's own pickers and names read. The Users page is a
+// page of the dashboard release (ui/admin-pages/users.ts): it reads the same directory and hands
+// it back (usersHost), and it reads it again when the shell's directory changes under it.
 async function loadUsers() {
-  await loadUserAutoApproval();
   const { users } = await api("/api/users");
   USERS = users;
-  if (!await loadUserResults()) return;
-  // If a drawer was open (e.g. a save just refreshed the data), re-open it on the same user.
-  if (userDrawerId && USER_RESULTS[userDrawerId]) openUserDrawer(userDrawerId);
-  else if (userDrawerId) closeUserDrawer();
-}
-
-function renderUsersTable() {
-  const wrap = document.getElementById("users");
-  const ids = Object.keys(USER_RESULTS).sort((a, b) =>
-    (USER_RESULTS[a].name || a).localeCompare(USER_RESULTS[b].name || b, undefined, { sensitivity: "base" }));
-  if (!ids.length) {
-    const empty = userSearchQuery
-      ? `No users match “${escapeHtml(userSearchQuery)}”.`
-      : "No users yet — they're recorded when they first message the bot, or add one.";
-    wrap.innerHTML = `<table><tbody><tr><td class="audit-empty">${empty}</td></tr></tbody></table>`;
-    return;
-  }
-  const rows = ids.map((id) => {
-    const u = USER_RESULTS[id];
-    const role = u.isAdmin
-      ? `<span class="rolechip admin">Admin</span>`
-      : u.approved ? `<span class="rolechip appr">Approved</span>` : `<span class="rolechip none">No access</span>`;
-    // Count only grants that load: another person's personal skill is skipped at run time.
-    const skillOptions = accessGrantSkillOptions([], u.skills || [], { personal: PERSONAL_SKILLS, ownerId: id });
-    const foreignSkills = skillOptions.filter((option) => option.foreign).length;
-    const loadedSkills = accessGrantSkillSelection(skillOptions, u.skills || []).length;
-    const tok =
-      `<span class="tokdots">` +
-      `<i class="${u.hasComposioToken ? "set" : ""}" title="Composio">C</i></span>`;
-    return `<tr data-id="${escapeHtml(id)}"${userDrawerId === id ? ' class="sel"' : ""}>
-      <td>${escapeHtml(u.name || id)}</td>
-      <td class="mono">${escapeHtml(id)}</td>
-      <td>${role}</td>
-      <td class="user-skills-count" title="Skills enabled for this user (personal grants)${foreignSkills ? ` — ${foreignSkills} not loaded: another person's personal skill` : ""}">${loadedSkills}${foreignSkills ? ' <span class="pill" title="Another person\'s personal skill is granted here and is skipped at run time. Open the user to remove it.">⚠</span>' : ""}</td>
-      <td>${u.nudges ? "On" : "Off"}</td>
-      <td>${tok}</td>
-    </tr>`;
-  }).join("");
-  wrap.innerHTML = `<table>
-    <thead><tr><th>Name</th><th>User ID</th><th>Role</th><th title="Skills enabled for this user (personal grants)">Skills</th><th>Reminders</th><th>Tokens</th></tr></thead>
-    <tbody>${rows}</tbody></table>`;
-  for (const tr of wrap.querySelectorAll("tbody tr[data-id]")) tr.addEventListener("click", () => openUserDrawer(tr.dataset.id));
-}
-
-function closeUserDrawer() {
-  userDrawerId = null;
-  const drawer = document.getElementById("user-drawer");
-  drawer.hidden = true;
-  drawer.innerHTML = "";
-  for (const tr of document.querySelectorAll("#users tbody tr")) tr.classList.remove("sel");
-}
-
-function openUserDrawer(id) {
-  const u = USERS[id];
-  if (!u) return;
-  userDrawerId = id;
-  const drawer = document.getElementById("user-drawer");
-  const node = document.getElementById("user-drawer-tpl").content.cloneNode(true);
-  node.querySelector(".ud-name-title").textContent = u.name || id;
-  node.querySelector(".ud-id").textContent = id;
-  node.querySelector(".ud-name").value = u.name || "";
-  node.querySelector(".ud-approved").checked = !!u.approved;
-  node.querySelector(".ud-admin").checked = !!u.isAdmin;
-  node.querySelector(".ud-nudges").checked = !!u.nudges;
-  node.querySelector(".ud-reply-mentions").checked = u.replyMentions === true;
-  const activityHost = node.querySelector(".ud-activity-identities");
-  const linkedActivity = new Set(u.activityIdentities || []);
-  const activityCandidates = Object.fromEntries(Object.entries(USERS).filter(([uid, user]) => {
-    if (uid === id) return false;
-    if (linkedActivity.has(uid)) return true;
-    const assigned = Object.entries(USERS).some(([owner, record]) => owner !== id && (record.activityIdentities || []).includes(uid));
-    return (user.approved || user.isAdmin) && user.activityPlatform && !assigned && !(user.activityIdentities || []).length;
-  }).map(([uid, user]) => [uid, { ...user, name: `${user.name || uid} · ${user.activityPlatform === "msteams" ? "Microsoft Teams" : "Google Chat"}` }]));
-  const activityPicker = mountUserPicker(activityHost, {
-    users: activityCandidates, selected: [...linkedActivity], includeUser: () => true,
-    labels: { selected: "Linked accounts", placeholder: "Search users by name, email or account ID…",
-      search: "Search chat accounts", available: "Available accounts", empty: "No accounts linked." },
-  });
-  const userGrantsEditor = buildAccessGrantsEditor(u, { tier: "user", ownerId: id });
-  const userGrantsHost = node.querySelector(".ud-grants");
-  userGrantsHost.innerHTML = `<label class="field"><span>Grant tier</span><select class="ud-grant-tier"><option value="organization">Organization — applies everywhere</option><option value="channel">Channel</option><option value="user" selected>This user</option></select><em class="state">The effective run gets the live union of all three tiers.</em></label>`;
-  userGrantsHost.appendChild(userGrantsEditor.el);
-  wireGrantTierNavigation(userGrantsHost.querySelector(".ud-grant-tier"), "user");
-  node.querySelector(".ud-composio-state").textContent = GLOBAL_COMPOSIO_MODE === "sdk"
-    ? (u.hasComposioToken ? "saved · inactive in SDK mode" : "inactive in SDK mode")
-    : (u.hasComposioToken ? "" : "no token set");
-
-  drawer.innerHTML = "";
-  drawer.hidden = false;
-  drawer.appendChild(node);
-
-  mountUserDashboardAccess(drawer.querySelector(".ud-dashboard-access"), id, { confirm: confirmDialog });
-  drawer.querySelector(".ud-save-activity").addEventListener("click", async () => {
-    const state = drawer.querySelector(".ud-activity-saved");
-    state.textContent = "saving…";
-    try {
-      await api(`/api/users/${encodeURIComponent(id)}/activity-identities`, {
-        method: "PUT", body: JSON.stringify({ activityIdentities: activityPicker.getValues() }),
-      });
-      await loadUsers();
-      document.querySelector("#user-drawer .ud-activity-saved").textContent = "✓ saved";
-    } catch (error) { state.textContent = "✗ " + error.message; }
-  });
-
-
-  // Editable masked token fields — same reveal semantics as before.
-  attachReveal(drawer.querySelector(".ud-composio"), { has: u.hasComposioToken, last4: u.composioTokenLast4, fetch: revealSecret("user", "composioToken", id) });
-  drawer.querySelector(".ud-composio-label").value = u.composioTokenLabel || "";
-  mountComposioInventory(drawer.querySelector(".ud-composio-inventory"), `/api/users/${encodeURIComponent(id)}/composio-connections`);
-
-  drawer.querySelector(".ud-close").addEventListener("click", closeUserDrawer);
-
-  // This person's OWN environment secrets (config/scoped-env.js). Mounted on the row rather than
-  // folded into the Save button: a secret write is one blind overwrite that must not ride along
-  // with an unrelated profile save, and the endpoints are per-variable for the same reason.
-  // This person's OWN custom MCP servers (gateway/custom-mcps.js) — same immediate, write-only
-  // contract as their secrets below.
-  const customMcpRow = drawer.querySelector(".ud-custom-mcps-row");
-  customMcpRow.querySelector(".ud-custom-mcps").appendChild(customMcpEditorMarkup());
-  mountCustomMcpEditor({
-    root: customMcpRow,
-    servers: u.customMcps || [],
-    userName: (uid) => USERS[uid]?.name || "",
-    endpoint: (name) => `/api/users/${encodeURIComponent(id)}/custom-mcps/${encodeURIComponent(name)}`,
-    emptyText: "No personal MCP servers.",
-    removeBody: "This person's runs stop receiving this server everywhere, including any run in progress. The token can't be recovered.",
-  });
-
-  // This person's OWN email accounts (gateway/email-accounts.js).
-  const emailAccountRow = drawer.querySelector(".ud-email-accounts-row");
-  emailAccountRow.querySelector(".ud-email-accounts").appendChild(emailAccountEditorMarkup());
-  mountEmailAccountEditor({
-    root: emailAccountRow,
-    accounts: u.emailAccounts || [],
-    userName: (uid) => USERS[uid]?.name || "",
-    endpoint: (name) => `/api/users/${encodeURIComponent(id)}/email-accounts/${encodeURIComponent(name)}`,
-    emptyText: "No personal email accounts.",
-    removeBody: "This person's runs can no longer read or send with this account anywhere. The passwords can't be recovered.",
-  });
-
-  const secretsRow = drawer.querySelector(".ud-secrets-row");
-  secretsRow.querySelector(".ud-secrets").appendChild(secretEditorMarkup());
-  mountSecretEditor({
-    root: secretsRow,
-    vars: u.secrets || [],
-    userName: (id) => USERS[id]?.name || "",
-    endpoint: (name) => `/api/users/${encodeURIComponent(id)}/env/${encodeURIComponent(name)}`,
-    namePlaceholder: "GH_TOKEN",
-    emptyText: "No personal variables — this person's runs use the organization's and each conversation's own secrets.",
-    removeBody: "This person's runs stop receiving it everywhere. The value can't be recovered — they would have to issue a new one.",
-    savedText: (name) => `Saved ${name}. It reaches the next run this person authors.`,
-  });
-
-  const saved = drawer.querySelector(".ud-saved");
-  drawer.querySelector(".ud-save").addEventListener("click", async () => {
-    const token = tokenValue(drawer.querySelector(".ud-composio"));
-    // Owner labels always round-trip (empty clears them) — notes, not secrets.
-    const composioTokenLabel = drawer.querySelector(".ud-composio-label").value;
-    saved.textContent = "saving…";
-    try {
-      const result = await api(`/api/users/${encodeURIComponent(id)}`, {
-        method: "PUT",
-        body: JSON.stringify({
-          name: drawer.querySelector(".ud-name").value,
-          isAdmin: drawer.querySelector(".ud-admin").checked,
-          approved: drawer.querySelector(".ud-approved").checked,
-          nudges: drawer.querySelector(".ud-nudges").checked,
-          replyMentions: drawer.querySelector(".ud-reply-mentions").checked,
-          ...(token ? { composioToken: token } : {}),
-          composioTokenLabel,
-          accessGrants: userGrantsEditor.getValues(),
-        }),
-      });
-      // Refresh the table + re-open the drawer on the same user (fresh masked token previews).
-      await loadUsers();
-      const s2 = document.querySelector("#user-drawer .ud-saved");
-      // An approval decision also changes who restricted conversations admit; say what it did
-      // (and leave that on screen: it is the only place the admin is told).
-      const note = userApprovalOutcomeNote(result);
-      if (s2) { s2.textContent = note ? `✓ saved. ${note}` : "✓ saved"; if (!note) setTimeout(() => (s2.textContent = ""), 2500); }
-    } catch (err) {
-      saved.textContent = "✗ " + err.message;
-    }
-  });
-
-  // Reflect the selected row without a full re-render.
-  for (const tr of document.querySelectorAll("#users tbody tr")) tr.classList.toggle("sel", tr.dataset.id === id);
-}
-
-// What saving a person's approval did to conversations' named members, in one sentence ("" when
-// nothing). `result` is the user PUT's answer.
-function userApprovalOutcomeNote(result) {
-  const names = (rows) => rows.map((row) => row.name || row.channelId).join(", ");
-  const count = (rows) => `${rows.length} conversation${rows.length === 1 ? "" : "s"}`;
-  const parts = [];
-  const removed = result?.removedNamedMembers || [], named = result?.namedIn || [], failed = result?.namedMemberRemovalErrors || [];
-  if (removed.length) parts.push(`No longer a user, so removed from the named members of ${count(removed)}: ${names(removed)}.`);
-  // A failure with no conversation is the lookup itself: nothing is known about any list.
-  const unwritten = failed.filter((row) => row.channelId), unread = failed.filter((row) => !row.channelId);
-  if (unwritten.length) parts.push(`Could not remove them from the named members of ${count(unwritten)} (${unwritten.map((row) => row.channelId).join(", ")}); remove them in that conversation's Access settings.`);
-  if (unread.length) parts.push(`${unread[0].error} Their approval was saved; check the named members of restricted conversations in their Access settings.`);
-  if (named.length) parts.push(`${named.length === 1 ? "1 restricted conversation already named them and admits" : `${named.length} restricted conversations already named them and admit`} them from now on: ${names(named)}.`);
-  return parts.join(" ");
+  releaseMounts.get("users")?.then((page) => page?.refresh?.()).catch(() => {});
 }
 
 // ── Settings ────────────────────────────────────────────────────────────────────
@@ -4408,63 +4128,6 @@ document.getElementById("fs-modal").addEventListener("click", (e) => {
   if (e.target.id === "fs-modal") closeFolderPicker();
 });
 
-// "+ Add user" reveals a small inline row (input + Add + Cancel); same PUT as before.
-{
-  const form = document.getElementById("add-user");
-  const idInput = document.getElementById("add-user-id");
-  document.getElementById("add-user-toggle").addEventListener("click", () => {
-    form.hidden = !form.hidden;
-    if (!form.hidden) idInput.focus();
-  });
-  document.getElementById("add-user-cancel").addEventListener("click", () => { idInput.value = ""; form.hidden = true; });
-  form.addEventListener("submit", async (e) => {
-    e.preventDefault();
-    const id = idInput.value.trim();
-    if (!id) return;
-    try {
-      await api(`/api/users/${encodeURIComponent(id)}`, { method: "PUT", body: JSON.stringify({ name: id }) });
-    } catch (error) {
-      await infoDialog({ title: "Couldn't add user", body: error.message || "The user could not be added. Try again." });
-      return;
-    }
-    idInput.value = "";
-    form.hidden = true;
-    const search = document.getElementById("users-search");
-    if (search) search.value = "";
-    userSearchQuery = "";
-    document.getElementById("users-search-clear").hidden = true;
-    userDrawerId = id; // open the new user's drawer after the refresh
-    await loadUsers();
-  });
-}
-
-// Users search is server-side: debounce keystrokes, keep the full USERS directory untouched for
-// access editors, and ignore out-of-order responses when a slower query finishes last.
-{
-  const search = document.getElementById("users-search");
-  const clear = document.getElementById("users-search-clear");
-  let timer = null;
-  const run = () => {
-    clearTimeout(timer);
-    userSearchQuery = search.value.trim();
-    clear.hidden = !userSearchQuery;
-    timer = setTimeout(() => loadUserResults().catch(() => {}), 220);
-  };
-  search.addEventListener("input", run);
-  search.addEventListener("keydown", (event) => {
-    if (event.key !== "Escape") return;
-    event.preventDefault();
-    search.value = "";
-    run();
-    search.blur();
-  });
-  clear.addEventListener("click", () => {
-    search.value = "";
-    run();
-    search.focus();
-  });
-}
-
 document.getElementById("logout").addEventListener("click", async () => {
   await fetch("/api/logout", { method: "POST", headers: { "X-CG-Request": "1" } });
   location.href = "/login.html";
@@ -4502,10 +4165,9 @@ async function init() {
   SKILLS = skills;
   PERSONAL_SKILLS = Array.isArray(personalSkills) ? personalSkills : [];
   await loadSettings();
-  await loadUsers(); // populate USERS for the channel user pickers (+ render the Users view)
+  await loadUsers(); // populate USERS for the shell's user pickers and names
   await loadConversations(); // default view: render the unified list (light); details render on click
   viewLoaded.channels = true;
-  viewLoaded.users = true;
   viewLoaded.settings = true;
   if (initialConversationRoute) await selectConv(initialConversationRoute.key, { history: "none", canonicalize: true });
   loadView(initialView, { refreshIdentity: false });

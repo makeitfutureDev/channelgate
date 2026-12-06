@@ -260,6 +260,16 @@
   read the Skills tabs and the grant tier selector from the page's module instead of
   `public/index.html`.
 
+- Changed: the admin dashboard's Users page (the search, the table, Add user, auto-approval by
+  company domain and a person's editor with dashboard access, linked accounts, grants, the
+  Composio token and the personal MCP servers, email accounts and variables) is a page of the
+  dashboard release, built on the kit, so its next changes ship on the dashboard-only path with
+  no restart. It works as before, with the same requests and messages. An edited person, the Add
+  user field and the auto-approval policy now count as unsaved, so a revoked dashboard version
+  shows its banner instead of reloading over them. A dashboard-only release, after a test-only
+  commit that lets two source checks read the Users search and grants from the page's modules
+  instead of `public/index.html` and `public/app.js`.
+
 - Added: updates check a candidate in a real browser when the host can. After `npm test`, both
   the dashboard-only and the full path run `npm run test:browser` when a Playwright module and a
   Chromium are found; a failing browser run rolls the candidate back. Without them the update
