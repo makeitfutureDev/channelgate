@@ -6,6 +6,12 @@ import { reconcileChannelMeta } from "../public/admin-state.js";
 
 const client = readFileSync(new URL("../public/app.js", import.meta.url), "utf8");
 const html = readFileSync(new URL("../public/index.html", import.meta.url), "utf8");
+// The channel editor is the legacy one in index.html and app.js, exercised here with a small DOM
+// boundary, or the admin page of the checkout's dashboard release once the shell no longer carries
+// its template (ui/admin-pages/channels/channel-editor.ts), whose reset and save run in a real
+// browser in test/admin-conversation-detail-browser.test.ts.
+const releaseEditors = !html.includes('<template id="channel-card">');
+const inBrowser = releaseEditors && "the release's channel editor runs in test/admin-conversation-detail-browser.test.ts";
 
 // Exercise the actual card listeners and save handler with a small DOM boundary. The full SPA
 // boot would also request dashboards, providers and Slack membership, none involved in this edit.
@@ -15,7 +21,7 @@ const slice = (start, end) => {
   assert.ok(from >= 0 && to > from, `UI section exists: ${start}`);
   return client.slice(from, to);
 };
-const setup = [
+const setup = releaseEditors ? "" : [
   slice('  const manageSel = card.querySelector(".ch-manage");', '  card.querySelector(".ch-memory").checked'),
   slice('  const savebar = card.querySelector(".detail-savebar");', "  // Named members checklist"),
   slice('  const workdirInput = card.querySelector(".ch-workdir");', '  card.querySelector(".ch-syncdrive").value'),
@@ -82,12 +88,21 @@ function fixture({ workDir = "/home/operator/project", saveError } = {}) {
 }
 
 test("Runtime offers a folder reset beside Browse and describes when it applies", () => {
+  if (releaseEditors) {
+    const editor = readFileSync(new URL("../ui/admin-pages/channels/channel-editor.ts", import.meta.url), "utf8");
+    assert.match(editor, /h\("div", \{ class: "row" \}, workdir, browse, workdirReset\)/);
+    assert.match(editor, /class: "ch-browse ghost"[^)]*\}, "Browse…"\)/);
+    assert.match(editor, /class: "ch-workdir-reset ghost"[^)]*\}, "Reset to default"\)/);
+    assert.match(editor, /class: "ch-workdir", attrs: \{ type: "text", placeholder: "Default gateway folder" \}/);
+    assert.match(editor, /Save to apply a folder change\. Existing files stay in their current folders\./);
+    return;
+  }
   assert.match(html, /class="ch-browse ghost">Browse…<\/button>\s*<button type="button" class="ch-workdir-reset ghost"[^>]*>Reset to default<\/button>/);
   assert.match(html, /class="ch-workdir"[^>]*placeholder="Default gateway folder"/);
   assert.match(html, /Save to apply a folder change\. Existing files stay in their current folders\./);
 });
 
-test("channel Save sends a changed USD limit and can clear it again without reopening", async () => {
+test("channel Save sends a changed USD limit and can clear it again without reopening", { skip: inBrowser }, async () => {
   const { calls, control } = fixture();
   control(".ch-monthly-spending-limit").value = "2.50";
   await control(".save-channel").click();
@@ -97,7 +112,7 @@ test("channel Save sends a changed USD limit and can clear it again without reop
   assert.equal(calls[1].body.monthlySpendingLimitUSD, null);
 });
 
-test("reset stages an empty workDir, then Save persists it without resetting runtime options", async () => {
+test("reset stages an empty workDir, then Save persists it without resetting runtime options", { skip: inBrowser }, async () => {
   const { ch, context, calls, control } = fixture();
   control(".ch-workdir-reset").click();
   assert.equal(control(".ch-workdir").value, "");
@@ -122,7 +137,7 @@ test("reset stages an empty workDir, then Save persists it without resetting run
   assert.equal(control(".msg").textContent, "Saved");
 });
 
-test("resetting an already-default folder does not create a pending change", () => {
+test("resetting an already-default folder does not create a pending change", { skip: inBrowser }, () => {
   const { context, calls, control } = fixture({ workDir: "" });
   control(".ch-workdir-reset").click();
   assert.equal(context.detailDirty, false);
@@ -130,7 +145,7 @@ test("resetting an already-default folder does not create a pending change", () 
   assert.equal(calls.length, 0);
 });
 
-test("a failed folder reset save preserves the saved folder and pending edit", async () => {
+test("a failed folder reset save preserves the saved folder and pending edit", { skip: inBrowser }, async () => {
   const { ch, context, control } = fixture({ saveError: "connection lost" });
   control(".ch-workdir-reset").click();
   await control(".save-channel").click();

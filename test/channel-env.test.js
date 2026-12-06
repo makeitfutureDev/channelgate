@@ -74,12 +74,24 @@ test("the admin env form upper-cases the name it shows and sends", () => {
 // do not exist.
 test("the env card is exempt from the conversation card's unsaved-changes tracking", () => {
   const client = readFileSync(new URL("../public/app.js", import.meta.url), "utf8");
-  const selfSaving = client.match(/const SELF_SAVING_CONTROLS = "([^"]+)";/)?.[1].split(/,\s*/);
-  assert.ok(selfSaving?.includes(".channel-env-card"));
-  assert.ok(selfSaving?.includes(".ch-vpn-controls"));
+  const html = readFileSync(new URL("../public/index.html", import.meta.url), "utf8");
+  // The conversation editors are the legacy ones in app.js and index.html, or the admin page of the
+  // checkout's dashboard release once the shell no longer carries their template
+  // (ui/admin-pages/channels/: editor.ts holds the list, channel-editor.ts the card).
+  const releaseEditors = !html.includes('<template id="channel-card">');
+  const read = (path) => readFileSync(new URL(path, import.meta.url), "utf8");
+  const editors = releaseEditors
+    ? ["editor.ts", "channel-editor.ts", "dm-editor.ts", "template-editor.ts"].map((file) => read(`../ui/admin-pages/channels/${file}`)).join("\n")
+    : client;
+  for (const source of releaseEditors ? [client, editors] : [client]) {
+    const selfSaving = source.match(/const SELF_SAVING_CONTROLS = "([^"]+)";/)?.[1].split(/,\s*/);
+    assert.ok(selfSaving?.includes(".channel-env-card"));
+    assert.ok(selfSaving?.includes(".ch-vpn-controls"));
+  }
   // Each of the three dirty-trackers (conversation card, DM/template card, Settings page) exempts it.
-  assert.match(client, /\[data-pane="instructions"\], \[data-pane="memory"\], \.detail-savebar, \.checks-filter, \.skill-assignment-filters, \$\{SELF_SAVING_CONTROLS\}/);
-  assert.match(client, /\.detail-savebar, \.checks-filter, \$\{SELF_SAVING_CONTROLS\}`\)\) mark\(\)/);
+  assert.match(editors, /\[data-pane="instructions"\], \[data-pane="memory"\], \.detail-savebar, \.checks-filter, \.skill-assignment-filters, \$\{SELF_SAVING_CONTROLS\}/);
+  if (releaseEditors) assert.match(editors, /trackEdits\(card, `\.detail-savebar, \.checks-filter, \$\{SELF_SAVING_CONTROLS\}`/);
+  else assert.match(client, /\.detail-savebar, \.checks-filter, \$\{SELF_SAVING_CONTROLS\}`\)\) mark\(\)/);
   if (settingsReleased()) {
     // The Settings page of the dashboard release (ui/admin-pages/settings.ts) is told the same list.
     assert.match(settingsPageSource(), /const exempt = \[".checks-filter", host\.selfSaving \|\| ".admin-access-card"\]/);
@@ -87,8 +99,8 @@ test("the env card is exempt from the conversation card's unsaved-changes tracki
   } else {
     assert.match(client, /\.checks-filter, \$\{SELF_SAVING_CONTROLS\}`\)\) markSettingsDirty\(\)/);
   }
-  const html = readFileSync(new URL("../public/index.html", import.meta.url), "utf8");
-  assert.match(html, /<div class="setcard channel-env-card">/);
+  if (releaseEditors) assert.match(editors, /h\("div", \{ class: "setcard channel-env-card" \}/);
+  else assert.match(html, /<div class="setcard channel-env-card">/);
 });
 
 test("names that would rewrite what the child executes are reserved", () => {

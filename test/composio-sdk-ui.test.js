@@ -28,5 +28,10 @@ test("SDK mode explains stable identities, per-thread sessions, and manager-owne
   assert.match(client, /Stable identity per Slack user\/channel/);
   assert.match(client, /separate sessions per Slack thread/);
   assert.match(client, /Only channel managers manage shared connections/);
-  assert.match(client, /saved · inactive in SDK mode/);
+  // The channel editor's token state: the legacy one in app.js, or the admin page of the
+  // checkout's dashboard release once the shell no longer carries the channel card.
+  const html = readFileSync(new URL("../public/index.html", import.meta.url), "utf8");
+  const editor = html.includes('<template id="channel-card">')
+    ? client : readFileSync(new URL("../ui/admin-pages/channels/channel-editor.ts", import.meta.url), "utf8");
+  assert.match(editor, /saved · inactive in SDK mode/);
 });

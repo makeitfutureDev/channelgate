@@ -114,7 +114,15 @@ test("admin UI identifies linked conversations and explains inherited folder set
     assert.match(client, /className = "list-item conv-item" \+ \(conflictText \? " workdir-conflict"/);
   }
   assert.match(client, /Already assigned to .*Selecting it links this conversation to the existing folder setup/);
-  assert.match(client, /if \(!\(await refreshConversationRows\(\)\)\) renderConvList\(\)/);
+  // A working-folder save reads both lists again (and repaints from its rows when that read fails):
+  // the legacy channel editor in app.js, or the release's once the shell no longer carries its
+  // template (ui/admin-pages/channels/channel-editor.ts asking the page, channels.ts).
+  if (!html.includes('<template id="channel-card">')) {
+    assert.match(conversationsPage("channels/channel-editor.ts"), /await context\.rowsChanged\(\{ reread: true \}\)/);
+    assert.match(conversationsPage("channels.ts"), /if \(reread && \(await refreshRows\(\)\)\) return;\s*render\(\);/);
+  } else {
+    assert.match(client, /if \(!\(await refreshConversationRows\(\)\)\) renderConvList\(\)/);
+  }
   assert.match(css, /\.conv-item\.workdir-conflict[^}]*rgba\(91, 155, 213/);
   assert.match(css, /\.fs-conflict[^}]*color: var\(--accent\)/);
 });

@@ -308,8 +308,16 @@ test("conversation tool categories are first-class channel pages", () => {
   const tierSource = existsSync(releaseTier) ? readFileSync(releaseTier, "utf8") : html;
   assert.match(tierSource, /id[=:] ?"org-grant-tier"[\s\S]*Organization[\s\S]*Channel[\s\S]*Individual user/);
   assert.doesNotMatch(html, /class="ch-grant-tier"/);
-  assert.match(html, /data-pane="access">Access<[\s\S]*data-pane="connections">MCP Connections<[\s\S]*data-pane="mcps">Cloud MCP<[\s\S]*data-pane="environment">Environment tokens<[\s\S]*data-pane="skills">Skills<[\s\S]*data-pane="runtime">Runtime<[\s\S]*data-pane="instructions">Instructions<[\s\S]*data-pane="memory">Memory</);
+  // The conversation editors are the legacy #channel-card template and app.js, or the admin page of
+  // the checkout's dashboard release once the shell no longer carries that template
+  // (ui/admin-pages/channels/channel-editor.ts and config-editor.ts).
+  const releaseEditors = !html.includes('<template id="channel-card">');
+  const channelEditor = releaseEditors ? readFileSync(new URL("../ui/admin-pages/channels/channel-editor.ts", import.meta.url), "utf8") : html;
+  assert.match(channelEditor, releaseEditors
+    ? /\["access", "Access"\][\s\S]*\["connections", "MCP Connections"\][\s\S]*\["mcps", "Cloud MCP"\][\s\S]*\["environment", "Environment tokens"\][\s\S]*\["skills", "Skills"\][\s\S]*\["runtime", "Runtime"\][\s\S]*\["instructions", "Instructions"\][\s\S]*\["memory", "Memory"\]/
+    : /data-pane="access">Access<[\s\S]*data-pane="connections">MCP Connections<[\s\S]*data-pane="mcps">Cloud MCP<[\s\S]*data-pane="environment">Environment tokens<[\s\S]*data-pane="skills">Skills<[\s\S]*data-pane="runtime">Runtime<[\s\S]*data-pane="instructions">Instructions<[\s\S]*data-pane="memory">Memory</);
   assert.doesNotMatch(html, /data-pane="tools"|tool-subtab|data-tool-pane/);
+  if (releaseEditors) assert.doesNotMatch(channelEditor, /"tools"|tool-subtab|toolPane/);
   assert.doesNotMatch(client, /toolSections|tool-subtab|dataToolPane/);
   // The user editor is the legacy drawer in index.html and app.js, or the admin page of the
   // checkout's dashboard release once that release provides the Users view (its drawer,
@@ -323,8 +331,9 @@ test("conversation tool categories are first-class channel pages", () => {
   assert.match(client, /Boolean\(box\.dataset\.mcpLoading\)/, "loading discovery must be explicit at the DOM boundary");
   assert.match(client, /accessGrantSkillOptions\(SKILLS,/, "all grant editors must preserve saved-only skills");
   assert.match(client, releaseUsers ? /buildAccessGrantsEditor\(grants, \{ tier: "user", ownerId \}\)/ : /buildAccessGrantsEditor\(u, \{ tier: "user", ownerId: id \}\)/, "the user editor knows whose personal skills it may offer");
-  for (const name of ["buildAccessGrantsEditor", "buildConfigEditor"]) {
-    const editor = client.split(`function ${name}(`)[1].split(/\n(?:async )?function /)[0];
+  const configEditor = releaseEditors ? readFileSync(new URL("../ui/admin-pages/channels/config-editor.ts", import.meta.url), "utf8") : client;
+  for (const [name, source] of [["buildAccessGrantsEditor", client], ["buildConfigEditor", configEditor]]) {
+    const editor = source.split(`function ${name}(`)[1].split(/\n(?:export )?(?:async )?function /)[0];
     assert.match(editor, /checkboxList\(skillsBox, skillOptions, accessGrantSkillSelection\(skillOptions,/, name + " leaves foreign personal grants unchecked");
   }
   const organization = readFileSync(new URL("../public/admin-organization-grants.js", import.meta.url), "utf8");
