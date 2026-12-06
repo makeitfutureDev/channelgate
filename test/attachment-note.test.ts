@@ -65,10 +65,15 @@ test("the run API note keeps its singular caller wording and gains the hint for 
 });
 
 test("the Slack pipeline builds its attachment note through the shared helper", async () => {
-  const source = await readFile(new URL("../src/slack/message-pipeline.js", import.meta.url), "utf8");
-  assert.match(source, /import \{ attachmentNote \} from "\.\.\/gateway\/attachment-note\.ts";/);
+  // The attachment stage of the Slack pipeline lives in src/slack/turn/attachments.ts.
+  const source = await readFile(new URL("../src/slack/turn/attachments.ts", import.meta.url), "utf8");
+  const pipeline = await readFile(new URL("../src/slack/message-pipeline.js", import.meta.url), "utf8");
+  assert.match(source, /import \{ attachmentNote \} from "\.\.\/\.\.\/gateway\/attachment-note\.ts";/);
   assert.match(source, /note \+= attachmentNote\(ordinary\);/);
-  assert.doesNotMatch(source, /saved locally\. Use your Read tool/, "no second copy of the wording in the Slack pipeline");
+  assert.match(pipeline, /prepareAttachments\(turn\) \{\s*return prepareSlackAttachments\(turn\);/);
+  for (const text of [source, pipeline]) {
+    assert.doesNotMatch(text, /saved locally\. Use your Read tool/, "no second copy of the wording in the Slack pipeline");
+  }
 });
 
 // Microsoft Teams and Google Chat share src/platforms/conversation-turn.ts: the saved files must be

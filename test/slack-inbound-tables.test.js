@@ -155,9 +155,10 @@ test("fresh-session thread replay includes a prior table-only message", async ()
 
 test("live Slack processing treats tables as content and appends them to the run prompt", () => {
   const source = readFileSync(new URL("../src/slack/message-pipeline.js", import.meta.url), "utf8");
+  const attachments = readFileSync(new URL("../src/slack/turn/attachments.ts", import.meta.url), "utf8");
   const appSource = readFileSync(new URL("../src/slack/app.js", import.meta.url), "utf8");
   assert.match(source, /files\.length === 0 && slackTables\.length === 0/);
-  assert.match(source, /formatSlackTables\(slackTables\)/);
+  assert.match(attachments, /formatSlackTables\(slackTables\)/);
   // The 🤖-reaction synthetic event (app.js wiring) must forward blocks + attachments so tables survive.
   assert.match(appSource, /blocks: msg\.blocks,[\s\S]*attachments: msg\.attachments/);
 });

@@ -148,6 +148,11 @@
   computed `import()` is accepted in the kit's loader (`kit/modules.js`) alone, and a template
   literal counts as computed in both the build check and the release validator. Needs the full
   update once.
+- Contributors: Slack's attachment stage (downloads, voice clips, the attachment notes and the
+  provenance line) and its thread-context replay moved out of `src/slack/message-pipeline.js` into
+  `src/slack/turn/attachments.ts` and `src/slack/turn/thread-context.ts`; the pipeline delegates
+  and re-exports them unchanged. `test/slack-attachment-prompt-characterization.test.ts` pins the
+  exact prompt for a message with two saved files and one failed download on Claude and Codex.
 - Contributors: Google Chat card clicks (approvals, queued messages, harness switch, question
   forms, background job status, reminder Acknowledge) go through the one card action router
   (`routeCardAction`) from `src/platforms/googlechat/controls.js`, applied by
