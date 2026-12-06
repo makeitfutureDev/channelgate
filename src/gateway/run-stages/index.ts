@@ -14,9 +14,11 @@ export { selectLicense, refuseUnauthorizedSudo, resolveCompactSession, substitut
 export { checkChannelBudget } from "./budget.ts";
 export { admitProductLicense, requireProductLicenseAdmission, settleProductLicenseAdmission } from "./product-license.ts";
 export { resolveRuntimeTarget, provisionChannelFolder } from "./runtime.ts";
-export { resolveThreadSession, resolveModel, resolveClaudeCredential, carryThreadHistory, dropMintedTurnSession } from "./session.ts";
+export { resolveThreadSession, resolveModel, resolveClaudeCredential, carryThreadHistory, dropMintedTurnSession, decideThreadEngine } from "./session.ts";
 export { resolveRunEnvironment, resolveIntegrations } from "./environment.ts";
 export { resolvePosture, recordRunConfig } from "./posture.ts";
+export { ESCALATABLE_ORIGINS, originMayEscalate, mayEscalate, adminUnattendedTier, homeGuardRequired } from "./escalation.ts";
+export { applyRunOverrides } from "./overrides.ts";
 export { prepareGrantArtifacts, resolvePreambles } from "./grants.ts";
 export { runPreAttemptStages, refuse, isRefusal } from "./pipeline.ts";
 export type { Refusal, RefusalResult, Stage, PreAttemptOutcome } from "./pipeline.ts";

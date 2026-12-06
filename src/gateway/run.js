@@ -9,7 +9,6 @@ import {
   getChannelMeta,
   isAdmin,
 } from "../config/store.js";
-import { operatorHomeDirectories } from "./folders.js";
 import { getQuestion } from "./questions.js";
 import { acquireKeyedLock } from "../util/keyed-lock.js";
 import { recordUsage, claudeTurnCostUSD } from "./usage.js";
@@ -22,7 +21,7 @@ import { releaseRemoteMcps } from "../mcp/remote-mcp-registry.js";
 import { platformOfConversation } from "../platforms/ids.js";
 import { platformLabel } from "../platforms/registry.js";
 import { abortPooled } from "../engines/session-pool.js";
-import { adapterFor, mintsOwnSessionId, usesMcpConfigFile, fallbackTargets, engineLabel } from "../engines/registry.js";
+import { mintsOwnSessionId, usesMcpConfigFile, fallbackTargets, engineLabel } from "../engines/registry.js";
 import {
   runPreAttemptStages,
   originGate, resolvePrincipal, resolveEffectiveSettings, recheckSudoAuthority, selectLicense, refuseUnauthorizedSudo,
@@ -46,7 +45,7 @@ import {
 } from "./run-attempts/classify.ts";
 import { LIMIT_COOLDOWN_MS, resetEngineCooldowns, noteCooldown, noteUsageLimit, authCooldownActive, usageLimitActive } from "./run-attempts/cooldowns.ts";
 import { INTERACTIVE_RUN_ORIGINS, refreshRunSlots, resetRunSlots, runSlotStats, acquireRunSlot, acquireRunSlotWithStatus } from "./run-slots.ts";
-import { isEngineEnabled, ENGINES } from "../config/settings.js";
+import { isEngineEnabled } from "../config/settings.js";
 import { resolveContainerClaudeToken } from "./claude-token-relay.js";
 import { resolveRuntime } from "../runtimes/resolve.js";
 import { newRunId } from "../runtimes/contract.js";
@@ -54,8 +53,7 @@ import { writeComposioExecGrant } from "./composio-exec-grant.js";
 import { setThreadSkillModel } from "./thread-engine.js";
 import { decideSkillSwap, registerSkillSwapHandler, skillSwapKey, skillSwapReply } from "./skill-runtime.js";
 import { authorizedSudoSchedule } from "./schedule-sudo.js";
-import { hasSudoRuntimeAuthority } from "../runtimes/sudo-authority.js";
-import { PROFILE_FLAGS, isApiPrincipal } from "./modes.js";
+import { isApiPrincipal } from "./modes.js";
 import { containerClaudeCredential } from "./egress/grants.js";
 import { markLive } from "./egress/liveness.js";
 import { mcpConfigUrls, noteChannelMcpHosts } from "./egress/service.js";
@@ -69,6 +67,7 @@ import { getSkill } from "./skills/catalog.js";
 import { isForceStopping } from "./shutdown.js";
 import { assertChannelEngineApproved, isChannelEngineApproved } from "./channel-engines.js";
 import { createSecretRedactor, redactSecretValues, redactSecretFields } from "../util/redact.js";
+import { createScopedRunEventHandler } from "./run-attempts/turn-events.ts";
 import { noticeUnavailableConnections } from "./connection-notice.ts";
 
 // Kept as an export for existing settings and tool callers.
@@ -84,6 +83,13 @@ export {
   resetEngineCooldowns,
   INTERACTIVE_RUN_ORIGINS, refreshRunSlots, resetRunSlots, runSlotStats, acquireRunSlot,
 };
+// The same for the helpers the pre-attempt stages import directly: the escalation rule
+// (run-stages/escalation.ts), the run API's overrides (run-stages/overrides.ts), the thread-engine
+// rule (run-stages/session.ts) and the event scoping (run-attempts/turn-events.ts).
+export { ESCALATABLE_ORIGINS, originMayEscalate, mayEscalate, adminUnattendedTier, homeGuardRequired } from "./run-stages/escalation.ts";
+export { applyRunOverrides } from "./run-stages/overrides.ts";
+export { decideThreadEngine } from "./run-stages/session.ts";
+export { progressReportIsVisible, createScopedRunEventHandler } from "./run-attempts/turn-events.ts";
 
 // ── Where a turn runs (src/runtimes/) ─────────────────────────────────────────────────────────
 // resolveRuntime() is the ONE decision, taken once per turn, and every backend call downstream
@@ -106,16 +112,6 @@ export function runArtifactRoot(target = null) {
 // A missing engine credential for an isolated runtime is a CONFIGURATION problem, not an engine
 // outage: failing over to the other harness would answer a question the operator did not ask and
 // hide the one thing they need to fix. Fail closed before the spawn, with the backend's own words.
-// How this turn's container reached the network, for `run_config`: "proxy" (the egress proxy is its
-// only network), "proxy+raw" (the proxy plus an admin-granted raw bridge), "bridge" (the legacy
-// egress mode), "unavailable" (proxy mode with the service down — the turn fails closed) or "host".
-function egressLabel(target, isolated) {
-  if (!isolated) return "host";
-  const plan = target?.container?.egress;
-  if (plan?.active) return plan.rawNetwork ? "proxy+raw" : "proxy";
-  return plan?.mode === "bridge" ? "bridge" : "unavailable";
-}
-
 function assertRuntimeCredentials(target, engine) {
   // A backend may answer with an Error or with a plain sentence; both are the operator-facing text.
   const reported = target?.runtime?.credentialError?.(target, engine);
@@ -126,73 +122,11 @@ function assertRuntimeCredentials(target, engine) {
   });
 }
 
-// Which engine does an EXISTING thread's turn actually run on? A thread sticks to the engine that
-// owns its session: flipping the channel/global harness must not force-reset a live conversation
-// (a session id can't resume cross-engine, so a "switch" means a fresh session and losing the
-// thread's context). Only an EXPLICIT ask for this thread/run — a "claude"/"codex" directive, the
-// /model wizard's thread scope, or a per-run API engine override — switches it; the caller then
-// starts the fresh session (and replays the thread transcript into it, like a session heal). The
-// A successful automatic failover re-stamps the thread with the answering engine, so it too
-// continues on that engine. New or unlabeled (pre-v4) sessions have nothing to stick to.
-export function decideThreadEngine({ requested, sessionEngine, isNew, explicit }) {
-  if (isNew || !sessionEngine || sessionEngine === requested) return { engine: requested, switch: false };
-  // A row stamped by a harness this build does not ship (a retired engine, engines/retired.js)
-  // has nothing to stick to: no adapter can open its session id. The thread moves onto the
-  // requested engine exactly like an explicit switch — fresh session, transcript replayed —
-  // instead of ending every later turn on an engine that no longer exists.
-  if (!adapterFor(sessionEngine)) return { engine: requested, switch: true };
-  return explicit ? { engine: requested, switch: true } : { engine: sessionEngine, switch: false };
-}
-
-export function progressReportIsVisible({ progressReport = false, clean = false } = {}) {
-  return Boolean(progressReport) && !clean;
-}
-
-export function createScopedRunEventHandler(onEvent, options = {}) {
-  const progressReportEnabled = progressReportIsVisible(options);
-  return (event) => {
-    if (!progressReportEnabled && (event?.kind === "report_progress" || event?.kind === "reply_blocks")) return;
-    return onEvent?.(event);
-  };
-}
-
 // How long a runtime cold start may take before the turn says so. A warm channel starts in well
 // under this, and announcing that would be noise; anything slower is a wait the user can see.
 const RUNTIME_WARMUP_NOTICE_MS = 2_000;
 
 export { resolveComposioConnections, resolveComposioRuntime } from "./run-integrations.js";
-
-// Merge the HTTP run API's per-request overrides into the channel meta. An override may only
-// REDUCE capability, never introduce adminMode: an API run, like an admin's message, works within
-// the channel's configured mode, and only the channel's own settings change that mode. A channel
-// that is ALREADY adminMode keeps its own setting.
-//
-// It also never picks a runtime BACKEND or the container's mounts. Which machine boundary a
-// channel's turns run behind, and what that container can see, is durable configuration; letting a
-// request body change either would be an API caller choosing its own confinement (and would force
-// a container rebuild). So `runtime` is not copied here, and runMessage resolves the runtime target
-// with the CHANNEL's adminMode rather than this overridden view's.
-export function applyRunOverrides(meta, overrides) {
-  if (!overrides) return meta;
-  const o = {};
-  if (overrides.model) o.model = String(overrides.model);
-  if (overrides.effort) o.effort = String(overrides.effort);
-  if (overrides.engine && ENGINES.includes(overrides.engine)) o.engine = overrides.engine;
-  if (overrides.mode && PROFILE_FLAGS[overrides.mode]) {
-    const requested = PROFILE_FLAGS[overrides.mode];
-    // Modes express capabilities, not independent booleans: Full and Auto also permit shell
-    // tools. Intersect with the stored maximum, and keep clean mode sticky because disabling it
-    // would restore connectors/skills that the channel deliberately removed.
-    o.adminMode = Boolean(requested.adminMode && meta.adminMode);
-    o.allowBash = Boolean(requested.allowBash && (meta.allowBash || meta.autoMode || meta.adminMode));
-    o.autoMode = Boolean(requested.autoMode && (meta.autoMode || meta.adminMode));
-    o.cleanMode = Boolean(meta.cleanMode || requested.cleanMode);
-    o.profile = Object.entries(PROFILE_FLAGS).find(([, flags]) =>
-      Object.keys(flags).every((key) => Boolean(o[key]) === flags[key]))?.[0] || "custom";
-  }
-  delete o.runtime; // a mode profile must never carry a backend pin into a run
-  return { ...meta, ...o };
-}
 
 // Every run names its origin — the structural answer to "who set this turn in motion?"
 // (the 2026-08 update plan (internal repo) A2). The old optional `unattended` boolean depended on every call site
@@ -202,70 +136,8 @@ export function applyRunOverrides(meta, overrides) {
 // in ONE place (contract.js, frozen) — a divergent copy here once meant an origin admitted by
 // this gate could still throw mid-turn at validateRunContext, after side effects.
 import { RUN_ORIGINS } from "../engines/contract.js";
-import { ESCALATABLE_ORIGINS as ESCALATABLE_ORIGIN_LIST, runTaskKindOf, originFacts } from "./origins.ts";
+import { runTaskKindOf } from "./origins.ts";
 export { RUN_ORIGINS };
-
-// The origins that may escalate: a chat system's own foreground turn, authored by a person who is
-// watching it run, and a live HTTP run API turn, whose key is an admin credential (it escalates only
-// as the API principal — never as an author the request names; see runMessage). Everything
-// daemon-triggered (schedule/background/continuation/recovery/diagnosis) fires a prompt persisted
-// earlier — injected content during an admin's turn must not become a silent full-machine run later.
-// A delegated or voice-dispatched turn and a provider-started one are not here either.
-// Every chat system's foreground turn is in this set: who is an admin is decided by the gateway's
-// own user records alone, and an admin's own turn has the same standing on Slack, Microsoft Teams
-// and Google Chat. Recorded limit (FEATURES.md "Admin turns on every chat system"): on Teams and
-// Google Chat the sender an inbound message names is taken as delivered (Teams: a Bot Framework
-// token checked against Microsoft's keys but not bound to the activity body; Google Chat: an event
-// from the operator's Pub/Sub subscription, or the HTTP endpoint's Google token), so a party able
-// to inject a message there could name an admin.
-// The set itself is a view of the origin table (gateway/origins.ts, the `escalatable` fact).
-export const ESCALATABLE_ORIGINS = new Set(ESCALATABLE_ORIGIN_LIST);
-
-// May a run of this origin run with the permission bypass at all, before rank and mode are asked?
-// The origin's `escalatable` fact decides; a chat system's foreground origin additionally vouches
-// only for a conversation of its OWN chat system (a Teams origin on a Slack conversation id, or on
-// none, never escalates). The run API's origin belongs to no chat system: its proof is the admin
-// key the request was authenticated with (run-stages/origin.ts). An unknown origin fails closed.
-export function originMayEscalate({ origin = "", channelId = "" } = {}) {
-  const facts = originFacts(origin);
-  if (!facts?.escalatable) return false;
-  if (facts.foregroundOf === null) return true;
-  return Boolean(channelId) && platformOfConversation(String(channelId)) === facts.foregroundOf;
-}
-
-// Escalation (--dangerously-skip-permissions + the bypass-allowing settings variant) requires an
-// origin that may escalate (originMayEscalate, or a separately validated explicit sudo schedule),
-// adminMode and an admin author. An ordinary unattended run never gains bypass from a stored
-// sudoMode field. Refused for untrustedPrincipal: we never authenticated the author's rank. The
-// HTTP run API authenticates its admin KEY, which ranks as the API principal, never as the
-// `author` the request body names.
-//
-// `channelId` binds a foreground origin to a conversation of its own chat system. The caller reads
-// `isAdminAuthor` from the store for THIS turn's author id at THIS spawn: an account linked to an
-// admin's on another chat system has its own record and its own rank.
-//
-// Refused runs still work — they use the folder's permission allowlist like every other run.
-// Unknown/missing origin fails closed here as a second layer even though runMessage already threw.
-export function mayEscalate({ meta = {}, isAdminAuthor = false, untrustedPrincipal = false, origin = "", sudoSchedule = false, channelId = "" } = {}) {
-  const eligibleOrigin = originMayEscalate({ origin, channelId })
-    || (origin === "schedule" && sudoSchedule && hasSudoRuntimeAuthority(meta));
-  return eligibleOrigin && Boolean(meta.adminMode) && Boolean(isAdminAuthor) && !untrustedPrincipal;
-}
-
-// Admin outranks auto. A run that may NOT escalate (any daemon origin, or a foreground turn that
-// failed mayEscalate) but whose stored author is an admin in an adminMode channel is upgraded to
-// the AUTO tier: writable work folder + auto-approved permission prompts. It is a tier, not an
-// escalation — the permission bypass remains foreground-only (A2), untrusted principals never
-// qualify, and a non-admin author in the same channel stays at the read floor.
-export function adminUnattendedTier({ meta = {}, isAdminAuthor = false, untrustedPrincipal = false, dangerouslySkip = false } = {}) {
-  return !dangerouslySkip && Boolean(meta.adminMode) && Boolean(isAdminAuthor) && !untrustedPrincipal;
-}
-
-// Does this run need the home guard? Only when the resolved container mounts the operator home
-// AND the run is not an admin author's (escalated live turn, or the admin unattended tier).
-export function homeGuardRequired({ target = null, dangerouslySkip = false, adminUnattended = false } = {}) {
-  return !dangerouslySkip && !adminUnattended && operatorHomeDirectories(target).length > 0;
-}
 
 function assertRuntimeCanStart() {
   if (isForceStopping()) {
@@ -380,8 +252,7 @@ function claudeCredentialResolver({ target, isolatedRuntime, channelId }) {
 // stage file imports this module.
 // `resolveRuntime` is read when the runtime stage calls it, not when the turn starts.
 const runSeams = () => ({
-  assertRuntimeCanStart, resolveRuntime: (...args) => runtimeResolver(...args), applyRunOverrides, decideThreadEngine,
-  mayEscalate, adminUnattendedTier, homeGuardRequired, egressLabel, parseTimeoutMs, progressReportIsVisible,
+  assertRuntimeCanStart, resolveRuntime: (...args) => runtimeResolver(...args),
   claudeCredentialResolver, warmupNoticeMs: RUNTIME_WARMUP_NOTICE_MS,
 });
 

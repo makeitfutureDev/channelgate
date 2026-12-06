@@ -9,7 +9,7 @@ import { takeFollowDefault } from "../default-license.ts";
 import { resolveSession, resetSession, getSessionEngine, saveSession, promoteFallbackSession, sessionGeneration, dropMintedSession } from "../sessions.js";
 import { carrySession } from "../session-carry.js";
 import { abortPooled } from "../../engines/session-pool.js";
-import { fallbackTargets, harnessOf, modelBelongsToEngine, effortBelongsToModel, fallbackEffortFor } from "../../engines/registry.js";
+import { adapterFor, fallbackTargets, harnessOf, modelBelongsToEngine, effortBelongsToModel, fallbackEffortFor } from "../../engines/registry.js";
 import { getDefaultModel, getDefaultEffort, isEngineEnabled, ENGINES } from "../../config/settings.js";
 import { claudeTokenFingerprint } from "../claude-token-relay.js";
 import { getThreadModel, getThreadEffort, getThreadSkillModel } from "../thread-engine.js";
@@ -17,8 +17,26 @@ import { licensePoolCandidates } from "../license-pool.js";
 import { isChannelEngineApproved } from "../channel-engines.js";
 import type { AfterCredential, AfterFolder, AfterModel, AfterSession, CarryFacts, ClaudeRelay, CredentialFacts, ModelFacts, SessionFacts, Untyped } from "./types.ts";
 
+// Which engine does an EXISTING thread's turn actually run on? A thread sticks to the engine that
+// owns its session: flipping the channel/global harness must not force-reset a live conversation
+// (a session id can't resume cross-engine, so a "switch" means a fresh session and losing the
+// thread's context). Only an EXPLICIT ask for this thread/run — a "claude"/"codex" directive, the
+// /model wizard's thread scope, or a per-run API engine override — switches it; the caller then
+// starts the fresh session (and replays the thread transcript into it, like a session heal). The
+// A successful automatic failover re-stamps the thread with the answering engine, so it too
+// continues on that engine. New or unlabeled (pre-v4) sessions have nothing to stick to.
+export function decideThreadEngine({ requested, sessionEngine, isNew, explicit }: { requested: string; sessionEngine: string; isNew: boolean; explicit: boolean }): { engine: string; switch: boolean } {
+  if (isNew || !sessionEngine || sessionEngine === requested) return { engine: requested, switch: false };
+  // A row stamped by a harness this build does not ship (a retired engine, engines/retired.js)
+  // has nothing to stick to: no adapter can open its session id. The thread moves onto the
+  // requested engine exactly like an explicit switch — fresh session, transcript replayed —
+  // instead of ending every later turn on an engine that no longer exists.
+  if (!adapterFor(sessionEngine)) return { engine: requested, switch: true };
+  return explicit ? { engine: requested, switch: true } : { engine: sessionEngine, switch: false };
+}
+
 export async function resolveThreadSession(ctx: AfterFolder): Promise<SessionFacts> {
-  const { threadKey, signal, overrides, presetSessionId, entry, channelMeta, nativeCompact, compactSession, engineExplicit, threadEngine, channelEngine, target, sharesChannelHistory, runtimeStampFor, seams } = ctx;
+  const { threadKey, signal, overrides, presetSessionId, entry, channelMeta, nativeCompact, compactSession, engineExplicit, threadEngine, channelEngine, target, sharesChannelHistory, runtimeStampFor } = ctx;
   let { engine, forkSourceSessionId } = ctx;
   // A caller may pre-mint the session id (the HTTP run API does, so it can hand back a resume
   // command before the run finishes). Treat it as a NEW session — Claude then CREATES it via
@@ -94,7 +112,7 @@ export async function resolveThreadSession(ctx: AfterFolder): Promise<SessionFac
     // thread's pending move is honoured only while nothing above the default names a license.
     const followsDefault = !threadEngine && !channelEngine && !(overrides?.engine && ENGINES.includes(overrides.engine));
     const followDefault = followsDefault && !nativeCompact ? takeFollowDefault(entry.slug, threadKey) : "";
-    const picked = seams.decideThreadEngine({ requested: engine, sessionEngine, isNew, explicit: engineExplicit || (Boolean(followDefault) && followDefault === engine) });
+    const picked = decideThreadEngine({ requested: engine, sessionEngine, isNew, explicit: engineExplicit || (Boolean(followDefault) && followDefault === engine) });
     if (picked.switch) {
       if (nativeCompact) throw new Error("Compaction cannot switch this thread to a different session. Send a normal message first, then use /compact.");
       // Evict any warm process still bound to the old session id first, so the new --session-id

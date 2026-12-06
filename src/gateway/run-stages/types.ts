@@ -30,21 +30,14 @@ export type ClaudeRelay = Record<string, any> | null;
 
 /**
  * Helpers that still live in the orchestrator's own module. They are handed in instead of
- * imported, so no stage file imports gateway/run.js (which imports the stages).
+ * imported, so no stage file imports gateway/run.js (which imports the stages). Every other helper
+ * a stage calls is imported from its own module (./escalation.ts, ./overrides.ts, ...).
  */
 export interface RunSeams {
   /** Throws an AbortError while the daemon completes a forced shutdown. */
   assertRuntimeCanStart(): void;
   /** `resolveRuntime` of src/runtimes/resolve.js, or the fake a test installed. */
   resolveRuntime(slug: string, meta: Meta, options: { isAdminAuthor: boolean }): RunTarget;
-  applyRunOverrides(meta: Meta, overrides: RunOverrides | null): Meta;
-  decideThreadEngine(input: { requested: string; sessionEngine: string; isNew: boolean; explicit: boolean }): { engine: string; switch: boolean };
-  mayEscalate(input: { meta: Meta; isAdminAuthor: boolean; untrustedPrincipal: boolean; origin: string; sudoSchedule: boolean; channelId: string }): boolean;
-  adminUnattendedTier(input: { meta: Meta; isAdminAuthor: boolean; untrustedPrincipal: boolean; dangerouslySkip: boolean }): boolean;
-  homeGuardRequired(input: { target: RunTarget; dangerouslySkip: boolean; adminUnattended: boolean }): boolean;
-  egressLabel(target: RunTarget, isolated: boolean): string;
-  parseTimeoutMs(value: string | undefined): number;
-  progressReportIsVisible(input: { progressReport: boolean; clean: boolean }): boolean;
   /** How a container run of this turn gets a license's Claude credential (see run.js). */
   claudeCredentialResolver(input: { target: RunTarget; isolatedRuntime: boolean; channelId: string }): Pick<RuntimeFacts, "claudeRelayOnce" | "claudeCredentialFor">;
   /** How long a wait before the first attempt may stay silent before it announces itself. */

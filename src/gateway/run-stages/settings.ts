@@ -11,10 +11,11 @@ import { threadConnectionMeta, threadGrantTier, threadSettingsForRun } from "../
 import { getThreadClean, getThreadSudo } from "../thread-engine.js";
 import { authorizedSudoSchedule } from "../schedule-sudo.js";
 import { authorModeMeta, sudoModeMeta } from "../modes.js";
+import { applyRunOverrides } from "./overrides.ts";
 import type { AfterPrincipal, AfterSettings, Meta, SettingsFacts, SudoFacts, Untyped } from "./types.ts";
 
 export async function resolveEffectiveSettings(ctx: AfterPrincipal): Promise<SettingsFacts> {
-  const { channelId, authorId, threadKey, overrides, entry, settingsKey, untrustedPrincipal, apiKeyPrincipal, rankUntrusted, seams } = ctx;
+  const { channelId, authorId, threadKey, overrides, entry, settingsKey, untrustedPrincipal, apiKeyPrincipal, rankUntrusted } = ctx;
   // The channel tier is the assigned skill template's CURRENT skills plus the conversation's own
   // additions (skills/templates.js) — resolved live, so a template edit reaches every follower.
   // A code channel's policy, secrets, skills and folder are its ORIGIN channel's, re-projected
@@ -56,7 +57,7 @@ export async function resolveEffectiveSettings(ctx: AfterPrincipal): Promise<Set
   // every run inside, rebuilt it (killing detached jobs), and the next ordinary turn rebuilt it
   // back. See the runtime resolution below.
   const channelAdminMode = Boolean(meta.adminMode);
-  meta = seams.applyRunOverrides(meta, overrides);
+  meta = applyRunOverrides(meta, overrides);
 
   // Per-thread clean override (the "/clean" directive): this thread runs with channel-cleanMode
   // semantics regardless of the channel's own mode. Resolved here (not just in the Slack layer)
