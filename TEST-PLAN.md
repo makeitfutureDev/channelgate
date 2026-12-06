@@ -4555,15 +4555,19 @@ is 401 without the cookie and 403 for a revoked approval; no `X-CG-*` header on 
 an authorized error; all three on an authorized JSON answer of both APIs; a same-epoch release
 leaves the old revision allowed, a raised epoch refuses its reads and writes with 409 and tells its
 stream `reload-required` and closes it, on both APIs; the legacy page inlines the release's theme
-then layout. In Chromium, for a Slack person with a linked Teams account, a Teams-only and a
-Google-Chat-only person each signed in through the real link exchange: the fixture release page
+then layout; a candidate that deletes the shared theme is refused before it is pinned, and an
+executable file elsewhere in `public/ui` leaves the shared theme and layout served. In Chromium,
+for a Slack person with a linked Teams account, a Teams-only and a Google-Chat-only person each signed in through the real link exchange: the fixture release page
 renders, appears in the legacy and the release navigation, its styles and the theme apply, with
 zero policy violations; an inline script, `innerHTML`, a module of another revision or outside
-`/ui`, a stylesheet from elsewhere and a worker are refused; a same-epoch release reloads an idle
-tab and banners a tab with an open dialog; a raised epoch makes a stream-only tab show its reload
-notice and the dialog tab's save answer 409; in the admin dashboard `cg-ui/kit/dom.js` resolves to
-the current revision, and after a ui-only change `adminView.revision` is unchanged while the map
-names the new revision and the CSP hash matches it.
+`/ui`, a public file link (`/f/x.js`), another origin, a stylesheet from elsewhere and a worker
+are refused, the two imports each with a `script-src-elem` violation; a same-epoch release shows
+every tab the non-blocking reload notice without reloading any of them, the stream-only tab with
+no request in between, and the old revision's save still succeeds; a raised epoch reloads the idle
+tabs onto the new revision and keeps the tab with an open dialog on a blocking banner, its save
+answering 409; in the admin dashboard `cg-ui/kit/dom.js` resolves to the current revision, and
+after a ui-only change `adminView.revision` is unchanged while the map names the new revision and
+the CSP hash matches it.
 
 Live, on the testing gateway (not yet executed):
 
@@ -4575,9 +4579,13 @@ Live, on the testing gateway (not yet executed):
 2. Land a release that adds one fixture page (`ui/activity/pages/…` with its page declaration)
    and run the updater. Pass: the dashboard path is taken, the page opens at its path with the
    exact policy and no console violation, and it is listed in the navigation of every page.
-3. With that page open in one tab (idle) and another tab holding an open dialog, land a release
+3. With that page open, land a release of the same `securityEpoch` that changes its stylesheet and
+   run the updater. Pass: the open tab shows a non-blocking reload notice and does not reload by
+   itself; after a manual reload it shows the new style.
+4. With that page open in one tab (idle) and another tab holding an open dialog, land a release
    that raises `securityEpoch` and run the updater. Pass: the idle tab reloads onto the new
-   revision; the other tab's next request answers 409 `ui_reload_required`.
+   revision; the other tab keeps its dialog behind a blocking banner and its next request answers
+   409 `ui_reload_required`.
 
 ### Updates run the real-browser suite when the host can
 

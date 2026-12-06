@@ -49,6 +49,9 @@ function loadRelease(repo: string, boot: string, anchor: string): Snapshot {
     throw new Error("Admin shell is missing its versioned asset entry points");
   }
   const ui = source.ui.size ? buildUiRelease(source.ui) : null;
+  // The legacy Activity pages inline the shared theme as well as the layout: a candidate without a
+  // valid one is refused here, before it is pinned.
+  buildActivityLayout(source.activityTheme);
   return { anchor, source: { calls: source.calls, admin: source.admin, activityLayout: source.activityLayout, ui }, revisions: {
     callsView: buildCallsView(source.calls).revision,
     adminView: adminVersion(source.admin),

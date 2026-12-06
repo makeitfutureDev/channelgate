@@ -14,9 +14,10 @@ export const callsFiles = {
   css: "public/activity/call-history.css",
   ts: "public/activity/call-history.ts",
 } as const;
-// The common Activity stylesheet is part of the versioned release (public/ui), so the ui rule
-// below covers it; the legacy pages inline it from there.
+// The common Activity stylesheets are part of the versioned release (public/ui), so the ui rule
+// below covers them; the legacy pages inline both from there.
 export const activityLayoutFile = "public/ui/activity/layout.css";
+export const activityThemeFile = "public/ui/activity/theme.css";
 
 const records = ["CHANGELOG.md", "FEATURES.md", "TEST-PLAN.md"];
 const callsAssets: string[] = Object.values(callsFiles);

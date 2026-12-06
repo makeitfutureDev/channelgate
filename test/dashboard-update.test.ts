@@ -6,7 +6,7 @@ import path from "node:path";
 import test, { type TestContext } from "node:test";
 import { fileURLToPath } from "node:url";
 import { applyDashboardUpdate, isDashboardOnlyUpdate, moveDashboardCheckout, prepareDashboardUpdate, withDashboardCheckout } from "../src/gateway/dashboard-update.ts";
-import { activityLayoutFile, buildActivityLayout } from "../src/web/activity-layout.ts";
+import { activityLayout, activityLayoutFile, activityThemeCss, buildActivityLayout } from "../src/web/activity-layout.ts";
 import { adminVersion, createAdminAssets } from "../src/web/admin-assets.ts";
 import { buildCallsView } from "../src/web/calls-view-assets.ts";
 import { callsFiles, dashboardState, KEEP_ANCHORS, pinDashboardAnchor, readDashboardView, recentAdminSources, recordServedAnchors, servedAnchors,
@@ -240,6 +240,37 @@ test("the common Activity stylesheet can release alone and must match its servin
   assert.notEqual(release?.candidate.revisions.activityLayout, release?.previous.revisions.activityLayout);
   assert.equal(release?.candidate.revisions.callsView, release?.previous.revisions.callsView);
   assert.throws(() => buildActivityLayout("/* </style> */"), /Invalid Activity layout/);
+});
+
+test("a candidate without the shared Activity theme is refused before it is pinned", t => {
+  const f = fixture(t);
+  // A release whose manifest no longer lists the theme, and the theme deleted: the diff alone is
+  // dashboard-only, but the legacy Activity pages inline that file.
+  for (const [name, bytes] of Object.entries(uiReleaseFiles({ files: { [layoutName]: ".layout{}" }, activity: [] }))) f.write(`public/ui/${name}`, String(bytes));
+  f.git("rm", "-q", "public/ui/activity/theme.css");
+  const target = f.commit();
+  assert.equal(isDashboardOnlyUpdate(f.repo, f.oldRevision, target), true);
+  const reasons: string[] = [];
+  assert.equal(prepareDashboardUpdate(f.repo, f.oldRevision, target, f.health(), f.root, why => reasons.push(why)), null);
+  assert.match(reasons.join("\n"), /failed verification: public\/ui\/activity\/theme\.css is missing/);
+  // And a pin to it is refused by the daemon too.
+  pinDashboardAnchor(f.root, SESSION, target);
+  assert.equal(f.health().dashboard.refused, true);
+  assert.match(f.health().dashboard.error ?? "", /theme\.css is missing/);
+});
+
+test("the shared Activity stylesheets are read on their own, so an unreadable release file elsewhere leaves them served", t => {
+  const f = fixture(t);
+  f.write("public/ui/activity/x.css", ".x{}\n");
+  f.git("add", ".");
+  f.git("update-index", "--chmod=+x", "public/ui/activity/x.css");
+  f.git("commit", "-qm", "executable release file");
+  const executable = f.git("rev-parse", "HEAD");
+  f.reboot(executable);
+  assert.throws(() => readDashboardView(view => view.ui(), f.root, SESSION), /not a regular file/);
+  const styles = readDashboardView(view => ({ layout: activityLayout(view).css, theme: activityThemeCss(view) }), f.root, SESSION);
+  assert.deepEqual(styles, { layout: ".layout{}", theme: ":root{}" });
+  assert.equal(f.health().activityLayout.revision, buildActivityLayout(".layout{}").revision);
 });
 
 test("a working-tree edit after checkout never changes what is served", t => {

@@ -14,7 +14,7 @@ import { closeSync, fstatSync, openSync, readFileSync, renameSync, rmSync, write
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { gatewayRoot } from "../config/runtime-root.ts";
-import { activityLayoutFile, callsFiles, dashboardChanges } from "../gateway/dashboard-diff.ts";
+import { activityLayoutFile, activityThemeFile, callsFiles, dashboardChanges } from "../gateway/dashboard-diff.ts";
 import { runningRevision } from "../gateway/updater.js";
 import { readAnchoredTree } from "./git-objects.ts";
 import { UI_RELEASE_DIR, UI_SERVED_PATH, uiRevision } from "./ui-release-paths.ts";
@@ -57,6 +57,9 @@ export interface DashboardView {
   calls(): CallsSource;
   admin(): AdminSource;
   activityLayout(): string;
+  // The shared Activity theme (public/ui/activity/theme.css). Both stylesheets are read on their
+  // own, so the legacy pages and health depend on these two files only, not on the whole release.
+  activityTheme(): string;
   // The files of public/ui keyed by their path below it; empty when the commit has no release.
   ui(): ReadonlyMap<string, Buffer>;
 }
@@ -68,7 +71,9 @@ function once<T>(read: () => T): () => T {
 
 const callsDir = path.posix.dirname(callsFiles.html);
 const callsNames = new RegExp(`^(?:${Object.values(callsFiles).map(file => path.posix.basename(file).replaceAll(".", "\\.")).join("|")})$`);
-const layoutName = path.posix.basename(activityLayoutFile);
+// The two shared Activity stylesheets sit in one folder of the release.
+const activityStyleDir = path.posix.dirname(activityLayoutFile);
+if (path.posix.dirname(activityThemeFile) !== activityStyleDir) throw new Error("The Activity stylesheets must share a folder");
 // Read through public/, so a commit without a release folder simply has none.
 const uiBelow = path.posix.basename(UI_RELEASE_DIR) + "/";
 const uiNames = new RegExp(`^${uiBelow}(?:${UI_SERVED_PATH.source.slice(1, -1)})$`);
@@ -79,6 +84,12 @@ function anchorView(from: DashboardSource, anchor: string): DashboardView {
   let view = views.get(key);
   if (view) return view;
   const read = (dir: string, nameRe: RegExp) => readAnchoredTree(from.repo, anchor, dir, { nameRe });
+  const activityStyle = (file: string) => {
+    const name = path.posix.basename(file);
+    const bytes = read(activityStyleDir, new RegExp(`^${name.replaceAll(".", "\\.")}$`)).get(name);
+    if (!bytes) throw new Error(`${file} is missing at this commit`);
+    return bytes.toString("utf8");
+  };
   const own = once(() => Object.fromEntries([...read("public", adminAssetName)].map(([name, bytes]) => [name, bytes.toString("utf8")])));
   view = {
     anchor,
@@ -100,11 +111,8 @@ function anchorView(from: DashboardSource, anchor: string): DashboardView {
       }
       return admin;
     }),
-    activityLayout: once(() => {
-      const bytes = read(path.posix.dirname(activityLayoutFile), new RegExp(`^${layoutName.replaceAll(".", "\\.")}$`)).get(layoutName);
-      if (!bytes) throw new Error(`${activityLayoutFile} is missing at this commit`);
-      return bytes.toString("utf8");
-    }),
+    activityLayout: once(() => activityStyle(activityLayoutFile)),
+    activityTheme: once(() => activityStyle(activityThemeFile)),
     ui: once(() => new Map([...readAnchoredTree(from.repo, anchor, path.posix.dirname(UI_RELEASE_DIR), { recursive: true, nameRe: uiNames })]
       .map(([name, bytes]) => [name.slice(uiBelow.length), bytes]))),
   };
@@ -118,7 +126,7 @@ function anchorView(from: DashboardSource, anchor: string): DashboardView {
 // computes the revisions it expects to see in health from these.
 export function readDashboardSources(repo: string, boot: string, anchor: string) {
   const view = anchorView({ repo, boot }, anchor);
-  return { calls: view.calls(), admin: view.admin(), activityLayout: view.activityLayout(), ui: view.ui() };
+  return { calls: view.calls(), admin: view.admin(), activityLayout: view.activityLayout(), activityTheme: view.activityTheme(), ui: view.ui() };
 }
 
 export interface DashboardState { session: string; anchor: string; refused?: true; error?: string }
@@ -131,11 +139,8 @@ function refusal(from: DashboardSource, anchor: string) {
   }
   try {
     const view = anchorView(from, anchor);
-    view.calls(); view.admin(); view.activityLayout();
     // The legacy Activity pages inline the release's shared theme and layout (activity-layout.ts).
-    for (const name of ["activity/theme.css", "activity/layout.css"]) {
-      if (!view.ui().get(name)) throw new Error(`public/ui/${name} is missing at this commit`);
-    }
+    view.calls(); view.admin(); view.activityLayout(); view.activityTheme();
   } catch (error) {
     return `The pinned dashboard commit failed verification: ${String((error as Error)?.message ?? error).split("\n", 1)[0]}`;
   }
