@@ -311,19 +311,26 @@ test("conversation tool categories are first-class channel pages", () => {
   assert.match(html, /data-pane="access">Access<[\s\S]*data-pane="connections">MCP Connections<[\s\S]*data-pane="mcps">Cloud MCP<[\s\S]*data-pane="environment">Environment tokens<[\s\S]*data-pane="skills">Skills<[\s\S]*data-pane="runtime">Runtime<[\s\S]*data-pane="instructions">Instructions<[\s\S]*data-pane="memory">Memory</);
   assert.doesNotMatch(html, /data-pane="tools"|tool-subtab|data-tool-pane/);
   assert.doesNotMatch(client, /toolSections|tool-subtab|dataToolPane/);
-  assert.match(html, /class="ud-row ud-grants"/);
+  // The user editor is the legacy drawer in index.html and app.js, or the admin page of the
+  // checkout's dashboard release once that release provides the Users view (its drawer,
+  // ui/admin-pages/users/drawer.ts, on the shell's editor handed in by app.js usersHost).
+  const release = JSON.parse(readFileSync(new URL("../public/ui/release.json", import.meta.url), "utf8"));
+  const releaseUsers = release.admin?.pages?.some((page) => page.view === "users");
+  const drawer = releaseUsers ? readFileSync(new URL("../ui/admin-pages/users/drawer.ts", import.meta.url), "utf8") : "";
+  assert.match(releaseUsers ? drawer : html, releaseUsers ? /class: "ud-row ud-grants"/ : /class="ud-row ud-grants"/);
   assert.match(client, /function buildAccessGrantsEditor/);
   assert.match(client, /captureGrantMcpSelection\(/, "the executable loading-state helper must drive the editor");
   assert.match(client, /Boolean\(box\.dataset\.mcpLoading\)/, "loading discovery must be explicit at the DOM boundary");
   assert.match(client, /accessGrantSkillOptions\(SKILLS,/, "all grant editors must preserve saved-only skills");
-  assert.match(client, /buildAccessGrantsEditor\(u, \{ tier: "user", ownerId: id \}\)/, "the user editor knows whose personal skills it may offer");
+  assert.match(client, releaseUsers ? /buildAccessGrantsEditor\(grants, \{ tier: "user", ownerId \}\)/ : /buildAccessGrantsEditor\(u, \{ tier: "user", ownerId: id \}\)/, "the user editor knows whose personal skills it may offer");
   for (const name of ["buildAccessGrantsEditor", "buildConfigEditor"]) {
     const editor = client.split(`function ${name}(`)[1].split(/\n(?:async )?function /)[0];
     assert.match(editor, /checkboxList\(skillsBox, skillOptions, accessGrantSkillSelection\(skillOptions,/, name + " leaves foreign personal grants unchecked");
   }
   const organization = readFileSync(new URL("../public/admin-organization-grants.js", import.meta.url), "utf8");
   assert.match(organization, /accessGrants:\s*editor\.getValues\(\)/);
-  assert.match(client, /accessGrants:\s*userGrantsEditor\.getValues\(\)/);
+  if (releaseUsers) assert.match(drawer, /accessGrants:\s*grantsEditor\.getValues\(\)/);
+  else assert.match(client, /accessGrants:\s*userGrantsEditor\.getValues\(\)/);
 });
 
 test("userOnlySkillGrants keeps only the skills the shared channel grant does not already carry", () => {
