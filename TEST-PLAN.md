@@ -2,23 +2,6 @@
 
 ## A person's own settings are `change_setting` keys (0.7.3, 2026-12-06)
 
-## Teams card clicks go through the one card action router (0.7.3, 2026-12-06)
-
-Regression only: every Teams card looks and decides as before. The click of an approval, queued
-message, harness switch, question form, background job status, reminder Acknowledge and Run
-again card is now one `routeCardAction` call in `src/platforms/msteams/controls.js` (through
-`src/platforms/msteams/ui-actions.ts`); `recovery.retry` is a router action registered by
-`src/platforms/msteams/recovery-controls.js`. Settings, files, model and reply-menu clicks are
-unchanged. A decision that fails (a store error, a lock, a missing connection) still answers with
-the "Action could not be completed / Reopen the controls to check the current state before trying
-again." card: the router marks such a result `failed` and Teams hands it back to the interaction
-handler. The reviewed differences, all clicks no current card sends: a click whose record
-reference is malformed (forged data such as `q: "../../x"`, or a Run again `r` that is not a
-request id, which used to get "This request was already run again or is no longer available…")
-and a click naming an action no Teams card offers (which used to get the "Action could not be
-completed" card) now get the router's fixed sentence "This button is no longer available. Use the
-latest card, or send your request again.", and the router audits them as `card_action_refused`.
-
 Automated:
 
 ```sh
@@ -78,6 +61,26 @@ channel and the member's direct message with the bot):
    ak_test_api_123456". Pass: "🚫 No verified user context — your own settings and personal keys
    can only be changed from your own chat message. Nothing was changed."; no record is written.
 
+## Teams card clicks go through the one card action router (0.7.3, 2026-12-06)
+
+Regression only: every Teams card looks and decides as before. The click of an approval, queued
+message, harness switch, question form, background job status, reminder Acknowledge and Run
+again card is now one `routeCardAction` call in `src/platforms/msteams/controls.js` (through
+`src/platforms/msteams/ui-actions.ts`); `recovery.retry` is a router action registered by
+`src/platforms/msteams/recovery-controls.js`. Settings, files, model and reply-menu clicks are
+unchanged. A decision that fails (a store error, a lock, a missing connection) still answers with
+the "Action could not be completed / Reopen the controls to check the current state before trying
+again." card: the router marks such a result `failed` and Teams hands it back to the interaction
+handler. The reviewed differences, all clicks no current card sends: a click whose record
+reference is malformed (forged data such as `q: "../../x"`, or a Run again `r` that is not a
+request id, which used to get "This request was already run again or is no longer available…")
+and a click naming an action no Teams card offers (which used to get the "Action could not be
+completed" card) now get the router's fixed sentence "This button is no longer available. Use the
+latest card, or send your request again.", and the router audits them as `card_action_refused`.
+
+Automated:
+
+```sh
 node scripts/run-tests.mjs test/teams-ui-actions.test.ts test/teams-controls.test.js test/teams-queue-controls.test.js test/harness-switch-transport.test.js test/question-interactions.test.js test/teams-background-status.test.js test/teams-reminder-ack.test.js test/platform-controls.test.js test/card-action-router.test.ts test/teams-restart-recovery.test.js test/harness-switch-choice.test.js test/question-forms.test.ts test/teams-settings-dialog.test.js test/teams-ui-render.test.ts
 npm run check:static && npm run check:types
 ```
@@ -361,15 +364,11 @@ Codex:
 
 ## Adding or removing an Activity passkey needs the passkeys page and a recent sign-in (0.7.3, 2026-12-06)
 
-## The Automations board's and ROI page's day ranges live on the person's record (0.7.3, 2026-12-06)
-
 Automated:
 
 ```sh
 node scripts/run-tests.mjs test/activity-passkeys.test.js test/activity.test.js test/web-hardening.test.js
 CG_BROWSER_MODULE=<playwright index.mjs> npm run test:browser -- test/passkey-isolation-browser.test.ts test/activity-passkeys.test.js test/admin-passkeys-browser.test.js
-
-node scripts/run-tests.mjs test/automation-preferences.test.ts test/activity-shell.test.ts test/ui-headers.test.ts test/automation-health-board.test.js test/automation-roi.test.js test/schedule-health-admin.test.js
 npm run check:types
 npm run check:static
 ```
@@ -414,6 +413,16 @@ npm run check:static
      `fetch(location.pathname + '/api/passkeys/register/options', { method: 'POST', headers: { 'X-CG-Request': '1', 'X-CG-CSRF': JSON.parse(document.getElementById('cg-boot')?.textContent || '{}').csrf || '', 'Content-Type': 'application/json' }, body: '{}' }).then(r => r.status)`
      (on a release page; on a legacy page take the csrf from its inline config). Pass: 403.
 - QA registry (owed, not yet done): cases 1 to 4, engine-independent, once per chat system.
+
+## The Automations board's and ROI page's day ranges live on the person's record (0.7.3, 2026-12-06)
+
+Automated:
+
+```sh
+node scripts/run-tests.mjs test/automation-preferences.test.ts test/activity-shell.test.ts test/ui-headers.test.ts test/automation-health-board.test.js test/automation-roi.test.js test/schedule-health-admin.test.js
+npm run check:types
+npm run check:static
+```
 
 - [x] `automation-preferences`: the contract's sets equal the server's; a value outside 1/7/30 or
   7/30/90 (another number, a string, null, an array), an unknown field (an owner id among them)
