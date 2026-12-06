@@ -4756,7 +4756,10 @@ the real link exchange: `/subscriptions` answers the release shell whose `script
 `/ui/<revision>/`, and every script the page loads (entry, chrome, view, kit) is under that
 revision; zero policy violations and no page error; two cards (subscription accounts only, a
 pay-per-use license left out) under "Claude Code 1" and "Codex 1" with their windows, accounts and
-a critical meter at 92 %; a member gets no Make default or hard-coded list; the agent name is text
+a critical meter at 92 %; a member gets no Make default or hard-coded list; made administrator
+with one `#general` on each chat system hard-coded to Codex, each person sees three lines that
+differ (a chat system they use by its label, one they have no account on by its id, their only
+one unnamed); the agent name is text
 and the logo is `/activity/icon.svg?color=<hex>`; the navigation reads Activity, Calls,
 Automations, ROI, Subscriptions, Settings with Subscriptions current, as the boot block lists it;
 the connection badge goes live; no file of the release served at `/ui/<revision>/` contains the
@@ -4764,8 +4767,9 @@ session id, its CSRF token or its base path; made administrator, the page shows 
 and one Make default, which posts with the session's `X-CG-CSRF` and answers 200, then shows the
 new default; a POST to the same route without the token is 403. On one running server: a
 dashboard-only release that changes the view's copy reaches the open tab through its stream as
-the Reload notice without a reload, the tab keeps its own copy and still imports its own
-retained revision, and after dismissing the notice the tab's next refresh (whose answer names the
+the Reload notice without a reload, the tab keeps its own copy, a module it had not loaded is
+requested under its own retained revision and the view file fetched past the cache from that
+revision is still the first release's, and after dismissing the notice the tab's next refresh (whose answer names the
 new revision) shows it again; a new tab loads the new revision and shows the new copy; a release
 without the page (a rollback) serves the legacy page (nonce policy, the legacy cards and the same
 navigation). The theme switch saves light and then clears the override, the window colors
@@ -4774,18 +4778,24 @@ has ended. Sign in with a passkey or open the Dashboard again from your chat wit
 the badge says "Session ended", no card stays and Refresh is disabled. The legacy tests that
 read Activity views through the checkout's own release follow the release page where it exists.
 
-Live, on the testing gateway (not yet executed):
+Live, on the testing gateway (not yet executed; the QA registry cases for these five steps are
+still to be added, which this change could not do):
 
-1. Ship the commit that adds the page with the real updater (`scripts/update.sh` on the testing
-   gateway, port 4749). Pass: the dashboard-only path is taken, `/api/health` shows the same
-   `instanceId` before and after, and `uiView.revision` changes.
+1. Precondition: the testing gateway already serves the commit "stop assuming every Activity view
+   is a legacy page" (it changes tests outside the release, so it ships first, as its own merge,
+   on the full path with a restart); `node scripts/check-ui-only.mjs <served commit>` then prints
+   `ui-only: yes` for the page's commits. Ship the page's commits with the real updater
+   (`scripts/update.sh` on the testing gateway, port 4749). Pass: the dashboard-only path is
+   taken, `/api/health` shows the same `instanceId` before and after, and `uiView.revision`
+   changes.
 2. Open the Activity dashboard from a private link on Slack, on Microsoft Teams and on Google
    Chat, and choose Subscriptions in the header. Pass: the cards show each subscription's usage
    and reset times as before; the browser's network panel shows the page and its scripts coming
    from `/ui/<revision>/`; the console shows no Content-Security-Policy message.
 3. As an organization administrator, choose Make default on a license that is not the default
    and confirm. Pass: "<license> is now the default license." appears and the card shows the
-   Default license badge; a member's dashboard shows neither.
+   Default license badge; a member's dashboard shows neither. With two hard-coded conversations
+   of one name on different chat systems, the card's hard-coded list tells them apart.
 4. Switch the theme on the Subscriptions page, reload. Pass: the theme stays; on another view of
    the dashboard the same theme shows.
 5. With a Subscriptions tab open, ship a second dashboard-only change. Pass: the open tab shows

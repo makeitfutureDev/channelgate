@@ -3332,7 +3332,11 @@ its reset time, reset credits, expiry and when it was last updated; Refresh, and
 10 minutes while the tab is visible. An organization administrator also sees which license is
 the default, where each license is hard-coded and Make default (asked first, sent with the
 session's CSRF token, refused without it); a member is never offered it, and the server decides
-both live on every request.
+both live on every request. One difference from the server's own page: a hard-coded
+conversation's chat system is named unless it is the administrator's only one (the server's page
+named every one that was not on Slack), by its label where the administrator has an account
+there and otherwise by its stored id until the server declares chat system names on the
+hard-coded lists (a follow-up on the full update path).
 
 Every release page of Activity gets one header (`ui/activity/chrome.ts`), the same as the
 server's own pages: the agent's name (always shown as text) and the logo in the configured color,
@@ -3342,7 +3346,8 @@ title-bar colors following it, choosing what the system shows clears the overrid
 narrow screen, the menu that folds them. When the session ends or access is removed, the page
 stops, clears the usage and says "Your session has ended. Sign in with a passkey or open the
 Dashboard again from your chat with the agent." — the same words on Slack, Microsoft Teams and
-Google Chat (the server-rendered pages keep their older wording until they retire).
+Google Chat (the server-rendered pages keep their older wording, which names Slack, until a
+follow-up on the full update path changes it or they retire).
 
 The cards are one shared view (`ui/views/subscriptions.ts`,
 `mountSubscriptions(root, { api, endpoints: { list, makeDefault }, isAdmin, signInPanel? })`)
