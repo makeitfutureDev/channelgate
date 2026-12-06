@@ -18,7 +18,9 @@
 // runs the status helper (up to 45 seconds; one read per call, shared through the call's cache,
 // and concurrent reads of one conversation share one helper run). A door therefore asks for group
 // `vpn` separately from the rest of its form (Slack already fills its VPN row after the modal
-// opens); a listing with no group filter (list_settings) runs it only where a VPN is configured.
+// opens). The definition is `listedOnRequest`: a listing that names neither its group nor its key
+// leaves it out unless it asks with `onRequest` (list_settings does, and then runs the helper only
+// where a VPN is configured), so a form that draws other settings never waits on it.
 import type { ChannelSettings } from "../../config/channel-settings.ts";
 import { channelVpnConfigured, getChannelVpnStatus, setChannelVpnEnabled, unconfiguredChannelVpnStatus } from "../channel-vpn-control.js";
 import { BY_VOICE, POSTURE_NETWORK, parseSwitch } from "./posture.ts";
@@ -103,6 +105,7 @@ export function createVpnSetting(control: VpnControl): { settings: readonly Sett
     readable: anyParticipant,
     doors: DOORS,
     dependsOn: [POSTURE_NETWORK],
+    listedOnRequest: true,
     appliesTo: (_target, meta) => (configured(meta) ? null : UNCONFIGURED),
     read: async (ctx) => {
       const status = await statusOf(ctx, control);

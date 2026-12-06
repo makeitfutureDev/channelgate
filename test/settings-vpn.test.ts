@@ -13,7 +13,7 @@ import { fileURLToPath } from "node:url";
 import express from "express";
 import { ensureTestEnv } from "./helpers.js";
 import { testEnvironment } from "../scripts/test-env.mjs";
-import type { DoorContext, SettingRefusal, SettingsChangeResult, SettingTarget } from "../src/gateway/settings/types.ts";
+import type { DoorContext, SettingRefusal, SettingsChangeResult, SettingTarget, SettingView } from "../src/gateway/settings/types.ts";
 import type { VpnControl, VpnStatus } from "../src/gateway/settings/vpn.ts";
 
 type Loose = Record<string, unknown>;
@@ -33,6 +33,8 @@ function fakeControl(initial: Partial<VpnStatus> = {}) {
     statusCalls: [] as string[],
     setCalls: [] as { channelId: string; enabled: boolean; actor: string; source: string; first: boolean; second: boolean }[],
     error: null as Error | null,
+    /** When set, what the control answers after acting, the state left as it was (a read after the change that failed). */
+    answer: null as VpnStatus | null,
     /** Runs while the control "waits for its lock", between its two checks. */
     whileLocked: null as (() => Promise<void>) | null,
     async getStatus(channelId: string): Promise<VpnStatus> { control.statusCalls.push(channelId); return { ...control.status }; },
@@ -45,6 +47,7 @@ function fakeControl(initial: Partial<VpnStatus> = {}) {
       record.second = await options.authorize();
       if (!record.second) throw Object.assign(new Error("Your permission to control this channel's VPN has changed."), { statusCode: 403 });
       if (control.error) throw control.error;
+      if (control.answer) return { ...control.answer };
       control.status = enabled
         ? { ...control.status, enabled: true, running: false, state: "starting", message: CONNECTING }
         : { ...control.status, enabled: false, running: false, state: "off", message: "VPN is off." };
@@ -88,6 +91,17 @@ async function commandsChild(): Promise<void> {
       managerOn: await say(at, fx.PEOPLE.manager, "on"),
       again: await say(at, fx.PEOPLE.manager, "on"),
       shownAfter: await say(at, fx.PEOPLE.member, ""),
+      // The control acted, but its read afterwards did not see the VPN on: said in its words.
+      unmoved: await (async () => {
+        control.status = { ...control.status, enabled: false, running: false, state: "off", message: "VPN is off." };
+        control.answer = { ...control.status, state: "unavailable", message: "VPN status is unavailable. Ask an administrator to check the service." };
+        try { return await say(at, fx.PEOPLE.manager, "on"); } finally { control.answer = null; }
+      })(),
+      // A service that reads as on but failed: "already on" with the failure.
+      failed: await (async () => {
+        control.status = { ...control.status, enabled: true, running: false, state: "failed", message: "VPN failed to connect: authentication failed." };
+        return say(at, fx.PEOPLE.manager, "on");
+      })(),
       unconfigured: await say(bare, fx.PEOPLE.admin, ""),
       unconfiguredOn: await say(bare, fx.PEOPLE.admin, "on"),
       setCalls: control.setCalls.map(({ enabled, actor, source }) => ({ enabled, actor, source })),
@@ -168,6 +182,32 @@ async function parentTests(): Promise<void> {
       assert.deepEqual([refusal.code, refusal.text], ["not-applicable", UNCONFIGURED], who);
     }
     assert.deepEqual([control.statusCalls.length, control.setCalls.length], [0, 0]);
+  });
+
+  test("a listing that names neither its group nor its key never runs the helper (the Activity thread dialog's channel listing)", async () => {
+    const control = fakeControl({ enabled: true, state: "on", message: "VPN connected." });
+    const { service } = serviceWith(control);
+    const at = await vpnChannel();
+    const door = doorOf("activity", person(PEOPLE.manager), { source: "activity" });
+    const vpnKeys = (views: SettingView[]) => views.map((view) => view.key).filter((key) => key.startsWith("vpn."));
+    // The page's own route, asked as the Activity thread dialog asks for the conversation's default.
+    const app = express();
+    app.use("/page", settingsRoutes(async () => ({ target: at, door }), service, { scopes: ["thread", "channel"] }));
+    const server = app.listen(0, "127.0.0.1");
+    await new Promise((resolve) => server.once("listening", resolve));
+    const port = (server.address() as { port: number }).port;
+    try {
+      const listed = await (await fetch(`http://127.0.0.1:${port}/page/settings?scope=channel`)).json() as { settings: SettingView[] };
+      assert.deepEqual(vpnKeys(listed.settings), []);
+      assert.ok(listed.settings.length > 0, "the other settings are still listed");
+    } finally { server.close(); }
+    assert.deepEqual(vpnKeys(await service.describeSettings(at, door, { scope: "channel" })), []);
+    assert.equal(control.statusCalls.length, 0);
+    // Named by group or key, or asked for outright (list_settings), it is read: once per listing.
+    assert.deepEqual(vpnKeys(await service.describeSettings(at, door, { scope: "channel", group: "vpn" })), [VPN_ENABLED]);
+    assert.deepEqual(vpnKeys(await service.describeSettings(at, door, { scope: "channel", keys: [VPN_ENABLED] })), [VPN_ENABLED]);
+    assert.deepEqual(vpnKeys(await service.describeSettings(at, door, { scope: "channel", onRequest: true })), [VPN_ENABLED]);
+    assert.equal(control.statusCalls.length, 3);
   });
 
   test("everybody reads it with its status words; a member sees it read-only with the manager's rule", async () => {
@@ -358,11 +398,13 @@ async function parentTests(): Promise<void> {
         shown: "VPN: off. VPN is off. Change it with /vpn [on|off].",
         memberOff: "Nothing was changed: Only someone who manages this conversation can change that.",
         managerOn: `✅ VPN is now on for this conversation. ${CONNECTING} ${STARTING_NOTE}`,
-        again: "VPN is already on.",
+        again: `VPN is already on. ${CONNECTING}`,
         shownAfter: `VPN: on. ${CONNECTING} Change it with /vpn [on|off].`,
+        unmoved: "VPN is already off. VPN status is unavailable. Ask an administrator to check the service.",
+        failed: "VPN is already on. VPN failed to connect: authentication failed.",
         unconfigured: "VPN does not apply here.",
         unconfiguredOn: `Nothing was changed: ${UNCONFIGURED}`,
-        setCalls: [{ enabled: true, actor: PEOPLE.manager, source: intake === "slack-pipeline" ? "slack-command" : "chat-command" }],
+        setCalls: [1, 2].map(() => ({ enabled: true, actor: PEOPLE.manager, source: intake === "slack-pipeline" ? "slack-command" : "chat-command" })),
         unconfiguredStatusCalls: 0,
       }, intake);
     }

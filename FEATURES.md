@@ -127,12 +127,16 @@ own slices.
 - **Typed `/vpn [on|off]`, every chat system.** With no value it shows the switch and the status
   sentence; `/vpn on` answers "✅ VPN is now on for this conversation." with the service's sentence
   and, while it connects, "A starting VPN is not connected yet: check its status before relying on
-  it." The help on every chat system lists it.
+  it." A change the service did not make (its read afterwards still shows the old value), or a
+  switch already in the asked position, answers "VPN is already …" with the service's status
+  sentence, so a failed or unreadable service says why.
 - **The agent.** `list_settings` lists `vpn.enabled` among the conversation's settings where a VPN
   is prepared, and `change_setting` reaches it through the layer.
 - **Doors read it on its own.** Reading it runs the status helper (up to 45 seconds) for a
   conversation with a prepared VPN, so a door asks for group `vpn` separately from the rest of its
-  form; a listing without a group filter runs it only where a VPN is prepared.
+  form. The setting is listed on request only (`listedOnRequest`): a listing that names neither its
+  group nor its key leaves it out (the Activity thread dialog's conversation listing never waits on
+  the helper); `list_settings` asks for it and runs the helper only where a VPN is prepared.
 
 ## A conversation's folders and agent-directory profile are settings (0.7.3, 2026-12-06)
 

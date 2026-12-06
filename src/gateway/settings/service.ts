@@ -180,7 +180,13 @@ export interface WriterPlan {
 export interface SettingWriter { plan(input: WriterInput): Promise<WriterPlan> }
 export type SettingWriters = Partial<Record<SettingDefinition["writer"], SettingWriter>>;
 
-export interface SettingsFilter { scope?: SettingScope; group?: string; keys?: readonly string[] }
+export interface SettingsFilter {
+  scope?: SettingScope;
+  group?: string;
+  keys?: readonly string[];
+  /** Also list the settings that are slow to read (SettingDefinition.listedOnRequest) without naming their group or key. */
+  onRequest?: boolean;
+}
 export interface SettingsServiceOptions {
   /** Writers beside (or instead of) the built-in ones. A group without a writer cannot be changed. */
   writers?: SettingWriters;
@@ -328,7 +334,9 @@ export function createSettingsService(registry: SettingsRegistry = SETTINGS, opt
 
   async function describeSettings(target: SettingTarget, door: DoorContext, filter: SettingsFilter = {}): Promise<SettingView[]> {
     if (toolDoorRefusal(door)) return [];
-    const wanted = registry.all().filter((definition) => (!filter.group || definition.group === filter.group) && (!filter.keys || filter.keys.includes(definition.key)));
+    const named = (definition: SettingDefinition): boolean => filter.group === definition.group || Boolean(filter.keys?.includes(definition.key));
+    const wanted = registry.all().filter((definition) => (!filter.group || definition.group === filter.group) && (!filter.keys || filter.keys.includes(definition.key))
+      && (!definition.listedOnRequest || filter.onRequest === true || named(definition)));
     const pairs = scopesOf(target, door, filter).flatMap((scope) => wanted.filter((definition) => definition.scopes.includes(scope) && !excludedOutright(definition, scope, door)).map((definition) => ({ definition, scope })));
     if (!pairs.length) return [];
     await admitReading(door, "");

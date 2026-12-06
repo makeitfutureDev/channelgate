@@ -194,7 +194,7 @@ const areas = [
   {
     name: "settings-layer", floor: [97, 87, 95],
     include: ["src/gateway/settings/authority.ts", "src/gateway/settings/service.ts", "src/gateway/settings/registry.ts"],
-    tests: ["test/settings-layer.test.ts", "test/settings-runtime.test.ts", "test/settings-api.test.ts"],
+    tests: ["test/settings-layer.test.ts", "test/settings-runtime.test.ts", "test/settings-api.test.ts", "test/settings-vpn.test.ts"],
   },
   // The two unauthenticated chat endpoints' proof of sender: the Teams token verification and
   // the Google Chat sender pin. Measured 98.5/82.3/83.3.

@@ -157,7 +157,11 @@ npm run test:security-coverage
   400 in its own words, an error without a status code in the tool's words; a request with
   `vpn.enabled` beside a workspace setting refused `invalid`; a direct message's owner, and the
   owner of a legacy record (pinned difference: `canManage` refused them); 403 `withheld` and 200
-  through the JSON routes; typed `/vpn` on both intakes (child process, control mocked).
+  through the JSON routes; typed `/vpn` on both intakes (child process, control mocked), including
+  a change the control made whose read afterwards did not move and a failed service already on,
+  both answered "VPN is already …" with the service's sentence; a listing that names neither group
+  `vpn` nor its key (the Activity thread dialog's `scope=channel` listing through the JSON routes)
+  never runs the helper, while group, key or `onRequest` (list_settings) read it once each.
 - [x] `settings-layer`, `settings-api`: the external writer kind on a test setting (authorize
   re-judged, revoked between prepare and commit, status codes, `channelPatch` null, mixed request
   refused in either order, no record row) and its route statuses.
@@ -171,7 +175,9 @@ npm run test:security-coverage
      "A starting VPN is not connected yet: check its status before relying on it." A minute later
      `@agent /vpn`. Expected: "VPN: on. VPN connected. The isolated database service is ready. …".
      Pass: one `channel_vpn_requested` and one `channel_vpn_controlled` event naming the manager
-     and source `slack-command`; no `channel_meta_changed` row.
+     and source `slack-command`; no `channel_meta_changed` row. Then open a thread's Settings on the
+     Activity page and pick "The conversation's default". Pass: the runtime rows appear at once
+     and no `channel-vpn.mjs status` process starts for it.
   b. The approved member types `@agent /vpn off`. Expected: "Nothing was changed: Only someone who
      manages this conversation can change that." Pass: the service stays on.
   c. An organization admin turns Network off (`@agent /network off`), then types `@agent /vpn on`

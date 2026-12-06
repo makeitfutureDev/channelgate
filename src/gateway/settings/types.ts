@@ -292,6 +292,12 @@ export interface SettingDefinition<V = SettingValue> {
   /** A text whose value is one entry per line (a list of folders, of examples). Copied onto the view. */
   multiline?: true;
   /**
+   * Reading it is slow (it asks the host: the VPN's status helper). A listing gets it only when it
+   * names its group or its key, or asks for such settings outright (SettingsFilter.onRequest), so
+   * a form that draws other settings never waits on it.
+   */
+  listedOnRequest?: true;
+  /**
    * Its parse reads the host (a path is resolved and checked on disk). The service then parses a
    * submitted value only for an actor who already satisfies the setting's own authority on the
    * stored value: anybody else is refused for authority without the value being read, so a

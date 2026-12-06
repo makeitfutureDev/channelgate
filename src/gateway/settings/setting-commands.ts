@@ -107,7 +107,10 @@ function settingCommand(definition: SettingDefinition): Command {
       // A change that applies at once answers what its control read after it: not read again.
       const [view] = moved && declared.appliesNow ? [] : await describeSettings(target, door, { scope: "channel", keys: [definition.key] });
       const now = view ? valueText(view.effective, view.options) : moved ? valueText(moved.effective, null) : value;
-      await emit({ kind: "said", text: moved ? `✅ ${label} is now ${now} for this conversation.${declared.appliesNow ? "" : " Applies to the next turn."}${result.notes.length ? ` ${result.notes.join(" ")}` : ""}` : `${label} is already ${now}.` });
+      // A change that applies at once and did not move says why, in its control's words (what it
+      // read after acting, or the status read now): an unreadable or failed service is not "already" silent.
+      const why = declared.appliesNow && !moved ? (result.notes.length ? result.notes : view?.detail ? [view.detail] : []) : [];
+      await emit({ kind: "said", text: moved ? `✅ ${label} is now ${now} for this conversation.${declared.appliesNow ? "" : " Applies to the next turn."}${result.notes.length ? ` ${result.notes.join(" ")}` : ""}` : `${label} is already ${now}.${why.length ? ` ${why.join(" ")}` : ""}` });
     },
   };
 }
