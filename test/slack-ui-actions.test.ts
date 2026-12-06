@@ -172,8 +172,15 @@ test("a dialog opens for the clicker, and its submission answers for the convers
     view: { id: viewId, callback_id: opened.view.callback_id, private_metadata: opened.view.private_metadata, title: { text: "Your answer" },
       state: { values: { "cgui:in:a0": { a0: { type: "radio_buttons", selected_option: { value: "1" } } } } } } });
 
-  // Another person, or a view this process never opened: nothing is routed, the dialog says it expired.
-  for (const body of [submission(OTHER), submission(USER, "V0UNKNOWN")]) {
+  // Another person, or a view this process never opened whose sealed origin is missing or altered:
+  // nothing is routed, the dialog says it expired.
+  const altered = (change: (metadata: Record<string, unknown>) => void) => {
+    const body = submission(USER, "V0UNKNOWN");
+    const metadata = JSON.parse(body.view.private_metadata);
+    change(metadata);
+    return { ...body, view: { ...body.view, private_metadata: JSON.stringify(metadata) } };
+  };
+  for (const body of [submission(OTHER), altered((metadata) => { delete metadata.ds; }), altered((metadata) => { metadata.dc = "C0ELSEWHERE"; })]) {
     const t = tracker();
     const acks: any[] = [];
     await handleSlackUiView({ ack: async (response: any) => { acks.push(response); }, body, client },
@@ -308,4 +315,112 @@ test("a click or dialog whose answer cannot be worked out or shown is still answ
       state: { values: { "cgui:in:a0": { a0: { type: "radio_buttons", selected_option: { value: "0" } } } } } } };
   await handleSlackUiView({ ack: async () => {}, body, client }, { dialogs, route: async () => { throw new Error("boom"); }, log: quiet });
   assert.match(JSON.stringify(client.of("views.update").at(-1).view.blocks), /didn’t go through/);
+});
+
+// ── A card's dialog left open across a restart ──────────────────────────────────────────────────
+
+const { setUser, saveChannelMeta } = await load("../src/config/store.js");
+const { createApprovalRequest, getApprovalRequest } = await load("../src/gateway/approval-requests.js");
+const { approvalRequestCard, APPROVAL_ACTION } = await load("../src/gateway/approval-card.ts");
+const { setApprovalClient } = await load("../src/slack/approvals.js");
+const { CARD_DIALOG_TTL_MS } = await load("../src/platforms/ui-plan.ts");
+
+const R_CHANNEL = "C0RESTART01", R_SLUG = "slack-dialog-restart", R_MEMBER = "U0RESTARTMEMBER", R_AUTHOR = "U0RESTARTAUTHOR", R_STRANGER = "U0RESTARTSTRANGER";
+const R_CARD = "1764000000.000700";
+for (const id of [R_MEMBER, R_AUTHOR]) await setUser(id, { name: id, approved: true });
+await saveChannelMeta(R_SLUG, { channelId: R_CHANNEL, access: "approved", adminMode: false, autoMode: false });
+// A durable sign-off posted as R_CARD in R_CHANNEL (a background shell job waiting for its human factor).
+const durableRequest = (id: string) => createApprovalRequest({ id, actionKey: `restart:${id}`, status: "pending", channelId: R_CHANNEL, msgTs: R_CARD, slug: R_SLUG,
+  toolName: "Background shell", authorId: R_AUTHOR, approvalType: "agent", requiredTier: "admin", target: "$ make build", action: { kind: "background_shell" } });
+const commentButton = (id: string) => {
+  const { blocks } = renderUiBlocks(approvalRequestCard({ id, toolName: "Background shell", target: "$ make build", authorId: R_AUTHOR, approvalType: "agent",
+    requiredTier: "admin", durable: true }, { scopes: ["once"], commentDialog: true }));
+  return blocks.at(-1).elements.find((element: any) => element.text.text === "Comment");
+};
+// Comment on the card opens its dialog in the process that is about to stop (its own session store).
+async function openComment(client: any, id: string, now = Date.now) {
+  await handleSlackUiAction({ ack: async () => {}, client, body: clickBody(commentButton(id), { container: { channel_id: R_CHANNEL, message_ts: R_CARD, thread_ts: "" },
+    body: { channel: { id: R_CHANNEL }, user: { id: R_MEMBER }, message: { ts: R_CARD } } }) }, { dialogs: createSlackDialogSessions(), now, log: quiet });
+  return client.of("views.open").at(-1).view;
+}
+// The dialog's submission, reaching a process that never opened it (a fresh session store).
+async function sendAfterRestart(client: any, view: any, comment: string, { user = R_MEMBER, metadata = view.private_metadata, now = Date.now } = {}) {
+  const acks: any[] = [];
+  await handleSlackUiView({ ack: async (response?: any) => { acks.push(response ?? null); }, client,
+    body: { type: "view_submission", user: { id: user }, view: { id: "V0AFTERRESTART", callback_id: view.callback_id, private_metadata: metadata, title: view.title,
+      state: { values: { "cgui:in:comment": { comment: { type: "plain_text_input", value: comment } } } } } } },
+  { dialogs: createSlackDialogSessions(), now, log: quiet });
+  return acks;
+}
+
+test("a card's comment dialog left open across a restart still decides a durable approval, once, from its sealed origin", async () => {
+  const client = fakeClient();
+  setApprovalClient(client);
+  const id = "7a1f0c2e-0000-4d5e-8f00-00000000d001";
+  durableRequest(id);
+  const view = await openComment(client, id);
+  assert.equal(view.callback_id, `cgui:${APPROVAL_ACTION}:2`);
+  assert.equal(getApprovalRequest(id).status, "pending", "opening the dialog decides nothing");
+
+  // Not the person it was opened for: expired, nothing decided.
+  assert.match(JSON.stringify((await sendAfterRestart(client, view, "No", { user: R_STRANGER }))[0].view), /expired/);
+  // The person, after the restart: the same checks (a blank comment is refused in the dialog), then the decision.
+  assert.deepEqual(await sendAfterRestart(client, view, "  "), [{ response_action: "errors", errors: { "cgui:in:comment": "Add a comment first." } }]);
+  assert.equal(getApprovalRequest(id).status, "pending");
+  assert.deepEqual(await sendAfterRestart(client, view, "  Not this build  "), [null], "the dialog closes, as before the restart");
+  assert.deepEqual([getApprovalRequest(id).status, getApprovalRequest(id).comment, getApprovalRequest(id).decidedBy], ["denied", "Not this build", R_MEMBER]);
+  // The card it was opened from shows the outcome, for everyone.
+  const repaint = client.of("chat.update").at(-1);
+  assert.deepEqual([repaint.channel, repaint.ts], [R_CHANNEL, R_CARD]);
+  assert.match(JSON.stringify(repaint.blocks), /Changes requested by <@U0RESTARTMEMBER>/);
+  const repaints = client.of("chat.update").length;
+
+  // Sent again: already handled, said in the dialog; nothing is decided twice.
+  const again = await sendAfterRestart(client, view, "Second thoughts");
+  assert.equal(again[0].response_action, "update");
+  assert.match(JSON.stringify(again[0].view), /already handled and cannot be used twice/);
+  assert.deepEqual([getApprovalRequest(id).status, getApprovalRequest(id).comment], ["denied", "Not this build"]);
+  assert.equal(client.of("chat.update").length, repaints);
+});
+
+test("after a restart a forged, altered or expired dialog decides nothing; a request held in memory answers as expired", async () => {
+  const client = fakeClient();
+  setApprovalClient(client);
+  const id = "7a1f0c2e-0000-4d5e-8f00-00000000d002", other = "7a1f0c2e-0000-4d5e-8f00-00000000d003";
+  durableRequest(id);
+  durableRequest(other);
+  const t0 = 1_800_000_000_000;
+  const view = await openComment(client, id, () => t0);
+  const metadata = JSON.parse(view.private_metadata);
+  const forged = (change: Record<string, unknown>) => JSON.stringify({ ...metadata, ...change });
+  for (const [label, changed] of [
+    ["another request", forged({ r: other })],
+    ["another conversation", forged({ dc: "C0ELSEWHERE" })],
+    ["another message", forged({ dm: "1764000000.000999" })],
+    ["another person", forged({ du: R_STRANGER })],
+    ["another answer", forged({ decision: "approve" })],
+    ["a longer life", forged({ dx: String(t0 + 10 * CARD_DIALOG_TTL_MS) })],
+    ["no seal", forged({ ds: undefined })],
+    ["a seal of the wrong shape", forged({ ds: "x".repeat(43) })],
+    ["no origin at all", JSON.stringify({ r: id, decision: "comment" })],
+  ] as const) {
+    const acks = await sendAfterRestart(client, view, "Forged", { metadata: changed, user: label === "another person" ? R_STRANGER : R_MEMBER, now: () => t0 + 1000 });
+    assert.match(JSON.stringify(acks[0]?.view), /expired/, label);
+  }
+  // Past its life (the in-memory dialog would have expired too).
+  assert.match(JSON.stringify((await sendAfterRestart(client, view, "Late", { now: () => t0 + CARD_DIALOG_TTL_MS + 1 }))[0].view), /expired/);
+  assert.deepEqual([getApprovalRequest(id).status, getApprovalRequest(other).status], ["pending", "pending"], "nothing was decided");
+  assert.equal(client.of("chat.update").length, 0);
+  // Within its life it still decides.
+  assert.deepEqual(await sendAfterRestart(client, view, "Later", { now: () => t0 + 1000 }), [null]);
+  assert.equal(getApprovalRequest(id).status, "denied");
+
+  // A request that lived in memory only is gone with the restart: its dialog, sealed as the gateway
+  // seals any dialog it opens, answers that it expired.
+  const lost = "7a1f0c2e-0000-4d5e-8f00-00000000d004";
+  const { sealCardDialog } = await load("../src/platforms/ui-plan.ts");
+  const sealed = sealCardDialog(APPROVAL_ACTION, lost, { decision: "comment" }, { conversationId: R_CHANNEL, actorId: R_MEMBER, messageId: R_CARD, threadKey: "", ephemeral: false }, { now: t0 });
+  const acks = await sendAfterRestart(client, view, "Too late", { metadata: JSON.stringify({ r: lost, decision: "comment", ...sealed }), now: () => t0 + 1000 });
+  assert.equal(acks[0].response_action, "update");
+  assert.match(JSON.stringify(acks[0].view), /This approval expired or was already handled\./);
 });

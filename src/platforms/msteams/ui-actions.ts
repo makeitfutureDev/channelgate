@@ -8,6 +8,9 @@
 //   message, as the harness and queue cards always did, unless the feature's own decision already
 //   repainted every card of its record (approvals, reminders). The clicker's response shows the same.
 // - A private answer is the invoke response only. A form comes back with what to fix.
+// - A dialog's card (`open`) is the clicker's answer, and its submission is a click like any other,
+//   named by Teams' verified envelope: nothing about it is held in memory, so a restart between
+//   opening and sending it loses nothing (the dialog rung, ../ui-plan.ts).
 // - Each card keeps the look it has always had on Teams (TeamsCardLook): the router decides, this
 //   module and the feature's look only render. A feature hands its look and its transport hooks over
 //   as a TeamsCardRoute; nothing here decides who may click.

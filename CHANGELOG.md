@@ -151,6 +151,12 @@
   access to the conversation is now re-checked before each read or share, as on Teams and Google
   Chat. Update custom skills or guide overrides that name the old tools.
   Chat. Update custom skills or guide overrides that name the old tools before 0.7.4.
+- Fixed: a Slack card's dialog (an approval's **Comment**) left open across a gateway restart
+  decides again, as the comment modal of older cards always did, instead of answering "This dialog
+  expired". The dialog carries where it was opened from, sealed with the gateway's card key; it is
+  honoured only for the person it was opened for and for one hour, and the request, the comment and
+  the person's authority are checked as before. A request already decided (or lost with the
+  restart) now says so in the dialog.
 - Changed: Slack's approval card is drawn from the same definition as on Teams and Google Chat. It
   says the same things (its title is now a header line), its buttons and refusals behave as before,
   and **Comment** opens a dialog showing the request. Cards posted before the update keep working.

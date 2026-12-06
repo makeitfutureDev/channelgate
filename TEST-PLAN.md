@@ -11,6 +11,45 @@
 > Nothing was executed or passed by the move. To revive an archived item, move it back here
 > with a QA registry case. A new section's heading carries its date or release.
 
+## A card's dialog still decides after a gateway restart (0.7.3, 2026-12-06)
+
+A Slack card's dialog carries its origin sealed with the card key (`sealCardDialog`,
+`src/platforms/ui-plan.ts`); a submission the process never opened is answered from it after the
+same checks. Teams and Google Chat comments are clicks named by the verified envelope.
+
+Automated:
+
+```sh
+node scripts/run-tests.mjs test/slack-ui-actions.test.ts test/teams-ui-actions.test.ts test/googlechat-ui-actions.test.ts test/approval-card.test.ts test/admin-turn-approval-cards.test.ts test/control-plane-cards-auto-mode.test.ts test/card-action-seal.test.ts
+npm run check:static && npm run check:types && npm run test:security-coverage
+```
+
+The tests prove, per chat system, that a comment sent to a process that never saw the dialog (a
+fresh session store, fresh controls) decides a durable approval once and repaints its card; that a
+second send answers "already handled"; and that an altered dialog or card (another request,
+conversation, message, person or answer, a longer life, no seal, a seal of the wrong shape) decides
+nothing. On Slack an expired dialog and one sealed for a request held only in memory answer as
+expired.
+
+Live (not yet executed). Each case runs once with Claude and once with Codex as the channel's
+harness, in a Slack test channel (Auto off), the tester a non-admin approved member. Restarting the
+gateway is an operator step on the test deployment.
+
+- [ ] Claude: "Start a background shell job that runs `sleep 60` and tell me when it is done." On
+  the durable card, click **Comment**: a dialog with the request and a comment box opens. Leave it
+  open, restart the gateway and wait until it is back, then type "Not now, please" and send.
+  Expected: the dialog closes, the card reads "💬 Background shell" / "Changes requested by @you:
+  Not now, please", and no job runs. Repeat with two Comment dialogs opened before the restart
+  (two browser windows or devices): the second one sent reads "✅ This durable approval was already
+  handled and cannot be used twice." Pass: all, and no "This dialog expired" line.
+- [ ] Codex: the same with the harness set to Codex. Pass: the same evidence.
+- [ ] Claude: "Before doing anything, ask me to approve this plan with an approval card: list the
+  files in the work folder." Expected: a sign-off card with **Approve**, **Deny** and **Comment** and
+  no durable note (the request lives in memory). Click **Comment**, restart the gateway, then send
+  a comment. Expected: the dialog reads "⏱ This approval expired or was already handled." (the
+  request ended with the restart) and nothing runs. Pass: all.
+- [ ] Codex: the same. Pass: the same.
+
 ## The channel image's CLIs move to current releases (0.7.3, 2026-12-06)
 
 `containers/versions.json` takes Claude Code 2.1.337, Codex 0.174.0, Vercel CLI 68.6.0, Supabase

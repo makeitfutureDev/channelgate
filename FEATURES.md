@@ -1,5 +1,33 @@
 # ChannelGate — Features
 
+## A card's dialog still decides after a gateway restart (0.7.3, 2026-12-06)
+
+A Slack card's dialog (an approval's **Comment**, any card model button that `opens: "dialog"`)
+sent after the gateway restarted is answered as if the restart had not happened, as the comment
+modal of cards posted before the card model always was. Before, the dialog's origin lived only in
+the process's memory and such a dialog answered "This dialog expired. Open it again from the card."
+
+- When a dialog opens, `src/slack/ui-actions.ts` also writes its origin (the conversation, the person
+  it was opened for, the card's message and thread, an expiry) into the view's `private_metadata`,
+  sealed by `sealCardDialog` (`src/platforms/ui-plan.ts`) with the gateway's one card key
+  (`src/gateway/card-action-seal.ts`) over the action, the card's record and the button's own data.
+- A submission this process never opened is answered from that seal (`openCardDialog`) only for the
+  person it was opened for, before it expires (one hour, the in-memory dialog's own lifetime) and
+  when nothing in it was changed; otherwise it still says "This dialog expired". The action's own
+  checks then run exactly as for a live dialog: for an approval, the request is re-read (still
+  pending), the comment is checked ("Add a comment first."), the person's authority is re-checked
+  and `handlePlatformApproval` decides, binding the decision to the card's message.
+- A request no longer pending says so in the dialog instead of closing it silently: "✅ This
+  durable approval was already handled and cannot be used twice." for a durable request, "⏱ This
+  approval expired or was already handled." for one that lived in memory (lost with the restart),
+  or the replaced-card notice.
+- Microsoft Teams and Google Chat keep nothing to lose: their approval card carries its comment box
+  and a dialog's card reaches the clicker as a card whose submission is a click named by the chat
+  system's verified envelope, so a comment sent after a restart decides the same way (tests prove a
+  durable request is decided once, an altered card decides nothing, a decided one answers already
+  handled).
+- The legacy `cg_approval_comment_modal` view and the `cg_*` buttons stay registered unchanged.
+
 ## The channel image's CLIs move to current releases, including Vercel 68, Supabase 3 and OpenCV 5.1 (0.7.3, 2026-12-06)
 
 The channel image (`containers/versions.json`) now ships Claude Code 2.1.337 (the version the
@@ -316,8 +344,8 @@ for a click it refuses; the core hands it the card (`ApprovalCardRenderer`: `pos
 - Who may decide is Slack's rule on every chat system: an organization admin decides any card,
   including in a conversation restricted to named members that does not name them; anyone else
   must be allowed to talk in the conversation. The user approval card stays admin-only.
-- The Comment dialog is the card's in-memory dialog: one left open across a gateway restart
-  answers "This dialog expired" (the legacy Slack modal decided after a restart).
+- The Comment dialog left open across a gateway restart still decides (see "A card's dialog still
+  decides after a gateway restart").
 
 ## The approval card is defined once; Teams and Google Chat show the requester, who may approve and one button per scope (0.7.3, 2026-12-06)
 

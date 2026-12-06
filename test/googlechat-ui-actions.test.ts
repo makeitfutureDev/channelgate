@@ -367,3 +367,43 @@ test("the reminder look: the decision closes every notice itself; a refusal is t
   await controls.onCard(click(CAPTURED[10].parameters));
   assert.deepEqual(c.posts.map((post) => [post.ephemeralTo, post.text]), [[ACTOR_RESOURCE, REMINDER_ACK_REASONS.denied]]);
 });
+
+// ── A comment sent after a restart ──────────────────────────────────────────────────────────────
+// Google Chat's approval card carries its comment box (platforms/approval-delivery.js): Comment is a
+// click like any other, named by Google's verified event, so a process that never saw the card
+// opened decides it exactly as the one that posted it would have.
+
+test("after a restart a comment on a durable approval decides it once; an altered card decides nothing; a decided one answers already handled", async () => {
+  const { setUser, saveChannelMeta } = await load("../src/config/store.js");
+  const { createApprovalRequest, getApprovalRequest } = await load("../src/gateway/approval-requests.js");
+  const { routeCardAction } = await load("../src/gateway/card-actions.ts");
+  const slug = `chat-restart-${randomUUID().slice(0, 8)}`;
+  await setUser(ACTOR, { name: "Restart Clicker", approved: true, platform: "googlechat" });
+  await saveChannelMeta(slug, { channelId: CONVERSATION, platform: "googlechat", access: "approved" });
+  const durable = (id: string, msgTs: string) => createApprovalRequest({ id, actionKey: `chat-restart:${id}`, status: "pending", channelId: CONVERSATION, msgTs, slug,
+    toolName: "Background shell", authorId: "requester@example.com", approvalType: "agent", requiredTier: "admin", target: "$ make build", action: { kind: "background_shell" } });
+  const id = randomUUID(), other = randomUUID();
+  const CARD = `${SPACE}/messages/restart-1`;
+  durable(id, CARD);
+  durable(other, `${SPACE}/messages/restart-2`);
+  // Every click reaches a freshly started process: new controls, the gateway's own router.
+  const send = async (ref: string, words: string, extra: Record<string, unknown> = {}, messageId = CARD) => {
+    const c = chat();
+    await createGoogleChatControls({ connector: c.connector, route: routeCardAction, authorize: async () => assert.fail("no workspace access"), log: { warn() {} } })
+      .onCard(click(p({ r: ref, decision: "comment", ...extra }, { cgAction: "approval.respond", stateId: "" }), { messageId, formInputs: { comment: { stringInputs: { value: [words] } } } }));
+    return c;
+  };
+  const refusal = (c: any) => JSON.stringify(c.cards.map((item: any) => item.card));
+
+  // Altered: another request's id on this card, or this request's id on another card with its own
+  // card's message smuggled into the parameters, decides nothing.
+  assert.match(refusal(await send(other, "Wrong card")), /Approval does not belong to this message/);
+  assert.match(refusal(await send(id, "Elsewhere", { messageId: CARD, platform: "googlechat" }, `${SPACE}/messages/restart-2`)), /Approval does not belong to this message/);
+  assert.deepEqual([getApprovalRequest(id).status, getApprovalRequest(other).status], ["pending", "pending"]);
+  // The comment decides, once; the decision repaints its own card, so nothing is answered privately.
+  const decided = await send(id, "Not this build");
+  assert.equal(decided.cards.length + decided.posts.length, 0);
+  assert.deepEqual([getApprovalRequest(id).status, getApprovalRequest(id).comment, getApprovalRequest(id).decidedBy], ["denied", "Not this build", ACTOR]);
+  assert.match(refusal(await send(id, "Second thoughts")), /Approval unavailable: Approval expired or already handled/);
+  assert.equal(getApprovalRequest(id).comment, "Not this build");
+});
