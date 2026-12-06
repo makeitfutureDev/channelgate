@@ -92,6 +92,39 @@ test("the stages run before the run slot is acquired, and nothing in the orchest
   assert.ok(slot > (calls[0].index as number), "the run slot is acquired after the stages: a refused turn never queues for one");
 });
 
+test("the turn's shell opens before the run slot, mints after it, and sweeps in a fixed order", () => {
+  // run-attempts/turn-shell.ts: openTurn acquires and mints nothing; closeTurn's steps are the
+  // `finally` of runMessageImpl, each on its own, in this order. A reordered step leaks a lease,
+  // a slot or a 0600 MCP file, or misses the license's refund of an unstarted turn.
+  const body = runSource.slice(runSource.indexOf("async function runMessageImpl("));
+  const opened = body.indexOf("const turn = openTurn(ctx, {");
+  const slot = body.indexOf("acquireRunSlotWithStatus(");
+  const mint = body.indexOf("await mintOwnMcp();");
+  assert.ok(opened > 0 && opened < slot, "the turn is opened before the run slot is acquired");
+  assert.ok(slot < mint, "the capability is minted after the run slot, never while queued");
+  assert.match(body, /\} catch \(error\) \{\n(?:\s*\/\/[^\n]*\n)*\s*await failTurn\(turn, error\);\n\s*throw error;\n\s*\} finally \{\n(?:\s*\/\/[^\n]*\n)*\s*await closeTurn\(turn\);\n\s*\}\n\}\n/);
+  const shell = code(read("src/gateway/run-attempts/turn-shell.ts"));
+  const open = shell.slice(shell.indexOf("export function openTurn("));
+  assert.match(open, /^export function openTurn\([^\n]*\{\n\s*requireProductLicenseAdmission\(ctx\);\n/, "no attempt is set up without the product license's admission");
+  assert.doesNotMatch(shell, /\blicenseAdmission\b|ee\/limits/, "the shell only checks and settles the admission");
+  const close = shell.slice(shell.indexOf("export async function closeTurn("));
+  const steps = [
+    "if (state.pendingConnectionNotice && !signal?.aborted)",
+    "const tail = shell.flushAnswerStream();",
+    "try { state.runtimeLease?.release(); }",
+    "try { shell.unregisterSkillSwap?.(); }",
+    "try { shell.releaseEgressLive?.(); }",
+    "settleProductLicenseAdmission(ctx, { engineStarted: state.engineStarted });",
+    "state.releaseRunSlot?.();",
+    "for (const file of shell.mcpConfigFiles) {",
+    "for (const jti of io.relayJtis) releaseRemoteMcps(jti);",
+    "await grantArtifacts.cleanup().catch(() => {});",
+  ];
+  const at = steps.map((step) => close.indexOf(step));
+  for (const [index, position] of at.entries()) assert.ok(position > 0, `closeTurn still does: ${steps[index]}`);
+  assert.deepEqual([...at].sort((a, b) => a - b), at, "closeTurn's steps run in their fixed order");
+});
+
 test("only the admission stage calls licenseAdmission", () => {
   assert.doesNotMatch(code(runSource), /licenseAdmission|ee\/limits/, "run.js no longer calls the product license itself");
   for (const file of stageFiles.filter((name) => name !== "product-license.ts")) {

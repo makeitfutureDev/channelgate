@@ -180,17 +180,18 @@ test("the warm-pool fingerprint changes with the posture, and the minted token c
 });
 
 test("run.js signs the RESOLVED posture into both the primary and the fallback MCP mint", () => {
-  // The turn's own mint is the orchestrator's; a takeover mints its own (run-attempts/takeover.ts).
+  // The turn's own mint is the turn shell's (run-attempts/turn-shell.ts `mintOwnMcp`, called by the
+  // orchestrator); a takeover mints its own (run-attempts/takeover.ts).
   const read = (file) => readFileSync(new URL(`../${file}`, import.meta.url), "utf8").split("\n").filter((line) => line.includes("buildEngineMcpRuntime") && line.includes("({ ...mcpRuntimeInput"));
-  const mints = [...read("src/gateway/run.js"), ...read("src/gateway/run-attempts/takeover.ts")];
+  const mints = [...read("src/gateway/run.js"), ...read("src/gateway/run-attempts/turn-shell.ts"), ...read("src/gateway/run-attempts/takeover.ts")];
   assert.equal(mints.length, 2, "the primary mint and the cross-harness fallback mint");
-  assert.equal(read("src/gateway/run.js").length, 1);
+  assert.equal(read("src/gateway/run-attempts/turn-shell.ts").length, 1);
   for (const call of mints) assert.match(call, /approvalPosture: approvalPostureFor\(meta\)/);
   // Minted lazily, after the admin unattended tier set autoMode on the run's meta. That line is in
   // the posture stage, so the position is read in the turn's execution order.
   const turn = orchestratorSource();
   const tier = turn.indexOf("if (adminUnattended) meta = { ...meta, autoMode: true };");
-  const mint = turn.indexOf("await mintGatewayMcpRuntime();");
+  const mint = turn.indexOf("await mintOwnMcp();");
   assert.ok(tier > 0, "the admin unattended tier still sets autoMode on the run's meta");
   assert.ok(mint > 0, "the gateway MCP capability is still minted lazily");
   assert.ok(tier < mint);

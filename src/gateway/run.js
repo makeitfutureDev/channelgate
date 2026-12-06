@@ -7,32 +7,26 @@ import { requireEnterpriseFeature } from "../ee/feature-entitlements.js";
 import {
   getChannelEntry,
   getChannelMeta,
-  isAdmin,
 } from "../config/store.js";
 import { getQuestion } from "./questions.js";
 import { acquireKeyedLock } from "../util/keyed-lock.js";
 import { recordUsage, claudeTurnCostUSD } from "./usage.js";
-import { createSkillUsageRecorder } from "./skills/usage.js";
 import { resetSession, saveSession } from "./sessions.js";
-import { buildEngineMcpRuntime } from "./run-engine-mcp.js";
-import { approvalPostureFor } from "./approval-posture.ts";
-import { noteDirectPermissionRequest } from "./direct-permission-requests.ts";
-import { releaseRemoteMcps } from "../mcp/remote-mcp-registry.js";
 import { platformOfConversation } from "../platforms/ids.js";
 import { platformLabel } from "../platforms/registry.js";
 import { abortPooled } from "../engines/session-pool.js";
-import { mintsOwnSessionId, usesMcpConfigFile, fallbackTargets, engineLabel } from "../engines/registry.js";
+import { mintsOwnSessionId, fallbackTargets, engineLabel } from "../engines/registry.js";
 import {
   runPreAttemptStages,
   originGate, resolvePrincipal, resolveEffectiveSettings, recheckSudoAuthority, selectLicense, refuseUnauthorizedSudo,
   resolveCompactSession, substituteDisabledHarness, admitChannelHarness, checkChannelBudget, admitProductLicense,
   resolveRuntimeTarget, provisionChannelFolder, resolveThreadSession, resolveModel, resolveClaudeCredential,
   carryThreadHistory, resolveRunEnvironment, resolveIntegrations, resolvePosture, recordRunConfig,
-  prepareGrantArtifacts, resolvePreambles, settleProductLicenseAdmission,
+  prepareGrantArtifacts, resolvePreambles,
 } from "./run-stages/index.ts";
 import {
-  ownAttempt, runAttempt, resolveTurnFailover, askAfterFailedWalk, capacityContinuationModel, decideFailureAction, decideLimitedAnswer, failoverWording,
-  fallbackEndsTurn, labelList, assembleOwnResult, baseResultFacts, recordFailedTurn, settleOwnSession,
+  ownAttempt, runAttempt, askAfterFailedWalk, capacityContinuationModel, decideFailureAction, decideLimitedAnswer, failoverWording,
+  fallbackEndsTurn, labelList, assembleOwnResult, settleOwnSession, openTurn, failTurn, closeTurn,
   bringRuntimeUp as bringTurnRuntimeUp, walkFallbackQueue, parkForRetry, resumeFromRetry, transientRetryNote,
   withTransientRetry as retryTransient,
 } from "./run-attempts/index.ts";
@@ -49,26 +43,16 @@ import { isEngineEnabled } from "../config/settings.js";
 import { resolveContainerClaudeToken } from "./claude-token-relay.js";
 import { resolveRuntime } from "../runtimes/resolve.js";
 import { newRunId } from "../runtimes/contract.js";
-import { writeComposioExecGrant } from "./composio-exec-grant.js";
 import { setThreadSkillModel } from "./thread-engine.js";
 import { decideSkillSwap, registerSkillSwapHandler, skillSwapKey, skillSwapReply } from "./skill-runtime.js";
-import { authorizedSudoSchedule } from "./schedule-sudo.js";
 import { isApiPrincipal } from "./modes.js";
 import { containerClaudeCredential } from "./egress/grants.js";
 import { markLive } from "./egress/liveness.js";
-import { mcpConfigUrls, noteChannelMcpHosts } from "./egress/service.js";
-import { removeSharedPath, writeSharedFile } from "./shared-files.ts";
-import path from "node:path";
-import { gatewayRoot, runTmpDir } from "../config/paths.js";
-import { randomUUID } from "node:crypto";
 import { logEvent } from "../util/logger.js";
-import { plainFailureText } from "../util/process-outcome.js";
 import { getSkill } from "./skills/catalog.js";
 import { isForceStopping } from "./shutdown.js";
 import { assertChannelEngineApproved, isChannelEngineApproved } from "./channel-engines.js";
-import { createSecretRedactor, redactSecretValues, redactSecretFields } from "../util/redact.js";
-import { createScopedRunEventHandler } from "./run-attempts/turn-events.ts";
-import { noticeUnavailableConnections } from "./connection-notice.ts";
+import { redactSecretValues } from "../util/redact.js";
 
 // Kept as an export for existing settings and tool callers.
 export { effectiveMeta } from "./effective-meta.js";
@@ -101,13 +85,8 @@ export function setRuntimeResolver(resolver = null) {
   runtimeResolver = typeof resolver === "function" ? resolver : resolveRuntime;
 }
 
-// The directory this turn's per-run, ENGINE-FACING files go in (the --mcp-config file today; the
-// grant artifacts resolve the same way in run-grant-artifacts.js). Every channel turn gets its
-// channel's artifact dir, which the backend bind-mounts at the identical absolute path — nothing under gatewayRoot() may be handed
-// to a containerized engine, because that tree is never mounted.
-export function runArtifactRoot(target = null) {
-  return target?.artifactDir || runTmpDir();
-}
+// Where a turn's per-run, engine-facing files go (run-attempts/turn-shell.ts).
+export { runArtifactRoot } from "./run-attempts/index.ts";
 
 // A missing engine credential for an isolated runtime is a CONFIGURATION problem, not an engine
 // outage: failing over to the other harness would answer a question the operator did not ask and
@@ -275,268 +254,22 @@ async function runMessageImpl({ channelId, authorId, workspaceId = "", text, thr
   if ("refused" in prepared) return prepared.refused;
   const ctx = prepared.context;
   const {
-    settingsKey, entry, turnText, nativeCompact, channelMeta, meta, sudoSchedule, sudoQuestion,
-    engine, target, isolatedRuntime, runtimeStampFor, runtimeSignal, cwd,
+    settingsKey, entry, turnText, nativeCompact, channelMeta, meta,
+    engine, target, runtimeStampFor, runtimeSignal,
     sessionId, isNew, switchedEngine, sessionGen, gatewayDefaultModel, effortForModel, heldCredentialError,
-    clean, channelEnv, channelEnvFp, browserNamespace, outputSecrets,
-    composioUserToken, composioToken, composioUserEndpoint, composioEndpoint, makeToolboxUrl, makeToolboxKey,
-    customMcps, gatewayFsRoot, gatewayWorkspaceRoot, mcpRuntimeInput, progressReportEnabled,
-    dangerouslySkip, timeoutMs, maxSilenceMs, permissionPromptTool, adapter, codexWritable, codexAutoApprove,
-    grantArtifacts, runSettingsFile, grantFingerprint,
+    outputSecrets,
   } = ctx;
   // The request fact a stage may have replaced.
   ({ untrustedPrincipal } = ctx);
-  // What the attempts of this turn still change (run-attempts/types.ts): the model it settles on,
-  // the notes its answer leads with, its fork source, the payload minted for its own license, the
-  // run slot and the lease it holds. `engineStarted` flips at the spawn: a turn that dies before
-  // its engine process ever starts must not leave the session row it minted behind.
-  const state = {
-    model: ctx.model, runWarning: ctx.runWarning, forkSourceSessionId: ctx.forkSourceSessionId,
-    engineStarted: false, nativeCompacted: false, loopWakeup: null,
-    ownMcp: { configFile: "", configJson: "", configFingerprint: "", gatewayCapability: "", pluginServers: [], managedServers: [] },
-    releaseRunSlot: null, runtimeLease: null, runtimeBroughtUp: false, processNoticesGiven: new Set(),
-  };
-
-  // Resolve integration credentials before constructing the streaming holdback. No engine has
-  // started yet, so all values passed to either primary or fallback are covered from its first byte.
-  let deltaRedactor;
-  const scopedOnDelta = !onDelta ? onDelta : (text) => {
-    deltaRedactor ||= createSecretRedactor(outputSecrets);
-    const safe = deltaRedactor.push(text);
-    if (safe) onDelta(safe);
-  };
-  // Native `/loop` pacing (see engines/loop-wakeup.js). The harness's wakeup/cron timers cannot
-  // outlive this process, so the daemon reads the model's LAST pacing decision off the stream and
-  // hands it to the caller on the result; whoever owns a thread to post into decides whether to
-  // arm it. Deliberately not forwarded to `onEvent`: it is control data for the daemon, not a row
-  // for the Slack toolbox. Last call wins — a turn that schedules and then stops must end stopped.
-  // Kept in `state.loopWakeup`.
-  // Skill usage telemetry (skills/usage.js): every tool_use on the stream passes through the
-  // recorder, which writes one row per skill fired in this run — exact for Claude's Skill tool,
-  // inferred for a read of a SKILL.md. Best-effort by construction; it never throws into the run.
-  const skillUsage = createSkillUsageRecorder({
-    channelSlug: entry.slug,
-    conversationId: channelId,
-    userId: untrustedPrincipal ? "" : authorId,
-    engine,
-    sessionId,
-    runId: randomUUID(),
-    origin,
+  // The turn as its attempts see it: the state they share, the redacted answer stream, the
+  // gateway's notes, the MCP files, the failover plan (run-attempts/turn-shell.ts). Nothing is
+  // acquired or minted there: the run slot, the lease, the liveness mark and the mint come below.
+  const turn = openTurn(ctx, {
+    channelId, authorId, threadKey, attachments, signal, onDelta, onEvent, onForkSessionResolved, getFallbackContext,
+    progressReport, sudoScheduleId, seams: attemptSeams(),
   });
-  const scopedOnEvent = createScopedRunEventHandler((event) => {
-    // Native background joins discard pre-launch narration. Its held secret prefix must not
-    // survive to the accepted final delta or the terminal holdback flush.
-    if (event?.kind === "answer_reset") deltaRedactor = undefined;
-    if (nativeCompact && event?.kind === "compaction" && event.trigger === "manual") state.nativeCompacted = true;
-    if (event?.kind === "loop_wakeup") {
-      state.loopWakeup = redactSecretFields(event, outputSecrets);
-      return undefined;
-    }
-    // The model called the permission tool itself, naming a tool: recorded under the SAME channel
-    // and thread its capability carries, so the approval that call raises can be approved once
-    // and is never remembered (gateway/direct-permission-requests.ts). Daemon control data.
-    if (event?.kind === "permission_prompt_direct") {
-      noteDirectPermissionRequest({ slug: entry.slug, threadKey, toolName: event.toolName });
-      return undefined;
-    }
-    try {
-      skillUsage.onEvent(event);
-    } catch {
-      /* telemetry must never affect the turn */
-    }
-    return onEvent?.(redactSecretFields(event, outputSecrets));
-  }, { progressReport, clean });
-  // The gateway's own statement about THIS turn, addressed to the reader rather than to the card:
-  // a surface that streams its answer writes the message from the live stream, so a note the
-  // orchestrator only prepends to the finished `content` is delivered to nobody. Emitted before
-  // the engine that will answer is spawned (the note describes a decision already taken), so it
-  // lands at the head of the answer; a surface with no stream ignores the event and renders the
-  // same sentence from `content`.
-  const announceAnswerNote = (text, { replace = false } = {}) => {
-    try {
-      onEvent?.({ kind: "answer_note", scope: "gateway", text: redactSecretValues(text, outputSecrets), ...(replace ? { replace: true } : {}) });
-    } catch {
-      /* a status callback must never block a run */
-    }
-  };
-
-  // Minted LAZILY — after the run slot is admitted, never here. The gateway capability is a signed
-  // grant with a six-hour TTL, and the queue ahead of this turn is unbounded: a turn parked behind
-  // a long-running background job used to spawn on a claim that had already aged out, so its first
-  // gateway MCP call failed as "expired" on a run that had not started yet. Minting at admission
-  // starts the clock when the engine actually spawns — the same reason the token FILE below is
-  // written post-admission. The fallback engine mints its own, at its own call time.
-
-  // The relay registrations this turn's capabilities took (primary and fallback; containers only):
-  // the turn holds each until it settles, and releases it in the `finally` below. A cold engine's
-  // bridges have hung up by then, so the grant goes with the run; a warm Claude process keeps it
-  // alive through its own open relay connections for exactly as long as the process lives, and a
-  // turn that only reused a warm process drops its unused grant here (src/mcp/remote-mcp-registry.js).
-  const relayJtis = [];
-  // A selected optional MCP the engine cannot admit safely (missing from the host config, needs a
-  // host credential, stale transport) is DROPPED from the payload by the engine's resolver instead
-  // of failing the run — an optional connector is never worth the turn, and refusing to relay the
-  // credential is the property that actually matters. The drop is announced, not silent: it is
-  // logged as an event for the admin and prefixed to the answer the author is already getting.
-  let mcpDropNote = "";
-  const reportRejectedMcps = async (rejected, forEngine) => {
-    if (!Array.isArray(rejected) || !rejected.length) return "";
-    await logEvent("run_mcp_dropped", {
-      channel: channelId,
-      slug: entry.slug,
-      author: authorId,
-      threadKey,
-      origin,
-      engine: forEngine,
-      // Names and category reasons only — the resolvers never emit a path, a config value or a
-      // definition, and this payload is readable in the admin observability view.
-      dropped: rejected.map(({ name, reason }) => ({ name: String(name || ""), reason: String(reason || "") })),
-    });
-    const list = rejected.map(({ name, reason }) => `\`${String(name || "")}\` — ${String(reason || "unavailable")}`).join("; ");
-    return `⚠️ _Skipped ${rejected.length === 1 ? "MCP connection" : "MCP connections"}: ${list}. The rest of this turn ran normally; an admin can fix the selection in the channel's Cloud MCP settings._\n\n`;
-  };
-  // The conversation keeps ONE list of selected catalog connections; the harness about to run
-  // reports which of them it cannot open (`unavailableConnections`, run-engine-mcp.js). The thread
-  // is told once, and again only when a failover or a harness switch changes that set
-  // (connection-notice.ts). The report is RECORDED per attempt and told once the turn has
-  // answered, for the harness that answered it: a primary that keeps failing after each cooldown
-  // and is taken over by the other harness must not flip the thread's told set back and forth
-  // (two notices per retried turn). Not awaited: a slow chat API never holds the turn.
-  let pendingConnectionNotice = null;
-  const noticeConnections = (unavailable, forEngine) => { pendingConnectionNotice = { unavailable, engine: forEngine }; };
-  // Minted with the run's RESOLVED Auto/Admin posture (`meta` after the per-run override, the
-  // author tier and the admin unattended tier), signed into the capability: the daemon's approval
-  // path narrows the stored channel by it, so a run API `mode: "read"` on an Auto channel gets a
-  // card for Write instead of an automatic yes (src/gateway/approval-posture.ts).
-  const mintGatewayMcpRuntime = async () => {
-    let rejectedMcps = [];
-    let unavailableConnections = [];
-    let relayJti = "";
-    const own = state.ownMcp;
-    ({ mcpConfigJson: own.configJson, mcpConfigFingerprint: own.configFingerprint, gatewayCapability: own.gatewayCapability, relayJti = "", pluginServers: own.pluginServers = [], managedServers: own.managedServers = [], rejectedMcps = [], unavailableConnections = [] } = await buildEngineMcpRuntime({ ...mcpRuntimeInput, approvalPosture: approvalPostureFor(meta), pluginRuntime: grantArtifacts.pluginRuntime, engine, target, allowedMcps: meta[adapter.mcpMetaKey] || [], connectionList: meta.allowedMcps || [] }));
-    if (relayJti) relayJtis.push(relayJti);
-    mcpDropNote = await reportRejectedMcps(rejectedMcps, engine);
-    noticeConnections(unavailableConnections, engine);
-    // A remote MCP the container dials itself (a selected catalog server with no credential) stays
-    // reachable through the egress proxy even with the network switch off.
-    if (isolatedRuntime) noteChannelMcpHosts(target, mcpConfigUrls(own.configJson));
-  };
-
-  // Every granted definition is explicit in the per-run payload. Keep ambient MCPs disabled
-  // even when the channel selects optional servers; Clean supplies an empty payload.
-  const strictMcp = true;
-
-  // Tokens must never ride on argv — `ps` can read a process's args for its whole life (minutes,
-  // for a warm session). The per-run MCP config (which embeds the author's tokens) is written to a
-  // 0600 file and --mcp-config gets the PATH; the CLI reads it once at spawn, so deleting the
-  // file when the run settles (the finally below) never affects a live process, warm or cold.
-  //
-  // It lives under the channel's own artifact dir — the one path both the daemon and THAT
-  // channel's container can open — never the OS tmpdir or the gateway root: the daemon's tmpdir
-  // and the gateway root are not mounted into any container, and a path shared between channels
-  // would let one channel read a concurrent run's tokens. Codex gets its MCP config via -c
-  // overrides and never uses this file. Written LAZILY below — after the run slot is acquired and
-  // the cooldown reroute is decided — so a token file never sits on disk during a semaphore queue
-  // wait or for a turn that ends up on Codex. runArtifactRoot(target) resolves the dir for every
-  // target (the daemon-internal local runtime gets the gateway run-tmp dir).
-  //
-  // Materialized per EXECUTING engine, not once for the primary: a cross-engine failover runs a
-  // different harness, with a different MCP transport and its own resolved payload, so it needs its
-  // OWN file. Deriving one path from the primary engine meant a Codex→Claude failover (Codex is
-  // argv-transport, so the path was "") spawned Claude with no --mcp-config at all — no gateway
-  // control server, no Composio, no catalog MCPs. Every file this turn writes is tracked here so
-  // the `finally` sweep removes them all.
-  const mcpConfigFiles = [];
-  const materializeMcpConfig = async (forEngine, json) => {
-    if (!usesMcpConfigFile(forEngine)) return "";
-    const root = runArtifactRoot(target);
-    const file = path.join(root, `cg-mcp-${randomUUID()}.json`);
-    // The container can write its artifact dir: an exclusive no-follow create (shared-files.ts).
-    writeSharedFile(root, file, json, { mode: 0o600 });
-    mcpConfigFiles.push(file);
-    return file;
-  };
-
-  // Engine-neutral early identity notification: self-minting runners may know their native
-  // session before completing a turn. saveSession writes synchronously before its promise
-  // returns and retains the same /clear-generation guard as the successful-result path.
-  const sessionResolved = (key, owner) => (id) => {
-    void saveSession(entry.slug, key, id, owner, sessionGen, runtimeStampFor(owner))
-      .then(() => { if (state.forkSourceSessionId) onForkSessionResolved?.(id); })
-      .catch((error) => console.warn(`[gateway] could not persist announced session: ${error.message}`));
-  };
-  // A task can wait for a run slot or retry on another engine after its initial admission.
-  // Revocation during that wait must win before a cached host target starts a new process.
-  const assertScheduledSudoAuthority = async () => {
-    if (sudoSchedule && !(await authorizedSudoSchedule({ id: sudoScheduleId, channelId, authorId, origin, untrustedPrincipal }))) {
-      throw new Error("Sudo task authorization was revoked before the engine could start.");
-    }
-    if (sudoQuestion && !(await isAdmin(authorId))) throw new Error("Sudo task authorization was revoked before the engine could start.");
-  };
-  // SDK-mode Composio: one grant file per turn for container scripts (src/mcp/composio-exec.js),
-  // written at the first engine attempt (post-admission, like the MCP config) and swept below.
-  let composioScript = null;
-  const composioScriptPrefix = async () => {
-    if (!composioScript) {
-      composioScript = await writeComposioExecGrant({
-        target, artifactRoot: runArtifactRoot(target), cwd,
-        channelId, slug: entry.slug, authorId, threadKey, origin, engine,
-        principalTrusted: !untrustedPrincipal, composioUserEndpoint, composioEndpoint,
-      }).catch((error) => {
-        console.warn(`[gateway] Composio script grant unavailable: ${error.message}`);
-        return null;
-      }) || { prefix: "", file: "" };
-      if (composioScript.file) mcpConfigFiles.push(composioScript.file);
-    }
-    return composioScript.prefix;
-  };
-  // What every attempt of this turn hands its harness, whichever harness or license executes it
-  // (gateway/attempt-context.ts). Read at each attempt; the attempt adds what is its own.
-  const attemptTurnFacts = () => ({
-    origin, authorId, untrustedPrincipal, cwd, meta, clean,
-    strictMcp, dangerouslySkip, settingsFile: runSettingsFile, permissionPromptTool,
-    timeoutMs, maxSilenceMs, signal, onDelta: scopedOnDelta, onEvent: scopedOnEvent,
-    channelEnv, channelEnvFingerprint: channelEnvFp, browserNamespace,
-    writable: codexWritable, autoApprove: codexAutoApprove,
-    composioUserEndpoint, composioEndpoint, composioUserToken, composioToken,
-    makeToolboxUrl, makeToolboxKey, customMcps, gatewayFsRoot, gatewayWorkspaceRoot, progressReport: progressReportEnabled,
-    grantArtifacts, grantFingerprint, attachments,
-  });
-
-  // The global run slot and the container lease this turn holds are in `state` (acquired below,
-  // released in the finally): a retry pause hands both back for its length.
-  let unregisterSkillSwap = null;
-  let releaseEgressLive = null;
-
-  // Decode the provider document before exact-value redaction. Bound the safe sentence only at
-  // the output boundary so a character limit cannot split a JSON field or a protected value.
-  const providerFailureSummary = (message) => redactSecretValues(plainFailureText(message, Number.MAX_SAFE_INTEGER), outputSecrets);
-
-  // A session heal (resume failed / resumed empty → fresh session) re-runs the SAME message, but
-  // the fresh session has none of the thread's context: at the Slack layer the thread transcript
-  // is only injected the very FIRST time the bot enters a thread, so a healed retry of "check
-  // again" would run context-blind. Mirror the Codex-fallback pattern: prepend the lazily-fetched
-  // thread transcript (when the caller provided a fetcher) plus a session-was-lost note, so the
-  // healed session continues the conversation instead of starting amnesiac.
-  const healedPrompt = async () => {
-    if (!getFallbackContext) return null;
-    const ctx = await getFallbackContext().catch(() => "");
-    return buildHealedPrompt(ctx, turnText);
-  };
-
-  // Who may answer instead of this license, and what the thread pinned (run-attempts/candidates.ts,
-  // the plan in run-attempts/failover.ts).
-  const failover = resolveTurnFailover(ctx);
+  const { state, failover, io: { announceAnswerNote, providerFailureSummary, materializeMcpConfig }, shell: { mintOwnMcp, healedPrompt } } = turn;
   const { modelPinnedByUser, runtimePinned, poolEngines, askEngine, fallbackEngine, fallbackOn } = failover;
-  // The turn, as its attempts see it (run-attempts/types.ts).
-  const turn = {
-    ctx, state, failover, seams: attemptSeams(),
-    baseResult: baseResultFacts(ctx, state),
-    io: {
-      onDelta: scopedOnDelta, announceAnswerNote, providerFailureSummary, attemptTurnFacts, composioScriptPrefix,
-      sessionResolved, assertScheduledSudoAuthority, materializeMcpConfig, reportRejectedMcps, noticeConnections, relayJtis,
-    },
-  };
   // One attempt of the turn's own license (run-attempts/attempt.ts), and the same again after a
   // transient provider failure (run-attempts/transient-retry.ts).
   const runOnce = async (sid, fresh, promptOverride = null, modelOverride = state.model) => runAttempt(turn, ownAttempt(turn, { sessionId: sid, fresh, promptOverride, model: modelOverride }));
@@ -578,7 +311,7 @@ async function runMessageImpl({ channelId, authorId, workspaceId = "", text, thr
     state.runtimeLease = target.runtime.acquireLease(target, { kind: "run", id: newRunId("run") });
     // The turn is live work in this channel from here to the finally: the egress proxy swaps this
     // channel's (and, for this author, their personal) placeholders only while it is.
-    releaseEgressLive = markLive({ channelId, ownerId: untrustedPrincipal ? "" : authorId, kind: "turn", id: threadKey, threadKey: settingsKey });
+    turn.shell.releaseEgressLive = markLive({ channelId, ownerId: untrustedPrincipal ? "" : authorId, kind: "turn", id: threadKey, threadKey: settingsKey });
     await bringRuntimeUp();
     // Every gateway note below is part of `content` for surfaces with no stream — and ANNOUNCED, so a
     // surface that writes its answer from the live stream delivers it too (see announceAnswerNote).
@@ -627,7 +360,7 @@ async function runMessageImpl({ channelId, authorId, workspaceId = "", text, thr
     // Minted BEFORE `engineStarted` flips: a failure in here is still a turn whose engine never
     // spawned, so the session row this turn minted must not survive it (see dropUnusedSession).
     assertChannelEngineApproved((await getChannelMeta(entry.slug)) ?? channelMeta, engine);
-    await mintGatewayMcpRuntime();
+    const mcpDropNote = await mintOwnMcp();
     if (mcpDropNote) announceAnswerNote(mcpDropNote);
     state.ownMcp.configFile = await materializeMcpConfig(engine, state.ownMcp.configJson);
 
@@ -645,7 +378,7 @@ async function runMessageImpl({ channelId, authorId, workspaceId = "", text, thr
     let pendingSkillSwap = null;
     let skillSwapNote = "";
     let skillSwapped = false;
-    unregisterSkillSwap = registerSkillSwapHandler(skillSwapKey(entry.slug, threadKey), async ({ name }) => {
+    turn.shell.unregisterSkillSwap = registerSkillSwapHandler(skillSwapKey(entry.slug, threadKey), async ({ name }) => {
       const skill = getSkill(name) || null;
       // The same ask repeated while its swap is pending gets the same answer: stop, the resume is coming.
       if (pendingSkillSwap && skill && pendingSkillSwap.slug === skill.slug) {
@@ -879,7 +612,7 @@ async function runMessageImpl({ channelId, authorId, workspaceId = "", text, thr
       try { onRuntimeResolved?.({ engine, model: swap.model, effort: effortForModel(swap.model), ...runtimeSignal }); } catch { /* display only */ }
       // This attempt's answer is superseded. Drop its redaction holdback as well, or the old
       // tail would leak into the continuation's first delta (or flush at the end of the turn).
-      deltaRedactor = undefined;
+      turn.io.resetAnswerStream();
       announceAnswerNote(note, { replace: true });
       try {
         result = await withTransientRetry(engine, () => runOnce(resumeId, false, SKILL_SWAP_CONTINUATION_PROMPT, swap.model));
@@ -1023,40 +756,11 @@ async function runMessageImpl({ channelId, authorId, workspaceId = "", text, thr
     const finalSessionId = await settleOwnSession(turn, { result, sid, fresh });
     return assembleOwnResult(turn, { result, sessionId: finalSessionId, fresh, mcpDropNote });
   } catch (error) {
-    // The pin facts, the unused session row, redaction and the failed turn's usage, in that
-    // order (run-attempts/post-run.ts).
-    await recordFailedTurn(turn, error);
-    // Nothing answered: no harness to tell the thread about.
-    pendingConnectionNotice = null;
+    // What a failed turn records, and no connection notice (run-attempts/turn-shell.ts).
+    await failTurn(turn, error);
     throw error;
   } finally {
-    if (pendingConnectionNotice && !signal?.aborted) {
-      const { unavailable, engine: answeredBy } = pendingConnectionNotice;
-      void noticeUnavailableConnections({ slug: entry.slug, conversationId: channelId, threadKey, engine: answeredBy, unavailable });
-    }
-    // Release whatever the streaming redactor was still holding back, exactly as the mention
-    // holdback does — otherwise every answer in a channel with secrets loses its last few
-    // characters from the live message.
-    try {
-      const tail = deltaRedactor?.flush() || "";
-      if (tail && onDelta) onDelta(tail);
-    } catch { /* the answer is already delivered; a flush failure must not mask the real outcome */ }
-    // The turn no longer needs the run environment up. Releasing is also the activity stamp the
-    // idle reaper counts from, so it must happen on every exit — answer, error, or stop.
-    try { state.runtimeLease?.release(); } catch { /* a lease that cannot be released must not mask the turn's outcome */ }
-    try { unregisterSkillSwap?.(); } catch { /* registry bookkeeping must not mask the turn's outcome */ }
-    try { releaseEgressLive?.(); } catch { /* liveness bookkeeping must not mask the turn's outcome */ }
-    // The product license counts a turn whose engine process started; one that ended before that
-    // (lease, warm-up, credential gate, budget, a stop) gets its run and new thread slot back.
-    settleProductLicenseAdmission(ctx, { engineStarted: state.engineStarted });
-    state.releaseRunSlot?.();
-    // Best-effort: the config file only matters at spawn time. A leftover from a daemon crash
-    // sits 0600 under the (read-denied) gateway root until the next boot sweeps it. A turn that
-    // failed over wrote two — the primary engine's and the fallback's — so sweep every one.
-    for (const file of mcpConfigFiles) {
-      try { removeSharedPath(runArtifactRoot(target), file); } catch { /* the stale-file sweep is the backstop */ }
-    }
-    for (const jti of relayJtis) releaseRemoteMcps(jti);
-    await grantArtifacts.cleanup().catch(() => {});
+    // The final sweep, in its fixed order, on every exit (run-attempts/turn-shell.ts `closeTurn`).
+    await closeTurn(turn);
   }
 }
