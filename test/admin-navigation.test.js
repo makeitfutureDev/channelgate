@@ -13,6 +13,13 @@ import {
 } from "../public/admin-routes.js";
 import { isAdminShellPath } from "../src/web/admin-paths.ts";
 
+// The Conversations list is a page of the dashboard release once the checkout's release provides it
+// (public/ui/release.json, ui/admin-pages/channels.ts): the legacy list's source is then gone from
+// public/app.js and public/index.html, and the same rule is read from the release page.
+const CONVERSATIONS_ON_RELEASE = JSON.parse(readFileSync(new URL("../public/ui/release.json", import.meta.url), "utf8"))
+  .admin.pages.some((page) => page.view === "channels");
+const conversationsPage = (file) => readFileSync(new URL(`../ui/admin-pages/${file}`, import.meta.url), "utf8");
+
 ensureTestEnv();
 process.env.CG_BIND_HOST = "127.0.0.1";
 delete process.env.ADMIN_PASSWORD;
@@ -53,7 +60,8 @@ test("admin navigation uses real links and browser history", () => {
   assert.match(app, /history\.pushState/);
   assert.match(app, /history\.replaceState/);
   assert.match(app, /addEventListener\("popstate"/);
-  assert.match(app, /el\.href = conversationPathForKey\(key\)/);
+  if (CONVERSATIONS_ON_RELEASE) assert.match(conversationsPage("channels.ts"), /href: pathForKey\(key, state\.channels\)/);
+  else assert.match(app, /el\.href = conversationPathForKey\(key\)/);
   assert.match(app, /initialConversationRoute/);
 });
 

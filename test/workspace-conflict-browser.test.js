@@ -9,6 +9,9 @@ import express from "express";
 import { ensureTestEnv, tempDir } from "./helpers.js";
 
 ensureTestEnv();
+// The admin shell as the web app serves it, naming the dashboard release: a view that is one of
+// its pages (the Conversations list) is mounted as in production.
+const { serveAdminShell } = await import("./fixtures/ui/admin-shell.ts");
 
 test("linked folder rows, inherited controls, source navigation and independent runtime saves", { skip: !process.env.CG_BROWSER_MODULE }, async (t) => {
   const { chromium } = await import(process.env.CG_BROWSER_MODULE);
@@ -38,7 +41,7 @@ test("linked folder rows, inherited controls, source navigation and independent 
   app.use("/api", createAdminRouter({ slack: { snapshot: () => ({ status: "disconnected", connected: false }), getClient: () => null } }));
   const publicDir = fileURLToPath(new URL("../public", import.meta.url));
   app.use(express.static(publicDir, { dotfiles: "allow" }));
-  app.get("/conversations/channel/:channelId", (_req, res) => res.sendFile(path.join(publicDir, "index.html"), { dotfiles: "allow" }));
+  serveAdminShell(app, "/conversations/channel/:channelId");
   const server = await new Promise((resolve) => { const instance = app.listen(0, "127.0.0.1", () => resolve(instance)); });
   t.after(() => new Promise((resolve) => { server.closeAllConnections(); server.close(resolve); }));
 
@@ -61,7 +64,7 @@ test("linked folder rows, inherited controls, source navigation and independent 
   const warningRows = page.locator("#channel-list .workdir-conflict");
   await warningRows.first().waitFor();
   assert.equal(await warningRows.count(), 2);
-  assert.deepEqual(await warningRows.locator(".conv-nm b").allTextContents(), ["#folder-warning-a", "#folder-warning-b"]);
+  assert.deepEqual(await warningRows.locator(".conv-nm > :first-child").allTextContents(), ["#folder-warning-a", "#folder-warning-b"]);
   assert.equal(await page.locator('#channel-list a[href="/conversations/channel/C_FOLDER_WARNING_CONTROL"]').getAttribute("class"), "list-item conv-item");
 
   await page.locator('#channel-list a[href="/conversations/channel/C_FOLDER_WARNING_B"]').click();

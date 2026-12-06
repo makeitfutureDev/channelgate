@@ -8,6 +8,9 @@ import { ADMIN_CONVERSATION_PATH_RE } from "../public/admin-routes.js";
 import { openSetting } from "./settings-navigation-helper.js";
 import { ensureTestEnv } from "./helpers.js";
 ensureTestEnv();
+// The admin shell as the web app serves it, naming the dashboard release: a view that is one of
+// its pages (the Conversations list) is mounted as in production.
+const { serveAdminShell } = await import("./fixtures/ui/admin-shell.ts");
 
 test("conversation templates and Settings can each save while the other has a draft", { skip: !process.env.CG_BROWSER_MODULE }, async (t) => {
   const { chromium } = await import(process.env.CG_BROWSER_MODULE);
@@ -23,7 +26,7 @@ test("conversation templates and Settings can each save while the other has a dr
   app.use("/api", createAdminRouter({ slack: { snapshot: () => ({ status: "disconnected", connected: false }) } }));
   const publicDir = fileURLToPath(new URL("../public", import.meta.url));
   app.use(express.static(publicDir, { dotfiles: "allow" }));
-  app.get(["/settings", ADMIN_CONVERSATION_PATH_RE], (_req, res) => res.sendFile(path.join(publicDir, "index.html"), { dotfiles: "allow" }));
+  serveAdminShell(app, ["/settings", ADMIN_CONVERSATION_PATH_RE]);
   const server = await new Promise((resolve) => { const s = app.listen(0, "127.0.0.1", () => resolve(s)); });
   t.after(() => new Promise((resolve) => { server.closeAllConnections(); server.close(resolve); }));
   const browser = await chromium.launch({ headless: true, executablePath: process.env.CG_BROWSER_EXECUTABLE, args: ["--no-sandbox"] });

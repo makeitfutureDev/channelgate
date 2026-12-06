@@ -3,6 +3,13 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { saveConversationTemplate } from "../public/admin-conversation-templates.js";
 
+// The Conversations list is a page of the dashboard release once the checkout's release provides it
+// (public/ui/release.json, ui/admin-pages/channels.ts): the legacy list's source is then gone from
+// public/app.js and public/index.html, and the same rule is read from the release page.
+const CONVERSATIONS_ON_RELEASE = JSON.parse(readFileSync(new URL("../public/ui/release.json", import.meta.url), "utf8"))
+  .admin.pages.some((page) => page.view === "channels");
+const conversationsPage = (file) => readFileSync(new URL(`../ui/admin-pages/${file}`, import.meta.url), "utf8");
+
 const app = readFileSync(new URL("../src/slack/app.js", import.meta.url), "utf8");
 const pipeline = readFileSync(new URL("../src/slack/message-pipeline.js", import.meta.url), "utf8");
 const ingest = readFileSync(new URL("../src/platforms/ingest.js", import.meta.url), "utf8");
@@ -18,7 +25,8 @@ test("first channel registration copies the configured channel template", () => 
 });
 
 test("conversation templates are reached from Conversations", () => {
-  assert.match(html, /data-seg="templates">Templates/);
+  if (CONVERSATIONS_ON_RELEASE) assert.match(conversationsPage("channels/model.ts"), /\["templates", "Templates"\]/);
+  else assert.match(html, /data-seg="templates">Templates/);
   assert.doesNotMatch(html, /id="set-templates"|id="skill-templates-editor"/);
   assert.doesNotMatch(ui, /renderSkillTemplatesSettings|dmTplEditors|channelTplEditor/);
 });
