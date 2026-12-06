@@ -3,9 +3,10 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
 // The turn path lives in slack/message-pipeline.js, its attachment stage (downloads and voice) in
-// slack/turn/attachments.ts; slack/app.js keeps the Bolt wiring (reaction handler and the
-// processMessageEvent call sites).
+// slack/turn/attachments.ts and its queue stage in slack/turn/queue.ts; slack/app.js keeps the
+// Bolt wiring (reaction handler and the processMessageEvent call sites).
 const pipeline = readFileSync(new URL("../src/slack/message-pipeline.js", import.meta.url), "utf8");
+const queue = readFileSync(new URL("../src/slack/turn/queue.ts", import.meta.url), "utf8");
 const source = readFileSync(new URL("../src/slack/turn/attachments.ts", import.meta.url), "utf8");
 const appSource = readFileSync(new URL("../src/slack/app.js", import.meta.url), "utf8");
 
@@ -19,7 +20,8 @@ test("audio prompt composition occurs before durable active-run persistence", ()
   // The attachment stage runs before the thread queue, and the queue stage records the durable row.
   assert.match(pipeline, /prepareForQueue: \(\) => slackMessages\.prepareAttachments\(turn\),\s*withQueue:/);
   assert.match(pipeline, /prepareAttachments\(turn\) \{\s*return prepareSlackAttachments\(turn\);/);
-  assert.match(pipeline, /async withQueue\(turn, \{ promptForClaude, attachmentPaths, provenance \}, start\) \{[\s\S]*recordActiveRun\(runId/);
+  assert.match(pipeline, /withQueue: withSlackQueue,/);
+  assert.match(queue, /export async function withSlackQueue<Result>\([\s\S]*\{ promptForClaude, attachmentPaths, provenance \}: SlackQueueInput[\s\S]*recordActiveRun\(runId/);
   assert.match(source, /const ordinaryFiles = files\.filter\(\(file\) => !isAudioFile\(file\)\)/);
 });
 
