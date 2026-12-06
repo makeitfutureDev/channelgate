@@ -153,7 +153,9 @@ test("settings categories, targeted search and drafts work at desktop and mobile
   await page.locator("#set-public-url").fill(publicUrl);
   await search.fill("global variables");
   await results.filter({ hasText: "Organization variables" }).click();
-  await page.locator("#view-variables.active").waitFor();
+  // Variables is a page of the dashboard release, which this static shell does not serve: the
+  // result routes to its address and marks its nav entry.
+  await page.locator('.nav-item[data-view="variables"][aria-current="page"]').waitFor();
   assert.equal(new URL(page.url()).pathname, "/variables");
   await page.goBack();
   await page.locator("#set-public-url").waitFor();

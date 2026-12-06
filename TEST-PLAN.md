@@ -5629,6 +5629,71 @@ them.
 6. Open Settings, search "chat connection" and choose the result. Pass: System health opens at
    the gateway status.
 
+### Admin Variables and HTTP run API on the dashboard release
+
+Engine-independent: both pages read and write the organization variables, the settings and the
+run API tokens; no engine turn runs and no engine output is read. What an engine run receives
+from a variable is covered by the organization-variable cases, unchanged here. A person or a
+conversation on Slack, Microsoft Teams or Google Chat is the same row.
+
+Automated: `CG_BROWSER_MODULE=<playwright index.mjs> npm run test:browser --
+test/admin-variables-and-api-docs-browser.test.ts test/admin-legacy-token-browser.test.js
+test/organization-destinations-browser.test.js test/settings-navigation-browser.test.js
+test/admin-api-docs-layout-browser.test.js test/admin-shell-routing-browser.test.ts
+test/admin-ui-bridge-browser.test.ts`, then `node scripts/run-tests.mjs
+test/admin-save-reconciliation.test.js test/admin-navigation.test.js
+test/admin-variable-visibility.test.js test/admin-ui-controls.test.js test/channel-env.test.js
+test/ui-build.test.ts test/ui-boundary-static.test.ts`, `npm run check:types`,
+`npm run check:static` and `node scripts/check-ui-only.mjs <base>`. Pass: every file and command
+passes, and the last prints `ui-only: yes` against the commit before the pages' release commit.
+Covered, in Chromium on the real admin web app with the working tree's release, under the
+narrowed admin `script-src`: both pages are in the nav ("Variables" → `/variables`, "HTTP run
+API" → `/api-docs`) under their titles. Variables, over three variables set by people on Slack,
+Teams and Google Chat: each row shows `••••<last4>` and the setter's name with the id as its
+title, alike for the three; a name typed as `example_token` becomes `EXAMPLE_TOKEN`; Save without
+a value says "Both a name and a value are required."; a save lists `••••abcd`, empties both boxes
+and sends `{value, exposure: "hidden"}`; a readable one saved with the Secret box cleared; Make
+readable asks (Cancel sends nothing), then Make secret; Remove asks and deletes; a reload lists
+the names without a value; with a free license "Enterprise is required", no add row, no mode
+buttons and Remove still enabled. HTTP run API, over channel tokens of a Slack, a Teams and a
+Google Chat conversation: the base URL in its three places, the Slack facts the shell passes
+("Make.com → Slack message trigger", `slack:CreateMessage`, `<@UBOTFIXTURE>`), every table in its
+own scroll region, the three tokens alike, a channel token revoked, no organization-wide card
+until one is stored, then `••••••••7129` with no value attribute, Copy token through the password
+re-check ("Token copied.", the clipboard holds the token), Reveal and Hide, a stale revoke
+answered "Settings changed" with the new token shown masked and the settings unchanged, an
+environment token with no buttons and its value nowhere, and the card emptied on leaving and
+hidden on return. Every request the pages make carries `X-CG-Request: 1`; no variable value or
+token is in the page or in `/api/org-secrets`, `/api/api-tokens` or `/api/settings`; no inline
+style but CSS custom properties; zero CSP violations and no page error. The static-shell tests
+hold that Settings never shows the token and the shell keeps no API view of its own.
+
+Live, on the testing gateway (not yet executed). The QA registry cases for these steps (both
+pages on the testing gateway, a variable set by people on each connected chat system, the
+organization-wide token flow, the dashboard-only update on port 4749 with the same `instanceId`)
+are still to be added: this change was built where writing to the registry is not allowed, so the
+feature is not complete until a maintainer adds them.
+
+1. Precondition: the testing gateway already serves the commit "let the Variables and API checks
+   follow the admin release pages" (it changes tests outside the release, so it ships first, on
+   the full path with a restart); `node scripts/check-ui-only.mjs <served commit>` then prints
+   `ui-only: yes` for the pages' commit. Ship it with the real updater (`scripts/update.sh` on
+   the testing gateway, port 4749). Pass: the dashboard-only path is taken and `/api/health`
+   shows the same `instanceId` before and after.
+2. As an organization administrator open the admin dashboard and choose Variables. Add
+   `QA_FIXTURE_TOKEN` with a throwaway value. Pass: the row shows only `••••` and the last four,
+   your name as the setter, and the value box is empty; a reload lists the name and never the
+   value; the browser console shows no Content-Security-Policy message.
+3. Make it readable (confirm), make it secret again, then Remove it (confirm). Pass: each step
+   asks first and the list follows; nothing is left.
+4. Choose HTTP run API. Pass: the base URL is the gateway's public address, the Make message
+   trigger names the connected Slack bot's member ID, and the channel tokens of every chat system
+   are listed alike.
+5. With an organization-wide token stored on the testing gateway, press Copy token, answer the
+   re-check, then Reveal and Hide. Pass: the field is masked until revealed, the clipboard holds
+   the token, and the page source never contains it. Leave the view and come back: the card is
+   empty until settings are read again.
+
 ### Updates run the real-browser suite when the host can
 
 Engine-independent: the update's checks run no engine turn and read no engine output; what they

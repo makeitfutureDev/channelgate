@@ -197,7 +197,27 @@ function subscriptionsHost() {
     },
   };
 }
-const RELEASE_PAGE_HOSTS = { subscriptions: subscriptionsHost };
+// API (ui/admin-pages/api.ts): Copy and Reveal of the organization-wide token go through the
+// dashboard's own re-check (the admin password or a fresh passkey sign-in); a settings answer the
+// page painted, or its revoke returned, keeps the Settings draft's version and the settings search
+// in step. The run API threads keyed conversations on Slack, and the Make trigger posts there: the
+// server declares no capability fact for that yet, so the shell names it for the page.
+function apiDocsHost() {
+  return {
+    revealToken: revealSecret("settings", "apiKey"),
+    settingsChanged(settings, from) {
+      if (from !== undefined) advanceSettingsVersion(from, settings.settingsVersion);
+      settingsNavigation.setLegacyKeyAvailable(settings.hasApiKey);
+    },
+    threads: (settings) => ({
+      system: "Slack",
+      messageModule: "slack:CreateMessage",
+      permalinkExample: "https://example.slack.com/archives/C0123456789/p1791540000000001",
+      botMemberId: typeof settings?.slack?.botUserId === "string" ? settings.slack.botUserId : "",
+    }),
+  };
+}
+const RELEASE_PAGE_HOSTS = { subscriptions: subscriptionsHost, api: apiDocsHost };
 
 // One mount per release page and tab, by the kit the release ships (ui/kit/modules.ts loads only
 // manifest entries; ui/kit/page.ts mounts a page on the admin surface, which it creates once per
@@ -577,9 +597,7 @@ function loadView(name, { refreshIdentity = true } = {}) {
     // role changes. Refresh it independently so existing unsaved Settings edits stay intact.
     else if (refreshIdentity) mountAdminAccess(document.getElementById("admin-access"), { confirm: confirmDialog }).catch(() => {});
   }
-  if (name === "api") loadApiDocs().catch(() => {});
   if (name === "skills") loadSkills({ loadOrganization: loadOrganizationGrants, versionMoved: advanceSettingsVersion }).catch(() => {});
-  if (name === "variables") loadOrgSecrets();
   if (name === "schedules") loadSchedules().catch(() => {}); // always refresh
   if (name === "roi") loadRoi().catch(() => {});
   if (name === "dashboard") loadDashboard().catch(() => {}); // always refresh
@@ -601,124 +619,15 @@ function setView(name, { history = "push", load = true } = {}) {
   const path = view === NOT_FOUND_VIEW ? window.location.pathname : pathForView(view, RELEASE_PAGES);
   if (history === "replace") window.history.replaceState({ view }, "", path);
   else if (history === "push" && window.location.pathname !== path) window.history.pushState({ view }, "", path);
-  if (view !== "api") {
-    apiDocsVisit++;
-    paintLegacyToken(null);
-  }
   if (view !== "subscriptions") setSubscriptionsActive(false);
   if (load) loadView(view);
   if (view === "settings") settingsNavigation.enter(hash);
 }
 
-// ── API docs (static reference for the HTTP run API) ────────────────────────────
-let apiDocsVisit = 0;
-function paintLegacyToken(settings) {
-  const card = document.getElementById("api-legacy-token");
-  card.replaceChildren();
-  card.hidden = !settings?.hasApiKey;
-  if (settings) settingsNavigation.setLegacyKeyAvailable(settings.hasApiKey);
-  if (card.hidden) return;
-  card.innerHTML = `<h4>Organization-wide token · deprecated</h4>
-    <p class="desc">This token can start runs as an admin in every conversation. Migrate existing automations to channel tokens.</p>`;
-  if (!settings.hasStoredApiKey) {
-    const status = document.createElement("p");
-    status.className = "desc";
-    status.textContent = `••••${settings.apiKeyLast4 || ""} · To revoke this token, remove CG_API_KEY from the daemon environment and restart it.`;
-    card.append(status);
-    return;
-  }
-  card.insertAdjacentHTML("beforeend", `<label class="field"><span>API token</span><input type="password" readonly autocomplete="off"></label>
-    <div class="card-foot"><button type="button" class="ghost" data-copy>Copy token</button>
-    <button type="button" class="ghost" data-revoke>Revoke token</button></div><span class="saved" role="status"></span>`);
-  const message = card.querySelector('[role="status"]');
-  const reveal = revealSecret("settings", "apiKey");
-  const input = card.querySelector("input");
-  const control = attachReveal(input, { has: true, last4: settings.apiKeyLast4, fetch: reveal });
-  control.btn.tabIndex = 0;
-  card.querySelector("[data-copy]").onclick = async () => {
-    try {
-      const value = await reveal();
-      if (value && input.isConnected) {
-        await navigator.clipboard.writeText(value);
-        message.textContent = "Token copied.";
-      }
-    } catch (e) { message.textContent = e.message; }
-  };
-  const revoke = card.querySelector("[data-revoke]");
-  revoke.onclick = async () => {
-    if (!await confirmDialog({ title: "Revoke the organization-wide token?", body: "Automations using this stored token will lose access.", confirmLabel: "Revoke", danger: true })) return;
-    revoke.disabled = true;
-    try {
-      const result = await api("/api/settings", { method: "PUT", body: JSON.stringify({
-        clearApiKey: true, settingsVersion: settings.settingsVersion, connectSlack: false,
-      }) });
-      if (SETTINGS_VERSION === settings.settingsVersion) SETTINGS_VERSION = result.settingsVersion;
-      if (input.isConnected) paintLegacyToken(result);
-    } catch (e) {
-      if (e.status === 409 && input.isConnected) {
-        paintLegacyToken(e.body);
-        await infoDialog({ title: "Settings changed", body: "The token was not revoked. Review the current token before trying again." });
-      } else {
-        message.textContent = e.message;
-        revoke.disabled = false;
-      }
-    }
-  };
-}
-
-async function loadApiDocs() {
-  const visit = ++apiDocsVisit;
-  paintLegacyToken(null);
-  const settings = await api("/api/settings").catch(() => null);
-  if (visit !== apiDocsVisit) return;
-  const base = settings?.publicUrl ? String(settings.publicUrl).replace(/\/+$/, "") : window.location.origin;
-  for (const el of document.querySelectorAll("#view-api .apidoc-base")) el.textContent = base;
-  paintLegacyToken(settings);
-  if (settings?.hasApiKey && location.hash === "#api-legacy-token") document.getElementById("api-legacy-token").scrollIntoView();
-  await paintApiTokens();
-}
-
-// Every channel token across conversations — names, conversation, creator, dates, last four
-// characters — and a revoke. Values never reach this page (they exist once, in the minting reply).
-async function paintApiTokens() {
-  const rows = document.getElementById("apitok-rows");
-  if (!rows) return;
-  let tokens = [];
-  try {
-    tokens = (await api("/api/api-tokens")).tokens || [];
-  } catch {
-    rows.innerHTML = `<tr><td colspan="6" class="hint">Sign in to see channel tokens.</td></tr>`;
-    return;
-  }
-  const when = (v) => (v ? escapeHtml(String(v).slice(0, 16).replace("T", " ")) : "never");
-  rows.innerHTML = tokens.length
-    ? tokens.map((t) => `<tr${t.revoked ? ' class="muted"' : ""}>
-        <td><code>${escapeHtml(t.prefix)}…${escapeHtml(t.last4)}</code> ${escapeHtml(t.name)}${t.revoked ? " <em>(revoked)</em>" : ""}</td>
-        <td>${escapeHtml(t.channelName || t.slug)}</td>
-        <td><code>${escapeHtml(t.createdBy)}</code></td>
-        <td>${when(t.createdAt)}</td>
-        <td>${when(t.lastUsedAt)}</td>
-        <td>${t.revoked ? "" : `<button type="button" class="ghost apitok-revoke" data-id="${escapeHtml(String(t.id))}">Revoke</button>`}</td>
-      </tr>`).join("")
-    : `<tr><td colspan="6" class="hint">No channel tokens yet. In a conversation, ask the agent: “create an API token for this channel”.</td></tr>`;
-  for (const btn of rows.querySelectorAll(".apitok-revoke")) {
-    btn.addEventListener("click", async () => {
-      btn.disabled = true;
-      try {
-        await api(`/api/api-tokens/${encodeURIComponent(btn.dataset.id)}/revoke`, { method: "POST", body: "{}" });
-      } catch (e) {
-        btn.disabled = false;
-        alert(`Could not revoke: ${e?.message || e}`);
-        return;
-      }
-      await paintApiTokens();
-    });
-  }
-}
-
 // ── Number formatting ────────────────────────────────────────────────────────────
 // The admin Activity view (run history and events) is a page of the dashboard release
-// (ui/admin-pages/audit.ts), as is System health (ui/admin-pages/system-health.ts).
+// (ui/admin-pages/audit.ts), as are System health (ui/admin-pages/system-health.ts), Variables
+// (ui/admin-pages/variables.ts) and the HTTP run API reference (ui/admin-pages/api.ts).
 // Smart money formatter: whole dollars once we're at $100+ (nobody wants "$359.3113" on a
 // total), 2 decimals for normal amounts, 4 for sub-dollar per-run costs where precision matters.
 const fmtUSD = (n) => {
@@ -4432,51 +4341,6 @@ async function loadSettings() {
   // The admin-added engine licenses: their type, sign-in state and verification (the manifest
   // painted above already lists them by name).
   await licensesManager?.load();
-}
-
-// ── Variables: organization-wide environment secrets (config/scoped-env.js) ────────
-// Its own endpoint, not part of /api/settings: that payload is a fixed set of named fields with
-// hand-written has*/last4 echoes, and an arbitrary-name secret bag behind it is exactly the shape
-// that erodes the "resolve a NAMED field" property web/secrets.js depends on.
-let orgSecretEditor = null;
-let orgSecretEntitled = null;
-async function loadOrgSecrets() {
-  const host = document.getElementById("org-secrets-editor");
-  if (!host) return;
-  const status = document.getElementById("org-secrets-status");
-  let entitled;
-  let vars;
-  try {
-    const [license, list] = await Promise.all([api("/api/license"), api("/api/org-secrets")]);
-    entitled = license.features?.organizationVariables === true;
-    vars = list.vars || [];
-    status.textContent = entitled ? "" : "Enterprise is required to add or replace organization variables.";
-  } catch (error) {
-    status.textContent = "Could not load organization variables. " + error.message;
-    return;
-  }
-  if (orgSecretEditor && orgSecretEntitled === entitled) {
-    orgSecretEditor.setVars(vars);
-    return;
-  }
-  host.textContent = "";
-  orgSecretEntitled = entitled;
-  const markup = secretEditorMarkup();
-  markup.querySelector(".secret-add").hidden = !entitled;
-  host.appendChild(markup);
-  const card = document.getElementById("org-secrets-card");
-  orgSecretEditor = mountSecretEditor({
-    root: card,
-    disabled: !entitled,
-    allowRemoval: true,
-    vars,
-    userName: (id) => USERS[id]?.name || "",
-    endpoint: (name) => `/api/org-secrets/${encodeURIComponent(name)}`,
-    namePlaceholder: "GH_TOKEN",
-    emptyText: "No organization variables set.",
-    removeBody: "EVERY conversation stops receiving it on its next run. The value can't be recovered — you would have to issue a new one.",
-    savedText: (name) => `Saved ${name}. Every conversation's next run receives it.`,
-  });
 }
 
 // ── Settings: the License card (src/ee/) ──────────────────────────────────────────

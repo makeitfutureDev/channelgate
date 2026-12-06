@@ -154,6 +154,38 @@
         ]
       },
       {
+        "view": "variables",
+        "label": "Variables",
+        "order": 80,
+        "paths": [
+          "variables"
+        ],
+        "requires": [
+          "admin"
+        ],
+        "entry": "admin-pages/variables.js",
+        "styles": [
+          "kit/kit.css",
+          "views/confirm-dialog.css"
+        ]
+      },
+      {
+        "view": "api",
+        "label": "HTTP run API",
+        "order": 100,
+        "paths": [
+          "api-docs"
+        ],
+        "requires": [
+          "admin"
+        ],
+        "entry": "admin-pages/api.js",
+        "styles": [
+          "kit/kit.css",
+          "views/confirm-dialog.css"
+        ]
+      },
+      {
         "view": "system-health",
         "label": "System health",
         "order": 120,
@@ -217,6 +249,8 @@
     "activity/settings/variables.js": "75dffbca155cd5baf3e7a26250218391c934ecd81bb92eb05f6d55d27019f78b",
     "activity/settings/voice.js": "8268a4762697285ddab7e7a90dccbfbe387cff689ea986e8506f8ea7be162157",
     "activity/theme.css": "29702b488e16a3b2bdd0ea3e61b7e259f6d3928c9f7f1fa044e410611fc22381",
+    "admin-pages/api.js": "0708319edd7855229ddf24edfc2e53dd6a25ab7702ffe7108ae1c9de60d25232",
+    "admin-pages/api/reference.js": "584ca629b6541736b834ceba64ff7bf2cb1adc02f3ca8961119c3f92d2a38363",
     "admin-pages/audit.css": "398db277d6d19592d980efadb550bffadfb827cf26d8903108f1af950495705e",
     "admin-pages/audit.js": "07fa69dafecd137ca3ee547faa8224d9e31c4ed4d8b1e3423e32dd98df2e1937",
     "admin-pages/subscriptions.css": "71da40c20a42e7219cd7f39fcda56cf66b536b1e0c1d062178aceaed1a505e3f",
@@ -225,6 +259,7 @@
     "admin-pages/system-health.js": "a5fc0ee50f714e337ff55d88da5b2f915daace5a2fd64aff897f24c9c23bdba4",
     "admin-pages/system-health/model.js": "7a6d1bdb28b5b0e1ae2aa0617dcec5edb631bf01f973c3a563484f2c30728916",
     "admin-pages/system-health/schedule.js": "03cb987160e4efd55239e25017ba35080aa6022a5d081b25873cca40b03513b6",
+    "admin-pages/variables.js": "46c853dc7841874c279be3e36a699864dca83e9f5b02d9c319d48fdae4101ed5",
     "contracts/audit.js": "69e585277bd8b867e5f432edca3f9477bcfa4d6578c4d8a1f8602e148cf15171",
     "contracts/automations.js": "1a13feb4d52850731eccf077d5ea4244496bb9508be2caa8a0b80c6c39d39d6c",
     "contracts/boot.js": "f35f2ad8da44190f14abd6162bb5655f4c2ba2e27dc18c6c5677bc460f9faa5a",
@@ -253,7 +288,10 @@
     "views/admin-events.js": "50a2b985e63f0a5d08da8009f0993c60c8e13bbdd6a6faa6f1951c75628f7b70",
     "views/automation-board.css": "88fd434104f06996cf92a4549ee6e3934fa8e22d8d5c142318793a1f4e7701e6",
     "views/automation-board.js": "3e5eeaf3fcc3599993781084cbe6084c6b29975979736a213439e06edbe5c1ce",
+    "views/confirm-dialog.css": "2029bba7a36dfb01764deb856dde73806f604179085ef9c5b0da76f1d3fd8c75",
+    "views/confirm-dialog.js": "297eb9d5a9b027256938a2878c1e7d8d5f71c39cefbbfabbcbf5d085b4da25e1",
     "views/engine-names.js": "d1e516b795180c328622236697f445d1cff198a5cf1bbcc695e3542f395841f0",
+    "views/secret-editor.js": "c11db7f4383db15dbea2675aba04906430c5eda361b45006c1b990d80dd6c05b",
     "views/subscriptions.css": "06d7ab05265760def5b18b50ba13d80a66e263644e1616acf2e778364d4b580b",
     "views/subscriptions.js": "4e4e6a1bd3aa109714aaf64cdc14b0ab4ce6b2bb0a7ce55f41a70dc58833040e",
     "views/thread-settings.css": "7f861877d4486d7bc4550f64177f45fc02c1650453f4431196654cf6b2c962ec",

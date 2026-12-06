@@ -1,0 +1,7 @@
+/* The admin confirm and info dialog of release pages (ui/views/confirm-dialog.ts): the shell's
+   .modal-card.confirm-card as a native modal dialog, with the legacy overlay's backdrop. */
+dialog.cg-dialog { color: var(--ink); }
+dialog.cg-dialog:not([open]) { display: none; }
+dialog.cg-dialog::backdrop { background: rgba(0, 0, 0, .55); }
+dialog.cg-dialog .modal-foot { justify-content: flex-end; }
+dialog.cg-dialog .cg-dialog-ok.danger-btn { background: var(--danger); }
