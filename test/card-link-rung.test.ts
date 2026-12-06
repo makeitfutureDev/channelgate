@@ -40,6 +40,8 @@ const { CARD_LINK_ACTIONS, cardAllowsLinks, planFor, cardLinkRoute, addCardLinkR
 const { uiActionButton, uiCard, uiLinkButton, uiTextField } = await load("../src/platforms/ui-intent.ts");
 const { QUESTION_SUBMIT_ACTION, QUESTION_CANCEL_ACTION } = await load("../src/platforms/question-forms.ts");
 const { HARNESS_SWITCH_ACTION, HARNESS_RETRY_ACTION, harnessSwitchChoices } = await load("../src/platforms/harness-switch-choice.ts");
+const { QUEUE_LINK_ACTIONS, queueRef } = await load("../src/platforms/queue-choice.ts");
+const { createGoogleChatQueueControls } = await load("../src/platforms/googlechat/queue-controls.js");
 const { createGoogleChatHarnessSwitchControls, HARNESS_LINK_SENT_TEXT } = await load("../src/platforms/googlechat/harness-switch-controls.ts");
 const { startGoogleChat } = await load("../src/platforms/googlechat/transport.js");
 const { createGoogleChatControls } = await load("../src/platforms/googlechat/controls.js");
@@ -98,7 +100,7 @@ test("planFor reads capabilities only: clicks inline (or a dialog), links where 
   assert.equal(cardAllowsLinks(secret), false);
   assert.equal(planFor(PUBSUB, secret), "text");
   // The link-allowing actions are their owners' own names.
-  assert.deepEqual([...CARD_LINK_ACTIONS].sort(), [QUESTION_SUBMIT_ACTION, QUESTION_CANCEL_ACTION, HARNESS_SWITCH_ACTION, HARNESS_RETRY_ACTION].sort());
+  assert.deepEqual([...CARD_LINK_ACTIONS].sort(), [QUESTION_SUBMIT_ACTION, QUESTION_CANCEL_ACTION, HARNESS_SWITCH_ACTION, HARNESS_RETRY_ACTION, ...QUEUE_LINK_ACTIONS].sort());
   assert.throws(() => addCardLinkRoute({}, { actions: ["approval.respond"], open: () => null, transport: () => ({}) }), /allows no links/);
   assert.equal(cardLinkRoute(null, QUESTION_SUBMIT_ACTION), null);
   assert.equal(cardLinksAvailable(HTTP), false);
@@ -361,4 +363,42 @@ test("Google Chat over Pub/Sub: the harness-switch ask goes to the sender as lin
   // Over the endpoint connection the card is clickable again.
   connector.capabilities = HTTP;
   assert.equal(controls.available(), true);
+});
+
+test("Google Chat over Pub/Sub: a queued message keeps the plain line, and its sender gets Steer and Cancel as single-use links", async (t) => {
+  const posted: any[] = [], dms: any[] = [], steered: any[] = [];
+  const space = `spaces/QL${randomUUID().replace(/-/g, "").slice(0, 10)}`, thread = `${space}/threads/t`, conversationId = `gchat:${space}`;
+  const eventId = `${space}/messages/waiting.1`;
+  const row = { status: "queued", conversationId, sessionKey: thread, authorId: ana.email };
+  const connector: any = { platform: "googlechat", capabilities: PUBSUB,
+    async post(payload: any) { (String(payload.conversationId).startsWith("spaces/DM") ? dms : posted).push(payload); return { messageId: `${space}/messages/m${posted.length + dms.length}` }; },
+    async postCard() { assert.fail("no card over Pub/Sub"); },
+    async updateCard() {},
+    openDm: realOpenDm,
+    queuedEvent: ({ kind, eventId: id }: any) => (kind === "chat" && id === eventId ? row : null),
+    cancelQueuedEvent: () => (row.status === "queued" ? ((row.status = "done"), true) : false),
+    queuedAhead: () => (row.status === "queued" ? [] : null),
+    prioritizeQueuedEvent: () => true,
+  };
+  registerTransport("googlechat", { snapshot: () => ({ connected: true }), getConnector: () => connector });
+  t.after(() => unregisterTransport("googlechat"));
+  const conversation = { steerState: () => "own", steer: (input: any) => { steered.push(input); return "steered"; } };
+  const queue = createGoogleChatQueueControls({ connector, conversation, log });
+  const message = { conversationId, rawConversationId: space, threadKey: thread, userId: ana.email, raw: { senderName: ana.name } };
+  const shown = await queue.notice({ message, position: 1, queuedEvent: { kind: "chat", eventId }, isQueued: () => true });
+  assert.equal(shown, false, "the plain 'Queued in this session' line is posted by the ingest, not a card");
+  assert.equal(dms.length, 1);
+  assert.equal(dms[0].conversationId, "spaces/DM9101", "the links reach the sender privately");
+  const links = linksIn(dms[0].text);
+  assert.deepEqual(links.map((link) => link.label), ["Steer Conversation", "Cancel Request"], "Added to queue needs no link");
+  assert.equal(verifyApprovalLinkToken(tokenOf(links[0].url)).claims.id, queueRef({ kind: "chat", eventId }));
+  assert.match(await (await get(links[1].url)).text(), /Your message is queued/);
+  assert.equal(row.status, "queued", "opening the page decided nothing");
+  const done = await post(links[1].url);
+  assert.equal(done.status, 200);
+  assert.match(await done.text(), /Queued message cancelled/);
+  assert.equal(row.status, "done");
+  assert.equal((await post(links[1].url)).status, 410, "a link is single use");
+  assert.equal((await post(links[0].url)).status, 410, "the other link died with the decision");
+  assert.equal(steered.length, 0);
 });

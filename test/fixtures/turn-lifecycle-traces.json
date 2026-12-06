@@ -268,22 +268,30 @@
       {
         "op": "post",
         "thread": "100.1",
-        "text": "Your message is already queued and will run automatically — no action needed. Added to queue closes this card; Steer and Cancel remain available while it waits.",
+        "text": "⏳ Your message is queued (position 1). I’ll pick it up automatically — no action needed. “Added to queue” closes this card. You can also steer the conversation or cancel this queued message while it waits.",
         "blocks": [
-          "section:⏳ Your message is queued (position 1). I’ll pick it up automatically — no action needed. “Added to queue” closes this card. You can also steer the conversation or cancel this queued message while it waits.",
-          "actions:cg_busy_thread_queue,cg_busy_thread_steer,cg_busy_thread_cancel"
+          "header",
+          "section:I’ll pick it up automatically — no action needed. “Added to queue” closes this card. You can also steer the conversation or cancel this queued message while it waits.",
+          "actions:cgui:queue.queue:0,cgui:queue.steer:1,cgui:queue.cancel:2"
         ]
       },
       {
-        "op": "update",
-        "ts": "bot.choice",
-        "text": "↪️ Steering — interrupting the current run to pick up your queued message next…",
-        "blocks": []
+        "audit": "slack_queue_choice",
+        "author": "U_TLC_STEER"
       },
       {
         "op": "reaction.remove",
         "name": "arrow_forward",
         "timestamp": "100.1"
+      },
+      {
+        "op": "update",
+        "ts": "bot.1",
+        "text": "↪️ Steering — interrupting the current run to pick up your queued message next…",
+        "blocks": [
+          "header",
+          "section:↪️ Steering — interrupting the current run to pick up your queued message next…"
+        ]
       },
       {
         "op": "reaction.add",
@@ -550,7 +558,7 @@
       {
         "op": "card",
         "text": "Queued in this session (position 1).",
-        "card": "⏳ Waiting behind work in this session"
+        "card": "⏳ Your message is queued (position 1)."
       },
       {
         "audit": "googlechat_queue_choice",
@@ -559,7 +567,7 @@
       {
         "op": "card.update",
         "messageId": "spaces/TLC_STEER/messages/card-1",
-        "text": "↪️ Steering — interrupting your current run to answer this message next."
+        "text": "↪️ Steering — interrupting the current run to pick up your queued message next…"
       },
       {
         "op": "edit",

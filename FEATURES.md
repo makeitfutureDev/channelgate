@@ -1,5 +1,65 @@
 # ChannelGate — Features
 
+## One queued-message card and one decision on every chat system (0.7.3, 2026-12-06)
+
+A message sent to a thread that is already working is queued automatically everywhere and runs on
+its own once the work ahead of it finishes. Its card is now one definition, the same on Slack,
+Microsoft Teams and Google Chat (`src/platforms/queue-choice.ts` `queuedCard`, drawn by each chat
+system's card-model renderer), with Slack's wording:
+
+- **The card.** Title *⏳ Your message is queued (position N).*, then "I’ll pick it up
+  automatically — no action needed. “Added to queue” closes this card. You can also steer the
+  conversation or cancel this queued message while it waits.", and three buttons in this order:
+  **Added to queue** (primary), **Steer Conversation**, **Cancel Request** (danger). Google Chat's
+  own *Waiting behind work* title and its `/stop` line are gone, and Teams' button labels are
+  Slack's.
+- **One decision** (`answerQueueChoice`, reached through the card action router as `queue.queue`,
+  `queue.steer` and `queue.cancel`, the same reference pattern and authority for all three): only
+  the sender, or a current organization admin the conversation admits who is a live member of it
+  (read from the chat system's member roster, `src/platforms/member-roster.ts`, or Slack's
+  `conversations.members`), may answer; anyone else gets a private refusal and the card is
+  untouched. An admin's answer is audited (`admin: true` on the `slack_queue_choice` /
+  `teams_queue_choice` / `googlechat_queue_choice` row).
+- **Added to queue** never touches the queue, the durable intake row or `active_runs`; it only
+  closes the card. Where a delete leaves nothing behind (capabilities `deleteMessage` without
+  `deleteTombstone`: Slack) the card is deleted; where it leaves a tombstone (Teams, Google Chat)
+  the card is replaced by one line without buttons: "Added to queue — it runs automatically when
+  the work ahead of it finishes." On a message that already started, finished or was cancelled
+  every button answers "This message has already started, finished or been cancelled."
+- **Steer and Cancel** answer in Slack's words on every chat system ("↪️ Steering — interrupting
+  the current run to pick up your queued message next…", "🚫 Queued message cancelled. The run
+  already in progress is still going."). Steer waits while the active run belongs to another
+  person or changed since the card was posted. A "still queued" answer goes to the clicker
+  privately with the three buttons again; a decision taken from that private copy (or from the
+  admin API or a link) also settles the shared card, so it never keeps live buttons.
+- **Known difference (steer past other people's queued messages).** On Slack a steer moves the
+  message to the front of the thread's queue whoever else is waiting, as before. On Teams and
+  Google Chat a steer still waits while another person's message is queued ahead of it ("Another
+  person's message is waiting ahead of this one…"), as before; the lane declares this
+  (`othersAheadKeepPlace`). Unifying it is an owner decision.
+- **Slack.** New cards carry `cgui:queue.*` buttons from the card-model renderer (`src/slack/ui-render.ts`)
+  and reach the decision through `src/slack/ui-actions.ts`; a card posted before 0.7.3
+  (`cg_busy_thread_*`) still works and reaches the same decision (those handlers are removed in
+  the release after 0.7.3). The tester's private `thread_choice` links, the admin approvals API
+  (`POST /api/approvals/thread-choices/:id`, still validated against `BUSY_THREAD_CHOICES`) and
+  the `/approve` page keep their behaviour; they decide through the shared `applyThreadChoice`
+  instead of importing Slack's module. Their `slack_queue_choice` row names who decided: the admin
+  API's principal (`admin: true`), or the sender spending their own link (`admin: false`).
+- **Google Chat over Pub/Sub** (no clicks arrive): the thread keeps the plain "Queued in this
+  session (position N)." line, and the sender gets **Steer Conversation** and **Cancel Request**
+  as private single-use links by direct message (the card link rung, `src/platforms/ui-plan.ts`;
+  `queue.steer` and `queue.cancel` now allow links). A decision through one link retires the
+  other. Added to queue needs no link.
+- The admin **Approvals** page lists Slack's queued-message cards only; a Teams or Google Chat
+  queued message is answered from its card (or its links over Pub/Sub).
+
+Regression: `test/busy-thread-choice.test.js`, `test/teams-queue-controls.test.js`,
+`test/googlechat-queue-controls.test.js`, `test/card-action-router.test.ts`,
+`test/card-link-rung.test.ts`, `test/slack-queued-card-snapshot.test.js`,
+`test/teams-ui-actions.test.ts`, `test/googlechat-ui-actions.test.ts`,
+`test/turn-lifecycle-characterization.test.ts`.
+→ TEST-PLAN: One queued-message card and one decision on every chat system (0.7.3, 2026-12-06).
+
 ## JSON and manifests arrive as copyable code blocks (0.7.3, 2026-12-06)
 
 Rule 1 of the shipped `gateway-usage` manual ("Keep it short and write standard Markdown") now
@@ -88,8 +148,8 @@ silently. Both now take the **card link rung**.
   a sender no direct message can reach is never asked, so failover stays automatic. A card
   link's POST body is parsed only after its token passes the limiter, signature and ledger
   checks. A link a person elsewhere
-  can open needs the gateway's Public URL, as approval links do. Only `questions.submit`, `questions.cancel`, `harness.switch` and
-  `harness.retry` allow links; a card with a secret input could never take this rung.
+  can open needs the gateway's Public URL, as approval links do. Only `questions.submit`, `questions.cancel`, `harness.switch`,
+  `harness.retry`, `queue.steer` and `queue.cancel` allow links; a card with a secret input could never take this rung.
 - **The page** (`/approve/<token>`, `src/web/card-link-page.ts`): GET shows the card as its
   record holds it now — the form with the saved draft filled in — and changes nothing. POST
   spends the link once, then hands the decision to the card action router as the person the
@@ -6336,7 +6396,7 @@ queued behind running work with a bare "Queued in this session (position N)" lin
   (`src/platforms/googlechat/queue-controls.js`) and a hint line that `/stop` still works when the
   buttons do not respond (Pub/Sub-only connections deliver no clicks). The card is shared, so an
   admitted admin can answer it; without card support the plain line is posted as before.
-- The decision is the one Teams uses, now shared: `src/platforms/queue-choice.js` (who may answer,
+- The decision is the one Teams uses, now shared: `src/platforms/queue-choice.ts` (who may answer,
   cancel, steer, audit) and `src/platforms/queued-events.js` (the durable row operations
   `queuedEvent` / `cancelQueuedEvent` / `queuedAhead` / `prioritizeQueuedEvent`, installed on the
   Teams and Google Chat connectors over each transport's OWN intake namespace). The card data is the

@@ -19,7 +19,7 @@ const { withTeamsUi } = await import("./fixtures/ui-connectors.ts");
 const { teamsAdapter } = await load("../src/platforms/msteams.js");
 const { ensureConversation } = await load("../src/platforms/ingest.js");
 const { createTeamsQueueControls } = await load("../src/platforms/msteams/queue-controls.js");
-const { QUEUE_DONE_TEXT, STILL_QUEUED_TITLE } = await load("../src/platforms/queue-choice.js");
+const { QUEUE_DONE_TEXT, STILL_QUEUED_TITLE } = await load("../src/platforms/queue-choice.ts");
 const { createTeamsHarnessSwitchControls } = await load("../src/platforms/msteams/harness-switch-controls.ts");
 const { harnessSwitchChoices, HARNESS_CHOICE_GONE_TEXT } = await load("../src/platforms/harness-switch-choice.ts");
 const { createTeamsQuestionControls, questionNoticeCard, teamsQuestionSubmission } = await load("../src/platforms/msteams/question-controls.ts");
@@ -142,13 +142,13 @@ console.log(JSON.stringify({ before, after: cardActions.names().length, text: re
   const run = spawnSync(process.execPath, ["--input-type=module", "-e", script], { encoding: "utf8", env: process.env });
   assert.equal(run.status, 0, run.stderr);
   const { before, after, text } = JSON.parse(run.stdout.trim().split("\n").at(-1) ?? "");
-  assert.deepEqual([before, after, text], [0, 9, CARD_ACTION_REFUSED_TEXT]);
+  assert.deepEqual([before, after, text], [0, 10, CARD_ACTION_REFUSED_TEXT]);
 });
 
 test("every neutral handler reads its record under `r`, as the card renderers write it, and under the key older cards carry", () => {
   const byName = new Map(neutralCardActions().map((definition: any) => [definition.name, definition]));
   const legacy: Record<string, Record<string, unknown>> = {
-    "queue.steer": { q: "bot", e: "fp-1" }, "queue.cancel": { q: "bot", e: "fp-1" },
+    "queue.queue": { q: "bot", e: "fp-1" }, "queue.steer": { q: "bot", e: "fp-1" }, "queue.cancel": { q: "bot", e: "fp-1" },
     "harness.switch": { h: "bot:fp-1" }, "harness.retry": { h: "bot:fp-1" },
     "questions.submit": { q: "bot:fp-1" }, "questions.cancel": { q: "bot:fp-1" },
     "approval.respond": { id: "bot:fp-1" }, "bgjob.status": { id: "bot:fp-1" }, "reminder.ack": { a: "bot:fp-1" },
@@ -165,9 +165,9 @@ test("every neutral handler reads its record under `r`, as the card renderers wr
 
 test("the gateway's router has the neutral handlers registered, and a second registration is refused", () => {
   assert.deepEqual(cardActions.names(), ["approval.respond", "bgjob.status", "harness.retry", "harness.switch", "questions.cancel", "questions.submit",
-    "queue.cancel", "queue.steer", "reminder.ack"]);
+    "queue.cancel", "queue.queue", "queue.steer", "reminder.ack"]);
   assert.throws(() => registerNeutralCardActions(cardActions), /already registered/);
-  assert.equal(registerNeutralCardActions(createCardActionRouter()).names().length, 9);
+  assert.equal(registerNeutralCardActions(createCardActionRouter()).names().length, 10);
 });
 
 // ── each handler decides as the Teams control does ───────────────────────────────────────────
@@ -187,7 +187,7 @@ function queueFixture(conversationId: string, { status = "queued", ahead = [] as
   return { row, store, conversation };
 }
 
-test("queue.steer and queue.cancel answer as the Teams busy-thread card does", async () => {
+test("queue.queue, queue.steer and queue.cancel answer as the Teams busy-thread card does", async () => {
   const nativeId = native(), conversationId = `teams:${nativeId}`;
   const event = { q: "bot", e: `fp-${randomUUID()}` };
   const cases = [
@@ -197,6 +197,8 @@ test("queue.steer and queue.cancel answer as the Teams busy-thread card does", a
     { name: "another person's message ahead", action: "queue.steer", actor: AUTHOR, fixture: { ahead: [{ authorId: OTHER }] } },
     { name: "the sender cancels", action: "queue.cancel", actor: AUTHOR, fixture: {} },
     { name: "the sender steers", action: "queue.steer", actor: AUTHOR, fixture: {} },
+    { name: "the sender acknowledges", action: "queue.queue", actor: AUTHOR, fixture: {} },
+    { name: "a stranger acknowledges", action: "queue.queue", actor: OTHER, fixture: {} },
   ];
   for (const item of cases) {
     const where = item.conversation || conversationId;

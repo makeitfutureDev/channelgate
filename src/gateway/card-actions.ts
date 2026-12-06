@@ -89,6 +89,8 @@ export interface CardActionResult {
   denied?: boolean;
   // The shared card's new state, for everyone.
   replace?: UiCard | UiNotice;
+  // The shared card is closed: a chat system whose delete leaves no trace deletes it; any other shows `replace`.
+  remove?: true;
   // A message only the clicker sees (a card, when the answer has buttons of its own).
   reply?: { text: string; privately: true; card?: UiCard };
   // The form again, with what the clicker must fix.

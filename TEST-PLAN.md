@@ -11,6 +11,65 @@
 > Nothing was executed or passed by the move. To revive an archived item, move it back here
 > with a QA registry case. A new section's heading carries its date or release.
 
+## One queued-message card and one decision on every chat system (0.7.3, 2026-12-06)
+
+The busy-thread card is the shared `queuedCard` (`src/platforms/queue-choice.ts`) on Slack, Teams
+and Google Chat, with three buttons (Added to queue, Steer Conversation, Cancel Request) decided by
+`answerQueueChoice` through the card action router. Automated coverage: the card rendered by all
+three renderers with identical labels, order and text; `queue.queue` by the sender deletes the
+Slack card and replaces the Teams / Google Chat card with its line while the intake row,
+`active_runs` and the queue position stay unchanged; a stranger's private refusal with the card
+untouched; an admin who is not a live member refused, an admitted one allowed and audited; the
+done text once the message started; the "still queued" answer with three buttons; a pre-0.7.3
+`cg_busy_thread_queue` click on a queued Slack card still acknowledging; a Slack decision taken
+from the private "still queued" copy also closing or repainting the shared card; a Slack steer
+moving past another person's queued message (Teams keeps it waiting); the audit row of a link
+or admin API decision naming the sender (`admin: false`) or the admin principal (`admin: true`);
+and Google Chat over Pub/Sub sending only Steer and Cancel links, each single use.
+
+Automated:
+
+```sh
+node scripts/run-tests.mjs test/busy-thread-choice.test.js test/teams-queue-controls.test.js test/googlechat-queue-controls.test.js test/session-controls.test.js test/card-action-router.test.ts test/card-link-rung.test.ts test/slack-queued-card-snapshot.test.js test/duplicate-delivery.test.js test/teams-ui-actions.test.ts test/googlechat-ui-actions.test.ts test/turn-lifecycle-characterization.test.ts test/run-choice-admin-access.test.js test/approvals-api.test.js test/approval-links.test.js
+npm run check:static && npm run check:types && npm run test:security-coverage
+```
+
+Live (NOT RUN). Fixture: the testing gateway's private Slack QA channel in Worker mode with the
+shell (bash) allowed; the tester an approved member; a second approved non-admin member for case
+D. Each case runs once with Claude Code and once with Codex as the channel's harness. Setup for
+every case: in a new thread send prompt 1, "@bot run `sleep 60` in the shell, then tell me the
+current time.", and while it runs send prompt 2 in the same thread, "@bot when you are done, also
+tell me today's date." Expected for every case: a card *⏳ Your message is queued (position 1).*
+with the line "I’ll pick it up automatically — no action needed. …" and the buttons **Added to
+queue**, **Steer Conversation**, **Cancel Request**, in that order.
+
+- [ ] QCARD-SLACK-A Claude: press **Added to queue**. Pass: the card disappears (no "deleted"
+  placeholder); prompt 1 is answered with the time, then prompt 2 with the date, with no further
+  click.
+- [ ] QCARD-SLACK-A Codex: the same. Pass: the same.
+- [ ] QCARD-SLACK-B Claude: press **Steer Conversation**. Pass: the card reads "↪️ Steering —
+  interrupting the current run to pick up your queued message next…", prompt 1 stops before its
+  60 seconds are up, and prompt 2 is answered next.
+- [ ] QCARD-SLACK-B Codex: the same. Pass: the same.
+- [ ] QCARD-SLACK-C Claude: press **Cancel Request**. Pass: the card reads "🚫 Queued message
+  cancelled. The run already in progress is still going.", prompt 1 finishes with the time and
+  prompt 2 is never answered.
+- [ ] QCARD-SLACK-C Codex: the same. Pass: the same.
+- [ ] QCARD-SLACK-D Claude: the second (non-admin) member presses each button in turn. Pass: each
+  press shows them privately "This choice belongs to the person who sent that message."; the card
+  keeps its three buttons and prompt 2 still runs after prompt 1.
+- [ ] QCARD-SLACK-D Codex: the same. Pass: the same.
+- [ ] QCARD-TEAMS-A..D Claude and Codex: the same four cases in the Teams QA channel (same
+  prompts). Pass: the same card text and buttons; Added to queue replaces the card with "Added to
+  queue — it runs automatically when the work ahead of it finishes." (no buttons); the rest as on
+  Slack.
+- [ ] QCARD-GCHAT-A..D Claude and Codex: the same four cases in the Google Chat QA space over the
+  HTTP endpoint connection. Pass: as on Teams.
+- [ ] QCARD-GCHAT-PUBSUB Claude and Codex: the Google Chat QA space over **Pub/Sub**, prompts 1
+  and 2. Pass: the thread shows "Queued in this session (position 1)." with no card; the sender's
+  direct message holds *Steer Conversation* and *Cancel Request* links; *Cancel Request* cancels
+  prompt 2 and the *Steer* link then says it was already used.
+
 ## The Teams and Google Chat settings card sets the VPN, the folders and the agent profile (0.7.3, 2026-12-06)
 
 Automated:
@@ -9447,7 +9506,7 @@ node --test test/googlechat-queue-controls.test.js test/teams-queue-controls.tes
   that keeps both buttons, an admitted admin may cancel (audited `admin: true`); forged lanes and
   path-shaped ids are refused and a running row is "already started"; the card reads "started" when
   its message starts; a fresh controls instance (restart) still cancels from the durable row.
-- The Teams queue tests run unchanged over the shared `queue-choice.js` / `queued-events.js`.
+- The Teams queue tests run unchanged over the shared `queue-choice.ts` / `queued-events.js`.
 
 Live acceptance (Google Chat test space with the app on the **HTTP endpoint** connection — buttons
 do not act over Pub/Sub alone; the engine-specific cases run once with the space's channel on

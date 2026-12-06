@@ -28,7 +28,7 @@ import { randomBytes } from "node:crypto";
 import express, { Router } from "express";
 
 import { applyApprovalDecision, canResolveApproval, lookupApproval } from "../../gateway/approvals.ts";
-import { applyBusyThreadChoice, busyThreadChoices, BUSY_THREAD_CHOICE_KIND, BUSY_THREAD_CHOICES } from "../../slack/busy-thread-choice.js";
+import { applyThreadChoice, busyThreadChoices, BUSY_THREAD_CHOICE_KIND, BUSY_THREAD_CHOICES } from "../../platforms/queue-choice.ts";
 import { processMessageEvent } from "../../slack/message-pipeline.js";
 import { consumeApprovalLinkToken, inspectApprovalLinkToken, retireApprovalLinkTokens } from "../../gateway/approval-link-tokens.js";
 import { approvalLinkBase, buildCardLinks, CARD_LINK_KIND, verifyApprovalLinkToken } from "../approval-links.js";
@@ -404,7 +404,7 @@ export function createApprovalLinkRouter({
         if (!outcome.ok) return deadEnd(res, "resolved");
         const record = outcome.record;
         const channel = record.channelId || record.event?.channel || "";
-        const result = await applyBusyThreadChoice({
+        const result = await applyThreadChoice({
           choiceId: claims.id,
           record,
           choice: claims.action,
@@ -412,6 +412,8 @@ export function createApprovalLinkRouter({
           channel,
           messageTs: record.choiceMessageTs || "",
           processMessage,
+          // A thread_choice link is minted for, and delivered only to, the sender.
+          decidedBy: target.requesterId,
         });
         retireApprovalLinkTokens(claims.id, now());
         await logEvent("approval_resolved_by_link", {

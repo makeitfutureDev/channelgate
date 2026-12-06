@@ -4,7 +4,7 @@
 // client — which blocks every automation and every QA pass that has to get past a permission
 // prompt, a control-plane sign-off or a durable background-shell request. These routes resolve the
 // SAME request through the SAME code (gateway/approvals.applyApprovalDecision, and for busy-thread
-// cards slack/busy-thread-choice.applyBusyThreadChoice), so scope semantics (once / thread /
+// cards platforms/queue-choice.applyThreadChoice, the decision a click reaches), so scope semantics (once / thread /
 // forever / deny), the durable state machine, the requester binding, the awaiting MCP call, the
 // card update and the expiry all behave exactly as a click does. Nothing here re-implements a
 // decision, and nothing here fakes a Slack `body`/`ack` payload.
@@ -20,7 +20,7 @@
 // value, a command or a token.
 import { Router } from "express";
 import { applyApprovalDecision, approvalScopesFor, APPROVAL_SCOPES, listPendingApprovals, lookupApproval } from "../../gateway/approvals.ts";
-import { applyBusyThreadChoice, busyThreadChoices, BUSY_THREAD_CHOICE_KIND, BUSY_THREAD_CHOICES } from "../../slack/busy-thread-choice.js";
+import { applyThreadChoice, busyThreadChoices, BUSY_THREAD_CHOICE_KIND, BUSY_THREAD_CHOICES } from "../../platforms/queue-choice.ts";
 import { processMessageEvent } from "../../slack/message-pipeline.js";
 import { getChannelsIndex, getUsers } from "../../config/store.js";
 import { logEvent } from "../../util/logger.js";
@@ -51,7 +51,7 @@ export function createApprovalsRouter({ slack, processMessage = processMessageEv
   // ── What is waiting on a human right now ─────────────────────────────────────
   // Both kinds in one read: permission / control-plane cards held open by their MCP call, and
   // durable background-shell rows that survive a restart. `threadChoices` carries the busy-thread
-  // cards (Steer / Add to Queue / Cancel), which are the same "a message is stuck behind a click"
+  // cards (Steer / Added to queue / Cancel), which are the same "a message is stuck behind a click"
   // problem stored in `active_runs`.
   router.get("/approvals", async (_req, res, next) => {
     try {
@@ -148,7 +148,7 @@ export function createApprovalsRouter({ slack, processMessage = processMessageEv
     }
   });
 
-  // ── Resolve one busy-thread card (Steer / Add to Queue / Cancel) ─────────────
+  // ── Resolve one busy-thread card (Steer / Added to queue / Cancel) ───────────
   // Durable state (`active_runs` rows flagged awaitingChoice), so it is resolvable from here;
   // steer/queue re-enter the ordinary message pipeline with the exact stored event, which needs a
   // live Slack client. Cancel is daemon-side and works even while Slack is down.
@@ -172,7 +172,7 @@ export function createApprovalsRouter({ slack, processMessage = processMessageEv
       }
       const record = outcome.record;
       const channel = record.channelId || record.event?.channel || "";
-      const result = await applyBusyThreadChoice({
+      const result = await applyThreadChoice({
         choiceId: id,
         record,
         choice,
@@ -180,6 +180,7 @@ export function createApprovalsRouter({ slack, processMessage = processMessageEv
         channel,
         messageTs: record.choiceMessageTs || "",
         processMessage,
+        decidedBy: ADMIN_PRINCIPAL,
       });
       await logEvent("approval_resolved_by_admin", {
         channel,

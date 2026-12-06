@@ -68,11 +68,9 @@
       "src/platforms/msteams/settings.js"
     ],
     "src/web/routes/approvals.js": [
-      "src/slack/busy-thread-choice.js",
       "src/slack/message-pipeline.js"
     ],
     "src/web/routes/approve.js": [
-      "src/slack/busy-thread-choice.js",
       "src/slack/message-pipeline.js"
     ]
   }
