@@ -167,6 +167,29 @@ test("an override saved before records existed is inferred once from git: an exa
   assert.equal(entry.base?.sha256, sha(V2));
 });
 
+test("an admin's save over an override inferred identical to an older version keeps the base but is no longer called identical", async () => {
+  const repo = gitRepo();
+  const c1 = repo.commit(V1, "2026-01-01T10:00:00Z");
+  repo.commit(V2, "2026-02-01T10:00:00Z");
+  const dirs = dirsFor(repo.defaultDir, overrides.gitAt(repo.root));
+  writeOverride(dirs, PAGE, V1, new Date("2026-03-01T00:00:00Z"));
+  assert.equal((await one(dirs)).identicalTo?.commit, c1);
+
+  await save(dirs, PAGE, "# Page\n\nTotally rewritten by an admin.\n");
+  const entry = await one(dirs);
+  assert.equal(entry.state, "stale", "still based on the first shipped version");
+  assert.deepEqual([entry.base?.source, entry.base?.commit, entry.base?.sha256, entry.base?.identical], ["inferred", c1, sha(V1), true], "the base is kept");
+  assert.equal(entry.identicalTo, undefined);
+  assert.match(overrides.overrideFlag(entry), /OLDER than the shipped page \(shipped page changed 2026-02-01\)$/);
+  assert.doesNotMatch(overrides.overrideFlag(entry), /identical/);
+  assert.match(overrides.overrideLogLine(entry), / is older than the shipped page and hides later shipped changes \(last 2026-02-01\)\./);
+  assert.doesNotMatch(overrides.overrideLogLine(entry), /identical/);
+
+  // Saving the old version's bytes again makes it identical to that version once more.
+  await save(dirs, PAGE, V1);
+  assert.equal((await one(dirs)).identicalTo?.commit, c1);
+});
+
 test("without git, modification times decide: a shipped page newer than the override is stale, else unknown; nothing is recorded", async () => {
   const defaultDir = tempDir("cg-guide-default-");
   mkdirSync(path.join(defaultDir, "references"), { recursive: true });
@@ -184,6 +207,14 @@ test("without git, modification times decide: a shipped page newer than the over
   // A git that throws on every call is the same as none.
   const broken = { root: defaultDir, run: () => { throw new Error("git exploded"); } } as unknown as Dirs["git"];
   assert.equal((await one({ ...dirs, git: broken })).state, "unknown");
+
+  // A save over a stale page says it was stale (the write's new modification time alone would make it unknown).
+  writeOverride(dirs, PAGE, "# Old\n", new Date("2026-01-01T00:00:00Z"));
+  assert.deepEqual(await overrides.beforeOverrideWrite(dirs, PAGE), { existed: true, wasStale: true });
+  writeOverride(dirs, PAGE, "# Old, edited\n");
+  assert.equal((await one(dirs)).state, "unknown");
+  assert.deepEqual(await overrides.beforeOverrideWrite(dirs, PAGE), { existed: true, wasStale: false });
+  assert.deepEqual(await overrides.beforeOverrideWrite(dirs, "references/none.md"), { existed: false, wasStale: false });
 });
 
 test("the line diff: unified hunks with 3 lines of context, identical texts, and output clipped at a hunk with the rest counted", () => {
@@ -380,6 +411,32 @@ test("the tool: a member sees the flag and may compare, keep is an admin's, and 
     }, { handlers: { approval: (body: unknown) => { approvals.push(body); return { pending: true }; } } });
     assert.deepEqual(approvals, [], "compare and keep post no card");
   } finally {
+    await guide.resetGatewayGuide({});
+  }
+});
+
+test("the tool: an admin's save over a page that was older than the shipped page keeps the warning when no git can tell its base", async () => {
+  places = places.length ? places : await seedToolListing();
+  const gitDir = process.env.GIT_DIR;
+  process.env.GIT_DIR = path.join(tempDir("cg-guide-nogit-"), "missing"); // every git call fails: the modification-time rule
+  try {
+    mkdirSync(path.join(ovr(), "references"), { recursive: true });
+    writeFileSync(path.join(ovr(), REAL), "# Reminders\n\nA page saved long ago.\n");
+    utimesSync(path.join(ovr(), REAL), new Date("2020-01-01T00:00:00Z"), new Date("2020-01-01T00:00:00Z"));
+    assert.equal((await readPage(REAL)).status?.state, "stale");
+    // The admin's update is a card; the click applies the saved call through invokeApproved (src/server.js).
+    await withGatewayClient({ ...places[0].channel, authorId: LISTING_ADMIN, approvedBy: LISTING_ADMIN, origin: "approval", principalTrusted: true }, async (_client, server) => {
+      const saved = (await server.invokeApproved("gateway_guide", { action: "update", file: REAL, content: "# Reminders\n\nA page saved long ago, one typo fixed.\n" })).text;
+      assert.match(saved, /^✅ Updated the gateway-usage guide file `references\/reminders\.md`\./);
+      assert.match(saved, / ⚠️ The page this save replaced was older than the shipped page, and it is not known which shipped version it was based on: see the difference with gateway_guide action `compare`, or `keep` it once reviewed\.$/);
+      const again = (await server.invokeApproved("gateway_guide", { action: "update", file: REAL, content: "# Reminders\n\nSaved again.\n" })).text;
+      assert.match(again, /^✅ Updated/);
+      assert.doesNotMatch(again, /⚠️/, "a page saved after the shipped one changed is not called older");
+    });
+    assert.equal((await readPage(REAL)).status?.state, "unknown");
+  } finally {
+    if (gitDir === undefined) delete process.env.GIT_DIR;
+    else process.env.GIT_DIR = gitDir;
     await guide.resetGatewayGuide({});
   }
 });

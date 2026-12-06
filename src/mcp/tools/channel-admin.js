@@ -390,7 +390,9 @@ export function register(server, ctx) {
       const r = await updateGatewayGuide({ file: file || "SKILL.md", content, by: createdBy });
       const still = r.status?.state === "stale"
         ? ` ⚠️ This saved page is still based on an older shipped version (${overrideFlag(r.status)}): see the difference with gateway_guide action \`compare\` (against "base" for what shipped changed since), or \`keep\` it once reviewed.`
-        : "";
+        : r.wasStale && r.status?.state === "unknown"
+          ? ` ⚠️ The page this save replaced was older than the shipped page, and it is not known which shipped version it was based on: see the difference with gateway_guide action \`compare\`, or \`keep\` it once reviewed.`
+          : "";
       return text(
         `✅ Updated the gateway-usage guide file \`${r.file}\`. It applies in every channel on the next message. ` +
           `Restore the built-in default with gateway_guide action \`reset\` (file:"${r.file}" for just this file, or no file for the whole guide).${still}`

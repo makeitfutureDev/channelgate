@@ -26,8 +26,10 @@ node documentation/scripts/check-functionality.mjs
   stale; a save over a stale page keeps its base; keep makes it current; reset forgets the record
   and the copy; redundant and new-page states; a pre-record override identical to the first commit
   is stale with `identicalTo`, recorded once (`inferred`), and one saved between two commits is
-  based on the earlier one; without git (or with a git that throws) modification times decide and
-  nothing is recorded; `.base.json` and `.base/` are never listed nor materialized by
+  based on the earlier one; an admin's save of other text over the identical page keeps that base
+  but is no longer called identical (list flag and boot line); without git (or with a git that
+  throws) modification times decide and nothing is recorded, and an admin's save over a page that
+  was stale by that rule still answers with a warning (through the saved card's apply path); `.base.json` and `.base/` are never listed nor materialized by
   `applyGatewayGuide`; the line diff (hunk headers equal to `diff -u`, clipping with the count of
   changes left out, a bounded whole-text replacement); `compare` against shipped and base and its
   refusals; the boot logger prints one line per flagged page, none when all are current, and
@@ -44,7 +46,9 @@ Live acceptance (not yet executed; end-of-programme live pass, testing gateway, 
 
 - Setup, as `channelgate-testing`: pick a commit that changed the shipped reminders page
   (`git -C ~/channelgate log --format='%h %cI' -- src/gateway/gateway-usage/references/reminders.md`),
-  copy that OLD version into the override directory
+  create the override directory (`mkdir -p ~/.channelgate/config/gateway-usage/references`: it
+  does not exist until an admin saves a page, and the last reset removes it again), copy that OLD
+  version into it
   (`git -C ~/channelgate show <old commit>:src/gateway/gateway-usage/references/reminders.md >
   ~/.channelgate/config/gateway-usage/references/reminders.md`), set its date to the commit's
   (`touch -d <commit date> …/references/reminders.md`) and restart the testing gateway.
@@ -57,8 +61,9 @@ Live acceptance (not yet executed; end-of-programme live pass, testing gateway, 
   to an older shipped version. "Show me what changed in the shipped page" → a `gateway_guide`
   `compare` call and a diff. "Reset that page" → `gateway_guide` `reset`; asked again, `get`
   lists no customization. Pass: each step's tool call and answer as stated.
-- [ ] (c) Codex: re-plant the page as in the setup (no restart needed for the turns), then (b)
-  again with the conversation's harness set to Codex. Pass: as (b).
+- [ ] (c) Codex: re-plant the page as in the setup (`mkdir -p`, `git show`, `touch -d`; no
+  restart needed for the turns), then (b) again with the conversation's harness set to Codex.
+  Pass: as (b).
 - [ ] (d) Claude Code, then Codex, an approved member in a test channel with the page planted:
   "Is the manual customized?" → the answer mentions the flag; "keep the admin version" → the
   agent says only an admin can keep it (`keep` is not offered to a member; a call by name is

@@ -284,7 +284,9 @@ async function entryFor(dirs: GuideOverrideDirs, rel: string, record: BaseRecord
     }
   }
   entry.base = base;
-  if (base?.identical && base.commit) entry.identicalTo = { commit: base.commit, ...(base.committedAt ? { date: base.committedAt } : {}) };
+  // An inferred identical base holds the override's own hash; once an admin saves other bytes over
+  // it the base stays, but the page is no longer identical to that version.
+  if (base?.identical && base.commit && base.sha256 === sha256(override)) entry.identicalTo = { commit: base.commit, ...(base.committedAt ? { date: base.committedAt } : {}) };
 
   const shippedSha = sha256(shipped);
   if (sha256(override) === shippedSha) entry.state = "redundant";
@@ -317,19 +319,22 @@ export async function overrideStatusOf(dirs: GuideOverrideDirs, rel: string): Pr
 
 /**
  * Before a page is written: when an override already exists without a record, infer its base now,
- * while its modification time is still the evidence. Returns whether an override existed.
+ * while its modification time is still the evidence. Returns whether an override existed and
+ * whether it was stale before the write (without git nothing is recorded, and the write's new
+ * modification time alone would turn a stale page into an unknown one).
  */
-export async function beforeOverrideWrite(dirs: GuideOverrideDirs, rel: string): Promise<{ existed: boolean }> {
+export async function beforeOverrideWrite(dirs: GuideOverrideDirs, rel: string): Promise<{ existed: boolean; wasStale: boolean }> {
   const f = safeRel(rel);
   const existed = Boolean(await readOrNull(path.join(dirs.overrideDir, f)));
+  let wasStale = false;
   if (existed && !(await readRecord(dirs)).files[f]) {
     try {
-      await overrideStatusOf(dirs, f);
+      wasStale = (await overrideStatusOf(dirs, f))?.state === "stale";
     } catch {
       /* inference is best-effort; the save goes ahead */
     }
   }
-  return { existed };
+  return { existed, wasStale };
 }
 
 /**

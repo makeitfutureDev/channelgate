@@ -329,19 +329,20 @@ export async function applyGatewayGuide(cwd, { platform = DEFAULT_PLATFORM, targ
 // Overwrite one guide file's content in the override overlay. Propagates on the next message.
 // The first save of a file records today's shipped page as its base; saving over an existing
 // override keeps the base it has (a page saved before bases were recorded is inferred first, while
-// its modification time is still the evidence). `status` is the file's state after the save.
+// its modification time is still the evidence). `status` is the file's state after the save;
+// `wasStale` says the page it replaced was older than the shipped page.
 export async function updateGatewayGuide({ file, content, by = "" }) {
   const f = validGuideFile(file);
   if (!f) throw new Error(`Invalid guide file "${file}" — use "SKILL.md", "references/<name>.md", "scripts/<name>.py|.mjs", or "platforms/<platform>/<name>.md".`);
   const body = String(content ?? "");
   if (!body.trim()) throw new Error("Refusing to write empty content — pass the new file body.");
   const dirs = guideOverrideDirs();
-  const { existed } = await beforeOverrideWrite(dirs, f);
+  const { existed, wasStale } = await beforeOverrideWrite(dirs, f);
   const dest = path.join(overrideGuideDir(), f);
   await mkdir(path.dirname(dest), { recursive: true });
   await writeFile(dest, body.endsWith("\n") ? body : body + "\n");
   if (!existed) await recordShippedBase(dirs, f, "recorded", by).catch(() => null);
-  return { file: f, path: dest, status: await overrideStatusOf(dirs, f).catch(() => null) };
+  return { file: f, path: dest, status: await overrideStatusOf(dirs, f).catch(() => null), wasStale };
 }
 
 // Restore the built-in default: one file (drop its override → falls back to default), or all of it
