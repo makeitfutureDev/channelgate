@@ -39,6 +39,71 @@ export { AI_TESTING_USER_ID_RE, CONTAINER_CPUS_RE, CONTAINER_IMAGE_RE, CONTAINER
 // settings.json key → environment variable it feeds (each key's `env` in the settings table).
 const ENV_MAP = gatewaySettingsEnvMap();
 
+// ── Values the settings table declares ──
+// A simple getter (the stored value, else the environment variable the table names, else the
+// table's `default`, kept only inside the table's bounds or choices) reads all three from its
+// declaration in ./gateway-settings.ts instead of carrying a copy. The bounds and choices are the
+// key's `write` rule, the ones PUT /api/settings applies; `read` names where this reader keeps a
+// hand-edited value the form would refuse or reshape, so no getter answers differently than before:
+//   boolean — unset reads as the default, anything else as Boolean(value) (`strict`: only `true`);
+//   choice  — one of `values`, else the default;
+//   string  — text (trimmed, empty → the default, when the rule trims), else the default;
+//   number  — read with Number(); finite and inside min / above / max, then capped and floored as
+//             declared, else the default;
+//   integer — a JSON integer from min to max, else the `envFallback` variable read with parseInt
+//             and held to the minimum only, else the default.
+// Not table-driven, each because its reading is more than that shape:
+//   - the Slack, Google Chat and Teams connection settings (resolveSlackConfig,
+//     resolveGoogleChatConfig, resolveTeamsConfig): several keys and variables resolved together;
+//   - the container runtime block (getContainerRuntime): parseInt clamping and boot-time pins;
+//   - the voice and iPhone call settings (getVoiceCallConfig, getIosCallConfig): providers, models
+//     and keys checked together;
+//   - the engines and licenses (getEngine, getEnginePool, isEngineEnabled, getDefaultModel,
+//     getDefaultEffort, getModelShortcuts, getEngineFallback with its legacy key);
+//   - the templates (getChannelTemplate, getDmTemplates) and the organization grants;
+//   - the keys whose form rule is custom, so the table declares no rule to share: the reaction
+//     lists, getFollowupDigestHours, getFollowupTimeZone, getFollowupDoneReactions,
+//     getEngineFallbackMode, getTrustProxy, the rate tables (getCodexModelRates,
+//     getClaudeModelRates, getAssumedModels), getLogoColor, getPrivateMcpHosts, getComposioSdkPolicy;
+//   - getPublicUrl, getAppleAppIds and getErrorDiagnosisChannel: any falsy stored value falls back
+//     to the environment, then is normalised; getAiTestingUsers and getTrustedBotApps: lists;
+//   - the credentials (getAdminPassword, getApiKey, getLicenseKey, the tokens, the Perplexity
+//     session): their precedence stays with each credential's rule.
+function declaredField(name) {
+  const field = GATEWAY_SETTINGS_FIELDS.find((entry) => !entry.family && entry.name === name);
+  if (!field) throw new Error(`settings: ${name} is not declared in the settings table`);
+  return field;
+}
+function declaredValue(name, settings, read = {}) {
+  const field = declaredField(name);
+  const rule = { ...field.write, ...read };
+  const raw = settings[name];
+  if (field.envFallback && rule.kind !== "integer") throw new Error(`settings: ${name} has an environment fallback declaredValue does not read`);
+  switch (rule.kind) {
+    case "boolean":
+      return raw === undefined ? field.default : rule.strict ? raw === true : Boolean(raw);
+    case "choice":
+      return rule.values.includes(raw) ? raw : field.default;
+    case "string":
+      if (typeof raw !== "string") return field.default;
+      return rule.trim ? raw.trim() || field.default : raw;
+    case "number": {
+      const n = Number(raw);
+      if (!Number.isFinite(n) || (rule.min !== undefined && n < rule.min) || (rule.above !== undefined && n <= rule.above)
+        || (rule.max !== undefined && n > rule.max)) return field.default;
+      const kept = rule.cap === undefined ? n : Math.min(n, rule.cap);
+      return rule.floor ? Math.floor(kept) : kept;
+    }
+    case "integer": {
+      if (Number.isInteger(raw) && raw >= rule.min && raw <= rule.max) return raw;
+      const env = field.envFallback ? Number.parseInt(process.env[field.envFallback] ?? "", 10) : Number.NaN;
+      return Number.isFinite(env) && env >= rule.min ? env : field.default;
+    }
+    default:
+      throw new Error(`settings: ${name} has no ${rule.kind} rule declaredValue reads`);
+  }
+}
+
 export function getSettings() {
   let settings;
   try {
@@ -395,8 +460,7 @@ export function getAppleAppIds() {
 //   "off"              — native controls only
 export const APPROVAL_LINK_MODES = ["auto", "always", "off"];
 export function getApprovalLinks() {
-  const v = getSettings().approvalLinks;
-  return APPROVAL_LINK_MODES.includes(v) ? v : "auto";
+  return declaredValue("approvalLinks", getSettings());
 }
 
 // Which forwarded-client header the login and approval-link backoff may believe. "" trusts
@@ -556,26 +620,20 @@ export function getEngineFallbackMode() {
 // Dollar cost is still recorded in the usage ledger and exposed through reporting APIs when this
 // display preference is off. Missing stays enabled so existing installations keep today's footer.
 export function getShowMessageCost() {
-  const v = getSettings().showMessageCost;
-  return v === undefined ? true : Boolean(v);
+  return declaredValue("showMessageCost", getSettings());
 }
 
 // Local voice transcription is optional for lightweight/server installs. Missing stays enabled so
 // every existing gateway keeps its pre-setting behavior until an admin explicitly turns it off.
 export function getWhisperEnabled() {
-  const v = getSettings().whisperEnabled;
-  return v === undefined ? true : Boolean(v);
+  return declaredValue("whisperEnabled", getSettings());
 }
 
 // Global agent-run admission is independent of the number of running containers.
 export function getRunConcurrency() {
   const s = getSettings();
-  const envTotal = Number.parseInt(process.env.MAX_CONCURRENT_RUNS ?? "", 10);
-  const envReserved = Number.parseInt(process.env.RESERVED_INTERACTIVE_RUNS ?? "", 10);
-  const maxConcurrentRuns = Number.isInteger(s.maxConcurrentRuns) && s.maxConcurrentRuns >= 1 && s.maxConcurrentRuns <= 500
-    ? s.maxConcurrentRuns : (Number.isFinite(envTotal) && envTotal > 0 ? envTotal : 8);
-  const configuredReserve = Number.isInteger(s.reservedInteractiveRuns) && s.reservedInteractiveRuns >= 0 && s.reservedInteractiveRuns <= 499
-    ? s.reservedInteractiveRuns : (Number.isFinite(envReserved) && envReserved >= 0 ? envReserved : 2);
+  const maxConcurrentRuns = declaredValue("maxConcurrentRuns", s);
+  const configuredReserve = declaredValue("reservedInteractiveRuns", s);
   // Always leave a background slot, including when the total is lowered on its own.
   const reservedInteractiveRuns = Math.min(configuredReserve, maxConcurrentRuns - 1);
   return { maxConcurrentRuns, reservedInteractiveRuns };
@@ -795,12 +853,10 @@ export function getContainerClaudeOauthToken() {
 // instructions, read by Claude) + an AGENTS.md symlink → CLAUDE.md (read by Codex), so the same
 // instructions reach both engines and you can edit CLAUDE.md directly.
 export function getAgentsFile() {
-  const v = getSettings().agentsFile;
-  return v === undefined ? true : Boolean(v);
+  return declaredValue("agentsFile", getSettings());
 }
 export function getAgentsInstructions() {
-  const v = getSettings().agentsInstructions;
-  return typeof v === "string" ? v : "";
+  return declaredValue("agentsInstructions", getSettings());
 }
 
 // Folder-scoped agent memory: when on, each channel folder gets a MEMORY.md the agent reads at
@@ -808,8 +864,7 @@ export function getAgentsInstructions() {
 // the channel folder (no cross-channel bleed) and is the confinement-safe substitute for Claude's
 // global autoMemory (which stays off). Default on. Per-channel meta.memory can override.
 export function getAgentMemory() {
-  const v = getSettings().agentMemory;
-  return v === undefined ? true : Boolean(v);
+  return declaredValue("agentMemory", getSettings());
 }
 
 // Background memory review (gateway/memory-review.js): after a delivered foreground turn, a small
@@ -820,12 +875,13 @@ export function getAgentMemory() {
 // on in a conversation that approves Codex and not Claude Code; `memoryReviewNotify` posts
 // "🧠 Memory updated" in the thread when the review saved something, so a wrong save is visible
 // and correctable.
-export const DEFAULT_MEMORY_REVIEW_EVERY = 5;
+export const DEFAULT_MEMORY_REVIEW_EVERY = declaredField("memoryReviewEvery").default;
 export function getMemoryReviewEvery() {
-  const v = getSettings().memoryReviewEvery;
+  const s = getSettings();
+  // An empty value reads as unset here, not as 0 (off).
+  const v = s.memoryReviewEvery;
   if (v === undefined || v === null || v === "") return DEFAULT_MEMORY_REVIEW_EVERY;
-  const n = Number(v);
-  return Number.isFinite(n) && n >= 0 ? Math.floor(n) : DEFAULT_MEMORY_REVIEW_EVERY;
+  return declaredValue("memoryReviewEvery", s);
 }
 // Claude Code's review model. Its default is the one the Claude Code adapter declares for its
 // utility turn (getUtilityTurnModel below): one source, so Settings shows the model that runs.
@@ -844,8 +900,7 @@ export function getUtilityTurnModel(engine) {
   return typeof v === "string" && v.trim() ? v.trim() : turn.model;
 }
 export function getMemoryReviewNotify() {
-  const v = getSettings().memoryReviewNotify;
-  return v === undefined ? true : Boolean(v);
+  return declaredValue("memoryReviewNotify", getSettings());
 }
 
 // Temporary public download links for one channel file (see gateway/public-file-links.js). OFF by
@@ -854,14 +909,14 @@ export function getMemoryReviewNotify() {
 // switching it off kills every outstanding link at once rather than at its next expiry. Needs
 // `publicUrl` as well — without an address there is nothing to hand out.
 export function getPublicFileLinksEnabled() {
-  return Boolean(getSettings().publicFileLinksEnabled);
+  return declaredValue("publicFileLinksEnabled", getSettings());
 }
 
 // IMAP/SMTP email accounts (gateway/email-accounts.js). OFF by default: an admin turns it on in
 // Settings before anyone sees the Email accounts sections, can connect a mailbox, or a run gets the
 // email tools. Stored accounts are kept while it is off and come back when it is switched on.
 export function getEmailAccountsEnabled() {
-  return getSettings().emailAccountsEnabled === true;
+  return declaredValue("emailAccountsEnabled", getSettings(), { strict: true });
 }
 
 // Scheduled two-way Google Drive sync (see gateway/drivesync.js). Dormant unless enabled AND a
@@ -869,11 +924,10 @@ export function getEmailAccountsEnabled() {
 // key file is a PATH (not a secret) and the subject is an email — neither is masked.
 export const DRIVE_SYNC_CONFLICTS = ["newer", "older", "larger", "path1", "path2"];
 export function getDriveSyncEnabled() {
-  return Boolean(getSettings().driveSyncEnabled);
+  return declaredValue("driveSyncEnabled", getSettings());
 }
 export function getDriveSyncKeyFile() {
-  const v = getSettings().driveSyncKeyFile;
-  return typeof v === "string" ? v.trim() : "";
+  return declaredValue("driveSyncKeyFile", getSettings());
 }
 // The service-account key pasted into the UI (raw JSON). A write-only secret: stored here but never
 // returned to the client (see settingsForApi, which exposes only hasKey + the client_email). The
@@ -894,28 +948,24 @@ export function getDriveSyncKeyEmail() {
   }
 }
 export function getDriveSyncSubject() {
-  const v = getSettings().driveSyncSubject; // optional domain-wide-delegation impersonation subject
-  return typeof v === "string" ? v.trim() : "";
+  return declaredValue("driveSyncSubject", getSettings()); // optional domain-wide-delegation impersonation subject
 }
 export function getDriveSyncIntervalMinutes() {
-  const v = Number(getSettings().driveSyncIntervalMinutes);
-  return Number.isFinite(v) && v >= 1 ? Math.floor(v) : 15;
+  return declaredValue("driveSyncIntervalMinutes", getSettings());
 }
 export function getDriveSyncConflict() {
-  const v = getSettings().driveSyncConflict;
-  return DRIVE_SYNC_CONFLICTS.includes(v) ? v : "newer";
+  return declaredValue("driveSyncConflict", getSettings());
 }
 export function getDriveSyncRclonePath() {
-  const v = getSettings().driveSyncRclonePath; // absolute path sidesteps the service unit's minimal PATH
-  return typeof v === "string" && v.trim() ? v.trim() : "rclone";
+  return declaredValue("driveSyncRclonePath", getSettings()); // absolute path sidesteps the service unit's minimal PATH
 }
 
 // Codex blended $/1M-token rate used to ESTIMATE Codex run cost in the usage ledger (Codex reports
 // no dollar cost). 0/unset → no estimate (cost left null, tokens still recorded). LEGACY fallback —
 // the per-model rates below take precedence when a model matches.
 export function getCodexRatePer1MTokens() {
-  const v = Number(getSettings().codexRatePer1MTokens);
-  return Number.isFinite(v) && v > 0 ? v : 0;
+  // Only a positive rate estimates anything: a stored 0 (or -0) reads as the default.
+  return declaredValue("codexRatePer1MTokens", getSettings(), { above: 0 });
 }
 
 // Per-model Codex $/1M-token rates for the cost ESTIMATE (input / cached-input / output).
@@ -1139,8 +1189,7 @@ export function getTeamsMentionReactionsUpdatedAt() {
 // A stored "everyone" (retired: every member, approved or not) reads as "approved".
 export { CHANNEL_ACCESS_MODES };
 export function getDefaultChannelAccess() {
-  const v = getSettings().defaultChannelAccess;
-  return CHANNEL_ACCESS_MODES.includes(v) ? v : "approved";
+  return declaredValue("defaultChannelAccess", getSettings());
 }
 
 // Composio can operate in the existing independently supplied personal/shared-token mode, or in
@@ -1148,8 +1197,7 @@ export function getDefaultChannelAccess() {
 // credential resolution. Switching this enum NEVER mutates either mode's stored credentials.
 export const COMPOSIO_MODES = ["personal", "sdk"];
 export function getComposioMode() {
-  const v = getSettings().composioMode;
-  return COMPOSIO_MODES.includes(v) ? v : "personal";
+  return declaredValue("composioMode", getSettings());
 }
 export function getComposioSdkApiKey() {
   const v = getSettings().composioSdkApiKey;
@@ -1176,23 +1224,22 @@ export function getSkillsPublishGithubToken() {
   return typeof v === "string" ? v.trim() : "";
 }
 export function getSkillsSyncIntervalMinutes() {
-  const v = Number(getSettings().skillsSyncIntervalMinutes);
-  return Number.isFinite(v) && v >= 0 ? Math.min(v, 24 * 60) : 60;
+  // A hand-edited fraction of a minute is kept as it is (the form rounds it down).
+  return declaredValue("skillsSyncIntervalMinutes", getSettings(), { floor: false });
 }
 export function getSkillsContextWarnTokens() {
-  const v = Number(getSettings().skillsContextWarnTokens);
-  return Number.isFinite(v) && v > 0 ? Math.floor(v) : 6000;
+  return declaredValue("skillsContextWarnTokens", getSettings());
 }
 // Git publishing of authored/approved skills (src/gateway/skills/publish.js): the repository,
 // branch and folder, and whether publishing is on. Empty repo = off.
 export function getSkillsPublish() {
   const s = getSettings();
-  const mode = s.skillsPublishMode === "off" ? "off" : "commit";
   return {
-    repo: typeof s.skillsPublishRepo === "string" ? s.skillsPublishRepo.trim() : "",
-    branch: typeof s.skillsPublishBranch === "string" && s.skillsPublishBranch.trim() ? s.skillsPublishBranch.trim() : "main",
-    subpath: typeof s.skillsPublishSubpath === "string" ? s.skillsPublishSubpath.trim().replace(/^\/+|\/+$/g, "") : "skills",
-    mode,
+    repo: declaredValue("skillsPublishRepo", s),
+    branch: declaredValue("skillsPublishBranch", s),
+    // Its own rule (the form's is custom): leading and trailing slashes go, and "" stays "".
+    subpath: typeof s.skillsPublishSubpath === "string" ? s.skillsPublishSubpath.trim().replace(/^\/+|\/+$/g, "") : declaredField("skillsPublishSubpath").default,
+    mode: declaredValue("skillsPublishMode", s),
   };
 }
 // The shared secret GitHub signs push webhooks with (X-Hub-Signature-256). Write-only.
@@ -1243,25 +1290,22 @@ export function getErrorDiagnosisChannel() {
 // that would fire more often are rejected (default 60, i.e. at most hourly). Plus a ceiling on how
 // many enabled schedules one channel may have. Both adjustable from Settings.
 export function getScheduleMinIntervalMinutes() {
-  const v = Number(getSettings().scheduleMinIntervalMinutes);
-  return Number.isFinite(v) && v >= 1 ? Math.floor(v) : 60;
+  return declaredValue("scheduleMinIntervalMinutes", getSettings());
 }
 export function getScheduleMaxPerChannel() {
-  const v = Number(getSettings().scheduleMaxPerChannel);
-  return Number.isFinite(v) && v >= 1 ? Math.floor(v) : 20;
+  return declaredValue("scheduleMaxPerChannel", getSettings());
 }
 
 // Hours of silence before an opted-in user's thread gets a single "no-response" nudge. Default 24.
 export function getNoResponseReminderHours() {
-  const v = Number(getSettings().noResponseReminderHours);
-  return Number.isFinite(v) && v >= 1 ? v : 24;
+  return declaredValue("noResponseReminderHours", getSettings());
 }
 
 // Org-level default for the no-response nudge, captured onto a user's record when the bot first
 // sees them (so changing this later only affects new users; the "apply to all" button pushes it
 // onto existing ones). Default off — nudges stay opt-in unless an admin turns this on.
 export function getDefaultNudges() {
-  return Boolean(getSettings().defaultNudges);
+  return declaredValue("defaultNudges", getSettings());
 }
 
 // Old user rows predate the personal preference. Until first sight/backfill, interpret an absent
@@ -1275,8 +1319,7 @@ export function userNudgesEnabled(user) {
 // at the configured hours listing the threads (in channels the bot is in) that are awaiting their
 // reply — a thread they took part in where someone else spoke last and they haven't ✅'d it.
 export function getFollowupRemindersEnabled() {
-  const v = getSettings().followupRemindersEnabled;
-  return v === undefined ? true : Boolean(v);
+  return declaredValue("followupRemindersEnabled", getSettings());
 }
 // Local hours (in the configured timezone) at which the digest fires. Default 08:00 and 14:00.
 export function getFollowupDigestHours() {
@@ -1304,8 +1347,7 @@ export function getFollowupDoneReactions() {
 
 // Model context window (tokens) used to show "ctx N%" in replies. Default 200k.
 export function getContextWindow() {
-  const v = Number(getSettings().contextWindow);
-  return Number.isFinite(v) && v > 0 ? v : 200_000;
+  return declaredValue("contextWindow", getSettings());
 }
 
 // Org-level conversation templates. The channel template is copied once when a non-DM is first
@@ -1381,7 +1423,7 @@ export const GATEWAY_SETTING_READERS = Object.freeze({
   slackAppToken: () => resolveSlackConfig().appToken,
   slackSigningSecret: () => resolveSlackConfig().signingSecret,
   slackAdminUserToken: () => getSlackAdminUserToken(),
-  sessionKeepalive: () => getSettings().sessionKeepalive ?? process.env.SESSION_KEEPALIVE ?? "10m",
+  sessionKeepalive: () => getSettings().sessionKeepalive ?? process.env.SESSION_KEEPALIVE ?? declaredField("sessionKeepalive").default,
   contextWindow: () => getContextWindow(),
   engine: () => getEngine(),
   enginePool: () => getEnginePool(),
@@ -1398,7 +1440,7 @@ export const GATEWAY_SETTING_READERS = Object.freeze({
   memoryReviewModel: () => getMemoryReviewModel(),
   memoryReviewCodexModel: () => getUtilityTurnModel("codex"),
   memoryReviewNotify: () => getMemoryReviewNotify(),
-  composioMcpUrl: () => getSettings().composioMcpUrl ?? process.env.COMPOSIO_MCP_URL ?? "https://connect.composio.dev/mcp",
+  composioMcpUrl: () => getSettings().composioMcpUrl ?? process.env.COMPOSIO_MCP_URL ?? declaredField("composioMcpUrl").default,
   composioMode: () => getComposioMode(),
   composioSdkApiKey: () => getComposioSdkApiKey(),
   composioSdkPolicy: () => normalizeComposioSdkPolicy(getSettings().composioSdkPolicy),

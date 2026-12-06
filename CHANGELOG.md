@@ -337,6 +337,13 @@
   families expanded for the current licenses. It never carries a value, default or environment
   variable name (`src/web/gateway-settings-schema.ts`, an allow-list projection). No page reads it
   yet; `/api/settings` is unchanged.
+- Contributors: the simple gateway settings getters (schedule limits, the no-response reminder,
+  Drive sync, skills sync and context warning, memory review, context window, the legacy Codex
+  rate, the display and feature switches, approval links, Composio mode, default channel access,
+  skills publishing and the run limits) read their default, bounds and choices from the settings
+  table through one helper, `declaredValue` in `src/config/settings.js`, instead of a literal
+  copy; the getters with more logic are named there with the reason. No getter answers
+  differently (`test/gateway-settings-defaults.test.ts` holds the rows captured before the change).
 - Contributors: the settings layer now says which values a person may choose through a door.
   Each choice and toggle view carries `accepts` (the values a change would be accepted for,
   without a card), its options mark the stored value `locked` when that person could not choose
