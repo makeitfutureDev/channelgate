@@ -19,14 +19,14 @@
 > 2026-10-12 after the exact candidate's full automated checks, CI and real Slack/native
 > Claude and Codex API acceptance passed. The administrator explicitly deferred the remaining
 > interactive Slack continuation/stop checks in API-CONV-02 and real bot-access
-> removal/restoration checks in API-CONV-04. These checks remain open in TEST-PLAN.md;
+> removal/restoration checks in API-CONV-04. These checks remain open (in TEST-PLAN-ARCHIVE.md since 2026-12-06);
 > the release decision does not mark them as passed. The stable candidate adds persistent
 > HTTP API conversations and the applicable production dependency security fixes.
 
 > 0.6.1 was selected for release by the owner on 2026-10-06 after the exact candidate's
 > automated checks and CI passed. The owner was told that the remaining channel-specific Codex
 > account isolation, Cloud MCP, UI, and failover live cases are unexecuted and requested promotion
-> anyway. Those cases remain open in TEST-PLAN.md; this decision does not mark them as passed.
+> anyway. Those cases remain open (in TEST-PLAN-ARCHIVE.md since 2026-12-06); this decision does not mark them as passed.
 
 > 0.5.0 was published on 2026-09-06 by decision of the Licensor. Items still unticked below stay
 > tracked for the next release.
@@ -52,7 +52,7 @@
 > post-approval swap. Still open for the next release: SSHP-06/07 (need a desktop VS Code), the Slack
 > add-variable form walk-through (needs a person in the modal), RELAY-01 after the owner rotates the
 > Composio tokens, CDX-05 (needs a Codex login near expiry), and the definition-only failures
-> corrected in TEST-PLAN.md that still need a rerun. Dependabot #114 was deferred: its mcp-remote bump
+> corrected in TEST-PLAN.md that still need a rerun (open in TEST-PLAN-ARCHIVE.md since 2026-12-06). Dependabot #114 was deferred: its mcp-remote bump
 > needs an image spec bump and its Composio SDK 0.21 a live SDK-mode check.
 > 0.5.7 was published on 2026-09-25 by explicit owner decision after the full automated gate and
 > CI passed on the exact candidate. It makes an HTTP run API turn behave like an admin's message
@@ -60,7 +60,7 @@
 > personal scope), joins API runs to their thread's queue, keeps a per-run mode from rebuilding a
 > channel's container and fixes the container resume command. Unit and integration coverage is
 > in TEST-PLAN.md ("HTTP run API channel parity"); its live Claude/Codex cases had not run at the
-> cut and stay open for the next release.
+> cut and stay open for the next release (in TEST-PLAN-ARCHIVE.md since 2026-12-06).
 > 0.5.6 was published on 2026-09-25 by explicit owner decision after the full automated gate and
 > CI passed on the exact candidate. Live on Xavier before the cut (QA-0925, Airtable): the Composio
 > staging route for consumer keys (FSHARE-02 both engines, after the Codex handoff-rule fix), the
@@ -103,7 +103,7 @@
 > failover notice stays open: it needs a Codex usage-limit failover on the running daemon. Carried forward as a known issue: the content-addressed
 > `claude-plugins` cache under each channel's artifact dir is never collected (~14 GB on Xavier).
 > Four administration-UI changes landed after that campaign ran and are therefore covered by the
-> automated gate only — their `TEST-PLAN.md` live gates are still unticked: the channel-runtime
+> automated gate only — their live gates (in `TEST-PLAN-ARCHIVE.md` since 2026-12-06) are still unticked: the channel-runtime
 > reset's scope choice (*Channels only* / *Channels + threads*), that reset now clearing a
 > channel's reasoning effort with its engine and model, the skill template picked in place on the
 > Slack Settings page, and the VPN moved onto the row under the network switch. All four are Block
@@ -113,7 +113,7 @@
 > health-check fix and on-demand Google Drive sync. The owner again released it without Codex
 > live acceptance — the same account was still usage-limited until 2026-09-24, which is the
 > condition the failover fix addresses and therefore could not be exercised live — and without
-> the full live campaign. The failover live gates in `TEST-PLAN.md` (both directions) and the
+> the full live campaign. The failover live gates (both directions; in `TEST-PLAN-ARCHIVE.md` since 2026-12-06) and the
 > items still unticked below remain open for the next release; see RELEASE-ACCEPTANCE.md.
 
 - [x] Authorized owner selected and documented the Makeitfuture Sustainable Use License; the
