@@ -10,6 +10,20 @@
   "files": {
     "activity/layout.css": "380a6970e86483bf48dbb355fc2c3ceccca03213891c3a355cd5204ed8b6b28d",
     "activity/theme.css": "29702b488e16a3b2bdd0ea3e61b7e259f6d3928c9f7f1fa044e410611fc22381",
-    "contracts/feed.js": "453bf44c2c38ca3fb401781d6dc5f63f6e3f4ab4ce8abc2edd25a8caeba69aaa"
+    "contracts/boot.js": "f35f2ad8da44190f14abd6162bb5655f4c2ba2e27dc18c6c5677bc460f9faa5a",
+    "contracts/feed.js": "453bf44c2c38ca3fb401781d6dc5f63f6e3f4ab4ce8abc2edd25a8caeba69aaa",
+    "kit/actions.js": "ffe4f9eabbccce6deb93917132c6d5ffe78463693389f7c281ab74f9d732423f",
+    "kit/api.js": "4b0fa0fc45e91ed5854ab0cbf87d7c4d0ae65302dbefd16ca1da9421a2ce3078",
+    "kit/boot.js": "be8f5a050a4f42533aa2bb29f8d749c491cfd841776c537ba52f17a2aae08883",
+    "kit/dom.js": "d6d87b26739a204fee923ea9e89455fc90cec5e1864073f2f76155383ff9049d",
+    "kit/format.js": "877287cb76808db27d77fc8fe43a24d6e00389e2b890fc9424cc80517848c94a",
+    "kit/kit.css": "8d8c5cfb2243c4d551c4e940bc096130f28afc3364d6cc8ef28c9464ba8b5091",
+    "kit/modules.js": "2ea4e934ba8297c1071bda7f73a7e1fc9f34774bea1c0ceafc03d51177144b4b",
+    "kit/page.js": "31c022d9c960f7810ebe10aeba8fdc15f17985a49a363b15978f20b61857a1d4",
+    "kit/patch.js": "e4b3759dc4f22a42b86271af60c17b856fda00fd438a2611509931fc4b5ba377",
+    "kit/platform-copy.js": "6f34c2872e0c47171bae9bdab508ad2878cdce4d6527ff1b8687df4d2db01334",
+    "kit/release.js": "5c7c135a536c7911d03f5158f8aa341d67ad9ac71486d1efc13c983b5fca6fe1",
+    "kit/store.js": "9f1dc17e25873e9d8f303baa4a5744be3365b5e7878c003756aebad26484bb4f",
+    "kit/styles.js": "1490e7b38d748e5fc5bd54daf5281c28fe3c2a7e7ec8aded3c5a0141f73af1f7"
   }
 }

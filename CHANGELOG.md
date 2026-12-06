@@ -94,6 +94,14 @@
   conversation names on the dashboard take the chat system's own label. Needs the full update;
   today's pages ignore the new fields.
 
+- Contributors: the dashboard kit (`ui/kit`) ships in the release: allowlisted `h()`/`svg()` with
+  no markup path, an in-place `patch` with a keyed fast path, a per-page store, `definePage` /
+  `mountPage` with validated, polled and live resources, delegated `data-action` events, one API
+  client per dashboard that names the tab's release (`X-CG-UI-Client`), the Reload notice and the
+  revoked-release reload (idle tabs reload, a tab with an open dialog or unsaved input is blocked
+  until it closes; a cancelled dialog's input does not count), manifest-checked `loadModule` and `ensureStyles`, the boot readers, formatting
+  and chat-system copy from declared facts. A dashboard-only release; no page uses it yet.
+
 - Added: updates check a candidate in a real browser when the host can. After `npm test`, both
   the dashboard-only and the full path run `npm run test:browser` when a Playwright module and a
   Chromium are found; a failing browser run rolls the candidate back. Without them the update
