@@ -1,10 +1,10 @@
-// The guard rails (scripts/static-guard-rails.mjs, run by `npm run check:static`): comparisons
-// with a chat system's or a harness's name outside its layer, SQL statements in the chat folders
-// and front doors, a chat system's card markup outside the chat folders and the card renderers,
-// JavaScript files under src/ and the files that prepare SQL outside a store module are recorded
-// once and may only shrink. The harness check is zero-tolerance: nothing is recorded, every site
-// fails, and it also covers the dashboard sources (ui/ and the hand-written public/ files).
-// Fixtures are source TEXT in a scratch tree; nothing here is executed.
+// The guard rails (scripts/static-guard-rails.mjs, run by `npm run check:static`). Four are
+// zero-tolerance: comparisons with a chat system's or a harness's name outside its layer, SQL
+// statements in the chat folders and front doors, and a chat system's card markup outside the chat
+// folders and the card renderers. Nothing is recorded for them and every site fails; the harness
+// check also covers the dashboard sources (ui/ and the hand-written public/ files). Two are file
+// lists recorded once that may only shrink: JavaScript files under src/ and the files that prepare
+// SQL outside a store module. Fixtures are source TEXT in a scratch tree; nothing here is executed.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -14,8 +14,8 @@ import { fileURLToPath } from "node:url";
 import { stripTypeScriptTypes } from "node:module";
 
 const rule = await import("../scripts/static-guard-rails.mjs");
-const { BASELINE_FILE, COUNT_CHECKS, FILE_LIST_CHECKS, STORAGE_MODULES, HARNESS_EXEMPT_FILES, ADMIN_BUILD_MARKER, isSqlHome, literalComparisons, prepareCalls, nativeCardLiterals, findGuardRailSites, emptyScan, addFile,
-  readBaseline, formatBaseline, recordsOf, compareWithBaseline, prunedRecords, totalsOf, summaryLines, scanTree, runGuardRails, PLATFORM_IDS, HARNESS_IDS } = rule;
+const { BASELINE_FILE, SITE_CHECKS, FILE_LIST_CHECKS, STORAGE_MODULES, HARNESS_EXEMPT_FILES, ADMIN_BUILD_MARKER, isSqlHome, literalComparisons, prepareCalls, nativeCardLiterals, findGuardRailSites, emptyScan, addFile,
+  readBaseline, formatBaseline, recordsOf, compareWithBaseline, prunedRecords, summaryLines, scanTree, runGuardRails, PLATFORM_IDS, HARNESS_IDS } = rule;
 const repoRoot = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const lines = (sites: { line: number }[]) => sites.map((site) => site.line);
 /** One repository file as the scan reads it: type annotations erased. */
@@ -25,7 +25,7 @@ const source = (file: string) => {
 };
 const counts = (file: string, source: string) => Object.fromEntries(Object.entries(findGuardRailSites(file, source)).map(([key, sites]) => [key, (sites as unknown[]).length]));
 
-/** A scratch tree: `files` written under a new temp folder, with the baseline that records it exactly. */
+/** A scratch tree: `files` written under a new temp folder, with the baseline that records its file lists exactly. */
 function fixtureTree(files: Record<string, string>) {
   const root = mkdtempSync(path.join(os.tmpdir(), "cg-guard-rails-"));
   const write = (file: string, source: string) => {
@@ -143,7 +143,7 @@ test("each check covers its own files: chat folders and descriptors for chat-sys
   assert.equal(scan.platformLiterals.size + scan.sqlCoreFiles.size, 0, "the other checks keep their src/ scope");
 });
 
-test("a recorded count passes; more sites in a file, or an unrecorded file, fails with the file and lines; fewer fails until pruned", () => {
+test("every site of a site check fails, recorded or not; a recorded list file passes, an unrecorded one fails, and a stale record fails until pruned", () => {
   const scan = emptyScan();
   addFile(scan, "src/gateway/old.js", 'if (p === "slack") a();\nif (p === "msteams") b();');
   addFile(scan, "src/gateway/grew.js", 'if (e === "claude") a();\n\nif (e !== "codex") b();');
@@ -151,98 +151,89 @@ test("a recorded count passes; more sites in a file, or an unrecorded file, fail
   addFile(scan, "src/web/shrunk.js", 'db.prepare("SELECT 1");');
   addFile(scan, "src/slack/new-sql.js", '\ndb.prepare("SELECT 1");');
   const baseline = readBaseline(JSON.stringify({
-    platformLiterals: { "src/gateway/old.js": 2, "src/gateway/gone.js": 3 },
-    sqlPrepare: { "src/web/shrunk.js": 4 },
-    nativeCardLiterals: {},
     javascriptFiles: ["src/gateway/old.js", "src/gateway/grew.js", "src/web/shrunk.js", "src/gateway/converted.js"],
     sqlCoreFiles: ["src/web/shrunk.js", "src/gateway/moved-out.js"],
   }));
   const errors = compareWithBaseline(scan, baseline);
   assert.equal(errors.length, 9, errors.join("\n"));
-  assert.match(errors[0], /^src\/gateway\/fresh\.ts:1: compares a value with "googlechat" 1 time \(lines 1\); none recorded\. Declare the difference as a capability/);
-  assert.match(errors[1], /guard-rail-baseline\.json: platformLiterals: src\/gateway\/gone\.js now holds 0, 3 recorded\. Remove the record \(node scripts\/static-guard-rails\.mjs --prune\)/);
+  assert.match(errors[0], /^src\/gateway\/old\.js:1: compares a value with "slack", "msteams" 2 times \(lines 1, 2\); none allowed \(zero-tolerance\)\. Declare the difference as a capability/);
+  assert.match(errors[1], /^src\/gateway\/fresh\.ts:1: compares a value with "googlechat" 1 time \(lines 1\); none allowed \(zero-tolerance\)\./);
   assert.match(errors[2], /^src\/gateway\/grew\.js:1: compares a value with "claude", "codex" 2 times \(lines 1, 3\); none allowed \(zero-tolerance\)\. Put the difference on the engine adapter's manifest/);
-  assert.match(errors[3], /guard-rail-baseline\.json: sqlPrepare: src\/web\/shrunk\.js now holds 1, 4 recorded\. Lower the record/);
-  assert.match(errors[4], /^src\/slack\/new-sql\.js:2: prepares a SQL statement 1 time \(lines 2\); none recorded\. A chat system and a front door reach data through a store module/);
+  assert.match(errors[3], /^src\/web\/shrunk\.js:1: prepares a SQL statement 1 time \(lines 1\); none allowed \(zero-tolerance\)\. A chat system and a front door reach data through a store module/);
+  assert.match(errors[4], /^src\/slack\/new-sql\.js:2: prepares a SQL statement 1 time \(lines 2\); none allowed \(zero-tolerance\)\./);
   assert.match(errors[5], /^src\/slack\/new-sql\.js: a new JavaScript file under src\/\. New source is TypeScript/);
   assert.match(errors[6], /guard-rail-baseline\.json: javascriptFiles: src\/gateway\/converted\.js is gone or converted\. Remove the record/);
   assert.match(errors[7], /^src\/slack\/new-sql\.js:2: prepares a SQL statement outside a store module 1 time \(lines 2\); the file is not recorded\. Put the statement in a store module next to it/);
   assert.match(errors[8], /guard-rail-baseline\.json: sqlCoreFiles: src\/gateway\/moved-out\.js prepares no SQL any more, or is gone\. Remove the record \(node scripts\/static-guard-rails\.mjs --prune\)/);
-  assert.deepEqual(compareWithBaseline(scan, recordsOf(scan)).length, 1, "the exact records pass, except a zero-tolerance check's");
+  assert.deepEqual(compareWithBaseline(scan, recordsOf(scan)).length, 5, "the exact list records pass; every site still fails");
 });
 
-test("pruning only lowers: counts drop to what exists, gone files leave, and nothing unrecorded or grown is added", () => {
+test("pruning only removes list files; the site checks have no entry, and a record under one is refused", () => {
   const scan = emptyScan();
-  addFile(scan, "src/gateway/b.js", 'if (p === "slack") a();');
-  addFile(scan, "src/gateway/grew.js", 'if (p === "slack" || p === "msteams") a();');
-  addFile(scan, "src/gateway/unrecorded.js", 'if (p === "slack") a();');
+  addFile(scan, "src/gateway/b.js", "export const b = 1;");
+  addFile(scan, "src/gateway/grew.js", 'export const sql = (db) => db.prepare("SELECT 1");');
+  addFile(scan, "src/gateway/unrecorded.js", "export const u = 1;");
   const baseline = readBaseline(JSON.stringify({
-    platformLiterals: { "src/gateway/b.js": 3, "src/gateway/grew.js": 1, "src/gateway/a.js": 2 },
-    harnessLiterals: {},
-    sqlPrepare: { "src/web/zero.js": 1 },
-    nativeCardLiterals: {},
     javascriptFiles: ["src/gateway/grew.js", "src/gateway/b.js", "src/gateway/a.js"],
     sqlCoreFiles: ["src/gateway/a.js", "src/gateway/b.js"],
   }));
   const kept = prunedRecords(scan, baseline);
   const text = formatBaseline(kept);
-  assert.deepEqual(JSON.parse(text), {
-    platformLiterals: { "src/gateway/b.js": 1, "src/gateway/grew.js": 1 },
-    sqlPrepare: {},
-    nativeCardLiterals: {},
-    javascriptFiles: ["src/gateway/b.js", "src/gateway/grew.js"],
-    sqlCoreFiles: [],
-  });
+  assert.deepEqual(JSON.parse(text), { javascriptFiles: ["src/gateway/b.js", "src/gateway/grew.js"], sqlCoreFiles: [] });
   assert.equal(formatBaseline(prunedRecords(scan, readBaseline(text))), text, "pruning twice changes nothing");
-  assert.equal(compareWithBaseline(scan, readBaseline(text)).length, 3, "the growth and the unrecorded file still fail after a prune");
-  assert.deepEqual(totalsOf(kept).platformLiterals, { total: 2, files: 2 });
-  const empty = '"platformLiterals":{},"harnessLiterals":{},"sqlPrepare":{},"nativeCardLiterals":{},"javascriptFiles":[],"sqlCoreFiles":[]';
-  for (const bad of ["[]", "{}", `{${empty.replace('"sqlPrepare":{},', "")}}`, `{${empty.replace('"harnessLiterals":{}', '"harnessLiterals":[]')}}`,
-    `{${empty.replace('"platformLiterals":{}', '"platformLiterals":{"src/a.js":0}')}}`, `{${empty.replace('"platformLiterals":{}', '"platformLiterals":{"src/a.js":"2"}')}}`,
-    `{${empty.replace('"javascriptFiles":[]', '"javascriptFiles":{}')}}`, `{${empty.replace('"javascriptFiles":[]', '"javascriptFiles":[1]')}}`,
-    `{${empty.replace(',"sqlCoreFiles":[]', "")}}`, `{${empty.replace('"sqlCoreFiles":[]', '"sqlCoreFiles":{"src/a.js":1}')}}`, `{${empty.replace('"sqlCoreFiles":[]', '"sqlCoreFiles":[null]')}}`]) {
+  assert.equal(compareWithBaseline(scan, readBaseline(text)).length, 2, "the unrecorded files still fail after a prune");
+  const empty = '"javascriptFiles":[],"sqlCoreFiles":[]';
+  for (const bad of ["[]", "{}", `{${empty.replace('"javascriptFiles":[]', '"javascriptFiles":{}')}}`, `{${empty.replace('"javascriptFiles":[]', '"javascriptFiles":[1]')}}`,
+    `{${empty.replace(',"sqlCoreFiles":[]', "")}}`, `{${empty.replace('"sqlCoreFiles":[]', '"sqlCoreFiles":{"src/a.js":1}')}}`, `{${empty.replace('"sqlCoreFiles":[]', '"sqlCoreFiles":[null]')}}`,
+    `{"platformLiterals":[],${empty}}`, `{"sqlPrepare":null,${empty}}`, `{"nativeCardLiterals":3,${empty}}`]) {
     assert.throws(() => readBaseline(bad), /expected/, bad);
   }
   assert.doesNotThrow(() => readBaseline(`{${empty}}`));
-  assert.doesNotThrow(() => readBaseline(`{${empty.replace('"harnessLiterals":{},', "")}}`), "a zero-tolerance check has no entry");
-  assert.throws(() => readBaseline(`{${empty.replace('"harnessLiterals":{}', '"harnessLiterals":{"src/gateway/a.js":1}')}}`),
-    /^Error: harnessLiterals is zero-tolerance: put the difference on the engine manifest instead of recording it$/);
+  assert.doesNotThrow(() => readBaseline(`{"platformLiterals":{},"harnessLiterals":{},"sqlPrepare":{},"nativeCardLiterals":{},${empty}}`), "an empty {} is read as no entry");
+  const refusals: Record<string, string> = {
+    platformLiterals: "declare the difference as a capability on the adapter instead of recording it",
+    harnessLiterals: "put the difference on the engine manifest instead of recording it",
+    sqlPrepare: "move the statement into a store module instead of recording it",
+    nativeCardLiterals: "describe the card in the neutral model instead of recording it",
+  };
+  assert.deepEqual(SITE_CHECKS.map((check: { key: string }) => check.key), Object.keys(refusals));
+  for (const [key, line] of Object.entries(refusals)) {
+    assert.throws(() => readBaseline(`{"${key}":{"src/gateway/a.js":1},${empty}}`), new RegExp(`^Error: ${key} is zero-tolerance: ${line}$`));
+  }
 });
 
-test("a fixture tree: each check passes as recorded, fails on a new violation, and fails on a removed one until --prune", () => {
+test("a fixture tree: each site check fails on its first site, a list file fails until recorded, and a removed one fails until --prune", () => {
   const tree = fixtureTree({
-    "src/gateway/feature.js": 'export const a = (p) => p === "slack";\n',
-    "src/web/routes/list.js": 'export const rows = (db) => [db.prepare("SELECT 1").all(), db.prepare("SELECT 2").all()];\n',
+    "src/gateway/feature.js": "export const a = () => true;\n",
+    "src/web/routes/list.js": 'export const rows = (store) => store.list();\n',
+    "src/gateway/jobs.js": 'export const job = (db) => db.prepare("SELECT 1").get();\n',
     "src/slack/app.js": 'export const own = (p) => p === "slack";\n',
     "src/engines/codex.js": 'export const own = (e) => e === "codex";\n',
     "src/gateway/typed.ts": "export const n: number = 1;\n",
   });
   try {
     assert.deepEqual(tree.baseline(), {
-      platformLiterals: { "src/gateway/feature.js": 1 },
-      sqlPrepare: { "src/web/routes/list.js": 2 },
-      nativeCardLiterals: {},
-      javascriptFiles: ["src/engines/codex.js", "src/gateway/feature.js", "src/slack/app.js", "src/web/routes/list.js"],
-      sqlCoreFiles: ["src/web/routes/list.js"],
+      javascriptFiles: ["src/engines/codex.js", "src/gateway/feature.js", "src/gateway/jobs.js", "src/slack/app.js", "src/web/routes/list.js"],
+      sqlCoreFiles: ["src/gateway/jobs.js"],
     });
     const passed = runGuardRails(tree.root);
     assert.equal(passed.code, 0);
     assert.deepEqual(passed.out, [
-      "Chat-system literal check passed: 1 recorded comparisons with a chat system's id outside the chat folders in 1 file, none new.",
+      "Chat-system literal check passed: none (zero-tolerance); no comparisons with a chat system's id outside the chat folders.",
       "Harness literal check passed: none (zero-tolerance); no comparisons with a harness name outside src/engines/ (src/, ui/ and the hand-written public/ files).",
-      "SQL placement check passed: 2 recorded `.prepare(` calls in the chat folders, src/web/ and src/mcp/ in 1 file, none new.",
-      "Native card check passed: 0 recorded chat-system card literals outside the chat folders and the card renderers in 0 files, none new.",
-      "JavaScript file check passed: 4 recorded JavaScript files under src/, none new.",
+      "SQL placement check passed: none (zero-tolerance); no `.prepare(` calls in the chat folders, src/web/ and src/mcp/.",
+      "Native card check passed: none (zero-tolerance); no chat-system card literals outside the chat folders and the card renderers.",
+      "JavaScript file check passed: 5 recorded JavaScript files under src/, none new.",
       "Core SQL file check passed: 1 recorded files under src/ that prepare SQL outside a store module, none new.",
     ]);
     assert.deepEqual(passed.out, summaryLines(scanTree(tree.root)));
 
-    // One new violation per check. Each fails alone, with the file it is in.
-    const original = readFileSync(path.join(tree.root, "src/gateway/feature.js"), "utf8");
+    // One new site per site check. Each fails alone, with the file it is in, and --prune admits none.
     const cases: [string, string, RegExp][] = [
-      ["src/gateway/feature.js", `${original}export const b = (p) => p !== "msteams";\n`, /^src\/gateway\/feature\.js:1: compares a value with "slack", "msteams" 2 times \(lines 1, 2\); 1 recorded/],
-      ["src/gateway/feature.js", `${original}export const b = (a) => a.cli === "claude";\n`, /^src\/gateway\/feature\.js:2: compares a value with "claude" 1 time \(lines 2\); none allowed \(zero-tolerance\)/],
-      ["src/gateway/typed.ts", 'export const n: number = 1;\nexport const q = (db: { prepare(sql: string): unknown }, p: string) => p === "googlechat";\n', /^src\/gateway\/typed\.ts:2: compares a value with "googlechat" 1 time \(lines 2\); none recorded/],
+      ["src/gateway/feature.js", 'export const a = () => true;\nexport const b = (p) => p !== "msteams";\n', /^src\/gateway\/feature\.js:2: compares a value with "msteams" 1 time \(lines 2\); none allowed \(zero-tolerance\)/],
+      ["src/gateway/feature.js", 'export const a = () => true;\nexport const b = (a) => a.cli === "claude";\n', /^src\/gateway\/feature\.js:2: compares a value with "claude" 1 time \(lines 2\); none allowed \(zero-tolerance\)/],
+      ["src/gateway/typed.ts", 'export const n: number = 1;\nexport const q = (db: { prepare(sql: string): unknown }, p: string) => p === "googlechat";\n', /^src\/gateway\/typed\.ts:2: compares a value with "googlechat" 1 time \(lines 2\); none allowed \(zero-tolerance\)/],
+      ["src/gateway/feature.js", 'export const a = () => true;\nexport const card = { type: "AdaptiveCard" };\n', /^src\/gateway\/feature\.js:2: writes Adaptive Card card markup 1 time \(lines 2\); none allowed \(zero-tolerance\)/],
     ];
     for (const [file, source, expected] of cases) {
       const before = readFileSync(path.join(tree.root, file), "utf8");
@@ -251,48 +242,46 @@ test("a fixture tree: each check passes as recorded, fails on a new violation, a
       assert.equal(failed.code, 1, file);
       assert.equal(failed.err.length, 1, failed.err.join("\n"));
       assert.match(failed.err[0], expected);
+      assert.equal(runGuardRails(tree.root, { prune: true }).code, 0);
+      assert.equal(runGuardRails(tree.root).code, 1, "pruning never admits a site");
       tree.write(file, before);
     }
-    tree.write("src/mcp/tools/new-tool.ts", 'export const get = (db: { prepare(sql: string): unknown }) => db.prepare("SELECT 1");\n');
+    tree.write("src/web/routes/list.js", 'export const rows = (db) => db.prepare("SELECT 1").all();\n');
     let failed = runGuardRails(tree.root);
     assert.equal(failed.code, 1);
     assert.equal(failed.err.length, 2, failed.err.join("\n"));
-    assert.match(failed.err[0], /^src\/mcp\/tools\/new-tool\.ts:1: prepares a SQL statement 1 time \(lines 1\); none recorded/);
-    assert.match(failed.err[1], /^src\/mcp\/tools\/new-tool\.ts:1: prepares a SQL statement outside a store module 1 time \(lines 1\); the file is not recorded/);
-    tree.remove("src/mcp/tools/new-tool.ts");
+    assert.match(failed.err[0], /^src\/web\/routes\/list\.js:1: prepares a SQL statement 1 time \(lines 1\); none allowed \(zero-tolerance\)/);
+    assert.match(failed.err[1], /^src\/web\/routes\/list\.js:1: prepares a SQL statement outside a store module 1 time \(lines 1\); the file is not recorded/);
+    tree.write("src/web/routes/list.js", 'export const rows = (store) => store.list();\n');
     tree.write("src/gateway/new-module.js", "export const n = 1;\n");
     failed = runGuardRails(tree.root);
     assert.deepEqual([failed.code, failed.err.length], [1, 1], failed.err.join("\n"));
     assert.match(failed.err[0], /^src\/gateway\/new-module\.js: a new JavaScript file under src\//);
     assert.equal(runGuardRails(tree.root, { prune: true }).code, 0);
-    assert.equal(runGuardRails(tree.root).code, 1, "pruning never records a new violation");
+    assert.equal(runGuardRails(tree.root).code, 1, "pruning never records a new file");
     tree.remove("src/gateway/new-module.js");
     assert.equal(runGuardRails(tree.root).code, 0);
 
-    // One removed violation per check. Each fails until the record is lowered.
-    tree.write("src/gateway/feature.js", "export const a = () => true;\n");
-    tree.write("src/web/routes/list.js", 'export const rows = (db) => [db.prepare("SELECT 1").all()];\n');
+    // One removed list file per list. Each fails until the record is removed.
     tree.remove("src/slack/app.js");
     tree.write("src/slack/app.ts", 'export const own = (p: string) => p === "slack";\n');
+    tree.write("src/gateway/jobs.js", "export const job = (store) => store.job();\n");
     failed = runGuardRails(tree.root);
     assert.equal(failed.code, 1);
     assert.deepEqual(failed.err, [
-      `${BASELINE_FILE}: platformLiterals: src/gateway/feature.js now holds 0, 1 recorded. Remove the record (node scripts/static-guard-rails.mjs --prune).`,
-      `${BASELINE_FILE}: sqlPrepare: src/web/routes/list.js now holds 1, 2 recorded. Lower the record (node scripts/static-guard-rails.mjs --prune).`,
       `${BASELINE_FILE}: javascriptFiles: src/slack/app.js is gone or converted. Remove the record (node scripts/static-guard-rails.mjs --prune).`,
+      `${BASELINE_FILE}: sqlCoreFiles: src/gateway/jobs.js prepares no SQL any more, or is gone. Remove the record (node scripts/static-guard-rails.mjs --prune).`,
     ]);
     const pruned = runGuardRails(tree.root, { prune: true });
     assert.deepEqual(pruned, { code: 0, err: [], out: [
-      "platformLiterals: pruned 1; 0 remain.", "harnessLiterals: zero-tolerance; nothing recorded.", "sqlPrepare: pruned 1; 1 remain.", "nativeCardLiterals: pruned 0; 0 remain.",
-      "javascriptFiles: pruned 1; 3 remain.",
-      "sqlCoreFiles: pruned 0; 1 remain.",
+      "platformLiterals: zero-tolerance; nothing recorded.", "harnessLiterals: zero-tolerance; nothing recorded.",
+      "sqlPrepare: zero-tolerance; nothing recorded.", "nativeCardLiterals: zero-tolerance; nothing recorded.",
+      "javascriptFiles: pruned 1; 4 remain.",
+      "sqlCoreFiles: pruned 1; 0 remain.",
     ] });
     assert.deepEqual(tree.baseline(), {
-      platformLiterals: {},
-      sqlPrepare: { "src/web/routes/list.js": 1 },
-      nativeCardLiterals: {},
-      javascriptFiles: ["src/engines/codex.js", "src/gateway/feature.js", "src/web/routes/list.js"],
-      sqlCoreFiles: ["src/web/routes/list.js"],
+      javascriptFiles: ["src/engines/codex.js", "src/gateway/feature.js", "src/gateway/jobs.js", "src/web/routes/list.js"],
+      sqlCoreFiles: [],
     });
     assert.equal(runGuardRails(tree.root).code, 0);
   } finally {
@@ -374,7 +363,7 @@ test("a file is on the SQL file list when it prepares a statement and is not a s
     .filter((line: string) => !line.includes("JavaScript"));
   assert.equal(errors.length, 10, errors.join("\n"));
   assert.equal(errors[0], "src/config/thing.js:1: prepares a SQL statement outside a store module 2 times (lines 1, 3); the file is not recorded. "
-    + 'Put the statement in a store module next to it (`<module>-store.ts`) and call that (see "Six more counts only shrink" in AGENTS.md).');
+    + 'Put the statement in a store module next to it (`<module>-store.ts`) and call that (see "Guard rails" in AGENTS.md).');
   assert.equal(errors[9], `${BASELINE_FILE}: sqlCoreFiles: src/gateway/emptied.js prepares no SQL any more, or is gone. Remove the record (node scripts/static-guard-rails.mjs --prune).`);
 });
 
@@ -431,28 +420,26 @@ test("a fixture tree: SQL in a new core file fails, a recorded file may change i
   }
 });
 
-test("this repository: the recorded baseline is exactly today's tree, in canonical form, and every check has sites to shrink", () => {
+test("this repository: every site check is empty and stays empty; the file lists are exactly today's tree, in canonical form", () => {
   const baselineText = readFileSync(path.join(repoRoot, BASELINE_FILE), "utf8");
   const baseline = readBaseline(baselineText);
   const scan = scanTree(repoRoot);
   assert.deepEqual(compareWithBaseline(scan, baseline), []);
   assert.equal(formatBaseline(recordsOf(scan)), baselineText, "the file is in the canonical sorted form");
-  const totals = totalsOf(baseline);
-  // Each count can only go down: lower these numbers when you remove sites, never raise them.
-  const adopted: Record<string, number> = { platformLiterals: 55, sqlPrepare: 75, nativeCardLiterals: 15, javascriptFiles: 552, sqlCoreFiles: 52 };
-  for (const [key, limit] of Object.entries(adopted)) {
-    assert.ok(totals[key].total <= limit, `${key}: ${totals[key].total} recorded; the adoption count was ${limit}`);
+  assert.deepEqual(SITE_CHECKS.map((check: { key: string }) => check.key), ["platformLiterals", "harnessLiterals", "sqlPrepare", "nativeCardLiterals"]);
+  for (const { key } of SITE_CHECKS as readonly { key: string }[]) {
+    assert.deepEqual([...scan[key].keys()], [], `${key}: no site anywhere it applies`);
+    assert.ok(!Object.hasOwn(JSON.parse(baselineText), key), `${key}: a zero-tolerance check has no entry in the baseline file`);
   }
-  assert.equal(COUNT_CHECKS.length, 4);
+  assert.deepEqual(Object.keys(JSON.parse(baselineText)), ["javascriptFiles", "sqlCoreFiles"], "the baseline holds only the two shrinking file lists");
+  // Each list can only get shorter: lower these numbers when you remove files, never raise them.
+  const adopted: Record<string, number> = { javascriptFiles: 552, sqlCoreFiles: 52 };
+  for (const [key, limit] of Object.entries(adopted)) {
+    assert.ok(baseline[key].size <= limit, `${key}: ${baseline[key].size} recorded; the adoption count was ${limit}`);
+  }
   assert.deepEqual(FILE_LIST_CHECKS.map((check: { key: string }) => check.key), ["javascriptFiles", "sqlCoreFiles"]);
   assert.equal(summaryLines(scan).length, 6, "one summary line per check");
-  assert.equal(baseline.nativeCardLiterals.size, 0, "the core builds no chat system's card: every card is the neutral model");
-  assert.deepEqual([...scan.harnessLiterals.keys()], [], "no harness name is compared outside src/engines/, in src/, ui/ or public/");
-  assert.ok(!Object.hasOwn(JSON.parse(baselineText), "harnessLiterals"), "a zero-tolerance check has no entry in the baseline file");
-  assert.deepEqual((COUNT_CHECKS as readonly { key: string; zeroTolerance?: boolean }[]).filter((check) => check.zeroTolerance).map((check) => check.key), ["harnessLiterals"]);
   assert.deepEqual(Object.keys(HARNESS_EXEMPT_FILES), ["src/db/migrations.js"], "the one file that may rewrite stored engine ids");
-  assert.ok(!baseline.sqlPrepare.has("src/mcp/gateway-server.js") && ![...baseline.sqlPrepare.keys()].some((file) => String(file).startsWith("src/mcp/")),
-    "the control MCP reaches data through store modules already");
 });
 
 test("this repository: the SQL file list holds no store, and each listed storage module exists, holds SQL and says why it is one", () => {

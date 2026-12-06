@@ -106,7 +106,7 @@ records, and, together with one of those, `test/ui-*.test.ts`, `test/*-browser.t
 npm test                   # full node:test suite (test/*.test.js)
 npm run test:coverage      # the same suite with the enforced coverage floors — what CI runs
 npm run test:browser       # the page tests in a real Chromium (needs Playwright; CI installs the pinned one)
-npm run check:static       # syntax, undeclared identifiers, whitespace, no new import of a chat system from outside it, the five shrinking counts, the dashboard boundary and release
+npm run check:static       # syntax, undeclared identifiers, whitespace, no import of a chat system from outside it, the four zero-tolerance guard rails and the two shrinking file lists, the dashboard boundary and release
 npm run check:types        # tsc, and the generated admin and dashboard modules are current
 npm run secret-scan        # dependency-free credential scan over tracked files
 npm run check:dco -- origin/beta..HEAD  # every development commit carries a sign-off trailer

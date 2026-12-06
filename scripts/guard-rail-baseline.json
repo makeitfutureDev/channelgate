@@ -1,7 +1,4 @@
 {
-  "platformLiterals": {},
-  "sqlPrepare": {},
-  "nativeCardLiterals": {},
   "javascriptFiles": [
     "src/config/acks.js",
     "src/config/activity-identities.js",

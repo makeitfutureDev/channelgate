@@ -15,18 +15,18 @@
 //   - type-only imports are erased before this runs and are not counted;
 //   - a dynamic import of a computed path cannot be resolved and is not counted.
 //
-// The crossings that existed when the rule was adopted are listed in layer-import-baseline.json.
-// That list only shrinks: a crossing that is not in it fails the check, and so does an entry
-// whose import is gone (remove it with `node scripts/static-layer-imports.mjs --prune`). Adding
-// an entry is a hand edit to the JSON file, visible in review, and needs a reason in the pull
-// request.
-import { readdirSync, readFileSync, writeFileSync } from "node:fs";
+// Zero-tolerance: every crossing fails. The 104 crossings recorded when the rule was adopted have
+// all moved behind src/platforms/ (the adapter's capabilities and services, the conversation
+// surface, postNotice/postDirectMessage), and the list that recorded them is gone, so there is no
+// way to admit one. A function the core needs from one chat system is an adapter service
+// (ADAPTER_SERVICES in src/platforms/contract.js, reached with platformService() from
+// src/platforms/registry.js), never an import. The WIRING files below are the only exception; a
+// new one is a design decision with its reason.
+import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { stripTypeScriptTypes } from "node:module";
 import { parse } from "acorn";
-
-export const BASELINE_FILE = "scripts/layer-import-baseline.json";
 
 /** Each chat system's own folder, and its adapter file in the chat-surface layer. */
 export const CHAT_SYSTEMS = Object.freeze({
@@ -98,51 +98,13 @@ export function findLayerCrossings(file, source) {
   return out;
 }
 
-/** The baseline as a Map of file → Set of targets. Throws on a shape it does not understand. */
-export function readBaseline(text) {
-  const parsed = JSON.parse(text);
-  const imports = parsed?.imports;
-  if (!imports || typeof imports !== "object" || Array.isArray(imports)) throw new Error("expected { \"imports\": { file: [targets] } }");
-  const out = new Map();
-  for (const [file, targets] of Object.entries(imports)) {
-    if (!Array.isArray(targets) || targets.some((target) => typeof target !== "string")) throw new Error(`${file}: expected a list of file paths`);
-    out.set(file, new Set(targets));
-  }
-  return out;
-}
-
-export function formatBaseline(crossings) {
-  const imports = {};
-  for (const { file, target } of [...crossings].sort((a, b) => a.file.localeCompare(b.file) || a.target.localeCompare(b.target))) {
-    (imports[file] ||= []).push(target);
-  }
-  return `${JSON.stringify({ imports }, null, 2)}\n`;
-}
-
-/** New crossings and stale baseline entries, as the lines the static check prints. */
-export function compareWithBaseline(crossings, baseline) {
-  const errors = [];
-  const found = new Set();
-  for (const { file, target, line, from, into } of crossings) {
-    found.add(`${file}\n${target}`);
-    if (baseline.get(file)?.has(target)) continue;
+/** Every crossing, as the lines the static check prints (zero-tolerance: none is admitted). */
+export function crossingErrors(crossings) {
+  return crossings.map(({ file, target, line, from, into }) => {
     const who = from === "core" ? "The core" : `Another chat system (${from})`;
-    errors.push(`${file}:${line}: imports ${target}. ${who} must not import the ${into} chat system directly: `
-      + "put the feature in the core and reach the chat system through src/platforms/ (see \"Layering\" in AGENTS.md).");
-  }
-  for (const [file, targets] of baseline) {
-    for (const target of targets) {
-      if (!found.has(`${file}\n${target}`)) {
-        errors.push(`${BASELINE_FILE}: ${file} no longer imports ${target}. Remove the entry (node scripts/static-layer-imports.mjs --prune).`);
-      }
-    }
-  }
-  return errors;
-}
-
-/** What pruning keeps: the recorded entries whose import still exists. Never adds one. */
-export function keptEntries(crossings, baseline) {
-  return crossings.filter(({ file, target }) => baseline.get(file)?.has(target));
+    return `${file}:${line}: imports ${target}. ${who} must not import the ${into} chat system directly: `
+      + "put the feature in the core and reach the chat system through src/platforms/ (see \"Layering\" in AGENTS.md).";
+  });
 }
 
 function sourceFiles(root, rel = "src", out = []) {
@@ -166,21 +128,10 @@ export function scanTree(root) {
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
-  const baselinePath = path.join(root, BASELINE_FILE);
-  const crossings = scanTree(root);
-  const baseline = readBaseline(readFileSync(baselinePath, "utf8"));
-  if (process.argv.includes("--prune")) {
-    // Only ever removes: an entry stays when its import still exists, and nothing is added.
-    const kept = keptEntries(crossings, baseline);
-    writeFileSync(baselinePath, formatBaseline(kept));
-    const before = [...baseline.values()].reduce((sum, targets) => sum + targets.size, 0);
-    console.log(`Pruned ${before - kept.length} stale entr${before - kept.length === 1 ? "y" : "ies"}; ${kept.length} remain.`);
-  } else {
-    const errors = compareWithBaseline(crossings, baseline);
-    if (errors.length) {
-      console.error(errors.join("\n"));
-      process.exit(1);
-    }
-    console.log(`Layer check passed: ${crossings.length} recorded imports of a chat system from outside it, none new.`);
+  const errors = crossingErrors(scanTree(root));
+  if (errors.length) {
+    console.error(errors.join("\n"));
+    process.exit(1);
   }
+  console.log("Layer check passed: none (zero-tolerance); no import of a chat system from outside it.");
 }

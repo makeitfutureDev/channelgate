@@ -5841,6 +5841,13 @@ Pass: both pass, and the static check prints one summary line per check. Covered
   lower count, or a recorded file that is gone, fails until pruned. Pruning never raises or adds.
 - In this repository the baseline equals today's tree (at adoption: 55 chat-system comparisons,
   59 harness comparisons, 75 `.prepare(` calls, 552 JavaScript files; never more).
+- All four site checks are zero-tolerance (0.7.3, 2026-12-06): chat-system names, harness names,
+  SQL placement and native card markup record nothing, every site fails, and a hand-added record
+  under any of them is refused with that check's own line (for example `platformLiterals is
+  zero-tolerance: declare the difference as a capability on the adapter instead of recording
+  it`). `scripts/guard-rail-baseline.json` holds only `javascriptFiles` and `sqlCoreFiles`, the
+  two lists that still shrink, and this repository has no site of any of the four. The summary
+  lines of the four read `… passed: none (zero-tolerance); …`.
 
 Manual, in a scratch worktree:
 - [x] Add `export const guardRailProbe = (p) => p === "slack";` to `src/gateway/followups.js` and
@@ -5860,6 +5867,14 @@ Manual, in a scratch worktree:
   run it again. Pass: it still exits 1, now with `scripts/guard-rail-baseline.json:
   harnessLiterals is zero-tolerance: put the difference on the engine manifest instead of
   recording it`. (2026-12-06: observed, both runs exit 1.)
+- [x] (0.7.3) Add `export const guardRailProbe = (p) => p === "slack";` to
+  `src/gateway/followups.js` and run `npm run check:static`. Pass: it exits 1 and prints
+  `src/gateway/followups.js:<line>: compares a value with "slack" 1 time (lines <line>); none
+  allowed (zero-tolerance).` Then add `"platformLiterals": {"src/gateway/followups.js": 1}` to
+  `scripts/guard-rail-baseline.json` and run it again. Pass: it still exits 1, now with
+  `scripts/guard-rail-baseline.json: platformLiterals is zero-tolerance: declare the difference
+  as a capability on the adapter instead of recording it`. (2026-12-06: observed; the second run
+  with `node scripts/static-guard-rails.mjs`.)
 
 ## Protocol hardening from the 2026-12-05 security review (0.7.1, 2026-12-05)
 
@@ -9589,11 +9604,9 @@ Pass: both pass. Covered there:
   the chat-surface layer (`src/platforms/*.js`), a package import, a type-only import and a
   computed dynamic import are not reported. Re-exports and literal dynamic imports are.
 - The three wiring files are exempt and exist.
-- An import recorded in `scripts/layer-import-baseline.json` passes; one not recorded fails; a
-  recorded one that no longer exists fails until the entry is removed. Pruning never adds.
-- In this repository the recorded list equals today's crossings (104 at adoption, never more),
-  and the conversation service, the delegated turn, the direct-message tools, the shared message
-  flow, the run orchestrator and voice carry none.
+- Zero-tolerance (0.7.3, 2026-12-06): every crossing fails with its file and line; the rule has no
+  baseline to read, write or prune (`scripts/layer-import-baseline.json` is gone, 104 crossings at
+  adoption), and in this repository there is no crossing.
 
 Manual, in a scratch worktree:
 - [x] Add `import { isSlackTs } from "../slack/thread-keys.js";` to
@@ -9603,7 +9616,14 @@ Manual, in a scratch worktree:
   removed on 2026-12-05; use `import { APPROVAL_ACTIONS } from "../slack/approvals.js";` to
   repeat the check, not yet re-executed.)
 - [x] Run `node scripts/static-layer-imports.mjs --prune` on an unchanged tree. Pass: "Pruned 0
-  stale entries; 104 remain." and the file is unchanged. (2026-11-29: observed.)
+  stale entries; 104 remain." and the file is unchanged. (2026-11-29: observed.) Retired in 0.7.3:
+  the check has no prune mode and no baseline file.
+- [x] (0.7.3) Run `node scripts/static-layer-imports.mjs` on an unchanged tree. Pass: it exits 0
+  and prints `Layer check passed: none (zero-tolerance); no import of a chat system from outside
+  it.` Then add `export { APPROVAL_ACTIONS as probe } from "../slack/approvals.js";` to
+  `src/gateway/followups.js` and run `npm run check:static`. Pass: it exits 1 and prints
+  `src/gateway/followups.js:<line>: imports src/slack/approvals.js. The core must not import the
+  slack chat system directly`. (2026-12-06: observed.)
 
 ## 0.7.1 Teams and Google Chat features on the shared message flow
 

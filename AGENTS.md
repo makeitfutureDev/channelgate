@@ -620,9 +620,10 @@ post/edit the reply in the thread (degraded to the surface's capabilities) → u
   updates (`update.sh` → `update-runner.mjs`), backup and restore (`backup-config.sh`,
   `restore-config.sh`, `restore-drill.sh`, `runtime-maintenance.mjs`), the image
   (`build-image.mjs`), the checks (`run-tests.mjs`, `static-check.mjs` + `static-secret-writes.mjs`
-  — no secret-resolver value written under an artifact dir; `static-layer-imports.mjs` +
-  `layer-import-baseline.json` — no new import of a chat system from outside it;
-  `static-guard-rails.mjs` + `guard-rail-baseline.json` — the five counts that only shrink,
+  — no secret-resolver value written under an artifact dir; `static-layer-imports.mjs` — no
+  import of a chat system from outside it, zero-tolerance;
+  `static-guard-rails.mjs` + `guard-rail-baseline.json` — the four zero-tolerance checks and the
+  two file lists that only shrink,
   `secret-scan.mjs`,
   `security-coverage.mjs`, `check-dco.mjs`), the nightly CLI canaries, release
   (`release-artifacts.mjs`, `check-release-candidate.mjs`, `reviewed-artifact-fixtures.json`),
@@ -829,46 +830,52 @@ Config that stays as **files** (read wholesale / bootstrap, hand-editable):
   a tool, a card's decision, a schedule, a conversation operation) is ONE module in the core that
   every chat system and every engine reaches the same way. The core reaches a chat system only
   through `src/platforms/`: the adapter's capabilities, `postNotice`/`postDirectMessage`, the
-  conversation surface, the shared message flow. Nothing outside a chat system's folder imports
-  it, and no chat system imports another. `npm run check:static` enforces this
-  (`scripts/static-layer-imports.mjs`): the 104 imports that crossed the line when the rule was
-  adopted are recorded in `scripts/layer-import-baseline.json`, a new one fails the check, and so
-  does a recorded one that is gone, so the list only shrinks
-  (`node scripts/static-layer-imports.mjs --prune`). When you touch a file on that list, move
-  what it needs behind `src/platforms/` rather than adding to it. Adding an entry by hand, or a
-  file to the rule's `WIRING` list (the process entry and the two files that connect chat
-  systems), needs a stated reason in the pull request.
-- **Six more counts only shrink.** `npm run check:static` also runs
-  `scripts/static-guard-rails.mjs` against `scripts/guard-rail-baseline.json`, which records
-  today's sites per file. More sites in a file than recorded, or a file that is not recorded,
-  fails; so does a record higher than what the file holds now, until it is lowered with
-  `node scripts/static-guard-rails.mjs --prune`, which never raises a count or adds a file.
-  Raising one is a hand edit that needs a stated reason in the pull request. When you touch a
-  recorded file, lower its count rather than hold it.
-  - **Chat-system names** (`platformLiterals`, 55 at adoption): a comparison of a value with
-    `"slack"`, `"msteams"` or `"googlechat"` (`===`, `!==`, `==`, `!=`, a `case` label) anywhere
-    in `src/` outside the three chat folders and the descriptor files
+  conversation surface, the shared message flow, and the adapter SERVICES: a function the core
+  needs from one chat system (a workspace access check, a question form, an admin router, native
+  code channels) is declared once in `ADAPTER_SERVICES` (`src/platforms/contract.js`), implemented
+  on each adapter that offers it, and called through `platformService(id, name)`
+  (`src/platforms/registry.js`), which refuses in words where a chat system lacks it — never an
+  import of the chat system's folder. Nothing outside a chat system's folder imports it, and no
+  chat system imports another. `npm run check:static` enforces this
+  (`scripts/static-layer-imports.mjs`) with zero tolerance: the 104 imports that crossed the line
+  when the rule was adopted have all moved behind `src/platforms/`, no crossing is recorded, and
+  any new one fails the check; there is no baseline to add it to. The only files that may
+  import every chat system are the rule's `WIRING` list — the process entry (`src/server.js`),
+  the transport boot (`src/platforms/boot.js`) and the conversation-surface registration
+  (`src/platforms/conversation-surface.ts`); adding one needs a stated reason in the pull request.
+- **Guard rails: four checks at zero, two file lists that only shrink.** `npm run check:static`
+  also runs `scripts/static-guard-rails.mjs`. Four checks are **zero-tolerance** (all at zero
+  since 0.7.3): nothing is recorded for them, every site fails, `scripts/guard-rail-baseline.json`
+  holds no entry for them, a hand-added record is refused, and `--prune` writes none. The only
+  exemptions are the folders and files each check names below, in the script, with a reason.
+  The two file lists are recorded in `scripts/guard-rail-baseline.json`: a file that is not on
+  its list fails, and so does a record with no file behind it, until it is removed with
+  `node scripts/static-guard-rails.mjs --prune`, which never adds a file. Adding one is a hand
+  edit that needs a stated reason in the pull request. When you touch a listed file, take it off
+  its list rather than hold it.
+  - **Chat-system names** (`platformLiterals`, 55 at adoption, zero-tolerance): a comparison of
+    a value with `"slack"`, `"msteams"` or `"googlechat"` (`===`, `!==`, `==`, `!=`, a `case`
+    label) anywhere in `src/` outside the three chat folders and the descriptor files
     `src/platforms/{slack,msteams,googlechat,adapters,registry,contract,ids}`. Declare the
-    difference as a capability and read it through `platformSupports()` / `capabilitiesFor()`.
-  - **Harness names** (`harnessLiterals`, 59 at adoption, zero since 0.7.3 and
-    **zero-tolerance**): the same comparisons with `"claude"`, `"codex"` or `"qwen"`, an
-    adapter's `cli` or `modelFamily` compared with one included, anywhere in `src/` outside
-    `src/engines/` and `src/db/migrations.js`, and in the dashboard sources: `ui/` and the
-    hand-written files under `public/` (the generated copies — all of `public/ui/` and the
-    `public/<name>.js` that `npm run build:admin` writes from `ui/admin/` — are skipped; their
-    sources are scanned). Nothing is recorded: every site fails, the baseline file holds no
-    entry for it, a hand-added record is refused, and `--prune` writes none. The migrations
-    are exempt by name (`HARNESS_EXEMPT_FILES`) because they are append-only and one rewrites
-    stored historical engine ids. Put the difference on the adapter's manifest and read the
+    difference as a capability and read it through `platformSupports()` / `capabilitiesFor()`,
+    or as an adapter service (see Layering above).
+  - **Harness names** (`harnessLiterals`, 59 at adoption, zero-tolerance): the same comparisons
+    with `"claude"`, `"codex"` or `"qwen"`, an adapter's `cli` or `modelFamily` compared with one
+    included, anywhere in `src/` outside `src/engines/` and `src/db/migrations.js`, and in the
+    dashboard sources: `ui/` and the hand-written files under `public/` (the generated copies —
+    all of `public/ui/` and the `public/<name>.js` that `npm run build:admin` writes from
+    `ui/admin/` — are skipped; their sources are scanned). The migrations are exempt by name
+    (`HARNESS_EXEMPT_FILES`) because they are append-only and one rewrites stored historical
+    engine ids. Put the difference on the adapter's manifest and read the
     fact. A table keyed by harness id outside `src/engines/` (`SESSION_LOCATORS`,
     `MCP_LISTERS`, `HARNESS_USAGE_SOURCES`, `SUBSCRIPTION_PROVIDERS`) must be complete over
     the registry's harness ids, with a test that says so, so a new harness cannot fall
     through it silently.
-  - **SQL placement** (`sqlPrepare`, 75 at adoption, none recorded now): a `.prepare(` call in
+  - **SQL placement** (`sqlPrepare`, 75 at adoption, zero-tolerance): a `.prepare(` call in
     `src/slack/`, `src/platforms/msteams/`, `src/platforms/googlechat/`, `src/web/` or
     `src/mcp/`. A chat system and a front door reach data through a store module (the row
-    stores under "Where things live"); with the record empty, any such call fails the check.
-  - **Native card markup** (`nativeCardLiterals`, 15 at adoption, none recorded now): a Block Kit
+    stores under "Where things live").
+  - **Native card markup** (`nativeCardLiterals`, 15 at adoption, zero-tolerance): a Block Kit
     action id key or block/element type, an Adaptive Card's `"AdaptiveCard"` / `"Action.*"`
     string, or a Cards v2 button list, click or selection input key anywhere in `src/`
     outside the three chat folders and the card renderers (`ui-render.*`). Describe a card once
@@ -884,7 +891,7 @@ Config that stays as **files** (read wholesale / bootstrap, hand-editable):
     `src/gateway/approval-link-tokens.js`, `src/util/logger.js`). The record is a list of
     files, not of statements: a new file with SQL fails, and a recorded file leaves the list
     (prune) when its last statement has moved into a `<module>-store.ts` next to it. Adding a
-    file to `STORAGE_MODULES` needs the same stated reason as raising a count.
+    file to `STORAGE_MODULES` needs the same stated reason as adding a file to a list.
 - **A channel's secrets are write-only and never leave the channel.** Per-channel environment
   secrets (`src/config/channel-env.js`) are what let one conversation act as its own Supabase or
   Vercel account instead of sharing the host's single login. Every surface returns name + provider
