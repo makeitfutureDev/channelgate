@@ -2318,7 +2318,9 @@ export function fileButtonNoticePayload(body, command, clicker, text) {
   };
 }
 
-async function connectAndWire(app) {
+// Exported for test/slack-app-registrations.test.ts, which wires a fake Bolt App and pins the
+// order and matchers of every listener registered here.
+export async function connectAndWire(app) {
   const auth = await app.client.auth.test();
   const botUserId = auth.user_id;
   // The bot id Slack stamps on this bot's posts: the only proof of authorship on a request
