@@ -118,6 +118,14 @@
   waits for an admin's card; the rest stays automatic, and the license key is never echoed. The
   older names are refused (see above), and so is a guide update card saved under the old name
   before the upgrade: ask again. Update custom skills or guide overrides that name them.
+- Changed: the four tools that work with a person's own conversations are one tool,
+  `my_conversations`, with an `action` (`list`, `read`, `send`, `done`) and the same fields,
+  replacing `list_my_conversations`, `read_my_conversation`, `send_to_my_conversation` and
+  `mark_my_conversation_done`, on every chat system and both harnesses. Reach, identity checks and
+  "no card: the person's message is the approval" are unchanged; the server instructions and agent
+  mail's description now route a direct message's "ask #sales …" to `my_conversations` with action
+  `send`. The older names are refused (see above). Update custom skills or guide overrides that
+  name them.
 - Changed: Slack's five List tools are one tool, `chat_list`, with an `action` (`create`,
   `add_item`, `update_item`, `items`, `info`) and the same fields, replacing `slack_list_create`,
   `slack_list_add_item`, `slack_list_update_item`, `slack_list_items` and `slack_list_info`. It

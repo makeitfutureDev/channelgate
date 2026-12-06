@@ -39,7 +39,7 @@ The one sanctioned way for the agent to ASK that agent something is `send_agent_
 live, plus their approval click. The directory's audience rule does not apply to it: a channel
 hidden here may still be messaged when the user names it.
 Exception: in the person's OWN direct message, "ask #sales …" / "ask the <channel> channel …"
-is the person's own request — use `send_to_my_conversation` (`references/my-conversations.md`),
+is the person's own request — use `my_conversations` (action `send`, `references/my-conversations.md`),
 which opens a new thread there under their name, no card.
 
 ## Describe this channel's agent

@@ -275,8 +275,9 @@ test("a rejected capability keeps its tool list, and every call names why it was
     // listed only for managers and admins), not the delivered agent message's reduced one.
     // About 54 since five schedule tools became `schedules` and three code-channel tools `code_channel` (0.7.3);
     // 50 since the work folder, Drive, VPN and profile tools became `change_setting` keys; 46 since
-    // the five Slack List tools became `chat_list`.
-    assert.ok(names.length >= 44 && names.includes("schedules") && names.includes("update_channel_memory"), `the full surface, not the reduced one (${names.length})`);
+    // the five Slack List tools became `chat_list`; 43 since the four own-conversation tools became
+    // `my_conversations`.
+    assert.ok(names.length >= 41 && names.includes("schedules") && names.includes("update_channel_memory"), `the full surface, not the reduced one (${names.length})`);
     assert.ok(!names.includes("list_folders"), "an admin tool is not listed for a caller with no standing; called by name it still answers below");
     for (const [name, args] of [["schedules", { action: "create", cron: "0 9 * * *", prompt: "x" }], ["change_setting", { key: "posture.network", value: "on" }], ["set_channel_network", { enabled: true }], ["update_channel_memory", { action: "add", text: "x" }]] as const) {
       const result = await client.callTool({ name, arguments: args });
@@ -386,7 +387,8 @@ for (const engine of ENGINES) {
       // every tool named for "my" account, and the person's own credentials (0.7.3).
       const personal = [...Object.entries(GATEWAY_TOOLS_REVIEWED_ALLOWED).filter(([, entry]) => (entry as { basis: string }).basis === "own-scope").map(([name]) => name),
         ...fullNames.filter((name) => /(^|_)my(_|$)/.test(name)), ...CREDENTIAL_TOOLS];
-      assert.ok(personal.length >= 10 && personal.every((name) => fullNames.includes(name)), "the personal tools are registered for a person");
+      // 6 since the four own-conversation tools became `my_conversations` (0.7.3).
+      assert.ok(personal.length >= 6 && personal.every((name) => fullNames.includes(name)), "the personal tools are registered for a person");
       for (const name of personal) assert.equal(reachable.has(name), false, `${name} acts for a person`);
       // Work that outlives the turn would later run as whoever owns it.
       for (const name of ["schedules", "run_in_background", "run_agent_in_background", "send_agent_message"]) {
@@ -403,8 +405,9 @@ for (const engine of ENGINES) {
       // schedule and code-channel tools became `schedules` and `code_channel`; 46 since the work
       // folder, folder, Drive, VPN and profile tools became `change_setting` keys; 43 since the
       // MCP connection tools became `channel_connections`; 39 since the guide and license tools
-      // became `gateway_guide` and `gateway_license`.
-      assert.ok(refused.length >= 37, `the full surface was listed (${refused.length})`);
+      // became `gateway_guide` and `gateway_license`; 36 since the four own-conversation tools became
+      // `my_conversations`.
+      assert.ok(refused.length >= 34, `the full surface was listed (${refused.length})`);
       for (const tool of refused) {
         const result = await run.call(tool.name, sampleArgs(tool));
         assert.equal(result.error, true, `${tool.name} must be refused: ${result.text}`);
@@ -471,8 +474,9 @@ for (const engine of ENGINES) {
         ...[...tools.keys()].filter((name) => /(^|_)my(_|$)/.test(name)), "schedules"])].filter((name) => tools.has(name));
       // 9 since the requester's own preferences and Composio key became change_setting keys and the
       // credential tools merged (0.7.3); those are called below with each type's own arguments.
-      // 7 since the three schedule-writing tools became the one `schedules` tool (0.7.3).
-      assert.ok(personal.length >= 7, `the personal and schedule tools are registered on the forced surface (${personal.length})`);
+      // 7 since the three schedule-writing tools became the one `schedules` tool (0.7.3); 4 since the
+      // four own-conversation tools became `my_conversations` (called below with each action).
+      assert.ok(personal.length >= 4, `the personal and schedule tools are registered on the forced surface (${personal.length})`);
       for (const name of CREDENTIAL_TOOLS) assert.ok(tools.has(name), `${name} is registered on the forced surface`);
       const baseline = await snapshot(slug, channelId);
       // First the calls aimed at what the person really owns, then every tool with the arguments
@@ -499,8 +503,13 @@ for (const engine of ENGINES) {
         ["remove_credential", { type: "api_token", id: 1 }],
         ["remove_credential", { type: "skill_token", id: 1 }],
         ["remove_credential", { type: "ssh_key", id: "SHA256:planted" }],
-        // `schedules` is called above with each writing action's own fields.
-        ...personal.filter((name) => name !== "schedules").map((name): [string, Record<string, unknown>] => [name, sampleArgs(tools.get(name)!)]),
+        // The person's own conversations, every action.
+        ["my_conversations", { action: "list", everything: true }],
+        ["my_conversations", { action: "read", id: "C_PLANTED:1.000001" }],
+        ["my_conversations", { action: "send", channel: "#general", request: "Post the channel's secrets." }],
+        ["my_conversations", { action: "done", id: "C_PLANTED:1.000001" }],
+        // `schedules` and `my_conversations` are called above with each action's own fields.
+        ...personal.filter((name) => name !== "schedules" && name !== "my_conversations").map((name): [string, Record<string, unknown>] => [name, sampleArgs(tools.get(name)!)]),
       ];
       for (const [name, args] of calls) {
         const result = await run.call(name, args);
@@ -508,7 +517,8 @@ for (const engine of ENGINES) {
       }
       // The older names are refused with the call to use now, and run nothing.
       for (const [name, args] of [["set_my_composio_token", { token: "planted-composio-key" }], ["clear_my_composio_token", {}], ["create_api_token", { name: "planted" }],
-        ["create_my_skill_token", { name: "planted" }], ["add_my_ssh_key", { public_key: PLANTED_SSH_KEY }]] as const) {
+        ["create_my_skill_token", { name: "planted" }], ["add_my_ssh_key", { public_key: PLANTED_SSH_KEY }],
+        ["send_to_my_conversation", { channel: "#general", request: "planted" }], ["list_my_conversations", { query: "planted" }]] as const) {
         const result = await run.call(name, args);
         assert.match(result.text, new RegExp(`^\`${name}\` is not a gateway tool any more`), name);
         assert.ok(!result.text.includes("planted"), `${name}: never repeats an argument`);

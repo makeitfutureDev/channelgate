@@ -77,8 +77,9 @@ export function gatewayRef() {
 // anyway). Each was read and decided on 2026-12-05; all 23 are named, so removing the bare rule
 // changed no existing tool's behavior. The three HTTP run API token tools and the three public file
 // link tools among them were merged into the credential tools in 0.7.3 and are named, on the same
-// bases, under GATEWAY_TOOL_NAMES; the three egress destination tools became `channel_hosts` and
-// the three product license tools `gateway_license` (GATEWAY_ACTION_TOOL_BASES).
+// bases, under GATEWAY_TOOL_NAMES; the three egress destination tools became `channel_hosts`, the
+// three product license tools `gateway_license` and the four own-conversation tools
+// `my_conversations` (GATEWAY_ACTION_TOOL_BASES).
 export const GATEWAY_TOOLS_REVIEWED_ALLOWED = Object.freeze({
   // Workspace browsing (src/mcp/tools/workspace-read.js): no write exists in the module; every
   // path is realpath-confined to the channel's work folder and its declared additional folders.
@@ -87,13 +88,6 @@ export const GATEWAY_TOOLS_REVIEWED_ALLOWED = Object.freeze({
   workspace_list: { basis: "read-only", why: "Lists files of the channel's own work folder." },
   workspace_read: { basis: "read-only", why: "Reads one confined file of the channel's own work folder, bounded." },
   workspace_search: { basis: "read-only", why: "Searches the channel's own work folder, bounded." },
-  // A person's own conversations (src/mcp/tools/my-conversations.ts): refused for an API run, an
-  // agent's delivered message and an untrusted principal; the daemon (gateway/dm-conversations.ts)
-  // admits each conversation by the Activity page's rule for the verified author.
-  list_my_conversations: { basis: "own-scope", why: "Lists the verified author's conversations; changes nothing." },
-  read_my_conversation: { basis: "own-scope", why: "Reads a conversation the verified author may open; changes nothing." },
-  send_to_my_conversation: { basis: "own-scope", why: "Posts the author's request, visibly and under their name, where they may post themselves; their message is the approval." },
-  mark_my_conversation_done: { basis: "own-scope", why: "Marks the author's own conversation Done; a new message reopens it." },
   // Agent-to-agent mail (src/mcp/tools/agent-mail.js).
   send_agent_message: { basis: "gateway-gated", why: "The requester confirms the exact text on the gate's card before anything is delivered." },
   continue_agent_conversation: { basis: "own-scope", why: "Continues the conversation the gated send opened; only the person it is for, within its message and time limits. Its turns have nobody waiting to answer a card." },
@@ -226,6 +220,17 @@ export const GATEWAY_ACTION_TOOL_BASES = Object.freeze({
     items: { basis: "read-only", why: "Reads the rows of a List that belongs to this conversation; changes nothing." },
     info: { basis: "read-only", why: "Reads the columns of a List that belongs to this conversation; changes nothing." },
   }),
+  // A person's own conversations (src/mcp/tools/my-conversations.ts), merged in 0.7.3 from
+  // list_my_conversations, read_my_conversation, send_to_my_conversation and
+  // mark_my_conversation_done. Refused for an API run, an agent's delivered message and an
+  // untrusted principal; the daemon (gateway/dm-conversations.ts) admits each conversation by the
+  // Activity page's rule for the verified author.
+  my_conversations: Object.freeze({
+    list: { basis: "own-scope", why: "Lists the verified author's conversations; changes nothing." },
+    read: { basis: "own-scope", why: "Reads a conversation the verified author may open; changes nothing." },
+    send: { basis: "own-scope", why: "Posts the author's request, visibly and under their name, where they may post themselves; their message is the approval." },
+    done: { basis: "own-scope", why: "Marks the author's own conversation Done; a new message reopens it." },
+  }),
 });
 
 export const GATEWAY_TOOL_NAMES = [
@@ -345,6 +350,9 @@ export const GATEWAY_TOOL_NAMES = [
   "propose_thread_forks",
   // ── The permission card Claude Code asks through (--permission-prompt-tool).
   "permission_prompt",
+  // ── A person's own conversations (src/mcp/tools/my-conversations.ts). It has actions: its
+  //    basis per action is GATEWAY_ACTION_TOOL_BASES.
+  "my_conversations",
   ...Object.keys(GATEWAY_TOOLS_REVIEWED_ALLOWED),
 ];
 

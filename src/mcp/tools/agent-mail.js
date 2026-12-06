@@ -12,7 +12,7 @@ export function register(server, ctx) {
       "Agent-to-agent mail: use when YOU need another channel's agent's answer for the task you are doing here (its knowledge, " +
       "memory, files or skills), or when the user explicitly asks you to consult that channel's agent for you (\"check with the " +
       "agent in #sales and tell me …\"). NOT for the person's own request: in their OWN direct message, \"ask #sales …\" / \"tell " +
-      "the <channel> channel to …\" is their request to post there — use send_to_my_conversation with `channel` instead (no card). " +
+      "the <channel> channel to …\" is their request to post there — use my_conversations with action `send` and `channel` instead (no card). " +
       "A channel the directory did not list may still accept: call this tool anyway when the user named it; a refusal states the " +
       "exact failed check, which you relay. " +
       "Calling it posts a card in THIS thread for the requesting person to confirm the exact text; on their click the gateway " +

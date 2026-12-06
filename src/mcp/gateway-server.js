@@ -855,7 +855,7 @@ export function gateEntryFor(gate, args = {}) {
 export const NAMESPACE_LINE_WINDOW = 247;
 /** Which tool reaches another channel, stated where a deferring engine reads it before any tool search. */
 export const DM_ASK_ROUTING = "Reaching another channel: in the person's OWN direct message, their \"ask #sales …\", \"ask the <channel> channel …\" or \"tell #dev to …\" "
-  + "is their request: call send_to_my_conversation with `channel` (no card, opens a thread there under their name); there, send_agent_message "
+  + "is their request: call my_conversations with action `send` and `channel` (no card, opens a thread there under their name); there, send_agent_message "
   + "(agent mail, approval card) is only for an answer YOUR task needs or an explicit \"check with the agent in #sales and tell me\". "
   + "From a channel thread, another channel is reached only with send_agent_message.";
 

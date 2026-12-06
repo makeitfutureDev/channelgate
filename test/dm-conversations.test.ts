@@ -172,7 +172,7 @@ test("list and read are the person's own conversations, admitted by the Activity
   assert.equal(unknown.status, 404);
   const bad: any = await f.dm.handle(f.body("read", { id: "not an id" }));
   assert.equal(bad.status, 400);
-  assert.match(bad.error, /list_my_conversations/);
+  assert.match(bad.error, /Use an id from my_conversations with action `list`\./);
 });
 
 test("a request into an existing thread is posted under the person's name, run as them, and reported back", async () => {
@@ -443,7 +443,7 @@ test("a request from a direct message is a delegated, interactive user turn that
   assert.deepEqual([...CONVERSATION_STATUSES], [...CONVERSATION_STATUS_FILTERS]);
   const imports = (file: string) => [...source(file).matchAll(/^import[^;]*?from "([^"]+)";/gms)].map((match) => match[1]);
   // Its one local import is the audience declaration every tool carries, which itself imports nothing.
-  assert.deepEqual(imports("src/mcp/tools/my-conversations.ts"), ["zod", "@modelcontextprotocol/sdk/server/mcp.js", "../tool-audience.ts"]);
+  assert.deepEqual(imports("src/mcp/tools/my-conversations.ts"), ["zod", "../tool-actions.ts"]);
   assert.deepEqual(imports("src/mcp/tool-audience.ts"), []);
   for (const file of ["src/gateway/dm-conversations.ts", "src/gateway/delegated-turn.ts", "src/gateway/conversations.ts"]) {
     assert.ok(!imports(file).some((name) => /(^|\/)slack\//.test(name)), `${file} reaches chat systems only through the conversation surface`);
