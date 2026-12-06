@@ -16,6 +16,7 @@ const { ensureUserAdminAccount } = await import("../src/config/admin-accounts.js
 const { createAdminSession } = await import("../src/web/auth.js");
 const { createWebApp } = await import("../src/web/app.js");
 const { activityApp, harnessOverlay, overlaySource } = await import("./ui-browser-fixture.ts");
+const { UI_API_VERSION } = await import("../src/web/ui-contract.ts");
 
 beforeEach(() => {
   for (const table of ["users", "activity_sessions"]) getDb().exec(`DELETE FROM ${table}`);
@@ -86,7 +87,7 @@ test("no release header on a refusal, an unauthenticated route or a webhook; all
   const current = (await (await fetch(`${admin.base}/api/health`, { headers: { cookie: admin.cookie } })).json() as any).uiView;
   assert.match(current.revision, /^[0-9a-f]{64}$/);
   assert.equal(authorized.headers.get("x-cg-ui"), current.revision);
-  assert.equal(authorized.headers.get("x-cg-api"), "2");
+  assert.equal(authorized.headers.get("x-cg-api"), String(UI_API_VERSION));
   assert.equal(authorized.headers.get("x-cg-ui-epoch"), "0");
   const missing = await fetch(`${admin.base}/api/no-such-route`, { headers: { cookie: admin.cookie } });
   assert.ok(missing.status >= 400);
@@ -100,7 +101,7 @@ test("no release header on a refusal, an unauthenticated route or a webhook; all
   const threads = await f.get(session, "/api/threads");
   assert.equal(threads.status, 200);
   assert.equal(threads.headers.get("x-cg-ui"), f.store.current()!.revision);
-  assert.equal(threads.headers.get("x-cg-api"), "2");
+  assert.equal(threads.headers.get("x-cg-api"), String(UI_API_VERSION));
   assert.equal(threads.headers.get("x-cg-ui-epoch"), "0");
   await setUser("U_SHELL", { approved: false });
   const revoked = await f.get(session, "/api/threads");
@@ -118,7 +119,7 @@ test("a tab on a revoked release is refused reads, writes and its stream; a rele
   const second = f.store.current()!.revision;
   assert.notEqual(second, first);
   assert.equal((await f.get(session, "/api/threads", { "X-CG-UI-Client": first })).status, 200, "same epoch: still allowed");
-  assert.deepEqual(await nextEvent(await f.get(session, `/stream?ui=${first}`), "release"), { ui: second, api: 2, epoch: 0 }, "the stream names the served release");
+  assert.deepEqual(await nextEvent(await f.get(session, `/stream?ui=${first}`), "release"), { ui: second, api: UI_API_VERSION, epoch: 0 }, "the stream names the served release");
   // A raised epoch revokes both earlier revisions.
   source.set(harnessOverlay({ epoch: 1, files: { "activity/harness.css": "#cg-app{outline:2px solid red}\n" } }));
   const third = f.store.current()!.revision;
@@ -137,10 +138,10 @@ test("a tab on a revoked release is refused reads, writes and its stream; a rele
   assert.equal((await f.get(session, "/api/threads")).status, 200, "a legacy page sends no revision");
   // While the stream is open, a raise reaches it too.
   const open = sse(await f.get(session, `/stream?ui=${third}`));
-  assert.deepEqual(await open.next("release"), { ui: third, api: 2, epoch: 1 });
+  assert.deepEqual(await open.next("release"), { ui: third, api: UI_API_VERSION, epoch: 1 });
   source.set(harnessOverlay({ epoch: 2, files: { "activity/harness.css": "#cg-app{outline:3px solid red}\n" } }));
   const fourth = f.store.current()!.revision;
-  assert.deepEqual(await open.next("release"), { ui: fourth, api: 2, epoch: 2 });
+  assert.deepEqual(await open.next("release"), { ui: fourth, api: UI_API_VERSION, epoch: 2 });
   assert.deepEqual(await open.next("reload-required"), {});
   assert.equal(await open.ends(), true);
 });
