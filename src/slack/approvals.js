@@ -4,9 +4,10 @@
 // module registers as its card renderer and calls it on a click.
 import { logEvent } from "../util/logger.js";
 import { replacedCardNotice } from "../gateway/user-approval-requests.ts";
-import { isApiPrincipal, isAgentPrincipal, agentPrincipalSlug } from "../gateway/modes.js";
+import { isApiPrincipal, isAgentPrincipal } from "../gateway/modes.js";
 import { MODEL_REQUESTED_NOTE, MODEL_REQUESTED_REFUSAL, applyApprovalDecision, approvalClickMatchesCard, canResolveApproval, lookupApproval, setApprovalCardRenderer } from "../gateway/approvals.ts";
 import { isSlackTs } from "../platforms/thread-keys.ts";
+import { fencedPreview, requesterLabel } from "./ui-render.ts";
 
 // The live Slack client of the currently-connected app (set from connectAndWire); the approval
 // flow is driven by the daemon's /internal/approval route rather than an event, so it can't take
@@ -24,28 +25,9 @@ const SCOPE_BY_ACTION = {
   cg_approve_always: "forever",
 };
 
-// The preview is model-controlled text inside a mrkdwn fence: a ``` in the content would close
-// the fence early and let the remainder render as styled prose (disguising what's approved), and
-// silent clipping would let a long command's tail execute unseen. Break embedded fences with a
-// zero-width space and always SAY when content was cut.
-const PREVIEW_MAX = 2800;
-function fencedPreview(raw) {
-  if (!raw) return "";
-  const text = String(raw);
-  const safe = text.slice(0, PREVIEW_MAX).replaceAll("```", "`​`​`");
-  const hidden = text.length - PREVIEW_MAX;
-  return `\n\`\`\`${safe}\`\`\`${hidden > 0 ? `\n⚠️ _+${hidden} more characters NOT shown above._` : ""}`;
-}
-
-// Who a card credits with the request. The HTTP run API principal is not a Slack user, so a raw
-// `<@api>` would render as broken markup; name the API instead.
-// A delivered agent message's turn (gateway/agent-mail.js) is another channel's agent — also no
-// Slack user; name the channel it came from.
-function requesterLabel(authorId) {
-  if (isApiPrincipal(authorId)) return "An HTTP API run";
-  if (isAgentPrincipal(authorId)) return `The agent from #${agentPrincipalSlug(authorId)}`;
-  return `<@${authorId}>`;
-}
+// The fenced preview of model-controlled text and the requester's label live with the neutral
+// card renderer (./ui-render.ts), so Slack has one copy of each.
+export { fencedPreview, requesterLabel };
 
 // The authority a card needs, stated ON the card: a member who could only ever Deny must learn
 // that before clicking, not from the ephemeral refusal after (the Symphonia finding of 2026-10-06).
