@@ -22,6 +22,13 @@
 - Rebuild the channel image once with `npm run build:image -- --no-cache` to pick up the
   refreshed base image (Node inside the container); a newer base alone never triggers a rebuild.
 
+- Security: adding or removing an Activity passkey needs the **Manage passkeys** page itself and
+  a recent sign-in. The page carries its own token (never handed to dashboard pages or any JSON
+  answer, and served only to a real page navigation), and a session older than 10 minutes first
+  confirms one of the person's existing passkeys. Every passkey added or removed sends the owner a
+  chat message on their own chat system (Slack, Microsoft Teams or Google Chat). Before, the
+  session's csrf, which every dashboard page holds, was enough to enrol a passkey and with it a
+  thirty-day session.
 - Security: the dashboards are served from commits, never from the checkout's working tree. The
   admin dashboard, the Activity layout and the Calls view are read from verified Git objects of
   the commit the gateway booted from, or of a commit a dashboard-only update pinned and verified;

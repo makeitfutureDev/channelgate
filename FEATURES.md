@@ -1,5 +1,40 @@
 # ChannelGate — Features
 
+## Adding or removing an Activity passkey needs the passkeys page and a recent sign-in (0.7.3, 2026-12-06)
+
+A dashboard page holds the person's session csrf (the shell hands it to every module of the
+versioned release in `cg-boot`), and an Activity passkey earns a thirty-day session. The csrf alone
+therefore no longer adds or removes a passkey:
+
+- **The passkeys page's own token.** `POST /activity/<session>/api/passkeys/register/options`,
+  `…/register/verify`, `DELETE …/api/passkeys/<id>` and the new step-up endpoints also need
+  `X-CG-Passkey`: an HMAC-SHA256 of the session's cookie hash under a key kept in the runtime's
+  `config/activity-passkey.key` (0600, created on first use; no migration). It is written only into
+  the **Manage passkeys** page (`/activity/<session>/passkeys`), never into `cg-boot` or any JSON
+  answer, and that page is served only to a top-level navigation (`Sec-Fetch-Dest: document` with
+  `Sec-Fetch-Mode: navigate`, which a script cannot set): a `fetch()` or a frame gets 403. The page
+  also sends `Cross-Origin-Opener-Policy: same-origin`, so a window a dashboard page opens onto it
+  is cut off from its opener. `public/passkeys.js` sends the header.
+- **A recent sign-in, or a passkey confirmation.** Adding or removing a passkey needs a session
+  issued within the last 10 minutes or, later, a step-up within the last 5 minutes:
+  `POST /activity/<session>/api/passkeys/step-up/options` and `…/step-up/verify` assert one of the
+  person's existing Activity passkeys or, for a linked administrator, an administrator passkey,
+  with user verification. The page does this by itself when it is needed (one extra passkey
+  prompt). A person with no passkey to confirm with is told to open a new Dashboard link from
+  their chat and try again within 10 minutes. The confirmation lives in memory: a restart asks
+  again.
+- **A chat message on every change.** Each passkey added or removed sends the owner a direct
+  message on the chat system of the session's own account (Slack, Microsoft Teams or Google Chat,
+  through `postDirectMessage`), naming the passkey. Delivery is best effort: a failure is logged
+  and does not undo the change.
+
+Same on Slack, Microsoft Teams and Google Chat; no engine is involved. What remains: code from a
+compromised dashboard release, running in a session issued less than 10 minutes earlier, could
+navigate its own tab to the passkeys page (which ends that code) or, if a dashboard page ever
+adopted the same opener policy, open the page in a window and read the token. Release integrity
+(served commits, the path-scoped release policy) is the boundary, and the chat message makes any
+enrolment visible.
+
 ## The Activity dashboard learns each chat system's facts and opens conversations through the server (0.7.3, 2026-12-06)
 
 The dashboard's page API is version 2. A difference between Slack, Microsoft Teams and Google Chat
@@ -6193,7 +6228,8 @@ a new Slack Dashboard link remains the recovery path when no saved key is availa
 Activity credentials persist in SQLite and belong to one viewer, Slack workspace and configured
 public origin. Every ceremony requires user verification, a five-minute browser-bound challenge,
 and the current user's admission and live Slack connection. Enrollment and deletion also require
-the existing Activity session and CSRF token. Passkey sign-in creates a thirty-day Activity session
+the existing Activity session and CSRF token (since 2026-12-06 also the passkeys page's own token and
+a recent sign-in or passkey confirmation; see *Adding or removing an Activity passkey…* above). Passkey sign-in creates a thirty-day Activity session
 (2026-11-17; twelve hours before) and its path-scoped HttpOnly cookie, persisted across restarts.
 Opening Activity from a signed-in admin dashboard session also creates a thirty-day session
 (2026-11-20; twelve hours before), still revoked when that admin account's auth version changes. Removing a key invalidates

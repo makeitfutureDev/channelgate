@@ -1,5 +1,57 @@
 # ChannelGate — Test Plan
 
+## Adding or removing an Activity passkey needs the passkeys page and a recent sign-in (0.7.3, 2026-12-06)
+
+Automated:
+
+```sh
+node scripts/run-tests.mjs test/activity-passkeys.test.js test/activity.test.js test/web-hardening.test.js
+CG_BROWSER_MODULE=<playwright index.mjs> npm run test:browser -- test/passkey-isolation-browser.test.ts test/activity-passkeys.test.js test/admin-passkeys-browser.test.js
+npm run check:types
+npm run check:static
+```
+
+- [x] `activity-passkeys` (no browser; a software authenticator signs, with the shared harness's
+  Slack, Teams-only and Google-Chat-only owners and a fake chat client per chat system):
+  `GET /passkeys` answers 403 without `Sec-Fetch-Dest: document` + `Sec-Fetch-Mode: navigate`
+  (fetch, same-origin, frame and no-cors shapes) and 200 with `Cross-Origin-Opener-Policy:
+  same-origin` on a navigation; the token is not in the dashboard page, `cg-boot` or
+  `GET /api/passkeys`, and another session's token is refused. Per owner: `register/options`
+  with the session csrf only → 403 `passkey_token_required`, with a wrong token → 403, with the
+  token only → 403; a stale session (10 minutes + 1 ms) → 403 `passkey_step_up_required` for
+  register and remove, and with no passkey yet step-up → 403 `passkey_step_up_unavailable`; a
+  fresh session registers; step-up with the saved passkey then register → 200; remove → 200; one
+  direct message on add and one on remove, each to the owner's own chat system (Slack `D_…`,
+  Teams `openDm(29:…)`, Google Chat `openDm(users/…)`, the recorded resource name for an e-mail
+  id), naming the passkey with markup removed; a step-up older than 5 minutes no longer opens
+  registration.
+- [x] `activity-passkeys` (real Chromium): the existing enrolment, sign-in and removal flows
+  through the page, with the API probes sending the page's token; the csrf alone never removes
+  a passkey.
+- [x] `passkey-isolation-browser` (real Chromium, three owners): a release module that reads the
+  `cg-boot` csrf gets 403 from `register/options` (`passkey_token_required`), step-up options and
+  DELETE, 403 from `fetch('/passkeys')`, finds no token in `cg-boot`, and a window it opens onto
+  the passkeys page reports `closed` and cannot be read; the passkeys page still enrols with a
+  virtual authenticator on a fresh session; 10 minutes later a removal asks for one step-up and
+  succeeds; the owner gets one direct message on add and one on remove on their own chat system;
+  no policy violation on the release page.
+- [ ] Live, engine-independent (no engine runs: these are dashboard ceremonies) — **not yet
+  executed**. The testing gateway after a full update to this commit; one approved person on each
+  chat system (Slack, Microsoft Teams, Google Chat), each with a passkey-capable browser.
+  1. Open Dashboard from the chat, go to Settings → General → Manage passkeys within 10 minutes,
+     add a passkey named "QA laptop". Pass: "Passkey saved."; the person gets a direct message
+     from the agent on that chat system saying a passkey named "QA laptop" was added.
+  2. Wait more than 10 minutes on the same page (or reload it), then remove the passkey. Pass:
+     the browser asks for the existing passkey once, then "Passkey removed."; a second direct
+     message says it was removed.
+  3. With no passkey saved, open the page from a session older than 10 minutes and add one.
+     Pass: the page says to open a new Dashboard link and try again within 10 minutes; nothing
+     is saved and no message is sent.
+  4. In the browser's developer console on the Activity home page, run
+     `fetch(location.pathname + '/api/passkeys/register/options', { method: 'POST', headers: { 'X-CG-Request': '1', 'X-CG-CSRF': JSON.parse(document.getElementById('cg-boot')?.textContent || '{}').csrf || '', 'Content-Type': 'application/json' }, body: '{}' }).then(r => r.status)`
+     (on a release page; on a legacy page take the csrf from its inline config). Pass: 403.
+- QA registry (owed, not yet done): cases 1 to 4, engine-independent, once per chat system.
+
 ## The Activity dashboard learns each chat system's facts and opens conversations through the server (0.7.3, 2026-12-06)
 
 Automated:
