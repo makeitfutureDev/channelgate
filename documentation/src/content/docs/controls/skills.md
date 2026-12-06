@@ -1,13 +1,17 @@
 ---
 title: Skill controls
-description: All thirty conversation catalog, grant, authoring, governance, and source controls.
+description: The conversation catalog, grant, authoring, governance, and source controls.
 ---
 
 These are gateway control tools available according to the run capability. Read operations obey catalog visibility; mutations also enforce their ownership tier. Administrator/control-plane operations can require the normal approval path, while personal and conversation skill changes are immediate and must be announced. Returned chat text is bounded to 12,000 characters.
 
 File input uses package-relative paths and text by default; declare `encoding: "base64"` only for actual binary package content. This is a catalog file format, not a way to bypass file-staging rules for connected apps.
 
-## list_skills
+## skill_catalog
+
+Read the skill catalog: one tool with an `action`. Read-only for everyone admitted to the conversation; it replaces `list_skills`, `get_skill_info`, `get_skill_file` and `skill_usage_report`, whose names are still accepted in 0.7.3.
+
+### `list` (was `list_skills`)
 
 Search skills by slug, name, description, tags, category, or source.
 
@@ -24,7 +28,7 @@ Search skills by slug, name, description, tags, category, or source.
 
 **Restrictions:** Ordinary members see discoverable or already-active skills; administrators see all. Administrators can inspect all catalog entries; ordinary members can see only their own personal packages. Unknown source returns a diagnostic.
 
-## get_skill_info
+### `info` (was `get_skill_info`)
 
 Inspect package metadata without loading the body.
 
@@ -38,19 +42,7 @@ Inspect package metadata without loading the body.
 
 **Restrictions:** The package must be visible to the author. No approved revision means no active file bundle.
 
-## show_channel_skills
-
-Inspect the effective skill profile for this request.
-
-**Arguments:** none.
-
-**Authority and scope:** Available to an admitted request in its current conversation; catalog visibility is checked for the verified author.
-
-**Result:** Grants labeled by tier, template, dependencies, staged/missing/removed skills, compatibility notes and context estimate.
-
-**Restrictions:** Includes the current author’s personal grants. Estimated context is a soft warning, not a permission limit.
-
-## get_skill_file
+### `file` (was `get_skill_file`)
 
 Read one file from the effective package revision without granting it.
 
@@ -65,7 +57,37 @@ Read one file from the effective package revision without granting it.
 
 **Restrictions:** Uses the effective revision, including a pin. Text is clipped at 12,000 characters; binary bytes are not returned by this chat tool.
 
-## add_channel_skills
+### `usage` (was `skill_usage_report`)
+
+Report recorded skill use in this conversation.
+
+| Argument | Required | Meaning and default |
+| --- | --- | --- |
+| `days` | No | Integer 1–365; default 30. |
+
+**Authority and scope:** Available to an admitted request in its current conversation; catalog visibility is checked for the verified author.
+
+**Result:** Totals, exact time window, recorded attribution, inferred-read provenance and unused shared grants.
+
+**Restrictions:** Missing historical identities stay unknown. Reports are bounded text and do not represent a complete task cost.
+
+## skill_grants
+
+Show and change which skills are active: one tool with an `action` (`show`, `add`, `remove`) and, for `add` and `remove`, a `scope` (`channel`, `personal` or `organization`). It replaces `show_channel_skills`, `add_channel_skills`, `remove_channel_skills`, `add_my_skills`, `remove_my_skills`, `add_org_skills` and `remove_org_skills`, whose names are still accepted in 0.7.3. The `organization` scope is listed only to organization admins, and adding an organization grant posts the admin approval card.
+
+### `show` (was `show_channel_skills`)
+
+Inspect the effective skill profile for this request.
+
+**Arguments:** none.
+
+**Authority and scope:** Available to an admitted request in its current conversation; catalog visibility is checked for the verified author.
+
+**Result:** Grants labeled by tier, template, dependencies, staged/missing/removed skills, compatibility notes and context estimate.
+
+**Restrictions:** Includes the current author’s personal grants. Estimated context is a soft warning, not a permission limit.
+
+### `add, scope channel` (was `add_channel_skills`)
 
 Activate or reactivate catalog packages in this conversation.
 
@@ -79,7 +101,7 @@ Activate or reactivate catalog packages in this conversation.
 
 **Restrictions:** Personal packages cannot be conversation grants. Missing, deleted or invisible packages are ignored. Approved eligible packages load on the next message.
 
-## remove_channel_skills
+### `remove, scope channel` (was `remove_channel_skills`)
 
 Deactivate selected packages here while preserving the catalog.
 
@@ -93,7 +115,7 @@ Deactivate selected packages here while preserving the catalog.
 
 **Restrictions:** Template/channel-section packages are deactivated only here. Organization grants and required dependencies cannot be detached this way. Effective next message.
 
-## add_my_skills
+### `add, scope personal` (was `add_my_skills`)
 
 Grant packages to the author across their conversations.
 
@@ -107,7 +129,7 @@ Grant packages to the author across their conversations.
 
 **Restrictions:** Approved users or administrators only. Personal skills must be visible to this author. Effective on their next message.
 
-## remove_my_skills
+### `remove, scope personal` (was `remove_my_skills`)
 
 Remove the author’s own grants.
 
@@ -120,6 +142,34 @@ Remove the author’s own grants.
 **Result:** Removed names, remaining personal grants and still-required dependency reasons.
 
 **Restrictions:** Does not change organization or conversation grants. A verified person is required.
+
+### `add, scope organization` (was `add_org_skills`)
+
+Grant packages organization-wide.
+
+| Argument | Required | Meaning and default |
+| --- | --- | --- |
+| `slugs` | Yes | Nonempty array of catalog slugs. |
+
+**Authority and scope:** Organization administrator; the shared control-plane approval policy applies to mutations.
+
+**Result:** Added names, resulting organization list and required dependencies.
+
+**Restrictions:** Deleted, unknown and personal packages are not grantable. All conversations receive eligible grants on their next message.
+
+### `remove, scope organization` (was `remove_org_skills`)
+
+Stop organization-wide grants.
+
+| Argument | Required | Meaning and default |
+| --- | --- | --- |
+| `slugs` | Yes | Nonempty array of slugs. |
+
+**Authority and scope:** Organization administrator; the shared control-plane approval policy applies to mutations.
+
+**Result:** Removed names, remaining organization grants and still-required dependencies.
+
+**Restrictions:** Other conversation/personal grants remain. Dependencies still required by another organization grant cannot be detached alone.
 
 ## list_skill_templates
 
@@ -304,48 +354,6 @@ Push the current eligible revision to the configured Git destination.
 **Result:** Repository, branch, path, file/deletion counts and source adoption, or refusal/failure reason.
 
 **Restrictions:** Uses the configured destination only. Publishing must be enabled and ownership/credential checks must pass; save and publication outcomes are separate.
-
-## skill_usage_report
-
-Report recorded skill use in this conversation.
-
-| Argument | Required | Meaning and default |
-| --- | --- | --- |
-| `days` | No | Integer 1–365; default 30. |
-
-**Authority and scope:** Available to an admitted request in its current conversation; catalog visibility is checked for the verified author.
-
-**Result:** Totals, exact time window, recorded attribution, inferred-read provenance and unused shared grants.
-
-**Restrictions:** Missing historical identities stay unknown. Reports are bounded text and do not represent a complete task cost.
-
-## add_org_skills
-
-Grant packages organization-wide.
-
-| Argument | Required | Meaning and default |
-| --- | --- | --- |
-| `slugs` | Yes | Nonempty array of catalog slugs. |
-
-**Authority and scope:** Organization administrator; the shared control-plane approval policy applies to mutations.
-
-**Result:** Added names, resulting organization list and required dependencies.
-
-**Restrictions:** Deleted, unknown and personal packages are not grantable. All conversations receive eligible grants on their next message.
-
-## remove_org_skills
-
-Stop organization-wide grants.
-
-| Argument | Required | Meaning and default |
-| --- | --- | --- |
-| `slugs` | Yes | Nonempty array of slugs. |
-
-**Authority and scope:** Organization administrator; the shared control-plane approval policy applies to mutations.
-
-**Result:** Removed names, remaining organization grants and still-required dependencies.
-
-**Restrictions:** Other conversation/personal grants remain. Dependencies still required by another organization grant cannot be detached alone.
 
 ## set_skill_governance
 

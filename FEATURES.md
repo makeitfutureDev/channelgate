@@ -74,7 +74,7 @@ Every handler body, refusal, audit row and approval card is the one the old tool
   `actionTool`, `hiddenFieldValues`); the organization `scope` is listed for admins only, so a
   member, manager or direct-message owner sees `scope: channel | personal`. Listing is never the
   authorization: the gate still decides a call that names it.
-- **Older names**: the eleven old names are aliases in `TOOL_ALIASES` (`removeAfter` 0.8.0): a call
+- **Older names**: the eleven old names are aliases in `TOOL_ALIASES` (`removeAfter` 0.7.4, `MERGED_IN_073`): a call
   by an old name, and an approval card saved under one, is answered by the new tool with the
   matching `action` and `scope`, through the same gate. The manual gets the generated
   `references/renamed-tools.md` page, and the gateway server instructions end with the

@@ -28,11 +28,11 @@
   a skill or one of its files, and reports skill usage. They replace eleven tools
   (`show_channel_skills`, `add_channel_skills`, `remove_channel_skills`, `add_my_skills`,
   `remove_my_skills`, `add_org_skills`, `remove_org_skills`, `list_skills`, `get_skill_info`,
-  `get_skill_file`, `skill_usage_report`), whose names still work until 0.8.0, as do approval
+  `get_skill_file`, `skill_usage_report`), whose names still work in 0.7.3 only, as do approval
   cards saved under them. Who may do what is unchanged: an organization grant is an admin's and
   adding one still asks for an admin's approval; a member is no longer offered the organization
   scope. Custom skills or guide overrides that name the old tools keep working; update them before
-  0.8.0.
+  0.7.4.
 - Changed: the agent changes a conversation's mode, Auto, network switch, skill model swapping and
   approved harnesses with `change_setting` (keys `posture.mode`, `posture.auto`,
   `posture.network`, `posture.skillSwap`, `policy.approvedHarnesses`), and `list_settings` now
