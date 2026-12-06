@@ -236,7 +236,7 @@ test("Email accounts is a section for every owner while the gateway has it on, a
     assert.deepEqual(await page.locator("#settings-nav a").allTextContents(), WITH_EMAIL, `${owner}: the sections`);
     assert.equal(await page.locator('#settings-nav a[aria-current="page"]').textContent(), "Email accounts");
     assert.equal(await page.getByText("No email accounts.").count(), 1);
-    // The connections paths open their (placeholder) section.
+    // The connections paths open their section.
     await page.goto(`${home}/settings/connections/new`);
     await page.locator('#settings-panel[data-section="connections"]').waitFor();
     assert.deepEqual(await csp.violations(), [], owner);

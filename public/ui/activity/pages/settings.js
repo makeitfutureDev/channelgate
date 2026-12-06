@@ -5,11 +5,12 @@ import { activitySurface, definePage, mountPage } from "../../kit/page.js";
 import { platformCopy } from "../../kit/platform-copy.js";
 import { mountChrome, SESSION_ENDED } from "../chrome.js";
 import { apiTokens } from "../settings/api-tokens.js";
+import { connections, initialConnections, stopConnections } from "../settings/connections.js";
 import { email } from "../settings/email.js";
 import { currentTheme, general } from "../settings/general.js";
 import { mcps } from "../settings/mcps.js";
 import { initialSection, pageSections, sectionById, settingsSections } from "../settings/nav.js";
-import { card, clearSecrets, empty, formOf, isRecord, text } from "../settings/parts.js";
+import { clearSecrets, empty, formOf, isRecord, text } from "../settings/parts.js";
 import { ssh } from "../settings/ssh.js";
 import { variables } from "../settings/variables.js";
 import { voice } from "../settings/voice.js";
@@ -46,9 +47,6 @@ const api = {
     del: (path, body, options) => request("DELETE", path, body, options),
 };
 const watched = { kind: surface.kind, release: surface.release, boot: surface.boot, api, listen: surface.listen };
-const connections = {
-    view: () => [card("Connections", "Your own apps and accounts, which only your runs use, in every conversation.", empty("Connections are not shown on this page yet."))],
-};
 const SECTIONS = { general, voice, connections, email, mcps, variables, ssh, api: apiTokens };
 const sectionOf = (id) => SECTIONS[id] ?? general;
 const platforms = platformCopy(boot.platforms);
@@ -183,6 +181,7 @@ const page = definePage({
         settings: null, loadFailed: false, busy: false, ended: false, notice: "", noticeKind: "", editing: null, formError: null, draft: null,
         theme: currentTheme(),
         tokens: { channels: null, channelId: "", list: null, loading: false, message: "" },
+        connections: initialConnections(boot.sub.connectionsNew),
     },
     view: ctx => view(ctx.state),
     actions: {
@@ -217,8 +216,9 @@ const page = definePage({
 const mounted = mountPage(chrome.main, page, watched);
 // Nothing of the person's settings stays on screen once the session has ended.
 chrome.onEnd(() => {
+    stopConnections();
     mounted.ctx.set({ ended: true, busy: false, settings: null, editing: null, draft: null, formError: null,
-        tokens: { channels: null, channelId: "", list: null, loading: false, message: "" } });
+        tokens: { channels: null, channelId: "", list: null, loading: false, message: "" }, connections: initialConnections(false) });
     // The page's own dialogs only: the kit's release messages stay.
     for (const dialog of Array.from(document.querySelectorAll("dialog[open]:not([data-cg-kit])")))
         dialog.close();

@@ -1,7 +1,7 @@
 // Activity → Settings: the person's own preferences and connections, which follow them into every
 // conversation (nobody else's runs use them). Served at settings, settings/email and
 // settings/connections(/new); the sections are listed once in ../settings/nav.ts and each is its
-// own module. Connections is a placeholder here until its own page module ships.
+// own module.
 //
 // - Everything comes from GET /api/settings and goes back as ONE change per POST (with the
 //   session's CSRF token, through the kit's API client); the answer's settings replace the page's.
@@ -23,11 +23,12 @@ import { activitySurface, definePage, mountPage, type PageContext, type Surface 
 import { platformCopy } from "../../kit/platform-copy.ts";
 import { mountChrome, SESSION_ENDED } from "../chrome.ts";
 import { apiTokens } from "../settings/api-tokens.ts";
+import { connections, initialConnections, stopConnections } from "../settings/connections.ts";
 import { email } from "../settings/email.ts";
 import { currentTheme, general } from "../settings/general.ts";
 import { mcps } from "../settings/mcps.ts";
 import { initialSection, pageSections, sectionById, settingsSections, type SectionId } from "../settings/nav.ts";
-import { card, clearSecrets, empty, formOf, isRecord, type Section, type SectionAction, type SettingsPage, type SettingsState, text } from "../settings/parts.ts";
+import { clearSecrets, empty, formOf, isRecord, type Section, type SectionAction, type SettingsPage, type SettingsState, text } from "../settings/parts.ts";
 import { ssh } from "../settings/ssh.ts";
 import { variables } from "../settings/variables.ts";
 import { voice } from "../settings/voice.ts";
@@ -63,10 +64,6 @@ const api: Api = {
   del: (path, body, options) => request("DELETE", path, body, options),
 };
 const watched: Surface = { kind: surface.kind, release: surface.release, boot: surface.boot, api, listen: surface.listen };
-
-const connections: Section = {
-  view: () => [card("Connections", "Your own apps and accounts, which only your runs use, in every conversation.", empty("Connections are not shown on this page yet."))],
-};
 
 const SECTIONS: Readonly<Record<Exclude<SectionId, "skills">, Section>> = { general, voice, connections, email, mcps, variables, ssh, api: apiTokens };
 const sectionOf = (id: SectionId): Section => SECTIONS[id as Exclude<SectionId, "skills">] ?? general;
@@ -208,6 +205,7 @@ const page = definePage<SettingsState, Record<string, never>>({
     settings: null, loadFailed: false, busy: false, ended: false, notice: "", noticeKind: "", editing: null, formError: null, draft: null,
     theme: currentTheme(),
     tokens: { channels: null, channelId: "", list: null, loading: false, message: "" },
+    connections: initialConnections(boot.sub.connectionsNew),
   },
   view: ctx => view(ctx.state),
   actions: {
@@ -238,8 +236,9 @@ const page = definePage<SettingsState, Record<string, never>>({
 const mounted = mountPage(chrome.main, page, watched);
 // Nothing of the person's settings stays on screen once the session has ended.
 chrome.onEnd(() => {
+  stopConnections();
   mounted.ctx.set({ ended: true, busy: false, settings: null, editing: null, draft: null, formError: null,
-    tokens: { channels: null, channelId: "", list: null, loading: false, message: "" } });
+    tokens: { channels: null, channelId: "", list: null, loading: false, message: "" }, connections: initialConnections(false) });
   // The page's own dialogs only: the kit's release messages stay.
   for (const dialog of Array.from(document.querySelectorAll<HTMLDialogElement>("dialog[open]:not([data-cg-kit])"))) dialog.close();
 });
