@@ -5,7 +5,15 @@
 // computed by different SQL (MODEL_ATTRIBUTION_CTE vs CANONICAL_CTE) — so they can drift.
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { ensureTestEnv } from "./helpers.js";
+
+// The Overview is a page of the dashboard release once the checkout's release provides it
+// (public/ui/release.json, ui/admin-pages/dashboard.ts): the legacy page's source this test reads
+// is then gone from public/app.js and public/index.html, and the same assertions are made of the
+// release page in test/ui-admin-overview.test.ts and test/admin-overview-browser.test.ts.
+const OVERVIEW_ON_RELEASE = JSON.parse(readFileSync(new URL("../public/ui/release.json", import.meta.url), "utf8"))
+  .admin.pages.some((page) => page.view === "dashboard") && "the Overview is a page of the dashboard release (test/ui-admin-overview.test.ts)";
 
 ensureTestEnv();
 const { getDb } = await import("../src/db/index.js");
@@ -152,7 +160,7 @@ test("model labels survive every id shape the ledger holds", () => {
   assert.equal(modelDisplayLabel("", "claude"), "Claude (model unknown)");
 });
 
-test("the Overview ships a stacked-by-model chart, a legend and a dedicated models chart", async () => {
+test("the Overview ships a stacked-by-model chart, a legend and a dedicated models chart", { skip: OVERVIEW_ON_RELEASE }, async () => {
   const { readFile } = await import("node:fs/promises");
   const app = await readFile(new URL("../public/app.js", import.meta.url), "utf8");
   // The validated categorical palette (scripts/validate_palette.js from the dataviz skill). If a

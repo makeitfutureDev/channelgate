@@ -1,13 +1,21 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { runInNewContext } from "node:vm";
+
+// The Overview is a page of the dashboard release once the checkout's release provides it
+// (public/ui/release.json, ui/admin-pages/dashboard.ts): the legacy page's source this test reads
+// is then gone from public/app.js and public/index.html, and the same assertions are made of the
+// release page in test/ui-admin-overview.test.ts and test/admin-overview-browser.test.ts.
+const OVERVIEW_ON_RELEASE = JSON.parse(readFileSync(new URL("../public/ui/release.json", import.meta.url), "utf8"))
+  .admin.pages.some((page) => page.view === "dashboard") && "the Overview is a page of the dashboard release (test/ui-admin-overview.test.ts)";
 
 const app = await readFile(new URL("../public/app.js", import.meta.url), "utf8");
 const css = await readFile(new URL("../public/styles.css", import.meta.url), "utf8");
 const between = (start, end) => app.slice(app.indexOf(start), app.indexOf(end));
 
-test("time buckets render separate stacked columns with model segments", () => {
+test("time buckets render separate stacked columns with model segments", { skip: OVERVIEW_ON_RELEASE }, () => {
   const chart = runInNewContext(`${between("function stackValue(", "// Legend for a stacked chart")}; stackedColumns`, {});
   const keys = [
     { key: "a", color: "#111111" },
@@ -30,7 +38,7 @@ test("time buckets render separate stacked columns with model segments", () => {
   }
 });
 
-test("model bars expose the total and breakdown on hover and keyboard focus", () => {
+test("model bars expose the total and breakdown on hover and keyboard focus", { skip: OVERVIEW_ON_RELEASE }, () => {
   const render = runInNewContext(`${between("function stackValue(", "// Legend for a stacked chart")}
     ${between("function barTrack(", "// Single-metric horizontal bar list")}; barTrack`, {
     fmtUSD: (n) => `$${n.toFixed(2)}`,
@@ -54,7 +62,7 @@ test("model bars expose the total and breakdown on hover and keyboard focus", ()
   assert.match(css, /\.bar-hover:hover \.bar-tip, \.bar-hover:focus \.bar-tip \{ display: block; \}/);
 });
 
-test("Overview orders four compact cards above Models, Channels, Users and Skills", () => {
+test("Overview orders four compact cards above Models, Channels, Users and Skills", { skip: OVERVIEW_ON_RELEASE }, () => {
   assert.match(app, /<div class="dash-grid">\$\{charts\}\$\{originsCard\}<\/div>/);
   const stack = between('<div class="dash-stack">', "// Approvals waiting on a human");
   const order = ["${modelsCard}", "Channels —", "Runs per user", "Top skills —"].map((label) => stack.indexOf(label));

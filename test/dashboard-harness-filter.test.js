@@ -1,7 +1,15 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { ensureTestEnv } from "./helpers.js";
+
+// The Overview is a page of the dashboard release once the checkout's release provides it
+// (public/ui/release.json, ui/admin-pages/dashboard.ts): the legacy page's source this test reads
+// is then gone from public/app.js and public/index.html, and the same assertions are made of the
+// release page in test/ui-admin-overview.test.ts and test/admin-overview-browser.test.ts.
+const OVERVIEW_ON_RELEASE = JSON.parse(readFileSync(new URL("../public/ui/release.json", import.meta.url), "utf8"))
+  .admin.pages.some((page) => page.view === "dashboard") && "the Overview is a page of the dashboard release (test/ui-admin-overview.test.ts)";
 
 ensureTestEnv();
 const { getDb } = await import("../src/db/index.js");
@@ -72,7 +80,7 @@ test("top-skill usage accepts the same harness scope", () => {
   assert.equal(usageCountsBySlug({ engine: "codex" }).get("codex-only").total, 1);
 });
 
-test("Overview exposes the harness selector and sends its scope to the dashboard API", async () => {
+test("Overview exposes the harness selector and sends its scope to the dashboard API", { skip: OVERVIEW_ON_RELEASE }, async () => {
   const [html, app] = await Promise.all([
     readFile(new URL("../public/index.html", import.meta.url), "utf8"),
     readFile(new URL("../public/app.js", import.meta.url), "utf8"),
