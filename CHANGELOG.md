@@ -443,8 +443,8 @@
 - Changed: a shared conversation's mode, Auto, Lean and network switch are an organization
   admin's on every door of Slack, Microsoft Teams and Google Chat; a channel manager no longer
   changes them (the Settings pages show them read-only), and on Teams and Google Chat a manager
-  can no longer switch a channel into Admin mode. A direct message's owner keeps their own mode,
-  Auto and Lean; Allow network is an organization admin's everywhere, a direct message included.
+  can no longer switch a channel into Admin mode. A direct message's owner keeps their own mode
+  and Auto (Lean: see below); Allow network is an organization admin's everywhere, a direct message included.
   Skill model swap stays a manager's. Access settings stay a manager's; the approved-harness lock
   an admin's. Every chat door and the agent's tools write them through the settings layer (the
   admin dashboard still writes them through its own audited routes); a run nobody started (a

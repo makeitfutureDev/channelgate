@@ -173,8 +173,8 @@ These channel modes do not leave the container. The separate organization-admin-
 **Who changes them:** a shared conversation's mode, Auto, Lean and network switch are an
 organization admin's, on every door (Settings, the typed `/mode`, `/auto`, `/lean` and
 `/network`, the tools below); a channel manager no longer changes them. The owner of a direct
-message changes their own mode, Auto and Lean, except that only an organization admin switches any
-conversation into Admin mode; the network switch is an organization admin's everywhere. Skill model swap stays with the owner or a channel manager. A run nobody started (a
+message changes their own mode and Auto, except that only an organization admin switches any
+conversation into Admin mode; Lean and the network switch are an organization admin's everywhere. Skill model swap stays with the owner or a channel manager. A run nobody started (a
 schedule, a background agent, a loop tick, a memory review) never changes any of them, and a
 voice call refuses in words. A refusal ("Nothing was changed: …") is the answer: relay it, do not
 retry another way.

@@ -450,7 +450,9 @@ npm run check:static
      stays off; Auto can still be changed there by the owner.
   3. An organization admin turns Lean on for that direct message from the admin dashboard's
      conversation editor. Then the owner types `/lean channel off`. Expected: refused as in step
-     1. Pass: Lean stays on, and the owner's next turn runs without skills or connectors.
+     1. Pass: Lean stays on (no `channel_meta_changed` row for the owner). Then the owner asks a Claude
+     turn and a Codex turn "Which skills and connectors do you have?" (not yet executed). Pass: each
+     answer names no optional skill or connector.
   4. In their own direct message the organization admin types `/lean channel on`, then
      `/lean channel off`. Expected: "✅ Lean is now on for this conversation…", then "✅ Lean is now
      off…". Pass: two `channel_meta_changed` rows naming the admin.
