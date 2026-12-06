@@ -494,7 +494,7 @@ test("Cloud MCP toggles replace one matching selection of the one list without d
 });
 
 test("the Diagnostics page renders the live session resolved from the store, in both command forms", async () => {
-  const { resolveResumeSession } = await import("../src/slack/resume-session.js");
+  const { resolveResumeSession } = await import("../src/gateway/resume-session.ts");
   const { saveSession, clearSession } = await import("../src/gateway/sessions.js");
   await store.ensureRoot();
   const entry = await store.upsertChannelEntry("C_SETTINGS_RESUME", { name: "settings-resume", type: "channel", isDM: false });

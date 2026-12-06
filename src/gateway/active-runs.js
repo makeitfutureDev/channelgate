@@ -20,7 +20,7 @@ import { EventEmitter } from "node:events";
 import { engineLabel, isEngineId } from "../engines/registry.js";
 import { hasSavedTurnAnswer } from "./turn-answer.ts";
 import { modelLabel } from "./model-info.js";
-import { recordCompletedSlackMessage } from "../slack/message-receipts.js";
+import { recordCompletedMessage } from "./message-receipts.ts";
 import { runQueue, turnReceipt } from "./thread-turn-owner.ts";
 import { isForceStopping } from "./shutdown.js";
 import { platformOfConversation } from "../platforms/ids.js";
@@ -129,13 +129,13 @@ export function clearActiveRun(id) {
 // leaves the row recoverable. Choice transfers and other nonterminal cleanup use clearActiveRun.
 export function finishActiveRun(id) {
   // The receipt is written on the connection that holds the transaction (the caller of
-  // recordCompletedSlackMessage owns it), and the database opens outside the handling below.
+  // recordCompletedMessage owns it), and the database opens outside the handling below.
   const db = getDb();
   let row;
   try {
     row = retireActiveRun(id, (data) => {
       const rec = fromJson(data, {});
-      recordCompletedSlackMessage(db, rec.channelId, rec.slackMessageTs);
+      recordCompletedMessage(db, rec.channelId, rec.slackMessageTs);
     });
   } catch (error) {
     console.warn("[slack] could not retire the terminal run:", error.code || "database error");

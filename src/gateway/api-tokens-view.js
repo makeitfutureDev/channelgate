@@ -14,7 +14,7 @@ import { canManage } from "./modes.js";
 import { checkedConversation } from "./automations-view.js";
 import { conversationViewers } from "./dashboard-viewers.ts";
 import { conversationTokensFor, createApiToken, curlExample, revokeConversationToken } from "./api-tokens.js";
-import { activityChannelName } from "../slack/home-threads.js";
+import { activityChannelName } from "./activity-names.ts";
 import { getPublicUrl } from "../config/settings.js";
 import { logEvent } from "../util/logger.js";
 

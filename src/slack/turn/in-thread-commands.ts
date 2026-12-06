@@ -45,7 +45,7 @@ import { turnReceipt } from "../../gateway/thread-turn-owner.ts";
 import { buildMenuCard } from "../menu.js";
 import { isPendingCommand, isStopCommand, parseNextCommand, parseSlashCommand, typedCommandArg } from "../message-normalize.js";
 import { runQueue } from "../message-lifecycle.js";
-import { resumeReplyForThread } from "../resume-session.js";
+import { resumeReplyForThread } from "../../gateway/resume-session.ts";
 import { pendingForkThreads, pendingForkSources } from "../fork-state.js";
 import { createForkThread as createForkThreadJs, forkPermalink } from "../fork-thread.js";
 import { fetchThreadContext, forkHistoryPreamble, resolveUserName, type SlackHistoryClient } from "./thread-context.ts";

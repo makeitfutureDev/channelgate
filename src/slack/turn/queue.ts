@@ -24,7 +24,7 @@ import type { TurnHandle } from "../../gateway/thread-turn-queue.ts";
 import { abortPooled, pooledBusy, interruptPooled } from "../../engines/session-pool.js";
 import { renameAgentSession as renameAgentSessionJs } from "../agent-sessions.js";
 import { getDirectory } from "../directory.js";
-import { hasCompletedSlackMessage } from "../message-receipts.js";
+import { hasCompletedMessage } from "../../gateway/message-receipts.ts";
 import { runQueue } from "../message-lifecycle.js";
 import { QUEUE_FULL } from "../util.js";
 import { steerActiveRun, postQueuedMessageControls, retireQueuedMessageControls } from "../busy-thread-choice.js";
@@ -333,7 +333,7 @@ export async function withSlackQueue<Result>(
     if (!accepted) throw new Error("This harness choice is no longer available. Send the message again if it still needs attention.");
   } else {
     // Hydration can yield long enough for a duplicate event to overtake this one.
-    if (runQueue.hasRun(runKey, runId) || turnReceipt(runKey, runId) || (dedupeTrigger && hasCompletedSlackMessage(event.channel, event.ts || event.event_ts))) return;
+    if (runQueue.hasRun(runKey, runId) || turnReceipt(runKey, runId) || (dedupeTrigger && hasCompletedMessage(event.channel, event.ts || event.event_ts))) return;
     recordActiveRun(runId, acceptedRun);
     // A message replayed from the membership hold is durable from here; boot recovery owns it.
     turn.options.onHeldTurnAccepted?.();

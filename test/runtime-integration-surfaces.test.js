@@ -22,7 +22,8 @@ process.env.CG_WORKSPACE_DIR ||= path.join(scratch, "workspace");
 
 const { formatRuntimeLine, formatCapabilityLine, buildStatusReport } = await import("../src/slack/status-controller.js");
 const { NETWORK_ADVISORY_NOTE } = await import("../src/engines/network-policy.js");
-const { buildResumeCommand, footerText, footerBlocks } = await import("../src/slack/footer.js");
+const { footerText, footerBlocks } = await import("../src/slack/footer.js");
+const { buildResumeCommand } = await import("../src/gateway/resume-command.ts");
 const { getDb } = await import("../src/db/index.js");
 const { saveSession, resolveSession, getSessionRuntime, clearSession } = await import("../src/gateway/sessions.js");
 const { upsertChannelEntry, saveChannelMeta } = await import("../src/config/store.js");

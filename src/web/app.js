@@ -8,7 +8,7 @@ import { getEngineHealth } from "../engines/engine-health.js";
 import { gatewayRoot } from "../config/paths.js";
 import { effectiveWorkDir } from "../gateway/folders.js";
 import { resolveRuntime } from "../runtimes/resolve.js";
-import { buildResumeCommand } from "../slack/footer.js";
+import { buildResumeCommand } from "../gateway/resume-command.ts";
 import { effectiveMeta } from "../gateway/run.js";
 import { listChannels, getUser } from "../config/store.js";
 import { createAdminRouter } from "./routes/admin.js";

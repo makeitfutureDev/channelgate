@@ -14,7 +14,7 @@
 // timeout) leaves the turn exactly as it was, logged once per process and cause — never a
 // user-visible error, never a blocked turn. Replayed text is untrusted: it is framed as quoted
 // conversation, collapsed to one line per message and defanged of our own framing sentinels.
-import { neutralizeSentinels } from "../slack/util.js";
+import { neutralizeSentinels } from "./format/sentinels.ts";
 import { hasThreadSession } from "../gateway/sessions.js";
 import { platformOr } from "./registry.js";
 

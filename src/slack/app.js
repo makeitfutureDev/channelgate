@@ -159,7 +159,7 @@ import { registerSudoOffAction } from "./sudo-button.js";
 import { isCompletionReaction } from "../gateway/completion-reactions.js";
 import { postponeThreadFromFeedback, completeThreadFromFeedback, syncThreadCompletionReaction } from "./thread-completion.js";
 import { buildMenuCard, buildMenuResumeView, MENU_RESUME_ACTION_ID } from "./menu.js";
-import { resolveResumeSession } from "./resume-session.js";
+import { resolveResumeSession } from "../gateway/resume-session.ts";
 import { buildStatusReport } from "./status-controller.js";
 // Re-exported for existing importers (tests) — moved to slack/message-pipeline.js.
 export { stripMentions, isIgnorable, fetchThreadContext, deleteThreadMessages };

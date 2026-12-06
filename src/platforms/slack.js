@@ -250,6 +250,10 @@ export const slackAdapter = validatePlatformAdapter({
   // `ask_questions`: a form belongs to a real Slack thread, and Slack renders it with its own
   // Block Kit cards and modals. Loaded on first use, like the delivery module above.
   questionFormThread: (key) => isSlackTs(key),
+  // A direct message recognized from its id alone: a stored record written before direct messages
+  // were marked (`isDM`, type "im") still names one by Slack's `D…` channel id (Activity's names,
+  // src/gateway/activity-names.ts). Read as false for a chat system that does not declare it.
+  legacyDirectConversationId: (id) => /^D[A-Z0-9]+$/.test(id || ""),
   async postQuestionForm(context, input) {
     const { postQuestions } = await import("../slack/questions.js");
     return postQuestions(context, input);

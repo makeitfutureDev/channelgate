@@ -7,7 +7,7 @@
 import { listChannels, getChannelMeta, getChannelEntry, getUser, patchChannelMeta } from "../config/store.js";
 import { getOrgAccessGrants } from "../config/settings.js";
 import { logChannelPolicyChange } from "../config/channel-audit.js";
-import { activityChannelName } from "../slack/home-threads.js";
+import { activityChannelName } from "./activity-names.ts";
 import { logEvent } from "../util/logger.js";
 import { sharedSkillGrants } from "./access-grants.js";
 import { checkedConversation } from "./automations-view.js";

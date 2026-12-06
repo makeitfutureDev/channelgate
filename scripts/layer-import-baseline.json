@@ -1,25 +1,12 @@
 {
   "imports": {
-    "src/gateway/active-runs.js": [
-      "src/slack/message-receipts.js"
-    ],
     "src/gateway/agent-mail.js": [
       "src/slack/format.js",
       "src/slack/progress.js"
     ],
     "src/gateway/api-runs.js": [
-      "src/slack/footer.js",
       "src/slack/format.js",
       "src/slack/progress.js"
-    ],
-    "src/gateway/api-tokens-view.js": [
-      "src/slack/home-threads.js"
-    ],
-    "src/gateway/automations-view.js": [
-      "src/slack/home-threads.js"
-    ],
-    "src/gateway/skills-view.js": [
-      "src/slack/home-threads.js"
     ],
     "src/gateway/turn-answer-recovery.ts": [
       "src/slack/footer.js",
@@ -42,15 +29,6 @@
     "src/platforms/googlechat/settings.js": [
       "src/platforms/msteams/settings.js"
     ],
-    "src/platforms/msteams/settings.js": [
-      "src/slack/resume-session.js"
-    ],
-    "src/platforms/msteams/webhook.js": [
-      "src/platforms/googlechat/pubsub.js"
-    ],
-    "src/platforms/thread-hydration.js": [
-      "src/slack/util.js"
-    ],
     "src/web/activity-platforms.js": [
       "src/platforms/googlechat/workspace-access.js",
       "src/platforms/msteams/workspace-access.js"
@@ -59,9 +37,6 @@
       "src/slack/home-thread-reader.js",
       "src/slack/home-threads.js",
       "src/slack/thread-done-marker.js"
-    ],
-    "src/web/app.js": [
-      "src/slack/footer.js"
     ],
     "src/web/conversation-settings.js": [
       "src/platforms/msteams/settings-catalog.js",

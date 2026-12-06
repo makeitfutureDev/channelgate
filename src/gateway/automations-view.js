@@ -13,7 +13,7 @@ import { costHistoryStart } from "../ee/cost-history.js";
 import { scheduleNextRun } from "../mcp/tools/schedules.js";
 import { parseCron } from "../util/cron.js";
 import { daemonTimeZone, isUtcZone, zonedStamp } from "../util/timezone.js";
-import { activityChannelName } from "../slack/home-threads.js";
+import { activityChannelName } from "./activity-names.ts";
 import { apiSourcesForChannel, apiSourceVisible, isApiSource, API_MAX_INFLIGHT } from "./api-run-history.js";
 import { conversationViewers } from "./dashboard-viewers.ts";
 import { getPlatformThread, platformThreadUrl } from "./platform-threads.js";

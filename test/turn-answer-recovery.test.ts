@@ -5,7 +5,7 @@ ensureTestEnv();
 const { getDb } = await import("../src/db/index.js");
 const { slackDeliveryIdentity, slackAnswer, deliverTurnAnswer, recoverTurnAnswers, withInboundAnswerScope } = await import("../src/gateway/turn-answer.ts");
 const { recordActiveRun, takeStaleRuns } = await import("../src/gateway/active-runs.js");
-const { hasCompletedSlackMessage } = await import("../src/slack/message-receipts.js");
+const { hasCompletedMessage } = await import("../src/gateway/message-receipts.ts");
 const db = getDb();
 const state = (id: string) => db.prepare("SELECT state,attempts,payload FROM turn_answers WHERE id=?").get(id);
 const answer = slackAnswer({ channelId: "C123", threadKey: "123456.123456", authorId: "U123", slug: "test",
@@ -20,7 +20,7 @@ test("checkpoint retires paid execution even before the first delivery attempt",
   }, async () => assert.fail("forced shutdown cannot initiate a post"));
   assert.equal(outcome, "pending");
   assert.deepEqual(takeStaleRuns(), []);
-  assert.equal(hasCompletedSlackMessage(answer.channelId, "12345.678901"), true);
+  assert.equal(hasCompletedMessage(answer.channelId, "12345.678901"), true);
   let sends = 0;
   const recover = () => recoverTurnAnswers(async (saved, ambiguous) => {
     assert.equal(saved.text, answer.text);
