@@ -18389,8 +18389,9 @@ placeholders and `--network none`).
       runners; any tool attempt disables replay; a real orchestrated authentication failure falls
       through to the other harness and labels the result. Normal assistant prose mentioning limits is not
       misclassified. (`test/claude-limit-errors.test.js`, `test/claude-fallback-e2e.test.js`).
-- [x] Unit/integration: the signed gateway MCP exposes the same bounded `workspace_list`,
-      `workspace_read`, and `workspace_search` tools to Claude and Codex; each operates only within
+- [x] Unit/integration: the signed gateway MCP exposes the bounded `workspace_list`,
+      `workspace_read`, and `workspace_search` tools (since 0.7.3 only to a harness without its own
+      file tools; Claude Code and Codex read files themselves); each operates only within
       the effective channel workdir, refuses traversal/escaping symlinks and binary/oversize reads,
       and the reduced memory-review toolset exposes none of them
       (`test/workspace-read-tools.test.js`).
@@ -22583,7 +22584,7 @@ Live acceptance (engine-independent):
   nothing). After the approval the save persists across a reload and their @mention is answered
   under a Locked policy. Where the tenant refuses a channel roster, the error names Microsoft Teams and
   the resource-specific consent remedy, never Slack.
-- [ ] DASH-ROSTER-SLACK-REG: repeat the Admin UI (Slice 5) named-members roster checks on a Slack channel:
+- [ ] DASH-ROSTER-SLACK-REG: repeat the Admin UI (Slice 5) named-members roster checks (now in TEST-PLAN-ARCHIVE.md) on a Slack channel:
   identical rows, flags and save validation; the loading text says "Slack".
 
 ## Channel-instructions seed follows a rename (CH-09, 2026-12-04)
