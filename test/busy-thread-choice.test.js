@@ -138,48 +138,47 @@ test("a busy-thread follow-up queues automatically, then Steer interrupts withou
   }
 });
 
-test("the queue button consumes its pending message once and re-enters the pipeline", async () => {
-  const client = fakeSlack();
-  const event = {
-    type: "message",
-    channel: CHANNEL,
-    channel_type: "im",
-    user: USER,
-    text: "queue this",
-    thread_ts: THREAD,
-    ts: "3000.003",
-  };
-  const id = busyThreadChoices.create({ event, options: { botUserId: "U_BOT", teamId: "T_BUSY" } });
-  let acked = 0;
-  const calls = [];
-
-  await handleBusyThreadChoice({
-    ack: async () => { acked += 1; },
-    body: { user: { id: USER }, channel: { id: CHANNEL }, message: { ts: "bot.choice", thread_ts: THREAD } },
-    action: { action_id: BUSY_THREAD_QUEUE_ACTION, value: id },
-    client,
-  }, {
-    processMessage: async (...args) => {
-      calls.push(args);
-      args[2].onBusyChoiceAccepted({ runId: "accepted-run", rec: {} });
-    },
-  });
-
-  assert.equal(acked, 1);
-  assert.equal(calls.length, 1);
-  assert.deepEqual(calls[0][0], event);
-  assert.equal(calls[0][2].busyChoice, "queue");
-  assert.deepEqual(client.deleted, [{ channel: CHANNEL, ts: "bot.choice" }]);
-  assert.equal(client.updated.length, 0, "a resolved card must not remain as a second message");
-  busyThreadChoices.discard?.(id);
+// Since 0.7.0 every busy-thread record is a queued message's card. A record from before (ask first:
+// the message never ran) can only answer that it expired: whoever clicks, whichever button, it is
+// dropped with its links, and the stored message never re-enters the pipeline.
+test("a choice record from before queued cards answers expired, is dropped, and never re-enters the pipeline", async () => {
+  for (const [action_id, user] of [[BUSY_THREAD_QUEUE_ACTION, USER], [BUSY_THREAD_STEER_ACTION, USER], [BUSY_THREAD_CANCEL_ACTION, "U_SOMEONE_ELSE"]]) {
+    const client = fakeSlack();
+    const thread = `legacy-${action_id}`;
+    const runKey = `dm-u_busy_choice::${thread}`;
+    const active = { runId: `${runKey}::active`, aborted: false, steered: false, controller: new AbortController(), authorId: USER };
+    await runQueue.acquire(runKey, active);
+    const event = { type: "message", channel: CHANNEL, channel_type: "im", user: USER, text: "LEGACY-ASK-FIRST", thread_ts: thread, ts: `${thread}.2` };
+    // Written as a pre-0.7.0 daemon did, then read by a fresh store as after an update and restart.
+    const id = createBusyThreadChoiceStore().create({ event, options: { botUserId: "U_BOT", teamId: "T_BUSY" } });
+    try {
+      const outcome = await handleBusyThreadChoice({
+        ack: async () => {},
+        body: { user: { id: user }, channel: { id: CHANNEL }, message: { ts: "bot.legacy", thread_ts: thread } },
+        action: { action_id, value: id },
+        client,
+      });
+      assert.deepEqual(outcome, { ok: false, reason: "expired" });
+      assert.equal(client.ephemeral.length, 1);
+      assert.equal(client.ephemeral[0].user, user);
+      assert.match(client.ephemeral[0].text, /already been used, stopped, or expired/);
+      assert.equal(busyThreadChoices.get(id), null, "the stale record is dropped");
+      assert.equal(runQueue.count(runKey), 1, "nothing was queued behind the active run");
+      assert.equal(active.steered, false);
+      assert.equal(active.controller.signal.aborted, false);
+      assert.equal(listActiveRuns().some((row) => row.text === "LEGACY-ASK-FIRST"), false, "no turn was accepted");
+      assert.deepEqual([client.posted.length, client.updated.length, client.deleted.length], [0, 0, 0]);
+    } finally {
+      runQueue.release(runKey, active);
+      busyThreadChoices.discard(id);
+    }
+  }
 });
 
 test("Slack registers both busy-thread choice actions", () => {
   const registered = [];
   const app = { action: (id, handler) => registered.push({ id, handler }) };
-  const processMessage = async () => {};
-
-  registerBusyThreadChoiceActions(app, processMessage);
+  registerBusyThreadChoiceActions(app);
 
   assert.deepEqual(registered.map(({ id }) => id), [BUSY_THREAD_STEER_ACTION, BUSY_THREAD_QUEUE_ACTION, BUSY_THREAD_CANCEL_ACTION]);
   assert.ok(registered.every(({ handler }) => typeof handler === "function"));
@@ -255,36 +254,6 @@ test("a different author cannot steer the active owner's run", async () => {
   } finally {
     runQueue.release(key, active);
   }
-});
-
-test("only the original author can use a choice and a consumed choice cannot run twice", async () => {
-  const client = fakeSlack();
-  const event = { type: "message", channel: CHANNEL, channel_type: "im", user: USER, text: "once", thread_ts: THREAD, ts: "3000.004" };
-  const id = busyThreadChoices.create({ event, options: {} });
-  const calls = [];
-  const click = (user) => handleBusyThreadChoice({
-    ack: async () => {},
-    body: { user: { id: user }, channel: { id: CHANNEL }, message: { ts: "bot.choice", thread_ts: THREAD } },
-    action: { action_id: BUSY_THREAD_QUEUE_ACTION, value: id },
-    client,
-  }, { processMessage: async (...args) => {
-    calls.push(args);
-    const options = args[2];
-    const runId = `accepted::${event.ts}`;
-    const accepted = await options.onBusyChoiceAccepted?.({
-      runId,
-      rec: { channelId: CHANNEL, slug: "dm-u_busy_choice", authorId: USER, threadKey: THREAD, text: event.text },
-    });
-    if (accepted) clearActiveRun(runId);
-  } });
-
-  assert.equal((await click("U_SOMEONE_ELSE")).reason, "owner");
-  assert.equal(calls.length, 0);
-  assert.equal((await click(USER)).ok, true);
-  assert.equal(calls.length, 1);
-  assert.equal((await click(USER)).reason, "expired");
-  assert.equal(calls.length, 1);
-  assert.equal(client.ephemeral.length, 2);
 });
 
 test("pending choices expire and the store stays bounded", () => {
@@ -408,110 +377,6 @@ test("stop aborts the active engine before waiting on Slack notices", async () =
     await stopping;
     busyThreadChoices.discard(id);
     runQueue.release(runKey, active);
-  }
-});
-
-test("Add to Queue leaves the active run untouched and executes after it releases", async () => {
-  process.env.PATH = `${path.join(projectRoot, "test", "fixtures", "prompt-echo")}${path.delimiter}${process.env.PATH || ""}`;
-  saveSettings({ engine: "claude", composioMode: "personal" });
-  await setUser(USER, { name: "Busy User", approved: true });
-  const client = fakeSlack();
-  const thread = "3050.001";
-  const runKey = `dm-u_busy_choice::${thread}`;
-  const active = { aborted: false, steered: false, controller: new AbortController(), authorId: USER };
-  await runQueue.acquire(runKey, active);
-  const event = { type: "message", channel: CHANNEL, channel_type: "im", user: USER, text: "queued task", thread_ts: thread, ts: "3050.002" };
-  const choiceId = busyThreadChoices.create({ event, options: { botUserId: "U_BOT", teamId: "T_BUSY" } });
-  const queue = { action_id: BUSY_THREAD_QUEUE_ACTION, value: choiceId };
-
-  const selected = handleBusyThreadChoice({
-    ack: async () => {},
-    body: { user: { id: USER }, channel: { id: CHANNEL }, message: { ts: "bot.choice", thread_ts: thread } },
-    action: queue,
-    client,
-  }, { processMessage: processMessageEvent });
-  for (let attempt = 0; attempt < 100 && runQueue.count(runKey) !== 2; attempt++) await delay(10);
-  assert.equal(runQueue.count(runKey), 2);
-  assert.equal(active.steered, false);
-  assert.equal(active.controller.signal.aborted, false);
-  runQueue.release(runKey, active);
-  await selected;
-  assert.equal(client.posted.some((message) => /queued task/.test(String(message.text || ""))), true);
-  assert.deepEqual(client.deleted, [{ channel: CHANNEL, ts: "bot.choice" }]);
-});
-
-test("Cancel Request drops the pending message without touching the active run", async () => {
-  const client = fakeSlack();
-  const thread = "3125.001";
-  const runKey = `dm-u_busy_choice::${thread}`;
-  const active = { aborted: false, steered: false, controller: new AbortController(), authorId: USER };
-  await runQueue.acquire(runKey, active);
-  const event = { type: "message", channel: CHANNEL, channel_type: "im", user: USER, text: "never mind", thread_ts: thread, ts: "3125.002" };
-  const id = busyThreadChoices.create({ event, options: {} });
-  const calls = [];
-  try {
-    const outcome = await handleBusyThreadChoice({
-      ack: async () => {},
-      body: { user: { id: USER }, channel: { id: CHANNEL }, message: { ts: "bot.cancel", thread_ts: thread } },
-      action: { action_id: BUSY_THREAD_CANCEL_ACTION, value: id },
-      client,
-    }, { processMessage: async (...args) => { calls.push(args); } });
-
-    assert.equal(outcome.ok, true);
-    assert.equal(outcome.choice, "cancel");
-    assert.equal(calls.length, 0, "a cancelled message must never re-enter the pipeline");
-    assert.equal(active.steered, false);
-    assert.equal(active.aborted, false);
-    assert.equal(active.controller.signal.aborted, false, "cancel drops the new message, not the running turn");
-    assert.equal(runQueue.count(runKey), 1);
-    const card = client.updated.find((message) => message.ts === "bot.cancel");
-    assert.ok(card, `expected the card to be replaced, got ${JSON.stringify(client.updated)}`);
-    assert.match(String(card.text), /cancelled/i);
-    assert.deepEqual(card.blocks, []);
-  } finally {
-    runQueue.release(runKey, active);
-  }
-});
-
-test("a cancelled choice is durably gone and cannot be replayed after a restart", async () => {
-  const client = fakeSlack();
-  const event = { type: "message", channel: CHANNEL, channel_type: "im", user: USER, text: "cancel durably", thread_ts: THREAD, ts: "3125.003" };
-  const id = busyThreadChoices.create({ event, options: {} });
-  await handleBusyThreadChoice({
-    ack: async () => {},
-    body: { user: { id: USER }, channel: { id: CHANNEL }, message: { ts: "bot.cancel2", thread_ts: THREAD } },
-    action: { action_id: BUSY_THREAD_CANCEL_ACTION, value: id },
-    client,
-  }, { processMessage: async () => { throw new Error("cancelled messages must not run"); } });
-
-  assert.equal(createBusyThreadChoiceStore().take(id, USER).ok, false, "the pending row is deleted, not merely claimed");
-  assert.equal(takeStaleRuns().some((rec) => rec.id === id), false, "boot recovery must not resurrect a cancelled message");
-  const second = await handleBusyThreadChoice({
-    ack: async () => {},
-    body: { user: { id: USER }, channel: { id: CHANNEL }, message: { ts: "bot.cancel2", thread_ts: THREAD } },
-    action: { action_id: BUSY_THREAD_CANCEL_ACTION, value: id },
-    client,
-  }, { processMessage: async () => { throw new Error("cancelled messages must not run"); } });
-  assert.equal(second.ok, false);
-  assert.equal(second.reason, "expired");
-});
-
-test("only the pending message's author can cancel it", async () => {
-  const client = fakeSlack();
-  const event = { type: "message", channel: CHANNEL, channel_type: "im", user: USER, text: "mine to cancel", thread_ts: THREAD, ts: "3125.004" };
-  const id = busyThreadChoices.create({ event, options: {} });
-  try {
-    const outcome = await handleBusyThreadChoice({
-      ack: async () => {},
-      body: { user: { id: "U_SOMEONE_ELSE" }, channel: { id: CHANNEL }, message: { ts: "bot.cancel3", thread_ts: THREAD } },
-      action: { action_id: BUSY_THREAD_CANCEL_ACTION, value: id },
-      client,
-    }, { processMessage: async () => { throw new Error("must not run"); } });
-    assert.equal(outcome.reason, "owner");
-    assert.equal(busyThreadChoices.take(id, USER).ok, true, "the owner's choice survives someone else's click");
-  } finally {
-    busyThreadChoices.release(id);
-    busyThreadChoices.discard(id);
   }
 });
 
@@ -943,6 +808,30 @@ test("a choice decided by a signed link or the admin API is audited as the sende
       assert.equal(rows[0].admin, admin);
       assert.equal(rows[0].outcome, "cancelled");
     }
+  } finally {
+    await r.cleanup();
+  }
+});
+
+test("a queued message's Steer and Added to queue decided outside a click need no chat client", async () => {
+  const r = await queuedRoom("C_BUSY_NO_CLIENT");
+  try {
+    const decide = async (runId, choice) => {
+      await r.post(runId);
+      const record = busyThreadChoices.list().find((rec) => rec.queuedRunId === runId);
+      const claimed = busyThreadChoices.takeAsAdmin(record.id);
+      assert.equal(claimed.ok, true);
+      return applyThreadChoice({ choiceId: record.id, record: claimed.record, choice, client: null, channel: r.room,
+        messageTs: record.choiceMessageTs, decidedBy: "admin UI" });
+    };
+    const kept = r.enqueue(`${r.key}::kept`);
+    assert.equal((await decide(kept.runId, "queue")).accepted, true);
+    assert.equal(runQueue.isQueued(r.key, kept.runId), true, "Added to queue leaves the message queued");
+    assert.equal(r.active.controller.signal.aborted, false);
+    const steered = r.enqueue(`${r.key}::steered`);
+    assert.equal((await decide(steered.runId, "steer")).accepted, true);
+    assert.equal(r.active.controller.signal.aborted, true, "the run ahead is interrupted");
+    assert.equal(runQueue.snapshot(r.key).queued[0]?.requestId, steered.runId, "the steered message runs next");
   } finally {
     await r.cleanup();
   }

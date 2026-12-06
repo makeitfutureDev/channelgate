@@ -7,7 +7,8 @@
 // What stays here is what only Slack has: its lane of waiting messages (the shared run queue, the
 // durable choice record that names a waiting run, the warm-session interrupt a steer uses), the
 // card's posting and retirement, the signed thread_choice links, and the buttons of cards posted
-// before 0.7.3 (`cg_busy_thread_*`), which reach the same decision.
+// before 0.7.3 (`cg_busy_thread_*`), which reach the same decision. A record from before queued
+// cards (0.7.0: "ask first", the message never ran) re-enters nothing: it answers that it expired.
 import { runQueue } from "./message-lifecycle.js";
 import { pooledBusy, interruptPooled } from "../engines/session-pool.js";
 import { retireApprovalLinkTokens } from "../gateway/approval-link-tokens.js";
@@ -21,7 +22,7 @@ import { logEvent } from "../util/logger.js";
 import { finishActiveRun, getPendingRunChoice, listPendingRunChoices, prioritizeActiveRun } from "../gateway/active-runs.js";
 import {
   BUSY_THREAD_CHOICE_KIND, BUSY_THREAD_CHOICES, QUEUE_SETTLED_TITLE, answerQueueChoice, busyThreadChoices, closesByDeleting,
-  createBusyThreadChoiceStore, isQueueAction, queueActionOf, queueChoiceResult, queueChoiceTaken, queueRef, queuedCard,
+  createBusyThreadChoiceStore, isQueueAction, isQueuedMessageChoice, queueActionOf, queueChoiceResult, queueChoiceTaken, queueRef, queuedCard,
   setThreadChoiceApplier, stillQueuedCard,
 } from "../platforms/queue-choice.ts";
 import { uiNotice } from "../platforms/ui-intent.ts";
@@ -43,8 +44,17 @@ export const RUN_CHOICE_LANE = "run";
 const LANES = new Set([RUN_CHOICE_LANE]);
 const queuedRecord = (eventId) => {
   const record = getPendingRunChoice(String(eventId || ""));
-  return record && kindOf(record) === BUSY_THREAD_CHOICE_KIND && record.queuedRunId ? record : null;
+  return record && kindOf(record) === BUSY_THREAD_CHOICE_KIND && isQueuedMessageChoice(record) ? record : null;
 };
+// What a click, a link or the admin API meets on a record that is gone or was never a queued
+// message's: the record and every unused link for it are dropped, and nothing runs.
+export const BUSY_THREAD_EXPIRED_TEXT = "This choice has already been used, stopped, or expired. Send the message again if it still needs attention.";
+function retireExpiredChoice(choiceId) {
+  const record = getPendingRunChoice(String(choiceId || ""));
+  if (!record || kindOf(record) !== BUSY_THREAD_CHOICE_KIND || isQueuedMessageChoice(record)) return void busyThreadChoices.release(choiceId);
+  busyThreadChoices.discard(choiceId);
+  try { retireApprovalLinkTokens(choiceId); } catch { /* best-effort */ }
+}
 const slackQueueStore = {
   queuedEvent({ eventId }) {
     const record = queuedRecord(eventId);
@@ -157,12 +167,12 @@ export function auditRunChoiceAdmin(record, responderId, choiceId, choice) {
     author: responderId, requesterId: record.event?.user, choiceId, kind: kindOf(record), choice });
 }
 
-// The same three answers as signed, single-use links, delivered privately to the person whose
+// Steer and Cancel as signed, single-use links, delivered privately to the person whose
 // message is waiting. Same rationale as the approval card's links (src/web/approval-links.js): a
 // surface without working buttons has no other way to answer, and automation cannot click. The
 // card's own ownership rule ("only the sender of THAT message may choose") is preserved by
 // construction — the links are minted for, and delivered only to, that sender.
-export async function deliverBusyThreadChoiceLinks(client, choiceId, { channelId, threadTs = "", userId, queued = false } = {}) {
+export async function deliverBusyThreadChoiceLinks(client, choiceId, { channelId, threadTs = "", userId } = {}) {
   try {
     const baseUrl = approvalLinkBase({ capabilities: slackAdapter.capabilities, requester: userId });
     if (!baseUrl || !client || !userId) return [];
@@ -171,9 +181,9 @@ export async function deliverBusyThreadChoiceLinks(client, choiceId, { channelId
       id: choiceId,
       kind: "thread_choice",
       requester: userId,
+      // Added to queue needs no link: the message is already queued.
       choices: [
         { action: "steer", scope: "", label: "Steer Conversation" },
-        ...(!queued ? [{ action: "queue", scope: "", label: "Add to Queue" }] : []),
         { action: "cancel", scope: "", label: "Cancel Request" },
       ],
     });
@@ -191,13 +201,10 @@ export async function deliverBusyThreadChoiceLinks(client, choiceId, { channelId
 }
 
 // A click on a card posted before 0.7.3 (`cg_busy_thread_*`, the record's id as its value). A card
-// of a queued message reaches the shared decision exactly as a `cgui:queue.*` click does; a record
-// from before queued cards (ask first, never run) keeps its own path until it expires.
-export async function handleBusyThreadChoice({ ack, body, action, client, respond }, { processMessage }) {
+// of a queued message reaches the shared decision exactly as a `cgui:queue.*` click does; any other
+// record (gone, or one from before queued cards) answers that it expired and re-enters nothing.
+export async function handleBusyThreadChoice({ ack, body, action, client, respond }) {
   await ack();
-  const userId = body?.user?.id || "";
-  const channel = body?.channel?.id || body?.container?.channel_id || "";
-  const threadTs = body?.message?.thread_ts || "";
   const choice = action?.action_id === BUSY_THREAD_STEER_ACTION
     ? "steer"
     : action?.action_id === BUSY_THREAD_QUEUE_ACTION
@@ -209,35 +216,22 @@ export async function handleBusyThreadChoice({ ack, body, action, client, respon
 
   const choiceId = String(action?.value || "");
   const envelope = slackClickEnvelope(body);
-  if (envelope && queuedRecord(choiceId)) {
+  if (!envelope) return { ok: false, reason: "owner" };
+  if (queuedRecord(choiceId)) {
     const answer = await answerQueueChoice({ action: queueActionOf(choice), data: { q: RUN_CHOICE_LANE, e: choiceId },
       conversationId: envelope.channel, actorId: envelope.userId, ...slackQueuePortFor(client, envelope.ephemeral ? "" : envelope.messageTs),
       isMember: slackMembership(client) });
     await applySlackCardResult(client, envelope, queueChoiceResult(answer, { platform: slackAdapter.id, event: { kind: RUN_CHOICE_LANE, eventId: choiceId } }), { respond });
     return queueChoiceSummary(answer, choice);
   }
-  const outcome = await takeSlackRunChoice(busyThreadChoices, choiceId, userId, channel, client);
-  if (!outcome.ok) {
-    const text = outcome.reason === "owner"
-      ? "This choice belongs to the person who sent that message."
-      : outcome.reason === "access"
-        ? "Only a current organization admin with access to this conversation can answer another person's choice."
-      : outcome.reason === "claimed"
-        ? "This message choice is already being handled."
-        : "This choice has already been used, stopped, or expired. Send the message again if it still needs attention.";
-    if (channel && userId) {
-      await client.chat.postEphemeral({
-        channel,
-        user: userId,
-        ...(threadTs ? { thread_ts: threadTs } : {}),
-        text,
-      }).catch(() => {});
-    }
-    return outcome;
-  }
-
-  const messageTs = body?.message?.ts || outcome.record?.choiceMessageTs || "";
-  return applyBusyThreadChoice({ choiceId, record: outcome.record, choice, client, channel, messageTs, processMessage, responderId: userId });
+  retireExpiredChoice(choiceId);
+  await client.chat.postEphemeral({
+    channel: envelope.channel,
+    user: envelope.userId,
+    ...(envelope.threadTs ? { thread_ts: envelope.threadTs } : {}),
+    text: BUSY_THREAD_EXPIRED_TEXT,
+  }).catch(() => {});
+  return { ok: false, reason: "expired" };
 }
 
 const queueChoiceSummary = (answer, choice) => {
@@ -246,66 +240,23 @@ const queueChoiceSummary = (answer, choice) => {
 };
 
 // A claimed choice, applied for the admin approvals API and the signed thread_choice links (through
-// the shared applyThreadChoice) and for a pre-0.7.3 card's click. A queued message's choice is the
-// shared decision, its authority already established by the caller (the admin session, or the link
-// minted for the sender); a record from before queued cards re-enters the pipeline with the exact
-// stored event (steer/queue) or drops it (cancel). Whoever calls this has already claimed the card
-// through the store (take / takeAsAdmin), which is what makes a double resolution impossible.
-export async function applyBusyThreadChoice({ choiceId, record, choice, client, channel = "", messageTs = "", processMessage, responderId = "", decidedBy = "" }) {
-  if (record.queuedRunId) {
+// the shared applyThreadChoice): a queued message's choice is the shared decision, its authority
+// already established by the caller (the admin session, or the link minted for the sender). Any
+// other record answers `expired` and is dropped with its links. Whoever calls this has already
+// claimed the card through the store (takeAsAdmin), which is what makes a double resolution impossible.
+export async function applyBusyThreadChoice({ choiceId, record, choice, client, channel = "", messageTs = "", responderId = "", decidedBy = "" }) {
+  if (isQueuedMessageChoice(record)) {
     return applyQueuedMessageChoice({ choiceId, record, choice, client, channel, messageTs, actorId: responderId || decidedBy });
   }
-  // The card is being answered, so every unused LINK for it dies with it — whichever surface
-  // answered (a button, the admin API, or one of the links themselves).
-  try {
-    retireApprovalLinkTokens(choiceId);
-  } catch {
-    /* best-effort: a choice must never fail because the link ledger is unavailable */
-  }
-  // Cancel never re-enters the pipeline: the pending message is dropped durably (so no restart or
-  // stale click can resurrect it) and the run in progress is deliberately left untouched.
-  if (choice === "cancel") {
-    busyThreadChoices.discard(choiceId);
-    await auditRunChoiceAdmin(record, responderId, choiceId, choice);
-    if (client?.chat?.update && channel && messageTs) {
-      await client.chat.update({
-        channel,
-        ts: messageTs,
-        text: "🚫 Request cancelled — your new message was dropped. The run already in progress is still going.",
-        blocks: [],
-      }).catch(() => {});
-    }
-    return { ok: true, choice, cancelled: true };
-  }
-
-  let accepted = false;
-  try {
-    await processMessage(record.event, client, {
-      ...(record.options || {}),
-      busyChoice: choice,
-      busyChoiceId: choiceId,
-      onBusyChoiceAccepted: ({ runId, rec }) => {
-        accepted = busyThreadChoices.accept(choiceId, runId, rec);
-        if (accepted) void auditRunChoiceAdmin(record, responderId, choiceId, choice);
-        if (accepted && client?.chat?.delete && channel && messageTs) {
-          // The user's follow-up already remains visible in Slack. Once its choice is accepted,
-          // remove the temporary bot card instead of turning it into a second persistent message.
-          client.chat.delete({ channel, ts: messageTs }).catch(() => {});
-        }
-        return accepted;
-      },
-    });
-    return { ok: true, choice, accepted };
-  } finally {
-    busyThreadChoices.release(choiceId);
-  }
+  retireExpiredChoice(choiceId);
+  return { ok: false, choice, expired: true };
 }
 
 setThreadChoiceApplier(applyBusyThreadChoice);
 
 // Cards posted before 0.7.3 stay clickable while their message waits; remove in the release after 0.7.3.
-export function registerBusyThreadChoiceActions(app, processMessage) {
-  const handler = (payload) => handleBusyThreadChoice(payload, { processMessage });
+export function registerBusyThreadChoiceActions(app) {
+  const handler = (payload) => handleBusyThreadChoice(payload);
   app.action(BUSY_THREAD_STEER_ACTION, handler);
   app.action(BUSY_THREAD_QUEUE_ACTION, handler);
   app.action(BUSY_THREAD_CANCEL_ACTION, handler);
@@ -345,7 +296,7 @@ export async function postQueuedMessageControls(client, { event, runKey, runId, 
       busyThreadChoices.discard(id);
       await client.chat.delete?.({ channel: event.channel, ts: card.ts }).catch(() => {});
     } else {
-      await deliverBusyThreadChoiceLinks(client, id, { channelId: event.channel, threadTs, userId: event.user, queued: true });
+      await deliverBusyThreadChoiceLinks(client, id, { channelId: event.channel, threadTs, userId: event.user });
     }
   } catch {
     if (id) busyThreadChoices.discard(id);

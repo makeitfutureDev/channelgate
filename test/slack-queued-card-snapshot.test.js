@@ -176,7 +176,8 @@ test("a message in a busy Slack thread is queued with the same card, links and d
   assert.equal(runQueue.count(runKey), 0);
 });
 
-test("a message the busy-thread choice re-queues announces its position in the line", async (t) => {
+// A question form's answers (busyChoice "queue") wait behind the running turn without a queued card.
+test("a continuation that waits without a card announces its position in the line", async (t) => {
   saveSettings({ engine: "claude", composioMode: "personal" });
   await setUser(USER, { name: "Queue Snapshot", approved: true });
   const client = fakeSlack();
@@ -188,19 +189,15 @@ test("a message the busy-thread choice re-queues announces its position in the l
   const waiting = runQueue.acquire(runKey, waiter);
   t.after(() => { runQueue.release(runKey, active); });
   const event = { type: "message", channel: CHANNEL, channel_type: "im", user: USER, text: "QSNAP-CHOICE", thread_ts: thread, ts: "7200.002" };
-  let accepted = null;
-  const run = processMessageEvent(event, client, {
-    botUserId: "U_BOT", teamId: "T_QSNAP", busyChoice: "queue", busyChoiceId: "choice-qsnap",
-    onBusyChoiceAccepted: ({ runId, rec }) => { accepted = { runId, rec }; return true; },
-  });
+  const run = processMessageEvent(event, client, { botUserId: "U_BOT", teamId: "T_QSNAP", busyChoice: "queue" });
   const notice = await until(() => client.posted.find((m) => /Queued behind/.test(String(m.text || ""))), "the queue position notice");
   assert.deepEqual(notice, {
     channel: CHANNEL,
     thread_ts: thread,
     text: "⏳ Queued behind the previous message in this thread (2 ahead of it) — I'll take it up as soon as that finishes.",
   });
-  assert.equal(client.posted.some(isCard), false, "a choice that queues does not post a second card");
-  assert.equal(accepted?.runId, `${runKey}::7200.002`);
+  assert.equal(client.posted.some(isCard), false, "a continuation that queues posts no card");
+  assert.equal(listActiveRuns().some((row) => row.id === `${runKey}::7200.002`), true, "accepted durably before it waits");
   runQueue.release(runKey, active);
   runQueue.release(runKey, waiter);
   await waiting;

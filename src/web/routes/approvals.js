@@ -20,8 +20,7 @@
 // value, a command or a token.
 import { Router } from "express";
 import { applyApprovalDecision, approvalScopesFor, APPROVAL_SCOPES, listPendingApprovals, lookupApproval } from "../../gateway/approvals.ts";
-import { applyThreadChoice, busyThreadChoices, BUSY_THREAD_CHOICE_KIND, BUSY_THREAD_CHOICES } from "../../platforms/queue-choice.ts";
-import { processMessageEvent } from "../../slack/message-pipeline.js";
+import { applyThreadChoice, busyThreadChoices, BUSY_THREAD_CHOICE_KIND, BUSY_THREAD_CHOICES, isQueuedMessageChoice } from "../../platforms/queue-choice.ts";
 import { getChannelsIndex, getUsers } from "../../config/store.js";
 import { logEvent } from "../../util/logger.js";
 
@@ -40,7 +39,7 @@ const CHOICES = BUSY_THREAD_CHOICES;
 
 const iso = (ms) => (ms ? new Date(ms).toISOString() : null);
 
-export function createApprovalsRouter({ slack, processMessage = processMessageEvent } = {}) {
+export function createApprovalsRouter({ slack } = {}) {
   const router = Router();
 
   const named = async (rows, map) => {
@@ -63,8 +62,9 @@ export function createApprovalsRouter({ slack, processMessage = processMessageEv
         requesterName: users[a.requesterId]?.name || a.requesterId,
         scopes: approvalScopesFor(a),
       }));
+      // Only queued messages' cards: a record from before them only answers that it expired.
       const threadChoices = await named(
-        busyThreadChoices.list().map((record) => ({
+        busyThreadChoices.list().filter(isQueuedMessageChoice).map((record) => ({
           id: record.id,
           channelId: record.channelId || record.event?.channel || "",
           slug: record.slug || "",
@@ -149,9 +149,9 @@ export function createApprovalsRouter({ slack, processMessage = processMessageEv
   });
 
   // ── Resolve one busy-thread card (Steer / Added to queue / Cancel) ───────────
-  // Durable state (`active_runs` rows flagged awaitingChoice), so it is resolvable from here;
-  // steer/queue re-enter the ordinary message pipeline with the exact stored event, which needs a
-  // live Slack client. Cancel is daemon-side and works even while Slack is down.
+  // Durable state (`active_runs` rows flagged awaitingChoice), so it is resolvable from here. The
+  // message is already queued, so every answer is daemon-side (move it first and interrupt, leave
+  // it, or drop it) and works even while the chat system is down; a live client also repaints the card.
   router.post("/approvals/thread-choice/:id", async (req, res, next) => {
     try {
       const id = String(req.params.id || "");
@@ -159,9 +159,6 @@ export function createApprovalsRouter({ slack, processMessage = processMessageEv
       if (!CHOICES.includes(choice)) return res.status(400).json({ error: `choice must be one of: ${CHOICES.join(", ")}` });
 
       const client = slack?.getClient?.() || null;
-      if (choice !== "cancel" && !client) {
-        return res.status(503).json({ error: "Slack is disconnected — steer and queue re-enter the message pipeline, so only cancel works right now." });
-      }
       const outcome = busyThreadChoices.takeAsAdmin(id);
       if (!outcome.ok) {
         const code = outcome.reason === "claimed" ? 409 : 404;
@@ -179,9 +176,9 @@ export function createApprovalsRouter({ slack, processMessage = processMessageEv
         client,
         channel,
         messageTs: record.choiceMessageTs || "",
-        processMessage,
         decidedBy: ADMIN_PRINCIPAL,
       });
+      if (result?.expired) return res.status(404).json({ ok: false, error: "this choice has already been used, stopped, or expired" });
       await logEvent("approval_resolved_by_admin", {
         channel,
         author: record.authorId || record.event?.user || "",

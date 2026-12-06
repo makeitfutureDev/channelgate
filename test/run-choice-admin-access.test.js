@@ -23,7 +23,7 @@ async function fixture(kind, actionId) {
   const meta = defaultChannelMeta({ channelId: CHANNEL, name: entry.name, type: "channel", isDM: false, platform: "slack" });
   await saveChannelMeta(entry.slug, meta);
   const event = { type: "message", user: OWNER, channel: CHANNEL, channel_type: "channel", thread_ts: randomUUID(), ts: randomUUID(), text: "Private pending message" };
-  const options = { botUserId: "U_RUN_CHOICE_BOT", teamId: "T_RUN_CHOICE", bypassMention: true, busyTargetRunId: "original-run" };
+  const options = { botUserId: "U_RUN_CHOICE_BOT", teamId: "T_RUN_CHOICE", bypassMention: true };
   const store = kind === "busy_thread" ? busyThreadChoices : engineSwitchChoices;
   const handler = kind === "busy_thread" ? handleBusyThreadChoice : handleEngineSwitchChoice;
   const id = store.create({ event, options, ask: { failedEngine: "claude", otherEngine: "codex", kind: "transient" } });
@@ -45,7 +45,7 @@ async function fixture(kind, actionId) {
       processMessage: async (receivedEvent, receivedClient, receivedOptions) => {
         assert.equal(receivedClient, client);
         log.calls.push({ event: receivedEvent, options: receivedOptions });
-        const accept = receivedOptions.onBusyChoiceAccepted || receivedOptions.onEngineChoiceAccepted;
+        const accept = receivedOptions.onEngineChoiceAccepted;
         assert.equal(accept({ runId: randomUUID(), rec: { channelId: CHANNEL, authorId: OWNER, slug: entry.slug, threadKey: event.thread_ts, text: event.text } }), true);
       },
     });
@@ -56,10 +56,23 @@ async function fixture(kind, actionId) {
   return { id, kind, event, options, meta, store, control, log, client, click, audit };
 }
 
+// A busy-thread record of this shape (ask first, no queued run) predates 0.7.0: it only expires,
+// for its owner and an admin alike. Queued cards' admin access is in busy-thread-choice.test.js.
+for (const action of [BUSY_THREAD_STEER_ACTION, BUSY_THREAD_QUEUE_ACTION, BUSY_THREAD_CANCEL_ACTION]) {
+  test(`busy_thread ${action}: a record from before queued cards expires for an admin and its owner, and never re-enters the pipeline`, async () => {
+    for (const user of [ADMIN, OWNER]) {
+      const f = await fixture("busy_thread", action);
+      const result = await f.click({ user });
+      assert.deepEqual(result, { ok: false, reason: "expired" });
+      assert.equal(f.log.calls.length, 0);
+      assert.equal(getPendingRunChoice(f.id), null, "the stale record is dropped");
+      assert.match(f.log.notices.at(-1).text, /already been used, stopped, or expired/);
+      assert.equal(f.audit().length, 0);
+    }
+  });
+}
+
 for (const [kind, action, choice] of [
-  ["busy_thread", BUSY_THREAD_STEER_ACTION, "steer"],
-  ["busy_thread", BUSY_THREAD_QUEUE_ACTION, "queue"],
-  ["busy_thread", BUSY_THREAD_CANCEL_ACTION, "cancel"],
   ["engine_switch", ENGINE_SWITCH_ACTION, "switch"],
   ["engine_switch", ENGINE_RETRY_ACTION, "retry"],
 ]) {
@@ -75,7 +88,6 @@ for (const [kind, action, choice] of [
       assert.deepEqual(call.event, f.event);
       assert.equal(call.event.user, OWNER);
       assert.equal(call.options.botUserId, f.options.botUserId);
-      assert.equal(call.options.busyTargetRunId, "original-run");
       assert.equal(call.options.responderId, undefined);
     }
     assert.equal(f.audit().length, 1);
@@ -89,7 +101,7 @@ for (const [kind, action, choice] of [
   });
 }
 
-for (const [kind, action] of [["busy_thread", BUSY_THREAD_QUEUE_ACTION], ["engine_switch", ENGINE_SWITCH_ACTION]]) {
+for (const [kind, action] of [["engine_switch", ENGINE_SWITCH_ACTION]]) {
   test(`${kind}: admin override rejects nonadmins, departed members, wrong conversations and denied access`, async () => {
     for (const mode of ["nonadmin", "departed", "wrong-channel", "denied", "lookup-failed"]) {
       const f = await fixture(kind, action);

@@ -3,17 +3,17 @@ title: Collaboration and steering
 description: Stop, redirect, or queue work while the agent is running.
 ---
 
-Progress updates show tool activity, elapsed time, and queue status while a turn runs. When another request arrives in a busy Slack thread, ChannelGate offers a choice instead of silently mixing instructions.
+Progress updates show tool activity, elapsed time, and queue status while a turn runs. When another request arrives in a busy thread, ChannelGate queues it automatically instead of silently mixing instructions, on Slack, Microsoft Teams and Google Chat alike.
 
 ## Choose how a follow-up should run
 
-The busy-thread card offers **Steer**, **Add to Queue**, and **Cancel**:
+The queued message gets a card with **Added to queue**, **Steer Conversation**, and **Cancel Request**. No click is needed: the message runs on its own when the work ahead of it finishes.
 
-- **Steer** interrupts or redirects the active task with the new request. Warm Claude sessions support live steering; other runtime states may need interruption and a new turn.
-- **Add to Queue** runs the new request after the active work finishes.
-- **Cancel** discards the new request. It does not cancel the work already underway.
+- **Added to queue** closes the card and changes nothing.
+- **Steer Conversation** moves the message to the front and interrupts the active task so it runs next. Warm Claude sessions support live steering; other runtime states are interrupted and the message starts a new turn.
+- **Cancel Request** discards the queued message. It does not cancel the work already underway.
 
-If another person owns the active run, steering queues your message rather than interrupting their work. If the active run changed before you clicked, the message is also queued safely. Only the sender of that follow-up can resolve its Slack card. A pending choice expires after ten minutes. Administrators can also resolve pending decisions through the admin interface.
+If another person owns the active run, or the active run changed since the card was posted, steering keeps your message queued rather than interrupting that work. Only the sender of the follow-up, or an organization admin with access to the conversation, can answer its card. The card stays usable while the message waits. Administrators can also resolve pending decisions through the admin interface.
 
 ## Queue a specific next task
 

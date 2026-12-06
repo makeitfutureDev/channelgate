@@ -397,8 +397,17 @@ system's card-model renderer), with Slack's wording:
   the release after 0.7.3). The tester's private `thread_choice` links, the admin approvals API
   (`POST /api/approvals/thread-choices/:id`, still validated against `BUSY_THREAD_CHOICES`) and
   the `/approve` page keep their behaviour; they decide through the shared `applyThreadChoice`
-  instead of importing Slack's module. Their `slack_queue_choice` row names who decided: the admin
-  API's principal (`admin: true`), or the sender spending their own link (`admin: false`).
+  and import nothing from Slack. Their `slack_queue_choice` row names who decided: the admin
+  API's principal (`admin: true`), or the sender spending their own link (`admin: false`). All
+  three answers are daemon-side (the message is already queued), so they work while the chat
+  system is disconnected; a live client also repaints the card.
+- **A choice record from before queued cards expires** (0.7.3). Since 0.7.0 Slack writes a
+  busy-thread record only for a message it already queued (`queuedRunId`,
+  `isQueuedMessageChoice`). A record without one (an ask-first card: the message never ran) is
+  never listed by the Approvals page; its button, link or admin API call answers that it expired
+  ("This choice has already been used, stopped, or expired. …", 404, or the link's "already
+  decided" page), the record and its links are dropped, and the stored message never re-enters
+  the message pipeline. Question-form answers still wait behind a running turn without a card.
 - **Google Chat over Pub/Sub** (no clicks arrive): the thread keeps the plain "Queued in this
   session (position N)." line, and the sender gets **Steer Conversation** and **Cancel Request**
   as private single-use links by direct message (the card link rung, `src/platforms/ui-plan.ts`;
@@ -15371,7 +15380,7 @@ are retired, bullet by bullet; everything else stands.
 - **Admin approvals API — an approval card no longer needs a chat client to resolve.**
   `GET /api/approvals` lists everything waiting on a human: permission prompts and control-plane
   sign-offs held open by their MCP call, durable `background_shell` requests that survive a restart,
-  and busy-thread *Steer / Add to Queue / Cancel* cards — each with its conversation, requester,
+  and queued-message *Steer / Added to queue / Cancel* cards — each with its conversation, requester,
   tool, a clipped command/plan preview (the same text the card already shows in the thread), its age
   and, for a card that times out, its expiry. Never a token or any other value.
   `POST /api/approvals/:id` with `{ decision: "approve" | "deny", scope?: "once" | "thread" |

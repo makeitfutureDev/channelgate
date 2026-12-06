@@ -1,10 +1,10 @@
 // The Slack turn's place in its thread's queue: the accepted message's durable `active_runs` row,
-// the busy-thread card's re-entries (a choice, a question form's answers, a harness-switch pick),
-// Steer, the queued-message card and its private links, the position notice, a full queue, and
-// the lane the shared lifecycle runs the turn in; and the other end of the queue, the abort a
-// `stop` and `/clear` share and the thread's lane as the command registry reaches it. Moved out of
-// src/slack/message-pipeline.js (slackMessages.withQueue, abortRunsInChannel, threadLane), which
-// still assembles the stages and posts the stop notices.
+// the re-entries of a question form's answers and a harness-switch pick, the queued-message card
+// and its private links, the position notice, a full queue, and the lane the shared lifecycle
+// runs the turn in; and the other end of the queue, the abort a `stop` and `/clear` share and the
+// thread's lane as the command registry reaches it. Moved out of src/slack/message-pipeline.js
+// (slackMessages.withQueue, abortRunsInChannel, threadLane), which still assembles the stages and
+// posts the stop notices.
 //
 // What it must keep (the rule that a run must look alive): a message is durable from the moment
 // it is accepted, before it waits; it owns its queue slot before any Slack write, so a stop can
@@ -21,13 +21,13 @@ import { stopThreadLoops } from "../../gateway/loops.js";
 import { isForceStopping } from "../../gateway/shutdown.js";
 import { slackTurnRequestId, turnReceipt } from "../../gateway/thread-turn-owner.ts";
 import type { TurnHandle } from "../../gateway/thread-turn-queue.ts";
-import { abortPooled, pooledBusy, interruptPooled } from "../../engines/session-pool.js";
+import { abortPooled } from "../../engines/session-pool.js";
 import { renameAgentSession as renameAgentSessionJs } from "../agent-sessions.js";
 import { getDirectory } from "../directory.js";
 import { hasCompletedMessage } from "../../gateway/message-receipts.ts";
 import { runQueue } from "../message-lifecycle.js";
 import { QUEUE_FULL } from "../util.js";
-import { steerActiveRun, postQueuedMessageControls, retireQueuedMessageControls } from "../busy-thread-choice.js";
+import { postQueuedMessageControls, retireQueuedMessageControls } from "../busy-thread-choice.js";
 import { retireQuestionCards } from "./prepare-run.ts";
 import type { ShortcutRuntimeOverrides } from "./runtime-selection.ts";
 import type { SlackHistoryClient } from "./thread-context.ts";
@@ -59,10 +59,8 @@ export type SlackTurnOptions = {
   reactionId?: string;
   questionSubmissionId?: string;
   onQuestionSubmissionAccepted?: Acceptance;
+  // A question form's answers ("queue"): they wait behind the running turn without a queued card.
   busyChoice?: string;
-  busyTargetRunId?: string;
-  busyChoiceId?: string;
-  onBusyChoiceAccepted?: Acceptance;
   engineChoiceId?: string;
   onEngineChoiceAccepted?: Acceptance;
   onHeldTurnAccepted?: () => void;
@@ -268,8 +266,7 @@ export async function withSlackQueue<Result>(
   const { client, event, entry, meta, threadKey, replyTs, threadOpts, runKey, prompt, compactPassthrough, shortcutRuntimeOverrides } = turn;
   const {
     teamId = "", dedupeTrigger,
-    questionSubmissionId, onQuestionSubmissionAccepted, busyChoice, busyTargetRunId, busyChoiceId,
-    onBusyChoiceAccepted, engineChoiceId, onEngineChoiceAccepted, syntheticFork,
+    questionSubmissionId, onQuestionSubmissionAccepted, busyChoice, engineChoiceId, onEngineChoiceAccepted, syntheticFork,
   } = turn.options;
   // Agent UX: title each NEW DM/agent thread from its first message so the Messages-tab timeline
   // reads well. Only on the thread's root turn (no thread_ts) and only in a DM — the agent
@@ -325,9 +322,6 @@ export async function withSlackQueue<Result>(
   if (questionSubmissionId) {
     const accepted = onQuestionSubmissionAccepted?.({ runId, rec: acceptedRun });
     if (!accepted) throw new Error("These answers have already been submitted or the questions were cancelled.");
-  } else if (busyChoiceId) {
-    const accepted = onBusyChoiceAccepted?.({ runId, rec: acceptedRun });
-    if (!accepted) throw new Error("This busy-thread choice is no longer available. Send the message again if it still needs attention.");
   } else if (engineChoiceId) {
     const accepted = onEngineChoiceAccepted?.({ runId, rec: acceptedRun });
     if (!accepted) throw new Error("This harness choice is no longer available. Send the message again if it still needs attention.");
@@ -341,37 +335,12 @@ export async function withSlackQueue<Result>(
 
   syntheticFork?.onAccepted?.();
 
-  // The requester explicitly chose Steer Conversation. Warm Claude uses its in-protocol
-  // interrupt; cold Claude and Codex use the active handle's AbortSignal. Either way the new
-  // message waits for the current owner to release the thread, then runs next with its context.
-  let didSteer = false;
-  let steerTargetChanged = false;
-  let steerOtherAuthor = false;
-  let steerNotice = "";
-  if (busyChoice === "steer" && runQueue.isActive(runKey)) {
-    const steerResult = steerActiveRun(runQueue, runKey, {
-      expectedRunId: busyTargetRunId,
-      requesterAuthorId: event.user,
-      interruptWarm: () => pooledBusy(runKey) && interruptPooled(runKey),
-    });
-    didSteer = steerResult === "interrupted" || steerResult === "aborted";
-    steerTargetChanged = steerResult === "changed";
-    steerOtherAuthor = steerResult === "other-author";
-    if (didSteer) {
-      steerNotice = "↪️ Steering — interrupting the current run to pick up your new message…";
-    } else if (steerTargetChanged) {
-      steerNotice = "⏳ The run changed before you clicked, so I added your message safely behind the newer one.";
-    } else if (steerOtherAuthor) {
-      steerNotice = "⏳ Another person owns the active run, so I added your message to the queue instead of interrupting their work.";
-    }
-  }
-
   try {
     // Claim queue ownership synchronously before any Slack write. A concurrent stop can now see
     // and discard this accepted successor; there is no durable-row-only gap while we post the
-    // steering acknowledgement.
+    // queued card.
     const queueTarget = !busyChoice ? runQueue.activeHandle(runKey) : null;
-    const acquisition = runQueue.acquire(runKey, handle, queueTarget || didSteer || steerTargetChanged || steerOtherAuthor ? undefined : ({ position }) => {
+    const acquisition = runQueue.acquire(runKey, handle, queueTarget ? undefined : ({ position }) => {
       // Position, not just "queued": a number that falls is what shows the line is moving.
       const ahead = position > 1 ? ` (${position} ahead of it)` : "";
       client.chat
@@ -382,9 +351,6 @@ export async function withSlackQueue<Result>(
     // Slack delivery failure never loses the accepted turn or prevents automatic pickup.
     if (queueTarget && runQueue.isQueued(runKey, runId)) {
       await postQueuedMessageControls(client, { event, runKey, runId, targetRunId: queueTarget.runId || "", threadTs: replyTs });
-    }
-    if (steerNotice) {
-      await client.chat.postMessage({ channel: event.channel, ...threadOpts, text: steerNotice }).catch(() => {});
     }
     const acquired = await acquisition;
     if (!isForceStopping() || handle.aborted) await retireQueuedMessageControls(runId, client);
