@@ -14,7 +14,7 @@ import detectGlobals from "acorn-globals";
 import { stripTypeScriptTypes } from "node:module";
 import { findSecretArtifactWrites } from "./static-secret-writes.mjs";
 import { findSharedPathCalls } from "./static-shared-paths.mjs";
-import { BASELINE_FILE, compareWithBaseline, findLayerCrossings, readBaseline } from "./static-layer-imports.mjs";
+import { crossingErrors, findLayerCrossings } from "./static-layer-imports.mjs";
 import * as guardRails from "./static-guard-rails.mjs";
 import { scanUiBoundary } from "./static-ui-boundary.mjs";
 import { checkUiRelease } from "./check-ui-release.mjs";
@@ -91,16 +91,17 @@ for (const file of files.sort()) {
         errors.push(`${file}: shared-path parse failed: ${e.message}`);
       }
     }
-    // Layering: no new import of a chat system from outside it (scripts/static-layer-imports.mjs
-    // explains the rule). Collected here, compared with the recorded baseline after the loop.
+    // Layering: no import of a chat system from outside it, zero-tolerance
+    // (scripts/static-layer-imports.mjs explains the rule). Collected here, reported after the loop.
     try {
       crossings.push(...findLayerCrossings(file, source));
     } catch (e) {
       errors.push(`${file}: layer-import parse failed: ${e.message}`);
     }
-    // Guard rails: no new comparison with a chat system's or a harness's name outside its layer,
-    // no new SQL statement in a chat folder or front door, no new JavaScript file under src/
-    // (scripts/static-guard-rails.mjs explains the rules). Compared with the baseline after the loop.
+    // Guard rails: no comparison with a chat system's or a harness's name outside its layer, no SQL
+    // statement in a chat folder or front door and no chat system's card markup in the core
+    // (zero-tolerance); no new JavaScript file under src/ (scripts/static-guard-rails.mjs explains
+    // the rules). Compared with the baseline after the loop.
     try {
       guardRails.addFile(guardRailScan, file.split(path.sep).join("/"), source);
     } catch (e) {
@@ -114,11 +115,7 @@ for (const file of files.sort()) {
   });
 }
 
-try {
-  errors.push(...compareWithBaseline(crossings, readBaseline(readFileSync(path.join(root, BASELINE_FILE), "utf8"))));
-} catch (e) {
-  errors.push(`${BASELINE_FILE}: ${e.message}`);
-}
+errors.push(...crossingErrors(crossings));
 
 try {
   errors.push(...guardRails.compareWithBaseline(guardRailScan, guardRails.readBaseline(readFileSync(path.join(root, guardRails.BASELINE_FILE), "utf8"))));
@@ -136,6 +133,6 @@ if (errors.length) {
   console.error(errors.join("\n"));
   process.exit(1);
 }
-console.log(`Static check passed: ${files.length} JavaScript/TypeScript files parse, no undeclared identifiers, no secret written under an artifact dir, no plain file call on a path under one, no new import of a chat system from outside it; whitespace is clean.`);
+console.log(`Static check passed: ${files.length} JavaScript/TypeScript files parse, no undeclared identifiers, no secret written under an artifact dir, no plain file call on a path under one, no import of a chat system from outside it (zero-tolerance); whitespace is clean.`);
 console.log(guardRails.summaryLines(guardRailScan).join("\n"));
 console.log(["UI boundary check passed.", ...uiRelease.out].join("\n"));

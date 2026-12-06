@@ -1,6 +1,7 @@
 // The layering rule (scripts/static-layer-imports.mjs, run by `npm run check:static`): nothing
-// outside a chat system's own folder imports it, except the wiring files and the crossings that
-// were recorded when the rule was adopted. Fixtures are source TEXT; nothing here is executed.
+// outside a chat system's own folder imports it, except the wiring files. Zero-tolerance: the
+// crossings recorded when the rule was adopted are all gone, and so is the list that recorded
+// them. Fixtures are source TEXT; nothing here is executed.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
@@ -9,7 +10,7 @@ import { fileURLToPath } from "node:url";
 import { stripTypeScriptTypes } from "node:module";
 
 const rule = await import("../scripts/static-layer-imports.mjs");
-const { BASELINE_FILE, CHAT_SYSTEMS, WIRING, chatSystemOf, homeOf, findLayerCrossings, readBaseline, formatBaseline, compareWithBaseline, keptEntries, scanTree } = rule;
+const { CHAT_SYSTEMS, WIRING, chatSystemOf, homeOf, findLayerCrossings, crossingErrors, scanTree } = rule;
 const repoRoot = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const targets = (file: string, source: string) => findLayerCrossings(file, source).map((found: { target: string }) => found.target);
 
@@ -72,54 +73,32 @@ test("the wiring files may import every chat system, and each one exists with a 
   }
 });
 
-test("a recorded crossing passes, a new one fails with the file and line, and an entry whose import is gone fails too", () => {
-  const baseline = readBaseline(JSON.stringify({ imports: { "src/gateway/old.js": ["src/slack/deliver.js", "src/slack/gone.js"], "src/web/removed.js": ["src/slack/util.js"] } }));
+test("every crossing fails with the file and line; there is no record that admits one", () => {
   const crossings = [
-    ...findLayerCrossings("src/gateway/old.js", 'import { a } from "../slack/deliver.js";'),
     ...findLayerCrossings("src/gateway/new.js", '\n\nimport { a } from "../slack/deliver.js";'),
     ...findLayerCrossings("src/platforms/msteams/new.js", 'import { a } from "../../slack/approvals.js";'),
   ];
-  const errors = compareWithBaseline(crossings, baseline);
-  assert.equal(errors.length, 4, errors.join("\n"));
-  assert.match(errors[0], /^src\/gateway\/new\.js:3: imports src\/slack\/deliver\.js\. The core must not import the slack chat system directly/);
+  const errors = crossingErrors(crossings);
+  assert.equal(errors.length, 2, errors.join("\n"));
+  assert.match(errors[0], /^src\/gateway\/new\.js:3: imports src\/slack\/deliver\.js\. The core must not import the slack chat system directly: put the feature in the core/);
   assert.match(errors[1], /^src\/platforms\/msteams\/new\.js:1: imports src\/slack\/approvals\.js\. Another chat system \(msteams\) must not import the slack chat system directly/);
-  assert.match(errors[2], /layer-import-baseline\.json: src\/gateway\/old\.js no longer imports src\/slack\/gone\.js\. Remove the entry/);
-  assert.match(errors[3], /src\/web\/removed\.js no longer imports src\/slack\/util\.js/);
-  assert.deepEqual(compareWithBaseline(crossings.slice(0, 1), readBaseline(JSON.stringify({ imports: { "src/gateway/old.js": ["src/slack/deliver.js"] } }))), []);
-});
-
-test("pruning only removes entries, and the written list is sorted and stable", () => {
-  const baseline = readBaseline(JSON.stringify({ imports: { "src/gateway/b.js": ["src/slack/z.js", "src/slack/a.js"], "src/gateway/a.js": ["src/slack/gone.js"] } }));
-  const crossings = [
-    ...findLayerCrossings("src/gateway/b.js", 'import { z } from "../slack/z.js";\nimport { a } from "../slack/a.js";'),
-    ...findLayerCrossings("src/gateway/unrecorded.js", 'import { a } from "../slack/a.js";'),
-  ];
-  const kept = keptEntries(crossings, baseline);
-  assert.deepEqual(kept.map((item: { file: string; target: string }) => `${item.file} ${item.target}`), ["src/gateway/b.js src/slack/z.js", "src/gateway/b.js src/slack/a.js"],
-    "the stale entry is dropped and the unrecorded crossing is NOT added");
-  const text = formatBaseline(kept);
-  assert.deepEqual(JSON.parse(text), { imports: { "src/gateway/b.js": ["src/slack/a.js", "src/slack/z.js"] } });
-  assert.equal(formatBaseline(keptEntries(crossings, readBaseline(text))), text);
-  for (const bad of ["[]", "{}", '{"imports":[]}', '{"imports":{"src/a.js":"src/slack/x.js"}}', '{"imports":{"src/a.js":[1]}}']) {
-    assert.throws(() => readBaseline(bad), /expected/, bad);
+  assert.deepEqual(crossingErrors([]), []);
+  for (const name of ["readBaseline", "formatBaseline", "compareWithBaseline", "keptEntries", "BASELINE_FILE"]) {
+    assert.ok(!Object.hasOwn(rule, name), `${name}: the rule has no baseline to read, write or prune`);
   }
 });
 
-test("this repository: the recorded list is exactly today's crossings, and the shared modules carry none", () => {
-  const baselineText = readFileSync(path.join(repoRoot, BASELINE_FILE), "utf8");
-  const baseline = readBaseline(baselineText);
+test("this repository: no crossing, empty and stays empty, and the shared modules carry none", () => {
   const crossings = scanTree(repoRoot);
-  assert.deepEqual(compareWithBaseline(crossings, baseline), []);
-  assert.equal(formatBaseline(crossings), baselineText, "the file is in the canonical sorted form");
-  const recorded = [...baseline.keys()];
-  const clean = ["src/gateway/conversations.ts", "src/gateway/delegated-turn.ts", "src/gateway/dm-conversations.ts", "src/gateway/message-flow.ts",
-    "src/gateway/chat-feature.ts", "src/gateway/turn-replies.ts", "src/gateway/run.js", "src/mcp/tools/my-conversations.ts", "src/platforms/ingest.js",
-    "src/platforms/notify.js", "src/platforms/connector.js"];
-  for (const file of clean) {
+  assert.deepEqual(crossingErrors(crossings), [], "no import of a chat system from outside it");
+  assert.deepEqual(crossings, []);
+  assert.ok(!existsSync(path.join(repoRoot, "scripts/layer-import-baseline.json")),
+    "the adoption list (104 crossings) is gone: nothing records a crossing, so none can be admitted by a hand edit");
+  const script = readFileSync(path.join(repoRoot, "scripts/static-layer-imports.mjs"), "utf8");
+  assert.ok(!/readFileSync\([^)]*baseline|--prune/.test(script.split("\n").filter((line) => !line.startsWith("//")).join("\n")), "the check reads no baseline and has no prune mode");
+  for (const file of ["src/gateway/conversations.ts", "src/gateway/delegated-turn.ts", "src/gateway/dm-conversations.ts", "src/gateway/message-flow.ts",
+    "src/gateway/chat-feature.ts", "src/gateway/turn-replies.ts", "src/gateway/run.ts", "src/mcp/tools/my-conversations.ts", "src/platforms/ingest.js",
+    "src/platforms/notify.js", "src/platforms/connector.js"]) {
     assert.ok(existsSync(path.join(repoRoot, file)), `${file} exists`);
-    assert.ok(!recorded.includes(file), `${file} reaches chat systems only through the chat-surface layer`);
   }
-  assert.ok(!recorded.some((file) => file.startsWith("src/gateway/voice/")), "voice reaches conversations only through the conversation service");
-  // The count can only go down: lower this number when you remove crossings, never raise it.
-  assert.ok(crossings.length <= 104, `${crossings.length} crossings recorded; the adoption count was 104`);
 });

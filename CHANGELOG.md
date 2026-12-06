@@ -539,6 +539,16 @@
   shows no thread for the fire's session key. `test/platform-literal-equivalence.test.ts` holds
   each old expression to the same table first; no thread key, link, starter, delivery thread or
   continuation changes on any chat system.
+- Contributors: the layering check and four of the six guard rails are now zero-tolerance. No
+  import of a chat system from outside it is recorded any more (104 at adoption):
+  `scripts/layer-import-baseline.json` and the `--prune` mode of
+  `scripts/static-layer-imports.mjs` are gone, and every crossing fails. Comparisons with a chat
+  system's id, `.prepare(` calls in the chat folders and front doors, and chat-system card markup
+  outside the chat folders and the card renderers join the harness names: their keys left
+  `scripts/guard-rail-baseline.json`, a hand-added record is refused, and every site fails. Only
+  the JavaScript file list and the core SQL file list still shrink. The legacy Activity page names
+  each row's open link from the row's own chat-system facts (`platformLabel`, `canOpenInBrowser`)
+  instead of comparing the platform with three ids; what it shows does not change.
 - Contributors: the chat systems' configuration shapes moved out of their folders into
   `src/config/chat-config/` (`teams-reactions.ts`, `teams-meeting-transcripts.ts`,
   `googlechat-connection.ts`, and `googlechat-names.ts` with `parseServiceAccount`,

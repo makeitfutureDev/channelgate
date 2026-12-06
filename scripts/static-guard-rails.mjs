@@ -1,7 +1,7 @@
 #!/usr/bin/env node
-// Static guard rails: six measured problems that may shrink and may not grow. A check marked
-// zero-tolerance (today harnessLiterals) has already reached zero and records nothing: every site
-// fails, whatever the baseline file says.
+// Static guard rails: six measured problems. Four have reached zero and are zero-tolerance: they
+// record nothing and every site fails, whatever the baseline file says. Two are file lists that
+// may shrink and may not grow.
 //
 // Why: the layering rule (scripts/static-layer-imports.mjs) stops a NEW import of a chat system
 // from outside it. The same drift has other shapes that an import check cannot see, and each one
@@ -42,15 +42,17 @@
 //     `type` property whose plain-string value is a Block Kit block or element type, or a plain
 //     string that is exactly "AdaptiveCard" or "Action.<Name>".
 //
-// Today's sites are recorded in guard-rail-baseline.json: a count per file for the first four
-// (none, and no entry at all, for a zero-tolerance check), the list of files for the last two.
-// Each record only shrinks: more sites in a file than recorded (or a file that is not recorded)
-// fails the check, and so does a record that is higher than what the file holds now, until it
-// is lowered with `node scripts/static-guard-rails.mjs --prune`. Pruning never raises a count and never adds a file. Raising one is a hand edit to the JSON
-// file, visible in review, and needs a reason in the pull request. A count is per file: moving a
-// comparison inside a file is free, replacing one with another is not detected. The SQL file list
-// records files, not statements: a recorded file may gain or lose statements, and leaves the list
-// only when it holds none.
+// The first four (SITE_CHECKS) are zero-tolerance: no site is recorded anywhere, the baseline file
+// holds no entry for them (an empty `{}` is read as none, a record is refused with the check's
+// `unrecordable` line), and every site fails. The exemptions are the folders and files named
+// above, each with its reason; there is no other way to admit a site.
+//
+// The last two (FILE_LIST_CHECKS) are recorded in guard-rail-baseline.json as lists of files. Each
+// list only shrinks: a file that is not recorded fails the check, and so does a record with no
+// file behind it, until it is removed with `node scripts/static-guard-rails.mjs --prune`. Pruning
+// never adds a file. Adding one is a hand edit to the JSON file, visible in review, and needs a
+// reason in the pull request. The SQL file list records files, not statements: a recorded file
+// may gain or lose statements, and leaves the list only when it holds none.
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -201,54 +203,56 @@ export function nativeCardLiterals(source) {
 }
 
 /**
- * The four counted checks. `applies` says which files a check covers, `find` returns its sites
- * in one (type-stripped) source, and the rest is the wording of its report lines. A check with
- * `zeroTolerance` records nothing: every site fails, the baseline file holds no entry for it (an
- * empty `{}` is read as none, a record is refused with `unrecordable`), and pruning writes none.
+ * The four zero-tolerance site checks. `applies` says which files a check covers, `find` returns
+ * its sites in one (type-stripped) source, and the rest is the wording of its report lines. None
+ * records anything: every site fails, the baseline file holds no entry for it (an empty `{}` is
+ * read as none, a record is refused with `unrecordable`), and pruning writes none.
  */
-export const COUNT_CHECKS = Object.freeze([
+export const SITE_CHECKS = Object.freeze([
   Object.freeze({
     key: "platformLiterals",
     label: "Chat-system literal check",
     what: "comparisons with a chat system's id outside the chat folders",
+    unrecordable: "declare the difference as a capability on the adapter instead of recording it",
     applies: (file) => file.startsWith("src/") && !inAny(file, CHAT_FOLDERS) && !isPlatformDescriptor(file),
     find: (source) => literalComparisons(source, PLATFORM_IDS),
     describe: (sites) => `compares a value with ${[...new Set(sites.map((site) => `"${site.name}"`))].join(", ")}`,
     remedy: "Declare the difference as a capability on the adapter in src/platforms/ and read it through platformSupports()/capabilitiesFor() "
-      + "(see \"Platform capabilities\" and \"Six more counts only shrink\" in AGENTS.md).",
+      + "(see \"Platform capabilities\" and \"Guard rails\" in AGENTS.md).",
   }),
   Object.freeze({
     key: "harnessLiterals",
     label: "Harness literal check",
     what: "comparisons with a harness name outside src/engines/ (src/, ui/ and the hand-written public/ files)",
-    zeroTolerance: true,
     unrecordable: "put the difference on the engine manifest instead of recording it",
     applies: (file) => isDashboardSource(file)
       || (file.startsWith("src/") && !file.startsWith("src/engines/") && !Object.hasOwn(HARNESS_EXEMPT_FILES, file)),
     find: (source) => literalComparisons(source, HARNESS_IDS),
     describe: (sites) => `compares a value with ${[...new Set(sites.map((site) => `"${site.name}"`))].join(", ")}`,
     remedy: "Put the difference on the engine adapter's manifest in src/engines/ and read the fact, instead of naming a harness "
-      + "(see \"Six more counts only shrink\" in AGENTS.md).",
+      + "(see \"Guard rails\" in AGENTS.md).",
   }),
   Object.freeze({
     key: "sqlPrepare",
     label: "SQL placement check",
     what: "`.prepare(` calls in the chat folders, src/web/ and src/mcp/",
+    unrecordable: "move the statement into a store module instead of recording it",
     applies: (file) => inAny(file, SQL_FREE_DIRS),
     find: (source) => prepareCalls(source),
     describe: () => "prepares a SQL statement",
     remedy: "A chat system and a front door reach data through a store module: move the statement into one and call it "
-      + "(see \"Six more counts only shrink\" in AGENTS.md).",
+      + "(see \"Guard rails\" in AGENTS.md).",
   }),
   Object.freeze({
     key: "nativeCardLiterals",
     label: "Native card check",
     what: "chat-system card literals outside the chat folders and the card renderers",
+    unrecordable: "describe the card in the neutral model instead of recording it",
     applies: (file) => file.startsWith("src/") && !inAny(file, CHAT_FOLDERS) && !isCardRenderer(file),
     find: (source) => nativeCardLiterals(source),
     describe: (sites) => `writes ${[...new Set(sites.map((site) => site.kind))].join(", ")} card markup`,
     remedy: "Describe the card once in the neutral model (uiCard in src/platforms/ui-intent.ts) and let each chat system render it "
-      + "(postNotice's `ui`, a connector's renderUi/updateUi; see \"Six more counts only shrink\" in AGENTS.md).",
+      + "(postNotice's `ui`, a connector's renderUi/updateUi; see \"Guard rails\" in AGENTS.md).",
   }),
 ]);
 
@@ -263,7 +267,7 @@ export const FILE_LIST_CHECKS = Object.freeze([
     label: "JavaScript file check",
     what: "JavaScript files under src/",
     sites: (file) => (isJavaScript(file) ? [] : null),
-    added: (file) => `${file}: a new JavaScript file under src/. New source is TypeScript: write it as a .ts file (see "Six more counts only shrink" in AGENTS.md).`,
+    added: (file) => `${file}: a new JavaScript file under src/. New source is TypeScript: write it as a .ts file (see "Guard rails" in AGENTS.md).`,
     gone: (file) => `${file} is gone or converted. Remove the record (${PRUNE}).`,
   }),
   Object.freeze({
@@ -277,17 +281,17 @@ export const FILE_LIST_CHECKS = Object.freeze([
     },
     added: (file, sites) => `${file}:${sites[0].line}: prepares a SQL statement outside a store module ${plural(sites.length, "time", "times")} `
       + `(lines ${sites.map((site) => site.line).join(", ")}); the file is not recorded. Put the statement in a store module next to it `
-      + `(\`<module>-store.ts\`) and call that (see "Six more counts only shrink" in AGENTS.md).`,
+      + `(\`<module>-store.ts\`) and call that (see "Guard rails" in AGENTS.md).`,
     gone: (file) => `${file} prepares no SQL any more, or is gone. Remove the record (${PRUNE}).`,
   }),
 ]);
 
-/** What one file contributes: `{ [check key]: sites }` for the counted checks that cover it and found something. */
+/** What one file contributes: `{ [check key]: sites }` for the site checks that cover it and found something. */
 export function findGuardRailSites(file, source) {
   /** @type {Record<string, any>} */
   const out = {};
   if (isGeneratedDashboardCopy(file, source)) return out;
-  for (const check of COUNT_CHECKS) {
+  for (const check of SITE_CHECKS) {
     if (!check.applies(file)) continue;
     const sites = check.find(source);
     if (sites.length) out[check.key] = sites;
@@ -299,7 +303,7 @@ export function findGuardRailSites(file, source) {
 export function emptyScan() {
   /** @type {Record<string, Map<string, any[]>>} */
   const scan = {};
-  for (const check of [...COUNT_CHECKS, ...FILE_LIST_CHECKS]) scan[check.key] = new Map();
+  for (const check of [...SITE_CHECKS, ...FILE_LIST_CHECKS]) scan[check.key] = new Map();
   return scan;
 }
 
@@ -314,26 +318,19 @@ export function addFile(scan, file, source) {
   }
 }
 
-/** The baseline: a Map of file → count per counted check, a Set of files per file-list check. Throws on a shape it does not understand. */
+/**
+ * The baseline: a Set of files per file-list check. A site check has no entry (an empty `{}` is
+ * read as none) and a record under one is refused. Throws on a shape it does not understand.
+ */
 export function readBaseline(text) {
   const parsed = JSON.parse(text);
-  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("expected an object with one entry per check");
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("expected an object with one entry per file-list check");
   /** @type {Record<string, any>} */
   const out = {};
-  for (const { key, zeroTolerance, unrecordable } of COUNT_CHECKS) {
+  for (const { key, unrecordable } of SITE_CHECKS) {
     const counts = parsed[key];
-    if (zeroTolerance) {
-      if (counts !== undefined && (!counts || typeof counts !== "object" || Array.isArray(counts))) throw new Error(`${key}: expected no entry (zero-tolerance)`);
-      if (counts && Object.keys(counts).length) throw new Error(`${key} is zero-tolerance: ${unrecordable}`);
-      out[key] = new Map();
-      continue;
-    }
-    if (!counts || typeof counts !== "object" || Array.isArray(counts)) throw new Error(`${key}: expected { file: count }`);
-    out[key] = new Map();
-    for (const [file, count] of Object.entries(counts)) {
-      if (!Number.isInteger(count) || count < 1) throw new Error(`${key}: ${file}: expected a count of 1 or more`);
-      out[key].set(file, count);
-    }
+    if (counts !== undefined && (!counts || typeof counts !== "object" || Array.isArray(counts))) throw new Error(`${key}: expected no entry (zero-tolerance)`);
+    if (counts && Object.keys(counts).length) throw new Error(`${key} is zero-tolerance: ${unrecordable}`);
   }
   for (const { key } of FILE_LIST_CHECKS) {
     const files = parsed[key];
@@ -345,22 +342,18 @@ export function readBaseline(text) {
 
 const byName = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 
-/** The baseline file's text for these records: files sorted, one line each. */
+/** The baseline file's text for these records: the file lists only, files sorted, one line each. */
 export function formatBaseline(records) {
   /** @type {Record<string, any>} */
   const out = {};
-  for (const { key, zeroTolerance } of COUNT_CHECKS) {
-    if (!zeroTolerance) out[key] = Object.fromEntries([...records[key]].sort(([a], [b]) => byName(a, b)));
-  }
   for (const { key } of FILE_LIST_CHECKS) out[key] = [...records[key]].sort(byName);
   return `${JSON.stringify(out, null, 2)}\n`;
 }
 
-/** The records that describe a scan exactly: what a first adoption writes. */
+/** The file-list records that describe a scan exactly: what a first adoption writes. */
 export function recordsOf(scan) {
   /** @type {Record<string, any>} */
   const out = {};
-  for (const { key } of COUNT_CHECKS) out[key] = new Map([...scan[key]].map(([file, sites]) => [file, sites.length]));
   for (const { key } of FILE_LIST_CHECKS) out[key] = new Set(scan[key].keys());
   return out;
 }
@@ -369,24 +362,14 @@ function plural(n, one, many) {
   return `${n} ${n === 1 ? one : many}`;
 }
 
-/** Growth and stale records, as the lines the static check prints. */
+/** Every site, new list files and stale list records, as the lines the static check prints. */
 export function compareWithBaseline(scan, baseline) {
   const errors = [];
-  for (const check of COUNT_CHECKS) {
-    const found = scan[check.key];
-    const recorded = check.zeroTolerance ? new Map() : baseline[check.key];
-    for (const [file, sites] of found) {
-      const allowed = recorded.get(file) ?? 0;
-      if (sites.length > allowed) {
-        const lines = sites.map((site) => site.line).join(", ");
-        errors.push(`${file}:${sites[0].line}: ${check.describe(sites)} ${plural(sites.length, "time", "times")} (lines ${lines}); `
-          + `${allowed ? `${allowed} recorded` : check.zeroTolerance ? "none allowed (zero-tolerance)" : "none recorded"}. ${check.remedy}`);
-      } else if (sites.length < allowed) {
-        errors.push(`${BASELINE_FILE}: ${check.key}: ${file} now holds ${sites.length}, ${allowed} recorded. Lower the record (${PRUNE}).`);
-      }
-    }
-    for (const [file, allowed] of recorded) {
-      if (!found.has(file)) errors.push(`${BASELINE_FILE}: ${check.key}: ${file} now holds 0, ${allowed} recorded. Remove the record (${PRUNE}).`);
+  for (const check of SITE_CHECKS) {
+    for (const [file, sites] of scan[check.key]) {
+      const lines = sites.map((site) => site.line).join(", ");
+      errors.push(`${file}:${sites[0].line}: ${check.describe(sites)} ${plural(sites.length, "time", "times")} (lines ${lines}); `
+        + `none allowed (zero-tolerance). ${check.remedy}`);
     }
   }
   for (const check of FILE_LIST_CHECKS) {
@@ -402,40 +385,18 @@ export function compareWithBaseline(scan, baseline) {
   return errors;
 }
 
-/** What pruning keeps: every record lowered to what exists now. Never raises a count, never adds a file. */
+/** What pruning keeps: the recorded list files that are still on their list. Never adds a file. */
 export function prunedRecords(scan, baseline) {
   /** @type {Record<string, any>} */
   const out = {};
-  for (const { key, zeroTolerance } of COUNT_CHECKS) {
-    out[key] = new Map();
-    if (zeroTolerance) continue;
-    for (const [file, allowed] of baseline[key]) {
-      const now = Math.min(allowed, scan[key].get(file)?.length ?? 0);
-      if (now > 0) out[key].set(file, now);
-    }
-  }
   for (const { key } of FILE_LIST_CHECKS) out[key] = new Set([...baseline[key]].filter((file) => scan[key].has(file)));
   return out;
 }
 
-/** The total a record set holds per check: `{ [check key]: { total, files } }`. */
-export function totalsOf(records) {
-  /** @type {Record<string, any>} */
-  const out = {};
-  for (const { key } of COUNT_CHECKS) out[key] = { total: [...records[key].values()].reduce((sum, n) => sum + n, 0), files: records[key].size };
-  for (const { key } of FILE_LIST_CHECKS) out[key] = { total: records[key].size, files: records[key].size };
-  return out;
-}
-
-/** One line per check with the current totals, for a passing run. */
+/** One line per check, for a passing run: the site checks at zero, the file lists with their totals. */
 export function summaryLines(scan) {
-  const totals = totalsOf(recordsOf(scan));
-  const lines = COUNT_CHECKS.map((check) => {
-    const { total, files } = totals[check.key];
-    if (check.zeroTolerance) return `${check.label} passed: none (zero-tolerance); no ${check.what}.`;
-    return `${check.label} passed: ${total} recorded ${check.what} in ${plural(files, "file", "files")}, none new.`;
-  });
-  for (const check of FILE_LIST_CHECKS) lines.push(`${check.label} passed: ${totals[check.key].total} recorded ${check.what}, none new.`);
+  const lines = SITE_CHECKS.map((check) => `${check.label} passed: none (zero-tolerance); no ${check.what}.`);
+  for (const check of FILE_LIST_CHECKS) lines.push(`${check.label} passed: ${scan[check.key].size} recorded ${check.what}, none new.`);
   return lines;
 }
 
@@ -485,11 +446,8 @@ export function runGuardRails(root, { prune = false } = {}) {
   if (prune) {
     const kept = prunedRecords(scan, baseline);
     writeFileSync(baselinePath, formatBaseline(kept));
-    const before = totalsOf(baseline);
-    const after = totalsOf(kept);
-    const lines = [...COUNT_CHECKS, ...FILE_LIST_CHECKS].map(({ key, zeroTolerance }) => (zeroTolerance
-      ? `${key}: zero-tolerance; nothing recorded.`
-      : `${key}: pruned ${before[key].total - after[key].total}; ${after[key].total} remain.`));
+    const lines = [...SITE_CHECKS.map(({ key }) => `${key}: zero-tolerance; nothing recorded.`),
+      ...FILE_LIST_CHECKS.map(({ key }) => `${key}: pruned ${baseline[key].size - kept[key].size}; ${kept[key].size} remain.`)];
     return { code: 0, out: lines, err: [] };
   }
   const errors = compareWithBaseline(scan, baseline);
