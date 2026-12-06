@@ -1,5 +1,6 @@
 // Generated from ui/admin-pages/settings.ts by npm run build:ui.
 import { h, svg } from "../kit/dom.js";
+import { plural } from "../kit/format.js";
 import { markClean, markDirty as holdForReload } from "../kit/release.js";
 import { accessSection, adminAccessSection } from "./settings/access.js";
 import { agentSection } from "./settings/agent.js";
@@ -18,6 +19,26 @@ export const SECTION_ORDER = ["connection", "messaging", "calls", "integrations"
 // Live parts of the settings answer: they move on their own and are nobody's edit. The shell adds
 // its chat-system parts (SettingsChatCopy.liveKeys).
 export const NON_VALUE_KEYS = ["ok", "stale", "code", "error", "platforms", "engines", "settingsVersion"];
+// The question before a save that changes the default license, with the preview's count of the
+// threads that follow the default (null: the gateway did not count them).
+export function defaultLicenseQuestion(name, count) {
+    const keep = "Channels with their own license and pinned threads keep theirs.";
+    if (count === null)
+        return `Threads that follow the default move to ${name} with their next message, with their history carried over. ${keep}`;
+    if (count === 0)
+        return `No existing thread moves. New threads that follow the default start on ${name}. ${keep}`;
+    return `${plural(count, "thread")} that ${count === 1 ? "follows" : "follow"} the default ${count === 1 ? "moves" : "move"} to ${name} with ${count === 1 ? "its" : "their"} next message, with ${count === 1 ? "its" : "their"} history carried over. ${keep}`;
+}
+// What a saved default-license change moved, for the Save bar ("" when the save changed no default).
+export function defaultLicenseMoved(answer) {
+    if (!answer || typeof answer !== "object")
+        return "";
+    const { threadsMoving, notMoved } = answer;
+    if (typeof notMoved === "string" && notMoved)
+        return ` · ${notMoved}`;
+    const count = typeof threadsMoving === "number" && Number.isFinite(threadsMoving) ? Math.max(0, Math.floor(threadsMoving)) : 0;
+    return count ? ` · ${plural(count, "thread")} ${count === 1 ? "moves on its" : "move on their"} next message` : " · no existing thread moves";
+}
 const searchIcon = () => svg("svg", { class: "setsearch-icon", attrs: { viewBox: "0 0 16 16", width: "15", height: "15", fill: "none", stroke: "currentColor", "stroke-width": "1.6" }, aria: { hidden: "true" } }, svg("circle", { attrs: { cx: "7", cy: "7", r: "4.6" } }), svg("path", { attrs: { d: "m10.6 10.6 3.4 3.4" } }));
 const clearIcon = () => svg("svg", { attrs: { viewBox: "0 0 16 16", width: "13", height: "13", fill: "none", stroke: "currentColor", "stroke-width": "1.8" }, aria: { hidden: "true" } }, svg("path", { attrs: { d: "m4 4 8 8M12 4l-8 8" } }));
 export function mountAdmin(root, surface, host = {}) {
@@ -193,6 +214,30 @@ export function mountAdmin(root, surface, host = {}) {
     // The first read starts at mount; a reload asked for while it runs is that read.
     let initial = load();
     initial.then(() => { initial = null; }, () => { initial = null; });
+    // Before a save that changes the default license: the preview's count (or its refusal) and the
+    // question. True to save; otherwise the Save bar's text (the refusal, or "Not saved" on Cancel,
+    // which leaves the form edited). Without a preview (a gateway older than it answers 404, or the
+    // read failed) the question has no count; without the shell's dialog nothing is asked.
+    async function askDefaultLicense(engine) {
+        let preview = null;
+        try {
+            preview = await api.get(`/api/engine-licenses/${encodeURIComponent(engine)}/default-preview`);
+        }
+        catch {
+            preview = null;
+        }
+        if (typeof preview?.refusal === "string" && preview.refusal)
+            return "✗ " + preview.refusal;
+        if (!host.confirm)
+            return true;
+        const count = typeof preview?.threadsMoving === "number" && Number.isFinite(preview.threadsMoving) ? Math.max(0, Math.floor(preview.threadsMoving)) : null;
+        const confirmed = await ctx.confirm({
+            title: "Change the default license?",
+            body: defaultLicenseQuestion(host.engines?.label(engine) || engine, count),
+            confirmLabel: "Change default",
+        });
+        return confirmed ? true : "Not saved";
+    }
     save.addEventListener("click", async () => {
         savedMsg.textContent = "saving…";
         let form;
@@ -207,6 +252,16 @@ export function mountAdmin(root, surface, host = {}) {
         const patch = diffSettingsPayload(baseline, form);
         host.adjustPatch?.(patch, form);
         const options = host.saveOptions?.(form) ?? {};
+        // A new default license moves the threads that follow the default: say how many, ask first.
+        if (Object.hasOwn(patch, "engine")) {
+            savedMsg.textContent = "";
+            const asked = await askDefaultLicense(String(patch.engine ?? ""));
+            if (asked !== true) {
+                savedMsg.textContent = asked;
+                return;
+            }
+            savedMsg.textContent = "saving…";
+        }
         try {
             if (Object.hasOwn(patch, "publicUrl")) {
                 const me = await api.get("/api/auth/me");
@@ -224,7 +279,7 @@ export function mountAdmin(root, surface, host = {}) {
                 disarmClear(button);
             // A saved key starts a fresh verification server-side: the card shows its new state.
             void license.load();
-            savedMsg.textContent = options.savedText?.(result) ?? "✓ saved";
+            savedMsg.textContent = (options.savedText?.(result) ?? "✓ saved") + defaultLicenseMoved(result?.defaultLicense);
             // Paint from the representation the committed write returned.
             paint(result, null);
             await host.saved?.();

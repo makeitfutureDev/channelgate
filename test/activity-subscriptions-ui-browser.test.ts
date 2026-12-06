@@ -3,8 +3,8 @@
 // policy, for a Slack person with a linked Teams account, a Teams-only and a Google-Chat-only
 // person, each signed in through the real link exchange:
 //   - the page and every module come from /ui/<rev>/, with no policy violation;
-//   - the cards render; Make default is offered to an administrator only, works with the CSRF
-//     token, and a write without it is refused;
+//   - the cards render; Make default is offered to an administrator only, asks with the number of
+//     threads it moves, works with the CSRF token, and a write without it is refused;
 //   - the navigation lists the release's pages; no served release file holds the session;
 //   - a new release on the same running server reaches a new tab at once, while an open tab keeps
 //     its own revision and offers a reload (on its next API call and on the stream's release
@@ -17,6 +17,7 @@ import { ensureTestEnv } from "./helpers.js";
 ensureTestEnv();
 const { getDb } = await import("../src/db/index.js");
 const { saveChannelMeta, setUser, upsertChannelEntry } = await import("../src/config/store.js");
+const { saveSession } = await import("../src/gateway/sessions.js");
 const { activityApp, cspCollector, launchBrowser, OWNERS, workingTreeUi } = await import("./ui-browser-fixture.ts");
 const { uiReleaseFiles } = await import("./ui-release-fixture.ts");
 
@@ -85,6 +86,12 @@ test("Subscriptions is a release page for every owner: served from /ui/<rev>/, n
   const release = f.store.current()!;
   const rev = release.revision;
   assert.ok(release.manifest.activity.pages.some(page => page.view === "subscriptions"), "the release declares the page");
+  // A conversation that follows the default with one thread on each harness: whichever license
+  // Make default picks, one existing thread moves, and the question says so.
+  const follows = await (upsertChannelEntry as (id: string, entry: Record<string, unknown>) => Promise<{ slug: string; name: string }>)("C_SUBS_FOLLOWS", { name: "subs-follows", type: "channel", isDM: false });
+  await saveChannelMeta(follows.slug, { channelId: "C_SUBS_FOLLOWS", name: follows.name, type: "channel", isDM: false, template: "custom" });
+  await (saveSession as (slug: string, thread: string, id: string, engine: string) => Promise<unknown>)(follows.slug, "8001.001", "session-8001", "claude");
+  await (saveSession as (slug: string, thread: string, id: string, engine: string) => Promise<unknown>)(follows.slug, "8001.002", "session-8002", "codex");
   const browser = await launchBrowser(t);
   for (const owner of ["slack", "teams", "gchat"] as Owner[]) {
     const { context, page, errors, csp, scripts, home } = await signedIn(browser, f, owner);
@@ -135,12 +142,19 @@ test("Subscriptions is a release page for every owner: served from /ui/<rev>/, n
     const target = page.locator(".subscription-make-default");
     assert.equal(await target.count(), 1);
     const name = await target.getAttribute("data-license-name");
+    // The question names how many existing threads move (counted by the preview first).
+    const questions: string[] = [];
+    const ask = (dialog: any) => { questions.push(dialog.message()); };
+    page.on("dialog", ask);
     const [answer] = await Promise.all([
       page.waitForResponse((r: any) => /\/api\/subscriptions\/[a-z]+\/default$/.test(r.url()) && r.request().method() === "POST"),
       target.click(),
     ]);
     assert.equal(answer.status(), 200, `${owner}: Make default`);
     assert.equal(answer.request().headers()["x-cg-csrf"], boot.csrf);
+    page.off("dialog", ask);
+    assert.equal(questions.length, 1, `${owner}: one question`);
+    assert.match(questions[0], new RegExp(`^Make "${name}" the default license\\?\\n\\n[\\s\\S]*1 existing thread that follows the default starts a fresh session on it with its next message`), `${owner}: the question names the count`);
     await page.waitForFunction((expected: string) => globalThis.document.querySelector(".subscriptions-default-notice")!.textContent!.startsWith(expected), `${name} is now the default license.`);
     await page.locator(`[data-license="${name === "Claude" ? "claude" : "codex"}"] .subscription-default-badge`).waitFor();
 

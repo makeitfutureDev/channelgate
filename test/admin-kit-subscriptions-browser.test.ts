@@ -5,7 +5,7 @@
 //   - the page and the view come from /ui/<rev>/ with their stylesheets, with no policy violation;
 //   - every license is listed; the sign-in host shows Renew / Sign in only where the license has
 //     sign-in facts, a Codex device sign-in opens and cancels, and a renewed login re-reads the list;
-//   - Make default posts with the kit's admin markers and the card follows;
+//   - Make default asks with the previewed count, posts with the kit's admin markers and the card follows;
 //   - a hard-coded conversation names its chat system (none for Slack, Teams, Google Chat, or the
 //     label the answer declares);
 //   - a hidden page does not read the list on its timer and reads it again when shown;
@@ -97,6 +97,8 @@ test("Admin Subscriptions renders through the kit: sign-in controls, Make defaul
     if (method === "DELETE") { codexPhase = "idle"; return route.fulfill({ json: { cancelled: true } }); }
     return route.fulfill({ json: codexPhase === "pending" ? { flow: "codex-device", phase: "pending", url: "https://auth.openai.com/codex/device", code: "WXYZ-1234" } : { flow: "codex-device", phase: "idle" } });
   });
+  // Make default's preview: the count the question names before anything moves.
+  await page.route("**/api/engine-licenses/*/default-preview", (route: any) => route.fulfill({ json: { ok: true, engine: "claude-lic-0000cccc", previous: "claude", threadsMoving: 2, conversationsFollowing: 1 } }));
   await page.route("**/api/engine-licenses/*/make-default", (route: any) => {
     const id = decodeURIComponent(route.request().url().split("/engine-licenses/")[1].split("/")[0]);
     made.push({ id, headers: route.request().headers() });
@@ -152,9 +154,11 @@ test("Admin Subscriptions renders through the kit: sign-in controls, Make defaul
   assert.deepEqual(await second.locator(".subscription-hardcoded li").allInnerTexts(), ["#sales", "#ops Teams", "#room Google Chat", "#elsewhere Declared Chat"]);
 
   // Make default, through the kit's admin API (its write marker and the release it runs).
-  page.on("dialog", (dialog: any) => dialog.accept());
+  const questions: string[] = [];
+  page.on("dialog", (dialog: any) => { questions.push(dialog.message()); return dialog.accept(); });
   await second.getByRole("button", { name: "Make default" }).click();
   await page.locator(".subscriptions-default-notice", { hasText: "is now the default license. 2 existing threads move to it on the next message." }).waitFor();
+  assert.match(questions[0] ?? "", /2 existing threads that follow the default start a fresh session on it/, "the question names the count");
   assert.deepEqual(made.map(entry => entry.id), ["claude-lic-0000cccc"]);
   assert.equal(made[0].headers["x-cg-request"], "1");
   assert.equal(made[0].headers["x-cg-ui-client"], block.rev);

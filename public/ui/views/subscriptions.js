@@ -64,7 +64,17 @@ export function readSubscriptionList(value) {
     const subscriptions = value.subscriptions.filter((row) => isRecord(row) && typeof row.name === "string");
     return { ...value, subscriptions };
 }
-export const makeDefaultQuestion = (name) => `Make "${name}" the default license?\n\nEvery channel and thread without a license of its own moves to it. Existing threads that are not pinned start a fresh session on it with their next message, with the thread's history carried over. Hard-coded channels and pinned threads keep their license.`;
+// The question before Make default. With the preview's count it says how many existing threads
+// move; without one (the preview failed, or an older gateway has none) it says what moves in general.
+export function makeDefaultQuestion(name, count) {
+    const moving = typeof count === "number" && Number.isFinite(count) && count >= 0 ? Math.floor(count) : null;
+    const threads = moving === null
+        ? "Existing threads that are not pinned start a fresh session on it with their next message, with the thread's history carried over."
+        : moving === 0
+            ? "No existing thread moves."
+            : `${plural(moving, "existing thread")} that ${moving === 1 ? "follows" : "follow"} the default ${moving === 1 ? "starts" : "start"} a fresh session on it with ${moving === 1 ? "its" : "their"} next message, with the thread's history carried over.`;
+    return `Make "${name}" the default license?\n\nEvery channel and thread without a license of its own moves to it. ${threads} Hard-coded channels and pinned threads keep their license.`;
+}
 export function makeDefaultDone(name, moving) {
     const count = Number(moving) || 0;
     return `${name} is now the default license.${count ? ` ${count} existing thread${count === 1 ? "" : "s"} move${count === 1 ? "s" : ""} to it on the next message.` : ""}`;
@@ -225,8 +235,30 @@ export function mountSubscriptions(root, options) {
                 schedule();
         }
     }
+    // How many threads Make default would move, asked before the question; null when the page has no
+    // preview or it failed (the question then reads as before). A refusal is the server's reason.
+    async function preview(engine) {
+        if (!endpoints.preview)
+            return { count: null, refusal: "" };
+        try {
+            const answer = await api.get(endpoints.preview(engine), { signal: left.signal });
+            return { count: typeof answer?.threadsMoving === "number" ? answer.threadsMoving : null, refusal: text(answer?.refusal) };
+        }
+        catch {
+            return { count: null, refusal: "" };
+        }
+    }
     async function makeDefault(engine, name) {
-        if (!engine || store.get().ended || !globalThis.confirm(makeDefaultQuestion(name)))
+        if (!engine || store.get().ended)
+            return;
+        const { count, refusal } = await preview(engine);
+        if (left.signal.aborted || store.get().ended)
+            return;
+        if (refusal) {
+            store.update({ notice: `${name} could not be made the default: ${refusal}` });
+            return;
+        }
+        if (!globalThis.confirm(makeDefaultQuestion(name, count)))
             return;
         store.update({ notice: `Making ${name} the default…` });
         try {

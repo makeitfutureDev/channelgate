@@ -1,7 +1,8 @@
 // The subscription usage both dashboards show (type-only): GET /activity/<id>/api/subscriptions and
 // the admin GET /api/subscriptions answer this list (src/gateway/subscription-usage.js reads it; an
 // organization administrator's answer also carries each license's `defaults` from
-// src/gateway/default-license.ts). Make default answers MakeDefaultAnswer. Every field a page
+// src/gateway/default-license.ts). Make default answers MakeDefaultAnswer, and its preview
+// DefaultLicensePreview. Every field a page
 // reads is checked again in ui/views/subscriptions.ts, so an older or partial answer renders
 // rather than breaks.
 
@@ -85,4 +86,21 @@ export interface MakeDefaultAnswer {
   engine?: string;
   previous?: string;
   threadsMoving?: number;
+}
+
+/**
+ * What making a license the default would move, counted before anyone confirms (the admin GET
+ * /api/engine-licenses/<id>/default-preview and Activity's GET …/subscriptions/<engine>/default-preview,
+ * src/gateway/default-license.ts previewDefaultLicense). Moves nothing. A gateway older than the
+ * preview answers 404.
+ */
+export interface DefaultLicensePreview {
+  ok?: boolean;
+  engine?: string;
+  previous?: string;
+  /** The existing threads that follow the default and would move on their next message. */
+  threadsMoving?: number;
+  conversationsFollowing?: number;
+  /** Why the license cannot be the default (nothing would move). */
+  refusal?: string;
 }

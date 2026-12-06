@@ -2,6 +2,7 @@
 import { mountSubscriptions, readSubscriptionList } from "../views/subscriptions.js";
 export const LIST = "/api/subscriptions";
 export const makeDefaultPath = (engine) => `/api/engine-licenses/${encodeURIComponent(engine)}/make-default`;
+export const defaultPreviewPath = (engine) => `/api/engine-licenses/${encodeURIComponent(engine)}/default-preview`;
 // A conversation's chat system as the answer declares it ("" when it does not).
 const declaredLabel = (item) => (typeof item.platformLabel === "string" ? item.platformLabel.trim() : "");
 export function mountAdmin(root, surface, host = {}) {
@@ -29,7 +30,7 @@ export function mountAdmin(root, surface, host = {}) {
     const signIn = host.signInPanel;
     view = mountSubscriptions(root, {
         api,
-        endpoints: { list: LIST, makeDefault: makeDefaultPath },
+        endpoints: { list: LIST, makeDefault: makeDefaultPath, preview: defaultPreviewPath },
         isAdmin: true,
         allLicenses: true,
         platformLabel: host.platformLabel ?? declaredLabel,

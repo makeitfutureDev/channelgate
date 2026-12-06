@@ -190,6 +190,12 @@ test("an administrator makes a license the default and sees where each license i
     { provider: "claude-lic-0000cccc", harness: "claude", name: "Claude Code · Contact", account: { email: "b@example.com" }, kind: "subscription", plan: "Max 20x", status: "ok", windows: [{ label: "Weekly · all models", usedPercent: 10 }], signIn: null,
       defaults: facts("claude-lic-0000cccc", { channels: [{ channelId: "C1", name: "sales", isDM: false, platform: "slack" }, { channelId: "C2", name: "ops", isDM: false, platform: "msteams" }], threads: 3, threadChannels: [{ channelId: "C3", name: "dev", isDM: false, platform: "slack", threads: 3 }] }) },
   ] } }));
+  // Make default counts the threads it would move first, and the question says how many.
+  const previewed = [];
+  await page.route("**/api/engine-licenses/*/default-preview", (route) => {
+    previewed.push(decodeURIComponent(route.request().url().split("/engine-licenses/")[1].split("/")[0]));
+    return route.fulfill({ json: { ok: true, engine: previewed.at(-1), previous: "claude", threadsMoving: 4, conversationsFollowing: 2 } });
+  });
   await page.route("**/api/engine-licenses/*/make-default", (route) => {
     const id = decodeURIComponent(route.request().url().split("/engine-licenses/")[1].split("/")[0]);
     made.push(id); defaultId = id;
@@ -209,7 +215,8 @@ test("an administrator makes a license the default and sees where each license i
   await contact.getByRole("button", { name: "Make default" }).click();
   await page.locator(".subscriptions-default-notice", { hasText: "is now the default license" }).waitFor();
   assert.deepEqual(made, ["claude-lic-0000cccc"]);
-  assert.match(dialogs[0], /Make "Claude Code · Contact" the default license\?[\s\S]*Hard-coded channels and pinned threads keep their license/);
+  assert.deepEqual(previewed, ["claude-lic-0000cccc"], "the preview is asked before the question");
+  assert.match(dialogs[0], /Make "Claude Code · Contact" the default license\?[\s\S]*4 existing threads that follow the default start a fresh session on it with their next message[\s\S]*Hard-coded channels and pinned threads keep their license/);
   assert.match(await page.locator(".subscriptions-default-notice").innerText(), /4 existing threads move to it on the next message/);
   await contact.locator(".subscription-default-badge").waitFor();
   assert.equal(await own.getByRole("button", { name: "Make default" }).count(), 1, "the previous default can be made the default again");

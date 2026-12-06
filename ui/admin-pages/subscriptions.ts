@@ -34,6 +34,7 @@ export interface MountedAdminSubscriptions {
 
 export const LIST = "/api/subscriptions";
 export const makeDefaultPath = (engine: string) => `/api/engine-licenses/${encodeURIComponent(engine)}/make-default`;
+export const defaultPreviewPath = (engine: string) => `/api/engine-licenses/${encodeURIComponent(engine)}/default-preview`;
 
 // A conversation's chat system as the answer declares it ("" when it does not).
 const declaredLabel = (item: HardcodedConversation) => (typeof item.platformLabel === "string" ? item.platformLabel.trim() : "");
@@ -60,7 +61,7 @@ export function mountAdmin(root: Element, surface: Surface, host: AdminSubscript
   const signIn = host.signInPanel;
   view = mountSubscriptions(root, {
     api,
-    endpoints: { list: LIST, makeDefault: makeDefaultPath },
+    endpoints: { list: LIST, makeDefault: makeDefaultPath, preview: defaultPreviewPath },
     isAdmin: true,
     allLicenses: true,
     platformLabel: host.platformLabel ?? declaredLabel,

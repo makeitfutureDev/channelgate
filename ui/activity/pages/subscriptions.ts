@@ -15,14 +15,17 @@ const app = document.getElementById("cg-app");
 if (!app) throw new Error("The page has no #cg-app");
 const chrome = mountChrome(app, surface);
 
-// The session's API, watched: a read refused as unauthorized, or any 401, ends the page.
-const ended = (method: string, error: unknown) => error instanceof ApiError
-  && (error.status === 401 || (method === "GET" && error.status === 403));
+// The session's API, watched: a read refused as unauthorized, or any 401, ends the page. Make
+// default's preview is the exception: its 403 says the owner is no longer an administrator (the
+// question then reads without a count and the change itself is refused), not that the session ended.
+const PREVIEW = /^\/api\/subscriptions\/[^/]+\/default-preview$/;
+const ended = (method: string, path: string, error: unknown) => error instanceof ApiError
+  && (error.status === 401 || (method === "GET" && error.status === 403 && !PREVIEW.test(path)));
 const request: Api["request"] = async (method, path, body, options) => {
   try {
     return await surface.api.request(method, path, body, options);
   } catch (error) {
-    if (ended(method, error)) chrome.end();
+    if (ended(method, path, error)) chrome.end();
     throw error;
   }
 };
@@ -49,7 +52,11 @@ const platformLabel = (item: HardcodedConversation) => {
 
 const view = mountSubscriptions(chrome.main, {
   api,
-  endpoints: { list: "/api/subscriptions", makeDefault: engine => `/api/subscriptions/${encodeURIComponent(engine)}/default` },
+  endpoints: {
+    list: "/api/subscriptions",
+    makeDefault: engine => `/api/subscriptions/${encodeURIComponent(engine)}/default`,
+    preview: engine => `/api/subscriptions/${encodeURIComponent(engine)}/default-preview`,
+  },
   isAdmin: boot.features.admin,
   platformLabel,
 });
