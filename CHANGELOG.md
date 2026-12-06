@@ -159,6 +159,13 @@
   gets Steer and Cancel as private single-use links. Steer keeps each chat system's order: on
   Slack it moves the message ahead of other people's queued messages, on Teams and Google Chat
   it waits behind them.
+- Changed: a queued message's **Steer** and **Added to queue** answered from the admin Approvals
+  page or a private link now work while the chat system is disconnected, like Cancel (the message
+  is already queued, so nothing re-enters the message pipeline). A busy-thread choice left from
+  before 0.7.0 (asked first, its message never ran) answers that it expired and is dropped
+  instead of running the stored message; the Approvals page no longer lists it. For
+  contributors: the admin approvals and `/approve` routes no longer import Slack's message
+  pipeline, and the pipeline's ask-first steer and choice re-entry are gone.
 - Changed: **Make default** on the admin Settings → Licenses card asks with the number of
   existing threads that move, in the same words as the Subscriptions page ("1 existing thread
   that follows the default starts a fresh session on it with its next message, …"). A license

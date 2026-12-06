@@ -20,7 +20,9 @@ const { hashPassword } = await import("../src/web/security.js");
 const { createWebApp } = await import("../src/web/app.js");
 const { requestApproval, setDurableApprovalExecutor } = await import("../src/gateway/approvals.ts");
 const { handleApprovalClick, setApprovalClient } = await import("../src/slack/approvals.js");
-const { busyThreadChoices, applyBusyThreadChoice } = await import("../src/slack/busy-thread-choice.js");
+const { busyThreadChoices, createBusyThreadChoiceStore } = await import("../src/slack/busy-thread-choice.js");
+const { runQueue } = await import("../src/slack/message-lifecycle.js");
+const { clearActiveRun, listActiveRuns, recordActiveRun } = await import("../src/gateway/active-runs.js");
 const { readEvents } = await import("../src/util/logger.js");
 
 const PASSWORD = "approvals-api-password";
@@ -306,46 +308,89 @@ test("every resolution writes an approval_resolved_by_admin event naming the pri
   assert.doesNotMatch(JSON.stringify(event), /secret-token/, "the audit row records the decision, never the value");
 });
 
+// A queued busy-thread card as Slack keeps it: the run ahead, the waiting message and its record.
+async function queuedChoice(thread, text) {
+  const key = `${SLUG}::${thread}`;
+  const active = { runId: `${key}::active`, authorId: MEMBER, controller: new AbortController() };
+  await runQueue.acquire(key, active);
+  const queued = { runId: `${key}::queued`, authorId: MEMBER };
+  const waiting = runQueue.acquire(key, queued);
+  recordActiveRun(queued.runId, { channelId: CHANNEL, slug: SLUG, threadKey: thread, authorId: MEMBER, text });
+  const choiceId = busyThreadChoices.create({ event: { channel: CHANNEL, user: MEMBER, thread_ts: thread, ts: `${thread}.2`, text },
+    runKey: key, queuedRunId: queued.runId, targetRunId: active.runId });
+  const cleanup = async () => {
+    if (runQueue.activeHandle(key) === active) runQueue.release(key, active);
+    if (runQueue.isQueued(key, queued.runId)) runQueue.cancelQueued(key, queued.runId);
+    await waiting.catch(() => {});
+    if (runQueue.activeHandle(key) === queued) runQueue.release(key, queued);
+    clearActiveRun(queued.runId);
+    busyThreadChoices.discard(choiceId);
+  };
+  return { key, active, queued, choiceId, cleanup };
+}
+
 test("busy-thread cards: cancel drops the waiting message; unknown and claimed ids refuse", async () => {
   assert.equal((await admin("/api/approvals/thread-choice/nope", { choice: "cancel" })).status, 404);
-  const choiceId = busyThreadChoices.create({
-    event: { channel: CHANNEL, user: MEMBER, ts: "2.400", text: "and also check the logs" },
-    options: {},
-  });
-  const listed = (await (await get("/api/approvals", { cookie })).json()).threadChoices.find((c) => c.id === choiceId);
-  assert.ok(listed, "the busy-thread card is listed beside the approvals");
-  assert.equal(listed.requesterId, MEMBER);
-  assert.deepEqual(listed.choices, ["steer", "queue", "cancel"]);
+  const q = await queuedChoice("2.400", "and also check the logs");
+  try {
+    const listed = (await (await get("/api/approvals", { cookie })).json()).threadChoices.find((c) => c.id === q.choiceId);
+    assert.ok(listed, "the busy-thread card is listed beside the approvals");
+    assert.equal(listed.requesterId, MEMBER);
+    assert.deepEqual(listed.choices, ["steer", "cancel"]);
 
-  assert.equal((await admin(`/api/approvals/thread-choice/${choiceId}`, { choice: "sideways" })).status, 400);
-  const res = await admin(`/api/approvals/thread-choice/${choiceId}`, { choice: "cancel" });
-  assert.equal(res.status, 200);
-  assert.equal((await res.json()).cancelled, true);
-  assert.equal(busyThreadChoices.take(choiceId, MEMBER).ok, false, "the row is gone, so no click can resurrect it");
-  assert.equal((await admin(`/api/approvals/thread-choice/${choiceId}`, { choice: "cancel" })).status, 404);
+    assert.equal((await admin(`/api/approvals/thread-choice/${q.choiceId}`, { choice: "sideways" })).status, 400);
+    const res = await admin(`/api/approvals/thread-choice/${q.choiceId}`, { choice: "cancel" });
+    assert.equal(res.status, 200);
+    assert.equal((await res.json()).cancelled, true);
+    assert.equal(runQueue.isQueued(q.key, q.queued.runId), false, "the waiting message is dropped");
+    assert.equal(listActiveRuns().some((r) => r.id === q.queued.runId), false);
+    assert.equal(q.active.controller.signal.aborted, false, "the run in progress keeps going");
+    assert.equal(busyThreadChoices.take(q.choiceId, MEMBER).ok, false, "the row is gone, so no click can resurrect it");
+    assert.equal((await admin(`/api/approvals/thread-choice/${q.choiceId}`, { choice: "cancel" })).status, 404);
+  } finally {
+    await q.cleanup();
+  }
 });
 
-test("steer re-enters the message pipeline with the exact stored event", async () => {
-  const event = { channel: CHANNEL, user: MEMBER, ts: "2.500", text: "actually, do the other thing" };
-  const choiceId = busyThreadChoices.create({ event, options: { botUserId: "U_BOT" } });
-  const seen = [];
-  const claimed = busyThreadChoices.takeAsAdmin(choiceId);
-  assert.equal(claimed.ok, true);
-  const result = await applyBusyThreadChoice({
-    choiceId,
-    record: claimed.record,
-    choice: "steer",
-    client,
-    channel: CHANNEL,
-    messageTs: "1900.1",
-    processMessage: async (replayed, _client, options) => {
-      seen.push({ replayed, options });
-    },
-  });
-  assert.equal(result.ok, true);
-  assert.equal(result.choice, "steer");
-  assert.deepEqual(seen[0].replayed, event);
-  assert.equal(seen[0].options.busyChoice, "steer");
-  assert.equal(seen[0].options.botUserId, "U_BOT", "the stored options ride along unchanged");
-  busyThreadChoices.discard(choiceId);
+test("busy-thread cards: steer moves the queued message first and interrupts; queue acknowledges and changes nothing", async () => {
+  const steer = await queuedChoice("2.500", "actually, do the other thing");
+  try {
+    const res = await admin(`/api/approvals/thread-choice/${steer.choiceId}`, { choice: "steer" });
+    assert.equal(res.status, 200);
+    assert.equal((await res.json()).accepted, true);
+    assert.equal(steer.active.controller.signal.aborted, true, "the run ahead is interrupted");
+    assert.equal(busyThreadChoices.get(steer.choiceId), null);
+  } finally {
+    await steer.cleanup();
+  }
+  const queue = await queuedChoice("2.510", "and then this");
+  try {
+    const res = await admin(`/api/approvals/thread-choice/${queue.choiceId}`, { choice: "queue" });
+    assert.equal(res.status, 200);
+    assert.equal((await res.json()).accepted, true);
+    assert.equal(runQueue.isQueued(queue.key, queue.queued.runId), true, "the message keeps its place");
+    assert.equal(queue.active.controller.signal.aborted, false);
+    assert.equal(busyThreadChoices.get(queue.choiceId), null, "the card is closed");
+  } finally {
+    await queue.cleanup();
+  }
+});
+
+test("busy-thread cards: a record from before queued cards is not listed, answers 404 expired and never re-enters the pipeline", async () => {
+  const event = { channel: CHANNEL, user: MEMBER, ts: "2.600", text: "LEGACY-API-ASK-FIRST" };
+  // Written as a pre-0.7.0 daemon did (ask first; the message never ran).
+  const choiceId = createBusyThreadChoiceStore().create({ event, options: { botUserId: "U_BOT" } });
+  try {
+    assert.equal((await (await get("/api/approvals", { cookie })).json()).threadChoices.some((c) => c.id === choiceId), false);
+    for (const choice of ["steer", "queue"]) {
+      const res = await admin(`/api/approvals/thread-choice/${choiceId}`, { choice });
+      assert.equal(res.status, 404, choice);
+      assert.match((await res.json()).error, /already been used, stopped, or expired/);
+    }
+    assert.equal(busyThreadChoices.get(choiceId), null, "the stale record is dropped");
+    assert.equal(listActiveRuns().some((r) => r.text === event.text), false, "no turn was accepted");
+    assert.equal(readEvents({ limit: 50 }).some((e) => e.event === "approval_resolved_by_admin" && e.approvalId === choiceId), false, "nothing was decided");
+  } finally {
+    busyThreadChoices.discard(choiceId);
+  }
 });

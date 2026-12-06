@@ -275,6 +275,9 @@ export function queueChoiceResult(answer: QueueChoiceAnswer, { platform, event }
 export const BUSY_THREAD_CHOICE_KIND = "busy_thread";
 type ChoiceRecord = Record<string, any>;
 const kindOf = (record: ChoiceRecord | null | undefined) => record?.kind || BUSY_THREAD_CHOICE_KIND;
+// Is this busy-thread record a queued message's card? Every card since 0.7.0 is; a record without a
+// queued run asked first and never ran its message (before 0.7.0), and only ever answers that it expired.
+export const isQueuedMessageChoice = (record: ChoiceRecord | null | undefined): boolean => Boolean(record?.queuedRunId);
 
 export function createBusyThreadChoiceStore({ ttlMs = 10 * 60 * 1000, maxEntries = 1000, now = Date.now, kind = BUSY_THREAD_CHOICE_KIND }:
   { ttlMs?: number; maxEntries?: number; now?: () => number; kind?: string } = {}) {
@@ -387,12 +390,13 @@ export const busyThreadChoices = createBusyThreadChoiceStore();
 // busy-thread-choice.js). The caller has claimed the record and established its own authority.
 export interface ThreadChoiceApplication {
   choiceId: string; record: ChoiceRecord; choice: string; client?: unknown; channel?: string; messageTs?: string;
-  processMessage?: unknown; responderId?: string;
+  responderId?: string;
   // Who decided, for the audit row, when no clicker did: the admin approvals API's principal, or
   // the sender a signed link was minted for.
   decidedBy?: string;
 }
-export type ThreadChoiceApplier = (args: ThreadChoiceApplication) => Promise<{ ok: boolean; choice: string; accepted?: boolean; cancelled?: boolean }>;
+// `expired`: the record was not a queued message's (isQueuedMessageChoice), so nothing was decided.
+export type ThreadChoiceApplier = (args: ThreadChoiceApplication) => Promise<{ ok: boolean; choice: string; accepted?: boolean; cancelled?: boolean; expired?: boolean }>;
 const appliers: { current: ThreadChoiceApplier | null } = { current: null };
 export function setThreadChoiceApplier(apply: ThreadChoiceApplier | null): void { appliers.current = apply; }
 export async function applyThreadChoice(args: ThreadChoiceApplication) {

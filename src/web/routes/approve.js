@@ -28,8 +28,7 @@ import { randomBytes } from "node:crypto";
 import express, { Router } from "express";
 
 import { applyApprovalDecision, canResolveApproval, lookupApproval } from "../../gateway/approvals.ts";
-import { applyThreadChoice, busyThreadChoices, BUSY_THREAD_CHOICE_KIND, BUSY_THREAD_CHOICES } from "../../platforms/queue-choice.ts";
-import { processMessageEvent } from "../../slack/message-pipeline.js";
+import { applyThreadChoice, busyThreadChoices, BUSY_THREAD_CHOICE_KIND, BUSY_THREAD_CHOICES, isQueuedMessageChoice } from "../../platforms/queue-choice.ts";
 import { consumeApprovalLinkToken, inspectApprovalLinkToken, retireApprovalLinkTokens } from "../../gateway/approval-link-tokens.js";
 import { approvalLinkBase, buildCardLinks, CARD_LINK_KIND, verifyApprovalLinkToken } from "../approval-links.js";
 import { routeCardAction } from "../../gateway/card-actions.ts";
@@ -154,8 +153,9 @@ async function slugForChannel(channelId) {
 // page and the audit row name the conversation the same way on both kinds of card.
 async function resolveToken(claims) {
   if (claims.kind === "thread_choice") {
+    // A record from before queued cards never decides anything: it reads as already decided.
     const record = busyThreadChoices.list().find((row) => row.id === claims.id);
-    if (!record) return { ok: false, reason: "resolved" };
+    if (!record || !isQueuedMessageChoice(record)) return { ok: false, reason: "resolved" };
     if (!BUSY_THREAD_CHOICES.includes(claims.action)) return { ok: false, reason: "invalid" };
     const channelId = record.channelId || record.event?.channel || "";
     return {
@@ -219,7 +219,6 @@ function cardValues(body, fields = []) {
 
 export function createApprovalLinkRouter({
   slack,
-  processMessage = processMessageEvent,
   limiter = createLoginLimiter(DEFAULT_LIMITER),
   now = () => Date.now(),
 } = {}) {
@@ -396,9 +395,7 @@ export function createApprovalLinkRouter({
       const client = slack?.getClient?.() || null;
 
       if (target.kind === "thread_choice") {
-        if (claims.action !== "cancel" && !client) {
-          return page(res, 503, "Approval link", '<h1>Not right now</h1><p class="sub">Steering and queueing re-enter the message pipeline, which needs a connected chat client. Only <em>Cancel</em> works while the gateway is disconnected.</p>');
-        }
+        // The message is already queued: every answer is daemon-side, connected chat client or not.
         if (!spendToken(res, claims)) return;
         const outcome = busyThreadChoices.takeAsAdmin(claims.id);
         if (!outcome.ok) return deadEnd(res, "resolved");
@@ -411,10 +408,10 @@ export function createApprovalLinkRouter({
           client,
           channel,
           messageTs: record.choiceMessageTs || "",
-          processMessage,
           // A thread_choice link is minted for, and delivered only to, the sender.
           decidedBy: target.requesterId,
         });
+        if (result?.expired) return deadEnd(res, "resolved");
         retireApprovalLinkTokens(claims.id, now());
         await logEvent("approval_resolved_by_link", {
           channel,

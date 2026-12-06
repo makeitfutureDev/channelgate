@@ -525,7 +525,7 @@ export async function connectAndWire(app) {
   secretHandlers.registerForm(app, secretsDeps);
   explorerHandlers.registerForms(app);
   for (const a of APPROVAL_ACTIONS) app.action(a, handleApprovalClick);
-  registerBusyThreadChoiceActions(app, processMessageEvent);
+  registerBusyThreadChoiceActions(app);
   registerQuestionActions(app, processMessageEvent, { botUserId, teamId });
   // Harness-switch cards posted before the shared card (their 15-minute life spans the upgrade).
   registerEngineSwitchChoiceActions(app, processMessageEvent);

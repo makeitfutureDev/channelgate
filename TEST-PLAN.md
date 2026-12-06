@@ -677,6 +677,43 @@ queue**, **Steer Conversation**, **Cancel Request**, in that order.
   direct message holds *Steer Conversation* and *Cancel Request* links; *Cancel Request* cancels
   prompt 2 and the *Steer* link then says it was already used.
 
+## Busy-thread choices: no ask-first path, admin API and links without the pipeline (0.7.3, 2026-12-06)
+
+The admin approvals API and the `/approve` links decide only queued messages' cards (Steer moves
+the message first and interrupts, Added to queue acknowledges, Cancel drops it), without a chat
+client; a record from before queued cards expires. Automated coverage: a pre-0.7.0 record (no
+queued run) clicked by its owner or a stranger with each legacy button answers the expired text
+privately, is dropped and queues or interrupts nothing, and an admin's click gets the same; the
+admin API does not list it and answers 404 to steer and queue without an audit row; its link's
+page and POST answer "already decided" and decide nothing; the admin API's steer, queue and
+cancel on a queued card (interrupt, unchanged queue position, dropped message), and steer and
+Added to queue decided with no chat client connected; a cancel and a
+steer link each work once and retire the sibling link; question-form answers still queue without
+a card and announce their position; the routes import nothing from `src/slack/`
+(`scripts/layer-import-baseline.json`).
+
+Automated:
+
+```sh
+node scripts/run-tests.mjs test/busy-thread-choice.test.js test/approvals-api.test.js test/approval-links.test.js test/run-choice-admin-access.test.js test/slack-queued-card-snapshot.test.js test/slack-stop-progress.test.js test/recovery-queue.test.js test/question-admin-access.test.js test/question-interactions.test.js
+npm run check:static && npm run check:types && npm run test:security-coverage
+```
+
+Live (NOT RUN). Fixture: the testing gateway's private Slack QA channel in Worker mode with the
+shell allowed, the tester an approved member, an admin signed in to the admin dashboard. Each case
+once with Claude Code and once with Codex as the channel's harness. Setup: in a new thread send
+"@bot run `sleep 60` in the shell, then tell me the current time.", and while it runs send "@bot
+when you are done, also tell me today's date."
+
+- [ ] QCHOICE-ADMIN-STEER Claude: on the dashboard's Overview, Pending approvals lists the queued
+  message; press its **Steer**. Pass: the Slack card reads "↪️ Steering — interrupting the current
+  run to pick up your queued message next…", the first prompt stops before 60 seconds and the date
+  is answered next.
+- [ ] QCHOICE-ADMIN-STEER Codex: the same. Pass: the same.
+- [ ] QCHOICE-ADMIN-CANCEL Claude: press its **Cancel** instead. Pass: the card reads "🚫 Queued
+  message cancelled. …", the time is answered and the date never is.
+- [ ] QCHOICE-ADMIN-CANCEL Codex: the same. Pass: the same.
+
 ## Slack's Settings page sets the VPN, the folders and the agent profile (0.7.3, 2026-12-06)
 
 Automated:
