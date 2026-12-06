@@ -1564,6 +1564,12 @@ npm run check:static
   4. In the person's own direct message with the agent, type `/my voice-provider chatgpt` (on
      Slack after a mention). Pass: the answer says "That voice provider is not set up on this
      gateway." and the stored choice is unchanged.
+- [ ] Live, Claude AND Codex (the agent's `change_setting` door is reached through a turn) — **not
+  yet executed**, same gateway setup (ChatGPT voice off), in the person's own Slack direct message
+  once with the conversation on Claude Code and once on Codex: "Please switch my voice calls to the
+  ChatGPT voice." Expected: the agent calls `change_setting` (`personal.voice.provider`), the tool
+  answers the `withheld` refusal and the reply says that voice provider is not set up on this
+  gateway. Pass: that, and Activity → Settings → Voice calls still shows the earlier choice.
 
 ## The Teams and Google Chat settings card's runtime rows list the settings layer's choices (0.7.3, 2026-12-06)
 

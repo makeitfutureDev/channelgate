@@ -300,6 +300,15 @@ test("the voice providers offered are the ones this gateway set up: another is w
     assert.equal(await stored(), undefined, "nothing was stored");
     // Every door refuses it the same way: /my too.
     assert.match(await myCommandText({ actor: MINE, text: "/my voice-provider chatgpt" }), /not set up on this gateway/);
+    // And the agent's door: a Claude or Codex turn calling change_setting gets the same refusal.
+    const tools = new Map<string, (args: Loose) => Promise<Loose>>();
+    registerSettingsTools({ registerTool: (name: string, _d: unknown, handler: (args: Loose) => Promise<Loose>) => tools.set(name, handler) } as never,
+      { channelId: "C0PSVOICE", slug: "ps-voice", createdBy: MINE, threadKey: "1.000", origin: "slack_foreground", toolset: "full", principalTrusted: true,
+        requireChannelAccess: async () => true, loadMeta: async () => ({ isDM: false, type: "channel" }),
+        text: (message: string) => ({ content: [{ type: "text" as const, text: message }] }) } as never);
+    const viaAgent = await tools.get("change_setting")!({ key: "personal.voice.provider", value: "chatgpt" });
+    assert.match(viaAgent.content.map((entry: Loose) => entry.text).join("\n"), /not set up on this gateway/);
+    assert.equal(await stored(), undefined, "the agent's door stored nothing either");
     // Once ChatGPT voice is set up it is offered and chosen.
     saveSettings({ voiceChatgptEnabled: true });
     assert.deepEqual((await provider()).options!.map((option) => option.value), ["default", "gemini", "chatgpt"]);
