@@ -1,7 +1,8 @@
 // The Activity view's "Admin & security events" table. An audit row nobody can read is not an
 // audit trail: GET /api/audit/events existed for a long time with nothing in the admin UI rendering
 // it, so every channel-policy change and secret-reveal refusal was recorded and invisible.
-// public/admin-events.js holds the wording (no DOM, no fetch) so it can be checked here.
+// public/admin-events.js holds the wording (no DOM, no fetch) so it can be checked here; the
+// release's copy (ui/views/admin-events.ts) is held to the same table by test/ui-admin-events.test.ts.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
@@ -10,7 +11,16 @@ const { EVENT_LABELS, describeEvent, eventLabel, eventValue, isAdminEvent } = aw
 const html = await readFile(new URL("../public/index.html", import.meta.url), "utf8");
 const app = await readFile(new URL("../public/app.js", import.meta.url), "utf8");
 
-test("the Activity view carries the events table and loads it", () => {
+test("the Activity view carries the events table and loads it", async () => {
+  // The legacy view in index.html and app.js, or the admin page of the checkout's dashboard release
+  // once that release provides the Activity view (ui/admin-pages/audit.ts).
+  const release = JSON.parse(await readFile(new URL("../public/ui/release.json", import.meta.url), "utf8"));
+  if (release.admin?.pages?.some((page) => page.view === "audit")) {
+    const page = await readFile(new URL("../ui/admin-pages/audit.ts", import.meta.url), "utf8");
+    assert.match(page, /Admin & security events/);
+    assert.match(page, /\/api\/audit\/events\?limit=/);
+    return;
+  }
   assert.match(html, /id="audit-events"/);
   assert.match(html, /Admin &amp; security events/);
   assert.match(app, /\/api\/audit\/events\?limit=/);

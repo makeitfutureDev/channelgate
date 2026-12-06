@@ -1,0 +1,7 @@
+/* Admin → Activity (ui/admin-pages/audit.ts). The page's look is the admin stylesheet's audit-*,
+   utable and session-* rules; these replace what the legacy view wrote as inline styles, and make
+   the run detail a native dialog with the legacy overlay's backdrop. */
+.audit-right { text-align: right; }
+dialog.audit-session { color: var(--ink); }
+dialog.audit-session:not([open]) { display: none; }
+dialog.audit-session::backdrop { background: rgba(0, 0, 0, .55); }

@@ -221,6 +221,15 @@
   view is shown (opening it reads afresh). An admin shell whose release lacks the page keeps the
   legacy page. A dashboard-only release.
 
+- Changed: the admin dashboard's System health and Activity are pages of the dashboard release,
+  built on the kit, so their next changes ship on the dashboard-only path with no restart. They
+  only read (System health's one write is still the hardware scan of a manual Refresh) and work
+  as before. The gateway status on System health now lists every chat system the gateway runs
+  (Slack, Microsoft Teams, Google Chat) by name, not Slack only, and its anchor is
+  `#sh-chat-status` (was `#sh-slack-status`). A run's detail on Activity is a modal dialog that
+  Escape or a click outside closes. A dashboard-only release, after the test-only commit that
+  lets the events-table check follow the admin release page.
+
 - Added: updates check a candidate in a real browser when the host can. After `npm test`, both
   the dashboard-only and the full path run `npm run test:browser` when a Playwright module and a
   Chromium are found; a failing browser run rolls the candidate back. Without them the update

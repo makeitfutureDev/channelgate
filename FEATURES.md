@@ -3799,6 +3799,51 @@ again. The admin dashboard is the same for every chat system and engine-independ
 usage and changes the default license, and runs no engine turn). → TEST-PLAN: Admin Subscriptions
 on the dashboard release.
 
+## Admin System health and Activity are pages of the dashboard release (0.7.3, 2026-12-06)
+
+The admin dashboard's System health (`/system-health`) and Activity (`/activity`, the run ledger
+and the admin & security events) are admin pages of the versioned dashboard release, built on the
+kit: `ui/admin-pages/system-health.ts` (with the pure `system-health/model.ts` and the polling
+`system-health/schedule.ts`) and `ui/admin-pages/audit.ts`, declared by their `.page.json` files
+(admin only), with the answers typed in `ui/contracts/system-health.ts` and
+`ui/contracts/audit.ts`. The event wording is the pure `ui/views/admin-events.ts` and engine
+names come from `ui/views/engine-names.ts` over the manifests `GET /api/settings` carries. The
+shell lists both in the nav from the served release and mounts them there, so their next changes
+ship on the dashboard-only update path with no restart; `public/index.html` no longer carries
+their sections, and `public/app.js` no longer renders them. The legacy modules
+(`public/admin-system-health.js`, `public/admin-events.js`) stay in place for their other readers
+until the legacy admin pages retire.
+
+Both pages only read. System health makes one write, the hardware scan a manual Refresh asks for
+(`POST /api/system-health/hardware/refresh`), as before. Every request goes through the admin
+surface's API client, so it carries `X-CG-Request: 1` and the tab's release (`X-CG-UI-Client`).
+
+System health works as before: the four meters, the storage alert, the live chart every 5 seconds
+and the whole page every minute (or at once after a failed answer), a period's history and peaks,
+Pause and Refresh, the storage trend and forecast, the hardware inventory with its changes, and
+chart tooltips that follow the pointer and the arrow keys. Nothing is asked while another view is
+shown, the tab is hidden or the page is paused. Charts are drawn with the kit's `svg()`; a meter's
+fill and a tooltip's position are CSS custom properties, never an inline style. Differences:
+
+- The gateway status lists every chat system the gateway runs, each by the name the server gives
+  it (`transports` on `/api/health`): "Slack · Connected as @<bot>", "Microsoft Teams ·
+  disconnected", "Google Chat · Connected". Before, it named Slack only.
+- Its anchor is `#sh-chat-status` (was `#sh-slack-status`); the settings search entry "Chat
+  connection status" links there.
+- An answer already on its way when Pause is pressed still shows; nothing more is asked.
+
+Activity works as before: the all-time summary, the search and the conversation, user and engine
+filters, 50 runs at a time with Show more, a run's detail, Refresh, and the admin & security
+events with their scope toggle (Show all events). It reloads each time the view is opened again.
+Differences: a run's detail is a modal dialog (Escape, a click outside or leaving the view closes
+it, the keyboard opens a focused row with Enter or Space); right-aligned numbers come from a class, not an inline
+style; the events load even when the run history cannot.
+
+The same on Slack, Microsoft Teams and Google Chat: a run of a conversation on any of them is the
+same row, and the status names each by the server's label. Engine-independent: the pages read the
+usage ledger, the event log and the host's telemetry; no engine turn runs. → TEST-PLAN: Admin
+System health and Activity on the dashboard release.
+
 ## Running Slack threads
 
 Slack shows the agent’s ▶️ reaction on the thread root while it processes a turn. It removes its reaction when the last active turn finishes, fails or stops. The marker also follows visible API turns and agent-mail hops in real Slack threads. A lost connection or daemon restart queues unfinished reaction cleanup for retry.

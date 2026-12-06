@@ -1,0 +1,36 @@
+// Generated from ui/views/engine-names.ts by npm run build:ui.
+// What an engine (license) id reads as on an admin page, from the engine manifests the admin
+// settings answer carries (GET /api/settings → `engines`). A license an administrator added has an
+// id nobody can read, so the name always comes from the manifest, never from the id. The same rule
+// as the legacy admin pages (public/admin-licenses.js engineDisplayName). Pure, no DOM.
+const isRecord = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
+const text = (value) => (typeof value === "string" ? value : undefined);
+// Only the manifests of an admin settings answer: nothing else of that answer is kept.
+export function readEngineManifests(value) {
+    if (!isRecord(value))
+        throw new TypeError("The settings answer is not an object");
+    const list = Array.isArray(value.engines) ? value.engines : [];
+    return list.filter(isRecord).filter(item => typeof item.id === "string" && item.id).map(item => ({
+        id: item.id,
+        label: text(item.label), harness: text(item.harness), cli: text(item.cli), harnessLabel: text(item.harnessLabel),
+        licenseLabel: text(item.licenseLabel), builtin: typeof item.builtin === "boolean" ? item.builtin : undefined, customName: text(item.customName),
+    }));
+}
+const harnessOf = (manifest) => String(manifest?.harness || manifest?.cli || manifest?.id || "");
+const licenseLabelOf = (manifest) => String(manifest.licenseLabel || manifest.label || manifest.id || "");
+function harnessLabelOf(manifests, harness) {
+    const first = manifests.find(manifest => harnessOf(manifest) === harness);
+    return String(first?.harnessLabel || harness || "");
+}
+// A harness with one license reads as the harness; with several, a license an administrator added
+// or named reads as "<harness> · <license>", and the harness's own sign-in as its label.
+export function engineDisplayName(manifests, id) {
+    const list = manifests ?? [];
+    const manifest = list.find(item => item.id === id);
+    if (!manifest)
+        return String(id || "");
+    const harness = harnessOf(manifest);
+    if (list.filter(item => harnessOf(item) === harness).length < 2)
+        return harnessLabelOf(list, harness);
+    return manifest.builtin === false || manifest.customName ? `${harnessLabelOf(list, harness)} · ${licenseLabelOf(manifest)}` : String(manifest.label || id);
+}
