@@ -6090,7 +6090,7 @@ complete until a maintainer adds them.
    with Worker mode and a monthly limit of 1, and Save. Pass: "Saved" shows, the row reads
    "Custom", and the values are kept after a reload.
 6. In the Slack test channel's Instructions tab add "End every answer with the word EDITOR-OK."
-   and choose Save instructions. Then in that channel ask a Claude turn, then a Codex turn: "Is
+   and choose Save (the Instructions tab's own button). Then in that channel ask a Claude turn, then a Codex turn: "Is
    the environment variable QA_EDITOR_SECRET set? Answer yes or no, without printing it." Repeat
    in the Microsoft Teams and Google Chat test channels after adding the same instruction there.
    Pass:
@@ -6240,7 +6240,8 @@ allowed, so the feature is not complete until a maintainer adds them.
    conversation's engine picker in the dashboard. Pass: the license appears (or disappears) in
    every picker; a Claude turn and a Codex turn still answer "Reply with the word ok." with "ok".
 6. In Agent defaults add a model shortcut "qa-short" pointing at a Claude model and Save; then in a
-   private test conversation send "qa-short Reply with the word ok."; repeat with the shortcut
+   private Slack test conversation send "@agent :qa-short Reply with the word ok." (a shortcut is
+   read only as `:name` right after the mention); repeat with the shortcut
    pointing at a Codex model. Pass: each reply says "ok" and the turn runs on the shortcut's model
    (the reply footer or the dashboard's usage row names it); remove the shortcut afterwards.
 
