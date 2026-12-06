@@ -139,9 +139,24 @@ test("direct visits and refreshes serve the admin shell at every page path", asy
   }
 });
 
-test("unknown paths still return 404 instead of silently opening Overview", async () => {
-  for (const path of ["/not-an-admin-page", "/conversations/unknown/C123", "/conversations/channel/bad/id", "/conversations/template/unknown"]) {
+test("an unknown view-shaped path gets the shell, whose router shows its not-found state instead of Overview", async () => {
+  for (const path of ["/not-an-admin-page", "/conversations/unknown/C123", "/conversations/channel/bad/id", "/conversations/template/unknown", "/ops/runs"]) {
     const response = await fetch(base + path);
-    assert.equal(response.status, 404, path);
+    assert.equal(response.status, 200, path);
+    assert.match(await response.text(), /id="view-dashboard"/, path);
+    assert.equal(viewForPath(path), null, `${path}: no view claims it, so app.js shows the not-found state`);
+  }
+  // A release page claims its own paths, ahead of a legacy view of the same path.
+  const pages = [{ view: "ops", label: "Operations", paths: ["ops", "ops/runs"], entry: "admin-pages/ops.js" }, { view: "people", label: "People", paths: ["users"], entry: "admin-pages/people.js" }];
+  assert.equal(viewForPath("/ops/runs", pages), "ops");
+  assert.equal(viewForPath("/users", pages), "people");
+  assert.equal(pathForView("ops", pages), "/ops");
+  assert.equal(titleForView("ops", pages), "Operations");
+  assert.equal(viewForPath("/index.html"), "dashboard");
+  // Files, other routers, the sign-in paths and case variants never get the shell.
+  for (const path of ["/not.a.page", "/Overview", "/api", "/api/not-a-route", "/ui", "/ui/x", "/f", "/approve", "/resume/x", "/file-anything", "/conversation-settings", "/login"]) {
+    const response = await fetch(base + path, { redirect: "manual" });
+    assert.notEqual(response.status, 200, path);
+    assert.doesNotMatch(await response.text(), /id="view-dashboard"/, path);
   }
 });

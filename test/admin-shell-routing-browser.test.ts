@@ -1,0 +1,137 @@
+// The admin shell from the release manifest (src/web/app.js, src/web/admin-assets.ts,
+// public/app.js, public/admin-routes.js) in a real Chromium: the server serves the shell for any
+// view-shaped path and never for /api, the router shows its not-found state for a path no view
+// claims, a page the served release adds appears in the nav and mounts through the release's kit,
+// and the narrowed script-src admits exactly the admin modules and the release path, so the page
+// loads with no violation while a same-origin script from a public file link is refused.
+// Needs a browser: CG_BROWSER_MODULE=<playwright index.mjs>.
+import assert from "node:assert/strict";
+import type { Server } from "node:http";
+import type { AddressInfo } from "node:net";
+import test from "node:test";
+import { ensureTestEnv } from "./helpers.js";
+
+ensureTestEnv();
+delete process.env.ADMIN_PASSWORD;
+const { saveSettings } = await import("../src/config/settings.js");
+const { setUser } = await import("../src/config/store.js");
+const { ensureUserAdminAccount } = await import("../src/config/admin-accounts.js");
+const { createAdminSession } = await import("../src/web/auth.js");
+const { createWebApp } = await import("../src/web/app.js");
+const { ADMIN_VIEWS } = await import("../public/admin-routes.js");
+const { cspCollector, launchBrowser, overlaySource } = await import("./ui-browser-fixture.ts");
+
+// A stand-in for the kit's loader, page mount and admin API surface (ui/kit/modules.ts, page.ts,
+// api.ts), with the interfaces app.js calls, and one admin page that renders what it was given.
+const FIXTURE_FILES = {
+  "kit/modules.js": "export const loadModule = (spec) => import(spec);\n",
+  "kit/page.js": "export function mountPage(root, page, surface) {\n  root.replaceChildren(page.render(surface));\n  return { root };\n}\n",
+  "kit/api.js": 'export const adminSurface = Object.freeze({ kind: "admin", base: "" });\n',
+  "admin-pages/ops.js": 'export default {\n  id: "ops",\n  render(surface) {\n    const title = document.createElement("h2");\n    title.id = "fixture-ops";\n    title.textContent = "Operations on the " + surface.kind + " surface";\n    return title;\n  },\n};\n',
+  "admin-pages/ops.css": "#fixture-ops { letter-spacing: 3px; }\n",
+};
+const OPS = { view: "ops", label: "Operations", order: 90, paths: ["ops", "ops/runs"], requires: ["admin"], entry: "admin-pages/ops.js", styles: ["admin-pages/ops.css"] };
+// Not admitted: voice calls are not configured on this gateway.
+const VOICE = { view: "voice-desk", label: "Voice desk", order: 91, paths: ["voice-desk"], requires: ["voiceCalls"], entry: "admin-pages/ops.js", styles: [] };
+
+test("the admin shell routes every view, shows not-found, mounts a release page and narrows script-src", { skip: !process.env.CG_BROWSER_MODULE, timeout: 120_000 }, async (t) => {
+  saveSettings({ publicUrl: "", adminPassword: "disposable-shell-routing-fixture", apiKey: "" });
+  await setUser("USHELLADMIN", { name: "Fixture administrator", isAdmin: true });
+  let cookie = "";
+  createAdminSession({ headers: {} }, { setHeader: (_name: string, value: string) => { cookie = value.split(";")[0]; } }, ensureUserAdminAccount("USHELLADMIN"));
+  const source = overlaySource({ files: FIXTURE_FILES, admin: [OPS, VOICE] });
+  const app = createWebApp({ uiSource: source });
+  const server = await new Promise<Server>((resolve) => { const s = app.listen(0, "127.0.0.1", () => resolve(s)); });
+  t.after(() => new Promise((resolve) => { server.closeAllConnections(); server.close(resolve); }));
+  const base = `http://localhost:${(server.address() as AddressInfo).port}`;
+  const get = (path: string) => fetch(`${base}${path}`, { headers: { cookie }, redirect: "manual" });
+  const isShell = (html: string) => /id="view-dashboard"/.test(html) && /id="cg-ui-release"/.test(html);
+
+  // Deep links: every legacy view, a conversation, the release page's paths and an unknown view.
+  const views = Object.entries(ADMIN_VIEWS as Record<string, { path: string }>).map(([view, { path }]) => ({ view, path }));
+  const deep = [...views.map(({ path }) => path), "/conversations/channel/C123", "/conversations/template/user", "/ops", "/ops/runs", "/no-such-view", "/settings/nowhere"];
+  for (const path of deep) {
+    const response = await get(path);
+    assert.equal(response.status, 200, path);
+    assert.ok(isShell(await response.text()), `${path} serves the shell`);
+  }
+  // Signed out, a deep link goes to the sign-in page, not the shell.
+  const signedOut = await fetch(`${base}/ops`, { redirect: "manual" });
+  assert.equal(signedOut.status, 302);
+  assert.equal(signedOut.headers.get("location"), "/login.html");
+  // The API, the release route and the other routers never answer with the shell.
+  for (const path of ["/api", "/api/", "/api/no-such-route", "/api/health", "/ui", "/ui/x", "/f", "/approve", "/resume/x", "/file-editor", "/conversation-settings", "/activity/x"]) {
+    const response = await get(path);
+    assert.ok(!isShell(await response.text()), `${path} never gets the shell (${response.status})`);
+  }
+
+  const shell = await get("/ops");
+  const csp = shell.headers.get("content-security-policy") || "";
+  const block = JSON.parse(/<script type="application\/json" id="cg-ui-release">([^<]*)<\/script>/.exec(await shell.text())![1]);
+  assert.deepEqual(block.adminPages.map((page: { view: string }) => page.view), ["ops"], "only the admitted page is offered");
+  const scriptSrc = /script-src ([^;]*)/.exec(csp)![1].split(" ");
+  assert.ok(scriptSrc.includes(`${base}/ui/${block.rev}/`), "the release path");
+  assert.ok(scriptSrc.includes(`${base}/app.js`) && scriptSrc.includes(`${base}/admin-routes.js`) && scriptSrc.includes(`${base}/passkeys.js`), "exact admin modules");
+  assert.ok(!scriptSrc.includes("'self'") && !scriptSrc.some((item) => item.endsWith("/f/") || item === `${base}/`), "no whole-origin source");
+
+  const browser = await launchBrowser(t);
+  const context = await browser.newContext();
+  await context.addCookies([{ name: "cg_session", value: cookie.split("=")[1], url: base }]);
+  const page = await context.newPage();
+  page.setDefaultTimeout(15_000);
+  const errors: string[] = [];
+  page.on("pageerror", (error: Error) => errors.push(error.message));
+  const violations = await cspCollector(page);
+  const activeView = () => page.evaluate(() => globalThis.document.querySelector(".view.active")?.id ?? "");
+
+  // Each legacy view opens from its own deep link.
+  for (const { view, path } of views) {
+    await page.goto(`${base}${path}`);
+    await page.waitForFunction((id: string) => globalThis.document.getElementById(id)?.classList.contains("active"), `view-${view}`);
+    assert.equal(new URL(page.url()).pathname, path, `${path} keeps its address`);
+  }
+
+  // An unknown view: the not-found state at the address that was asked for, not Overview.
+  await page.goto(`${base}/no-such-view`);
+  await page.waitForFunction(() => globalThis.document.getElementById("view-not-found")?.classList.contains("active"));
+  assert.equal(new URL(page.url()).pathname, "/no-such-view");
+  assert.equal(await page.title(), "Page not found — ChannelGate");
+  assert.match(await page.textContent("#view-not-found"), /Page not found/);
+  assert.equal(await page.locator(".nav-item.active").count(), 0);
+  await page.click("#view-not-found a");
+  await page.waitForFunction(() => globalThis.document.getElementById("view-dashboard")?.classList.contains("active"));
+  assert.equal(new URL(page.url()).pathname, "/overview");
+
+  // The release page: in the nav with its label, not the unadmitted one, and mounted by the kit.
+  const item = page.locator('.nav-item[data-view="ops"]');
+  assert.equal(await item.textContent(), "Operations");
+  assert.equal(await item.getAttribute("href"), "/ops");
+  assert.equal(await page.locator('.nav-item[data-view="voice-desk"]').count(), 0);
+  await item.click();
+  await page.waitForSelector("#view-ops #fixture-ops");
+  assert.equal(await page.textContent("#fixture-ops"), "Operations on the admin surface");
+  assert.equal(new URL(page.url()).pathname, "/ops");
+  assert.equal(await activeView(), "view-ops");
+  assert.equal(await page.title(), "Operations — ChannelGate");
+  assert.equal(await page.evaluate(() => globalThis.getComputedStyle(globalThis.document.getElementById("fixture-ops")!).letterSpacing), "3px", "the page's stylesheet applies");
+  // Its second path, by direct visit, and back through history.
+  await page.goto(`${base}/ops/runs`);
+  await page.waitForSelector("#view-ops #fixture-ops");
+  assert.equal(await activeView(), "view-ops");
+  await page.goBack();
+  await page.waitForFunction(() => globalThis.document.getElementById("view-ops")?.classList.contains("active"));
+
+  assert.deepEqual(await violations.violations(), [], "no CSP violation under the narrowed script-src");
+  assert.deepEqual(violations.console, []);
+
+  // A same-origin script outside the admin modules (a public file link) is refused by the browser.
+  const refused = await page.evaluate(() => new Promise<string>((resolve) => {
+    const document = globalThis.document;
+    document.addEventListener("securitypolicyviolation", (event) => resolve(`${event.effectiveDirective} ${new URL(event.blockedURI).pathname}`), { once: true });
+    const script = document.createElement("script");
+    script.src = "/f/x.js";
+    document.head.append(script);
+  }));
+  assert.equal(refused, "script-src-elem /f/x.js");
+  assert.deepEqual(errors, []);
+});

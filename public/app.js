@@ -2,7 +2,7 @@
 // Layout: left sidebar nav; Channels & DMs are master–detail (searchable list + the selected
 // item's settings), so only ONE item's (heavy) settings DOM is rendered at a time.
 
-import { conversationKindForChannel, conversationRouteForPath, pathForConversation, pathForView, titleForView, viewForPath } from "./admin-routes.js";
+import { conversationKindForChannel, conversationRouteForPath, pathForConversation, pathForView, releasePageFor, titleForView, viewForPath } from "./admin-routes.js";
 import {
   accessGrantSkillOptions,
   accessGrantSkillSelection,
@@ -91,6 +91,106 @@ let detailDirty = false; // whether the open conversation detail has unsaved edi
 // the card's Save or tell the admin the card has edits waiting.
 const SELF_SAVING_CONTROLS = ".channel-env-card, .ch-vpn-controls, .ch-codex-login, .admin-access-card, .lic-form, .lic-panel, .ch-licenses-card";
 const viewLoaded = {};
+
+// ── Pages from the served dashboard release ─────────────────────────────────────
+// The shell names the served release and the admin pages this session may mount
+// (src/web/admin-assets.ts): each page has its view id, label, order, paths and entry module. The
+// nav lists them beside the legacy views, the router claims their paths, and a page is mounted by
+// the release's own kit the first time its view opens. Release modules load through the import
+// map's `cg-ui/` prefix, so the browser's script-src (the release path) admits them.
+const UI_PREFIX = "cg-ui/";
+const NOT_FOUND_VIEW = "not-found";
+const UI_RELEASE = (() => {
+  try {
+    const data = JSON.parse(document.getElementById("cg-ui-release")?.textContent || "null");
+    if (data && typeof data.rev === "string" && /^[0-9a-f]{64}$/.test(data.rev) && Array.isArray(data.adminPages)) return data;
+  } catch { /* a missing or broken block means no release pages */ }
+  return { rev: null, epoch: 0, adminPages: [] };
+})();
+const RELEASE_PAGES = UI_RELEASE.adminPages
+  .filter((page) => page && /^[a-z][a-z0-9-]*$/.test(page.view) && typeof page.entry === "string" && page.view !== NOT_FOUND_VIEW)
+  .sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+// Each release page gets a nav entry (a legacy view's own entry stays, pointed at the page's path)
+// and a section; the not-found state gets a section too. Runs before the nav handlers are wired.
+function addReleaseViews() {
+  const nav = document.querySelector(".sidebar .nav") || document.querySelector(".nav");
+  const main = document.querySelector("main.content");
+  for (const page of RELEASE_PAGES) {
+    let item = nav?.querySelector(`.nav-item[data-view="${page.view}"]`);
+    if (!item && nav) {
+      item = document.createElement("a");
+      item.className = "nav-item";
+      item.dataset.view = page.view;
+      item.textContent = page.label;
+      nav.append(item);
+    }
+    item?.setAttribute("href", pathForView(page.view, RELEASE_PAGES));
+    if (!document.getElementById(`view-${page.view}`)) {
+      const section = document.createElement("section");
+      section.id = `view-${page.view}`;
+      section.className = "view full";
+      main?.append(section);
+    }
+  }
+  const missing = document.createElement("section");
+  missing.id = `view-${NOT_FOUND_VIEW}`;
+  missing.className = "view full";
+  const head = document.createElement("div");
+  head.className = "view-head";
+  const title = document.createElement("h2");
+  title.textContent = "Page not found";
+  const hint = document.createElement("p");
+  hint.className = "hint";
+  hint.append("There is no page at this address. ");
+  const home = document.createElement("a");
+  home.href = pathForView("dashboard");
+  home.textContent = "Go to the Overview";
+  home.addEventListener("click", (event) => {
+    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    setView("dashboard");
+  });
+  hint.append(home, ".");
+  head.append(title, hint);
+  missing.append(head);
+  main?.append(missing);
+}
+// One mount per release page and tab, by the kit the release ships (ui/kit/modules.ts loads only
+// manifest entries; ui/kit/page.ts mounts a page on the admin API surface), after the stylesheets
+// the manifest lists for it. A failure leaves the section saying so; the next visit tries again.
+const releaseMounts = new Map();
+function linkReleaseStyles(page) {
+  for (const style of Array.isArray(page.styles) ? page.styles : []) {
+    if (typeof style !== "string" || !/^[a-z0-9][a-z0-9/-]*\.css$/.test(style) || style.includes("//")) continue;
+    const href = `/ui/${UI_RELEASE.rev}/${style}`;
+    if ([...document.querySelectorAll('link[rel="stylesheet"]')].some((link) => link.getAttribute("href") === href)) continue;
+    const link = document.createElement("link");
+    link.rel = "stylesheet";
+    link.href = href;
+    document.head.append(link);
+  }
+}
+function mountReleasePage(page) {
+  if (releaseMounts.has(page.view)) return releaseMounts.get(page.view);
+  linkReleaseStyles(page);
+  const section = document.getElementById(`view-${page.view}`);
+  const kit = (name) => import(`${UI_PREFIX}kit/${name}.js`);
+  const mounted = (async () => {
+    const [{ loadModule }, { mountPage }, { adminSurface }] = await Promise.all([kit("modules"), kit("page"), kit("api")]);
+    const module = await loadModule(`${UI_PREFIX}${page.entry}`);
+    return mountPage(section, module.default ?? module.page, adminSurface);
+  })();
+  releaseMounts.set(page.view, mounted);
+  mounted.catch(() => {
+    releaseMounts.delete(page.view);
+    const notice = document.createElement("p");
+    notice.className = "hint";
+    notice.setAttribute("role", "alert");
+    notice.textContent = "This page could not be loaded. Reload the dashboard to try again.";
+    section?.replaceChildren(notice);
+  });
+  return mounted;
+}
 
 const EFFORT_OPTIONS = {
   claude: [
@@ -411,6 +511,11 @@ function capLabelOf(m = {}) {
 
 // ── View switching + URL history ────────────────────────────────────────────────
 function loadView(name, { refreshIdentity = true } = {}) {
+  const releasePage = releasePageFor(name, RELEASE_PAGES);
+  if (releasePage) {
+    mountReleasePage(releasePage).catch(() => {});
+    return;
+  }
   if (name === "system-health") {
     setSystemHealthActive(true, engineLabel);
     const id = window.location.hash.slice(1);
@@ -435,7 +540,8 @@ function loadView(name, { refreshIdentity = true } = {}) {
 }
 
 function setView(name, { history = "push", load = true } = {}) {
-  const view = viewForPath(pathForView(name)); // unknown view ids fall back to Overview
+  // Unknown view ids fall back to Overview; the not-found state keeps the address it was given.
+  const view = name === NOT_FOUND_VIEW ? NOT_FOUND_VIEW : viewForPath(pathForView(name, RELEASE_PAGES), RELEASE_PAGES);
   const hash = window.location.hash; // read before any history rewrite: /settings#set-<section>
   for (const b of document.querySelectorAll(".nav-item")) {
     const active = b.dataset.view === view;
@@ -444,9 +550,9 @@ function setView(name, { history = "push", load = true } = {}) {
     else b.removeAttribute("aria-current");
   }
   for (const v of document.querySelectorAll(".view")) v.classList.toggle("active", v.id === `view-${view}`);
-  document.title = `${titleForView(view)} — ChannelGate`;
+  document.title = `${view === NOT_FOUND_VIEW ? "Page not found" : titleForView(view, RELEASE_PAGES)} — ChannelGate`;
 
-  const path = pathForView(view);
+  const path = view === NOT_FOUND_VIEW ? window.location.pathname : pathForView(view, RELEASE_PAGES);
   if (history === "replace") window.history.replaceState({ view }, "", path);
   else if (history === "push" && window.location.pathname !== path) window.history.pushState({ view }, "", path);
   if (view !== "api") {
@@ -5177,17 +5283,19 @@ function redirectMovedSetting() {
   if (href) window.history.replaceState({}, "", href);
 }
 redirectMovedSetting();
+addReleaseViews();
 const initialConversationRoute = conversationRouteForPath(window.location.pathname);
-const initialView = viewForPath(window.location.pathname) || "dashboard";
+// A path no view claims shows the not-found state at that address.
+const initialView = viewForPath(window.location.pathname, RELEASE_PAGES) || NOT_FOUND_VIEW;
 setView(initialView, {
-  history: initialConversationRoute || window.location.pathname === pathForView(initialView) ? "none" : "replace",
+  history: initialConversationRoute || initialView === NOT_FOUND_VIEW || window.location.pathname === pathForView(initialView, RELEASE_PAGES) ? "none" : "replace",
   load: false,
 });
 
 async function applyLocation() {
   redirectMovedSetting();
   const conversation = conversationRouteForPath(window.location.pathname);
-  const view = viewForPath(window.location.pathname) || "dashboard";
+  const view = viewForPath(window.location.pathname, RELEASE_PAGES) || NOT_FOUND_VIEW;
   setView(view, { history: "none" });
   if (view === "channels") await selectConv(conversation?.key || null, { history: "none", canonicalize: true });
 }

@@ -67,7 +67,8 @@ test("cg-ui/ resolves to the served release, and a ui-only release moves only th
     assert.match(rev, /^[0-9a-f]{64}$/);
     assert.equal(served.imports["cg-ui/"], `/ui/${rev}/`, `${step}: the map names the served release`);
     const hash = `'sha256-${createHash("sha256").update(served.map).digest("base64")}'`;
-    assert.ok(served.csp.includes(`script-src 'self' ${hash}`), `${step}: the CSP admits exactly this map`);
+    assert.ok(served.csp.includes(hash), `${step}: the CSP admits exactly this map`);
+    assert.ok(served.csp.includes(`script-src ${base}/ui/${rev}/ `), `${step}: and the served release's path`);
     assert.deepEqual(served.block, { rev, epoch: 0, adminPages: [adminPage("ops", ["admin"])] }, `${step}: the release block lists the admitted admin pages`);
     for (const [name, url] of Object.entries(served.imports)) if (name !== "cg-ui/") assert.match(url, new RegExp(`\\?v=${facts.adminView.revision}$`), `${step}: ${name} keeps the admin version`);
     await page.goto(`${base}/`);

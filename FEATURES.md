@@ -3213,6 +3213,27 @@ hash) but not the admin version. The shell, the routing and the headers came wit
 pages and styles of later releases ship on the dashboard-only path. This is the same on Slack,
 Microsoft Teams and Google Chat (each person's own session) and does not depend on the engine.
 
+The admin dashboard routes from the release manifest too. Behind the admin session, the server
+answers any view-shaped `GET` no other route answered (a lowercase first segment and no dot
+anywhere) with the admin shell; `/api`, `/ui`, everything below `/activity/` (the admin Activity
+view itself stays at `/activity`), `/f`, `/approve`, `/file-…`, `/conversation-settings`,
+`/resume` and the sign-in paths never get it, and a signed-out visit goes to the sign-in page. The
+browser router (`public/admin-routes.js`, no longer imported by the server and so shipped on the
+dashboard-only path) decides the view: the legacy views, plus every admin page the shell's
+release block admits for this session, each listed in the navigation by its declared order with
+its label, opened at its own paths (the first is its address; a release page takes its view and
+paths ahead of a legacy view of the same name) and mounted once per tab by the release's kit
+(`loadModule('cg-ui/' + entry)`, then `mountPage(section, page, adminSurface)`) after the
+stylesheets the manifest lists for it. A page that cannot load says so in its section. An address
+no view claims shows "Page not found" at that address, with a link to the Overview. The shell's
+`script-src` names exactly the release path `<origin>/ui/<revision>/`, one URL per admin module
+of the served commit, `/passkeys.js` and `/automation-board.js`, and the import map's hash, with
+the origin taken from the request's Host only when the Host/Origin guard accepts it (otherwise
+`'self'`); a same-origin script anywhere else, a public file link included, is refused by the
+browser. `style-src` and the sign-in page's policy are unchanged. In a release, only the kit's
+loader (`kit/modules.js`) may `import()` a computed module, and both the build's boundary check
+and the release validator read a template literal as computed.
+
 Both update paths check a candidate in a real browser when the host can. After `npm test`, the
 test phase runs `npm run test:browser` in the same throwaway home when a Playwright module and a
 Chromium are found (`scripts/run-browser-tests.ts` resolves them from the service account's
