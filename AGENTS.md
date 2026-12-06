@@ -572,8 +572,10 @@ post/edit the reply in the thread (degraded to the surface's capabilities) → u
   Setup: `docs/PLATFORMS.md`.
 - `src/slack/` — Bolt Socket Mode. `app.js` (handlers, modals, slash commands, reactions) and
   `message-pipeline.js` (Slack intake, durable queue and native delivery for the shared turn
-  lifecycle; attachment preparation, thread context and the typed in-thread commands in
-  `turn/attachments.ts`, `turn/thread-context.ts` and `turn/in-thread-commands.ts`) with `message-normalize.js`, `download.js` (`uploads/<thread>/…`),
+  lifecycle; attachment preparation, thread context, the typed in-thread commands, the runtime
+  selection, the thread queue, the run preparation and the reply surface in
+  `turn/attachments.ts`, `turn/thread-context.ts`, `turn/in-thread-commands.ts`,
+  `turn/runtime-selection.ts`, `turn/queue.ts`, `turn/prepare-run.ts` and `turn/reply-surface.ts`) with `message-normalize.js`, `download.js` (`uploads/<thread>/…`),
   `util.js` (dedupe, the per-thread run queue) and `members.js`; `progress.js` (assistant status,
   the timeline card, the heartbeat, the streamed answer), `deliver.js` (Slack's rendering for
   the unattended delivery path in `src/platforms/deliver.ts`), `footer.js` (stats + Resume / Files / Secrets / Settings / file buttons),

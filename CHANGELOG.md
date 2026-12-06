@@ -264,6 +264,14 @@
   moved out of `slackMessages.admitted` into `src/slack/turn/runtime-selection.ts`
   (`selectRuntime`); answers, refusals, pins, step order and the thread-replay trigger are
   unchanged. `test/slack-runtime-selection.test.ts` pins them through the real pipeline.
+- Contributors: a Slack turn's queue handling (the durable accepted row, Steer, the queued-message
+  card, the position notice, a full queue, the stop/`/clear` abort and the thread's lane), its
+  run preparation and its reply surface moved out of `src/slack/message-pipeline.js` into
+  `src/slack/turn/queue.ts`, `src/slack/turn/prepare-run.ts` and `src/slack/turn/reply-surface.ts`;
+  the pipeline (now 626 lines) assembles them and re-exports the names other modules import.
+  `test/slack-queued-card-snapshot.test.js`, written before the move, pins the queued card's text,
+  blocks, action ids and position, its private browser links, the queued message's durable row and
+  the re-queue position notice.
 - Contributors: the Slack file explorer's and secrets manager's Bolt handlers (their buttons,
   message shortcuts and forms) moved out of `src/slack/app.js` into
   `src/slack/handlers/file-explorer.ts` and `src/slack/handlers/secrets.ts`, each with
