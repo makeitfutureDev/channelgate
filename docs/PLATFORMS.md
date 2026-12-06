@@ -1067,8 +1067,8 @@ request's thread or quote it):
 | Question forms (`ask_questions`) | ✅ | card (HTTP endpoint); private browser form link (Pub/Sub) | ✅ card |
 | Interactive approval buttons (one Approve per scope) | ✅ | native Cards v2 (HTTP endpoint connection) | native Adaptive Cards |
 | Approvals by signed link | ✅ (in addition to the buttons) | Pub/Sub connection: private links instead of buttons | native thread cards; no supplemental links |
-| Busy-thread choice | asks first: Steer / Queue / Cancel | queued, then Steer / Cancel (HTTP endpoint) | queued, then Steer / Cancel |
-| Reminder **Acknowledge** button | ✅ | ✅ | ✅ |
+| Busy-thread message | queued automatically; card offers Added to queue / Steer / Cancel | queued automatically; card offers Steer / Cancel (HTTP endpoint; a text notice over Pub/Sub) | queued automatically; card offers Steer / Cancel |
+| Reminder **Acknowledge** button | ✅ | ✅ (HTTP endpoint; over Pub/Sub only the ✅ reaction, with Workspace Events) | ✅ |
 | **📊 Dashboard** / **📞 Call** under a reply, `/dashboard`, `/call` | ✅ | ✅ (buttons on the HTTP endpoint; typed commands on both) | ✅ |
 | Settings / variables in a dialog | ✅ modal | ✅ native dialog (HTTP endpoint connection) | ✅ task module |
 | Typed settings commands (`/mode`, `/auto`, `/network`, `/vpn`, `/workdir`, `/my`, …) | ✅ | ✅ | ✅ |
@@ -1125,10 +1125,10 @@ router (`src/gateway/card-actions.ts`; `src/slack/ui-actions.ts`,
 `src/platforms/msteams/ui-actions.ts`, `src/platforms/googlechat/ui-actions.ts`). A card does not
 widen the engine permission policy: escalation remains separately gated. Google Chat opens native
 settings dialogs on the HTTP endpoint connection and requester-only cards or browser forms
-otherwise; Teams opens native task-module dialogs. The busy-thread choice still differs: Slack asks
-before queueing (Steer / Queue / Cancel), Teams and Google Chat queue the message and offer Steer /
-Cancel; the owner decided that every chat system will follow Slack's behaviour (queued
-automatically, the card offering *Added to queue*, Steer and Cancel).
+otherwise; Teams opens native task-module dialogs. Every chat system queues a message sent to a
+busy thread automatically; the card still differs: Slack's offers *Added to queue* (closes the
+card), Steer and Cancel, while Teams and Google Chat offer Steer / Cancel only. The owner decided
+that every chat system will follow Slack's card.
 
 ---
 
