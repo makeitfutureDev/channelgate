@@ -209,6 +209,14 @@
   `src/web/settings-write.ts` applies in table order before the handler's `custom` keys. A
   request with several invalid values may now name a different one first, and a voice default
   provider is accepted only as text.
+- Contributors: every write-only secret box of the Settings form (Slack, Teams and Google Chat
+  credentials, Composio, Gemini, Perplexity, APNs, Drive sync, skills and the Qwen provider keys)
+  follows one declared rule, `write: { kind: "secret" }`: a typed value is stored once its shape
+  check passes, an empty box keeps the stored value, `clear<Name>: true` removes it. The shape
+  checks are one closed map in `src/web/settings-write.ts`. The admin password, run API key,
+  license key and container Claude token stay custom. Each value is stored, kept, cleared and
+  refused exactly as before; only a request with several invalid values may name a different one
+  first.
 - Contributors: the settings layer now says which values a person may choose through a door.
   Each choice and toggle view carries `accepts` (the values a change would be accepted for,
   without a card), its options mark the stored value `locked` when that person could not choose

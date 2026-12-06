@@ -106,26 +106,65 @@ interface GatewaySettingWriteRule {
  *             leaves "" out, `min` / `above` / `max` bound it (`above` is exclusive), `floor` rounds
  *             it down and `cap` stores a larger one as the cap;
  *   choice  — one of `values`, exactly;
- *   string  — text, `trim`med and `lowercase`d when declared; `empty: "keep"` leaves an empty
- *             value out (the write-only box: nothing typed keeps the stored secret), judged before
- *             trimming with `emptyBeforeTrim`, so spaces store ""; `empty: "store"` stores an empty
- *             value without the `pattern`; otherwise the value must fit `maxLength` and `pattern`.
- *             `clear: true` also reads `clear<Name>`: exactly `true` stores "" whatever was sent;
+ *   string  — text, `trim`med and `lowercase`d when declared; `empty: "store"` stores an empty
+ *             value without the `pattern`; otherwise the value must fit `maxLength` and `pattern`;
  *   list    — an array of strings, each `trim`med and matched against `pattern`, deduplicated with
  *             `unique`, at most `max` long; with `split`, any other value is read as text split at
- *             commas and whitespace, every item is read as text and empty items are dropped.
+ *             commas and whitespace, every item is read as text and empty items are dropped;
+ *   secret  — a secret's write-only box (GatewaySecretWrite). Only a secret declares it, and a
+ *             family of secrets may: the handler names which of the family's keys a save may write.
  */
 export type GatewaySettingWrite =
   | (GatewaySettingWriteRule & { kind: "boolean" })
   | (GatewaySettingWriteRule & { kind: "integer"; min: number; max: number })
   | (GatewaySettingWriteRule & { kind: "number"; min?: number; above?: number; max?: number; floor?: boolean; cap?: number; blank?: "skip" })
   | (GatewaySettingWriteRule & { kind: "choice"; values: readonly string[] })
-  | (GatewaySettingWriteRule & {
-    kind: "string"; trim?: boolean; lowercase?: boolean; empty?: "keep" | "store"; emptyBeforeTrim?: boolean;
-    maxLength?: number; pattern?: RegExp; clear?: boolean;
-  })
+  | (GatewaySettingWriteRule & { kind: "string"; trim?: boolean; lowercase?: boolean; empty?: "store"; maxLength?: number; pattern?: RegExp })
   | (GatewaySettingWriteRule & { kind: "list"; of: "string"; split?: boolean; trim?: boolean; pattern?: RegExp; unique?: boolean; max?: number })
+  | GatewaySecretWrite
   | { kind: "custom" };
+
+/**
+ * The shape checks a secret's box may name: a closed set, each implemented once in
+ * src/web/settings-write.ts (secretShapeChecks), which also words its refusal.
+ *   slack-user-token       — a Slack user token (xoxp-…);
+ *   gemini-key             — a Gemini API key (config/settings.js isGeminiApiKey);
+ *   perplexity-session     — a Perplexity session cookie value (isPerplexitySessionToken);
+ *   apns-p8                — an APNs P-256 .p8 signing key (gateway/voice/apns.ts parsePushKey);
+ *   service-account-json   — a Google service-account key for Drive sync (gateway/drivesync.js
+ *                            isServiceAccountJson, judged on the text as sent);
+ *   google-service-account — a Google service-account key for Google Chat (the Chat transport's
+ *                            parseServiceAccount, whose words are the refusal).
+ */
+export const GATEWAY_SECRET_SHAPES = Object.freeze(["slack-user-token", "gemini-key", "perplexity-session", "apns-p8", "service-account-json", "google-service-account"] as const);
+export type GatewaySecretShape = (typeof GATEWAY_SECRET_SHAPES)[number];
+
+/**
+ * A secret's write-only box, the one rule every such key follows (src/web/settings-write.ts):
+ * a typed value is stored (`trim`med when declared) once its `shape`, if any, accepts it; an empty
+ * box keeps the stored value (`empty: "keep"`) or stores "" (`empty: "store"`); with `clear`,
+ * `clear<Name>: true` stores "" whatever else was sent. The value never comes back: listings carry
+ * presence and last four only (GatewaySettingListing).
+ *   wrongType       — a value that is not text: left out, or a 400 (`typeMessage`, else
+ *                     "<key> must be a string");
+ *   emptyBeforeTrim — "keep" judges the box as sent: only "" keeps the value, spaces store "" (or
+ *                     meet the shape);
+ *   shape           — the check a typed value must pass; refused with the check's own words, or
+ *                     `message` (where `{reason}` stands for them);
+ *   clear           — `true`: the flag counts when it is exactly `true`; `"strict"`: a flag that is
+ *                     not a boolean is a 400 ("clear<Name> must be a boolean").
+ */
+export interface GatewaySecretWrite {
+  kind: "secret";
+  wrongType: GatewaySettingRefusal;
+  typeMessage?: string;
+  trim?: boolean;
+  empty: "keep" | "store";
+  emptyBeforeTrim?: boolean;
+  shape?: GatewaySecretShape;
+  message?: string;
+  clear?: true | "strict";
+}
 
 /** A declaration that stands for every key of one shape. */
 export interface GatewaySettingFamily {
@@ -183,9 +222,9 @@ const strictFlag = Object.freeze({ kind: "boolean", wrongType: "refuse" } as con
 const text = Object.freeze({ kind: "string", trim: true, wrongType: "ignore" } as const);
 // A write-only secret's box: a value is stored trimmed, an empty box keeps the stored one, and
 // `clear<Name>: true` removes it.
-const secretBox = Object.freeze({ kind: "string", trim: true, empty: "keep", clear: true, wrongType: "ignore" } as const);
+const secretBox = Object.freeze({ kind: "secret", trim: true, empty: "keep", clear: true, wrongType: "ignore" } as const);
 // The older token boxes keep the stored value only when nothing at all was typed.
-const sentToken = Object.freeze({ kind: "string", trim: true, empty: "keep", emptyBeforeTrim: true, wrongType: "ignore" } as const);
+const sentToken = Object.freeze({ kind: "secret", trim: true, empty: "keep", emptyBeforeTrim: true, wrongType: "ignore" } as const);
 // An optional identifier: stored trimmed, empty clears it, a malformed one is answered 400.
 const optionalId = Object.freeze({ kind: "string", trim: true, empty: "store", wrongType: "ignore", invalid: "refuse" } as const);
 // A model alias or id that rides argv as one token ("" returns to the harness's own default).
@@ -199,7 +238,7 @@ export const GATEWAY_SETTINGS_FIELDS: readonly Readonly<Field>[] = Object.freeze
   { name: "slackAppToken", type: "string", env: "SLACK_APP_TOKEN", secret: "revealable", writer: "form", write: sentToken, authority: admin, applies: "reconnect", section: "connection", listing: { has: "tokens.hasAppToken", last4: "tokens.appTokenLast4" } },
   { name: "slackSigningSecret", type: "string", env: "SLACK_SIGNING_SECRET", secret: "revealable", writer: "form", write: sentToken, authority: admin, applies: "reconnect", section: "connection", listing: { has: "tokens.hasSigningSecret" } },
   // Read on each /delete, never handed to a run.
-  { name: "slackAdminUserToken", type: "string", secret: "revealable", writer: "form", write: { ...sentToken, clear: true, pattern: /^xoxp-/, invalid: "refuse", message: "the admin user token must be a user token (xoxp-…)" }, authority: admin, applies: "live", section: "connection", listing: { has: "tokens.hasAdminUserToken", last4: "tokens.adminUserTokenLast4" } },
+  { name: "slackAdminUserToken", type: "string", secret: "revealable", writer: "form", write: { ...sentToken, clear: true, shape: "slack-user-token" }, authority: admin, applies: "live", section: "connection", listing: { has: "tokens.hasAdminUserToken", last4: "tokens.adminUserTokenLast4" } },
 
   // ── Agent defaults ──
   // How long a warm session stays idle; read when one goes idle (gateway/run-attempts/classify.ts keepAliveMs).
@@ -236,13 +275,13 @@ export const GATEWAY_SETTINGS_FIELDS: readonly Readonly<Field>[] = Object.freeze
   { name: "composioSdkPolicy", type: "record", writer: "form", write: custom, authority: admin, applies: "next-turn", section: "integrations" },
   { name: "perplexityResearchEnabled", type: "boolean", default: false, writer: "form", write: strictFlag, authority: admin, applies: "next-turn", section: "integrations", listing: { path: "perplexityResearch.enabled" } },
   // A subscription session cookie: listed as presence only, never revealable.
-  { name: "perplexitySessionToken", type: "string", secret: "write-only", writer: "form", write: custom, authority: admin, applies: "next-turn", section: "integrations", listing: { has: "perplexityResearch.hasSessionToken" } },
+  { name: "perplexitySessionToken", type: "string", secret: "write-only", writer: "form", write: { kind: "secret", empty: "keep", shape: "perplexity-session", clear: "strict", wrongType: "refuse" }, authority: admin, applies: "next-turn", section: "integrations", listing: { has: "perplexityResearch.hasSessionToken" } },
   { name: "emailAccountsEnabled", type: "boolean", default: false, writer: "form", write: flag, authority: admin, applies: "live", section: "integrations" },
   { name: "publicFileLinksEnabled", type: "boolean", default: false, writer: "form", write: flag, authority: admin, applies: "live", section: "integrations" },
   // Google Drive sync: every sweep re-reads them, the interval included (gateway/drivesync.js).
   { name: "driveSyncEnabled", type: "boolean", default: false, writer: "form", write: flag, authority: admin, entitlement: "driveSync", applies: "live", section: "integrations" },
   { name: "driveSyncKeyFile", type: "string", default: "", writer: "form", write: text, authority: admin, entitlement: "driveSync", applies: "live", section: "integrations" },
-  { name: "driveSyncKeyJson", type: "string", secret: "revealable", writer: "form", write: custom, authority: admin, entitlement: "driveSync", applies: "live", section: "integrations", listing: { has: "hasDriveSyncKeyJson" } },
+  { name: "driveSyncKeyJson", type: "string", secret: "revealable", writer: "form", write: { ...secretBox, shape: "service-account-json", message: "Drive service-account key: {reason}" }, authority: admin, entitlement: "driveSync", applies: "live", section: "integrations", listing: { has: "hasDriveSyncKeyJson" } },
   { name: "driveSyncSubject", type: "string", default: "", writer: "form", write: text, authority: admin, entitlement: "driveSync", applies: "live", section: "integrations" },
   { name: "driveSyncRclonePath", type: "string", default: "rclone", writer: "form", write: text, authority: admin, entitlement: "driveSync", applies: "live", section: "integrations" },
   { name: "driveSyncIntervalMinutes", type: "integer", default: 15, writer: "form", write: { kind: "number", min: 1, floor: true, wrongType: "ignore" }, authority: admin, entitlement: "driveSync", applies: "live", section: "integrations" },
@@ -268,7 +307,7 @@ export const GATEWAY_SETTINGS_FIELDS: readonly Readonly<Field>[] = Object.freeze
   { name: "progressView", type: "string", writer: "legacy", authority: admin, applies: "live", section: "internal" },
 
   // ── Google Chat connection ──
-  { name: "googleChatServiceAccountJson", type: "string", envFallback: "GOOGLE_CHAT_SERVICE_ACCOUNT_JSON", secret: "revealable", writer: "form", write: custom, authority: admin, applies: "reconnect", section: "connection", listing: { has: "googleChat.hasServiceAccount" } },
+  { name: "googleChatServiceAccountJson", type: "string", envFallback: "GOOGLE_CHAT_SERVICE_ACCOUNT_JSON", secret: "revealable", writer: "form", write: { ...secretBox, shape: "google-service-account" }, authority: admin, applies: "reconnect", section: "connection", listing: { has: "googleChat.hasServiceAccount" } },
   { name: "googleChatConnection", type: "string", envFallback: "GOOGLE_CHAT_CONNECTION", writer: "form", write: { kind: "choice", values: ["pubsub", "http"], wrongType: "refuse", message: 'googleChatConnection must be "pubsub" or "http"' }, authority: admin, applies: "reconnect", section: "connection", listing: { path: "googleChat.connection" } },
   { name: "googleChatSubscription", type: "string", envFallback: "GOOGLE_CHAT_SUBSCRIPTION", writer: "form", write: custom, authority: admin, applies: "reconnect", section: "connection", listing: { path: "googleChat.subscription" } },
   { name: "googleChatReactionTopic", type: "string", envFallback: "GOOGLE_CHAT_REACTION_TOPIC", writer: "form", write: custom, authority: admin, applies: "reconnect", section: "connection", listing: { path: "googleChat.reactionTopic" } },
@@ -291,7 +330,7 @@ export const GATEWAY_SETTINGS_FIELDS: readonly Readonly<Field>[] = Object.freeze
 
   // ── Calls ──
   { name: "voiceCallsEnabled", type: "boolean", default: false, writer: "form", write: strictFlag, authority: admin, applies: "live", section: "calls", listing: { path: "voiceCalls.enabled" } },
-  { name: "geminiApiKey", type: "string", envFallback: "GEMINI_API_KEY", secret: "revealable", writer: "form", write: custom, authority: admin, applies: "live", section: "calls", listing: { has: "voiceCalls.hasApiKey", last4: "voiceCalls.apiKeyLast4" } },
+  { name: "geminiApiKey", type: "string", envFallback: "GEMINI_API_KEY", secret: "revealable", writer: "form", write: { ...secretBox, shape: "gemini-key", wrongType: "refuse" }, authority: admin, applies: "live", section: "calls", listing: { has: "voiceCalls.hasApiKey", last4: "voiceCalls.apiKeyLast4" } },
   { name: "voiceCallModel", type: "string", writer: "form", write: { kind: "choice", values: ["gemini-4-live", "gemini-3.8-live", "gemini-2.5-flash-native-audio-preview-12-2025"], wrongType: "refuse" }, authority: admin, applies: "live", section: "calls", listing: { path: "voiceCalls.model" } },
   { name: "voiceCallVoice", type: "string", writer: "form", write: { kind: "choice", values: ["Kore", "Puck", "Charon", "Fenrir", "Aoede", "Leda", "Orus", "Zephyr"], wrongType: "refuse" }, authority: admin, applies: "live", section: "calls", listing: { path: "voiceCalls.voice" } },
   { name: "voiceDefaultProvider", type: "string", writer: "form", write: { kind: "choice", values: ["gemini", "chatgpt"], wrongType: "refuse" }, authority: admin, applies: "live", section: "calls", listing: { path: "voiceCalls.defaultProvider" } },
@@ -304,15 +343,16 @@ export const GATEWAY_SETTINGS_FIELDS: readonly Readonly<Field>[] = Object.freeze
   { name: "apnsKeyId", type: "string", default: "", writer: "form", write: { kind: "string", pattern: /^[A-Z0-9]{10}$/, wrongType: "refuse", message: "apnsKeyId must be a 10-character Apple identifier" }, authority: admin, applies: "live", section: "calls", listing: { path: "iosCalls.keyId" } },
   { name: "apnsBundleId", type: "string", default: "com.makeitfuture.channelgate", writer: "form", write: { kind: "string", maxLength: 200, pattern: /^[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+$/, wrongType: "refuse", message: "Invalid APNs bundle ID" }, authority: admin, applies: "live", section: "calls", listing: { path: "iosCalls.bundleId" } },
   // The APNs signing key: listed as presence only, never revealable.
-  { name: "apnsPrivateKey", type: "string", secret: "write-only", writer: "form", write: custom, authority: admin, applies: "live", section: "calls", listing: { has: "iosCalls.hasPrivateKey" } },
+  { name: "apnsPrivateKey", type: "string", secret: "write-only", writer: "form", write: { ...secretBox, shape: "apns-p8", wrongType: "refuse", typeMessage: "APNs key must be text" }, authority: admin, applies: "live", section: "calls", listing: { has: "iosCalls.hasPrivateKey" } },
 
   // ── Appearance ──
   { name: "logoColor", type: "string", writer: "form", write: custom, authority: admin, applies: "live", section: "appearance" },
 
   // ── Engine licenses ──
   // The Anthropic-compatible providers' credentials and endpoints (engines/qwen.js QWEN_PROVIDERS
-  // `settings`), cleared by engine-licenses when a provider license is removed.
-  { name: "qwen<Provider>ApiKey", family: { pattern: /^qwen(?:|Eu)ApiKey$/ }, type: "string", secret: "revealable", writer: "form", write: custom, alsoWrittenBy: ["engine-licenses"], authority: admin, applies: "next-turn", section: "engine-licenses" },
+  // `settings`), cleared by engine-licenses when a provider license is removed. The key box stores
+  // what it is sent, "" included; the form writes it only for a provider not removed.
+  { name: "qwen<Provider>ApiKey", family: { pattern: /^qwen(?:|Eu)ApiKey$/ }, type: "string", secret: "revealable", writer: "form", write: { kind: "secret", trim: true, empty: "store", clear: true, wrongType: "ignore" }, alsoWrittenBy: ["engine-licenses"], authority: admin, applies: "next-turn", section: "engine-licenses" },
   { name: "qwen<Provider>BaseUrl", family: { pattern: /^qwen(?:|Eu)BaseUrl$/ }, type: "string", writer: "form", write: custom, alsoWrittenBy: ["engine-licenses"], authority: admin, applies: "next-turn", section: "engine-licenses" },
   // An added license's own default model and effort (engines/license-adapters.js licenseDefault…Key).
   { name: "licenseDefaultModel:<license id>", family: { prefix: "licenseDefaultModel:" }, type: "string", writer: "engine-licenses", authority: admin, applies: "next-turn", section: "engine-licenses" },
@@ -419,13 +459,17 @@ export const GATEWAY_SETTINGS_FIELDS: readonly Readonly<Field>[] = Object.freeze
   { name: "teamsMentionReactionsUpdatedAt", type: "string", writer: "internal", authority: admin, applies: "live", section: "internal", listing: "omitted" },
 ] satisfies Field[]).map((field) => Object.freeze(field)));
 
+/** Whether a settings.json key is one of a family's keys. */
+export function gatewaySettingFamilyHas(family: Readonly<GatewaySettingFamily>, key: string): boolean {
+  return (family.prefix !== undefined && key.startsWith(family.prefix) && key.length > family.prefix.length)
+    || (family.pattern !== undefined && family.pattern.test(key));
+}
+
 /** The declaration a settings.json key belongs to: its own entry, or the family that matches it. */
 export function gatewaySettingField(key: string): Readonly<GatewaySettingField> | undefined {
   const named = GATEWAY_SETTINGS_FIELDS.find((field) => !field.family && field.name === key);
   if (named) return named;
-  return GATEWAY_SETTINGS_FIELDS.find(({ family }) => family
-    && ((family.prefix !== undefined && key.startsWith(family.prefix) && key.length > family.prefix.length)
-      || (family.pattern !== undefined && family.pattern.test(key))));
+  return GATEWAY_SETTINGS_FIELDS.find(({ family }) => family && gatewaySettingFamilyHas(family, key));
 }
 
 /** A key's listing with the defaults applied: where its value goes, or where its presence goes. */
@@ -502,9 +546,12 @@ export const GATEWAY_SETTINGS_LISTING_ORDER: readonly string[] = Object.freeze([
   "hasAdminPassword", "hasApiKey", "hasStoredApiKey", "apiKeyLast4", "hasLicenseKey", "licenseKeyLast4", "platformUrl",
 ]);
 
-// Refuse, at load, a declaration that could list a secret's value, and a listing order that names
-// one path twice.
-for (const field of GATEWAY_SETTINGS_FIELDS) gatewaySettingListing(field);
+// Refuse, at load, a declaration that could list a secret's value, a secret's box on a key that is
+// not a secret, and a listing order that names one path twice.
+for (const field of GATEWAY_SETTINGS_FIELDS) {
+  gatewaySettingListing(field);
+  if (field.write?.kind === "secret" && !field.secret) throw new Error(`gateway setting ${field.name}: only a secret is written through a secret's box`);
+}
 {
   const seen = new Set<string>();
   for (const at of GATEWAY_SETTINGS_LISTING_ORDER) {
