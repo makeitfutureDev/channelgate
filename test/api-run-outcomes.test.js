@@ -301,7 +301,7 @@ test("three failures in a row alert the owner once, for either trigger; a succes
   assert.equal(await alertFailureStreak({ scheduleId: quiet, channelId, enabled: false, notify: async (t) => sent.push(t) }), false);
 });
 
-test("get_schedule_runs keeps API rows behind the token-creator rule", async () => {
+test("schedule runs keep API rows behind the token-creator rule", async () => {
   const { register } = await import("../src/mcp/tools/schedules.js");
   const channelId = "CAPIOUT1";
   const tool = (ctx) => {

@@ -7,9 +7,9 @@ Scheduling is available to authorized conversation participants. Ordinary schedu
 
 ## schedules
 
-Create, list, inspect the run history of, update and delete this conversation's schedules: one tool with an `action` (`create`, `list`, `runs`, `update`, `delete`). It replaces `create_schedule`, `list_schedules`, `get_schedule_runs`, `update_schedule` and `delete_schedule`. The older names no longer work: a call by one runs nothing and is answered with the tool, action and fields to use now, and an approval card saved under one before the upgrade is carried over to the new call by the update.
+Create, list, inspect the run history of, update and delete this conversation's schedules: one tool with an `action` (`create`, `list`, `runs`, `update`, `delete`). Older tool names no longer work: a call by one runs nothing and is answered with the tool, action and fields to use now, and an approval card saved under one before the upgrade is carried over to the new call by the update.
 
-### `create` (was `create_schedule`)
+### `create`
 
 **Required:** `prompt` (string). Also provide a valid timing choice below. **Authority:** authorized participant. The schedule executes as its creator; an HTTP API principal has no implicit personal identity.
 
@@ -55,7 +55,7 @@ Example direct reminder:
 {"action":"create","in_minutes":120,"prompt":"Check the deployment","kind":"reminder","ack":true}
 ```
 
-### `list` (was `list_schedules`)
+### `list`
 
 **Optional:** `id` (string) to read one schedule's complete prompt and configuration. **Authority:** authorized participant.
 
@@ -67,7 +67,7 @@ Example arguments:
 {"action":"list"}
 ```
 
-### `runs` (was `get_schedule_runs`)
+### `runs`
 
 **Arguments:** all optional. **Authority:** authorized participant; results are scoped to this conversation.
 
@@ -88,7 +88,7 @@ The bounded event trail records lifecycle events, tool names and completion/fail
 {"action":"runs","schedule_id":"schedule-id","limit":20}
 ```
 
-### `update` (was `update_schedule`)
+### `update`
 
 **Required:** `id` (string). **Authority:** authorized participant; only schedules in this conversation can change.
 
@@ -106,7 +106,7 @@ Changes only the supplied options. The same task/reminder and thread validation 
 {"action":"update","id":"schedule-id","execution_visibility":"silent","result_policy":"on-result","failure_notify":true}
 ```
 
-### `delete` (was `delete_schedule`)
+### `delete`
 
 **Required:** `id` (string). **Optional:** none. **Authority:** authorized participant.
 

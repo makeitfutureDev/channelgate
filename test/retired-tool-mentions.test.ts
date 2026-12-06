@@ -13,7 +13,7 @@
 //      in "these calls fail now; update them" words;
 //   5. the text every agent reads — the manual (but its renamed-tools page), the bundled skills,
 //      the gateway's own preambles and server instructions, every listed tool description — and the
-//      operator documents (AGENTS.md, docs/*.md) name no older tool.
+//      operator documents (AGENTS.md, docs/*.md, the documentation site, FEATURES.md) name no older tool.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
@@ -191,11 +191,15 @@ function filesUnder(dir: string, pick: (rel: string) => boolean): string[] {
     .filter((rel) => statSync(path.join(REPO, rel)).isFile() && pick(rel));
 }
 
-test("the manual, the bundled skills, the gateway's preambles and the operator documents name no older tool", () => {
+test("the manual, the bundled skills, the gateway's preambles, the operator documents, the documentation site and FEATURES.md name no older tool", () => {
   const scanned = [
     ...filesUnder("src/gateway", (rel) => /\.(md|js|ts|py|mjs)$/.test(rel) && rel !== RENAMED_PAGE && !COMMENT_ONLY.has(rel)),
     "AGENTS.md", "README.md", "INSTALL.md", "CONTRIBUTING.md",
     ...filesUnder("docs", (rel) => rel.endsWith(".md")),
+    ...filesUnder("documentation/src/content/docs", (rel) => /\.mdx?$/.test(rel) && !rel.includes("/generated/")),
+    // The shipped-behaviour record. TEST-PLAN.md is not scanned: its retirement cases name the
+    // older tools on purpose (a saved card under one, a skill body that calls one).
+    "FEATURES.md",
   ];
   assert.ok(scanned.some((rel) => rel.startsWith("src/gateway/gateway-usage/")) && scanned.some((rel) => rel.startsWith("src/gateway/skills/bundled/")));
   const found = scanned.flatMap((rel) => retiredToolMentions(readFileSync(path.join(REPO, rel), "utf8")).map((name) => `${rel}: ${name}`));

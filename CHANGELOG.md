@@ -66,15 +66,56 @@
   the answer. Slack's API runs, agent mail and recovered answers look exactly as before; for
   contributors, they now reach the chat system through its conversation surface
   (`deliveryIdentity()` and `deliverSaved()` are new surface methods).
-- Changed: older gateway tool names no longer work. The 74 tool names merged in 0.7.3 (for
-  example `set_channel_network`, `list_skills`, `set_secret`, `slack_thread_replies`) are not
+- Changed: older gateway tool names no longer work. The 111 tool names merged in 0.7.3 are not
   translated any more: a call by one runs nothing and is answered with the tool, action and fields
   to use now ("`add_org_skills` is not a gateway tool any more (renamed in 0.7.3); nothing was
   run. Call `skill_grants` with action `add`, scope `organization`. …"), the same on Slack,
-  Microsoft Teams and Google Chat and for Claude Code and Codex. An approval card saved under an
-  older name before the upgrade is carried over to the new call (see the next line). Each
-  merged tool's description still lists the names it replaces, and the manual's renamed-tools
-  page shows what to call instead. Update custom skills or guide overrides that name an old tool.
+  Microsoft Teams and Google Chat and for Claude Code and Codex. Approval cards still waiting under
+  an old name were migrated by the update to the new call, or closed when they could not be
+  translated, and "approve forever" entries for old names were dropped (see "approval cards
+  waiting under an older tool name" below). The manual's renamed-tools page shows what to call
+  instead. Update custom skills or guide overrides that name an old tool. Every old name, by the
+  tool to call now:
+  - `change_setting`: `set_channel_admin_mode` (key `posture.mode`), `set_channel_bash` (key `posture.mode`), `set_channel_network` (key `posture.network`), `set_channel_auto_mode` (key `posture.auto`), `set_channel_skill_swap` (key `posture.skillSwap`), `set_channel_approved_harnesses` (key `policy.approvedHarnesses`), `set_channel_workdir` (key `workspace.workDir`), `clear_channel_workdir` (key `workspace.workDir`, value `none`), `add_channel_folder` (key `workspace.extraFolders`), `remove_channel_folder` (key `workspace.extraFolders`), `set_channel_drive_folder` (key `workspace.driveFolder`), `clear_channel_drive_folder` (key `workspace.driveFolder`, value `off`), `set_channel_vpn` (key `vpn.enabled`), `set_channel_agent_profile`, `set_my_reply_mentions` (key `personal.replyMentions`), `set_my_voice_auto_start` (key `personal.voiceAutoStart`), `set_my_composio_token` (key `personal.composioToken`), `clear_my_composio_token` (key `personal.composioToken`, an empty `value`)
+  - `list_settings`: `get_channel_approved_harnesses`, `get_channel_workdir`, `list_channel_folders`, `get_channel_drive_folder`, `get_channel_vpn_status`
+  - `skill_catalog`: `list_skills` (action `list`), `get_skill_info` (action `info`), `get_skill_file` (action `file`), `skill_usage_report` (action `usage`)
+  - `skill_grants`: `show_channel_skills` (action `show`), `add_channel_skills` (action `add`, scope `channel`), `remove_channel_skills` (action `remove`, scope `channel`), `add_my_skills` (action `add`, scope `personal`), `remove_my_skills` (action `remove`, scope `personal`), `add_org_skills` (action `add`, scope `organization`), `remove_org_skills` (action `remove`, scope `organization`)
+  - `skill`: `create_skill` (action `create`), `update_skill` (action `update`), `delete_skill` (action `delete`), `publish_skill` (action `publish`), `set_skill_scope` (action `set_scope`), `set_skill_governance` (action `set_governance`)
+  - `skill_proposals`: `propose_skill_change` (action `propose`), `list_skill_proposals` (action `list`), `decide_skill_proposal` (action `decide`)
+  - `skill_templates`: `list_skill_templates` (action `list`), `preview_skill_template` (action `preview`), `set_channel_skill_template` (action `apply`), `update_skill_template` (action `update`)
+  - `skill_sources`: `list_skill_sources` (action `list`), `add_skill_source` (action `add`), `set_skill_source` (action `set`), `remove_skill_source` (action `remove`), `sync_skill_sources` (action `sync`), `set_skill_excluded` (action `exclude`)
+  - `add_credential`: `create_api_token` (type `api_token`), `create_my_skill_token` (type `skill_token`), `add_my_ssh_key` (type `ssh_key`), `create_public_file_link` (type `public_link`), `set_secret` (type `secret`)
+  - `list_credentials`: `list_api_tokens` (type `api_token`), `list_my_skill_tokens` (type `skill_token`), `list_my_ssh_keys` (type `ssh_key`), `list_public_file_links` (type `public_link`), `list_secrets` (type `secret`)
+  - `remove_credential`: `revoke_api_token` (type `api_token`), `revoke_my_skill_token` (type `skill_token`), `remove_my_ssh_key` (type `ssh_key`), `revoke_public_file_link` (type `public_link`), `remove_secret` (type `secret`)
+  - `change_credential`: `set_secret_mode` (type `secret`), `allow_secret_host` (type `secret`)
+  - `channel_hosts`: `allow_channel_ssh_host` (action `allow_ssh`), `allow_channel_private_host` (action `allow_private`), `revoke_channel_private_host` (action `revoke_private`)
+  - `channel_ssh`: `show_channel_ssh` (action `show`), `grant_channel_ssh` (action `grant`), `revoke_channel_ssh` (action `revoke`)
+  - `schedules`: `create_schedule` (action `create`), `list_schedules` (action `list`), `get_schedule_runs` (action `runs`), `update_schedule` (action `update`), `delete_schedule` (action `delete`)
+  - `code_channel`: `open_code_channel` (action `open`), `update_code_channel` (action `update`), `archive_code_channel` (action `archive`)
+  - `channel_connections`: `list_available_mcps` (action `available`), `list_channel_mcps` (action `list`), `add_channel_mcps` (action `add`), `remove_channel_mcps` (action `remove`)
+  - `gateway_guide`: `get_gateway_guide` (action `get`), `update_gateway_guide` (action `update`), `reset_gateway_guide` (action `reset`)
+  - `gateway_license`: `get_license_status` (action `status`), `set_license_key` (action `set`), `clear_license_key` (action `clear`)
+  - `conversation_history`: `slack_channel_history`, `slack_thread_replies`
+  - `conversation_download_file`: `slack_download_file`
+  - `share_file`: `slack_share_file`
+  - `compose_reply`: `slack_compose_reply`
+  - `post_table`: `slack_post_table`
+  - `post_chart`: `slack_post_chart`
+  - `upload_snippet`: `slack_upload_snippet`
+  - `chat_list`: `slack_list_create` (action `create`), `slack_list_add_item` (action `add_item`), `slack_list_update_item` (action `update_item`), `slack_list_items` (action `items`), `slack_list_info` (action `info`)
+  - `my_conversations`: `list_my_conversations` (action `list`), `read_my_conversation` (action `read`), `send_to_my_conversation` (action `send`), `mark_my_conversation_done` (action `done`)
+- Added: saved texts that still name a retired tool are flagged, never changed. `gateway_guide`
+  `get` marks an admin-saved manual page that names one as BROKEN (an agent following it gets an
+  error) with the names and what to call now, and the gateway logs one `[guide]` line per such
+  page at startup; saving a page with `gateway_guide` `update`, or a skill with `skill` `create`
+  or `update`, answers with one more line naming the retired tools in it (the text is saved as
+  given). `node scripts/retired-tool-names.mjs` (`--json` for machines) lists, read-only, every
+  admin-saved manual page and catalog skill of the install that names a retired tool: "A call by
+  an older name fails now: update them." The same on every chat system and for both harnesses.
+- Changed: gateway tool descriptions no longer end with a `Replaces: <older names>` line; the
+  manual's renamed-tools page and the refusal of an old name say what to call now, and the server
+  instructions point to that page. Contributors: `test/gateway-tool-counts.test.ts` records how
+  many gateway tools each kind of caller is offered on each chat system as a budget.
 - Changed: approval cards waiting under an older tool name are carried over by the update
   (migration 71). A pending card is changed to the call the old name stands for now, with the
   same arguments, the same requester, the same approver tier and the same card in the

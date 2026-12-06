@@ -31,6 +31,6 @@ Slack must confirm that the file is shared in this conversation. Files over 500 
 
 Cross-channel search or broader Slack actions use the selected connected Slack account, such as an explicitly chosen Composio identity. That route has its own service permissions and account ownership. The bot's membership here does not establish access elsewhere.
 
-The same tools read history and fetch earlier files on Microsoft Teams and Google Chat. The older `slack_channel_history`, `slack_thread_replies` and `slack_download_file` names no longer work: a call by one runs nothing and is answered with the tool and fields to use now.
+The same tools read history and fetch earlier files on Microsoft Teams and Google Chat. The older tool names no longer work: a call by one runs nothing and is answered with the tool and fields to use now.
 
 Related: [history and file controls](/docs/controls/workspace-and-files#conversation_history), [Slack control reference](/docs/controls/slack), [connected accounts](/docs/features/connected-accounts), [attachments](/docs/features/attachments-and-voice), and [video analysis](/docs/features/video-understanding).

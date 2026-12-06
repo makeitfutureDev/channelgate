@@ -7,9 +7,9 @@ License controls act on the entire gateway deployment. The license key affects c
 
 ## gateway_license
 
-Read the deployment's license state and manage its key: one tool with an `action` (`status`, `set`, `clear`). Everyone may use `status`; `set` and `clear` are offered to gateway administrators only. It replaces `get_license_status`, `set_license_key` and `clear_license_key`. The older names no longer work: a call by one runs nothing and is answered with the tool, action and fields to use now (never the key).
+Read the deployment's license state and manage its key: one tool with an `action` (`status`, `set`, `clear`). Everyone may use `status`; `set` and `clear` are offered to gateway administrators only. Older tool names no longer work: a call by one runs nothing and is answered with the tool, action and fields to use now (never the key).
 
-### `status` (was `get_license_status`)
+### `status`
 
 **Arguments:** none besides the action. **Authority:** any authorized conversation participant. **Extra control approval:** none.
 
@@ -21,7 +21,7 @@ Example arguments:
 {"action":"status"}
 ```
 
-### `set` (was `set_license_key`)
+### `set`
 
 **Required:** `key` (string). **Optional:** none. **Authority:** gateway admin; applies without an approval card (the key is in the admin's own message, and a mistaken change is undone by setting it again).
 
@@ -35,7 +35,7 @@ Example arguments:
 {"action":"set","key":"<issued-license-key>"}
 ```
 
-### `clear` (was `clear_license_key`)
+### `clear`
 
 **Arguments:** none besides the action. **Authority:** gateway admin; applies without an approval card.
 

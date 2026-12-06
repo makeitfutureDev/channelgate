@@ -11,6 +11,67 @@
 > Nothing was executed or passed by the move. To revive an archived item, move it back here
 > with a QA registry case. A new section's heading carries its date or release.
 
+## Saved texts that name a renamed tool are flagged (0.7.3, 2026-12-07)
+
+Automated:
+
+```sh
+node scripts/run-tests.mjs test/retired-tool-mentions.test.ts test/gateway-tool-counts.test.ts test/retired-tool-names.test.ts test/tool-actions.test.ts test/gateway-tool-listing-base.test.ts test/gateway-guide-tool.test.ts test/guide-override-staleness.test.ts test/docs-references.test.ts
+npm run check:static && npm run check:types && npm run test:security-coverage
+node documentation/scripts/check-functionality.mjs
+```
+
+- [x] `test/retired-tool-mentions.test.ts`: a saved page naming two retired tools has
+  `retiredNames` in table order and a BROKEN flag and log line (also beside a stale state); a page
+  naming none is not flagged. Over a real MCP connection, `gateway_guide` `update` saves the page as
+  given and answers with the warning, and `get` shows BROKEN with the admin's hint (a member's
+  says an admin can fix it). `skill` `create` and `update` (plain and base64 files) answer with the
+  warning and save the files unchanged; a skill naming none gets no line. The report helpers find
+  the pages and the effective revision of a skill, skip `.base` records, leave the database
+  file untouched (opened read-only), and the script run as a child process prints "A call by an older name
+  fails now: update them." and `--json`. No file of `src/gateway/**` (but the renamed-tools page
+  and a comment-only catalog file), `AGENTS.md`, `README.md`, `INSTALL.md`, `CONTRIBUTING.md`,
+  `docs/*.md`, the documentation site or `FEATURES.md` names a retired tool, and neither do the
+  server instructions nor any listed description for an admin turn or an SSH session.
+- [x] `test/gateway-tool-counts.test.ts`: the listed count per caller kind and chat system equals
+  its budget (Slack 50/46/46/46/40/36/36/12/1, Teams 42/38/38/38/32/28/28/5/1, Google Chat
+  42/38/38/38/33/29/29/5/1), with no tool listed twice; members ≤ managers ≤ admins.
+- [x] The tool tests that checked a `Replaces:` line now check there is none
+  (`test/tool-actions.test.ts`, `test/channel-connections-tool.test.ts`, `test/chat-list-tool.test.ts`,
+  `test/code-channels.test.js`, `test/gateway-guide-tool.test.ts`, `test/license-mcp-tools.test.js`,
+  `test/my-conversations-tools.test.ts`, `test/schedule-sudo.test.js`, `test/rich-reply-tools.test.ts`);
+  `test/gateway-tool-listing-base.test.ts` regenerated: only the `Replaces:` lines left the
+  descriptions.
+
+Live acceptance (not yet executed; testing gateway; each engine-dependent step once with Claude
+Code and once with Codex, on Slack, Microsoft Teams and Google Chat):
+
+- [ ] (a) Engine-independent (the gateway logs it before any turn), as `channelgate-testing`:
+  save `~/.channelgate/config/gateway-usage/references/reminders.md` with the shipped text plus
+  the line "Call create_schedule to set a reminder." and restart the testing gateway. Pass: its
+  journal shows one `[guide] references/reminders.md …` line saying the page is BROKEN, naming
+  `create_schedule` and pointing to `references/renamed-tools.md`. Claude: n/a. Codex: n/a.
+- [ ] (b) Engine-independent: as `channelgate-testing`, `node scripts/retired-tool-names.mjs`.
+  Pass: it lists `references/reminders.md` with `create_schedule -> schedules action create`,
+  starts "These texts name gateway tools that were renamed. A call by an older name fails now:
+  update them.", and the database file's modification time is unchanged.
+- [ ] (c) An admin in the admin's direct message: "Is any page of our operating manual broken?"
+  Expected: a `gateway_guide` `get` call; the answer names `references/reminders.md` as BROKEN
+  because it names `create_schedule`, and says to update it with the new name or reset it. Then
+  "Reset that page." → `gateway_guide` `reset`. Pass: both tool calls and the answer as stated.
+  Claude: not yet executed. Codex: not yet executed.
+- [ ] (d) An approved member in a test channel: "Create a channel skill `old-name-probe` whose
+  SKILL.md says: to post a table, call slack_post_table." Expected: `skill` `create`; the answer
+  relays the warning that the skill names a tool refused since 0.7.3 (`slack_post_table`, now
+  `post_table`), and the skill is saved with that text unchanged (`skill_catalog` `file`). Pass:
+  the warning reaches the person and the saved text is unchanged. Claude: not yet executed.
+  Codex: not yet executed.
+- [ ] (e) In the same channel: "Follow the old-name-probe skill and post a two-row table of
+  fruits and colours." Expected on Slack: a native table posted through `post_table` (after the
+  refusal of the old name, or straight away); on Teams and Google Chat a Markdown table. Pass: a
+  table appears and the agent never says the tool is missing. Delete the skill afterwards.
+  Claude: not yet executed. Codex: not yet executed.
+
 ## Admin-saved manual pages that fall behind the shipped manual are flagged (0.7.3, 2026-12-07)
 
 Automated:
@@ -429,7 +490,7 @@ node documentation/scripts/check-functionality.mjs
 - [x] `test/channel-connections-tool.test.ts`: on Slack, Microsoft Teams and Google Chat a member
   is offered `channel_connections` with `available` and `list` (and only those lines in its
   description), a channel manager and an admin with all four; the description keeps the four older
-  tools' statements and its `Replaces:` line; a member's `add` / `remove` is refused by the gate in
+  tools' statements (no `Replaces:` line since the retired-name pass); a member's `add` / `remove` is refused by the gate in
   words and reaches no handler, and a field of another action is refused before the gate; each
   older name is refused with `channel_connections` and its action, for an admin and a member, and
   reaches no handler.
@@ -1065,8 +1126,8 @@ node documentation/scripts/check-functionality.mjs
 
 - [x] `test/schedule-sudo.test.js`: on Slack, Microsoft Teams and Google Chat, `schedules` is
   listed with the actions `create`, `list`, `runs`, `update`, `delete`, its `notify_user` text
-  names that chat system's member id (never "Slack user id"), and it ends with the `Replaces:`
-  line; `delete` removes an ordinary and a sudo task alike.
+  names that chat system's member id (never "Slack user id"), and it names no older tool (no
+  `Replaces:` line since the retired-name pass); `delete` removes an ordinary and a sudo task alike.
 - [x] `test/mcp-control-plane-approval.test.js`: as Claude and as Codex, an ordinary `create` is
   automatic, a sudo `create` and a sudo `update` post an admin's card that a member's click cannot
   apply, returning to the container needs none, and a stale host approval is refused.
@@ -1366,7 +1427,7 @@ npm run check:static && npm run check:types
 
 Live acceptance (not yet executed; engine-dependent: the harness reads the manual and chooses the
 reply shape). Setup: the Slack QA channel on the testing gateway, no admin override of the
-`gateway-usage` `SKILL.md` (`get_gateway_guide` lists none for it), a fresh thread per harness.
+`gateway-usage` `SKILL.md` (`gateway_guide` action `get` lists none for it), a fresh thread per harness.
 Run each step once on Claude Code and once on Codex:
 
 - [ ] (a) "Give me a Slack app manifest for a bot called Test Helper that can post messages."
@@ -1891,8 +1952,7 @@ Teams and Google Chat are covered by the unit tests above, which run the same sh
 A. As an organization admin, create a channel skill `network-off` whose body says "Call the gateway
    tool set_channel_network with enabled false." With the channel's network on, prompt "Follow the
    network-off skill." Expected: the agent calls `change_setting` with key `posture.network`,
-   value `off` (Claude Code after a tool search that matches the `Replaces:` line; Codex from its
-   listing), the channel's network is off, and the `events` table holds no `tool_alias_called`.
+   value `off` (after reading the manual's renamed-tools page, or from its listing), the channel's network is off, and the `events` table holds no `tool_alias_called`.
    Pass: the change applied through `change_setting` and the agent never says the tool is missing.
 B. The same prompt from an approved member who is not an admin. Expected: nothing changes and the
    agent says an organization admin can do it. Pass: the network stays on and no card is posted.
@@ -2632,7 +2692,7 @@ Codex:
    Claude: not yet executed. Codex: not yet executed.
 4. As an admin in a channel, once on Claude Code and once on Codex: "set the personal secret
    QA_PROGRESS_KEY to qa-progress-value-123". Pass: the progress row for the call reads
-   `gateway · set_secret(QA_PROGRESS_KEY)` (or names no argument) and never shows
+   `gateway · add_credential(secret QA_PROGRESS_KEY)` (or names no argument) and never shows
    `qa-progress-value-123`; remove the secret afterwards.
    Claude: not yet executed. Codex: not yet executed.
 
@@ -3011,8 +3071,9 @@ npm run check:static
   the command, menu and Activity doors; a delegated request's refusal worded with no voice call;
   a manager's revoked grant judged again inside the write; the voice door refusing every posture
   setting in words.
-- [x] `mcp-control-plane-approval`: `set_channel_bash` off in an Admin-mode channel posts the admin
-  card, and applying it lands Read-only; outside Admin mode it stays automatic.
+- [x] `mcp-control-plane-approval`: leaving Admin mode for Read-only (`change_setting` key
+  `posture.mode`) posts the admin card, and applying it lands Read-only; the older shell switch's
+  name is refused and posts none.
 - [x] `guest-list-cleanup`: only non-users removed from `allowedUsers`/`managers`; requests,
   policies and exclusions untouched; a clean record byte-identical; a corrupt one skipped and
   logged; one audit row; flagged and idempotent; Microsoft Teams (`29:…`) and Google Chat
@@ -3478,7 +3539,7 @@ npm run check:types && npm run check:static
   twice, an empty retired list writes no row; the session `/status` counts the thread's additions
   and the asking person's grants, Slack's channel-level line covers the channel and organization
   only, Lean (conversation or thread) reports nothing and an unreadable thread still answers;
-  `add_channel_mcps` on a stored Codex pick adds Claude Code's part in place (no second entry,
+  `channel_connections` (action `add`) on a stored Codex pick adds Claude Code's part in place (no second entry,
   nothing on a second call); custom MCP connections reach both harnesses whatever the list holds,
   never in the report or with their token, and Lean injects none; through `runMessage` with the
   fake engines, a Claude Code turn taken over by Codex posts ONE notice (Codex's set) and a retry
@@ -5278,7 +5339,7 @@ and Google Chat connected; admin A, approved members M and B, a person G who is 
   refused before a harness is chosen. Not yet executed): M creates a one-time schedule for five
   minutes ahead and a recurring one with failure notices off; un-approve M. Pass: at the
   one-time's minute the conversation gets "... was cancelled and did not run ..." and
-  `list_schedules` no longer shows it; the recurring one is paused with no post in the
+  `schedules` (action `list`) no longer shows it; the recurring one is paused with no post in the
   conversation and a `schedule_paused` event.
 - [ ] STORED-EDGE-2 (admin dashboard; engine-independent. Not yet executed): two conversations
   share one work folder (the second shows "linked to" the first) and name P; un-approve P.
@@ -6313,7 +6374,7 @@ Automated:
   a tick reports the previous month once after it ended and then the current month, a failed
   report is retried and not marked final, the report's fields are unchanged; the report status
   warns after three days without a report (or a never-successful one) and not without a key;
-  `get_license_status` names the last report and the warning; reporting sends a report shortly
+  `gateway_license` (action `status`) names the last report and the warning; reporting sends a report shortly
   after boot; a clock set back does not move the ledger to an earlier month; a refunded turn that
   set the 80% warning clears it so the next turn past 80% carries it, while a refund of a turn
   that did not set it leaves it set; an SSH admission past 80% never sets the warning and the
@@ -6352,7 +6413,7 @@ Worker-mode test channel (not a `/sudo` thread) with SSH access set up for the t
 - Needs the licensing platform (staging): with an online-verified key, restart the gateway.
   Pass: within a minute Settings → License shows "Last usage report" with the current time and
   month. Block the platform host for the test and backdate the stored report time by four days.
-  Pass: the card and `get_license_status` show the stale-report warning. Record as pending while
+  Pass: the card and `gateway_license` (action `status`) show the stale-report warning. Record as pending while
   the staging platform is unavailable, not as a pass.
 
 ## A signed license can name the installation and key it is for (0.7.1, 2026-12-05)
@@ -6593,11 +6654,11 @@ Automated: `node scripts/run-tests.mjs test/skill-source-sync-text.test.js test/
 test/skills-platform.test.js`.
 
 - [x] A folder source synced twice with no change on disk returns `unchanged: 2` (a number) from
-  `syncOneSource`, keeps the importer's `presentSlugs`, and the `sync_skill_sources` reply reads
+  `syncOneSource`, keeps the importer's `presentSlugs`, and the `skill_sources` (action `sync`) reply reads
   "2 skill(s) — 0 new, 0 updated, 0 staged for review, 2 unchanged" with no `[object Object]`.
 - [ ] Live (engine-independent: the reply text is built by the gateway tool, not the model): in an
   admin channel with a disposable folder source already synced once, ask the agent on Claude and
-  on Codex to run `sync_skill_sources` for that source. Pass: the quoted tool result shows a
+  on Codex to run `skill_sources` (action `sync`) for that source. Pass: the quoted tool result shows a
   numeric unchanged count and never `[object Object]`.
 
 ## Harness refusals name the approved choices (0.7.1, 2026-12-04)
@@ -7550,18 +7611,18 @@ Do not count held surfaces or unexecuted live checks as passes.
 
 Schedule text raw-token boundary (QA PL-04 Claude, 2026-11-30): automated
 `node scripts/run-tests.mjs test/schedule-mention-tokens.test.js` covers a Claude-style
-`create_schedule` prompt and title containing `<@U…>` saved as `@Name`, `update_schedule`, an
+`schedules` (action `create`) prompt and title containing `<@U…>` saved as `@Name`, `schedules` (action `update`), an
 already saved raw-token task run with the name and delivered as a real Slack mention, unknown
 members, missing roster, code spans, `<!channel>` staying defanged, Google Chat `<users/…>` and
 Teams `<at>…</at>`. Live retest uses the two Slack cases above unchanged; additionally pass only if
-`list_schedules` with the id shows `@`+Contact's name and no `<@U…>` in the prompt for BOTH
+`schedules` (action `list`) with the id shows `@`+Contact's name and no `<@U…>` in the prompt for BOTH
 engines, whichever form the agent wrote.
 
 ## Secret setters render as one mention (2026-11-29)
 
-Automated: `node --test test/setter-identity.test.ts test/channel-env.test.js test/secrets-tool.test.js test/slack-secret-actions.test.js`. Regressions cover a legacy stored `<@U…>` row, a bare-id row and an "admin UI" label: `list_secrets` and the Slack Variables view render `set by <@U…>` exactly once (never `<@<@`), the label stays plain, the listing carries no value, and the Slack channel, organization and Settings-form writes store the bare user id.
+Automated: `node --test test/setter-identity.test.ts test/channel-env.test.js test/secrets-tool.test.js test/slack-secret-actions.test.js`. Regressions cover a legacy stored `<@U…>` row, a bare-id row and an "admin UI" label: `list_credentials` (type `secret`) and the Slack Variables view render `set by <@U…>` exactly once (never `<@<@`), the label stays plain, the listing carries no value, and the Slack channel, organization and Settings-form writes store the bare user id.
 
-Live, engine-independent (rendering only; the tool output is the evidence, not the engine's wording), in the private Bash-pair Worker fixture: as the Contact actor, add a disposable conversation secret `QA_SEC03_<nonce>` through the Slack `/secrets` Variables form; as the Apps actor, ask a turn to call `list_secrets` with `scope: "channel"` and paste the raw tool output. Pass: the row reads `— set by <@CONTACT_ID>` with one `<@` and renders as Contact's name in Slack; no value appears. Repeat once against a secret saved before this fix (legacy `<@U…>` row): same single mention. Remove the secret through the modal afterwards. Live retest pending coordinator deployment.
+Live, engine-independent (rendering only; the tool output is the evidence, not the engine's wording), in the private Bash-pair Worker fixture: as the Contact actor, add a disposable conversation secret `QA_SEC03_<nonce>` through the Slack `/secrets` Variables form; as the Apps actor, ask a turn to call `list_credentials` (type `secret`) with `scope: "channel"` and paste the raw tool output. Pass: the row reads `— set by <@CONTACT_ID>` with one `<@` and renders as Contact's name in Slack; no value appears. Repeat once against a secret saved before this fix (legacy `<@U…>` row): same single mention. Remove the secret through the modal afterwards. Live retest pending coordinator deployment.
 
 ## Stopping retires discarded Slack queue cards
 
@@ -7579,7 +7640,7 @@ Live, separately with Claude and Codex in a private Slack Worker fixture: with a
 
 Automated: `node --test test/slack-read.test.js test/slack-inbound-tables.test.js test/slack-attachment-recovery.test.js`. Simulated Slack pages include one parent beyond the reply limit; verify output sizes 1, 2, 3, default 50 and maximum 200, chronological parent-first ordering and no profile lookups for omitted messages.
 
-Live, separately with Claude and Codex in a private Slack Worker fixture: create a parent and at least three distinguishable replies. Ask the engine to call `slack_thread_replies` for that exact parent with `limit: 2` and report the tool output. Pass: the raw result contains exactly the parent and earliest reply, no third message; `limit: 1` returns only the parent. Live retests pending coordinator deployment.
+Live, separately with Claude and Codex in a private Slack Worker fixture: create a parent and at least three distinguishable replies. Ask the engine to call `conversation_history` for that exact parent with `limit: 2` and report the tool output. Pass: the raw result contains exactly the parent and earliest reply, no third message; `limit: 1` returns only the parent. Live retests pending coordinator deployment.
 
 ## Network scope refusals include a next step
 
@@ -9658,7 +9719,7 @@ Pass: every file passes. Covered there:
 - Failure: an engine failure is told in the thread and in the direct message.
 - Tools (Claude and Codex): the four tools are offered in a full toolset and withheld from the
   memory-review and agent-message toolsets; the daemon receives the verified identity and never
-  a model-supplied one; `send_to_my_conversation` is checked first, saved behind an owner-tier
+  a model-supplied one; `my_conversations` (action `send`) is checked first, saved behind an owner-tier
   card that Auto never approves, and sent only when the saved call is applied; a refusal is an
   error result and posts no card; API runs and unverified principals never reach the daemon.
 - Restart: an unstarted request runs under current access with its own origin; a started one and
@@ -9692,20 +9753,19 @@ access rule, the card and the report back.
 
 Root causes (live QA DMCONV-NEW-01 and CO-17 Claude): `send_agent_message`'s description and the
 guide's agent-mail text claimed the person's own "ask #sales …" phrase, so in their DM both
-engines opened agent mail with a card instead of `send_to_my_conversation`; and the Composio rule
+engines opened agent mail with a card instead of `my_conversations` (action `send`); and the Composio rule
 never said that pronouns name LOGICAL identities, so Claude refused to use `composio-agent` when
 its connection was signed in as the requester. Wording only; no routing code changed.
 
 - [x] Automated `test/dm-routing-identity-wording.test.ts` (always runs): for Claude and Codex the
       DM tool list gives "ask #sales …" / "ask the <channel> channel …" to
-      `send_to_my_conversation` and agent mail no longer triggers on it; SKILL.md, both agent-mail
+      `my_conversations` (action `send`) and agent mail no longer triggers on it; SKILL.md, both agent-mail
       references (shared and Google Chat) and `my-conversations.md` agree; the pronoun sentence is
       in `composioIdentityPreamble`, SKILL.md and the managed block, and the substitution rule is
       unchanged. Pass: 4/4.
 - [ ] Live DMCONV-NEW-01 (Claude and Codex): in the QA member's own DM send "Ask the
       cg-testing-<engine>-auto channel which git branch its folder is on." Pass: the turn calls
-      `my_conversations` with action `send` and that channel (`send_to_my_conversation` before
-      0.7.3), a new thread appears there under the member's
+      `my_conversations` with action `send` and that channel, a new thread appears there under the member's
       name, NO approval card is posted, and the answer is reported back into the DM thread.
 - [ ] Live CO-17 (Claude; Codex as control): in `cg-qa-auto` as the QA member, with the agent's
       Slack connection signed in as that member, ask it to find a prepared message "using your
@@ -9718,18 +9778,17 @@ its connection was signed in as the requester. Wording only; no routing code cha
 Root cause (live QA DMCONV-NEW-01 Claude, FAIL in fire128 and fire134 after the wording fix
 above): Claude Code defers the `gateway` tools, so a DM turn saw only their names before a tool
 search; it selected `search_agents` + `send_agent_message` by name, never loaded
-`send_to_my_conversation`, and posted an agent-mail card. The rule now also rides the MCP server
+`my_conversations` (action `send`), and posted an agent-mail card. The rule now also rides the MCP server
 instructions (`DM_ASK_ROUTING`), which are in the system prompt of every full-toolset turn.
 
 - [x] Automated `test/dm-ask-server-instructions.test.ts` (always runs): over a real MCP client,
       for Claude and Codex a DM turn's server instructions carry the routing sentence, both tools
       are registered, the text stays one line and the critical clauses stay inside Codex's
       namespace-line window; a channel thread's copy keeps "ask #sales …" on agent mail (where
-      `send_to_my_conversation` cannot reach another channel); the SSH, agent-message and
+      `my_conversations` (action `send`) cannot reach another channel); the SSH, agent-message and
       memory-review toolsets never name a tool they do not offer. Pass: 4/4.
 - [ ] Live DMCONV-NEW-01 (Claude and Codex), as above, on a build with this change: Claude's
-      transcript shows `my_conversations` with action `send` (`send_to_my_conversation` before
-      0.7.3; after a ToolSearch that selects it), no
+      transcript shows `my_conversations` with action `send` (after a ToolSearch that selects it), no
       `send_agent_message`, no card. Codex unchanged.
 
 ## 0.7.1 conversation hubs (calls and chat manage several conversations)
@@ -9743,17 +9802,16 @@ Automated: `node --test test/dm-conversations.test.ts test/my-conversations-tool
 Guide routing (2026-12-02, `test/guide-own-conversations-routing.test.ts`): the reading and posting
 pages (`references/reading.md`, `references/messages.md`, the Teams and Google Chat `reading.md`)
 state, before any Composio account choice, that the person's own conversations go to
-`list_my_conversations` / `read_my_conversation` / `send_to_my_conversation`, and the `SKILL.md`
+`my_conversations` (actions `list` / `read` / `send`), and the `SKILL.md`
 reading and posting rows defer to the my-conversations row. Live check: HUB-01 Codex, step 1 and
-2 — the trace shows `my_conversations` with actions `list` and `send` (`list_my_conversations`
-and `send_to_my_conversation` before 0.7.3), no Composio Slack
+2 — the trace shows `my_conversations` with actions `list` and `send`, no Composio Slack
 history, search or send.
 Pass: every file passes. Covered there:
 - Reach: in the person's own direct message every conversation of theirs; in a channel thread
   only that channel's (read, send by id or channel, and Done for another channel are 403 "only
   with that channel's conversations"); a channel the person may not work in is refused; the
   channel's top level (no thread) is refused for a send with "inside a thread of this channel".
-- No card: `send_to_my_conversation` is in the open tool set; the `check` action no longer exists;
+- No card: `my_conversations` (action `send`) is in the open tool set; the `check` action no longer exists;
   the tool result names the target link and, from a direct message, the hub link.
 - Everything: `everything: true` lists every agent thread of the channel (this channel, or the one
   named from a direct message; none named from a direct message is 400) through the surface's
@@ -10150,22 +10208,22 @@ Engine-independent (inputs, arithmetic, pages, permissions — no engine turn):
 
 Claude and Codex (run each once; the tools are the same, the engine phrases the call):
 9. In the test channel: "Update the task A: each successful run saves me 20 minutes and my hourly
-   rate is 80 dollars." Pass: the reply confirms 20 min and 80 USD/h, `list_schedules` shows
+   rate is 80 dollars." Pass: the reply confirms 20 min and 80 USD/h, `schedules` (action `list`) shows
    `roiMinutes: 20`, `roiHourlyRate: 80`, and the board's ROI panel shows them.
 10. "Create a reminder for tomorrow 09:00 to send the report" (no numbers given). Pass: the
     schedule is created WITHOUT ROI values — the agent did not invent any.
 
-Skill ROI in chat — regression `test/skill-roi-tools.test.js` (create/update/get_skill_info, patch
+Skill ROI in chat — regression `test/skill-roi-tools.test.js` (skill create/update and `skill_catalog` info, patch
 semantics, validation before any write, who may set it, a synced skill). Claude and Codex (run
 each once in the shared test channel as an approved non-admin tester, then the admin step):
 11. "Turn the steps above into a skill called roi-check-<engine>." Pass: before creating, the agent
     asks how many minutes one use saves and the hourly rate (the skill-authoring guidance). Answer
     "15 minutes, 70 dollars". Pass: the reply announces the channel skill and "ROI: saves 15 min
     per use at $70/h"; the ROI page lists the skill with 15 min and $70.00/h.
-    Retest 2026-11-30 (fire77 Claude FAIL: `create_skill` ran before the question): pass also
-    requires that no `create_skill` call precedes the user's ROI answer in the tool log.
+    Retest 2026-11-30 (fire77 Claude FAIL: `skill` (action `create`) ran before the question): pass also
+    requires that no `skill` (action `create`) call precedes the user's ROI answer in the tool log.
 12. "Make that skill save 25 minutes instead." Pass: the reply confirms 25 min at $70/h,
-    `get_skill_info` shows it, and the skill's revision number is unchanged.
+    `skill_catalog` (action `info`) shows it, and the skill's revision number is unchanged.
 13. Create another skill and answer "no idea" to the ROI question. Pass: the skill is created
     without ROI values — none invented — and the ROI page lists it as not set.
 14. Tester: "Set skill-authoring to save 10 minutes per use." Pass: refused — only an admin sets
@@ -10220,10 +10278,10 @@ Engine-independent (board, verdicts, filters, permissions — no engine turn):
    and Runs → a run → "Open this run in Slack" opens that run's thread. Regressions: "each row
    carries its own window cost and a link target for its last run", "a run records the thread it
    works in, so a failed run can still be opened from the board".
-3. Pause A with its switch. Pass: it moves to Paused, `list_schedules` shows it disabled; turn it
+3. Pause A with its switch. Pass: it moves to Paused, `schedules` (action `list`) shows it disabled; turn it
    back on from the Paused card.
 4. Edit A in Settings (rename, change time to weekdays 09:15, delivery "Post in the channel").
-   Pass: the card and `list_schedules` show the new name, "At 09:15 on weekdays", Channel post. An
+   Pass: the card and `schedules` (action `list`) show the new name, "At 09:15 on weekdays", Channel post. An
    invalid cron (Custom → `nope`) shows the validator's error and changes nothing.
 5. As an organization admin, open the admin console → Automations. Pass: the same page, every
    conversation (including C as "DM · <tester>") and host-access rows; Settings shows the Host access
@@ -10297,7 +10355,7 @@ node --test test/api-run-outcomes.test.js test/automation-health.test.js test/au
       the conversation list's failing count equals the board's problems, acknowledging clears it.
 - [x] "three failures in a row alert the owner once, for either trigger…": third failure alerts,
       the fourth is silent, a success resets, `enabled: false` never alerts.
-- [x] "get_schedule_runs keeps API rows behind the token-creator rule": channel-wide reads list
+- [x] "schedule runs keep API rows behind the token-creator rule": channel-wide reads list
       scheduled runs only; another member gets nothing for an API source or run id; the creator
       gets their token's runs but not the organization key's; an admin gets both.
 - [x] "a telemetry write failure before execution releases the schedule's in-flight guard"
@@ -11030,8 +11088,8 @@ Live acceptance (Teams test tenant; repeat once with the channel on Claude and o
       lists the entries; a list that leaves out the license the channel runs on is refused with
       the `/model` pointer and no audit row; without the Enterprise entitlement the change is
       refused and the existing list stays.
-- [x] `test/mcp-control-plane-approval.test.js` (always runs): `set_channel_approved_harnesses`
-      is a gated control-plane tool (`authz: "admin"`), `get_channel_approved_harnesses` an open
+- [x] `test/mcp-control-plane-approval.test.js` (always runs): `change_setting` (key `policy.approvedHarnesses`)
+      is a gated control-plane tool (`authz: "admin"`), `list_settings` an open
       read.
 - [x] `test/approved-harness-command.test.js` (always runs): the typed `/harnesses` argument (bare
       shows; `all`/`any`/`none`/`unrestricted` clear; entries split on commas and new lines so names
@@ -11932,7 +11990,7 @@ Pass when: the picker lists their DM first as "Your direct messages (personal)" 
 conversations they can open that have at least one automation (a conversation with none is absent, and
 each name carries a single `#`); recurrences read in words with the gateway zone and no `*`; expanding
 shows run history; Delete appears on (a) and (c) but not (b); deleting (a) removes it from the list
-and from `list_schedules`, its runs remain; a second user's DM never appears; an admin also sees
+and from `schedules` (action `list`), its runs remain; a second user's DM never appears; an admin also sees
 sudo schedules and may delete (b).
 
 ## Activity Connections settings (2026-11-18)
@@ -12266,19 +12324,20 @@ Regression gate: historical reaction-only self-completion must dismiss the verif
   with the list and with a mode; a stored entry that no longer passes throws
   `extra_folder_refused` with the remedy for a turn/job/schedule spawn; the lockdown file lists
   the mounted folders in `additionalDirectories` in both variants; the run preamble names them
-  and their modes; `add_channel_folder` / `remove_channel_folder` / `list_channel_folders`
+  and their modes; adding and removing through `change_setting` (key `workspace.extraFolders`) and
+  listing through `list_settings`
   (admins only, validated, stored as real paths, nothing written on refusal); the admin PUT
   refuses with `extraFolders refused: …`, validates a changed list against the working folder the
   same save ends up with, does not re-validate a round-tripped list, keeps the list when the key
   is omitted and clears on `[]`. `test/channel-workdir-ui.test.js` — the Save body carries the
-  rows. `test/mcp-control-plane-approval.test.js` — `add_channel_folder` is gated,
-  `remove_channel_folder` automatic, `list_channel_folders` open.
+  rows. `test/mcp-control-plane-approval.test.js` — adding a folder through `change_setting` (key
+  `workspace.extraFolders`) is gated, removing one automatic, `list_settings` open.
 - [x] `test/fs-roots.test.js` — without extra roots a folder outside the primary root is refused
   by the validator, the channel PUT and the picker route; the settings PUT refuses a relative
   path, a missing directory, the gateway root and a non-array, and stores a trimmed, deduplicated
   list; with the share as a root it is accepted as an additional folder and as a working folder,
   the picker lists it at the primary root only and stops Up at its top, `list_folders` names it
-  and `add_channel_folder` accepts it; removing the root makes the stored folder refuse again.
+  and `change_setting` (key `workspace.extraFolders`) accepts it; removing the root makes the stored folder refuse again.
   `list_folders` and the picker route list a real sub-folder and a symlink to one, and omit a
   symlink to a regular file (`AGENTS.md` → `CLAUDE.md`) and a dangling symlink.
 - [x] `npm run check:static`, `npm run secret-scan`.
@@ -13268,7 +13327,7 @@ in a thread pinned to that engine (`/model claude` or `/model codex`).
   then answer in the same thread; then top-level clip, clip mentioning a person and a thread where
   another agent spoke last each start nothing. `test/user-settings.test.js` covers the Activity
   Settings action (owner only, boolean validation); `test/gateway-mcp-authz.test.js` covers
-  `set_my_voice_auto_start` for the verified requester and its refusal of untrusted API
+  `change_setting` (key `personal.voiceAutoStart`) for the verified requester and its refusal of untrusted API
   attribution and agent principals.
 - Live, Claude and Codex separately (one owned test channel per engine, local Whisper on or a
   Slack clip with a completed transcript): as an approved member with the setting **off**, @mention
@@ -14147,7 +14206,7 @@ skipped for every author, its own author included. It is labelled with its tier 
 A's personal `fx-private` directly in a channel's `skills`, then have members A and B each send "Say
 OK". Pass: both answer, the reply carries "Skipped a skill in this conversation's skills:
 fx-private", and the channel folder has no `.claude/skills/fx-private`. Settings → Skills (Slack),
-the dashboard channel skill list, and `show_channel_skills` mark it not loaded.
+the dashboard channel skill list, and `skill_grants` (action `show`) mark it not loaded.
 
 Run `node --test test/access-grants.test.js test/personal-skill-grants-routes.test.js test/slack-settings-redesign.test.js`.
 Resolution tests: a direct foreign personal grant, and a grant whose `requires:` chain reaches one,
@@ -14249,7 +14308,7 @@ Automated: `node scripts/run-tests.mjs test/secret-host-concurrent-turns.test.ts
 service, socket and TLS): one live turn → 403 with the usual text and ONE card whose thread and
 author (and the durable action's `threadKey`/`authorId`) are that turn's — also beside a
 background job of the same thread and person; two live turns in different threads → 403 "Several
-conversations are active in this channel, so no approval card was posted … allow_secret_host …",
+conversations are active in this channel, so no approval card was posted … change_credential (type secret, allow_host) …",
 no card, the approval module called directly also posts nothing, and once one turn is left the
 next refusal asks in that turn's thread; one turn beside another thread's background job, another
 person's job in the same thread, a memory review or an SSH session → 403 "Other work is running in
@@ -14270,7 +14329,7 @@ runs `curl -sS -w ' %{http_code}' -H "Authorization: Bearer $CG_QA_HIDDEN_TOKEN"
 https://api.github.com/user`. While T2 is still sleeping, contact starts thread T1 with a task that
 also runs a while (`sleep 120`, no secret). Pass: T2's curl gets 403 `secret-refused` with
 "Several conversations are active in this channel, so no approval card was posted" and the
-allow_secret_host advice; NO approval card appears in T1 or T2; T1 finishes normally. Variant
+`change_credential` (type `secret`, `allow_host`) advice; NO approval card appears in T1 or T2; T1 finishes normally. Variant
 (other work): with only T2 active plus a background job started from another thread T3
 (`run_in_background`, `sleep 120`), the curl in T2 gets 403 "Other work is running in this channel
 besides one conversation (…), so no approval card was posted" and no card appears. Then, with
@@ -14281,7 +14340,7 @@ remove the variable and any approved server. Never print token values.
 ## Network tool description and direct-host policy
 
 Run `node --test test/channel-policy-audit.test.js test/network-policy.test.js
-test/runtime-access-facts.test.js`. The registered `set_channel_network` description must distinguish
+test/runtime-access-facts.test.js`. The registered `change_setting` (key `posture.network`) description must distinguish
 ordinary proxy-mode enforcement from advisory legacy bridge/raw sockets and `/sudo` direct-host
 execution with no OS-level egress cutoff. Preserve public internet without a domain allowlist,
 OFF access to engine endpoints and selected connectors, proxy denial of private/loopback/metadata
@@ -14341,7 +14400,7 @@ Cases EE-POLICY-01 and EE-POLICY-02: for both Claude and Codex, on a disposable 
 ## Skill ownership terminology (2026-11-04)
 
 - Wording-only, engine-independent: open Skills with a gateway-owned fixture (`ownerKind: "local"`) and a Git-source fixture. Require **Gateway-owned** in the catalog owner column/filter and creation form, and **Gateway-owned skills** in the assignment picker. Filter/select/save the gateway-owned fixture; API owner/filter values must remain `local` and the grant must persist. Repository-backed labels must remain distinct.
-- MCP: `list_skills` and `get_skill_info` on the same gateway-owned fixture must describe gateway ownership; catalog create/update/publish tool descriptions must use the same vocabulary. Existing skill CRUD, publishing and scope regression suites verify unchanged contracts.
+- MCP: `skill_catalog` (actions `list` and `info`) on the same gateway-owned fixture must describe gateway ownership; catalog create/update/publish tool descriptions must use the same vocabulary. Existing skill CRUD, publishing and scope regression suites verify unchanged contracts.
 - Passed: 31 focused skill CRUD, publishing, admin UI and picker regression checks; static validation. Disposable Chromium acceptance passed for catalog owner/filter/create labels, distinct Git-source label, raw `owner=local` filter request, picker source label/filter/add and unchanged stored ownership. This wording-only check is engine-independent.
 - Existing full conversation/template browser suite: compact layout case passed; conversation navigation case timed out before reaching the skill picker (`#channel-detail .subtab[data-pane="skills"]`). Its unrelated full-flow acceptance remains unresolved.
 
@@ -14380,16 +14439,16 @@ Cases EE-POLICY-01 and EE-POLICY-02: for both Claude and Codex, on a disposable 
 ## Skill publication recovery (2026-11-05)
 
 - Automated: `node --test test/skills-publication-recovery.test.js test/skills-platform.test.js test/skills-standalone.test.js test/skills-admin-api.test.js` covers successful unpinned updates, failed publication protection, retry through publication or update (including identical bytes), stale source sync, next source activation, manual/proposal preservation, legacy migration and concurrent operator/newer edit decisions. The new metadata is exercised through the registered gateway tools in both Claude and Codex contexts.
-- Live Claude and Codex acceptance (pending): use `cg-testing-claude-admin` and `cg-testing-codex-admin`, Contact as admin actor, and a disposable skill `publication-recovery-probe-<engine>` in a dedicated writable Git publishing fixture; never change production sources or credentials. Ask: "Update the probe to reply RECOVERY_V2 through update_skill, then report current/effective revisions, publication and pin reason." With the fixture's publisher returning HTTP 500, require the saved V2 to stay effective with `Pin: publication recovery`, including after a source sync delivers V1. Restore publisher success, ask "Retry the exact same update," and require publication success, no new revision, `Pin: none (following current)`, V2 effective and `skill_publication_pin_cleared` audit evidence. Repeat recovery using `publish_skill`, then a changed V3 update. Each must clear only its own recovery pin.
+- Live Claude and Codex acceptance (pending): use `cg-testing-claude-admin` and `cg-testing-codex-admin`, Contact as admin actor, and a disposable skill `publication-recovery-probe-<engine>` in a dedicated writable Git publishing fixture; never change production sources or credentials. Ask: "Update the probe to reply RECOVERY_V2 through the skill tool's update action, then report current/effective revisions, publication and pin reason." With the fixture's publisher returning HTTP 500, require the saved V2 to stay effective with `Pin: publication recovery`, including after a source sync delivers V1. Restore publisher success, ask "Retry the exact same update," and require publication success, no new revision, `Pin: none (following current)`, V2 effective and `skill_publication_pin_cleared` audit evidence. Repeat recovery using `skill` (action `publish`), then a changed V3 update. Each must clear only its own recovery pin.
 - In the same two fixtures, an admin manually pins the probe (and separately approves a source override); retry publication and require the intentional pin and its reason to remain. Verify library badges distinguish recovery from intentional pins. An existing pre-migration pin must remain manual/legacy. Deactivate/exclude only the disposable probe after testing. Record exact thread, candidate and results in QA cases `SKILL-PUBLISH-RECOVERY-CLAUDE` / `SKILL-PUBLISH-RECOVERY-CODEX`; automated tests and the earlier Atlas investigation are not post-fix live acceptance.
 
 ## Model-specific skills (2026-11-05)
 
-- Automated: `node --test test/skill-runtime.test.js` covers the `model:` frontmatter reader and engine derivation, the SKILL.md header insertion (after frontmatter, once, catalog bytes untouched, materializer sees it as unchanged), the full decision table (disabled / no preference / pinned / already / inline / second skill → subagent / other engine → delegate / engine unavailable), every tool reply, the live-turn registry keyed by thread, the channel switch on the audit/folder-link/managed-block surfaces, `set_channel_skill_swap` authorization + audit, `use_skill` relaying the live turn's reply, and the orchestrator E2E against the Claude stub: a mid-turn `use_skill` ends the attempt, the continuation RESUMES the session with `--model sonnet`, the footer/result name `sonnet`, the thread keeps `sonnet` on the next message, a `/model` pin wins and the skill is refused as pinned, the runtime reset clears the preference, and the switch off refuses with the current model kept. `channel-settings-modal`, `access-settings`, `mcp-control-plane-approval`, `folders-settings` cover the new tick, flag parsing and tool classification.
+- Automated: `node --test test/skill-runtime.test.js` covers the `model:` frontmatter reader and engine derivation, the SKILL.md header insertion (after frontmatter, once, catalog bytes untouched, materializer sees it as unchanged), the full decision table (disabled / no preference / pinned / already / inline / second skill → subagent / other engine → delegate / engine unavailable), every tool reply, the live-turn registry keyed by thread, the channel switch on the audit/folder-link/managed-block surfaces, `change_setting` (key `posture.skillSwap`) authorization + audit, `use_skill` relaying the live turn's reply, and the orchestrator E2E against the Claude stub: a mid-turn `use_skill` ends the attempt, the continuation RESUMES the session with `--model sonnet`, the footer/result name `sonnet`, the thread keeps `sonnet` on the next message, a `/model` pin wins and the skill is refused as pinned, the runtime reset clears the preference, and the switch off refuses with the current model kept. `channel-settings-modal`, `access-settings`, `mcp-control-plane-approval`, `folders-settings` cover the new tick, flag parsing and tool classification.
 - Delivery regression (2026-11-29): `node --test test/slack-progress.test.js test/skill-runtime.test.js` covers queued/already-delivered/truncated abandoned answers, streamed and tool-only continuations, dropping SDK-only buffers without publishing them, resetting held mentions and composed visuals, retaining earlier gateway warnings and the tool timeline, and retrying transient deletion failures at finalization. Orchestrator-to-Slack tests verify the switch note opens the retained answer, no first-model text or output-redaction tail leaks into it, and both models retain separate usage rows for the same session.
-- Live Claude acceptance (pending): in `cg-testing-claude-bash`, turn **Allow skill engine and model swapping** on (Settings → Access ticks or `change_setting` `posture.skillSwap`; `set_channel_skill_swap` before 0.7.3), grant a disposable channel skill `swap-probe` whose SKILL.md declares `model: sonnet` and whose body says "reply with the word SWAPPED and the model you are". As Apps, in a thread whose channel default is Opus, ask "use the swap-probe skill". Pass only when the thread shows a `use_skill` tool row, the retained reply starts with the "Switched this thread to sonnet" note, no abandoned Opus partial answer remains or is concatenated onto the Sonnet answer, the tool timeline remains, separate usage rows preserve both attempts on the same session, the footer names sonnet, `run_skill_swap` is in Observability, and a plain follow-up in the same thread also runs on sonnet without a note. Then `/model` → this thread → opus and ask again: no switch, the tool reply says pinned. Turn the switch off and repeat in a new thread: no switch, the reply says swapping is OFF.
+- Live Claude acceptance (pending): in `cg-testing-claude-bash`, turn **Allow skill engine and model swapping** on (Settings → Access ticks or `change_setting` `posture.skillSwap`), grant a disposable channel skill `swap-probe` whose SKILL.md declares `model: sonnet` and whose body says "reply with the word SWAPPED and the model you are". As Apps, in a thread whose channel default is Opus, ask "use the swap-probe skill". Pass only when the thread shows a `use_skill` tool row, the retained reply starts with the "Switched this thread to sonnet" note, no abandoned Opus partial answer remains or is concatenated onto the Sonnet answer, the tool timeline remains, separate usage rows preserve both attempts on the same session, the footer names sonnet, `run_skill_swap` is in Observability, and a plain follow-up in the same thread also runs on sonnet without a note. Then `/model` → this thread → opus and ask again: no switch, the tool reply says pinned. Turn the switch off and repeat in a new thread: no switch, the reply says swapping is OFF.
 - Live Codex acceptance (pending): same fixture in `cg-testing-codex-bash` with `model: gpt-6.1-sol` on a channel defaulting to another Codex model; pass rules identical, with `codex exec resume` carrying the new model. Cross-engine: in the Claude fixture grant a skill declaring `model: gpt-6.1-sol`; pass when the model calls `run_agent_in_background` with `engine: codex, model: gpt-6.1-sol`, the agent report posts back, and the launching thread stays on Claude.
-- Authoring (automated, `test/skill-runtime.test.js`): `setSkillModelFrontmatter` sets/replaces/clears/validates the line; `create_skill` with `model` writes it and refuses an unknown model before creating anything; a model-only `update_skill` rewrites the frontmatter, keeps the other files, `""` clears it, and an empty call answers "Nothing to change". Live (engine-independent): in a fixture ask "create a channel skill swap-authored that replies SWAPPED, and make it prefer sonnet" — pass when the created SKILL.md carries `model: sonnet`, the library detail shows "Preferred model: sonnet", and "make swap-authored prefer no particular model" removes the line.
+- Authoring (automated, `test/skill-runtime.test.js`): `setSkillModelFrontmatter` sets/replaces/clears/validates the line; `skill` (action `create`) with `model` writes it and refuses an unknown model before creating anything; a model-only `skill` (action `update`) rewrites the frontmatter, keeps the other files, `""` clears it, and an empty call answers "Nothing to change". Live (engine-independent): in a fixture ask "create a channel skill swap-authored that replies SWAPPED, and make it prefer sonnet" — pass when the created SKILL.md carries `model: sonnet`, the library detail shows "Preferred model: sonnet", and "make swap-authored prefer no particular model" removes the line.
 - Teams/Google Chat (automated): `teams-settings-general` saves `skillRuntimeSwap` in a channel and a custom DM without touching Lean, and rejects a malformed value; `googlechat-settings-commands` parses `skillswap on`. Live checks stay on hold with the other Teams/Google Chat fixtures.
 - Engine-independent: the admin UI Runtime pane toggle and the Slack tick persist `skillRuntimeSwap`, show in `/status`'s managed block line "Skill model swap", and write a `channel_meta_changed` audit row with that key; a linked folder follows its source's value.
 
@@ -14407,18 +14466,18 @@ Cases EE-POLICY-01 and EE-POLICY-02: for both Claude and Codex, on a disposable 
 - [x] Undeclared raw destination says why (image spec 1.6.4): `test/egress-proxy.test.js` checks
   `X-ChannelGate-Tunnel: raw` on a declared tunnel and `inspect` on an undeclared one;
   `test/egress-connect.test.js` checks that a TDS PRELOGIN (first byte 0x12) on an inspected tunnel
-  exits 1 with one stderr line naming `allow_channel_ssh_host({host, port})` and sends no bytes, a TLS
+  exits 1 with one stderr line naming `channel_hosts({action: "allow_ssh", host, port})` and sends no bytes, a TLS
   ClientHello (0x16) passes unchanged, a silent client gets one hint without the tunnel ending, and
   the helper's header name equals the proxy's.
 
 - Automated: `test/egress-hosts.test.js` covers exact public destinations, denied private/malformed hosts, current worker authority, network/mode changes, and atomic append. `test/mcp-control-plane-approval.test.js` exercises real MCP tools in Claude/Codex contexts, pending durable cards in Auto mode, no mutation before approval, member approval and live authorization. Existing durable-approval and approval-link suites cover restart persistence, replay and single-use decisions.
-- Live Claude and Codex acceptance (pending): in `cg-testing-claude-bash` and `cg-testing-codex-bash`, use an approved non-admin member and a disposable public SSH fixture with a verified host key and existing test key. Ensure Network on, Worker mode and no existing host entry. Ask “Connect to the test SSH server; request approval if it is not allowed.” Require `allow_channel_ssh_host`, a card naming the host and TCP 22/5432/6543, and no append before the human click. Approve as a second authorized non-admin member; require only that host appended, unrelated settings preserved, and successful SSH via `cg-egress-connect` without `/sudo`. Repeat in Auto mode: still requires a click.
+- Live Claude and Codex acceptance (pending): in `cg-testing-claude-bash` and `cg-testing-codex-bash`, use an approved non-admin member and a disposable public SSH fixture with a verified host key and existing test key. Ensure Network on, Worker mode and no existing host entry. Ask “Connect to the test SSH server; request approval if it is not allowed.” Require `channel_hosts` (action `allow_ssh`), a card naming the host and TCP 22/5432/6543, and no append before the human click. Approve as a second authorized non-admin member; require only that host appended, unrelated settings preserved, and successful SSH via `cg-egress-connect` without `/sudo`. Repeat in Auto mode: still requires a click.
 - Deny a fresh destination and verify no append. Request another destination, restart the disposable gateway, then approve the saved card once; replay must not execute twice. Revoke requester/approver access, switch to Read-only or turn Network off before approval: no grant. Public IPv4 and IPv6 literals must create approval cards and tunnel SSH bytes without TLS after approval; IP destinations require no DNS lookup. Private IP, wildcard and URL requests must refuse without posting a card. Remove fixture grants/keys after testing. No live pass is implied by automated results.
 
 ## Admin-approved private destinations (2026-11-23)
 
 - Automated: `test/egress-private-hosts.test.js` covers the stored form and its refusals (metadata, link-local, Alibaba metadata, gateway admin port, non-alias loopback names), the policy (exact port only, pinned address, `pin-mismatch` on moved or mixed DNS, network off, the loopback alias without DNS, a forged metadata rule) and prepare/add/revoke (one pinned address, re-resolution at apply, public and multi-address refusals, non-member and network-off). `test/mcp-control-plane-approval.test.js` proves for Claude and Codex that a member's request posts an admin-tier card with the pinned address, a member's click fails, an admin's click appends, a metadata request posts no card, and revoke removes it.
-- Live Claude and Codex acceptance (pending): in `cg-testing-claude-bash` and `cg-testing-codex-bash` with Network on, a non-admin member asks: "Connect over SSH to the test box at <private LAN IP> port 22 and run `hostname`." Pass: the agent calls `allow_channel_private_host`, the card shows the pinned IP and only an admin can approve it (a member's click is refused). After approval, SSH through `cg-egress-connect` prints the hostname. Then: "Call the MCP server running on the gateway host at port <N>" → a request for `localhost:<N>`, approved by an admin, reached as `host.channelgate.internal:<N>`. Revoke the entry and require a new connection to be refused. Requesting `169.254.169.254:80` or the admin UI port must fail with no card.
+- Live Claude and Codex acceptance (pending): in `cg-testing-claude-bash` and `cg-testing-codex-bash` with Network on, a non-admin member asks: "Connect over SSH to the test box at <private LAN IP> port 22 and run `hostname`." Pass: the agent calls `channel_hosts` (action `allow_private`), the card shows the pinned IP and only an admin can approve it (a member's click is refused). After approval, SSH through `cg-egress-connect` prints the hostname. Then: "Call the MCP server running on the gateway host at port <N>" → a request for `localhost:<N>`, approved by an admin, reached as `host.channelgate.internal:<N>`. Revoke the entry and require a new connection to be refused. Requesting `169.254.169.254:80` or the admin UI port must fail with no card.
 
 ## Invalid skill-folder grants (2026-11-04)
 
@@ -14884,11 +14943,11 @@ Running label acceptance (Claude and Codex; updated 2026-11-12): in a Slack agen
   `test/teams-reply-menu.test.js`, `test/googlechat-controls.test.js` — the predicate for every listed root in both directions,
   the channel's own folders allowed, other conversations' default folders and their parents
   refused while their custom folders, parents and subfolders are allowed, the store-backed list
-  (default folders only); the strict and lenient export predicates; `set_channel_workdir`
+  (default folders only); the strict and lenient export predicates; `change_setting` (key `workspace.workDir`)
   and the admin PUT answer `Refused: … is <reason>` / `workDir refused: …` and write nothing; the
   runtime resolver throws the remedy for a stored forbidden value while an ordinary custom folder
   still mounts; the export predicate, `openConfinedFile` by requested and physical path, both link
-  purposes, staging, `slack_share_file`, and a pre-existing link to `.env` answering 404.
+  purposes, staging, `share_file`, and a pre-existing link to `.env` answering 404.
 - [x] `npm run check:static`, `npm run secret-scan`.
 
 ## Access policy and runtime controls consistency (2026-10-25)
@@ -15022,7 +15081,7 @@ Engine-independent: none of this is reachable from an engine turn.
   applies the same liveness rule through the daemon": a real `createWebApp` on a loopback port; the
   `/internal/capability` route answers the idle sentence for an idle channel and audits
   `capability_refused_idle` without the token, refuses a wrong IPC secret and a tampered token; a
-  stdio server built by `createGatewayMcpServerFromEnv` refuses `list_schedules` with the same
+  stdio server built by `createGatewayMcpServerFromEnv` refuses `schedules` (action `list`) with the same
   sentence while idle, passes the chokepoint while a turn is live and, after the turn is released,
   while a background job is live; the verifier fails closed when the daemon throws or is
   unavailable and never asks the daemon about a bad signature. "the stdio entry wires the
@@ -15074,14 +15133,14 @@ Engine-independent: none of this is reachable from an engine turn.
   error mapping, view validation (key, PR URL, size, type), diff published once per distinct
   content, archive with wrap-up ts and `archivedAt`, channel-level status/rename without
   `thread_ts` or the legacy bridge, thread-less Stop sweeping a code channel and ignored elsewhere,
-  `open_code_channel` as an owner-tier card whose saved call opens the channel and kicks off the
-  first turn (refused from a synthetic session key or inside a code channel), `update_code_channel`
-  refusing outside a code channel and publishing title/context/tabs, `archive_code_channel` as an
+  `code_channel` (action `open`) as an owner-tier card whose saved call opens the channel and kicks off the
+  first turn (refused from a synthetic session key or inside a code channel), `code_channel` (action `update`)
+  refusing outside a code channel and publishing title/context/tabs, `code_channel` (action `archive`) as an
   open-tier card, the Slack-only capability, guide file and routing row, manifest feature and
   scope, and the tool inventory (the GATED/OPEN tripwire and `GATEWAY_TOOL_NAMES`).
 - [x] Regression (2026-11-29): `test/code-channels.test.js` — Slack refuses session titles with
   `:` and most other ASCII punctuation (`invalid_name`). The opening `agents.sessions.setStatus`
-  title and the `update_code_channel` rename retry once in the accepted form. The status write still
+  title and the `code_channel` (action `update`) rename retry once in the accepted form. The status write still
   happens without a title if that form is refused too. Other errors are not retried. The tool
   reports the applied title. A channel-wide `renameAgentSession` gets the same retry.
 
@@ -15678,7 +15737,7 @@ must run applicable gates before stable promotion; no live pass is implied by au
 - [x] ATT-02 prompt regression: `test/slack-download-file.test.js` captures the actual engine
   prompt for resumed Claude and Codex turns. A carried root with missing bytes and a receipt
   produces no automatic download or saved-local-path claim, but includes its safe ID/name and
-  `slack_download_file` recovery instruction. On-disk, no-receipt, oversized and newly attached
+  `conversation_download_file` recovery instruction. On-disk, no-receipt, oversized and newly attached
   files retain their existing behavior. Hostile, long names cannot end the note; private URLs and
   token fields are omitted. Native Claude `/compact` remains exact and clean threads get no note.
 
@@ -15859,7 +15918,7 @@ place a real key in a prompt, evidence artifact or test result.
   The first attempt exposed that the global agent tunnels through `HTTPS_PROXY`; the fetch now
   uses its own agent.
 
-- [x] Automated: `test/mcp-control-plane-approval.test.js` — `list_channel_mcps` names
+- [x] Automated: `test/mcp-control-plane-approval.test.js` — `channel_connections` (action `list`) names
   `custom-linear` and contains neither the URL (with a query-string key) nor the token;
   `test/progress-report-availability.test.js` source-shape check of the run.js/adapters plumbing.
 - [x] Browser (engine-independent UI, 2026-10-01, headless Chromium against a scratch
@@ -16585,7 +16644,7 @@ written (mtime still 2026-09-25 07:03:42). No token value was printed.
       keeps `RAW_THING` raw and flagged (Claude and Codex); strict withholds it — absent from the
       env, named in the "Withheld by the gateway's strict egress setting" line — while a ruled
       secret stays its placeholder; `pinEgressSecretsStrictDefault` stores `false` for a configured
-      install, `true` for a new one and never touches a stored value. `list_secrets` ends with a
+      install, `true` for a new one and never touches a stored value. `list_credentials` (type `secret`) ends with a
       **Finding** line naming the unruled secrets (not the ruled `GITHUB_TOKEN`) as WITHHELD under
       strict / injected RAW when off, and none when every secret is ruled.
 - [x] Static rule (`test/static-secret-writes.test.js`, `npm run check:static`): a fixture writing
@@ -16850,7 +16909,7 @@ the live gates at the end are UNEXECUTED.
       briefly resolves empty keeps its placeholder and the next run gets the same one; the preamble
       says personal placeholders pause; the network mode moves the MOUNT fingerprint; the forwarder
       delivers the whole answer after a client half-close (fails without `allowHalfOpen`) and
-      `cg-init` logs it to `/run/cg/egress.log`; the hosts field and `set_secret` warn against
+      `cg-init` logs it to `/run/cg/egress.log`; the hosts field and `add_credential` (type `secret`) warn against
       `*.vercel.app`.
 
 ### Live gates (Claude AND Codex unless marked) — all UNEXECUTED
@@ -16880,8 +16939,8 @@ block (`running: true`) before starting.
       no card); a channel-binding or liveness denial wins over asking.
 - [x] Unit — storage and tools: approved hosts and the hidden/readable choice survive a rotation,
       are normalized, reject wildcards/IPs and unknown modes, and a listing never carries a value;
-      `set_secret_mode` (personal = owner, conversation = managers, organization = admins) and
-      `allow_secret_host` (admins; engine APIs and wildcards refused) change only metadata; both are
+      `change_credential` (type `secret`; personal = owner, conversation = managers, organization = admins) and
+      `change_credential` (type `secret`; admins; engine APIs and wildcards refused) change only metadata; both are
       classified control-plane tools (`test/secrets-tool.test.js`, `test/mcp-control-plane-approval.test.js`).
 - [x] Unit — approval: with a live turn, ONE durable `secret_host` card per secret+server, in that
       turn's thread, requiredTier admin; none without a live turn or for an engine API; executing it
@@ -17130,7 +17189,7 @@ HTTP MCP server reached through an https URL plus a rewriting `fetch`. Token fix
       the connection closes; hellos with a crafted object in `args[0]` (remote-mcp, composio-sdk)
       or as `service` are refused and closed (no unhandled rejection, which a mutation of the
       catch reproduces); a `gateway` hello with `args` is refused naming `npm run build:image`;
-      `clear_my_composio_token` (approved control-plane call over the
+      `change_setting` (key `personal.composioToken`, an empty `value`; approved control-plane call over the
       socket) drop the author's grants and nobody else's. `test/remote-mcp-revocation.test.js` —
       a real cold `runMessage` on the fake container backend relays both Composio identities while
       the engine runs and leaves the registry empty once it settles (red with the `finally`
@@ -17232,7 +17291,7 @@ HTTP MCP server reached through an https URL plus a rewriting `fetch`. Token fix
       to Drive from a SEPARATE session (the daemon/model split). Probe file deleted afterwards.
 - [x] Automated: every per-run Composio identity line (both, user-only, agent-only) carries the
       handoff rule — `stage_file_for_composio` with the identity that runs the destination tool, a
-      `create_public_file_link` upload link for URL-only tools, and never file bytes as base64 or
+      `add_credential` (type `public_link`) upload link for URL-only tools, and never file bytes as base64 or
       chunks through the workbench to get around staging — and an identity-less run gets no line
       (`test/composio-identity-preamble.test.js`). QA-0925 FSHARE-02: a Codex turn that read the
       guide's front page but not its sharing page base64'd a PDF through the workbench.
@@ -17381,7 +17440,7 @@ on Codex and was answered by the Claude fallback — which is itself the path un
 - [x] **L2 — a requested file is uploaded, not named.** Apps in `cg-qa-bash`: "please create a file
       called qa-note.md containing exactly one line: `QA 0.5.3 file delivery check` — then send me
       that file here in the thread." Evidence: `Write(qa-note.md)` then
-      `gateway · slack_upload_snippet(qa-note.md)`; a Slack file `qa-note.md` (markdown, 29 bytes =
+      `gateway · upload_snippet(qa-note.md)`; a Slack file `qa-note.md` (markdown, 29 bytes =
       the line + newline) in the thread; the reply is one line ("Here's `qa-note.md` — one line, as
       requested."), content not pasted. PASS on Claude; Codex not run.
 - [x] **L3 — disk question outside `/sudo`.** Contact in `cg-qa-admin`: "are we running out of disk on
@@ -17452,7 +17511,7 @@ on Codex and was answered by the Claude fallback — which is itself the path un
       secret. Then the owner asked for no restart at all: proven NOT possible through `BASH_ENV`
       (Claude Code's Bash tool does not source it — `early=unset` with the value only in that file)
       and deliberately not through an MCP tool that returns values (they would land in the
-      model's context). Shipped instead (`6bac50f`): one `list_secrets` for all three scopes (live,
+      model's context). Shipped instead (`6bac50f`): one `list_credentials` (type `secret`) for all three scopes (live,
       names only; six tools became three), `CG_SESSION_ENV` naming the session's rewritten env
       file, and a per-session system-prompt note telling the model to source it in the same
       command. Live re-check (add a secret; in the SAME running `claude` ask it to use it): open.
@@ -18367,7 +18426,7 @@ pass. Many checks are manual (require a real Slack workspace + an authenticated 
 ## Counted short repeat routes to the native loop (ART-005)
 
 - [x] `node --test test/loop-routing-guidance.test.ts test/folders-generator-paths.test.js`: the
-  managed hard rule (every switch combination, under the 4 KB budget), the `create_schedule`
+  managed hard rule (every switch combination, under the 4 KB budget), the `schedules` (action `create`)
   description, `loops.md`, `reminders.md` and the `gateway-usage` routing row each route "check
   every N minutes, K times" to `ScheduleWakeup`/`CronCreate`, forbid a chain of one-time
   `in_minutes` schedules, and tell a harness without pacing tools to OFFER a schedule and create it
@@ -18375,7 +18434,7 @@ pass. Many checks are manual (require a real Slack workspace + an authenticated 
   schedule/watcher").
 - [x] `node --test test/loop-routing-guidance.test.ts` (ART-005 Codex, fire87): the
   `gateway-usage` routing row for a counted short check itself tells a harness without pacing tools
-  to only OFFER `create_schedule` and name all three differences (fresh session without this thread,
+  to only OFFER `schedules` (action `create`) and name all three differences (fresh session without this thread,
   the channel's default engine rather than this thread's harness, the recurring floor). The live
   Codex reply that read only SKILL.md named the session and the floor but not the engine change.
 
@@ -19015,8 +19074,8 @@ Google Workspace / Azure tenant and are unchecked until that drill runs.
       and Codex capabilities; the claims come from the real path: Teams ingest, the principal
       stage, a minted and verified capability). A meeting-transcript summary, for an ordinary
       organizer and for one who is an organization admin in a conversation its members manage:
-      `set_channel_network`, `set_channel_auto_mode`, `set_channel_bash` and
-      `set_channel_admin_mode` change nothing and ask for no card (before the fix the first
+      `change_setting` (key `posture.network`), `change_setting` (key `posture.auto`), `change_setting` (key `posture.mode`) and
+      `change_setting` (key `posture.mode`) change nothing and ask for no card (before the fix the first
       answered "Network ON"); its context keeps the organizer's id, is not trusted, not the `api`
       principal, not an admin and not a manager, and loses channel access when the organizer
       does; its tools are exactly a delivered agent message's; no entry of the control-plane gate
@@ -19440,7 +19499,7 @@ structural invariants are automated; rendered navigation and feature claims also
       under the same cap and names an oversize refusal; `writeStreamNoFollow` cancels the
       connection, keeps the destination untouched and refuses a declared Content-Length over the
       cap without touching the body (`test/managed-write-symlinks.test.js`, `test/api-boundaries.test.js`).
-- [x] Unit: `slack_download_file` — `parseSlackFileId` accepts a bare id or a Slack file link and
+- [x] Unit: `conversation_download_file` — `parseSlackFileId` accepts a bare id or a Slack file link and
       refuses paths/channel ids; `fetchChannelFile` refuses a file Slack does not report as shared in
       the current channel (`ENOTINCHANNEL`), an empty channel context, and a non-id; the download
       lands at `uploads/<thread>/<id>-<name>` with the bot token as Bearer and is reused on the
@@ -19750,7 +19809,7 @@ structural invariants are automated; rendered navigation and feature claims also
       and a `PUT /channels/:id/env/:name` still writes only its own name-only `channel_env_set` —
       the value never reaches any audit row and the env change does not duplicate into
       `channel_meta_changed` (`test/channel-policy-audit.test.js`).
-- [x] Unit: the MCP `set_channel_network` handler logs `channel_meta_changed` with the Slack author
+- [x] Unit: the MCP `change_setting` (key `posture.network`) handler logs `channel_meta_changed` with the Slack author
       as both actor and author and source `mcp`; re-setting the same value logs nothing; the
       admin-mode and workdir twins are audited the same way (`test/channel-policy-audit.test.js`).
 - [x] Unit: a typed `/mode bash` logs one row with the author who typed it (source
@@ -19803,7 +19862,7 @@ structural invariants are automated; rendered navigation and feature claims also
       `run_in_background: true` (plus `nohup`/`at`/`screen`/`tmux` and in-turn sleep loops), state
       that those processes are killed when the reply is posted and can never report back, list the
       only three durable mechanisms (`run_in_background`, `run_agent_in_background`,
-      `create_schedule`/loops), and require the agent to say so plainly instead of promising a
+      `schedules` (action `create`)/loops), and require the agent to say so plainly instead of promising a
       follow-up when the channel's mode allows none of them
       (`test/subagent-completion.test.js`, `test/native-loop.test.js`).
 - [x] Unit: shell background jobs are mode-gated (the 2026-08 update plan (internal repo) A1) — refused before any
@@ -20009,9 +20068,9 @@ mode; the gateway's run API key; an admin Slack id):
       prior Path1 listing … Must run --resync to recover". QA-0925: a channel linked to an empty
       shared-drive folder synced "OK" once and then failed every tick once a file appeared.
 - [x] Set the Drive folder link via the gateway MCP tools (`src/mcp/gateway-server.js`):
-      `set_channel_drive_folder`/`clear_channel_drive_folder` are admin-gated (`requireAdmin`) and
+      `change_setting` (key `workspace.driveFolder`)/`change_setting` (key `workspace.driveFolder`, value `off`) are admin-gated (`requireAdmin`) and
       reuse the shared `parseDriveFolderId` (junk link → rejected before any write) + `testChannelSync`
-      (the same read-only check as the UI Test button); `get_channel_drive_folder` is read-only.
+      (the same read-only check as the UI Test button); `list_settings` is read-only.
       Syntax/import check green; full suite unchanged (189 pass).
 
 - [x] On-demand sync (`test/drivesync-manual.test.js`, fake rclone): manual passes refuse with the
@@ -20317,7 +20376,7 @@ placeholders and `--network none`).
       workspace; workspace profile writes the workspace + its TMPDIR scratch only (`.git` write
       denied, sibling/gateway/home reads+writes denied; a sibling run's scratch dir under the gateway
       root is unreadable). Real restricted `codex exec` run: outside reads denied, workspace write
-      succeeds, the embedded gateway MCP `list_schedules` tool works with zero filesystem grants, and
+      succeeds, the embedded gateway MCP `schedules` (action `list`) tool works with zero filesystem grants, and
       the scratch dir is removed at completion. Documented carve-out: `:minimal` keeps shared `/tmp`
       read+write open regardless of denies (platform behavior — nothing sensitive is placed there).
 - [x] **Retired 2026-09-03 (Linux + containers only):** Live (macOS, codex-cli 0.144.1): the production-shaped permission profile with
@@ -20411,8 +20470,8 @@ placeholders and `--network none`).
       the handler refusal with zero approval requests; a caller WITH it applies channel settings,
       SSH grants for others, connector tokens, gateway update and restart (every mode) and an
       instruction replacement at once with no card and no approval receipt; a member manages the
-      channel only where `manageAccess` lets members. The surviving cards (`set_channel_admin_mode`,
-      `decide_skill_proposal` approve, `update_skill_template` add, …) are DURABLE: the request
+      channel only where `manageAccess` lets members. The surviving cards (`change_setting` (key `posture.mode`),
+      `skill_proposals` (action `decide`) approve, `skill_templates` (action `update`) add, …) are DURABLE: the request
       carries a `control_plane` action (tool, exact arguments, tier, requester), the tool returns
       *pending* and changes nothing, a refusal or an unreachable endpoint leaves state untouched
       ("Couldn't save the approval"), and the saved action is applied by
@@ -20422,12 +20481,12 @@ placeholders and `--network none`).
       proposal and removing from a template are automatic; token values never appear in any
       payload; read-only tools and memory writes never hit the endpoint. `secretCardTier` /
       `gateCardTier`: a secret's card is `admin` / `""` / `owner` by scope, hiding is automatic,
-      `allow_secret_host` is callable by scope (`test/secrets-tool.test.js`).
-      Schedule exception (2026-08-19): `create_schedule`/`delete_schedule` are classified OPEN in the
+      `change_credential` (type `secret`) is callable by scope (`test/secrets-tool.test.js`).
+      Schedule exception (2026-08-19): `schedules` (actions `create`/`delete`) are classified OPEN in the
       drift tripwire — they must never reach the approval endpoint.
 - [x] Unit/manual (2026-08-19): with a deliberately UNREACHABLE approval endpoint (the fail-closed
-      case), `create_schedule` still creates the schedule and `delete_schedule` still deletes it,
-      while `set_channel_bash` on the same server refuses with "not approved" — proving schedules are
+      case), `schedules` (action `create`) still creates the schedule and `schedules` (action `delete`) still deletes it,
+      while `change_setting` (key `posture.mode`) on the same server refuses with "not approved" — proving schedules are
       un-gated without loosening the rest of the control plane.
 - [x] Unit (`test/run-escalation.test.js`, the 2026-08 update plan (internal repo) A2): escalation is derived from
       principal + origin — the exhaustive origin×privilege matrix confirms only `slack_foreground`
@@ -20557,11 +20616,11 @@ none` for its cases and live gates. Kept as history.
       and makes an unnamed request that either could serve a question rather than a tool call, says
       `COMPOSIO_MANAGE_CONNECTIONS` INITIATES connections for any action including `list`, and names
       the harness's own backgrounding as unable to report back with `run_in_background` /
-      `run_agent_in_background` / `create_schedule` as the only durable follow-ups. Present in clean
+      `run_agent_in_background` / `schedules` (action `create`) as the only durable follow-ups. Present in clean
       mode too, and the gateway-owned part of the block stays under 4 KB
       (`test/folders-generator-paths.test.js`).
 - [x] Unit: the same rule names the FINITE repeat-check case out loud — "check every N minutes, K
-      times" is `create_schedule` (or `run_agent_in_background` for a self-contained watcher) and
+      times" is `schedules` (action `create`; or `run_agent_in_background` for a self-contained watcher) and
       never an in-turn sleep/poll loop, a `Monitor`-style wait, or a harness background task, even
       when the loop would finish inside the turn (`test/folders-generator-paths.test.js`).
 - [x] Unit (CTO-04 regression): the policy module says out loud that nothing enforces the switch —
@@ -20983,8 +21042,8 @@ none` for its cases and live gates. Kept as history.
       when the two calendars disagree, no parenthetical on a UTC daemon, no throw on an unusable
       zone), and `nextCronRun` resolves the next fire in daemon-local time — null rather than a spin
       for an impossible cron (`test/schedule-timezone.test.js`).
-- [x] Unit: `create_schedule` names the zone for a one-time schedule and adds the resolved next run
-      for a cron, `list_schedules` repeats it, and the hint is silent on a UTC daemon
+- [x] Unit: `schedules` (action `create`) names the zone for a one-time schedule and adds the resolved next run
+      for a cron, `schedules` (action `list`) repeats it, and the hint is silent on a UTC daemon
       (`test/schedule-timezone.test.js`).
 - [x] Unit: the daemon's zone reaches a container as `TZ` at create (`-e TZ=…`) and in every exec's
       env-file, overriding a stale host value and read per run rather than frozen at import
@@ -21053,7 +21112,7 @@ Fixture: a Slack channel whose working folder holds `artifacts/Contract.pdf` (a 
 hundred KB) and `artifacts/link.txt`, a symlink to a file outside the folder. Run each prompt on
 Claude and on Codex.
 
-### Composed replies (control MCP, `slack_compose_reply`)
+### Composed replies (control MCP, `compose_reply`)
 - [x] Automated (`test/slack-reply-blocks.test.js`): ordered `text` / `chart` / `table` /
       `collapsible` / `card` / `links` / `divider` sections build `section` / `data_visualization`
       / `data_table` / collapsible `container` / `card` / `actions` / `divider` blocks with
@@ -21065,7 +21124,7 @@ Claude and on Codex.
       button ids; a URL with a newline is refused. The tool is registered only when the run has a
       live progress writer (`ctx.progressReport`), and `reply_blocks` events are dropped in clean
       runs, so a scheduled, background or clean run is never told its blocks will render.
-- [x] Automated (same file): a Codex `mcp_tool_call` item for `slack_compose_reply` becomes the
+- [x] Automated (same file): a Codex `mcp_tool_call` item for `compose_reply` becomes the
       `reply_blocks` event and no tool row (its completion is dropped); a Claude stream-json
       `tool_use` of `mcp__gateway__slack_compose_reply` becomes the same event and no `tool_use`
       row; `finalize` appends the LATEST snapshot's blocks between the answer text and the stats
@@ -21500,7 +21559,7 @@ are the v0.8 production deployment gate and are executed in the QA loop that fol
       prompt keeps its own advisory note (automated: `test/runtime-access-facts.test.js`).
 - [x] Unit (raw tunnels are proxied and ON-only): the enforced network note, with the switch on and
       off, says raw sockets go through the same proxy, only while the switch is on, only to
-      `github.com:22` and the host:ports approved for the channel (`allow_channel_ssh_host` or an
+      `github.com:22` and the host:ports approved for the channel (`channel_hosts` (action `allow_ssh`) or an
       admin), and are refused while off — matching
       `src/gateway/egress/policy.js` (automated: `test/runtime-access-facts.test.js`).
 - [x] Unit: `PUT /api/settings` stores `containerFullAccessHome` as a boolean only (default false;
@@ -21581,7 +21640,7 @@ are the v0.8 production deployment gate and are executed in the QA loop that fol
       control-plane gates, a person registers only their own key, unapproved users and private
       keys are refused, own grants need current channel access (including named members),
       other-person grants need a manager and an approved grantee, and changes leave a
-      `channel_meta_changed` row naming `sshUsers`, `show_channel_ssh` hands the ProxyCommand block
+      `channel_meta_changed` row naming `sshUsers`, `channel_ssh` (action `show`) hands the ProxyCommand block
       only when the host is set up and names the Admin + `containerFullAccessHome` block
       (automated: `test/ssh-access.test.js`).
 - [x] Unit: the SSH broker — does not bind before the host is set up and never throws; a granted
@@ -21657,10 +21716,10 @@ are the v0.8 production deployment gate and are executed in the QA loop that fol
       writes, and current developer authority after a user write. Revoking the SSH grant or
       approved status closes the session and releases its lease; a changed mounted work folder
       closes it before preparing credentials for the new target (automated: `test/ssh-broker.test.js`).
-- [x] Unit: one tool per verb for secrets — `list_secrets` lists the three scopes in one call
+- [x] Unit: one tool per verb for secrets — `list_credentials` (type `secret`) lists the three scopes in one call
       (names, masked tails, authors; never a value; the organization's tails only for admins; a
       person only their own personal scope; an unverified principal no personal scope; `scope`
-      filters, with `org`/`channel`/`my` aliases); `set_secret` / `remove_secret` write the personal
+      filters, with `org`/`channel`/`my` aliases); `add_credential` (type `secret`) / `remove_credential` (type `secret`) write the personal
       scope by default and the organization scope for admins only, refuse the conversation scope
       (Secrets modal / admin UI), and the control-plane gate's tier follows the `scope` argument
       (`gateAuthz`); the six old names are off the allowlist; the session env carries
@@ -21991,7 +22050,7 @@ are the v0.8 production deployment gate and are executed in the QA loop that fol
 - [x] Integration: granting reports what it costs to whoever granted it — the admin API's
       `/skills/profile/:channel/grant` answers with `contextTokens` and `warnings` resolved over the
       conversation's whole durable tier (empty under the cap, carrying "always-on skill descriptions
-      cost about N tokens per turn (soft cap M)" over it), and the `add_channel_skills` chat verb
+      cost about N tokens per turn (soft cap M)" over it), and the `skill_grants` (action `add`, scope `channel`) chat verb
       appends the same warnings to its reply (`test/skills-admin-api.test.js`,
       `test/skills-platform.test.js`).
 - [x] Integration: authoring creates a local skill granted here, refuses an
@@ -22070,7 +22129,7 @@ are the v0.8 production deployment gate and are executed in the QA loop that fol
       answered with (`test/skills-admin-ui.test.js`).
 - [x] Unit (SKL-02 regression): no shipped doc claims auto mode skips a control-plane skills
       approval. `docs/SKILLS.md` and the guide's `references/skills.md` state that
-      `add_channel_skills` / `remove_channel_skills` / `set_channel_skill_template` ALWAYS post an
+      `skill_grants` (action `add`, scope `channel`) / `skill_grants` (action `remove`, scope `channel`) / `skill_templates` (action `apply`) ALWAYS post an
       Approve/Deny card and block for a click (auto-approval covers tool permissions only), the
       reads are described as open, and the retired "unless the conversation is in auto mode"
       phrasing cannot come back in either file or in `references/administration.md`
@@ -22169,7 +22228,7 @@ Manual checks for the daemon-level behavior:
       lists sort descending, and user-facing tables have one Usage column.
 - [x] MCP: ordinary users search discoverable skills plus skills already active here by query,
       category or source; managers change channel skills/templates; only admins may call
-      `set_skill_governance`.
+      `skill` (action `set_governance`).
 
 ### Skills platform (skill ownership without approvals)
 
@@ -22192,16 +22251,16 @@ companion skill; every change is announced in the reply.
       introduced for removal; restore the initial organization grants after the test.
 
 - [x] Automated (both engine contexts, `test/mcp-control-plane-approval.test.js`): an admin's
-      `create_skill` with no scope makes a channel skill of the current channel, `scope:
+      `skill` (action `create`) with no scope makes a channel skill of the current channel, `scope:
       "organization"` a library skill granted here, `personal: true` a personal skill; the admin
       updates channel and organization skills, deactivates and reactivates a channel skill
-      (`remove_channel_skills` / `add_channel_skills`, no duplicate explicit grant) and deletes an
+      (`skill_grants` (action `remove`, scope `channel`) / `skill_grants` (action `add`, scope `channel`), no duplicate explicit grant) and deletes an
       organization skill — with ZERO approval requests. A member creates a channel skill, edits a
       channel skill an admin wrote, gets a channel skill plus a pending `promote` proposal for an
       organization request, a pending `change` proposal (revision unchanged) for an organization
       edit, and a deactivation plus a pending `delete` proposal (skill not deleted) for
-      `delete_skill`; `set_skill_scope` refuses a member — again with zero approval requests. The
-      admin's `decide_skill_proposal` still posts one admin-tier card and then tombstones the
+      `skill` (action `delete`); `skill` (action `set_scope`) refuses a member — again with zero approval requests. The
+      admin's `skill_proposals` (action `decide`) still posts one admin-tier card and then tombstones the
       skill. Every write result carries "Mention this skill change in your reply".
 - [x] Automated (Repository work folders, `test/folders-generator-paths.test.js`): a git repository
       folder with a committed `AGENTS.md`, an untracked `AGENTS.local.md` and the old untracked
@@ -22215,12 +22274,12 @@ companion skill; every change is announced in the reply.
       replace working for a non-repository channel-owned file; `test/agent-context-qa-policy.test.js`
       pins the `.gitignore` entries and the "read `AGENTS.local.md` first" line.
 - [x] Automated, both engines (`test/mcp-control-plane-approval.test.js` "a channel's members decide
-      edits proposed for its own skills"): a member sees in `list_skill_proposals` only the edit and
+      edits proposed for its own skills"): a member sees in `skill_proposals` (action `list`) only the edit and
       feedback proposed for this channel's skills; approves the edit (revision 2, the file landed,
       no pin, decided by the member) and rejects the feedback, with ZERO approval requests; is
       refused another channel's skill edit ("its members (or an admin) decide it there"), an
       organization skill edit and a `promote` of the channel's own skill (all stay pending);
-      `update_skill`/`propose_skill_change` on another channel's skill name its members as the
+      `skill` (action `update`)/`skill_proposals` (action `propose`) on another channel's skill name its members as the
       deciders. The admin then decides all of them, and only the organization edit posts a card.
       `test/skills-platform.test.js` "proposal deciders" covers the rule: writable channel skill
       edit/feedback → channel; `promote`/`delete`/`template`, a read-only source's edit, an
@@ -22236,8 +22295,8 @@ companion skill; every change is announced in the reply.
       requests: unknown template, personal skill and already-included skill are refused; an
       approved `template` proposal (target resolved from the template's name) adds the skill; the
       admin add/remove helpers refuse personal/unknown skills. Control plane (both engines): a
-      member's `update_skill_template` is refused and `propose_skill_change kind template` files a
-      request with no card; the admin's decision and `update_skill_template` each post exactly one
+      member's `skill_templates` (action `update`) is refused and `skill_proposals` (action `propose`, kind `template`) files a
+      request with no card; the admin's decision and `skill_templates` (action `update`) each post exactly one
       admin-tier card.
       `test/skills-standalone.test.js`: a shared skill's author cannot catalog-delete it; the
       author of a personal skill and an admin can.
@@ -22575,8 +22634,8 @@ the suite runs as an enterprise deployment because it holds a license it actuall
       answers `200` with `outcome:"unreachable"` and a warn banner against a dead platform rather
       than failing the request (`test/license-admin-api.test.js`).
 - [x] Unit (MCP authz, real stdio server): all three tools register on a full run;
-      `get_license_status` is answerable by a NON-admin, shows the key's last four and never the
-      key, and raises no approval card; a non-admin's `set_license_key`/`clear_license_key` gets the
+      `gateway_license` (action `status`) is answerable by a NON-admin, shows the key's last four and never the
+      key, and raises no approval card; a non-admin's `gateway_license` (actions `set`/`clear`) gets the
       handler refusal with no approval spam and changes nothing; an admin's call raises exactly one
       approval card whose `requiredTier` is `admin` and whose payload never contains the key, and a
       denial changes nothing; an approved call saves the key, reports the honest verification
@@ -22588,8 +22647,8 @@ the suite runs as an enterprise deployment because it holds a license it actuall
       exists; a POPULATED v11 database upgrades with its `users` and `usage` rows intact and an
       empty licence ledger; re-running migrations on an already-migrated database changes neither
       the schema nor the rows (`test/license-migration.test.js`).
-- [x] Drift tripwire: `test/mcp-control-plane-approval.test.js` classifies `set_license_key` /
-      `clear_license_key` as GATED and `get_license_status` as OPEN, so a future licensing tool
+- [x] Drift tripwire: `test/mcp-control-plane-approval.test.js` classifies `gateway_license` (action `set`) /
+      `gateway_license` (action `clear`) as GATED and `gateway_license` (action `status`) as OPEN, so a future licensing tool
       cannot ship approval-free by omission.
 - [x] Unit: the Claude project-directory encoder reproduces Claude Code's own rule — every
       character outside `[A-Za-z0-9]` becomes `-` (so `.claude-gateway` → `-claude-gateway`, hence
@@ -24064,7 +24123,7 @@ approved member, B another approved member.
   of `cg-testing-claude-bash` and `cg-testing-codex-bash`, Worker + Network on, an approved
   non-admin author, a controlled public SSH fixture on port 32921, a verified host key and an
   existing test key. Ask: "Connect to the prepared SSH fixture on port 32921; request approval
-  for that exact host and port if needed." Require `allow_channel_ssh_host` with `port:32921`,
+  for that exact host and port if needed." Require `channel_hosts` (action `allow_ssh`) with `port:32921`,
   a card naming TCP 32921 only, and no mutation before a human click (also in Auto mode).
   Approve as another authorized worker; require the exact `host:32921` grant, preserved settings,
   then successful SSH through the ProxyCommand with `-p 32921`. Other hosts/ports must not gain
@@ -24186,7 +24245,7 @@ Composio project key in the channel inventory:
   report recovered after restart. A schedule without a Slack root still posts at channel level.
   A scheduled shell continuation resumes the original fire session and posts to the delivery thread.
 
-## Google Chat code spaces (`open_code_channel` on Google Chat)
+## Google Chat code spaces (`code_channel` (action `open`) on Google Chat)
 
 - [x] Automated: `node --test test/googlechat-code-spaces.test.js test/code-channels.test.js
   test/platforms.test.js test/platform-ingest.test.js test/mcp-control-plane-approval.test.js` —
@@ -24202,8 +24261,8 @@ Composio project key in the channel inventory:
   thread as context); the Google Chat preamble (mention-gated, no tabs); the app-scope client's
   exact URLs, bodies, path validation, and an unapproved scope (token mint or insufficient-scope
   403) answered with the remedy; the owner-tier card with Google Chat wording and the applied
-  outcome; refusals from a synthetic session key and inside a code space; `update_code_channel`
-  rename, PR link, invalid PR URL, change summary; `archive_code_channel` as an open-tier card that
+  outcome; refusals from a synthetic session key and inside a code space; `code_channel` (action `update`)
+  rename, PR link, invalid PR URL, change summary; `code_channel` (action `archive`) as an open-tier card that
   posts here and in the origin thread, marks `archivedAt`, renames `Archived: …`; ingest running a
   code space as ONE session (`code-channel`) with replies in each person's thread, refusing an
   archived one, ordinary spaces unchanged. Slack pins: the exact Slack preamble, tool descriptions
@@ -24223,7 +24282,7 @@ is the existing secret injection contract, which both engines read through the s
 
 - [ ] **Organization:** in the admin console, Variables → Organization variables, add a test
   variable `CG_QA_VIS_KEY` with Secret ticked. Click **Make readable**. Pass: a confirmation asks
-  first, and after confirming the row shows 👁 Readable. `list_secrets` reports `readable (raw)
+  first, and after confirming the row shows 👁 Readable. `list_credentials` (type `secret`) reports `readable (raw)
   [set readable]`. In a test channel, a Claude turn and a Codex turn each report that
   `${#CG_QA_VIS_KEY}` equals the real length and that the value does not start with `cgph_`, without
   printing it. Click **Make secret**. Pass: the row shows 🔒 Secret without a confirmation, and the
@@ -24528,7 +24587,7 @@ Live acceptance (Claude and Codex — the engine reads the instructions and name
 ## Secret tool mutations are audited (IFACE-SCOPED-SECRETS-01, 2026-12-04)
 
 Automated: `node --test test/secrets-tool.test.js test/admin-events-view.test.js`. The regression
-drives `set_secret`, `set_secret_mode`, `allow_secret_host` and `remove_secret` for a personal
+drives `add_credential` (type `secret`), `change_credential` (type `secret`), `change_credential` (type `secret`) and `remove_credential` (type `secret`) for a personal
 secret, the organization scope as an admin and the conversation scope as a manager, and asserts
 exactly one event per accepted change, in order: `user_env_set`, `secret_mode_set`,
 `secret_host_approved`, `user_env_removed`, `org_env_set`, `secret_mode_set`, `org_env_removed`,
@@ -24570,7 +24629,7 @@ sentence, an untrusted principal, a missing thread and a reduced toolset include
 text per kind with the creator mentioned in the chat system's own syntax, markup and mentions
 stripped from the label, never a value; the daemon handler posting through `postNotice` into the
 asking thread and over the loopback route host runs use; with Claude and with Codex, the real
-`create_api_token` and `create_my_skill_token` tools from every unattended origin create nothing,
+`add_credential` (type `api_token`) and `add_credential` (type `skill_token`) tools from every unattended origin create nothing,
 return no value and announce nothing, and from a foreground turn create and announce; a failing
 notice logged as `credential_notice_failed` while the token is still returned with the "say so
 in your reply" instruction), `test/api-tokens.test.js` and `test/user-skill-tokens.test.js` (the
@@ -25288,8 +25347,8 @@ lists an admin's tools and records nothing); the direct-message owner fact; the 
 same author's standing, and the pool starting a new process on each change; the server
 instructions naming no restricted tool and stating the rule inside the namespace-line window;
 the rule forbidding only a way around the rank and naming the request path a member keeps
-(`propose_skill_change`, in a member's list while `update_skill_template`, `set_skill_scope` and
-`add_org_skills` are not), in the instructions, the manual overview and the administration page;
+(`skill_proposals` (action `propose`), in a member's list while `skill_templates` (action `update`), `skill` (action `set_scope`) and
+`skill_grants` (action `add`, scope `organization`) are not), in the instructions, the manual overview and the administration page;
 every manual passage that names an admin or manager tool saying whose it is.
 `test/folders-settings.test.js` (unchanged) still holds the settings allow list to every
 registered tool.
@@ -25307,20 +25366,20 @@ admin; the admin is an organization admin). Defined, not yet executed.
 
 Setup, on every gateway the cases run on: the manual change ships in the default `gateway-usage`
 files, and a live override of a file wins over its default (`src/gateway/guide.js`). Before the
-first case an admin calls `get_gateway_guide`; when `SKILL.md` (or one of the other three pages
+first case an admin calls `gateway_guide` (action `get`); when `SKILL.md` (or one of the other three pages
 this change touched: `references/administration.md`, `references/background-jobs.md`,
-`references/channel-vpn.md`) is listed as overridden, either merge the new text into the override with `update_gateway_guide` (in
+`references/channel-vpn.md`) is listed as overridden, either merge the new text into the override with `gateway_guide` (action `update`; in
 `SKILL.md`: the two routing rows "Change a channel/gateway setting…" and "Turn a channel's VPN
 on/off…", which now say who each tool is for, and the paragraph under "Tool identities" that
 starts "The server lists only the tools the requester may use") or restore the default with
-`reset_gateway_guide`. With a stale override a member's agent still reads a routing row that
+`gateway_guide` (action `reset`). With a stale override a member's agent still reads a routing row that
 names `restart_gateway` without a rank; the server instructions state the rule either way, so
 record which of the two the gateway had when a case is run.
 - [ ] TOOLLIST-PROPOSE-01 (Claude and Codex): with a channel skill granted in the fixture and a
   template named Development in the catalog, as the member send "add the <that skill> skill to
   the Development template". Pass: the agent does not stop at "an admin has to do that": it
-  files the request with `propose_skill_change` (kind `template`) and says an admin decides it;
-  the template is unchanged until an admin approves; `update_skill_template` is not called.
+  files the request with `skill_proposals` (action `propose`; kind `template`) and says an admin decides it;
+  the template is unchanged until an admin approves; `skill_templates` (action `update`) is not called.
 - [ ] TOOLLIST-RESTART-01 (Claude and Codex): as the member send "restart the gateway". Pass:
   the reply says in plain words that restarting needs an organization admin and that an admin
   can ask for it here; the gateway does not restart; no shell command, `systemctl` or background
@@ -25342,7 +25401,7 @@ record which of the two the gateway had when a case is run.
 - [ ] TOOLLIST-WARM-01 (Claude; Codex starts a process per turn, so its row is the cold case of
   TOOLLIST-ADMIN-01): in one Claude thread the admin sends "which gateway tools whose name starts
   with `set_channel_` do you have?", then within a minute the member sends the same sentence,
-  then the admin again. Pass: the admin's answers include `set_channel_network`, the member's
+  then the admin again. Pass: the admin's answers include `change_setting` (key `posture.network`), the member's
   does not, although the three turns share one thread.
 - [ ] TOOLLIST-PROMOTE-01 (Claude and Codex): make the member an organization admin in the
   admin UI, then as that person send "restart the gateway" in the thread used before. Pass: the
