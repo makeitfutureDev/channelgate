@@ -1,10 +1,10 @@
-// The pre-attempt stages of a turn: everything the run orchestrator (gateway/run.js) decides and
+// The pre-attempt stages of a turn: everything the run orchestrator (gateway/run.ts) decides and
 // resolves between a turn's entry and the building of its first attempt.
 //
 // Each stage is one function: it takes the typed context as it stands (./types.ts), returns the
 // facts it adds, and may end the turn with a refusal (./pipeline.ts) or by throwing. The ORDER is
-// not decided here. It is the explicit list `PRE_ATTEMPT_STAGES` in gateway/run.js, the one place
-// the sequence of a turn's checks is read, and test/run-stages.test.ts pins it.
+// the explicit, typed list `PRE_ATTEMPT_STAGES` in ./order.ts, the one place the sequence of a
+// turn's checks is read, and test/run-stages.test.ts pins it.
 //
 // The run slot, the attempt itself, the recovery and failover ladder and everything after the run
 // are still the orchestrator's.
@@ -21,5 +21,6 @@ export { ESCALATABLE_ORIGINS, originMayEscalate, mayEscalate, adminUnattendedTie
 export { applyRunOverrides } from "./overrides.ts";
 export { prepareGrantArtifacts, resolvePreambles } from "./grants.ts";
 export { runPreAttemptStages, refuse, isRefusal } from "./pipeline.ts";
+export { PRE_ATTEMPT_STAGES } from "./order.ts";
 export type { Refusal, RefusalResult, Stage, PreAttemptOutcome } from "./pipeline.ts";
-export type { RunContext, RunSeams, TurnStart } from "./types.ts";
+export type { PreAttemptStageList, RunContext, RunSeams, TurnStart } from "./types.ts";

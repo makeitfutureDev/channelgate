@@ -99,7 +99,7 @@ for (const [platform, adapter, conversationId] of surfaces) {
     const seen: RunArgs[] = [];
     // Options and inbound fields go through variables, as in message-flow.test.ts: the JS modules'
     // destructured defaults infer narrower parameter types than the shapes they actually accept.
-    const options = { connector, run: async (args: RunArgs) => { seen.push(args); return { content: "ok", engine: "claude" }; }, log: { ...console, info: () => {}, warn: () => {} } };
+    const options = { connector, run: async (args: { text: string; attachments?: string[] }) => { seen.push(args as RunArgs); return { content: "ok", engine: "claude" }; }, log: { ...console, info: () => {}, warn: () => {} } };
     const ingest = createIngest(options);
     // Spread over makeInbound's result: its JS default (`attachments = []`) infers as never[].
     const fields = { platform, conversationId, kind: "channel", userId, userName: "Att Note", text: "what happens here?", mentionsBot: true };

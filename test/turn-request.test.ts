@@ -1,57 +1,54 @@
 // src/gateway/turn-request.ts documents what `runMessage` accepts and what an attempt hands its
-// harness. run.js is unchecked JavaScript, so nothing but this test keeps the two in step: it
-// reads run.js and fails when the orchestrator accepts a key the interface does not declare, or
-// the interface declares one the orchestrator never reads.
+// harness. `runMessage` (src/gateway/run.ts) takes a TurnRequest, so the compiler already refuses
+// a key the orchestrator reads that the interface does not declare; this test also fails when the
+// interface declares a key the orchestrator never reads, and keeps an attempt's recorded context
+// in step with its declared shape.
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
 import assert from "node:assert/strict";
-import * as acorn from "acorn";
 import ts from "typescript";
 
 const read = (relative: string) => readFileSync(fileURLToPath(new URL(`../${relative}`, import.meta.url)), "utf8");
-const runSource = read("src/gateway/run.js");
+const runSource = read("src/gateway/run.ts");
 const typesSource = read("src/gateway/turn-request.ts");
 
-type Node = { type: string; [field: string]: any };
-const program = acorn.parse(runSource, { ecmaVersion: "latest", sourceType: "module" }) as unknown as Node;
+const program = ts.createSourceFile("run.ts", runSource, ts.ScriptTarget.Latest, true);
 
-function walk(node: unknown, visit: (node: Node) => void) {
-  if (!node || typeof node !== "object") return;
-  if (Array.isArray(node)) { for (const item of node) walk(item, visit); return; }
-  const current = node as Node;
-  if (typeof current.type === "string") visit(current);
-  for (const key of Object.keys(current)) if (key !== "type") walk(current[key], visit);
-}
-
-function functionNamed(name: string): Node {
-  let found: Node | null = null;
-  walk(program, (node) => { if (node.type === "FunctionDeclaration" && node.id?.name === name) found = node; });
-  assert.ok(found, `run.js declares ${name}()`);
-  return found as Node;
+function functionNamed(name: string): ts.FunctionDeclaration {
+  const found = program.statements.find((statement): statement is ts.FunctionDeclaration => ts.isFunctionDeclaration(statement) && statement.name?.text === name);
+  assert.ok(found, `run.ts declares ${name}()`);
+  return found;
 }
 
 /** The keys `runMessageImpl` destructures from its one argument. */
 function destructuredKeys(): string[] {
-  const [param] = functionNamed("runMessageImpl").params;
-  assert.equal(param?.type, "ObjectPattern", "runMessageImpl takes one destructured argument");
-  return param.properties.map((property: Node) => {
-    assert.equal(property.type, "Property", "runMessageImpl takes no rest element: every accepted key is named");
-    assert.equal(property.computed, false);
-    return property.key.name as string;
+  const [param] = functionNamed("runMessageImpl").parameters;
+  assert.ok(param && ts.isObjectBindingPattern(param.name), "runMessageImpl takes one destructured argument");
+  return param.name.elements.map((element) => {
+    assert.ok(!element.dotDotDotToken, "runMessageImpl takes no rest element: every accepted key is named");
+    const key = element.propertyName ?? element.name;
+    assert.ok(ts.isIdentifier(key), "runMessageImpl reads its argument by literal key only");
+    return key.text;
   });
 }
 
 /** The keys `runMessage` reads off its argument before handing it on. */
 function wrapperKeys(): string[] {
   const wrapper = functionNamed("runMessage");
-  assert.equal(wrapper.params[0]?.name, "args");
+  const [param] = wrapper.parameters;
+  assert.ok(param && ts.isIdentifier(param.name), "runMessage takes one named argument");
+  assert.equal(param.type?.getText(program), "TurnRequest", "runMessage(request: TurnRequest)");
+  const name = param.name.text;
   const keys = new Set<string>();
-  walk(wrapper.body, (node) => {
-    if (node.type !== "MemberExpression" || node.object?.type !== "Identifier" || node.object.name !== "args") return;
-    assert.equal(node.computed, false, "runMessage reads its argument by literal key only");
-    keys.add(node.property.name);
-  });
+  const visit = (node: ts.Node) => {
+    if (ts.isElementAccessExpression(node) && ts.isIdentifier(node.expression) && node.expression.text === name) {
+      assert.fail("runMessage reads its argument by literal key only");
+    }
+    if (ts.isPropertyAccessExpression(node) && ts.isIdentifier(node.expression) && node.expression.text === name) keys.add(node.name.text);
+    ts.forEachChild(node, visit);
+  };
+  visit(wrapper.body as ts.Node);
   return [...keys];
 }
 
@@ -73,7 +70,7 @@ test("TurnRequest declares exactly the keys runMessage accepts", () => {
   const accepted = [...new Set([...destructuredKeys(), ...wrapperKeys()])].sort();
   const declared = interfaceKeys("TurnRequest");
   assert.deepEqual(declared.map((entry) => entry.key).sort(), accepted,
-    "a turn option is one key in src/gateway/turn-request.ts and one in runMessage (src/gateway/run.js)");
+    "a turn option is one key in src/gateway/turn-request.ts and one in runMessage (src/gateway/run.ts)");
   assert.deepEqual(declared.filter((entry) => !entry.documented).map((entry) => entry.key), [], "every key says what it means");
 });
 

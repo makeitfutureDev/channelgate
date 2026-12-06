@@ -1,16 +1,16 @@
 // Stage 11 of a turn: admission by the product license (src/ee/limits.js).
 //
 // This function is the ONLY place the run orchestrator calls `licenseAdmission()`. The call, its
-// arguments and what a refusal returns are unchanged from when it sat inline in gateway/run.js;
+// arguments and what a refusal returns are unchanged from when it sat inline in the orchestrator;
 // what the limits are and which origins are exempt stays in src/ee/, which this file only calls.
 //
 // It cannot be skipped. The stage after it takes a context whose `productLicense` field is a
 // `ProductLicenseAdmission`, a value only this module can make (the type is branded and the
-// record is remembered here), so a stage file that runs before the admission, or a pipeline that
-// leaves it out, does not type-check; and because the ordered list in run.js is plain JavaScript,
-// `requireProductLicenseAdmission` refuses at run time as well. test/run-stages.test.ts fails when
-// run.js or another stage file calls `licenseAdmission`, when this stage leaves the ordered list,
-// or when it moves relative to the origin gate, the channel budget and the run slot.
+// record is remembered here), so a stage file that runs before the admission, or an ordered list
+// (./order.ts) that leaves it out or moves it, does not type-check; and `requireProductLicenseAdmission`
+// refuses at run time as well. test/run-stages.test.ts fails when the orchestrator (gateway/run.ts)
+// or another stage file calls `licenseAdmission`, when this stage leaves the ordered list, or when
+// it moves relative to the origin gate, the channel budget and the run slot.
 import { licenseAdmission } from "../../ee/limits.js";
 import { settleLicenseAdmission } from "../../ee/limits.js";
 import { logEvent } from "../../util/logger.js";

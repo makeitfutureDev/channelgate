@@ -97,8 +97,10 @@ post/edit the reply in the thread (degraded to the surface's capabilities) → u
   `migrations.js` (versioned on `PRAGMA user_version`, currently 70 — append, never edit),
   `import-legacy.js`, `fts.js` (the optional FTS5 `channel_memory_fts` index; without FTS5 memory
   search degrades to a scan).
-- `src/gateway/run.js` — the run orchestrator, the heart of a turn. It keeps the ORDER of a
-  turn's steps; the steps themselves are typed modules beside it.
+- `src/gateway/run.ts` — the run orchestrator, the heart of a turn and its typed entry:
+  `runMessage(request: TurnRequest)` (`turn-request.ts`). It keeps the ORDER of a turn's steps;
+  the steps themselves are typed modules beside it. `src/gateway/run.js` is the logic-free door
+  callers import (`export * from "./run.ts"`).
   Everything it decides BEFORE the first attempt is the ordered stages of
   `src/gateway/run-stages/` (TypeScript; each takes the typed context so far and returns the
   facts it adds, or ends the turn): the origin and principal, the effective settings, engine
@@ -106,19 +108,22 @@ post/edit the reply in the thread (degraded to the surface's capabilities) → u
   channel budget, product license admission, the runtime target and folder, the session and
   model, the environment and integrations (MCP assembly), the posture, and the
   grant artifacts and per-attempt preambles (runtime identity, container access facts, channel
-  credential names, the memory catalog). The one list `PRE_ATTEMPT_STAGES` in `run.js` is the
-  order of a turn's checks. Product license admission is its own stage, `admitProductLicense`
+  credential names, the memory catalog). The one list `PRE_ATTEMPT_STAGES` in
+  `run-stages/order.ts` is where the order of a turn's checks is read; it is typed position by
+  position (`PreAttemptStageList`), so a list that leaves the admission out or moves it does not
+  compile. Product license admission is its own stage, `admitProductLicense`
   (`run-stages/product-license.ts`, the only caller of `licenseAdmission()`), whose result every
   later stage requires.
-  Everything between those stages and the result is `src/gateway/run-attempts/` (TypeScript):
-  who may answer instead of the turn's own license and the pin facts (`candidates.ts`), the
-  failover decision ladder as pure functions (`failover.ts`), one attempt, the turn's own or a
+  Everything between those stages and the result is the attempt loop,
+  `src/gateway/run-attempts/` (TypeScript): who may answer instead of the turn's own license and
+  the pin facts (`candidates.ts`), the failover decision ladder as pure functions (`failover.ts`), one attempt, the turn's own or a
   takeover's (`attempt.ts`, built by `attempt-context.ts`), retrying an attempt in place
   (`transient-retry.ts`), the license pool walk and the Claude↔Codex takeover (`takeover.ts`),
   bringing the run environment up (`runtime-up.ts`) and the session row, the result object and
-  a failed turn's usage (`post-run.ts`). `run.js` itself holds the run slot, the credential
-  gate, the lease, the liveness mark, the cooldown reroute, the minting of the run capability,
-  and the sequence that calls the turn's own attempt and its recoveries.
+  a failed turn's usage (`post-run.ts`); the run slot, the credential gate, the lease, the
+  liveness mark, the cooldown reroute and the minting of the run capability (`prepare.ts`).
+  `run.ts` itself holds the sequence that calls them, the turn's own attempt and its recoveries.
+  `test/run-path-function-sizes.test.ts` fails on any function of these files over 120 lines.
 - `src/gateway/folders.js` + `library-skills.js` — channel folder provisioning: the generated
   `.claude/settings.json` (curated `permissions.allow`/`ask`/`deny`, `allowedMcpServers`,
   `autoMemoryEnabled:false`, `autoDreamEnabled:false`, the Stop hook — no `sandbox` block, no host
@@ -996,7 +1001,7 @@ Config that stays as **files** (read wholesale / bootstrap, hand-editable):
   disabling or circumventing the key verification, the usage limits or the usage reporting —
   including the `licenseAdmission()` call site (the `admitProductLicense` stage in
   `src/gateway/run-stages/product-license.ts` and its place in `PRE_ATTEMPT_STAGES` in
-  `src/gateway/run.js`) and the `license_usage` schema — is a license violation and is sent back in review. Patches to that directory, new
+  `src/gateway/run-stages/order.ts`) and the `license_usage` schema — is a license violation and is sent back in review. Patches to that directory, new
   tiers or limits, and any licensing/CLA/trademark text change need a prior discussion.
 - **One worktree per task; never edit a shared checkout's working tree.** Several threads,
   schedules and background jobs run in the same folder, and two of them editing one working

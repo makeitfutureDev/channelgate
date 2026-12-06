@@ -74,7 +74,7 @@ for (const platform of ["googlechat", "msteams"]) {
         await setUser(USER, { approved: true });
         const seen: Record<string, unknown>[] = [];
         const connector = { platform, post: async () => ({ messageId: `m${++sequence}` }), edit: async () => {}, directory: async () => ({ map: new Map(), maxWords: 1 }) };
-        const options = { connector, run: async (args: Record<string, unknown>) => { seen.push(args); return { content: "Done.", engine: target }; }, log: console };
+        const options = { connector, run: async (args: object) => { seen.push(args as Record<string, unknown>); return { content: "Done.", engine: target }; }, log: console };
         const ingest = createIngest(options);
         const conversationId = `directive-${platform}-${++sequence}`, threadKey = `thread-${sequence}`;
         const input = { platform, conversationId, kind: "dm", userId: USER, threadKey, messageId: `message-${sequence}`,
