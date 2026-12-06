@@ -176,8 +176,9 @@ test("Teams (and Google Chat, which uses the same field): only an organization a
   assert.equal(channel.meta.adminMode, undefined);
   const dm = await recorded(teamsContext({ isDM: true, template: "custom", dmUserId: "29:manager" }));
   await assert.rejects(handleGeneral("settings.access", { field: "mode", access_mode: "admin" }, dm, ui), /Only administrators/);
-  // A DM's network switch belongs to its template here.
-  await assert.rejects(handleGeneral("settings.access", { field: "allowNetwork", access_allowNetwork: "on" }, dm, ui), /DM template/);
+  // A DM's network switch is an organization admin's, as on every door (the card asks the settings
+  // layer since it draws the switch from the layer's views); its owner is refused in those words.
+  await assert.rejects(handleGeneral("settings.access", { field: "allowNetwork", access_allowNetwork: "on" }, dm, ui), /Only organization admins can change that/);
   // A template-following DM is detached: it keeps the template's values as its own.
   const templated = await recorded(teamsContext({ isDM: true, template: "user", dmUserId: "29:manager" }));
   await handleGeneral("settings.access", { field: "autoMode", access_autoMode: "on" }, templated, ui);

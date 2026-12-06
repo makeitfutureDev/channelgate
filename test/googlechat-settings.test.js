@@ -88,7 +88,8 @@ test('Chat Access is its own page, keeps its place after a change and is absent 
   await f.apply('settings.page', { page: 'agent' });
   const mode = await f.apply('settings.access', { field: 'autoMode', access_autoMode: 'on' });
   assert.equal(input(mode, 'settingsPage').items.find(item => item.selected).value, 'agent');
-  await patchChannelMeta(f.entry.slug, { isDM: true });
+  // The direct message is the person's own: its owner changes its mode (the settings layer's rule).
+  await patchChannelMeta(f.entry.slug, { isDM: true, dmUserId: f.owner });
   f.state.meta = await getChannelMeta(f.entry.slug);
   const dm = await f.build();
   assert.deepEqual(input(dm, 'settingsPage').items.map(item => item.value), ['agent', 'mcp', 'variables', 'skills', 'schedules', 'diagnostics', 'you']);

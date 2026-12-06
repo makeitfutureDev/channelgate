@@ -14,8 +14,9 @@ import { isAuthorized } from "../../gateway/modes.js";
 import { SettingProblem, refusalOf } from "../../gateway/settings/refusal.ts";
 import { resolvedChanges } from "../../gateway/runtime-pick.ts";
 import { conversationRuntimeStored } from "../../gateway/settings/runtime.ts";
-import { changeSettings, prepareSettingsChange } from "../../gateway/settings/service.ts";
-import type { DoorContext, PreparedChange, SettingChange, SettingRefusal, SettingScope } from "../../gateway/settings/types.ts";
+import { changeSettings, describeSettings, prepareSettingsChange } from "../../gateway/settings/service.ts";
+import type { SettingsFilter } from "../../gateway/settings/service.ts";
+import type { DoorContext, PreparedChange, SettingChange, SettingRefusal, SettingScope, SettingView } from "../../gateway/settings/types.ts";
 import { StaleThreadSettings, threadRuntimeRows } from "../../gateway/thread-engine.js";
 
 /** A selection's further licenses: none, "any", the ids, or a session row's stored text of them. */
@@ -60,6 +61,17 @@ export function assertCurrentAuthorized(ctx: SettingsDoorContext, meta: ChannelS
  */
 export function settingsDoor(ctx: SettingsDoorContext): DoorContext {
   return admittedDoor(ctx).door;
+}
+
+/**
+ * The settings layer's views of the conversation for the person this card answers to: which of
+ * its settings they may change here, and to which values (src/gateway/settings/service.ts
+ * describeSettings). Asked through the very door the card's controls write through (door `menu`,
+ * the card's surface, the roster check as admission), so the card offers exactly what an Apply
+ * is accepted for. Throws when the admission or the read is refused.
+ */
+export function describeConversationSettings(ctx: SettingsDoorContext, filter: SettingsFilter = {}): Promise<SettingView[]> {
+  return describeSettings({ channelId: ctx.channelId, slug: ctx.entry.slug, meta: ctx.meta }, settingsDoor(ctx), { scope: "channel", ...filter });
 }
 
 /**
