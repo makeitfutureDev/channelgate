@@ -31,6 +31,10 @@ export const EVENT_LABELS = Object.freeze({
     skill_revoked: "Skills revoked",
     skill_template_assigned: "Skill template assigned",
     gateway_update_started: "Gateway update started",
+    // A saved page of the chat operating manual (admin Settings): reviewed against today's shipped
+    // page and kept, or replaced by the shipped page.
+    gateway_guide_kept: "Chat operating manual page kept",
+    gateway_guide_reset: "Chat operating manual page reset",
     platform_connect: "Platform connected",
     platform_disconnect: "Platform disconnected",
     unauthorized_message: "Unauthorized message",

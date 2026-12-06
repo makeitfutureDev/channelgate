@@ -20,6 +20,14 @@ test("the release's event labels are the legacy module's, kind for kind", () => 
   }
 });
 
+test("an admin keeping or resetting a page of the chat operating manual shows in the default view", () => {
+  // src/web/routes/gateway-guide.ts audits both; the table opens on labelled kinds only.
+  for (const [kind, label] of [["gateway_guide_kept", "Chat operating manual page kept"], ["gateway_guide_reset", "Chat operating manual page reset"]]) {
+    assert.deepEqual([events.isAdminEvent({ event: kind }), events.eventLabel(kind)], [true, label], kind);
+  }
+  assert.equal(events.describeEvent({ event: "gateway_guide_reset", file: "references/skills.md", actor: "admin-ui", source: "admin-ui" }), "file: references/skills.md · source: admin-ui");
+});
+
 test("a channel policy change reads as key: before → after, and a truncated list as counts", () => {
   assert.equal(events.describeEvent({
     event: "channel_meta_changed", slug: "acme", actor: "admin-ui", keys: ["allowNetwork", "adminMode", "workDir"],
