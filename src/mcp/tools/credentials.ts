@@ -16,7 +16,10 @@
 // The input schema is ONE flat object: `type` plus every type's fields, each optional (an
 // OpenAI/Codex function schema must be an object at the top). The chosen type's own fields are
 // then checked strictly and a field that belongs to another type, or a missing one, is answered in
-// words; nothing is changed. The control-plane gate (../gateway-server.js) decides `add_credential`,
+// words; nothing is changed. The gateway server's chokepoint runs that check BEFORE the
+// control-plane gate (checkCredentialArgs, beside the action tools' checkActionArgs), so a call
+// that could never apply posts no approval card, and the handler runs it again for a saved card's
+// executor, which reaches it directly. The control-plane gate (../gateway-server.js) decides `add_credential`,
 // `remove_credential` and `change_credential` per type, exactly as it decided the tools they
 // replace: a share link's inline card, a secret's scope (an organization secret is an admin's),
 // a card for making a secret readable or approving a server for it; the token and key types are
@@ -157,6 +160,30 @@ function typedArgs(tool: string, fields: TypeFields, args: Record<string, unknow
   return { ok: false, result: problem(`\`${tool}\` with type \`${type}\`: ${problems.join("; ")}. ${takes} Nothing was changed.`) };
 }
 
+type ArgsCheck = { ok: true; args: Record<string, unknown> } | { ok: false; result: ToolResult };
+// Beside the definition object, like the audience: the SDK receives the definition unchanged.
+const checks = new WeakMap<object, (args: Record<string, unknown>) => ArgsCheck>();
+
+/** Remember the strict per-type check of a credential tool's definition, for the chokepoint. */
+function withCheck<T extends object>(definition: T, tool: string, fields: TypeFields, options: { optionalType?: boolean } = {}): T {
+  checks.set(definition, (args) => {
+    const checked = typedArgs(tool, fields, args, options);
+    if (!checked.ok) return checked;
+    return { ok: true, args: checked.type ? { type: checked.type, ...checked.args } : {} };
+  });
+  return definition;
+}
+
+/**
+ * The arguments of a call to a credential tool, checked against the chosen type's own fields
+ * BEFORE the control-plane gate: the call as the gate and the handler take it (`type` plus its
+ * parsed fields, nothing else), or the refusal in words. Undefined for any other definition.
+ */
+export function checkCredentialArgs(definition: unknown, args: Record<string, unknown> | undefined): ArgsCheck | undefined {
+  const check = definition && typeof definition === "object" ? checks.get(definition) : undefined;
+  return check ? check(args || {}) : undefined;
+}
+
 // `change_credential`: the secret's hidden or readable choice, or a server it may be sent to — one
 // of the two per call, as the two older tools were.
 const CHANGE_LINES: Partial<Record<CredentialType, string>> = { secret: SECRET_LINES.change };
@@ -175,13 +202,13 @@ export function register(server: ServerLike, ctx: Record<string, unknown>): void
 
   server.registerTool(
     "list_credentials",
-    audience("everyone", {
+    audience("everyone", withCheck({
       description: describe(
         "List credentials of one `type`, or of every type when `type` is omitted: YOUR OWN tokens and SSH keys, this channel's public file links "
           + "and the environment secrets a run here receives. A list never shows a token's, a key's or a secret's value, nor a link's URL.",
         LIST_LINES, ["list_api_tokens", "list_my_skill_tokens", "list_my_ssh_keys", "list_public_file_links", "list_secrets"]),
       inputSchema: { type: type.optional(), scope: SECRET_FIELDS.list.scope.describe("secret: which scope to list (default `all`)") },
-    }),
+    }, "list_credentials", FIELDS.list, { optionalType: true })),
     async (args = {}) => {
       const checked = typedArgs("list_credentials", FIELDS.list, args, { optionalType: true });
       if (!checked.ok) return checked.result;
@@ -194,7 +221,7 @@ export function register(server: ServerLike, ctx: Record<string, unknown>): void
 
   server.registerTool(
     "add_credential",
-    audience("everyone", {
+    audience("everyone", withCheck({
       description: describe("Create or register a credential, chosen by `type`: one of YOUR OWN tokens or SSH keys, a public link to one of this channel's files, "
         + "or an environment secret.", ADD_LINES,
         ["create_api_token", "create_my_skill_token", "add_my_ssh_key", "create_public_file_link", "set_secret"], ADD_TOKENS_RULE),
@@ -213,7 +240,7 @@ export function register(server: ServerLike, ctx: Record<string, unknown>): void
         headers: SECRET_FIELDS.add.headers.describe("secret: the request headers it goes in"),
         format: SECRET_FIELDS.add.format.describe("secret: how it is written into a header"),
       },
-    }),
+    }, "add_credential", FIELDS.add)),
     async (args = {}) => {
       const checked = typedArgs("add_credential", FIELDS.add, args);
       if (!checked.ok) return checked.result;
@@ -223,7 +250,7 @@ export function register(server: ServerLike, ctx: Record<string, unknown>): void
 
   server.registerTool(
     "remove_credential",
-    audience("everyone", {
+    audience("everyone", withCheck({
       description: describe("Revoke or remove a credential, chosen by `type`: one of YOUR OWN tokens or SSH keys (`id`), one of this channel's public file links (`id`), "
         + "or an environment secret (`name`).", REMOVE_LINES,
         ["revoke_api_token", "revoke_my_skill_token", "remove_my_ssh_key", "revoke_public_file_link", "remove_secret"]),
@@ -233,7 +260,7 @@ export function register(server: ServerLike, ctx: Record<string, unknown>): void
         name: z.string().optional().describe("secret: the variable name"),
         scope: SECRET_FIELDS.remove.scope.describe("secret: `personal` (default) or `organization` (admins)"),
       },
-    }),
+    }, "remove_credential", FIELDS.remove)),
     async (args = {}) => {
       const checked = typedArgs("remove_credential", FIELDS.remove, args);
       if (!checked.ok) return checked.result;
@@ -243,7 +270,7 @@ export function register(server: ServerLike, ctx: Record<string, unknown>): void
 
   server.registerTool(
     "change_credential",
-    audience("everyone", {
+    audience("everyone", withCheck({
       description: describe("Change how an environment secret is used, chosen by `type` (`secret`): hidden or readable in containers, "
         + "or a server a hidden one may be sent to.", CHANGE_LINES, ["set_secret_mode", "allow_secret_host"]),
       inputSchema: {
@@ -253,7 +280,7 @@ export function register(server: ServerLike, ctx: Record<string, unknown>): void
         mode: SECRET_FIELDS.change.mode.describe("secret: hidden, readable or auto"),
         allow_host: SECRET_FIELDS.change.allow_host.describe("secret: one host name (never a wildcard) the hidden secret may be sent to"),
       },
-    }),
+    }, "change_credential", FIELDS.change)),
     async (args = {}) => {
       const checked = typedArgs("change_credential", FIELDS.change, args);
       if (!checked.ok) return checked.result;

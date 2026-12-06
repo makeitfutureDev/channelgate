@@ -35,7 +35,7 @@ import { register as registerBackground, registerPermissionPrompt } from "./tool
 import { register as registerChannelAdmin, registerMemoryTool, registerMemoryReadTools } from "./tools/channel-admin.js";
 import { conversationSettingAuthz, register as registerSettings, settingsToolScope } from "./tools/settings.ts";
 import { POSTURE_MODE, parseMode } from "../gateway/settings/posture.ts";
-import { register as registerCredentials } from "./tools/credentials.ts";
+import { checkCredentialArgs, register as registerCredentials } from "./tools/credentials.ts";
 import { register as registerSlackNative } from "./tools/slack-native.js";
 import { register as registerTeamsNative } from "./tools/teams-native.js";
 import { register as registerConversationHistory } from "./tools/conversation-history.js";
@@ -1057,8 +1057,9 @@ export function createGatewayMcpServer(ctx) {
       // A tool with actions: the chosen action's own fields, checked strictly BEFORE the gate, so a
       // call that could never apply (a required field missing, another action's field given) is
       // answered in words with no approval card, and the gate and a saved card see only the
-      // action and its own fields. The action's handler checks them again.
-      const checked = checkActionArgs(def, args);
+      // action and its own fields. The action's handler checks them again. The credential tools,
+      // chosen by `type`, are checked the same way per type (./tools/credentials.ts).
+      const checked = checkActionArgs(def, args) ?? checkCredentialArgs(def, args);
       if (checked && !checked.ok) return checked.result;
       if (checked) args = checked.args;
       // An HTTP run API capability is honoured like a channel member's: ctxFromClaims already

@@ -145,3 +145,43 @@ test("a secret's value is in no answer, audit event, approval request, progress 
   assert.match(String(line), /secret/);
   assert.ok(!String(line).includes(VALUE));
 });
+
+test("a credential call that could never apply is refused in words before the gate posts any card", async () => {
+  const actor = "U_LS_PRE", channel = "C_LS_PRE";
+  await store.setUser(actor, { name: "Pre", approved: true });
+  const entry = await store.upsertChannelEntry(channel, { name: "links-secrets-pre", type: "channel", isDM: false });
+  await store.saveChannelMeta(entry.slug, { channelId: channel, type: "channel", isDM: false, mode: "worker", platform: "slack" });
+  const reached: string[] = [];
+  const handlers = Object.fromEntries((DAEMON_IPC_KINDS as string[]).map((kind) => [kind, () => {
+    reached.push(kind);
+    return kind === "approval" ? { allow: false } : { ok: true };
+  }]));
+  const ctx = ctxFromClaims({ channelId: channel, slug: entry.slug, authorId: actor, threadKey: "1700000000.000888", engine: "claude", principalTrusted: true, toolset: "full" },
+    { daemon: createDirectDaemonIpc(handlers) });
+  const server = createGatewayMcpServer(ctx), client = new Client({ name: "links-secrets-pre", version: "1" });
+  const [a, b] = InMemoryTransport.createLinkedPair();
+  await server.connect(b); await client.connect(a);
+  const text = (result: any) => result.content.map((part: any) => part.text || "").join("\n");
+  try {
+    const refusals: [string, Args, RegExp][] = [
+      ["add_credential", { type: "public_link", purpose: "share" }, /`add_credential` with type `public_link`: `path`/],
+      ["add_credential", { type: "public_link", purpose: "share", path: "x.pdf", name: "foo" }, /`name` is not an argument of this type/],
+      ["add_credential", { type: "secret", name: "K", value: VALUE, path: "x.pdf" }, /`path` is not an argument of this type/],
+      ["create_public_file_link", { purpose: "share" }, /`add_credential` with type `public_link`: `path`/],
+    ];
+    for (const [tool, args, expected] of refusals) {
+      reached.length = 0;
+      const answer = text(await client.callTool({ name: tool, arguments: args }));
+      assert.match(answer, expected, tool);
+      assert.match(answer, /Nothing was changed/, tool);
+      assert.deepEqual(reached, [], `${tool} ${JSON.stringify(args)}: no card and no daemon call`);
+      assert.ok(!answer.includes(VALUE), "never echoes a value");
+    }
+    // A call that fits still reaches the share link's card (denied here).
+    reached.length = 0;
+    await client.callTool({ name: "add_credential", arguments: { type: "public_link", purpose: "share", path: "x.pdf" } });
+    assert.ok(reached.includes("approval"), "a valid share call asks for approval");
+  } finally {
+    await client.close(); await server.close();
+  }
+});
