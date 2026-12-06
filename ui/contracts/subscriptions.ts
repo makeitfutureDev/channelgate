@@ -31,6 +31,8 @@ export interface HardcodedConversation {
   isDM: boolean;
   /** The conversation's chat system id. */
   platform: string;
+  /** The chat system's name, when the answer declares it (today's gateways do not; older answers never). */
+  platformLabel?: string;
   /** Pinned threads in it (thread lists only). */
   threads?: number;
 }

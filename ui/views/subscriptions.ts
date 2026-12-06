@@ -17,7 +17,7 @@
 //   keeps that node in its card across re-renders.
 // - `allLicenses` lists every license, with a note for those that have no subscription quota (the
 //   admin dashboard); without it only subscription accounts are shown (Activity).
-// - `platformLabel(id)` names a hard-coded conversation's chat system ("" names none).
+// - `platformLabel(conversation)` names a hard-coded conversation's chat system ("" names none).
 //
 // The list refreshes every 10 minutes while the tab is visible, and on Refresh.
 import type { HardcodedConversation, MakeDefaultAnswer, SubscriptionDefaults, SubscriptionList, SubscriptionRow, SubscriptionWindow } from "../contracts/subscriptions.ts";
@@ -34,7 +34,7 @@ export interface SubscriptionsOptions {
   isAdmin: boolean;
   signInPanel?: (engine: string) => Node | null;
   allLicenses?: boolean;
-  platformLabel?: (platform: string) => string;
+  platformLabel?: (conversation: HardcodedConversation) => string;
 }
 
 export interface MountedSubscriptions {
@@ -156,7 +156,7 @@ export function subscriptionSummary(rows: readonly SubscriptionRow[]): HTMLEleme
 interface CardOptions {
   isAdmin: boolean;
   signIn: boolean;
-  platformLabel: (platform: string) => string;
+  platformLabel: (conversation: HardcodedConversation) => string;
 }
 
 // Administrators only: the default-license badge or button, and where the license is hard-coded
@@ -168,7 +168,7 @@ function defaultsOf(row: SubscriptionRow, options: CardOptions): HTMLElement | n
   const channels = listed(facts.channels), threadChannels = listed(facts.threadChannels);
   const threads = Number.isSafeInteger(facts.threads) && facts.threads > 0 ? facts.threads : 0;
   const label = (item: HardcodedConversation) => {
-    const chat = typeof item.platform === "string" && item.platform ? options.platformLabel(item.platform) : "";
+    const chat = typeof item.platform === "string" && item.platform ? options.platformLabel(item) : "";
     return [`${item.isDM ? "" : "#"}${text(item.name) || text(item.channelId)}`, chat ? [" ", h("span", { class: "subscription-hardcoded-platform" }, chat)] : null];
   };
   const action = facts.isDefault ? h("span", { class: "subscription-default-badge" }, "Default license")

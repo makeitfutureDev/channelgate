@@ -1,9 +1,4 @@
 // Generated from ui/activity/pages/subscriptions.ts by npm run build:ui.
-// Activity → Subscriptions: the shared Subscriptions view (ui/views/subscriptions.ts) inside the
-// Activity chrome, on this session's API. An organization administrator also gets Make default;
-// the server decides that live on every request, the boot fact only decides what is offered.
-// When the session ends (an API call or the stream says so) the page stops and says how to get
-// back in, in words that fit every chat system.
 import { ApiError } from "../../kit/api.js";
 import { activitySurface } from "../../kit/page.js";
 import { mountSubscriptions } from "../../views/subscriptions.js";
@@ -36,8 +31,17 @@ const api = {
     patch: (path, body, options) => request("PATCH", path, body ?? {}, options),
     del: (path, body, options) => request("DELETE", path, body, options),
 };
-// A hard-coded conversation's chat system is named only when the person has more than one.
-const platformLabel = (id) => (boot.platforms.length > 1 ? boot.platforms.find(platform => platform.id === id)?.label ?? "" : "");
+// A hard-coded conversation's chat system is named unless it is the person's only one, so two
+// conversations of one name on different chat systems never look alike. The name is the one the
+// answer declares, else the person's own chat system's label, else the stored id (a chat system the
+// person has no account on, until the server declares names).
+const platformLabel = (item) => {
+    const own = boot.platforms;
+    if (own.length === 1 && own[0].id === item.platform)
+        return "";
+    const declared = typeof item.platformLabel === "string" ? item.platformLabel.trim() : "";
+    return declared || own.find(platform => platform.id === item.platform)?.label || item.platform;
+};
 const view = mountSubscriptions(chrome.main, {
     api,
     endpoints: { list: "/api/subscriptions", makeDefault: engine => `/api/subscriptions/${encodeURIComponent(engine)}/default` },

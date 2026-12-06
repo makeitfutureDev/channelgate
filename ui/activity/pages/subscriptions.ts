@@ -3,6 +3,7 @@
 // the server decides that live on every request, the boot fact only decides what is offered.
 // When the session ends (an API call or the stream says so) the page stops and says how to get
 // back in, in words that fit every chat system.
+import type { HardcodedConversation } from "../../contracts/subscriptions.ts";
 import { ApiError, type Api } from "../../kit/api.ts";
 import { activitySurface } from "../../kit/page.ts";
 import { mountSubscriptions } from "../../views/subscriptions.ts";
@@ -35,8 +36,16 @@ const api: Api = {
   del: (path, body, options) => request("DELETE", path, body, options),
 };
 
-// A hard-coded conversation's chat system is named only when the person has more than one.
-const platformLabel = (id: string) => (boot.platforms.length > 1 ? boot.platforms.find(platform => platform.id === id)?.label ?? "" : "");
+// A hard-coded conversation's chat system is named unless it is the person's only one, so two
+// conversations of one name on different chat systems never look alike. The name is the one the
+// answer declares, else the person's own chat system's label, else the stored id (a chat system the
+// person has no account on, until the server declares names).
+const platformLabel = (item: HardcodedConversation) => {
+  const own = boot.platforms;
+  if (own.length === 1 && own[0].id === item.platform) return "";
+  const declared = typeof item.platformLabel === "string" ? item.platformLabel.trim() : "";
+  return declared || own.find(platform => platform.id === item.platform)?.label || item.platform;
+};
 
 const view = mountSubscriptions(chrome.main, {
   api,

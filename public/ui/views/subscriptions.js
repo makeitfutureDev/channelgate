@@ -103,7 +103,7 @@ function defaultsOf(row, options) {
     const channels = listed(facts.channels), threadChannels = listed(facts.threadChannels);
     const threads = Number.isSafeInteger(facts.threads) && facts.threads > 0 ? facts.threads : 0;
     const label = (item) => {
-        const chat = typeof item.platform === "string" && item.platform ? options.platformLabel(item.platform) : "";
+        const chat = typeof item.platform === "string" && item.platform ? options.platformLabel(item) : "";
         return [`${item.isDM ? "" : "#"}${text(item.name) || text(item.channelId)}`, chat ? [" ", h("span", { class: "subscription-hardcoded-platform" }, chat)] : null];
     };
     const action = facts.isDefault ? h("span", { class: "subscription-default-badge" }, "Default license")

@@ -16,7 +16,7 @@ import { ensureTestEnv } from "./helpers.js";
 
 ensureTestEnv();
 const { getDb } = await import("../src/db/index.js");
-const { setUser } = await import("../src/config/store.js");
+const { saveChannelMeta, setUser, upsertChannelEntry } = await import("../src/config/store.js");
 const { activityApp, cspCollector, launchBrowser, OWNERS, workingTreeUi } = await import("./ui-browser-fixture.ts");
 const { uiReleaseFiles } = await import("./ui-release-fixture.ts");
 
@@ -157,6 +157,38 @@ test("Subscriptions is a release page for every owner: served from /ui/<rev>/, n
   }
 });
 
+test("an administrator tells apart hard-coded conversations of one name on different chat systems, for every owner", { skip: !process.env.CG_BROWSER_MODULE, timeout: 90_000 }, async (t) => {
+  // One #general on each chat system, each keeping the Codex license.
+  for (const [channelId, platform] of [["C_SUB_GENERAL", "slack"], ["teams:19:sub-general", "msteams"], ["gchat:spaces/sub-general", "googlechat"]]) {
+    const entry = await upsertChannelEntry(channelId, { name: "general", type: "channel", isDM: false, platform });
+    await saveChannelMeta(entry.slug, { channelId, name: "general", type: "channel", isDM: false, engine: "codex" });
+  }
+  const f = await activityApp(t, { source: switchableSource(), options: { readSubscriptions: subscriptions } });
+  const browser = await launchBrowser(t);
+  // A chat system the person uses is named by its label, one they have no account on by its id
+  // (until the server declares names), and the person's only chat system is not named.
+  const expected: Record<Owner, string[]> = {
+    slack: ["#general Microsoft Teams", "#general Slack", "#general googlechat"],
+    teams: ["#general", "#general googlechat", "#general slack"],
+    gchat: ["#general", "#general msteams", "#general slack"],
+  };
+  for (const owner of ["slack", "teams", "gchat"] as Owner[]) {
+    await setUser(OWNER_IDS[owner], { isAdmin: true });
+    const { context, page, errors, csp, home } = await signedIn(browser, f, owner);
+    await page.goto(`${home}/subscriptions`);
+    const hardcoded = page.locator('[data-hardcoded="codex"]');
+    await hardcoded.locator("summary").click();
+    assert.equal(await hardcoded.locator("summary").textContent(), "Hard-coded in 3 channels");
+    const lines = (await hardcoded.locator("li").allTextContents()).sort();
+    assert.deepEqual(lines, expected[owner], `${owner}: the hard-coded conversations`);
+    assert.equal(new Set(lines).size, 3, `${owner}: no two lines look alike`);
+    assert.deepEqual(await csp.violations(), [], owner);
+    assert.deepEqual(errors, [], owner);
+    await setUser(OWNER_IDS[owner], { isAdmin: false });
+    await context.close();
+  }
+});
+
 test("a new release reaches a new tab on the same server while the open tab keeps its revision and offers a reload; without the page the legacy page serves", { skip: !process.env.CG_BROWSER_MODULE, timeout: 90_000 }, async (t) => {
   const source = switchableSource();
   const f = await activityApp(t, { source, options: { readSubscriptions: subscriptions } });
@@ -180,9 +212,19 @@ test("a new release reaches a new tab on the same server while the open tab keep
   await old.page.locator("#cg-reload-notice").waitFor();
   assert.equal(await old.page.evaluate(() => (globalThis as any).__loaded), "first");
   assert.equal(await old.page.locator(".subscriptions-copy").first().textContent(), COPY, "the open tab keeps its own revision");
-  // It still loads its own, retained revision.
-  const retained = await old.page.evaluate(async (rev: string) => (await import(`/ui/${rev}/views/subscriptions.js`)).REFRESH_MS, first);
-  assert.equal(retained, 600_000);
+  // It still loads its own, retained revision from the server: a module it has not loaded yet is
+  // requested under that revision, and the view's file, fetched past every cache, is the first
+  // release's.
+  const requested: string[] = [];
+  old.page.on("request", (request: any) => requested.push(new URL(request.url()).pathname));
+  await old.page.evaluate(async (rev: string) => { await import(`/ui/${rev}/contracts/subscriptions.js`); }, first);
+  assert.ok(requested.includes(`/ui/${first}/contracts/subscriptions.js`), `the retained revision is asked for: ${requested.join(", ")}`);
+  const retained = await old.page.evaluate(async (rev: string) => {
+    const answer = await fetch(`/ui/${rev}/views/subscriptions.js`, { cache: "no-store" });
+    return { status: answer.status, text: await answer.text() };
+  }, first);
+  assert.equal(retained.status, 200, "the server still serves the retained revision");
+  assert.ok(retained.text.includes(COPY) && !retained.text.includes(CHANGED_COPY), "the retained revision is the first release's");
   // Dismissed, the notice comes back on the tab's next API call (the answer names the new release).
   await old.page.locator("#cg-reload-notice .cg-release-dismiss").click();
   assert.equal(await old.page.locator("#cg-reload-notice").count(), 0);

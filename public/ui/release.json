@@ -27,7 +27,7 @@
     "activity/chrome.css": "2ab76dfdc18a49f4ba0daced05b5563478a0dc7290a1795f2c7b79691c89e63e",
     "activity/chrome.js": "326ea2c1bddc633df3573af77f0b22274bb8f40633a034aef42c7867fab7fc47",
     "activity/layout.css": "380a6970e86483bf48dbb355fc2c3ceccca03213891c3a355cd5204ed8b6b28d",
-    "activity/pages/subscriptions.js": "5cd9948ef07cfe3b81bff0467e10ac7f760123ff8fca78f4f350df5ffd1e52de",
+    "activity/pages/subscriptions.js": "d768d7c74f7eff33c4dfdc1eefedb77aafa29d3f0ee47f6ebf270fcd4f72aa01",
     "activity/theme.css": "29702b488e16a3b2bdd0ea3e61b7e259f6d3928c9f7f1fa044e410611fc22381",
     "contracts/boot.js": "f35f2ad8da44190f14abd6162bb5655f4c2ba2e27dc18c6c5677bc460f9faa5a",
     "contracts/feed.js": "453bf44c2c38ca3fb401781d6dc5f63f6e3f4ab4ce8abc2edd25a8caeba69aaa",
@@ -46,6 +46,6 @@
     "kit/store.js": "9f1dc17e25873e9d8f303baa4a5744be3365b5e7878c003756aebad26484bb4f",
     "kit/styles.js": "1490e7b38d748e5fc5bd54daf5281c28fe3c2a7e7ec8aded3c5a0141f73af1f7",
     "views/subscriptions.css": "06d7ab05265760def5b18b50ba13d80a66e263644e1616acf2e778364d4b580b",
-    "views/subscriptions.js": "0a98acaf21ae05c5409d4153cf00ccd5679f2140206976593c6f3417da2fe842"
+    "views/subscriptions.js": "4e4e6a1bd3aa109714aaf64cdc14b0ab4ce6b2bb0a7ce55f41a70dc58833040e"
   }
 }
