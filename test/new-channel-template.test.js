@@ -10,7 +10,8 @@ const CONVERSATIONS_ON_RELEASE = JSON.parse(readFileSync(new URL("../public/ui/r
   .admin.pages.some((page) => page.view === "channels");
 const conversationsPage = (file) => readFileSync(new URL(`../ui/admin-pages/${file}`, import.meta.url), "utf8");
 
-const app = readFileSync(new URL("../src/slack/app.js", import.meta.url), "utf8");
+// The bot's own join is handled in src/slack/handlers/membership.ts (registered from src/slack/app.js).
+const app = readFileSync(new URL("../src/slack/handlers/membership.ts", import.meta.url), "utf8");
 const pipeline = readFileSync(new URL("../src/slack/message-pipeline.js", import.meta.url), "utf8");
 const ingest = readFileSync(new URL("../src/platforms/ingest.js", import.meta.url), "utf8");
 

@@ -112,7 +112,7 @@ test("Resume rechecks requester, channel, authorization and membership", async (
 test("manifest and Bolt expose native menu controls", () => {
   const manifest = JSON.parse(readFileSync(new URL("../slack-app-manifest.json", import.meta.url)));
   assert.ok(manifest.features.slash_commands.some(c => c.command === "/menu"));
-  const source = readFileSync(new URL("../src/slack/app.js", import.meta.url), "utf8");
+  const source = readFileSync(new URL("../src/slack/handlers/commands.ts", import.meta.url), "utf8");
   assert.match(source, /app.command\("\/menu", handleMenuCommand\)/);
   assert.match(source, /app.action\(MENU_RESUME_ACTION_ID, handleMenuResumeAction\)/);
   assert.equal(runtime.calls.spawn.length, 0);

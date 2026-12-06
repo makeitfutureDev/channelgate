@@ -2,7 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
-const source = readFileSync(new URL("../src/slack/app.js", import.meta.url), "utf8");
+// The Slack reaction handlers (moved out of src/slack/app.js into src/slack/handlers/reactions.ts).
+const source = readFileSync(new URL("../src/slack/handlers/reactions.ts", import.meta.url), "utf8");
 
 test("digest dismissal is routed after reminder acknowledgments and before direct-thread reactions", () => {
   assert.match(source, /applyDigestDoneReaction/);

@@ -1,5 +1,5 @@
 // Slack's registered slash commands, held to each other: what `/help` calls a registered command,
-// what slack-app-manifest.json registers, what src/slack/app.js has a handler for, and the one
+// what slack-app-manifest.json registers, what src/slack/handlers/commands.ts has a handler for, and the one
 // list the guide is built from (src/slack/slash-commands.ts). Before this file the guide named
 // `/status` (the manifest registers `/status-cg`) and left out `/home`.
 import test from "node:test";
@@ -37,7 +37,7 @@ test("every command /help calls a registered Slack command is in the manifest, a
 test("the guide's list is the manifest's, in its order, and every entry has a handler", () => {
   assert.deepEqual([...SLACK_SLASH_COMMANDS], names);
   assert.ok(HELP_TEXT.includes(slackSlashCommandsGuide()), "the guide carries the sentence built from the list");
-  const app = readFileSync(new URL("../src/slack/app.js", import.meta.url), "utf8");
+  const app = readFileSync(new URL("../src/slack/handlers/commands.ts", import.meta.url), "utf8");
   const handled = [...app.matchAll(/app\.command\("(\/[a-z0-9_-]+)"/g)].map((match) => match[1]);
   for (const name of names) assert.ok(handled.includes(name), `${name} has a handler`);
   // A handler the manifest does not list is one of these two, each kept on purpose: `/status` for

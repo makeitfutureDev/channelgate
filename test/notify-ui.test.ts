@@ -205,7 +205,7 @@ test("an acknowledged reminder's notices are repainted through the clicked conne
 
 test("a ✅ on a Slack reminder repaints its notices too, through the live Slack connection", async () => {
   const { readFileSync } = await import("node:fs");
-  const source = readFileSync(new URL("../src/slack/app.js", import.meta.url), "utf8");
+  const source = readFileSync(new URL("../src/slack/handlers/reactions.ts", import.meta.url), "utf8");
   const branch = source.slice(source.indexOf("const ack = findAckByMessage(channelId, event.item?.ts);"), source.indexOf("Core completion reactions"));
   assert.ok(branch.length > 0, "the reaction branch is found");
   assert.match(branch, /deleteAck\(ack\.id\)[\s\S]*closeReminderCards\(null, ack, by\)/);

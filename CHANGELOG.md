@@ -532,6 +532,14 @@
   `src/slack/settings-modal/views.ts`, each with `register()`. Every action id reaches the branch it
   reached before (`test/channel-settings-modal.test.js` lists them); listener order, views and
   messages are unchanged.
+- Contributors: the rest of Slack's Bolt wiring moved out of `connectAndWire` in
+  `src/slack/app.js` into `src/slack/handlers/`: `messages.ts` (message, app_mention,
+  app_context_changed), `commands.ts` (the slash commands, the /model wizard's controls, Resume and
+  the reply menu's buttons), `reactions.ts` (reaction_added decided by kind in named steps:
+  reminder acknowledgment, completion, stop, mention-by-reaction; reaction_removed), `home.ts`
+  (App Home) and `membership.ts` (member joined/left, the pending join mention). `connectAndWire`
+  is now the connection, one deps object and the ordered register calls (92 lines; `app.js` 429).
+  The registration snapshot is unchanged and `app.js` still exports every name it exported.
 - Contributors: Google Chat card clicks (approvals, queued messages, harness switch, question
   forms, background job status, reminder Acknowledge) go through the one card action router
   (`routeCardAction`) from `src/platforms/googlechat/controls.js`, applied by
