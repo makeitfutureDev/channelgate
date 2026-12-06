@@ -167,7 +167,7 @@ test("a masked record carries tails and flags, never a token; an undeclared fiel
 });
 
 // ── The Slack Settings page, page by page ───────────────────────────────────────────────────────
-// Every page of the Slack Settings modal (src/slack/app.js settingsRootView) as Block Kit JSON, for
+// Every page of the Slack Settings modal (src/slack/settings-modal/snapshot.ts settingsRootView, re-exported by src/slack/app.js) as Block Kit JSON, for
 // a seeded channel and direct message, recorded before the page's helpers moved out of app.js into
 // src/slack/settings-modal/ (bf-app-settings-helpers). A move must draw exactly these views; a
 // deliberate change to a page regenerates the snapshot with UPDATE_SLACK_SETTINGS_VIEWS=1 and the

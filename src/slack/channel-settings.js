@@ -348,7 +348,7 @@ function vpnButton(state, enabled) {
 // The VPN is one more thing this channel's network either does or does not do, so it rides
 // directly under the network switch instead of owning a section further down the page. It is the
 // settings layer's view of `vpn.enabled` (src/gateway/settings/vpn.ts), read after the modal opened
-// because its status helper is slow (src/slack/app.js settingsVpnView): on or off, the status
+// because its status helper is slow (src/slack/settings-modal/snapshot.ts settingsVpnView): on or off, the status
 // words and missing secrets the view carries, and the switch only when the layer accepts turning
 // it the other way from this person now — else why not, in the layer's words (Network off, missing
 // secrets, a change already under way, who may switch it). `snapshot.vpn` absent: still being read.
@@ -371,7 +371,7 @@ function vpnRows(snapshot, state) {
 // Its work folder, additional folders and Google Drive folder, and in a shared conversation its
 // agent-directory profile: the settings layer's views of groups workspace and directory
 // (src/gateway/settings/workspace.ts, directory.ts), asked in the page's one read
-// (src/slack/app.js settingsModalViews). Each is an input where its view is editable — saved with
+// (src/slack/settings-modal/snapshot.ts settingsModalViews). Each is an input where its view is editable — saved with
 // the modal's Save, all in one change of the settings layer — else one line with its value and
 // the view's reason. A direct message has no directory profile, so the layer lists none there.
 //
@@ -886,7 +886,7 @@ const FLAG_SETTINGS = Object.freeze({ autoMode: POSTURE_AUTO, cleanMode: POSTURE
 const MODE_FLAGS_BLOCK_ID = "cg_mode_flags";
 
 // The settings layer's views the page was built with (src/gateway/settings/service.ts
-// describeSettings, asked by src/slack/app.js through the door the page writes through): which of
+// describeSettings, asked by src/slack/settings-modal/snapshot.ts through the door the page writes through): which of
 // the conversation's posture, access, approved-harness and configuration settings this person may
 // change here, and to what. The page draws its controls from that answer and decides none itself; without it
 // (the views could not be read) everything is shown read-only.

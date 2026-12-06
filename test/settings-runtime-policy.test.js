@@ -53,10 +53,11 @@ test("the Settings handlers keep the allow list with administrators and check a 
   // The channel-default runtime control of the Settings page (the handler calls it for every pick).
   assert.match(src, /const runtimeTarget = runtimeSelectTarget\(actionId\);\s*if \(runtimeTarget\) \{[\s\S]*?await applyChannelRuntimeSelection\(/);
   // The write is the settings layer's, through this page's door (src/slack/runtime-door.ts).
-  const select = src.match(/export async function applyChannelRuntimeSelection\([\s\S]*?storeSlackRuntime\(/)?.[0] || "";
+  const save = readFileSync(new URL("../src/slack/settings-modal/save.ts", import.meta.url), "utf8");
+  const select = save.match(/export async function applyChannelRuntimeSelection\([\s\S]*?storeSlackRuntime\(/)?.[0] || "";
   assert.match(select, /assertChannelEngineApproved\(meta, actualEngine\)/);
   assert.ok(select.indexOf("assertChannelEngineApproved") < select.indexOf("storeSlackRuntime("));
-  for (const file of ["../src/slack/app.js", "../src/slack/message-pipeline.js", "../src/slack/turn/in-thread-commands.ts", "../src/slack/model-wizard.js", "../src/platforms/conversation-controls.js", "../src/platforms/msteams/controls.js", "../src/config/settings.js"]) {
+  for (const file of ["../src/slack/app.js", "../src/slack/settings-modal/save.ts", "../src/slack/settings-modal/snapshot.ts", "../src/slack/message-pipeline.js", "../src/slack/turn/in-thread-commands.ts", "../src/slack/model-wizard.js", "../src/platforms/conversation-controls.js", "../src/platforms/msteams/controls.js", "../src/config/settings.js"]) {
     assert.doesNotMatch(readFileSync(new URL(file, import.meta.url), "utf8"), /canChangeChannelRuntime|getModelChangeAccess/, file);
   }
 });
