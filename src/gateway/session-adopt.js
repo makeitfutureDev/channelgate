@@ -43,8 +43,11 @@ import { selectableLicenses } from "./license-pool.js";
 
 // Harnesses whose sessions live in a local, gateway-readable store and can therefore be adopted:
 // only a transcript whose cwd we can verify passes the same-channel check. Every license of one
-// writes that harness's transcript format, into its own directory.
-const ADOPTABLE = new Set(["claude", "codex"]);
+// writes that harness's transcript format, into its own directory. Each harness is keyed to the
+// reader of its own store (the readers are function declarations below). The key order is the
+// search order for a bare id: the thread's harness first, then the others in this order.
+export const SESSION_LOCATORS = Object.freeze({ claude: locateClaudeSession, codex: locateCodexSession });
+const ADOPTABLE = new Set(Object.keys(SESSION_LOCATORS));
 
 // The real state dirs — the same expressions run-grant-artifacts.js uses to build the engine
 // homes it hands the subprocess. Those homes only SYMLINK `projects` / `sessions` back here, so
@@ -378,7 +381,7 @@ export async function locateSession(engine, sessionId, options = {}) {
   for (const store of await storesFor(engine, options)) {
     let found = null;
     try {
-      found = harness === "claude" ? await locateClaudeSession(id, store) : await locateCodexSession(id, store);
+      found = await SESSION_LOCATORS[harness](id, store);
     } catch (error) {
       // A container that will not start, a CLI that is gone: the remaining stores still answer, and
       // "not found" stays a fact about this machine rather than a swallowed crash.

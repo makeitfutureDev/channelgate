@@ -1,7 +1,7 @@
 import { BUILTIN_ENGINE_ADAPTERS, licenseAdaptersFor } from "./adapters.js";
 import { createAdapterRegistry } from "./contract.js";
 import {
-  DEFAULT_LICENSE_NAME, LICENSE_POOL_ANY, builtinLicenseName, harnessLabel, harnessOfLicenseId, isHarnessId, isRemovedLicenseId,
+  DEFAULT_LICENSE_NAME, HARNESSES, LICENSE_POOL_ANY, builtinLicenseName, harnessLabel, harnessOfLicenseId, isHarnessId, isRemovedLicenseId,
   licenseChannelOf, licenseKindOfId, normalizeLicenseRecords, readLicensePool, removedLicenseIds, setLicenseRecords,
 } from "./license-state.js";
 
@@ -40,6 +40,12 @@ export function harnessOf(engine) {
   return isHarnessId(cli) ? cli : harnessOfLicenseId(String(engine || ""));
 }
 export const sameHarness = (a, b) => Boolean(harnessOf(a)) && harnessOf(a) === harnessOf(b);
+// A model value an older picker posted for this engine's harness (license-state.js
+// `legacyPickerModels`): still a valid click on a button or dropdown already sitting in a chat.
+export function isLegacyPickerModel(engine, value) {
+  const harness = harnessOf(engine);
+  return Boolean(HARNESSES.find((entry) => entry.id === harness)?.legacyPickerModels.includes(value));
+}
 // The licenses of a harness, built-ins first, in registry order.
 export function licensesOfHarness(harness) {
   return ENGINE_IDS.filter((id) => harnessOf(id) === harness);
