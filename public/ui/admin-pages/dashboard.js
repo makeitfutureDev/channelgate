@@ -3,7 +3,7 @@ import { h, svg } from "../kit/dom.js";
 import { definePage, mountPage, resource } from "../kit/page.js";
 import { readEngineManifests } from "../views/engine-names.js";
 import { approvalsCard, decisionErrorDialog } from "./dashboard/approvals.js";
-import { barList, channelBars, hideBucket, modelLegend, modelList, moreNote, note, showBucket, stackedChartCard } from "./dashboard/charts.js";
+import { barList, channelBars, modelLegend, modelList, moreNote, note, stackedChartCard } from "./dashboard/charts.js";
 import { activeRow, activeRunsFor, approvalPath, bucketLabel, chartData, compact, count, DASH_TOP_N, dashboardPath, externalScanNote, HARNESSES, kpis, ORIGIN_LABEL, RANGES, readActiveRuns, readApprovals, readDashboard, SOURCES, threadChoicePath, UNIT_WORD, usd, } from "./dashboard/model.js";
 const data = {
     dashboard: resource((state) => dashboardPath(state), { validate: readDashboard }),
@@ -59,7 +59,7 @@ function body(ctx, answer, host) {
         kpiRow(ctx, answer),
         h("div", { attrs: { id: "dash-approvals" } }, approvalsCard(ctx.data.approvals.status === "error" ? undefined : ctx.data.approvals.value, new Set(ctx.state.deciding), Date.now())),
         h("div", { class: "dash-legend" }, modelLegend(keys)),
-        h("div", { class: "dash-grid" }, stackedChartCard(chart, { id: "cost", title: `Token est. cost per ${per}`, metric: "cost", peak: costPeakLabel, axis, format: "usd", grid: true }), stackedChartCard(chart, { id: "runs", title: "Runs", metric: "runs", peak: `peak ${count(peakOf("runs"))}`, axis, format: "num" }), stackedChartCard(chart, { id: "tokens", title: "Tokens", metric: "tokens", peak: `peak ${compact(peakOf("tokens"))}`, axis, format: "compact" }), card("Where usage came from", `${origins.length} source${origins.length === 1 ? "" : "s"}`, barList(origins, origin => origin.cost || 0, origin => [h("span", null, usd(origin.cost)), h("span", null, `${count(origin.runs)} turns`), h("span", null, `${compact(origin.tokens)} tokens`)], "#91c9ce", "No usage in this window.", { keys, metric: "cost" }), note("ov-note", externalScanNote(answer.externalScan)))),
+        h("div", { class: "dash-grid" }, stackedChartCard(chart, { id: "cost", title: `Token est. cost per ${per}`, metric: "cost", peak: costPeakLabel, axis, format: "usd", grid: true }, ctx.state.tips.cost), stackedChartCard(chart, { id: "runs", title: "Runs", metric: "runs", peak: `peak ${count(peakOf("runs"))}`, axis, format: "num" }, ctx.state.tips.runs), stackedChartCard(chart, { id: "tokens", title: "Tokens", metric: "tokens", peak: `peak ${compact(peakOf("tokens"))}`, axis, format: "compact" }, ctx.state.tips.tokens), card("Where usage came from", `${origins.length} source${origins.length === 1 ? "" : "s"}`, barList(origins, origin => origin.cost || 0, origin => [h("span", null, usd(origin.cost)), h("span", null, `${count(origin.runs)} turns`), h("span", null, `${compact(origin.tokens)} tokens`)], "#91c9ce", "No usage in this window.", { keys, metric: "cost" }), note("ov-note", externalScanNote(answer.externalScan)))),
         h("div", { class: "dash-stack" }, card("Models — token cost & usage", `${count(answer.models.length)} model${answer.models.length === 1 ? "" : "s"}`, modelList(answer.models, chart.colors), assumedRuns > 0 ? note("ov-note", `${count(assumedRuns)} run(s) recorded no model and are charted under the fallback for their engine (Settings → Agent defaults). Their cost is what was actually recorded; only the model is assumed.`) : null), card("Channels — runs, token cost & tokens", "three bars per channel, split by model", channelBars(channels, keys), moreNote(answer.byChannel.length - channels.length)), card("Runs per user", `${users.length} of ${count(t.users)}`, barList(users, user => user.runs, user => [h("span", null, `${count(user.runs)} runs`), h("span", null, `${compact(user.tokens)} tokens`), h("span", null, `${usd(user.cost)} est.`)], "#91c9ce", "No user activity yet.", { keys, metric: "runs" }), moreNote(answer.byUser.length - users.length)), card("Top skills — usage", "last 30 days", barList(answer.topSkills.slice(0, 10), skill => skill.uses, skill => `${count(skill.uses)} uses`, "#6ea6a1", "No skill usage yet."))),
     ];
 }
@@ -150,7 +150,7 @@ function overviewPage(host) {
     return definePage({
         id: "dashboard",
         data,
-        initial: { range: "last30", harness: "all", source: "all", tick: 0, deciding: [], decisionError: null },
+        initial: { range: "last30", harness: "all", source: "all", tick: 0, deciding: [], decisionError: null, tips: {} },
         view: ctx => view(ctx, host),
         actions: {
             range: scope("range"),
@@ -182,18 +182,23 @@ function overviewPage(host) {
                 const node = target;
                 return node?.nodeType === Node.ELEMENT_NODE ? node.closest(".spark-hover") : null;
             };
-            // The bucket each chart's tooltip shows, for the arrow keys.
-            const current = new WeakMap();
+            // The bucket each chart's tooltip shows (page state, read by the arrow keys); the state
+            // changes only when the bucket does, so a pointer moving within one bucket renders nothing.
+            const idOf = (element) => element.dataset.stack ?? "";
+            const current = (element) => ctx.state.tips[idOf(element)];
             const show = (element, index) => {
-                const data = chart();
-                const n = data?.series.length ?? 0;
-                if (!data || !n)
+                const n = chart()?.series.length ?? 0;
+                if (!n)
                     return;
                 const at = Math.max(0, Math.min(n - 1, index));
-                current.set(element, at);
-                showBucket(element, data, at);
+                if (current(element) !== at)
+                    ctx.set(state => ({ tips: { ...state.tips, [idOf(element)]: at } }));
             };
-            const hide = (element) => { current.delete(element); hideBucket(element); };
+            const hide = (element) => {
+                if (current(element) === undefined)
+                    return;
+                ctx.set(state => { const tips = { ...state.tips }; delete tips[idOf(element)]; return { tips }; });
+            };
             // Crosshair and tooltip for the stacked time charts: pointer-driven and keyboard-reachable
             // (the chart is focusable and the arrow keys step buckets), so the reading is not mouse-only.
             root.addEventListener("pointermove", event => {
@@ -215,7 +220,7 @@ function overviewPage(host) {
             root.addEventListener("focusin", event => {
                 const element = hostOf(event.target);
                 if (element && event.target === element)
-                    show(element, current.get(element) ?? (chart()?.series.length ?? 0) - 1);
+                    show(element, current(element) ?? (chart()?.series.length ?? 0) - 1);
             }, { signal });
             root.addEventListener("focusout", event => {
                 const element = hostOf(event.target);
@@ -236,7 +241,7 @@ function overviewPage(host) {
                 if (!target.matches(".spark-hover"))
                     return;
                 const n = chart()?.series.length ?? 0;
-                const at = current.get(target);
+                const at = current(target);
                 if (key === "ArrowLeft") {
                     event.preventDefault();
                     show(target, (at === undefined ? n : at) - 1);

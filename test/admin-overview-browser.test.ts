@@ -53,13 +53,13 @@ const CONVERSATIONS = [
   { id: "gchat:spaces/AAAAOVDS", name: "design-ov", slug: "design-ov", platform: "googlechat", author: "ov-cy@example.com", authorName: "Cy Member" },
 ];
 
-async function adminApp(t: any) {
+async function adminApp(t: any, uiSource = overlaySource()) {
   saveSettings({ publicUrl: "", adminPassword: "disposable-overview-fixture", apiKey: RUN_KEY });
   await setUser(ADMIN, { name: "Fixture administrator", isAdmin: true });
   let cookie = "";
   createAdminSession({ headers: {} }, { setHeader: (_name: string, value: string) => { cookie = value.split(";")[0]; } }, ensureUserAdminAccount(ADMIN));
   const createApp = createWebApp as (options: Record<string, unknown>) => ReturnType<typeof createWebApp>;
-  const app = createApp({ uiSource: overlaySource(), slack: { snapshot: () => ({ connected: true, status: "connected", user: "overview-fixture" }), getClient: () => null } });
+  const app = createApp({ uiSource, slack: { snapshot: () => ({ connected: true, status: "connected", user: "overview-fixture" }), getClient: () => null } });
   const server = await new Promise<Server>((resolve) => { const s = app.listen(0, "127.0.0.1", () => resolve(s)); });
   t.after(() => new Promise((resolve) => { server.closeAllConnections(); server.close(resolve); }));
   const base = `http://localhost:${(server.address() as AddressInfo).port}`;
@@ -246,12 +246,25 @@ test("Overview is a release page: usage of every chat system, live sessions, app
   assert.match(await page.textContent("#dash-body .dash-stack .chart-card:nth-child(4)"), /release-notes.*1 uses/s);
   assert.match(await page.textContent("#dash-body .dash-grid .chart-card:nth-child(4)"), /Chat gateway/);
 
-  // Live sessions: a turn that starts shows on the tile and in the open list without a reload.
+  // Live sessions: a turn that starts shows on the tile and in the open list without a reload,
+  // and a chart's open tooltip stays open under the pointer through that live re-render.
   const stream = f.streams.find((search) => search.startsWith("?ui="));
   assert.ok(stream && /^\?ui=[0-9a-f]{64}$/.test(stream), "the admin stream (with the release event) is opened with the tab's revision");
+  await costChart.scrollIntoViewIfNeeded();
+  const middle = (await costChart.boundingBox())!;
+  await page.mouse.move(middle.x + middle.width / 2, middle.y + middle.height / 2);
+  await tip.waitFor({ state: "visible" });
+  const reading = await tip.textContent();
+  const at = await tip.evaluate((element: any) => element.style.getPropertyValue("--ov-x"));
   recordActiveRun(RUN_IDS[0], { channelId: CONVERSATIONS[0].id, slug: "general-ov", authorId: "U_OV_ANA", threadKey: "1.1", engine: "claude", model: "claude-opus-5-5",
     text: RUN_KEY, startedAt: Date.now() - 65_000 });
   await page.waitForFunction(() => globalThis.document.querySelector('[data-live-active="value"]')?.textContent === "1");
+  assert.equal(await tip.isVisible(), true, "the tooltip survives a live re-render");
+  assert.equal(await tip.textContent(), reading);
+  assert.equal(await tip.evaluate((element: any) => element.style.getPropertyValue("--ov-x")), at);
+  assert.equal(await costChart.locator(".spark-cursor").isVisible(), true);
+  await page.mouse.move(5, 5);
+  await tip.waitFor({ state: "hidden" });
   assert.equal(await page.textContent('[data-live-active="sub"]'), "running now — view");
   await page.locator('.kpi[data-action="active"]').click();
   const activeDialog = page.locator("dialog#active-modal");
@@ -374,6 +387,24 @@ test("Overview reports a dashboard it cannot read and keeps the rest of the admi
   await page.locator('.nav-item[data-view="users"]').click();
   await page.waitForSelector("#view-users.active");
   await clean(f);
+});
+
+test("Overview says so when the served release names no Overview page", { skip: !process.env.CG_BROWSER_MODULE, timeout: 120_000 }, async (t) => {
+  const f = await adminApp(t, overlaySource({ omit: ["dashboard"] }));
+  const { page } = f;
+  await page.goto(`${f.base}/`);
+  await page.waitForSelector("#view-dashboard.active");
+  const notice = page.locator('#view-dashboard [role="alert"]');
+  await notice.waitFor();
+  assert.equal(await notice.textContent(), "This page could not be loaded. Reload the dashboard to try again.");
+  // A legacy view still works, and coming back says the same once.
+  await page.locator('.nav-item[data-view="users"]').click();
+  await page.waitForSelector("#view-users.active");
+  await page.locator('.nav-item[data-view="dashboard"]').click();
+  await page.waitForSelector("#view-dashboard.active");
+  assert.equal(await page.locator("#view-dashboard > *").count(), 1);
+  assert.deepEqual(await f.violations.violations(), [], "no CSP violation");
+  assert.deepEqual(f.errors, []);
 });
 
 async function waitUntil(check: () => boolean, ms = 5_000): Promise<boolean> {

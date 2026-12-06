@@ -43,39 +43,28 @@ function columns(data: ChartData, metric: Metric, grid: boolean): SVGSVGElement 
   return chart;
 }
 
-// A stacked chart card with a hover layer for the model totals in each time bucket.
-export function stackedChartCard(data: ChartData, chart: StackedChart): HTMLElement {
+// A stacked chart card with a hover layer for the model totals in each time bucket. `open` is the
+// bucket whose tooltip shows (page state, so a re-render keeps it): the crosshair and the tip sit
+// at the bucket's centre (a custom property), anchored left of it past 60% so the last buckets
+// stay on the card.
+export function stackedChartCard(data: ChartData, chart: StackedChart, open?: number): HTMLElement {
+  const tip = open === undefined ? null : bucketTip(data, open, chart.metric, chart.format);
+  const pct = tip && open !== undefined ? ((open + 0.5) / data.series.length) * 100 : 0;
+  const at = tip ? { "--ov-x": `${pct}%` } : undefined;
   return h("div", { class: "chart-card" },
     h("div", { class: "chart-title" }, h("h3", null, chart.title), h("span", { class: "chart-peak" }, chart.peak)),
     h("div", { class: "spark-hover", attrs: { tabindex: 0 }, dataset: { stack: chart.id, metric: chart.metric, fmt: chart.format } },
       columns(data, chart.metric, chart.grid === true),
-      h("span", { class: "spark-cursor", attrs: { hidden: true } }),
-      h("div", { class: "spark-tip", attrs: { role: "status", hidden: true } })),
+      h("span", { class: "spark-cursor", attrs: { hidden: !tip }, vars: at }),
+      h("div", { class: ["spark-tip", pct > 60 && "flip"], attrs: { role: "status", hidden: !tip }, vars: at }, tip
+        ? [
+          h("div", { class: "spark-tip-head" }, `${tip.label} · `, h("strong", null, tip.total)),
+          tip.rows.length
+            ? tip.rows.map(row => h("div", { class: "spark-tip-row" }, swatch(row.color), row.label, h("strong", { class: "ov-val" }, row.value)))
+            : h("div", { class: "spark-tip-row" }, tip.empty),
+        ]
+        : null)),
     h("div", { class: "spark-axis" }, h("span", null, chart.axis[0] || ""), h("span", null, chart.axis[1] || "")));
-}
-
-// Show one bucket's tooltip in a chart's hover layer: the crosshair and the tip at the bucket's
-// centre (a custom property), anchored left of it past 60% so the last buckets stay on the card.
-export function showBucket(host: HTMLElement, data: ChartData, index: number): void {
-  const tip = bucketTip(data, index, host.dataset.metric as Metric, host.dataset.fmt as ChartFormat);
-  const tipEl = host.querySelector<HTMLElement>(".spark-tip");
-  const cursor = host.querySelector<HTMLElement>(".spark-cursor");
-  if (!tip || !tipEl || !cursor) return;
-  const pct = ((index + 0.5) / data.series.length) * 100;
-  for (const element of [cursor, tipEl]) {
-    element.style.setProperty("--ov-x", `${pct}%`);
-    element.hidden = false;
-  }
-  tipEl.classList.toggle("flip", pct > 60);
-  tipEl.replaceChildren(
-    h("div", { class: "spark-tip-head" }, `${tip.label} · `, h("strong", null, tip.total)),
-    ...(tip.rows.length
-      ? tip.rows.map(row => h("div", { class: "spark-tip-row" }, swatch(row.color), row.label, h("strong", { class: "ov-val" }, row.value)))
-      : [h("div", { class: "spark-tip-row" }, tip.empty)]));
-}
-
-export function hideBucket(host: HTMLElement): void {
-  for (const element of host.querySelectorAll<HTMLElement>(".spark-tip, .spark-cursor")) element.hidden = true;
 }
 
 // One bar's track. With a stack (the row's per-model split), the fill is divided into per-model

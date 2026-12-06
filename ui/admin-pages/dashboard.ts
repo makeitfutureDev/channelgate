@@ -16,7 +16,7 @@ import { type Child, h, svg } from "../kit/dom.ts";
 import { definePage, mountPage, type PageContext, resource, type Surface } from "../kit/page.ts";
 import { readEngineManifests } from "../views/engine-names.ts";
 import { approvalsCard, decisionErrorDialog } from "./dashboard/approvals.ts";
-import { barList, channelBars, hideBucket, modelLegend, modelList, moreNote, note, showBucket, stackedChartCard } from "./dashboard/charts.ts";
+import { barList, channelBars, modelLegend, modelList, moreNote, note, stackedChartCard } from "./dashboard/charts.ts";
 import {
   activeRow, activeRunsFor, approvalPath, bucketLabel, chartData, compact, count, DASH_TOP_N, dashboardPath, externalScanNote,
   HARNESSES, kpis, ORIGIN_LABEL, RANGES, readActiveRuns, readApprovals, readDashboard, SOURCES, threadChoicePath, UNIT_WORD, usd,
@@ -39,6 +39,9 @@ interface State {
   deciding: string[];
   // The last refused decision, for its dialog.
   decisionError: string | null;
+  // The bucket whose tooltip each stacked chart shows (by chart id), from the pointer or the
+  // keyboard; kept in state so a live re-render does not close it.
+  tips: Record<string, number>;
 }
 
 const data = {
@@ -109,9 +112,9 @@ function body(ctx: Ctx, answer: DashboardAnswer, host: OverviewHost): Child {
     h("div", { attrs: { id: "dash-approvals" } }, approvalsCard(ctx.data.approvals.status === "error" ? undefined : ctx.data.approvals.value, new Set(ctx.state.deciding), Date.now())),
     h("div", { class: "dash-legend" }, modelLegend(keys)),
     h("div", { class: "dash-grid" },
-      stackedChartCard(chart, { id: "cost", title: `Token est. cost per ${per}`, metric: "cost", peak: costPeakLabel, axis, format: "usd", grid: true }),
-      stackedChartCard(chart, { id: "runs", title: "Runs", metric: "runs", peak: `peak ${count(peakOf("runs"))}`, axis, format: "num" }),
-      stackedChartCard(chart, { id: "tokens", title: "Tokens", metric: "tokens", peak: `peak ${compact(peakOf("tokens"))}`, axis, format: "compact" }),
+      stackedChartCard(chart, { id: "cost", title: `Token est. cost per ${per}`, metric: "cost", peak: costPeakLabel, axis, format: "usd", grid: true }, ctx.state.tips.cost),
+      stackedChartCard(chart, { id: "runs", title: "Runs", metric: "runs", peak: `peak ${count(peakOf("runs"))}`, axis, format: "num" }, ctx.state.tips.runs),
+      stackedChartCard(chart, { id: "tokens", title: "Tokens", metric: "tokens", peak: `peak ${compact(peakOf("tokens"))}`, axis, format: "compact" }, ctx.state.tips.tokens),
       card("Where usage came from", `${origins.length} source${origins.length === 1 ? "" : "s"}`,
         barList(origins, origin => origin.cost || 0,
           origin => [h("span", null, usd(origin.cost)), h("span", null, `${count(origin.runs)} turns`), h("span", null, `${compact(origin.tokens)} tokens`)],
@@ -236,7 +239,7 @@ function overviewPage(host: OverviewHost) {
   return definePage({
     id: "dashboard",
     data,
-    initial: { range: "last30", harness: "all", source: "all", tick: 0, deciding: [], decisionError: null } as State,
+    initial: { range: "last30", harness: "all", source: "all", tick: 0, deciding: [], decisionError: null, tips: {} } as State,
     view: ctx => view(ctx, host),
     actions: {
       range: scope("range"),
@@ -265,17 +268,20 @@ function overviewPage(host: OverviewHost) {
         const node = target as Node | null;
         return node?.nodeType === Node.ELEMENT_NODE ? (node as Element).closest<HTMLElement>(".spark-hover") : null;
       };
-      // The bucket each chart's tooltip shows, for the arrow keys.
-      const current = new WeakMap<HTMLElement, number>();
+      // The bucket each chart's tooltip shows (page state, read by the arrow keys); the state
+      // changes only when the bucket does, so a pointer moving within one bucket renders nothing.
+      const idOf = (element: HTMLElement) => element.dataset.stack ?? "";
+      const current = (element: HTMLElement): number | undefined => ctx.state.tips[idOf(element)];
       const show = (element: HTMLElement, index: number) => {
-        const data = chart();
-        const n = data?.series.length ?? 0;
-        if (!data || !n) return;
+        const n = chart()?.series.length ?? 0;
+        if (!n) return;
         const at = Math.max(0, Math.min(n - 1, index));
-        current.set(element, at);
-        showBucket(element, data, at);
+        if (current(element) !== at) ctx.set(state => ({ tips: { ...state.tips, [idOf(element)]: at } }));
       };
-      const hide = (element: HTMLElement) => { current.delete(element); hideBucket(element); };
+      const hide = (element: HTMLElement) => {
+        if (current(element) === undefined) return;
+        ctx.set(state => { const tips = { ...state.tips }; delete tips[idOf(element)]; return { tips }; });
+      };
       // Crosshair and tooltip for the stacked time charts: pointer-driven and keyboard-reachable
       // (the chart is focusable and the arrow keys step buckets), so the reading is not mouse-only.
       root.addEventListener("pointermove", event => {
@@ -293,7 +299,7 @@ function overviewPage(host: OverviewHost) {
       }, { signal });
       root.addEventListener("focusin", event => {
         const element = hostOf(event.target);
-        if (element && event.target === element) show(element, current.get(element) ?? (chart()?.series.length ?? 0) - 1);
+        if (element && event.target === element) show(element, current(element) ?? (chart()?.series.length ?? 0) - 1);
       }, { signal });
       root.addEventListener("focusout", event => {
         const element = hostOf(event.target);
@@ -311,7 +317,7 @@ function overviewPage(host: OverviewHost) {
         }
         if (!target.matches(".spark-hover")) return;
         const n = chart()?.series.length ?? 0;
-        const at = current.get(target);
+        const at = current(target);
         if (key === "ArrowLeft") { event.preventDefault(); show(target, (at === undefined ? n : at) - 1); }
         else if (key === "ArrowRight") { event.preventDefault(); show(target, (at ?? -1) + 1); }
         else if (key === "Escape") hide(target);

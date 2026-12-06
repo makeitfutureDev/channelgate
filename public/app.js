@@ -221,6 +221,14 @@ function linkReleaseStyles(page) {
     document.head.append(link);
   }
 }
+// What a release page's section says when the page cannot be shown.
+function pageUnavailable() {
+  const notice = document.createElement("p");
+  notice.className = "hint";
+  notice.setAttribute("role", "alert");
+  notice.textContent = "This page could not be loaded. Reload the dashboard to try again.";
+  return notice;
+}
 function mountReleasePage(page) {
   if (releaseMounts.has(page.view)) return releaseMounts.get(page.view);
   linkReleaseStyles(page);
@@ -236,11 +244,7 @@ function mountReleasePage(page) {
   releaseMounts.set(page.view, mounted);
   mounted.catch(() => {
     releaseMounts.delete(page.view);
-    const notice = document.createElement("p");
-    notice.className = "hint";
-    notice.setAttribute("role", "alert");
-    notice.textContent = "This page could not be loaded. Reload the dashboard to try again.";
-    section?.replaceChildren(notice);
+    section?.replaceChildren(pageUnavailable());
   });
   return mounted;
 }
@@ -587,6 +591,10 @@ function loadView(name, { refreshIdentity = true } = {}) {
   if (name === "variables") loadOrgSecrets();
   if (name === "schedules") loadSchedules().catch(() => {}); // always refresh
   if (name === "roi") loadRoi().catch(() => {});
+  // A view only the release renders (an empty section, the Overview's) whose page the shell's
+  // release does not name (none could be read): say so instead of leaving it blank.
+  const section = document.getElementById(`view-${name}`);
+  if (section && !section.firstElementChild) section.replaceChildren(pageUnavailable());
 }
 
 function setView(name, { history = "push", load = true } = {}) {
