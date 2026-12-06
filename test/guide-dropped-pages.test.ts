@@ -91,6 +91,26 @@ test("no chat system's SKILL.md names a reference file that was not materialized
   } finally { await slack.cleanup(); }
 });
 
+// The table, chart and composed-reply pages describe post_table, post_chart, upload_snippet and
+// compose_reply, which only a chat system declaring those capabilities registers (Slack): Teams and
+// Google Chat get none of the pages, and their index points at none of the tools.
+test("the native table, chart and composed-reply pages ship only where those tools are registered", async () => {
+  const pages = ["references/tables.md", "references/charts.md", "references/composed-replies.md", "references/canvases.md"];
+  for (const platform of PLATFORM_IDS) {
+    const files = await resolvedGuideFiles(platform);
+    const native = platformSupports(platform, "nativeTables") && platformSupports(platform, "nativeCharts") && platformSupports(platform, "composedReplies");
+    for (const rel of pages) assert.equal(files.has(rel), native, `${platform}: ${rel}`);
+    const guide = await materialize(platform);
+    try {
+      for (const tool of ["post_table", "post_chart", "upload_snippet", "compose_reply"]) {
+        if (native) assert.match(guide.skill, new RegExp(`\`gateway\` → \`${tool}\``), `${platform}: ${tool}`);
+        else assert.doesNotMatch(guide.skill, new RegExp(`\`${tool}\``), `${platform}: ${tool}`);
+      }
+    } finally { await guide.cleanup(); }
+  }
+  assert.ok(platformSupports("slack", "composedReplies"));
+});
+
 test("index pruning removes only table rows whose reference file is absent", () => {
   const present = new Set(["references/a.md", "references/b.md"]);
   const source = ["Read `references/gone.md` first.", "| x | `references/a.md` | t |", "| y | `references/gone.md` | t |",

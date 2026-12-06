@@ -299,17 +299,18 @@ export const GATEWAY_TOOL_NAMES = [
   "change_credential",
   // ── Progress reports (src/mcp/tools/background.js).
   "report_progress",
-  // ── Chat-system tools: Slack's bot-token tools and the neutral ones every chat system offers (src/mcp/tools/slack-native.js, teams-native.js, conversation-history.js).
+  // ── Chat-system tools: Slack's bot-token Lists, the rich replies a chat system with the
+  //    capability offers, and the neutral ones every chat system offers (src/mcp/tools/slack-native.js, teams-native.js, conversation-history.js).
   "slack_list_create",
   "slack_list_add_item",
   "slack_list_update_item",
   "slack_list_items",
   "slack_list_info",
-  "slack_upload_snippet",
+  "upload_snippet",
   "share_file",
-  "slack_post_table",
-  "slack_post_chart",
-  "slack_compose_reply",
+  "post_table",
+  "post_chart",
+  "compose_reply",
   "conversation_history",
   "conversation_download_file",
   // ── Code channels and thread forks (src/mcp/tools/code-channels.js, code-spaces.ts, thread-forks.js).

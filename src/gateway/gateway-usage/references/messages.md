@@ -76,9 +76,9 @@ shared channel it saves nothing); YOUR account is set up by an admin
 (`references/administration.md`). There is no separate Slack login beyond these paths.
 
 ## What always works without Composio (bot tools)
-Even with no Composio: replying in-thread, native tables (`slack_post_table`), native charts
+Even with no Composio: replying in-thread, native tables (`post_table`), native charts
 (`references/charts.md`), Slack Lists (`references/tables.md`), uploading a table snippet
-(`slack_upload_snippet`), and reading THIS channel's history (`references/reading.md`) — those are
+(`upload_snippet`), and reading THIS channel's history (`references/reading.md`) — those are
 gateway bot-token tools, always on. Posting to OTHER channels / scheduling sends / search uses the
 intended Composio account for writes; searches may use either or both unless restricted.
 

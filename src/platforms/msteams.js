@@ -71,6 +71,7 @@ export const teamsAdapter = validatePlatformAdapter({
     scheduledQuestionForms: true,
     nativeTables: false,
     nativeCharts: false,
+    composedReplies: false,
     lists: false,
     canvases: false,
     fileUpload: true,
@@ -111,7 +112,7 @@ export const teamsAdapter = validatePlatformAdapter({
   },
   // Direct messages and group chats are flat (`mixedThreading`): forks need a channel.
   forkUnavailableHint: "Use a Teams channel with reply chains.",
-  guideDrop: ["references/tables.md", "references/charts.md", "references/canvases.md"],
+  guideDrop: ["references/tables.md", "references/charts.md", "references/composed-replies.md", "references/canvases.md"],
   formatOutbound(markdown, { directory = null, capabilities = this?.capabilities, requester = null } = {}) {
     return formatTeamsOutbound(markdown, { capabilities: capabilities || teamsAdapter.capabilities, directory, normalizeName, requester });
   },

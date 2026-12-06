@@ -85,6 +85,7 @@ export const googleChatAdapter = validatePlatformAdapter({
     scheduledQuestionForms: true,
     nativeTables: false,
     nativeCharts: false,
+    composedReplies: false,
     lists: false,
     canvases: false,
     // media.upload accepts USER authentication only (chat.messages.create / chat.messages); the
@@ -148,7 +149,7 @@ export const googleChatAdapter = validatePlatformAdapter({
   forkUnavailableHint: "Use a named space that has threads.",
   // Reference files that describe capabilities this surface does not have. Shipping them would
   // teach the agent to reach for tools that are not registered here.
-  guideDrop: ["references/tables.md", "references/charts.md", "references/canvases.md"],
+  guideDrop: ["references/tables.md", "references/charts.md", "references/composed-replies.md", "references/canvases.md"],
   // Clicks and dialogs exist only while the transport runs on the HTTP endpoint connection, card
   // links only on the Pub/Sub one while the operator has not turned links off, and question forms
   // on either while it can deliver their Submit (effectiveCapabilities drops a form with neither

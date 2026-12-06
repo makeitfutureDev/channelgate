@@ -1224,9 +1224,9 @@
     "taskSupport": "forbidden"
    }
   },
-  "slack_upload_snippet": {
-   "name": "slack_upload_snippet",
-   "description": "Post TEXT YOU GENERATE as a file/snippet into THIS thread — above all a big or wide TABLE as CSV or TSV, which Slack renders as a scrollable spreadsheet grid (header row + a 'see it in full' expander) — far better than a cramped message code block, and lighter than a 100-row Slack List (use a List only for a tracker people edit; use THIS for a read-only table/export). The filename EXTENSION drives rendering: `.csv`/`.tsv` → spreadsheet preview; `.md`/`.txt`/a code extension → a text snippet. To send a file that already EXISTS in the working folder (any type, PDF included), use `share_file` instead — don't re-type it into `content`. `title` names the file; `filename` overrides the name/extension (default derived from the title, `.csv`); `comment` is an optional message posted with it. It's uploaded to the current channel/thread by the bot — no Bash or network needed. For a large export, prefer TSV (tab-separated) so values containing commas stay clean.",
+  "upload_snippet": {
+   "name": "upload_snippet",
+   "description": "Post TEXT YOU GENERATE as a file/snippet into THIS thread — above all a big or wide TABLE as CSV or TSV, which Slack renders as a scrollable spreadsheet grid (header row + a 'see it in full' expander) — far better than a cramped message code block, and lighter than a 100-row Slack List (use a List only for a tracker people edit; use THIS for a read-only table/export). The filename EXTENSION drives rendering: `.csv`/`.tsv` → spreadsheet preview; `.md`/`.txt`/a code extension → a text snippet. To send a file that already EXISTS in the working folder (any type, PDF included), use `share_file` instead — don't re-type it into `content`. `title` names the file; `filename` overrides the name/extension (default derived from the title, `.csv`); `comment` is an optional message posted with it. It's uploaded to the current channel/thread by the bot — no Bash or network needed. For a large export, prefer TSV (tab-separated) so values containing commas stay clean. Replaces: slack_upload_snippet",
    "inputSchema": {
     "type": "object",
     "properties": {
@@ -1252,9 +1252,9 @@
     "taskSupport": "forbidden"
    }
   },
-  "slack_post_table": {
-   "name": "slack_post_table",
-   "description": "Post a native Slack DATA TABLE into THIS thread. Use for a compact read-only result that should stay inline and scan cleanly; Slack renders headers, pagination, sorting, and filtering. Pass a `caption`, 1–20 `headers`, and 1–200 `rows`; every row must have exactly one cell per header. A cell is a string, a number (kept numeric for correct sorting), or an object: `{text, url}` for a clickable link, `{text, bold|italic|strike|code:true}` for formatting, `{user:\"U…\"}` for a mention, `{button:{label, url}}` for a row button that opens a URL. Plain strings may also carry `[label](url)`, bare https URLs, `**bold**`, `code`, `~~strike~~` and `<@U…>` — they render as rich cells. Header cells are plain text. `page_size` is 1–100 (default up to 10 visible rows), and `row_header_column` identifies the row-label column for screen readers (default 0). All cells together are capped at Slack's 20,000-character limit. Use `slack_upload_snippet` instead for a big/wide export, or a Slack List for an editable tracker. `summary` is optional notification/accessibility fallback text. To put the table INSIDE your final answer instead of a separate message, use `slack_compose_reply`. After this succeeds, reply with only a short takeaway — don't paste the table again.",
+  "post_table": {
+   "name": "post_table",
+   "description": "Post a native Slack DATA TABLE into THIS thread. Use for a compact read-only result that should stay inline and scan cleanly; Slack renders headers, pagination, sorting, and filtering. Pass a `caption`, 1–20 `headers`, and 1–200 `rows`; every row must have exactly one cell per header. A cell is a string, a number (kept numeric for correct sorting), or an object: `{text, url}` for a clickable link, `{text, bold|italic|strike|code:true}` for formatting, `{user:\"U…\"}` for a mention, `{button:{label, url}}` for a row button that opens a URL. Plain strings may also carry `[label](url)`, bare https URLs, `**bold**`, `code`, `~~strike~~` and `<@U…>` — they render as rich cells. Header cells are plain text. `page_size` is 1–100 (default up to 10 visible rows), and `row_header_column` identifies the row-label column for screen readers (default 0). All cells together are capped at Slack's 20,000-character limit. Use `upload_snippet` instead for a big/wide export, or a Slack List for an editable tracker. `summary` is optional notification/accessibility fallback text. To put the table INSIDE your final answer instead of a separate message, use `compose_reply`. After this succeeds, reply with only a short takeaway — don't paste the table again. Replaces: slack_post_table",
    "inputSchema": {
     "type": "object",
     "properties": {
@@ -1367,9 +1367,9 @@
     "taskSupport": "forbidden"
    }
   },
-  "slack_post_chart": {
-   "name": "slack_post_chart",
-   "description": "Post a native Slack CHART into THIS thread. Use for a compact visual comparison or trend, not as decoration and not instead of a large exact table. `chart_type` is line, bar, area, or pie. For line/bar/area pass 1–12 `series`, each with a unique `name` and 1–20 `{label, value}` data points; every series must use the same labels (the first series defines axis order). For pie pass 1–12 positive `{label,value}` `segments`. Titles/axis labels are short. `summary` is optional accessible fallback text; when omitted it is generated from the data. Slack renders the chart as a Block Kit data visualization using the bot's existing `chat:write` scope. After this succeeds, reply with only a short takeaway — don't redraw or paste the chart data unless the user asked for it.",
+  "post_chart": {
+   "name": "post_chart",
+   "description": "Post a native Slack CHART into THIS thread. Use for a compact visual comparison or trend, not as decoration and not instead of a large exact table. `chart_type` is line, bar, area, or pie. For line/bar/area pass 1–12 `series`, each with a unique `name` and 1–20 `{label, value}` data points; every series must use the same labels (the first series defines axis order). For pie pass 1–12 positive `{label,value}` `segments`. Titles/axis labels are short. `summary` is optional accessible fallback text; when omitted it is generated from the data. Slack renders the chart as a native data visualization posted by the app with the permission it already has to post messages — no new scope, image renderer or public URL. After this succeeds, reply with only a short takeaway — don't redraw or paste the chart data unless the user asked for it. Replaces: slack_post_chart",
    "inputSchema": {
     "type": "object",
     "properties": {
@@ -1474,9 +1474,9 @@
     "taskSupport": "forbidden"
    }
   },
-  "slack_compose_reply": {
-   "name": "slack_compose_reply",
-   "description": "Attach native Slack Block Kit to YOUR FINAL ANSWER so one polished message carries the takeaway and its visuals (instead of a separate post per chart/table). Pass 1–12 ordered `sections`: `{type:\"chart\", chart_type, title, series|segments, x_label?, y_label?}` (same rules as slack_post_chart), `{type:\"table\", caption, headers, rows, page_size?, row_header_column?}` (same rules as slack_post_table, incl. link/formatted/button cells), `{type:\"text\", markdown}` (≤3000 chars), `{type:\"collapsible\", title, markdown, collapsed?}` for sources/details/long explanations, `{type:\"card\", title, subtitle?, body?, subtext?, image_url?, buttons?:[{label,url}]≤3}` for a product/result/file card, `{type:\"links\", buttons:[{label,url}]≤5}` for action links, `{type:\"divider\"}`. The blocks render under your streamed answer text and above the run footer, in this order. Call it once with every section (a later call replaces the earlier snapshot), then write the short answer text as usual — don't repeat the chart/table data in prose. The call is refused with the reason when a section breaks a Slack limit; fix and retry.",
+  "compose_reply": {
+   "name": "compose_reply",
+   "description": "Attach native Slack blocks to YOUR FINAL ANSWER so one polished message carries the takeaway and its visuals (instead of a separate post per chart/table). Pass 1–12 ordered `sections`: `{type:\"chart\", chart_type, title, series|segments, x_label?, y_label?}` (same rules as post_chart), `{type:\"table\", caption, headers, rows, page_size?, row_header_column?}` (same rules as post_table, incl. link/formatted/button cells), `{type:\"text\", markdown}` (≤3000 chars), `{type:\"collapsible\", title, markdown, collapsed?}` for sources/details/long explanations, `{type:\"card\", title, subtitle?, body?, subtext?, image_url?, buttons?:[{label,url}]≤3}` for a product/result/file card, `{type:\"links\", buttons:[{label,url}]≤5}` for action links, `{type:\"divider\"}`. The blocks render under your streamed answer text and above the run footer, in this order. Call it once with every section (a later call replaces the earlier snapshot), then write the short answer text as usual — don't repeat the chart/table data in prose. The call is refused with the reason when a section breaks a Slack limit; fix and retry. Replaces: slack_compose_reply",
    "inputSchema": {
     "type": "object",
     "properties": {
@@ -3824,10 +3824,10 @@
    "slack_list_update_item",
    "slack_list_items",
    "slack_list_info",
-   "slack_upload_snippet",
-   "slack_post_table",
-   "slack_post_chart",
-   "slack_compose_reply",
+   "upload_snippet",
+   "post_table",
+   "post_chart",
+   "compose_reply",
    "share_file",
    "conversation_history",
    "conversation_download_file",
@@ -3885,10 +3885,10 @@
    "slack_list_update_item",
    "slack_list_items",
    "slack_list_info",
-   "slack_upload_snippet",
-   "slack_post_table",
-   "slack_post_chart",
-   "slack_compose_reply",
+   "upload_snippet",
+   "post_table",
+   "post_chart",
+   "compose_reply",
    "share_file",
    "conversation_history",
    "conversation_download_file",
@@ -3941,10 +3941,10 @@
    "slack_list_update_item",
    "slack_list_items",
    "slack_list_info",
-   "slack_upload_snippet",
-   "slack_post_table",
-   "slack_post_chart",
-   "slack_compose_reply",
+   "upload_snippet",
+   "post_table",
+   "post_chart",
+   "compose_reply",
    "share_file",
    "conversation_history",
    "conversation_download_file",
@@ -3997,10 +3997,10 @@
    "slack_list_update_item",
    "slack_list_items",
    "slack_list_info",
-   "slack_upload_snippet",
-   "slack_post_table",
-   "slack_post_chart",
-   "slack_compose_reply",
+   "upload_snippet",
+   "post_table",
+   "post_chart",
+   "compose_reply",
    "share_file",
    "conversation_history",
    "conversation_download_file",
@@ -4053,10 +4053,10 @@
    "slack_list_update_item",
    "slack_list_items",
    "slack_list_info",
-   "slack_upload_snippet",
-   "slack_post_table",
-   "slack_post_chart",
-   "slack_compose_reply",
+   "upload_snippet",
+   "post_table",
+   "post_chart",
+   "compose_reply",
    "share_file",
    "conversation_history",
    "conversation_download_file",
@@ -4099,10 +4099,10 @@
    "slack_list_update_item",
    "slack_list_items",
    "slack_list_info",
-   "slack_upload_snippet",
-   "slack_post_table",
-   "slack_post_chart",
-   "slack_compose_reply",
+   "upload_snippet",
+   "post_table",
+   "post_chart",
+   "compose_reply",
    "share_file",
    "conversation_history",
    "conversation_download_file",
@@ -4156,10 +4156,10 @@
    "slack_list_update_item",
    "slack_list_items",
    "slack_list_info",
-   "slack_upload_snippet",
-   "slack_post_table",
-   "slack_post_chart",
-   "slack_compose_reply",
+   "upload_snippet",
+   "post_table",
+   "post_chart",
+   "compose_reply",
    "share_file",
    "conversation_history",
    "conversation_download_file",
@@ -4193,10 +4193,10 @@
    "slack_list_update_item",
    "slack_list_items",
    "slack_list_info",
-   "slack_upload_snippet",
-   "slack_post_table",
-   "slack_post_chart",
-   "slack_compose_reply",
+   "upload_snippet",
+   "post_table",
+   "post_chart",
+   "compose_reply",
    "share_file",
    "conversation_history",
    "conversation_download_file",
@@ -4211,10 +4211,10 @@
    "slack_list_update_item",
    "slack_list_items",
    "slack_list_info",
-   "slack_upload_snippet",
-   "slack_post_table",
-   "slack_post_chart",
-   "slack_compose_reply",
+   "upload_snippet",
+   "post_table",
+   "post_chart",
+   "compose_reply",
    "share_file",
    "conversation_history",
    "conversation_download_file",

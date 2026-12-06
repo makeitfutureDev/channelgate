@@ -252,7 +252,7 @@ test("the shipped table: every retired name is unregistered, absent from the all
       for (const tool of (await client.listTools()).tools) if (!schemas.has(tool.name)) schemas.set(tool.name, tool.inputSchema);
     });
   }
-  assert.equal(Object.keys(RETIRED_TOOLS).length, 88, "the names merged in 0.7.3 so far");
+  assert.equal(Object.keys(RETIRED_TOOLS).length, 92, "the names merged in 0.7.3 so far");
   for (const [name, entry] of Object.entries(RETIRED_TOOLS) as [string, any][]) {
     assert.ok(!registered.has(name), `${name} is still registered: a retired name is one nothing registers`);
     assert.ok(registered.has(entry.tool), `${name} → ${entry.tool}, which nothing registers`);

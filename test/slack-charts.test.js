@@ -120,7 +120,7 @@ test("gateway-usage skill description and capability map trigger native chart gu
   const charts = readFileSync(new URL("../src/gateway/gateway-usage/references/charts.md", import.meta.url), "utf8");
 
   assert.match(skill, /description:[\s\S]*chart, graph, data visualization, trend, comparison/i);
-  assert.match(skill, /trend \/ comparison \/ composition as a chart[\s\S]*slack_post_chart/i);
+  assert.match(skill, /trend \/ comparison \/ composition as a chart[\s\S]*post_chart/i);
   assert.match(charts, /native Slack Block Kit chart/);
   assert.match(charts, /line[\s\S]*area[\s\S]*bar[\s\S]*pie/);
 });

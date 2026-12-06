@@ -37,4 +37,4 @@ After posting, the agent should state the useful takeaway without duplicating th
 
 Native charts are a Slack surface. Teams and Google Chat use their own degraded reply formats.
 
-Related: [Slack tables](/docs/features/slack-tables), [report formats](/docs/features/report-artifacts), and the [`slack_post_chart` reference](/docs/controls/slack#slack_post_chart).
+Related: [Slack tables](/docs/features/slack-tables), [report formats](/docs/features/report-artifacts), and the [`post_chart` reference](/docs/controls/slack#post_chart).

@@ -21,7 +21,7 @@
 {"gateway_event":{"kind":"agent_activity","id":"child-1","engine":"codex","name":"test_auditor","status":"completed","elapsedMs":42000,"tokens":5100}}
 {"gateway_event":{"kind":"notice","scope":"gateway","text":"Codex model at capacity — continuing the existing session in 30s"}}
 {"type":"item.completed","item":{"id":"item_7","type":"agent_message","text":"I found the failing case."}}
-{"type":"item.started","item":{"id":"item_8","type":"mcp_tool_call","server":"gateway","tool":"slack_compose_reply","arguments":{"sections":[{"type":"text","markdown":"**Parser** fixed."}]},"status":"in_progress"}}
-{"type":"item.completed","item":{"id":"item_8","type":"mcp_tool_call","server":"gateway","tool":"slack_compose_reply","status":"completed"}}
+{"type":"item.started","item":{"id":"item_8","type":"mcp_tool_call","server":"gateway","tool":"compose_reply","arguments":{"sections":[{"type":"text","markdown":"**Parser** fixed."}]},"status":"in_progress"}}
+{"type":"item.completed","item":{"id":"item_8","type":"mcp_tool_call","server":"gateway","tool":"compose_reply","status":"completed"}}
 {"type":"item.completed","item":{"id":"item_9","type":"agent_message","text":"The parser is fixed: all tests pass."}}
 {"type":"turn.completed","usage":{"input_tokens":1200,"cached_input_tokens":800,"output_tokens":90}}

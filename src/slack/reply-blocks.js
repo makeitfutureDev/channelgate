@@ -1,12 +1,12 @@
 // Composed replies: Block Kit sections the agent attaches to its FINAL streamed answer through the
-// `slack_compose_reply` control tool — a chart, a sortable table, a collapsible details panel, a
+// `compose_reply` control tool — a chart, a sortable table, a collapsible details panel, a
 // card, link buttons — so one polished message carries the takeaway and its visuals instead of a
 // separate post per visual. Slack accepts blocks only on `chat.stopStream`, so the daemon keeps the
 // latest staged snapshot for the turn and progress.js appends it right under the answer text,
 // above the run-stats footer.
 //
 // Like `report_progress`, the MCP handler only validates and acknowledges: the daemon reads the
-// tool call from the engine's own stream (engines/stream.js, engines/codex.js) and normalizes it
+// tool call from the engine's own stream (engines/stream.js, engines/codex-events.ts) and normalizes it
 // here, so the same path serves Claude and Codex and nothing a tool result says can inject blocks.
 import { buildChartBlock } from "./charts.js";
 import { buildTableBlock, TABLE_ROW_ACTION_ID } from "./tables.js";

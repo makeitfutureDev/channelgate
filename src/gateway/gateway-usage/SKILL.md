@@ -212,11 +212,11 @@ invite the bot. See `references/messages.md`.
 | @-mention / ping someone                       | `references/mentions.md`          | (write `@Name`) |
 | Post to another channel / DM, schedule a send, react (not a request into one of the person's own conversations — that is `send_to_my_conversation`) | `references/messages.md`    | chosen Composio account (`mcp__composio-agent__*` / `mcp__composio-user__*`) |
 | Set a reminder or schedule a task (once/recurring) | `references/reminders.md`     | `gateway` → `schedules` (`create`, `list`, `runs`, `update`, `delete`) |
-| Show a trend / comparison / composition as a chart | `references/charts.md`        | `gateway` → `slack_post_chart` (native line/bar/area/pie) |
-| Put a chart, table, cards, link buttons or a collapsible details panel INSIDE the final answer | `references/composed-replies.md` | `gateway` → `slack_compose_reply` (Block Kit under the answer text, above the footer) |
+| Show a trend / comparison / composition as a chart | `references/charts.md`        | `gateway` → `post_chart` (native line/bar/area/pie) |
+| Put a chart, table, cards, link buttons or a collapsible details panel INSIDE the final answer | `references/composed-replies.md` | `gateway` → `compose_reply` (Block Kit under the answer text, above the footer) |
 | Include a small explanatory table in this reply | `references/tables.md`           | Write a GFM pipe table in the final reply (native streamed Markdown) |
-| Post a sortable/filterable read-only dataset   | `references/tables.md`            | `gateway` → `slack_post_table` (native data table) |
-| Show a big / wide table (export, "all the rows")| `references/tables.md`            | `gateway` → `slack_upload_snippet` (CSV/TSV → spreadsheet grid) |
+| Post a sortable/filterable read-only dataset   | `references/tables.md`            | `gateway` → `post_table` (native data table) |
+| Show a big / wide table (export, "all the rows")| `references/tables.md`            | `gateway` → `upload_snippet` (CSV/TSV → spreadsheet grid) |
 | Make a tracker people edit over time           | `references/tables.md`            | `gateway` → `slack_list_create`, `…_add_item`, `…_update_item`, `…_items`, `…_info` |
 | Create / edit a canvas document                | `references/canvases.md`          | chosen Composio account (`composio-agent` / `composio-user`) |
 | Catch up / summarize / read a thread in this channel, or other messages that are not the person's own conversations | `references/reading.md`           | `gateway` → `conversation_history` (`thread` for one thread); cross-channel via Composio Slack (the person's own conversations — "what's open", "tell that thread …" — are the my-conversations row) |

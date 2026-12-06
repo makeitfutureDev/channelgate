@@ -3,7 +3,7 @@ title: Native Slack controls
 description: Reference for Slack Lists, file snippets, tables, charts, and composed replies.
 ---
 
-These tools use the gateway’s Slack bot token and trusted current conversation/thread destination, not a personal Composio connection. A signed current-run capability is required. Effective Clean turns omit them; Teams and Google Chat do not acquire equivalent native Slack surfaces. Unattended artifacts resolve to the launching Slack thread when one exists, otherwise the channel timeline. See [report formats](/docs/features/report-artifacts) and [Slack history](/docs/features/slack-history). Reading this conversation, fetching an earlier file and sharing a workspace file are the neutral [`conversation_history`, `conversation_download_file` and `share_file`](/docs/controls/workspace-and-files#share_file), which Slack answers with the same bot token (the older `slack_channel_history`, `slack_thread_replies`, `slack_download_file` and `slack_share_file` names no longer work: a call by one runs nothing and is answered with the tool and fields to use now).
+These tools use the gateway’s Slack bot token and trusted current conversation/thread destination, not a personal Composio connection. A signed current-run capability is required. Effective Clean turns omit them; Teams and Google Chat do not acquire equivalent native Slack surfaces. Unattended artifacts resolve to the launching Slack thread when one exists, otherwise the channel timeline. See [report formats](/docs/features/report-artifacts) and [Slack history](/docs/features/slack-history). Reading this conversation, fetching an earlier file and sharing a workspace file are the neutral [`conversation_history`, `conversation_download_file` and `share_file`](/docs/controls/workspace-and-files#share_file), which Slack answers with the same bot token (the older `slack_channel_history`, `slack_thread_replies`, `slack_download_file` and `slack_share_file` names no longer work: a call by one runs nothing and is answered with the tool and fields to use now). The native table, chart, file snippet and composed-reply tools are `post_table`, `post_chart`, `upload_snippet` and `compose_reply`, offered where the chat system declares the native capability (today Slack only); the older `slack_post_table`, `slack_post_chart`, `slack_upload_snippet` and `slack_compose_reply` names no longer work either: a call by one runs nothing and is answered with the tool to use now.
 
 ## slack_list_create
 
@@ -85,7 +85,7 @@ These tools use the gateway’s Slack bot token and trusted current conversation
 
 **Limits:** It reads schema, not records. An unreadable schema can return a no-columns/access notice; do not guess field IDs or assume an inaccessible List is empty.
 
-## slack_upload_snippet
+## upload_snippet
 
 **Required:** `content` (nonblank string). **Optional:** `title`, `filename`, `comment` (strings; default empty). Filename defaults to a sanitized title-derived name with `.csv` when no extension is supplied.
 
@@ -101,7 +101,7 @@ These tools use the gateway’s Slack bot token and trusted current conversation
 
 **Limits:** Use for generated text, not to relay an existing binary file through the prompt. Slack upload/service limits apply; the schema itself has no explicit content-length bound. After success, do not duplicate the complete dataset in another message.
 
-## slack_post_table
+## post_table
 
 **Required:** `caption` (1–300 characters), `headers` (1–20 strings, each 1–200 characters), `rows` (1–100 arrays, with 1–20 string or finite-number cells each). **Optional:** `page_size` (integer 1–100; default up to 10 visible rows), `row_header_column` (integer 0–19; default 0), `summary` (string, maximum 3,000).
 
@@ -130,7 +130,7 @@ These tools use the gateway’s Slack bot token and trusted current conversation
 
 **Limits:** Each row must match the header count; row-header index must identify an actual column. Combined cell content is capped at 10,000 characters. Use CSV/TSV for larger datasets and Lists for editable records.
 
-## slack_post_chart
+## post_chart
 
 **Required:** `chart_type` (`line`, `bar`, `area`, `pie`), `title` (1–50 characters). **Required by type:** `series` for line/bar/area (1–12 objects with `name` 1–20 and `data` 1–20 `{label,value}` points); `segments` for pie (1–12 `{label,value}` objects). Labels are 1–20 characters, values finite numbers; pie values must be positive. **Optional:** `x_label`, `y_label` (maximum 50), `summary` (maximum 3,000).
 
@@ -161,9 +161,9 @@ These tools use the gateway’s Slack bot token and trusted current conversation
 
 **Limits:** Series names and point labels must be unique. All series must use the same category set; the first series determines display order and subsequent series are normalized to it. Pie segment labels must be unique. No external renderer or public image URL is required.
 
-## slack_compose_reply
+## compose_reply
 
-**Required:** `sections` (1–12 ordered sections). Each section is a chart, table, text block, collapsible panel, card, link buttons, or divider. Chart and table sections follow the limits of `slack_post_chart` and `slack_post_table`.
+**Required:** `sections` (1–12 ordered sections). Each section is a chart, table, text block, collapsible panel, card, link buttons, or divider. Chart and table sections follow the limits of `post_chart` and `post_table`.
 
 ```json
 {
