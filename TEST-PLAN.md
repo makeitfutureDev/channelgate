@@ -5371,6 +5371,15 @@ Automated:
   message, the list staying open across the repaint) and
   `test/settings-licenses-default-browser.test.js` (Settings → Licenses badge, hard-coded list
   and Make default through the confirm dialog against the real admin API).
+- [x] Chromium, `test/admin-licenses-browser.test.js` (0.7.3): Settings → Licenses Make default
+  asks with the previewed count in the Subscriptions page's words ("1 existing thread that follows
+  the default starts a fresh session …"); a second click while it asks sends no second preview;
+  Cancel posts nothing; a preview refusal and a 403 are shown with no question and no POST; a 404
+  preview asks in general terms; Confirm makes the default and the line under the group names the
+  thread moving. Its plain-Node case: the shell takes the question, the result line and the
+  preview path from the dashboard release, not a copy.
+  Engine-independent: the dialog reads stored sessions and settings through the admin API and runs
+  no turn; what the moved threads then run on is the live step below.
 
 Live acceptance (Claude and Codex; special fixture: beta admin UI, a QA-only second license of the
 harness, the test channels cg-testing-claude-auto / cg-testing-codex-auto plus one QA channel
@@ -5385,6 +5394,12 @@ hard-coded to the current default, and one pinned thread):
   channel answer on the old license; a new thread starts on the second license.
 - Restore the original default the same way. As a non-admin Activity user, the Subscriptions tab
   shows no Make default button or hard-coded line.
+- Settings → Licenses door (0.7.3, not yet executed, per harness): with thread A on the current
+  default again, press **Make default** on the second license in Settings → Licenses. Pass: the
+  question reads "Make "<license>" the default license?" and states "1 existing thread that
+  follows the default starts a fresh session on it …" (the count Audit's next
+  `engine_default_changed` shows); Cancel changes nothing; confirm, then reply in thread A — the
+  footer shows the second license and the agent still knows the thread's earlier request.
 
 ## Renew or sign in again from Subscriptions (0.7.1, 2026-12-04)
 

@@ -8,8 +8,9 @@
 //      them. app.js mounts it for the gateway default, a channel, a DM and the templates.
 //   2. The licenses manager on the Settings page (src/web/routes/licenses.js).
 //
-// No imports on purpose: the pure half runs under plain Node in the tests, and the DOM half is
-// handed what it needs (api, confirm, the shared Codex sign-in box) by app.js.
+// No static imports on purpose: the pure half runs under plain Node in the tests, and the DOM half
+// is handed what it needs (api, confirm, the shared Codex sign-in box) by app.js. The one import is
+// Make default's, of the dashboard release's Subscriptions wording, made when it is clicked.
 //
 // "License" here is an ENGINE license. The ChannelGate product license is a different thing with
 // its own page and its own endpoint (/api/license).
@@ -609,23 +610,66 @@ export function mountLicensesManager({
   // Make a license the gateway default: every conversation without a license of its own, and the
   // unpinned threads in it, move to it (gateway/default-license.ts). Settings reloads afterwards,
   // since the default picker shows the same value.
+  //
+  // Before asking, the gateway counts the threads that would move (GET …/default-preview, which
+  // moves nothing), and the question and the result are the Subscriptions page's own words
+  // (ui/views/subscriptions.ts, loaded from the dashboard release through the import map). A
+  // refusal (the preview's reason, or a 403) is shown and nothing is posted: the preview judges the
+  // stored settings, as make-default does, and this door only runs with no edit waiting on the page.
+  // Without a count (an older gateway answers 404, or the read failed) the question says what moves
+  // in general. One at a time: a click while a preview, question or request is open is ignored.
+  let deciding = false;
   async function makeDefault(id, name, harness) {
-    if (refuseIfBlocked(harness)) return;
-    const ok = await confirm({
-      title: `Make "${name}" the default license?`,
-      body: "Every channel and thread without a license of its own moves to it. Existing threads that are not pinned start a fresh session on it with their next message, with the thread's history carried over. Hard-coded channels and pinned threads keep their license.",
-      confirmLabel: "Make default",
-    });
-    if (!ok) return;
+    if (deciding || refuseIfBlocked(harness)) return;
+    deciding = true;
     try {
-      const result = await api(`/api/engine-licenses/${encodeURIComponent(id)}/make-default`, { method: "POST", body: "{}" });
-      if (result.fromVersion && result.settingsVersion) versionMoved({ from: result.fromVersion, to: result.settingsVersion });
-      const moving = Number(result.threadsMoving) || 0;
-      say(harness, `${name} is now the default license.${moving ? ` ${moving} existing thread${moving === 1 ? "" : "s"} move${moving === 1 ? "s" : ""} to it on the next message.` : ""}`);
-    } catch (error) {
-      say(harness, `${name} could not be made the default: ${error.message}`, true);
+      let words, previewPath;
+      try {
+        const [view, page] = await Promise.all([import("cg-ui/views/subscriptions.js"), import("cg-ui/admin-pages/subscriptions.js")]);
+        words = view;
+        previewPath = page.defaultPreviewPath;
+      } catch (error) {
+        say(harness, `${name} could not be made the default: the dashboard could not be loaded (${error.message}). Reload the page.`, true);
+        paint();
+        return;
+      }
+      let count = null;
+      try {
+        const answer = await api(previewPath(id));
+        const refusal = typeof answer?.refusal === "string" ? answer.refusal : "";
+        if (refusal) {
+          say(harness, `${name} could not be made the default: ${refusal}`, true);
+          paint();
+          return;
+        }
+        if (typeof answer?.threadsMoving === "number") count = answer.threadsMoving;
+      } catch (error) {
+        if (error?.status === 403) {
+          // Access changed under the page: say so and read the list again.
+          say(harness, `${name} could not be made the default: ${error.message || "the request was refused"}`, true);
+          await load();
+          return;
+        }
+      }
+      const question = words.makeDefaultQuestion(name, count);
+      const cut = question.indexOf("\n\n");
+      const ok = await confirm({
+        title: cut < 0 ? question : question.slice(0, cut),
+        body: cut < 0 ? "" : question.slice(cut + 2),
+        confirmLabel: "Make default",
+      });
+      if (!ok) return;
+      try {
+        const result = await api(`/api/engine-licenses/${encodeURIComponent(id)}/make-default`, { method: "POST", body: "{}" });
+        if (result.fromVersion && result.settingsVersion) versionMoved({ from: result.fromVersion, to: result.settingsVersion });
+        say(harness, words.makeDefaultDone(name, result.threadsMoving));
+      } catch (error) {
+        say(harness, `${name} could not be made the default: ${error.message}`, true);
+      }
+      await afterMutation();
+    } finally {
+      deciding = false;
     }
-    await afterMutation();
   }
 
   // Where a license is hard-coded: channels whose own license it is, and threads pinned to it.
