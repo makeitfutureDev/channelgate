@@ -975,7 +975,8 @@ test("the dashboard switch route requires session, CSRF, owner and an authorized
 test("Activity keeps a call in a docked side panel the header Call button shows and hides, switches it from a row and keeps transcript and controls", { skip: !process.env.CG_BROWSER_MODULE, timeout: 40_000 }, async (t) => {
   await channel(); await channel("C_SALES");
   const managerFixture = fixture(); t.after(() => managerFixture.manager.endAll());
-  const f = await webFixture(t, { manager: managerFixture.manager });
+  // The server-rendered page's own call panel; the release page's is covered by call-overlay-ui-browser.
+  const f = await webFixture(t, { manager: managerFixture.manager, ui: await legacyUi() });
   const { chromium } = await import(process.env.CG_BROWSER_MODULE);
   const browser = await chromium.launch({ headless: true, executablePath: process.env.CG_BROWSER_EXECUTABLE,
     args: ["--no-sandbox", "--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"] });
