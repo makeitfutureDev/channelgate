@@ -7,7 +7,10 @@
 //   - a variable is saved with the CSRF token and listed by its last four characters only: its
 //     value is in no later answer and nowhere in the page;
 //   - an API token is shown once, in a dialog, and is gone with it; revoking works;
-//   - a 401 in the middle of the session ends the page with the sign-in prompt;
+//   - a 401 in the middle of the session, or a change refused for the session (a 403 naming no
+//     field), ends the page with the sign-in prompt, closing the page's own dialogs only;
+//   - a refused form keeps the tab from reloading under it when the release is revoked;
+//   - the page holds no live stream (it shows no feed);
 //   - starting on voice clips is offered to each owner with the chat systems where it works named
 //     by their declared labels, and nothing names a chat system the person does not have;
 //   - no policy violation, no page error.
@@ -262,9 +265,78 @@ test("a 401 in the middle of the session ends Settings with the sign-in prompt, 
     await page.waitForFunction((expected: string) => globalThis.document.getElementById("settings-status")!.textContent!.startsWith(expected), SESSION_ENDED);
     assert.equal(await page.locator("#settings-status a").getAttribute("href"), "/activity/login");
     assert.equal(await page.locator("#settings-panel .settings-card").count(), 0, `${owner}: nothing of the ended session stays on screen`);
-    assert.equal(await page.locator("#connection-text").textContent(), "Session ended");
+    assert.equal(await page.locator("#connection").count(), 0, `${owner}: Settings has no live badge`);
     assert.ok(!(await pageHolds(page)).includes("ended-value-1234"), "the typed value is gone");
     await page.unroute("**/api/settings");
+    assert.deepEqual(await csp.violations(), [], owner);
+    assert.deepEqual(errors, [], owner);
+    await context.close();
+  }
+});
+
+test("a change refused for the session (403 naming no field) ends Settings, keeps the kit's own dialogs, and the page opens no live stream, for every owner", { skip: !process.env.CG_BROWSER_MODULE, timeout: 90_000 }, async (t) => {
+  const f = await activityApp(t, { source: overlaySource() });
+  const browser = await launchBrowser(t);
+  for (const owner of OWNER_LIST) {
+    const { context, page, errors, csp, home } = await signedIn(browser, f, owner);
+    const streams: string[] = [];
+    page.on("request", (request: any) => { if (/\/stream(?:\?|$)/.test(new URL(request.url()).pathname + new URL(request.url()).search)) streams.push(request.url()); });
+    await page.goto(`${home}/settings#ssh`);
+    await page.waitForFunction(() => globalThis.document.querySelector("#settings-panel .settings-card h2")?.textContent === "Your SSH keys");
+    // A refusal of the change itself names its field: it stays beside the form.
+    await page.route("**/api/settings", (route: any) => (route.request().method() === "POST"
+      ? route.fulfill({ status: 403, contentType: "application/json", body: JSON.stringify({ error: "Only you can change that.", field: "" }) })
+      : route.continue()));
+    await page.locator('textarea[name="publicKey"], input[name="publicKey"]').first().fill("ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIrefused qa");
+    await page.getByRole("button", { name: "Add key" }).click();
+    await page.waitForFunction(() => Array.from(globalThis.document.querySelectorAll("#settings-panel .settings-error")).some(node => /Only you can change that\./.test(node.textContent ?? "")));
+    assert.equal(await page.locator("#settings-status").isHidden(), true, `${owner}: a refused change is not the end of the session`);
+    await page.unroute("**/api/settings");
+    // A kit message dialog is open when the session ends: it stays.
+    await page.evaluate(() => {
+      const kit = globalThis.document.createElement("dialog");
+      kit.setAttribute("data-cg-kit", "");
+      kit.id = "kit-dialog";
+      globalThis.document.body.append(kit);
+      kit.show();
+    });
+    // The session is refused for the change (origin, CSRF or access ended): no field.
+    await page.route("**/api/settings", (route: any) => (route.request().method() === "POST"
+      ? route.fulfill({ status: 403, contentType: "application/json", body: JSON.stringify({ error: "Activity is unavailable." }) })
+      : route.continue()));
+    await page.getByRole("button", { name: "Add key" }).click();
+    await page.waitForFunction((expected: string) => globalThis.document.getElementById("settings-status")!.textContent!.startsWith(expected), SESSION_ENDED);
+    assert.equal(await page.locator("#settings-status a").getAttribute("href"), "/activity/login");
+    assert.equal(await page.locator("#settings-panel .settings-card").count(), 0, `${owner}: nothing stays on screen`);
+    assert.equal(await page.evaluate(() => (globalThis.document.getElementById("kit-dialog") as HTMLDialogElement).open), true, `${owner}: the kit's dialog stays open`);
+    assert.deepEqual(streams, [], `${owner}: Settings opens no live stream`);
+    await page.unroute("**/api/settings");
+    assert.deepEqual(await csp.violations(), [], owner);
+    assert.deepEqual(errors, [], owner);
+    await context.close();
+  }
+});
+
+test("a refused form stays unsaved: a revoked release blocks with the banner instead of reloading the tab, for every owner", { skip: !process.env.CG_BROWSER_MODULE, timeout: 90_000 }, async (t) => {
+  const f = await activityApp(t, { source: overlaySource() });
+  const browser = await launchBrowser(t);
+  for (const owner of OWNER_LIST) {
+    const { context, page, errors, csp, home } = await signedIn(browser, f, owner);
+    await page.goto(`${home}/settings#variables`);
+    await page.waitForFunction(() => globalThis.document.querySelector("#settings-panel .settings-card h2")?.textContent === "Your variables");
+    await page.evaluate(() => { (globalThis as any).__sameTab = true; });
+    await page.locator('input[name="name"]').fill("CG_RESERVED");
+    await page.locator('textarea[name="value"]').fill("refused-value-1234");
+    await page.getByRole("button", { name: "Add variable" }).click();
+    await page.waitForFunction(() => /reserved/.test(globalThis.document.querySelector('form[data-form="variable-add"] .settings-error')?.textContent ?? ""));
+    assert.equal(await page.locator('input[name="name"]').inputValue(), "CG_RESERVED", "the typed name is kept");
+    // The release this tab runs is revoked (any answer can say so).
+    await page.route("**/api/theme", (route: any) => route.fulfill({ status: 409, contentType: "application/json", body: JSON.stringify({ error: "Reload the page.", code: "ui_reload_required" }) }));
+    await page.locator("#theme-toggle").click();
+    await page.locator("#cg-reload-banner").waitFor();
+    assert.equal(await page.evaluate(() => (globalThis as any).__sameTab === true), true, `${owner}: the tab was not reloaded under the refused form`);
+    assert.equal(await page.locator('input[name="name"]').inputValue(), "CG_RESERVED", `${owner}: what was typed is still there`);
+    await page.unroute("**/api/theme");
     assert.deepEqual(await csp.violations(), [], owner);
     assert.deepEqual(errors, [], owner);
     await context.close();

@@ -9,8 +9,12 @@
 //   fields, which are emptied as soon as a form is sent.
 // - Copy that depends on the person's chat systems comes from their declared facts
 //   (`boot.platforms`), never from a chat system's name.
-// - When the session ends (an API call answers 401, a read 403, or the stream says so) the page
-//   stops, shows nothing of the person's settings and says how to sign in again.
+// - When the session ends (an API call answers 401, the settings are refused on read, or a change
+//   is refused for the session rather than for a field) the page stops, shows nothing of the
+//   person's settings and says how to sign in again.
+// - The page follows no live stream (it shows no feed, and a stream would hold one of the
+//   person's few stream slots): it learns of a new release, and of the end of the session, from
+//   the answers to its own calls.
 import type { SettingsChange, SettingsChangeAnswer, UserSettings } from "../../contracts/settings.ts";
 import type { ActionEvent } from "../../kit/actions.ts";
 import { ApiError, type Api } from "../../kit/api.ts";
@@ -32,12 +36,15 @@ const surface = activitySurface();
 const boot = surface.boot!;
 const app = document.getElementById("cg-app");
 if (!app) throw new Error("The page has no #cg-app");
-const chrome = mountChrome(app, surface);
+const chrome = mountChrome(app, surface, { connection: false });
 
-// The session's API, watched: any 401, or the settings themselves refused, ends the page. (A
-// conversation's API tokens refused is about that conversation, not the session.)
+// The session's API, watched: any 401, the settings themselves refused, or a change refused with
+// no field it is about (an origin or CSRF mismatch, access ended: a refusal of the change itself
+// always names its field, "" included), ends the page. (A conversation's API tokens refused is
+// about that conversation, not the session.)
 const ended = (method: string, path: string, error: unknown) => error instanceof ApiError
-  && (error.status === 401 || (method === "GET" && path === "/api/settings" && error.status === 403));
+  && (error.status === 401 || (path === "/api/settings" && error.status === 403
+    && (method === "GET" || !(isRecord(error.body) && Object.hasOwn(error.body, "field")))));
 const request: Api["request"] = async (method, path, body, options) => {
   try {
     return await surface.api.request(method, path, body, options);
@@ -178,6 +185,19 @@ function view(state: SettingsState): Child {
 const sectionActions: Record<string, SectionAction> = {};
 for (const section of Object.values(SECTIONS)) Object.assign(sectionActions, section.actions ?? {});
 
+// A section's action. A form whose change was refused still holds what the person typed: its
+// submit ends in a quiet rejection (an AbortError, which the kit does not report) so the kit keeps
+// the form dirty, and a revoked release blocks instead of reloading the tab under it.
+function run(ctx: Ctx, handler: SectionAction, action: ActionEvent): unknown {
+  if (ctx.state.ended) return undefined;
+  const result = handler(settingsPage(ctx), action);
+  if (action.type !== "submit" || !(result instanceof Promise)) return result;
+  return result.then(saved => {
+    if (saved === false && !ctx.state.ended && !chrome.ended) throw new DOMException("The change was refused; the form keeps what was typed", "AbortError");
+    return saved;
+  });
+}
+
 let hashListener: (() => void) | null = null;
 let themeWatch: MutationObserver | null = null;
 const page = definePage<SettingsState, Record<string, never>>({
@@ -191,7 +211,7 @@ const page = definePage<SettingsState, Record<string, never>>({
   },
   view: ctx => view(ctx.state),
   actions: {
-    ...Object.fromEntries(Object.entries(sectionActions).map(([name, handler]) => [name, (ctx: Ctx, action: ActionEvent) => (ctx.state.ended ? undefined : handler(settingsPage(ctx), action))])),
+    ...Object.fromEntries(Object.entries(sectionActions).map(([name, handler]) => [name, (ctx: Ctx, action: ActionEvent) => run(ctx, handler, action)])),
     section: (ctx, action) => { if (!ctx.state.ended) open(ctx, (action.data.section ?? "general") as SectionId); },
     "cancel-edit": ctx => ctx.set({ editing: null, formError: null, draft: null }),
   },
@@ -220,5 +240,6 @@ const mounted = mountPage(chrome.main, page, watched);
 chrome.onEnd(() => {
   mounted.ctx.set({ ended: true, busy: false, settings: null, editing: null, draft: null, formError: null,
     tokens: { channels: null, channelId: "", list: null, loading: false, message: "" } });
-  for (const dialog of Array.from(document.querySelectorAll("dialog"))) if (dialog.open) dialog.close();
+  // The page's own dialogs only: the kit's release messages stay.
+  for (const dialog of Array.from(document.querySelectorAll<HTMLDialogElement>("dialog[open]:not([data-cg-kit])"))) dialog.close();
 });

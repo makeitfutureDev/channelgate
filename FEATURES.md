@@ -3425,8 +3425,11 @@ dashboard-only update path with no gateway restart. Its sections are General, Vo
 Connections, Email accounts, MCP servers, Variables, Skills, SSH keys and API tokens, listed once
 in `ui/activity/settings/nav.ts`; Skills keeps its own page and is only linked, Email accounts is
 listed only while the gateway has them on, and `settings#<section>` opens a section directly.
-Connections shows a placeholder on the release page until its own page module ships (the next
-slice); the server's own page keeps the full Connections until then.
+On a gateway serving this release, Connections (with `settings/connections` and
+`settings/connections/new`, where a Composio sign-in returns) shows only a placeholder until its
+own page module ships: the server's own Connections page is reached again only on a rollback to a
+release without the Settings page. This is an intermediate state: this page does not ship to
+`beta` or `main` ahead of the Activity Connections page.
 
 What a section shows and changes is what the server's own page did, through the same
 `/activity/<session>/api/settings` and API-token routes, with the session's CSRF token on every
@@ -3442,9 +3445,14 @@ Values stay write-only: variables and MCP tokens are listed by their last four c
 write-only field is never filled in and is emptied as soon as its form is sent, a refusal shows
 beside the form and keeps the rest of what was typed, and a newly created API token is shown once
 in a dialog that holds it only while it is open (gone with the dialog, never kept in the page's
-state). A 401, or the settings refused on read, ends the page with "Your session has ended…" and a
-Sign in link; one conversation's API tokens refused says so in that section and the session goes
-on. A gateway whose served release lacks the page (a rollback) serves the server's own Settings
+state). A form whose change was refused counts as unsaved, so a revoked release shows the blocking
+banner instead of reloading the tab under it. A 401, the settings refused on read, or a change
+refused for the session rather than for a field (a 403 naming no field: an origin or CSRF
+mismatch, access ended) ends the page with "Your session has ended…" and a Sign in link, closing
+the page's own dialogs; one conversation's API tokens refused says so in that section and the
+session goes on. Like the server's own Settings page, it holds no live stream (and so none of the
+person's three stream slots): it learns of a new release and of the end of the session from the
+answers to its own calls. A gateway whose served release lacks the page (a rollback) serves the server's own Settings
 page again. This is the same on Slack, Microsoft Teams and Google Chat and does not depend on the
 engine. → TEST-PLAN: Activity Settings on the dashboard release.
 

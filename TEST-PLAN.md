@@ -4925,8 +4925,11 @@ a saved variable is listed by its last four characters while its value is in no 
 no later GET; a POST without the CSRF token is 403; an API token is created, shown once in a
 dialog with its example, gone from the page once the dialog closes, and revoked; a 401 during a
 save shows "Your session has ended…" with a Sign in link to `/activity/login` and no card stays,
-while a 403 on one conversation's tokens only says so in that section; zero policy violations and
-no page error. The legacy tests that read Settings through the checkout's own release follow the
+while a 403 on one conversation's tokens only says so in that section; a 403 to a change that
+names a field stays beside the form, one that names none ends the page the same way and leaves a
+kit dialog open; Settings requests no `/stream`; after a refused variable a 409
+`ui_reload_required` shows `#cg-reload-banner`, the tab is not reloaded and the typed name stays;
+zero policy violations and no page error. The legacy tests that read Settings through the checkout's own release follow the
 release page where it exists.
 
 Live, on the testing gateway (not yet executed; the QA registry cases for these steps are still
@@ -4949,8 +4952,12 @@ to be added, which this change could not do):
 4. In API tokens, pick a conversation and create a token named "QA export". Pass: the token shows
    once in a dialog with a copyable example; after closing the dialog it is nowhere on the page
    and the list shows only its prefix and last four characters; Revoke removes it from the list.
-5. With a Settings tab open, remove the person's dashboard access (or let the session expire).
-   Pass: the page says "Your session has ended…" with a Sign in link and no settings stay visible.
+5. With a Settings tab open, remove the person's dashboard access (or let the session expire),
+   then try any change. Pass: the page says "Your session has ended…" with a Sign in link and no
+   settings stay visible.
+6. On the testing gateway serving this release, open Settings → Connections. Pass: the
+   placeholder shows; record that this release must not reach `beta` or `main` before the
+   Activity Connections page does.
 
 ### Updates run the real-browser suite when the host can
 

@@ -133,8 +133,8 @@
   ship on the dashboard-only path with no restart. It works as before, except that the voice-clip
   card says where it works from the person's own chat systems, the custom-header MCP note names
   only chat systems with native personal settings, the Passkeys card no longer names a chat
-  system, and Connections shows a placeholder on this page until its own page ships. A
-  dashboard-only release.
+  system, and Connections (with the Composio sign-in return) shows a placeholder until its own
+  page ships, which must ship with or before this one. A dashboard-only release.
 
 - Added: updates check a candidate in a real browser when the host can. After `npm test`, both
   the dashboard-only and the full path run `npm run test:browser` when a Playwright module and a
