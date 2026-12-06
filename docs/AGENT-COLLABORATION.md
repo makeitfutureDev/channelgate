@@ -314,7 +314,7 @@ channel it hides can still be messaged when the person names it.
 | Schema | `src/db/migrations.js` migration 43 (`agent_messages`) |
 | Channel setting | none — every registered channel's agent answers |
 | Access gate | `liveMembership` in `agent-mail.js` over the platform's directory membership interface (`src/slack/agent-directory.js`), called at send, delivery and reply time |
-| Typed directive | `parseAskDirective` in `agent-mail.js`, handled in `src/slack/message-pipeline.js` before the model runs |
+| Typed directive | `parseAskDirective` in `agent-mail.js`, handled by `src/gateway/chat-feature.ts` (reached from Slack's `src/slack/turn/runtime-selection.ts`) before the model runs |
 | Guide | `src/gateway/gateway-usage/references/agent-mail.md` (when to use it, the queued-then-end-turn rule) |
 | Tests | `test/agent-mail.test.js`: requester authorization, live membership, source-audience rule, re-check at delivery and reply, round and depth caps, cycle refusal, principal has no personal scope, re-injection targets the origin thread, refusal messages |
 
