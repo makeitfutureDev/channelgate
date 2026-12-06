@@ -12,8 +12,8 @@
 //
 // Declared here: /help, /status, /tasks, /context, /compact, /loop [status|stop], /stop (and
 // /cancel), /clear, /model, /license, /effort and /harnesses, and the settings definitions' own
-// /mode, /auto, /lean, /network, /workdir, /folders, /drive, /agent-description, /agent-examples
-// and /agent-hidden (settings/setting-commands.ts). The handlers with more than a few
+// /mode, /auto, /lean, /network, /workdir, /folders, /drive, /agent-description, /agent-examples,
+// /agent-hidden and /vpn (settings/setting-commands.ts). The handlers with more than a few
 // lines live beside this file (runtime-commands.ts, session-work-commands.ts). Still executed per
 // intake path: Slack's /fork, /menu, /delete, /resume, /update, /sudo, /next, /clean and
 // its retired /engine and /files pointers (src/slack/message-pipeline.js); the personal
@@ -476,7 +476,7 @@ const harnesses = defineCommand({
 
 // Declaration order is the order /help lists them in.
 // The settings definitions' typed commands (/mode, /auto, /lean, /network, /workdir, /folders,
-// /drive and the three /agent-… commands) follow, generated once.
+// /drive, the three /agent-… commands and /vpn) follow, generated once.
 export const COMMANDS = createCommandRegistry([help, status, tasks, context, compact, loop, stop, clear, model, license, effort, harnesses, ...settingCommands()]);
 
 // Slack recognizes a typed command by its name from SLACK_PIPELINE_COMMAND_NAMES

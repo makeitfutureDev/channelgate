@@ -253,6 +253,8 @@ export interface PreparedChange {
    * the record being replaced. Synchronous, for use inside the store's write transaction. It
    * checks the actor's authority on `current` itself, for the direction each setting really has
    * on that record, and throws when it fails or when `current` is not what the change was made on.
+   * Null for a setting kept outside the record (the VPN: ./service.ts WriterPlan.external), which
+   * no door can fold: a request naming it beside another setting is refused when prepared.
    */
   channelPatch(current: ChannelSettings): Partial<ChannelSettings> | null;
   /** After such a write: the declared side effects and the notice line. Answers what the effects did. */
@@ -286,9 +288,15 @@ export interface SettingDefinition<V = SettingValue> {
   description: string;
   kind: SettingView["kind"];
   /** Which writer plans and stores it (./service.ts). */
-  writer: "runtime" | "posture" | "access" | "policy" | "person" | "workspace" | "directory";
+  writer: "runtime" | "posture" | "access" | "policy" | "person" | "workspace" | "directory" | "vpn";
   /** A text whose value is one entry per line (a list of folders, of examples). Copied onto the view. */
   multiline?: true;
+  /**
+   * Reading it is slow (it asks the host: the VPN's status helper). A listing gets it only when it
+   * names its group or its key, or asks for such settings outright (SettingsFilter.onRequest), so
+   * a form that draws other settings never waits on it.
+   */
+  listedOnRequest?: true;
   /**
    * Its parse reads the host (a path is resolved and checked on disk). The service then parses a
    * submitted value only for an actor who already satisfies the setting's own authority on the
@@ -353,4 +361,6 @@ export interface SettingCommandDeclaration {
    * scope word (a description may begin with "Channel …").
    */
   freeText?: true;
+  /** The change takes effect when it is made, not with the next turn (the VPN): the answer does not say "Applies to the next turn". */
+  appliesNow?: true;
 }

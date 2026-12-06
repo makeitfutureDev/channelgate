@@ -287,7 +287,7 @@ export function register(server: McpServer, ctx: SettingsToolContext, service: S
     // The conversation's own settings, each with what this requester may choose through the agent.
     let conversation: SettingView[] = [];
     try {
-      conversation = await service.describeSettings(settingsToolConversation(ctx), conversationToolDoor(ctx), { scope: "channel" });
+      conversation = await service.describeSettings(settingsToolConversation(ctx), conversationToolDoor(ctx), { scope: "channel", onRequest: true });
     } catch (error) {
       if (!(error instanceof settings.SettingsReadRefused)) throw error;
     }

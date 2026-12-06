@@ -54,6 +54,16 @@
   the choice, after 15 minutes). With browser links turned off (`approvalLinks` = off) the
   harness choice keeps switching automatically there, and `ask_questions` and its manual page
   are not offered on that connection.
+- Added: `/vpn [on|off]`, in every chat system: shows a conversation's prepared VPN with its
+  status, or turns it on or off through the settings layer (the same control, checks and audit
+  events as the VPN buttons). Whoever manages the conversation changes it, in a direct message its
+  owner; it is refused with the reason while Network is off, channel secrets are missing or the
+  service is changing state, and a conversation without a prepared VPN has no such setting. The
+  agent's `list_settings` and `change_setting` show and change it as `vpn.enabled`; the VPN
+  buttons and tools are unchanged. One difference from them: the owner of a direct message whose
+  record is older than the stored manage-access setting may now switch its VPN. A workflow or
+  custom skill that sends a message starting with `/vpn` now runs the command instead of reaching
+  the agent.
 - Added: six typed commands, in every chat system: `/workdir [path|none]` (the conversation's work
   folder), `/folders [add <path> [ro|rw]|remove <path>|none]` (its additional folders),
   `/drive [link|off]` (its Google Drive folder), and `/agent-description <text>`,

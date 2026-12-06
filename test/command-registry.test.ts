@@ -45,9 +45,10 @@ test("the registry declares each migrated command once, with where it is served"
     ["agent-description", [], true, "participant", both],
     ["agent-examples", [], true, "participant", both],
     ["agent-hidden", [], true, "participant", both],
+    ["vpn", [], true, "participant", both],
   ]);
-  assert.deepEqual(COMMANDS.served("platform-ingest"), ["help", "status", "tasks", "context", "compact", "loop", "stop", "clear", "model", "license", "effort", "harnesses", "mode", "auto", "lean", "network", "workdir", "folders", "drive", "agent-description", "agent-examples", "agent-hidden"]);
-  assert.deepEqual(COMMANDS.served("slack-pipeline"), ["help", "tasks", "context", "compact", "loop", "clear", "model", "license", "effort", "harnesses", "mode", "auto", "lean", "network", "workdir", "folders", "drive", "agent-description", "agent-examples", "agent-hidden"]);
+  assert.deepEqual(COMMANDS.served("platform-ingest"), ["help", "status", "tasks", "context", "compact", "loop", "stop", "clear", "model", "license", "effort", "harnesses", "mode", "auto", "lean", "network", "workdir", "folders", "drive", "agent-description", "agent-examples", "agent-hidden", "vpn"]);
+  assert.deepEqual(COMMANDS.served("slack-pipeline"), ["help", "tasks", "context", "compact", "loop", "clear", "model", "license", "effort", "harnesses", "mode", "auto", "lean", "network", "workdir", "folders", "drive", "agent-description", "agent-examples", "agent-hidden", "vpn"]);
   // Slack tells a typed command from a prompt by name before the core is loaded: the list it
   // reads is the one the registry is checked against when it loads (command-names.ts).
   assert.deepEqual([...SLACK_PIPELINE_COMMAND_NAMES], COMMANDS.served("slack-pipeline"));
@@ -222,12 +223,12 @@ test("/stop and /clear run one sequence over the session's lane", async () => {
 // copied verbatim from the code they replaced, plus `/my` (a person's own settings, which takes
 // arguments like /settings) added since.
 // The hand-kept patterns, with the settings commands the registry gained since
-// (/mode, /auto, /lean, /network, /workdir, /folders, /drive and /agent-description, -examples and
-// -hidden: src/gateway/settings/setting-commands.ts) added to both transports.
+// (/mode, /auto, /lean, /network, /workdir, /folders, /drive, /agent-description, -examples and
+// -hidden, and /vpn: src/gateway/settings/setting-commands.ts) added to both transports.
 const OLD = {
-  teams: (text: string) => /^\/(help|status|clear|stop|cancel|model|license|effort|harnesses|mode|auto|lean|network|workdir|folders|drive|agent-description|agent-examples|agent-hidden|settings|files|secrets|sendfile|jobs)(?:\s|$)/i.test(text)
+  teams: (text: string) => /^\/(help|status|clear|stop|cancel|model|license|effort|harnesses|mode|auto|lean|network|workdir|folders|drive|agent-description|agent-examples|agent-hidden|vpn|settings|files|secrets|sendfile|jobs)(?:\s|$)/i.test(text)
     || /^\/(?:(?:tasks|context)(?:\s|$)|loop(?:\s+(?:status|stop))?\s*$)/i.test(text) || /^\/(?:home|pending|dashboard|call)\s*$/i.test(text) || /^\/my(?:\s|$)/i.test(text),
-  googleChat: /^\/(?:(help|status|clear|stop|cancel|model|license|effort|harnesses|mode|auto|lean|network|workdir|folders|drive|agent-description|agent-examples|agent-hidden|settings|files|secrets|sendfile|jobs|fork|tasks|context|my)(?:\s|$)|loop(?:\s+(?:status|stop))?\s*$|(?:home|pending|dashboard|call)\s*$)/i,
+  googleChat: /^\/(?:(help|status|clear|stop|cancel|model|license|effort|harnesses|mode|auto|lean|network|workdir|folders|drive|agent-description|agent-examples|agent-hidden|vpn|settings|files|secrets|sendfile|jobs|fork|tasks|context|my)(?:\s|$)|loop(?:\s+(?:status|stop))?\s*$|(?:home|pending|dashboard|call)\s*$)/i,
   googleChatQueued: /^\/fork(?:\s|$)/i,
   quotedSession: /^\/(?:(stop|cancel|status|clear|tasks|context)(?:\s|$)|loop(?:\s+(?:status|stop))?\s*$)/i,
   sessionControls: /^\/(?:(?:tasks|context)(?:\s|$)|loop(?:\s+(?:status|stop))?\s*$)/i,
@@ -288,7 +289,7 @@ test("the derived control patterns match exactly what the hand-kept ones matched
 });
 
 test("the control list is the only source of the patterns", () => {
-  assert.deepEqual(CONTROL_COMMAND_NAMES, ["help", "status", "clear", "stop", "cancel", "model", "license", "effort", "harnesses", "mode", "auto", "lean", "network", "workdir", "folders", "drive", "agent-description", "agent-examples", "agent-hidden", "settings", "files", "secrets", "sendfile", "jobs", "tasks", "context", "loop", "home", "pending", "dashboard", "call", "my"]);
+  assert.deepEqual(CONTROL_COMMAND_NAMES, ["help", "status", "clear", "stop", "cancel", "model", "license", "effort", "harnesses", "mode", "auto", "lean", "network", "workdir", "folders", "drive", "agent-description", "agent-examples", "agent-hidden", "vpn", "settings", "files", "secrets", "sendfile", "jobs", "tasks", "context", "loop", "home", "pending", "dashboard", "call", "my"]);
   assert.equal(new Set(CONTROL_COMMAND_NAMES).size, CONTROL_COMMAND_NAMES.length);
   assert.equal(CONTROL_COMMAND.source, commandPattern(CONTROL_COMMANDS).source);
   assert.deepEqual(CONTROL_COMMANDS.filter((command) => command.session).map((command) => command.name), ["status", "clear", "stop", "cancel", "tasks", "context", "loop"]);

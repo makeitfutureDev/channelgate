@@ -35,7 +35,9 @@
 // Committing, the same at every scope: the door's admission AGAIN → the actor's roles read again
 // and authority judged again → the write (thread: one transaction over
 // the session's rows; conversation: ONE audited write whose `admit` judges authority on the
-// stored record; person: the user store) → the audit row, the declared side effects, the notice.
+// stored record; person: the user store; a setting kept outside the record, the VPN: its control,
+// handed both checks again as its `authorize`, see WriterPlan.external) → the audit row, the
+// declared side effects, the notice.
 // A change is never refused because the session works, on any door: the request that is running
 // finishes on what it started with, requests already queued for the session and every later
 // message use the new setting, and the result says so (`working`, and the sentence in `notes`).
@@ -73,6 +75,7 @@ import { personalWriter } from "./personal.ts";
 import { runtimeWriter } from "./runtime.ts";
 import { workspaceWriter } from "./workspace.ts";
 import { directoryWriter } from "./directory.ts";
+import { vpnWriter } from "./vpn.ts";
 import { sessionBusy } from "./session-busy.ts";
 import type {
   AuthorityRule, DoorContext, DoorRule, PlainValue, PreparedChange, ReadContext, SecretState, SessionFollowed, SettingChange, SettingDefinition, SettingOption, SettingOutcome,
@@ -154,6 +157,19 @@ export interface WriterPlan {
   /** What is said when `effects` fail (default: ./wording.ts EFFECT_FAILED). */
   effectsFailed?: string;
   /**
+   * A setting whose value lives outside the gateway's records (the VPN, in the host service the
+   * control runs). Such a plan stores nothing: `stored` is empty, and a request naming it beside
+   * any other setting is refused, so no door folds it into a write of its own. At commit, after
+   * the door's admission and the actor's authority are judged again on the stored record,
+   * `apply` makes the change through the control and answers what moved. `authorize` re-runs
+   * both checks at that instant and answers false instead of throwing, for the control's own
+   * checks before and after its lock. No `channel_meta_changed` row is written: the control
+   * writes its own audit events. An error thrown with a `statusCode` is refused in its own words
+   * (400 invalid, 403 authority, 409 withheld, anything else unavailable); one without is
+   * refused as unavailable with `failed`.
+   */
+  external?: { apply(ctx: { authorize(): Promise<boolean> }): Promise<OutcomeDiff[]>; failed: string };
+  /**
    * What `effects` would do to the session a conversation's change is made from, on what is
    * stored now: for the read-back of a door that asks before it commits. Decides nothing.
    */
@@ -164,7 +180,13 @@ export interface WriterPlan {
 export interface SettingWriter { plan(input: WriterInput): Promise<WriterPlan> }
 export type SettingWriters = Partial<Record<SettingDefinition["writer"], SettingWriter>>;
 
-export interface SettingsFilter { scope?: SettingScope; group?: string; keys?: readonly string[] }
+export interface SettingsFilter {
+  scope?: SettingScope;
+  group?: string;
+  keys?: readonly string[];
+  /** Also list the settings that are slow to read (SettingDefinition.listedOnRequest) without naming their group or key. */
+  onRequest?: boolean;
+}
 export interface SettingsServiceOptions {
   /** Writers beside (or instead of) the built-in ones. A group without a writer cannot be changed. */
   writers?: SettingWriters;
@@ -210,7 +232,7 @@ async function defaultPost(notice: { channelId: string; sessionKey: string; text
 
 export function createSettingsService(registry: SettingsRegistry = SETTINGS, options: SettingsServiceOptions = {}) {
   const writers: SettingWriters = {
-    runtime: runtimeWriter, posture: postureWriter, access: accessWriter, policy: policyWriter, person: personalWriter, workspace: workspaceWriter, directory: directoryWriter,
+    runtime: runtimeWriter, posture: postureWriter, access: accessWriter, policy: policyWriter, person: personalWriter, workspace: workspaceWriter, directory: directoryWriter, vpn: vpnWriter,
     ...(options.writers || {}),
   };
   const post = options.post || defaultPost;
@@ -312,7 +334,9 @@ export function createSettingsService(registry: SettingsRegistry = SETTINGS, opt
 
   async function describeSettings(target: SettingTarget, door: DoorContext, filter: SettingsFilter = {}): Promise<SettingView[]> {
     if (toolDoorRefusal(door)) return [];
-    const wanted = registry.all().filter((definition) => (!filter.group || definition.group === filter.group) && (!filter.keys || filter.keys.includes(definition.key)));
+    const named = (definition: SettingDefinition): boolean => filter.group === definition.group || Boolean(filter.keys?.includes(definition.key));
+    const wanted = registry.all().filter((definition) => (!filter.group || definition.group === filter.group) && (!filter.keys || filter.keys.includes(definition.key))
+      && (!definition.listedOnRequest || filter.onRequest === true || named(definition)));
     const pairs = scopesOf(target, door, filter).flatMap((scope) => wanted.filter((definition) => definition.scopes.includes(scope) && !excludedOutright(definition, scope, door)).map((definition) => ({ definition, scope })));
     if (!pairs.length) return [];
     await admitReading(door, "");
@@ -577,7 +601,8 @@ export function createSettingsService(registry: SettingsRegistry = SETTINGS, opt
 
     // Each writer plans its changes.
     const plans: WriterPlan[] = [];
-    for (const name of [...new Set(entries.map((entry) => entry.definition.writer))]) {
+    const planners = [...new Set(entries.map((entry) => entry.definition.writer))];
+    for (const name of planners) {
       const mine = entries.filter((entry) => entry.definition.writer === name);
       const writer = writers[name];
       if (!writer) return refuse({ code: "unavailable", key: mine[0].definition.key, text: `${mine[0].definition.label} cannot be changed here yet.` });
@@ -588,6 +613,14 @@ export function createSettingsService(registry: SettingsRegistry = SETTINGS, opt
       }
     }
     if (plans.filter((plan) => plan.thread).length > 1) throw new TypeError("Only one writer may write a session's rows in one change.");
+    // A setting kept outside the record changes on its own: never beside another one, so no door
+    // folds it into a write of its own (and a write of several never half-happens).
+    const external = plans.find((plan) => plan.external);
+    if (external && entries.length > 1) {
+      const outside = entries.find((entry) => entry.definition.writer === planners[plans.indexOf(external)])!;
+      return refuse({ code: "invalid", key: outside.definition.key, text: `${outside.definition.label} changes on its own: change it separately.` });
+    }
+    if (external && (external.thread || external.channel || external.person)) throw new TypeError("A plan kept outside the record writes no record.");
 
     // Outcomes and the read-back.
     type Moved = { definition: SettingDefinition; diff: OutcomeDiff };
@@ -685,13 +718,17 @@ export function createSettingsService(registry: SettingsRegistry = SETTINGS, opt
     type Stored = Extract<SettingsChangeResult, { ok: true }>;
     const withEffects = (result: Stored): Stored => ({ ...result, notes: [...result.notes, ...effectNotes], ...(followed ? { session: followed } : {}) });
 
-    /** After a write: outcomes with what now applies, the side effects, the notice line. */
-    const finish = async (diffs: OutcomeDiff[]): Promise<SettingOutcome[]> => {
-      const fresh = contextOf(scope, at.meta && scope === "channel" ? { ...at, meta: (await getChannelMeta(slug) as ChannelSettings | null) ?? at.meta } : at, door);
+    /**
+     * After a write: outcomes with what now applies, the side effects, the notice line. `reread`
+     * false: the diffs already say what applies (an external change answers what its control
+     * read after it), and the setting is not read again.
+     */
+    const finish = async (diffs: OutcomeDiff[], { reread = true }: { reread?: boolean } = {}): Promise<SettingOutcome[]> => {
+      const fresh = !reread ? null : contextOf(scope, at.meta && scope === "channel" ? { ...at, meta: (await getChannelMeta(slug) as ChannelSettings | null) ?? at.meta } : at, door);
       const changed: SettingOutcome[] = [];
       for (const moved of movedOf(diffs)) {
         let now: Awaited<ReturnType<SettingDefinition["read"]>> | undefined;
-        try { now = await moved.definition.read(fresh); } catch { /* the change is stored; an outcome without the inherited value is still true */ }
+        if (fresh) { try { now = await moved.definition.read(fresh); } catch { /* the change is stored; an outcome without the inherited value is still true */ } }
         changed.push(outcomeOf(moved, now));
       }
       for (const plan of plans) {
@@ -784,6 +821,22 @@ export function createSettingsService(registry: SettingsRegistry = SETTINGS, opt
       return working && followed ? { ...stored, notes: [...stored.notes, WHILE_WORKING], working: true } : stored;
     }
 
+    /**
+     * A setting kept outside the record (WriterPlan.external): the control makes the change, and
+     * is handed the door's admission and the actor's authority on the stored record, judged
+     * again each time it asks, as its own checks before and after its lock.
+     */
+    async function commitExternal(plan: WriterPlan): Promise<SettingsChangeResult> {
+      const control = plan.external!;
+      const authorize = async (): Promise<boolean> => {
+        if (await admitted(door, firstKey)) return false;
+        try { judgeOn(slug ? await getChannelMeta(slug) as ChannelSettings | null : null).entries(); return true; } catch { return false; }
+      };
+      let diffs: OutcomeDiff[];
+      try { diffs = await control.apply({ authorize }); } catch (error) { return fail(externalRefusal(error, firstKey, control.failed)); }
+      return withEffects({ ok: true, changed: await finish(diffs, { reread: false }), notes });
+    }
+
     async function commitPerson(): Promise<SettingsChangeResult> {
       const plan = plans.find((candidate) => candidate.person);
       if (!plan?.person) return { ok: true, changed: [], notes };
@@ -827,6 +880,8 @@ export function createSettingsService(registry: SettingsRegistry = SETTINGS, opt
       expected,
       channelPatch(current) {
         if (scope !== "channel") throw new TypeError("channelPatch folds a conversation's settings into a door's own write: this change is not at conversation scope.");
+        // Kept outside the record: nothing to fold (and nothing beside it, see `external` above).
+        if (external) return null;
         judgeOn(current).entries();
         replaced = structuredClone(current);
         return channelPatchOf(current);
@@ -842,6 +897,7 @@ export function createSettingsService(registry: SettingsRegistry = SETTINGS, opt
         if (admission) return fail(admission);
         const record = slug ? await getChannelMeta(slug) as ChannelSettings | null : null;
         try { judgeOn(record).entries(); } catch (error) { return fail(refusalOf(error, firstKey)); }
+        if (external) return commitExternal(external);
         if (scope === "thread") return commitThread(record);
         if (scope === "channel") return commitChannel();
         if (scope === "person") return commitPerson();
@@ -864,6 +920,20 @@ export function createSettingsService(registry: SettingsRegistry = SETTINGS, opt
  */
 async function hostReadRefused(definition: SettingDefinition, scope: SettingScope, stored: SettingValue, may: (rules: readonly AuthorityRule[]) => Promise<AuthorityRule | null>): Promise<AuthorityRule | null> {
   return definition.parseReadsHost ? may([definition.authority(scope, { from: stored, to: stored })]) : null;
+}
+
+/**
+ * What an external control's error refuses (WriterPlan.external): its own words by its status
+ * code (400 invalid, 403 authority, 409 withheld, anything else unavailable), and `failed` for an
+ * error that carries none, whose message was never meant for a person.
+ */
+function externalRefusal(error: unknown, key: string, failed: string): SettingRefusal {
+  if (error instanceof SettingProblem) return refusalOf(error, key);
+  const status = (error as { statusCode?: unknown } | null)?.statusCode;
+  if (typeof status !== "number") return { code: "unavailable", key, text: failed };
+  const text = messageOf(error);
+  const code: SettingRefusal["code"] = status === 400 ? "invalid" : status === 403 ? "authority" : status === 409 ? "withheld" : "unavailable";
+  return { code, key, text, detail: { kind: "worded", text } };
 }
 
 /** The door's own proof that the account is in the conversation now: its refusal, or null. */

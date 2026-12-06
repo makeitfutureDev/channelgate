@@ -11,6 +11,7 @@ import { PERSONAL_SETTINGS } from "./personal.ts";
 import { RUNTIME_SETTINGS } from "./runtime.ts";
 import { WORKSPACE_SETTINGS } from "./workspace.ts";
 import { DIRECTORY_SETTINGS } from "./directory.ts";
+import { VPN_SETTINGS } from "./vpn.ts";
 import type { SettingDefinition, SettingDoor, SettingValue } from "./types.ts";
 
 export const SETTING_DOORS: readonly SettingDoor[] = Object.freeze(["command", "menu", "activity", "admin", "voice", "tool"]);
@@ -60,4 +61,4 @@ export function createSettingsRegistry(definitions: readonly SettingDefinition[]
 export type SettingsRegistry = ReturnType<typeof createSettingsRegistry>;
 
 /** Every setting this build declares. Catalogued settings without a definition exist for no door. */
-export const SETTINGS = createSettingsRegistry([...RUNTIME_SETTINGS, ...POSTURE_SETTINGS, ...ACCESS_SETTINGS, ...POLICY_SETTINGS, ...WORKSPACE_SETTINGS, ...DIRECTORY_SETTINGS, ...PERSONAL_SETTINGS]);
+export const SETTINGS = createSettingsRegistry([...RUNTIME_SETTINGS, ...POSTURE_SETTINGS, ...ACCESS_SETTINGS, ...POLICY_SETTINGS, ...WORKSPACE_SETTINGS, ...DIRECTORY_SETTINGS, ...VPN_SETTINGS, ...PERSONAL_SETTINGS]);
