@@ -10,7 +10,7 @@
 //     Pub/Sub subscription stays optional here, for reaction and edit triggers (Workspace Events).
 // Replies go out through the Chat REST API in both modes. Which mode is running is a fact of the
 // CONNECTION, so `buttons` and `modals` are live capabilities: the running transport's connector
-// confirms them (platforms/googlechat/connection.ts), and a disconnected surface has neither.
+// confirms them (config/chat-config/googlechat-connection.ts), and a disconnected surface has neither.
 //
 // Streaming: there is no streaming API. Progress rendering must be the edit-polling streamer,
 // coalesced to the `spaces.messages.patch` quota of 1 write/sec per space (shared with every other

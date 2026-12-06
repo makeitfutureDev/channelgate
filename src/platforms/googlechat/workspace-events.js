@@ -16,6 +16,7 @@
 import { REACTION_EVENT_TYPES, REACTION_CREATED } from "./reactions.js";
 import { MESSAGE_UPDATED } from "./edits.js";
 import { MESSAGE_CREATED } from "./text-triggers.js";
+import { isTopicName } from "../../config/chat-config/googlechat-names.ts";
 
 // What every subscription this manager owns delivers. Batch variants arrive automatically.
 // `message.v1.created` carries plain-text triggers ("@atlas" typed, not picked); subscriptions
@@ -23,8 +24,6 @@ import { MESSAGE_CREATED } from "./text-triggers.js";
 export const SUBSCRIPTION_EVENT_TYPES = [...REACTION_EVENT_TYPES, MESSAGE_UPDATED, MESSAGE_CREATED];
 
 const BASE = "https://workspaceevents.googleapis.com/v1";
-const TOPIC_RE = /^projects\/[a-z][a-z0-9-]{4,28}[a-z0-9]\/topics\/[A-Za-z][A-Za-z0-9_.~+%-]{2,254}$/;
-export const isTopicName = value => TOPIC_RE.test(String(value || ""));
 export const targetFor = space => `//chat.googleapis.com/${space}`;
 // Renew when less than this remains. With a four-hour maximum and a 30-minute pass, a subscription
 // is extended about every hour and survives two consecutive failed passes.

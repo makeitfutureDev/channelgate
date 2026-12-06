@@ -1,10 +1,5 @@
 {
   "imports": {
-    "src/config/settings.js": [
-      "src/platforms/googlechat/connection.ts",
-      "src/platforms/msteams/meeting-transcript-settings.ts",
-      "src/platforms/msteams/reactions.js"
-    ],
     "src/gateway/active-runs.js": [
       "src/slack/message-receipts.js"
     ],
@@ -79,12 +74,6 @@
     "src/web/routes/approve.js": [
       "src/slack/busy-thread-choice.js",
       "src/slack/message-pipeline.js"
-    ],
-    "src/web/routes/settings.js": [
-      "src/platforms/googlechat/auth.js",
-      "src/platforms/googlechat/pubsub.js",
-      "src/platforms/googlechat/workspace-events.js",
-      "src/platforms/msteams/meeting-transcript-settings.ts"
     ]
   }
 }

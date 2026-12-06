@@ -12,7 +12,10 @@
 // The gateway cannot see the Chat app's setting, so the operator states it. A deployment saved
 // before the setting existed had a subscription and is a Pub/Sub one; a configuration without a
 // subscription can only be an endpoint one.
-import { narrowCapabilities } from "../contract.js";
+//
+// Pure module (configuration shape): config/settings.js resolves the configured connection with it
+// and the Google Chat transport and boot read it. It imports only the platform contract.
+import { narrowCapabilities } from "../../platforms/contract.js";
 
 export type GoogleChatConnection = "pubsub" | "http";
 export const GOOGLE_CHAT_CONNECTIONS: readonly GoogleChatConnection[] = Object.freeze(["pubsub", "http"]);

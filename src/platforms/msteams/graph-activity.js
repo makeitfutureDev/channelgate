@@ -5,7 +5,7 @@ import { activityConversationName } from "./conversation-name.js";
 import { makeInbound } from "../inbound.js";
 import { quotedReplyId, stripMentionTags } from "./activity.js";
 
-import { teamsGraphReactionAction, teamsGraphReactionKey, teamsGraphReactionCutoverField, teamsActivationFingerprint, DEFAULT_TEAMS_ACTIVATION_REACTIONS } from "./reactions.js";
+import { teamsGraphReactionAction, teamsGraphReactionKey, teamsGraphReactionCutoverField, teamsActivationFingerprint, DEFAULT_TEAMS_ACTIVATION_REACTIONS } from "../../config/chat-config/teams-reactions.ts";
 
 const digest = parts => createHash("sha256").update(JSON.stringify(parts)).digest("hex");
 // How recent a Stop/Tick must be to act when Graph returns no reaction history.

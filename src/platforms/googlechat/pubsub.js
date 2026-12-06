@@ -9,11 +9,9 @@
 // auth.js. A REST `pull` with returnImmediately unset is a bounded long-poll, so the loop is not a
 // busy poll: it blocks server-side until a message arrives or the request times out.
 import { setTimeout as delay } from "node:timers/promises";
+import { isSubscriptionName } from "../../config/chat-config/googlechat-names.ts";
 
 const BASE = "https://pubsub.googleapis.com/v1";
-const SUBSCRIPTION_RE = /^projects\/[a-z0-9-]+\/subscriptions\/[A-Za-z0-9_.~+%-]+$/;
-
-export const isSubscriptionName = (v) => SUBSCRIPTION_RE.test(String(v || ""));
 
 // Pub/Sub delivers at-least-once, so the same Chat message can arrive twice (a redelivery after a
 // slow ack, a retried publish). Running the same turn twice is the worst possible failure here —

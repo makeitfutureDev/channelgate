@@ -28,10 +28,12 @@ import { modelShortcutsFromSettings } from "./model-shortcuts.js";
 import { CHANNEL_ACCESS_MODES } from "./channel-settings.ts";
 import { normalizeComposioSdkPolicy } from "./composio-sdk-policy.js";
 import { enterpriseFeatureEnabled, requireEnterpriseFeature } from "../ee/feature-entitlements.js";
-// Dependency-free reaction normalization keeps reserved Teams controls out of activation lists.
-import { teamsReactionKey, teamsActivationFingerprint, DEFAULT_TEAMS_ACTIVATION_REACTIONS } from "../platforms/msteams/reactions.js";
-import { googleChatConnection, googleChatConfigured, googleChatConfigProblem, googleChatInteractive, googleChatConnectionSummary } from "../platforms/googlechat/connection.ts";
-import { readMeetingTranscriptSettings } from "../platforms/msteams/meeting-transcript-settings.ts";
+// The chat systems' configuration shapes (dependency-free): the Teams activation fingerprint, the
+// Google Chat connection, Teams meeting transcripts and each chat system's activation-reaction rule.
+import { teamsActivationFingerprint } from "./chat-config/teams-reactions.ts";
+import { googleChatConnection, googleChatConfigured, googleChatConfigProblem, googleChatInteractive, googleChatConnectionSummary } from "./chat-config/googlechat-connection.ts";
+import { readMeetingTranscriptSettings } from "./chat-config/teams-meeting-transcripts.ts";
+import { mentionReactionsFromSettings } from "./mention-reactions.ts";
 // The settings table (dependency-free): the environment map and the pure validation patterns.
 import { AI_TESTING_USER_ID_RE, GATEWAY_SETTINGS_FIELDS, GATEWAY_SETTINGS_LISTING_ORDER, gatewaySettingListing, gatewaySettingsEnvMap } from "./gateway-settings.ts";
 export { AI_TESTING_USER_ID_RE, CONTAINER_CPUS_RE, CONTAINER_IMAGE_RE, CONTAINER_MEMORY_RE } from "./gateway-settings.ts";
@@ -311,7 +313,7 @@ export function hasSlackConfig() {
 // through a subscription — no inbound endpoint, no buttons, no dialogs) or the HTTP endpoint URL
 // (Google POSTs every event, clicks included, to `<publicUrl>/api/googlechat/events`; buttons and
 // dialogs work, and a subscription stays optional for reaction and edit events). The operator
-// states which (`googleChatConnection`; src/platforms/googlechat/connection.ts). Always needed: the
+// states which (`googleChatConnection`; src/config/chat-config/googlechat-connection.ts). Always needed: the
 // service-account key (the Chat REST calls, and the pull when there is one). Optional: the app's
 // own users/NNN id, which the transport learns by itself.
 export function resolveGoogleChatConfig() {
@@ -1100,70 +1102,9 @@ export function getAssumedModels() {
   return out;
 }
 
-// Activation reactions are independent for each chat surface. Keep the existing Slack key
-// so older installations and callers retain their own configuration.
-const MENTION_REACTION_FIELDS = Object.freeze({
-  slack: "mentionReactions", msteams: "teamsMentionReactions", googlechat: "googleChatMentionReactions",
-});
-const DEFAULT_MENTION_REACTIONS = Object.freeze({
-  slack: ["robot_face"], msteams: DEFAULT_TEAMS_ACTIVATION_REACTIONS, googlechat: ["🤖"],
-});
-const CONTROL_REACTIONS = new Set([
-  "🛑", "✅", "stopsign", "stop_sign", "octagonal_sign", "2705_whiteheavycheckmark", "white_check_mark",
-]);
-const SLACK_STOP_REACTIONS = new Set(["x", "no_entry", "no_entry_sign", "raised_hand", "hand", "raised_back_of_hand", "palm_up_hand", "no_good"]);
-const REACTION_GRAPHEMES = new Intl.Segmenter("en", { granularity: "grapheme" });
-const UNICODE_REACTION_RE = /^(?:\p{Extended_Pictographic}|\p{Emoji_Modifier}|\p{Regional_Indicator}|[\u200D\uFE0F\uFE0E\u20E3]|[0-9#*]\uFE0F?\u20E3)+$/u;
-
-function isUnicodeReaction(value) {
-  return UNICODE_REACTION_RE.test(value) && [...REACTION_GRAPHEMES.segment(value)].length === 1
-    && !value.endsWith("\u200D")
-    && (/\p{Extended_Pictographic}/u.test(value) || /^(?:\p{Regional_Indicator}){2}$/u.test(value) || /^[0-9#*]\uFE0F?\u20E3$/u.test(value));
-}
-
-export function validateMentionReactions(value, platform = "slack") {
-  if (!Object.hasOwn(MENTION_REACTION_FIELDS, platform)) throw new Error("Unknown reaction platform");
-  const field = MENTION_REACTION_FIELDS[platform];
-  if (!(Array.isArray(value) || typeof value === "string")) throw new Error(`${field} must be an array of strings or a comma-separated string`);
-  // Bound before splitting so a single oversized input cannot inflate the validation work.
-  if (typeof value === "string" && (value.length > 2020 || /\p{Cc}/u.test(value))) throw new Error(`${field} is too long or contains a control character`);
-  const entries = Array.isArray(value) ? value : value.split(platform === "slack" ? /[\s,]+/ : /,/);
-  if (entries.length > 20 || entries.some((entry) => typeof entry !== "string")) throw new Error(`${field} must contain at most 20 strings`);
-  const clean = [];
-  for (const entry of entries) {
-    if (entry.length > 100 || /[\p{Cc}<>\x26\x60"'\u200B\u200C\u202A-\u202E\u2060-\u206F]/u.test(entry)) throw new Error(`${field} contains an invalid emoji`);
-    let name = entry.trim();
-    if (!name) continue;
-    if (platform !== "googlechat") name = name.toLowerCase().replace(/^:([a-z0-9_+-]+):$/, "$1");
-    const unicode = name.replace(/[\uFE0F\uFE0E]/g, "");
-    if (CONTROL_REACTIONS.has(unicode) || (platform === "slack" && SLACK_STOP_REACTIONS.has(name))
-      || (platform === "msteams" && (teamsReactionKey(name).startsWith("control:") || ["stop", "ack"].includes(name) || /^(?:1f6d1|2705)_[a-z0-9_]+$/.test(name)))) throw new Error(`${field} cannot use a stop or acknowledgement reaction`);
-    const code = /^[a-z0-9_+-]+$/.test(name);
-    if ((platform === "slack" && !code) || (platform === "googlechat" && !isUnicodeReaction(name))
-      || (platform === "msteams" && !code && !isUnicodeReaction(name))) throw new Error(`${field} contains an invalid emoji`);
-    clean.push(name);
-  }
-  return [...new Set(clean)];
-}
-
-function mentionReactionsFromSettings(storedSettings, platform = "slack") {
-  const resolved = Object.hasOwn(MENTION_REACTION_FIELDS, platform) ? platform : "slack";
-  // Preserve existing Slack selections verbatim through an upgrade. New API writes are
-  // validated above; its established handler still gives stop/ack controls precedence.
-  if (resolved === "slack") {
-    const stored = storedSettings.mentionReactions;
-    if (Array.isArray(stored)) {
-      const clean = stored.map((entry) => String(entry).trim().replace(/^:|:$/g, "").toLowerCase()).filter(Boolean);
-      if (clean.length) return clean;
-    }
-    return [...DEFAULT_MENTION_REACTIONS.slack];
-  }
-  try {
-    const clean = validateMentionReactions(storedSettings[MENTION_REACTION_FIELDS[resolved]] ?? [], resolved);
-    if (clean.length) return clean;
-  } catch { /* Invalid hand-edited configuration falls back to the safe platform default. */ }
-  return [...DEFAULT_MENTION_REACTIONS[resolved]];
-}
+// Activation reactions, one list per chat system: each chat system's rule (field, default, syntax,
+// controls) is declared in ./mention-reactions.ts.
+export { validateMentionReactions, mentionReactionsFromSettings } from "./mention-reactions.ts";
 
 export function getMentionReactions(platform = "slack") {
   return mentionReactionsFromSettings(getSettings(), platform);

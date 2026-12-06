@@ -82,7 +82,7 @@ export function createGoogleChatControls({ connector, conversation = createConve
   const harnessSwitch = createGoogleChatHarnessSwitchControls({ connector, log, route });
   const questions = createGoogleChatQuestionControls({ connector, log, route });
   const background = createGoogleChatBackgroundControls({ connector, log, route });
-  // What this CONNECTION delivers (connection.ts): clicks and dialogs over the HTTP endpoint only.
+  // What this CONNECTION delivers (config/chat-config/googlechat-connection.ts): clicks and dialogs over the HTTP endpoint only.
   const interactive = () => connector.capabilities?.buttons === true;
   const dialogsOpen = () => interactive() && connector.capabilities?.modals === true;
   const reminderAck = createGoogleChatReminderAckControls({ connector, log, route });

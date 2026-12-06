@@ -287,6 +287,16 @@
   follows the message it quotes. `test/platform-literal-equivalence.test.ts` holds each old
   expression and its replacement to one table on the three chat systems and a least-capable one.
   No placeholder text or mention payload changes on any chat system.
+- Contributors: the chat systems' configuration shapes moved out of their folders into
+  `src/config/chat-config/` (`teams-reactions.ts`, `teams-meeting-transcripts.ts`,
+  `googlechat-connection.ts`, and `googlechat-names.ts` with `parseServiceAccount`,
+  `isSubscriptionName` and `isTopicName`), and activation-reaction validation reads one rule per
+  chat system from `MENTION_REACTION_RULES` in `src/config/mention-reactions.ts` (field, default,
+  separator, case folding, emoji syntax, controls) instead of comparing chat-system ids
+  (`config/settings.js` re-exports `validateMentionReactions` and `mentionReactionsFromSettings`).
+  Seven fewer recorded layer crossings and eight fewer chat-system comparisons; no accepted or
+  refused list, message, default or Teams activation fingerprint changes
+  (`test/mention-reactions-equivalence.test.ts` compares the previous code on every chat system).
 - Contributors: Slack's attachment stage (downloads, voice clips, the attachment notes and the
   provenance line) and its thread-context replay moved out of `src/slack/message-pipeline.js` into
   `src/slack/turn/attachments.ts` and `src/slack/turn/thread-context.ts`; the pipeline delegates

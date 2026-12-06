@@ -23,7 +23,7 @@
 // Transcript text is never logged, never stored in the durable queue, and capped in size.
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
-import type { MeetingTranscriptSettings } from "./meeting-transcript-settings.ts";
+import type { MeetingTranscriptSettings } from "../../config/chat-config/teams-meeting-transcripts.ts";
 
 export const MEETING_TRANSCRIPT_ORIGIN = "msteams_meeting_transcript";
 export const REQUIRED_GRAPH_ROLES = Object.freeze(["OnlineMeetingTranscript.Read.All", "OnlineMeetings.Read.All"]);

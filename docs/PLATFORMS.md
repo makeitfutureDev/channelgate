@@ -63,7 +63,7 @@ Chat app has exactly **one** connection setting, and ChannelGate's Settings → 
   (Workspace Events, step 8).
 
 `buttons` and `modals` are therefore live capabilities: only a transport running on the HTTP
-endpoint connection confirms them (`src/platforms/googlechat/connection.ts`).
+endpoint connection confirms them (`src/config/chat-config/googlechat-connection.ts`).
 
 ### Setup
 

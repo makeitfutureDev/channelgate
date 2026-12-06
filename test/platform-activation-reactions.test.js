@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { teamsReactionAction, teamsGraphReactionAction, teamsActivationFingerprint } from '../src/platforms/msteams/reactions.js';
+import { teamsReactionAction, teamsGraphReactionAction, teamsActivationFingerprint } from '../src/config/chat-config/teams-reactions.ts';
 import { normalizeActivity } from '../src/platforms/msteams/activity.js';
 import { parseChatEvent } from '../src/platforms/googlechat/events.js';
 

@@ -1,4 +1,4 @@
-import { normalizeMeetingTranscriptSettings } from "../../platforms/msteams/meeting-transcript-settings.ts";
+import { normalizeMeetingTranscriptSettings } from "../../config/chat-config/teams-meeting-transcripts.ts";
 import { whisperStatus } from "../../gateway/whisper-status.ts";
 import { normalizePrivateMcpHosts } from "../../config/private-mcp-hosts.js";
 import { DEFAULT_CHATGPT_VOICE_LOGIN, isChatgptVoiceLogin } from "../../gateway/voice/providers.ts";
@@ -60,9 +60,7 @@ import {
 } from "../../config/settings.js";
 import { platformUiManifest } from "../../platforms/registry.js";
 import { syncAllNow, driveSyncStatusAll } from "../../gateway/drivesync.js";
-import { parseServiceAccount } from "../../platforms/googlechat/auth.js";
-import { isSubscriptionName } from "../../platforms/googlechat/pubsub.js";
-import { isTopicName } from "../../platforms/googlechat/workspace-events.js";
+import { parseServiceAccount, isSubscriptionName, isTopicName } from "../../config/chat-config/googlechat-names.ts";
 import { parseTextTriggers } from "../../platforms/text-triggers.js";
 import { logEvent } from "../../util/logger.js";
 import { checkForUpdate, startUpdate } from "../../gateway/updater.js";
