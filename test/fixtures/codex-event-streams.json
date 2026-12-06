@@ -1,0 +1,1025 @@
+{
+  "streams": {
+    "plain reply with a gateway tool (the e2e stub's default turn)": {
+      "emitted": [
+        {
+          "event": {
+            "kind": "tool_use",
+            "name": "mcp__gateway__slack_channel_history"
+          }
+        },
+        {
+          "delta": "Codex stub reply"
+        }
+      ],
+      "notes": [],
+      "outcome": {
+        "content": "Codex stub reply",
+        "sessionId": "codex-stub-session",
+        "toolUseCount": 1
+      }
+    },
+    "two message segments, reasoning, a shell command and a failed MCP call": {
+      "emitted": [
+        {
+          "event": {
+            "kind": "thinking"
+          }
+        },
+        {
+          "event": {
+            "kind": "thinking",
+            "summary": "I should list the files first."
+          }
+        },
+        {
+          "event": {
+            "kind": "tool_use",
+            "id": "c0",
+            "name": "ls -la"
+          }
+        },
+        {
+          "event": {
+            "kind": "tool_result",
+            "id": "c0",
+            "name": "ls -la",
+            "status": "completed"
+          }
+        },
+        {
+          "event": {
+            "kind": "tool_use",
+            "id": "m0",
+            "name": "mcp__composio__SEARCH"
+          }
+        },
+        {
+          "event": {
+            "kind": "tool_result",
+            "id": "m0",
+            "name": "mcp__composio__SEARCH",
+            "status": "failed"
+          }
+        },
+        {
+          "delta": "Each channel runs in its own container, which isolates conversations."
+        },
+        {
+          "delta": "\n\nChannelGate isolates each Slack channel in its own folder."
+        }
+      ],
+      "notes": [],
+      "outcome": {
+        "content": "ChannelGate isolates each Slack channel in its own folder.",
+        "sessionId": "codex-stub-segments",
+        "toolUseCount": 2
+      }
+    },
+    "commentary and final phases with streamed deltas": {
+      "emitted": [
+        {
+          "delta": "Looking at the logs."
+        },
+        {
+          "delta": "\n\nLooking at the logs."
+        },
+        {
+          "delta": "\n\nThe fix "
+        },
+        {
+          "delta": "is in."
+        }
+      ],
+      "notes": [],
+      "outcome": {
+        "content": "The fix is in.",
+        "sessionId": "codex-stub-phases",
+        "toolUseCount": 0
+      }
+    },
+    "progress report and composed reply tools become their own events": {
+      "emitted": [
+        {
+          "event": {
+            "kind": "report_progress",
+            "title": "Release",
+            "steps": [
+              {
+                "id": "a",
+                "title": "Build",
+                "status": "complete",
+                "details": "",
+                "output": "",
+                "sources": []
+              },
+              {
+                "id": "b",
+                "title": "Test",
+                "status": "in_progress",
+                "details": "",
+                "output": "",
+                "sources": []
+              }
+            ]
+          }
+        },
+        {
+          "event": {
+            "kind": "reply_blocks",
+            "blocks": [
+              {
+                "type": "section",
+                "text": {
+                  "type": "mrkdwn",
+                  "text": "*Spend* rose 12%."
+                }
+              },
+              {
+                "type": "divider"
+              }
+            ],
+            "summary": "1 text, 1 divider"
+          }
+        },
+        {
+          "delta": "Done."
+        }
+      ],
+      "notes": [],
+      "outcome": {
+        "content": "Done.",
+        "sessionId": "codex-stub-tools",
+        "toolUseCount": 3
+      }
+    },
+    "collaboration and sub-agent events": {
+      "emitted": [
+        {
+          "delta": "I will ask both reviewers."
+        },
+        {
+          "event": {
+            "kind": "agent_activity",
+            "id": "spawn_1",
+            "engine": "codex",
+            "name": "reviewer-a",
+            "description": "Review the API",
+            "status": "running"
+          }
+        },
+        {
+          "event": {
+            "kind": "agent_activity",
+            "id": "spawn_1",
+            "engine": "codex",
+            "name": "reviewer-a",
+            "status": "running",
+            "aliasIds": [
+              "thr-a"
+            ]
+          }
+        },
+        {
+          "event": {
+            "kind": "agent_activity",
+            "id": "spawn_2",
+            "engine": "codex",
+            "name": "Reviewer B",
+            "status": "running",
+            "aliasIds": [
+              "thr-b"
+            ]
+          }
+        },
+        {
+          "event": {
+            "kind": "agent_activity",
+            "id": "spawn_2",
+            "engine": "codex",
+            "description": "spawn refused",
+            "status": "failed"
+          }
+        },
+        {
+          "event": {
+            "kind": "agent_activity",
+            "id": "thr-a",
+            "engine": "codex",
+            "status": "running"
+          }
+        },
+        {
+          "event": {
+            "kind": "agent_activity",
+            "id": "thr-b",
+            "engine": "codex",
+            "name": "Reviewer B",
+            "status": "running"
+          }
+        },
+        {
+          "event": {
+            "kind": "agent_activity",
+            "id": "thr-a",
+            "engine": "codex",
+            "status": "completed"
+          }
+        },
+        {
+          "event": {
+            "kind": "agent_activity",
+            "id": "thr-b",
+            "engine": "codex",
+            "description": "crashed hard",
+            "status": "failed"
+          }
+        },
+        {
+          "event": {
+            "kind": "tool_use",
+            "id": "wait_2",
+            "name": "wait_agent"
+          }
+        },
+        {
+          "event": {
+            "kind": "tool_result",
+            "id": "wait_2",
+            "name": "wait_agent",
+            "status": "completed"
+          }
+        },
+        {
+          "event": {
+            "kind": "agent_activity",
+            "id": "thr-a",
+            "engine": "codex",
+            "status": "stopped"
+          }
+        },
+        {
+          "event": {
+            "kind": "agent_activity",
+            "id": "thr-c",
+            "engine": "codex",
+            "name": "reviewer-c",
+            "description": "Checked the docs",
+            "status": "completed",
+            "aliasIds": [
+              "thr-c",
+              "subagent-completed-1",
+              "call-c"
+            ]
+          }
+        },
+        {
+          "event": {
+            "kind": "agent_activity",
+            "id": "call-d",
+            "engine": "codex",
+            "name": "explorer",
+            "description": "Map the repo",
+            "status": "running"
+          }
+        },
+        {
+          "event": {
+            "kind": "tool_result",
+            "id": "send_1",
+            "name": "send_input",
+            "status": "completed"
+          }
+        },
+        {
+          "delta": "\n\nBoth reviews are in."
+        }
+      ],
+      "notes": [],
+      "outcome": {
+        "content": "Both reviews are in.",
+        "sessionId": "codex-stub-collab",
+        "toolUseCount": 4
+      }
+    },
+    "credential lost before any tool, said on stderr while the process hangs": {
+      "emitted": [],
+      "notes": [
+        {
+          "kind": "engine_note",
+          "source": "codex",
+          "text": "ERROR: not logged in. Run `codex login` to authenticate."
+        }
+      ],
+      "outcome": {
+        "error": "Codex authentication failed: ERROR: not logged in. Run `codex login` to authenticate.",
+        "details": {
+          "engine": "codex",
+          "providerError": true,
+          "providerCode": "",
+          "providerStatus": null,
+          "providerKind": "authentication",
+          "replaySafe": true,
+          "toolUseCount": 0,
+          "exitCode": null,
+          "partialContent": ""
+        }
+      }
+    },
+    "credential refused as a JSON event before any tool": {
+      "emitted": [],
+      "notes": [],
+      "outcome": {
+        "error": "unexpected status 401 Unauthorized: token expired",
+        "details": {
+          "engine": "codex",
+          "providerError": true,
+          "providerCode": "unauthorized",
+          "providerStatus": null,
+          "providerKind": "authentication",
+          "replaySafe": true,
+          "toolUseCount": 0,
+          "exitCode": 1,
+          "partialContent": ""
+        }
+      }
+    },
+    "credential refused as a JSON event after a tool ran": {
+      "emitted": [
+        {
+          "event": {
+            "kind": "tool_use",
+            "id": "tool-before-auth",
+            "name": "already-ran"
+          }
+        }
+      ],
+      "notes": [],
+      "outcome": {
+        "error": "Your authentication token has expired. Please sign in again.",
+        "details": {
+          "engine": "codex",
+          "providerError": true,
+          "providerCode": "",
+          "providerStatus": 401,
+          "providerKind": "authentication",
+          "replaySafe": false,
+          "toolUseCount": 1,
+          "exitCode": 1,
+          "partialContent": ""
+        }
+      }
+    },
+    "usage limit as a JSON error event": {
+      "emitted": [],
+      "notes": [],
+      "outcome": {
+        "error": "You've hit your usage limit. Visit https://chatgpt.com/codex/settings/usage to purchase more credits or try again at Aug 20th, 2026 6:35 AM.",
+        "details": {
+          "engine": "codex",
+          "providerError": true,
+          "providerCode": "usage_limit_reached",
+          "providerStatus": null,
+          "providerKind": "usage_limit",
+          "replaySafe": true,
+          "toolUseCount": 0,
+          "exitCode": 1,
+          "partialContent": ""
+        }
+      }
+    },
+    "usage limit printed on stderr with a nonzero exit": {
+      "emitted": [],
+      "notes": [
+        {
+          "kind": "engine_note",
+          "source": "codex",
+          "text": "You've hit your usage limit. Visit https://chatgpt.com/codex/settings/usage to purchase more credits or try again at Aug 20th, 2026 6:35 AM."
+        }
+      ],
+      "outcome": {
+        "error": "Codex usage limit reached: You've hit your usage limit. Visit https://chatgpt.com/codex/settings/usage to purchase more credits or try again at Aug 20th, 2026 6:35 AM.",
+        "details": {
+          "engine": "codex",
+          "providerError": true,
+          "providerCode": "",
+          "providerStatus": null,
+          "providerKind": "usage_limit",
+          "replaySafe": true,
+          "toolUseCount": 0,
+          "exitCode": 1,
+          "partialContent": ""
+        }
+      }
+    },
+    "model rejection carried as a provider response body": {
+      "emitted": [],
+      "notes": [],
+      "outcome": {
+        "error": "The 'gpt-5.6' model is not supported when using Codex with a ChatGPT account.",
+        "details": {
+          "engine": "codex",
+          "providerError": true,
+          "providerCode": "invalid_request_error",
+          "providerStatus": 400,
+          "providerKind": "model_rejected",
+          "replaySafe": true,
+          "toolUseCount": 0,
+          "exitCode": 1,
+          "partialContent": ""
+        }
+      }
+    },
+    "native ChatGPT model refusal after streamed output": {
+      "emitted": [
+        {
+          "delta": "Partial answer"
+        }
+      ],
+      "notes": [],
+      "outcome": {
+        "error": "The 'gpt-5.6' model is not supported when using Codex with a ChatGPT account.",
+        "details": {
+          "engine": "codex",
+          "providerError": true,
+          "providerCode": "model_not_found",
+          "providerStatus": null,
+          "providerKind": "model_rejected",
+          "replaySafe": false,
+          "toolUseCount": 0,
+          "exitCode": 1,
+          "partialContent": "Partial answer"
+        }
+      }
+    },
+    "capacity refusal as a plain string": {
+      "emitted": [],
+      "notes": [],
+      "outcome": {
+        "error": "Selected model is at capacity. Please try a different model.",
+        "details": {
+          "engine": "codex",
+          "providerError": true,
+          "providerCode": "",
+          "providerStatus": null,
+          "providerKind": "transient",
+          "replaySafe": true,
+          "toolUseCount": 0,
+          "exitCode": 1,
+          "partialContent": ""
+        }
+      }
+    },
+    "transient 404 outage": {
+      "emitted": [],
+      "notes": [],
+      "outcome": {
+        "error": "unexpected status 404 Not Found: Unknown error, url: https://chatgpt.com/backend-api/codex/responses, cf-ray: stub",
+        "details": {
+          "engine": "codex",
+          "providerError": true,
+          "providerCode": "",
+          "providerStatus": null,
+          "providerKind": "transient",
+          "replaySafe": true,
+          "toolUseCount": 0,
+          "exitCode": 1,
+          "partialContent": ""
+        }
+      }
+    },
+    "reconnect notice recovered by a completed turn": {
+      "emitted": [
+        {
+          "delta": "Recovered."
+        }
+      ],
+      "notes": [],
+      "outcome": {
+        "content": "Recovered.",
+        "sessionId": "codex-stub-reconnect",
+        "toolUseCount": 0
+      }
+    },
+    "reconnect notice that never recovers": {
+      "emitted": [],
+      "notes": [],
+      "outcome": {
+        "error": "Reconnecting... 5/5 (stream disconnected before completion)",
+        "details": {
+          "engine": "codex",
+          "providerError": true,
+          "providerCode": "",
+          "providerStatus": null,
+          "providerKind": "transient",
+          "replaySafe": true,
+          "toolUseCount": 0,
+          "exitCode": 1,
+          "partialContent": ""
+        }
+      }
+    },
+    "unclassified failure after a tool, with node runtime noise on stderr": {
+      "emitted": [
+        {
+          "event": {
+            "kind": "tool_use",
+            "id": "t",
+            "name": "make"
+          }
+        }
+      ],
+      "notes": [
+        {
+          "kind": "engine_note",
+          "source": "codex",
+          "text": "fatal: something unexpected happened"
+        }
+      ],
+      "outcome": {
+        "error": "Codex failed because it rejected its input or options: fatal: something unexpected happened",
+        "details": {
+          "engine": "codex",
+          "replaySafe": false,
+          "toolUseCount": 1,
+          "exitCode": 2,
+          "partialContent": ""
+        }
+      }
+    }
+  },
+  "pure": {
+    "sequences": {
+      "exec envelope items": [
+        {
+          "event": {
+            "kind": "tool_use",
+            "id": "c1",
+            "name": "shell"
+          }
+        },
+        {
+          "event": {
+            "kind": "tool_result",
+            "id": "c1",
+            "name": "shell",
+            "status": "failed"
+          }
+        },
+        {
+          "event": {
+            "kind": "tool_result",
+            "id": "c2",
+            "name": "npm test",
+            "status": "completed"
+          }
+        },
+        {
+          "event": {
+            "kind": "tool_use",
+            "id": "m1",
+            "name": "lonely"
+          }
+        },
+        {
+          "event": {
+            "kind": "tool_use",
+            "id": "m2",
+            "name": "only-server"
+          }
+        },
+        {
+          "event": {
+            "kind": "tool_use",
+            "name": "mcp"
+          }
+        },
+        {
+          "event": {
+            "kind": "tool_result",
+            "id": "m3",
+            "name": "mcp__gateway__x",
+            "status": "stopped"
+          }
+        },
+        {
+          "event": {
+            "kind": "thinking"
+          }
+        },
+        {
+          "event": {
+            "kind": "thinking"
+          }
+        },
+        {
+          "event": {
+            "kind": "thinking",
+            "summary": "Plain reasoning without a heading that goes on for a while."
+          }
+        },
+        null,
+        null,
+        null,
+        {
+          "delta": "loose "
+        },
+        {
+          "delta": "\n\ndelta"
+        },
+        {
+          "delta": "\n\nNext paragraph."
+        },
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      "message segment boundaries": [
+        {
+          "delta": "First line\n"
+        },
+        {
+          "delta": "continues"
+        },
+        {
+          "delta": "\n\nsecond segment\n"
+        },
+        {
+          "delta": "\nthird"
+        },
+        {
+          "delta": "\n\nfourth"
+        }
+      ],
+      "collaboration envelopes": [
+        {
+          "event": {
+            "kind": "agent_activity",
+            "id": "sp0",
+            "engine": "codex",
+            "status": "running"
+          }
+        },
+        {
+          "event": {
+            "kind": "agent_activity",
+            "id": "sp0",
+            "engine": "codex",
+            "status": "running",
+            "aliasIds": [
+              "thr-x"
+            ]
+          }
+        },
+        {
+          "event": {
+            "kind": "tool_result",
+            "name": "spawn_agent",
+            "status": "completed"
+          }
+        },
+        {
+          "events": [
+            {
+              "kind": "agent_activity",
+              "id": "thr-x",
+              "engine": "codex",
+              "name": "X",
+              "status": "running"
+            },
+            {
+              "kind": "agent_activity",
+              "id": "thr-y",
+              "engine": "codex",
+              "name": "worker",
+              "status": "running"
+            }
+          ]
+        },
+        {
+          "event": {
+            "kind": "tool_result",
+            "id": "si",
+            "name": "send_input",
+            "status": "completed"
+          }
+        },
+        {
+          "events": [
+            {
+              "kind": "agent_activity",
+              "id": "thr-x",
+              "engine": "codex",
+              "description": "gone",
+              "status": "failed"
+            },
+            {
+              "kind": "agent_activity",
+              "id": "thr-y",
+              "engine": "codex",
+              "status": "completed"
+            }
+          ]
+        },
+        {
+          "event": {
+            "kind": "tool_result",
+            "id": "odd",
+            "name": "mystery",
+            "status": "completed"
+          }
+        },
+        null,
+        {
+          "event": {
+            "kind": "agent_activity",
+            "id": "args",
+            "engine": "codex",
+            "name": "named-by-object",
+            "status": "running"
+          }
+        },
+        {
+          "event": {
+            "kind": "agent_activity",
+            "id": "badargs",
+            "engine": "codex",
+            "status": "running"
+          }
+        },
+        {
+          "event": {
+            "kind": "agent_activity",
+            "id": "thr-z",
+            "engine": "codex",
+            "name": "zed",
+            "status": "running",
+            "aliasIds": [
+              "thr-z",
+              "sa-start",
+              "call-z"
+            ]
+          }
+        },
+        null,
+        {
+          "event": {
+            "kind": "agent_activity",
+            "id": "only-item",
+            "engine": "codex",
+            "description": "stopped early",
+            "status": "stopped",
+            "aliasIds": [
+              "only-item"
+            ]
+          }
+        },
+        {
+          "event": {
+            "kind": "agent_activity",
+            "id": "fc-id",
+            "engine": "codex",
+            "name": "obj",
+            "status": "running"
+          }
+        },
+        null,
+        null
+      ]
+    },
+    "stateless": [
+      {
+        "delta": "First line\n"
+      },
+      {
+        "delta": "continues"
+      },
+      {
+        "delta": "second segment\n"
+      },
+      {
+        "delta": "third"
+      },
+      {
+        "delta": "\n\nfourth"
+      }
+    ],
+    "turnErrors": [
+      {
+        "message": "unexpected status 404 Not Found: Unknown error",
+        "details": {
+          "engine": "codex",
+          "providerError": true,
+          "providerCode": "",
+          "providerStatus": null,
+          "providerKind": "transient"
+        }
+      },
+      {
+        "message": "Reconnecting... 3/5 (unexpected status 503 Service Unavailable)",
+        "details": {
+          "engine": "codex",
+          "providerError": true,
+          "providerCode": "",
+          "providerStatus": null,
+          "providerKind": "transient"
+        }
+      },
+      {
+        "message": "You've hit your usage limit.",
+        "details": {
+          "engine": "codex",
+          "providerError": true,
+          "providerCode": "usage_limit_reached",
+          "providerStatus": null,
+          "providerKind": "usage_limit"
+        }
+      },
+      {
+        "message": "Selected model is at capacity. Please try a different model.",
+        "details": {
+          "engine": "codex",
+          "providerError": true,
+          "providerCode": "",
+          "providerStatus": null,
+          "providerKind": "transient"
+        }
+      },
+      {
+        "message": "The 'gpt-x' model is not supported when using Codex with a ChatGPT account.",
+        "details": {
+          "engine": "codex",
+          "providerError": true,
+          "providerCode": "model_not_found",
+          "providerStatus": null,
+          "providerKind": "model_rejected"
+        }
+      },
+      {
+        "message": "The 'gpt-x' model does not exist",
+        "details": {
+          "engine": "codex",
+          "providerError": true,
+          "providerCode": "invalid_request_error",
+          "providerStatus": 400,
+          "providerKind": "model_rejected"
+        }
+      },
+      {
+        "message": "quota",
+        "details": {
+          "engine": "codex",
+          "providerError": true,
+          "providerCode": "usage_limit_exceeded",
+          "providerStatus": null,
+          "providerKind": "usage_limit"
+        }
+      },
+      {
+        "message": "Forbidden",
+        "details": {
+          "engine": "codex",
+          "providerError": true,
+          "providerCode": "forbidden",
+          "providerStatus": 403,
+          "providerKind": "authentication"
+        }
+      },
+      {
+        "message": "internal_server_error",
+        "details": {
+          "engine": "codex",
+          "providerError": true,
+          "providerCode": "",
+          "providerStatus": null,
+          "providerKind": "transient"
+        }
+      },
+      {
+        "message": "bad parameter",
+        "details": {
+          "engine": "codex",
+          "providerError": true,
+          "providerCode": "invalid_request_error",
+          "providerStatus": 400,
+          "providerKind": ""
+        }
+      },
+      {
+        "message": "codex error",
+        "details": {
+          "engine": "codex",
+          "providerError": true,
+          "providerCode": "",
+          "providerStatus": null,
+          "providerKind": ""
+        }
+      },
+      {
+        "message": "plain message without a provider shape",
+        "details": {
+          "engine": "codex",
+          "providerError": false,
+          "providerCode": "",
+          "providerStatus": null,
+          "providerKind": ""
+        }
+      },
+      {
+        "message": "codex error",
+        "details": {
+          "engine": "codex",
+          "providerError": false,
+          "providerCode": "",
+          "providerStatus": null,
+          "providerKind": ""
+        }
+      }
+    ],
+    "failures": [
+      "usage_limit",
+      "model_rejected",
+      "",
+      "model_rejected",
+      "authentication",
+      "transient",
+      "transient",
+      "transient",
+      "transient",
+      "",
+      "authentication",
+      "usage_limit",
+      "transient",
+      "model_rejected",
+      "",
+      "authentication",
+      "authentication",
+      "usage_limit",
+      "",
+      ""
+    ],
+    "stderr": [
+      {
+        "live": "authentication",
+        "resource": false,
+        "diagnostic": "ERROR: not logged in. Run `codex login` to authenticate.",
+        "clean": "ERROR: not logged in. Run `codex login` to authenticate."
+      },
+      {
+        "live": "authentication",
+        "resource": false,
+        "diagnostic": "token refresh failed: 400",
+        "clean": "token refresh failed: 400"
+      },
+      {
+        "live": "authentication",
+        "resource": false,
+        "diagnostic": "Your refresh token has expired",
+        "clean": "Your refresh token has expired"
+      },
+      {
+        "live": "",
+        "resource": false,
+        "diagnostic": "mcp server said 401 Unauthorized",
+        "clean": "mcp server said 401 Unauthorized"
+      },
+      {
+        "live": "",
+        "resource": true,
+        "diagnostic": "2026-12-06T10:00:00.000Z ERROR codex_core::tools::router: error=exec_command failed: CreateProcess { message: \"Rejected(\\\"Failed to create unified exec process: Resource temporarily unavailable (os er",
+        "clean": "2026-12-06T10:00:00.000Z ERROR codex_core::tools::router: error=exec_command failed: CreateProcess { message: \"Rejected(\\\"Failed to create unified exec process: Resource temporarily unavailable (os error 11)\\\")\" }"
+      },
+      {
+        "live": "",
+        "resource": false,
+        "diagnostic": "exec_command failed: CreateProcess Failed to create unified exec process: Resource temporarily unavailable",
+        "clean": "exec_command failed: CreateProcess Failed to create unified exec process: Resource temporarily unavailable"
+      },
+      {
+        "live": "",
+        "resource": false,
+        "diagnostic": "WARN retrying request with token sk-[REDACTED]",
+        "clean": "WARN retrying request with token sk-abcdefghijklmnopqrstuvwx\nplain trailing line"
+      },
+      {
+        "live": "",
+        "resource": false,
+        "diagnostic": "just a line",
+        "clean": "just a line"
+      },
+      {
+        "live": "",
+        "resource": false,
+        "diagnostic": "",
+        "clean": ""
+      }
+    ],
+    "processMessages": [
+      "Codex usage limit reached: WARN retrying request with token sk-[REDACTED] · plain trailing line",
+      "Codex authentication failed: WARN retrying request with token sk-[REDACTED] · plain trailing line",
+      "Codex provider error: WARN retrying request with token sk-[REDACTED] · plain trailing line"
+    ]
+  }
+}
