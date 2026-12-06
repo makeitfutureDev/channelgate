@@ -24668,3 +24668,52 @@ npm run check:static
      `node scripts/scan-external-usage.mjs` (the dry-run preview). Pass: both sessions are listed
      under that channel with non-zero tokens, and the dashboard's outside-usage totals after the
      next scan match the preview.
+
+## Login and Codex home selection through registry helpers (0.7.3, 2026-12-06)
+
+The container credential gate (`src/runtimes/container/credentials.js` `credentialError`), the
+Codex home a prepared container target and a target re-pointed at another license pick
+(`src/runtimes/container/index.js`, `src/gateway/engine-target.js`) and the Claude license an SSH
+session's `claude` uses (`src/gateway/ssh-session.js`) read engine facts from
+`src/engines/registry.js` instead of comparing harness names: `signInKindOf` (the sign-in the gate
+checks: `claude-relay`, `codex-channel`, `codex-eu`, `codex-license`, `codex-shared`, or none),
+`engineCodexHome`, `isDefaultLicense` and `isBuiltinClaude`. Every branch keeps its body, order
+and error text; nothing mounted, relayed, written or refused changes. A sign-in kind the gate does
+not know is refused in words (unreachable today: every kind the registry names is handled).
+
+Automated:
+
+```sh
+node scripts/run-tests.mjs test/login-home-facts.test.ts test/ssh-session.test.js test/engine-capacity-facts.test.ts test/container-credentials.test.js test/codex-eu.test.js test/engine-licenses-failover.test.js test/runtimes-core.test.js test/static-guard-rails.test.ts
+npm run check:types
+npm run check:static
+```
+
+- [x] `login-home-facts`: against the code as it was before the change, over every registered
+  engine, one license of each kind, a removed Claude and Codex license and ids no adapter answers
+  to: `credentialError` returns the same message, or none, under every Claude mode (token, relay,
+  API key, missing), Codex mode (missing, relay, shared file), proxy on and off, with no login
+  anywhere and with every login written; the prepared and re-pointed Codex home are the same;
+  `sshClaudeLicense` picks the same license over approved, unapproved, added-license and provider
+  metas, and the own-login test of the session setup decides as `=== "claude"` did on every
+  license it can return.
+- [x] `static-guard-rails`: the four files leave the harness literal baseline (7 comparisons fewer).
+- [ ] Live, Claude and Codex, testing gateway, Slack only — **not yet executed** (end-of-programme
+  live pass). Fixture: the testing gateway's testing channel (container runtime), with Claude Code
+  and Codex both signed in and approved there, and one Codex sign-in license (`codex-lic-…`,
+  signed in) in the channel's license pool.
+  1. Mention the bot with "Reply with the single word ok." on Claude, then on Codex (pin the thread
+     with `/model`, or start each with `claude` / `codex`). Pass: both answer.
+  2. Pin a thread to the Codex license with `/model` and ask "Run `echo $CODEX_HOME` and reply with
+     its output only." Pass: the path is that license's own directory in the channel's HOME, not
+     `/home/agent/.codex`.
+  3. Open an SSH session into the channel's container (docs/SSH-ACCESS.md) and run
+     `claude -p 'say ok'`. Pass: it answers on the gateway's own login.
+  4. Set the channel's approved list to leave `claude` out (Codex only), open a new SSH session and
+     run `claude`. Pass: it says it is not signed in and gives the reason (no Claude license usable
+     in this channel). Restore the approved list.
+  5. On the testing host, as the testing gateway's user, rename the gateway's Codex `auth.json`
+     (`mv ~/.codex/auth.json ~/.codex/auth.json.bak`), then ask a Codex turn "Reply ok." Pass: the
+     turn refuses with the existing "Codex is not signed in — run `codex login` on the gateway
+     host" remedy. Restore the file (`mv ~/.codex/auth.json.bak ~/.codex/auth.json`) and confirm a
+     Codex turn answers again.

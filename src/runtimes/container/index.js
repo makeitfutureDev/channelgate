@@ -18,7 +18,7 @@ import { createContainerReaper } from "./reaper.js";
 import { codexAuthCandidates, codexAuthIdentity, credentialError, credentialNotes, intendedCredentialModes } from "./credentials.js";
 import { containerImagePaths, IMAGE_HELPERS, IMAGE_SPEC_VERSION } from "./image-paths.js";
 import { egressPlanFor } from "./egress-hook.js";
-import { adapterFor } from "../../engines/registry.js";
+import { engineCodexHome } from "../../engines/registry.js";
 import { channelHistoryRoot } from "./history.js";
 import { CONTAINER_DEFAULT_PIDS_LIMIT } from "./pids-pressure.js";
 import { createServiceUnitInspector } from "./service-unit.js";
@@ -162,13 +162,11 @@ export const containerBackend = Object.freeze({
       // the target instead of keeping a second copy of the same strings.
       ...containerImagePaths(),
     };
-    const selectedAdapter = adapterFor(base.meta?.engine);
     // The shared Codex home, kept beside the selected engine's own: a turn that moves to another
     // license of the channel's pool must not run in the first license's directory (run.js
     // targetForEngine).
     container.baseCodexHome = container.codexHome;
-    const selectedState = selectedAdapter?.cli === "codex" ? selectedAdapter.sessionState : null;
-    const selectedDir = typeof selectedState?.containerDir === "function" ? selectedState.containerDir(container) : container[selectedState?.containerDirKey || ""];
+    const selectedDir = engineCodexHome(base.meta?.engine, container);
     if (selectedDir) container.codexHome = selectedDir;
     const target = {
       ...base,
