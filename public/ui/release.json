@@ -218,6 +218,22 @@
         ]
       },
       {
+        "view": "settings",
+        "label": "Settings",
+        "order": 110,
+        "paths": [
+          "settings"
+        ],
+        "requires": [
+          "admin"
+        ],
+        "entry": "admin-pages/settings.js",
+        "styles": [
+          "kit/kit.css",
+          "admin-pages/settings.css"
+        ]
+      },
+      {
         "view": "system-health",
         "label": "System health",
         "order": 120,
@@ -290,6 +306,18 @@
     "admin-pages/dashboard/approvals.js": "e45f3f83e71ef092f9347acdf2fb021678afb72fb4de1b70ea83d43c66874cfb",
     "admin-pages/dashboard/charts.js": "8a9db90523208dd146c08ca685060aa5d7ae32898fedaf1ab67e32d6a947602b",
     "admin-pages/dashboard/model.js": "b842a313c578b72c65681bc114ae0df57530024abc271a1ee6a9365aa6b7d689",
+    "admin-pages/settings.css": "dae5dca3cee7271b94036674911b3234da2e0a6177625518a080628879ac0845",
+    "admin-pages/settings.js": "70595a0ba301c24ac00fb17819f6e8f71f7d1000567b04583247d62208f35813",
+    "admin-pages/settings/access.js": "f9e24cb17594b77f7db9127718d56901840901461a765af01ccb01f8dde97d26",
+    "admin-pages/settings/context.js": "12ad4d76597a53e1ec64459bb21819f4fa15ee2cdce857d1f7fbd3a78e3e96fb",
+    "admin-pages/settings/diff.js": "6111d89a3130c3273e30a30081e1313ec7039d44d6a00599f5eaaf9c55ba8644",
+    "admin-pages/settings/fields.js": "f3cd1ae7c0a1eb8ff8d523f4a2ff3db3c8a0576475a33e8cc4e6b82e40d30b9c",
+    "admin-pages/settings/general.js": "b025232fb86374ca90988dc3ba4ff9d291b0a3dae15f8838f17ff285a5307fbc",
+    "admin-pages/settings/license.js": "1ddff7ff8ccdce99abc7772ee08c465c5264ccdd6ce7de039ba96be33f4d7e1d",
+    "admin-pages/settings/navigation.js": "1f0ed69d271c3f6fc79127c422c8c1a77274a023979823a4259e4b6f5607ce84",
+    "admin-pages/settings/restart.js": "8805c3d158d000d79dabaf0df3be96b5633f716c84a2114b807199a44b62d1bf",
+    "admin-pages/settings/search.js": "1a7dc1f21e0efbbbac23fc63fabdcd96b6306c8e155897811605a6a205575fd1",
+    "admin-pages/settings/system.js": "68496c18609664617cc24632f5ff1db0a6669b9ea3428c4871f3e548784a8b13",
     "admin-pages/skills.css": "de1c0fe2ed3474504498020a00824bf5e53671c2487580ab2b6370c374377b84",
     "admin-pages/skills.js": "4f1a589d3fdba3476c35aaf99074b8fe72052d0fb01530c7bffc9317a1a21b40",
     "admin-pages/skills/actions.js": "21fee8fda109e3338563e67fd0e5704171a2825d25f2993d79b6447cbb6077e8",

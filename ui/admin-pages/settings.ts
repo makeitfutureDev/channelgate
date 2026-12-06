@@ -1,0 +1,293 @@
+// The admin dashboard's Settings page (/settings) on the kit: the category navigation and search,
+// the general sections (Messages, Calls, Appearance, Schedules & reminders), Access & security,
+// Admin access, License & usage and Gateway & runtime (public address, container runtime, bulk
+// resets, the daemon restart), with the one global Save.
+//
+// The page reads GET /api/settings (and the user directory, for the testers picker) and saves with
+// PUT /api/settings. Save sends only the fields this admin changed against what the page was last
+// painted from, with the version it was painted from: a 409 means somebody else wrote settings in
+// between, so nothing was saved, and the page repaints from the refusal's representation and names
+// what moved. Write-only values (license key, Gemini key, container Claude token) arrive as has and
+// last four only; the eye fetches one value through the dashboard's own re-check (POST
+// /api/secrets/reveal, from the shell), and a typed value is sent only when typed.
+//
+// The sections the shell still renders itself (chat connections, integrations, agent defaults,
+// engine licenses) are placed into this page's body in category order and keep their own markup
+// and handlers; the shell paints and reads them through the host (context.ts), so one Save
+// persists every section. Nothing here names a chat system: the shell supplies that wording.
+import type { Surface } from "../kit/page.ts";
+import { h, svg } from "../kit/dom.ts";
+import { accessSection, adminAccessSection } from "./settings/access.ts";
+import type { AdminSettingsHost, DialogOptions, Form, Settings, SettingsContext, SettingsSection } from "./settings/context.ts";
+import { changedSettingKeys, diffSettingsPayload } from "./settings/diff.ts";
+import { disarmClear } from "./settings/fields.ts";
+import { appearanceSection, automationSection, callsSection, messagingSection } from "./settings/general.ts";
+import { licenseSection } from "./settings/license.ts";
+import { createNavigation } from "./settings/navigation.ts";
+import { systemSection } from "./settings/system.ts";
+
+export type { AdminSettingsHost } from "./settings/context.ts";
+
+// The category order; a section the page does not own comes from the shell.
+export const SECTION_ORDER = ["connection", "messaging", "calls", "integrations", "appearance", "agent", "engine-licenses",
+  "automation", "access", "admin-access", "license", "system"] as const;
+
+// Live parts of the settings answer: they move on their own and are nobody's edit. The shell adds
+// its chat-system parts (SettingsChatCopy.liveKeys).
+export const NON_VALUE_KEYS = ["ok", "stale", "code", "error", "platforms", "engines", "settingsVersion"] as const;
+
+export interface MountedAdminSettings {
+  // Read the settings again and repaint (the first read is already under way at mount).
+  reload(): Promise<void>;
+  // The view is shown again.
+  shown(): void;
+  choose(sec: string, options?: { hash?: boolean; scroll?: boolean }): void;
+  reveal(target: Element | null | undefined, title?: string): void;
+  enter(hash: string): void;
+  setLegacyKeyAvailable(present: unknown): void;
+  markDirty(): void;
+  dirty(): boolean;
+  // A write the page did not make moved the settings version from `from` to `to`: a draft painted
+  // from `from` stays saveable.
+  advanceVersion(from: unknown, to: unknown): void;
+  unmount(): void;
+}
+
+const searchIcon = () => svg("svg", { class: "setsearch-icon", attrs: { viewBox: "0 0 16 16", width: "15", height: "15", fill: "none", stroke: "currentColor", "stroke-width": "1.6" }, aria: { hidden: "true" } },
+  svg("circle", { attrs: { cx: "7", cy: "7", r: "4.6" } }),
+  svg("path", { attrs: { d: "m10.6 10.6 3.4 3.4" } }));
+const clearIcon = () => svg("svg", { attrs: { viewBox: "0 0 16 16", width: "13", height: "13", fill: "none", stroke: "currentColor", "stroke-width": "1.8" }, aria: { hidden: "true" } },
+  svg("path", { attrs: { d: "m4 4 8 8M12 4l-8 8" } }));
+
+export function mountAdmin(root: Element, surface: Surface, host: AdminSettingsHost = {}): MountedAdminSettings {
+  const { api } = surface;
+  const view = root as HTMLElement;
+
+  // ── The frame: search bar, category navigation, body and the one Save. ──────────────────────
+  const input = h("input", { attrs: { id: "settings-search", type: "search", placeholder: "Search settings…", autocomplete: "off", spellcheck: "false" }, aria: { label: "Search settings", controls: "settings-results" } });
+  const kbd = h("kbd", { class: "setsearch-kbd", attrs: { id: "settings-search-kbd" } }, "/");
+  const clear = h("button", { class: "setsearch-clear", attrs: { type: "button", id: "settings-search-clear", hidden: true }, aria: { label: "Clear search" } }, clearIcon());
+  const picker = h("select", { attrs: { id: "settings-category" }, aria: { label: "Settings category" } });
+  const toolbar = h("header", { class: "setbar", attrs: { id: "settings-bar" } },
+    h("h2", null, "Settings"),
+    h("div", { class: "setsearch" }, searchIcon(), input, kbd, clear),
+    picker);
+  const nav = h("nav", { class: "setnav", attrs: { id: "settings-nav" }, aria: { label: "Settings categories" } });
+  const count = h("h3", { attrs: { id: "settings-result-count", role: "status" } });
+  const results = h("div", { attrs: { id: "settings-results" } });
+  const panel = h("div", { attrs: { id: "settings-search-panel", hidden: true } }, count, results);
+  const emptyQuery = h("strong", { attrs: { id: "settings-no-results-q" } });
+  const emptyClear = h("button", { class: "linkish", attrs: { type: "button", id: "settings-no-results-clear" } }, "Clear search");
+  const empty = h("p", { class: "setnoresults", attrs: { id: "settings-no-results", hidden: true } }, "No settings match ", emptyQuery, ". ", emptyClear);
+  const body = h("div", { class: "setbody", attrs: { id: "settings-body" } });
+  const dirtyMsg = h("span", { class: "msg clean", attrs: { id: "settings-dirty-msg" } }, "All changes saved");
+  const savedMsg = h("span", { class: "saved", attrs: { id: "settings-saved" } });
+  const save = h("button", { attrs: { id: "save-settings" } }, "Save changes");
+  view.replaceChildren(
+    h("div", { class: "setpage" },
+      toolbar,
+      h("div", { class: "setlayout" }, nav, h("div", { class: "setcontent" }, panel, empty, body))),
+    h("div", { class: "savebar settings-savebar" }, dirtyMsg, h("span", { class: "spacer" }), savedMsg, save));
+
+  // ── State: the paint the next Save is compared against. ─────────────────────────────────────
+  let isDirty = false;
+  let baseline: Form = {};
+  let snapshot: Settings = {};
+  let version = "";
+  function markDirty() {
+    if (isDirty) return;
+    isDirty = true;
+    dirtyMsg.textContent = "Unsaved changes";
+    dirtyMsg.classList.remove("clean");
+  }
+  // A repaint from stored values is the clean point. #settings-saved belongs to the save handler.
+  function clearDirty() {
+    isDirty = false;
+    dirtyMsg.textContent = "All changes saved";
+    dirtyMsg.classList.add("clean");
+  }
+
+  const noDialog = async () => false;
+  const ctx: SettingsContext = {
+    api,
+    host,
+    markDirty,
+    dirty: () => isDirty,
+    confirm: (options: DialogOptions) => (host.confirm ?? noDialog)(options),
+    info: (options: DialogOptions) => (host.info ?? noDialog)(options),
+    reveal: field => host.reveal?.(field) ?? null,
+  };
+
+  // ── Sections. ──────────────────────────────────────────────────────────────────────────────
+  const license = licenseSection(ctx);
+  const system = systemSection(ctx);
+  const adminAccess = adminAccessSection(ctx);
+  const own: Record<string, SettingsSection> = {
+    messaging: messagingSection(ctx),
+    calls: callsSection(ctx),
+    appearance: appearanceSection(ctx),
+    automation: automationSection(ctx),
+    access: accessSection(ctx),
+    "admin-access": adminAccess,
+    license,
+    system,
+  };
+  const legacy = host.legacySections?.() ?? {};
+  for (const sec of SECTION_ORDER) {
+    const element = own[sec]?.element ?? legacy[sec];
+    if (element) body.append(element);
+  }
+  const sections = Object.values(own);
+
+  const navigation = createNavigation(
+    { view, toolbar, body, nav, picker, input, kbd, clear, panel, count, results, empty, emptyQuery, emptyClear },
+    { openDestination: href => host.openDestination?.(href), chatKeywords: host.chat?.connectionKeywords },
+  );
+
+  // A feature card shows its fields only while its switch is on; a field that needs another
+  // setting shows only while that one is on. The shell's own cards (engine licenses) follow too.
+  // The element of this id inside the page's body (the shell's sections included).
+  const inBody = <T extends HTMLElement = HTMLElement>(id: string | undefined) => {
+    const found = id ? document.getElementById(id) : null;
+    return found && body.contains(found) ? found as T : null;
+  };
+  const elementOf = (target: EventTarget | null) => (target instanceof Node && target.nodeType === Node.ELEMENT_NODE ? target as Element : null);
+
+  function refreshFeatureCards() {
+    for (const card of body.querySelectorAll<HTMLElement>("[data-feature-toggle]")) {
+      const toggle = inBody<HTMLInputElement>(card.dataset.featureToggle);
+      if (!toggle) continue;
+      const state = card.querySelector(".setcard-state");
+      if (state) state.textContent = toggle.checked ? "On" : "Off";
+      const fields = card.querySelector<HTMLElement>(".feature-fields");
+      if (fields) fields.hidden = !toggle.checked;
+    }
+    for (const fields of body.querySelectorAll<HTMLElement>("[data-requires-setting]")) {
+      const toggle = inBody<HTMLInputElement>(fields.dataset.requiresSetting);
+      if (toggle) fields.hidden = !toggle.checked;
+    }
+    host.refreshFeatureCards?.();
+  }
+
+  // Any edit in the body marks the page as edited, except a filter box (a view action) and a
+  // control that saves through its own request.
+  const exempt = [".checks-filter", host.selfSaving || ".admin-access-card"].join(", ");
+  const onEdit = (event: Event) => {
+    const target = elementOf(event.target);
+    if (target && body.contains(target) && !target.closest(exempt)) markDirty();
+  };
+  view.addEventListener("input", onEdit);
+  view.addEventListener("change", onEdit);
+  body.addEventListener("change", event => {
+    if (elementOf(event.target)?.matches("input[type=checkbox]")) refreshFeatureCards();
+  });
+  // Guide links can point to a control in another category.
+  body.addEventListener("click", event => {
+    const link = elementOf(event.target)?.closest<HTMLAnchorElement>('a[href^="#set-"]');
+    if (!link || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
+    const target = inBody(link.hash.slice(1));
+    if (!target) return;
+    event.preventDefault();
+    if (target.matches(".setsec")) navigation.choose(target.dataset.sec ?? "");
+    else navigation.reveal(target);
+  });
+
+  function readForm(): Form {
+    const form: Form = {};
+    for (const section of sections) Object.assign(form, section.read?.());
+    return { ...(host.read?.() ?? {}), ...form };
+  }
+
+  // Paint a settings answer: the shell's sections first (they hold the directory the testers
+  // picker reads), then this page's. Nothing pending survives a repaint: an armed clear or a typed
+  // write-only value belongs to a save that already happened or, after a refused one, never will.
+  function paint(settings: Settings, users: unknown) {
+    host.paint?.(settings, users);
+    for (const section of sections) section.paint?.(settings);
+    clearDirty();
+    for (const button of body.querySelectorAll(".clear-tok.armed")) disarmClear(button);
+    navigation.setLegacyKeyAvailable(settings.hasApiKey);
+    snapshot = settings;
+    version = settings?.settingsVersion ? String(settings.settingsVersion) : "";
+    refreshFeatureCards();
+    // What this paint put on the page: Save sends the difference against it, so a field nobody
+    // touched here is never re-asserted over another writer's newer value.
+    baseline = readForm();
+  }
+
+  async function load() {
+    const [settings, users] = await Promise.all([
+      api.get<Settings>("/api/settings"),
+      api.get<unknown>("/api/users").catch(() => null),
+    ]);
+    paint(settings, users);
+    await Promise.all([license.load(), adminAccess.load(), system.loadHealth()]);
+    await host.loaded?.();
+  }
+  // The first read starts at mount; a reload asked for while it runs is that read.
+  let initial: Promise<void> | null = load();
+  initial.then(() => { initial = null; }, () => { initial = null; });
+
+  save.addEventListener("click", async () => {
+    savedMsg.textContent = "saving…";
+    let form: Form;
+    try { form = readForm(); }
+    catch (error) { savedMsg.textContent = "✗ " + (error as Error).message; return; }
+    // Only the fields this admin changed: an unrelated save must not revert another writer.
+    const patch = diffSettingsPayload(baseline, form);
+    host.adjustPatch?.(patch, form);
+    const options = host.saveOptions?.(form) ?? {};
+    try {
+      if (Object.hasOwn(patch, "publicUrl")) {
+        const me = await api.get<{ bootstrap?: boolean }>("/api/auth/me");
+        if (!me?.bootstrap) await host.freshAdminAuth?.();
+      }
+      const result = await api.put<Settings>("/api/settings", {
+        ...patch,
+        // The version this page was painted from: the server refuses the save (409) if anything
+        // wrote settings in the meantime, instead of landing it on a newer state.
+        ...(version ? { settingsVersion: version } : {}),
+        ...(options.body ?? {}),
+      });
+      for (const button of body.querySelectorAll(".clear-tok.armed")) disarmClear(button);
+      // A saved key starts a fresh verification server-side: the card shows its new state.
+      void license.load();
+      savedMsg.textContent = options.savedText?.(result) ?? "✓ saved";
+      // Paint from the representation the committed write returned.
+      paint(result, null);
+      await host.saved?.();
+      await system.loadHealth();
+    } catch (error) {
+      const refusal = error as { status?: number; body?: unknown; message?: string };
+      // 409: somebody wrote settings between this page's paint and its Save, so nothing was saved.
+      if (refusal?.status === 409 && refusal.body && typeof refusal.body === "object") {
+        const current = refusal.body as Settings;
+        const moved = changedSettingKeys(snapshot, current, [...NON_VALUE_KEYS, ...(host.chat?.liveKeys ?? [])]);
+        paint(current, null);
+        savedMsg.textContent = `✗ ${refusal.message}${moved.length ? ` Changed elsewhere: ${moved.join(", ")}.` : ""}`;
+        return;
+      }
+      savedMsg.textContent = "✗ " + (refusal?.message ?? String(error));
+    }
+  });
+
+  return {
+    reload: () => initial ?? load(),
+    shown() {
+      for (const section of sections) section.shown?.();
+    },
+    choose: navigation.choose,
+    reveal: navigation.reveal,
+    enter: navigation.enter,
+    setLegacyKeyAvailable: navigation.setLegacyKeyAvailable,
+    markDirty,
+    dirty: () => isDirty,
+    advanceVersion(from, to) {
+      if (from && to && version === String(from)) version = String(to);
+    },
+    unmount() {
+      navigation.unmount();
+      for (const section of sections) section.unmount?.();
+    },
+  };
+}
