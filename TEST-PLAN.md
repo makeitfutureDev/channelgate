@@ -11,6 +11,41 @@
 > Nothing was executed or passed by the move. To revive an archived item, move it back here
 > with a QA registry case. A new section's heading carries its date or release.
 
+## JSON and manifests arrive as copyable code blocks (0.7.3, 2026-12-06)
+
+Rule 1 of the shipped manual delivers JSON and manifests as fenced code blocks unless a file or
+another format was asked for; the form sentence follows the `question-forms` condition.
+
+```sh
+node scripts/run-tests.mjs test/guide-delivery-format.test.ts test/docs-references.test.ts test/guide-platform-sections.test.js test/guide-dropped-pages.test.ts
+npm run check:static && npm run check:types
+```
+
+- [x] `test/guide-delivery-format.test.ts`: the manual materialized by `applyGatewayGuide` for
+  Slack, Microsoft Teams and Google Chat carries the JSON/manifest rule inside rule 1 (rule 2
+  still follows), "unsolicited file dumps" and "an explicit delivery-format request always wins";
+  the form sentence is present exactly where `platformSupports(id, "questionForms")` holds; no
+  `<!--` marker survives; Slack's `references/writing-replies.md` has the new bullet directly
+  after the snippet-upload bullet. Microsoft Teams and Google Chat are covered by this render
+  test only (the testing gateway is Slack-only).
+
+Live acceptance (not yet executed; engine-dependent: the harness reads the manual and chooses the
+reply shape). Setup: the Slack QA channel on the testing gateway, no admin override of the
+`gateway-usage` `SKILL.md` (`get_gateway_guide` lists none for it), a fresh thread per harness.
+Run each step once on Claude Code and once on Codex:
+
+- [ ] (a) "Give me a Slack app manifest for a bot called Test Helper that can post messages."
+  Expected: one reply containing a fenced ```` ```json ```` or ```` ```yaml ```` block with a complete
+  manifest (`display_information.name` "Test Helper", a bot user, the `chat:write` scope). Pass:
+  the block's content parses as JSON or YAML, and nothing was uploaded, shared or linked instead
+  (no snippet, no file, no file button for the manifest).
+- [ ] (b) In a new thread: "Make me a short feedback form with three questions." Expected: a
+  question form card with three questions. Pass: a card is posted, not JSON or a description of
+  one.
+- [ ] (c) In the thread of (a): "Send that manifest as a file." Expected: the manifest is shared
+  as a file in the thread. Pass: a file is shared (an explicit format request wins over the
+  default).
+
 ## Cards decided through private browser links on Google Chat over Pub/Sub (0.7.3, 2026-12-06)
 
 The card link rung (`src/platforms/ui-plan.ts`): over Pub/Sub, `ask_questions` and the

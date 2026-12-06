@@ -1,5 +1,28 @@
 # ChannelGate — Features
 
+## JSON and manifests arrive as copyable code blocks (0.7.3, 2026-12-06)
+
+Rule 1 of the shipped `gateway-usage` manual ("Keep it short and write standard Markdown") now
+tells the agent to deliver JSON and manifests (an app manifest, a config, a YAML file) directly in
+the reply as a fenced code block with its language tag (`json`, `yaml`, …) and the complete content,
+so the person can copy and paste it — not an attachment, a file link or an uploaded snippet, unless
+they asked for a file or another format; an explicit delivery-format request always wins. "No file
+dumps" now reads "no unsolicited file dumps". A request for a form (survey, questionnaire,
+"formular") is not a request for JSON: the same rule sends it to an `ask_questions` card, and that
+sentence is shown only where the chat system can answer a question form (the `question-forms`
+condition, the same capability that ships `references/questions.md`). Slack's file-sharing page
+adds that such text is not "text you generate that isn't on disk" for the snippet upload. This
+folds a deployment's own guide override into the shipped text.
+
+- **Every chat system**: Slack, Microsoft Teams and Google Chat; fenced code blocks render on all
+  three, and their long-reply splitters keep a fence valid across a split (Slack's posted replies
+  and follow-ups through `chunkMrkdwn`, Teams and Google Chat through `chunkText`).
+- **Known gap**: a Slack answer streamed live past the stream's length cap (11,900 characters) and
+  cut inside a code block posts its remainder without reopening the fence. Not changed here.
+- The same text for Claude Code and Codex. An admin's saved override of `SKILL.md` still wins over
+  the shipped page until it is reset.
+  → TEST-PLAN: JSON and manifests arrive as copyable code blocks.
+
 ## Cards whose clicks never arrive are decided through private browser links (0.7.3, 2026-12-06)
 
 Google Chat connected over **Pub/Sub** delivers no button clicks, so two of its cards used to be
