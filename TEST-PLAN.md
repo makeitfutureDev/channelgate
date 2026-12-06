@@ -4896,6 +4896,62 @@ still to be added, which this change could not do):
    "A new version of this dashboard is available" and keeps working; a new tab shows the change;
    `instanceId` is unchanged.
 
+### Activity Settings on the dashboard release
+
+Engine-independent: the page reads and changes the person's own settings and API tokens through
+the Activity API and runs no engine turn; what it shows does not depend on which engine answers a
+conversation, and it is the same page for a Slack, Microsoft Teams or Google Chat person's own
+session.
+
+Automated: `npm run test:browser -- test/activity-settings-ui-browser.test.ts
+test/activity-subscriptions-ui-browser.test.ts test/activity-shell-browser.test.ts
+test/ui-kit-browser.test.ts test/activity-api-tokens-browser.test.js`, then
+`node scripts/run-tests.mjs test/activity.test.js test/voice-calls.test.js`,
+`npm run check:types`, `npm run check:static` and `node scripts/check-ui-only.mjs <base>`. Pass:
+every file and command passes, and the last prints `ui-only: yes (ui)` against the test-only
+commit before the page's commits. Covered, in Chromium under the shell's exact policy, for a
+Slack person with a linked Teams account, a Teams-only and a Google-Chat-only person each signed
+in through the real link exchange: `/settings` answers the release shell whose `script-src` is
+`/ui/<revision>/` and every script it loads is under that revision; the section list is the same
+for every owner (General, Voice calls, Connections, MCP servers, Variables, Skills, SSH keys, API
+tokens; Email accounts added at `settings/email` while the gateway has them on, and
+`settings/connections/new` opening Connections); each section renders; the voice-clip card reads
+"Works on Slack and Microsoft Teams.", "Works on Microsoft Teams." and "Works on Google Chat."
+respectively, and no Slack wording appears for the two without Slack; a toggle posts with the
+session's `X-CG-CSRF`; an MCP server is listed with `••` and its token's last four characters, a
+custom-header one reads "Custom headers (edit in Slack Settings)" only for the Slack person, and
+neither secret is anywhere in the page; a reserved variable name is refused beside the form, then
+a saved variable is listed by its last four characters while its value is in no field, no DOM and
+no later GET; a POST without the CSRF token is 403; an API token is created, shown once in a
+dialog with its example, gone from the page once the dialog closes, and revoked; a 401 during a
+save shows "Your session has ended…" with a Sign in link to `/activity/login` and no card stays,
+while a 403 on one conversation's tokens only says so in that section; zero policy violations and
+no page error. The legacy tests that read Settings through the checkout's own release follow the
+release page where it exists.
+
+Live, on the testing gateway (not yet executed; the QA registry cases for these steps are still
+to be added, which this change could not do):
+
+1. Precondition: the testing gateway already serves the commit "let the Settings view be a
+   release page" (it changes tests outside the release, so it ships first, on the full path with
+   a restart); `node scripts/check-ui-only.mjs <served commit>` then prints `ui-only: yes` for the
+   page's commits. Ship the page's commits with the real updater (`scripts/update.sh` on the
+   testing gateway, port 4749). Pass: the dashboard-only path is taken, `/api/health` shows the
+   same `instanceId` before and after, and `uiView.revision` changes.
+2. Open the Activity dashboard from a private link on Slack, on Microsoft Teams and on Google
+   Chat, and choose Settings in the header. Pass: the same sections show on all three; the
+   "Start on voice clips in agent threads" card names that person's own chat systems; the
+   browser's network panel shows the page and its scripts coming from `/ui/<revision>/`; the
+   console shows no Content-Security-Policy message.
+3. In Variables, add `QA_SETTINGS_TOKEN` with any value. Pass: it is listed with `••` and the last
+   four characters only, and the value field is empty after saving; reload and it is still listed
+   the same way.
+4. In API tokens, pick a conversation and create a token named "QA export". Pass: the token shows
+   once in a dialog with a copyable example; after closing the dialog it is nowhere on the page
+   and the list shows only its prefix and last four characters; Revoke removes it from the list.
+5. With a Settings tab open, remove the person's dashboard access (or let the session expire).
+   Pass: the page says "Your session has ended…" with a Sign in link and no settings stay visible.
+
 ### Updates run the real-browser suite when the host can
 
 Engine-independent: the update's checks run no engine turn and read no engine output; what they
