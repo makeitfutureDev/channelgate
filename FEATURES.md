@@ -3416,6 +3416,46 @@ gateway whose served release lacks the page (a rollback) serves the server's own
 page again. This is the same on Slack, Microsoft Teams and Google Chat and does not depend on the
 engine. → TEST-PLAN: Activity Subscriptions on the dashboard release.
 
+## Activity Settings is a page of the dashboard release (0.7.3, 2026-12-06)
+
+Activity → Settings (`/activity/<session>/settings`, with `settings/email`,
+`settings/connections` and `settings/connections/new`) is now a page of the versioned dashboard
+release, built on the kit and the shared Activity header, so its changes ship on the
+dashboard-only update path with no gateway restart. Its sections are General, Voice calls,
+Connections, Email accounts, MCP servers, Variables, Skills, SSH keys and API tokens, listed once
+in `ui/activity/settings/nav.ts`; Skills keeps its own page and is only linked, Email accounts is
+listed only while the gateway has them on, and `settings#<section>` opens a section directly.
+On a gateway serving this release, Connections (with `settings/connections` and
+`settings/connections/new`, where a Composio sign-in returns) shows only a placeholder until its
+own page module ships: the server's own Connections page is reached again only on a rollback to a
+release without the Settings page. This is an intermediate state: this page does not ship to
+`beta` or `main` ahead of the Activity Connections page.
+
+What a section shows and changes is what the server's own page did, through the same
+`/activity/<session>/api/settings` and API-token routes, with the session's CSRF token on every
+write: notifications and reply mentions, the theme, the voice-call preferences and mute phrases,
+email accounts, the person's own MCP servers, variables, SSH keys and API tokens. Copy that
+depends on chat systems comes from the person's own declared facts: the "Start on voice clips in
+agent threads" card shows for everyone with a chat account and says where it works by the labels of their chat
+systems that declare `voiceClipAutoStart`; a custom-header MCP server says it is edited in the
+Settings of the chat systems that declare `nativePersonalSettings` and names none when the person
+has none; the Passkeys card uses neutral words and links to `/activity/<session>/passkeys`.
+
+Values stay write-only: variables and MCP tokens are listed by their last four characters, a
+write-only field is never filled in and is emptied as soon as its form is sent, a refusal shows
+beside the form and keeps the rest of what was typed, and a newly created API token is shown once
+in a dialog that holds it only while it is open (gone with the dialog, never kept in the page's
+state). A form whose change was refused counts as unsaved, so a revoked release shows the blocking
+banner instead of reloading the tab under it. A 401, the settings refused on read, or a change
+refused for the session rather than for a field (a 403 naming no field: an origin or CSRF
+mismatch, access ended) ends the page with "Your session has ended…" and a Sign in link, closing
+the page's own dialogs; one conversation's API tokens refused says so in that section and the
+session goes on. Like the server's own Settings page, it holds no live stream (and so none of the
+person's three stream slots): it learns of a new release and of the end of the session from the
+answers to its own calls. A gateway whose served release lacks the page (a rollback) serves the server's own Settings
+page again. This is the same on Slack, Microsoft Teams and Google Chat and does not depend on the
+engine. → TEST-PLAN: Activity Settings on the dashboard release.
+
 ## Running Slack threads
 
 Slack shows the agent’s ▶️ reaction on the thread root while it processes a turn. It removes its reaction when the last active turn finishes, fails or stops. The marker also follows visible API turns and agent-mail hops in real Slack threads. A lost connection or daemon restart queues unfinished reaction cleanup for retry.

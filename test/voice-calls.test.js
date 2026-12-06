@@ -813,7 +813,8 @@ test("a launch may carry the call destination, and the dashboard serves the over
   assert.match(plain, /"callTarget":null/);
   assert.match(await (await f.request(`${s.sessionBase}?call=bad!`, { headers: { cookie: s.cookie } })).text(), /"callTarget":null/, "a malformed target is ignored, never echoed");
   const settings = await f.request(`${s.sessionBase}/settings`, { headers: { cookie: s.cookie } });
-  assert.match(settings.headers.get("content-security-policy"), /script-src 'nonce-[A-Za-z0-9_-]+'; /, "only the Activity view carries the worklet allowance");
+  // The legacy page's nonce, or the release page's path, and never the worklet's 'self'.
+  assert.match(settings.headers.get("content-security-policy"), /script-src (?:'nonce-[A-Za-z0-9_-]+'|\S+\/ui\/[0-9a-f]{64}\/); /, "only the Activity view carries the worklet allowance");
   assert.doesNotMatch(await settings.text(), /id="call-overlay"/);
   const worklet = await f.request(CALL_WORKLET_PATH);
   assert.equal(worklet.status, 200); assert.match(worklet.headers.get("content-type"), /javascript/);

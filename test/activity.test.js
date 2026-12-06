@@ -1193,7 +1193,9 @@ test("Settings page and API are the viewer's own, masked, CSRF-protected and clo
   assert.equal(page.status, 200);
   const html = await page.text();
   assert.match(html, /<title>Settings · ChannelGate<\/title>/);
-  assert.match(html, /aria-current="page">Settings</);
+  // The legacy page's navigation, or the release page's (its boot facts) once the checkout's
+  // release provides the view.
+  assert.match(html, /aria-current="page">Settings<|"label":"Settings","href":"[^"]+\/settings","current":true/);
   assert.match(html, /"csrf":"/);
   assert.doesNotMatch(html, /id="threads"/, "the settings view does not open the Activity stream");
   assert.equal((await f.request(mine.url + "/settings", { headers: { cookie: "" } })).status, 401);
@@ -1241,7 +1243,8 @@ test("Connections pages and APIs bind the authenticated Activity owner and works
     const page = await f.request(mine.url + suffix, { headers: mine.headers });
     assert.equal(page.status, 200); const html = await page.text();
     assert.match(html, /<title>Settings · ChannelGate/);
-    assert.match(html, suffix.endsWith("/email") ? /"emailPage":true/ : /"connectionsPage":true/);
+    // The legacy page's flags, or the release page's boot facts (`sub`) once the release provides it.
+    assert.match(html, suffix.endsWith("/email") ? /"emailPage":true/ : /"connectionsPage":true|"sub":\{"connections":true/);
     const policy = page.headers.get("content-security-policy");
     assert.match(policy, /img-src 'self' data: https:\/\/logos\.composio\.dev https:\/\/assets\.composio\.dev;/);
     assert.match(html, new RegExp('"connectionsNew":' + String(suffix.endsWith("/new"))));

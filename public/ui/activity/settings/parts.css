@@ -1,0 +1,4 @@
+/* Activity → Settings (ui/activity/settings/parts.ts and the section modules): only what the
+   release's markup adds to the shared layout.css's settings rules. */
+.settings-status[hidden]{display:none}
+.settings-status .settings-signin{color:inherit;font-weight:600}
