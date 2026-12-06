@@ -256,6 +256,7 @@ function conversationsHost() {
     },
     open: (key) => selectConv(key),
     selected: () => selectedConv,
+    templates: conversationTemplates.map(({ id, title }) => ({ id, title })),
     sources: CONVERSATION_SOURCES,
     sourceOf: conversationSource,
     channelName: conversationChannelName,
@@ -285,6 +286,7 @@ function pageUnavailable() {
   const notice = document.createElement("p");
   notice.className = "hint";
   notice.setAttribute("role", "alert");
+  notice.dataset.pageUnavailable = "";
   notice.textContent = "This page could not be loaded. Reload the dashboard to try again.";
   return notice;
 }
@@ -297,13 +299,16 @@ function mountReleasePage(page) {
     const [{ loadModule }, { mountPage, adminSurface }] = await Promise.all([import("cg-ui/kit/modules.js"), import("cg-ui/kit/page.js")]);
     const module = await loadModule(`${UI_PREFIX}${page.entry}`);
     releaseSurface ??= adminSurface();
+    // The page mounts now: a notice an earlier failed mount left in its section goes.
+    section?.querySelector(":scope > [data-page-unavailable]")?.remove();
     if (typeof module.mountAdmin === "function") return module.mountAdmin(section, releaseSurface, Object.hasOwn(RELEASE_PAGE_HOSTS, page.view) ? RELEASE_PAGE_HOSTS[page.view]() : {});
     return mountPage(section, module.default ?? module.page, releaseSurface);
   })();
   releaseMounts.set(page.view, mounted);
   mounted.catch(() => {
     releaseMounts.delete(page.view);
-    section?.replaceChildren(pageUnavailable());
+    // The shell's editor pane beside the Conversations list stays, so a later mount opens rows in it.
+    section?.replaceChildren(pageUnavailable(), ...section.querySelectorAll(":scope > #channel-detail"));
   });
   return mounted;
 }
@@ -630,6 +635,9 @@ function loadView(name, { refreshIdentity = true } = {}) {
   if (releasePage) {
     const visited = releaseMounts.has(releasePage.view);
     const mounted = mountReleasePage(releasePage);
+    // However the Conversations page was mounted (a retry after a failed first mount included), it
+    // is the list the shell's selection and editors talk to.
+    if (releasePage.view === "channels") mounted.then((list) => { conversationsList = list; }, () => {});
     // A page that reads its data only while shown (mountAdmin's `shown`) reads it again on a visit.
     if (visited) mounted.then((page) => page?.shown?.()).catch(() => {});
     else mounted.catch(() => {});

@@ -15,7 +15,9 @@
 //     (selected());
 //   - `host.sources`, `host.sourceOf(row)` and `host.channelName(row)` are the chat systems the
 //     Source filter offers, a row's chat system and a channel's display name: a release module never
-//     names a chat system.
+//     names a chat system;
+//   - `host.templates` are the conversation templates the shell's editors open (the Templates
+//     segment lists them; the built-in list only when the host names none).
 // The page reads its lists when it mounts (`loaded`); after that only when the shell asks
 // (refresh(), refreshRows()), as the legacy page did. No answer it reads carries a secret value.
 import { delegate } from "../kit/actions.js";
@@ -34,6 +36,7 @@ export function mountAdmin(root, surface, host = {}) {
     });
     const sourceOf = host.sourceOf ?? ((row) => String(row.platform || ""));
     const channelName = host.channelName ?? ((row) => hashName(row.name || row.slug || ""));
+    const templateRows = host.templates?.length ? host.templates : TEMPLATES;
     const matches = (row) => store.get().source === "all" || sourceOf(row) === store.get().source;
     let generation = 0;
     let costsAsked = false;
@@ -110,7 +113,7 @@ export function mountAdmin(root, surface, host = {}) {
         if (!state.loaded)
             return state.error ? h("div", { class: "empty", attrs: { role: "alert" } }, `Could not load conversations: ${state.error}`) : "Loading…";
         if (state.filter === "templates")
-            return TEMPLATES.map(({ id, title }) => row(`tpl:${id}`, "accent", title, "", null));
+            return templateRows.map(({ id, title }) => row(`tpl:${id}`, "accent", title, "", null));
         const query = state.query.trim().toLowerCase();
         const out = [];
         if (state.filter === "all" || state.filter === "channels") {

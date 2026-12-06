@@ -358,3 +358,52 @@ test("Conversations list: a failed read says so in the list, and the rest of the
   assert.deepEqual(await f.violations.violations(), []);
   assert.deepEqual(f.errors, []);
 });
+
+test("Conversations list: a first mount that fails once is retried into a working list beside the shell's editor", { skip: !process.env.CG_BROWSER_MODULE, timeout: 120_000 }, async (t) => {
+  await fixtures();
+  const f = await adminApp(t);
+  const { page } = f;
+  // The release manifest the kit loads the page from answers 503 once (a restart or network blip).
+  let failed = 0;
+  await page.route(/\/ui\/[^/]+\/release\.json$/, (route: any) => (failed++ === 0 ? route.fulfill({ status: 503, body: "" }) : route.continue()));
+  await page.goto(`${f.base}/conversations`);
+  await page.waitForSelector("#view-channels.active #channel-list a.conv-item");
+  assert.ok(failed >= 2, "the first mount failed and a later one loaded the page");
+  // The retried page sits where the failed one would have, beside the shell's editor pane, and the
+  // notice the failure left is gone.
+  await page.waitForFunction(() => !globalThis.document.querySelector("#view-channels > [data-page-unavailable]"));
+  assert.deepEqual(await page.locator("#view-channels > *").evaluateAll((nodes: any[]) => nodes.map((node) => node.className)), ["list-pane", "detail-pane"]);
+  // A row opens the editor and is the active row; the list repaints for the shell.
+  await rowOf(page, "ch:C_CL_GENERAL").click();
+  await page.waitForURL("**/conversations/channel/C_CL_GENERAL");
+  await page.waitForFunction(() => globalThis.document.querySelector("#channel-detail .ch-name")?.textContent === "#general-cl");
+  assert.equal(await rowOf(page, "ch:C_CL_GENERAL").getAttribute("class"), "list-item conv-item active");
+  await page.click('#conv-seg [data-seg="templates"]');
+  await page.waitForURL("**/conversations/template/channel");
+  assert.equal(await rowOf(page, "tpl:channel").getAttribute("class"), "list-item conv-item active");
+  assert.deepEqual(await f.violations.violations(), []);
+  assert.deepEqual(f.errors, []);
+});
+
+test("Conversations list: a failed mount keeps the shell's editor pane, and the next visit mounts the list beside it", { skip: !process.env.CG_BROWSER_MODULE, timeout: 120_000 }, async (t) => {
+  await fixtures();
+  const f = await adminApp(t);
+  const { page } = f;
+  // The release manifest fails while the dashboard boots on another view, then answers.
+  let failing = true;
+  await page.route(/\/ui\/[^/]+\/release\.json$/, (route: any) => (failing ? route.fulfill({ status: 503, body: "" }) : route.continue()));
+  await page.goto(`${f.base}/users`);
+  await page.waitForSelector('#view-channels > [data-page-unavailable]', { state: "attached" });
+  assert.deepEqual(await page.locator("#view-channels > *").evaluateAll((nodes: any[]) => nodes.map((node) => node.id || node.className)), ["hint", "channel-detail"]);
+  failing = false;
+  await page.click('.nav-item[data-view="channels"]');
+  await page.waitForSelector("#view-channels.active #channel-list a.conv-item");
+  await page.waitForFunction(() => !globalThis.document.querySelector("#view-channels > [data-page-unavailable]"));
+  assert.deepEqual(await page.locator("#view-channels > *").evaluateAll((nodes: any[]) => nodes.map((node) => node.className)), ["list-pane", "detail-pane"]);
+  await rowOf(page, "dm:D_CL_ANA").click();
+  await page.waitForURL("**/conversations/dm/D_CL_ANA");
+  await page.waitForFunction(() => globalThis.document.querySelector("#channel-detail h2")?.textContent === "Ana Member");
+  assert.equal(await rowOf(page, "dm:D_CL_ANA").getAttribute("class"), "list-item conv-item active");
+  assert.deepEqual(await f.violations.violations(), []);
+  assert.deepEqual(f.errors, []);
+});
