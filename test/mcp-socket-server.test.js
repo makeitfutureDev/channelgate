@@ -163,7 +163,7 @@ test("the reference bridge carries a full stdio↔socket MCP session, toolset fr
     assert.equal(client.getServerVersion()?.name, "channelgate");
     return (await client.listTools()).tools.map((t) => t.name);
   });
-  assert.ok(full.includes("set_channel_bash"), "the full surface registers the channel-admin tools");
+  assert.ok(full.includes("set_channel_workdir") && full.includes("change_setting"), "the full surface registers the channel-admin and settings tools");
   assert.ok(full.includes("update_channel_memory"));
   assert.ok(full.length > 20, `expected the whole control plane, got ${full.length}`);
   // progressReport is off unless the grant says otherwise — no env reaches the daemon here.
@@ -245,8 +245,9 @@ test("tools run against the DAEMON's own handlers — no loopback port, no share
     approval: await client.callTool({ name: "request_approval", arguments: { details: "ship it?" } }),
     // A control-plane tool that still carries a card: its durable approval ALSO goes through the
     // injected handler, which saves the exact call and answers pending.
-    adminMode: await client.callTool({ name: "set_channel_admin_mode", arguments: { enabled: true } }),
-    // One that is automatic for an admin: applies with no handler call at all.
+    adminMode: await client.callTool({ name: "change_setting", arguments: { key: "posture.mode", value: "admin" } }),
+    // One that is automatic for an admin: applies with no handler call at all (here through the
+    // older tool name, which answers as the same setting).
     bash: await client.callTool({ name: "set_channel_bash", arguments: { enabled: true } }),
   }));
   const textOf = (r) => r.content?.map((i) => i.text || "").join("\n") || "";
@@ -254,7 +255,7 @@ test("tools run against the DAEMON's own handlers — no loopback port, no share
   assert.match(textOf(answers.adminMode), /awaiting approval \(request saved-1\)/);
   assert.match(textOf(answers.bash), /Bash \+ file edits ON/);
   const saved = calls.find(([kind, body]) => kind === "approval" && body.durableAction);
-  assert.equal(saved[1].durableAction.tool, "set_channel_admin_mode");
+  assert.deepEqual([saved[1].durableAction.tool, saved[1].durableAction.args], ["change_setting", { key: "posture.mode", value: "admin" }]);
   assert.equal(saved[1].requiredTier, "admin");
 
   // ctx.threadKey came from the CLAIMS: no CG_THREAD_KEY existed anywhere in this process tree.

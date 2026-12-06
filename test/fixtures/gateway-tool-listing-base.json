@@ -596,147 +596,6 @@
     "taskSupport": "forbidden"
    }
   },
-  "set_channel_admin_mode": {
-   "name": "set_channel_admin_mode",
-   "description": "ADMIN ONLY. Turn this channel's Admin/Full-access tool preset on or off. Admin authors bypass engine tool permission prompts inside the channel's container; admitted non-admin authors retain restricted tools. The container remains the filesystem/process boundary. While the operator's separate gateway-wide Full-access home switch is on, qualifying channels also mount the operator's whole home read-write, except masked container-engine storage; use current resolved mount facts. This tool changes neither that global switch nor the network policy. Effective next message.",
-   "inputSchema": {
-    "type": "object",
-    "properties": {
-     "enabled": {
-      "type": "boolean"
-     }
-    },
-    "required": [
-     "enabled"
-    ],
-    "$schema": "http://json-schema.org/draft-07/schema#"
-   },
-   "execution": {
-    "taskSupport": "forbidden"
-   }
-  },
-  "set_channel_bash": {
-   "name": "set_channel_bash",
-   "description": "ADMIN ONLY. Turn shell access on or off for this channel. With it ON, the agent can use Bash and file-edit tools inside this channel's container. The tool preset does not add host mounts; filesystem visibility follows the current resolved runtime, including any separately configured Admin/Full-access operator-home grant. Network policy is a separate channel setting. Takes effect on the next message.",
-   "inputSchema": {
-    "type": "object",
-    "properties": {
-     "enabled": {
-      "type": "boolean"
-     }
-    },
-    "required": [
-     "enabled"
-    ],
-    "$schema": "http://json-schema.org/draft-07/schema#"
-   },
-   "execution": {
-    "taskSupport": "forbidden"
-   }
-  },
-  "set_channel_network": {
-   "name": "set_channel_network",
-   "description": "ADMIN ONLY. Set this channel's allowed network policy. This tool can change only the current channel. For another channel, tell the user to open /settings or send the request in that channel, or ask an admin. For ordinary proxy-mode containers, on permits internet use (any public host, no domain allowlist); off limits the channel to the engine endpoints and its selected connectors. The gateway's egress proxy enforces this policy; the container has no network of its own. Legacy open-bridge egress or rawNetwork (the open bridge beside the proxy) makes the policy advisory. In /sudo direct-host threads it is advisory, with no OS-level egress cutoff. Raw protocols tunnelled through the proxy remain subject to this policy. Private and loopback addresses are refused unless an organization admin approved that exact host and port for this channel. Cloud-metadata addresses are always refused. It grants no host credential files or mounts. Takes effect on the next request.",
-   "inputSchema": {
-    "type": "object",
-    "properties": {
-     "enabled": {
-      "type": "boolean"
-     }
-    },
-    "required": [
-     "enabled"
-    ],
-    "$schema": "http://json-schema.org/draft-07/schema#"
-   },
-   "execution": {
-    "taskSupport": "forbidden"
-   }
-  },
-  "get_channel_approved_harnesses": {
-   "name": "get_channel_approved_harnesses",
-   "description": "Show which harnesses and licenses this channel may run on — its Approved harnesses list. Everyone in the channel can then pick among them with /model. For an admin the answer also lists every entry that can be approved, with the id to pass to set_channel_approved_harnesses.",
-   "inputSchema": {
-    "type": "object",
-    "properties": {},
-    "$schema": "http://json-schema.org/draft-07/schema#"
-   },
-   "execution": {
-    "taskSupport": "forbidden"
-   }
-  },
-  "set_channel_approved_harnesses": {
-   "name": "set_channel_approved_harnesses",
-   "description": "ADMIN ONLY (Enterprise). Set which harnesses and licenses this channel may run on — the same Approved harnesses list as channel Settings. `approved` is \"all\" (no restriction) or a list of entries: `harness:claude` / `harness:codex` (every license of that harness, including ones added later) and single license ids or names (see get_channel_approved_harnesses). The plain ids `claude` and `codex` mean that harness's default sign-in only. The list must keep the license the channel currently runs on. People in the channel choose among the approved entries with /model; a license outside the list is refused for every turn, pool move and fallback. Applies to the next engine launch.",
-   "inputSchema": {
-    "type": "object",
-    "properties": {
-     "approved": {
-      "anyOf": [
-       {
-        "type": "string",
-        "const": "all"
-       },
-       {
-        "minItems": 1,
-        "maxItems": 100,
-        "type": "array",
-        "items": {
-         "type": "string",
-         "minLength": 1,
-         "maxLength": 200
-        }
-       }
-      ]
-     }
-    },
-    "required": [
-     "approved"
-    ],
-    "$schema": "http://json-schema.org/draft-07/schema#"
-   },
-   "execution": {
-    "taskSupport": "forbidden"
-   }
-  },
-  "set_channel_auto_mode": {
-   "name": "set_channel_auto_mode",
-   "description": "ADMIN ONLY. Turn AUTO MODE on or off for this channel. With it ON, the agent works autonomously: engine tool permission prompts are auto-approved and workspace writes are enabled. The channel's container remains the boundary; resolved mounts and network policy are separate. Explicit control-plane sign-offs still require their authorized human decision. Effective next message.",
-   "inputSchema": {
-    "type": "object",
-    "properties": {
-     "enabled": {
-      "type": "boolean"
-     }
-    },
-    "required": [
-     "enabled"
-    ],
-    "$schema": "http://json-schema.org/draft-07/schema#"
-   },
-   "execution": {
-    "taskSupport": "forbidden"
-   }
-  },
-  "set_channel_skill_swap": {
-   "name": "set_channel_skill_swap",
-   "description": "ADMINS / CHANNEL MANAGERS. Allow or forbid skill engine and model swapping in this conversation. With it ON, a skill that declares a preferred model (its SKILL.md `model:` field) switches the turn to that model when the skill is used: the same session is resumed on it when the model belongs to the current engine, and a skill preferring the other engine is delegated to a background agent there. A person's /model pin always wins. OFF (the default) leaves every skill on the conversation's configured model. Effective on the next use_skill call.",
-   "inputSchema": {
-    "type": "object",
-    "properties": {
-     "enabled": {
-      "type": "boolean"
-     }
-    },
-    "required": [
-     "enabled"
-    ],
-    "$schema": "http://json-schema.org/draft-07/schema#"
-   },
-   "execution": {
-    "taskSupport": "forbidden"
-   }
-  },
   "get_channel_vpn_status": {
    "name": "get_channel_vpn_status",
    "description": "Read this channel's configured VPN status and missing secret names. Distinguishes connecting, connected, off and failed. Never returns secrets or profiles.",
@@ -1160,7 +1019,7 @@
   },
   "list_settings": {
    "name": "list_settings",
-   "description": "Show what THIS thread runs on: harness (the coding agent: Claude Code or Codex), license (only when the harness has several here), model and effort, then the requester's OWN settings (reminders, summaries, reply mentions, voice preferences) — each with its key, its current value, where an inherited value comes from, and the choices `change_setting` accepts. Use it when someone asks which model, harness or effort this thread uses, and before `change_setting` to read the exact choices. Changes nothing.",
+   "description": "Show what THIS thread runs on: harness (the coding agent: Claude Code or Codex), license (only when the harness has several here), model and effort; then the settings of THIS conversation: its mode (read, worker, admin), Auto, network switch, skill model swap and approved harnesses (for an organization admin with every entry that can be approved); then the requester's OWN settings (reminders, summaries, reply mentions, voice preferences) — each with its key, its current value, where an inherited value comes from, the choices `change_setting` accepts, and why one cannot be changed by this requester. Use it when someone asks which model, harness or effort this thread uses, which mode or network this conversation has, and before `change_setting` to read the exact choices. Changes nothing.\nReplaces: get_channel_approved_harnesses",
    "inputSchema": {
     "type": "object",
     "properties": {},
@@ -1172,7 +1031,7 @@
   },
   "change_setting": {
    "name": "change_setting",
-   "description": "Change ONE setting of THIS thread when the person asked for it in their message: `runtime.harness` (claude, codex), `runtime.license` (a license name or id from `list_settings`, several separated by commas, or `any`), `runtime.model` (a model name of the harness) or `runtime.effort` (a level). The value `default` removes this thread's own choice. To move to another harness AND a model of it, change the harness first, then the model. The change applies from the NEXT message in this thread (the running turn finishes on what it started with), and a harness set here is a pin: that thread is no longer answered by the other harness on failure. Works only in a turn a person started; it never changes another thread or the conversation's default. It also changes ONE of the requester's OWN settings (`personal.*`, listed by `list_settings` under \"Your own settings\"; for example `personal.replyMentions` on/off): always theirs, never another person's. Say in your reply what was changed.",
+   "description": "Change ONE setting when the person asked for it in their message. For THIS thread: `runtime.harness` (claude, codex), `runtime.license` (a license name or id from `list_settings`, several separated by commas, or `any`), `runtime.model` (a model name of the harness) or `runtime.effort` (a level). The value `default` removes this thread's own choice. To move to another harness AND a model of it, change the harness first, then the model. The change applies from the NEXT message in this thread (the running turn finishes on what it started with), and a harness set here is a pin: that thread is no longer answered by the other harness on failure. It never changes another thread or the conversation's default harness, license, model or effort. For THIS conversation (organization admins; skill model swap also the conversation's managers): `posture.mode` (read, worker, admin — entering or leaving admin posts an organization admin's approval card), `posture.auto`, `posture.network` (on/off) and `posture.skillSwap` (on/off), and `policy.approvedHarnesses` (Enterprise: `all`, or entries from `list_settings` separated by commas). Network: for ordinary proxy-mode containers on permits internet use (any public host, no domain allowlist) and off limits the conversation to the engine endpoints and its selected connectors; the gateway's egress proxy enforces it. Legacy open-bridge egress or rawNetwork makes it advisory, and in /sudo direct-host threads it is advisory, with no OS-level egress cutoff. Raw protocols tunnelled through the proxy remain subject to this policy. Private and loopback addresses are refused unless an organization admin approved that exact host and port for this channel; cloud-metadata addresses are always refused. It grants no host credential files or mounts. A conversation setting changes only the conversation this turn runs in: for another channel, tell the user to open /settings or send the request in that channel, or ask an admin. It also changes ONE of the requester's OWN settings (`personal.*`, listed by `list_settings` under \"Your own settings\"; for example `personal.replyMentions` on/off): always theirs, never another person's. Works only in a turn a person started. Say in your reply what was changed.\nReplaces: set_channel_admin_mode, set_channel_bash, set_channel_network, set_channel_auto_mode, set_channel_skill_swap, set_channel_approved_harnesses",
    "inputSchema": {
     "type": "object",
     "properties": {
@@ -1180,12 +1039,12 @@
       "type": "string",
       "minLength": 1,
       "maxLength": 80,
-      "description": "The setting's key, exactly as `list_settings` prints it (for example runtime.model or personal.replyMentions)."
+      "description": "The setting's key, exactly as `list_settings` prints it (for example runtime.model, posture.network or personal.replyMentions)."
      },
      "value": {
       "type": "string",
       "maxLength": 2000,
-      "description": "The new value: one of the choices `list_settings` prints, or `default` to remove this thread's own choice."
+      "description": "The new value: one of the choices `list_settings` prints, on or off for a switch, or `default` to remove this thread's own choice."
      }
     },
     "required": [
@@ -4340,13 +4199,6 @@
    "list_channel_mcps",
    "add_channel_mcps",
    "remove_channel_mcps",
-   "set_channel_admin_mode",
-   "set_channel_bash",
-   "set_channel_network",
-   "get_channel_approved_harnesses",
-   "set_channel_approved_harnesses",
-   "set_channel_auto_mode",
-   "set_channel_skill_swap",
    "get_channel_vpn_status",
    "set_channel_vpn",
    "get_channel_workdir",
@@ -4471,8 +4323,6 @@
    "list_channel_mcps",
    "add_channel_mcps",
    "remove_channel_mcps",
-   "get_channel_approved_harnesses",
-   "set_channel_skill_swap",
    "get_channel_vpn_status",
    "set_channel_vpn",
    "get_channel_workdir",
@@ -4573,7 +4423,6 @@
    "call_user",
    "list_available_mcps",
    "list_channel_mcps",
-   "get_channel_approved_harnesses",
    "get_channel_vpn_status",
    "get_channel_workdir",
    "list_channel_folders",
@@ -4671,7 +4520,6 @@
    "call_user",
    "list_available_mcps",
    "list_channel_mcps",
-   "get_channel_approved_harnesses",
    "get_channel_vpn_status",
    "get_channel_workdir",
    "list_channel_folders",
@@ -4765,13 +4613,6 @@
    "list_channel_mcps",
    "add_channel_mcps",
    "remove_channel_mcps",
-   "set_channel_admin_mode",
-   "set_channel_bash",
-   "set_channel_network",
-   "get_channel_approved_harnesses",
-   "set_channel_approved_harnesses",
-   "set_channel_auto_mode",
-   "set_channel_skill_swap",
    "get_channel_vpn_status",
    "set_channel_vpn",
    "get_channel_workdir",
@@ -4880,7 +4721,6 @@
    "delete_schedule",
    "list_available_mcps",
    "list_channel_mcps",
-   "get_channel_approved_harnesses",
    "get_channel_vpn_status",
    "get_channel_workdir",
    "list_channel_folders",
@@ -4972,13 +4812,6 @@
    "list_channel_mcps",
    "add_channel_mcps",
    "remove_channel_mcps",
-   "set_channel_admin_mode",
-   "set_channel_bash",
-   "set_channel_network",
-   "get_channel_approved_harnesses",
-   "set_channel_approved_harnesses",
-   "set_channel_auto_mode",
-   "set_channel_skill_swap",
    "get_channel_vpn_status",
    "set_channel_vpn",
    "get_channel_workdir",
@@ -5148,13 +4981,6 @@
    "list_channel_mcps",
    "add_channel_mcps",
    "remove_channel_mcps",
-   "set_channel_admin_mode",
-   "set_channel_bash",
-   "set_channel_network",
-   "get_channel_approved_harnesses",
-   "set_channel_approved_harnesses",
-   "set_channel_auto_mode",
-   "set_channel_skill_swap",
    "get_channel_vpn_status",
    "set_channel_vpn",
    "get_channel_workdir",
@@ -5266,8 +5092,6 @@
    "list_channel_mcps",
    "add_channel_mcps",
    "remove_channel_mcps",
-   "get_channel_approved_harnesses",
-   "set_channel_skill_swap",
    "get_channel_vpn_status",
    "set_channel_vpn",
    "get_channel_workdir",
@@ -5355,7 +5179,6 @@
    "call_user",
    "list_available_mcps",
    "list_channel_mcps",
-   "get_channel_approved_harnesses",
    "get_channel_vpn_status",
    "get_channel_workdir",
    "list_channel_folders",
@@ -5440,7 +5263,6 @@
    "call_user",
    "list_available_mcps",
    "list_channel_mcps",
-   "get_channel_approved_harnesses",
    "get_channel_vpn_status",
    "get_channel_workdir",
    "list_channel_folders",
@@ -5521,13 +5343,6 @@
    "list_channel_mcps",
    "add_channel_mcps",
    "remove_channel_mcps",
-   "set_channel_admin_mode",
-   "set_channel_bash",
-   "set_channel_network",
-   "get_channel_approved_harnesses",
-   "set_channel_approved_harnesses",
-   "set_channel_auto_mode",
-   "set_channel_skill_swap",
    "get_channel_vpn_status",
    "set_channel_vpn",
    "get_channel_workdir",
@@ -5624,7 +5439,6 @@
    "delete_schedule",
    "list_available_mcps",
    "list_channel_mcps",
-   "get_channel_approved_harnesses",
    "get_channel_vpn_status",
    "get_channel_workdir",
    "list_channel_folders",
@@ -5704,13 +5518,6 @@
    "list_channel_mcps",
    "add_channel_mcps",
    "remove_channel_mcps",
-   "set_channel_admin_mode",
-   "set_channel_bash",
-   "set_channel_network",
-   "get_channel_approved_harnesses",
-   "set_channel_approved_harnesses",
-   "set_channel_auto_mode",
-   "set_channel_skill_swap",
    "get_channel_vpn_status",
    "set_channel_vpn",
    "get_channel_workdir",
@@ -5844,13 +5651,6 @@
    "list_channel_mcps",
    "add_channel_mcps",
    "remove_channel_mcps",
-   "set_channel_admin_mode",
-   "set_channel_bash",
-   "set_channel_network",
-   "get_channel_approved_harnesses",
-   "set_channel_approved_harnesses",
-   "set_channel_auto_mode",
-   "set_channel_skill_swap",
    "get_channel_vpn_status",
    "set_channel_vpn",
    "get_channel_workdir",
@@ -5960,8 +5760,6 @@
    "list_channel_mcps",
    "add_channel_mcps",
    "remove_channel_mcps",
-   "get_channel_approved_harnesses",
-   "set_channel_skill_swap",
    "get_channel_vpn_status",
    "set_channel_vpn",
    "get_channel_workdir",
@@ -6047,7 +5845,6 @@
    "call_user",
    "list_available_mcps",
    "list_channel_mcps",
-   "get_channel_approved_harnesses",
    "get_channel_vpn_status",
    "get_channel_workdir",
    "list_channel_folders",
@@ -6130,7 +5927,6 @@
    "call_user",
    "list_available_mcps",
    "list_channel_mcps",
-   "get_channel_approved_harnesses",
    "get_channel_vpn_status",
    "get_channel_workdir",
    "list_channel_folders",
@@ -6209,13 +6005,6 @@
    "list_channel_mcps",
    "add_channel_mcps",
    "remove_channel_mcps",
-   "set_channel_admin_mode",
-   "set_channel_bash",
-   "set_channel_network",
-   "get_channel_approved_harnesses",
-   "set_channel_approved_harnesses",
-   "set_channel_auto_mode",
-   "set_channel_skill_swap",
    "get_channel_vpn_status",
    "set_channel_vpn",
    "get_channel_workdir",
@@ -6309,7 +6098,6 @@
    "delete_schedule",
    "list_available_mcps",
    "list_channel_mcps",
-   "get_channel_approved_harnesses",
    "get_channel_vpn_status",
    "get_channel_workdir",
    "list_channel_folders",
@@ -6386,13 +6174,6 @@
    "list_channel_mcps",
    "add_channel_mcps",
    "remove_channel_mcps",
-   "set_channel_admin_mode",
-   "set_channel_bash",
-   "set_channel_network",
-   "get_channel_approved_harnesses",
-   "set_channel_approved_harnesses",
-   "set_channel_auto_mode",
-   "set_channel_skill_swap",
    "get_channel_vpn_status",
    "set_channel_vpn",
    "get_channel_workdir",

@@ -100,7 +100,7 @@ export function modeLabel(meta = {}, opts = {}) {
 
 // Informational /mode replies use the same live enforcement decision as the detailed label.
 export function modeNetworkGuidance(meta = {}) {
-  const prefix = "Network is a separate switch (channel settings, or `set_channel_network`). ";
+  const prefix = "Network is a separate switch (channel settings, /network, or `change_setting` with `posture.network`). ";
   return prefix + (networkEnforcedFor({ meta })
     ? "The gateway proxy enforces it: off permits only engine endpoints and selected connectors; on permits public destinations. Private, loopback and cloud-metadata addresses are refused."
     : "For this container the switch is advisory, with no OS egress cutoff. The agent is instructed to follow it; legacy bridge or raw-network access is not blocked by this switch.");

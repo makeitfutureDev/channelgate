@@ -46,7 +46,7 @@ model: sonnet                           # optional: the model this skill works b
 declared — the gateway decides how to honor the preference when the skill is actually *used*, not
 when it is read: every materialized copy carries one line asking the model to call the gateway tool
 `use_skill` as it starts following the skill. In a conversation whose **Allow skill engine and
-model swapping** switch is on (off by default; `set_channel_skill_swap`, the admin Runtime pane or
+model swapping** switch is on (off by default; `change_setting` with `posture.skillSwap`, the admin Runtime pane or
 the Slack Settings ticks), and when nobody pinned the thread with `/model`, a model of the current
 engine resumes the same session on the preferred model and the thread stays there; a model of the
 other engine is delegated to a background agent on that engine. A pin, the switch being off or an

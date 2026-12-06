@@ -1,5 +1,51 @@
 # ChannelGate — Features
 
+## A conversation's switches are `change_setting` keys (0.7.3, 2026-12-06)
+
+Seven single-switch tools become keys of the settings tools, on every chat system (Slack,
+Microsoft Teams, Google Chat) and for both harnesses. Who may change what, the Enterprise
+entitlement, the audit row (`channel_meta_changed`, source `mcp`, the requester as actor) and the
+organization admin's card for entering or leaving Admin mode are unchanged.
+
+- **`change_setting`** (`src/mcp/tools/settings.ts`): the scope of a key comes from its
+  definition (`settingsToolScope`): `runtime.*` stays this thread's, `personal.*` the requester's,
+  and `posture.mode` (`read` / `worker` / `admin`), `posture.auto`, `posture.network`,
+  `posture.skillSwap` (on/off) and `policy.approvedHarnesses` (`all` or entries) are this
+  conversation's. The answer keeps the old tools' words ("✅ Network OFF — enforced by the egress
+  proxy …", "✅ Approved for this channel: …"); a refusal is "🚫 <why> Nothing was changed."; a
+  request for what the conversation already has is "Nothing changed: this conversation already has
+  that." with no card.
+- **`list_settings`** adds "Settings of this conversation (every thread here)": each key with its
+  value, the values this requester may choose, `[approval card]` beside a value only a card
+  accepts, and why the requester cannot change it. An organization admin also sees every harness
+  and license entry that can be approved; nobody else does. Lean is not listed (excluded on the
+  agent's door).
+- **The gate** (`src/mcp/gateway-server.js`): the `change_setting` entry is decided per key
+  (`conversationSettingAuthz` in `settings.ts`): an organization admin for the mode, Auto, the
+  network and the approved harnesses, a channel manager (or admin) for skill swapping, anyone for
+  thread and personal keys. A conversation key is refused before any card in a run nobody started
+  (`postureRun`). The card — tier admin, durable, type `agent` — is posted only when the change
+  enters or leaves Admin mode ("Turn ADMIN MODE (no sandbox, no prompts for admin authors) ON for
+  this channel." / "… LEAVES Admin mode …"). The click is applied as a run with origin `approval`,
+  which the tool door hands to the layer as the approved card (`conversationToolDoor`).
+- **The door rule** (`src/gateway/settings/posture.ts`): Auto on the agent's door is
+  `{stricter: 'admin'}`; the mode is a card on entering or leaving Admin, otherwise
+  `{stricter: 'admin'}`; the network stays admin, skill swap owner-or-manager, Lean excluded.
+- **Older names**: `set_channel_admin_mode`, `set_channel_bash`, `set_channel_network`,
+  `set_channel_auto_mode`, `set_channel_skill_swap`, `set_channel_approved_harnesses` (→
+  `change_setting`) and `get_channel_approved_harnesses` (→ `list_settings`) are aliases in
+  `TOOL_ALIASES` for 0.7.3 only (`removeAfter` 0.7.4), for calls and for approval cards saved under
+  them; their mappers read the conversation's current mode (shell access off from Admin mode is
+  Read-only; Admin mode off is Worker when the conversation had shell access or Auto).
+- **Reviewed difference**: the older admin-mode tool posted a card for every call; a call that
+  changes nothing (off outside Admin mode, on in Admin mode) now posts none (six rows of the frozen
+  gate base, listed in `test/tool-aliases.test.ts`).
+- **Allow-list**: `GATEWAY_TOOL_NAMES` drops the seven names (133 names). `setHint` in
+  `src/gateway/approved-harnesses.js` and the mode guidance in `src/gateway/modes.js` name the
+  new keys; the manual (`administration.md`, `background-jobs.md`), `docs/SKILLS.md`,
+  `docs/LICENSE-KEYS.md` and the documentation site's conversation controls page describe them.
+  → TEST-PLAN: A conversation's switches are `change_setting` keys.
+
 ## The skill tools are `skill_catalog` and `skill_grants` (0.7.3, 2026-12-06)
 
 The first family merged onto tools with an action (`src/mcp/tool-actions.ts`): eleven skill tools
@@ -374,11 +420,10 @@ settings alone.
 - **One mode function.** Every door stores one coherent set of flags: Read-only clears Auto, Auto
   selects Worker, a direct message following a template becomes custom when its posture is
   changed. A run's tools write through it too, with the caller's real authority and the existing
-  approval card for entering or leaving Admin mode. `set_channel_bash` and `set_channel_auto_mode`
-  are organization admin tools now (listed for and run by admins only; a channel manager is no
-  longer offered them). `set_channel_bash` off in an Admin-mode conversation leaves Admin mode, so
-  it posts the same admin approval card as `set_channel_admin_mode`; the approved card lands
-  Read-only.
+  approval card for entering or leaving Admin mode. Shell access and Auto through the agent are
+  an organization admin's (a channel manager is refused). Shell access off in an Admin-mode
+  conversation leaves Admin mode, so it posts the same admin approval card; the approved card
+  lands Read-only. (Since 0.7.3 these are `change_setting` keys: see the entry above.)
 - **Runs nobody started never change a setting.** A schedule, a background agent, a loop tick, a
   memory review, automation, agent mail and an unvouched run are refused before any card is
   posted. The voice agent changes none of these settings and says so. A request made through

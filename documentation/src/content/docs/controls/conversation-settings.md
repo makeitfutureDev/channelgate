@@ -29,53 +29,39 @@ The audit records actor, channel and changed keys without descriptive content.
 Publishing a purpose never widens private channel visibility. See
 [search_agents](/docs/controls/knowledge-and-instructions/#search_agents).
 
-## set_channel_admin_mode
+## list_settings
 
-**Required:** `enabled` (boolean). **Optional:** none. **Authority:** gateway admin, with control approval.
+**Arguments:** none. **Authority:** anyone allowed to talk in the conversation, from a turn a person started.
 
-Changes the conversation's Admin tool preset for the next message. Admin authors can bypass engine permission prompts; non-admin tool restrictions and the resolved container boundary still apply. It does not change the global operator-home switch or network setting. A separately enabled home mount is a material access grant; inspect current resolved mount facts.
+Lists this thread's own settings (harness, license, model, effort), then **Settings of this conversation**: `posture.mode`, `posture.auto`, `posture.network`, `posture.skillSwap` and `policy.approvedHarnesses`, each with its current value, the values this requester may choose, values that need an approval card (marked `[approval card]`), and why a setting cannot be changed by this requester. An organization admin also sees every harness and license entry that can be approved. Lean is not listed: the agent never changes it. Changes nothing.
 
-Example arguments:
+## change_setting
 
-```json
-{"enabled":false}
-```
+**Required:** `key`, `value`. **Authority:** per key, as below; only from a turn a person started (a schedule, background agent or loop tick is refused before any card).
 
-## set_channel_bash
+Changes one setting of the current conversation, effective on the next message (the network switch on the next request). Every change is audited as the requester (`channel_meta_changed`, source `mcp`). A request for the value the conversation already has changes nothing, posts no card and says so.
 
-**Required:** `enabled` (boolean). **Optional:** none. **Authority:** current conversation manager or gateway admin, with control approval.
+| Key | Values | Who may ask |
+| --- | --- | --- |
+| `posture.mode` | `read`, `worker`, `admin` | Organization admin. Entering or leaving Admin mode posts a durable organization-admin approval card and is applied on the click. |
+| `posture.auto` | `on`, `off` | Organization admin. Auto enables workspace writes and auto-approves eligible engine tool prompts; control-plane decisions still need their human authority. |
+| `posture.network` | `on`, `off` | Organization admin. Proxy-mode containers enforce off by permitting only engine endpoints and selected connectors; on allows public internet destinations with no per-domain allowlist. Private and loopback destinations need an exact admin-approved route; metadata destinations stay blocked. Legacy open-bridge or raw-network configurations make the switch advisory and must be reported as such. |
+| `posture.skillSwap` | `on`, `off` | A channel manager or organization admin. Lets a skill's `model:` field move the turn to its preferred model; a person's `/model` pin takes precedence. |
+| `policy.approvedHarnesses` | `all`, or entries from `list_settings` separated by commas | Organization admin, Enterprise only. Which harnesses and licenses `/model` may select here; the list must include the conversation's current license. It takes effect at the next engine launch and applies to license pool moves and fallback. |
 
-Changes the Bash/file-edit preset for the next message. Turning it off selects read-only policy only when another active mode does not enable writes. It adds no host mounts and does not enable network access.
-
-Example arguments:
-
-```json
-{"enabled":true}
-```
-
-## set_channel_auto_mode
-
-**Required:** `enabled` (boolean). **Optional:** none. **Authority:** current conversation manager or admin, with control approval.
-
-Changes Auto mode for the next message. Auto enables workspace writes and auto-approves eligible engine tool prompts. Explicit control-plane decisions still require their human authority. Mounts and network policy remain separate.
+Mode, Auto and mounts are separate from each other: no value adds a host mount, and the network switch is its own key. `posture.lean` is refused through the agent; Lean is changed in the conversation's settings or with `/lean channel`.
 
 Example arguments:
 
 ```json
-{"enabled":true}
+{"key":"posture.network","value":"off"}
 ```
-
-## set_channel_network
-
-**Required:** `enabled` (boolean). **Optional:** none. **Authority:** admin, with control approval.
-
-Changes network policy on the next request. Proxy-mode containers enforce off by permitting only engine endpoints and selected connectors. On allows public internet destinations, with no per-domain allowlist; private, loopback, and metadata destinations remain blocked. Legacy open-bridge or authorized raw-socket configurations have different enforcement and must be reported as such.
-
-Example arguments:
 
 ```json
-{"enabled":false}
+{"key":"policy.approvedHarnesses","value":"harness:claude, codex"}
 ```
+
+**Renamed in 0.7.3:** `set_channel_admin_mode`, `set_channel_bash`, `set_channel_network`, `set_channel_auto_mode`, `set_channel_skill_swap` and `set_channel_approved_harnesses` answer through `change_setting`, and `get_channel_approved_harnesses` through `list_settings`, for the 0.7.3 release only; 0.7.4 removes those names. Approval cards saved under them before the upgrade still apply.
 
 ## get_channel_vpn_status
 
@@ -265,15 +251,6 @@ Example arguments:
 - [Updates and rollback](/docs/features/updates)
 - [Restart and recovery](/docs/features/restart-and-recovery)
 
-## set_channel_skill_swap
-
-**Required:** `enabled` (boolean).
-
-**Scope and result:** Enables or disables preferred engine/model selection from a skill's `model:` field in this conversation. Default is off. When enabled, a skill can resume the same session on a model of the current engine or delegate to a background agent on another engine. A person's `/model` pin takes precedence. Effective on the next `use_skill` call.
-
-**Restrictions:** Requires a channel manager or administrator and an already configured conversation. Does not change other conversations.
-
-
 ## list_channel_folders
 
 **Arguments:** none.
@@ -300,13 +277,3 @@ applies on the next turn when the container is recreated; it does not change oth
 **Scope and result:** An administrator removes that additional mount from the current
 conversation. Removal narrows access and needs no additional approval card. It takes effect on
 the next turn; the host folder's files and other conversations' mounts are preserved.
-
-## get_channel_approved_harnesses
-
-Call with `{}` to see which harnesses and licenses people can select with `/model` in this conversation. Organization admins also receive the IDs they can use to change the list.
-
-## set_channel_approved_harnesses
-
-An organization admin on Enterprise can replace this conversation’s list by passing `approved`. Use `"all"` to remove the restriction, or supply a list that includes the conversation’s current license.
-
-For example, `{"approved":["harness:claude","codex"]}` allows every Claude license, including future additions, and the default Codex sign-in. Use `harness:codex` for every Codex license, or select individual licenses by ID or name. The list takes effect at the next engine launch and applies to license pool moves and fallback.

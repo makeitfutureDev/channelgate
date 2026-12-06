@@ -55,8 +55,10 @@ test("every posture, access and policy setting names what each door does with it
   }
   const every = (tool: string, voice = "excluded") => ({ command: "open", menu: "open", activity: "open", admin: "open", voice, tool });
   assert.deepEqual(matrix, {
-    "posture.mode": every("open"),
-    "posture.auto": every("open"),
+    // On the agent's door (0.7.3, `change_setting`) the mode and Auto are an organization admin's,
+    // as the single-switch tools they replace were.
+    "posture.mode": every("stricter:admin"),
+    "posture.auto": every("stricter:admin"),
     "posture.lean": every("excluded"),
     "posture.network": every("stricter:admin"),
     "posture.skillSwap": every("open"),

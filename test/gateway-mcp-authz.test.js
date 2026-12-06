@@ -173,7 +173,7 @@ test("an API run ranks as the admin API principal and has no personal scope", as
     assert.doesNotMatch(resultText(folders), /Only admins/i);
 
     // Control-plane changes still ask a human first, crediting the API principal.
-    await client.callTool({ name: "set_channel_admin_mode", arguments: { enabled: false } });
+    await client.callTool({ name: "change_setting", arguments: { key: "posture.mode", value: "admin" } });
     const asked = ipcCalls.find((call) => call.path === "/internal/approval");
     assert.ok(asked, "an admin-tier change still goes through its approval card");
     assert.equal(asked.body.authorId, "api");

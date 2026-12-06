@@ -28,7 +28,7 @@ const { runMessage, resetEngineCooldowns } = await import("../src/gateway/run.js
 const { getThreadSkillModel, setThreadModel, clearThreadRuntimeOverrides } = await import("../src/gateway/thread-engine.js");
 const { readEvents } = await import("../src/util/logger.js");
 const { ctxFromClaims, createDirectDaemonIpc } = await import("../src/mcp/gateway-server.js");
-const { register: registerChannelAdmin } = await import("../src/mcp/tools/channel-admin.js");
+const { register: registerSettings } = await import("../src/mcp/tools/settings.ts");
 const { register: registerSkillTools } = await import("../src/mcp/tools/skills.js");
 const { channelSwitchesNote } = await import("../src/gateway/folders.js");
 const { POLICY_KEYS } = await import("../src/config/channel-audit.js");
@@ -196,21 +196,21 @@ test("skillRuntimeSwap is a curated, audited, folder-shared channel switch with 
   assert.match(channelSwitchesNote({}), /Skill model swap: \*\*off\*\*\./);
 });
 
-test("set_channel_skill_swap: managers flip the switch, audited, and use_skill relays the live turn's decision", async () => {
+test("change_setting posture.skillSwap: managers flip the switch, audited, and use_skill relays the live turn's decision", async () => {
   await setUser("U_SWAP_ADMIN", { name: "Swap Admin", approved: true, isAdmin: true });
   const entry = await upsertChannelEntry("C_SWAP_TOOLS", { name: "swap-tools", type: "channel" });
   await saveChannelMeta(entry.slug, { ...defaultChannelMeta({ channelId: entry.channelId, name: entry.name, type: "channel", isDM: false }), access: "approved", manageAccess: "admins" });
   const tools = new Map();
   const ctx = ctxFromClaims({ channelId: entry.channelId, slug: entry.slug, authorId: "U_SWAP_ADMIN", threadKey: "1700000000.000300", principalTrusted: true, engine: "claude", toolset: "full", origin: "slack_foreground" },
     { daemon: createDirectDaemonIpc({ "skill-swap": requestSkillSwap }) });
-  registerChannelAdmin({ registerTool: (name, _def, handler) => tools.set(name, handler) }, ctx);
+  registerSettings({ registerTool: (name, _def, handler) => tools.set(name, handler) }, ctx);
   registerSkillTools({ registerTool: (name, _def, handler) => tools.set(name, handler) }, ctx);
 
-  assert.match((await tools.get("set_channel_skill_swap")({ enabled: true })).content[0].text, /swapping ON/);
+  assert.match((await tools.get("change_setting")({ key: "posture.skillSwap", value: "on" })).content[0].text, /swapping ON/);
   assert.equal((await getChannelMeta(entry.slug)).skillRuntimeSwap, true);
   const audit = readEvents({ limit: 50 }).find((e) => e.event === "channel_meta_changed" && e.slug === entry.slug);
   assert.ok(audit && audit.keys.includes("skillRuntimeSwap"), "the flip leaves an audit row naming the key");
-  assert.match((await tools.get("set_channel_skill_swap")({ enabled: false })).content[0].text, /swapping OFF/);
+  assert.match((await tools.get("change_setting")({ key: "posture.skillSwap", value: "off" })).content[0].text, /swapping OFF/);
 
   // use_skill with no live turn for this thread: a plain "continue", nothing persisted.
   _resetSkillSwapHandlers();
@@ -222,9 +222,9 @@ test("set_channel_skill_swap: managers flip the switch, audited, and use_skill r
   // A member who may not manage the channel is refused.
   await setUser("U_SWAP_MEMBER", { name: "Swap Member", approved: true, isAdmin: false });
   const memberTools = new Map();
-  registerChannelAdmin({ registerTool: (name, _def, handler) => memberTools.set(name, handler) },
-    ctxFromClaims({ channelId: entry.channelId, slug: entry.slug, authorId: "U_SWAP_MEMBER", threadKey: "1700000000.000301", principalTrusted: true, engine: "claude" }));
-  assert.match((await memberTools.get("set_channel_skill_swap")({ enabled: true })).content[0].text, /Only this channel's managers/);
+  registerSettings({ registerTool: (name, _def, handler) => memberTools.set(name, handler) },
+    ctxFromClaims({ channelId: entry.channelId, slug: entry.slug, authorId: "U_SWAP_MEMBER", threadKey: "1700000000.000301", principalTrusted: true, engine: "claude", origin: "slack_foreground" }));
+  assert.match((await memberTools.get("change_setting")({ key: "posture.skillSwap", value: "on" })).content[0].text, /^🚫 .*manage/);
   assert.equal((await getChannelMeta(entry.slug)).skillRuntimeSwap, false);
 });
 

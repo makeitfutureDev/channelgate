@@ -33,7 +33,8 @@ import { adapterFor, harnessOf } from "../engines/registry.js";
 import { register as registerSchedules } from "./tools/schedules.js";
 import { register as registerBackground, registerPermissionPrompt } from "./tools/background.js";
 import { register as registerChannelAdmin, registerMemoryTool, registerMemoryReadTools } from "./tools/channel-admin.js";
-import { register as registerSettings } from "./tools/settings.ts";
+import { conversationSettingAuthz, register as registerSettings, settingsToolScope } from "./tools/settings.ts";
+import { POSTURE_MODE, parseMode } from "../gateway/settings/posture.ts";
 import { register as registerTokens } from "./tools/tokens.js";
 import { register as registerApiTokens } from "./tools/api-tokens.js";
 import { register as registerSlackNative } from "./tools/slack-native.js";
@@ -346,7 +347,12 @@ const summarize = (v, n = 200) => {
   const s = String(v ?? "").replace(/\s+/g, " ").trim();
   return s.length > n ? `${s.slice(0, n)}…` : s;
 };
-const onOff = (v) => (v ? "ON" : "OFF");
+
+// `change_setting` (./tools/settings.ts) asks per key: who may ask for a conversation setting
+// through the agent, as the single-switch tools it replaced asked (an organization admin for the
+// mode, Auto, network and approved harnesses; the conversation's managers for skill model swap).
+// A thread's and a person's own settings are anyone's to ask for: the settings layer decides.
+const changeSettingAuthz = ({ key } = {}) => conversationSettingAuthz(key);
 
 // `set_secret` / `remove_secret` take the scope as an argument; the organization scope is the
 // admin tier, everything else the author's own.
@@ -440,6 +446,8 @@ function channelDecided(id) {
 //   inline         — true: the card is answered inside the turn (nothing is saved), because the
 //                    model needs the result of the approved call in the same turn.
 //   labels         — (durableAction) → { approve, deny }: the card's button texts.
+//   subject        — (args) → how the gate's own answers name the call (default: the tool, and its
+//                    action for a tool with actions).
 // A tool with an `action` (./tool-actions.ts) declares one entry per action with gateByAction.
 export function buildControlPlane(ctx) {
   const { loadMeta, createdBy, principalTrusted, channelId, threadKey, apiPrincipal, agentPrincipal, origin = "", codeSpaces: codeSpacesOverride } = ctx;
@@ -456,6 +464,20 @@ export function buildControlPlane(ctx) {
   // A conversation's settings change only from a turn a person started and is watching
   // (src/gateway/settings/authority.ts toolDoorRefusal): said before a card is ever posted.
   const postureRun = () => (isInteractiveOrigin(origin) ? "" : "Settings can be changed only from a turn a person started and is watching, not from scheduled or background work.");
+  // Entering or leaving Admin mode through the agent: what every other approval card relies on, so
+  // an organization admin's card decides it (the settings layer asks for the same card,
+  // src/gateway/settings/posture.ts). Judged on the conversation as a turn reads its mode; a value
+  // that is no mode posts nothing and is refused by the layer in words.
+  const adminModeCard = async (value) => {
+    let to;
+    try { to = parseMode(value); } catch { return null; }
+    const from = channelMode(effectiveMeta((await loadMeta()) || {}));
+    if ((from === "admin") === (to === "admin")) return null;
+    if (to === "admin") return "Turn ADMIN MODE (no sandbox, no prompts for admin authors) ON for this channel.";
+    return to === "read"
+      ? "Switch this channel to Read-only: this LEAVES Admin mode (no sandbox, no prompts for admin authors) and turns shell access off."
+      : "Turn ADMIN MODE (no sandbox, no prompts for admin authors) OFF for this channel: it runs in Worker mode.";
+  };
   // Appending a standing rule: the card shows the exact text the saved action will append.
   const instructionDetails = ({ mode, text: t }) => mode === "replace" ? null : `Append to this channel's standing instructions:\n${t}`;
   return new Map([
@@ -464,28 +486,6 @@ export function buildControlPlane(ctx) {
       ? `Create a SUDO schedule that runs directly on the gateway HOST with permission bypass: ${summarize(description || prompt)}.\nTask instructions:\n${String(prompt || "")}` : null }],
     ["update_schedule", { authz: (args) => sudoEdit(args) || args.sudo !== undefined ? "admin" : "any", tier: "admin", details: (args) => sudoEdit(args)
       ? `Update SUDO schedule ${summarize(args.id)}; future runs execute directly on the gateway HOST with permission bypass.\nTask instructions:\n${String(args.prompt ?? args.expected_prompt ?? "Read the complete task before approving.")}` : null }],
-
-    // ── Channel posture and policy (./tools/channel-admin.js) ─────────────────────────────────
-    // Channel settings: automatic for an admin (or the channel's managers), announced in the thread.
-    // Admin mode is the one exception: it turns the engine's own permission prompts off for admin
-    // authors in this channel, which is the posture every other card relies on — so it keeps its card.
-    // The posture tools write through the settings layer, which refuses a run nobody started; the
-    // same refusal comes before any card is posted (postureRun).
-    ["set_channel_admin_mode", { authz: "admin", precheck: postureRun, details: ({ enabled }) => `Turn ADMIN MODE (no sandbox, no prompts for admin authors) ${onOff(enabled)} for this channel.` }],
-    ["set_channel_network", { authz: "admin", precheck: postureRun, details: AUTOMATIC }],
-    // Which licenses the channel may run on: admins only, and reversible with one more call. The
-    // handler keeps the Enterprise entitlement check and refuses a list that excludes the license
-    // the channel runs on.
-    ["set_channel_approved_harnesses", { authz: "admin", precheck: postureRun, details: AUTOMATIC }],
-    // Shell access IS the mode, and the mode, Auto and Lean of a shared conversation are an
-    // organization admin's (src/gateway/settings/posture.ts). Turning shell access off in an
-    // Admin-mode conversation LEAVES Admin mode, which the agent does only through the same
-    // admin card as set_channel_admin_mode: the card is posted here, and its click is applied as
-    // the run the settings layer accepts (origin "approval").
-    ["set_channel_bash", { authz: "admin", precheck: postureRun, details: async ({ enabled }) => (!enabled && channelMode(effectiveMeta((await loadMeta()) || {})) === "admin"
-      ? "Turn shell access OFF for this channel: this LEAVES Admin mode (no sandbox, no prompts for admin authors) and makes the channel Read-only." : null) }],
-    ["set_channel_auto_mode", { authz: "admin", precheck: postureRun, details: AUTOMATIC }],
-    ["set_channel_skill_swap", { authz: "manage", precheck: postureRun, details: AUTOMATIC }],
 
     // ── Channel configuration: VPN, folders, Drive, MCP connections (./tools/channel-admin.js) ─
     ["set_channel_vpn", { authz: "manage", details: AUTOMATIC }],
@@ -622,9 +622,19 @@ export function buildControlPlane(ctx) {
 
     // ── Settings: the settings layer's tool door and personal preferences (./tools/settings.ts, ./tools/tokens.js) ─
     // The settings layer's tool door (./tools/settings.ts): this thread's own harness, license,
-    // model and effort, for the person whose turn it is. Who may is the layer's decision, made on
-    // the capability's principal and origin; no setting that door offers needs a card.
-    ["change_setting", { authz: "any", details: AUTOMATIC }],
+    // model and effort, the conversation's posture and approved harnesses, and the requester's own
+    // settings. Who may is the layer's decision, made on the capability's principal and origin and
+    // the person's live role; the gate asks first per key (changeSettingAuthz), so a member is
+    // refused a conversation switch with no card. A conversation's settings change only from a
+    // turn a person started (postureRun), before any card. They are automatic for whoever holds
+    // their authority, announced in the thread and audited (channel_meta_changed, source mcp) —
+    // except entering or leaving Admin mode, which keeps its organization admin's card.
+    ["change_setting", {
+      authz: changeSettingAuthz,
+      precheck: ({ key } = {}) => (settingsToolScope(key) === "channel" ? postureRun() : ""),
+      details: async ({ key, value } = {}) => (key === POSTURE_MODE ? adminModeCard(value) : null),
+      subject: ({ key } = {}) => (typeof key === "string" && key ? `\`change_setting\` for \`${summarize(key, 80)}\`` : "`change_setting`"),
+    }],
     ["set_my_reply_mentions", { authz: "any", details: AUTOMATIC }],
     ["set_my_voice_auto_start", { authz: "any", details: AUTOMATIC }],
     ["set_my_composio_token", { authz: "any", details: AUTOMATIC }],
@@ -1006,7 +1016,7 @@ export function createGatewayMcpServer(ctx) {
         // The entry that decides THIS call: a tool with actions has one per action (gateByAction).
         const entry = gateEntryFor(gate, args);
         const perAction = entry !== gate;
-        const subject = perAction ? `\`${name}\` with action \`${String(args?.action)}\`` : `\`${name}\``;
+        const subject = typeof entry.subject === "function" ? entry.subject(args ?? {}) : perAction ? `\`${name}\` with action \`${String(args?.action)}\`` : `\`${name}\``;
         // Fail CLOSED at the chokepoint. The precheck mirrors the handler's own authz so an
         // unauthorized caller gets one refusal and no approval spam — but if the two ever drift
         // (a handler check relaxed below its gate tier), falling through to the handler would

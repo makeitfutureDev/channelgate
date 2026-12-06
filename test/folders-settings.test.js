@@ -224,7 +224,7 @@ test("the allow list is exactly the mode's tools, the whole-server rules and the
   const shell = ["Bash", "Write", "Edit", "MultiEdit"];
   const read = ["Read", "Glob", "Grep"];
   const named = GATEWAY_TOOL_NAMES.map((name) => `mcp__gateway__${name}`);
-  assert.equal(named.length, 140);
+  assert.equal(named.length, 133);
   for (const [mode, flags] of Object.entries(MODE_FLAGS)) {
     for (const autoMode of [false, true]) for (const cleanMode of [false, true]) {
       const label = `${mode} auto=${autoMode} lean=${cleanMode}`;
@@ -368,7 +368,7 @@ test("the gateway tools reviewed on 2026-12-05 are named with a recorded basis, 
     "workspace_list", "workspace_read", "workspace_search",
   ]);
   assert.deepEqual(GATEWAY_TOOLS_NOT_INDIVIDUALLY_ALLOWED, []);
-  assert.equal(GATEWAY_TOOL_NAMES.length, 140);
+  assert.equal(GATEWAY_TOOL_NAMES.length, 133);
   const settings = await buildSettings({ _slug: "claude-reviewed-tools", allowedMcps: [] });
   const plane = buildControlPlane({ loadMeta: async () => ({}) });
   const basisOf = Object.fromEntries(Object.entries(GATEWAY_TOOLS_REVIEWED_ALLOWED).map(([name, entry]) => [name, entry.basis]));

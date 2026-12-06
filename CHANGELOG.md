@@ -33,6 +33,21 @@
   adding one still asks for an admin's approval; a member is no longer offered the organization
   scope. Custom skills or guide overrides that name the old tools keep working; update them before
   0.8.0.
+- Changed: the agent changes a conversation's mode, Auto, network switch, skill model swapping and
+  approved harnesses with `change_setting` (keys `posture.mode`, `posture.auto`,
+  `posture.network`, `posture.skillSwap`, `policy.approvedHarnesses`), and `list_settings` now
+  shows them under "Settings of this conversation", with what the requester may choose and, for an
+  organization admin, every harness and license that can be approved. They replace seven tools
+  (`set_channel_admin_mode`, `set_channel_bash`, `set_channel_network`, `set_channel_auto_mode`,
+  `set_channel_skill_swap`, `set_channel_approved_harnesses`, `get_channel_approved_harnesses`),
+  whose names still answer in 0.7.3 and are gone in 0.7.4; approval cards saved under them still
+  apply. Who may change what is unchanged (an organization admin for the mode, Auto, network and
+  approved harnesses, which still need Enterprise; a channel manager for skill model swapping),
+  entering or leaving Admin mode still asks for an organization admin's approval card, and every
+  change is audited as before. Asking for the mode a conversation already has now changes nothing
+  and posts no card (the older admin-mode tool posted one). Lean stays out of the agent's reach.
+  Custom skills or guide overrides that name the old tools keep working through 0.7.3; update
+  them before 0.7.4.
 - Security: adding or removing an Activity passkey needs the **Manage passkeys** page itself and
   a recent sign-in. The page carries its own token (never handed to dashboard pages or any JSON
   answer, and served only to a real page navigation), and a session older than 10 minutes first
