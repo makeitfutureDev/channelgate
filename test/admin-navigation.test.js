@@ -11,6 +11,7 @@ import {
   titleForView,
   viewForPath,
 } from "../public/admin-routes.js";
+import { isAdminShellPath } from "../src/web/admin-paths.ts";
 
 ensureTestEnv();
 process.env.CG_BIND_HOST = "127.0.0.1";
@@ -108,6 +109,23 @@ test("channel, DM, and group detail paths round-trip to selection keys", () => {
   assert.equal(conversationRouteForPath("/conversations/channel/bad/id"), null);
 });
 
+test("the server's shell predicate answers every address the browser router builds, and no sign-in path", () => {
+  for (const path of ADMIN_VIEW_PATHS) assert.equal(isAdminShellPath(path), true, path);
+  for (const [kind, id] of [["channel", "C123"], ["dm", "D456"], ["group", "mpdm-A1.B2-3"], ["template", "admin"]]) {
+    const path = pathForConversation(kind, id);
+    assert.ok(conversationRouteForPath(path), path);
+    assert.equal(isAdminShellPath(path), true, path);
+  }
+  // src/web/auth.js OPEN_PATHS, reachable without a session: never the shell.
+  for (const path of ["/login", "/login.html", "/api/login", "/api/health", "/api/skills/webhook/github", "/mcp/skills", "/login.js", "/passkeys.js", "/favicon.svg",
+    "/fonts/geist-latin.woff2"]) {
+    assert.equal(isAdminShellPath(path), false, path);
+  }
+  for (const path of ["/conversations/channel/a.b/c", "/conversations/other/a.b", "/x.y", "/2fa", "/activity/x", "/file-editor", "/internal/x"]) {
+    assert.equal(isAdminShellPath(path), false, path);
+  }
+});
+
 test("API docs preserve the verified Make Slack trigger requirements", () => {
   const html = readFileSync(new URL("../public/index.html", import.meta.url), "utf8");
   assert.match(html, /slack:CreateMessage/);
@@ -129,7 +147,9 @@ const base = `http://127.0.0.1:${server.address().port}`;
 after(() => server.close());
 
 test("direct visits and refreshes serve the admin shell at every page path", async () => {
-  const paths = [...ADMIN_VIEW_PATHS, "/conversations/channel/C123", "/conversations/dm/D456", "/conversations/group/G789", "/conversations/template/user"];
+  // A conversation id may carry a dot (a group conversation's name): its address is a view, not a file.
+  const paths = [...ADMIN_VIEW_PATHS, "/conversations/channel/C123", "/conversations/dm/D456", "/conversations/group/G789", "/conversations/group/mpdm-A1.B2-3",
+    "/conversations/group/mpdm-A1.B2-3/", "/conversations/template/user"];
   for (const path of paths) {
     const response = await fetch(base + path);
     assert.equal(response.status, 200, path);

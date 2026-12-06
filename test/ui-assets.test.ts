@@ -96,6 +96,18 @@ test("only the kit's loader, kit/modules.js, may import a computed module", () =
   assert.throws(() => moduleSpecifiers(loader), /string literal/);
 });
 
+test("an admin page may claim only paths the server answers with the admin shell", () => {
+  const admin = (paths: string[]) => asMap(uiReleaseFiles({ admin: [{ view: "ops", paths }] }));
+  const release = buildUiRelease(admin(["ops", "ops/runs", "activity", "overview"]));
+  assert.deepEqual(release.manifest.admin.pages[0].paths, ["ops", "ops/runs", "activity", "overview"]);
+  // A digit first, another router's address and the sign-in paths would reach a 404, another router
+  // or the sign-in page on a refresh or a deep link, never the page.
+  for (const item of ["2fa", "approve", "f/x", "activity/x", "resume", "file-editor", "login", "api", "api/x", "ui", "mcp/skills",
+    "conversation-settings", "activity-sign-in", "internal/x"]) {
+    assert.throws(() => buildUiRelease(admin([item])), /not served by the admin shell/, item);
+  }
+});
+
 test("module specifiers match a real parser's on every module in this repository", () => {
   const { parse } = createRequire(import.meta.url)("acorn");
   const files = execFileSync("git", ["ls-files", "public/*.js", "public/**/*.js", "src/**/*.js", "scripts/*.mjs"], { cwd: repoRoot, encoding: "utf8" })

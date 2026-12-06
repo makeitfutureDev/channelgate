@@ -3217,7 +3217,11 @@ The admin dashboard routes from the release manifest too. Behind the admin sessi
 answers any view-shaped `GET` no other route answered (a lowercase first segment and no dot
 anywhere) with the admin shell; `/api`, `/ui`, everything below `/activity/` (the admin Activity
 view itself stays at `/activity`), `/f`, `/approve`, `/file-…`, `/conversation-settings`,
-`/resume` and the sign-in paths never get it, and a signed-out visit goes to the sign-in page. The
+`/resume`, `/activity-sign-in`, `/internal`, `/mcp` and the sign-in paths never get it, a
+conversation's address (`/conversations/<kind>/<id>`) gets it even when the id has a dot, and a
+signed-out visit goes to the sign-in page. One predicate (`src/web/admin-paths.ts`) decides this
+for the server and for the release validator, which refuses an admin page path the shell would not
+answer. The
 browser router (`public/admin-routes.js`, no longer imported by the server and so shipped on the
 dashboard-only path) decides the view: the legacy views, plus every admin page the shell's
 release block admits for this session, each listed in the navigation by its declared order with
@@ -3227,10 +3231,12 @@ paths ahead of a legacy view of the same name) and mounted once per tab by the r
 stylesheets the manifest lists for it. A page that cannot load says so in its section. An address
 no view claims shows "Page not found" at that address, with a link to the Overview. The shell's
 `script-src` names exactly the release path `<origin>/ui/<revision>/`, one URL per admin module
-of the served commit, `/passkeys.js` and `/automation-board.js`, and the import map's hash, with
-the origin taken from the request's Host only when the Host/Origin guard accepts it (otherwise
-`'self'`); a same-origin script anywhere else, a public file link included, is refused by the
-browser. `style-src` and the sign-in page's policy are unchanged. In a release, only the kit's
+of the served commit, `/passkeys.js` and `/automation-board.js`, and the import map's hash. Its
+origin is the configured `publicUrl`'s, used only when the Host/Origin guard accepts the request
+and its Host is that address's host (the browser asked for it, as through a tunnel that keeps the
+Host); any other Host, a loopback one included (a reverse proxy may rewrite the Host to its
+upstream), keeps `'self'`, so the policy never names an origin the page is not on. Narrowed, a
+same-origin script anywhere else, a public file link included, is refused by the browser. `style-src` and the sign-in page's policy are unchanged. In a release, only the kit's
 loader (`kit/modules.js`) may `import()` a computed module, and both the build's boundary check
 and the release validator read a template literal as computed.
 

@@ -13,6 +13,7 @@ import { createHash } from "node:crypto";
 import path from "node:path";
 import { readDashboardView, KEEP_ANCHORS, recentUiSources } from "./dashboard-release.ts";
 import { ANCHOR_MAX_BYTES } from "./git-objects.ts";
+import { isAdminShellPath } from "./admin-paths.ts";
 import { PAGE_REQUIREMENTS, reservedPagePath, RESERVED_VIEWS, ROUTED_VIEWS, UI_API_VERSION, type PageRequirement } from "./ui-contract.ts";
 import { UI_MANIFEST, UI_SERVED_PATH, uiRevision } from "./ui-release-paths.ts";
 
@@ -347,6 +348,12 @@ export function buildUiRelease(input: ReadonlyMap<string, Uint8Array>): UiReleas
   for (const page of activity) {
     if (RESERVED_VIEWS.includes(page.view) || page.view.startsWith("icon")) throw new Error(`the view name ${page.view} is reserved`);
     for (const item of page.paths) if (reservedPagePath(item)) throw new Error(`the path ${JSON.stringify(item)} of ${page.view} is reserved`);
+  }
+  // An admin page path must be one the server answers with the admin shell (src/web/admin-paths.ts),
+  // or a refresh or a deep link would reach another router. "" is the dashboard's home, which stays
+  // Overview's (public/admin-routes.js ignores it).
+  for (const page of admin) {
+    for (const item of page.paths) if (item && !isAdminShellPath(`/${item}`)) throw new Error(`the admin path ${JSON.stringify(item)} of ${page.view} is not served by the admin shell`);
   }
   for (const view of ROUTED_VIEWS) {
     if (!activity.some(page => page.view === view)) throw new Error(`the release does not provide the ${view} view`);

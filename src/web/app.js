@@ -28,7 +28,7 @@ import { createConversationSettingsRouter } from './conversation-settings.js';
 import { createActivityRouter, createActivityBrowserLoginHandler } from "./activity.js";
 import { getSessionMap, getSessionRuntime, getSessionEngine } from "../gateway/sessions.js";
 import { poolStats } from "../engines/session-pool.js";
-import { getAppleAppIds, getEmailAccountsEnabled, getEngine, isEngineEnabled, voiceCallsAvailable } from "../config/settings.js";
+import { getAppleAppIds, getEmailAccountsEnabled, getEngine, getPublicUrl, isEngineEnabled, voiceCallsAvailable } from "../config/settings.js";
 import { resumeCommandFor } from "../engines/registry.js";
 import { createAdminAuthRouter } from "./admin-auth.js";
 import { authMiddleware, noPasswordLockdown, handleLogin, handleLogout, authEnabled, isAuthenticated, isApiPath, isOpenPath } from "./auth.js";
@@ -46,6 +46,7 @@ import { runningRevision, startUpdate } from "../gateway/updater.js";
 import { publicUpdateState, readUpdateStatus } from "../gateway/update-state.js";
 import { activityLayout } from "./activity-layout.ts";
 import { adminAssets, adminShellResponse, assetVersion } from "./admin-assets.ts";
+import { isAdminShellPath } from "./admin-paths.ts";
 import { createStaticFiles } from "./static-files.ts";
 import { createUiAssets, serveUiRelease, uiAssets, uiViewHealth } from "./ui-assets.ts";
 import { epochGate, releaseHeaders } from "./ui-headers.ts";
@@ -62,29 +63,19 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const publicDir = path.join(__dirname, "..", "..", "public");
 const adminShell = "index.html";
 
-// The admin dashboard's views live at view-shaped paths: a lowercase first segment and no dot
-// anywhere (a dot is a file). The browser router (public/admin-routes.js, with the pages the
-// served dashboard release adds) decides which view a path is and shows its not-found state for
-// any other, so the server never needs the list. Paths that belong to other routers, and the open
-// sign-in paths, never get the shell.
-const ADMIN_SHELL_PATH = /^\/[a-z][a-z0-9-]*(?:\/[^.]*)?$/;
-const NOT_ADMIN_VIEWS = new Set(["api", "ui", "f", "approve", "conversation-settings", "resume"]);
-function isAdminShellPath(p) {
-  if (!ADMIN_SHELL_PATH.test(p) || isOpenPath(p)) return false;
-  const [first, ...rest] = p.slice(1).split("/");
-  if (NOT_ADMIN_VIEWS.has(first) || first.startsWith("file-")) return false;
-  // "/activity" itself is the admin Activity view; everything below it is the Activity dashboard's.
-  return !(first === "activity" && rest.join(""));
-}
-
-// The origin the browser loaded the admin shell from, as its narrowed script-src names it. Asked
-// only after hostAllowed() accepted the Host (and any Origin); the scheme follows a TLS-terminating
-// proxy as the session cookie's Secure flag does (src/web/auth.js cookieAttrs). An http source also
-// matches the https page a proxy serves, never the reverse.
-function requestOrigin(req) {
-  const proto = String(req.headers["x-forwarded-proto"] || "").split(",")[0].trim().toLowerCase();
-  const host = String(req.headers.host || "");
-  return host ? `${req.secure || proto === "https" ? "https" : "http"}://${host}` : null;
+// The origin the browser loaded the admin shell from, as its narrowed script-src names it, or null
+// (the shell then keeps 'self'). Only when it is known: the request's Host is the configured
+// publicUrl's host, so the browser asked for that address (a proxy or tunnel that keeps the Host,
+// as Cloudflare's does), exactly as the Activity router decides its origin. A loopback or other
+// allowed Host is not enough: a reverse proxy that rewrites the Host to its upstream address (nginx
+// without `proxy_set_header Host`) would make the policy name an origin the page is not on, and
+// every admin script would be refused.
+function shellOriginFor(req) {
+  if (!hostAllowed(req)) return null;
+  let base;
+  try { base = new URL(getPublicUrl()); } catch { return null; }
+  if (base.username || base.password || !["", "/"].includes(base.pathname) || base.search || base.hash) return null;
+  return String(req.headers.host || "").toLowerCase() === base.host.toLowerCase() ? base.origin : null;
 }
 
 // The non-identifying half of the Slack manager's snapshot: is this daemon actually attached to
@@ -637,8 +628,8 @@ export function createWebApp({
   };
   const sendAdminShell = (req, res) => {
     res.setHeader("Cache-Control", "no-cache");
-    // script-src names this origin's exact modules and release path; an unrecognized Host keeps 'self'.
-    const { csp, html } = adminShellResponse(adminShell, { ...adminRelease(), origin: hostAllowed(req) ? requestOrigin(req) : null });
+    // script-src names this origin's exact modules and release path; an origin not known keeps 'self'.
+    const { csp, html } = adminShellResponse(adminShell, { ...adminRelease(), origin: shellOriginFor(req) });
     res.setHeader("Content-Security-Policy", csp);
     res.type("html").send(html);
   };
@@ -674,7 +665,8 @@ export function createWebApp({
   // the authenticated SPA shell for direct visits and refreshes (registered after every other
   // route, so it answers only what none of them did); app.js restores the view or says the page
   // does not exist.
-  app.get(ADMIN_SHELL_PATH, (req, res, next) => (isAdminShellPath(req.path) ? sendAdminShell(req, res) : next()));
+  // (src/web/admin-paths.ts decides which paths; the sign-in paths are never among them.)
+  app.get(/^\/[a-z]/, (req, res, next) => (isAdminShellPath(req.path) && !isOpenPath(req.path) ? sendAdminShell(req, res) : next()));
   // The one error handler (src/web/error-handler.ts): exposable messages and their codes only,
   // everything else a bare "bad request" / "internal error".
   app.use(webErrorHandler);

@@ -156,9 +156,11 @@ function addReleaseViews() {
   main?.append(missing);
 }
 // One mount per release page and tab, by the kit the release ships (ui/kit/modules.ts loads only
-// manifest entries; ui/kit/page.ts mounts a page on the admin API surface), after the stylesheets
-// the manifest lists for it. A failure leaves the section saying so; the next visit tries again.
+// manifest entries; ui/kit/page.ts mounts a page on the admin surface, which it creates once per
+// tab), after the stylesheets the manifest lists for it. A failure leaves the section saying so;
+// the next visit tries again.
 const releaseMounts = new Map();
+let releaseSurface = null;
 function linkReleaseStyles(page) {
   for (const style of Array.isArray(page.styles) ? page.styles : []) {
     if (typeof style !== "string" || !/^[a-z0-9][a-z0-9/-]*\.css$/.test(style) || style.includes("//")) continue;
@@ -176,9 +178,10 @@ function mountReleasePage(page) {
   const section = document.getElementById(`view-${page.view}`);
   const kit = (name) => import(`${UI_PREFIX}kit/${name}.js`);
   const mounted = (async () => {
-    const [{ loadModule }, { mountPage }, { adminSurface }] = await Promise.all([kit("modules"), kit("page"), kit("api")]);
+    const [{ loadModule }, { mountPage, adminSurface }] = await Promise.all([kit("modules"), kit("page")]);
     const module = await loadModule(`${UI_PREFIX}${page.entry}`);
-    return mountPage(section, module.default ?? module.page, adminSurface);
+    releaseSurface ??= adminSurface();
+    return mountPage(section, module.default ?? module.page, releaseSurface);
   })();
   releaseMounts.set(page.view, mounted);
   mounted.catch(() => {

@@ -67,10 +67,12 @@
   `/ui`, `/activity/…`, `/f`, `/approve`, `/file-…`, `/conversation-settings`, `/resume` and the
   sign-in paths), so an admin page a dashboard release adds opens from its own URL, is listed in
   the navigation and is mounted by the release's kit, with no server change. An address no page
-  claims now shows a "Page not found" page instead of a bare 404. The shell's `script-src` names
-  the gateway's exact admin modules and the served release's path instead of the whole origin
-  (`'self'` remains for an unrecognized Host), so a same-origin script such as a public file link
-  cannot run in it. `public/admin-routes.js` now ships on the dashboard-only path. A release's
+  claims now shows a "Page not found" page instead of a bare 404. A release whose admin page claims
+  a path the shell does not answer (another router's, a sign-in path, a digit first) is refused.
+  When the request's Host is the configured `publicUrl`'s, the shell's `script-src` names the
+  gateway's exact admin modules and the served release's path instead of the whole origin, so a
+  same-origin script such as a public file link cannot run in it; any other Host (a reverse proxy
+  that rewrites it to a loopback address, say) keeps `'self'`. `public/admin-routes.js` now ships on the dashboard-only path. A release's
   computed `import()` is accepted in the kit's loader (`kit/modules.js`) alone, and a template
   literal counts as computed in both the build check and the release validator. Needs the full
   update once.

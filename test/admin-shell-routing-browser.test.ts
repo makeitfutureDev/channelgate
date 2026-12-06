@@ -6,7 +6,7 @@
 // loads with no violation while a same-origin script from a public file link is refused.
 // Needs a browser: CG_BROWSER_MODULE=<playwright index.mjs>.
 import assert from "node:assert/strict";
-import type { Server } from "node:http";
+import http, { type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import test from "node:test";
 import { ensureTestEnv } from "./helpers.js";
@@ -21,12 +21,26 @@ const { createWebApp } = await import("../src/web/app.js");
 const { ADMIN_VIEWS } = await import("../public/admin-routes.js");
 const { cspCollector, launchBrowser, overlaySource } = await import("./ui-browser-fixture.ts");
 
-// A stand-in for the kit's loader, page mount and admin API surface (ui/kit/modules.ts, page.ts,
-// api.ts), with the interfaces app.js calls, and one admin page that renders what it was given.
+// A stand-in for the kit's loader and page module (ui/kit/modules.ts loadModule, ui/kit/page.ts
+// mountPage and adminSurface), with their export shapes: adminSurface is a function of the shell's
+// release block that returns a Surface ({ kind, api, release, boot, listen }), and app.js creates one
+// per tab. One admin page renders what it was given and counts the surfaces created.
 const FIXTURE_FILES = {
   "kit/modules.js": "export const loadModule = (spec) => import(spec);\n",
-  "kit/page.js": "export function mountPage(root, page, surface) {\n  root.replaceChildren(page.render(surface));\n  return { root };\n}\n",
-  "kit/api.js": 'export const adminSurface = Object.freeze({ kind: "admin", base: "" });\n',
+  "kit/page.js": [
+    "export let surfaces = 0;",
+    "export function adminSurface() {",
+    "  surfaces += 1;",
+    "  const block = JSON.parse(document.getElementById(\"cg-ui-release\").textContent);",
+    "  return { kind: \"admin\", api: {}, release: { ui: block.rev, api: 0, epoch: block.epoch }, boot: null, listen: () => () => {} };",
+    "}",
+    "export function mountPage(root, page, surface) {",
+    "  if (!surface || typeof surface.listen !== \"function\" || !surface.release.ui) throw new TypeError(\"not a surface\");",
+    "  root.replaceChildren(page.render(surface));",
+    "  return { root };",
+    "}",
+    "",
+  ].join("\n"),
   "admin-pages/ops.js": 'export default {\n  id: "ops",\n  render(surface) {\n    const title = document.createElement("h2");\n    title.id = "fixture-ops";\n    title.textContent = "Operations on the " + surface.kind + " surface";\n    return title;\n  },\n};\n',
   "admin-pages/ops.css": "#fixture-ops { letter-spacing: 3px; }\n",
 };
@@ -44,12 +58,15 @@ test("the admin shell routes every view, shows not-found, mounts a release page 
   const server = await new Promise<Server>((resolve) => { const s = app.listen(0, "127.0.0.1", () => resolve(s)); });
   t.after(() => new Promise((resolve) => { server.closeAllConnections(); server.close(resolve); }));
   const base = `http://localhost:${(server.address() as AddressInfo).port}`;
+  // The browser's origin is known from the configured public address (src/web/app.js shellOriginFor).
+  saveSettings({ publicUrl: base });
   const get = (path: string) => fetch(`${base}${path}`, { headers: { cookie }, redirect: "manual" });
   const isShell = (html: string) => /id="view-dashboard"/.test(html) && /id="cg-ui-release"/.test(html);
 
   // Deep links: every legacy view, a conversation, the release page's paths and an unknown view.
   const views = Object.entries(ADMIN_VIEWS as Record<string, { path: string }>).map(([view, { path }]) => ({ view, path }));
-  const deep = [...views.map(({ path }) => path), "/conversations/channel/C123", "/conversations/template/user", "/ops", "/ops/runs", "/no-such-view", "/settings/nowhere"];
+  const deep = [...views.map(({ path }) => path), "/conversations/channel/C123", "/conversations/group/mpdm-a.b-1", "/conversations/template/user", "/ops", "/ops/runs",
+    "/no-such-view", "/settings/nowhere"];
   for (const path of deep) {
     const response = await get(path);
     assert.equal(response.status, 200, path);
@@ -60,7 +77,8 @@ test("the admin shell routes every view, shows not-found, mounts a release page 
   assert.equal(signedOut.status, 302);
   assert.equal(signedOut.headers.get("location"), "/login.html");
   // The API, the release route and the other routers never answer with the shell.
-  for (const path of ["/api", "/api/", "/api/no-such-route", "/api/health", "/ui", "/ui/x", "/f", "/approve", "/resume/x", "/file-editor", "/conversation-settings", "/activity/x"]) {
+  for (const path of ["/api", "/api/", "/api/no-such-route", "/api/health", "/ui", "/ui/x", "/f", "/approve", "/resume/x", "/file-editor", "/conversation-settings", "/activity/x",
+    "/internal/x", "/mcp/x"]) {
     const response = await get(path);
     assert.ok(!isShell(await response.text()), `${path} never gets the shell (${response.status})`);
   }
@@ -134,4 +152,26 @@ test("the admin shell routes every view, shows not-found, mounts a release page 
   }));
   assert.equal(refused, "script-src-elem /f/x.js");
   assert.deepEqual(errors, []);
+
+  // Behind a reverse proxy that rewrites the Host to its upstream address (nginx's default without
+  // `proxy_set_header Host`), the Host names no origin the browser is on: the shell keeps 'self'
+  // and the dashboard still runs.
+  const upstream = new URL(base);
+  const proxy = http.createServer((incoming, outgoing) => {
+    const forwarded = http.request({ host: "127.0.0.1", port: upstream.port, path: incoming.url, method: incoming.method,
+      headers: { ...incoming.headers, host: `127.0.0.1:${upstream.port}` } }, (answer) => { outgoing.writeHead(answer.statusCode!, answer.headers); answer.pipe(outgoing); });
+    incoming.pipe(forwarded);
+  });
+  await new Promise<void>((resolve) => proxy.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise((resolve) => { proxy.closeAllConnections(); proxy.close(resolve); }));
+  const proxied = `http://localhost:${(proxy.address() as AddressInfo).port}`;
+  const viaProxy = await fetch(`${proxied}/overview`, { headers: { cookie } });
+  assert.match(viaProxy.headers.get("content-security-policy") || "", /script-src 'self' 'sha256-[A-Za-z0-9+/=]+'(;|$)/);
+  const behindProxy = await context.newPage();
+  behindProxy.setDefaultTimeout(15_000);
+  const proxyViolations = await cspCollector(behindProxy);
+  await behindProxy.goto(`${proxied}/ops`);
+  await behindProxy.waitForSelector("#view-ops #fixture-ops");
+  assert.deepEqual(await proxyViolations.violations(), [], "no CSP violation behind the Host-rewriting proxy");
+  assert.deepEqual(proxyViolations.console, []);
 });
