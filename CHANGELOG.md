@@ -469,6 +469,16 @@
   to discover or cache. One fewer recorded layer crossing and one fewer chat-system comparison;
   the feed, its paging, the history pass and the stream's refresh are unchanged
   (`test/activity-reads-snapshot.test.ts`, recorded per chat system before the change).
+- Contributors: the Activity dashboard's writes (Hide, Later, Done, a channel's Close all and
+  Mark all done) go through the conversation surface: the optional `setThreadState(userId,
+  channelId, threadKey, "hidden" | "later" | "done", value)` (Slack's also keeps the follow-up
+  done marker; the thread surface writes the gateway's index), `threadStarter` (Slack confirms
+  the starter from the thread root), `afterDone` (Slack's ✅/🕒 reactions), `markAllDone` and
+  `openOwnedCount`. `src/web/activity.js` imports no Slack module and compares no chat-system id
+  any more (two fewer recorded layer crossings and two fewer comparisons). The access checks
+  before each write, the stored rows, the answers and the Slack markers are unchanged
+  (`test/activity-write-matrix.test.ts`: every chat system against the starter, a linked
+  account, a participant and an outsider, recorded before the change).
 - Contributors: the core no longer compares a chat system's id about thread keys (seven fewer
   recorded comparisons in `background.js`, `platform-threads.js`, `secret-host-continuation.js`
   and `thread-turn-view.ts`). The adapters declare the rules instead: `displayThread(threadKey)`

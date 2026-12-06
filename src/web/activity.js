@@ -12,14 +12,11 @@ import { getPublicUrl, getLogoColor } from "../config/settings.js";
 import { getChannelEntry, getUser, setUser } from "../config/store.js";
 import { licenseDefaultFacts, makeDefaultLicense, previewDefaultLicense } from "../gateway/default-license.ts";
 import { onConfigChange } from "../config/change-events.js";
-import { getSlackThread, slackThreadRootOwner, isSlackThreadEligible, isSlackThreadParticipant, setSlackThreadHidden, setSlackThreadLater, setSlackThreadDone } from "../gateway/slack-threads.js";
+import { getSlackThread, slackThreadRootOwner, isSlackThreadEligible, isSlackThreadParticipant } from "../gateway/slack-threads.js";
 import { pendingActivityTurns } from "../platforms/pending-activity.ts";
 import { activityTurnProjection } from "../gateway/thread-turn-view.ts";
 import { onThreadChanged } from "../gateway/thread-changes.js";
 import { onActiveRunsChanged } from "../gateway/active-runs.js";
-import { syncThreadDoneMarker } from "../slack/thread-done-marker.js";
-import { clearDone, markDone } from "../gateway/followups.js";
-import { markAllSlackThreadsDone, openOwnedSlackThreads } from "../slack/home-threads.js";
 import { activityChannelName } from "../gateway/activity-names.ts";
 import { conversationSurface, hasConversationSurface } from "../platforms/conversation-surface.ts";
 import { isSlackTs } from "../platforms/thread-keys.ts";
@@ -62,7 +59,7 @@ import { accountPlatform, personIdentities } from '../gateway/person-identities.
 import { accountBinding, activityCallPath, bindingPlatform, callTarget as parseCallTarget, validActivityNext } from './activity-launch.ts';
 import { gatewayIndexesThreads, platformActivityThread, platformActivitySnapshot } from './activity-platforms.js';
 import { activityThreadSettings } from './activity-thread-settings.ts';
-import { listPlatformThreadsForUser, isPlatformThreadParticipant, setPlatformThreadHidden, setPlatformThreadDone, setPlatformThreadLater, platformThreadUrl, platformThreadIsLive } from '../gateway/platform-threads.js';
+import { listPlatformThreadsForUser, isPlatformThreadParticipant, platformThreadUrl, platformThreadIsLive } from '../gateway/platform-threads.js';
 
 // The list of a person's own conversations is the one a voice call and the direct-message
 // conversation tools use (src/gateway/conversations.ts): one registered surface. Resolved per
@@ -473,6 +470,12 @@ export function createActivityRouter({
     await context(req);
     if (version !== configVersion) throw Object.assign(new Error("Thread access changed"), { status: 403 });
     return row;
+  };
+  // Write one Activity mark through the thread's chat system (its surface's setThreadState), for
+  // the account the checks above admitted; false when that chat system keeps no marks.
+  const writeThreadState = (userId, channelId, threadTs, state, value) => {
+    const surface = surfaceOf(platformOfConversation(channelId));
+    return typeof surface?.setThreadState === "function" && surface.setThreadState(userId, channelId, threadTs, state, value);
   };
   // A link to the conversation itself, built by its chat system's conversation surface where that
   // system declares conversation links; "" when it has none or cannot derive one. `browser` asks
@@ -1362,10 +1365,10 @@ export function createActivityRouter({
       const { channelId, threadTs, hidden } = req.body || {};
       if (typeof channelId !== "string" || typeof threadTs !== 'string' || !threadTs || typeof hidden !== "boolean") return unavailable(res, 400);
       const row = await recheckParticipant(req, client, session, channelId, threadTs);
-      const changed = platformOfConversation(channelId) === 'slack'
-        ? setSlackThreadHidden(channelId, threadTs, (await nativeSide(session, client))?.userId || "", hidden)
-        : setPlatformThreadHidden(channelId, threadTs, row.activityUserId, hidden);
-      if (!changed) return unavailable(res, 403);
+      // The viewer's account the mark belongs to: the one the gateway's index admitted, or the
+      // person's account on a chat system that indexes its threads per account.
+      const account = gatewayIndexesThreads(platformOfConversation(channelId)) ? row.activityUserId : (await nativeSide(session, client))?.userId || "";
+      if (!writeThreadState(account, channelId, threadTs, "hidden", hidden)) return unavailable(res, 403);
       return res.json({ ok: true });
     } catch (error) { return unavailable(res, error.status || 403); }
   });
@@ -1497,7 +1500,8 @@ export function createActivityRouter({
     // Every write revalidates this exact session and the current owned-thread policy after
     // asynchronous Slack root/membership reads.
     const own = await nativeSide(session, client);
-    const result = own?.client ? await markAllSlackThreadsDone(own.client, own.userId, {
+    const native = surfaceOf(DEFAULT_PLATFORM);
+    const result = own?.client && typeof native?.markAllDone === "function" ? await native.markAllDone(own.client, own.userId, {
       beforeWrite: async () => { await context(req); }, channelId, keep,
     }) : { marked: 0, skipped: 0, failed: 0 };
     const external = await platformActivitySnapshot(session.ownerId);
@@ -1507,7 +1511,7 @@ export function createActivityRouter({
       try {
         const checked = await recheckParticipant(req, client, session, row.channel_id, row.thread_ts);
         if (!checked.canComplete) { result.skipped++; continue; }
-        if (setPlatformThreadDone(row.channel_id, row.thread_ts, checked.activityUserId, true)) result.marked++;
+        if (writeThreadState(checked.activityUserId, row.channel_id, row.thread_ts, "done", true)) result.marked++;
         else result.skipped++;
       } catch (error) {
         if (error.status === 401 || error.status === 403) throw error;
@@ -1536,7 +1540,8 @@ export function createActivityRouter({
         const keep = await pinnedKeep(session.ownerId);
         const external = await platformActivitySnapshot(session.ownerId);
         const own = await nativeSide(session, client);
-        const count = (own?.client ? openOwnedSlackThreads(own.userId, { channelId, keep }).length : 0)
+        const native = surfaceOf(DEFAULT_PLATFORM);
+        const count = (own?.client && typeof native?.openOwnedCount === "function" ? native.openOwnedCount(own.userId, { channelId, keep }) : 0)
           + external.rows.filter((row) => row.channel_id === channelId && externalCompletable(row) && !keep(row)).length;
         return res.json({ count });
       }
@@ -1553,33 +1558,29 @@ export function createActivityRouter({
       const row = await participatingThread(client, session, channelId, threadTs);
       // A running thread cannot be done; the person marks it done after the work stops.
       // Whether it runs is its chat system's answer (the surface's isLive), else the gateway's index.
-      const surface = surfaceOf(platformOfConversation(channelId));
+      const platform = platformOfConversation(channelId), surface = surfaceOf(platform);
       if (operation === "completion" && value && (typeof surface?.isLive === "function" ? surface.isLive(channelId, threadTs) : platformThreadIsLive(channelId, threadTs))) {
         return res.status(409).json({ error: "still running", running: true });
       }
-      if (platformOfConversation(channelId) !== 'slack') {
+      const state = operation === "later" ? "later" : "done";
+      // The gateway's own index says whether the admitted account started the thread.
+      if (gatewayIndexesThreads(platform)) {
         if (!row.canComplete) return unavailable(res, 403);
         const checked = await recheckParticipant(req, client, session, channelId, threadTs);
         if (!checked.canComplete) return unavailable(res, 403);
-        const change = operation === 'later' ? setPlatformThreadLater : setPlatformThreadDone;
-        if (!change(channelId, threadTs, checked.activityUserId, value)) return unavailable(res, 403);
+        if (!writeThreadState(checked.activityUserId, channelId, threadTs, state, value)) return unavailable(res, 403);
         return res.json({ ok: true });
       }
-      // participatingThread admitted the person's account on this thread's chat system.
+      // participatingThread admitted the person's account on this thread's chat system, which
+      // indexes threads per account: the chat system itself confirms that account started it.
       const own = await nativeSide(session, client);
-      if (!own?.client) return unavailable(res, 403);
-      const result = await own.client.conversations.replies({ channel: channelId, ts: threadTs, limit: 1 });
-      const root = result?.ok !== false && result?.messages?.find((row) => row.ts === threadTs);
-      if (slackThreadRootOwner(channelId, root) !== own.userId) return unavailable(res, 403);
+      if (!own?.client || typeof surface?.threadStarter !== "function") return unavailable(res, 403);
+      if (await surface.threadStarter(own.client, channelId, threadTs) !== own.userId) return unavailable(res, 403);
       await recheckParticipant(req, client, session, channelId, threadTs);
-      const change = operation === "later" ? setSlackThreadLater : setSlackThreadDone;
-      if (!change(channelId, threadTs, own.userId, value)) return unavailable(res, 403);
-      if (operation === "completion") {
-        if (value) markDone(own.userId, channelId, threadTs); else clearDone(own.userId, channelId, threadTs);
-      }
-      // The decision is durable; the ✅/🕒 reaction is decoration. Answer now and let Slack catch
-      // up (the marker sync serializes per thread and schedules its own retry on failure).
-      syncThreadDoneMarker(own.client, channelId, threadTs).catch(() => {});
+      if (!writeThreadState(own.userId, channelId, threadTs, state, value)) return unavailable(res, 403);
+      // The decision is durable; what the chat system shows for it (Slack's ✅/🕒 reaction) is
+      // decoration. Answer now and let it catch up (it serializes and retries on its own).
+      surface.afterDone?.(own.client, channelId, threadTs).catch(() => {});
       return res.json({ ok: true });
     } catch (error) { return unavailable(res, error.status || 403); }
   });

@@ -2,10 +2,6 @@
   "imports": {
     "src/mcp/tools/code-channels.js": [
       "src/slack/code-channels.js"
-    ],
-    "src/web/activity.js": [
-      "src/slack/home-threads.js",
-      "src/slack/thread-done-marker.js"
     ]
   }
 }

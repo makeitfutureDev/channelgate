@@ -56,6 +56,15 @@ export interface ActivityThreadReader {
 
 export interface DoneResult { done: boolean; alreadyDone?: boolean; markerPending?: boolean; title?: string }
 
+/** A per-account Activity mark on one thread: hidden from this account's list, Later, or Done. */
+export type ThreadState = "hidden" | "later" | "done";
+/** What a bulk Done pass did: threads marked, left alone (no longer owned, open or allowed), failed. */
+export interface BulkDoneResult { marked: number; skipped: number; failed: number }
+/** Which of the account's open threads a bulk Done pass covers: one conversation's (`channelId`)
+ *  or all of them, never one `keep` holds (the person pinned it). `beforeWrite` re-checks the caller
+ *  before each write. */
+export interface BulkDoneOptions { channelId?: string; keep?: (row: Record<string, any>) => boolean; beforeWrite?: () => Promise<void> }
+
 export interface ConversationSurface {
   /** The gateway's live connection to this chat system, or null while it is down. */
   connection(): SurfaceConnection | null;
@@ -125,6 +134,26 @@ export interface ConversationSurface {
   /** Optional: is a turn, job or pending question running in this thread right now? Without it the
    *  gateway's own thread index answers. */
   isLive?(channelId: string, threadKey: string): boolean;
+  /** Optional: write one Activity mark (`state`, set or cleared by `value`) for `userId`, the
+   *  account of this chat system the caller's checks admitted. The caller has re-run every access
+   *  check first (src/web/activity.js); this is the write alone, plus what the chat system keeps
+   *  beside it (Slack's follow-up done marker). False when nothing was written. Without it the
+   *  Activity page refuses every mark on this chat system's threads. Done for a person working
+   *  from elsewhere (voice, a direct message) stays `markDone`, which runs its own checks. */
+  setThreadState?(userId: string, channelId: string, threadKey: string, state: ThreadState, value: boolean): boolean;
+  /** Optional: who started the thread, read from the chat system itself rather than the index
+   *  ("" when it cannot tell). A chat system whose index is kept per account confirms the starter
+   *  here before a Done or Later mark; without it such a mark is refused. */
+  threadStarter?(client: SurfaceClient, channelId: string, threadKey: string): Promise<string>;
+  /** Optional: bring what the chat system shows in the thread in line with a Done or Later mark
+   *  just written (Slack's root reactions). Decoration only: the caller does not wait for it. */
+  afterDone?(client: SurfaceClient, channelId: string, threadKey: string): Promise<void>;
+  /** Optional: mark every open thread this account started done, each with its access re-checked,
+   *  for a chat system whose threads are indexed per account. Without it there is nothing of this
+   *  chat system's for a bulk Done pass to mark here (the gateway's own index is marked row by row). */
+  markAllDone?(client: SurfaceClient, userId: string, options: BulkDoneOptions): Promise<BulkDoneResult>;
+  /** Optional: how many threads `markAllDone` would consider now, for the confirmation's number. */
+  openOwnedCount?(userId: string, options: Omit<BulkDoneOptions, "beforeWrite">): number;
   /** Optional: the name and picture a request posted for this person is shown under, or null
    *  when the chat system cannot post under a person's name (then the plain line names them). */
   persona?(client: SurfaceClient, userId: string, name: string): Promise<{ username: string; iconUrl?: string } | null>;

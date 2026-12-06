@@ -1,7 +1,6 @@
 {
   "platformLiterals": {
-    "src/web/activity-page.js": 3,
-    "src/web/activity.js": 2
+    "src/web/activity-page.js": 3
   },
   "harnessLiterals": {
     "src/db/migrations.js": 2
