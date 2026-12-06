@@ -48,6 +48,9 @@ const payload = (action: string, conversationId: string, fields: SealedFields) =
 function sameMac(expected: Buffer, supplied: unknown): boolean {
   if (typeof supplied !== "string" || !/^[A-Za-z0-9_-]{43}$/.test(supplied)) return false;
   const given = Buffer.from(supplied, "base64url");
+  // Only the canonical spelling: the last of 43 characters carries two spare bits that decoding
+  // ignores, so without this four different strings would verify as the same seal.
+  if (given.toString("base64url") !== supplied) return false;
   return given.length === expected.length && timingSafeEqual(given, expected);
 }
 

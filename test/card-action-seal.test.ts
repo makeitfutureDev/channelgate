@@ -43,7 +43,15 @@ test("tampering, another action, another conversation or a missing field verify 
   const verify = (changed: Record<string, unknown>, action = "menu.file", conversation = CONVERSATION) => verifyCardAction(action, conversation, changed, { fields: FIELDS });
   assert.equal(verify({ ...data, u: "29:other" }), null, "another requester");
   assert.equal(verify({ ...data, p: "../secrets.env" }), null, "another file");
-  assert.equal(verify({ ...data, s: `${data.s.slice(0, -1)}${data.s.endsWith("A") ? "B" : "A"}` }), null, "a changed seal");
+  const flip = (c: string) => (c === "A" ? "B" : "A");
+  assert.equal(verify({ ...data, s: `${flip(data.s[0])}${data.s.slice(1)}` }), null, "a changed seal");
+  assert.equal(verify({ ...data, s: `${data.s.slice(0, 20)}${flip(data.s[20])}${data.s.slice(21)}` }), null, "a seal changed in the middle");
+  // The last character holds two spare bits: every other spelling of the same bytes is refused too.
+  const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+  for (const last of alphabet) {
+    if (last === data.s.at(-1)) continue;
+    assert.equal(verify({ ...data, s: `${data.s.slice(0, -1)}${last}` }), null, `a seal ending in ${last} instead`);
+  }
   assert.equal(verify({ ...data, s: data.s.slice(0, -1) }), null, "a short seal");
   assert.equal(verify({ ...data, s: 42 }), null, "a seal that is not text");
   assert.equal(verify({ ...data, s: undefined }), null, "no seal");
