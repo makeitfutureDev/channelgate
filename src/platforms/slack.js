@@ -186,6 +186,12 @@ export const slackAdapter = validatePlatformAdapter({
     threadForks: true,
     forkShortcuts: true, // `/fork :shortcut` (src/slack/message-pipeline.js)
     messageActions: true, // message shortcuts: Browse channel files, Channel secrets
+    // slack://channel?team=&id= in the app, app.slack.com/client/<team>/<id> in the browser
+    // (src/slack/conversation-surface.ts channelLink).
+    conversationLinks: "app-and-web",
+    voiceClipAutoStart: true, // src/platforms/voice-auto-start.ts via src/slack/voice-auto-trigger.js
+    nativePersonalSettings: true, // App Home (src/slack/home-*.js)
+    completionMark: "reaction", // src/slack/thread-done-marker.js
   },
   formatOutbound(markdown, { directory = null, capabilities = this?.capabilities } = {}) {
     // Slack keeps its existing pipeline byte-for-byte: mdToMrkdwn escapes model-authored control

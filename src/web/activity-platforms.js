@@ -6,6 +6,7 @@
 import { personIdentities } from '../gateway/person-identities.ts';
 import { getChannelEntry, getChannelMeta } from '../config/store.js';
 import { platformOfConversation } from '../platforms/ids.js';
+import { platformLabel } from '../platforms/registry.js';
 import { googleChatWorkspaceContext } from '../platforms/googlechat/workspace-access.js';
 import { teamsWorkspaceContext } from '../platforms/msteams/workspace-access.js';
 import { getThreadSudo } from '../gateway/thread-engine.js';
@@ -64,7 +65,7 @@ export async function platformActivitySnapshot(ownerId) {
     if (!access.userIsAdmin && await getThreadSudo(row.slug, row.thread_ts)) continue;
     seen.add(key);
     rows.push({ ...row, activityUserId: userId, canComplete: row.starter_id === userId,
-      channelName: `${access.entry.name || 'Conversation'} · ${access.platform === 'googlechat' ? 'Google Chat' : 'Microsoft Teams'}`,
+      channelName: `${access.entry.name || 'Conversation'} · ${platformLabel(access.platform)}`,
       isDM: Boolean(access.meta.isDM) });
   }
   return { rows, unavailable, truncated };

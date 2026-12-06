@@ -115,6 +115,18 @@ function connection() {
   return client ? { client, workspaceId: String(state.teamId || ""), botUserId: String(state.botUserId || "") } : null;
 }
 
+// The conversation itself: the Slack app's channel link, or with `browser` the web client's. Only a
+// bare workspace and conversation id are linked; Slack enforces its own access on open.
+async function channelLink(_client: unknown, channelId: string, { browser = false, workspaceId = "" }: { browser?: boolean; workspaceId?: string } = {}) {
+  const team = String(workspaceId || connection()?.workspaceId || "");
+  if (!/^[TE][A-Z0-9_]{1,31}$/.test(team) || !/^[CDG][A-Z0-9_]{1,31}$/.test(String(channelId || ""))) return "";
+  if (browser) return `https://app.slack.com/client/${team}/${channelId}`;
+  const app = new URL("slack://channel");
+  app.searchParams.set("team", team);
+  app.searchParams.set("id", channelId);
+  return app.toString();
+}
+
 export const slackConversationSurface = {
   connection,
   access: accessContext,
@@ -136,6 +148,7 @@ export const slackConversationSurface = {
   markDone: (client: unknown, { channelId, threadKey, userId, assertCurrent }: { channelId: string; threadKey: string; userId: string; assertCurrent?: () => void }) =>
     completeThreadForCaller(client, { channelId, threadTs: threadKey, userId, assertCurrent }),
   link: (client: unknown, channelId: string, threadKey: string) => forkPermalink(client, channelId, threadKey) as Promise<string>,
+  channelLink,
   answer: ({ access, channelId, threadKey, authorId, slug, isDM, workspaceId, botUserId, preview, text, footer }: { access: "voice" | "delegated"; channelId: string; threadKey: string; authorId: string; slug: string; isDM: boolean; workspaceId?: string; botUserId?: string; preview?: boolean; text: string; footer?: string }) =>
     slackAnswer({ access, channelId, threadKey, sessionKey: threadKey, authorId, slug, isDM, identity: slackDeliveryIdentity(workspaceId, botUserId), preview, text, footer }),
 };

@@ -1,5 +1,48 @@
 # ChannelGate — Test Plan
 
+## The Activity dashboard learns each chat system's facts and opens conversations through the server (0.7.3, 2026-12-06)
+
+Automated:
+
+```sh
+node scripts/run-tests.mjs test/activity-row-facts.test.ts test/platform-contract.test.js test/platforms.test.js test/activity.test.js test/activity-shell.test.ts test/ui-headers.test.ts test/platform-teams-graph-activity.test.js test/dashboard-everywhere.test.ts test/thread-conversation-surface.test.ts
+npm run check:types
+npm run check:static
+```
+
+- [x] `platform-contract`: the four keys default to the least capable value, refuse an unknown
+  value or type, cannot be live keys, `voiceClipAutoStart` needs `voiceClips` and
+  `unmentionedThreadReplies`, and each chat system's declaration.
+- [x] `activity-row-facts`, with the shared harness's three signed-in owners (Slack with a linked
+  Teams account, Teams only, Google Chat only): rows carry the right label, open label, title and
+  browser alternative, and `channelHref` only where a link exists (none for a Teams channel whose
+  threads the gateway opened, one after an inbound thread named the team and tenant);
+  `/open-channel` answers 303 to `slack://channel?team=…&id=…`, with `?browser=1` to
+  `app.slack.com/client/…`, to `chat.google.com/room/…` and to a Teams `/l/channel/…` link with
+  `groupId` and `tenantId`; 404 for a person with no account on that chat system, off the roster
+  (removed between two opens), an unknown conversation, or a chat system declaring no links; 401
+  without the session cookie, 403 once the account is no longer approved; pinned conversations
+  carry the facts and one the person cannot open is left out; no new field carries a token,
+  placeholder, tenant or team id; `X-CG-API` reads 2; boot's `platforms` lists the person's chat
+  systems, and a stand-in capability reader flips a fact with no code change.
+- [ ] Live, engine-independent (no engine runs: these are dashboard reads and a redirect) —
+  **not yet executed**. The testing gateway after a full update to this commit; one approved
+  person with a Slack account linked to a Teams account, one Google-Chat-only person; a Slack
+  test channel, a Teams channel where the Teams account posted a message mentioning the agent,
+  and a Google Chat space, each with a thread the person started.
+  1. Open the Activity dashboard from Slack; in the browser's developer tools read
+     `/activity/<session>/api/threads`. Pass: the Slack row says `Open in Slack` with
+     `canOpenInBrowser: true`, the Teams row `Open in Microsoft Teams` with `false`, both carry a
+     `channelHref`, and the response header `X-CG-API` is `2`.
+  2. Open each row's `channelHref`, and the Slack one again with `?browser=1`. Pass: the Slack app
+     opens the channel; the second opens `app.slack.com` in the browser; Teams opens the channel.
+  3. From the Google Chat person's dashboard open the space's `channelHref`. Pass: Google Chat
+     opens the space. Remove that person from the space and open it again. Pass: 404.
+  4. Read `/activity/<session>/api/boot`. Pass: `platforms` lists Slack and Microsoft Teams for
+     the first person and only Google Chat for the second, with the facts of the table in
+     FEATURES.md.
+- QA registry (owed, not yet done): cases 1 to 4, engine-independent, once per chat system.
+
 ## Voice clips start the agent on every chat system (0.7.3, 2026-12-06)
 
 Automated:

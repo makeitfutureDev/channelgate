@@ -4,7 +4,9 @@
 
 // Bumped by a restart release that adds a route or field the pages need. An open tab compares it
 // after a full restart and offers a reload.
-export const UI_API_VERSION = 1;
+//   2 — feed rows and pinned conversations carry their chat system's facts and a conversation
+//       link (ui/contracts/feed.ts); GET /activity/<id>/open-channel/<channel>; boot `platforms`.
+export const UI_API_VERSION = 2;
 
 // First path segments under /activity/<id>/ that belong to the server's own routes. A release page
 // may not be named after one or claim a path below one.

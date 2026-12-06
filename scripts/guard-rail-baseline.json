@@ -22,7 +22,7 @@
     "src/platforms/notify.js": 1,
     "src/platforms/reply-sessions.js": 1,
     "src/web/activity-page.js": 3,
-    "src/web/activity-platforms.js": 2,
+    "src/web/activity-platforms.js": 1,
     "src/web/activity.js": 7
   },
   "harnessLiterals": {

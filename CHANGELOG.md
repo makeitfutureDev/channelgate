@@ -67,6 +67,17 @@
   `npm run check:static` validates the release and enforces the dashboard boundary
   (CONTRIBUTING.md, "Dashboard pages"). The checkout ships an empty release, so health's
   `uiView.revision` is set; no pages change.
+- Added: the Activity dashboard's page API is version 2 (`X-CG-API: 2`). Every feed row says what
+  its chat system offers (`platformLabel`, `openLabel`, `openTitle`, `canOpenInBrowser`) and, where
+  the chat system gives a link to the conversation itself, `channelHref`; pinned conversations
+  gain `platformLabel` and `channelHref`. The new `GET /activity/<session>/open-channel/<channel>`
+  checks that the person may open the conversation and redirects to it: Slack's app link (its web
+  client with `?browser=1`), Google Chat's space page, or a Microsoft Teams channel or chat once
+  one of its threads named the team and tenant; anything else is a 404. Boot's `platforms` lists
+  the person's chat systems with four new declared facts (`conversationLinks`,
+  `voiceClipAutoStart`, `nativePersonalSettings`, `completionMark`). Teams and Google Chat
+  conversation names on the dashboard take the chat system's own label. Needs the full update;
+  today's pages ignore the new fields.
 
 - Added: updates check a candidate in a real browser when the host can. After `npm test`, both
   the dashboard-only and the full path run `npm run test:browser` when a Playwright module and a

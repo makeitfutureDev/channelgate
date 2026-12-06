@@ -9,6 +9,8 @@ import { ACTIVITY_COLUMN_MAX_WIDTH, ACTIVITY_COLUMN_MIN_WIDTHS, ACTIVITY_COLUMNS
   DEFAULT_ACTIVITY_GROUP_ORDER, DEFAULT_ACTIVITY_GROUPING } from "./activity-order.js";
 import type { UiPage, UiRelease } from "./ui-assets.ts";
 import { UI_API_VERSION, type PageRequirement } from "./ui-contract.ts";
+import { capabilitiesFor, platformLabel } from "../platforms/registry.js";
+import type { FeedPlatformFacts } from "../../ui/contracts/feed.ts";
 
 // The server feature gates a page may require (ui-contract.ts PAGE_REQUIREMENTS).
 export type ActivityFeatures = Record<PageRequirement, boolean>;
@@ -16,8 +18,7 @@ export type ActivityFeatures = Record<PageRequirement, boolean>;
 // One entry of the dashboard's navigation.
 export interface ActivityNavPage { view: string; label: string; href: string; current: boolean }
 
-// A chat system the person has an account on, as its declared capability facts. Filled by the
-// platform-facts slice; empty until then.
+// A chat system the person has an account on, as its declared capability facts.
 export interface ActivityPlatformFacts {
   id: string;
   label: string;
@@ -25,6 +26,36 @@ export interface ActivityPlatformFacts {
   voiceClipAutoStart: boolean;
   nativePersonalSettings: boolean;
   completionMark: string;
+}
+
+// The chat systems' capability facts, as the platform registry answers them right now
+// (src/platforms/contract.js). A test hands over its own reader.
+export type CapabilityReader = (platform: string) => Record<string, unknown>;
+const registryCapabilities: CapabilityReader = (platform) => capabilitiesFor(platform);
+
+// The person's chat systems (`platforms`: one per account, in the order of their accounts), each
+// once, as the facts the dashboard may act on.
+export function activityPlatforms(platforms: readonly string[], capabilities: CapabilityReader = registryCapabilities): ActivityPlatformFacts[] {
+  return [...new Set(platforms)].map((id) => {
+    const facts = capabilities(id);
+    return {
+      id, label: platformLabel(id),
+      conversationLinks: String(facts.conversationLinks), voiceClipAutoStart: facts.voiceClipAutoStart === true,
+      nativePersonalSettings: facts.nativePersonalSettings === true, completionMark: String(facts.completionMark),
+    };
+  });
+}
+
+// What a feed row says about its chat system (ui/contracts/feed.ts): its name, its open link's text
+// and whether that link has a browser alternative. Never a comparison of the chat system's id.
+export function feedPlatformFacts(platform: string, capabilities: CapabilityReader = registryCapabilities): FeedPlatformFacts {
+  const label = platformLabel(platform);
+  const canOpenInBrowser = capabilities(platform).conversationLinks === "app-and-web";
+  return {
+    platform, platformLabel: label, openLabel: `Open in ${label}`,
+    openTitle: canOpenInBrowser ? `Open in ${label} · Ctrl/⌘-click opens it in the browser` : `Open in ${label}`,
+    canOpenInBrowser,
+  };
 }
 
 export interface ActivityBoot {

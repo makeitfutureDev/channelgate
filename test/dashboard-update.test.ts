@@ -403,7 +403,7 @@ test("a release of pages, styles, manifest, a browser test and the records ships
   const target = f.commit();
   f.git("reset", "-q", "--hard", f.oldRevision);
   const baseline = f.health();
-  assert.deepEqual(baseline.uiView, { session: SESSION, revision: baseline.uiView.revision, api: 1, epoch: 0 });
+  assert.deepEqual(baseline.uiView, { session: SESSION, revision: baseline.uiView.revision, api: 2, epoch: 0 });
   assert.match(String(baseline.uiView.revision), /^[0-9a-f]{64}$/, "the layout-only release is served");
   const uiRelease = prepareDashboardUpdate(f.repo, f.oldRevision, target, baseline);
   assert.ok(uiRelease);

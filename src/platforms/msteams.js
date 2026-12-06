@@ -94,6 +94,11 @@ export const teamsAdapter = validatePlatformAdapter({
     // The Bot Framework conversation roster (platforms/msteams/member-roster.ts); a channel roster
     // the tenant refuses is reported with the consent remedy.
     memberRoster: true,
+    // teams.microsoft.com/l/channel/… or /l/chat/…, derived from the conversation's indexed
+    // threads (conversationLink below); Teams itself offers the app from there.
+    conversationLinks: "web",
+    // src/platforms/voice-auto-start.ts: channel threads, with the all-message permission.
+    voiceClipAutoStart: true,
   },
   guideDrop: ["references/tables.md", "references/charts.md", "references/canvases.md"],
   formatOutbound(markdown, { directory = null, capabilities = this?.capabilities, requester = null } = {}) {
@@ -107,6 +112,33 @@ export const teamsAdapter = validatePlatformAdapter({
     );
   },
   validDeliveryThread: (key, conversationId) => /^[0-9]+$/.test(String(key)) && /@thread\.(?:tacv2|skype)(?:;|$)/.test(String(conversationId)),
+  // A link to the conversation itself (the thread surface's `channelLink`), or "". Teams names a
+  // channel by its team and tenant, which only an inbound thread's own link carries
+  // (gateway/platform-threads.js): `threadUrls` are this conversation's indexed thread links,
+  // newest first, and the first that names what the link needs wins. A chat needs only its id.
+  conversationLink({ conversationId = "", name = "", threadUrls = [] } = {}) {
+    const own = String(conversationId).split(";")[0];
+    if (!own) return "";
+    const channel = /@thread\.(?:tacv2|skype)$/.test(own);
+    for (const href of threadUrls) {
+      let url;
+      try { url = new URL(String(href)); } catch { continue; }
+      const match = /^\/l\/message\/([^/]+)\/[^/]+$/.exec(url.pathname);
+      if (url.protocol !== "https:" || url.hostname !== "teams.microsoft.com" || !match) continue;
+      let named = "";
+      try { named = decodeURIComponent(match[1]).split(";")[0]; } catch { continue; }
+      if (named !== own) continue;
+      const tenant = url.searchParams.get("tenantId") || "", group = url.searchParams.get("groupId") || "";
+      if (channel && !group) continue;
+      const link = new URL(channel
+        ? `https://teams.microsoft.com/l/channel/${encodeURIComponent(own)}/${encodeURIComponent(String(name || "").trim() || "Channel")}`
+        : `https://teams.microsoft.com/l/chat/${encodeURIComponent(own)}/conversations`);
+      if (group && channel) link.searchParams.set("groupId", group);
+      if (tenant) link.searchParams.set("tenantId", tenant);
+      return link.href;
+    }
+    return "";
+  },
   normalizeName,
   // `ask_questions`: the session a person's turn runs in — a channel thread, a group-chat session
   // or the conversation itself — shown and answered by the running transport's own controls.
