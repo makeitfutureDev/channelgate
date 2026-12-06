@@ -27,15 +27,24 @@ const OWN_ADMIN_VIEWS = new Set<string>(JSON.parse(workingTreeUi().get("release.
 // A stand-in for the kit's loader and page module (ui/kit/modules.ts loadModule, ui/kit/page.ts
 // mountPage and adminSurface), with their export shapes: adminSurface is a function of the shell's
 // release block that returns a Surface ({ kind, api, release, boot, listen }), and app.js creates one
-// per tab. One admin page renders what it was given and counts the surfaces created.
+// per tab. One admin page renders what it was given and counts the surfaces created. Its API client
+// answers like the kit's (JSON, the admin marker, a refusal thrown), because the shell reads its
+// settings at boot through the release's Settings page on this surface.
 const FIXTURE_FILES = {
   "kit/modules.js": "export const loadModule = (spec) => import(spec);\n",
   "kit/page.js": [
     "export let surfaces = 0;",
+    "const call = (method) => async (path, body) => {",
+    "  const response = await fetch(path, { method, headers: { \"content-type\": \"application/json\", \"x-cg-request\": \"1\" }, body: body === undefined ? undefined : JSON.stringify(body) });",
+    "  const answer = await response.json().catch(() => ({}));",
+    "  if (!response.ok) throw Object.assign(new Error(answer.error || \"Request failed\"), { status: response.status, body: answer });",
+    "  return answer;",
+    "};",
     "export function adminSurface() {",
     "  surfaces += 1;",
     "  const block = JSON.parse(document.getElementById(\"cg-ui-release\").textContent);",
-    "  return { kind: \"admin\", api: {}, release: { ui: block.rev, api: block.api, epoch: block.epoch }, boot: null, listen: () => () => {} };",
+    "  const api = { get: call(\"GET\"), post: (path, body = {}) => call(\"POST\")(path, body), put: (path, body = {}) => call(\"PUT\")(path, body), del: call(\"DELETE\") };",
+    "  return { kind: \"admin\", api, release: { ui: block.rev, api: block.api, epoch: block.epoch }, boot: null, listen: () => () => {} };",
     "}",
     "export function mountPage(root, page, surface) {",
     "  if (!surface || typeof surface.listen !== \"function\" || !surface.release.ui) throw new TypeError(\"not a surface\");",
@@ -232,7 +241,10 @@ test("the built kit mounts an admin release page on the admin surface, and an un
   await page.waitForSelector('#view-kit-ops #kit-ops[data-status="ready"]');
   assert.equal(await page.textContent("#kit-ops"), "Operations on the admin surface");
   assert.equal(await page.getAttribute("#kit-ops", "data-api"), String(UI_API_VERSION), "the surface runs the page API version the shell block names");
-  assert.deepEqual(answers.map((answer) => answer.api), [String(UI_API_VERSION)], "the kit's admin answer carries the same X-CG-API");
+  // The kit-ops page reads /api/users, and so does the Settings page the shell reads its settings
+  // through at boot: every such answer carries the same X-CG-API.
+  assert.ok(answers.length >= 1, "the kit's admin answer was seen");
+  for (const answer of answers) assert.equal(answer.api, String(UI_API_VERSION), "the kit's admin answer carries the same X-CG-API");
   assert.match(answers[0].ui ?? "", /^[0-9a-f]{64}$/);
   assert.equal(await page.locator("#cg-reload-notice").count(), 0, "an unchanged release shows no Reload notice");
   assert.deepEqual(await violations.violations(), [], "no CSP violation");

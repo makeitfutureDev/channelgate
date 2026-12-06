@@ -1,7 +1,6 @@
 // Disposable real API + browser state. Set CG_BROWSER_MODULE to the installed Playwright module.
 import test from "node:test";
 import assert from "node:assert/strict";
-import path from "node:path";
 import { fileURLToPath } from "node:url";
 import express from "express";
 import { ADMIN_CONVERSATION_PATH_RE } from "../public/admin-routes.js";

@@ -7,6 +7,7 @@ import assert from "node:assert/strict";
 import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { ensureTestEnv, tempDir } from "./helpers.js";
+import { settingsPageSource, settingsReleased } from "./settings-release.js";
 
 ensureTestEnv();
 const { whisperStatus, findFfmpeg, whisperUnavailableReason } = await import("../src/gateway/whisper-status.ts");
@@ -105,6 +106,14 @@ test("Teams and Google Chat name the missing pieces instead of failing generical
 
 test("admin UI shows the missing pieces under the Voice notes switch", () => {
   assert.match(read("src/web/routes/settings.js"), /whisperStatus: whisperStatus\(\)/);
+  if (settingsReleased()) {
+    // The Settings page of the dashboard release (ui/admin-pages/settings/general.ts).
+    const page = settingsPageSource();
+    assert.match(page, /id: "set-whisper-status", hidden: true/);
+    assert.match(page, /whisperStatusText\(s\.whisperStatus/);
+    assert.match(page, /Turned on, but not installed on this server — missing \$\{missing\.join\(", "\)\}/);
+    return;
+  }
   assert.match(read("public/index.html"), /id="set-whisper-status" hidden/);
   const app = read("public/app.js");
   assert.match(app, /paintWhisperStatus\(s\.whisperStatus\)/);

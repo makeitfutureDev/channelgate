@@ -1,0 +1,5 @@
+/* Admin → Settings (ui/admin-pages/settings.ts): the page keeps the admin shell's Settings markup
+   and classes (public/styles.css). A License usage bar's length is the custom property the page
+   sets through CSSOM; a bar below the near-limit band is drawn in the brand orange. */
+#license-usage .bar-fill{width:var(--license-bar,0%)}
+#license-usage .bar-fill.plain{background:var(--orange)}

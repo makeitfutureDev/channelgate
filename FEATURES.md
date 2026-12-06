@@ -4098,6 +4098,57 @@ the same row, and the Source filter offers each. Engine-independent: the list on
 conversation records and usage; no engine turn runs. → TEST-PLAN: Admin Conversations list on the
 dashboard release.
 
+## Admin Settings is a page of the dashboard release, part 1 (0.7.3, 2026-12-06)
+
+The admin dashboard's Settings page (`/settings`, its categories at `/settings#set-<category>`) is
+an admin page of the versioned dashboard release, built on the kit: `ui/admin-pages/settings.ts`
+mounts its frame (the search bar, the category rail and select, the results panel, the body and
+the one Save bar), declared by `settings.page.json` (admin only), with its sections under
+`ui/admin-pages/settings/`: the navigation and search (`navigation.ts`, `search.ts`), the save
+diff (`diff.ts`), Messages, Calls, Appearance and Schedules & reminders (`general.ts`), Access &
+security and Admin access (`access.ts`), License & usage (`license.ts`), Gateway & runtime
+(`system.ts`) and the daemon restart (`restart.ts`). The shell lists the page in the nav from the served release and
+mounts it with what only the admin dashboard has: the sections it still renders (chat
+connections, integrations, agent defaults and engine licenses, which wait in a hidden holder of
+`public/index.html` and move into the page's body in their category order), their paint and read
+so one Save persists every section, its confirmation and information dialogs, the user directory
+picker, the Admin access card, the password or passkey re-check behind a reveal
+(`revealSecret("settings", field)` → `POST /api/secrets/reveal`), and the chat-system wording of
+the Messages and Access sections (a release module names no chat system). `public/index.html` no
+longer carries the page's own sections or its Save bar; the legacy modules
+(`public/admin-settings-navigation.js`, `public/admin-settings-search.js`,
+`public/admin-state.js`, `public/admin-access.js`) stay in place until the legacy admin pages
+retire. Part 2 (chat connections, engines and licenses, the Teams doctor, Drive sync, the
+Composio policy and templates) is a later change.
+
+The page works as before, with the same requests and messages: the category rail follows the
+scroll, the search ranks fields above text mentions and reaches a field inside a closed card,
+Escape leaves the category, and an edit anywhere marks the page "Unsaved changes" (the self-saving
+cards excepted). Save sends only the keys that moved since the page was painted, with the
+version it was painted from; a refused save (409) writes nothing, repaints from the refusal and
+names what changed elsewhere. A Public URL change re-checks the admin sign-in first. Every request
+the page makes goes through the admin surface's API client, so it carries `X-CG-Request: 1` and
+the tab's release (`X-CG-UI-Client`). Write-only fields (the container Claude token, the license
+key, the Gemini key) show only their last four characters, send nothing unless a new value is
+typed, and reveal a stored value only through the shell's re-check, held in the
+field's value and never in an attribute; listings answer has-flags and last four characters only.
+The channel runtime reset, the access reset, the reminder reset and the restart each ask first,
+and a cancelled restart sends nothing. Differences:
+
+- License values (organization, tier, limits, dates) are text nodes, never markup; a usage bar's
+  length is a CSS custom property, never an inline style.
+- The page's sections carry no inline style attribute.
+- An edited page counts as unsaved input for the release's reload rule: when the release the tab
+  runs is revoked, the blocking reload banner shows instead of a reload, and the tab reloads once
+  the edits are saved or repainted. Only the settings version conflict repaints the page; any
+  other refused save (another 409 included) is shown as a message and keeps the edits.
+
+The same on Slack, Microsoft Teams and Google Chat: the reminder reset applies to people on any of
+them alike, and the Messages section lists the activation emoji of each chat system the shell
+names. Engine-independent: the page edits gateway settings; no engine turn runs (what a setting
+then changes in a Claude or a Codex turn is the existing behavior of that setting). → TEST-PLAN:
+Admin Settings part 1 on the dashboard release.
+
 ## Running Slack threads
 
 Slack shows the agent’s ▶️ reaction on the thread root while it processes a turn. It removes its reaction when the last active turn finishes, fails or stops. The marker also follows visible API turns and agent-mail hops in real Slack threads. A lost connection or daemon restart queues unfinished reaction cleanup for retry.

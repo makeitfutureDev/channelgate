@@ -11,17 +11,15 @@ import {
   MCP_LIST_IDS,
   conversationChannelName,
   conversationSource,
-  changedSettingKeys,
   channelGuestAcceptedIds,
   channelGuestItems,
   channelGuestSavePatch,
-  diffSettingsPayload,
   loadChannelGuestRoster,
   channelGuestLoadingText,
   reconcileChannelMeta,
 } from "./admin-state.js";
 import { conversationTemplates, saveConversationTemplate, templateConfig } from "./admin-conversation-templates.js";
-import { createSettingsNavigation, movedSettingsPath } from "./admin-settings-navigation.js";
+import { movedSettingsPath } from "./admin-settings-navigation.js";
 import { api } from "./admin-api.js";
 import { setSubscriptionsActive } from "./admin-subscriptions.js";
 import { mountSubscriptionActions, SUBSCRIPTION_SIGNIN_CSS } from "./admin-ui-subscription-signin.js";
@@ -50,7 +48,6 @@ let SKILL_TEMPLATES = []; // { slug, name, description, skills, categories, reso
 let AVAILABLE_MCPS = { connections: null }; // list → catalog (null until loaded)
 const MCP_CATALOG_LOADS = {}; // engine → in-flight Promise (dedupe open channel/template editors)
 let USERS = {};
-let aiTestingPicker = null;
 let CHANNELS = [];
 let DMS = [];
 let DM_TEMPLATES = {};
@@ -60,19 +57,14 @@ let ENGINE_MANIFESTS = [];
 // global, per channel, or per DM — so every engine picker is built from this filter.
 let ENGINE_ENABLED = {};
 let GLOBAL_COMPOSIO_MODE = "personal";
-// The Settings page's Save sends a DIFF, so it has to remember what it was painted from:
-// SETTINGS_BASELINE is the form read back immediately after that paint (form shape, compared
-// against the form at save time) and SETTINGS_SNAPSHOT is the server representation itself (API
-// shape, compared against a newer one to name what changed under a refused save). SETTINGS_VERSION
-// is echoed on the save so the server can refuse a stale one.
-let SETTINGS_BASELINE = null;
-let SETTINGS_SNAPSHOT = null;
-let SETTINGS_VERSION = "";
+// The Settings page (ui/admin-pages/settings.ts) owns its draft: what it was painted from, the
+// version its Save echoes and whether it holds unsaved edits. A write made elsewhere that moved the
+// settings version (a license check, an organization grant, the API token) tells the page, so a
+// draft painted from the previous version stays saveable.
+let settingsPageMounted = null;
 function advanceSettingsVersion(from, to) {
-  if (from && to && SETTINGS_VERSION === String(from)) SETTINGS_VERSION = String(to);
+  settingsPageMounted?.advanceVersion(from, to);
 }
-// Live parts of the settings payload: they move on their own and are nobody's edit.
-const SETTINGS_NON_VALUE_KEYS = ["ok", "stale", "code", "error", "slack", "platforms", "engines", "settingsVersion"];
 // Unified Conversations selection key: "ch:<channelId>" (channel) or "dm:<channelId>" (DM). One
 // key drives both list highlight and detail. Conversation templates use "tpl:<id>".
 let selectedConv = null;
@@ -290,7 +282,70 @@ function conversationsHost() {
     channelName: conversationChannelName,
   };
 }
-const RELEASE_PAGE_HOSTS = { subscriptions: subscriptionsHost, api: apiDocsHost, dashboard: dashboardHost, skills: skillsHost, users: usersHost, channels: conversationsHost };
+// Settings (ui/admin-pages/settings.ts): the page owns its frame, navigation and search, the
+// general, access, license and runtime sections and the one Save. The sections this shell still
+// renders (chat connections, integrations, agent defaults, engine licenses) wait in a hidden holder
+// of index.html and move into the page's body; the shell paints and reads them through this host so
+// one Save persists every section. The chat-system wording of the page's Messages and Access
+// sections comes from here: a release module names no chat system.
+const SETTINGS_LEGACY_SECTIONS = ["connection", "integrations", "agent", "engine-licenses"]
+  .map((sec) => [sec, document.getElementById(`set-${sec}`)]).filter(([, element]) => element);
+const SETTINGS_CHAT_COPY = {
+  reactions: [
+    { setting: "mentionReactions", id: "set-mention-reactions", label: "Slack activation emoji", placeholder: "robot_face", hint: ["Use Slack emoji names, such as ", { code: "robot_face" }, "."] },
+    { setting: "teamsMentionReactions", id: "set-teams-mention-reactions", label: "Microsoft Teams activation emoji", placeholder: "hearteyesrobot, alien, like, smilerobot", hint: ["Use Teams shortcuts or Unicode emoji. Group and channel triggers require Teams reaction events."] },
+    { setting: "googleChatMentionReactions", id: "set-google-chat-mention-reactions", label: "Google Chat activation emoji", placeholder: "🤖", hint: ["Requires a Google Chat reaction events topic."] },
+  ],
+  repliesTitle: "Slack replies",
+  replyCost: "Show cost or estimated API value in Slack reply footers",
+  approvalAuto: "auto — no native buttons, plus selected Slack testers with a public URL",
+  testersDescription: "Selected Slack testers receive approval links alongside the usual buttons.",
+  testersLabel: "Slack testing users",
+  trustedApps: "Allow listed Slack apps to trigger runs on behalf of approved users. Messages still require a bot mention.",
+  voiceNoteFallback: "Slack's own transcript",
+  connectionKeywords: "slack microsoft teams google chat",
+  liveKeys: ["slack"],
+};
+function settingsHost() {
+  return {
+    legacySections: () => Object.fromEntries(SETTINGS_LEGACY_SECTIONS),
+    paint: paintLegacySettings,
+    read: readLegacySettingsForm,
+    adjustPatch(patch, form) {
+      // The pool sits beside the license it belongs to: a save that moves the default sends both,
+      // or the daemon would clear the pool as it does for a bare engine change.
+      if (Object.hasOwn(patch, "engine") && Object.hasOwn(form, "enginePool")) patch.enginePool = form.enginePool;
+    },
+    saveOptions(form) {
+      // Only (re)connect Slack when a Slack token was actually changed in this save — a normal
+      // settings change just persists and takes effect on the next message, no reconnect.
+      const slackTokenChanged = !!(form.slackBotToken || form.slackAppToken || form.slackSigningSecret);
+      return {
+        body: { connectSlack: slackTokenChanged },
+        savedText: (r) => (slackTokenChanged ? (r.slack?.connected ? "✓ saved & reconnected" : "✓ saved") : "✓ saved"),
+      };
+    },
+    saved: loadHealth,
+    loaded: () => licensesManager?.load(),
+    licensePainted: paintLicenseEntitlements,
+    refreshFeatureCards,
+    selfSaving: SELF_SAVING_CONTROLS,
+    chat: SETTINGS_CHAT_COPY,
+    confirm: confirmDialog,
+    info: infoDialog,
+    userPicker: (element, { selected, onChange }) => mountUserPicker(element, { users: USERS, selected, onChange }),
+    adminAccess: (element) => mountAdminAccess(element, { confirm: confirmDialog }),
+    freshAdminAuth,
+    reveal: (field) => revealSecret("settings", field),
+    conversationsChanged: loadConversations,
+    usersChanged: loadUsers,
+    openDestination(href) {
+      window.history.pushState({}, "", href);
+      applyLocation();
+    },
+  };
+}
+const RELEASE_PAGE_HOSTS = { subscriptions: subscriptionsHost, api: apiDocsHost, dashboard: dashboardHost, skills: skillsHost, users: usersHost, channels: conversationsHost, settings: settingsHost };
 
 // One mount per release page and tab, by the kit the release ships (ui/kit/modules.ts loads only
 // manifest entries; ui/kit/page.ts mounts a page on the admin surface, which it creates once per
@@ -662,22 +717,19 @@ function loadView(name, { refreshIdentity = true } = {}) {
   const releasePage = releasePageFor(name, RELEASE_PAGES);
   if (releasePage) {
     const visited = releaseMounts.has(releasePage.view);
-    const mounted = mountReleasePage(releasePage);
+    const mounted = releasePage.view === "settings" ? mountSettingsPage() : mountReleasePage(releasePage);
     // However the Conversations page was mounted (a retry after a failed first mount included), it
     // is the list the shell's selection and editors talk to.
     if (releasePage.view === "channels") mounted.then((list) => { conversationsList = list; }, () => {});
     // A page that reads its data only while shown (mountAdmin's `shown`) reads it again on a visit.
-    if (visited) mounted.then((page) => page?.shown?.()).catch(() => {});
+    // Settings refreshes its self-saving identity card that way, except on the boot's own visit.
+    if (visited && (releasePage.view !== "settings" || refreshIdentity)) mounted.then((page) => page?.shown?.()).catch(() => {});
     else mounted.catch(() => {});
     return;
   }
   if (name === "subscriptions") setSubscriptionsActive(true);
-  if (name === "settings") {
-    if (!viewLoaded.settings) { viewLoaded.settings = true; loadSettings().catch(() => {}); }
-    // The self-saving identity card can change when chat discovers the first admin or a user
-    // role changes. Refresh it independently so existing unsaved Settings edits stay intact.
-    else if (refreshIdentity) mountAdminAccess(document.getElementById("admin-access"), { confirm: confirmDialog }).catch(() => {});
-  }
+  // Settings without its release page: the settings are still read for the views that use them.
+  if (name === "settings" && !viewLoaded.settings) { viewLoaded.settings = true; loadSettings().catch(() => {}); }
   if (name === "schedules") loadSchedules().catch(() => {}); // always refresh
   if (name === "roi") loadRoi().catch(() => {});
   // A view only the release renders (an empty section, the Overview's) whose page the shell's
@@ -1577,7 +1629,7 @@ function renderChannelDetail(ch) {
     mountCodexLogin: mountCodexLoginBox,
     state: () => ({ manifests: ENGINE_MANIFESTS, enabled: ENGINE_ENABLED }),
     reload: async () => {
-      if (!settingsDirty) await loadSettings();
+      if (!settingsDirty()) await loadSettings();
       await channelLicenses.load();
       if (card.isConnected) { engineSelect.repaint(); syncChannelRuntime(); }
     },
@@ -2496,10 +2548,25 @@ function toggleClearTok(btn) {
   markSettingsDirty();
 }
 
-const settingsNavigation = createSettingsNavigation((href) => {
-  window.history.pushState({}, "", href);
-  applyLocation();
-});
+// The Settings page's navigation (ui/admin-pages/settings.ts). A call made before the page is
+// mounted (the boot's /settings#<id> address, say) runs once the boot has mounted it.
+const SETTINGS_PAGE = RELEASE_PAGES.find((page) => page.view === "settings") || null;
+const settingsPageWaiting = [];
+function mountSettingsPage() {
+  if (!SETTINGS_PAGE) return Promise.reject(new Error("This dashboard release has no Settings page"));
+  return mountReleasePage(SETTINGS_PAGE).then((page) => {
+    settingsPageMounted = page;
+    for (const call of settingsPageWaiting.splice(0)) call(page);
+    return page;
+  });
+}
+const withSettingsPage = (call) => (settingsPageMounted ? call(settingsPageMounted) : void settingsPageWaiting.push(call));
+const settingsNavigation = {
+  choose: (sec, options) => withSettingsPage((page) => page.choose(sec, options)),
+  reveal: (target, title) => withSettingsPage((page) => page.reveal(target, title)),
+  enter: (hash) => withSettingsPage((page) => page.enter(hash)),
+  setLegacyKeyAvailable: (present) => withSettingsPage((page) => page.setLegacyKeyAvailable(present)),
+};
 
 function refreshFeatureCards() {
   for (const card of document.querySelectorAll("[data-feature-toggle]")) {
@@ -2520,59 +2587,10 @@ function refreshFeatureCards() {
   }
 }
 
-// ── Settings: dirty tracking for the one global Save ──────────────────────────────
-let settingsDirty = false;
+// ── Settings: the one global Save's "Unsaved changes" state belongs to the Settings page ──────
+const settingsDirty = () => settingsPageMounted?.dirty() === true;
 function markSettingsDirty() {
-  if (settingsDirty) return;
-  settingsDirty = true;
-  const m = document.getElementById("settings-dirty-msg");
-  if (m) { m.textContent = "Unsaved changes"; m.classList.remove("clean"); }
-}
-// Called at the end of loadSettings() — repainting from stored values is the natural "clean" point
-// (initial load AND right after a successful save, which re-loads settings).
-function clearSettingsDirty() {
-  settingsDirty = false;
-  const m = document.getElementById("settings-dirty-msg");
-  if (m) { m.textContent = "All changes saved"; m.classList.add("clean"); }
-  // NB: #settings-saved (the save-result "✓ saved" text) is owned by the save handler, which writes
-  // it just before re-loading settings — don't clear it here or the confirmation would flash away.
-}
-
-// ── Settings: chip editors (trusted apps / network domains) ───────────────────────
-// The visible .chips box is backed by a hidden <input id="…"> the save handler already reads. We
-// keep that input in sync (comma-separated) so the save payload is byte-for-byte identical.
-function serializeChips(container) {
-  const vals = [...container.querySelectorAll(".c")].map((c) => c.dataset.val);
-  document.getElementById(container.dataset.chipFor).value = vals.join(", ");
-}
-function renderChipsFromInput(container) {
-  const raw = document.getElementById(container.dataset.chipFor).value || "";
-  const vals = raw.split(",").map((v) => v.trim()).filter(Boolean);
-  for (const c of [...container.querySelectorAll(".c")]) c.remove();
-  const input = container.querySelector(".chip-input");
-  for (const v of vals) {
-    const chip = document.createElement("span");
-    chip.className = "c";
-    chip.dataset.val = v;
-    chip.innerHTML = `${escapeHtml(v)} <button type="button" class="chip-x" aria-label="Remove ${escapeHtml(v)}">×</button>`;
-    container.insertBefore(chip, input);
-  }
-}
-function addChipValues(container, text) {
-  const input = container.querySelector(".chip-input");
-  const existing = new Set([...container.querySelectorAll(".c")].map((c) => c.dataset.val));
-  let added = false;
-  for (const v of String(text).split(",").map((x) => x.trim()).filter(Boolean)) {
-    if (existing.has(v)) continue;
-    existing.add(v);
-    const chip = document.createElement("span");
-    chip.className = "c";
-    chip.dataset.val = v;
-    chip.innerHTML = `${escapeHtml(v)} <button type="button" class="chip-x" aria-label="Remove ${escapeHtml(v)}">×</button>`;
-    container.insertBefore(chip, input);
-    added = true;
-  }
-  if (added) { serializeChips(container); markSettingsDirty(); }
+  settingsPageMounted?.markDirty();
 }
 
 // Whether an opt-in harness's own provider credential is configured, by engine id. Filled from the
@@ -2705,7 +2723,7 @@ function collectQwenProviders() {
 // Every license of each harness, switched on and off here (admin-licenses.js draws the list and
 // owns adding, editing, verifying and removing one). Re-rendered — not patched — on every change, so
 // the pickers and the "last one standing" lock stay derived from a single source: ENGINE_ENABLED.
-// (These are ENGINE licenses. The ChannelGate product license is loadLicense(), further down.)
+// (These are ENGINE licenses. The ChannelGate product license is the Settings page's License card.)
 let HEALTH_ENGINES = null; // /api/health → engines: the status shown for a license the gateway ships with
 let licensesManager = null;
 let gatewayEnginePicker = null; // #set-engine as the harness step of the gateway default
@@ -2760,7 +2778,7 @@ function paintEngineLicenses() {
     builtinNote: (m) => !m.optIn || SETTINGS_HAVE_PROVIDER_KEY[m.id] ? ""
       : m.terminalSetup ? " · configure in a terminal (Settings button)" : " · needs an API key (Settings button)",
     openBuiltin: (m) => builtinLicenseSettings(m.id) ? () => settingsNavigation.reveal(builtinLicenseSettings(m.id)) : null,
-    blocked: () => settingsDirty ? "Save your settings changes first — changing a license reloads this page from the saved settings." : "",
+    blocked: () => settingsDirty() ? "Save your settings changes first — changing a license reloads this page from the saved settings." : "",
     reload: loadSettings,
     // Only the step this page can account for: its own version → the one the check produced.
     versionMoved: ({ from, to } = {}) => advanceSettingsVersion(from, to),
@@ -2785,26 +2803,10 @@ function readGatewayEngine() {
     : { engine: document.getElementById("set-engine").value };
 }
 
-// Read the whole Settings form into the API's shape. Separate from the save handler because it is
-// called TWICE: once right after a paint (the baseline the page was loaded with) and once on Save
-// — what differs between the two is all that gets sent.
-function paintLogoColor(color) {
-  if (!/^#[0-9a-f]{6}$/i.test(color)) return;
-  document.getElementById("set-logo-color").value = color;
-  document.getElementById("set-logo-hex").value = color;
-  const preview = document.getElementById("set-logo-preview");
-  preview.querySelector("rect").setAttribute("fill", color);
-  const luminance = [1, 3, 5].map((i) => parseInt(color.slice(i, i + 2), 16) / 255)
-    .map((v) => v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4)
-    .reduce((sum, v, i) => sum + v * [.2126, .7152, .0722][i], 0);
-  preview.querySelector("g").setAttribute("fill", luminance > .179 ? "#18382b" : "#ffffff");
-}
-for (const id of ["set-logo-color", "set-logo-hex"]) document.getElementById(id).addEventListener("input", (event) => {
-  paintLogoColor(event.target.value);
-});
-document.getElementById("reset-logo-color").addEventListener("click", () => { paintLogoColor("#ff642f"); markSettingsDirty(); });
-function readSettingsForm() {
-  if (!document.getElementById("set-logo-hex").checkValidity()) throw new Error("Logo color must be a six-digit hex color, such as #ff642f.");
+// Read this shell's Settings sections into the API's shape. The Settings page reads its own sections
+// and calls this TWICE: once right after a paint (the baseline the page was loaded with) and once on
+// Save — what differs between the two is all that gets sent.
+function readLegacySettingsForm() {
   for (const id of ["set-max-concurrent-runs", "set-reserved-interactive-runs"]) {
     const input = document.getElementById(id);
     if (!input.checkValidity()) throw new Error(`${id === "set-max-concurrent-runs" ? "Maximum parallel agent runs" : "Reserved interactive slots"} must be a whole number between ${input.min} and ${input.max}.`);
@@ -2819,22 +2821,11 @@ function readSettingsForm() {
     ...(tokenValue(document.getElementById("set-admin-user")) ? { slackAdminUserToken: tokenValue(document.getElementById("set-admin-user")) } : {}),
     ...(document.getElementById("clear-admin-user").classList.contains("armed") ? { clearSlackAdminUserToken: true } : {}),
     sessionKeepalive: document.getElementById("set-keepalive").value,
-    mentionReactions: document.getElementById("set-mention-reactions").value,
-    teamsMentionReactions: document.getElementById("set-teams-mention-reactions").value,
-    googleChatMentionReactions: document.getElementById("set-google-chat-mention-reactions").value,
-    trustedBotApps: document.getElementById("set-trusted-apps").value,
-    defaultChannelAccess: document.getElementById("set-channel-access").value,
     composioMode: document.getElementById("set-composio-mode").value,
     composioSdkPolicy: readComposioPolicy(document.getElementById("composio-sdk-policy")),
     ...(tokenValue(document.getElementById("set-composio-sdk-key")) ? { composioSdkApiKey: tokenValue(document.getElementById("set-composio-sdk-key")) } : {}),
     ...(document.getElementById("clear-composio-sdk-key").classList.contains("armed") ? { clearComposioSdkApiKey: true } : {}),
     composioMcpUrl: document.getElementById("set-composio").value,
-    publicUrl: document.getElementById("set-public-url").value,
-    appleAppIds: document.getElementById("set-apple-app-ids").value,
-    logoColor: document.getElementById("set-logo-hex").value,
-    trustProxy: document.getElementById("set-trust-proxy").value,
-    approvalLinks: document.getElementById("set-approval-links").value,
-    aiTestingUsers: aiTestingPicker?.getValues() || [],
     ...(document.getElementById("set-gchat-key").value.trim() ? { googleChatServiceAccountJson: document.getElementById("set-gchat-key").value } : {}),
     ...(document.getElementById("clear-gchat-key").classList.contains("armed") ? { clearGoogleChatServiceAccountJson: true } : {}),
     googleChatConnection: document.getElementById("set-gchat-connection").value,
@@ -2860,9 +2851,6 @@ function readSettingsForm() {
       prompt: document.getElementById("set-teams-meeting-prompt").value.trim(),
       maxChars: Number(document.getElementById("set-teams-meeting-max").value) || 60000,
     },
-    ...(tokenValue(document.getElementById("set-license-key")) ? { licenseKey: tokenValue(document.getElementById("set-license-key")) } : {}),
-    ...(document.getElementById("clear-license-key").classList.contains("armed") ? { clearLicenseKey: true } : {}),
-    platformUrl: document.getElementById("set-platform-url").value,
     contextWindow: Number(document.getElementById("set-ctxwindow").value) || undefined,
     ...readGatewayEngine(),
     defaultClaudeModel: document.getElementById("set-default-claude-model").value,
@@ -2871,22 +2859,6 @@ function readSettingsForm() {
     defaultCodexEffort: document.getElementById("set-default-codex-effort").value,
     ...collectQwenProviders(),
     ...collectTerminalHarnesses(),
-    iosCallsEnabled: document.getElementById("set-ios-calls-enabled").checked,
-    ...(document.getElementById("set-apns-team-id").value.trim() ? { apnsTeamId: document.getElementById("set-apns-team-id").value.trim() } : {}),
-    ...(document.getElementById("set-apns-key-id").value.trim() ? { apnsKeyId: document.getElementById("set-apns-key-id").value.trim() } : {}),
-    apnsBundleId: document.getElementById("set-apns-bundle-id").value.trim() || "com.makeitfuture.channelgate",
-    ...(document.getElementById("set-apns-private-key").value.trim() ? { apnsPrivateKey: document.getElementById("set-apns-private-key").value.trim() } : {}),
-    clearApnsPrivateKey: document.getElementById("clear-apns-private-key").checked,
-    voiceCallsEnabled: document.getElementById("set-voice-calls-enabled").checked,
-    ...(tokenValue(document.getElementById("set-gemini-api-key")) ? { geminiApiKey: tokenValue(document.getElementById("set-gemini-api-key")) } : {}),
-    ...(document.getElementById("clear-gemini-api-key").classList.contains("armed") ? { clearGeminiApiKey: true } : {}),
-    ...(document.getElementById("set-voice-call-model").value ? { voiceCallModel: document.getElementById("set-voice-call-model").value } : {}),
-    ...(document.getElementById("set-voice-call-voice").value ? { voiceCallVoice: document.getElementById("set-voice-call-voice").value } : {}),
-    voiceChatgptEnabled: document.getElementById("set-voice-chatgpt-enabled").checked,
-    ...(document.getElementById("set-voice-chatgpt-login").value ? { voiceChatgptLogin: document.getElementById("set-voice-chatgpt-login").value } : {}),
-    ...(document.getElementById("set-voice-chatgpt-model").value ? { voiceChatgptModel: document.getElementById("set-voice-chatgpt-model").value } : {}),
-    voiceDefaultProvider: document.getElementById("set-voice-default-provider").value || "gemini",
-    voiceChatgptAllowanceMinutes: Math.max(0, Math.min(1440, Math.round(Number(document.getElementById("set-voice-chatgpt-allowance").value) || 0))),
     perplexityResearchEnabled: document.getElementById("set-perplexity-research-enabled").checked,
     ...(document.getElementById("set-perplexity-session-token").value ? { perplexitySessionToken: document.getElementById("set-perplexity-session-token").value } : {}),
     ...(document.getElementById("clear-perplexity-session-token").classList.contains("armed") ? { clearPerplexitySessionToken: true } : {}),
@@ -2894,25 +2866,8 @@ function readSettingsForm() {
     engineEnabled: { ...ENGINE_ENABLED },
     engineFallback: document.getElementById("set-engine-fallback").checked,
     engineFallbackMode: document.getElementById("set-engine-fallback-mode").value,
-    showMessageCost: document.getElementById("set-show-message-cost").checked,
-    whisperEnabled: document.getElementById("set-whisper-enabled").checked,
     maxConcurrentRuns: Number(document.getElementById("set-max-concurrent-runs").value),
     reservedInteractiveRuns: Number(document.getElementById("set-reserved-interactive-runs").value),
-    containerCli: document.getElementById("set-container-cli").value,
-    containerImage: document.getElementById("set-container-image").value,
-    containerIdleMinutes: Number(document.getElementById("set-container-idle").value) || undefined,
-    containerMaxRunning: Number(document.getElementById("set-container-max").value) || undefined,
-    containerPidsLimit: Number(document.getElementById("set-container-pids").value) || undefined,
-    containerMemory: document.getElementById("set-container-memory").value,
-    containerCpus: document.getElementById("set-container-cpus").value,
-    containerFullAccessHome: document.getElementById("set-container-full-access-home").checked,
-    fsRoots: document.getElementById("set-fs-roots").value.split("\n").map((line) => line.trim()).filter(Boolean),
-    privateMcpHosts: document.getElementById("set-private-mcp-hosts").value.split("\n").map((line) => line.trim()).filter(Boolean),
-    containerEgressMode: document.getElementById("set-container-egress-bridge").checked ? "bridge" : "proxy",
-    containerEgressSecretsStrict: document.getElementById("set-container-egress-strict").checked,
-    // Write-only: send a value only when one was typed; "clear" arms an explicit removal.
-    ...(tokenValue(document.getElementById("set-container-claude-token")) ? { containerClaudeOauthToken: tokenValue(document.getElementById("set-container-claude-token")) } : {}),
-    ...(document.getElementById("clear-container-claude-token").classList.contains("armed") ? { clearContainerClaudeOauthToken: true } : {}),
     agentsFile: document.getElementById("set-agentsfile").checked,
     agentsInstructions: document.getElementById("set-agents-instructions").value,
     agentMemory: document.getElementById("set-agentmemory").checked,
@@ -2920,10 +2875,6 @@ function readSettingsForm() {
     memoryReviewModel: document.getElementById("set-memory-review-model").value,
     memoryReviewCodexModel: document.getElementById("set-memory-review-codex-model").value,
     memoryReviewNotify: document.getElementById("set-memory-review-notify").checked,
-    scheduleMinIntervalMinutes: Number(document.getElementById("set-sched-min").value) || undefined,
-    scheduleMaxPerChannel: Number(document.getElementById("set-sched-max").value) || undefined,
-    noResponseReminderHours: Number(document.getElementById("set-nudge-hours").value) || undefined,
-    defaultNudges: document.getElementById("set-default-nudges").checked,
     publicFileLinksEnabled: document.getElementById("set-public-file-links-enabled").checked,
     emailAccountsEnabled: document.getElementById("set-email-accounts-enabled").checked,
     driveSyncEnabled: document.getElementById("set-drivesync-enabled").checked,
@@ -2934,59 +2885,15 @@ function readSettingsForm() {
     driveSyncIntervalMinutes: Number(document.getElementById("set-drivesync-interval").value) || undefined,
     driveSyncConflict: document.getElementById("set-drivesync-conflict").value,
     driveSyncRclonePath: document.getElementById("set-drivesync-rclone").value,
-    codexModelRates: readCodexRates(),
-    claudeModelRates: readClaudeRates(),
-    assumedModels: {
-      claude: document.getElementById("set-assumed-claude").value.trim(),
-      codex: document.getElementById("set-assumed-codex").value.trim(),
-    },
     // HTTP run API token (write-only): send the new value only if edited/generated; the clear
     // toggle removes it. Leaving the field untouched keeps the stored token.
   };
 }
 
-// "On" is not "installed": name the missing pieces instead of letting the switch look healthy.
-function paintWhisperStatus(status) {
-  const note = document.getElementById("set-whisper-status");
-  if (!note) return;
-  const missing = status?.enabled && !status.ready ? (status.missing || []) : [];
-  note.hidden = missing.length === 0;
-  note.textContent = missing.length
-    ? `Turned on, but not installed on this server — missing ${missing.join(", ")}. Voice notes fall back to Slack's own transcript until it is. Run \`npm run whisper:install\` as the account the gateway runs as (ffmpeg needs root: \`apt-get install -y ffmpeg\`), or re-run \`sudo bash scripts/install-systemd.sh --with-whisper\` on a system-service install.`
-    : "";
-}
-function paintSettings(s) {
-  const iphone = s.iosCalls || {};
-  document.getElementById("set-ios-calls-enabled").checked = iphone.enabled === true;
-  document.getElementById("set-apns-team-id").value = iphone.teamId || "";
-  document.getElementById("set-apns-key-id").value = iphone.keyId || "";
-  document.getElementById("set-apns-bundle-id").value = iphone.bundleId || "com.makeitfuture.channelgate";
-  document.getElementById("set-apns-private-key").value = "";
-  document.getElementById("clear-apns-private-key").checked = false;
-  document.getElementById("apns-key-state").textContent = iphone.hasPrivateKey ? "stored" : "not configured";
-  const voice = s.voiceCalls || {};
-  document.getElementById("set-voice-calls-enabled").checked = voice.enabled === true;
-  document.getElementById("gemini-api-key-state").textContent = tokenState(voice.hasApiKey, voice.apiKeyLast4);
-  attachReveal(document.getElementById("set-gemini-api-key"), { has: voice.hasApiKey, last4: voice.apiKeyLast4, fetch: revealSecret("settings", "geminiApiKey") });
-  for (const [id, options, current] of [["set-voice-call-model", voice.models, voice.model], ["set-voice-call-voice", voice.voices, voice.voice]]) {
-    const select = document.getElementById(id);
-    select.replaceChildren(...(options || []).map((value) => { const option = document.createElement("option"); option.value = value; option.textContent = value; return option; }));
-    select.value = current || "";
-  }
-  const chatgptVoice = voice.chatgpt || {};
-  document.getElementById("set-voice-chatgpt-enabled").checked = chatgptVoice.enabled === true;
-  const chatgptLogin = document.getElementById("set-voice-chatgpt-login");
-  chatgptLogin.replaceChildren(...(chatgptVoice.logins || []).map((login) => { const option = document.createElement("option"); option.value = login.id; option.textContent = login.label || login.id; return option; }));
-  chatgptLogin.value = chatgptVoice.login || "codex";
-  const chatgptModel = document.getElementById("set-voice-chatgpt-model");
-  chatgptModel.replaceChildren(...(chatgptVoice.models || []).map((value) => { const option = document.createElement("option"); option.value = value; option.textContent = value; return option; }));
-  chatgptModel.value = chatgptVoice.model || "";
-  document.getElementById("set-voice-default-provider").value = voice.defaultProvider || "gemini";
-  document.getElementById("set-voice-chatgpt-allowance").value = chatgptVoice.allowanceMinutes ? String(chatgptVoice.allowanceMinutes) : "";
-  // OpenAI does not expose the plan's voice allowance: this counts this gateway's own ChatGPT calls.
-  document.getElementById("voice-chatgpt-minutes").textContent = chatgptVoice.meter?.text
-    ? `This gateway's ChatGPT voice: ${chatgptVoice.meter.text}; ${Math.round((chatgptVoice.meter.weekMs || 0) / 60000)} min in the last 7 days. Use in the ChatGPT apps on the same plan is not counted.`
-    : "";
+// Paint this shell's Settings sections (and its own state) from a settings answer; `directory` is the
+// user directory answer the page read beside it, or null to keep the one already loaded.
+function paintLegacySettings(s, directory = null) {
+  if (directory) USERS = directory.users || {};
   document.getElementById("set-perplexity-research-enabled").checked = s.perplexityResearch?.enabled === true;
   document.getElementById("set-perplexity-session-token").value = "";
   document.getElementById("perplexity-session-state").textContent = s.perplexityResearch?.hasSessionToken ? "configured" : "not configured";
@@ -3013,11 +2920,6 @@ function paintSettings(s) {
   document.getElementById("state-admin-user").textContent = tokenState(s.tokens.hasAdminUserToken, s.tokens.adminUserTokenLast4);
   attachReveal(document.getElementById("set-admin-user"), { has: s.tokens.hasAdminUserToken, last4: s.tokens.adminUserTokenLast4, fetch: revealSecret("settings", "slackAdminUserToken") });
   document.getElementById("set-keepalive").value = s.sessionKeepalive || "";
-  document.getElementById("set-mention-reactions").value = (s.mentionReactions || []).join(", ");
-  document.getElementById("set-teams-mention-reactions").value = (s.teamsMentionReactions || []).join(", ");
-  document.getElementById("set-google-chat-mention-reactions").value = (s.googleChatMentionReactions || []).join(", ");
-  document.getElementById("set-trusted-apps").value = (s.trustedBotApps || []).join(", ");
-  if (s.defaultChannelAccess) document.getElementById("set-channel-access").value = s.defaultChannelAccess;
   document.getElementById("set-composio-mode").value = s.composioMode === "sdk" ? "sdk" : "personal";
   paintComposioPolicy(document.getElementById("composio-sdk-policy"), s.composioSdkPolicy);
   document.getElementById("set-composio-mode").dataset.sdkEntitled = String(s.composioSdk?.entitled === true);
@@ -3028,14 +2930,6 @@ function paintSettings(s) {
   attachReveal(document.getElementById("set-composio-sdk-key"), "");
   syncComposioModeUi();
   document.getElementById("set-composio").value = s.composioMcpUrl || "";
-  document.getElementById("set-public-url").value = s.publicUrl || "";
-  document.getElementById("set-apple-app-ids").value = s.appleAppIds || "";
-  paintLogoColor(s.logoColor || "#ff642f");
-  document.getElementById("set-trust-proxy").value = s.trustProxy || "";
-  document.getElementById("set-approval-links").value = s.approvalLinks || "auto";
-  aiTestingPicker = mountUserPicker(document.getElementById("set-ai-testing-users"), {
-    users: USERS, selected: s.aiTestingUsers || [], onChange: markSettingsDirty,
-  });
   // ── Google Chat + Teams ────────────────────────────────────────────────────
   const platformById = Object.fromEntries((s.platforms || []).map((p) => [p.id, p]));
   renderPlatformStatus("gchat-status", platformById.googlechat);
@@ -3094,33 +2988,8 @@ function paintSettings(s) {
   paintModelShortcuts(s.modelShortcuts);
   document.getElementById("set-engine-fallback").checked = s.engineFallback !== false;
   document.getElementById("set-engine-fallback-mode").value = s.engineFallbackMode || "auto";
-  document.getElementById("set-show-message-cost").checked = s.showMessageCost !== false;
-  document.getElementById("set-whisper-enabled").checked = s.whisperEnabled !== false;
-  paintWhisperStatus(s.whisperStatus);
   document.getElementById("set-max-concurrent-runs").value = s.maxConcurrentRuns ?? 8;
   document.getElementById("set-reserved-interactive-runs").value = s.reservedInteractiveRuns ?? 2;
-  // Container runtime. The token follows the write-only rule: has*/last4 here, value on demand.
-  document.getElementById("set-container-cli").value = s.containerCli || "auto";
-  document.getElementById("set-container-image").value = s.containerImage || "";
-  document.getElementById("set-container-idle").value = s.containerIdleMinutes ?? 10;
-  document.getElementById("set-container-max").value = s.containerMaxRunning ?? 8;
-  document.getElementById("set-container-pids").value = s.containerPidsLimit ?? 4096;
-  document.getElementById("set-container-memory").value = s.containerMemory || "";
-  document.getElementById("set-container-cpus").value = s.containerCpus || "";
-  document.getElementById("set-container-full-access-home").checked = s.containerFullAccessHome === true;
-  document.getElementById("set-fs-roots").value = Array.isArray(s.fsRoots) ? s.fsRoots.join("\n") : "";
-  document.getElementById("set-private-mcp-hosts").value = Array.isArray(s.privateMcpHosts) ? s.privateMcpHosts.join("\n") : "";
-  document.getElementById("set-container-egress-bridge").checked = s.containerEgressMode === "bridge";
-  document.getElementById("set-container-egress-strict").checked = s.containerEgressSecretsStrict === true;
-  document.getElementById("container-token-state").textContent = tokenState(s.hasContainerClaudeOauthToken, s.containerClaudeOauthTokenLast4);
-  attachReveal(document.getElementById("set-container-claude-token"), { has: s.hasContainerClaudeOauthToken, last4: s.containerClaudeOauthTokenLast4 || "", fetch: revealSecret("settings", "containerClaudeOauthToken") });
-  // HTTP run API key: a revealable field seeded with the stored token (so it can be copied into an
-  // automation) plus a set/not-set state. Generated client-side, persisted on Save (write-only).
-  // License key: has*/last4 only in this payload, like every other secret. The value is fetched
-  // one at a time from /api/secrets/reveal behind the eye toggle.
-  attachReveal(document.getElementById("set-license-key"), { has: s.hasLicenseKey, last4: s.licenseKeyLast4, fetch: revealSecret("settings", "licenseKey") });
-  document.getElementById("license-key-state").textContent = tokenState(s.hasLicenseKey, s.licenseKeyLast4);
-  document.getElementById("set-platform-url").value = s.platformUrl || "";
   document.getElementById("set-agentsfile").checked = s.agentsFile !== false;
   document.getElementById("set-agents-instructions").value = s.agentsInstructions || "";
   document.getElementById("set-agentmemory").checked = s.agentMemory !== false;
@@ -3128,10 +2997,6 @@ function paintSettings(s) {
   document.getElementById("set-memory-review-model").value = s.memoryReviewModel || "";
   document.getElementById("set-memory-review-codex-model").value = s.memoryReviewCodexModel || "";
   document.getElementById("set-memory-review-notify").checked = s.memoryReviewNotify !== false;
-  document.getElementById("set-sched-min").value = s.scheduleMinIntervalMinutes ?? 60;
-  document.getElementById("set-sched-max").value = s.scheduleMaxPerChannel ?? 20;
-  document.getElementById("set-nudge-hours").value = s.noResponseReminderHours ?? 24;
-  document.getElementById("set-default-nudges").checked = s.defaultNudges === true;
   document.getElementById("set-public-file-links-enabled").checked = s.publicFileLinksEnabled === true;
   document.getElementById("set-email-accounts-enabled").checked = s.emailAccountsEnabled === true;
   document.getElementById("set-drivesync-enabled").checked = s.driveSyncEnabled === true;
@@ -3146,100 +3011,45 @@ function paintSettings(s) {
   document.getElementById("set-drivesync-interval").value = s.driveSyncIntervalMinutes ?? 15;
   document.getElementById("set-drivesync-conflict").value = s.driveSyncConflict || "newer";
   document.getElementById("set-drivesync-rclone").value = s.driveSyncRclonePath && s.driveSyncRclonePath !== "rclone" ? s.driveSyncRclonePath : "";
-  // Per-model Codex rates table (fixed model list; server merges edits over its defaults).
-  const ratesBody = document.querySelector("#codex-rates tbody");
-  ratesBody.innerHTML = Object.entries(s.codexModelRates || {})
-    .map(
-      ([model, r]) =>
-        `<tr data-model="${escapeHtml(model)}"><td><code>${escapeHtml(model)}</code></td>` +
-        ["input", "cachedInput", "output"]
-          .map((f) => `<td><input type="number" min="0" step="0.001" data-f="${f}" value="${Number(r?.[f] ?? 0)}" /></td>`)
-          .join("") +
-        `</tr>`
-    )
-    .join("");
-  // Per-model Claude rates. Open model list (Anthropic ships models between gateway releases), so
-  // this paints whatever the server merged rather than a fixed set of rows.
-  const claudeRatesBody = document.querySelector("#claude-rates tbody");
-  claudeRatesBody.innerHTML = Object.entries(s.claudeModelRates || {})
-    .map(
-      ([model, r]) =>
-        `<tr data-model="${escapeHtml(model)}"><td><code>${escapeHtml(model)}</code></td>` +
-        ["input", "cacheWrite5m", "cacheWrite1h", "cacheRead", "output"]
-          .map((f) => `<td><input type="number" min="0" step="0.001" data-f="${f}" value="${Number(r?.[f] ?? 0)}" /></td>`)
-          .join("") +
-        `</tr>`
-    )
-    .join("");
-  const assumed = s.assumedModels || {};
-  document.getElementById("set-assumed-claude").value = assumed.claude ?? "";
-  document.getElementById("set-assumed-codex").value = assumed.codex ?? "";
   renderSlackStatus(s.slack);
   DM_TEMPLATES = s.dmTemplates || DM_TEMPLATES;
   renderConvList();
-  // Re-render the chip editors from the (just-set) hidden inputs, and treat this repaint as clean.
-  for (const c of document.querySelectorAll("#view-settings .chips[data-chip-for]")) renderChipsFromInput(c);
-  clearSettingsDirty();
   // A repaint shows what the daemon STORES, so nothing pending may survive it: an armed clear
   // toggle or a typed write-only value belongs either to a save that already happened or — after a
-  // refused one — to a save that never will. They also have to go before the baseline below, or a
-  // pending action would be captured as "already the server's state" and then never sent.
-  for (const btn of document.querySelectorAll("#view-settings .clear-tok.armed")) disarmClearTok(btn);
+  // refused one — to a save that never will. They also have to go before the page reads its
+  // baseline, or a pending action would be captured as "already the server's state" and never sent.
+  for (const btn of document.querySelectorAll("#view-settings .clear-tok.armed, #settings-legacy .clear-tok.armed")) disarmClearTok(btn);
   document.getElementById("set-gchat-key").value = "";
-  // Remember what this paint put on the page: Save sends the difference against it, so a field
-  // nobody touched here is never re-asserted over another writer's newer value.
-  settingsNavigation.setLegacyKeyAvailable(s.hasApiKey);
-  SETTINGS_SNAPSHOT = s;
-  SETTINGS_VERSION = s?.settingsVersion ? String(s.settingsVersion) : "";
   refreshFeatureCards();
   for (const card of document.querySelectorAll("details[data-engine-id]")) {
     if (manualDisclosures.has(card.dataset.engineId)) card.open = manualDisclosures.get(card.dataset.engineId);
   }
-  SETTINGS_BASELINE = readSettingsForm();
 }
 
+// Settings is the release page's (ui/admin-pages/settings.ts): the first call mounts it, and every
+// call reads the settings again through it. Without that page (a shell served without its release,
+// or a release that failed to load) the settings are still read for the views that depend on them,
+// and this shell's own sections go back to their holder.
 async function loadSettings() {
+  let page = null;
+  try {
+    page = await mountSettingsPage();
+  } catch {
+    const holder = document.getElementById("settings-legacy");
+    for (const [, section] of SETTINGS_LEGACY_SECTIONS) if (holder && !holder.contains(section)) holder.append(section);
+  }
+  if (page) return page.reload();
   const [settings, directory] = await Promise.all([
     api("/api/settings"),
-    api("/api/users").catch(() => ({ users: USERS })),
+    api("/api/users").catch(() => null),
   ]);
-  USERS = directory.users || {};
-  paintSettings(settings);
-  await Promise.all([loadLicense(), mountAdminAccess(document.getElementById("admin-access"), { confirm: confirmDialog })]);
-  // The admin-added engine licenses: their type, sign-in state and verification (the manifest
-  // painted above already lists them by name).
+  paintLegacySettings(settings, directory);
   await licensesManager?.load();
 }
 
-// ── Settings: the License card (src/ee/) ──────────────────────────────────────────
-// Its own endpoint, not part of /api/settings: the state machine has a clock in it (grace windows,
-// the next scheduled check, the UTC month-boundary fallback) and the usage ledger is per-month
-// data the settings payload has no business carrying.
-async function loadLicense() {
-  try {
-    paintLicense(await api("/api/license"));
-  } catch (error) {
-    const host = document.getElementById("license-usage");
-    if (host) host.innerHTML = `<p class="license-usage-empty">Couldn't load the license state: ${escapeHtml(error.message)}</p>`;
-  }
-}
-
-const LICENSE_STATE_LABEL = {
-  no_key: "· no key — 1 conversation",
-  valid: "· verified",
-  invalid: "· key rejected",
-  revoked: "· key revoked",
-  expired: "· license expired",
-  grace: "· offline grace",
-  expired_grace: "· grace expired",
-  payload_rejected: "· offline payload rejected",
-};
-
-const fmtLicenseLimit = (v) => (v === null || v === undefined ? "unlimited" : escapeHtml(String(v)));
-const fmtLicenseTime = (v) => (v ? escapeHtml(new Date(v).toLocaleString()) : "—");
-
-function paintLicense(l) {
-  document.getElementById("license-state-chip").textContent = LICENSE_STATE_LABEL[l.state] || `· ${l.state}`;
+// The features the product license grants gate controls of this shell's sections (src/ee/): the
+// Settings page's License card tells it what the license answer says.
+function paintLicenseEntitlements(l) {
   const instructions = document.getElementById("set-agents-instructions");
   instructions.readOnly = l.features?.organizationInstructions !== true;
   document.getElementById("organization-instructions-entitlement").textContent = instructions.readOnly
@@ -3255,111 +3065,11 @@ function paintLicense(l) {
   });
   const domainToggle = document.getElementById("user-auto-approval-enabled");
   if (domainToggle && !domainToggle.checked) domainToggle.disabled = l.features?.companyDomainApproval !== true;
-
-  const banner = document.getElementById("license-banner");
-  banner.className = `license-banner ${l.banner?.level || ""}`.trim();
-  banner.textContent = l.banner?.text || "";
-  banner.hidden = !l.banner;
-
-  // Everything here comes from the licensing platform's response. The key fields are already
-  // escaped below; the free-text ones must be too, because this list is rendered as HTML.
-  const facts = [
-    ["Tier", l.tier === "none" ? "no key" : escapeHtml(l.tier)],
-    ["Organization", escapeHtml(l.organization || "—")],
-    ["Key", l.hasLicenseKey ? `…${escapeHtml(l.licenseKeyLast4)} (from ${escapeHtml(l.licenseKeySource)})` : "none"],
-    ["Registered channels", fmtLicenseLimit(l.limits?.channels)],
-    ["Registered users", fmtLicenseLimit(l.limits?.users)],
-    ["Conversation threads / channel / month", l.limits?.conversationsPerChannelPerMonth === undefined ? "not reported" : fmtLicenseLimit(l.limits.conversationsPerChannelPerMonth)],
-    ["AI messages / channel / month", fmtLicenseLimit(l.limits?.messagesPerConversationPerMonth)],
-    ["Last verified", fmtLicenseTime(l.verifiedAt)],
-    ["Next check", fmtLicenseTime(l.nextCheckAt)],
-    ["Expires", l.expiresAt ? fmtLicenseTime(l.expiresAt) : "—"],
-    ["Installation id", `<code>${escapeHtml(l.installationId || "")}</code>`],
-    ["Platform", `<code>${escapeHtml(l.platformUrl || "")}</code>`],
-  ];
-  if (l.tier !== "free" && l.limits?.conversations !== null) facts.push(["Active channels / month", fmtLicenseLimit(l.limits?.conversations)]);
-  // A rejected offline payload is named in every state, not only when it decides the state: a key
-  // verified online can be running next to a broken CHANNELGATE_LICENSE_PAYLOAD.
-  if (l.offlinePayloadRejected) facts.push(["Offline payload", `rejected — ${escapeHtml(l.offlinePayloadRejected)}`]);
-  if (l.placeholderPublicKey) facts.push(["Signing key", "PLACEHOLDER — this build cannot verify a production key"]);
-  // When the monthly usage counts last reached the licensing platform (src/ee/limits.js).
-  const report = l.usageReport;
-  if (report?.applies) {
-    const last = report.lastSentAt ? `${fmtLicenseTime(report.lastSentAt)} (${escapeHtml(report.lastSentMonth || "")})` : "none yet";
-    facts.push(["Last usage report", report.warning ? `${last} — ⚠️ ${escapeHtml(report.warning)}` : last]);
-  }
-  document.getElementById("license-facts").innerHTML = facts
-    .map(([k, v]) => `<dt>${escapeHtml(k)}</dt><dd>${v}</dd>`)
-    .join("");
-
-  const usage = l.usage || { conversations: [], runs: 0, month: "" };
-  document.getElementById("license-usage-month").textContent = usage.month ? `· ${usage.month} (UTC)` : "";
-  const cap = l.limits?.messagesPerConversationPerMonth ?? null;
-  const rows = usage.conversations || [];
-  const host = document.getElementById("license-usage");
-  if (!rows.length) {
-    host.innerHTML = `<p class="license-usage-empty">No AI messages yet this month.</p>`;
-    return;
-  }
-  // The bar is scaled to the CAP when there is one, so "how close am I?" is readable at a glance
-  // instead of every conversation filling the track relative to the busiest one.
-  const max = cap === null ? Math.max(1, ...rows.map((r) => r.runs)) : cap;
-  const limitLine = cap === null
-    ? `Unlimited AI messages per channel on this tier — bars are relative to the busiest channel.`
-    : `Limit: ${cap} AI messages per channel this month. A channel is warned once at 80% and refused at the limit.`;
-  host.innerHTML =
-    `<p class="license-usage-limit">${escapeHtml(limitLine)}</p>` +
-    rows.map((r) => {
-      const pct = Math.max(2, Math.min(100, (r.runs / max) * 100));
-      const ratio = cap === null ? 0 : r.runs / cap;
-      const tone = ratio >= 1 ? "over" : ratio >= 0.8 ? "near" : "";
-      const name = `${r.conversationId} · ${r.activeConversations ?? 0} active threads` + (r.admitted ? "" : " (not in this month's allowed set)");
-      return `<div class="bar-row">
-        <span class="bar-name" title="${escapeHtml(name)}">${escapeHtml(name)}</span>
-        <span class="bar-track"><span class="bar-fill ${tone}" style="width:${pct}%${tone ? "" : ";background:var(--orange)"}"></span></span>
-        <span class="bar-val">${r.runs}${cap === null ? "" : ` / ${cap}`}</span>
-      </div>`;
-    }).join("");
 }
-
-// Collect a per-model rates table into the settings PUT shape. Both tables carry their field names
-// in `data-f`, so one reader covers the Codex and Claude tables and neither can drift from the
-// other's column set.
-function readRatesTable(tableId) {
-  const out = {};
-  for (const tr of document.querySelectorAll(`#${tableId} tbody tr[data-model]`)) {
-    const r = {};
-    for (const inp of tr.querySelectorAll("input[data-f]")) r[inp.dataset.f] = Number(inp.value || 0);
-    out[tr.dataset.model] = r;
-  }
-  return out;
-}
-const readCodexRates = () => readRatesTable("codex-rates");
-const readClaudeRates = () => readRatesTable("claude-rates");
 
 function bindSettings() {
-  // "Verify now": one bounded round trip to the platform. It is allowed to be slow (the platform
-  // may be down) but it always says what happened — a silent button is the failure mode this
-  // whole card exists to avoid.
-  const verifyBtn = document.getElementById("license-verify");
-  const verifyMsg = document.getElementById("license-verify-msg");
-  verifyBtn.addEventListener("click", async () => {
-    verifyBtn.disabled = true;
-    verifyMsg.textContent = "Checking with the ChannelGate platform…";
-    try {
-      const result = await api("/api/license/verify", { method: "POST" });
-      verifyMsg.textContent = result.outcome === "verified"
-        ? "Verified."
-        : `Check finished: ${result.outcome}${result.detail ? ` (${result.detail})` : ""}`;
-      const fresh = await api("/api/license");
-      paintLicense({ ...result, usage: fresh.usage, usageReport: fresh.usageReport });
-    } catch (error) {
-      verifyMsg.textContent = `Couldn't verify: ${error.message}`;
-    } finally {
-      verifyBtn.disabled = false;
-    }
-  });
-  for (const id of ["clear-composio-sdk-key", "clear-admin-user", "clear-license-key", "clear-gchat-key", "clear-teams-secret", "clear-container-claude-token", "clear-perplexity-session-token", "clear-gemini-api-key"]) {
+  // The Settings page arms its own sections' clear buttons.
+  for (const id of ["clear-composio-sdk-key", "clear-admin-user", "clear-gchat-key", "clear-teams-secret", "clear-perplexity-session-token"]) {
     const btn = document.getElementById(id);
     // The button lives inside the field's <label>; preventDefault stops the click from
     // bubbling to the label and focusing the token input.
@@ -3397,137 +3107,6 @@ function bindSettings() {
     }
   }
 
-  document.getElementById("reset-channel-runtime").addEventListener("click", async () => {
-    const saved = document.getElementById("reset-channel-runtime-saved");
-    // Two scopes, because clearing channel meta alone only changes what NEW threads inherit: a
-    // thread pinned by hand (/model → "just this thread", or a claude/codex directive) keeps its
-    // own harness and model until that per-thread pin is cleared too.
-    const choice = await confirmDialog({
-      title: "Reset every channel to gateway defaults?",
-      body: "Every channel's engine, model and effort overrides will be cleared. \"Channels only\" changes what new threads inherit; threads that were pinned by hand (/model → just this thread) keep their pinned harness and model. \"Channels + threads\" also clears those per-thread engine, model and effort pins — existing threads still keep the engine that owns their live session. Access, tools, tokens and DM templates stay unchanged. Save any changed gateway defaults first. This can't be undone.",
-      confirmLabel: "Channels only",
-      alternativeLabel: "Channels + threads",
-      danger: true,
-      alternativeDanger: true,
-    });
-    if (!choice) return;
-    const includeThreads = choice === "alternative";
-    saved.textContent = "resetting…";
-    try {
-      const r = await api("/api/channels/reset-runtime", { method: "POST", body: JSON.stringify({ includeThreads }) });
-      const threadNote = includeThreads ? ` and ${r.threads} thread pin(s)` : "";
-      saved.textContent = `✓ reset ${r.count} channel(s)${threadNote}`;
-      await loadConversations();
-      await infoDialog({
-        title: "Channel runtime reset",
-        body: `Reset ${r.count} channel(s)${threadNote} to the gateway engine and model defaults.`
-          + (includeThreads ? "" : " Threads pinned with /model keep their own harness and model — re-run this and pick \"Channels + threads\" to clear those too."),
-      });
-      setTimeout(() => (saved.textContent = ""), 6000);
-    } catch (e) {
-      saved.textContent = "✗ " + e.message;
-    }
-  });
-
-  document.getElementById("reset-access").addEventListener("click", async () => {
-    const saved = document.getElementById("reset-access-saved");
-    const ok = await confirmDialog({
-      title: "Reset access on every channel?",
-      body: "Who-can-use resets to the org default access policy; who-can-manage resets to org admins only; named-member & manager lists are cleared. Capability profiles, skills, connectors and tokens are left untouched. This can't be undone.",
-      confirmLabel: "Reset all",
-      danger: true,
-    });
-    if (!ok) return;
-    saved.textContent = "resetting…";
-    try {
-      const r = await api("/api/channels/reset-access", { method: "POST", body: JSON.stringify({}) });
-      saved.textContent = `✓ reset ${r.count} channel(s)`;
-      await loadConversations();
-      // Explicit completion confirmation the admin can't miss (the inline note is small + auto-clears).
-      await infoDialog({ title: "Access reset", body: `Reset access on ${r.count} channel(s).` });
-      setTimeout(() => (saved.textContent = ""), 4000);
-    } catch (e) {
-      saved.textContent = "✗ " + e.message;
-    }
-  });
-
-  document.getElementById("reset-nudges").addEventListener("click", async () => {
-    const saved = document.getElementById("reset-nudges-saved");
-    const on = document.getElementById("set-default-nudges").checked;
-    const ok = await confirmDialog({
-      title: `Turn no-response reminders ${on ? "ON" : "OFF"} for every user?`,
-      body: `Every existing user will be set to the current default (${on ? "on" : "off"}). Personal choices are lost. Save the setting first if you just changed it. This can't be undone.`,
-      confirmLabel: on ? "Enable on all" : "Disable on all",
-      danger: true,
-    });
-    if (!ok) return;
-    saved.textContent = "applying…";
-    try {
-      const r = await api("/api/users/reset-nudges", { method: "POST", body: JSON.stringify({}) });
-      saved.textContent = `✓ applied to ${r.count} user(s)`;
-      await loadUsers();
-      await infoDialog({ title: "Reminders applied", body: `Set no-response reminders ${r.nudges ? "on" : "off"} for ${r.count} user(s).` });
-      setTimeout(() => (saved.textContent = ""), 4000);
-    } catch (e) {
-      saved.textContent = "✗ " + e.message;
-    }
-  });
-
-  document.getElementById("save-settings").addEventListener("click", async () => {
-    const saved = document.getElementById("settings-saved");
-    saved.textContent = "saving…";
-    // Only the fields this admin actually changed. Everything else is left to whatever the daemon
-    // holds now — the whole point: an unrelated save must not revert another writer.
-    let form;
-    try { form = readSettingsForm(); }
-    catch (e) { saved.textContent = "✗ " + e.message; return; }
-    const patch = diffSettingsPayload(SETTINGS_BASELINE || {}, form);
-    // The pool sits beside the license it belongs to: a save that moves the default sends both,
-    // or the daemon would clear the pool as it does for a bare engine change.
-    if (Object.hasOwn(patch, "engine") && Object.hasOwn(form, "enginePool")) patch.enginePool = form.enginePool;
-    // Only (re)connect Slack when a Slack token was actually changed in this save — a normal
-    // settings change just persists and takes effect on the next message, no reconnect.
-    const slackTokenChanged = !!(form.slackBotToken || form.slackAppToken || form.slackSigningSecret);
-    try {
-      if (Object.hasOwn(patch, "publicUrl")) {
-        const me = await api("/api/auth/me");
-        if (!me.bootstrap) await freshAdminAuth();
-      }
-      const r = await api("/api/settings", {
-        method: "PUT",
-        body: JSON.stringify({
-          ...patch,
-          // Echo the version this page was painted from: the server refuses the save (409) if
-          // anything wrote settings in the meantime, instead of landing it on a newer state.
-          ...(SETTINGS_VERSION ? { settingsVersion: SETTINGS_VERSION } : {}),
-          connectSlack: slackTokenChanged,
-        }),
-      });
-      for (const id of ["clear-composio-sdk-key", "clear-admin-user", "clear-license-key", "clear-gchat-key", "clear-teams-secret", "clear-container-claude-token", "clear-perplexity-session-token", "clear-gemini-api-key"]) disarmClearTok(document.getElementById(id));
-      for (const card of QWEN_PROVIDER_CARDS) disarmClearTok(card.clearBtn);
-      // A saved key kicks off a fresh verification server-side; repaint so the card shows the new
-      // state (and the new last4) instead of the pre-save one.
-      loadLicense().catch(() => { /* the save itself succeeded — the card refreshes on reload */ });
-      saved.textContent = slackTokenChanged ? (r.slack?.connected ? "✓ saved & reconnected" : "✓ saved") : "✓ saved";
-      // Paint directly from the representation returned by the write that committed. A second GET
-      // is unnecessary and can repaint stale client/cache state over the just-saved boolean.
-      paintSettings(r);
-      await loadHealth();
-    } catch (e) {
-      // 409 = somebody wrote settings between this page's load and its Save, so NOTHING was saved.
-      // The refusal carries the current representation: repaint from it (the page must stop
-      // holding values the daemon no longer has) and name what moved, so the admin can re-apply
-      // their change knowing what it would have landed on.
-      if (e.status === 409 && e.body) {
-        const moved = changedSettingKeys(SETTINGS_SNAPSHOT || {}, e.body, SETTINGS_NON_VALUE_KEYS);
-        paintSettings(e.body);
-        saved.textContent = `✗ ${e.message}${moved.length ? ` Changed elsewhere: ${moved.join(", ")}.` : ""}`;
-        return;
-      }
-      saved.textContent = "✗ " + e.message;
-    }
-  });
-
   document.getElementById("reconnect-slack").addEventListener("click", async () => {
     const saved = document.getElementById("settings-saved");
     try {
@@ -3544,60 +3123,6 @@ function bindSettings() {
     const r = await api("/api/slack/disconnect", { method: "POST" });
     renderSlackStatus(r.slack);
     await loadHealth();
-  });
-
-  document.getElementById("restart-daemon").addEventListener("click", async () => {
-    const choice = await confirmDialog({
-      title: "Restart the daemon?",
-      body: "Wait until idle allows ongoing work to finish (up to five minutes). Force restart skips the wait and interrupts active turns and jobs; an update in progress may fail.",
-      confirmLabel: "Wait until idle",
-      alternativeLabel: "Force restart",
-      alternativeDanger: true,
-    });
-    if (!choice) return;
-    const force = choice === "alternative";
-    const msg = document.getElementById("daemon-msg");
-    let before;
-    let started;
-    try {
-      before = await api("/api/health");
-      started = await api("/api/daemon/restart", { method: "POST", body: JSON.stringify({ force }) });
-    } catch (e) {
-      msg.textContent = "✗ " + (e.body?.message || e.message);
-      return;
-    }
-    msg.textContent = force ? "Force restart requested — active work will be interrupted…" : "Checking ongoing work…";
-    const deadline = Date.now() + (force ? 0 : Number(started.waitMs || 300_000)) + 60_000;
-    const timer = setInterval(async () => {
-      try {
-        const health = await api("/api/health");
-        if (health.instanceId && health.instanceId !== before.instanceId) {
-          clearInterval(timer);
-          msg.textContent = "✓ back online — reloading…";
-          window.location.reload();
-          return;
-        }
-        const status = await api(`/api/daemon/restart/status?id=${encodeURIComponent(started.id)}`);
-        if (status.phase === "cancelled") {
-          clearInterval(timer);
-          msg.textContent = "Restart cancelled — ongoing work is still active.";
-          return;
-        }
-        if (status.phase === "waiting" && status.activity?.total) {
-          msg.textContent = `Waiting for ${status.activity.total} active work signal${status.activity.total === 1 ? "" : "s"}…`;
-        } else if (status.phase === "restarting") {
-          msg.textContent = "Restarting…";
-        } else {
-          msg.textContent = "Checking ongoing work…";
-        }
-      } catch {
-        msg.textContent = "Restarting…";
-      }
-      if (Date.now() >= deadline) {
-        clearInterval(timer);
-        msg.textContent = "Restart status is still unresolved — reload or check gateway activity.";
-      }
-    }, 2000);
   });
 }
 
@@ -3667,38 +3192,9 @@ async function loadHealth() {
     HEALTH_ENGINES = engines;
     if (firstHealth) licensesManager?.paint();
     document.getElementById("logout").style.display = h.authEnabled ? "" : "none";
-    paintContainerRuntimeHealth(h.containerRuntime);
   } catch {
-    paintContainerRuntimeHealth(null);
+    // The Settings page says when the health endpoint does not answer.
   }
-}
-
-// The read-only status line under the Container runtime card: what the daemon actually found on
-// this host, so "I enabled it and nothing happens" is answerable without reading the boot log.
-function paintContainerRuntimeHealth(state) {
-  const el = document.getElementById("container-runtime-health");
-  if (!el) return;
-  if (!state) { el.textContent = "Status unavailable — the health endpoint did not answer."; return; }
-  const cli = state.cli || {};
-  const image = state.image || {};
-  const bits = [];
-  if (!cli.ok) bits.push(`No usable container CLI — ${cli.reason || "none found"}.`);
-  else {
-    const who = `${cli.kind || cli.bin || "container CLI"}${cli.version ? ` ${cli.version}` : ""}${cli.rootless ? " (rootless)" : ""}`;
-    bits.push(`${who} · ${state.running || 0} channel container${state.running === 1 ? "" : "s"} running.`);
-    bits.push(image.present ? `Image ${image.ref} ready.` : `Image ${image.ref || "(unset)"} is not built — ${image.reason || "run npm run build:image on the gateway host"}.`);
-  }
-  if (image.desiredToolchain || image.toolchain) {
-    for (const [name, wanted] of Object.entries(image.desiredToolchain || {})) {
-      if (name !== "@openai/codex" && name !== "@anthropic-ai/claude-code") continue;
-      bits.push(`${name === "@openai/codex" ? "Codex" : "Claude"}: built ${image.toolchain?.[name] || "unknown"}, desired ${wanted}.`);
-    }
-    if (image.needsRebuild) bits.push(image.managed ? "Image rebuild required; run Update to retry." : "Custom image needs an operator rebuild.");
-    if (state.awaitingImage) bits.push(`${state.awaitingImage} container(s) awaiting the built image; adopted on the next idle start.`);
-  }
-  if (state.socket && state.socket.listening === false) bits.push("The gateway control socket is not listening — container runs would have no gateway tools.");
-  if (state.service?.advice) bits.push(state.service.advice);
-  el.textContent = bits.join(" ");
 }
 
 
@@ -3904,7 +3400,7 @@ document.getElementById("schedule-history-modal").addEventListener("click", (eve
 document.getElementById("drivesync-sync-all").addEventListener("click", async () => {
   const button = document.getElementById("drivesync-sync-all");
   const result = document.getElementById("drivesync-sync-all-result");
-  if (settingsDirty) { result.textContent = "Save your changes first — Sync all now uses the saved settings."; return; }
+  if (settingsDirty()) { result.textContent = "Save your changes first — Sync all now uses the saved settings."; return; }
   button.disabled = true;
   result.textContent = "Starting…";
   try {
@@ -3946,49 +3442,6 @@ for (const b of document.querySelectorAll(".nav-item")) {
 }
 // API docs → jump to the token field in Settings.
 
-// Guide links can point to a control in another category.
-document.getElementById("settings-body").addEventListener("click", (event) => {
-  const link = event.target.closest('a[href^="#set-"]');
-  if (!link || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
-  const target = document.getElementById(link.hash.slice(1));
-  if (!target) return;
-  event.preventDefault();
-  if (target.matches(".setsec")) settingsNavigation.choose(target.dataset.sec);
-  else settingsNavigation.reveal(target);
-});
-document.getElementById("settings-body").addEventListener("change", (event) => {
-  if (event.target.matches("input[type=checkbox]")) refreshFeatureCards();
-});
-
-// Settings dirty tracking — any input/change in the panes flips the savebar to "Unsaved changes"
-// (the savebar and tool filter boxes are exempt — filtering a
-// checklist is a view action, not a config change). A successful save re-loads settings, clearing it.
-{
-  const view = document.getElementById("view-settings");
-  const onEdit = (e) => { if (e.target.closest("#settings-body") && !e.target.closest(`.checks-filter, ${SELF_SAVING_CONTROLS}`)) markSettingsDirty(); };
-  view.addEventListener("input", onEdit);
-  view.addEventListener("change", onEdit);
-}
-
-// Chip editors (trusted apps / network domains) — Enter/comma adds a chip, × removes one; both
-// sync back into the hidden <input> the save handler reads.
-for (const container of document.querySelectorAll("#view-settings .chips[data-chip-for]")) {
-  const input = container.querySelector(".chip-input");
-  input.addEventListener("keydown", (e) => {
-    if (e.key === "Enter" || e.key === ",") { e.preventDefault(); addChipValues(container, input.value); input.value = ""; }
-    else if (e.key === "Backspace" && !input.value) {
-      const chips = container.querySelectorAll(".c");
-      if (chips.length) { chips[chips.length - 1].remove(); serializeChips(container); markSettingsDirty(); }
-    }
-  });
-  input.addEventListener("blur", () => { if (input.value.trim()) { addChipValues(container, input.value); input.value = ""; } });
-  container.addEventListener("click", (e) => {
-    const x = e.target.closest(".chip-x");
-    if (x) { x.closest(".c").remove(); serializeChips(container); markSettingsDirty(); }
-    else if (e.target === container) input.focus();
-  });
-}
-
 document.getElementById("fs-up").addEventListener("click", (e) => {
   const parent = e.currentTarget.dataset.parent;
   if (parent) fsBrowse(parent);
@@ -4025,7 +3478,9 @@ async function init() {
     card.className = "setcard identity-link-card";
     const title = document.createElement("h2");
     title.textContent = identity.linkRequired ? "Link your gateway admin user" : "Complete dashboard access setup";
-    const access = document.getElementById("admin-access");
+    const access = document.createElement("div");
+    access.id = "admin-access";
+    access.className = "setcard admin-access-card";
     card.append(title, access);
     gate.append(card);
     document.body.append(gate);

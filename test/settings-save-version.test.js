@@ -11,6 +11,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import express from "express";
 import { ensureTestEnv } from "./helpers.js";
+import { settingsPageSource, settingsReleased } from "./settings-release.js";
 
 ensureTestEnv();
 
@@ -148,6 +149,26 @@ test("a save's own version echo cannot be frozen by the patch", async () => {
 
 // ── The client contract ──────────────────────────────────────────────────────────
 test("the Settings page sends a diff against what it was painted from", () => {
+  if (settingsReleased()) {
+    // The Settings page of the dashboard release (ui/admin-pages/settings.ts).
+    const page = settingsPageSource();
+    const paint = page.slice(page.indexOf("function paint(settings: Settings, users: unknown) {"), page.indexOf("async function load()"));
+    const save = page.slice(page.indexOf('save.addEventListener("click"'), page.indexOf("reload: () =>"));
+    // One form reader for the baseline and the save, or the diff would compare two shapes.
+    assert.match(page, /function readForm\(\): Form \{/);
+    assert.match(paint, /baseline = readForm\(\)/);
+    assert.match(paint, /version = settings\?\.settingsVersion/);
+    assert.match(save, /const patch = diffSettingsPayload\(baseline, form\)/);
+    assert.match(save, /\.\.\.patch,/);
+    assert.match(save, /settingsVersion: version/);
+    // A refused save repaints from the refusal's payload instead of leaving stale values on screen.
+    assert.match(save, /refusal\?\.status === 409/);
+    assert.match(save, /paint\(current, null\)/);
+    assert.match(save, /changedSettingKeys\(snapshot, current/);
+    // Nothing pending may survive a repaint, or the baseline would swallow it.
+    assert.match(paint, /clear-tok\.armed/);
+    return;
+  }
   const client = readFileSync(new URL("../public/app.js", import.meta.url), "utf8");
   const paint = client.slice(client.indexOf("function paintSettings(s) {"), client.indexOf("async function loadSettings()"));
   const save = client.slice(
@@ -209,6 +230,13 @@ test("Behind a reverse proxy (trustProxy) validates, persists, round-trips and d
   }
   settings.saveSettings({ trustProxy: "" });
   // The Settings page paints and saves the select like every other connection field.
+  if (settingsReleased()) {
+    const page = settingsPageSource();
+    assert.match(page, /trustProxy: trustProxy\.value/);
+    assert.match(page, /trustProxy\.value = s\.trustProxy \|\| ""/);
+    assert.match(page, /h\("select", \{ attrs: \{ id: "set-trust-proxy" \} \},[\s\S]*value: "cloudflare"[\s\S]*value: "xff"/);
+    return;
+  }
   const ui = readFileSync(new URL("../public/app.js", import.meta.url), "utf8");
   assert.match(ui, /trustProxy: document\.getElementById\("set-trust-proxy"\)\.value/);
   assert.match(ui, /document\.getElementById\("set-trust-proxy"\)\.value = s\.trustProxy \|\| ""/);

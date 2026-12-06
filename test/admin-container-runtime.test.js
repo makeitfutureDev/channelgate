@@ -8,6 +8,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import express from "express";
 import { ensureTestEnv } from "./helpers.js";
+import { settingsPageSource, settingsReleased } from "./settings-release.js";
 
 ensureTestEnv();
 
@@ -186,6 +187,33 @@ test("the retired runtime pin is ignored by the meta and DM PUTs, and every chan
 // ── The admin UI ──────────────────────────────────────────────────────────────────────────────
 
 test("the admin UI has a Container runtime card wired to the API, and no switch or per-channel pin", () => {
+  if (settingsReleased()) {
+    // The Settings page of the dashboard release (ui/admin-pages/settings/system.ts).
+    const page = settingsPageSource();
+    const client = readFileSync(new URL("../public/app.js", import.meta.url), "utf8");
+    for (const id of ["set-container-cli", "set-container-image",
+      "set-container-idle", "set-container-max", "set-container-pids", "set-container-memory", "set-container-cpus",
+      "set-container-full-access-home",
+      "set-container-claude-token", "clear-container-claude-token", "container-runtime-health"]) {
+      assert.match(page, new RegExp(`id: "${id}"`), id);
+    }
+    assert.match(page, /claude setup-token/);
+    for (const gone of ["set-container-enabled", "set-container-default", "ch-runtime"]) {
+      assert.doesNotMatch(page, new RegExp(gone), gone);
+      assert.doesNotMatch(client, new RegExp(gone), gone);
+    }
+    assert.doesNotMatch(page + client, /containerRuntimeEnabled|containerDefaultBackend/);
+    assert.match(page, /containerFullAccessHome: fullHome\.checked/);
+    assert.match(page, /fullHome\.checked = s\.containerFullAccessHome === true/);
+    assert.match(page, /clearContainerClaudeOauthToken: true/);
+    assert.match(page, /ctx\.reveal\("containerClaudeOauthToken"\)/);
+    assert.match(client, /reveal: \(field\) => revealSecret\("settings", field\)/);
+    assert.match(page, /containerRuntimeText\(answer\?\.containerRuntime\)/);
+    assert.doesNotMatch(page, /host sandbox/);
+    assert.doesNotMatch(page, /stay on the host/);
+    assert.match(page, /Admin-mode channels run in their container too/);
+    return;
+  }
   const html = readFileSync(new URL("../public/index.html", import.meta.url), "utf8");
   const client = readFileSync(new URL("../public/app.js", import.meta.url), "utf8");
 
