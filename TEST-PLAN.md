@@ -24894,3 +24894,54 @@ npm run check:static
   Pass: nothing differs from the same pages before the update (screenshots attached).
 - QA registry: the Claude and Codex cases for this entry are NOT yet in the registry; the
   coordinator adds them at the programme's landing step.
+
+## Connection selections and MCP discovery read adapter facts (0.7.3, 2026-12-06)
+
+The shape a selected catalog connection is stored in (`persistedSelectionForEngine` in
+`src/gateway/mcp-discovery.js`) reads the adapter fact `mcpSelection` through
+`mcpSelectionShape` in `src/engines/registry.js` instead of comparing the model family with a
+harness name: `"inventory"` ({id, name, kind, serverName, toolPrefix?}) is declared on the built-in
+Codex sign-in, whose variants (`codex-eu`, `codex-channel`) and ChatGPT sign-in licenses inherit it
+by spreading; a Codex provider license declares `"pattern"` ({name, match, namespace}) explicitly,
+as its own model family always gave it; Claude, its licenses and Qwen keep the default `"pattern"`.
+`src/engines/contract.js` refuses any other declared value. MCP discovery lists through one table,
+`MCP_LISTERS` (keyed by harness id: how to list, whether a channel's own sign-in has its own cached
+inventory, and the Enterprise feature that per-channel listing needs); an engine id with no entry
+lists as Claude does, as it always has (a candidate for failing closed later). No stored
+selection, cache key, TTL, stale-while-revalidate refresh, entitlement check or inventory changes.
+
+Automated:
+
+```sh
+node scripts/run-tests.mjs test/mcp-selection-facts.test.ts test/mcp-discovery.test.js test/claude-mcp-selection-admission.test.js test/one-connection-list-review.test.js test/enterprise-selected-controls.test.js test/teams-settings-catalog.test.js test/engine-capacity-facts.test.ts test/static-guard-rails.test.ts
+npm run check:types
+npm run check:static
+```
+
+- [x] `mcp-selection-facts`: committed first against the code as it was; over every registered
+  engine and one license of each kind (Codex and Claude sign-in, Codex and Claude provider), plus a
+  fake adapter spreading Codex and one declaring its own shape, the stored shape and
+  `mcpSelectionShape` equal the old model-family comparison; an unknown engine still throws; the
+  fact reaches the admin page's plain manifests; a malformed `mcpSelection` does not load.
+- [x] `mcp-discovery`: `MCP_LISTERS` has exactly one entry per harness; for every engine id (and
+  `""`, unknown and prototype names) the lister, the per-channel entitlement check and the cache
+  key are those of the old `engine === "codex"` comparisons; Qwen, the Codex variants and unknown
+  ids list as Claude does.
+- [x] `static-guard-rails`: `mcp-discovery.js` leaves the harness literal baseline (6 comparisons
+  fewer).
+- [ ] Live, Claude and Codex, testing gateway, Slack — **not yet executed** (end-of-programme live
+  pass). Fixture: the testing gateway's testing channel (container runtime) with Claude Code and
+  Codex both signed in and approved there, at least one catalog connection in Admin → Connections
+  whose tools the gateway can open, and a second testing channel signed in to its own Codex account
+  (`codex-channel`, Enterprise) with at least one MCP server configured in that account.
+  1. In a Claude thread of the testing channel, open Settings → Connections, select one catalog
+     connection, save, then reopen Settings → Connections. Pass: it is still selected.
+  2. Ask "Which tools from <connection name> can you use?". Pass: the answer lists that
+     connection's tools.
+  3. Repeat steps 1 and 2 in a Codex thread (pin it with `/model`, or start it with `codex`). Pass:
+     the connection stays selected, is listed by its server name, and the agent lists its tools.
+  4. In the channel signed in to its own Codex account, open Settings → Connections. Pass: the
+     list is that account's own servers (not the gateway's Codex account), a selection survives a
+     reopen, and a Codex turn there lists the selected server's tools.
+- QA registry: the Claude and Codex cases for this entry are NOT yet in the registry; the
+  coordinator adds them at the programme's landing step.

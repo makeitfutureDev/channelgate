@@ -580,6 +580,9 @@ function codexProviderLicense(codex, record) {
     // The conversation's one list, of which this license opens none: the host Codex account's MCP
     // configuration is that account's.
     mcpMetaKey: "allowedMcps",
+    // Its model family is its own (`license:<id>`), so its selections have always been stored as
+    // patterns, not as entries of the Codex sign-in's inventory: kept explicitly, not inherited.
+    mcpSelection: "pattern",
     // The gateway estimates a Codex turn from OpenAI's rate table, which is this license's bill
     // only when the server IS OpenAI's: any other server records tokens and no dollar figure.
     costRateKey: vendor ? codex.costRateKey : "",
