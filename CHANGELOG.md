@@ -22,6 +22,16 @@
 - Rebuild the channel image once with `npm run build:image -- --no-cache` to pick up the
   refreshed base image (Node inside the container); a newer base alone never triggers a rebuild.
 
+- Changed: the agent changes a person's own reply mentions, voice auto-start and personal
+  Composio key with `change_setting` (keys `personal.replyMentions`, `personal.voiceAutoStart`,
+  `personal.composioToken`; an empty value removes the key). They replace four tools
+  (`set_my_reply_mentions`, `set_my_voice_auto_start`, `set_my_composio_token`,
+  `clear_my_composio_token`), whose names still answer in 0.7.3 and are gone in 0.7.4. The
+  answers, who may change what and the audit events are unchanged: a key is saved only in the
+  person's own direct message, is never said back, and every answer to a pasted key reminds the
+  person to delete that message (now worded for every chat system, no longer "Slack message"); an
+  API run or another conversation's agent is refused. Custom skills or guide overrides that name
+  the old tools keep working; update them before 0.7.4.
 - Changed: the agent's skill authoring, proposal, template and source tools are four tools with
   an `action`: `skill` (`create`, `update`, `delete`, `publish`, `set_scope`, `set_governance`),
   `skill_proposals` (`propose`, `list`, `decide`), `skill_templates` (`list`, `preview`, `apply`,

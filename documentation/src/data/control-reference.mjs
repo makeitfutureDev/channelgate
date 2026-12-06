@@ -3,7 +3,7 @@ export const controlPages = [
   { slug: 'knowledge-and-instructions', label: 'Memory and instructions', description: 'Search, retrieve, and maintain durable knowledge and standing rules.' },
   { slug: 'mcp-connections', label: 'MCP connections', description: 'Discover, select, and remove engine-specific connections.' },
   { slug: 'skills', label: 'Skill management', description: 'All catalog, grant, template, revision, source, and governance controls.' },
-  { slug: 'accounts-and-secrets', label: 'Accounts and secrets', description: 'Manage personal connector tokens and protected variables.' },
+  { slug: 'accounts-and-secrets', label: 'Accounts and secrets', description: 'Manage email accounts and protected variables.' },
   { slug: 'conversation-settings', label: 'Conversation and gateway settings', description: 'Modes, folders, Drive sync, VPN state, updates, and operating guides.' },
   { slug: 'automation', label: 'Automation', description: 'Create, update, inspect, and delete schedules; review execution history.' },
   { slug: 'workspace-and-files', label: 'Workspace and file transfer', description: 'Bounded file inspection, Composio staging, and public links.' },
