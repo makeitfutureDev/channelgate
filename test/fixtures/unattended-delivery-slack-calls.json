@@ -942,5 +942,191 @@
         ]
       }
     }
+  ],
+  "api-run/slack-channel-token": [
+    {
+      "method": "chat.postMessage",
+      "args": {
+        "channel": "C_UD_API_TOKEN",
+        "text": "🚀 API run started (job `<job>`) for <@U_UD_TOKEN>\n\n*Request:*\nSummarize *today* &lt;!channel&gt;"
+      }
+    },
+    {
+      "method": "chat.getPermalink",
+      "args": {
+        "channel": "C_UD_API_TOKEN",
+        "message_ts": "1800000000.000001"
+      }
+    },
+    {
+      "method": "reactions.add",
+      "args": {
+        "channel": "C_UD_API_TOKEN",
+        "timestamp": "1800000000.000001",
+        "name": "arrow_forward"
+      }
+    },
+    {
+      "method": "apiCall:agents.sessions.setStatus",
+      "args": {
+        "channel_id": "C_UD_API_TOKEN",
+        "thread_ts": "1800000000.000001",
+        "status": "processing",
+        "username": "AI agent"
+      }
+    },
+    {
+      "method": "apiCall:assistant.threads.setStatus",
+      "args": {
+        "channel_id": "C_UD_API_TOKEN",
+        "thread_ts": "1800000000.000001",
+        "status": "is gathering information…",
+        "loading_messages": [
+          "Gathering information…"
+        ]
+      }
+    },
+    {
+      "method": "apiCall:assistant.threads.setStatus",
+      "args": {
+        "channel_id": "C_UD_API_TOKEN",
+        "thread_ts": "1800000000.000001",
+        "status": ""
+      }
+    },
+    {
+      "method": "apiCall:agents.sessions.setStatus",
+      "args": {
+        "channel_id": "C_UD_API_TOKEN",
+        "thread_ts": "1800000000.000001",
+        "status": "active",
+        "username": "AI agent"
+      }
+    },
+    {
+      "method": "reactions.remove",
+      "args": {
+        "channel": "C_UD_API_TOKEN",
+        "timestamp": "1800000000.000001",
+        "name": "arrow_forward"
+      }
+    },
+    {
+      "method": "chatStream",
+      "args": {
+        "channel": "C_UD_API_TOKEN",
+        "thread_ts": "1800000000.000001",
+        "task_display_mode": "plan",
+        "recipient_user_id": "U_UD_TOKEN",
+        "recipient_team_id": "T_UD"
+      }
+    },
+    {
+      "method": "stream.stop",
+      "args": {
+        "markdown_text": "Stub engine reply (resume=no; mcp=yes; settings=yes; permprompt=yes; oauth=yes; model=)\n\n<@U_UD_TOKEN>",
+        "blocks": [
+          {
+            "type": "context",
+            "elements": [
+              {
+                "type": "mrkdwn",
+                "text": "Claude · high · $<cost>"
+              }
+            ]
+          },
+          {
+            "type": "actions",
+            "elements": [
+              {
+                "type": "button",
+                "action_id": "cg_channel_files",
+                "text": {
+                  "type": "plain_text",
+                  "text": "📂 Files",
+                  "emoji": true
+                },
+                "accessibility_label": "Open channel files",
+                "value": "{\"o\":\"open\",\"c\":\"C_UD_API_TOKEN\",\"t\":\"1800000000.000001\",\"u\":\"U_UD_TOKEN\"}"
+              },
+              {
+                "type": "button",
+                "action_id": "cg_channel_secrets",
+                "text": {
+                  "type": "plain_text",
+                  "text": "🔑 Variables",
+                  "emoji": true
+                },
+                "accessibility_label": "Manage channel variables",
+                "value": "{\"o\":\"open\",\"c\":\"C_UD_API_TOKEN\",\"t\":\"1800000000.000001\",\"u\":\"U_UD_TOKEN\"}"
+              },
+              {
+                "type": "button",
+                "action_id": "cg_channel_settings",
+                "text": {
+                  "type": "plain_text",
+                  "text": "⚙️ Settings",
+                  "emoji": true
+                },
+                "accessibility_label": "View channel settings",
+                "value": "{\"o\":\"open\",\"c\":\"C_UD_API_TOKEN\",\"t\":\"1800000000.000001\",\"u\":\"U_UD_TOKEN\"}"
+              },
+              {
+                "type": "button",
+                "action_id": "cg_reply_dashboard",
+                "text": {
+                  "type": "plain_text",
+                  "text": "📊 Dashboard",
+                  "emoji": true
+                },
+                "accessibility_label": "Open your personal Activity page",
+                "value": "{\"o\":\"open\",\"c\":\"C_UD_API_TOKEN\",\"t\":\"1800000000.000001\",\"u\":\"U_UD_TOKEN\"}"
+              }
+            ]
+          },
+          {
+            "type": "context_actions",
+            "elements": [
+              {
+                "type": "feedback_buttons",
+                "action_id": "cg_reply_feedback",
+                "positive_button": {
+                  "text": {
+                    "type": "plain_text",
+                    "text": "Mark as done (thread owner only)"
+                  },
+                  "accessibility_label": "Mark conversation as done (thread owner only)",
+                  "value": "up:{\"c\":\"C_UD_API_TOKEN\",\"t\":\"1800000000.000001\",\"u\":\"U_UD_TOKEN\"}"
+                },
+                "negative_button": {
+                  "text": {
+                    "type": "plain_text",
+                    "text": "Move to Later (thread owner only)"
+                  },
+                  "accessibility_label": "Move conversation to Later (thread owner only)",
+                  "value": "down:{\"c\":\"C_UD_API_TOKEN\",\"t\":\"1800000000.000001\",\"u\":\"U_UD_TOKEN\"}"
+                }
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "method": "apiCall:assistant.threads.setStatus",
+      "args": {
+        "channel_id": "C_UD_API_TOKEN",
+        "thread_ts": "1800000000.000001",
+        "status": ""
+      }
+    },
+    {
+      "method": "apiCall:agents.sessions.setStatus",
+      "args": {
+        "channel_id": "C_UD_API_TOKEN",
+        "thread_ts": "1800000000.000001",
+        "status": "active"
+      }
+    }
   ]
 }

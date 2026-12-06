@@ -178,6 +178,31 @@ test("an HTTP run API turn in a Slack channel: kickoff, permalink, live progress
   check("api-run/slack-thread", calls);
 });
 
+// A channel token's run acts AS its creator, a real Slack user: its reply streams to them
+// (chat.startStream), tags them when they asked for reply mentions, and its menu is theirs. These
+// are the options whose loss re-opens the streamed-reply stall, so they are recorded too.
+test("an HTTP run API turn from a channel token in a Slack channel: the streamed reply, the mention and the creator's menu", async () => {
+  saveSettings({ engine: "claude", memoryReviewEvery: 0, composioMode: "personal" });
+  const CHANNEL = "C_UD_API_TOKEN", CREATOR = "U_UD_TOKEN";
+  const entry = await upsertChannelEntry(CHANNEL, { name: "ud-api-token", type: "channel" });
+  const meta = { channelId: CHANNEL, name: "ud-api-token", type: "channel", template: "custom", engine: "claude", allowedMcps: [], platform: "slack" };
+  await saveChannelMeta(entry.slug, meta);
+  await mkdir(resolveRuntime(entry.slug, meta).cwd, { recursive: true });
+  await setUser(CREATOR, { approved: true, name: "Token Creator", replyMentions: true });
+  const backend = createFakeRuntimeBackend();
+  setRuntimeResolver((slug: string, m: Row) => fakeTarget(backend, slug, m));
+  const { client, calls } = recordingSlack(CREATOR);
+  const slack = { snapshot: () => ({ connected: true, teamId: "T_UD", botUserId: "U_BOT" }), getClient: () => client };
+  const principal = { channelId: CHANNEL, slug: entry.slug, createdBy: CREATOR, tokenId: "tok_ud" };
+  const started = await startApiRun({ message: "Summarize **today** <!channel>", principal, slack, queueMemoryReview: () => null });
+  assert.equal(started.ok, true, started.error || "");
+  await until(() => { const job = getApiJob(started.jobId); return job && !["running", "queued"].includes(job.status) && !job.deliveryPending; }, "the run to settle");
+  await settle();
+  assert.equal(getApiJob(started.jobId).status, "completed");
+  assert.ok(calls.some((call) => call.method === "chatStream"), "the creator's reply is streamed");
+  check("api-run/slack-channel-token", calls);
+});
+
 test("a saved Slack answer recovered after a restart: the chunked reply with its footer and buttons", async () => {
   const CHANNEL = "C_UD_RECOVER", AUTHOR = "U_UD_RECOVER", THREAD = "1700000000.000200";
   const entry = await upsertChannelEntry(CHANNEL, { name: "ud-recover", type: "channel" });
