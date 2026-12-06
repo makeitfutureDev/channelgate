@@ -410,7 +410,6 @@
     "src/platforms/msteams/webhook.js",
     "src/platforms/msteams/workspace-access.js",
     "src/platforms/notify.js",
-    "src/platforms/queue-choice.js",
     "src/platforms/queued-events.js",
     "src/platforms/reaction-controls.js",
     "src/platforms/registry.js",

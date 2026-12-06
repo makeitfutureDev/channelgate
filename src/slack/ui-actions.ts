@@ -4,6 +4,7 @@
 // view handler here; the click becomes the router's CardClick and the router's answer is applied:
 //
 //   replace (settled)  chat.update of the clicked card for everyone (an ephemeral card: its response_url)
+//   remove (settled)   chat.delete of the clicked card (an ephemeral card: its response_url)
 //   reply (privately)  chat.postEphemeral to the clicker (from an ephemeral card: that card is replaced)
 //   open               views.open of the dialog, remembered by its view id
 //   form               the form again with its error: views.update of the dialog, or privately
@@ -56,6 +57,7 @@ export interface SlackUiClient {
     update: (args: Record<string, unknown>) => Promise<unknown>;
     postEphemeral: (args: Record<string, unknown>) => Promise<unknown>;
     postMessage: (args: Record<string, unknown>) => Promise<unknown>;
+    delete?: (args: Record<string, unknown>) => Promise<unknown>;
   };
   views: {
     open: (args: Record<string, unknown>) => Promise<{ view?: { id?: string } } | unknown>;
@@ -229,6 +231,13 @@ export async function applySlackCardResult(client: SlackUiClient, envelope: Slac
   if (result.form) {
     // One clicker's error is theirs alone: the form comes back to them, never onto the shared card.
     return answerPrivately(client, envelope, renderUiBlocks(result.form.form, { error: result.form.error, inputs: "inline" }), { respond, log });
+  }
+  if (result.final && result.remove) {
+    // Closed: Slack's delete leaves nothing behind, so the card goes (the busy-thread card's Added to queue).
+    const failed = (error: unknown) => log(`[slack] card removal failed: ${(error as any)?.data?.error || (error as Error)?.message}`);
+    if (envelope.ephemeral && respond) await respond({ delete_original: true }).catch(failed);
+    else if (envelope.messageTs && client.chat.delete) await client.chat.delete({ channel: envelope.channel, ts: envelope.messageTs }).catch(failed);
+    return;
   }
   if (result.final && result.replace) {
     const rendered = renderState(result.replace);

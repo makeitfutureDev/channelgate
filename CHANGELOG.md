@@ -45,6 +45,12 @@
   `workspace_search`, on every chat system. Those three stay for a harness that declares it has no
   file tools of its own (the new required engine fact `nativeFileRead`). Update a custom skill or
   guide override that tells the agent to call them.
+- Changed: Teams and Google Chat queued-message cards gain Added to queue and use Slack's wording.
+  A message sent to a busy thread shows the same card on Slack, Microsoft Teams and Google Chat
+  ("⏳ Your message is queued (position N).", Added to queue, Steer Conversation, Cancel Request);
+  Added to queue closes the card without touching the queue. An admin may answer another
+  person's card only while a member of the conversation. On Google Chat over Pub/Sub the sender
+  gets Steer and Cancel as private single-use links.
 - Added: on Google Chat connected over Pub/Sub, where Google delivers no button clicks,
   `ask_questions` now works: the thread gets a short notice and the requester gets two private
   links by direct message, one opening the form in a browser and one cancelling it. The

@@ -25,6 +25,7 @@ const { approvalRequestCard } = await import("../src/gateway/approval-card.ts");
 const { backgroundStartedUi, backgroundJobStatus, backgroundStatusLines } = await load("../src/gateway/background-status.js");
 const { reminderAckUi, REMINDER_ACK_REASONS } = await load("../src/gateway/reminder-acks.ts");
 const { uiActionButton, uiCard, uiChoiceField, uiForm, uiNotice } = await load("../src/platforms/ui-intent.ts");
+const { queueRef } = await load("../src/platforms/queue-choice.ts");
 const { getDb } = await load("../src/db/index.js");
 const { gatewayRoot } = await load("../src/config/paths.js");
 const { mkdirSync, writeFileSync, rmSync } = await import("node:fs");
@@ -136,7 +137,11 @@ test("the cards posted today carry the parameters captured above (the harness sw
   const approvals = actions(renderUiCard(approvalRequestCard({ id: APPROVAL, toolName: "Bash", approvalType: "permission" }, { scopes: ["once", "thread"] }), { capabilities: { buttons: true } }));
   assert.deepEqual(approvals.map(byKey), [byKey(p({ r: APPROVAL, scope: "once", cgInputs: "none" }, { cgAction: "approval.respond", stateId: "" })),
     byKey(CAPTURED[13].parameters), byKey(CAPTURED[14].parameters)]);
-  assert.deepEqual(actions(queuedMessageChatCard({ queuedEvent: { kind: "chat", eventId: EVENT } })), [CAPTURED[3].parameters, CAPTURED[4].parameters]);
+  // The queued card is the shared one now: Added to queue first, and its row rides as `r` (an event
+  // id with slashes in its base64url form; cards posted before carry `q`/`e`, captured above).
+  const queueParameters = (verb: string) => p({ r: queueRef({ kind: "chat", eventId: EVENT }) }, { cgAction: verb, stateId: "" });
+  assert.deepEqual(actions(queuedMessageChatCard({ queuedEvent: { kind: "chat", eventId: EVENT } })),
+    ["queue.queue", "queue.steer", "queue.cancel"].map(queueParameters));
   const form = uiForm({ ref: QUESTION, title: "Pick", text: "Pick one", fields: [uiChoiceField({ id: "c0", label: "Which?", options: [{ label: "A", value: "0" }, { label: "B", value: "1" }] })],
     actions: [{ id: "submit", label: "Submit answers", primary: true, submitsInputs: true }, { id: "cancel", label: "Cancel", submitsInputs: false }] });
   assert.deepEqual(actions(questionFormChatCard(form)), [CAPTURED[7].parameters, CAPTURED[8].parameters]);
@@ -316,7 +321,7 @@ test("the approval looks: the decision's own outcome card stays; a refusal is th
     card: chatCard("Action unavailable", [chatText("Approval unavailable: this approval was already decided.")]), text: "Action unavailable" }]);
 });
 
-test("the queue looks: the still-queued card with both buttons for the sender, the reason for a stranger, the outcome line when settled", async () => {
+test("the queue looks: the still-queued card with the three buttons for the sender, the reason for a stranger, the outcome line when settled", async () => {
   const waiting = "Your message is next in line.";
   let answer: any = { final: false, text: waiting, reply: { text: waiting, privately: true } };
   const router = createCardActionRouter({ audit: () => {} });

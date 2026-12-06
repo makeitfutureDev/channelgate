@@ -92,7 +92,7 @@ test("every current Teams card's data still names its router action and record, 
 test("the cards posted today carry the data captured above (the harness switch its shared ref)", () => {
   const actionsOf = (card: any) => card.actions.map((action: any) => action.data);
   assert.deepEqual(actionsOf(queuedMessageCard({ position: 1, queuedEvent: { kind: "bot", eventId: EVENT } })),
-    [{ cgAction: "queue.steer", q: "bot", e: EVENT }, { cgAction: "queue.cancel", q: "bot", e: EVENT }]);
+    [{ cgAction: "queue.queue", r: `bot:${EVENT}` }, { cgAction: "queue.steer", r: `bot:${EVENT}` }, { cgAction: "queue.cancel", r: `bot:${EVENT}` }]);
   // The harness-switch card is the shared one now: its record rides as `r` (cards posted before
   // carry `h`, captured above, and still decode).
   assert.deepEqual(actionsOf(renderUiCard(harnessSwitchCard(CHOICE, { failedEngine: "claude", otherEngine: "codex", kind: "usage_limit", transientRetries: 0, bothFailed: false, fallbackError: "", alsoFailed: [] })).card),
@@ -289,17 +289,18 @@ test("the acknowledged reminder look is the card model's acknowledged reminder, 
     { type: "AdaptiveCard", version: "1.4", body: [{ type: "TextBlock", text: REMINDER_ACK_REASONS.denied, wrap: true }] });
 });
 
-test("the still-queued sender card keeps its title, reason and both buttons; a settled queue card is its bold line", async () => {
+test("the still-queued sender card keeps its title, reason and the three buttons; a settled queue card is its bold line", async () => {
   const waiting = "Your message is next in line.";
   let answer: any = { final: false, text: waiting, reply: { text: waiting, privately: true } };
   const steer = { ...neutralCardActions().find((definition: any) => definition.name === "queue.steer"), handle: () => answer };
   const router = createCardActionRouter({ audit: () => {} });
   router.define(steer);
-  const button = (title: string, verb: string) => ({ type: "Action.Execute", title, verb, data: { cgAction: verb, q: "bot", e: EVENT },
-    fallback: { type: "Action.Submit", title, data: { cgAction: verb, q: "bot", e: EVENT } } });
-  assert.deepEqual(await clickThrough(router, { cgAction: "queue.steer", q: "bot", e: EVENT }), { type: "AdaptiveCard", version: "1.4",
-    body: [{ type: "TextBlock", text: "⏳ Your message is still queued.", wrap: true, weight: "Bolder" }, { type: "TextBlock", text: waiting, wrap: true }],
-    actions: [button("Steer conversation", "queue.steer"), button("Cancel request", "queue.cancel")] });
+  // A card posted before the card model (`q`/`e`) is answered with the card model's (`r`).
+  const button = (title: string, verb: string, style = "") => ({ type: "Action.Execute", title, verb, data: { cgAction: verb, r: `bot:${EVENT}` },
+    associatedInputs: "none", ...(style ? { style } : {}), fallback: { type: "Action.Submit", title, data: { cgAction: verb, r: `bot:${EVENT}` }, associatedInputs: "none" } });
+  assert.deepEqual(await clickThrough(router, { cgAction: "queue.steer", q: "bot", e: EVENT }), { type: "AdaptiveCard", version: "1.4", fallbackText: waiting,
+    body: [{ type: "TextBlock", text: "⏳ Your message is still queued.", wrap: true, weight: "Bolder", size: "Medium" }, { type: "TextBlock", text: waiting, wrap: true }],
+    actions: [button("Added to queue", "queue.queue", "positive"), button("Steer Conversation", "queue.steer"), button("Cancel Request", "queue.cancel", "destructive")] });
   answer = { final: false, denied: true, text: "Only the sender can do this.", reply: { text: "Only the sender can do this.", privately: true } };
   assert.deepEqual(await clickThrough(router, { cgAction: "queue.steer", q: "bot", e: EVENT }), { type: "AdaptiveCard", version: "1.4",
     body: [{ type: "TextBlock", text: "Only the sender can do this.", wrap: true, weight: "Bolder" }] });

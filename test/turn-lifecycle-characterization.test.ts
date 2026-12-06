@@ -34,7 +34,8 @@ const { readSessionContext } = await import("../src/gateway/session-context.ts")
 const { resetEngineCooldowns } = await import("../src/gateway/run.js");
 const { performShutdown, isForceStopping } = await import("../src/gateway/shutdown.js");
 const slackPipeline = await import("../src/slack/message-pipeline.js");
-const { BUSY_THREAD_STEER_ACTION, handleBusyThreadChoice } = await import("../src/slack/busy-thread-choice.js");
+const { slackQueueTransport } = await import("../src/slack/busy-thread-choice.js");
+const { handleSlackUiAction } = await import("../src/slack/ui-actions.ts");
 const { startGoogleChat } = await import("../src/platforms/googlechat/transport.js");
 const { createGoogleChatControls } = await import("../src/platforms/googlechat/controls.js");
 const { googleChatAdapter } = await import("../src/platforms/googlechat.js");
@@ -236,14 +237,15 @@ test("Slack: a message queued behind a busy thread, then steered in", async () =
   await delay(150);
   const raw: Row[] = [];
   const post = s.client.chat.postMessage;
-  s.client.chat.postMessage = async (message: Row) => { raw.push(message); return post(message); };
+  s.client.chat.postMessage = async (message: Row) => { const posted = await post(message); raw.push({ ...message, ts: posted?.ts }); return posted; };
   const second = s.send("100.2", "the replacement task", { thread_ts: "100.1" });
-  await until(() => raw.some(message => message.blocks?.some((b: Row) => b.elements?.some((el: Row) => el.action_id === BUSY_THREAD_STEER_ACTION))), "the queue card");
-  const card = raw.find(message => message.blocks?.some((b: Row) => b.elements?.some((el: Row) => el.action_id === BUSY_THREAD_STEER_ACTION)));
-  const steer = card?.blocks.flatMap((b: Row) => b.elements || []).find((el: Row) => el.action_id === BUSY_THREAD_STEER_ACTION);
-  await (handleBusyThreadChoice as (...args: unknown[]) => Promise<unknown>)({ ack: async () => {},
-    body: { user: { id: s.user }, channel: { id: s.channel }, message: { ts: "bot.choice", thread_ts: "100.1" } }, action: steer, client: s.client },
-  { processMessage: processMessageEvent });
+  const steerOf = (message: Row) => message.blocks?.flatMap((b: Row) => b.elements || []).find((el: Row) => String(el.action_id).startsWith("cgui:queue.steer:"));
+  await until(() => raw.some(steerOf), "the queue card");
+  const card = raw.find(steerOf) as Row;
+  // The card model's button, through the card action router (as Slack delivers a `cgui:` click).
+  await (handleSlackUiAction as (...args: unknown[]) => Promise<unknown>)({ ack: async () => {}, client: s.client,
+    body: { type: "block_actions", user: { id: s.user }, channel: { id: s.channel }, container: { message_ts: card.ts, thread_ts: "100.1" }, actions: [steerOf(card)] } },
+  { transport: slackQueueTransport() });
   await Promise.all([first, second]);
   check("slack/queued-then-steer", s.result("100.1"));
 });
@@ -432,10 +434,10 @@ test("Google Chat: a message queued behind a busy thread, then steered in", asyn
   await c.send("first");
   await until(() => c.held.seen.length === 1, "the first run");
   await c.send("second");
-  const queueCard = () => c.connector.cards.find((payload: Row) => payload.card?.header?.title?.startsWith("⏳ Waiting"));
+  const queueCard = () => c.connector.cards.find((payload: Row) => payload.card?.header?.title?.startsWith("⏳ Your message is queued"));
   await until(queueCard, "the queue card");
   const card = queueCard();
-  const [steer] = card.card.sections.flatMap((section: Row) => section.widgets).flatMap((widget: Row) => widget.buttonList?.buttons || []);
+  const [, steer] = card.card.sections.flatMap((section: Row) => section.widgets).flatMap((widget: Row) => widget.buttonList?.buttons || []);
   await c.click(steer, c.connector.cards.indexOf(card));
   await until(() => c.held.seen.length === 2, "the steered run");
   await until(() => c.said(/Interrupted to answer your newer message/), "the interrupted answer");

@@ -5,7 +5,7 @@
 // anything itself: each decision re-reads its own durable record and re-checks the clicker, as it
 // does from the chat systems' own controls.
 //
-//   queue.steer, queue.cancel        answerQueueChoice (platforms/queue-choice.js)            the intake row
+//   queue.queue, .steer, .cancel     answerQueueChoice (platforms/queue-choice.ts)            the waiting row of its lane
 //   harness.switch, harness.retry    answerHarnessSwitchChoice (platforms/harness-switch-choice.ts)  active_runs choice
 //   questions.submit, .cancel        answerQuestionForm (platforms/question-forms.ts)         question_requests
 //   approval.respond                 handlePlatformApproval (gateway/approvals.ts)            approval_requests / pending
@@ -15,13 +15,12 @@
 // Each card names its record under `r`, as the UiCard renderers of every chat system write it (for
 // the queue, `r` is `lane:eventId`); without `r`, the key cards posted before the card model already
 // carry (`q`/`e`, `h`, `q`, `id`, `id`, `a`) is read, so their buttons answer the same way. Either
-// way the action's pattern checks the value. No chat system routes through here yet: registering
-// changes no behaviour.
+// way the action's pattern checks the value.
 import { getUser } from "../config/store.js";
 import { handlePlatformApproval } from "./approvals.ts";
 import { BACKGROUND_ACCESS_DENIED, BACKGROUND_STATUS_ACTION, backgroundAccessEntry, backgroundJobStatus, backgroundStatusUi } from "./background-status.js";
 import { REMINDER_ACK_ACTION, REMINDER_ACK_REASONS, acknowledgeReminder, closeReminderCards } from "./reminder-acks.ts";
-import { QUEUE_CANCEL_ACTION, QUEUE_STEER_ACTION, answerQueueChoice } from "../platforms/queue-choice.js";
+import { QUEUE_CANCEL_ACTION, QUEUE_QUEUE_ACTION, QUEUE_REF, QUEUE_STEER_ACTION, answerQueueChoice, parseQueueRef, queueChoiceResult, rosterMembership } from "../platforms/queue-choice.ts";
 import { HARNESS_CHOICE_ID, HARNESS_RETRY_ACTION, HARNESS_SWITCH_ACTION, answerHarnessSwitchChoice } from "../platforms/harness-switch-choice.ts";
 import { QUESTION_CANCEL_ACTION, QUESTION_ID, QUESTION_SUBMIT_ACTION, answerQuestionForm } from "../platforms/question-forms.ts";
 import { uiNotice, type UiCard } from "../platforms/ui-intent.ts";
@@ -30,9 +29,8 @@ import { liveConnector } from "../platforms/live.js";
 import { parseConversationId } from "../platforms/ids.js";
 import { cardActions, type CardActionDefinition, type CardActionResult, type CardActionRouter, type RoutedCardClick } from "./card-actions.ts";
 
-// The reference shapes each decision itself accepts (queue-choice.js QUEUE_EVENT_ID behind a lane
-// word; background-status.js JOB_ID; reminder-acks.ts ACK_ID; an approval's own id).
-const QUEUE_REF = /^[a-z]{1,16}:[A-Za-z0-9:_.=+/-]{1,512}$/;
+// The reference shapes each decision itself accepts (queue-choice.ts QUEUE_REF: a lane word and its
+// row's id; background-status.js JOB_ID; reminder-acks.ts ACK_ID; an approval's own id).
 const JOB_REF = /^[a-f0-9-]{4,40}$/i;
 const ACK_REF = /^[0-9a-f]{8}$/;
 const APPROVAL_REF = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
@@ -60,7 +58,9 @@ export interface NeutralCardActionDeps {
 
 export function neutralCardActions({ approve = handlePlatformApproval, access = backgroundAccessEntry, acknowledge = acknowledgeReminder,
   loadUser = getUser as (id: string) => Promise<{ name?: string } | null>, jobs }: NeutralCardActionDeps = {}): CardActionDefinition[] {
-  // The busy-thread choice: Steer conversation / Cancel request on a message already queued.
+  // The busy-thread choice: Added to queue / Steer Conversation / Cancel Request on a message
+  // already queued. An admin answering another person's card must be a live member of the
+  // conversation: the chat system's own check (`isMember`), else its member roster.
   const queue = (name: string): CardActionDefinition => ({
     name,
     refPattern: QUEUE_REF,
@@ -68,14 +68,15 @@ export function neutralCardActions({ approve = handlePlatformApproval, access = 
     async handle(click) {
       const port = click.transport.queue;
       if (!port) throw new Error("This connection has no queued-message intake.");
-      const split = click.ref.indexOf(":");
-      const result = await answerQueueChoice({ action: click.action, data: { q: click.ref.slice(0, split), e: click.ref.slice(split + 1) },
-        conversationId: click.conversationId, actorId: click.actorId, lanes: port.lanes, store: port.store, conversation: port.conversation,
-        auditEvent: port.auditEvent }) as { text: string; final: boolean; denied?: boolean };
-      if (result.final) return settled("Queued message", result.text);
-      // The sender is told why it still waits (the chat system re-offers its two buttons); a
-      // refused stranger gets the reason only.
-      return privately(result.text, result.denied ? { denied: true } : {});
+      const event = parseQueueRef(click.ref);
+      if (!event) throw new Error("Invalid queue control.");
+      const answer = await answerQueueChoice({ action: click.action, data: { q: event.kind, e: event.eventId },
+        conversationId: click.conversationId, actorId: click.actorId, lanes: port.lanes, store: port.store as never, conversation: port.conversation as never,
+        auditEvent: port.auditEvent, isMember: click.transport.isMember ?? rosterMembership(click.platform, click.transport.connector) });
+      // Settled: the card's line (or, for Added to queue where a delete leaves nothing, no card);
+      // the sender is told why it still waits with the three buttons again; a refused stranger
+      // gets the reason only.
+      return queueChoiceResult(answer, { platform: click.platform, event });
     },
   });
 
@@ -165,7 +166,7 @@ export function neutralCardActions({ approve = handlePlatformApproval, access = 
   };
 
   return [
-    queue(QUEUE_STEER_ACTION), queue(QUEUE_CANCEL_ACTION),
+    queue(QUEUE_QUEUE_ACTION), queue(QUEUE_STEER_ACTION), queue(QUEUE_CANCEL_ACTION),
     harness(HARNESS_SWITCH_ACTION), harness(HARNESS_RETRY_ACTION),
     questions(QUESTION_SUBMIT_ACTION), questions(QUESTION_CANCEL_ACTION),
     approval, backgroundStatus, reminder,

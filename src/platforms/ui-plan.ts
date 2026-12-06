@@ -40,9 +40,10 @@ export type UiPlan = "inline" | "dialog" | "link" | "text";
 type Capabilities = Readonly<Record<string, unknown>> | null | undefined;
 
 // The card actions a link may take (their handlers: src/gateway/card-action-handlers.ts). The names
-// are their owners' (platforms/question-forms.ts, platforms/harness-switch-choice.ts);
-// test/card-link-rung.test.ts holds the two together.
-export const CARD_LINK_ACTIONS: readonly string[] = Object.freeze(["questions.submit", "questions.cancel", "harness.switch", "harness.retry"]);
+// are their owners' (platforms/question-forms.ts, platforms/harness-switch-choice.ts,
+// platforms/queue-choice.ts QUEUE_LINK_ACTIONS); test/card-link-rung.test.ts holds them together.
+export const CARD_LINK_ACTIONS: readonly string[] = Object.freeze(["questions.submit", "questions.cancel", "harness.switch", "harness.retry",
+  "queue.steer", "queue.cancel"]);
 
 const actionButtons = (card: UiCard): UiActionButton[] => card.actions.filter((button): button is UiActionButton => button.kind === "action");
 

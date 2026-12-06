@@ -24,7 +24,7 @@ await useFakeRuntime();
 
 const { setUser } = await import("../src/config/store.js");
 const { processMessageEvent, runQueue } = await import("../src/slack/message-pipeline.js");
-const { BUSY_THREAD_STEER_ACTION, BUSY_THREAD_QUEUE_ACTION, BUSY_THREAD_CANCEL_ACTION, busyThreadChoices } = await import("../src/slack/busy-thread-choice.js");
+const { busyThreadChoices } = await import("../src/slack/busy-thread-choice.js");
 const { listActiveRuns } = await import("../src/gateway/active-runs.js");
 const { recoverRuns } = await import("../src/slack/run-recovery.ts");
 
@@ -103,12 +103,12 @@ test("a different message in the same busy thread queues once with optional cont
   try {
     let card;
     for (let attempt = 0; attempt < 200 && !card; attempt++) {
-      card = client.posted.find((m) => m.blocks?.some((b) => b.elements?.some((el) => el.action_id === BUSY_THREAD_STEER_ACTION)));
+      card = client.posted.find((m) => m.blocks?.some((b) => b.elements?.some((el) => String(el.action_id).startsWith("cgui:queue.steer:"))));
       if (!card) await delay(10);
     }
     assert.ok(card, `a new message must get queued controls, got ${JSON.stringify(client.posted)}`);
-    assert.deepEqual(card.blocks.flatMap((b) => b.elements || []).map((b) => b.action_id),
-      [BUSY_THREAD_QUEUE_ACTION, BUSY_THREAD_STEER_ACTION, BUSY_THREAD_CANCEL_ACTION]);
+    assert.deepEqual(card.blocks.flatMap((b) => b.elements || []).map((b) => String(b.action_id).split(":")[1]),
+      ["queue.queue", "queue.steer", "queue.cancel"]);
     assert.equal(runQueue.isQueued(runKey, runId), true);
     assert.equal(listActiveRuns().filter((r) => r.id === runId).length, 1, "the successor is durable before any click");
     const postedBeforeRedelivery = client.posted.length;

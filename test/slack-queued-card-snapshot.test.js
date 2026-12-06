@@ -4,7 +4,8 @@
 // its queue handling moved out of src/slack/message-pipeline.js, and kept green WITHOUT update
 // after the move: the card's text, blocks, action ids and position, the private-link delivery to
 // a tester, the durable `active_runs` row of the queued message, and the position announcement of
-// a message the busy-thread choice re-queues.
+// a message the busy-thread choice re-queues. In 0.7.3 the card itself became the shared card
+// model's (same words and buttons, `cgui:queue.*` ids); the rest is unchanged.
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { setTimeout as delay } from "node:timers/promises";
@@ -24,7 +25,7 @@ const { setUser } = await import("../src/config/store.js");
 const { saveSettings } = await import("../src/config/settings.js");
 const { processMessageEvent, runQueue } = await import("../src/slack/message-pipeline.js");
 const { listActiveRuns } = await import("../src/gateway/active-runs.js");
-const { BUSY_THREAD_STEER_ACTION, busyThreadChoices } = await import("../src/slack/busy-thread-choice.js");
+const { busyThreadChoices } = await import("../src/slack/busy-thread-choice.js");
 
 const USER = "UQSNAP";
 const CHANNEL = "D_QSNAP";
@@ -91,7 +92,7 @@ function fakeSlack() {
   return client;
 }
 
-const isCard = (message) => message.blocks?.some((b) => b.elements?.some((el) => el.action_id === BUSY_THREAD_STEER_ACTION));
+const isCard = (message) => message.blocks?.some((b) => b.elements?.some((el) => String(el.action_id).startsWith("cgui:queue.steer:")));
 
 async function until(check, what) {
   for (let attempt = 0; attempt < 400; attempt++) {
@@ -132,16 +133,22 @@ test("a message in a busy Slack thread is queued with the same card, links and d
   const secondId = idOf(`${runKey}::7100.003`);
   assert.ok(firstId && secondId, `expected one pending choice per queued message, got ${JSON.stringify(records)}`);
 
+  // The shared queued card (platforms/queue-choice.ts) as Slack's card-model renderer draws it
+  // (owner decision 5, 0.7.3): the same words and buttons as before, `cgui:queue.*` action ids.
+  const line = "I’ll pick it up automatically — no action needed. “Added to queue” closes this card. You can also steer the conversation or cancel this queued message while it waits.";
+  const button = (action, index, label, style) => ({ type: "button", action_id: `cgui:${action}:${index}`, text: { type: "plain_text", text: label, emoji: true },
+    value: JSON.stringify({ r: "run:<choice>" }), ...(style ? { style } : {}) });
   const expectedCard = (position) => ({
     channel: CHANNEL,
     thread_ts: thread,
-    text: "Your message is already queued and will run automatically — no action needed. Added to queue closes this card; Steer and Cancel remain available while it waits.",
+    text: `⏳ Your message is queued (position ${position}). ${line}`,
     blocks: [
-      { type: "section", text: { type: "mrkdwn", text: `⏳ Your message is queued (position ${position}). I’ll pick it up automatically — no action needed. “Added to queue” closes this card. You can also steer the conversation or cancel this queued message while it waits.` } },
+      { type: "header", text: { type: "plain_text", text: `⏳ Your message is queued (position ${position}).`, emoji: true } },
+      { type: "section", text: { type: "mrkdwn", text: line } },
       { type: "actions", elements: [
-        { type: "button", style: "primary", action_id: "cg_busy_thread_queue", text: { type: "plain_text", text: "Added to queue" }, value: "<choice>" },
-        { type: "button", action_id: "cg_busy_thread_steer", text: { type: "plain_text", text: "Steer Conversation" }, value: "<choice>" },
-        { type: "button", style: "danger", action_id: "cg_busy_thread_cancel", text: { type: "plain_text", text: "Cancel Request" }, value: "<choice>" },
+        button("queue.queue", 0, "Added to queue", "primary"),
+        button("queue.steer", 1, "Steer Conversation"),
+        button("queue.cancel", 2, "Cancel Request", "danger"),
       ] },
     ],
   });

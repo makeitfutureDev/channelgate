@@ -137,7 +137,7 @@ import { answerRuntimeSlashCommand } from "./runtime-slash.ts";
 import { processMessageEvent, runQueue, stopRunsInChannel, abortRunsInChannel, mentionsBot, stripMentions, isIgnorable, fetchThreadContext, deleteThreadMessages, ensureRegistered, ensureUserKnown, syncAllowedFromMembers, resolveConversation } from "./message-pipeline.js";
 import { registerQuestionActions } from "./questions.js";
 import { appContextForMessage, appContextObservedAt, appContextUserId, createAppContextStore } from "./app-context.js";
-import { registerBusyThreadChoiceActions } from "./busy-thread-choice.js";
+import { registerBusyThreadChoiceActions, slackQueueTransport } from "./busy-thread-choice.js";
 import { registerAgentInterfaceHandlers } from "./agent-interface.js";
 import { isCodeChannelMeta } from "../gateway/code-channels.js";
 import { HOME_CONVERSATION_LIST_MAX, usableConversations, visibleConversations } from "../gateway/home-conversations.ts";
@@ -2624,7 +2624,7 @@ export async function connectAndWire(app) {
   // Every neutral card button (`cgui:`) and dialog goes through the one card action router, and so
   // does the "Check status" button of a background job's started message (cg_bgjob_status). A
   // harness choice's click re-runs the waiting message through the pipeline it came from.
-  registerSlackUiActions(app, { transport: slackHarnessTransport(processMessageEvent) });
+  registerSlackUiActions(app, { transport: slackQueueTransport(slackHarnessTransport(processMessageEvent)) });
 
   // Agent split-pane context changes are metadata only: no registration, authorization, Slack
   // reads, or engine work happens here. The inner event identifies the viewer; installation

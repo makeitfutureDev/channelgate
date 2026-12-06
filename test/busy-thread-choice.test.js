@@ -13,7 +13,10 @@ ensureTestEnv();
 const { useFakeRuntime: __useFakeRuntime } = await import("./runtime-fake.js");
 await __useFakeRuntime();
 
-const { setUser } = await import("../src/config/store.js");
+const { setUser, upsertChannelEntry, saveChannelMeta, defaultChannelMeta } = await import("../src/config/store.js");
+const { readEvents } = await import("../src/util/logger.js");
+const { handleSlackUiAction } = await import("../src/slack/ui-actions.ts");
+const { QUEUE_DONE_TEXT, QUEUED_CARD_LINE } = await import("../src/platforms/queue-choice.ts");
 const { saveSettings } = await import("../src/config/settings.js");
 const { processMessageEvent, runQueue, stopRunsInChannel } = await import("../src/slack/message-pipeline.js");
 const { clearActiveRun, listActiveRuns, recordActiveRun, takeStaleRuns } = await import("../src/gateway/active-runs.js");
@@ -24,7 +27,9 @@ const {
   busyThreadChoices,
   createBusyThreadChoiceStore,
   handleBusyThreadChoice,
+  postQueuedMessageControls,
   registerBusyThreadChoiceActions,
+  slackQueueTransport,
   steerActiveRun,
 } = await import("../src/slack/busy-thread-choice.js");
 
@@ -76,9 +81,17 @@ function fakeSlack() {
   return client;
 }
 
+// The queued-message card's buttons (the shared card model's, `cgui:queue.*`), and one of them as
+// a card posted before 0.7.3 carried it: the legacy action id with the record id as its value.
+const LEGACY_ACTION = { "queue.queue": BUSY_THREAD_QUEUE_ACTION, "queue.steer": BUSY_THREAD_STEER_ACTION, "queue.cancel": BUSY_THREAD_CANCEL_ACTION };
+const cardButtons = (card) => (card?.blocks || []).flatMap((block) => block.elements || []).filter((el) => /^cgui:queue\./.test(String(el.action_id)));
+const actionOf = (el) => String(el.action_id).split(":")[1];
+const legacyButton = (el) => el && { action_id: LEGACY_ACTION[actionOf(el)], value: JSON.parse(el.value).r.replace(/^run:/, "") };
+const queueButton = (card, action) => legacyButton(cardButtons(card).find((el) => actionOf(el) === action));
+
 async function waitForCard(client, thread = THREAD) {
   for (let attempt = 0; attempt < 200; attempt++) {
-    const card = client.posted.find((m) => m.thread_ts === thread && m.blocks?.some((b) => b.elements?.some((el) => el.action_id === BUSY_THREAD_STEER_ACTION)));
+    const card = client.posted.find((m) => m.thread_ts === thread && cardButtons(m).length > 0);
     if (card) return card;
     await delay(10);
   }
@@ -103,7 +116,7 @@ test("a busy-thread follow-up queues automatically, then Steer interrupts withou
 
   const followup = processMessageEvent(event, client, { botUserId: "U_BOT", teamId: "T_BUSY" });
   const card = await waitForCard(client);
-  const steer = card?.blocks.flatMap((block) => block.elements || []).find((button) => button.action_id === BUSY_THREAD_STEER_ACTION);
+  const steer = queueButton(card, "queue.steer");
   assert.ok(steer, `expected a steering card, got ${JSON.stringify(client.posted)}`);
 
   const selected = handleBusyThreadChoice({
@@ -533,7 +546,7 @@ test("Steer Conversation interrupts a cold Claude child quietly and runs the sel
   const followUp = { ...root, text: "replacement Claude task", thread_ts: root.ts, ts: "3085.002" };
   const successor = processMessageEvent(followUp, client, { botUserId: "U_BOT", teamId: "T_BUSY" });
   const card = await waitForCard(client, root.ts);
-  const steer = card?.blocks.flatMap((block) => block.elements || []).find((button) => button.action_id === BUSY_THREAD_STEER_ACTION);
+  const steer = queueButton(card, "queue.steer");
   assert.ok(steer);
   await handleBusyThreadChoice({
     ack: async () => {},
@@ -570,7 +583,7 @@ test("Steer Conversation interrupts Codex quietly and runs the selected message 
   const followUp = { ...root, text: "replacement task", thread_ts: root.ts, ts: "3100.002" };
   const successor = processMessageEvent(followUp, client, { botUserId: "U_BOT", teamId: "T_BUSY" });
   const card = await waitForCard(client, root.ts);
-  const steer = card?.blocks.flatMap((block) => block.elements || []).find((button) => button.action_id === BUSY_THREAD_STEER_ACTION);
+  const steer = queueButton(card, "queue.steer");
   assert.ok(steer, `expected steer button, got ${JSON.stringify(client.posted)}`);
   await handleBusyThreadChoice({
     ack: async () => {},
@@ -604,12 +617,13 @@ for (const [engine, choice] of [["claude", "automatic"], ["claude", "cancel"], [
     const event = { type: "message", channel: CHANNEL, channel_type: "im", user: USER, text: `AUTO-QUEUE-${choice}`, thread_ts: thread, ts: `${thread}.2` };
     const successor = processMessageEvent(event, client, { botUserId: "U_BOT", teamId: "T_BUSY" });
     const card = await waitForCard(client, thread);
-    const buttons = card.blocks.flatMap((b) => b.elements || []);
-    assert.deepEqual(buttons.map((b) => b.action_id), [BUSY_THREAD_QUEUE_ACTION, BUSY_THREAD_STEER_ACTION, BUSY_THREAD_CANCEL_ACTION]);
-    assert.equal(buttons[0].text.text, "Added to queue");
-    assert.equal(buttons[0].style, "primary");
-    assert.equal(buttons[1].style, undefined);
-    assert.match(card.blocks[0].text.text, /no action needed/);
+    const shown = cardButtons(card);
+    assert.deepEqual(shown.map(actionOf), ["queue.queue", "queue.steer", "queue.cancel"]);
+    assert.deepEqual(shown.map((b) => b.text.text), ["Added to queue", "Steer Conversation", "Cancel Request"]);
+    assert.deepEqual(shown.map((b) => b.style), ["primary", undefined, "danger"]);
+    assert.match(JSON.stringify(card.blocks), /no action needed/);
+    // Clicked as a card posted before 0.7.3 would be: the old action ids reach the same decision.
+    const buttons = shown.map(legacyButton);
     assert.equal(runQueue.count(runKey), 2);
     assert.equal(active.controller.signal.aborted, false);
     const runId = `${runKey}::${event.ts}`;
@@ -680,7 +694,8 @@ for (const changedOwner of [false, true]) {
       assert.equal((await click(BUSY_THREAD_STEER_ACTION)).accepted, false);
       assert.equal(active.controller.signal.aborted, false);
       assert.equal(busyThreadChoices.list().some((r) => r.id === id), true);
-      assert.equal(client.updated.at(-1).blocks[1].elements.length, 3);
+      // The sender's "still queued" answer is private and keeps the three buttons.
+      assert.deepEqual(cardButtons(client.ephemeral.at(-1)).map(actionOf), ["queue.queue", "queue.steer", "queue.cancel"]);
       assert.equal((await click(BUSY_THREAD_CANCEL_ACTION)).cancelled, true);
       assert.equal(queued.aborted, true);
       assert.equal(listActiveRuns().some((r) => r.id === queued.runId), false);
@@ -700,7 +715,7 @@ test("failed queued-card delivery still runs the accepted message automatically"
   const client = fakeSlack();
   const post = client.chat.postMessage;
   client.chat.postMessage = async (m) => {
-    if (m.blocks?.some((b) => b.elements?.some((el) => el.action_id === BUSY_THREAD_STEER_ACTION))) throw new Error("Slack unavailable");
+    if (cardButtons(m).length) throw new Error("Slack unavailable");
     return post(m);
   };
   const thread = "no-card";
@@ -734,5 +749,83 @@ test("a queued Cancel racing promotion reports already started without stopping 
   } finally {
     runQueue.release(key, active);
     busyThreadChoices.discard(id);
+  }
+});
+
+test("the queued card's Added to queue (cgui:queue.queue): a stranger is refused privately, the sender closes the card, an admitted admin is audited, a started message answers done", async () => {
+  const ROOM = "C_BUSY_QUEUE_CARD", ADMIN = "U_BUSY_QUEUE_ADMIN", STRANGER = "U_BUSY_QUEUE_STRANGER";
+  const entry = await upsertChannelEntry(ROOM, { name: "busy-queue-card", type: "channel", isDM: false });
+  await saveChannelMeta(entry.slug, defaultChannelMeta({ channelId: ROOM, name: entry.name, type: "channel", isDM: false, platform: "slack" }));
+  await setUser(USER, { name: "Busy User", approved: true });
+  await setUser(ADMIN, { name: "Admin", approved: true, isAdmin: true });
+  await setUser(STRANGER, { name: "Stranger", approved: true });
+  const client = fakeSlack();
+  const members = [USER, STRANGER];
+  client.conversations.members = async () => ({ members, response_metadata: {} });
+  const thread = "queue-card.1";
+  const key = `busy-queue-card::${thread}`;
+  const active = { runId: "queue-card-active", authorId: USER, controller: new AbortController() };
+  const queued = { runId: `${key}::queued`, authorId: USER };
+  await runQueue.acquire(key, active);
+  const waiting = runQueue.acquire(key, queued);
+  recordActiveRun(queued.runId, { channelId: ROOM, slug: entry.slug, threadKey: thread, authorId: USER, text: "queued" });
+  const post = (runId) => postQueuedMessageControls(client, { event: { channel: ROOM, user: USER, thread_ts: thread, ts: `${thread}.${runId}` },
+    runKey: key, runId, targetRunId: active.runId, threadTs: thread });
+  const transport = slackQueueTransport();
+  const click = (card, action, user = USER) => handleSlackUiAction({ ack: async () => {}, client,
+    body: { type: "block_actions", user: { id: user }, channel: { id: ROOM }, container: { message_ts: card.ts, thread_ts: thread },
+      actions: [cardButtons(card).find((el) => actionOf(el) === action)] } }, { transport });
+  const lastCard = () => ({ ...client.posted.at(-1), ts: `bot.${client.posted.length}` });
+  const snapshot = () => ({ run: listActiveRuns().find((r) => r.id === queued.runId), queued: runQueue.snapshot(key).queued.map((item) => item.requestId) });
+  try {
+    await post(queued.runId);
+    const card = lastCard();
+    assert.match(JSON.stringify(card.blocks), new RegExp(QUEUED_CARD_LINE.slice(0, 30)));
+    const before = snapshot();
+
+    // A stranger: a private refusal, the card untouched.
+    await click(card, "queue.queue", STRANGER);
+    assert.match(client.ephemeral.at(-1).text, /belongs to the person who sent that message/);
+    assert.equal(client.ephemeral.at(-1).user, STRANGER);
+    assert.deepEqual([client.updated.length, client.deleted.length], [0, 0]);
+    // An admin who is not a live member of the conversation: refused too.
+    await click(card, "queue.queue", ADMIN);
+    assert.match(client.ephemeral.at(-1).text, /Only a current organization admin with access/);
+    assert.deepEqual([client.updated.length, client.deleted.length], [0, 0]);
+
+    // The sender: Slack deletes the card (a delete leaves no tombstone there); nothing else moves.
+    await click(card, "queue.queue");
+    assert.deepEqual(client.deleted, [{ channel: ROOM, ts: card.ts }]);
+    assert.equal(client.updated.length, 0);
+    assert.deepEqual(snapshot(), before, "the durable row, active_runs and the queue position are unchanged");
+    assert.equal(runQueue.isQueued(key, queued.runId), true);
+    assert.equal(active.controller.signal.aborted, false);
+    assert.equal(busyThreadChoices.list().some((r) => r.queuedRunId === queued.runId), false, "the card's record is settled");
+
+    // A second card: an admitted admin (a live member) may answer it, and is audited.
+    members.push(ADMIN);
+    await post(queued.runId);
+    const second = lastCard();
+    await click(second, "queue.queue", ADMIN);
+    assert.deepEqual(client.deleted.at(-1), { channel: ROOM, ts: second.ts });
+    assert.equal(runQueue.isQueued(key, queued.runId), true);
+    const audit = readEvents().find((row) => row.event === "slack_queue_choice");
+    assert.equal(audit?.admin, true);
+    assert.equal(audit?.outcome, "acknowledged");
+
+    // Once the message has started, the answer is the done text.
+    await post(queued.runId);
+    const third = lastCard();
+    runQueue.release(key, active);
+    await waiting;
+    await click(third, "queue.queue");
+    assert.equal(client.updated.at(-1).ts, third.ts);
+    assert.match(client.updated.at(-1).text, new RegExp(QUEUE_DONE_TEXT.slice(0, 30)));
+    assert.equal(cardButtons(client.updated.at(-1)).length, 0, "the settled card has no buttons");
+  } finally {
+    if (runQueue.activeHandle(key) === active) runQueue.release(key, active);
+    await waiting;
+    if (runQueue.activeHandle(key) === queued) runQueue.release(key, queued);
+    clearActiveRun(queued.runId);
   }
 });
