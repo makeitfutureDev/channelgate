@@ -180,6 +180,9 @@ export interface UiActionButton {
   submitsInputs: boolean;
   /** The click opens a dialog (where the chat system has one) instead of deciding at once. */
   opens?: "dialog";
+  /** Fixed words this one button adds to its click beside the card's ref: which of several answers
+   *  of one action it is (an approval's scope). Never an identity, a session or a harness. */
+  data?: Record<string, string>;
 }
 export interface UiLinkButton { kind: "link"; label: string; url: string }
 export type UiButton = UiActionButton | UiLinkButton;
@@ -198,18 +201,29 @@ export interface UiCard {
 export const UI_CARD_LIMITS = Object.freeze({ blocks: 40, facts: 40, buttons: UI_FORM_LIMITS.actions * 2, preview: UI_FORM_LIMITS.text, person: 200 });
 // The pattern the Teams click normalizer accepts for a card action (msteams/interactions.js).
 const ACTION_NAME = /^[a-z][a-z0-9_.-]{0,79}$/;
+// A button's own data: a few short words under plain names (`r` is the card's ref).
+const BUTTON_DATA = Object.freeze({ keys: 4, key: /^[a-z][A-Za-z0-9]{0,31}$/, value: /^[A-Za-z0-9_.:-]{1,64}$/ });
 
 const isString = (value: unknown): value is string => typeof value === "string";
 
-export function uiActionButton(button: { action: string; label: string; style?: "primary" | "danger"; submitsInputs?: boolean; opens?: "dialog" }): UiActionButton {
+function buttonData(action: string, data: unknown): Record<string, string> | undefined {
+  if (data === undefined) return undefined;
+  const entries = data && typeof data === "object" && !Array.isArray(data) ? Object.entries(data) : null;
+  if (!entries?.length || entries.length > BUTTON_DATA.keys || entries.some(([key, value]) => !BUTTON_DATA.key.test(key) || key === "r"
+    || !isString(value) || !BUTTON_DATA.value.test(value))) throw new TypeError(`Card action ${action} carries invalid button data.`);
+  return Object.fromEntries(entries) as Record<string, string>;
+}
+
+export function uiActionButton(button: { action: string; label: string; style?: "primary" | "danger"; submitsInputs?: boolean; opens?: "dialog"; data?: Record<string, string> }): UiActionButton {
   if (!isString(button.action) || !ACTION_NAME.test(button.action)) throw new TypeError(`A card action must be a short dotted word (${String(button.action)}).`);
   const label = clip(button.label, UI_FORM_LIMITS.label);
   if (!label) throw new TypeError(`Card action ${button.action} needs a label.`);
   if (button.style !== undefined && button.style !== "primary" && button.style !== "danger") throw new TypeError(`Card action ${button.action} has an unknown style.`);
   if (button.opens !== undefined && button.opens !== "dialog") throw new TypeError(`Card action ${button.action} opens something unknown.`);
   if (button.submitsInputs !== undefined && typeof button.submitsInputs !== "boolean") throw new TypeError(`Card action ${button.action} must say whether it submits the inputs.`);
+  const data = buttonData(button.action, button.data);
   return { kind: "action", action: button.action, label, ...(button.style ? { style: button.style } : {}),
-    submitsInputs: button.submitsInputs === true, ...(button.opens ? { opens: button.opens } : {}) };
+    submitsInputs: button.submitsInputs === true, ...(button.opens ? { opens: button.opens } : {}), ...(data ? { data } : {}) };
 }
 
 export function uiLinkButton(button: { label: string; url: string }): UiLinkButton {
@@ -283,7 +297,7 @@ export function uiCard(card: { ref?: string; title: string; text: string; body?:
   const actions = buttons.map((button): UiButton => {
     const made = button?.kind === "link" ? uiLinkButton(button) : button?.kind === "action" ? uiActionButton(button) : null;
     if (!made) throw new TypeError("Unknown card button.");
-    const key = JSON.stringify(made.kind === "action" ? ["action", made.action, made.label] : ["link", made.url, made.label]);
+    const key = JSON.stringify(made.kind === "action" ? ["action", made.action, made.label, made.data ?? null] : ["link", made.url, made.label]);
     if (seen.has(key)) throw new TypeError(`A card repeats the button ${made.label}.`);
     seen.add(key);
     return made;

@@ -9,8 +9,10 @@
 //   (cards.js chatText); a text block or fallback over TEXT_CHARS characters is cut there and says
 //   how many characters it hid, never silently.
 // - An action button is cards.js chatAction: its parameters are `cgAction`, `stateId` and
-//   `{ r: ref, ...sealed }` and nothing else, so a click names the card's durable record and never
-//   an identity, session or harness. A button that opens a dialog is chatDialogAction where the
+//   `{ r: ref, ...sealed }` and the button's own data (which of several answers of one action it
+//   is), nothing else, so a click names the card's durable record and never an identity, session
+//   or harness. On a card holding an input the click reader copies into the parameters
+//   (READER_FORMS), a button that submits no inputs carries the reader's `cgInputs: "none"`. A button that opens a dialog is chatDialogAction where the
 //   connection has dialogs (`capabilities.modals`). A link is chatLink. Chat buttons carry no style
 //   here, as no card before this renderer gave them one.
 // - A preview is model-written text the card model shows fenced: escaped in a monospace block, cut
@@ -30,7 +32,7 @@
 // Who may click, and what a click does, is the feature's; this module renders and decodes only.
 import {
   readUiSubmission, uiCardOfForm, uiPreviewCut, UiSubmissionError,
-  type UiBlock, type UiCard, type UiField, type UiForm, type UiNotice, type UiRawSubmission, type UiSubmission,
+  type UiActionButton, type UiBlock, type UiCard, type UiField, type UiForm, type UiNotice, type UiRawSubmission, type UiSubmission,
 } from "../ui-intent.ts";
 import { chatAction, chatButtons, chatCard, chatDialogAction, chatLink, chatText, escapeCardText, validateChatCard } from "./cards.js";
 import { finalizeChatCard } from "./card-controls.ts";
@@ -129,9 +131,30 @@ function sealedData(card: UiCard, refKey: string, sealed: ChatUiRenderOptions["s
   return data;
 }
 
-function buttonOf(button: UiCard["actions"][number], data: Record<string, string | number | boolean>, dialogs: boolean): Json {
+// A button's own data (ui-intent.ts `data`) beside the card's: never a key the click reader owns
+// outright, the ref, an input's or a sealed field's. A key the reader fills from a form input of that
+// name (`scope`) is named only by a button that submits no inputs, whose click then says so.
+function buttonData(button: UiActionButton, card: UiCard, refKey: string, data: Record<string, unknown>): Record<string, string> {
+  const inputs = new Set((card.fields || []).map((field) => field.id));
+  for (const key of Object.keys(button.data || {})) {
+    const formNamed = READER_FORMS.test(key) || READER_DIALOG_FORMS.test(key);
+    if (!DATA_KEY.test(key) || RESERVED.has(key) || (formNamed && button.submitsInputs) || key === refKey || inputs.has(key) || Object.hasOwn(data, key)) {
+      throw new TypeError(`Card action ${button.action} cannot carry the field ${key}.`);
+    }
+  }
+  return { ...button.data };
+}
+
+// `mergesInputs`: the card holds an input the click reader copies into a click's parameters
+// (READER_FORMS). A button that does not submit the inputs then says so (`cgInputs: "none"`, the
+// reader's own marker), as Teams' `associatedInputs: "none"` does; a card without one is unchanged.
+function buttonOf(button: UiCard["actions"][number], data: Record<string, string | number | boolean>, dialogs: boolean,
+  { card, refKey, mergesInputs }: { card: UiCard; refKey: string; mergesInputs: boolean }): Json {
   if (button.kind === "link") return chatLink(button.label, button.url);
-  const made = button.opens === "dialog" && dialogs ? chatDialogAction(button.label, button.action, "", data) : chatAction(button.label, button.action, "", data);
+  const own = buttonData(button, card, refKey, data);
+  const formNamed = Object.keys(own).some((key) => READER_FORMS.test(key) || READER_DIALOG_FORMS.test(key));
+  const parametersOf = { ...data, ...own, ...(!button.submitsInputs && (mergesInputs || formNamed) ? { cgInputs: "none" } : {}) };
+  const made = button.opens === "dialog" && dialogs ? chatDialogAction(button.label, button.action, "", parametersOf) : chatAction(button.label, button.action, "", parametersOf);
   const parameters = Object.fromEntries(made.onClick.action.parameters.map(({ key, value }: Json) => [key, value]));
   if (Buffer.byteLength(JSON.stringify(parameters)) > PARAMETERS_BYTES) throw new TypeError(`Card action ${button.action} carries too much to be read back.`);
   return made;
@@ -144,7 +167,8 @@ export function renderUiCard(card: UiCard, { capabilities, error = "", sealed, r
   // Without blocks the plain text stands in for the inputs, unless a click could answer them here.
   const shown = card.body.length ? card.body.flatMap((item) => blockWidgets(item, personName)) : fields.length && clicks ? [] : textWidgets(card.text);
   const data = sealedData(card, refKey, sealed);
-  const buttons = card.actions.map((button) => buttonOf(button, data, capabilities?.modals === true));
+  const mergesInputs = fields.some((field) => READER_FORMS.test(field.id));
+  const buttons = card.actions.map((button) => buttonOf(button, data, capabilities?.modals === true, { card, refKey, mergesInputs }));
   // An input (and the question above it) only matters to a click; where none arrives it is left out.
   const kept = [...(error ? [chatText(`⚠️ ${error}`)] : []), ...shown, ...(clicks ? fields.flatMap(fieldWidgets) : [])];
   const finished = finalizeChatCard(chatCard(card.title, [...kept, ...(buttons.length ? [chatButtons(buttons)] : [])]), { buttons: clicks });
@@ -175,7 +199,9 @@ const isForm = (value: UiCard | UiForm): value is UiForm => value.actions.some((
 export function decodeChatUiClick(event: { formInputs?: Json | null; commonEventObject?: { formInputs?: Json | null } | null },
   click: { action: string; data: Record<string, unknown> }, rendered: UiCard | UiForm, { refKey = "r" }: { refKey?: string } = {}): ChatUiClick {
   const card = isForm(rendered) ? uiCardOfForm(rendered) : rendered;
-  const button = card.actions.find((item) => item.kind === "action" && item.action === click.action);
+  // Of several buttons of one action, the one whose own data the click carries.
+  const button = card.actions.find((item) => item.kind === "action" && item.action === click.action
+    && Object.entries(item.data || {}).every(([key, value]) => click.data && Object.hasOwn(click.data, key) && click.data[key] === value));
   if (!button || button.kind !== "action") throw new UiSubmissionError("That card does not offer this action. Use the latest card.");
   const supplied = click.data && Object.hasOwn(click.data, refKey) ? click.data[refKey] : undefined;
   const ref = typeof supplied === "string" ? supplied : "";

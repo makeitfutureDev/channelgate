@@ -9,6 +9,7 @@ import { ensureTestEnv } from './helpers.js';
 const scratch = ensureTestEnv();
 const { createGatewayMcpServer, ctxFromClaims, createDirectDaemonIpc } = await import('../src/mcp/gateway-server.js');
 const { registerTransport, unregisterTransport } = await import('../src/platforms/live.js');
+const { withTeamsUi } = await import('./fixtures/ui-connectors.ts');
 const { setUser, upsertChannelEntry, saveChannelMeta } = await import('../src/config/store.js');
 const { GATEWAY_TOOL_NAMES } = await import('../src/gateway/mcp-catalog.js');
 const { requestApproval, lookupApproval, handlePlatformApproval } = await import('../src/gateway/approvals.ts');
@@ -112,17 +113,18 @@ for (const engine of ['claude', 'codex']) test(`${engine}: Teams public-link app
   saveSettings({ publicUrl: 'https://gateway.example.test', publicFileLinksEnabled: true, approvalLinks: 'always' });
   const cards = []; let posted;
   const displayed = new Promise(resolve => { posted = resolve; });
-  registerTransport('msteams', { getConnector: () => ({ ready: () => true,
+  const teams = withTeamsUi({ ready: () => true,
     postCard: async value => { cards.push(value); posted(); return { messageId: 'approval1', conversationId: channelId }; },
     updateCard: async () => {},
     openDm: async () => assert.fail('No private decision links'),
     post: async () => assert.fail('No fallback or DM posts'),
-  }) });
+  });
+  registerTransport('msteams', { getConnector: () => teams });
   try {
     await session(channelId, engine, async client => {
       const pending = client.callTool({ name: 'add_credential', arguments: { type: 'public_link', path: 'report.docx', purpose: 'share', minutes: 60 } });
       await displayed; await new Promise(resolve => setImmediate(resolve));
-      const id = cards[0].card.actions[0].data.id;
+      const id = cards[0].card.actions[0].data.r;
       assert.ok(lookupApproval(id).entry, 'native card remains actionable after supplemental delivery');
       assert.equal(cards[0].conversationId, channelId);
       assert.equal(cards[0].threadKey, '123456');

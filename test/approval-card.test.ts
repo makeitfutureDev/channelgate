@@ -1,0 +1,283 @@
+// The approval card defined once (src/gateway/approval-card.ts) and drawn on Microsoft Teams and
+// Google Chat by their own renderers: the requester, the tier notice, one button per scope, Deny,
+// Comment on a sign-off card, and the settled notice. Every kind of approval is posted through the
+// real approvals core (requestApproval → platforms/approval-delivery.js) and decided with the card's
+// own click data, so what a button carries is what decides. Cards posted before the card model keep
+// deciding as they always did (test/platform-approvals.test.js, test/teams-ui-actions.test.ts,
+// test/googlechat-ui-actions.test.ts).
+import test, { after } from "node:test";
+import assert from "node:assert/strict";
+import { ensureTestEnv } from "./helpers.js";
+
+ensureTestEnv();
+const load = (name: string) => import(name);
+const { setUser, saveChannelMeta } = await load("../src/config/store.js");
+const { registerTransport, unregisterTransport } = await load("../src/platforms/live.js");
+const { requestApproval, lookupApproval, handlePlatformApproval, approvalScopesFor, MODEL_REQUESTED_NOTE: CORE_NOTE } = await import("../src/gateway/approvals.ts");
+const { approvalRequestCard, approvalOutcomeNotice, approvalTierNotice, MODEL_REQUESTED_NOTE, APPROVAL_ACTION, DURABLE_NOTE } = await import("../src/gateway/approval-card.ts");
+// The renderers' outputs are read as plain JSON here (their exact shapes are what is asserted).
+const { renderUiCard: teamsCard, decodeTeamsUiClick } = await load("../src/platforms/msteams/ui-render.ts");
+const { renderUiCard: chatCard } = await load("../src/platforms/googlechat/ui-render.ts");
+const { renderUiBlocks } = await import("../src/slack/ui-render.ts");
+const { googleChatActionData } = await load("../src/platforms/googlechat/controls.js");
+const { BACKGROUND_STATUS_ACTION } = await load("../src/gateway/background-status.js");
+const { withChatUi, withTeamsUi } = await import("./fixtures/ui-connectors.ts");
+
+type Json = Record<string, any>;
+const ID = "5f0c9a52-6d3e-4b1a-8f27-0c1d2e3f4a5b";
+const tick = () => new Promise((resolve) => setImmediate(resolve));
+const buttons = (card: Json) => card.actions.filter((item: Json) => item.kind === "action");
+const chatButtons = (card: Json) => card.sections.flatMap((section: Json) => section.widgets).flatMap((widget: Json) => widget.buttonList?.buttons || []);
+const chatParameters = (button: Json) => Object.fromEntries(button.onClick.action.parameters.map(({ key, value }: Json) => [key, value]));
+
+// ── The card ────────────────────────────────────────────────────────────────────────────────────
+
+test("a permission card offers one Approve button per scope and Deny, each naming the request and its answer", () => {
+  const card = approvalRequestCard({ id: ID, toolName: "Bash", target: "touch fixture.txt", authorId: "29:card-author", approvalType: "permission" },
+    { scopes: approvalScopesFor({ approvalType: "permission" }) });
+  assert.equal(card.ref, ID);
+  assert.equal(card.title, "🔒 Permission needed — Bash");
+  assert.deepEqual(buttons(card).map((item: Json) => [item.action, item.label, item.data]), [
+    [APPROVAL_ACTION, "Approve once", { scope: "once" }], [APPROVAL_ACTION, "Approve for this thread", { scope: "thread" }],
+    [APPROVAL_ACTION, "Approve forever", { scope: "forever" }], [APPROVAL_ACTION, "Deny", { decision: "deny" }]]);
+  assert.ok(buttons(card).every((item: Json) => item.submitsInputs === false), "no permission button reads an input");
+  assert.equal(card.fields, undefined, "a permission card has no comment box (as on Slack)");
+  assert.deepEqual(card.body[0], { kind: "preview", text: "touch fixture.txt", max: 2800 });
+  assert.deepEqual(card.body[1], { kind: "person", userId: "29:card-author", suffix: "'s request wants to do this. Approve?" });
+  assert.doesNotMatch(card.text, /29:card-author/, "the plain text never shows a raw id");
+});
+
+test("the model's own request offers Approve once only and says the model asked", () => {
+  assert.equal(CORE_NOTE, MODEL_REQUESTED_NOTE, "the core re-exports the card's note");
+  // Even handed every scope, the card offers the one decision such a request can have.
+  const card = approvalRequestCard({ id: ID, toolName: "deploy", authorId: "29:card-author", approvalType: "permission", modelRequested: true }, { scopes: ["once", "thread", "forever"] });
+  assert.match(card.title, /asked for by the model/);
+  assert.deepEqual(buttons(card).map((item: Json) => item.label), ["Approve once", "Deny"]);
+  assert.ok(JSON.stringify(card.body).includes(MODEL_REQUESTED_NOTE));
+});
+
+test("a sign-off card keeps the request's own words and carries the durable note, the tier notice and Comment", () => {
+  const card = approvalRequestCard({ id: ID, toolName: "Create 2 forks", target: "Fork the thread twice", authorId: "29:card-author", approvalType: "agent",
+    approveText: "Create 2 forks", denyText: "Cancel", requiredTier: "owner", durable: true }, { scopes: ["once"] });
+  assert.equal(card.title, "Create 2 forks");
+  assert.deepEqual(buttons(card).map((item: Json) => [item.label, item.data, item.submitsInputs]),
+    [["Create 2 forks", { scope: "once" }, false], ["Cancel", { decision: "deny" }, false], ["Comment", { decision: "comment" }, true]]);
+  assert.deepEqual(card.fields?.map((field: Json) => [field.id, field.kind, field.required, field.maxLength]), [["comment", "text", true, 4000]]);
+  const said = card.body.map((block: Json) => block.md || block.suffix || "");
+  assert.ok(said.includes(" asked for approval."), JSON.stringify(said));
+  assert.ok(said.includes(DURABLE_NOTE));
+  assert.ok(said.includes(approvalTierNotice("owner")));
+  // A dialog where the connection opens one (the Block Kit card's Comment).
+  const dialog = approvalRequestCard({ id: ID, toolName: "x", approvalType: "agent" }, { scopes: ["once"], commentDialog: true });
+  assert.equal(buttons(dialog).at(-1).opens, "dialog");
+  // A volatile sign-off waits before continuing; no tier, no tier line.
+  const volatile = approvalRequestCard({ id: ID, toolName: "Plan", authorId: "29:card-author", approvalType: "agent" }, { scopes: ["once"] });
+  assert.deepEqual(volatile.body.map((block: Json) => block.suffix || block.md), [" asked for approval before continuing."]);
+  assert.deepEqual(buttons(volatile).map((item: Json) => item.label), ["Approve", "Deny", "Comment"]);
+});
+
+test("the tier notice states who may approve, in the Block Kit card's sentences without its markup", () => {
+  assert.equal(approvalTierNotice("worker"), "Any authorized channel member with write access may approve this; no admin is required.");
+  assert.equal(approvalTierNotice("admin"), "Only a gateway admin can approve this; anyone eligible may Deny or Comment.");
+  assert.equal(approvalTierNotice("manage"), "Only a channel manager (or a gateway admin) can approve this; anyone eligible may Deny or Comment.");
+  assert.equal(approvalTierNotice("owner"), "Only the requester (or a gateway admin) can approve this; anyone eligible may Deny or Comment.");
+  assert.equal(approvalTierNotice(""), "");
+});
+
+test("the HTTP API run and another channel's agent are named, never mentioned", () => {
+  const api = approvalRequestCard({ id: ID, toolName: "Bash", authorId: "api", approvalType: "permission" }, { scopes: ["once"] });
+  assert.deepEqual(api.body.at(-1), { kind: "text", md: "An HTTP API run wants to do this. Approve?" });
+  const agent = approvalRequestCard({ id: ID, toolName: "Plan", authorId: "agent:ops-room", approvalType: "agent" }, { scopes: ["once"] });
+  assert.deepEqual(agent.body.at(-1), { kind: "text", md: "The agent from #ops-room asked for approval before continuing." });
+  assert.throws(() => approvalRequestCard({ id: ID, toolName: "x" }, { scopes: ["always"] }), /supported scopes/);
+  assert.throws(() => approvalRequestCard({ id: "", toolName: "x" }, { scopes: ["once"] }), /request id/);
+});
+
+test("the settled card says the outcome; a started job is one Check status click away", () => {
+  const said = (outcome: Json) => { const notice = approvalOutcomeNotice(outcome as any); return `${notice.title} | ${notice.text}`; };
+  assert.equal(said({ kind: "resolved", toolName: "Bash", reason: "Approved by A", approve: true, scope: "thread" }), "🔒 Bash | ✅ Approved by A — won't ask again for Bash in this thread.");
+  assert.equal(said({ kind: "resolved", toolName: "Bash", reason: "Approved by A", approve: true, scope: "forever" }), "🔒 Bash | ✅ Approved by A — Bash is now approved forever in this channel.");
+  assert.equal(said({ kind: "resolved", toolName: "Bash", reason: "Denied by A", approve: false, scope: "" }), "🔒 Bash | 🚫 Denied by A.");
+  assert.equal(said({ kind: "denied", toolName: "Plan", reason: "Denied by A" }), "🔒 Plan | 🚫 Denied by A.");
+  assert.equal(said({ kind: "comment", toolName: "Plan", who: "A", comment: "Smaller, please" }), "💬 Plan | Changes requested by A:\nSmaller, please");
+  assert.equal(said({ kind: "failed", toolName: "Plan", who: "A", error: "no slot" }), "⚠️ Plan | Approved by A, but the exact action could not complete: no slot");
+  assert.equal(said({ kind: "replaced", toolName: "Plan", notice: "Replaced." }), "↪️ Plan | Replaced.");
+  assert.equal(said({ kind: "consumed", toolName: "Plan", who: "A", reason: "Approved by A", completed: true, message: "Applied." }),
+    "✅ Plan | ✅ Approved by A. Applied. This exact approval is now consumed.");
+  const started = approvalOutcomeNotice({ kind: "consumed", toolName: "Shell", who: "A", reason: "Approved by A", label: "build", jobId: "0a1b2c3d" });
+  assert.equal(started.ref, "0a1b2c3d");
+  assert.deepEqual(started.actions.map((item: Json) => [item.action, item.label]), [[BACKGROUND_STATUS_ACTION, "Check status"]]);
+});
+
+// ── Drawn on each chat system ───────────────────────────────────────────────────────────────────
+
+test("Teams: per-scope buttons carry their answer and read no input; Comment reads the comment box", () => {
+  const permission = teamsCard(approvalRequestCard({ id: ID, toolName: "Bash", target: "ls", authorId: "29:card-author", approvalType: "permission" },
+    { scopes: ["once", "thread", "forever"] }), { personName: () => "Card Author" });
+  assert.deepEqual(permission.card.actions.map((item: Json) => [item.title, item.data, item.associatedInputs]), [
+    ["Approve once", { cgAction: APPROVAL_ACTION, r: ID, scope: "once" }, "none"],
+    ["Approve for this thread", { cgAction: APPROVAL_ACTION, r: ID, scope: "thread" }, "none"],
+    ["Approve forever", { cgAction: APPROVAL_ACTION, r: ID, scope: "forever" }, "none"],
+    ["Deny", { cgAction: APPROVAL_ACTION, r: ID, decision: "deny" }, "none"]]);
+  assert.equal(permission.card.actions[3].style, "destructive");
+  assert.deepEqual(permission.mentions.map((item: Json) => item.mentioned), [{ id: "29:card-author", name: "Card Author" }], "the requester is mentioned");
+  assert.ok(!permission.card.body.some((item: Json) => item.type === "Input.ChoiceSet"), "no scope dropdown");
+
+  const signOff = approvalRequestCard({ id: ID, toolName: "Plan", authorId: "29:card-author", approvalType: "agent", requiredTier: "manage" }, { scopes: ["once"] });
+  const drawn = teamsCard(signOff, { personName: () => "Card Author" }).card;
+  const comment = drawn.actions.find((item: Json) => item.title === "Comment");
+  assert.deepEqual(comment.data, { cgAction: APPROVAL_ACTION, r: ID, decision: "comment" });
+  assert.equal(comment.associatedInputs, undefined, "Comment submits the comment box");
+  assert.ok(drawn.body.some((item: Json) => item.type === "Input.Text" && item.id === "comment" && item.isRequired));
+  assert.ok(JSON.stringify(drawn.body).includes(approvalTierNotice("manage")));
+  // A click reads the button it came from: Comment's input, and nothing from an Approve click.
+  assert.deepEqual(decodeTeamsUiClick({ action: APPROVAL_ACTION, data: { r: ID, decision: "comment", comment: "Smaller" } }, signOff).values, { comment: ["Smaller"] });
+  assert.deepEqual(decodeTeamsUiClick({ action: APPROVAL_ACTION, data: { r: ID, scope: "once", comment: "Smaller" } }, signOff).values, {});
+});
+
+test("Google Chat: per-scope buttons carry their answer; beside a comment box Approve and Deny ignore it", () => {
+  const permission = chatCard(approvalRequestCard({ id: ID, toolName: "Bash", authorId: "users/42", approvalType: "permission" },
+    { scopes: ["once", "thread", "forever"] }), { capabilities: { buttons: true, modals: true } });
+  assert.deepEqual(chatButtons(permission).map((button: Json) => [button.text, chatParameters(button)]), [
+    ["Approve once", { cgAction: APPROVAL_ACTION, stateId: "", r: JSON.stringify(ID), scope: '"once"', cgInputs: '"none"' }],
+    ["Approve for this thread", { cgAction: APPROVAL_ACTION, stateId: "", r: JSON.stringify(ID), scope: '"thread"', cgInputs: '"none"' }],
+    ["Approve forever", { cgAction: APPROVAL_ACTION, stateId: "", r: JSON.stringify(ID), scope: '"forever"', cgInputs: '"none"' }],
+    ["Deny", { cgAction: APPROVAL_ACTION, stateId: "", r: JSON.stringify(ID), decision: '"deny"' }]]);
+  assert.ok(JSON.stringify(permission).includes("&lt;users/42&gt;") || JSON.stringify(permission).includes("<users/42>"), "the requester is mentioned");
+
+  const signOff = chatCard(approvalRequestCard({ id: ID, toolName: "Plan", authorId: "users/42", approvalType: "agent", requiredTier: "admin" }, { scopes: ["once"] }),
+    { capabilities: { buttons: true, modals: true } });
+  assert.ok(JSON.stringify(signOff).includes(approvalTierNotice("admin")));
+  const byLabel = Object.fromEntries(chatButtons(signOff).map((button: Json) => [button.text, button]));
+  // What the click reader (controls.js googleChatActionData) hands the decision for each button,
+  // with a comment typed in the box.
+  const clicked = (label: string) => ({ ...googleChatActionData({ action: { function: APPROVAL_ACTION, parameters: byLabel[label].onClick.action.parameters },
+    formInputs: { comment: { stringInputs: { value: ["Smaller, please"] } } } }).data });
+  assert.deepEqual(clicked("Approve"), { stateId: "", r: ID, scope: "once" });
+  assert.deepEqual(clicked("Deny"), { stateId: "", r: ID, decision: "deny" });
+  assert.deepEqual(clicked("Comment"), { stateId: "", r: ID, decision: "comment", comment: "Smaller, please" });
+  // Over Pub/Sub no click arrives: nothing to click is drawn (the core decides through links there).
+  const pubsub = chatCard(approvalRequestCard({ id: ID, toolName: "Bash", approvalType: "permission" }, { scopes: ["once"] }), { capabilities: { buttons: false } });
+  assert.ok(!pubsub || chatButtons(pubsub).length === 0);
+});
+
+test("Slack's renderer carries each button's answer too (the Block Kit card moves onto the model next)", () => {
+  const { blocks } = renderUiBlocks(approvalRequestCard({ id: ID, toolName: "Bash", authorId: "U0CARD", approvalType: "permission" }, { scopes: ["once", "thread"] }));
+  const elements = blocks.find((block: Json) => block.type === "actions")!.elements as Json[];
+  assert.deepEqual(elements.map((item) => JSON.parse(item.value)), [{ r: ID, scope: "once" }, { r: ID, scope: "thread" }, { r: ID, decision: "deny" }]);
+});
+
+// ── Every kind, posted through the core and decided with its own click data ─────────────────────
+
+const TEAMS = "teams:19:approval-card@thread.tacv2", TEAMS_SLUG = "approval-card-teams";
+const CHAT = "gchat:spaces/APPROVALCARD", CHAT_SLUG = "approval-card-chat", CHAT_THREAD = "spaces/APPROVALCARD/threads/t1";
+const SIDES = [
+  { label: "Microsoft Teams", channelId: TEAMS, slug: TEAMS_SLUG, platform: "msteams", threadKey: "group:approval-card",
+    author: "29:approval-card-author", admin: "29:approval-card-admin", member: "29:approval-card-member", person: (id: string) => `29:approval-card-${id}` },
+  { label: "Google Chat", channelId: CHAT, slug: CHAT_SLUG, platform: "googlechat", threadKey: CHAT_THREAD,
+    author: "approval-card-author@example.com", admin: "approval-card-admin@example.com", member: "approval-card-member@example.com", person: (id: string) => `approval-card-${id}@example.com` },
+] as const;
+const posted: Record<string, Json[]> = { msteams: [], googlechat: [] }, repainted: Record<string, Json[]> = { msteams: [], googlechat: [] };
+for (const side of SIDES) {
+  for (const [id, role] of [[side.author, {}], [side.admin, { isAdmin: true }], [side.member, {}]] as const) {
+    await setUser(id, { name: id === side.author ? "Card Author" : "Someone Else", approved: true, platform: side.platform, ...role });
+  }
+  await saveChannelMeta(side.slug, { channelId: side.channelId, platform: side.platform, access: "approved", adminMode: false, autoMode: false, allowBash: true });
+  const connector: Json = { platform: side.platform, ready: () => true,
+    postCard: async (payload: Json) => { posted[side.platform].push(payload); return { messageId: `${side.platform}-card-${posted[side.platform].length}`, conversationId: side.channelId }; },
+    updateCard: async (payload: Json) => { repainted[side.platform].push(payload); },
+    edit: async () => {}, openDm: async () => "", post: async () => assert.fail("a native approval never posts a fallback") };
+  if (side.platform === "msteams") withTeamsUi(connector);
+  else withChatUi(connector, { buttons: true, modals: true });
+  registerTransport(side.platform, { getConnector: () => connector });
+}
+after(() => { for (const side of SIDES) unregisterTransport(side.platform); });
+
+// Each kind as its own module asks for it (approval type, tier, button words, the durable action).
+function kinds(side: typeof SIDES[number]) {
+  const where = { channelId: side.channelId, slug: side.slug, authorId: side.author, threadKey: side.threadKey };
+  return [
+    { kind: "permission", ask: { toolName: "Bash", toolInput: { command: "touch fixture.txt" }, approvalType: "permission" } },
+    { kind: "agent sign-off", ask: { toolName: "Review plan", toolInput: { details: "Exact plan" }, approvalType: "agent", requiredTier: "owner" } },
+    { kind: "Composio membership", ask: { toolName: "Approve connector access change", toolInput: { details: "Add the Slack toolkit" }, approvalType: "agent", approveText: "Approve once", denyText: "Deny" } },
+    { kind: "background_shell", ask: { toolName: "Background shell", approvalType: "agent", requiredTier: "admin", durableAction: { kind: "background_shell", ...where, command: "true", label: "build" } } },
+    { kind: "channel_instructions", ask: { toolName: "Channel instructions", approvalType: "agent", requiredTier: "manage",
+      durableAction: { kind: "channel_instructions", ...where, text: "Answer briefly.", mode: "append", fingerprint: "f1" } } },
+    { kind: "control_plane", ask: { toolName: "change_setting", approvalType: "agent", requiredTier: "admin",
+      durableAction: { kind: "control_plane", ...where, tool: "change_setting", args: { key: "posture.network", value: "on" }, tier: "admin" } } },
+    { kind: "thread_forks", ask: { toolName: "Create 2 forks", approvalType: "agent", requiredTier: "owner", approveText: "Create 2 forks", denyText: "Cancel",
+      durableAction: { kind: "thread_forks", ...where, forks: 2, sourceSessionId: "s1", sourceEngine: "e1", sourceScope: "thread" } } },
+    { kind: "secret_host", ask: { toolName: "Use variable API_KEY on api.example.com", approvalType: "agent", requiredTier: "manage",
+      durableAction: { kind: "secret_host", ...where, secretName: "API_KEY", scope: "channel", host: "api.example.com" } } },
+    { kind: "channel_access", ask: { toolName: "Channel access request", approvalType: "agent", requiredTier: "manage",
+      durableAction: { kind: "channel_access", ...where, requesterId: side.author } } },
+    { kind: "user_approval", ask: { toolName: "ChannelGate user approval", approvalType: "agent", requiredTier: "admin", approveText: "Approve as a user", denyText: "Decline",
+      durableAction: { kind: "user_approval", ...where, requesterId: side.author } } },
+  ];
+}
+
+for (const side of SIDES) {
+  for (const { kind, ask } of kinds(side)) {
+    test(`${side.label}, ${kind}: the card shows the requester, the tier and its buttons, and its own click data decides it`, async () => {
+      const before = posted[side.platform].length;
+      const pending = requestApproval(null, { channelId: side.channelId, slug: side.slug, authorId: side.author, threadKey: side.threadKey, ...ask } as any);
+      await tick();
+      const answer = (ask as Json).durableAction ? await pending : null;
+      if (answer) assert.equal(answer.pending, true, String(answer.reason));
+      assert.equal(posted[side.platform].length, before + 1, "one card");
+      const { card, text } = posted[side.platform].at(-1)!;
+      const messageId = `${side.platform}-card-${posted[side.platform].length}`;
+      assert.equal(text, `Approval requested: ${ask.toolName}`);
+      const json = JSON.stringify(card);
+      // The requester: a Teams mention entity, the Chat person's display name.
+      if (side.platform === "msteams") assert.deepEqual(card.msteams?.entities?.map((item: Json) => item.mentioned.id), [side.author]);
+      else assert.ok(json.includes("Card Author"), "the requester is named");
+      assert.ok(!json.includes(side.author) || side.platform === "msteams", "a Chat card never shows the requester's raw id");
+      const tier = approvalTierNotice((ask as Json).requiredTier || "");
+      if (tier && ask.approvalType === "agent") assert.ok(json.includes(tier), `${kind}: the tier notice`);
+      // The buttons: their labels and the answer each carries.
+      const drawn = side.platform === "msteams"
+        ? card.actions.map((item: Json) => [item.title, item.data])
+        : chatButtons(card).map((button: Json) => [button.text, Object.fromEntries(Object.entries(chatParameters(button)).filter(([key]) => !["cgAction", "stateId", "cgInputs"].includes(key)).map(([key, value]) => [key, JSON.parse(value as string)]))]);
+      const id = side.platform === "msteams" ? card.actions[0].data.r : JSON.parse(chatParameters(chatButtons(card)[0]).r);
+      assert.ok(lookupApproval(id).entry, "the buttons name a pending request");
+      const scopes = ask.approvalType === "permission" ? ["Approve once", "Approve for this thread", "Approve forever"] : [(ask as Json).approveText || "Approve"];
+      assert.deepEqual(drawn.map(([label]: [string]) => label), [...scopes, ask.approvalType === "permission" ? "Deny" : (ask as Json).denyText || "Deny", ...(ask.approvalType === "agent" ? ["Comment"] : [])]);
+      const data = (label: string) => {
+        const found = drawn.find(([shown]: [string]) => shown === label)[1];
+        const { cgAction: _action, r: _ref, ...rest } = found;
+        return rest;
+      };
+      const click = { id, conversationId: side.channelId, messageId, actorId: side.admin };
+      // A forged answer decides nothing: an unknown decision, nothing at all, an empty comment.
+      for (const forged of [{ decision: "grant" }, {}, { decision: "comment", comment: "  " }]) {
+        assert.equal((await handlePlatformApproval({ ...click, ...forged } as any)).code, 400, JSON.stringify(forged));
+        assert.ok(lookupApproval(id).entry, "still pending");
+      }
+      const repaints = repainted[side.platform].length;
+      if (ask.approvalType === "permission") {
+        // A member may not remember a tool forever (a channel manager's call); the thread scope decides.
+        assert.equal((await handlePlatformApproval({ ...click, actorId: side.member, ...data("Approve forever") })).code, 403);
+        const decided = await handlePlatformApproval({ ...click, actorId: side.member, ...data("Approve for this thread") });
+        assert.equal(decided.ok, true, decided.error);
+        assert.equal(decided.scope, "thread");
+        assert.equal((await pending as Json).allow, true);
+      } else if (ask.approvalType === "agent" && !(ask as Json).durableAction) {
+        const decided = await handlePlatformApproval({ ...click, ...data("Comment"), comment: "Smaller, please" });
+        assert.equal(decided.ok, true, decided.error);
+        assert.equal(decided.decision, "deny");
+        const result = await pending as Json;
+        assert.equal(result.allow, false);
+        assert.equal(result.comment, "Smaller, please");
+      } else {
+        const decided = await handlePlatformApproval({ ...click, ...data((ask as Json).denyText || "Deny") });
+        assert.equal(decided.ok, true, decided.error);
+        assert.equal(decided.decision, "deny");
+      }
+      assert.equal(lookupApproval(id).entry, null, "decided once");
+      // The card shows the outcome for everyone, as the shared notice.
+      assert.equal(repainted[side.platform].length, repaints + 1, "the card is repainted");
+      assert.match(JSON.stringify(repainted[side.platform].at(-1)!.card), /(Approved|Denied|Changes requested) by/);
+    });
+  }
+}

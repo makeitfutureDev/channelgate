@@ -27,6 +27,7 @@ const { parseChatEvent, normalizeCardEvent } = await import("../src/platforms/go
 const { googleChatWorkspaceContext } = await import("../src/platforms/googlechat/workspace-access.js");
 const { createGoogleChatQueueControls } = await import("../src/platforms/googlechat/queue-controls.js");
 const { approvalDeliveryFor } = await import("../src/platforms/approval-delivery.js");
+const { withChatUi } = await import("./fixtures/ui-connectors.ts");
 const { upsertChannelEntry, saveChannelMeta, getChannelMeta, setUser } = await import("../src/config/store.js");
 const { saveSettings, hasGoogleChatConfig, resolveGoogleChatConfig, googleChatConfigMissing } = await import("../src/config/settings.js");
 const { getDb } = await import("../src/db/index.js");
@@ -355,7 +356,7 @@ test("over Pub/Sub the queue card is not posted and approvals are decided throug
   const queue = createGoogleChatQueueControls({ connector: pubsubConnector, conversation: {}, log: quietLog });
   assert.equal(await queue.notice({ message: { rawConversationId: "spaces/Q" }, position: 1, queuedEvent: { kind: "chat", eventId: "spaces/Q/messages/1" }, isQueued: () => true }), false);
   const posts = [];
-  const manager = capabilities => ({ snapshot: () => ({ connected: true }), getConnector: () => ({ platform: "googlechat", capabilities, ready: () => true,
+  const manager = capabilities => ({ snapshot: () => ({ connected: true }), getConnector: () => withChatUi({ platform: "googlechat", capabilities, ready: () => true,
     postCard: async () => { posts.push("card"); return { messageId: "spaces/A/messages/c" }; }, post: async () => { posts.push("text"); return { messageId: "spaces/A/messages/t" }; } }) });
   try {
     registerTransport("googlechat", manager(PUBSUB));

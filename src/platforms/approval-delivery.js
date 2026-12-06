@@ -1,10 +1,13 @@
 // Approval presentation only. Authority and one-shot decisions remain in the shared backend.
+// The card itself is defined once (gateway/approval-card.ts) and drawn by the connection's own
+// renderer (`renderUi` / `updateUi`), so this module builds no chat system's format.
 import { platformOfConversation } from "./ids.js";
 import { platformOr } from "./registry.js";
 import { liveConnector } from "./live.js";
 import { postPrivately } from "./notify.js";
-import { approvalCard, messageCard } from "./msteams/cards.js";
-import { adaptiveSettingsToChat } from './googlechat/cards.js';
+import { uiNotice } from "./ui-intent.ts";
+import { approvalRequestCard } from "../gateway/approval-card.ts";
+import { getUser } from "../config/store.js";
 
 export function approvalDeliveryFor(conversationId) {
   const adapter = platformOr(platformOfConversation(conversationId));
@@ -15,23 +18,23 @@ export function approvalDeliveryFor(conversationId) {
   // connection renders cards but never receives their clicks, so it decides through private links.
   const capabilities = connector.capabilities || adapter.capabilities;
   const nativeCards = ['adaptive-cards', 'cards-v2'].includes(adapter.capabilities.richCards) && capabilities.buttons === true;
-  const render = card => adapter.capabilities.richCards === 'cards-v2' ? adaptiveSettingsToChat(card) : card;
   const delivery = {
     requiresLinks: false,
     supportsPrivateLinks: adapter.id !== "msteams" && !(nativeCards && connector.postCard),
     capabilities,
-    async post({ threadKey, id, title, target, scopes, authorId, approvalType, approveText = "", denyText = "", decidedElsewhere = "" }) {
+    async post({ threadKey, id, title, target, scopes, authorId, approvalType, approveText = "", denyText = "", requiredTier = "", durable = false, modelRequested = false, decidedElsewhere = "" }) {
       const text = `Approval requested: ${title}`;
-      // Cards v2 buttons carry the request's own labels ("Create 3 forks" / "Cancel"); the Teams
-      // card keeps its established Approve / Deny wording.
-      const labels = adapter.capabilities.richCards === 'cards-v2' ? { approveText: approveText || "Approve", denyText: denyText || "Deny" } : {};
       if (nativeCards && connector.postCard) {
         try {
-          return await connector.postCard({ conversationId, threadKey,
-            card: render(approvalCard({ id, title, details: target, scopes, authorId, approvalType, ...labels })), text });
+          // A dialog opened from a routed card click is not drawn as a dialog on these chat systems
+          // yet (card-actions `open`), so a sign-off card's comment box rides the card.
+          const card = approvalRequestCard({ id, toolName: title, target, authorId, approvalType, approveText, denyText, requiredTier, durable, modelRequested },
+            { scopes, commentDialog: false });
+          // The requester's display name, for a renderer that mentions a person by name (a Teams mention).
+          const name = authorId ? String((await getUser(authorId).catch(() => null))?.name || "").trim() : "";
+          const shown = await connector.renderUi?.(card, { personName: (userId) => (userId === authorId ? name : "") });
+          if (shown?.card) return await connector.postCard({ conversationId, threadKey, card: shown.card, text });
         } catch { /* Teams stays in the source thread; other surfaces can use private links. */ }
-      }
-      if (nativeCards && connector.postCard) {
         const reason = `Approval controls could not be displayed in this thread. No action was approved. Retry the original request here; if it keeps failing, ask an administrator to check ${adapter.label} card delivery.`;
         await connector.post({ conversationId, threadKey, text: reason });
         throw new Error(reason);
@@ -44,9 +47,12 @@ export function approvalDeliveryFor(conversationId) {
       // Sensitive decision links are delivered privately, never embedded in this room notice.
       return connector.post({ conversationId, threadKey, text: `${text}. Check your private chat for decision links.` });
     },
-    async update({ messageId, title, text }) {
-      if (nativeCards && connector.updateCard) {
-        return connector.updateCard({ conversationId, messageId, card: render(messageCard({ title, text })), text });
+    // The card's new state: `ui` (gateway/approval-card.ts approvalOutcomeNotice), or a title and a
+    // line. `text` is the message's own line, and all of it where no card is shown.
+    /** @param {{ messageId: any, title?: string, text: string, ui?: import("./ui-intent.ts").UiCard | null }} state */
+    async update({ messageId, title = "", text, ui = null }) {
+      if (nativeCards && typeof connector.updateUi === "function") {
+        return connector.updateUi({ conversationId, messageId, ui: ui || uiNotice(title || "Approval", text), text });
       }
       return connector.edit({ conversationId, messageId, text });
     },

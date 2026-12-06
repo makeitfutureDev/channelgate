@@ -21,7 +21,7 @@ const { questionFormChatCard } = await load("../src/platforms/googlechat/questio
 const { adaptiveSettingsToChat, chatAction, chatButtons, chatCard, chatText } = await load("../src/platforms/googlechat/cards.js");
 const { renderUiCard } = await load("../src/platforms/googlechat/ui-render.ts");
 const { backgroundJobsChatCard } = await load("../src/platforms/googlechat/background-controls.js");
-const { approvalCard } = await load("../src/platforms/msteams/cards.js");
+const { approvalRequestCard } = await import("../src/gateway/approval-card.ts");
 const { backgroundStartedUi, backgroundJobStatus, backgroundStatusLines } = await load("../src/gateway/background-status.js");
 const { reminderAckUi, REMINDER_ACK_REASONS } = await load("../src/gateway/reminder-acks.ts");
 const { uiActionButton, uiCard, uiChoiceField, uiForm, uiNotice } = await load("../src/platforms/ui-intent.ts");
@@ -57,6 +57,9 @@ const CAPTURED = [
   // Posted since the card model (background-status.js, reminder-acks.ts): the record as `r`.
   { card: "background job (started, card model)", parameters: p({ r: JOB }, { cgAction: "bgjob.status", stateId: "" }), action: "bgjob.status", ref: JOB },
   { card: "reminder (card model)", parameters: p({ r: ACK }, { cgAction: "reminder.ack", stateId: "" }), action: "reminder.ack", ref: ACK },
+  // The approval card since the card model (gateway/approval-card.ts): one button per scope.
+  { card: "approval (card model, approve)", parameters: p({ r: APPROVAL, scope: "thread", cgInputs: "none" }, { cgAction: "approval.respond", stateId: "" }), action: "approval.respond", ref: APPROVAL },
+  { card: "approval (card model, deny)", parameters: p({ r: APPROVAL, decision: "deny" }, { cgAction: "approval.respond", stateId: "" }), action: "approval.respond", ref: APPROVAL },
 ];
 
 // The job status card as Google Chat has always shown it (frozen from the builder it replaced): the
@@ -127,9 +130,12 @@ test("every current Chat card's parameters still name its router action and reco
 test("the cards posted today carry the parameters captured above (the harness switch its shared ref)", () => {
   const actions = (card: any) => card.sections.flatMap((section: any) => section.widgets).flatMap((widget: any) => widget.buttonList?.buttons || [])
     .filter((button: any) => button.onClick?.action).map((button: any) => button.onClick.action.parameters);
-  const approvals = actions(adaptiveSettingsToChat(approvalCard({ id: APPROVAL, scopes: ["once"] })));
-  assert.deepEqual(approvals, [CAPTURED[0].parameters, CAPTURED[1].parameters, p({ id: APPROVAL, scope: "once", decision: "deny" }, { cgAction: "approval.respond", stateId: "undefined" })]);
-  assert.deepEqual(actions(adaptiveSettingsToChat(approvalCard({ id: APPROVAL, scopes: ["once", "thread"] })))[0], CAPTURED[2].parameters);
+  // The approval card is the shared one now: its request rides as `r` and each button carries its
+  // own answer (cards posted before carry `id` and a decision, captured above, and still decide).
+  const byKey = (list: any[]) => Object.fromEntries(list.map(({ key, value }: any) => [key, value]));
+  const approvals = actions(renderUiCard(approvalRequestCard({ id: APPROVAL, toolName: "Bash", approvalType: "permission" }, { scopes: ["once", "thread"] }), { capabilities: { buttons: true } }));
+  assert.deepEqual(approvals.map(byKey), [byKey(p({ r: APPROVAL, scope: "once", cgInputs: "none" }, { cgAction: "approval.respond", stateId: "" })),
+    byKey(CAPTURED[13].parameters), byKey(CAPTURED[14].parameters)]);
   assert.deepEqual(actions(queuedMessageChatCard({ queuedEvent: { kind: "chat", eventId: EVENT } })), [CAPTURED[3].parameters, CAPTURED[4].parameters]);
   const form = uiForm({ ref: QUESTION, title: "Pick", text: "Pick one", fields: [uiChoiceField({ id: "c0", label: "Which?", options: [{ label: "A", value: "0" }, { label: "B", value: "1" }] })],
     actions: [{ id: "submit", label: "Submit answers", primary: true, submitsInputs: true }, { id: "cancel", label: "Cancel", submitsInputs: false }] });

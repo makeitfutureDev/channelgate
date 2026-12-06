@@ -41,10 +41,6 @@
       "src/slack/tables.js",
       "src/slack/upload.js"
     ],
-    "src/platforms/approval-delivery.js": [
-      "src/platforms/googlechat/cards.js",
-      "src/platforms/msteams/cards.js"
-    ],
     "src/platforms/googlechat/controls.js": [
       "src/platforms/msteams/settings-general.js"
     ],

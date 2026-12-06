@@ -6,8 +6,9 @@
 //   blocks and no inputs shows its plain-text fallback, as the text rung (../ui-text.ts) does.
 // - An action button is an Action.Execute with an Action.Submit fallback for clients without
 //   Universal Actions; its data is `{ cgAction, r: ref, ...sealed }` and nothing else, so a click
-//   names the card's durable record and never an identity, session or harness. A button that does
-//   not submit the inputs carries `associatedInputs: "none"`. A link is an Action.OpenUrl.
+//   names the card's durable record and never an identity, session or harness; a button's own data
+//   (which of several answers of one action it is) rides beside them. A button that does not
+//   submit the inputs carries `associatedInputs: "none"`. A link is an Action.OpenUrl.
 // - A preview is model-written text the card model shows fenced, so it is a literal monospace
 //   TextRun in a RichTextBlock (a TextBlock would read its Markdown: live links, bold), cut at its
 //   `max` characters, then the truncation notice of cards.js boundedText saying how many it hid. A person is a Teams mention: the
@@ -18,7 +19,7 @@
 // Who may click, and what a click does, is the feature's; this module renders and decodes only.
 import {
   readUiSubmission, uiCardOfForm, uiPreviewCut, UiSubmissionError,
-  type UiBlock, type UiCard, type UiField, type UiForm, type UiNotice, type UiRawSubmission, type UiSubmission,
+  type UiActionButton, type UiBlock, type UiCard, type UiField, type UiForm, type UiNotice, type UiRawSubmission, type UiSubmission,
 } from "../ui-intent.ts";
 import { adaptiveCardAttachment } from "./cards.js";
 
@@ -115,6 +116,19 @@ function sealedData(card: UiCard, refKey: string, sealed: TeamsUiRenderOptions["
   return data;
 }
 
+// A button's own data (ui-intent.ts `data`) beside the card's: never a key the click normalizer
+// owns, the ref, an input's or a sealed field's. `scope` (reserved for sealed fields: the legacy
+// approval card's input carries it) may be named by a button that submits no inputs.
+function buttonData(button: UiActionButton, card: UiCard, refKey: string, extra: Record<string, unknown>): Record<string, string> {
+  const inputs = new Set((card.fields || []).map((field) => field.id));
+  for (const key of Object.keys(button.data || {})) {
+    if (!DATA_KEY.test(key) || (RESERVED.has(key) && !(key === "scope" && !button.submitsInputs)) || key === refKey || inputs.has(key) || Object.hasOwn(extra, key)) {
+      throw new TypeError(`Card action ${button.action} cannot carry the field ${key}.`);
+    }
+  }
+  return { ...button.data };
+}
+
 export function renderUiCard(card: UiCard, { error = "", sealed, refKey = "r", personName, checkSize = true }: TeamsUiRenderOptions = {}): TeamsUiRender {
   const mentions: TeamsMention[] = [];
   const fields = card.fields || [];
@@ -122,7 +136,7 @@ export function renderUiCard(card: UiCard, { error = "", sealed, refKey = "r", p
   const extra = sealedData(card, refKey, sealed);
   const actions = card.actions.map((button) => {
     if (button.kind === "link") return { type: "Action.OpenUrl", title: button.label, url: button.url };
-    const verb = button.action, data = { cgAction: verb, ...extra };
+    const verb = button.action, data = { cgAction: verb, ...extra, ...buttonData(button, card, refKey, extra) };
     const inputs = button.submitsInputs ? {} : { associatedInputs: "none" };
     // A dialog opens through Teams' task module: Action.Submit with the task/fetch marker.
     if (button.opens === "dialog") return { type: "Action.Submit", title: button.label, data: { ...data, msteams: { type: "task/fetch" } }, ...inputs };
@@ -161,7 +175,9 @@ const isForm = (value: UiCard | UiForm): value is UiForm => value.actions.some((
 // (the declared inputs and options only), and only for an action that submits them.
 export function decodeTeamsUiClick(interaction: { action: string; data: Record<string, unknown> }, rendered: UiCard | UiForm, { refKey = "r" }: { refKey?: string } = {}): TeamsUiClick {
   const card = isForm(rendered) ? uiCardOfForm(rendered) : rendered;
-  const button = card.actions.find((item) => item.kind === "action" && item.action === interaction.action);
+  // Of several buttons of one action, the one whose own data the click carries.
+  const button = card.actions.find((item) => item.kind === "action" && item.action === interaction.action
+    && Object.entries(item.data || {}).every(([key, value]) => interaction.data && Object.hasOwn(interaction.data, key) && interaction.data[key] === value));
   if (!button || button.kind !== "action") throw new UiSubmissionError("That card does not offer this action. Use the latest card.");
   const supplied = interaction.data && Object.hasOwn(interaction.data, refKey) ? interaction.data[refKey] : undefined;
   const ref = typeof supplied === "string" ? supplied : "";

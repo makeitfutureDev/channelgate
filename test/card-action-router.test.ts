@@ -15,6 +15,7 @@ const { createCardActionRouter, cardActions, routeCardAction, CARD_ACTION_REFUSE
 const { registerNeutralCardActions, neutralCardActions } = await load("../src/gateway/card-action-handlers.ts");
 const { setUser, upsertChannelEntry, saveChannelMeta, defaultChannelMeta } = await load("../src/config/store.js");
 const { registerTransport, unregisterTransport } = await load("../src/platforms/live.js");
+const { withTeamsUi } = await import("./fixtures/ui-connectors.ts");
 const { teamsAdapter } = await load("../src/platforms/msteams.js");
 const { ensureConversation } = await load("../src/platforms/ingest.js");
 const { createTeamsQueueControls } = await load("../src/platforms/msteams/queue-controls.js");
@@ -361,14 +362,15 @@ test("approval.respond decides as handlePlatformApproval does, on the envelope's
   const CHANNEL = `teams:${native()}`, SLUG = `router-approval-${randomUUID().slice(0, 8)}`;
   await saveChannelMeta(SLUG, { channelId: CHANNEL, platform: "msteams", access: "approved", autoMode: false, adminMode: false });
   const cards: any[] = [];
-  registerTransport("msteams", { getConnector: () => ({ platform: "msteams", ready: () => true,
+  const teams = withTeamsUi({ platform: "msteams", ready: () => true,
     postCard: async (payload: any) => { cards.push(payload); return { messageId: `a${cards.length}`, conversationId: CHANNEL }; },
-    updateCard: async () => {}, openDm: async () => "", post: async () => { throw new Error("no links"); } }) });
+    updateCard: async () => {}, openDm: async () => "", post: async () => { throw new Error("no links"); } });
+  registerTransport("msteams", { getConnector: () => teams });
   t.after(() => unregisterTransport("msteams"));
   const pending = requestApproval(null, { channelId: CHANNEL, slug: SLUG, authorId: AUTHOR, threadKey: "group:1", toolName: "Review plan",
     toolInput: { details: "Exact action preview" }, approvalType: "agent" });
   await new Promise((resolve) => setImmediate(resolve));
-  const id = cards.at(-1).card.actions[0].data.id, messageId = `a${cards.length}`;
+  const id = cards.at(-1).card.actions[0].data.r, messageId = `a${cards.length}`;
   const direct = (over: Record<string, unknown>) => handlePlatformApproval({ id, conversationId: CHANNEL, messageId, actorId: AUTHOR, decision: "approve", ...over });
   const routed = (over: Record<string, unknown>, data: Record<string, unknown> = {}) => routeCardAction(clickOf({ action: "approval.respond",
     conversationId: CHANNEL, messageId, actorId: AUTHOR, data: { id, decision: "approve", ...data }, ...over }));

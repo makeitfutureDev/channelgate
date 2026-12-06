@@ -23,6 +23,7 @@ const { startTeams } = await import("../src/platforms/msteams/transport.js") as 
 const { startGoogleChat } = await import("../src/platforms/googlechat/transport.js") as unknown as { startGoogleChat: (options: any) => Promise<any> };
 const { handleBotJoinedChannel, handleMemberLeftChannel } = await import("../src/slack/members.js") as unknown as Record<string, (...args: any[]) => any>;
 const presence = await import("../src/gateway/conversation-presence.ts");
+const { withChatUi, withTeamsUi } = await import("./fixtures/ui-connectors.ts");
 const { agentRemovedPatch, agentPresentPatch, markAgentRemoved, markAgentPresent, AGENT_REMOVED_REASON } = presence;
 
 // What server.js wires at boot.
@@ -204,6 +205,8 @@ for (const surface of SURFACES) {
       edit: async () => {}, postCard: async (payload: any) => { cards.push(payload); return { conversationId: payload.conversationId, messageId: `stranded-card-${cards.length}` }; },
       updateCard: async (payload: any) => { updates.push(payload); }, openDm: async () => "",
     };
+    // The connection's own card renderer, as the real connector carries it.
+    if (surface.platform === "msteams") withTeamsUi(connector); else withChatUi(connector);
     registerTransport(surface.platform, { getConnector: () => connector });
     t.after(() => unregisterTransport(surface.platform));
     const transport = await surface.start();

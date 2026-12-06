@@ -12,7 +12,7 @@
 // - A person is `<@ID>`, or requesterLabel's words for the HTTP API and agent principals (neither
 //   is a Slack user); anything else shows as "someone", never as raw markup.
 // - An action button's action_id is `cgui:<action>:<index>` and its value is the JSON
-//   `{ r: ref, ...sealed }` and nothing else, so a click names the card's durable record and never
+//   `{ r: ref, ...sealed, ...button data }` and nothing else, so a click names the card's durable record and never
 //   an identity, session or harness. A link is a url button whose action_id `cgui::<index>` names
 //   no action: its click only needs an ack.
 // - Inputs are input blocks: inline in the message, or (when a button opens a dialog) in the modal
@@ -209,6 +209,19 @@ function actionValue(card: UiCard, sealed: SealedFields | undefined): string {
   return value;
 }
 
+// One button's value: the card's, plus the button's own data (ui-intent.ts `data`: which of several
+// answers of one action it is), never over the ref or a sealed field.
+function buttonValue(value: string, button: { action: string; data?: Record<string, string> }): string {
+  if (!button.data) return value;
+  const data = JSON.parse(value) as Record<string, unknown>;
+  for (const key of Object.keys(button.data)) {
+    if (!DATA_KEY.test(key) || RESERVED.has(key) || Object.hasOwn(data, key)) throw new TypeError(`Card action ${button.action} cannot carry the field ${key}.`);
+  }
+  const own = JSON.stringify({ ...data, ...button.data });
+  if (own.length > LIMITS.value) throw new TypeError(`A Slack card's button value is at most ${LIMITS.value} characters.`);
+  return own;
+}
+
 const asCard = (rendered: UiCard | UiForm): UiCard => rendered.actions.some((item) => !("kind" in item)) ? uiCardOfForm(rendered as UiForm) : rendered as UiCard;
 const errorBlocks = (error: string): SlackBlock[] => error ? plainSections(`⚠️ ${error}`) : [];
 
@@ -233,7 +246,7 @@ export function renderUiBlocks(rendered: UiCard | UiForm, { error = "", sealed, 
       if (button.url.length > LIMITS.url) throw new TypeError(`Card link ${button.label} is too long for Slack.`);
       return { type: "button", action_id: `${SLACK_UI_ACTION_PREFIX}:${index}`, text, url: button.url };
     }
-    return { type: "button", action_id: `${SLACK_UI_ACTION_PREFIX}${button.action}:${index}`, text, value, ...(button.style ? { style: button.style } : {}) };
+    return { type: "button", action_id: `${SLACK_UI_ACTION_PREFIX}${button.action}:${index}`, text, value: buttonValue(value, button), ...(button.style ? { style: button.style } : {}) };
   });
   // The message's own line, when given, stands for the title and body (see `lead`).
   const leadBlocks: SlackBlock[] = lead.trim() ? chunkMrkdwn(lead).filter((chunk: string) => chunk.trim()).map(mrkdwnSection) : [];
@@ -251,7 +264,7 @@ export function renderUiDialog(rendered: UiCard | UiForm, { action, error = "", 
   if (!button || button.kind !== "action") throw new TypeError(`Card action ${action} opens no dialog.`);
   const title = clipChars(card.title, LIMITS.viewText);
   const blocks = [...(title === card.title ? [] : [header(card.title)]), ...errorBlocks(error), ...card.body.flatMap(blocksOf), ...(card.fields || []).map(input)];
-  return { type: "modal", callback_id: `${SLACK_UI_ACTION_PREFIX}${action}:${index}`, private_metadata: actionValue(card, sealed),
+  return { type: "modal", callback_id: `${SLACK_UI_ACTION_PREFIX}${action}:${index}`, private_metadata: buttonValue(actionValue(card, sealed), button),
     title: { type: "plain_text", text: title }, submit: { type: "plain_text", text: clipChars(button.label, LIMITS.viewText) },
     close: { type: "plain_text", text: "Cancel" }, blocks: checkCount(blocks, LIMITS.viewBlocks) };
 }

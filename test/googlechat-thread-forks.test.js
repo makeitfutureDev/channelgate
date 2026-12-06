@@ -107,6 +107,9 @@ async function harness(t, { threading = "THREADED_MESSAGES", spaceType = "SPACE"
       return rows.filter(row => row.thread === request.threadKey);
     } } : {}),
   };
+  // The connection's own card renderer, as the real connector carries it.
+  const { withChatUi } = await import("./fixtures/ui-connectors.ts");
+  withChatUi(connector);
   const controls = createGoogleChatControls({ connector, authorize: async () => assert.fail("no workspace controls here"), log });
   const forks = createGoogleChatThreadForks({ connector, conversation: controls.conversation, log });
   connector.threadForkRefusal = forks.refusal;

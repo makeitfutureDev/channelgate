@@ -28,6 +28,9 @@ const { CHANNEL_ACCESS_ACTION, ACCESS_REQUEST_COOLDOWN_MS, channelAccessAction, 
 const { handleApprovalClick, setApprovalClient } = await import("../src/slack/approvals.js");
 const { registerTransport, unregisterTransport } = await import("../src/platforms/live.js");
 const { createIngest } = await import("../src/platforms/ingest.js");
+const { withChatUi, withTeamsUi } = await import("./fixtures/ui-connectors.ts");
+// The connection's own card renderer (renderUi / updateUi), as the real connector carries it.
+const withUi = (connector: any) => (connector.platform === "msteams" ? withTeamsUi(connector) : withChatUi(connector));
 const { googleChatAdapter } = await import("../src/platforms/googlechat.js");
 
 // What server.js wires at boot: both cards post through the approval engine, and a decided card
@@ -339,6 +342,7 @@ for (const surface of SURFACES) {
       postCard: async (payload: any) => { cards.push(payload); return { conversationId: payload.conversationId, messageId: `card-${cards.length}` }; },
       updateCard: async () => {}, openDm: async () => "",
     };
+    withUi(connector);
     registerTransport(surface.platform, { getConnector: () => connector });
     t.after(() => unregisterTransport(surface.platform));
     const ADMIN = surface.person("admin"), MANAGER = surface.person("manager"), NEW = surface.person("new");
@@ -541,6 +545,7 @@ for (const surface of SURFACES) {
       postCard: async (payload: any) => { cards.push(payload); return { conversationId: payload.conversationId, messageId: `locked-card-${cards.length}` }; },
       updateCard: async () => {}, openDm: async () => "",
     };
+    withUi(connector);
     registerTransport(surface.platform, { getConnector: () => connector });
     t.after(() => unregisterTransport(surface.platform));
     const ADMIN = surface.person("lock-admin"), NAMED = surface.person("lock-named"), GUEST = surface.person("lock-guest"), OUTSIDER = surface.person("lock-outsider");
