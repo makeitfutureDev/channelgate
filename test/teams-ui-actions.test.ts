@@ -173,3 +173,24 @@ test("a private answer is the invoke response only; a form comes back with its e
   assert.deepEqual(status.actions.map((action: any) => [action.title, action.data.r]), [["Refresh", JOB]]);
   assert.equal(s.updates.length, 0, "nothing private touches the shared card");
 });
+
+test("a settled queued-message card is forgotten before its repaint, so its message starting meanwhile repaints nothing", async () => {
+  const { createTeamsQueueControls } = await load("../src/platforms/msteams/queue-controls.js");
+  const event = { kind: "bot", eventId: EVENT };
+  const updates: any[] = [];
+  const teams: any = { platform: "msteams", async postCard() { return { messageId: "queued-card" }; },
+    async updateCard(payload: any) {
+      updates.push(payload);
+      // The queued message starts while this repaint is still on its way (a steer interrupts the run).
+      if (updates.length === 1) { teams.queuedEventStarted(event); await new Promise((resolve) => setTimeout(resolve, 5)); }
+    } };
+  const steered = "↪️ Steering — your queued message runs next.";
+  const route = async () => ({ final: true, text: steered, replace: uiNotice("Queued message", steered) });
+  const queue = createTeamsQueueControls({ connector: teams, conversation: {}, log: { warn() {} }, route });
+  await queue.notice({ message: { rawConversationId: NATIVE, threadKey: "" }, position: 1, queuedEvent: event, isQueued: () => true });
+  const answered: any = await queue.onAction({ action: "queue.steer", data: { cgAction: "queue.steer", q: "bot", e: EVENT }, actorId: ACTOR,
+    conversationId: CONVERSATION, nativeConversationId: NATIVE, responseMessageId: "queued-card", invokeName: "adaptiveCard/action" }, { respond });
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  assert.deepEqual(updates.map((update) => update.text), [steered], "only the outcome repaint reaches the card");
+  assert.deepEqual(answered.body, [{ type: "TextBlock", text: steered, wrap: true, weight: "Bolder" }]);
+});

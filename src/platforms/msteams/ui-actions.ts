@@ -51,7 +51,7 @@ export interface TeamsCardLook {
   answer?: (interaction: TeamsCardInteraction, result: CardActionResult) => AdaptiveCardLike | null | Promise<AdaptiveCardLike | null>;
   // The form again, with its error (question forms keep their own data key).
   form?: (form: UiForm, error: string) => unknown;
-  // Told once the card's question is settled.
+  // Told once the card's question is settled, before the shared card is repainted.
   done?: (interaction: TeamsCardInteraction, result: CardActionResult) => void;
 }
 
@@ -86,6 +86,10 @@ export async function applyCardResult(interaction: TeamsCardInteraction, result:
     const { form, error } = result.form;
     return respond(look.form ? look.form(form, error) : renderUiCard(uiCardOfForm(form), { error, checkSize: false }).card);
   }
+  // Told first, before any repaint is awaited: a card settled here is no longer anyone else's to
+  // repaint (the queued-message card would otherwise be retired over its outcome when its message
+  // starts while this repaint is still on its way).
+  if (result.final) look.done?.(interaction, result);
   if (result.final && result.replace) {
     const line = look.lineWhenSettled === true;
     const card = look.settled?.(result) || (line ? lineCard(result.text, look.line) : renderReplace(result.replace));
@@ -95,10 +99,8 @@ export async function applyCardResult(interaction: TeamsCardInteraction, result:
       const text = line ? result.text : `${result.replace.title}: ${result.replace.text.split("\n")[0]}`;
       await connector.updateCard({ conversationId: interaction.nativeConversationId, messageId: interaction.responseMessageId, card, text }).catch(() => {});
     }
-    look.done?.(interaction, result);
     return respond(card);
   }
-  if (result.final) look.done?.(interaction, result);
   const answer = await look.answer?.(interaction, result);
   if (answer) return respond(answer);
   // A dialog has no Teams card of its own here yet: its card is the clicker's answer.
