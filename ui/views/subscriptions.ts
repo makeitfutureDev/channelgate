@@ -23,7 +23,7 @@
 // The list refreshes every 10 minutes while the tab is visible, and on Refresh.
 import type { DefaultLicensePreview, HardcodedConversation, MakeDefaultAnswer, SubscriptionDefaults, SubscriptionList, SubscriptionRow, SubscriptionWindow } from "../contracts/subscriptions.ts";
 import { delegate } from "../kit/actions.ts";
-import type { Api } from "../kit/api.ts";
+import { type Api, ApiError } from "../kit/api.ts";
 import { type Child, h, svg } from "../kit/dom.ts";
 import { plural } from "../kit/format.ts";
 import { patch } from "../kit/patch.ts";
@@ -118,11 +118,11 @@ export function readSubscriptionList(value: unknown): SubscriptionList {
 export function makeDefaultQuestion(name: string, count?: number | null): string {
   const moving = typeof count === "number" && Number.isFinite(count) && count >= 0 ? Math.floor(count) : null;
   const threads = moving === null
-    ? "Existing threads that are not pinned start a fresh session on it with their next message, with the thread's history carried over."
+    ? "Every channel and thread without a license of its own moves to it. Existing threads that are not pinned start a fresh session on it with their next message, with the thread's history carried over."
     : moving === 0
-      ? "No existing thread moves."
-      : `${plural(moving, "existing thread")} that ${moving === 1 ? "follows" : "follow"} the default ${moving === 1 ? "starts" : "start"} a fresh session on it with ${moving === 1 ? "its" : "their"} next message, with the thread's history carried over.`;
-  return `Make "${name}" the default license?\n\nEvery channel and thread without a license of its own moves to it. ${threads} Hard-coded channels and pinned threads keep their license.`;
+      ? "Every channel without a license of its own follows it. No existing thread moves; new threads that follow the default start on it."
+      : `Every channel and thread without a license of its own moves to it. ${plural(moving, "existing thread")} that ${moving === 1 ? "follows" : "follow"} the default ${moving === 1 ? "starts" : "start"} a fresh session on it with ${moving === 1 ? "its" : "their"} next message, with the thread's history carried over.`;
+  return `Make "${name}" the default license?\n\n${threads} Hard-coded channels and pinned threads keep their license.`;
 }
 export function makeDefaultDone(name: string, moving: unknown): string {
   const count = Number(moving) || 0;
@@ -348,23 +348,37 @@ export function mountSubscriptions(root: Element, options: SubscriptionsOptions)
   }
 
   // How many threads Make default would move, asked before the question; null when the page has no
-  // preview or it failed (the question then reads as before). A refusal is the server's reason.
-  async function preview(engine: string): Promise<{ count: number | null; refusal: string }> {
+  // preview or it failed (the question then reads as before). A refusal is the server's reason; a
+  // 403 (no longer an administrator, or the session itself ended) is one too, and `forbidden`.
+  async function preview(engine: string): Promise<{ count: number | null; refusal: string; forbidden?: boolean }> {
     if (!endpoints.preview) return { count: null, refusal: "" };
     try {
       const answer = await api.get<DefaultLicensePreview>(endpoints.preview(engine), { signal: left.signal });
       return { count: typeof answer?.threadsMoving === "number" ? answer.threadsMoving : null, refusal: text(answer?.refusal) };
-    } catch {
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 403) return { count: null, refusal: error.message || "the request was refused", forbidden: true };
       return { count: null, refusal: "" };
     }
   }
 
+  // One Make default at a time: a second click while its preview or question is open is ignored.
+  let deciding = false;
   async function makeDefault(engine: string, name: string): Promise<void> {
-    if (!engine || store.get().ended) return;
-    const { count, refusal } = await preview(engine);
-    if (left.signal.aborted || store.get().ended) return;
-    if (refusal) { store.update({ notice: `${name} could not be made the default: ${refusal}` }); return; }
-    if (!globalThis.confirm(makeDefaultQuestion(name, count))) return;
+    if (!engine || store.get().ended || deciding) return;
+    deciding = true;
+    let answer: Awaited<ReturnType<typeof preview>>;
+    try {
+      answer = await preview(engine);
+      if (left.signal.aborted || store.get().ended) return;
+      if (answer.refusal) {
+        store.update({ notice: `${name} could not be made the default: ${answer.refusal}` });
+        // A refused preview read means this person's access changed: read the list again, which
+        // drops Make default (or ends the page when the session is gone).
+        if (answer.forbidden) await load();
+        return;
+      }
+      if (!globalThis.confirm(makeDefaultQuestion(name, answer.count))) return;
+    } finally { deciding = false; }
     store.update({ notice: `Making ${name} the default…` });
     try {
       const answer = await api.post<MakeDefaultAnswer>(endpoints.makeDefault(engine), {});

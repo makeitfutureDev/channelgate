@@ -10,8 +10,9 @@ if (!app)
     throw new Error("The page has no #cg-app");
 const chrome = mountChrome(app, surface);
 // The session's API, watched: a read refused as unauthorized, or any 401, ends the page. Make
-// default's preview is the exception: its 403 says the owner is no longer an administrator (the
-// question then reads without a count and the change itself is refused), not that the session ended.
+// default's preview is the exception: its 403 may only say the owner is no longer an administrator.
+// The view shows the refusal, asks nothing and reads the list again, whose 403 ends the page when
+// the session itself is gone.
 const PREVIEW = /^\/api\/subscriptions\/[^/]+\/default-preview$/;
 const ended = (method, path, error) => error instanceof ApiError
     && (error.status === 401 || (method === "GET" && error.status === 403 && !PREVIEW.test(path)));

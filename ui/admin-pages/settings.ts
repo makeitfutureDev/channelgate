@@ -63,6 +63,9 @@ export function defaultLicenseMoved(answer: unknown): string {
   return count ? ` · ${plural(count, "thread")} ${count === 1 ? "moves on its" : "move on their"} next message` : " · no existing thread moves";
 }
 
+// The keys a save that only moves the default carries (the shell sends the pool beside the license).
+const DEFAULT_ONLY_KEYS: ReadonlySet<string> = new Set(["engine", "enginePool"]);
+
 export interface MountedAdminSettings {
   // Read the settings again and repaint (the first read is already under way at mount).
   reload(): Promise<void>;
@@ -269,13 +272,18 @@ export function mountAdmin(root: Element, surface: Surface, host: AdminSettingsH
   // question. True to save; otherwise the Save bar's text (the refusal, or "Not saved" on Cancel,
   // which leaves the form edited). Without a preview (a gateway older than it answers 404, or the
   // read failed) the question has no count; without the shell's dialog nothing is asked.
-  async function askDefaultLicense(engine: string): Promise<true | string> {
+  // The preview judges the license against the STORED settings, while the PUT checks the whole
+  // candidate (a license switched on, or its key entered, in the same save). So a refusal blocks
+  // only a save that changes nothing but the default; otherwise the question reads without a count
+  // and the PUT's own check decides.
+  async function askDefaultLicense(engine: string, patch: Form): Promise<true | string> {
     let preview: DefaultLicensePreview | null = null;
     try { preview = await api.get<DefaultLicensePreview>(`/api/engine-licenses/${encodeURIComponent(engine)}/default-preview`); }
     catch { preview = null; }
-    if (typeof preview?.refusal === "string" && preview.refusal) return "✗ " + preview.refusal;
+    const refusal = typeof preview?.refusal === "string" ? preview.refusal : "";
+    if (refusal && Object.keys(patch).every(key => DEFAULT_ONLY_KEYS.has(key))) return "✗ " + refusal;
     if (!host.confirm) return true;
-    const count = typeof preview?.threadsMoving === "number" && Number.isFinite(preview.threadsMoving) ? Math.max(0, Math.floor(preview.threadsMoving)) : null;
+    const count = !refusal && typeof preview?.threadsMoving === "number" && Number.isFinite(preview.threadsMoving) ? Math.max(0, Math.floor(preview.threadsMoving)) : null;
     const confirmed = await ctx.confirm({
       title: "Change the default license?",
       body: defaultLicenseQuestion(host.engines?.label(engine) || engine, count),
@@ -284,7 +292,10 @@ export function mountAdmin(root: Element, surface: Surface, host: AdminSettingsH
     return confirmed ? true : "Not saved";
   }
 
+  // A question already open (or its preview under way): a second click on Save waits for it.
+  let asking = false;
   save.addEventListener("click", async () => {
+    if (asking) return;
     savedMsg.textContent = "saving…";
     let form: Form;
     try { form = readForm(); }
@@ -296,7 +307,10 @@ export function mountAdmin(root: Element, surface: Surface, host: AdminSettingsH
     // A new default license moves the threads that follow the default: say how many, ask first.
     if (Object.hasOwn(patch, "engine")) {
       savedMsg.textContent = "";
-      const asked = await askDefaultLicense(String(patch.engine ?? ""));
+      asking = true;
+      let asked: true | string;
+      try { asked = await askDefaultLicense(String(patch.engine ?? ""), patch); }
+      finally { asking = false; }
       if (asked !== true) { savedMsg.textContent = asked; return; }
       savedMsg.textContent = "saving…";
     }

@@ -145,3 +145,59 @@ test("Settings form asks before a new default license moves threads, with the co
   if (process.env.CG_SUBSCRIPTIONS_SCREENSHOT) await page.screenshot({ path: process.env.CG_SUBSCRIPTIONS_SCREENSHOT.replace(/(\.png)?$/, "-settings-form.png") });
   assert.deepEqual(errors, []);
 });
+
+// The preview judges the STORED settings; the save checks the whole candidate. A license switched
+// on in the same save that makes it the default is refused by the preview ("switched off") but
+// accepted by the save: the question is asked (without a count) and the PUT goes out, as before.
+// A second click on Save while the question is open asks nothing more.
+test("Settings form: a license switched on and made the default in one save is asked about and saved", { skip: !process.env.CG_BROWSER_MODULE, timeout: 60_000 }, async (t) => {
+  const { chromium } = await import(process.env.CG_BROWSER_MODULE);
+  const { createAdminRouter } = await import("../src/web/routes/admin.js");
+  const { saveSettings, getEngine, isEngineEnabled } = await import("../src/config/settings.js");
+  saveSettings({ engineLicenses: [], engine: "claude", enginePool: "", engineEnabled: { claude: true, codex: false } });
+
+  const app = express();
+  app.use(express.json());
+  app.get("/api/auth/me", (_req, res) => res.json({ bootstrap: false, linkRequired: false, fresh: true, account: { userId: "U_BROWSER_ADMIN" }, passkeys: [] }));
+  const publicDir = fileURLToPath(new URL("../public", import.meta.url));
+  app.use("/api", createAdminRouter({ slack: { getClient: () => null, snapshot: () => ({ status: "disconnected" }) } }));
+  app.use(express.static(publicDir, { dotfiles: "allow" }));
+  app.get("/settings", adminShell(app, publicDir));
+  const server = await new Promise((resolve) => { const s = app.listen(0, "127.0.0.1", () => resolve(s)); });
+  t.after(() => new Promise((resolve) => { server.closeAllConnections(); server.close(resolve); }));
+  const browser = await chromium.launch({ headless: true, executablePath: process.env.CG_BROWSER_EXECUTABLE });
+  t.after(() => browser.close());
+  const page = await browser.newPage({ viewport: { width: 1150, height: 900 } });
+  const errors = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  const puts = [], previews = [];
+  page.on("request", (request) => {
+    if (request.method() === "PUT" && request.url().endsWith("/api/settings")) puts.push(request.postDataJSON());
+    if (request.url().endsWith("/default-preview")) previews.push(request.url());
+  });
+  await page.goto(`http://127.0.0.1:${server.address().port}/settings`);
+  const toggle = page.locator('#engine-enabled-box .lic-row[data-license="codex"] input[type="checkbox"]');
+  await toggle.waitFor();
+  assert.equal(await toggle.isChecked(), false);
+  await toggle.check();
+  await openSetting(page, "#set-engine");
+  await page.locator("#set-engine").selectOption("codex");
+
+  const title = page.locator("#confirm-title");
+  await page.locator("#save-settings").click();
+  await title.filter({ hasText: "Change the default license?" }).waitFor();
+  assert.match(await page.locator("#confirm-body").textContent(), /^Threads that follow the default move to .+ with their next message/, "asked without a count");
+  // A second Save while the question is open: no second preview, no second question.
+  await page.locator("#save-settings").dispatchEvent("click");
+  await page.waitForTimeout(200);
+  assert.equal(previews.length, 1);
+  assert.equal(await title.filter({ hasText: "Change the default license?" }).count(), 1);
+  await page.locator("#confirm-ok").click();
+  await page.locator("#settings-saved").filter({ hasText: "✓ saved" }).waitFor();
+  assert.equal(puts.length, 1);
+  assert.equal(puts[0].engine, "codex");
+  assert.equal(puts[0].engineEnabled?.codex, true);
+  assert.equal(getEngine(), "codex");
+  assert.equal(isEngineEnabled("codex"), true);
+  assert.deepEqual(errors, []);
+});

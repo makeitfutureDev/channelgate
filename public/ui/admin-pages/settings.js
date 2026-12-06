@@ -39,6 +39,8 @@ export function defaultLicenseMoved(answer) {
     const count = typeof threadsMoving === "number" && Number.isFinite(threadsMoving) ? Math.max(0, Math.floor(threadsMoving)) : 0;
     return count ? ` · ${plural(count, "thread")} ${count === 1 ? "moves on its" : "move on their"} next message` : " · no existing thread moves";
 }
+// The keys a save that only moves the default carries (the shell sends the pool beside the license).
+const DEFAULT_ONLY_KEYS = new Set(["engine", "enginePool"]);
 const searchIcon = () => svg("svg", { class: "setsearch-icon", attrs: { viewBox: "0 0 16 16", width: "15", height: "15", fill: "none", stroke: "currentColor", "stroke-width": "1.6" }, aria: { hidden: "true" } }, svg("circle", { attrs: { cx: "7", cy: "7", r: "4.6" } }), svg("path", { attrs: { d: "m10.6 10.6 3.4 3.4" } }));
 const clearIcon = () => svg("svg", { attrs: { viewBox: "0 0 16 16", width: "13", height: "13", fill: "none", stroke: "currentColor", "stroke-width": "1.8" }, aria: { hidden: "true" } }, svg("path", { attrs: { d: "m4 4 8 8M12 4l-8 8" } }));
 export function mountAdmin(root, surface, host = {}) {
@@ -218,7 +220,11 @@ export function mountAdmin(root, surface, host = {}) {
     // question. True to save; otherwise the Save bar's text (the refusal, or "Not saved" on Cancel,
     // which leaves the form edited). Without a preview (a gateway older than it answers 404, or the
     // read failed) the question has no count; without the shell's dialog nothing is asked.
-    async function askDefaultLicense(engine) {
+    // The preview judges the license against the STORED settings, while the PUT checks the whole
+    // candidate (a license switched on, or its key entered, in the same save). So a refusal blocks
+    // only a save that changes nothing but the default; otherwise the question reads without a count
+    // and the PUT's own check decides.
+    async function askDefaultLicense(engine, patch) {
         let preview = null;
         try {
             preview = await api.get(`/api/engine-licenses/${encodeURIComponent(engine)}/default-preview`);
@@ -226,11 +232,12 @@ export function mountAdmin(root, surface, host = {}) {
         catch {
             preview = null;
         }
-        if (typeof preview?.refusal === "string" && preview.refusal)
-            return "✗ " + preview.refusal;
+        const refusal = typeof preview?.refusal === "string" ? preview.refusal : "";
+        if (refusal && Object.keys(patch).every(key => DEFAULT_ONLY_KEYS.has(key)))
+            return "✗ " + refusal;
         if (!host.confirm)
             return true;
-        const count = typeof preview?.threadsMoving === "number" && Number.isFinite(preview.threadsMoving) ? Math.max(0, Math.floor(preview.threadsMoving)) : null;
+        const count = !refusal && typeof preview?.threadsMoving === "number" && Number.isFinite(preview.threadsMoving) ? Math.max(0, Math.floor(preview.threadsMoving)) : null;
         const confirmed = await ctx.confirm({
             title: "Change the default license?",
             body: defaultLicenseQuestion(host.engines?.label(engine) || engine, count),
@@ -238,7 +245,11 @@ export function mountAdmin(root, surface, host = {}) {
         });
         return confirmed ? true : "Not saved";
     }
+    // A question already open (or its preview under way): a second click on Save waits for it.
+    let asking = false;
     save.addEventListener("click", async () => {
+        if (asking)
+            return;
         savedMsg.textContent = "saving…";
         let form;
         try {
@@ -255,7 +266,14 @@ export function mountAdmin(root, surface, host = {}) {
         // A new default license moves the threads that follow the default: say how many, ask first.
         if (Object.hasOwn(patch, "engine")) {
             savedMsg.textContent = "";
-            const asked = await askDefaultLicense(String(patch.engine ?? ""));
+            asking = true;
+            let asked;
+            try {
+                asked = await askDefaultLicense(String(patch.engine ?? ""), patch);
+            }
+            finally {
+                asking = false;
+            }
             if (asked !== true) {
                 savedMsg.textContent = asked;
                 return;

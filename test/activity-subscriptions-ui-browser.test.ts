@@ -203,6 +203,73 @@ test("an administrator tells apart hard-coded conversations of one name on diffe
   }
 });
 
+test("Make default without a usable preview: a refusal is shown and nothing is asked, a failed count keeps the general question, a 403 re-reads the list (or ends the page)", { skip: !process.env.CG_BROWSER_MODULE, timeout: 90_000 }, async (t) => {
+  const f = await activityApp(t, { source: switchableSource(), options: { readSubscriptions: subscriptions } });
+  const browser = await launchBrowser(t);
+  const owner: Owner = "slack";
+  const PREVIEW = "**/api/subscriptions/*/default-preview";
+  await setUser(OWNER_IDS[owner], { isAdmin: true });
+  const { context, page, errors, home } = await signedIn(browser, f, owner);
+  const questions: string[] = [];
+  page.on("dialog", (dialog: any) => { questions.push(dialog.message()); });
+  const posts: string[] = [];
+  page.on("request", (request: any) => { if (request.method() === "POST" && /\/api\/subscriptions\/[^/]+\/default$/.test(request.url())) posts.push(request.url()); });
+  await page.goto(`${home}/subscriptions`);
+  const target = page.locator(".subscription-make-default");
+  await target.waitFor();
+  const name = await target.getAttribute("data-license-name");
+  const notice = page.locator(".subscriptions-default-notice");
+
+  // The preview's refusal: said, nothing asked, nothing posted.
+  await page.route(PREVIEW, (route: any) => route.fulfill({ json: { ok: true, threadsMoving: 0, conversationsFollowing: 0, refusal: "That license cannot be selected." } }));
+  await target.click();
+  await page.waitForFunction((expected: string) => globalThis.document.querySelector(".subscriptions-default-notice")!.textContent === expected, `${name} could not be made the default: That license cannot be selected.`);
+  assert.deepEqual(questions, []);
+  assert.deepEqual(posts, []);
+  await page.unroute(PREVIEW);
+
+  // A preview that fails: the question without a count, as before the preview (signedIn's dialog
+  // handler accepts it, so the change goes out).
+  await page.route(PREVIEW, (route: any) => route.fulfill({ status: 500, json: { error: "boom" } }));
+  await Promise.all([
+    page.waitForResponse((r: any) => /\/api\/subscriptions\/[a-z]+\/default$/.test(r.url()) && r.request().method() === "POST"),
+    target.click(),
+  ]);
+  assert.equal(questions.length, 1);
+  assert.match(questions[0], /Existing threads that are not pinned start a fresh session on it with their next message/);
+  assert.doesNotMatch(questions[0], /\d+ existing thread/);
+  await page.unroute(PREVIEW);
+  await page.waitForFunction((expected: string) => globalThis.document.querySelector(".subscriptions-default-notice")!.textContent!.startsWith(expected), `${name} is now the default license.`);
+
+  // No longer an administrator: the preview's 403 is said, nothing is asked or posted, and the list
+  // read again drops Make default while the page stays up.
+  // The change has finished (its list read included) once Make default is no longer busy.
+  await page.locator(".subscription-make-default:not([aria-busy])").waitFor();
+  await setUser(OWNER_IDS[owner], { isAdmin: false });
+  await page.locator(".subscription-make-default").click();
+  await page.waitForFunction(() => !globalThis.document.querySelector(".subscription-make-default"));
+  assert.match(await notice.textContent(), /could not be made the default: Only an organization administrator can change the default license\./);
+  assert.equal(questions.length, 1, "no second question");
+  assert.equal(posts.length, 1, "no second write");
+  assert.equal(await page.locator(".subscription-card").count(), 2, "the page stays up");
+
+  // Access ended altogether (answered here by the routes, so the live stream cannot end the page
+  // first): the preview's 403 re-reads the list, whose 403 ends the page.
+  await setUser(OWNER_IDS[owner], { isAdmin: true });
+  await page.locator("#subscriptions-refresh").click();
+  await page.locator(".subscription-make-default:not([aria-busy])").waitFor();
+  const gone = { status: 403, json: { error: "Activity is unavailable. Open a new dashboard link from your chat with the agent." } };
+  await page.route(PREVIEW, (route: any) => route.fulfill(gone));
+  await page.route("**/api/subscriptions", (route: any) => route.fulfill(gone));
+  await page.locator(".subscription-make-default").click();
+  await page.locator("#subscriptions-notice.ended").waitFor();
+  assert.equal(await page.locator(".subscription-card").count(), 0);
+  assert.equal(questions.length, 1, "nothing asked once access ended");
+  assert.equal(posts.length, 1);
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
 test("a new release reaches a new tab on the same server while the open tab keeps its revision and offers a reload; without the page the legacy page serves", { skip: !process.env.CG_BROWSER_MODULE, timeout: 90_000 }, async (t) => {
   const source = switchableSource();
   const f = await activityApp(t, { source, options: { readSubscriptions: subscriptions } });
@@ -311,4 +378,14 @@ test("the chrome's theme switch saves the choice and paints the window colors; a
     assert.deepEqual(errors, []);
     await context.close();
   }
+});
+
+test("the Make default question states the count, and with none moving it does not say threads move", async () => {
+  const { makeDefaultQuestion } = await import("../ui/views/subscriptions.ts");
+  assert.match(makeDefaultQuestion("Codex", 3), /^Make "Codex" the default license\?\n\nEvery channel and thread without a license of its own moves to it\. 3 existing threads that follow the default start a fresh session/);
+  assert.match(makeDefaultQuestion("Codex", 1), /1 existing thread that follows the default starts a fresh session on it with its next message/);
+  const none = makeDefaultQuestion("Codex", 0);
+  assert.match(none, /Every channel without a license of its own follows it\. No existing thread moves; new threads that follow the default start on it\./);
+  assert.doesNotMatch(none, /thread without a license of its own moves/);
+  assert.match(makeDefaultQuestion("Codex", null), /Existing threads that are not pinned start a fresh session on it/);
 });
