@@ -18,8 +18,7 @@ export function feedStream(surface, options = {}) {
     function paint() {
         const updated = feed?.state().lastUpdated ?? 0;
         const next = ended() ? "ended" : updated && Date.now() - updated > staleMs ? "delayed" : connected ? "live" : dropped ? "reconnecting" : "connecting";
-        if (next === current)
-            return;
+        // Repainted even when unchanged: another writer of the same badge may have painted over it.
         current = next;
         try {
             options.onStatus?.(next);
@@ -63,6 +62,10 @@ export function feedStream(surface, options = {}) {
         else
             attached?.end();
     }
+    // Read the feed again, and say what that changed (fresh rows are no longer delayed).
+    const reload = (attached) => attached.refresh().then(() => { if (!stopped)
+        paint(); }, () => { if (!stopped)
+        paint(); });
     const pageHide = () => stop();
     const pageShow = (event) => { if (event.persisted)
         location.reload(); };
@@ -87,12 +90,12 @@ export function feedStream(surface, options = {}) {
                 connected = false;
                 dropped = true;
                 paint();
-                void attached.refresh();
+                void reload(attached);
             }));
             timer = setInterval(() => {
                 paint();
                 if (!ended())
-                    void attached.refresh();
+                    void reload(attached);
             }, refreshMs);
             globalThis.addEventListener("pagehide", pageHide);
             globalThis.addEventListener("pageshow", pageShow);

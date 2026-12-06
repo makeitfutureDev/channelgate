@@ -17,8 +17,17 @@
 // server-rendered page: a dropped stream says "Reconnecting…" and reloads the feed at once (which is
 // also how an expired session is found: EventSource does not expose the HTTP status), a stream that
 // opens or delivers a snapshot is live again, the feed is reloaded every minute whatever the
-// stream does, and updates older than 90 seconds say "Updates delayed". Leaving the page stops the
-// stream; a page restored from the back-forward cache reloads.
+// stream does, and updates older than 90 seconds say "Updates delayed" (whatever the stream does
+// meanwhile: a reconnect attempt, or a stream that reopens before a snapshot arrives, does not hide
+// it). Leaving the page stops the stream; a page restored from the back-forward cache reloads.
+//
+// The status is told on EVERY stream event, every minute's tick and after every reload, not only
+// when it changes: the chrome's badge (../chrome.ts) listens to the same stream first and paints
+// its own guess, so the stream's word must come last each time to stay on screen.
+//
+// Not a kit `live` resource (../../kit/page.ts): a live resource reads its path again on the event,
+// while the stream's `threads` event IS the snapshot, so a resource would read the feed twice per
+// update. The stream is a part of the table instead, on surface.listen.
 import type { Surface } from "../../kit/page.ts";
 import type { FeedController, FeedPart } from "./table.ts";
 
@@ -36,7 +45,7 @@ export const LIVE_CLASS: Readonly<Record<LiveStatus, string>> = {
 const REFRESH_FAILED = "Activity couldn’t refresh. We’ll try again automatically.";
 
 export interface FeedStreamOptions {
-  // Told every time the status changes.
+  // Told the status on every stream event, tick and reload (see above), changed or not.
   onStatus?: (status: LiveStatus) => void;
   // The stream said the session is over; by default the feed ends itself.
   onEnded?: () => void;
@@ -62,7 +71,7 @@ export function feedStream(surface: Pick<Surface, "listen">, options: FeedStream
   function paint(): void {
     const updated = feed?.state().lastUpdated ?? 0;
     const next: LiveStatus = ended() ? "ended" : updated && Date.now() - updated > staleMs ? "delayed" : connected ? "live" : dropped ? "reconnecting" : "connecting";
-    if (next === current) return;
+    // Repainted even when unchanged: another writer of the same badge may have painted over it.
     current = next;
     try { options.onStatus?.(next); } catch (error) { console.error(error); }
   }
@@ -92,6 +101,9 @@ export function feedStream(surface: Pick<Surface, "listen">, options: FeedStream
     if (options.onEnded) options.onEnded(); else attached?.end();
   }
 
+  // Read the feed again, and say what that changed (fresh rows are no longer delayed).
+  const reload = (attached: FeedController) => attached.refresh().then(() => { if (!stopped) paint(); }, () => { if (!stopped) paint(); });
+
   const pageHide = () => stop();
   const pageShow = (event: PageTransitionEvent) => { if (event.persisted) location.reload(); };
 
@@ -110,11 +122,11 @@ export function feedStream(surface: Pick<Surface, "listen">, options: FeedStream
         connected = false;
         dropped = true;
         paint();
-        void attached.refresh();
+        void reload(attached);
       }));
       timer = setInterval(() => {
         paint();
-        if (!ended()) void attached.refresh();
+        if (!ended()) void reload(attached);
       }, refreshMs);
       globalThis.addEventListener("pagehide", pageHide);
       globalThis.addEventListener("pageshow", pageShow);

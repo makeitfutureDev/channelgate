@@ -12,6 +12,11 @@
 //   - the stream's access-ended ends the page (the notice, the badge, no rows) and the stream stays
 //     closed;
 //   - nothing violates the page's policy.
+// And, on a harness whose stream events the test fires itself (the stream's own word, which the
+// chrome's badge cannot produce): a long outage says "Updates delayed" through a later failed
+// reconnect and a stream that reopens before any snapshot, until a snapshot arrives; the stream
+// alone ends the page on access-ended when the chrome does not follow the stream; leaving the page
+// stops the stream and a page restored from the back-forward cache reloads.
 // Needs a browser: CG_BROWSER_MODULE=<playwright index.mjs>.
 import assert from "node:assert/strict";
 import test, { beforeEach } from "node:test";
@@ -260,6 +265,122 @@ test("the composed feed: meters, a dropped stream reconnecting, a live update un
     await page.waitForTimeout(2500);
     assert.equal(streams().length, streamsBefore, `${owner}: the stream is not reopened`);
     await setUser(OWNER_IDS[owner], { approved: true });
+
+    assert.deepEqual(await csp.violations(), [], `${owner}: no violation`);
+    assert.deepEqual(csp.console, [], owner);
+    assert.deepEqual(errors, [], owner);
+    await ctx.close();
+  }
+});
+
+// The harness whose stream the test drives: the surface's listen() is replaced by an in-page
+// dispatcher (the same order as the kit's: the chrome's listeners first, then the stream's), so no
+// EventSource opens and `__fire(event, data)` delivers an event. `?connection=off` mounts the
+// chrome without its badge, so nothing but the stream listens to access-ended.
+const DRIVEN = `import { activitySurface } from "../../kit/page.js";
+import { mountChrome } from "../chrome.js";
+import { mountFeed } from "../feed/compose.js";
+const real = activitySurface();
+const handlers = new Map();
+const surface = { ...real, listen(event, handler) {
+  if (!handlers.has(event)) handlers.set(event, new Set());
+  handlers.get(event).add(handler);
+  return () => handlers.get(event)?.delete(handler);
+} };
+globalThis.__fire = (event, data = "") => { for (const handler of [...(handlers.get(event) ?? [])]) handler(data); };
+globalThis.__listeners = event => handlers.get(event)?.size ?? 0;
+const connection = new URLSearchParams(location.search).get("connection") !== "off";
+const chrome = mountChrome(document.getElementById("cg-app"), surface, { connection });
+globalThis.__feed = mountFeed(chrome, surface);
+`;
+const drivenSource = () => overlaySource({
+  files: { "activity/pages/feed-driven-harness.js": DRIVEN },
+  activity: [{ view: "feed-driven-harness", label: "Feed driven harness", order: 93, paths: ["feed-driven-harness"], entry: "activity/pages/feed-driven-harness.js",
+    styles: ["kit/kit.css", "activity/chrome.css", "views/subscriptions.css", "views/thread-settings.css", "activity/call-overlay.css",
+      "activity/feed/table.css", "activity/feed/dialogs.css", "activity/feed/live.css"] }],
+});
+
+test("the stream has the last word on the badge: Updates delayed survives a failed reconnect and a stale reopen; the stream alone ends the page; leaving stops it", { skip: !process.env.CG_BROWSER_MODULE, timeout: 180_000 }, async (t) => {
+  const { client, roots } = slackClient();
+  await fixtures(roots);
+  const f = await activityApp(t, { source: drivenSource(), options: { getClient: () => client, snapshot: activityThreadSnapshot, readSubscriptions: subscriptions } });
+  const browser = await launchBrowser(t);
+
+  for (const owner of ["slack", "teams", "gchat"] as Owner[]) {
+    const { prefix } = SPEC[owner];
+    const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+    const page = await ctx.newPage();
+    page.setDefaultTimeout(10_000);
+    const errors: string[] = [];
+    page.on("pageerror", (error: Error) => errors.push(error.message));
+    const csp = await cspCollector(page);
+    await page.goto(await f.link(owner));
+    await page.waitForURL(/\/activity\/[A-Za-z0-9_-]{16}$/);
+    const home = page.url();
+    const loaded = () => page.waitForFunction(() => /conversation/.test(globalThis.document.getElementById("result-count")?.textContent ?? ""));
+    const badge = () => page.evaluate(() => {
+      const node = globalThis.document.getElementById("connection")!;
+      return `${node.className} | ${node.textContent}`;
+    });
+    const fire = (event: string, data = "") => page.evaluate(([name, body]: string[]) => (globalThis as any).__fire(name, body), [event, data]);
+
+    // A long outage, on a fake clock.
+    await page.clock.install();
+    await page.goto(`${home}/feed-driven-harness`);
+    await loaded();
+    await fire("open");
+    assert.equal(await badge(), "connection live | Live updates", owner);
+    // The feed cannot be read while the stream is down.
+    const failing = (route: any) => route.fulfill({ status: 500, contentType: "application/json", body: "{}" });
+    const threadsPath = (url: URL) => url.pathname.endsWith("/api/threads");
+    await page.route(threadsPath, failing);
+    await fire("error");
+    assert.equal(await badge(), "connection reconnecting | Reconnecting…", owner);
+    // Two minutes later the last update is older than 90 seconds.
+    await page.clock.runFor(125_000);
+    assert.equal(await badge(), "connection reconnecting | Updates delayed", owner);
+    // The browser's next reconnect attempt fails: the chrome guesses Reconnecting…, the stream's word
+    // stays (also once the feed read it triggers has failed).
+    await fire("error");
+    await page.clock.runFor(1_000);
+    assert.equal(await badge(), "connection reconnecting | Updates delayed", `${owner}: a failed reconnect does not hide the delay`);
+    await page.clock.runFor(61_000);
+    assert.equal(await badge(), "connection reconnecting | Updates delayed", `${owner}: the next tick keeps it`);
+    // The stream reopens, but nothing new has arrived yet: still delayed, not live.
+    await fire("open");
+    assert.equal(await badge(), "connection reconnecting | Updates delayed", `${owner}: a reopen with stale rows is not live`);
+    // A snapshot arrives: live again.
+    await page.unroute(threadsPath, failing);
+    const snapshot = await page.evaluate(async () => {
+      const base = JSON.parse(globalThis.document.getElementById("cg-boot")!.textContent!).base as string;
+      return (await fetch(`${base}/api/threads`, { cache: "no-store" })).text();
+    });
+    await fire("threads", snapshot);
+    assert.equal(await badge(), "connection live | Live updates", `${owner}: a snapshot ends the delay`);
+    assert.deepEqual(await titles(page), [`${prefix} Alpha`, `${prefix} Bravo`], owner);
+
+    // Leaving the page stops the stream (its listeners go; the chrome's stay), and a page restored
+    // from the back-forward cache reloads.
+    const streamEvents = ["threads", "threads-unavailable", "access-ended", "error", "open"];
+    const counts = () => page.evaluate((events: string[]) => events.map(event => (globalThis as any).__listeners(event)), streamEvents);
+    assert.deepEqual(await counts(), [2, 1, 2, 2, 2], `${owner}: the chrome's and the stream's listeners`);
+    await page.evaluate(() => globalThis.dispatchEvent(new (globalThis as any).PageTransitionEvent("pagehide", { persisted: true })));
+    assert.deepEqual(await counts(), [1, 0, 1, 1, 1], `${owner}: only the chrome's remain`);
+    assert.equal(await page.evaluate(() => (globalThis as any).__feed.stream.status()), "ended");
+    await Promise.all([page.waitForEvent("load"), page.evaluate(() => globalThis.dispatchEvent(new (globalThis as any).PageTransitionEvent("pageshow", { persisted: true })))]);
+    await loaded();
+
+    // The chrome without its badge listens to nothing: the stream alone ends the page.
+    await page.goto(`${home}/feed-driven-harness?connection=off`);
+    await loaded();
+    assert.equal(await page.locator("#connection").count(), 0, `${owner}: no badge`);
+    assert.deepEqual(await counts(), [1, 1, 1, 1, 1], `${owner}: only the stream listens`);
+    await fire("access-ended");
+    await page.waitForFunction((words: string) => globalThis.document.getElementById("notice")?.textContent === words, SESSION_ENDED);
+    assert.deepEqual(await titles(page), [], `${owner}: nothing of the ended session stays on screen`);
+    assert.equal(await page.locator("#search").isDisabled(), true);
+    assert.equal(await page.evaluate(() => (globalThis as any).__feed.stream.status()), "ended");
+    assert.deepEqual(await counts(), [0, 0, 0, 0, 0], `${owner}: the stream stopped listening`);
 
     assert.deepEqual(await csp.violations(), [], `${owner}: no violation`);
     assert.deepEqual(csp.console, [], owner);

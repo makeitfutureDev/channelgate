@@ -5144,9 +5144,9 @@ Live, on the testing gateway (not yet executed):
    Chat thread's completion shows only in Activity; the Mark All Done dialog names only the
    person's own chat systems; the console shows no Content-Security-Policy message.
 
-QA registry (owed, not yet done): the automated case and live cases 1 and 2 exist only here
-(engine-independent, once per chat system for case 2). Whoever lands the wave adds them to the QA
-registry.
+QA registry (owed, not yet done): the automated cases and live cases 1 and 2 exist only here
+(engine-independent, once per chat system for case 2). The slice was built under a rule that
+forbids writing to the registry; whoever lands the wave adds them there.
 
 ### The voice-call panel on the dashboard release
 
@@ -5267,6 +5267,14 @@ search field; the row's "Call the agent" opens the panel reading "Will open in <
 and Effort; un-approving the person ends the page through the stream (the session-ended notice,
 "Session ended", no rows, the meters hidden, the search disabled) and no new stream is opened
 within 2.5 seconds. Zero policy violations and no page error or failed answer throughout.
+A second case, on a harness whose stream events the test delivers itself, on a fake clock, for the
+same three people: after "Live updates", a drop while the feed cannot be read says "Reconnecting…";
+125 seconds later "Updates delayed"; a further failed reconnect, another minute's tick and a
+reopened stream before any snapshot all leave "Updates delayed" on the badge; a snapshot brings
+back "Live updates". A `pagehide` removes the stream's listeners (the chrome's stay) and a
+`pageshow` restored from the back-forward cache reloads the page. With the chrome mounted without
+its badge (so only the stream listens), `access-ended` ends the page: the session-ended notice, no
+rows, the search disabled, and the stream stops listening.
 
 Live, on the testing gateway (not yet executed):
 
@@ -5282,9 +5290,9 @@ Live, on the testing gateway (not yet executed):
    for that thread and its Settings opens the thread's settings; the console shows no
    Content-Security-Policy message.
 
-QA registry (owed, not yet done): the automated case and live cases 1 and 2 exist only here
-(engine-independent, once per chat system for case 2). Whoever lands the wave adds them to the QA
-registry.
+QA registry (owed, not yet done): the automated cases and live cases 1 and 2 exist only here
+(engine-independent, once per chat system for case 2). The slice was built under a rule that
+forbids writing to the registry; whoever lands the wave adds them there.
 
 ### Updates run the real-browser suite when the host can
 

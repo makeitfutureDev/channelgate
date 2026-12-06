@@ -3627,8 +3627,13 @@ page keeps its server-rendered feed until the feed's page entry ships, so nothin
   dropped stream says "Reconnecting…" and reads the feed again at once (which is also how an
   expired session is found), an opened stream or a snapshot is "Live updates" again, the feed is
   read every minute whatever the stream does, updates older than 90 seconds say "Updates
-  delayed", and a page restored from the back-forward cache reloads. A re-render keeps the focus,
-  the text and the caret of the search field.
+  delayed" (through a later failed reconnect and a stream that reopens before a snapshot, until a
+  snapshot arrives), and a page restored from the back-forward cache reloads. The stream repaints
+  the chrome's connection badge on every event, tick and feed read, after the chrome's own guess,
+  so its word is the one on screen. A re-render keeps the focus, the text and the caret of the
+  search field. The stream is a part of the feed table on the surface's `listen`, not a kit `live`
+  resource: a live resource reads its path again on each event, while the `threads` event carries
+  the snapshot itself, so a resource would read the feed twice per update.
 - Subscription meters in the header, from the shared Subscriptions view's own parts (its signature
   unchanged): one compact meter per subscription account, folding into one ring per account under
   its harness when the header has no room, with one tooltip on hover, focus or tap; refreshed every
