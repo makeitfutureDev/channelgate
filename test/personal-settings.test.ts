@@ -20,6 +20,7 @@ const { MY_COMMAND, PERSONAL_COMMAND, SHARED_PERSONAL_COMMAND } = await import("
 const { createVoiceSettings, voiceSettingKeys, VOICE_SETTINGS_RULE } = await import("../src/gateway/voice/settings-tools.ts");
 const { personalSettingsCardRows } = await import("../src/platforms/personal-settings-card.ts");
 const { register: registerSettingsTools } = await import("../src/mcp/tools/settings.ts");
+const { resolveToolAlias } = await import("../src/mcp/tool-names.ts");
 const { handleCatalogAction } = await import("../src/platforms/msteams/settings-catalog.js") as unknown as { handleCatalogAction(action: string, data: Loose, ctx: Loose, ui: unknown): Promise<unknown> };
 import type { DoorContext, SettingActor } from "../src/gateway/settings/types.ts";
 
@@ -177,22 +178,77 @@ test("/my is answered only privately: with no private path nothing is changed an
 
 test("the agent's settings tools list and change the requester's own settings, a key only in their own direct message", async () => {
   const tools = new Map<string, (args: Loose) => Promise<Loose>>();
-  const ctx = (meta: Loose | null) => ({ channelId: "C0PSTOOL", slug: "ps-tool", createdBy: MINE, threadKey: "1.000", origin: "slack_foreground", toolset: "full",
-    principalTrusted: true, requireChannelAccess: async () => true, loadMeta: async () => meta, text: (message: string) => ({ content: [{ type: "text" as const, text: message }] }) });
+  const ctx = (meta: Loose | null, extra: Loose = {}) => ({ channelId: "C0PSTOOL", slug: "ps-tool", createdBy: MINE, threadKey: "1.000", origin: "slack_foreground", toolset: "full",
+    principalTrusted: true, requireChannelAccess: async () => true, loadMeta: async () => meta, text: (message: string) => ({ content: [{ type: "text" as const, text: message }] }), ...extra });
   const fake = (into: Map<string, (args: Loose) => Promise<Loose>>) => ({ registerTool: (name: string, _d: unknown, handler: (args: Loose) => Promise<Loose>) => into.set(name, handler) });
+  const said = (result: Loose): string => result.content.map((entry: Loose) => entry.text).join("\n");
   registerSettingsTools(fake(tools) as never, ctx({ isDM: false, type: "channel" }) as never);
+  // Each own setting the older tools changed, with their words.
   const changed = await tools.get("change_setting")!({ key: "personal.replyMentions", value: "on" });
-  assert.match(changed.content[0].text, /Changed for you — Mention me in replies/);
+  assert.match(said(changed), /^Automatic reply mentions are now on for you\./);
   assert.equal((await store.getUser(MINE))?.replyMentions, true);
-  assert.match((await tools.get("change_setting")!({ key: "personal.composioToken", value: TOKEN })).content[0].text, /only where nobody else sees it/);
-  const listed = (await tools.get("list_settings")!({})).content[0].text as string;
+  assert.match(said(await tools.get("change_setting")!({ key: "personal.voiceAutoStart", value: "on" })), /^Voice auto-start is now on for you\. Reply with a voice clip/);
+  assert.equal((await store.getUser(MINE))?.voiceAutoStart, true);
+  assert.match(said(await tools.get("change_setting")!({ key: "personal.voiceAutoStart", value: "off" })), /^Voice auto-start is now off for you\. Mention me/);
+  assert.equal((await store.getUser(MINE))?.voiceAutoStart, false);
+  // A key pasted in a shared conversation: refused, nothing saved, and the person is told to delete the message.
+  const shared = said(await tools.get("change_setting")!({ key: "personal.composioToken", value: TOKEN }));
+  assert.match(shared, /only where nobody else sees it[\s\S]*Nothing was changed\.\n⚠️ Now DELETE the message that contained the token/);
+  assert.ok(!shared.includes(TOKEN), "the key is never said back");
+  assert.equal((await store.getUser(MINE))?.composioToken, "");
+  const listed = said(await tools.get("list_settings")!({}));
   assert.match(listed, /Your own settings[\s\S]*personal\.nudges/);
   assert.doesNotMatch(listed, /personal\.composioToken/, "a channel lists no key");
   assert.doesNotMatch(listed, /personal\.composioLabel/, "the label is not the agent's to set");
+  // In the person's own direct message the key is saved, said as configured only, then removed with ''.
   const inDm = new Map<string, (args: Loose) => Promise<Loose>>();
   registerSettingsTools(fake(inDm) as never, ctx({ isDM: true, type: "im", dmUserId: MINE }) as never);
-  assert.match((await inDm.get("change_setting")!({ key: "personal.composioToken", value: TOKEN })).content[0].text, /Changed for you/);
+  const saved = said(await inDm.get("change_setting")!({ key: "personal.composioToken", value: ` ${TOKEN} ` }));
+  assert.match(saved, /^✅ Saved your Composio token\. It'll be used for your messages\.\n⚠️ Now DELETE the message that contained the token/);
+  assert.ok(!saved.includes(TOKEN) && !saved.includes(TOKEN.slice(-4)), "not even a masked tail");
   assert.equal((await store.getUser(MINE))?.composioToken, TOKEN);
+  const listedInDm = said(await inDm.get("list_settings")!({}));
+  assert.match(listedInDm, /personal\.composioToken/, "the owner's direct message lists the key");
+  assert.ok(!listedInDm.includes(TOKEN) && !listedInDm.includes(TOKEN.slice(-4)), "listed as configured only");
+  // A paste the layer refuses still carries the warning (a key of the wrong shape).
+  const malformed = said(await inDm.get("change_setting")!({ key: "personal.composioToken", value: "ak bad key" }));
+  assert.match(malformed, /can't contain spaces[\s\S]*⚠️ Now DELETE the message/);
+  assert.ok(!malformed.includes("ak bad key"));
+  assert.equal((await store.getUser(MINE))?.composioToken, TOKEN);
+  // Removal: anywhere, with no warning (nothing was pasted); the label goes with the key.
+  await store.setUser(MINE, { composioTokenLabel: "work" });
+  const removed = said(await tools.get("change_setting")!({ key: "personal.composioToken", value: "" }));
+  assert.equal(removed, "🗑️ Removed your Composio token.");
+  assert.equal((await store.getUser(MINE))?.composioToken, "");
+  assert.equal((await store.getUser(MINE))?.composioTokenLabel, "");
+  // Somebody the gateway did not vouch for: the run API, another channel's agent, an unvouched run.
+  for (const who of [{ createdBy: "api", principalTrusted: false, apiPrincipal: true }, { createdBy: "agent:elsewhere", principalTrusted: false, agentPrincipal: true },
+    { createdBy: MINE, principalTrusted: false }]) {
+    const theirs = new Map<string, (args: Loose) => Promise<Loose>>();
+    registerSettingsTools(fake(theirs) as never, ctx({ isDM: true, type: "im", dmUserId: MINE }, who) as never);
+    for (const [key, value] of [["personal.composioToken", TOKEN], ["personal.replyMentions", "off"], ["personal.composioToken", ""]]) {
+      const answer = await theirs.get("change_setting")!({ key, value });
+      assert.equal(answer.isError, true, `${who.createdBy} ${key}`);
+      assert.match(said(answer), /^🚫 No verified user context — your own settings and personal keys can only be changed from your own chat message\. Nothing was changed\.$/, `${who.createdBy} ${key}`);
+    }
+  }
+  assert.equal((await store.getUser(MINE))?.replyMentions, true);
+  assert.equal(await store.getUser("api"), null, "no personal record for the API principal");
+});
+
+test("the older personal tools are change_setting's aliases and keep their own argument checks", async () => {
+  const resolved = async (name: string, args: Loose) => (await resolveToolAlias(name, args))!;
+  assert.deepEqual(await resolved("set_my_reply_mentions", { enabled: true }), { alias: "set_my_reply_mentions", tool: "change_setting", args: { key: "personal.replyMentions", value: "on" } });
+  assert.deepEqual((await resolved("set_my_reply_mentions", { enabled: false })).args, { key: "personal.replyMentions", value: "off" });
+  assert.deepEqual((await resolved("set_my_voice_auto_start", { enabled: true })).args, { key: "personal.voiceAutoStart", value: "on" });
+  assert.deepEqual((await resolved("set_my_composio_token", { token: ` ${TOKEN}\n` })).args, { key: "personal.composioToken", value: TOKEN });
+  assert.deepEqual((await resolved("clear_my_composio_token", { token: TOKEN })).args, { key: "personal.composioToken", value: "" }, "a removal never takes a key");
+  // A switch that is not true or false, or an empty key, changes nothing (an empty value would remove the key).
+  await assert.rejects(resolveToolAlias("set_my_reply_mentions", { enabled: "true" }), /true or false/);
+  await assert.rejects(resolveToolAlias("set_my_voice_auto_start", {}), /true or false/);
+  await assert.rejects(resolveToolAlias("set_my_composio_token", { token: "  " }), /paste your Composio API key/);
+  // The fixed key comes last: an old call cannot aim at another setting.
+  assert.equal((await resolved("set_my_reply_mentions", { enabled: true, key: "posture.mode", value: "admin" })).args.key, "personal.replyMentions");
 });
 
 test("Microsoft Teams and Google Chat cards show the four preferences from the layer and change the clicker's own", async () => {

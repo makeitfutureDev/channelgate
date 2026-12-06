@@ -494,13 +494,13 @@ test("a member's own connector token is self-service: no card, and the value nev
   approvalRequests.length = 0;
   approvalResponse = { allow: false, reason: "no card may be posted" };
   await withGateway({ author: "U_CTRL_MEMBER" }, async (client) => {
-    const result = await client.callTool({ name: "set_my_composio_token", arguments: { token: "sk-super-secret-value" } });
+    const result = await client.callTool({ name: "change_setting", arguments: { key: "personal.composioToken", value: "sk-super-secret-value" } });
     // A shared channel: the settings layer refuses a key where others read it, in its own words,
     // without a card (src/gateway/settings/personal.ts); the person's direct message stores it.
-    assert.match(resultText(result), /only where nobody else sees it/);
+    assert.match(resultText(result), /only where nobody else sees it[\s\S]*DELETE the message that contained the token/);
     assert.doesNotMatch(resultText(result), /sk-super-secret-value/);
     assert.doesNotMatch(resultText(result), approvalReceipt);
-    assert.match(resultText(await client.callTool({ name: "clear_my_composio_token", arguments: {} })), /✅|Removed|removed/);
+    assert.match(resultText(await client.callTool({ name: "change_setting", arguments: { key: "personal.composioToken", value: "" } })), /Removed your Composio token/);
   });
   assert.equal(approvalRequests.length, 0);
 });
@@ -822,11 +822,9 @@ test("every registered gateway tool is consciously classified as gated or open (
     // this thread's harness, license, model and effort, the person's own settings, and the
     // conversation's mode, Auto, network, skill swapping and approved harnesses: the gate's authz is
     // per key (admins for mode/Auto/network/approved harnesses, managers for skill swapping), a card
-    // only when the change enters or leaves Admin mode, and the settings layer decides the rest
+    // only when the change enters or leaves Admin mode, and the settings layer decides the rest (the
+    // person's own preferences and Composio key are automatic; the layer refuses untrusted principals)
     "change_setting",
-    "set_my_reply_mentions", // own verified preference; automatic, handler rejects untrusted principals
-    "set_my_voice_auto_start", // own verified preference; same contract as reply mentions
-    "set_my_composio_token", "clear_my_composio_token",
     // environment secret scopes that are not the channel's: each changes which account future runs
     // authenticate as, and the organization one does it for every conversation at once
     "set_secret", "remove_secret",

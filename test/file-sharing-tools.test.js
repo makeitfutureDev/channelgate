@@ -185,7 +185,7 @@ test("staging names the missing identity instead of falling back to the other on
     identity: "user",
   });
   assert.match(reply, /No Composio API key is available for `composio-user`/);
-  assert.match(reply, /set_my_composio_token/);
+  assert.match(reply, /change_setting \(`personal\.composioToken`\)/);
   assert.equal(staged.length, 0, "no key must be spent when the named identity has none");
 });
 

@@ -583,15 +583,16 @@ test("a gateway hello carrying arguments is refused: an old image's broker dropp
   // An argument-free gateway hello is untouched (the other tests in this file prove it serves).
 });
 
-test("clear_my_composio_token drops every relay grant minted for that author", async (t) => {
+test("removing the personal Composio key drops every relay grant minted for that author", async (t) => {
   // The control-plane gate asks for a human click; the daemon handler here approves it.
   const socketPath = await serverOn(t, { approval: () => ({ allow: true, reason: "Approved by test", decidedBy: AUTHOR }) });
   const exp = Date.now() + 60_000;
   const servers = { "composio-user": RELAYED["composio-user"] };
-  for (const tool of ["clear_my_composio_token"]) {
+  // change_setting with an empty key, and the older name that is its alias.
+  for (const [tool, args] of [["change_setting", { key: "personal.composioToken", value: "" }], ["clear_my_composio_token", {}]]) {
     registerRemoteMcps({ jti: `mine-${tool}`, exp, servers, meta: { authorId: AUTHOR, slug: SLUG, channelId: CHANNEL, origin: "slack_foreground" } });
     registerRemoteMcps({ jti: `theirs-${tool}`, exp, servers, meta: { authorId: "U_SOMEONE_ELSE", slug: SLUG, channelId: CHANNEL, origin: "slack_foreground" } });
-    const answer = await withBridgeClient(socketPath, { CG_GATEWAY_CAPABILITY: capability() }, (client) => client.callTool({ name: tool, arguments: {} }));
+    const answer = await withBridgeClient(socketPath, { CG_GATEWAY_CAPABILITY: capability() }, (client) => client.callTool({ name: tool, arguments: args }));
     assert.match(answer.content[0].text, /Removed your/);
     assert.ok(!hasRemoteMcps(`mine-${tool}`), `${tool}: the author's relayed token stops working now`);
     assert.ok(hasRemoteMcps(`theirs-${tool}`), `${tool}: nobody else's grant`);

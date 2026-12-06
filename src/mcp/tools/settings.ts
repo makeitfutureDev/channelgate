@@ -30,7 +30,8 @@
 // model swap a manager's, everything else anyone's (the layer decides who may). Entering or
 // leaving Admin mode posts an organization admin's approval card; the click is applied by the
 // daemon as a run with origin "approval", which this door hands to the layer as the approved card.
-// Older tools that changed one conversation switch each are aliases of this one (../tool-names.ts).
+// Older tools that changed one conversation switch, or one of the requester's own preferences or
+// their personal Composio key, are aliases of this one (../tool-names.ts).
 import { z } from "zod";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { Origin } from "../../gateway/origins.ts";
@@ -38,7 +39,7 @@ import { networkEnforcedFor } from "../../engines/network-policy.js";
 import { describeApprovedPolicy, describeChannelApprovedHarnesses } from "../../gateway/approved-harnesses.js";
 import { ownsDirectMessage } from "../../gateway/modes.js";
 import { toolDoorRefusal } from "../../gateway/settings/authority.ts";
-import { PERSONAL_COMPOSIO_LABEL } from "../../gateway/settings/personal.ts";
+import { PERSONAL_COMPOSIO_LABEL, PERSONAL_COMPOSIO_TOKEN, PERSONAL_REPLY_MENTIONS, PERSONAL_VOICE_AUTO_START } from "../../gateway/settings/personal.ts";
 import { POLICY_APPROVED_HARNESSES } from "../../gateway/settings/policy.ts";
 import { POSTURE_AUTO, POSTURE_MODE, POSTURE_NETWORK, POSTURE_SKILL_SWAP } from "../../gateway/settings/posture.ts";
 import { SETTINGS } from "../../gateway/settings/registry.ts";
@@ -209,6 +210,21 @@ async function conversationSaid(outcome: SettingOutcome, ctx: SettingsToolContex
   return words ? words[to === true ? 0 : 1] : `${outcome.said}.`;
 }
 
+// What a change of one of the requester's own settings says, in the words the older tools answered with.
+const PERSONAL_SAID: Record<string, (on: boolean) => string> = {
+  [PERSONAL_REPLY_MENTIONS]: (on) => `Automatic reply mentions are now ${on ? "on" : "off"} for you. This applies to following replies outside DMs.`,
+  [PERSONAL_VOICE_AUTO_START]: (on) => `Voice auto-start is now ${on ? "on" : "off"} for you. ${on ? "Reply with a voice clip in a thread where I answered last and I start without a mention." : "Mention me or react 🤖 to start on a voice clip."}`,
+};
+// A personal Composio key arrives inside a chat message, so it sits in that conversation's history
+// (and search) until the person deletes the message: whatever the answer, a pasted key is followed
+// by this. The key itself is never said back, not even a masked tail.
+const DELETE_THE_MESSAGE = "\n⚠️ Now DELETE the message that contained the token — it stays readable in the chat history (and search) until you do.";
+// The words for a refusal of somebody who is not a person the gateway vouched for (an API run,
+// another conversation's agent, a turn nobody typed): the layer refuses them, this says why.
+const NO_VERIFIED_PERSON = "No verified user context — your own settings and personal keys can only be changed from your own chat message.";
+const COMPOSIO_SAVED = "✅ Saved your Composio token. It'll be used for your messages.";
+const COMPOSIO_REMOVED = "🗑️ Removed your Composio token.";
+
 function refusalText(refusal: SettingRefusal): string {
   const detail = refusal.detail;
   // The licenses a person may choose between, when the name that was given fits none of them.
@@ -218,7 +234,8 @@ function refusalText(refusal: SettingRefusal): string {
 
 // The older tools these two answer for (aliases in ../tool-names.ts).
 const LIST_REPLACES = ["get_channel_approved_harnesses"];
-const CHANGE_REPLACES = ["set_channel_admin_mode", "set_channel_bash", "set_channel_network", "set_channel_auto_mode", "set_channel_skill_swap", "set_channel_approved_harnesses"];
+const CHANGE_REPLACES = ["set_channel_admin_mode", "set_channel_bash", "set_channel_network", "set_channel_auto_mode", "set_channel_skill_swap", "set_channel_approved_harnesses",
+  "set_my_reply_mentions", "set_my_voice_auto_start", "set_my_composio_token", "clear_my_composio_token"];
 const NOT_SET_UP = "Channel isn't set up yet — send a normal message first.";
 
 // The toolset of a session over SSH (SSH_TOOLSET in ../gateway-server.js, which imports this file).
@@ -244,12 +261,12 @@ export function register(server: McpServer, ctx: SettingsToolContext, service: S
   if (ctx.toolset === SSH_TOOLSET) return registerSshListing(server, ctx);
   // The reduced surfaces have no thread a person is watching.
   if (ctx.toolset !== "full") return;
-  const refused = (message: string): Reply => ({ ...ctx.text(`🚫 ${message} Nothing was changed.`), isError: true });
+  const refused = (message: string, after = ""): Reply => ({ ...ctx.text(`🚫 ${message} Nothing was changed.${after}`), isError: true });
 
   server.registerTool("list_settings", audience("everyone", {
     description: "Show what THIS thread runs on: harness (the coding agent: Claude Code or Codex), license (only when the harness has several here), model and effort; "
       + "then the settings of THIS conversation: its mode (read, worker, admin), Auto, network switch, skill model swap and approved harnesses (for an organization admin with every entry that can be approved); "
-      + "then the requester's OWN settings (reminders, summaries, reply mentions, voice preferences) — "
+      + "then the requester's OWN settings (reminders, summaries, reply mentions, voice auto-start and preferences, and only in their own direct message whether their personal Composio key is set) — "
       + "each with its key, its current value, where an inherited value comes from, the choices `change_setting` accepts, and why one cannot be changed by this requester. "
       + "Use it when someone asks which model, harness or effort this thread uses, which mode or network this conversation has, and before `change_setting` to read the exact choices. Changes nothing.\n"
       + replacesLine(LIST_REPLACES),
@@ -309,7 +326,13 @@ export function register(server: McpServer, ctx: SettingsToolContext, service: S
       + "and while the operator's separate gateway-wide Full-access home switch is on, qualifying Admin-mode channels also mount the operator's home (masked credential stores; use the current resolved mount facts). "
       + "Explicit control-plane sign-offs (approval cards) still need their authorized human decision under Auto. "
       + "A conversation setting changes only the conversation this turn runs in: for another channel, tell the user to open /settings or send the request in that channel, or ask an admin. "
-      + "It also changes ONE of the requester's OWN settings (`personal.*`, listed by `list_settings` under \"Your own settings\"; for example `personal.replyMentions` on/off): always theirs, never another person's. "
+      + "It also changes ONE of the requester's OWN settings (`personal.*`, listed by `list_settings` under \"Your own settings\"): always the verified requester's, never another person's. "
+      + "`personal.replyMentions` (on/off): automatic mentions at the end of their replies across channels — new users start off, existing users keep on until they opt out, and direct messages never add an automatic mention. "
+      + "`personal.voiceAutoStart` (on/off, off by default): a voice clip they reply with in a thread where this agent answered last starts the agent without an @mention or reaction — "
+      + "never for top-level messages, direct messages, a clip that mentions someone, or a thread where another agent spoke after this one; it works in every thread on chat systems that deliver unmentioned thread replies, and on some an administrator must turn that delivery on. "
+      + "`personal.composioToken`: their own personal Composio key (x-consumer-api-key, their `composio-user` identity) so their messages can use their Composio tools. "
+      + "IMPORTANT: it is accepted only in their own direct message with you, never in a shared conversation; tell them to DELETE the message containing the key right after — it stays readable in the chat history until they do. "
+      + "An empty value removes their key (anywhere). The key is never shown back. "
       + "Works only in a turn a person started. Say in your reply what was changed.\n"
       + replacesLine(CHANGE_REPLACES),
     inputSchema: {
@@ -317,14 +340,23 @@ export function register(server: McpServer, ctx: SettingsToolContext, service: S
       value: z.string().max(2000).describe("The new value: one of the choices `list_settings` prints, on or off for a switch, or `default` to remove this thread's own choice."),
     },
   }), async ({ key, value }) => {
-    if (!ctx.origin) return refused(NO_ORIGIN);
     const scope = settingsToolScope(key);
+    // A person's pasted Composio key is in the conversation's history whatever the answer (a
+    // removal pastes nothing).
+    const vouched = ctx.principalTrusted === true && Boolean(ctx.createdBy);
+    const pasted = scope === "person" && key === PERSONAL_COMPOSIO_TOKEN && Boolean(String(value ?? "").trim());
+    const after = pasted && vouched ? DELETE_THE_MESSAGE : "";
+    if (!ctx.origin) return refused(NO_ORIGIN, after);
     if (scope === "person") {
-      // One of the author's own settings: always their own record, whoever the text names.
+      // One of the author's own settings: always their own record, whoever the text names. The
+      // layer refuses anybody the gateway did not vouch for (an API run, another channel's agent),
+      // a key anywhere but the person's own direct message, and never says a key back.
       const own = await service.changeSettings({ target: {}, scope: "person", changes: [{ key, value }] }, await personalToolDoor(ctx));
-      if (!own.ok) return refused(refusalText(own.refusal));
+      if (!own.ok) return refused(vouched ? refusalText(own.refusal) : NO_VERIFIED_PERSON, after);
+      if (key === PERSONAL_COMPOSIO_TOKEN) return ctx.text([pasted ? COMPOSIO_SAVED : COMPOSIO_REMOVED, ...own.notes].join(" ") + after);
       if (!own.changed.length) return ctx.text("Nothing changed: that is already your setting.");
-      return ctx.text([`Changed for you — ${own.changed.map((outcome) => outcome.said).join("; ")}.`, ...own.notes].join(" "));
+      const asked = own.changed.length === 1 && own.changed[0].key === key && Object.hasOwn(PERSONAL_SAID, key) ? own.changed[0] : null;
+      return ctx.text([asked ? PERSONAL_SAID[key](asked.to === true) : `Changed for you — ${own.changed.map((outcome) => outcome.said).join("; ")}.`, ...own.notes].join(" "));
     }
     if (scope === "channel") {
       // One of the conversation's own settings: always the capability's conversation.

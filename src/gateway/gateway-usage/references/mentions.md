@@ -32,9 +32,8 @@ resolve it.
 Automatic requester tags follow the person's **Mention me in replies** setting. New users start
 off; existing users retain on until they opt out. Users can toggle this in Slack App Home →
 **Help & settings**, on the Activity dashboard → Settings, with `/my mentions on|off`, or ask you
-to use `set_my_reply_mentions` with `enabled: true` or `false` (or `change_setting` with
-`personal.replyMentions`). The tool changes only the authenticated requester and persists across
-conversations; it is a personal setting, not a channel instruction or memory fact. Admins can
+to use `change_setting` with `personal.replyMentions` on or off. The tool changes only the
+authenticated requester and persists across conversations; it is a personal setting, not a channel instruction or memory fact. Admins can
 also change it in Users. A voice call never changes it.
 Direct messages never add an automatic tag. Explicit @Name mentions in an answer still work.
 
@@ -50,4 +49,4 @@ only once an administrator has turned on delivery of messages that do not mentio
 Teams RSC message permissions; the Google Chat Workspace Events subscriptions); without that, a
 clip there still needs a mention. Users toggle it on the Activity dashboard → Settings, with
 `/my voice-clips on|off`, in Slack App Home → **Help & settings**, or by asking you to use
-`set_my_voice_auto_start` with `enabled: true` or `false` (it changes only the requester).
+`change_setting` with `personal.voiceAutoStart` on or off (it changes only the requester).

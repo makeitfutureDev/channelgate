@@ -121,7 +121,7 @@ export function register(server, ctx) {
           return text(
             `No Composio API key is available for \`composio-${identity}\` in this conversation (${source}). ` +
             (identity === "user"
-              ? "Set yours with set_my_composio_token, then try again."
+              ? "Set yours in your private settings, or with change_setting (`personal.composioToken`) in your own direct message with me, then try again."
               : "An admin sets this channel's Composio token in its Settings.") +
             "\n\nNote: Composio SDK sessions (Enterprise) do not expose a plain key, so staging is unavailable on those.",
           );

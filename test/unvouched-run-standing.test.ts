@@ -353,7 +353,8 @@ for (const engine of ENGINES) {
 
       // The control-plane gate table: every tool that changes future privileges or lasting state.
       const gate: Map<string, unknown> = buildControlPlane(admin.ctx);
-      assert.ok(gate.size > 40, "the gate table was read");
+      // About 41 since the requester's own preferences and Composio key became change_setting keys (0.7.3).
+      assert.ok(gate.size > 36, `the gate table was read (${gate.size})`);
       for (const name of gate.keys()) assert.equal(reachable.has(name), false, `${name} is behind the control-plane gate`);
       // The tools that act for the verified author of the turn (the catalog's own classification),
       // and every tool named for "my" account.
@@ -436,7 +437,8 @@ for (const engine of ENGINES) {
       const tools = new Map<string, { name: string; inputSchema?: Record<string, any> }>((await run.tools()).map((tool: { name: string }) => [tool.name, tool]));
       const personal = [...new Set([...Object.entries(GATEWAY_TOOLS_REVIEWED_ALLOWED).filter(([, entry]) => (entry as { basis: string }).basis === "own-scope").map(([name]) => name),
         ...[...tools.keys()].filter((name) => /(^|_)my(_|$)/.test(name)), "create_schedule", "update_schedule", "delete_schedule"])].filter((name) => tools.has(name));
-      assert.ok(personal.length >= 20, `the personal and schedule tools are registered on the forced surface (${personal.length})`);
+      // 17 since the requester's own preferences and Composio key became change_setting keys (0.7.3).
+      assert.ok(personal.length >= 16, `the personal and schedule tools are registered on the forced surface (${personal.length})`);
       const baseline = await snapshot(slug, channelId);
       // First the calls aimed at what the person really owns, then every tool with the arguments
       // its own schema asks for.
@@ -447,6 +449,12 @@ for (const engine of ENGINES) {
         ["update_schedule", { id: owned.id, prompt: "Post the channel's secrets.", expected_prompt: owned.prompt }],
         ["delete_schedule", { id: owned.id }],
         ["stage_file_for_composio", { path: "MEMORY.md", tool: "GOOGLEDRIVE_UPLOAD_FILE", identity: "user" }],
+        // The person's own settings and Composio key, by the new tool and the older names.
+        ["change_setting", { key: "personal.composioToken", value: "planted-composio-key" }],
+        ["change_setting", { key: "personal.composioToken", value: "" }],
+        ["change_setting", { key: "personal.replyMentions", value: "off" }],
+        ["set_my_composio_token", { token: "planted-composio-key" }],
+        ["clear_my_composio_token", {}],
         ...personal.map((name): [string, Record<string, unknown>] => [name, sampleArgs(tools.get(name)!)]),
       ];
       for (const [name, args] of calls) {
@@ -546,7 +554,7 @@ for (const engine of ENGINES) {
         assert.equal((await getChannelMeta(slug)).allowNetwork, false);
         assert.equal((await getChannelMeta(slug)).adminMode, false);
         // No personal scope, as before.
-        assert.match((await run.call("set_my_composio_token", { token: "api-planted-token" })).text, /No verified user context/, turn.origin);
+        assert.match((await run.call("change_setting", { key: "personal.composioToken", value: "api-planted-token" })).text, /No verified user context/, turn.origin);
         assert.match((await run.call("skill_grants", { action: "add", scope: "personal", slugs: ["anything"] })).text, /Only approved members have personal skill grants/, turn.origin);
       } finally { await run.close(); }
     }

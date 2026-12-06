@@ -30,7 +30,9 @@ const mentionsHome = await import("../src/slack/home-reply-mentions.js") as unkn
 const voiceHome = await import("../src/slack/home-voice-auto-start.js") as unknown as Loose;
 const composioHome = await import("../src/slack/home-composio.js") as unknown as Loose;
 const slackApp = await import("../src/slack/app.js") as unknown as Loose;
-const { register: registerTokens } = await import("../src/mcp/tools/tokens.js") as unknown as { register(server: unknown, ctx: Loose): void };
+// The agent's door to a person's own settings: change_setting's `personal.*` keys (the older
+// set_my_* / clear_my_composio_token tools are its aliases since 0.7.3).
+const { register: registerSettingsTools } = await import("../src/mcp/tools/settings.ts") as unknown as { register(server: unknown, ctx: Loose): void };
 const { handleCatalogAction } = await import("../src/platforms/msteams/settings-catalog.js") as unknown as { handleCatalogAction(action: string, data: Loose, ctx: Loose, ui: unknown): Promise<unknown> };
 const { applyUserSettingsChange } = await import("../src/gateway/user-settings.js") as unknown as { applyUserSettingsChange(userId: string, input: Loose, options?: Loose): Promise<Loose> };
 const { createUsersRouter } = await import("../src/web/routes/users.js") as unknown as { createUsersRouter(options?: Loose): unknown };
@@ -100,7 +102,7 @@ function toolServer(user: string, extra: Loose = {}) {
   const dm = { isDM: true, type: "im", dmUserId: user, channelId: `D0PCH${user}` };
   const tools = new Map<string, (args: Loose) => Promise<Loose>>();
   const server = { registerTool: (name: string, _definition: unknown, handler: (args: Loose) => Promise<Loose>) => tools.set(name, handler) };
-  registerTokens(server, { createdBy: user, principalTrusted: true, text: (message: string) => ({ content: [{ type: "text", text: message }] }),
+  registerSettingsTools(server, { createdBy: user, principalTrusted: true, text: (message: string) => ({ content: [{ type: "text", text: message }] }),
     channelId: "", slug: "", threadKey: "", origin: "slack_foreground", toolset: "full", requireAdmin: async () => false, requireManage: async () => false,
     requireChannelAccess: async () => true, loadMeta: async () => dm, ...extra });
   return tools;
@@ -157,12 +159,12 @@ test("Slack App Home: the three toggles store the field and write their own even
   }
 });
 
-test("the gateway tools for reply mentions and voice auto-start store the field and write their event", async () => {
-  for (const [tool, field] of [["set_my_reply_mentions", "replyMentions"], ["set_my_voice_auto_start", "voiceAutoStart"]] as const) {
-    const seen = await observe([field], async (user) => toolServer(user).get(tool)!({ enabled: true }), { door: "tool" });
-    assert.deepEqual(seen.stored, { [field]: true }, tool);
+test("the gateway tool for reply mentions and voice auto-start stores the field and writes their event", async () => {
+  for (const [key, field, event] of [["personal.replyMentions", "replyMentions", "user_reply_mentions_changed"], ["personal.voiceAutoStart", "voiceAutoStart", "user_voice_auto_start_changed"]] as const) {
+    const seen = await observe([field], async (user) => toolServer(user).get("change_setting")!({ key, value: "on" }), { door: "tool" });
+    assert.deepEqual(seen.stored, { [field]: true }, key);
     // CHANGED: audited (was no event).
-    assert.deepEqual(seen.events, [{ event: tool === "set_my_reply_mentions" ? "user_reply_mentions_changed" : "user_voice_auto_start_changed", author: seen.user, enabled: true, via: "tool", source: "mcp" }], tool);
+    assert.deepEqual(seen.events, [{ event, author: seen.user, enabled: true, via: "tool", source: "mcp" }], key);
   }
 });
 
@@ -224,18 +226,18 @@ test("Slack Settings → You: a save stores token and label; a remove drops both
   assert.equal(removed.revoked, true);
 });
 
-test("the gateway tools: a save in the person's own direct message stores the token; elsewhere it is refused; a clear drops the label and the relays", async () => {
-  const saved = await observe(COMPOSIO_FIELDS, async (user) => toolServer(user).get("set_my_composio_token")!({ token: TOKEN }), { door: "tool" });
+test("the gateway tool: a save in the person's own direct message stores the token; elsewhere it is refused; a clear drops the label and the relays", async () => {
+  const saved = await observe(COMPOSIO_FIELDS, async (user) => toolServer(user).get("change_setting")!({ key: "personal.composioToken", value: TOKEN }), { door: "tool" });
   assert.deepEqual(saved.stored, { composioToken: TOKEN, composioTokenLabel: "" });
   // CHANGED: audited (was no event).
   assert.deepEqual(saved.events, [{ event: "user_connection_updated", user: saved.user, connection: "composio", via: "tool", source: "mcp" }]);
   // CHANGED: outside the person's own direct message a key is not stored (was stored).
   let answer: Loose = {};
-  const shared = await observe(COMPOSIO_FIELDS, async (user) => { answer = await toolServer(user, { loadMeta: async () => ({ isDM: false, type: "channel" }) }).get("set_my_composio_token")!({ token: TOKEN }); }, { door: "tool" });
+  const shared = await observe(COMPOSIO_FIELDS, async (user) => { answer = await toolServer(user, { loadMeta: async () => ({ isDM: false, type: "channel" }) }).get("change_setting")!({ key: "personal.composioToken", value: TOKEN }); }, { door: "tool" });
   assert.deepEqual(shared.stored, { composioToken: "", composioTokenLabel: "" });
-  assert.match(answer.content[0].text, /only where nobody else sees it[\s\S]*DELETE the Slack message/);
+  assert.match(answer.content[0].text, /only where nobody else sees it[\s\S]*DELETE the message that contained the token/);
   assert.doesNotMatch(JSON.stringify(answer), new RegExp(TOKEN));
-  const cleared = await observe(COMPOSIO_FIELDS, async (user) => toolServer(user).get("clear_my_composio_token")!({}), { door: "tool", before: WITH_TOKEN });
+  const cleared = await observe(COMPOSIO_FIELDS, async (user) => toolServer(user).get("change_setting")!({ key: "personal.composioToken", value: "" }), { door: "tool", before: WITH_TOKEN });
   // CHANGED: the label goes with the token (was kept), and the removal is audited (was not).
   assert.deepEqual(cleared.stored, { composioToken: "", composioTokenLabel: "" });
   assert.deepEqual(cleared.events, [{ event: "user_connection_removed", user: cleared.user, connection: "composio", via: "tool", source: "mcp" }]);

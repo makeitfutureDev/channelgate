@@ -229,8 +229,9 @@ test("the documents read are the manual, the bundled skills and the operator doc
   for (const name of ["list_settings", "slack_post_chart", "email_search", "conversation_history", "conversation_download_file", "send_agent_message"]) assert.ok(known.tools.has(name), name);
   // A floor just under the assembled count, so a listing that silently drops tools fails: lower
   // it only by the number of tools a slice merges away.
-  // 0.7.3 merged the skill tools into tools with actions: 118 remain.
-  assert.ok(known.tools.size >= 115, `the listing found the tools (${known.tools.size})`);
+  // 0.7.3 merged the skill tools into tools with actions and the requester's own preferences and
+  // Composio key into change_setting: 114 remain.
+  assert.ok(known.tools.size >= 111, `the listing found the tools (${known.tools.size})`);
   const names = [...cited.values()].reduce((sum, found) => sum + found.names.length, 0);
   assert.ok(names >= 500, `the scan read the citations (${names})`);
 });
