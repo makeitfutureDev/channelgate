@@ -133,7 +133,16 @@ export const googleChatAdapter = validatePlatformAdapter({
     conversationLinks: "web",
     // src/platforms/voice-auto-start.ts: space threads, with the Workspace Events subscriptions.
     voiceClipAutoStart: true,
+    // The Chat app's Google Cloud project, from its service-account key (src/gateway/composio-workspace.js).
+    composioWorkspace: "gcp-project",
+    // A person is keyed by e-mail but named to Composio by the `users/<id>` recorded from Google's
+    // own events (`googleChatUserName`), which an address change cannot hand to someone else.
+    composioSubjectFromRecordedResource: true,
+    // An administrator may link a Google Chat account to a person's main account (src/config/activity-identities.js).
+    linkedIdentities: true,
   },
+  // Direct messages, group chats and unthreaded spaces have no threads (`mixedThreading`).
+  forkUnavailableHint: "Use a named space that has threads.",
   // Reference files that describe capabilities this surface does not have. Shipping them would
   // teach the agent to reach for tools that are not registered here.
   guideDrop: ["references/tables.md", "references/charts.md", "references/canvases.md"],

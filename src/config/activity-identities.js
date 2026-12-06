@@ -9,12 +9,14 @@
 // approval, role and live membership, each checked again when it is used.
 import { getUser, setUser } from './store.js';
 import { getDb, fromJson } from '../db/index.js';
+import { platformFor } from '../platforms/registry.js';
 
 const approved = user => Boolean(user?.approved || user?.isAdmin);
 const links = user => Array.isArray(user?.activityIdentities) ? user.activityIdentities : [];
 
 export function activityIdentityPlatform(id, user) {
-  if (user?.platform === 'googlechat' || user?.platform === 'msteams') return user.platform;
+  // A record of a chat system whose accounts may be linked names its own system (never an unknown one).
+  if (platformFor(user?.platform)?.capabilities.linkedIdentities === true) return user.platform;
   if (/^users\/[A-Za-z0-9_-]+$/.test(id) || /^users\/[A-Za-z0-9_-]+$/.test(user?.googleChatUserName || '')) return 'googlechat';
   if (/^29:[^\s]+$/.test(id)) return 'msteams';
   return '';

@@ -103,7 +103,12 @@ export const teamsAdapter = validatePlatformAdapter({
     conversationLinks: "web",
     // src/platforms/voice-auto-start.ts: channel threads, with the all-message permission.
     voiceClipAutoStart: true,
+    composioWorkspace: "entra-tenant", // Settings → Microsoft Teams tenant (src/gateway/composio-workspace.js)
+    // An administrator may link a Teams account to a person's main account (src/config/activity-identities.js).
+    linkedIdentities: true,
   },
+  // Direct messages and group chats are flat (`mixedThreading`): forks need a channel.
+  forkUnavailableHint: "Use a Teams channel with reply chains.",
   guideDrop: ["references/tables.md", "references/charts.md", "references/canvases.md"],
   formatOutbound(markdown, { directory = null, capabilities = this?.capabilities, requester = null } = {}) {
     return formatTeamsOutbound(markdown, { capabilities: capabilities || teamsAdapter.capabilities, directory, normalizeName, requester });

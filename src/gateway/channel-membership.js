@@ -1,3 +1,5 @@
+import { platformSupports } from "../platforms/registry.js";
+
 // Process-local admission while the daemon verifies Slack membership. Persisted `botMembership`
 // also carries the pending state to MCP children, which cannot see this process's gate.
 let enabled = false;
@@ -8,7 +10,8 @@ let settledEpoch = -1;
 const verified = new Set();
 
 export function isSlackMembershipChannel(meta = {}) {
-  return (!meta.platform || meta.platform === "slack") && !meta.isDM && meta.type !== "im"
+  // A missing or unknown platform is a stored Slack row (platformOr), so it keeps Slack's check.
+  return platformSupports(meta.platform, "botMembershipVerification") && !meta.isDM && meta.type !== "im"
     && /^[CG][A-Z0-9_]+$/.test(meta.channelId || "");
 }
 
