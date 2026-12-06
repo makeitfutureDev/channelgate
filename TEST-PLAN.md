@@ -5265,7 +5265,10 @@ dialog), Acknowledge and Delete (through the menu and the dialog) each send the 
 form, a skill's Save is refused 403 by the real server and the page turns read-only ("Only an
 organization admin can change these values.", no edit button left, the session not ended); 90d is
 kept across a reload; made administrator, the default rate is saved by the real server (200,
-"Default hourly rate saved."). On the admin dashboard under its narrowed `script-src`: the board
+"Default hourly rate saved."). For a Teams-only person: a refused (403) write of one automation's
+own ROI values shows the error in that form only, and the page keeps every other Edit/Set ROI
+button with no read-only note; a Run now dialog opened while the run history is still loading
+stays open when the history arrives, and its Run now is sent. On the admin dashboard under its narrowed `script-src`: the board
 is the release's module, not `/automation-board.js`, with its stylesheet linked from the release;
 24h is saved on the administrator's linked user with `X-CG-Request: 1` and survives a reload,
 nothing stored in the browser; the four writes carry `X-CG-Request: 1` and the release, never a
@@ -5273,8 +5276,11 @@ CSRF token; the settings form offers Host access; ROI saves the default rate thr
 admin route. Zero policy violations and no page error anywhere. The legacy admin board tests
 (without a release) still pass on `/automation-board.js`.
 
-Live, on the testing gateway (not yet executed; the QA registry cases for these steps are still to
-be added, which this change could not do):
+Live, on the testing gateway (not yet executed). The QA registry cases for these steps (Activity
+for a Slack, a Teams and a Google Chat person, the admin board, a member's refused ROI write, the
+kept ranges, and the dashboard-only update on port 4749 with the same `instanceId`) are still to
+be added: this change was built where writing to the registry is not allowed, so the feature is
+not complete until a maintainer adds them.
 
 1. Precondition: the testing gateway already serves the commit "let the shell test follow a
    release page for ROI" (it changes a test outside the release, so it ships first, on the full
@@ -5291,8 +5297,8 @@ be added, which this change could not do):
 4. Pause the task, Run now, Acknowledge its error, then Delete a scratch task. Pass: each says so
    in a toast and the board updates; the run posts its result in the conversation.
 5. As a member open ROI and try to set a skill's values. Pass: "Only an organization admin can
-   change this." and the page's ROI inputs turn read-only; as an organization administrator the
-   default rate saves.
+   change these values." and the page's ROI inputs turn read-only; as an organization
+   administrator the default rate saves.
 6. On the admin dashboard open Automations and ROI. Pass: the same board, all conversations, the
    range kept on the administrator's linked user across a reload, no console policy message.
 

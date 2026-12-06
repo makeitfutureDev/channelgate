@@ -354,3 +354,58 @@ test("the admin dashboard mounts the same view from the release: the range on th
   assert.deepEqual(errors, []);
   await context.close();
 });
+
+test("Activity: a confirmation dialog survives a repaint, and a refused write of one automation's ROI stays that form's error", { skip: !process.env.CG_BROWSER_MODULE, timeout: 90_000 }, async (t) => {
+  const f = await activityApp(t, { source: overlaySource() });
+  const browser = await launchBrowser(t);
+  const context = await browser.newContext();
+  const page = await context.newPage();
+  page.setDefaultTimeout(10_000);
+  const errors: string[] = [];
+  page.on("pageerror", (error: Error) => errors.push(error.message));
+  const csp = await cspCollector(page);
+  await page.goto(await f.link("teams"));
+  await page.waitForURL(/\/activity\/[A-Za-z0-9_-]{16}$/);
+  const home = page.url();
+  const sessionPath = new URL(home).pathname;
+  const { seen } = await fixtures(page, `${sessionPath}/api/automations`, { admin: () => false });
+  // The run history answers only when the test lets it, so it lands while the dialog is open.
+  let release!: () => void;
+  const held = new Promise<void>(resolve => { release = resolve; });
+  await page.route(/\/api\/automations\/C_BOARD\/broken\/runs$/, async (route: any) => { await held; await route.fulfill({ json: runs }); });
+  // One automation's own ROI write, refused as a stale `canEditRoi` would be.
+  await page.route(/\/api\/automations\/C_BOARD\/healthy\/roi$/, (route: any) => route.fulfill({ status: 403, json: { error: "forbidden" } }));
+
+  await page.goto(`${home}/automations`);
+  await page.locator(".ab-card", { hasText: "Inbox digest" }).click();
+  await page.locator(".ab-detail-title h2", { hasText: "Inbox digest" }).waitFor();
+  await page.locator(".ab-detail-actions").getByRole("button", { name: "Run now" }).click();
+  const dialog = page.locator("dialog.ab-modal[open]");
+  await dialog.waitFor();
+  await Promise.all([page.waitForResponse((r: any) => /\/C_BOARD\/broken\/runs$/.test(r.url())), release()]);
+  await page.waitForTimeout(200);
+  assert.equal(await dialog.count(), 1, "the run history arriving does not drop the open dialog");
+  await dialog.getByRole("button", { name: "Run now" }).click();
+  await page.locator(".ab-toast", { hasText: "Started." }).waitFor();
+  assert.deepEqual(seen.map(entry => entry.action), ["run"], "the confirmed run is sent");
+  await page.getByRole("tab", { name: /Runs/ }).click();
+  await page.locator(".ab-run").nth(1).waitFor();
+
+  await page.goto(`${home}/roi`);
+  await page.locator(".ab-roi-table").first().waitFor();
+  await page.getByRole("button", { name: "Edit ROI values of Weekly report" }).click();
+  await page.getByLabel("Minutes saved per successful run").fill("20");
+  const [denied] = await Promise.all([
+    page.waitForResponse((r: any) => /\/C_BOARD\/healthy\/roi$/.test(r.url())),
+    page.locator(".ab-roi-edit").getByRole("button", { name: "Save" }).click(),
+  ]);
+  assert.equal(denied.status(), 403);
+  await page.locator(".ab-roi-edit .ab-form-error:not([hidden])").waitFor();
+  assert.equal(await page.locator(".ab-roi-readonly").count(), 0, "one automation's refusal does not turn the page read-only");
+  assert.equal(await page.getByRole("button", { name: "Set ROI values of Inbox triage" }).count(), 1, "other items stay editable");
+
+  assert.deepEqual(await csp.violations(), []);
+  assert.deepEqual(csp.console, []);
+  assert.deepEqual(errors, []);
+  await context.close();
+});

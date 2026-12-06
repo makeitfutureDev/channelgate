@@ -256,14 +256,24 @@ export function mountAutomationBoard(root, options) {
         toastHost.append(t);
         setTimeout(() => t.remove(), 5200);
     }
-    // A modal <dialog>: an open one holds a reload back (ui/kit/release.ts) until it is answered.
+    // A modal <dialog>: an open one holds a reload back (ui/kit/release.ts) until it is answered, and
+    // holds the view's repaint back too (a repaint would detach it unanswered); the held paint runs
+    // when it closes.
+    let heldPaint = false;
     function confirmBox({ title, body, ok, danger }) {
         return new Promise(resolve => {
             let answer = false;
             const okBtn = el("button", { type: "button", class: "ab-btn " + (danger ? "ab-danger" : "ab-primary"), onclick: () => { answer = true; dialog.close(); } }, ok);
             const dialog = el("dialog", { class: "ab-modal", "aria-label": title, onclick: (e) => { if (e.target === dialog)
                     dialog.close(); } }, el("div", { class: "ab-modal-card" }, el("h3", { text: title }), el("p", { text: body }), el("div", { class: "ab-modal-actions" }, el("button", { type: "button", class: "ab-btn", onclick: () => dialog.close() }, "Cancel"), okBtn)));
-            dialog.addEventListener("close", () => { dialog.remove(); resolve(answer); });
+            dialog.addEventListener("close", () => {
+                dialog.remove();
+                resolve(answer);
+                if (heldPaint) {
+                    heldPaint = false;
+                    paint();
+                }
+            });
             root.append(dialog);
             dialog.showModal();
             okBtn.focus();
@@ -710,7 +720,8 @@ export function mountAutomationBoard(root, options) {
     function editing(form) { state.dirty = true; markDirty(form); }
     function settle() { state.dirty = false; for (const form of Array.from(root.querySelectorAll("form")))
         markClean(form); }
-    // A refused organization-wide ROI write: this person may not change ROI inputs.
+    // A refused organization-wide ROI write (the default rate, a skill's values): this person may
+    // not change ROI inputs. A refused write of one automation's values stays that form's error.
     function refused(error) {
         if (error?.status !== 403)
             return;
@@ -743,7 +754,8 @@ export function mountAutomationBoard(root, options) {
                 err.textContent = error.message;
                 err.hidden = false;
                 btn.disabled = false;
-                refused(error);
+                if (o.orgWide)
+                    refused(error);
             }
         });
         form.append(el("label", { class: "ab-field" }, el("span", { text: "Minutes saved per " + (o.unit || "successful run") }), minutes), el("label", { class: "ab-field" }, el("span", { text: "Hourly rate (USD)" }), rate), el("div", { class: "ab-row" }, btn, o.cancel ? el("button", { type: "button", class: "ab-btn ab-small", onclick: () => { settle(); state.roiEdit = ""; paint(); } }, "Cancel") : null), err);
@@ -780,7 +792,7 @@ export function mountAutomationBoard(root, options) {
                 onclick: () => { state.roiEdit = state.roiEdit === key ? "" : key; settle(); paint(); } }, r.configured ? "Edit" : "Set ROI") : null)));
             if (state.roiEdit === key && editable) {
                 const save = (values) => skills ? post("/roi/skill", { slug: item.id, ...values }) : post(itemPath(item, "roi"), values);
-                body.append(el("tr", { class: "ab-roi-edit" }, el("td", { colspan: "11" }, roiForm(r, save, { unit: skills ? "use" : "successful run", defaultRate: o.defaultRate, cancel: true }))));
+                body.append(el("tr", { class: "ab-roi-edit" }, el("td", { colspan: "11" }, roiForm(r, save, { unit: skills ? "use" : "successful run", defaultRate: o.defaultRate, cancel: true, orgWide: skills }))));
             }
         }
         const t = sec.totals;
@@ -1218,6 +1230,10 @@ export function mountAutomationBoard(root, options) {
     function paint() {
         if (state.ended) {
             root.replaceChildren(el("p", { class: "ab-banner ab-ended", role: "alert", text: state.ended }));
+            return;
+        }
+        if (root.querySelector("dialog[open]")) {
+            heldPaint = true;
             return;
         }
         if (roiPage)

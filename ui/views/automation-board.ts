@@ -264,7 +264,10 @@ export function mountAutomationBoard(root: Element, options: AutomationBoardOpti
     toastHost.append(t);
     setTimeout(() => t.remove(), 5200);
   }
-  // A modal <dialog>: an open one holds a reload back (ui/kit/release.ts) until it is answered.
+  // A modal <dialog>: an open one holds a reload back (ui/kit/release.ts) until it is answered, and
+  // holds the view's repaint back too (a repaint would detach it unanswered); the held paint runs
+  // when it closes.
+  let heldPaint = false;
   function confirmBox({ title, body, ok, danger }: { title: string; body: string; ok: string; danger?: boolean }): Promise<boolean> {
     return new Promise(resolve => {
       let answer = false;
@@ -272,7 +275,10 @@ export function mountAutomationBoard(root: Element, options: AutomationBoardOpti
       const dialog: HTMLDialogElement = el("dialog", { class: "ab-modal", "aria-label": title, onclick: (e: MouseEvent): void => { if (e.target === dialog) dialog.close(); } },
         el("div", { class: "ab-modal-card" }, el("h3", { text: title }), el("p", { text: body }),
           el("div", { class: "ab-modal-actions" }, el("button", { type: "button", class: "ab-btn", onclick: () => dialog.close() }, "Cancel"), okBtn)));
-      dialog.addEventListener("close", () => { dialog.remove(); resolve(answer); });
+      dialog.addEventListener("close", () => {
+        dialog.remove(); resolve(answer);
+        if (heldPaint) { heldPaint = false; paint(); }
+      });
       root.append(dialog);
       dialog.showModal();
       okBtn.focus();
@@ -638,7 +644,8 @@ export function mountAutomationBoard(root: Element, options: AutomationBoardOpti
   // Settings an edit is in progress on: held back from the minute refresh and from a reload.
   function editing(form: HTMLFormElement) { state.dirty = true; markDirty(form); }
   function settle() { state.dirty = false; for (const form of Array.from(root.querySelectorAll("form"))) markClean(form); }
-  // A refused organization-wide ROI write: this person may not change ROI inputs.
+  // A refused organization-wide ROI write (the default rate, a skill's values): this person may
+  // not change ROI inputs. A refused write of one automation's values stays that form's error.
   function refused(error: unknown) {
     if ((error as { status?: number })?.status !== 403) return;
     state.roiReadOnly = true; state.roiEdit = ""; settle();
@@ -646,7 +653,7 @@ export function mountAutomationBoard(root: Element, options: AutomationBoardOpti
   }
   const ROI_READ_ONLY = "Only an organization admin can change these values.";
   // Minutes + hourly rate for one item. `save(body)` posts them; the server re-checks who may.
-  function roiForm(input: AutomationRoi, save: (body: { minutesSaved: number; hourlyRate: number }) => Promise<unknown>, opts?: { unit?: string; defaultRate?: number; cancel?: boolean }) {
+  function roiForm(input: AutomationRoi, save: (body: { minutesSaved: number; hourlyRate: number }) => Promise<unknown>, opts?: { unit?: string; defaultRate?: number; cancel?: boolean; orgWide?: boolean }) {
     const o = opts || {};
     const form = el("form", { class: "ab-roi-form" });
     const minutes = el("input", { type: "number", min: "0", max: "100000", step: "any", inputmode: "decimal", value: input.minutes || "", placeholder: "0", "aria-label": "Minutes saved per " + (o.unit || "successful run"), oninput: () => editing(form) });
@@ -663,7 +670,7 @@ export function mountAutomationBoard(root: Element, options: AutomationBoardOpti
         await load(true);
       } catch (error) {
         err.textContent = (error as Error).message; err.hidden = false; btn.disabled = false;
-        refused(error);
+        if (o.orgWide) refused(error);
       }
     });
     form.append(
@@ -717,7 +724,7 @@ export function mountAutomationBoard(root: Element, options: AutomationBoardOpti
           onclick: () => { state.roiEdit = state.roiEdit === key ? "" : key; settle(); paint(); } }, r.configured ? "Edit" : "Set ROI") : null)));
       if (state.roiEdit === key && editable) {
         const save = (values: { minutesSaved: number; hourlyRate: number }) => skills ? post("/roi/skill", { slug: item.id, ...values }) : post(itemPath(item, "roi"), values);
-        body.append(el("tr", { class: "ab-roi-edit" }, el("td", { colspan: "11" }, roiForm(r, save, { unit: skills ? "use" : "successful run", defaultRate: o.defaultRate, cancel: true }))));
+        body.append(el("tr", { class: "ab-roi-edit" }, el("td", { colspan: "11" }, roiForm(r, save, { unit: skills ? "use" : "successful run", defaultRate: o.defaultRate, cancel: true, orgWide: skills }))));
       }
     }
     const t = sec.totals;
@@ -1154,6 +1161,7 @@ export function mountAutomationBoard(root: Element, options: AutomationBoardOpti
   // ── frame ─────────────────────────────────────────────────────────────────────────────────
   function paint(): void {
     if (state.ended) { root.replaceChildren(el("p", { class: "ab-banner ab-ended", role: "alert", text: state.ended })); return; }
+    if (root.querySelector("dialog[open]")) { heldPaint = true; return; }
     if (roiPage) return paintRoi();
     const active = document.activeElement as HTMLInputElement | null;
     const keepFocus = active?.classList?.contains("ab-search") ? active.selectionStart : null;

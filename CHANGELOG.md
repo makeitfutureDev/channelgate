@@ -179,8 +179,10 @@
   restart. They work as before, except that the day ranges are kept on the person's record
   (nothing in the browser), Run now and Delete confirm in a modal dialog, a member whose ROI write
   is refused gets read-only ROI inputs, and conversations open through the session's own redirect
-  on every chat system with runs linked only through their stored thread link; the admin board
-  has no Slack conversation shortcut for now. An admin shell without a release keeps
+  on every chat system with runs linked only through their stored thread link. Until a server
+  follow-up, Slack runs have no thread link on either dashboard (the admin board shows no link
+  for a Slack automation), and "Open conversation" can open the "unavailable" page for a
+  conversation its chat system cannot link to yet. An admin shell without a release keeps
   `/automation-board.js`. A dashboard-only release, after the test-only commit that lets the
   shell test follow a release ROI page.
 

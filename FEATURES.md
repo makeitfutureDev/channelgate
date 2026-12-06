@@ -3646,12 +3646,20 @@ on the ROI page the tiles, the value split and the three tables with their input
   conversation"; a run opens its thread only through a link the server stored for it ("Open last
   run", "Open this run"). The page builds no chat-system link itself, so the same page serves
   Slack, Microsoft Teams and Google Chat people. The admin dashboard has no conversation redirect:
-  it shows only stored run links, so its Slack conversation and thread shortcuts are gone until a
-  server follow-up supplies one.
+  it shows only stored run links.
+- Known limits until a server follow-up gives the board's answers a session-checked link per
+  conversation and per run: **Slack runs have no thread link on either dashboard** (the server
+  stores thread links only for Microsoft Teams and Google Chat runs), so on Activity a Slack run
+  offers only "Open conversation" and on the admin dashboard a Slack automation has no link at
+  all; and on Activity "Open conversation" is offered for every conversation except the API one,
+  so a conversation its chat system cannot link to yet (a Microsoft Teams or Google Chat
+  conversation with no indexed thread) opens the dashboard's "unavailable" page.
 - A refused organization-wide ROI write (the default rate, a skill's values: 403 for anyone but an
   organization administrator) turns the page's ROI inputs read-only for the tab with "Only an
-  organization admin can change these values."; a refused read of the board or ROI on Activity
-  ends the page with the shared session-ended words.
+  organization admin can change these values."; a refused write of one automation's own values
+  is only that form's error. A repaint (the run history arriving, another action's refresh) waits
+  while a confirmation dialog is open, so the dialog is never dropped unanswered. A refused read
+  of the board or ROI on Activity ends the page with the shared session-ended words.
 
 What a person may see or change is still decided by the existing routes; the page decides
 nothing. The same on Slack, Microsoft Teams and Google Chat, and engine-independent (it lists,
