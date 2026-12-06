@@ -275,6 +275,9 @@ async function load(ctx: Ctx, keys: readonly HealthKey[], scan: boolean): Promis
   }
   const range = ctx.state.range;
   await Promise.all(keys.map(key => ctx.refresh(key)));
+  // A refused scan is reported until the hardware is next read without one (as the legacy poller
+  // did: the next full set whose hardware arrived drops it).
+  if (!scan && ctx.state.scanError && keys.includes("hardware") && ctx.data.hardware.status === "ready") ctx.set({ scanError: "" });
   if (keys.includes("history") && ctx.data.history.status === "ready" && ctx.state.range === range) ctx.set({ historyFor: range });
   return scanned && keys.every(key => ctx.data[key].status === "ready");
 }

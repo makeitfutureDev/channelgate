@@ -306,15 +306,17 @@ export default definePage({
       event.preventDefault();
       openRun(ctx, Number(row.dataset.index));
     }, { signal });
-    // Opened again: the latest runs and events, from the first page.
+    // Opened again: the latest runs and events, from the first page. Hidden (another view, Back):
+    // the run's detail closes, or its hidden modal would leave the rest of the admin inert.
     let wasShown = shown(root);
     const observer = new MutationObserver(() => {
       const now = shown(root);
       if (now === wasShown) return;
       wasShown = now;
       if (now) void reload(ctx);
+      else dialogOf(ctx)?.close();
     });
     observer.observe(root, { attributes: true, attributeFilter: ["class"] });
-    signal.addEventListener("abort", () => observer.disconnect(), { once: true });
+    signal.addEventListener("abort", () => { observer.disconnect(); dialogOf(ctx)?.close(); }, { once: true });
   },
 });

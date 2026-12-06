@@ -5436,14 +5436,17 @@ Connected", the enabled harnesses by their manifest names with a signed-out one'
 text, hardware values as text, a missing CPU sample breaking the line, the tooltip by hover, by
 the arrow keys and closed by Escape (positioned by `--sh-tip-x`), the 5-second tick, the 24h
 period and its peaks, Pause (nothing asked for 6 seconds), Refresh while paused (one hardware
-scan POST with `X-CG-Request: 1`, one reload), nothing asked while Users is shown and an
-immediate request on return, and a link to `#sh-harness-status`. Activity, over a real ledger of
+scan POST with `X-CG-Request: 1`, one reload), a refused scan (500) shown as "hardware: scan
+broke" and gone after the next tick reads the hardware, nothing asked while Users is shown and an
+immediate request on return, and a link to `#sh-hardware-body` in a 420-pixel-high window that
+lands on it on a fresh load and when the view is opened again by its address. Activity, over a real ledger of
 55 runs in a Slack, a Teams and a Google Chat conversation and real logged events: the summary,
 50 rows then Show more, one row per chat system with the same cells, authors and engines by name,
 the conversation filter, the search (and "No runs match."), a run's detail opened by click and by
 Enter and closed by Escape, a click outside and its close button, the admin & security events
-with "allowNetwork: on → off" and the run firehose behind Show all events, Refresh and a reload
-when the view is opened again. Every request the pages make carries `X-CG-Request: 1`; the run
+with "allowNetwork: on → off" and the run firehose behind Show all events, Refresh, a reload
+when the view is opened again, and Back with a run's detail open closing it so the nav still
+answers. Every request the pages make carries `X-CG-Request: 1`; the run
 key is in neither the page nor the settings answer it reads; no inline style but CSS custom
 properties; zero CSP violations and no page error. The Node tests hold the polling schedule to
 the legacy poller's rules and the event labels, wording, chart paths, thresholds and forecast to

@@ -8,11 +8,13 @@
 //   - System health: the legacy view's assertions (test/admin-legacy-token-browser.test.js and
 //     test/admin-system-health.test.js) carried over: the bot's handle, metrics, the storage alert,
 //     charts with a broken line and a tooltip that follows the pointer and the arrows, the period
-//     buttons, pause, refresh with a hardware scan, nothing asked while another view is shown, and
-//     every chat system the gateway runs by the server's own name;
+//     buttons, pause, refresh with a hardware scan (a refused scan reported until the next tick),
+//     nothing asked while another view is shown, a link to a part of the page, and every chat
+//     system the gateway runs by the server's own name;
 //   - Activity: the run ledger of conversations on three chat systems renders the same row for
 //     each, with search, filters, Show more, a run's detail (click, keyboard, Escape, backdrop),
-//     the admin & security events and their scope, Refresh, and a reload when the view reopens;
+//     the admin & security events and their scope, Refresh, a reload when the view reopens, and
+//     an open detail closed when the view is left (Back), so the admin is not left inert;
 //   - no secret value in the page or in an answer it reads, no inline style attribute (only CSS
 //     custom properties), no page error and zero CSP violations.
 // Needs a browser: CG_BROWSER_MODULE=<playwright index.mjs>.
@@ -131,6 +133,7 @@ test("System health is a release page: live metrics, charts, chat systems, harne
   // The telemetry and the health answer the page asks for are fixtures (the real collector is not
   // running here); every other request reaches the real server.
   const scans: string[] = [];
+  let scanFails = false;
   await f.page.route(/\/api\/(?:system-health\/|health$)/, async (route: any) => {
     const request = route.request();
     if (!request.headers()["x-cg-ui-client"]) return route.continue();
@@ -148,7 +151,11 @@ test("System health is a release page: live metrics, charts, chat systems, harne
         forecast: { status: "growing", daysToFull: 9.4, bytesPerDay: 10 * 1024 ** 3, observedDays: 10 } });
     }
     if (url.pathname === "/api/system-health/hardware") return json(HARDWARE);
-    if (url.pathname === "/api/system-health/hardware/refresh" && request.method() === "POST") { scans.push(request.headers()["x-cg-request"]); return json(HARDWARE); }
+    if (url.pathname === "/api/system-health/hardware/refresh" && request.method() === "POST") {
+      scans.push(request.headers()["x-cg-request"]);
+      if (scanFails) return route.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({ error: "scan broke" }) });
+      return json(HARDWARE);
+    }
     return route.fulfill({ status: 404, contentType: "application/json", body: "{}" });
   });
   const { page } = f;
@@ -233,6 +240,16 @@ test("System health is a release page: live metrics, charts, chat systems, harne
   await page.click("#sh-pause");
   await page.waitForFunction(() => globalThis.document.getElementById("sh-status")?.textContent === "Live · every 5s");
 
+  // A refused scan is reported until the next tick reads the hardware without one.
+  scanFails = true;
+  await page.click("#sh-refresh");
+  await page.waitForFunction(() => /hardware: scan broke/.test(globalThis.document.getElementById("sh-error")?.textContent ?? ""));
+  assert.equal(await page.isVisible("#sh-error"), true);
+  assert.equal(scans.length, 2);
+  scanFails = false;
+  await page.waitForFunction(() => globalThis.document.getElementById("sh-error")?.hidden === true, null, { timeout: 12_000 });
+  await page.waitForFunction(() => globalThis.document.getElementById("sh-status")?.textContent === "Live · every 5s");
+
   // On another view nothing is asked; back on the page it asks at once.
   await page.locator('.nav-item[data-view="users"]').click();
   await page.waitForFunction(() => globalThis.document.getElementById("view-users")?.classList.contains("active"));
@@ -242,11 +259,28 @@ test("System health is a release page: live metrics, charts, chat systems, harne
   await page.locator('.nav-item[data-view="system-health"]').click();
   await waitFor(() => currents() > away, 5_000, "back on the page");
 
-  // A link to a part of the page lands on it.
-  await page.goto(`${f.base}/system-health#sh-harness-status`);
-  await page.waitForSelector("#view-system-health.active #sh-harness-status");
-  assert.equal(await page.evaluate(() => globalThis.scrollY > 0 || globalThis.document.querySelector("main.content")!.scrollTop > 0
-    || globalThis.document.getElementById("sh-harness-status")!.getBoundingClientRect().top < globalThis.innerHeight), true);
+  // A link to a part of the page lands on it: in a short window the hardware is far below the fold
+  // until the page scrolls to it, on a fresh load and when the view is opened again by an address
+  // (Back or Forward: no fragment navigation of the browser's own).
+  await page.setViewportSize({ width: 1280, height: 420 });
+  const landed = () => page.waitForFunction(() => {
+    const box = globalThis.document.getElementById("sh-hardware-body")!.getBoundingClientRect();
+    return box.top >= 0 && box.top < globalThis.innerHeight / 2;
+  }, null, { timeout: 5_000 });
+  await page.goto(`${f.base}/system-health#sh-hardware-body`);
+  await page.waitForSelector("#view-system-health.active #sh-hardware-body .sh-hardware-grid");
+  await landed();
+  // Back at the top (while shown: a hidden section keeps its scroll position), then another view.
+  await page.evaluate(() => { for (const element of globalThis.document.querySelectorAll("*")) element.scrollTop = 0; });
+  assert.ok(await page.evaluate(() => globalThis.document.getElementById("sh-hardware-body")!.getBoundingClientRect().top > globalThis.innerHeight), "the hardware is below the fold");
+  await page.locator('.nav-item[data-view="users"]').click();
+  await page.waitForFunction(() => globalThis.document.getElementById("view-users")?.classList.contains("active"));
+  await page.evaluate(() => {
+    globalThis.history.pushState({}, "", "/system-health#sh-hardware-body");
+    globalThis.dispatchEvent(new globalThis.PopStateEvent("popstate"));
+  });
+  await page.waitForSelector("#view-system-health.active");
+  await landed();
 
   assert.ok(f.kit.every((request) => request.path.startsWith("/api/")), "the page asks only the admin API");
   await clean(f, "view-system-health");
@@ -385,6 +419,15 @@ test("Activity is a release page: the run ledger of every chat system, filters, 
   await waitFor(() => fetches() === first + 2, 5_000, "the view opened again");
   assert.equal(before, 0, "the page asks with its limits");
   assert.ok(reads("/api/audit/events?limit=500") >= 3);
+
+  // Leaving the view with a run's detail open (Back) closes it: the admin stays usable.
+  await page.locator("#audit-runs tr.audit-row").first().click();
+  await dialog.waitFor({ state: "visible" });
+  await page.goBack();
+  await page.waitForFunction(() => globalThis.document.getElementById("view-users")?.classList.contains("active"));
+  assert.equal(await page.evaluate(() => (globalThis.document.getElementById("session-modal") as HTMLDialogElement).open), false, "the detail closed");
+  await page.locator('.nav-item[data-view="audit"]').click({ timeout: 3_000 });
+  await page.waitForSelector("#view-audit.active #audit-runs tbody tr.audit-row");
 
   await clean(f, "view-audit");
 });

@@ -3769,8 +3769,8 @@ fill and a tooltip's position are CSS custom properties, never an inline style. 
 Activity works as before: the all-time summary, the search and the conversation, user and engine
 filters, 50 runs at a time with Show more, a run's detail, Refresh, and the admin & security
 events with their scope toggle (Show all events). It reloads each time the view is opened again.
-Differences: a run's detail is a modal dialog (Escape or a click outside closes it, the keyboard
-opens a focused row with Enter or Space); right-aligned numbers come from a class, not an inline
+Differences: a run's detail is a modal dialog (Escape, a click outside or leaving the view closes
+it, the keyboard opens a focused row with Enter or Space); right-aligned numbers come from a class, not an inline
 style; the events load even when the run history cannot.
 
 The same on Slack, Microsoft Teams and Google Chat: a run of a conversation on any of them is the
