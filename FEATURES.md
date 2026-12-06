@@ -10089,7 +10089,10 @@ are retired, bullet by bullet; everything else stands.
   image includes `ffmpeg`/`ffprobe`, pinned `opencv-python-headless` + `faster-whisper`, and a
   root-owned pre-cached Whisper `small` model. The always-present `gateway-usage` skill owns the
   video workflow, sampling guidance, dependency diagnostics, and analyzer script, so it can extract representative frames, build contact sheets and transcribe timestamped
-  speech without a per-channel install or first-use model download. After successful analysis and
+  speech without a per-channel install or first-use model download. With word alignment,
+  transcript segments use the first and last word times on the original video
+  timeline, avoiding segment bounds stretched across silence; when word alignment is unavailable,
+  they retain the model's segment times. After successful analysis and
   any needed re-sampling, the workflow removes only gateway-downloaded regular video files beneath
   the channel's `uploads/` directory; failures and user-managed project files remain untouched.
   `npm run setup` builds the

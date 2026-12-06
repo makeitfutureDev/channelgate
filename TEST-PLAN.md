@@ -22175,6 +22175,19 @@ off; Apps = approved member with a registered SSH key and no grant, Contact = ad
 
 ## Attached videos point the engine at the built-in analyzer (ATT-01-VIDEO, 2026-12-05)
 
+- [x] Unit/regression: `test/video-analyzer.test.ts` invokes Python with fake Whisper segments
+  (no model, OpenCV, decoder or network). The analyzer requests word timestamps, maps the first
+  and last word onto `segments[].start/end`, trims text and keeps three-decimal precision. Sparse
+  speech beginning at 65.22/95.15 s must not inherit 38.03/67.34 s segment starts. Missing word
+  alignment retains segment bounds; a silent video produces an empty successful transcript.
+  Automated: `node scripts/run-tests.mjs test/video-analyzer.test.ts`.
+- [ ] Sparse-speech live retest, separately for Claude and Codex: attach a synthetic 150 s MP4
+  with four short spoken sentences at 5, 35, 65 and 95 s and long silence between them. Ask
+  "Describe the video and give the start time of each spoken sentence." Pass: the engine uses
+  the built-in analyzer and all four starts in its answer are within 1 s of the fixture's
+  verified speech onsets. Preserve the analyzer transcript alongside the reply. A local analyzer
+  run alone does not close this live gate; Teams and Google Chat remain on hold.
+
 - [x] Unit/regression: `test/attachment-note.test.ts` — the shared note (`src/gateway/attachment-note.ts`)
   adds the `gateway-usage` video-understanding hint (`references/video-understanding.md` +
   `scripts/analyze_video.py`, no own installs, no Read of the binary) for `video/mp4` and for a `.mov`

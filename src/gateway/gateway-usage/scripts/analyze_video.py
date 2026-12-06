@@ -107,6 +107,15 @@ def write_contact_sheet(cv2, images, target: Path) -> None:
     cv2.imwrite(str(target), cv2.vconcat(rows), [cv2.IMWRITE_JPEG_QUALITY, 88])
 
 
+def segment_record(segment):
+    # Whisper's segment bounds can span silence removed by VAD. Word alignment
+    # locates the actual speech on the original video timeline.
+    words = segment.words or []
+    start = words[0].start if words else segment.start
+    end = words[-1].end if words else segment.end
+    return {"start": round(start, 3), "end": round(end, 3), "text": segment.text.strip()}
+
+
 def transcribe(video: Path, model_name: str, language: str | None):
     try:
         from faster_whisper import WhisperModel
@@ -116,12 +125,9 @@ def transcribe(video: Path, model_name: str, language: str | None):
     try:
         model = WhisperModel(model_name, device="cpu", compute_type="int8")
         segments, info = model.transcribe(
-            str(video), language=language, beam_size=5, vad_filter=True
+            str(video), language=language, beam_size=5, vad_filter=True, word_timestamps=True
         )
-        items = [
-            {"start": round(segment.start, 3), "end": round(segment.end, 3), "text": segment.text.strip()}
-            for segment in segments
-        ]
+        items = [segment_record(segment) for segment in segments]
     except Exception as exc:
         return {"status": "skipped", "reason": f"transcription failed: {exc}", "segments": []}
     return {
