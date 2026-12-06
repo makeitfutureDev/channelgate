@@ -216,7 +216,7 @@ test("each caller is offered the tools of the audiences they belong to, on every
     const restricted = (who: string) => admin.registered.filter((name) => admin.audiences.get(name) === who);
     // The skill tools' admin and manager operations are actions of `skill` and `skill_templates`
     // since 0.7.3 (narrowed per caller below the tool), so fewer whole tools are restricted.
-        // The work folder, additional folder, Drive, VPN and directory profile tools became
+    // The work folder, additional folder, Drive, VPN and directory profile tools became
     // `change_setting` keys in 0.7.3: eight admin tools and two manager tools remain whole.
     assert.ok(restricted("admin").length >= 8 && restricted("manager").length >= 2, `${place.platform}: the restricted tools are registered`);
     assert.deepEqual(admin.listed, admin.registered, `${place.platform}: an admin is offered every tool`);

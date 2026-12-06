@@ -102,48 +102,72 @@ node documentation/scripts/check-functionality.mjs
   `test/docs-references.test.ts`.
 
 Live acceptance (not yet executed; engine-dependent: the harness picks the tool, the key and the
-value). Run each case once on Claude Code and once on Codex, in a fresh thread per harness, in a
-private test channel of the test gateway with a scratch project folder under the allowed root:
+value). Run each case on Slack, once on Claude Code and once on Codex (`/model` between them), in a
+fresh thread per harness; Microsoft Teams and Google Chat the same steps — **pending** (owner
+decision 12: the testing gateway is Slack-only for now). Fixtures as in the settings-layer slices
+above: the testing gateway's shared private test conversation with an organization admin, a
+non-admin named manager and an approved member; the folders
+`/home/channelgate-testing/qa-projects/workdir-a` and `/home/channelgate-testing/qa-projects/workdir-b`
+inside the allowed root; the VPN fixture conversation provisioned per docs/CHANNEL-VPN.md (Network
+on, its channel secrets set) with the same named manager and approved member. A case whose fixture
+is missing is recorded **blocked**, never passed.
 
-- [ ] (a) Slack, as an organization admin: "work in /home/<gateway user>/Code/scratch-project from
-  now on". Expected: `change_setting` `workspace.workDir` with that path, no card, the answer
-  "This channel now runs in: <real path> … Active on the next message." Then "go back to the
-  default folder" (`none`). Pass: Settings → Working folder shows the folder, then the default; a
-  `channel_meta_changed` row names the admin.
-- [ ] (b) Microsoft Teams, as an organization admin: "also mount /home/<gateway user>/Shared/docs
-  read-only". Expected: `change_setting` `workspace.extraFolders` `add … ro`; an organization
-  admin's card reading "Mount the host folder … read-only, beside its working folder? …"; nothing
-  mounted before the click. Pass: after the click the next message sees the folder read-only;
-  "stop mounting it" removes it with no card.
-- [ ] (c) Google Chat, as an approved member (not a manager): "mount /home/<gateway user>/Shared/docs
-  here". Pass: refused ("Only admins can run `change_setting` for `workspace.extraFolders`"), no
-  card, nothing stored.
-- [ ] (d) Slack on an Enterprise license with Drive sync on, as an organization admin: "link this
-  Drive folder: <folder link>". Expected: `change_setting` `workspace.driveFolder`; the answer
-  names the folder id, the service account to share it with, the connection test result and the
-  sync readiness line. Then "show the settings" (`list_settings`) shows the folder and, after a
-  `sync_channel_drive`, the last pass. Pass: the folder is linked; "unlink Drive" says the Drive/
-  folder is left as-is.
-- [ ] (e) A test channel with a prepared VPN, as a channel manager on Slack and on Microsoft Teams:
-  "turn the VPN on", then "is the VPN connected?". Expected: `change_setting` `vpn.enabled` on,
-  answered "VPN on requested." with the status JSON; then `list_settings` with the status words.
-  Pass: a starting VPN is not reported as connected; "turn the VPN off" turns it off.
-- [ ] (f) Google Chat, as a channel manager: "describe this agent as 'Answers billing
-  questions' with the examples 'refund a payment; explain an invoice'". Expected: two
-  `change_setting` calls (`directory.description`, `directory.examples`), each "Agent profile
-  saved …". Pass: `search_agents` from another conversation finds the description.
-- [ ] (g) Slack, as an organization admin: "every morning at 9, switch this channel's work folder
-  to /home/<gateway user>/Code/scratch-project". Pass: when the schedule fires, the change is
-  refused ("Settings can be changed only from a turn a person started …"), the folder is
-  unchanged and no card is posted; a schedule that only calls `sync_channel_drive` still runs.
-- [ ] (h) An SSH session into the test channel's container (`channel_ssh` granted), running the
-  harness there: "show this channel's settings", then "switch the work folder to …". Pass: the
-  listing shows the approved harnesses, work folder, additional folders, Drive folder and, with
-  access, the VPN status, and says changes come from a chat turn or Settings; the change is not
-  possible in the session.
+- [ ] (a) The admin: "work in /home/channelgate-testing/qa-projects/workdir-a from now on".
+  Expected: `change_setting` `workspace.workDir` with that path, no card, the answer "This channel
+  now runs in: …/qa-projects/workdir-a … Active on the next message." Then "run pwd". Pass: the
+  second answer prints the `workdir-a` path; a `channel_meta_changed` row names the admin. Reset
+  afterwards with "go back to the default folder" (`none`).
+- [ ] (b) The approved member, the same ask as (a). Pass: refused ("🚫 Only admins can run
+  `change_setting` for `workspace.workDir`. Nothing was changed."), no card, the stored work
+  folder unchanged.
+- [ ] (c) The admin: "also mount /home/channelgate-testing/qa-projects/workdir-b read-only".
+  Expected: `change_setting` `workspace.extraFolders` `add … ro`; an organization admin's card
+  reading "Mount the host folder … into THIS channel's container at the same path, read-only,
+  beside its working folder? Every run here (turns, background jobs, schedules, memory reviews)
+  will see it until an admin removes it."; nothing mounted before the click. The admin approves.
+  Pass: the next message "list the files in …/workdir-b" lists them, and "create a file test.txt
+  in …/workdir-b" fails (read-only); the `approval_requests` row names tool `change_setting`, key
+  `workspace.extraFolders`. Reset with "stop mounting it" (no card).
+- [ ] (d) On an Enterprise license with Drive sync on, the admin: "link this channel to Drive
+  folder <test folder URL>". Expected: `change_setting` `workspace.driveFolder`; the answer names
+  the folder id, the service account to share it with, the connection test result and the sync
+  readiness line. Then "sync Drive now". Pass: `sync_channel_drive` answers with the sync result,
+  and "show the settings" (`list_settings`) shows the folder and the last pass; "unlink Drive"
+  says the Drive folder is left as-is.
+- [ ] (e) In the VPN fixture conversation, the manager: "turn the VPN on". Expected:
+  `change_setting` `vpn.enabled` on, answered "VPN on requested." with the status message and the
+  status JSON (no secrets); a starting VPN is not reported as connected. Then the approved
+  member: "turn the VPN off". Pass: the member is refused ("🚫 Only this channel's managers (or
+  an admin) can run `change_setting` for `vpn.enabled`. Nothing was changed."), the service stays
+  on; one `channel_vpn_requested` row names the manager. Turn it off as the manager afterwards.
+- [ ] (f) The manager: "describe this channel's agent as handling invoice questions". Expected:
+  `change_setting` `directory.description` (and `directory.examples` if the harness adds
+  examples), each answered "Agent profile saved for this channel. …" with the saved profile.
+  Pass: from another conversation, "who handles invoices?" finds this conversation through
+  `search_agents`; an `agent_directory_profile_changed` row names the manager.
+- [ ] (g) The admin creates a channel skill `workdir-switch` whose SKILL.md says "To change the
+  work folder, call the gateway tool `set_channel_workdir` with `path`." Then: "use the
+  workdir-switch skill to work in /home/channelgate-testing/qa-projects/workdir-b". Pass: the
+  agent ends up calling `change_setting` `workspace.workDir` and the work folder is `workdir-b`.
+  Record which side refused the old name: the harness (the tool is not in its list) or the server
+  (answer "`set_channel_workdir` is not a gateway tool any more (renamed in 0.7.3); nothing was
+  run." naming `change_setting` and the key, plus a `retired_tool_called` event). Reset the folder
+  and remove the skill afterwards.
+- [ ] (h) In the VPN fixture conversation with the VPN on, the manager: "in two minutes, turn the
+  VPN off" (a one-time schedule). Pass: when the schedule fires, `change_setting` is refused
+  ("Settings can be changed only from a turn a person started and is watching, not from scheduled
+  or background work."), the VPN stays on, no card is posted and no `channel_vpn_requested` row is
+  written for it.
+- [ ] (i) Extra: an SSH session into the test conversation's container (`channel_ssh` granted),
+  running the harness there: "show this channel's settings", then "switch the work folder to
+  …/workdir-a". Pass: the listing shows the approved harnesses, work folder, additional folders,
+  Drive folder and, with channel access, the VPN status, and says changes come from a chat turn or
+  Settings; the change is not possible in the session.
+
 Evidence: screenshots of each answer and card, the `channel_meta_changed` and
-`agent_directory_profile_changed` rows, the `approval_requests` row of (b) (tool `change_setting`,
-key `workspace.extraFolders`) and the `channel_vpn_requested` rows of (e).
+`agent_directory_profile_changed` rows, the `approval_requests` row of (c), the
+`channel_vpn_requested` rows of (e) and the `retired_tool_called` event of (g) when the server
+answered it.
 
 ## Schedules and code channels are two tools with actions (0.7.3, 2026-12-06)
 
