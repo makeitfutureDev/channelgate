@@ -146,7 +146,11 @@ test('model form uses existing controls and consumes its state on a successful s
 });
 test('approval invocation trusts envelope identity over malicious card data', async () => {
   let received;
-  const f = fixture({ approval: async input => { received = input; return { ok: true, outcome: 'approved' }; } });
+  // The decision is the card action router's; this router's approval decision records what it was handed.
+  const { createCardActionRouter } = await import('../src/gateway/card-actions.ts');
+  const { registerNeutralCardActions } = await import('../src/gateway/card-action-handlers.ts');
+  const router = registerNeutralCardActions(createCardActionRouter({ audit: () => {} }), { approve: async input => { received = input; return { ok: true, outcome: 'approved' }; } });
+  const f = fixture({ route: router.route });
   await f.controls.onInvoke(invoke({ id: 'approval', decision: 'approve', actorId: '29:admin', conversationId: 'teams:other', messageId: 'forged' }, 'approval.respond'));
   assert.equal(received.actorId, '29:owner'); assert.equal(received.conversationId, 'teams:a:private'); assert.equal(received.messageId, 'card1');
 });

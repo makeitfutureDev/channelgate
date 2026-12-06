@@ -2,30 +2,50 @@
 // `/jobs` command listing what is running in this conversation. Same gate as Slack's button and
 // /status: an admin or an approved user this conversation admits; the job must
 // belong to the conversation Teams' verified envelope names, never one the card data names.
+//
+// The button's decision is the card action router's `bgjob.status` (gateway/card-actions.ts); this
+// module keeps the status card's Teams look and answers a legacy Submit client privately.
 import {
-  BACKGROUND_ACCESS_DENIED, BACKGROUND_STATUS_ACTION, backgroundAccessEntry, backgroundJobStatus, backgroundJobsCard, backgroundJobsText,
-  backgroundStatusCard, backgroundStatusLines, listBackgroundJobs,
+  BACKGROUND_ACCESS_DENIED, BACKGROUND_STATUS_ACTION, backgroundAccessEntry, backgroundJobsCard, backgroundJobsText, listBackgroundJobs,
 } from "../../gateway/background-status.js";
+import { routeCardAction } from "../../gateway/card-actions.ts";
+import { routeTeamsCardClick } from "./ui-actions.ts";
 
-export function createTeamsBackgroundControls({ connector, status = backgroundJobStatus, list = listBackgroundJobs, log = console } = {}) {
+const block = (text, extra = {}) => ({ type: "TextBlock", text, wrap: true, ...extra });
+const statusButton = id => ({ type: "Action.Execute", title: "Refresh", verb: BACKGROUND_STATUS_ACTION,
+  data: { cgAction: BACKGROUND_STATUS_ACTION, id }, fallback: { type: "Action.Submit", title: "Refresh", data: { cgAction: BACKGROUND_STATUS_ACTION, id } } });
+
+// The router's status card (headline, recent activity, Refresh while the job lives) as Teams has
+// always shown it (background-status.js backgroundStatusCard): no title, the activity in monospace.
+export function teamsStatusCard(card) {
+  const [headline, ...rest] = card.body;
+  const actions = card.actions.length && card.ref ? [statusButton(card.ref)] : [];
+  return { type: "AdaptiveCard", version: "1.4", body: [block(headline?.md ?? card.text), ...rest.map(item => block(item.text ?? item.md, { fontType: "Monospace", isSubtle: true }))],
+    ...(actions.length ? { actions } : {}) };
+}
+
+export function createTeamsBackgroundControls({ connector, list = listBackgroundJobs, log = console, route = routeCardAction } = {}) {
   const admitted = backgroundAccessEntry;
 
-  const denied = { type: "AdaptiveCard", version: "1.4", body: [{ type: "TextBlock", wrap: true,
-    text: BACKGROUND_ACCESS_DENIED }] };
+  const cardRoute = {
+    actions: [BACKGROUND_STATUS_ACTION],
+    look: {
+      async answer(interaction, result) {
+        if (result.denied || !result.reply?.card) return null;
+        // A legacy Submit client shows no invoke response: answer in the clicker's private chat, which
+        // falls back to this conversation only when a private chat cannot be opened (as Slack does).
+        if (!interaction.invokeName) {
+          await connector.post({ conversationId: interaction.nativeConversationId, threadKey: interaction.threadKey,
+            ephemeralTo: interaction.actorId, text: result.text })
+            .catch(error => log.warn?.(`[msteams] background status delivery failed: ${error?.message || error}`));
+        }
+        return teamsStatusCard(result.reply.card);
+      },
+    },
+  };
 
-  async function onAction(interaction, { respond }) {
-    const entry = await admitted(interaction.conversationId, interaction.actorId);
-    if (!entry) return respond(denied);
-    const current = status({ jobId: interaction.data.id, slug: entry.slug });
-    // A legacy Submit client shows no invoke response: answer in the clicker's private chat, which
-    // falls back to this conversation only when a private chat cannot be opened (as Slack does).
-    if (!interaction.invokeName) {
-      await connector.post({ conversationId: interaction.nativeConversationId, threadKey: interaction.threadKey,
-        ephemeralTo: interaction.actorId, text: backgroundStatusLines(current).join("\n\n") })
-        .catch(error => log.warn?.(`[msteams] background status delivery failed: ${error?.message || error}`));
-    }
-    return respond(backgroundStatusCard(current));
-  }
+  // One click on this card alone, through the router (controls.js routes every card click at once).
+  const onAction = (interaction, { respond }) => routeTeamsCardClick(interaction, { respond, connector, routes: [cardRoute], route });
 
   // `/jobs`: the conversation's running background work, each with its own status button.
   async function command({ message, reply, replyCard }) {
@@ -41,5 +61,5 @@ export function createTeamsBackgroundControls({ connector, status = backgroundJo
     return true;
   }
 
-  return { onAction, command, isAction: action => action === BACKGROUND_STATUS_ACTION };
+  return { onAction, command, cardRoute };
 }

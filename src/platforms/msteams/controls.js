@@ -19,7 +19,8 @@ import { docxText, DOCX_MAX_FILE_BYTES } from '../../util/docx-text.js';
 import { createFileUploadGrantUrl } from '../../web/file-upload.js';
 import { createTeamsFileConsent } from './file-consent.js';
 import { createTeamsInteractionHandler, teamsCardErrorResponse, normalizeTeamsInteraction } from './interactions.js';
-import { handlePlatformApproval } from '../../gateway/approvals.ts';
+import { routeCardAction } from '../../gateway/card-actions.ts';
+import { routeTeamsCardClick } from './ui-actions.ts';
 import { acquireKeyedLock } from '../../util/keyed-lock.js';
 import { buildTeamsSettings, createTeamsSettingsContext, handleTeamsSettings, teamsSettingsUi } from './settings.js';
 import { generalRuntimeScopes, hasLicenseStep, licenseStepRows, loadLabel, staleLicenseStep } from './settings-general.js';
@@ -43,14 +44,22 @@ const response = value => ({ status: 200, body: { statusCode: 200, type: 'applic
 // The listing page a detail/upload page returns to. Only a display hint: the listing clamps it.
 const listingPage = value => Math.min(Math.max(0, Math.floor(Number(value)) || 0), 100_000);
 
-export function createTeamsControls({ connector, conversation = createConversationControls(), now = Date.now, authorize = teamsWorkspaceContext, approval = handlePlatformApproval, publicUrl = getPublicUrl, fileInvokeTimeoutMs = 3500, launch: launchFor = replyButtonLaunch, log = console } = {}) {
+export function createTeamsControls({ connector, conversation = createConversationControls(), now = Date.now, authorize = teamsWorkspaceContext, route = routeCardAction, publicUrl = getPublicUrl, fileInvokeTimeoutMs = 3500, launch: launchFor = replyButtonLaunch, log = console } = {}) {
   const states = new Map();
-  const queue = createTeamsQueueControls({ connector, conversation, log });
-  const harnessSwitch = createTeamsHarnessSwitchControls({ connector, log });
-  const questions = createTeamsQuestionControls({ connector, log });
-  const background = createTeamsBackgroundControls({ connector, log });
-  const recovery = createTeamsRecoveryControls({ connector });
-  const reminderAck = createTeamsReminderAckControls({ connector });
+  const queue = createTeamsQueueControls({ connector, conversation, log, route });
+  const harnessSwitch = createTeamsHarnessSwitchControls({ connector, log, route });
+  const questions = createTeamsQuestionControls({ connector, log, route });
+  const background = createTeamsBackgroundControls({ connector, log, route });
+  const recovery = createTeamsRecoveryControls({ connector, route });
+  const reminderAck = createTeamsReminderAckControls({ connector, route });
+  // Every card click outside this module's own windows goes through the one card action router
+  // (gateway/card-actions.ts). Each feature hands it its transport hooks and keeps its Teams look;
+  // the approval card's decision repaints its own cards (gateway/approvals.ts), and its answer keeps
+  // the two-line card it has always had.
+  const cardRoutes = [queue.cardRoute, harnessSwitch.cardRoute, questions.cardRoute, background.cardRoute, recovery.cardRoute, reminderAck.cardRoute,
+    { actions: ['approval.respond'], look: { repaintsItself: true,
+      settled: result => card('Approval recorded', [text(result.text)]),
+      answer: (_interaction, result) => card('Approval unavailable', [text(result.text)]) } }];
   const consent = createTeamsFileConsent({ connector, now, authorizeWorkspace: ({ message, entry }) => authorize({ channelId: message.conversationId, ownerId: message.userId, slug: entry.slug }, { connector }) });
   const prune = () => { for (const [id, state] of states) if (state.expires < now()) states.delete(id); while (states.size > 500) states.delete(states.keys().next().value); };
   const grant = state => ({ channelId: state.message.conversationId, slug: state.entry.slug, ownerId: state.message.userId, threadTs: state.sessionKey });
@@ -346,17 +355,9 @@ export function createTeamsControls({ connector, conversation = createConversati
     signal?.throwIfAborted();
     const taskInvoke = ['task/fetch', 'task/submit'].includes(interaction.invokeName);
     if (taskInvoke && !['settings.', 'files.', 'menu.'].some(prefix => interaction.action.startsWith(prefix))) throw new Error('Unsupported dialog action.');
-    if (interaction.action === 'approval.respond') {
-      const result = await approval({ ...interaction.data, conversationId: interaction.conversationId, messageId: interaction.responseMessageId, actorId: interaction.actorId });
-      return response(card(result.ok ? 'Approval recorded' : 'Approval unavailable', [text(result.outcome || result.error || 'Handled.')]));
-    }
     if (interaction.action.startsWith('menu.')) return openMenu(interaction, signal);
-    if (queue.isAction(interaction.action)) return queue.onAction(interaction, { respond: response });
-    if (harnessSwitch.isAction(interaction.action)) return harnessSwitch.onAction(interaction, { respond: response });
-    if (questions.isAction(interaction.action)) return questions.onAction(interaction, { respond: response });
-    if (background.isAction(interaction.action)) return background.onAction(interaction, { respond: response });
-    if (recovery.isAction(interaction.action)) return recovery.onAction(interaction, { respond: response });
-    if (reminderAck.isAction(interaction.action)) return reminderAck.onAction(interaction, { respond: response });
+    // Settings, files and model windows hold their state here; every other card click is the router's.
+    if (!/^(settings|files|model)\./.test(interaction.action)) return routeTeamsCardClick(interaction, { respond: response, connector, routes: cardRoutes, route });
     prune(); let state = states.get(interaction.data.stateId);
     if (!state && interaction.invokeName === 'task/fetch' && interaction.action === 'files.open') {
       const restored = inspectTeamsFileLauncher(interaction.data.stateId, connector.botId, now());

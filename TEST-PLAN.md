@@ -1,5 +1,64 @@
 # ChannelGate — Test Plan
 
+## Teams card clicks go through the one card action router (0.7.3, 2026-12-06)
+
+Regression only: every Teams card looks and decides as before. The click of an approval, queued
+message, harness switch, question form, background job status, reminder Acknowledge and Run
+again card is now one `routeCardAction` call in `src/platforms/msteams/controls.js` (through
+`src/platforms/msteams/ui-actions.ts`); `recovery.retry` is a router action registered by
+`src/platforms/msteams/recovery-controls.js`. Settings, files, model and reply-menu clicks are
+unchanged. The one reviewed difference: a click whose record reference is malformed (forged data
+such as `q: "../../x"`) now gets the router's fixed sentence "This button is no longer available.
+Use the latest card, or send your request again." instead of the feature's own refusal.
+
+Automated:
+
+```sh
+node scripts/run-tests.mjs test/teams-ui-actions.test.ts test/teams-controls.test.js test/teams-queue-controls.test.js test/harness-switch-transport.test.js test/question-interactions.test.js test/teams-background-status.test.js test/teams-reminder-ack.test.js test/platform-controls.test.js test/card-action-router.test.ts test/teams-restart-recovery.test.js test/harness-switch-choice.test.js test/question-forms.test.ts test/teams-settings-dialog.test.js test/teams-ui-render.test.ts
+npm run check:static && npm run check:types
+```
+
+- `test/teams-ui-actions.test.ts`: the data captured from every current Teams card (approval with
+  `id`/`scope`/`decision`/`comment`, queued message `q`/`e`, harness `h`, question form `q` plus
+  its inputs, background job `id`, reminder `a`, Run again `r`) reaches the same router action and
+  record from an Action.Execute invoke and from a legacy Submit message; the clicker, conversation
+  and message come from the envelope only (a question form is not bound to the invoke's reply id,
+  as before); card data naming an identity is dropped; the cards posted today still carry exactly
+  that data; `applyCardResult` repaints the shared card on the clicked message when settled, not
+  when the decision repaints its own cards (approvals, reminders), and answers privately otherwise.
+- The existing Teams tests keep their card texts; `test/teams-controls.test.js` and
+  `test/teams-settings-dialog.test.js` inject the router instead of the approval function.
+
+Live acceptance (not yet executed; run on Claude AND Codex in a private Microsoft Teams test
+channel, with an approved member who sent the request and a second approved member; the decisions
+are the core's, but the cards come from turns each harness runs):
+
+1. Approval: in a Worker channel without Auto, ask "run `ls` in the work folder". Pass: the
+   approval card; the second member's Approve answers "Approval unavailable" with the reason and
+   the card stays; the requester's Approve shows "Approval recorded" and the card becomes the
+   decision for everyone.
+2. Queued message: while a long turn runs ("count slowly to 200, one number per line"), send a
+   second message. Pass: the "⏳ Your message is queued (position 1)." card; the second member's
+   Cancel says the choice belongs to the sender; the sender's Steer interrupts and answers it next,
+   the card showing "↪️ Steering — …" without buttons.
+3. Harness switch, with the gateway's fallback set to ask and the first harness out of quota (as
+   in "Ask before switching harness"): Switch on the card runs the message on the other harness
+   and the card shows the outcome line without buttons.
+4. Question form: "Ask me with a form which environment to deploy to (staging or production)".
+   Pass: Submit without a choice comes back with the reason in red; a choice submits, the card
+   shows "✅ Answers submitted…" for everyone and the answers continue the turn.
+5. Background job: "start a background job that sleeps 120 seconds". Pass: Check status shows the
+   running status card with Refresh; a person in the channel who is not an approved user gets
+   the not-authorized line.
+6. Reminder with acknowledgement: "remind this channel in 1 minute to rotate the keys, ask for an
+   acknowledgement". Pass: Acknowledge closes every notice with "✅ Acknowledged by <name> —
+   reminder closed."
+7. Run again (engine-independent: a restart decides it, not a turn): restart the gateway during a
+   turn; Pass: the "⚠️ Interrupted" card; Run again by the second member is refused, by the
+   sender replays once and the card shows "🔁 Running the interrupted request again.".
+Evidence: card screenshots before and after each click, and the `card_action_refused` /
+`card_action_failed` events, of which there must be none for steps 1–7.
+
 ## A conversation's switches are `change_setting` keys (0.7.3, 2026-12-06)
 
 Automated:
