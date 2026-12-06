@@ -26,11 +26,12 @@ its details and its test plan.
   it, they cannot pick it back. In the Activity thread dialog a value only an approval card
   accepts reads "(needs an approval)".
 - **Withheld whoever asks** (the deployment, not the person, refuses it: code `withheld`, 403
-  through the JSON routes): turning skill model swap on and changing the approved harnesses
-  without Enterprise (a swap that is on can still be turned off); a voice provider an
-  administrator has not set up; linking a Google Drive folder without Enterprise (unlinking always
-  works); turning the VPN on while Network is off or channel secrets are missing, and any VPN
-  change while its service is changing state or unavailable.
+  through the settings JSON routes; the admin dashboard's VPN switch keeps the control's 409):
+  turning skill model swap on and changing the approved harnesses without Enterprise (a swap
+  that is on can still be turned off); a voice provider an administrator has not set up; linking
+  a Google Drive folder without Enterprise (unlinking always works); turning the VPN on while
+  Network is off or channel secrets are missing, and any VPN change while its service is changing
+  state or unavailable.
 - **The conversation's configuration is part of it** (owner decision 3, 2026-12-06): the work
   folder, the additional folders, the Google Drive folder, the VPN and, in a shared conversation,
   the agent-directory profile (description, examples, hidden) are settings of the layer, changed

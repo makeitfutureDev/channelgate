@@ -36,7 +36,10 @@ Their results are recorded in each screen's own section; this section adds no au
 - F1 — a non-admin approved user and their own direct message with the agent.
 - F2 — the shared private test conversation with an organization admin, a non-admin named
   manager and an approved member who manages nothing (on Slack; on Microsoft Teams and Google Chat
-  the matching test conversations, pending under owner decision 12).
+  the matching test conversations, pending under owner decision 12); for the VPN steps, also the
+  gateway's VPN fixture conversation of "A conversation's VPN switch is a setting: `/vpn`"
+  (provisioned per docs/CHANNEL-VPN.md, Network on) with the same admin, manager and member as
+  members. If the member is not in it, record the VPN steps as **blocked**.
 - F3 — an organization admin (the same admin in F2).
 - F4 — the gateway's product license with Enterprise ON, and a run with it OFF (if the testing
   gateway cannot switch it, record the OFF cases as blocked).
@@ -63,7 +66,7 @@ starts: a screen listing or storing a choice is; what the next turn runs on is n
 | Activity thread dialog: runtime rows | — | "A thread's Settings dialog on the dashboard release" | same | — | Claude AND Codex (case 2) |
 | Activity thread dialog: "This conversation" | — | "The conversation's own settings in a thread's Settings dialog" | same | — | Claude AND Codex where a turn runs |
 | Activity Settings (personal) | "Activity Settings draws…" 1–4 | — | — | — | independent; the agent case Claude AND Codex |
-| Typed `/workdir` … `/agent-hidden`, `/vpn` | — | "A conversation's folders…" b, e; "/vpn" b | a, c, d | d | Claude AND Codex |
+| Typed `/workdir` … `/agent-hidden`, `/vpn` | — | "A conversation's folders…" b, e, f; "/vpn" a, b, d, e | "A conversation's folders…" a, c, d; "/vpn" c | "A conversation's folders…" d | Claude AND Codex |
 | Default license: Settings Save, Make default | — | — | below, and "Make a license the default" | — | Claude AND Codex |
 
 Cross-door cases (new here):
@@ -107,32 +110,43 @@ Cross-door cases (new here):
 
 Default-license cases (new here; the move is what a turn sees, so per harness):
 
-- [ ] 5. The Settings form asks with the count and reports the move — Claude Code AND Codex —
-  **not yet executed**, F5. For Claude Code: in `cg-testing-claude-auto` start thread A (no pin)
-  and note the license in its footer; pin thread B to the current default. In the admin dashboard
-  open Settings, choose the second Claude license as *Default license* and press **Save**.
-  Expected: the dialog "Change the default license?" reading "1 thread that follows the default
-  moves to <license> with its next message, with its history carried over. Channels with their own
-  license and pinned threads keep theirs." (the count equals the number of unpinned threads on the
-  old default in conversations that follow it; 1 with this fixture alone). Press Cancel.
-  Expected: "Not saved", the form still edited, nothing stored. Press **Save** again and
-  *Change default*. Expected: "✓ saved · 1 thread moves on its next message"; Audit shows one
-  `engine_default_changed` naming the old and the new default with one thread moving. Reply in
-  thread A "what did I ask you before?". Pass: the footer names the second license and the agent
-  answers from the thread's history; thread B and a new reply in a hard-coded channel stay on the
-  old license; a new thread starts on the second license. Restore the original default. Repeat
-  with Codex: make the first Codex license the default, start thread A in `cg-testing-codex-auto`,
-  then make the second Codex license the default through the Settings form. Pass: the same, on
-  Codex. Then restore the gateway's original default.
+- [ ] 5. The Settings form asks with the count and reports the move — Claude Code AND Codex — **not
+  yet executed**, F5. For Claude Code: in `cg-testing-claude-auto` start thread A (no pin) and note
+  the license in its footer; pin thread B to the current default. In the admin dashboard open
+  Settings, choose the second Claude license as *Default license* and press **Save**. The count N
+  is what the gateway computes, not a fixed number: every thread with a live session, in a
+  conversation without a license of its own, not pinned, whose session runs on any license other
+  than the new default (not only the old default: a following thread with a Codex session counts
+  too). Before saving, read N from `GET /api/engine-licenses/<second-license>/default-preview`
+  (`threadsMoving`, admin session; it moves nothing) and record it; N is 1 only on a gateway where
+  thread A is the only such thread. Expected: the dialog "Change the default license?" reading "N
+  threads that follow the default move to <license> with their next message, with their history
+  carried over. Channels with their own license and pinned threads keep theirs." (for N = 1: "1
+  thread that follows the default moves … with its next message, with its history …"). Press
+  Cancel. Expected: "Not saved", the form still edited, nothing stored. Press **Save** again and
+  *Change default*. Expected: "✓ saved · N threads move on their next message" ("1 thread moves on
+  its next message" for N = 1); Audit shows one `engine_default_changed` naming the old and the new
+  default with `threadsMoving` N (the same N unless a following thread gained or lost a session in
+  between: then re-read the preview and note it). Reply in thread A "what did I ask you before?".
+  Pass: the footer names the second license and the agent answers from the thread's history; thread
+  B and a new reply in a hard-coded channel stay on the old license; a new thread starts on the
+  second license. Restore the original default. Repeat with Codex: make the first Codex license the
+  default, start thread A in `cg-testing-codex-auto`, then make the second Codex license the
+  default through the Settings form (read N from the preview again: the Claude half's threads now
+  count as well, since their sessions run on a license other than the new default). Pass: the same,
+  on Codex. Then restore the gateway's original default.
 - [ ] 6. Make default asks with the count on every page — Claude Code AND Codex — **not yet
-  executed**, F5, once per harness as in 5: press **Make default** on the second license on Admin
-  → Subscriptions, then (restored) on Settings → Licenses, then (restored) on the Activity
-  Subscriptions tab of an organization-admin owner. Expected each time: the question names the
-  license and "1 existing thread that follows the default starts a fresh session on it with its
-  next message, …"; confirming reports "<license> is now the default license. 1 existing thread
-  moves to it on the next message." (Settings → Licenses: the line under the group). Pass: thread
-  A's next reply runs on the second license on both harnesses; a non-admin owner's Activity
-  Subscriptions tab shows no Make default.
+  executed**, F5, once per harness as in 5: press **Make default** on the second license on Admin →
+  Subscriptions, then (restored) on Settings → Licenses, then (restored) on the Activity
+  Subscriptions tab of an organization-admin owner. Before each press read N from the preview as in
+  case 5 (the Activity tab's own route is
+  `GET /activity/<dashboard-id>/api/subscriptions/<license>/default-preview`). Expected each time:
+  the question names the license and "N existing threads that follow the default start a fresh
+  session on it with their next message, …" ("1 existing thread that follows the default starts …
+  with its next message" for N = 1); confirming reports "<license> is now the default license. N
+  existing threads move to it on the next message." (Settings → Licenses: the line under the
+  group). Pass: thread A's next reply runs on the second license on both harnesses; a non-admin
+  owner's Activity Subscriptions tab shows no Make default.
 
 QA registry: the coordinator adds cases 1 to 6 (through the ohmyho.st route, never the archived
 Airtable base) for Claude Code and Codex, the Teams and Google Chat runs of 1, 2 and 4 pending
