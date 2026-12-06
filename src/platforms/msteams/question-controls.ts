@@ -1,7 +1,7 @@
 // Teams' question form (`ask_questions`): the neutral form intent (../ui-intent.ts, built by
-// src/gateway/question-form.ts) rendered as ONE Adaptive Card — an Input.ChoiceSet per choice
-// question, an Input.Text per written answer, Submit answers and Cancel — and a click decoded
-// back into `{ input → strings }`.
+// src/gateway/question-form.ts) rendered by the Teams card renderer (./ui-render.ts) as ONE
+// Adaptive Card — an Input.ChoiceSet per choice question, an Input.Text per written answer,
+// Submit answers and Cancel — and a click decoded back into `{ input → strings }`.
 //
 // Everything that decides (who may answer, what an answer may be, when the form closes and the
 // answers become the requester's next message) is the shared ../question-forms.ts; this module
@@ -12,7 +12,8 @@ import {
   type AcceptQuestionContinuation, type QuestionContext, type QuestionSurface,
 } from "../question-forms.ts";
 import type { QuestionRecord } from "../../gateway/question-form.ts";
-import type { UiField, UiForm, UiNotice, UiRawSubmission } from "../ui-intent.ts";
+import { uiActionButton, uiCard, type UiForm, type UiNotice, type UiRawSubmission } from "../ui-intent.ts";
+import { renderUiCard, renderUiNotice, teamsUiSubmission } from "./ui-render.ts";
 import { makeInbound } from "../inbound.js";
 import { rememberReplySession } from "../reply-sessions.js";
 import { getChannelEntry } from "../../config/store.js";
@@ -34,45 +35,25 @@ type Connector = {
 const block = (text: string, extra: Record<string, unknown> = {}) => ({ type: "TextBlock", text, wrap: true, ...extra });
 const STORE_KIND: Record<string, "dm" | "group" | "channel"> = { im: "dm", mpim: "group" };
 
-function input(field: UiField) {
-  const required = field.required ? { isRequired: true, errorMessage: field.kind === "text" ? "Write an answer." : "Choose an option." } : {};
-  if (field.kind === "text") {
-    return { type: "Input.Text", id: field.id, label: field.label, isMultiline: field.multiline, maxLength: field.maxLength,
-      ...(field.value ? { value: field.value } : {}), ...required };
-  }
-  return { type: "Input.ChoiceSet", id: field.id, label: field.label, style: "expanded", isMultiSelect: field.kind === "multi-choice",
-    choices: field.options.map((item) => ({ title: item.label, value: item.value })),
-    ...(field.selected.length ? { value: field.selected.join(",") } : {}), ...required };
+// The form as a card: its own actions become the question card actions a click names.
+export function questionUiCard(form: UiForm) {
+  return uiCard({ ref: form.ref, title: form.title, text: form.text, fields: form.fields, actions: form.actions.map((item) =>
+    uiActionButton({ action: questionCardAction(item.id), label: item.label, ...(item.primary ? { style: "primary" as const } : {}), submitsInputs: item.submitsInputs })) });
 }
 
-// The card names the durable record only; never an identity, a session or an answer.
+// The card names the durable record only (as `q`, the shape posted cards already carry); never an
+// identity, a session or an answer. The size is checked where the card is posted (connector.js),
+// as before: a re-render answered in the invoke response keeps its earlier behaviour.
 export function questionFormCard(form: UiForm, { error = "" }: { error?: string } = {}) {
-  // `fallbackText` is what a client that cannot render the card shows instead: the whole form.
-  return { type: "AdaptiveCard", version: "1.4", fallbackText: form.text,
-    body: [block(form.title, { weight: "Bolder", size: "Medium" }), ...(error ? [block(error, { color: "Attention" })] : []), ...form.fields.map(input)],
-    actions: form.actions.map((item) => {
-      const verb = questionCardAction(item.id), data = { cgAction: verb, q: form.ref };
-      // Cancel is taken without the form's inputs, so an unanswered required one cannot block it.
-      const inputs = item.submitsInputs ? {} : { associatedInputs: "none" };
-      return { type: "Action.Execute", title: item.label, verb, data, ...inputs, ...(item.primary ? { style: "positive" } : {}),
-        fallback: { type: "Action.Submit", title: item.label, data, ...inputs } };
-    }) };
+  return renderUiCard(questionUiCard(form), { error, refKey: "q", checkSize: false }).card;
 }
 
 export function questionNoticeCard(notice: UiNotice) {
-  return { type: "AdaptiveCard", version: "1.4", body: [block(notice.title, { weight: "Bolder", size: "Medium" }), block(notice.text)] };
+  return renderUiNotice(notice);
 }
 
-// Teams hands every input back as one string beside the action's own data; several chosen values
-// of a multi-select arrive comma-separated (option values are plain tokens, ui-intent.ts).
 export function teamsQuestionSubmission(form: UiForm, data: Record<string, unknown> | null | undefined): UiRawSubmission {
-  const out: UiRawSubmission = {};
-  for (const field of form.fields) {
-    const value = data && Object.hasOwn(data, field.id) ? data[field.id] : undefined;
-    if (value === undefined || value === null || value === "") continue;
-    out[field.id] = field.kind === "text" || typeof value !== "string" ? value : value.split(",").filter(Boolean);
-  }
-  return out;
+  return teamsUiSubmission(form.fields, data);
 }
 
 export function createTeamsQuestionControls({ connector, log = console }: { connector: Connector; log?: Pick<Console, "warn"> }) {
