@@ -28,7 +28,7 @@ import { createConversationSettingsRouter } from './conversation-settings.js';
 import { createActivityRouter, createActivityBrowserLoginHandler } from "./activity.js";
 import { getSessionMap, getSessionRuntime, getSessionEngine } from "../gateway/sessions.js";
 import { poolStats } from "../engines/session-pool.js";
-import { getAppleAppIds, getEmailAccountsEnabled, getEngine, isEngineEnabled, voiceCallsAvailable } from "../config/settings.js";
+import { getAppleAppIds, getEmailAccountsEnabled, getEngine, getPublicUrl, isEngineEnabled, voiceCallsAvailable } from "../config/settings.js";
 import { resumeCommandFor } from "../engines/registry.js";
 import { createAdminAuthRouter } from "./admin-auth.js";
 import { authMiddleware, noPasswordLockdown, handleLogin, handleLogout, authEnabled, isAuthenticated, isApiPath, isOpenPath } from "./auth.js";
@@ -37,7 +37,6 @@ import { dropCounts } from "../util/drops.js";
 import { fileExplorerContext } from "../slack/app.js";
 import { requestApproval } from "../gateway/approvals.ts";
 import { canEditChannelFiles } from "../gateway/channel-files.ts";
-import { ADMIN_CONVERSATION_PATH_RE, ADMIN_VIEW_PATHS } from "../../public/admin-routes.js";
 import { runUpdateSmoke } from "../gateway/update-smoke.js";
 import { webErrorHandler } from "./error-handler.ts";
 import { resumePage } from "./resume-page.ts";
@@ -47,6 +46,7 @@ import { runningRevision, startUpdate } from "../gateway/updater.js";
 import { publicUpdateState, readUpdateStatus } from "../gateway/update-state.js";
 import { activityLayout } from "./activity-layout.ts";
 import { adminAssets, adminShellResponse, assetVersion } from "./admin-assets.ts";
+import { isAdminShellPath } from "./admin-paths.ts";
 import { createStaticFiles } from "./static-files.ts";
 import { createUiAssets, serveUiRelease, uiAssets, uiViewHealth } from "./ui-assets.ts";
 import { epochGate, releaseHeaders } from "./ui-headers.ts";
@@ -62,6 +62,21 @@ import { withCapabilityLiveness } from "../gateway/capability-liveness.js";
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const publicDir = path.join(__dirname, "..", "..", "public");
 const adminShell = "index.html";
+
+// The origin the browser loaded the admin shell from, as its narrowed script-src names it, or null
+// (the shell then keeps 'self'). Only when it is known: the request's Host is the configured
+// publicUrl's host, so the browser asked for that address (a proxy or tunnel that keeps the Host,
+// as Cloudflare's does), exactly as the Activity router decides its origin. A loopback or other
+// allowed Host is not enough: a reverse proxy that rewrites the Host to its upstream address (nginx
+// without `proxy_set_header Host`) would make the policy name an origin the page is not on, and
+// every admin script would be refused.
+function shellOriginFor(req) {
+  if (!hostAllowed(req)) return null;
+  let base;
+  try { base = new URL(getPublicUrl()); } catch { return null; }
+  if (base.username || base.password || !["", "/"].includes(base.pathname) || base.search || base.hash) return null;
+  return String(req.headers.host || "").toLowerCase() === base.host.toLowerCase() ? base.origin : null;
+}
 
 // The non-identifying half of the Slack manager's snapshot: is this daemon actually attached to
 // Slack right now, and in which lifecycle state (connected | connecting | disconnected | error)?
@@ -602,8 +617,8 @@ export function createWebApp({
   });
 
   // Every sidebar page has a real URL. Serve the same authenticated SPA shell for direct visits
-  // and refreshes; app.js restores the matching view and manages in-page browser history.
-  // The admin shell names the served release and the admin pages it may mount (their gates
+  // and refreshes ("/" here, every other view through the fallback at the end); app.js restores
+  // the matching view and manages in-page browser history. The admin shell names the served release and the admin pages it may mount (their gates
   // evaluated now; the admin is an organization administrator by definition).
   const adminRelease = () => {
     let release = null;
@@ -611,9 +626,10 @@ export function createWebApp({
     const features = { admin: true, voiceCalls: voiceCallsAvailable() === true, emailAccounts: getEmailAccountsEnabled() === true };
     return { release, adminPages: (release?.manifest.admin.pages ?? []).filter((page) => pageAdmitted(page, features)) };
   };
-  const sendAdminShell = (_req, res) => {
+  const sendAdminShell = (req, res) => {
     res.setHeader("Cache-Control", "no-cache");
-    const { csp, html } = adminShellResponse(adminShell, adminRelease());
+    // script-src names this origin's exact modules and release path; an origin not known keeps 'self'.
+    const { csp, html } = adminShellResponse(adminShell, { ...adminRelease(), origin: shellOriginFor(req) });
     res.setHeader("Content-Security-Policy", csp);
     res.type("html").send(html);
   };
@@ -628,8 +644,6 @@ export function createWebApp({
   // "/" and "/index.html" are handled here too: the shell is only ever the stamped one, with its
   // import map, never an unversioned module graph on the one entry point most people type.
   app.get(["/", "/index.html"], sendAdminShell);
-  app.get(ADMIN_VIEW_PATHS, sendAdminShell);
-  app.get(ADMIN_CONVERSATION_PATH_RE, sendAdminShell);
   // The Automations health board is one component shared with the Activity dashboard, which
   // inlines it; the admin console imports the same source as a module from here.
   const boardModule = automationBoardModuleSource();
@@ -647,6 +661,12 @@ export function createWebApp({
   // Fonts and images only, never a script, style or page, and never through a link
   // (src/web/static-files.ts). The shell is served by sendAdminShell above alone.
   app.use(createStaticFiles(publicDir));
+  // Every admin view, every page a dashboard release adds and every unknown view-shaped path get
+  // the authenticated SPA shell for direct visits and refreshes (registered after every other
+  // route, so it answers only what none of them did); app.js restores the view or says the page
+  // does not exist.
+  // (src/web/admin-paths.ts decides which paths; the sign-in paths are never among them.)
+  app.get(/^\/[a-z]/, (req, res, next) => (isAdminShellPath(req.path) && !isOpenPath(req.path) ? sendAdminShell(req, res) : next()));
   // The one error handler (src/web/error-handler.ts): exposable messages and their codes only,
   // everything else a bare "bad request" / "internal error".
   app.use(webErrorHandler);

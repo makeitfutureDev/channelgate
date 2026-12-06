@@ -80,6 +80,34 @@ test("a release is refused for each unsafe or inconsistent file", () => {
   for (const [name, files, reason] of cases) assert.throws(() => buildUiRelease(asMap(files)), reason, name);
 });
 
+test("only the kit's loader, kit/modules.js, may import a computed module", () => {
+  const loader = 'export const loadModule = (spec) => import(spec);\nexport const loadTemplate = () => import(`./dom.js`);\n';
+  const kit = (name: string) => uiReleaseFiles({ files: { ...fixtureModules, [name]: loader } });
+  const release = buildUiRelease(asMap(kit("kit/modules.js")));
+  assert.ok(release.files.has("kit/modules.js"));
+  // The same module anywhere else in the release is refused, a kit sibling and a page included.
+  for (const name of ["kit/loader.js", "kit/modules/x.js", "views/modules.js", "activity/pages/x.js"]) {
+    assert.throws(() => buildUiRelease(asMap(kit(name))), /string literal/, name);
+  }
+  // The loader's literal imports still stay inside the release.
+  const escape = 'export const loadModule = (spec) => import(spec);\nexport const away = () => import("https://example.invalid/x.js");\n';
+  assert.throws(() => buildUiRelease(asMap(uiReleaseFiles({ files: { ...fixtureModules, "kit/modules.js": escape } }))), /not a relative path/);
+  assert.deepEqual(moduleSpecifiers(loader, { computed: true }), []);
+  assert.throws(() => moduleSpecifiers(loader), /string literal/);
+});
+
+test("an admin page may claim only paths the server answers with the admin shell", () => {
+  const admin = (paths: string[]) => asMap(uiReleaseFiles({ admin: [{ view: "ops", paths }] }));
+  const release = buildUiRelease(admin(["ops", "ops/runs", "activity", "overview"]));
+  assert.deepEqual(release.manifest.admin.pages[0].paths, ["ops", "ops/runs", "activity", "overview"]);
+  // A digit first, another router's address and the sign-in paths would reach a 404, another router
+  // or the sign-in page on a refresh or a deep link, never the page.
+  for (const item of ["2fa", "approve", "f/x", "activity/x", "resume", "file-editor", "login", "api", "api/x", "ui", "mcp/skills",
+    "conversation-settings", "activity-sign-in", "internal/x"]) {
+    assert.throws(() => buildUiRelease(admin([item])), /not served by the admin shell/, item);
+  }
+});
+
 test("module specifiers match a real parser's on every module in this repository", () => {
   const { parse } = createRequire(import.meta.url)("acorn");
   const files = execFileSync("git", ["ls-files", "public/*.js", "public/**/*.js", "src/**/*.js", "scripts/*.mjs"], { cwd: repoRoot, encoding: "utf8" })

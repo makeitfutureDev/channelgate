@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import test, { type TestContext } from "node:test";
 import { fileURLToPath } from "node:url";
+import { explainDashboardChanges } from "../src/gateway/dashboard-diff.ts";
 import { applyDashboardUpdate, isDashboardOnlyUpdate, moveDashboardCheckout, prepareDashboardUpdate, withDashboardCheckout } from "../src/gateway/dashboard-update.ts";
 import { activityLayout, activityLayoutFile, activityThemeCss, buildActivityLayout } from "../src/web/activity-layout.ts";
 import { adminVersion, createAdminAssets } from "../src/web/admin-assets.ts";
@@ -168,7 +169,7 @@ test("admin and Calls changes activate as one release while sign-in and server-i
   pinDashboardAnchor(f.root, SESSION, candidate);
   assert.equal(f.admin.current().source["styles.css"], ".beta{}");
   assert.equal(f.served().ts, "const second: number = 2;");
-  for (const name of ["public/admin-routes.js", "public/subscription-ui.js", "public/login.js", "src/server.js"]) {
+  for (const name of ["public/subscription-ui.js", "public/login.js", "src/server.js"]) {
     f.write(name, "// changed");
     const after = f.commit();
     assert.equal(isDashboardOnlyUpdate(f.repo, candidate, after), false, name);
@@ -188,6 +189,22 @@ test("the Teams doctor module ships on the dashboard path", t => {
   pinDashboardAnchor(f.root, SESSION, changed);
   assert.equal(f.health().dashboard.anchor, changed);
   assert.equal(f.admin.current().source["admin-teams-doctor.js"], "export const doctor = 2;");
+});
+
+test("the admin router ships on the dashboard path now that the server no longer imports it", t => {
+  const f = fixture(t);
+  f.write("public/admin-routes.js", 'export const ADMIN_VIEWS = { dashboard: { path: "/overview" } };');
+  const added = f.commit();
+  f.write("public/admin-routes.js", 'export const ADMIN_VIEWS = { dashboard: { path: "/overview" }, roi: { path: "/roi" } };');
+  const changed = f.commit();
+  assert.deepEqual(explainDashboardChanges(f.repo, added, changed), { changes: { calls: false, admin: true, ui: false } });
+  useDashboardSource({ repo: f.repo, boot: added });
+  pinDashboardAnchor(f.root, SESSION, changed);
+  assert.equal(f.health().dashboard.anchor, changed);
+  assert.match(f.admin.current().source["admin-routes.js"], /roi/);
+  // Its removal still needs the ordinary update, like every deleted admin module.
+  f.git("rm", "-q", "public/admin-routes.js");
+  assert.equal(isDashboardOnlyUpdate(f.repo, changed, f.commit()), false);
 });
 
 for (const interference of ["dirty file", "new commit", "different branch"]) {

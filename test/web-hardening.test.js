@@ -11,6 +11,7 @@ import test, { after } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
+import http from "node:http";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { ensureTestEnv } from "./helpers.js";
@@ -91,12 +92,24 @@ test("a case variant of an API path never reaches the router: refused by the gua
 });
 
 test("the admin shell and the login page carry a no-inline-script CSP and frame denial", async () => {
+  // The shell narrows script-src to an origin it knows: the configured public address.
+  saveSettings({ publicUrl: base });
   for (const p of ["/", "/overview", "/login.html"]) {
     const response = await fetch(base + p);
     assert.equal(response.status, 200, p);
     const csp = response.headers.get("content-security-policy") || "";
     assert.match(csp, /default-src 'self'/, p);
-    assert.match(csp, /script-src 'self'(?: 'sha256-[A-Za-z0-9+/=]+')?(;|$)/, `${p}: scripts are same-origin plus at most the import-map hash`);
+    if (p === "/login.html") assert.match(csp, /script-src 'self'(;|$)/, `${p}: scripts are same-origin`);
+    else {
+      // The admin shell names this origin's exact modules, the release path and the import-map hash.
+      const sources = /script-src ([^;]*)/.exec(csp)[1].split(" ");
+      assert.equal(sources.filter((source) => /^'sha256-[A-Za-z0-9+/=]+'$/.test(source)).length, 1, p);
+      const escaped = base.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      for (const source of sources.filter((source) => !source.startsWith("'sha256-"))) {
+        assert.match(source, new RegExp(`^${escaped}/(?:[a-z][a-z0-9-]*\\.js|ui/[0-9a-f]{64}/)$`), `${p}: ${source}`);
+      }
+      assert.ok(sources.includes(`${base}/app.js`) && sources.includes(`${base}/passkeys.js`) && sources.includes(`${base}/automation-board.js`), p);
+    }
     assert.doesNotMatch(csp, /script-src[^;]*'unsafe-inline'/, p);
     assert.match(csp, /frame-ancestors 'none'/, p);
     assert.match(csp, /object-src 'none'/, p);
@@ -104,6 +117,33 @@ test("the admin shell and the login page carry a no-inline-script CSP and frame 
     assert.equal(response.headers.get("x-content-type-options"), "nosniff", p);
     assert.equal(response.headers.get("referrer-policy"), "same-origin", p);
   }
+  // A Host the gateway does not recognise names no origin: the shell then keeps 'self'.
+  const foreign = await new Promise((resolve, reject) => {
+    const request = http.get(`${base}/overview`, { headers: { Host: "rebound.example" } }, (response) => { response.resume(); resolve(response.headers["content-security-policy"] || ""); });
+    request.on("error", reject);
+  });
+  assert.match(foreign, /script-src 'self' 'sha256-[A-Za-z0-9+/=]+'(;|$)/);
+  assert.doesNotMatch(foreign, /rebound\.example/);
+  // A recognised Host that is not the public address names no origin either: a reverse proxy that
+  // rewrites the Host to its upstream (loopback) address, with or without forwarding headers, must
+  // not get a policy naming an origin the browser is not on. Nor does a loopback Host when no
+  // public address is configured.
+  const cspFor = (headers) => new Promise((resolve, reject) => {
+    const request = http.get(`${base}/overview`, { headers }, (response) => { response.resume(); resolve(response.headers["content-security-policy"] || ""); });
+    request.on("error", reject);
+  });
+  saveSettings({ publicUrl: "https://gateway.example.test" });
+  for (const headers of [{ Host: new URL(base).host }, { Host: new URL(base).host, "X-Forwarded-For": "203.0.113.9", "X-Forwarded-Proto": "https" }, { Host: "localhost" }]) {
+    const csp = await cspFor(headers);
+    assert.match(csp, /script-src 'self' 'sha256-[A-Za-z0-9+/=]+'(;|$)/, JSON.stringify(headers));
+    assert.doesNotMatch(csp, /127\.0\.0\.1|localhost/, JSON.stringify(headers));
+  }
+  // The public address's Host, kept by the tunnel, names that address's origin.
+  const kept = await cspFor({ Host: "gateway.example.test", "X-Forwarded-Proto": "https" });
+  assert.match(kept, /script-src [^;]*https:\/\/gateway\.example\.test\/app\.js[ ;]/);
+  assert.doesNotMatch(kept, /script-src [^;]*'self'/);
+  saveSettings({ publicUrl: "" });
+  assert.match(await cspFor({ Host: new URL(base).host }), /script-src 'self' 'sha256-[A-Za-z0-9+/=]+'(;|$)/);
   // The shell's one inline script is the import map (read from the served anchor commit),
   // admitted by the hash of its exact content.
   const json = importMapFor().replace(/^<script type="importmap">/, "").replace(/<\/script>$/, "");

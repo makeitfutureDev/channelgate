@@ -23,8 +23,8 @@ export interface AdminUiRelease { rev: string | null; epoch: number; adminPages:
 
 function buildAdminView(source: AdminSource) {
   const version = adminVersion(source);
-  const imports: Record<string, string> = Object.fromEntries(Object.keys(source).sort().filter(name => name.endsWith(".js"))
-    .map(name => ["/" + name, "/" + name + "?v=" + version]));
+  const scripts = Object.keys(source).sort().filter(name => name.endsWith(".js"));
+  const imports: Record<string, string> = Object.fromEntries(scripts.map(name => ["/" + name, "/" + name + "?v=" + version]));
   // One import map, hash and data block per release revision ("" for none) and admin page list,
   // all from the same release object.
   interface Generation { importMap: string; mapHash: string; block: string; shells: Map<string, string> }
@@ -50,7 +50,7 @@ function buildAdminView(source: AdminSource) {
     return found;
   }
   return {
-    source, version,
+    source, version, scripts,
     // The import map and its CSP hash for a release (null for a commit without one).
     importMap(release: UiRelease | null = null, adminPages: UiPage[] = []) { return generation(release, adminPages).importMap; },
     mapHash(release: UiRelease | null = null, adminPages: UiPage[] = []) { return generation(release, adminPages).mapHash; },
@@ -121,17 +121,38 @@ function servedRelease(): UiRelease | null {
   try { return uiAssets().current(); } catch { return null; }
 }
 
-function policy(hashes: string[]) {
-  return ["default-src 'self'", `script-src 'self'${hashes.length ? " " + hashes.join(" ") : ""}`,
+function policy(hashes: string[], sources: string[] = ["'self'"]) {
+  return ["default-src 'self'", `script-src ${[...sources, ...hashes].join(" ")}`,
     "style-src 'self' 'unsafe-inline'", "img-src 'self' data: blob:", "font-src 'self'",
     "connect-src 'self'", "frame-ancestors 'none'", "base-uri 'self'", "form-action 'self'", "object-src 'none'"].join("; ");
 }
 
-// The shell of `file` with the given release (by default the served anchor's) and the admin pages
-// this session may see.
-export function adminShellResponse(file: string, { release = servedRelease(), adminPages = [] }: { release?: UiRelease | null; adminPages?: UiPage[] } = {}) {
+// The page origin a narrowed admin script-src names: `scheme://host[:port]`, or null for anything
+// that is not plainly one (the caller passes it only after its Host/Origin guard accepted it).
+const ORIGIN = /^https?:\/\/(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)*|\[[0-9a-f:.]+\])(?::[0-9]{1,5})?$/;
+export function shellOrigin(value: unknown): string | null {
+  const origin = typeof value === "string" ? value.toLowerCase() : "";
+  return ORIGIN.test(origin) ? origin : null;
+}
+
+// The admin shell's script sources for one origin: the served release's path, one exact URL per
+// admin module of the served view (CSP ignores the `?v=` query when it matches), the sign-in
+// passkey helper and the Automations board module the server builds. A same-origin script outside
+// these, a public `/f/` file say, is refused by the browser. Without a usable origin the shell
+// keeps 'self'.
+function scriptSources(view: AdminView, release: UiRelease | null, origin: string | null) {
+  if (!origin) return ["'self'"];
+  const names = new Set([...view.scripts, "passkeys.js", "automation-board.js"]);
+  return [...(release ? [`${origin}/ui/${release.revision}/`] : []), ...[...names].map(name => `${origin}/${name}`)];
+}
+
+// The shell of `file` with the given release (by default the served anchor's), the admin pages
+// this session may see and, for the admin shell, the page origin its script-src is narrowed to.
+export function adminShellResponse(file: string, { release = servedRelease(), adminPages = [], origin = null }:
+  { release?: UiRelease | null; adminPages?: UiPage[]; origin?: string | null } = {}) {
   const view = adminAssets().current();
-  return { html: view.shell(file, release, adminPages), csp: policy(file === "login.html" ? [] : [view.mapHash(release, adminPages)]) };
+  if (file === "login.html") return { html: view.shell(file, release, adminPages), csp: policy([]) };
+  return { html: view.shell(file, release, adminPages), csp: policy([view.mapHash(release, adminPages)], scriptSources(view, release, shellOrigin(origin))) };
 }
 export function assetVersion() { return adminAssets().current().version; }
 export function importMapFor() { return adminAssets().current().importMap(servedRelease()); }

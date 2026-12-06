@@ -9,8 +9,9 @@
 //       and the tests (test/ is not scanned).
 //   (b) A release source (ui/kit, ui/views, ui/activity, ui/admin-pages, ui/contracts) imports only
 //       relative string-literal specifiers that resolve to another release source: no scheme, no
-//       `//` or `/`, no bare name, and no import() whose argument is not a string literal. The one
-//       exception is the kit's own loader, ui/kit/modules.ts. Every module under public/ui carries
+//       `//` or `/`, no bare name, and no import() whose argument is not a string literal (a
+//       template literal is not one). The one exception is the kit's own loader, ui/kit/modules.ts,
+//       as the release validator excepts its built kit/modules.js. Every module under public/ui carries
 //       the build's marker and has its source. The admin dashboard's own modules (public/*.js,
 //       ui/admin/*.ts) reach a release module only through the import map's `cg-ui/` prefix, and
 //       only one that exists.
@@ -68,7 +69,10 @@ export function moduleReferences(file, text) {
     } else if (ts.isExportDeclaration(node) && node.moduleSpecifier) {
       out.push({ specifier: stringValue(node.moduleSpecifier), typeOnly: node.isTypeOnly, dynamic: false, line: lineOf(source, node) });
     } else if (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword) {
-      out.push({ specifier: stringValue(node.arguments[0]), typeOnly: false, dynamic: true, line: lineOf(source, node) });
+      // Only a string literal names a module: a template literal, even one with no substitutions,
+      // counts as computed, exactly as the release validator (src/web/ui-assets.ts) reads it.
+      const argument = node.arguments[0];
+      out.push({ specifier: argument && ts.isStringLiteral(argument) ? argument.text : null, typeOnly: false, dynamic: true, line: lineOf(source, node) });
     } else if (ts.isImportTypeNode(node)) {
       const argument = ts.isLiteralTypeNode(node.argument) ? stringValue(node.argument.literal) : null;
       out.push({ specifier: argument, typeOnly: true, dynamic: false, line: lineOf(source, node) });

@@ -4634,6 +4634,50 @@ Live, on the testing gateway (not yet executed):
    revision; the other tab keeps its dialog behind a blocking banner and its next request answers
    409 `ui_reload_required`.
 
+### Admin shell routing from the release manifest and the narrowed admin script-src
+
+Engine-independent: which path gets the admin shell, which view it opens, how a release page is
+mounted and which scripts the shell's policy admits are decided by the web server and the browser
+before and without any engine turn, and the admin dashboard is the same whatever chat systems the
+gateway serves.
+
+Automated: `node scripts/run-tests.mjs test/admin-navigation.test.js test/web-hardening.test.js
+test/dashboard-update.test.ts test/ui-assets.test.ts test/ui-boundary-static.test.ts
+test/asset-versioning.test.js`, then `npm run test:browser -- test/admin-shell-routing-browser.test.ts
+test/admin-ui-bridge-browser.test.ts`. Pass: every file passes. Covered: every legacy view, a
+conversation path, a release page's paths and unknown view-shaped paths get the shell; a dotted
+path, a case variant, `/api`, `/api/…`, `/ui`, `/f`, `/approve`, `/resume/…`, `/file-…`,
+`/conversation-settings`, `/activity/…`, `/internal/…`, `/mcp/…` and `/login` never do, a
+conversation address with a dotted id does, and a signed-out deep link goes to `/login.html`; the
+release validator refuses an admin page path such as `2fa`, `approve`, `f/x`, `activity/x`,
+`login` or `api/x`; with the Host equal to the configured `publicUrl`'s, the shell's `script-src`
+lists the release path, the exact admin modules, `passkeys.js`, `automation-board.js` and the
+import-map hash and no whole-origin source, while an unrecognized Host, a loopback Host with or
+without forwarding headers and any Host without a configured `publicUrl` keep `'self'`; an edit to `public/admin-routes.js` is a dashboard-only admin
+change and its removal is not; a computed `import()` is accepted in `kit/modules.js` and refused
+in any other release module, and a template-literal `import()` is computed in both checks. In
+Chromium: each legacy view opens from its deep link and keeps its address; an unknown path shows
+"Page not found" at that address with no active nav item, and its link returns to the Overview;
+the admitted fixture page is in the nav with its label and address (the page requiring voice
+calls is not), mounts through the fixture kit on the admin surface with its stylesheet, opens at
+its second path and through history; zero policy violations; a script pointing at `/f/x.js` is
+refused with a `script-src-elem` violation; behind a proxy that rewrites the Host to its loopback
+upstream, the shell keeps `'self'` and the release page still mounts with zero violations. The
+fixture kit has the ui-kit's export shapes (`mountPage` and `adminSurface()` from `kit/page.js`);
+run the browser file once more against the built ui-kit after both land.
+
+Live, on the testing gateway (not yet executed):
+
+1. After the full update that installs this support, sign in to the admin dashboard and open
+   `/users`, `/settings`, `/conversations/channel/<an id>` and `/no-such-page` directly. Pass:
+   each loads the dashboard; the first three show their page, the last shows "Page not found" at
+   `/no-such-page`; the browser console shows no Content-Security-Policy violation, and the
+   response's `script-src` names the gateway's public origin with `/ui/<revision>/` and `/app.js`,
+   not `'self'`.
+2. Land a release that adds one admin fixture page (`ui/admin-pages/…` with its page declaration)
+   and run the updater. Pass: the dashboard-only path is taken, the page is listed in the admin
+   navigation and opens at its own address, with no console violation.
+
 ### Updates run the real-browser suite when the host can
 
 Engine-independent: the update's checks run no engine turn and read no engine output; what they

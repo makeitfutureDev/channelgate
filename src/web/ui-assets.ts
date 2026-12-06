@@ -13,6 +13,7 @@ import { createHash } from "node:crypto";
 import path from "node:path";
 import { readDashboardView, KEEP_ANCHORS, recentUiSources } from "./dashboard-release.ts";
 import { ANCHOR_MAX_BYTES } from "./git-objects.ts";
+import { isAdminShellPath } from "./admin-paths.ts";
 import { PAGE_REQUIREMENTS, reservedPagePath, RESERVED_VIEWS, ROUTED_VIEWS, UI_API_VERSION, type PageRequirement } from "./ui-contract.ts";
 import { UI_MANIFEST, UI_SERVED_PATH, uiRevision } from "./ui-release-paths.ts";
 
@@ -191,9 +192,15 @@ function literal(token: Token | undefined) {
   return token.value;
 }
 
+// The one release module that may load a computed module: the kit's loader (ui/kit/modules.ts),
+// which imports only entries the manifest lists. scripts/static-ui-boundary.mjs grants its source
+// the same single exception.
+export const UI_MODULE_LOADER = "kit/modules.js";
+
 // Every static and dynamic import specifier and every re-export source of a module. Throws for an
-// import() whose argument is not a single string literal, and for an import it cannot read.
-export function moduleSpecifiers(source: string): string[] {
+// import() whose argument is not a single string literal (a template literal is not one, with or
+// without substitutions), unless `computed` allows it, and for an import it cannot read.
+export function moduleSpecifiers(source: string, { computed = false }: { computed?: boolean } = {}): string[] {
   const tokens = tokenize(source);
   const found: string[] = [];
   const is = (token: Token | undefined, kind: Token["kind"], value?: string) => token?.kind === kind && (value === undefined || token.value === value);
@@ -207,7 +214,10 @@ export function moduleSpecifiers(source: string): string[] {
       if (is(next, "punct", "(")) {
         const specifier = literal(tokens[i + 2]);
         const after = tokens[i + 3];
-        if (specifier === null || !(is(after, "punct", ")") || is(after, "punct", ","))) throw new Error("import() must name its module with a string literal");
+        if (specifier === null || !(is(after, "punct", ")") || is(after, "punct", ","))) {
+          if (computed) continue;
+          throw new Error("import() must name its module with a string literal");
+        }
         found.push(specifier);
         continue;
       }
@@ -339,6 +349,12 @@ export function buildUiRelease(input: ReadonlyMap<string, Uint8Array>): UiReleas
     if (RESERVED_VIEWS.includes(page.view) || page.view.startsWith("icon")) throw new Error(`the view name ${page.view} is reserved`);
     for (const item of page.paths) if (reservedPagePath(item)) throw new Error(`the path ${JSON.stringify(item)} of ${page.view} is reserved`);
   }
+  // An admin page path must be one the server answers with the admin shell (src/web/admin-paths.ts),
+  // or a refresh or a deep link would reach another router. "" is the dashboard's home, which stays
+  // Overview's (public/admin-routes.js ignores it).
+  for (const page of admin) {
+    for (const item of page.paths) if (item && !isAdminShellPath(`/${item}`)) throw new Error(`the admin path ${JSON.stringify(item)} of ${page.view} is not served by the admin shell`);
+  }
   for (const view of ROUTED_VIEWS) {
     if (!activity.some(page => page.view === view)) throw new Error(`the release does not provide the ${view} view`);
   }
@@ -346,7 +362,7 @@ export function buildUiRelease(input: ReadonlyMap<string, Uint8Array>): UiReleas
   for (const [name, value] of text) {
     if (!name.endsWith(".js")) continue;
     let specifiers: string[];
-    try { specifiers = moduleSpecifiers(value); } catch (error) { throw new Error(`${name}: ${(error as Error).message}`); }
+    try { specifiers = moduleSpecifiers(value, { computed: name === UI_MODULE_LOADER }); } catch (error) { throw new Error(`${name}: ${(error as Error).message}`); }
     for (const specifier of specifiers) {
       if (!specifier.startsWith("./") && !specifier.startsWith("../")) throw new Error(`${name} imports ${JSON.stringify(specifier)}, which is not a relative path`);
       const target = path.posix.normalize(path.posix.join(path.posix.dirname(name), specifier));

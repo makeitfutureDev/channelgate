@@ -11,6 +11,7 @@ import {
   titleForView,
   viewForPath,
 } from "../public/admin-routes.js";
+import { isAdminShellPath } from "../src/web/admin-paths.ts";
 
 ensureTestEnv();
 process.env.CG_BIND_HOST = "127.0.0.1";
@@ -108,6 +109,23 @@ test("channel, DM, and group detail paths round-trip to selection keys", () => {
   assert.equal(conversationRouteForPath("/conversations/channel/bad/id"), null);
 });
 
+test("the server's shell predicate answers every address the browser router builds, and no sign-in path", () => {
+  for (const path of ADMIN_VIEW_PATHS) assert.equal(isAdminShellPath(path), true, path);
+  for (const [kind, id] of [["channel", "C123"], ["dm", "D456"], ["group", "mpdm-A1.B2-3"], ["template", "admin"]]) {
+    const path = pathForConversation(kind, id);
+    assert.ok(conversationRouteForPath(path), path);
+    assert.equal(isAdminShellPath(path), true, path);
+  }
+  // src/web/auth.js OPEN_PATHS, reachable without a session: never the shell.
+  for (const path of ["/login", "/login.html", "/api/login", "/api/health", "/api/skills/webhook/github", "/mcp/skills", "/login.js", "/passkeys.js", "/favicon.svg",
+    "/fonts/geist-latin.woff2"]) {
+    assert.equal(isAdminShellPath(path), false, path);
+  }
+  for (const path of ["/conversations/channel/a.b/c", "/conversations/other/a.b", "/x.y", "/2fa", "/activity/x", "/file-editor", "/internal/x"]) {
+    assert.equal(isAdminShellPath(path), false, path);
+  }
+});
+
 test("API docs preserve the verified Make Slack trigger requirements", () => {
   const html = readFileSync(new URL("../public/index.html", import.meta.url), "utf8");
   assert.match(html, /slack:CreateMessage/);
@@ -129,7 +147,9 @@ const base = `http://127.0.0.1:${server.address().port}`;
 after(() => server.close());
 
 test("direct visits and refreshes serve the admin shell at every page path", async () => {
-  const paths = [...ADMIN_VIEW_PATHS, "/conversations/channel/C123", "/conversations/dm/D456", "/conversations/group/G789", "/conversations/template/user"];
+  // A conversation id may carry a dot (a group conversation's name): its address is a view, not a file.
+  const paths = [...ADMIN_VIEW_PATHS, "/conversations/channel/C123", "/conversations/dm/D456", "/conversations/group/G789", "/conversations/group/mpdm-A1.B2-3",
+    "/conversations/group/mpdm-A1.B2-3/", "/conversations/template/user"];
   for (const path of paths) {
     const response = await fetch(base + path);
     assert.equal(response.status, 200, path);
@@ -139,9 +159,24 @@ test("direct visits and refreshes serve the admin shell at every page path", asy
   }
 });
 
-test("unknown paths still return 404 instead of silently opening Overview", async () => {
-  for (const path of ["/not-an-admin-page", "/conversations/unknown/C123", "/conversations/channel/bad/id", "/conversations/template/unknown"]) {
+test("an unknown view-shaped path gets the shell, whose router shows its not-found state instead of Overview", async () => {
+  for (const path of ["/not-an-admin-page", "/conversations/unknown/C123", "/conversations/channel/bad/id", "/conversations/template/unknown", "/ops/runs"]) {
     const response = await fetch(base + path);
-    assert.equal(response.status, 404, path);
+    assert.equal(response.status, 200, path);
+    assert.match(await response.text(), /id="view-dashboard"/, path);
+    assert.equal(viewForPath(path), null, `${path}: no view claims it, so app.js shows the not-found state`);
+  }
+  // A release page claims its own paths, ahead of a legacy view of the same path.
+  const pages = [{ view: "ops", label: "Operations", paths: ["ops", "ops/runs"], entry: "admin-pages/ops.js" }, { view: "people", label: "People", paths: ["users"], entry: "admin-pages/people.js" }];
+  assert.equal(viewForPath("/ops/runs", pages), "ops");
+  assert.equal(viewForPath("/users", pages), "people");
+  assert.equal(pathForView("ops", pages), "/ops");
+  assert.equal(titleForView("ops", pages), "Operations");
+  assert.equal(viewForPath("/index.html"), "dashboard");
+  // Files, other routers, the sign-in paths and case variants never get the shell.
+  for (const path of ["/not.a.page", "/Overview", "/api", "/api/not-a-route", "/ui", "/ui/x", "/f", "/approve", "/resume/x", "/file-anything", "/conversation-settings", "/login"]) {
+    const response = await fetch(base + path, { redirect: "manual" });
+    assert.notEqual(response.status, 200, path);
+    assert.doesNotMatch(await response.text(), /id="view-dashboard"/, path);
   }
 });
