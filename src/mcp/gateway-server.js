@@ -380,7 +380,8 @@ export function secretCardTier(scope) {
 }
 function secretModeLabel(scope) {
   const tier = secretModeTier(scope);
-  return tier === "admin" ? "ORGANIZATION-WIDE" : tier === "manage" ? "this conversation's" : "YOUR personal";
+  // With its own determiner: "this conversation's" takes none, so the templates add none.
+  return tier === "admin" ? "the ORGANIZATION-WIDE" : tier === "manage" ? "this conversation's" : "YOUR personal";
 }
 
 /** A gate's tier: a string, or a function of the call's arguments (see a secret's scope). */
@@ -661,8 +662,8 @@ export function buildControlPlane(ctx) {
         tier: ({ scope }) => secretCardTier(scope),
         precheck: ({ mode, allow_host: host }) => ((mode === undefined) === (host === undefined) ? "give exactly one of `mode` or `allow_host`." : ""),
         details: ({ name, mode, scope, allow_host: host }) => {
-          if (host !== undefined) return `Allow the ${secretModeLabel(scope)} secret ${summarize(name)} to be sent to ${summarize(host)} — the egress proxy will swap in its real value on that server.`;
-          return mode === "readable" ? `Make the ${secretModeLabel(scope)} secret ${summarize(name)} READABLE — containers will receive its RAW value.` : null;
+          if (host !== undefined) return `Allow ${secretModeLabel(scope)} secret ${summarize(name)} to be sent to ${summarize(host)} — the egress proxy will swap in its real value on that server.`;
+          return mode === "readable" ? `Make ${secretModeLabel(scope)} secret ${summarize(name)} READABLE — containers will receive its RAW value.` : null;
         },
       },
     })],

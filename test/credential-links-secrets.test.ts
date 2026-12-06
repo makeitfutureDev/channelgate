@@ -89,6 +89,17 @@ test("the gate decides each type as the old tool's entry did, in every kind of c
     const host = { type: "secret", name: "K", allow_host: "api.example.com", scope: "organization" };
     assert.match(await at("change_credential", host).details(host), /to be sent to api\.example\.com/);
     assert.equal(gateCardTier(at("change_credential", host), host), "admin");
+    // Each scope reads as plain English on the card: never "the this conversation's" or "the YOUR".
+    const cards = [];
+    for (const scope of ["personal", "conversation", "organization"]) {
+      for (const change of [{ mode: "readable" }, { allow_host: "api.example.com" }]) {
+        const args = { type: "secret", name: "K", scope, ...change };
+        cards.push(String(await at("change_credential", args).details(args)));
+      }
+    }
+    for (const card of cards) assert.doesNotMatch(card, /\bthe (this|YOUR)\b/, card);
+    assert.ok(cards.some((card) => card.startsWith("Make this conversation's secret")), cards.join(" | "));
+    assert.ok(cards.some((card) => card.startsWith("Allow the ORGANIZATION-WIDE secret")), cards.join(" | "));
   }
 });
 
