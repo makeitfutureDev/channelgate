@@ -11,7 +11,7 @@ const { setUser } = await import("../src/config/store.js");
 const { activityShellCsp, bootJson } = await import("../src/web/activity-shell.ts");
 const { activityNav } = await import("../src/web/activity-boot.ts");
 const { createUiAssets } = await import("../src/web/ui-assets.ts");
-const { activityApp, harnessOverlay, overlaySource, OWNERS } = await import("./ui-browser-fixture.ts");
+const { activityApp, harnessOverlay, overlaySource, OWNERS, workingTreeUi } = await import("./ui-browser-fixture.ts");
 
 beforeEach(() => {
   for (const table of ["users", "activity_sessions"]) getDb().exec(`DELETE FROM ${table}`);
@@ -24,9 +24,12 @@ const BOOT_KEYS = ["api", "ui", "epoch", "view", "theme", "themeColors", "agent"
 const SECRET_SHAPED = /xox[abprs]-|sk-[A-Za-z0-9]|cgph_|Bearer |eyJ[A-Za-z0-9_-]{10,}|-----BEGIN|password|secret|token/i;
 
 // One release that provides a page for a legacy view as well as new ones, all on the harness module.
+// The legacy view is ROI: the harness provides it until the checkout's own release does, and then
+// that release's page is the one under test (a release declares each view once).
 const harness = { entry: "activity/pages/harness.js", styles: ["activity/harness.css"] };
+const checkoutViews = new Set((JSON.parse(workingTreeUi().get("release.json")!.toString("utf8")).activity.pages as { view: string }[]).map(page => page.view));
 const shellPages = harnessOverlay({ activity: [
-  { view: "roi", label: "ROI", order: 40, paths: ["roi"], ...harness },
+  ...(checkoutViews.has("roi") ? [] : [{ view: "roi", label: "ROI", order: 40, paths: ["roi"], ...harness }]),
   { view: "ops", label: "Ops", order: 70, paths: ["ops", "ops/detail"], requires: ["admin"], ...harness },
   { view: "angle", label: "<b>Angle</b>", order: 80, paths: ["angle"], ...harness },
 ] });
