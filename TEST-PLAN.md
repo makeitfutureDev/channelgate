@@ -4715,8 +4715,9 @@ request `X-CG-UI-Client` and `X-CG-Request: 1` and no CSRF header, and a page ca
 them; `loadModule` loads a module the manifest lists (plain or `cg-ui/`), refuses another origin,
 an absolute or climbing path and an unlisted module before importing, and a failing import shows
 the Reload notice; `ensureStyles` adds a listed stylesheet once (reusing the shell's links) and
-refuses a path outside the release, an unlisted one and a script; on the admin surface an answer
-with the same `X-CG-UI` and `X-CG-API: 1` shows no notice and another `X-CG-UI` shows it; a
+refuses a path outside the release, an unlisted one and a script; on the admin surface (whose
+release block names page API version 1) an answer with the same `X-CG-UI` and `X-CG-API: 1` shows
+no notice, while `X-CG-API: 2` or another `X-CG-UI` shows it; a
 revoked tab with input in both a page form and a modal dialog's form shows the banner in the
 dialog, in the page once the dialog is cancelled, and reloads when the page form is saved, and a
 revoked tab whose only input is in a dialog's form reloads when that dialog is cancelled; zero

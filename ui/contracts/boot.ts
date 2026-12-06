@@ -60,4 +60,4 @@ export interface ReleasePage {
 }
 
 // The admin shell's `cg-ui-release` data block.
-export interface AdminUiRelease { rev: string | null; epoch: number; adminPages: ReleasePage[] }
+export interface AdminUiRelease { rev: string | null; epoch: number; api: number; adminPages: ReleasePage[] }

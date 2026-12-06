@@ -10,6 +10,7 @@
 import { createHash } from "node:crypto";
 import { adminVersion, KEEP_ANCHORS, readDashboardView, recentAdminSources, type AdminSource } from "./dashboard-release.ts";
 import { uiAssets, type UiPage, type UiRelease } from "./ui-assets.ts";
+import { UI_API_VERSION } from "./ui-contract.ts";
 
 export { adminAssetName, adminVersion } from "./dashboard-release.ts";
 
@@ -17,9 +18,10 @@ export { adminAssetName, adminVersion } from "./dashboard-release.ts";
 export const ADMIN_UI_PREFIX = "cg-ui/";
 const UI_RELEASE_MARKER = "<!--UI_RELEASE-->";
 
-// What the shell tells app.js about the release: its revision and epoch, and the admin pages it
-// may mount and list.
-export interface AdminUiRelease { rev: string | null; epoch: number; adminPages: UiPage[] }
+// What the shell tells app.js and the kit about the release: its revision and epoch, the page API
+// version this server answers with (the X-CG-API of every authenticated admin answer, so a tab
+// learns of a restart onto another version), and the admin pages it may mount and list.
+export interface AdminUiRelease { rev: string | null; epoch: number; api: number; adminPages: UiPage[] }
 
 function buildAdminView(source: AdminSource) {
   const version = adminVersion(source);
@@ -35,7 +37,7 @@ function buildAdminView(source: AdminSource) {
     let found = generations.get(key);
     if (!found) {
       const json = JSON.stringify({ imports: release ? { ...imports, [ADMIN_UI_PREFIX]: `/ui/${rev}/` } : imports }).replace(/</g, "\\u003c");
-      const data: AdminUiRelease = { rev: rev || null, epoch: release?.epoch ?? 0, adminPages };
+      const data: AdminUiRelease = { rev: rev || null, epoch: release?.epoch ?? 0, api: UI_API_VERSION, adminPages };
       found = {
         importMap: `<script type="importmap">${json}</script>`,
         mapHash: `'sha256-${createHash("sha256").update(json).digest("base64")}'`,

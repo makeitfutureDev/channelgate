@@ -59,10 +59,10 @@ export function activitySurface(boot = readActivityBoot()) {
         listen: liveStream(`${boot.base}/stream?ui=${encodeURIComponent(boot.ui)}`),
     };
 }
-// The admin dashboard: the shell's release block, the admin API and the active-runs stream. The
-// admin shell names no page API version (0: not compared).
+// The admin dashboard: the shell's release block (with the page API version the admin answers
+// carry in X-CG-API), the admin API and the active-runs stream.
 export function adminSurface(block = readAdminRelease()) {
-    const release = { ui: block.rev ?? "", api: 0, epoch: block.epoch };
+    const release = { ui: block.rev ?? "", api: block.api, epoch: block.epoch };
     startRelease(release);
     return {
         kind: "admin", release, boot: null,

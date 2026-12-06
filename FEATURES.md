@@ -3246,8 +3246,8 @@ on a stream): a tab on a revision a raised security epoch revoked is refused eve
 write with 409 `ui_reload_required`, and its stream is told `reload-required` and closed; a
 release of the same epoch never interrupts an open tab (it is told a newer version exists, for a
 non-blocking Reload notice). The admin dashboard's import map maps
-`cg-ui/` to the served release and a data block names it with the admin pages the
-administrator may mount; a release that changes only `public/ui` moves the map (and its CSP
+`cg-ui/` to the served release and a data block names it, its security epoch, the page API
+version and the admin pages the administrator may mount; a release that changes only `public/ui` moves the map (and its CSP
 hash) but not the admin version. The shell, the routing and the headers came with a full update;
 pages and styles of later releases ship on the dashboard-only path. This is the same on Slack,
 Microsoft Teams and Google Chat (each person's own session) and does not depend on the engine.
@@ -3292,8 +3292,10 @@ place), so focus, the caret, an open dialog or `<details>` and scroll positions 
 checkbox the page says is unchecked is unchecked again on the next render. Every API call is same-origin JSON that names the
 release the tab runs (`X-CG-UI-Client`), with the session's CSRF token on Activity and the
 request marker on the admin dashboard. When the server serves a newer release of the same
-security epoch, the tab shows a dismissable Reload notice and keeps working (the admin dashboard
-compares the revision, not the page API version); when the release it
+security epoch, or after a restart onto another page API version, the tab shows a dismissable
+Reload notice and keeps working (both dashboards compare the revision and the page API version:
+the Activity boot block and the admin shell's release block name the version the server's
+`X-CG-API` answers carry); when the release it
 runs was revoked (409 `ui_reload_required`, `reload-required` on its stream, or a higher epoch),
 an idle tab reloads at once, and a tab with an open dialog or unsaved form input shows a blocking
 banner (inside the dialog) and reloads as soon as that is closed or submitted; input in a dialog

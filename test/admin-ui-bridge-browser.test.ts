@@ -17,6 +17,7 @@ const { setUser } = await import("../src/config/store.js");
 const { ensureUserAdminAccount } = await import("../src/config/admin-accounts.js");
 const { createAdminSession } = await import("../src/web/auth.js");
 const { createWebApp } = await import("../src/web/app.js");
+const { UI_API_VERSION } = await import("../src/web/ui-contract.ts");
 const { cspCollector, harnessOverlay, launchBrowser, overlaySource } = await import("./ui-browser-fixture.ts");
 
 const adminPage = (view: string, requires: string[]) => ({ view, label: view, order: 1, paths: [view], requires, entry: "activity/pages/harness.js", styles: [] });
@@ -71,7 +72,7 @@ test("cg-ui/ resolves to the served release, and a ui-only release moves only th
     const hash = `'sha256-${createHash("sha256").update(served.map).digest("base64")}'`;
     assert.ok(served.csp.includes(hash), `${step}: the CSP admits exactly this map`);
     assert.ok(served.csp.includes(`script-src ${base}/ui/${rev}/ `), `${step}: and the served release's path`);
-    assert.deepEqual(served.block, { rev, epoch: 0, adminPages: [adminPage("ops", ["admin"])] }, `${step}: the release block lists the admitted admin pages`);
+    assert.deepEqual(served.block, { rev, epoch: 0, api: UI_API_VERSION, adminPages: [adminPage("ops", ["admin"])] }, `${step}: the release block names the page API version and lists the admitted admin pages`);
     for (const [name, url] of Object.entries(served.imports)) if (name !== "cg-ui/") assert.match(url, new RegExp(`\\?v=${facts.adminView.revision}$`), `${step}: ${name} keeps the admin version`);
     await page.goto(`${base}/`);
     assert.deepEqual(await resolved(), { exported: "function", url: `/ui/${rev}/kit/dom.js` }, `${step}: the bare prefix resolves to the current revision`);

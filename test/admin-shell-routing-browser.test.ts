@@ -18,6 +18,7 @@ const { setUser } = await import("../src/config/store.js");
 const { ensureUserAdminAccount } = await import("../src/config/admin-accounts.js");
 const { createAdminSession } = await import("../src/web/auth.js");
 const { createWebApp } = await import("../src/web/app.js");
+const { UI_API_VERSION } = await import("../src/web/ui-contract.ts");
 const { ADMIN_VIEWS } = await import("../public/admin-routes.js");
 const { cspCollector, launchBrowser, overlaySource } = await import("./ui-browser-fixture.ts");
 
@@ -32,7 +33,7 @@ const FIXTURE_FILES = {
     "export function adminSurface() {",
     "  surfaces += 1;",
     "  const block = JSON.parse(document.getElementById(\"cg-ui-release\").textContent);",
-    "  return { kind: \"admin\", api: {}, release: { ui: block.rev, api: 0, epoch: block.epoch }, boot: null, listen: () => () => {} };",
+    "  return { kind: \"admin\", api: {}, release: { ui: block.rev, api: block.api, epoch: block.epoch }, boot: null, listen: () => () => {} };",
     "}",
     "export function mountPage(root, page, surface) {",
     "  if (!surface || typeof surface.listen !== \"function\" || !surface.release.ui) throw new TypeError(\"not a surface\");",
@@ -87,6 +88,7 @@ test("the admin shell routes every view, shows not-found, mounts a release page 
   const csp = shell.headers.get("content-security-policy") || "";
   const block = JSON.parse(/<script type="application\/json" id="cg-ui-release">([^<]*)<\/script>/.exec(await shell.text())![1]);
   assert.deepEqual(block.adminPages.map((page: { view: string }) => page.view), ["ops"], "only the admitted page is offered");
+  assert.equal(block.api, UI_API_VERSION, "the block names the page API version the admin answers carry");
   const scriptSrc = /script-src ([^;]*)/.exec(csp)![1].split(" ");
   assert.ok(scriptSrc.includes(`${base}/ui/${block.rev}/`), "the release path");
   assert.ok(scriptSrc.includes(`${base}/app.js`) && scriptSrc.includes(`${base}/admin-routes.js`) && scriptSrc.includes(`${base}/passkeys.js`), "exact admin modules");
