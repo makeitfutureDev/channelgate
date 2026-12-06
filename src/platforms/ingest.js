@@ -413,9 +413,10 @@ export function createIngest({ connector, log = console, run = runMessage, onCom
         questionContext = answered.context || "";
       }
       // Who decides a switch of harness (Settings → engineFallbackMode). Only a message a person
-      // sent can be asked about, and only while this surface can show the card and take its click;
+      // sent can be asked about, and only while this surface can show the card and take its click
+      // (or reach its sender with a private link: `available` is asked about this message);
       // a fork's opening request and a daemon-started turn fail over on their own.
-      const askHarnessSwitch = !fork && !automated && replay && getEngineFallbackMode() === "ask" && harnessSwitch?.available?.() === true
+      const askHarnessSwitch = !fork && !automated && replay && getEngineFallbackMode() === "ask" && harnessSwitch?.available?.(message) === true
         ? harnessSwitch.notice : null;
       return processTurn(conversationTurn({
         connector, adapter, message, entry, meta, sessionKey, controls, log, run, voice, fork, automation, onWorking, interruptedWorking,

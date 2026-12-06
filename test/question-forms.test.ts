@@ -319,8 +319,9 @@ async function googleChat(t: any, over: Over = {}) {
     async edit(payload: any) { edited.push(payload); },
     async remove() {},
     async directory() { return { map: new Map(), maxWords: 1 }; },
-    // A direct message with a person (the card link rung delivers its links there).
-    async openDm(user: string) { return `spaces/DM${String(user).replace(/[^A-Za-z0-9]/g, "").slice(0, 20)}`; },
+    // A direct message with a person (the card link rung delivers its links there): Chat opens one
+    // only by the person's users/NNN resource name, as the real connector does.
+    async openDm(user: string) { return /^users\/[A-Za-z0-9_-]+$/.test(String(user)) ? `spaces/DM${String(user).slice(6)}` : ""; },
   };
   // The capability is the RUNNING connection's: the tool, the page and every click ask it.
   registerTransport("googlechat", { snapshot: () => ({ connected: true }), getConnector: () => connector });

@@ -11,6 +11,13 @@ runs the real Google Chat transport, durable inbox and ingest over Pub/Sub with 
 spent link refused, a form re-shown with a fresh link and its saved draft, the answers run as the
 requester's next turn, sibling links retired, a link minted for someone else refused unspent,
 bad tokens rate-limited, the harness re-run once, and links turned off keeping failover automatic.
+Its connector fakes open a direct message the way the real Google Chat connector does (only by a
+`users/NNN` resource name), so an e-mail-identified person is reached through their recorded
+resource name; it also pins that a sender no direct message reaches is never asked, that a
+harness choice's links expire with the choice (15 minutes), that a card link's body is parsed
+only after its token verifies (a junk `.c.` token with an oversized body is 404, a verified one
+413 and unspent), and that with links off a Pub/Sub connection offers no `cardLinks` and no
+`questionForms`.
 
 Automated:
 
@@ -50,6 +57,13 @@ once with Codex as the space's harness:
 - [ ] CLR-GCHAT-04 (engine-independent: no turn runs) Set `approvalLinks` to `off` and repeat
   CLR-GCHAT-03's failure. Pass: no choice is offered and the turn fails over automatically, as
   before 0.7.3. Set `approvalLinks` back to `auto`.
+- [ ] CLR-GCHAT-05 Claude: with `approvalLinks` on `off`, start a new thread and ask "What tools
+  can you use to ask me questions with a form?". Pass: the agent has no `ask_questions` tool and
+  the channel's `gateway-usage` skill has no `references/questions.md`; it asks in plain text.
+  Set `approvalLinks` back to `auto`.
+- [ ] CLR-GCHAT-05 Codex: the same. Pass: the same.
+- [ ] CLR-GCHAT-06 (engine-independent) In CLR-GCHAT-03, read the expiry line of the direct
+  message. Pass: it says about 15 minutes (the choice's own lifetime), not 30.
 - [ ] Regression (engine-independent): over the HTTP endpoint connection a form and a harness
   choice are still cards with buttons in the thread, and approval links are unchanged (the
   approval-link cases above). Pass: no link is sent there.

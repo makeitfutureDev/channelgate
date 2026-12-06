@@ -70,6 +70,17 @@ function requesterSender(authorId: string, requester: Json | null): Json | null 
   return email || name ? { name, email, displayName: String(requester?.name || email || name) } : null;
 }
 
+// Where a direct message reaches a person: Chat opens one only by their `users/NNN` resource name,
+// while the gateway knows most people by e-mail (or as `gchat:users/NNN` when Chat hid it). So the
+// resource is the id itself, the id's own when namespaced, the one the message carried, or the
+// one the transport recorded for them (`googleChatUserName`); "" when none is known.
+export function googleChatDirectRecipient(userId: string, { user = null, resourceName = "" }: { user?: Json | null; resourceName?: string } = {}): string {
+  const isName = (value: unknown) => /^users\/[A-Za-z0-9_-]+$/.test(String(value || ""));
+  const id = String(userId || "");
+  const own = id.startsWith("gchat:") ? id.slice(6) : id;
+  return [own, resourceName, user?.googleChatUserName].find(isName) || "";
+}
+
 // Chat hands every input back as a list of strings under its name (`formInputs`).
 export function googleChatQuestionSubmission(form: UiForm, formInputs: Json | null | undefined): UiRawSubmission {
   return chatUiSubmission(form.fields, formInputs);
@@ -91,8 +102,11 @@ export function createGoogleChatQuestionControls({ connector, log = console, rou
     const requester = await getUser(record.authorId).catch(() => null) as Json | null;
     // The answers are posted as the requester's message: Google must be able to name them.
     if (!requesterSender(record.authorId, requester)) throw new Error("the requester cannot be named as a Google Chat sender");
+    // The links travel only by direct message, which Chat opens by the person's resource name.
+    const recipient = googleChatDirectRecipient(record.authorId, { user: requester });
+    if (!recipient) throw new Error("the requester cannot be reached by a Google Chat direct message yet");
     const sent = await sendCardLinks(connector, { platform: connector.platform, conversationId: record.channelId, threadKey: native(record.threadKey),
-      ref: record.id, requester: record.authorId, title: `Questions: ${form.title}`,
+      ref: record.id, requester: record.authorId, recipient, title: `Questions: ${form.title}`,
       choices: [{ action: QUESTION_SUBMIT_ACTION, label: "Answer the questions" }, { action: QUESTION_CANCEL_ACTION, label: "Cancel the questions" }] });
     if (!sent) throw new Error("the private link to answer these questions could not be sent (browser links may be turned off in Settings)");
     return connector.post({ conversationId: record.channelId, threadKey: native(record.threadKey), text: questionLinkNoticeText(form, String(requester?.name || "")) }) as

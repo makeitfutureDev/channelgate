@@ -35,7 +35,7 @@ import { approvalLinkBase, buildCardLinks, CARD_LINK_KIND, verifyApprovalLinkTok
 import { routeCardAction } from "../../gateway/card-actions.ts";
 import { liveConnector } from "../../platforms/live.js";
 import { platformOfConversation } from "../../platforms/ids.js";
-import { cardAllowsLinks, cardLinkRoute } from "../../platforms/ui-plan.ts";
+import { cardAllowsLinks, cardLinkRoute, cardLinkTtl } from "../../platforms/ui-plan.ts";
 import { CARD_LINK_STYLE, cardLinkDoneBody, cardLinkPageBody } from "../card-link-page.ts";
 import { clientKey, createLoginLimiter } from "../security.js";
 import { getChannelEntry, getUsers } from "../../config/store.js";
@@ -188,7 +188,6 @@ async function resolveToken(claims) {
 // platform says how the record is opened (ui-plan.ts addCardLinkRoute). A refusal here never
 // spends the link. The ledger row must be the one minted for exactly this token, and the record's
 // own person must be the one the link was minted for.
-const isCardToken = (token) => String(token ?? "").split(".")[2] === "c";
 
 async function resolveCardToken(claims) {
   const row = claims.ledger;
@@ -227,9 +226,12 @@ export function createApprovalLinkRouter({
   const router = Router();
   // No body parser for an approval or a busy-thread link: their POST carries everything it needs in
   // the URL and their form has no fields, so a body is never read. Only a card link's POST reads one:
-  // the card's inputs, bounded here and read against the stored form by the action's handler.
+  // the card's inputs, bounded here and read against the stored form by the action's handler — and
+  // only once the token has passed the limiter, its signature, the ledger and the record's checks,
+  // so a stranger's request is refused before a byte of its body is parsed.
   const cardBody = express.urlencoded({ extended: false, limit: "256kb", parameterLimit: 400 });
-  const cardBodyOnly = (req, res, next) => (isCardToken(req.params.token) ? cardBody(req, res, next) : next());
+  // → null once read, else the parser's error (a too-large body, a bad encoding).
+  const readCardBody = (req, res) => new Promise((resolve) => { cardBody(req, res, (error) => resolve(error || null)); });
   // The address the backoff counts against: the forwarded client when the request came through
   // the loopback proxy hop, the socket otherwise. Never `req.ip` alone — behind cloudflared that
   // is 127.0.0.1 for every caller on earth.
@@ -295,8 +297,14 @@ export function createApprovalLinkRouter({
   const decideCard = async (req, res, claims) => {
     const resolved = await resolveCardToken(claims);
     if (!resolved.ok) return resolved.reason === "offline" ? notNow(res) : deadEnd(res, resolved.reason);
-    if (!spendToken(res, claims)) return;
     const { connector, route, target, button, requesterId } = resolved;
+    // The inputs, read before the link is spent: a body that cannot be read leaves the link unused.
+    const unread = button.submitsInputs ? await readCardBody(req, res) : null;
+    if (unread) {
+      const status = Number(unread.status) >= 400 && Number(unread.status) < 500 ? Number(unread.status) : 400;
+      return page(res, status, "Card link", '<h1>Not applied</h1><p class="sub">The answers could not be read. Nothing was decided, and your link has not been used.</p>');
+    }
+    if (!spendToken(res, claims)) return;
     const result = await routeCardAction({
       platform: claims.scope, conversationId: target.conversationId, actorId: requesterId, messageId: target.messageId || "",
       threadKey: target.threadKey || "", action: claims.action, data: { r: claims.id },
@@ -319,7 +327,7 @@ export function createApprovalLinkRouter({
     const again = await route.open(claims.id);
     const fresh = again && again.requesterId === requesterId ? buildCardLinks({
       baseUrl: approvalLinkBase({ capabilities: connector.capabilities, requester: requesterId }), platform: claims.scope, ref: claims.id,
-      requester: requesterId, choices: [{ action: claims.action, label: button.label }] })[0] : null;
+      requester: requesterId, choices: [{ action: claims.action, label: button.label }], ttlMs: cardLinkTtl(again.expiresAt || 0, now()) })[0] : null;
     if (!fresh) return page(res, 409, "Card link", cardLinkDoneBody({ title: "Not applied", text: why, ok: false }));
     return cardPage(res, { ...claims, expiresAt: fresh.expiresAt }, { ...resolved, target: again }, fresh.token, why);
   };
@@ -375,7 +383,7 @@ export function createApprovalLinkRouter({
   });
 
   // ── POST: the decision, through the shared appliers ──────────────────────────
-  router.post("/:token", cardBodyOnly, async (req, res, next) => {
+  router.post("/:token", async (req, res, next) => {
     try {
       const claims = openToken(req, res);
       if (!claims) return;

@@ -15,8 +15,12 @@
 //   • a submission that is not taken yet spends that link and hands back a fresh one
 //   • a link minted for someone the record does not name is refused, and a stranger's bad token is
 //     rate-limited like the approval links
-//   • the harness-switch ask over Pub/Sub honours "ask" through links, and with links turned off
-//     the turn is never told to ask (failover stays automatic)
+//   • the links reach a person known by e-mail through their users/NNN resource name (the only
+//     address Chat opens a direct message by), and no link outlives its record
+//   • a card link's body is parsed only after its token verifies
+//   • the harness-switch ask over Pub/Sub honours "ask" through links, and with links turned off, or
+//     a sender no direct message reaches, the turn is never told to ask (failover stays automatic);
+//     with links off the connection offers no question forms either
 import assert from "node:assert/strict";
 import test, { after } from "node:test";
 import { randomUUID } from "node:crypto";
@@ -44,6 +48,7 @@ const { googleChatConnectionCapabilities } = await load("../src/platforms/google
 const { registerTransport, unregisterTransport } = await load("../src/platforms/live.js");
 const { createIngest } = await load("../src/platforms/ingest.js");
 const { createLoginLimiter } = await load("../src/web/security.js");
+const { platformSupports } = await load("../src/platforms/registry.js");
 
 const log = { error() {}, warn() {}, info() {}, log() {} };
 const PUBSUB = googleChatConnectionCapabilities(googleChatAdapter.capabilities, { connection: "pubsub", subscription: "projects/p/subscriptions/s" });
@@ -69,6 +74,9 @@ const get = (url: string) => fetch(url, { redirect: "manual" });
 const post = (url: string, fields: [string, string][] = []) => fetch(url, { method: "POST", redirect: "manual",
   headers: { "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams(fields).toString() });
 const formAction = (html: string) => /<form method="post" action="([^"]+)"/.exec(html)?.[1] || "";
+// The real Google Chat connector's rule (googlechat/connector.js openDm): a direct message opens only
+// by a users/NNN resource name; an e-mail, the gateway's usual id for a person, opens nothing.
+const realOpenDm = async (user: string) => (/^users\/[A-Za-z0-9_-]+$/.test(String(user)) ? `spaces/DM${String(user).slice(6)}` : "");
 
 // ── the plan ──────────────────────────────────────────────────────────────────────────────────
 test("planFor reads capabilities only: clicks inline (or a dialog), links where none arrive and the card allows them, else text", () => {
@@ -145,7 +153,7 @@ async function pubsubChat(t: any) {
     async updateCard(payload: any) { updated.push(payload); },
     async edit() {}, async remove() {},
     async directory() { return { map: new Map(), maxWords: 1 }; },
-    async openDm(user: string) { return `spaces/DM${String(user).replace(/[^A-Za-z0-9]/g, "").slice(0, 20)}`; },
+    openDm: realOpenDm,
   };
   registerTransport("googlechat", { snapshot: () => ({ connected: true }), getConnector: () => connector });
   const controls = createGoogleChatControls({ connector, authorize: async () => assert.fail("no workspace access"), log });
@@ -169,7 +177,8 @@ test("Google Chat over Pub/Sub: ask_questions sends the form privately as links;
   assert.equal(h.cards.length, 0, "no card: its Submit could never arrive");
   // The links went to the requester alone, by direct message; the thread only says they were sent.
   assert.equal(h.dms.length, 1);
-  assert.equal(h.dms[0].conversationId, `spaces/DManaclexample`);
+  // Ana is known by e-mail; her direct message is opened by the resource name the transport recorded.
+  assert.equal(h.dms[0].conversationId, "spaces/DM9101");
   const links = linksIn(h.dms[0].text);
   assert.deepEqual(links.map((link) => link.label), ["Answer the questions", "Cancel the questions"]);
   assert.ok(links.every((link) => link.url.startsWith(`${base}/approve/`)));
@@ -200,6 +209,9 @@ test("Google Chat over Pub/Sub: ask_questions sends the form privately as links;
   assert.doesNotMatch(cancelPage, /<input|<textarea/, "Cancel submits no inputs");
   assert.match(cancelPage, /Which environment\?/);
 
+  // A body past the bound is refused once the link verifies, and leaves the link unused.
+  assert.equal((await post(answer, [["t2", "x".repeat(300 * 1024)]])).status, 413);
+  assert.equal(getApprovalLinkToken(verifyApprovalLinkToken(tokenOf(answer)).claims.nonce).usedAt, 0);
   // A submission that leaves a required question open: that link is spent, a fresh one comes back with the reason.
   const first = await post(answer, [["c0", "1"]]);
   assert.equal(first.status, 422);
@@ -254,6 +266,32 @@ test("a card link is honoured only for the person its record names, and the Canc
   assert.equal((await get(linksIn(h.dms[0].text)[0].url)).status, 410);
 });
 
+test("a card link's body is read only once its token verifies: a stranger's body is never parsed", async (t) => {
+  const own = express();
+  own.use("/approve", createApprovalLinkRouter({ slack: null, limiter: createLoginLimiter({ freeAttempts: 50 }) }));
+  own.use((error: any, _req: any, res: any, _next: any) => res.status(error?.status || 500).end());
+  const listening = await new Promise<any>((resolve) => { const instance = own.listen(0, "127.0.0.1", () => resolve(instance)); });
+  t.after(() => listening.close());
+  const at = `http://127.0.0.1:${listening.address().port}/approve`;
+  // A body past the parser's bound: parsed first, it would answer 413; refused first, the junk token is 404.
+  const huge: [string, string][] = [["t2", "x".repeat(300 * 1024)]];
+  assert.equal((await post(`${at}/2.x.c.x.x.x.x.x`, huge)).status, 404);
+  const forged = mintApprovalLinkToken({ id: randomUUID(), kind: "card", action: QUESTION_SUBMIT_ACTION, scope: "googlechat", secret: "not-the-gateway" });
+  assert.equal((await post(`${at}/${forged.token}`, huge)).status, 404);
+});
+
+test("with approval links turned off, a Pub/Sub connection offers neither card links nor question forms", async (t) => {
+  registerTransport("googlechat", { snapshot: () => ({ connected: true }), getConnector: () => ({ platform: "googlechat", capabilities: PUBSUB }) });
+  t.after(() => { unregisterTransport("googlechat"); saveSettings({ approvalLinks: "auto" }); });
+  assert.equal(platformSupports("googlechat", "cardLinks"), true);
+  assert.equal(platformSupports("googlechat", "questionForms"), true);
+  saveSettings({ approvalLinks: "off" });
+  // The tool is not registered and the manual page is dropped (both read questionForms).
+  assert.equal(platformSupports("googlechat", "cardLinks"), false);
+  assert.equal(platformSupports("googlechat", "questionForms"), false);
+  assert.equal(platformSupports("googlechat", "scheduledQuestionForms"), false);
+});
+
 test("a stranger's bad card tokens count against the same per-client limiter", async (t) => {
   // Its own router and limiter, so the backoff it earns holds no other test back.
   const own = express();
@@ -277,21 +315,31 @@ test("Google Chat over Pub/Sub: the harness-switch ask goes to the sender as lin
     async postCard() { assert.fail("no card over Pub/Sub"); },
     async updateCard(payload: any) { updated.push(payload); },
     async updateUi(payload: any) { updated.push(payload); },
-    async openDm(user: string) { return `spaces/DM${String(user).replace(/[^A-Za-z0-9]/g, "").slice(0, 20)}`; },
+    openDm: realOpenDm,
   };
   registerTransport("googlechat", { snapshot: () => ({ connected: true }), getConnector: () => connector });
   t.after(() => unregisterTransport("googlechat"));
   const controls = createGoogleChatHarnessSwitchControls({ connector, log });
-  assert.equal(controls.available(), true, "the ask is honoured through links");
-  const message = { conversationId: `gchat:${space}`, rawConversationId: space, threadKey: thread, userId: ana.email };
+  // The sender as a Pub/Sub message names them: the e-mail, and the users/NNN it carries (events.js).
+  const message = { conversationId: `gchat:${space}`, rawConversationId: space, threadKey: thread, userId: ana.email, raw: { senderName: ana.name } };
+  assert.equal(controls.available(message), true, "the ask is honoured through links");
+  // A sender no direct message can reach (no resource name known), or no message at all: the turn
+  // is never told to ask, so failover stays automatic instead of dead-ending on an unsent link.
+  assert.equal(controls.available({ ...message, userId: "carol@cl.example", raw: {} }), false);
+  assert.equal(controls.available(), false);
   const ask = { failedEngine: "claude", otherEngine: "codex", kind: "usage_limit", transientRetries: 0, bothFailed: false, fallbackError: "", alsoFailed: [] };
   const choiceId = harnessSwitchChoices.create({ platform: "googlechat", message, sessionKey: thread, ask, replay: { payload: {} } });
   const shown = await controls.notice({ message, choiceId, ask, text: "⚠️ It failed." });
   assert.equal(posted.length, 1);
   assert.equal(posted[0].text, `⚠️ It failed.\n\n${HARNESS_LINK_SENT_TEXT}`);
   assert.equal(dms.length, 1);
+  assert.equal(dms[0].conversationId, "spaces/DM9101", "the links reach the sender by their resource name");
   const links = linksIn(dms[0].text);
   assert.equal(links.length, 2);
+  // No link outlives the choice it decides (choices wait 15 minutes; links would last 30).
+  const record = harnessSwitchChoices.get(choiceId);
+  assert.ok(links.every((link) => verifyApprovalLinkToken(tokenOf(link.url)).claims.expiresAt <= record.expiresAt));
+  assert.match(dms[0].text, /expires in about 15 minutes/);
   assert.match(links[0].label, /^Switch to /);
   const page = await (await get(links[0].url)).text();
   assert.match(page, /Nothing ran for your message/);
@@ -309,7 +357,7 @@ test("Google Chat over Pub/Sub: the harness-switch ask goes to the sender as lin
 
   // Links turned off: the turn is never told to ask, so failover stays automatic.
   saveSettings({ approvalLinks: "off" });
-  try { assert.equal(controls.available(), false); } finally { saveSettings({ approvalLinks: "auto" }); }
+  try { assert.equal(controls.available(message), false); } finally { saveSettings({ approvalLinks: "auto" }); }
   // Over the endpoint connection the card is clickable again.
   connector.capabilities = HTTP;
   assert.equal(controls.available(), true);

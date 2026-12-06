@@ -24,14 +24,15 @@
 // one is refused here.
 import type { CardActionResult, CardActionTransport } from "../gateway/card-actions.ts";
 import { retireApprovalLinkTokens } from "../gateway/approval-link-tokens.js";
-import { approvalLinkBase as linkBase, approvalLinksMessage, buildCardLinks } from "../web/approval-links.js";
+import { APPROVAL_LINK_TTL_MS, approvalLinkBase as linkBase, approvalLinksMessage, buildCardLinks } from "../web/approval-links.js";
 import { postPrivately } from "./notify.js";
+import { setCardLinksSwitch } from "./card-link-switch.ts";
 import type { UiActionButton, UiCard } from "./ui-intent.ts";
 
 // The JavaScript helpers as this module calls them (their parameters are inferred from defaults).
 type CardLink = { action: string; label: string; url: string; token: string; expiresAt: number };
 const approvalLinkBase = linkBase as unknown as (options: { capabilities?: unknown; requester?: string }) => string;
-const mintCardLinks = buildCardLinks as unknown as (options: { baseUrl: string; platform: string; ref: string; requester: string; choices: { action: string; label: string }[] }) => CardLink[];
+const mintCardLinks = buildCardLinks as unknown as (options: { baseUrl: string; platform: string; ref: string; requester: string; choices: { action: string; label: string }[]; ttlMs?: number }) => CardLink[];
 const linksMessage = approvalLinksMessage as unknown as (options: { toolName: string; links: CardLink[]; expiresAt: number; native: boolean }) => string;
 const privately = postPrivately as unknown as (target: unknown, message: { conversationId: string; threadKey: string; userId: string; text: string }) => Promise<unknown>;
 
@@ -67,6 +68,15 @@ export function cardLinksAvailable(capabilities: Capabilities): boolean {
   return capabilities?.cardLinks === true && Boolean(approvalLinkBase({ capabilities }));
 }
 
+// The adapters' live capabilities read the operator's switch through the dependency-free
+// ./card-link-switch.ts (a connection without clicks has a link base unless links are off).
+setCardLinksSwitch(() => Boolean(approvalLinkBase({ capabilities: null })));
+
+/** How long a card's links may live: the links' own lifetime, never past the record's expiry (0 = none known). */
+export function cardLinkTtl(recordExpiresAt = 0, now = Date.now()): number {
+  return recordExpiresAt > 0 ? Math.max(1, Math.min(APPROVAL_LINK_TTL_MS, recordExpiresAt - now)) : APPROVAL_LINK_TTL_MS;
+}
+
 // ── How a chat system's cards are reached from a link ───────────────────────────────────────
 
 /** The card a link points at, read from its durable record when the link is opened. */
@@ -78,6 +88,8 @@ export interface CardLinkTarget {
   threadKey: string;
   /** The one person the links of this card are minted for. */
   requesterId: string;
+  /** When the record stops waiting (ms), when it expires on its own: a link never outlives it. */
+  expiresAt?: number;
   /** What the page shows: the card as it stands now (a form's saved draft included). */
   card: UiCard;
 }
@@ -109,17 +121,21 @@ export function cardLinkRoute(connector: object | null | undefined, action: stri
 type LinkConnector = { platform?: string; capabilities?: Capabilities };
 /**
  * Mints one link per action for the person who may decide and sends them to that person privately.
+ * `requester` is the person's gateway id (whom the links are minted for); `recipient` is the address
+ * the chat system's direct message reaches them at, when that differs (default: the gateway id).
+ * `expiresAt` is the record's own expiry, which no link outlives.
  * → how many links were delivered; 0 means none was (the caller shows nothing that depends on them).
  */
-export async function sendCardLinks(connector: LinkConnector, { platform, conversationId, threadKey = "", ref, requester, title, choices }: {
-  platform: string; conversationId: string; threadKey?: string; ref: string; requester: string; title: string; choices: { action: string; label: string }[];
+export async function sendCardLinks(connector: LinkConnector, { platform, conversationId, threadKey = "", ref, requester, recipient = "", expiresAt = 0, title, choices }: {
+  platform: string; conversationId: string; threadKey?: string; ref: string; requester: string; recipient?: string; expiresAt?: number; title: string;
+  choices: { action: string; label: string }[];
 }): Promise<number> {
-  if (!cardLinksAvailable(connector.capabilities)) return 0;
+  if (!cardLinksAvailable(connector.capabilities) || !(recipient || requester)) return 0;
   const links = mintCardLinks({ baseUrl: approvalLinkBase({ capabilities: connector.capabilities, requester }), platform, ref, requester,
-    choices: choices.filter((choice) => CARD_LINK_ACTIONS.includes(choice.action)) });
+    choices: choices.filter((choice) => CARD_LINK_ACTIONS.includes(choice.action)), ttlMs: cardLinkTtl(expiresAt) });
   if (!links.length) return 0;
   const text = linksMessage({ toolName: title, links, expiresAt: links[0].expiresAt, native: false });
-  const sent = await privately(connector, { conversationId, threadKey, userId: requester, text }).catch(() => null);
+  const sent = await privately(connector, { conversationId, threadKey, userId: recipient || requester, text }).catch(() => null);
   if (!sent) {
     // Links nobody received must not stay spendable.
     try { retireApprovalLinkTokens(ref); } catch { /* best effort */ }

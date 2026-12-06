@@ -17,9 +17,15 @@ silently. Both now take the **card link rung**.
   may decide (the requester, or the sender of the failed message) and sent to them privately by
   direct message, never in the shared space. They are approval links of a new kind (`card`,
   token code `c`): the same derived key, single-use nonce ledger (`approval_link_tokens`, which
-  stores no secret), 30-minute expiry, per-client backoff for bad tokens and `approvalLinks`
-  setting (`off` sends none: over Pub/Sub `ask_questions` then answers that forms are unavailable
-  on this connection, and the harness ask stays automatic failover). A link a person elsewhere
+  stores no secret), 30-minute expiry (never past the card's own record: a harness choice waits
+  15 minutes, so its links do too), per-client backoff for bad tokens and `approvalLinks`
+  setting (`off` sends none: over Pub/Sub the connection then offers no `cardLinks`, so
+  `ask_questions` is not registered and its manual page is dropped, and the harness ask stays
+  automatic failover). The direct message is opened by the person's Google Chat resource name
+  (`users/NNN`, the id itself or the one the transport recorded for an e-mail-identified person);
+  a sender no direct message can reach is never asked, so failover stays automatic. A card
+  link's POST body is parsed only after its token passes the limiter, signature and ledger
+  checks. A link a person elsewhere
   can open needs the gateway's Public URL, as approval links do. Only `questions.submit`, `questions.cancel`, `harness.switch` and
   `harness.retry` allow links; a card with a secret input could never take this rung.
 - **The page** (`/approve/<token>`, `src/web/card-link-page.ts`): GET shows the card as its

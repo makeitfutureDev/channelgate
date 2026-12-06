@@ -14,14 +14,16 @@
 // Over Pub/Sub no click arrives, so the admin's "ask" setting is honoured through the card link
 // rung (../ui-plan.ts): the thread says what failed and that a private link was sent, and the
 // message's sender gets one link per move by direct message, decided by the same router and the
-// same decision as a click, as that person. Without links (turned off) the turn is never told to
-// ask, and failover stays automatic as before.
+// same decision as a click, as that person. Without links (turned off), or for a sender no direct
+// message can reach, the turn is never told to ask, and failover stays automatic as before.
 import { HARNESS_RETRY_ACTION, HARNESS_SWITCH_ACTION, HARNESS_SWITCH_CARD_TITLE, harnessSwitchCard, harnessSwitchChoices,
   type AcceptHarnessRerun, type HarnessSwitchAsk } from "../harness-switch-choice.ts";
 import { routeCardAction } from "../../gateway/card-actions.ts";
+import { getUser } from "../../config/store.js";
 import { parseConversationId } from "../ids.js";
 import { addCardLinkRoute, cardLinksAvailable, planFor, sendCardLinks } from "../ui-plan.ts";
 import { renderUiCard } from "./ui-render.ts";
+import { googleChatDirectRecipient } from "./question-controls.ts";
 import { routeChatCardClick, type CardRoute, type ChatCardEvent, type ChatCardRoute } from "./ui-actions.ts";
 
 type Connector = {
@@ -33,7 +35,9 @@ type Connector = {
   postCard?: (payload: Record<string, unknown>) => Promise<unknown>;
   updateCard?: (payload: Record<string, unknown>) => Promise<unknown>;
 };
-type Notice = { message: { conversationId?: string; rawConversationId: string; threadKey: string; userId?: string }; choiceId: string; ask: HarnessSwitchAsk; text: string };
+// `raw.senderName` is the sender's `users/NNN`, which the inbound message carries (googlechat/events.js).
+type Message = { conversationId?: string; rawConversationId: string; threadKey: string; userId?: string; raw?: { senderName?: string } | null };
+type Notice = { message: Message; choiceId: string; ask: HarnessSwitchAsk; text: string };
 
 // What the thread says while the choice waits behind private links.
 export const HARNESS_LINK_SENT_TEXT = "🔗 A private link to choose was sent to you by direct message.";
@@ -42,15 +46,21 @@ const LINK_NOTICES_KEPT = 200;
 
 export function createGoogleChatHarnessSwitchControls({ connector, log = console, route = routeCardAction }: { connector: Connector; log?: Pick<Console, "warn">; route?: CardRoute }) {
   // An accepted choice runs nothing without the transport's durable intake; and the question must be
-  // answerable — by a click, or through a private link where no click arrives.
+  // answerable — by a click, or through a private link where no click arrives, which needs a sender
+  // a direct message can reach (asked with the message the turn would ask about; none = no).
   const clickable = () => connector.capabilities?.buttons === true && typeof connector.postCard === "function";
-  const available = () => typeof connector.rerunTurn === "function" && (clickable() || cardLinksAvailable(connector.capabilities));
+  const reachable = (message?: Message | null) => Boolean(message && googleChatDirectRecipient(String(message.userId || ""), { resourceName: String(message.raw?.senderName || "") }));
+  const available = (message?: Message | null) => typeof connector.rerunTurn === "function"
+    && (clickable() || (cardLinksAvailable(connector.capabilities) && reachable(message)));
   const linkNotices = new Map<string, string>();
   async function noticeByLink({ message, choiceId, ask, text }: Notice) {
     const ui = harnessSwitchCard(choiceId, ask);
     const sender = String(message.userId || "");
-    const sent = sender ? await sendCardLinks(connector, { platform: connector.platform, conversationId: message.conversationId || message.rawConversationId,
-      threadKey: message.threadKey, ref: choiceId, requester: sender, title: HARNESS_SWITCH_CARD_TITLE,
+    const user = sender ? await getUser(sender).catch(() => null) as Record<string, unknown> | null : null;
+    const recipient = googleChatDirectRecipient(sender, { user, resourceName: String(message.raw?.senderName || "") });
+    // No link outlives the choice it decides.
+    const sent = sender && recipient ? await sendCardLinks(connector, { platform: connector.platform, conversationId: message.conversationId || message.rawConversationId,
+      threadKey: message.threadKey, ref: choiceId, requester: sender, recipient, expiresAt: harnessSwitchChoices.get(choiceId)?.expiresAt || 0, title: HARNESS_SWITCH_CARD_TITLE,
       choices: ui.actions.map((button) => ({ action: button.kind === "action" ? button.action : "", label: button.label })) }) : 0;
     if (!sent) throw new Error("The private links for this choice could not be sent.");
     const posted = await connector.post({ conversationId: message.rawConversationId, threadKey: message.threadKey, text: `${text}\n\n${HARNESS_LINK_SENT_TEXT}` }) as { messageId?: string } | null;
@@ -61,7 +71,7 @@ export function createGoogleChatHarnessSwitchControls({ connector, log = console
     return posted;
   }
   async function notice({ message, choiceId, ask, text }: Notice) {
-    if (!available()) throw new Error("Google Chat buttons are unavailable on this connection.");
+    if (!available(message)) throw new Error("Google Chat buttons are unavailable on this connection.");
     if (!clickable() && planFor(connector.capabilities, harnessSwitchCard(choiceId, ask)) === "link") return noticeByLink({ message, choiceId, ask, text });
     const card = renderUiCard(harnessSwitchCard(choiceId, ask), { capabilities: connector.capabilities });
     if (!card) throw new Error("Google Chat cannot show this choice on this connection.");
@@ -87,7 +97,7 @@ export function createGoogleChatHarnessSwitchControls({ connector, log = console
       const record = harnessSwitchChoices.get(ref);
       if (!record || record.platform !== connector.platform) return null;
       return { conversationId: record.channelId, messageId: linkNotices.get(ref) || "", threadKey: record.threadKey, requesterId: record.authorId,
-        card: harnessSwitchCard(ref, record.ask) };
+        expiresAt: record.expiresAt, card: harnessSwitchCard(ref, record.ask) };
     },
     transport: () => (connector.rerunTurn ? { rerunTurn: (run) => connector.rerunTurn!(run) } : {}),
     async settle(target, result, ref) {

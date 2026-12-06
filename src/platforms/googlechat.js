@@ -18,6 +18,7 @@
 import { validatePlatformAdapter } from "./contract.js";
 import { createNullConnector } from "./connector.js";
 import { liveConnector, transportSnapshot } from "./live.js";
+import { cardLinksSwitchedOn } from "./card-link-switch.ts";
 import { formatChatOutbound, MAX_CHAT_MESSAGE_CHARS } from "./format/gchat.js";
 import { normalizeName } from "./format/mentions.js";
 
@@ -137,12 +138,14 @@ export const googleChatAdapter = validatePlatformAdapter({
   // teach the agent to reach for tools that are not registered here.
   guideDrop: ["references/tables.md", "references/charts.md", "references/canvases.md"],
   // Clicks and dialogs exist only while the transport runs on the HTTP endpoint connection, card
-  // links only on the Pub/Sub one, and question forms on either while it is connected. The running
-  // connector carries its connection's capability set; no connector = none.
+  // links only on the Pub/Sub one while the operator has not turned links off, and question forms
+  // on either while it can deliver their Submit (effectiveCapabilities drops a form with neither
+  // clicks nor links, so its tool and manual page go too). The running connector carries its
+  // connection's capability set; no connector = none.
   liveCapabilityKeys: ["buttons", "modals", "cardLinks", "questionForms", "scheduledQuestionForms"],
   liveCapabilities: () => {
     const live = liveConnector("googlechat")?.capabilities;
-    return { buttons: live?.buttons === true, modals: live?.modals === true, cardLinks: live?.cardLinks === true,
+    return { buttons: live?.buttons === true, modals: live?.modals === true, cardLinks: live?.cardLinks === true && cardLinksSwitchedOn(),
       questionForms: live?.questionForms === true, scheduledQuestionForms: live?.scheduledQuestionForms === true };
   },
   formatOutbound(markdown, { directory = null, capabilities = this?.capabilities, requester = null } = {}) {
