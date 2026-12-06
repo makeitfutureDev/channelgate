@@ -1505,7 +1505,8 @@ test('combined Activity labels native platform links and keeps opaque thread add
     ['msteams', 'teams:19:ABC@thread.tacv2', '1720000000000', 'Microsoft Teams'],
   ]) {
     const url = '/activity/session/open/' + encodeURIComponent(channelId) + '/' + encodeURIComponent(threadTs);
-    b.stream.fire('threads', { data: JSON.stringify({ rows: [{ ...row('idle', 'Native work', url), platform, channelId, threadTs }] }) });
+    // The row as the server sends it: with its chat system's facts (feedPlatformFacts).
+    b.stream.fire('threads', { data: JSON.stringify({ rows: [{ ...row('idle', 'Native work', url), platform, channelId, threadTs, platformLabel: label, canOpenInBrowser: false }] }) });
     const open = b.elements.threads.children[0].querySelectorAll('a').find(a => String(a.className).includes('open-link'));
     assert.equal(open.textContent, 'Open in ' + label);
     assert.match(open.href, /\/activity\/session\/open\//);

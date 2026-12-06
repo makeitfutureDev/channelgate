@@ -1,7 +1,5 @@
 {
-  "platformLiterals": {
-    "src/web/activity-page.js": 3
-  },
+  "platformLiterals": {},
   "sqlPrepare": {},
   "nativeCardLiterals": {},
   "javascriptFiles": [

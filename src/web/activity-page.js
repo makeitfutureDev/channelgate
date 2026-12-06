@@ -820,7 +820,10 @@ function activityBrowser(config, browser, subscriptionUi, callUi, settingsUi) {
         if (local !== undefined) { entry.comment.value = local; entry.comment.dataset.state = commentPending.has(rowKey) ? "saving" : "error"; }
       }
       const title = String(row.title || "Untitled conversation"), url = safeUrl(row.url);
-      const app = Boolean((!row.platform || row.platform === "slack") && url && new URL(url).origin === location.origin);
+      // Each row carries its chat system's facts (feedPlatformFacts in activity-boot.ts); a row
+      // without a platform is a Slack row, as every stored record without one is.
+      const platformName = String(row.platformLabel || "Slack");
+      const app = Boolean((row.canOpenInBrowser ?? !row.platform) && url && new URL(url).origin === location.origin);
       entry.title.textContent = title;
       entry.title.title = title;
       entry.saved = row.comment;
@@ -866,10 +869,9 @@ function activityBrowser(config, browser, subscriptionUi, callUi, settingsUi) {
       link(entry.open, url, app);
       entry.open.dataset.app = app ? "1" : "";
       entry.open.dataset.platform = row.platform || "slack";
-      const platformName = row.platform === "googlechat" ? "Google Chat" : row.platform === "msteams" ? "Microsoft Teams" : "Slack";
       entry.open.textContent = "Open in " + platformName;
       entry.open.setAttribute("aria-label", "Open in " + platformName + ": " + title);
-      entry.open.title = app ? "Open in Slack · Ctrl/⌘-click opens it in the browser" : "Open in " + platformName;
+      entry.open.title = app ? "Open in " + platformName + " · Ctrl/⌘-click opens it in the browser" : "Open in " + platformName;
       // The server marks the rows a call can be bound to, on any chat system (`call`); the id
       // shapes stay as the fallback for a snapshot that predates the mark.
       if (voiceCalls && typeof row.channelId === "string" && typeof row.threadTs === "string" && (row.call === true
