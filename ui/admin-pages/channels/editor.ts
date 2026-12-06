@@ -9,7 +9,9 @@
 // manifest of the settings load, kept on the settings layer's answers by the shell's
 // admin-ui-conversation-runtime), the folder picker dialog, the re-checked reveal of a stored
 // token, the Settings navigation and the people directory. A release module never imports the
-// shell, so the shell hands them in; without a host each degrades to its plain control.
+// shell, so the shell hands them in; without a host each degrades to its plain control. What a
+// conversation's controls offer is the settings layer's answer (layerViews, layerOptions): the
+// editor greys and withdraws by it, and keeps its own rules against a gateway that sends none.
 import type { Api } from "../../kit/api.ts";
 import { type Child, h } from "../../kit/dom.ts";
 import { markClean, markDirty } from "../../kit/release.ts";
@@ -22,8 +24,10 @@ import type { ChannelRow, DmTemplates } from "./model.ts";
 
 // ── What the shell hands the editors ───────────────────────────────────────────────────────────
 // The harness → license picker on a `<select>` (public/admin-licenses.js mountLicensePicker): its
-// value is the engine id ("" the gateway default), its pool the licenses tried after it.
-export interface LicensePicker { readonly value: string; readonly pool?: string; repaint(): void }
+// value is the engine id ("" the gateway default), its pool the licenses tried after it. `limit`
+// withdraws what the settings layer did not list: `harness:<id>` per harness it offers, then the
+// licenses of its license steps (null lifts it); a picker without it offers what it finds itself.
+export interface LicensePicker { readonly value: string; readonly pool?: string; repaint(): void; limit?(values: string[] | null): void }
 export interface LicensePickerOptions {
   harnessSelect: HTMLSelectElement;
   engine: string;
@@ -414,6 +418,46 @@ export function showBudgetStatus(api: Api, element: Element, channelId: string):
 export function readBudgetInput(input: HTMLInputElement): number | null {
   if (!input.checkValidity()) throw new Error("Enter a positive monthly USD budget, or leave it blank for unlimited.");
   return input.value === "" ? null : Number(input.value);
+}
+
+// ── The settings layer's answers ───────────────────────────────────────────────────────────────
+// What the gateway's settings layer says of one conversation through the admin door
+// (src/web/admin-runtime-door.ts adminConversationSettings): which values the console may choose
+// now and, when none other, why. The editor draws its controls from these; it decides no rule.
+export interface LayerOption { value: string; label?: string; locked?: boolean; card?: boolean }
+export interface LayerView { key: string; value: unknown; options: LayerOption[] | null; accepts: unknown[] | null; editable: boolean; reason: string }
+
+const settingsPath = (channelId: string) => `/api/channels/${encodeURIComponent(channelId)}/settings`;
+
+// The views of one group, by key. Only a view that says which values it accepts is kept: an older
+// gateway's answer, or a failed read, leaves the map empty and the editor's own rules stand.
+export async function layerViews(api: Api, channelId: string, group: string): Promise<Map<string, LayerView>> {
+  try {
+    const body = await api.get<{ settings?: unknown }>(`${settingsPath(channelId)}?scope=channel&group=${encodeURIComponent(group)}`);
+    const views = (Array.isArray(body?.settings) ? body.settings : []) as Partial<LayerView>[];
+    return new Map(views.filter(view => typeof view?.key === "string" && "accepts" in view).map(view => [view.key as string, {
+      key: view.key as string,
+      value: view.value,
+      options: Array.isArray(view.options) ? view.options : null,
+      accepts: Array.isArray(view.accepts) ? view.accepts : null,
+      editable: view.editable === true,
+      reason: typeof view.reason === "string" ? view.reason : "",
+    }]));
+  } catch {
+    return new Map();
+  }
+}
+
+// The values the layer lists for one setting under a draft of the form (the stored value it keeps
+// listed included); null when it could not be read.
+export async function layerOptions(api: Api, channelId: string, key: string, draft: Record<string, unknown>): Promise<string[] | null> {
+  try {
+    const body = await api.get<{ options?: unknown }>(`${settingsPath(channelId)}/options?scope=channel&key=${encodeURIComponent(key)}&draft=${encodeURIComponent(JSON.stringify(draft))}`);
+    if (!Array.isArray(body?.options)) return null;
+    return (body.options as Partial<LayerOption>[]).filter(option => typeof option?.value === "string").map(option => option.value as string);
+  } catch {
+    return null;
+  }
 }
 
 // ── Mode cards ─────────────────────────────────────────────────────────────────────────────────

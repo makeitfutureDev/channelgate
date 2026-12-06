@@ -23,6 +23,9 @@
 
 /* A linked folder setup: its mode cards and shared panes follow the source conversation. */
 .cap-card.cap-locked{pointer-events:none}
+/* A mode the settings layer does not accept here: shown, greyed, its reason as the title. */
+.cap-card:disabled{opacity:.5;cursor:not-allowed}
+.cap-card[hidden]{display:none}
 fieldset.linked-lock{border:0;padding:0;margin:0;min-width:0}
 
 /* Runtime. */

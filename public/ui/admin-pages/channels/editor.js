@@ -272,6 +272,39 @@ export function readBudgetInput(input) {
         throw new Error("Enter a positive monthly USD budget, or leave it blank for unlimited.");
     return input.value === "" ? null : Number(input.value);
 }
+const settingsPath = (channelId) => `/api/channels/${encodeURIComponent(channelId)}/settings`;
+// The views of one group, by key. Only a view that says which values it accepts is kept: an older
+// gateway's answer, or a failed read, leaves the map empty and the editor's own rules stand.
+export async function layerViews(api, channelId, group) {
+    try {
+        const body = await api.get(`${settingsPath(channelId)}?scope=channel&group=${encodeURIComponent(group)}`);
+        const views = (Array.isArray(body?.settings) ? body.settings : []);
+        return new Map(views.filter(view => typeof view?.key === "string" && "accepts" in view).map(view => [view.key, {
+                key: view.key,
+                value: view.value,
+                options: Array.isArray(view.options) ? view.options : null,
+                accepts: Array.isArray(view.accepts) ? view.accepts : null,
+                editable: view.editable === true,
+                reason: typeof view.reason === "string" ? view.reason : "",
+            }]));
+    }
+    catch {
+        return new Map();
+    }
+}
+// The values the layer lists for one setting under a draft of the form (the stored value it keeps
+// listed included); null when it could not be read.
+export async function layerOptions(api, channelId, key, draft) {
+    try {
+        const body = await api.get(`${settingsPath(channelId)}/options?scope=channel&key=${encodeURIComponent(key)}&draft=${encodeURIComponent(JSON.stringify(draft))}`);
+        if (!Array.isArray(body?.options))
+            return null;
+        return body.options.filter(option => typeof option?.value === "string").map(option => option.value);
+    }
+    catch {
+        return null;
+    }
+}
 // ── Mode cards ─────────────────────────────────────────────────────────────────────────────────
 export function capCard(cap, title, text, danger = false) {
     return h("button", { class: ["cap-card", danger && "danger"], attrs: { type: "button" }, dataset: { cap } }, h("h5", null, title), h("p", null, text));
