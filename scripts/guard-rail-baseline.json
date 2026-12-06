@@ -2,9 +2,6 @@
   "platformLiterals": {
     "src/web/activity-page.js": 3
   },
-  "harnessLiterals": {
-    "src/db/migrations.js": 2
-  },
   "sqlPrepare": {},
   "nativeCardLiterals": {},
   "javascriptFiles": [

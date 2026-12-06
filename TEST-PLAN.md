@@ -5772,6 +5772,15 @@ Pass: both pass, and the static check prints one summary line per check. Covered
   `"googlechat"` is counted outside the chat folders and the descriptor files; one with
   `"claude"`, `"codex"` or `"qwen"` is counted outside `src/engines/`. A comment, a string that
   only contains the name, a list, an object key, an argument and an erased type are not.
+- Harness names are zero-tolerance (0.7.3, 2026-12-06): a probe comparison fails in `src/`, in
+  `ui/` and in a hand-written `public/` file, and still fails when the baseline file carries a
+  hand-added `harnessLiterals` record (the record is refused with `harnessLiterals is
+  zero-tolerance: put the difference on the engine manifest instead of recording it`, and
+  `--prune` leaves such a file alone); `src/db/migrations.js` and `src/engines/` are not counted;
+  the generated copies (`public/ui/`, the `build:admin` outputs in `public/`) are not scanned; a
+  dashboard file that does not parse fails by name; the baseline file has no `harnessLiterals`
+  entry and the repository has zero harness sites. The static check's summary line reads
+  `Harness literal check passed: none (zero-tolerance); …`.
 - A `.prepare(` call is counted in the three chat folders, `src/web/` and `src/mcp/`.
 - A file under `src/` that prepares SQL must be on the recorded `sqlCoreFiles` list unless it is a
   store module (`*-store.ts`, `*-store.js`), sits under `src/db/`, or is one of the storage modules
@@ -5792,7 +5801,15 @@ Manual, in a scratch worktree:
   JavaScript file under src/.` (2026-12-05: observed.)
 - [x] Run `node scripts/static-guard-rails.mjs --prune` on an unchanged tree. Pass: five
   "pruned 0" lines and the file is unchanged. (2026-12-05: observed with five lines after the
-  `sqlCoreFiles` record was added.)
+  `sqlCoreFiles` record was added.) Since 0.7.3 the harness line reads `harnessLiterals:
+  zero-tolerance; nothing recorded.`
+- [x] (0.7.3) Add `export const p = (e) => e === 'codex';` to `src/gateway/followups.js` and run
+  `npm run check:static`. Pass: it exits 1 and prints `src/gateway/followups.js:<line>: compares a
+  value with "codex" 1 time (lines <line>); none allowed (zero-tolerance).` Then add
+  `"harnessLiterals": {"src/gateway/followups.js": 1}` to `scripts/guard-rail-baseline.json` and
+  run it again. Pass: it still exits 1, now with `scripts/guard-rail-baseline.json:
+  harnessLiterals is zero-tolerance: put the difference on the engine manifest instead of
+  recording it`. (2026-12-06: observed, both runs exit 1.)
 
 ## Protocol hardening from the 2026-12-05 security review (0.7.1, 2026-12-05)
 

@@ -519,9 +519,9 @@ export async function planSessionAdoption({ arg, slug, threadKey, workDir, threa
   }
   // A harness named in the pasted text is always an adoptable one (COMMAND_FORMS recognizes no
   // other). An inherited thread engine is only a guess, so a bare id in a thread on any other
-  // harness still gets looked up properly.
+  // harness still gets looked up properly, starting with the first harness SESSION_LOCATORS lists.
   const threadHarness = harnessOf(threadEngine);
-  const harness = parsed.engine || (ADOPTABLE.has(threadHarness) ? threadHarness : "claude");
+  const harness = parsed.engine || (ADOPTABLE.has(threadHarness) ? threadHarness : [...ADOPTABLE][0]);
 
   // When the text named no harness, the thread's is only a first guess — Claude and Codex both
   // mint uuids, so a pasted bare id says nothing about who owns it. Try the other adoptable
