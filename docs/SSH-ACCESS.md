@@ -125,20 +125,22 @@ yet, and `channel_ssh` (action `show`) names the installer.
    `list_credentials` and `remove_credential` with the same type list and remove your keys). Keys
    are per person, up to five, and a key can belong to one account only.
 2. **Ask for your own access**: say "enable SSH access for me" in that channel
-   (`channel_ssh` with action `grant` and no `user` argument, or your own id/mention). Anyone already allowed
-   there may ask. What happens next depends on who you are there
-   (since 2026-12-05):
+   (`channel_ssh` with action `grant` and no `user` argument, or your own id/mention). Anyone who
+   may talk there may ask — an admin or an approved user the channel's access policy admits; there
+   are no guests, so nobody outside those two gets this far. What happens next depends on who you
+   are there (since 2026-12-05), on every chat system:
    - an **admin**, one of the channel's **managers** (Settings → Access → who may manage: an
      approved member where the channel is managed by its members, a listed person where it is
      managed by a list) and the **owner of a direct message** get it at once;
-   - **anyone else** — a member of a channel only admins or a list manage — is told the request is *awaiting approval*. The exact call is saved with no
+   - **anyone else** — an approved user in a channel that only admins or listed managers manage —
+     is told the request is *awaiting approval*. The exact call is saved with no
      deadline and survives a restart; an approval card is posted in the thread, and the gateway
      applies the grant when one of the channel's managers (or an admin) approves it. The
      requester's own click does not count, Auto mode never answers it, and the grant is refused
      at the click if the requester has lost access to the channel meanwhile. A manager can also
      skip the card and grant directly ("grant SSH access to @person"). On a chat connection that
-     cannot deliver clickable cards, that direct grant, or the admin UI's pending approvals list, is how
-     it is approved.
+     cannot deliver clickable cards (Google Chat over Pub/Sub), that direct grant, or the admin UI's
+     pending approvals list, is how it is approved.
    The rule is asked on every request by someone who holds no grant, not only the first: after
    your access is removed, getting it back is a new request. Personal key registration and
    removal need no approval (a key alone opens nothing). Grants are per channel, audited as
@@ -243,7 +245,8 @@ session gets:
 
 - **The channel's tool policy and MCP allowlist** — the same lockdown file every turn runs with.
 - **The same MCP servers a turn gets:** the gateway's control tools (memory, schedules, skills,
-  channel settings, the bot's Slack tools; not the background-job, progress and approval-card
+  channel settings, the conversation's own chat tools (history, files, and on Slack its native
+  tables, charts and Lists); not the background-job, progress and approval-card
   tools, which speak into a thread a session does not have), `composio-user` for YOUR connected
   accounts, `composio-agent` for the channel's, the Make connection and the channel's selected catalog
   servers — and nothing else (`--strict-mcp-config`): the operator's own claude.ai connectors
@@ -354,8 +357,9 @@ none of this applies: values are real, and the network is the container's own.
 ## What the daemon checks on every connection
 
 - the presented key is registered (unknown keys are refused before anything else is looked up);
-- the channel exists and admits that user (`isAuthorized()`: an admin or approved user, within the
-  channel's access policy and named members; DM peer);
+- the channel exists and admits that user (`isAuthorized()`: an admin or an approved user — there
+  are no guests — within the channel's access policy, its named members and its exclusions; a
+  direct message has no policy);
 - the user is on the channel's `sshUsers` grant list;
 - the channel would **not** mount the operator's home: while a channel is in Admin mode and the
   gateway's `containerFullAccessHome` switch is on, SSH is refused with that reason. That mount

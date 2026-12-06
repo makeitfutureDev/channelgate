@@ -1,16 +1,46 @@
 # Slack-to-Google Chat parity audit
 
-An implementation audit of Google Chat (Beta) against the Slack surface, in the shape of
-`docs/TEAMS-PARITY.md`. It is not a release claim: a row marked shared has automated coverage;
-live Claude/Codex acceptance lives in `TEST-PLAN.md`. Paths are relative to `src/`.
+An implementation audit of Google Chat (Beta) against the Slack surface, re-derived from the code
+of release 0.7.3, in the shape of `docs/TEAMS-PARITY.md`. It is not a release claim: a row marked
+shared has automated coverage; live Claude/Codex acceptance lives in `TEST-PLAN.md`. Paths are
+relative to `src/`.
 
-## Shared or implemented
+Google Chat has two connections (`docs/PLATFORMS.md`, Google Chat setup): the **HTTP endpoint**
+delivers card clicks and opens dialogs; **Pub/Sub** delivers no click and documents no dialog.
+Where a row says a card is clicked, the Pub/Sub connection takes the card's link rung instead
+(`platforms/ui-plan.ts`): the one person who may decide gets signed, single-use browser links by
+direct message, never in the space. With Settings → *Approval links* off there is no link rung,
+and what needs it is not offered on Pub/Sub.
+
+## Shared with every chat system
+
+These run once in the core for Slack, Teams and Google Chat alike, through the shared turn
+lifecycle (`gateway/turn-lifecycle.ts`), the card model (`platforms/ui-intent.ts`, drawn by
+`platforms/googlechat/ui-render.ts`) and the one card action router (`gateway/card-actions.ts`;
+Google Chat clicks arrive through `platforms/googlechat/ui-actions.ts`).
+
+| Behaviour | Google Chat state | Anchor |
+| --- | --- | --- |
+| Run audit events and the background memory review | the run audit events of the Audit feed (start, done, error, automatic resume, harness-switch ask) are written for every turn; a delivered answer can queue the memory review, which posts "🧠 Memory updated — …" in the thread | `gateway/turn-hooks.ts`, `gateway/memory-review.js` |
+| Self-diagnosis | With a diagnosis channel set (on any connected chat system), a failed request opens the 🩺 root-cause thread under Slack's rules; the card names Google Chat and the space; its failed-thread link is Slack-only (gap below) | `gateway/diagnosis.js` |
+| Ask before switching harness | With *How a failover happens* = Ask, the one shared card ("⚠️ Nothing ran for your message") instead of a silent switch; sender or admitted admin; Switch pins the thread. Pub/Sub: the same choice as private links that expire with it (15 minutes); with approval links off the switch stays automatic there | `platforms/harness-switch-choice.ts`, `platforms/googlechat/harness-switch-controls.ts` |
+| Automatic resume, stopped-turn replay, empty result | A process death is resumed once and announced; a stopped request is carried once into the next message of the session (`/clear` forgets it); a turn with no output is an error naming the harness that ran | `gateway/turn-resume.ts`, `gateway/stopped-turns.js`, `gateway/turn-lifecycle.ts` |
+| Restart re-run | A request a restart interrupted is picked up once in its session ("I was interrupted by a gateway restart… picking it back up now"); interrupted again, the thread is told and nothing more runs on its own. Never a stopped request | `platforms/durable-inbox.js` |
+| Questions and forms (`ask_questions`) | HTTP endpoint: one Cards v2 card with every question, Submit answers and Cancel; the requester or an organization admin in the space answers (named on the card); a reply in the thread also counts; `/stop` and `/clear` close it; a scheduled task asks its creator where the schedule delivers. Pub/Sub: a short notice in the thread and two private links by direct message (open the form in a browser, cancel it), each signed, single-use, 30 minutes, decided as the person it was sent to | `platforms/question-forms.ts`, `platforms/googlechat/question-controls.ts`, `platforms/ui-plan.ts` |
+| Approval cards | HTTP endpoint: the one approval card in the source conversation (requester named, who may approve, one **Approve** button per scope the decider may give, **Deny**, **Comment** on a sign-off card; the decided card names who decided, in place). Pub/Sub: private signed decision links by direct message, or the admin UI's Approvals page | `gateway/approval-card.ts`, `platforms/approval-delivery.js` |
+| One kind of user and its approval cards | Only admins and approved users talk. A person who is not approved gets one admin-only "Approve … as a ChannelGate user?" card (over Pub/Sub saved and announced once without buttons, decided on the dashboard's Approvals page); an approved user the space's policy does not admit gets the space's card for its managers | `gateway/access-requests.ts`, `gateway/user-approval-requests.ts` |
+| Admin standing | An organization admin's own turn in an Admin-mode space runs with the permission bypass, as on Slack. Recorded limit: the sender an event names is taken as delivered (`docs/PLATFORMS.md`, *What works where*) | `gateway/run-stages/escalation.ts` |
+| Composio membership card | Adding a member to a space, creating one or setting one up through either Composio identity waits for a one-use **Approve once** in the conversation the run is in | `mcp/composio-chat-toolkits.ts` |
+| Dashboard and Call | `/dashboard`, `/home`, `/call` and the reply menu's **📊 Dashboard** and **📞 Call** (HTTP endpoint; over Pub/Sub the menu lists the typed commands) give the clicker a private ten-minute link for their own account when that account may talk in the space; anyone else gets a private refusal | `gateway/dashboard-launch.ts`, `gateway/reply-menu.ts`, `platforms/googlechat/reply-menu.js` |
+| Typed settings commands | `/mode`, `/auto`, `/lean channel`, `/network`, `/vpn`, `/workdir`, `/folders`, `/drive`, `/agent-description`, `/agent-examples`, `/agent-hidden`, `/my`, `/model`, `/license`, `/effort`, `/harnesses`, with the same authority and audit as Settings; control commands, so registered slash commands work without a mention | `gateway/command-names.ts`, `gateway/settings/setting-commands.ts` |
+
+## Implemented on Google Chat
 
 | Slack feature | Google Chat state | Anchor |
 | --- | --- | --- |
 | DM, group chat and space conversations, mention gating | Supported; DMs need no mention, spaces need the app mentioned (annotation, not `argumentText`) | `platforms/googlechat/events.js`, `platforms/ingest.js` |
 | Authorization, access policy, named members, the user-approval card | Shared `isAuthorized()`: admins and approved users only. A person who is not approved gets one admin-only card ("Approve … as a ChannelGate user?"); where the app has no card clicks (Pub/Sub delivery) the request is saved and announced once without buttons, and an admin decides it on the dashboard's Approvals page; the Chat identity is the email/`users/…` id | `platforms/ingest.js`, `gateway/modes.js` |
-| Engines, models, licenses, failover | Shared runner; `/model`, `/license`, `/effort` answer in Chat | `gateway/run.js`, `platforms/googlechat/events.js` |
+| Engines, models, licenses, failover | Shared runner; `/model` (a dialog over the HTTP endpoint), `/license`, `/effort` answer in Chat, listing what the settings layer offers this person | `gateway/run.js`, `platforms/googlechat/model-dialog.ts`, `platforms/runtime-menu-choices.ts` |
 | Containers, modes, network, secrets | Shared runtime; secrets in the private settings dialog (HTTP endpoint) or the private browser form (Pub/Sub), write-only either way | `runtimes/`, `platforms/googlechat/settings.js`, `platforms/googlechat/dialogs.ts` |
 | Reply formatting | Standard Markdown, sent with `markupSyntax: MARKUP_SYNTAX_MARKDOWN` on every text write (older apps default to Chat syntax); pipe tables and `#`–`###` headings native (deeper clamped, a split table repeats its header); prose newlines sent as hard breaks because CommonMark joins them (live probe 2026-11-28) | `platforms/format/gchat.js`, `platforms/format/degrade.js`, `platforms/googlechat/api.js` |
 | Delivery pacing and retries | Writes paced to 1/s per space (the shared per-space quota), 429/5xx retried with jitter and `Retry-After` (above 30 s refused, naming the wait), creates idempotent through `requestId` | `platforms/googlechat/api.js`, `platforms/googlechat/write-pacer.ts` |
@@ -23,7 +53,6 @@ live Claude/Codex acceptance lives in `TEST-PLAN.md`. Paths are relative to `src
 | Settings, files, secrets, help | Cards v2 (requester-only private messages) and private browser forms; over the Pub/Sub connection typed commands and link-only cards, never dead buttons | `platforms/googlechat/controls.js`, `platforms/googlechat/help.js`, `platforms/googlechat/card-controls.ts` |
 | Modals (Settings, Variables, Files, `/model`) | Native Cards v2 dialogs over the HTTP endpoint connection: `/settings`, `/secrets`, `/files`, `/model` and the reply menu (Files, Variables, Settings, named files) open private windows (synchronous `actionResponse` DIALOG / add-on `pushCard`, never queued): the settings window, the file browser (folders, preview, back, download/edit/upload links) and the model → effort → scope picker saving through the shared runtime policy; `modals` and `buttons` are live capabilities confirmed by the running connection | `platforms/googlechat/dialogs.ts`, `platforms/googlechat/model-dialog.ts`, `platforms/googlechat/controls.js`, `config/chat-config/googlechat-connection.ts` |
 | Socket-Mode-like connection without a public endpoint | Pub/Sub pull; or the HTTP endpoint alone, with Pub/Sub optional for reactions and edits | `platforms/googlechat/transport.js`, `config/chat-config/googlechat-connection.ts` |
-| Approvals | Native cards in the source conversation; signed browser links | `platforms/approval-delivery.js` |
 | Reactions (🤖 start, 🛑 stop, ✅ acknowledge, ✅ removed reopens) | Through Workspace Events with the admin-approved app scope | `platforms/googlechat/reactions.js` |
 | Edited-message trigger | An edit that adds a mention of this app runs the message once as its sender, through Workspace Events `message.v1.updated` on the reaction subscriptions; already-handled messages, removed mentions, other apps' mentions, app and DM edits do nothing | `platforms/googlechat/edits.js`, `platforms/googlechat/transport.js` |
 | Attachments in, voice notes | Direct uploads download; Drive-picker shares are named as unreadable; Whisper transcription | `platforms/googlechat/events.js`, `platforms/ingest.js` |
@@ -36,7 +65,7 @@ live Claude/Codex acceptance lives in `TEST-PLAN.md`. Paths are relative to `src
 | Conversation history reads | `conversation_history` (current thread or whole space, public messages only) on the admin-approved `chat.app.messages.readonly` app scope | `mcp/tools/conversation-history.js`, `platforms/googlechat/connector.js` |
 | Re-download a historical file | `conversation_download_file`: the named message of this space (bot client, then the app scope), its upload fetched by `attachmentDataRef.resourceName` through `media.download` into this thread's `uploads/` under the intake cap; Drive-picker shares refused | `mcp/tools/conversation-history.js`, `platforms/googlechat/connector.js` |
 | Thread hydration on a fresh session | A reply that starts a thread's first session gets the last 20 earlier public messages (each shortened, 8,000 characters total, untrusted framing) when the app scope is approved; a refusal, failure or 5 s timeout leaves the turn unchanged | `platforms/thread-hydration.js`, `platforms/ingest.js` |
-| Activity dashboard | Listed with completion saved in Activity | `web/activity.js` |
+| Activity dashboard | Opens from Google Chat (`/dashboard`, `/home`, the reply menu) and lists the person's Google Chat conversations, their skills, automations and API tokens, with completion saved in Activity | `web/activity.js`, `web/activity-launch.ts` |
 | Admin UI member roster (**Named members**) | Every joined person of the space from `spaces.members.list` (app authentication, 1,000 per page, pageToken paging up to 10 pages, `showGroups=true`); bots and invited people excluded. A Google Group is a disabled row (its people cannot be listed with the bot's scopes) and makes the list say it is partial, as does the page cap; a person the gateway has never seen (no recorded `users/NNN`, no e-mail from Google) is shown disabled until their first message to the app, and so is a person who is not an approved user. Names are saved and validated server-side under the id a message is authorized as (recorded `googleChatUserName` → gateway user, else the e-mail). Live tenant acceptance pending (`DASH-ROSTER-GCHAT-01`) | `platforms/googlechat/member-roster.ts`, `platforms/member-roster.ts`, `web/routes/channels.js` |
 | Composio SDK identities (Enterprise) | An author is `googlechat:<project>:user:users/<id>` (the immutable account resource the transport records, never the e-mail) and a space `googlechat:<project>:channel:spaces/<id>`, the project being the service-account key's `project_id`; both identities in spaces, only the author's in DMs, none for an author whose `users/<id>` is not yet recorded; inventory, admin pages and Activity connections use the same identity | `ee/composio-sessions.js`, `gateway/composio-workspace.js`, `gateway/run-integrations.js` |
 | Agent directory | `search_agents` lists Google Chat spaces (never DMs or group chats, never another platform's channels) from `spaces.get` metadata and the complete `spaces.members.list` roster; `users/NNN` maps to the recorded gateway user; a Google Group member or a truncated roster fails closed | `platforms/googlechat/agent-directory.js`, `gateway/agent-directory.js` |
@@ -48,12 +77,18 @@ live Claude/Codex acceptance lives in `TEST-PLAN.md`. Paths are relative to `src
 
 ## Remaining gaps
 
+Rows marked *slice* are not Google Chat limits, only work not built yet.
+
 | Slack feature | Google Chat gap | Next slice |
 | --- | --- | --- |
+| Busy-thread choice | Slack asks before queueing (Steer / Queue / Cancel); Google Chat queues automatically and offers Steer conversation / Cancel request (HTTP endpoint; a text notice over Pub/Sub) | *Slice*: the owner decided (2026-12-06) that every chat system follows Slack's behaviour — queued automatically, the card offers *Added to queue*, Steer and Cancel |
+| Self-diagnosis failed-thread link | The 🩺 card names the space but links the failed thread only on Slack: the Google Chat connector offers no `threadLink()` | *Slice*: a `threadLink()` on the Google Chat connector |
+| Progress card and `report_progress` | Slack shows a timeline card and the agent's progress report; Google Chat has no typing indicator and shows the one-line heartbeat, with the progress report off | *Slice*: render the report on the working message |
+| API-run progress | An HTTP API run into a space posts its kickoff, queue notices and the answer, without live progress | *Slice*: unattended delivery through the shared turn surface |
 | Native file attachment | `media.upload` accepts user authentication only; the app's service account cannot attach a file, so files go out as private download controls | Open decision: a per-user OAuth grant (below) |
 | Code channels: artifact tabs, context bar, automatic diff tab, un-mentioned replies | Chat has none of these; a code space posts the PR link and a change summary on request, and replies need a mention | None planned; a Chat-native preview would be a Cards v2 message |
 | Code channels: archive | A space is marked `Archived: …` and refused by the gateway, never deleted (`chat.app.delete` destroys history) | Optional delete behind its own scope, if wanted |
-| Dialogs and buttons on the Pub/Sub connection | Google delivers no clicks and documents no dialogs there; controls degrade to typed commands, browser forms and private approval links (`/files` a text listing, `/model` the typed runtime commands) | Use the HTTP endpoint connection |
+| Dialogs and buttons on the Pub/Sub connection | Google delivers no clicks and documents no dialogs there; controls degrade to typed commands, browser forms and private signed links (approvals, question forms, the harness-switch choice; `/files` a text listing, `/model` the typed runtime commands) | Use the HTTP endpoint connection |
 | `/sendfile` and `share_file` previews | Still a requester-only posted card on both connections: `share_file` is model-initiated, and a dialog opens only from a person's click | None planned |
 | Message shortcuts (act on a selected message from its menu) | Not available: Google Chat apps have no per-message menu (`messageActions: false`). Mentioning the app in the message's thread, or the configured start reaction, covers the need | None unless Google adds message actions for Chat apps |
 
