@@ -11,6 +11,51 @@
 > Nothing was executed or passed by the move. To revive an archived item, move it back here
 > with a QA registry case. A new section's heading carries its date or release.
 
+## A streamed Slack answer cut inside a code block keeps its code block (0.7.3, 2026-12-06)
+
+Automated:
+
+```sh
+node scripts/run-tests.mjs test/slack-stream-overflow.test.js test/slack-progress.test.js test/slack-requester-tag.test.js
+npm run check:static && npm run check:types
+```
+
+- [x] `test/slack-stream-overflow.test.js`: a 30,000-character fenced JSON answer streamed through
+  `startProgress` in 97-character deltas (cut mid-line) and one delta per line (cut at a newline):
+  the head closes its block, the first follow-up starts with ```` ```json ````, every follow-up
+  balances its fences, the closing prose stays prose, and the head's code plus the follow-ups'
+  code equals the original JSON. The same streamed through `startProgress` for a ~~~json answer
+  and for a ``` block nested in a ~~~ block (both delta splits): the posted follow-ups start
+  with a ``` opener, balance their ``` blocks, keep the closing prose outside any block, and their
+  code equals the original once zero-width spaces are removed. `continueOverflowFence` on its own
+  (Markdown): a cut mid-line, at a newline (a ~~~~ fence reopens with four tildes), inside a ```
+  block nested in ~~~ (the outer ~~~ fence reopens), inside an opening fence line (the whole
+  opener moves) and inside or right before a closing fence line (the remainder starts on the next
+  line; empty when the closer ends the answer) keeps every code character once; a cut outside any
+  block leaves the remainder unchanged. `continueOverflowForSlack`: a ~~~~json remainder reopens
+  as ```` ```json ```` with a ``` closer; a nested ``` in ~~~ remainder is one ``` block whose
+  inner ``` runs carry zero-width spaces; a plain ``` remainder equals the Markdown one. Without
+  the fix the streamed cases fail.
+
+Live acceptance (not yet executed; the answer comes from the harness). Setup: the testing
+gateway's private QA channel on Slack, Worker or Read-only mode, a fresh thread per harness. Run
+once on Claude Code and once on Codex:
+
+- [ ] "Write a JSON array of 150 objects describing made-up products, each with an id, name,
+  description, price, tags and stock fields, about 15,000 characters in total. Put it directly in
+  your reply as one json code block, not a file." Expected: the streamed message stops with
+  "…(long answer — continued below)" and closes its code block; the message below it starts as a
+  code block (no JSON shown as plain text), continues the JSON where the stream stopped, and ends
+  the block before any closing sentence, which shows as ordinary text. Pass: no part of the JSON
+  outside a code block in either message, no code block running past the JSON's end, and the
+  stats/menu under the last message.
+- [ ] "Show me, as a Markdown example inside one ~~~markdown block, a short heading followed by
+  a ```json code block holding a JSON array of 120 made-up products (id, name, description, price,
+  tags), about 15,000 characters in total, then one closing sentence outside the block."
+  Expected: the message below the streamed one starts as a code block, the inner ```json and ```
+  lines show inside it as text, and the closing sentence shows as ordinary text. Pass: no JSON
+  outside a code block and no code block running past the closing sentence.
+
 ## The channel image's CLIs move to current releases (0.7.3, 2026-12-06)
 
 `containers/versions.json` takes Claude Code 2.1.337, Codex 0.174.0, Vercel CLI 68.6.0, Supabase
