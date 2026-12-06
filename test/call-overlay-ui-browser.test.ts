@@ -247,6 +247,8 @@ test("the call panel in the release: start, mute, a voice mute, switch, the stre
   const worklets = await page.evaluate(() => (globalThis as any).__worklets);
   assert.deepEqual(worklets.map((w: any) => ({ path: new URL(w.url).pathname, ok: w.ok })), [{ path: `/ui/${rev}/activity/call-worklet.js`, ok: true }], JSON.stringify(worklets));
   await until(() => calls.log.audio > 0, "captured audio at the gateway");
+  // The browser reports a request to the test a little after the server has answered it.
+  await until(() => requests.some(request => request.path.endsWith("/audio")), "the audio request seen by the browser");
   const audio = requests.find(request => request.path.endsWith("/audio"))!;
   assert.equal(audio.headers["content-type"], "application/octet-stream");
   assert.equal(audio.headers["x-cg-csrf"], boot.csrf);
@@ -393,9 +395,12 @@ test("a ChatGPT call: the offer and the keep-alive carry the session's token and
   // The offer goes through the gateway with both headers; OpenAI's answer is applied.
   await until(() => calls.log.offers.length === 1, "the offer");
   assert.deepEqual(calls.log.offers[0], { callId: "call-1", sdp: "v=0 offer" });
+  await until(() => requests.some(request => request.path === `${sessionPath}/call/call-1/offer`), "the offer seen by the browser");
   const offer = requests.find(request => request.path === `${sessionPath}/call/call-1/offer`)!;
   assert.equal(offer.headers["x-cg-csrf"], boot.csrf);
   assert.equal(offer.headers["x-cg-ui-client"], rev);
+  // The answer is applied when the offer's response reaches the page, a little after the gateway saw it.
+  await page.waitForFunction(() => Boolean((globalThis as any).__peers[0]?.remoteDescription));
   assert.deepEqual(await page.evaluate(() => (globalThis as any).__peers[0].remoteDescription), { type: "answer", sdp: "v=0 answer" });
   // The voice plays through a hidden inline audio element of the panel, never the gateway's relay.
   await page.waitForFunction(() => Boolean((globalThis.document.querySelector('#call-overlay [data-call="remote-audio"]') as HTMLAudioElement | null)?.srcObject));
