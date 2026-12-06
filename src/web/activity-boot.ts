@@ -11,6 +11,7 @@ import type { UiPage, UiRelease } from "./ui-assets.ts";
 import { UI_API_VERSION, type PageRequirement } from "./ui-contract.ts";
 import { capabilitiesFor, platformLabel } from "../platforms/registry.js";
 import type { FeedPlatformFacts } from "../../ui/contracts/feed.ts";
+import type { AutomationPreferences } from "../../ui/contracts/automations.ts";
 
 // The server feature gates a page may require (ui-contract.ts PAGE_REQUIREMENTS).
 export type ActivityFeatures = Record<PageRequirement, boolean>;
@@ -77,7 +78,7 @@ export interface ActivityBoot {
   };
   sub: { connections: boolean; connectionsNew: boolean; emailPage: boolean };
   voice?: { worklet: string; sampleRates: { input: number; output: number }; callTarget: { channelId: string; threadTs: string } | null };
-  prefs: { automationDays: number; roiDays: number };
+  prefs: AutomationPreferences;
 }
 
 // The shell's data block: the boot facts plus the two values only a page of this session holds.
@@ -147,6 +148,8 @@ export interface ActivityBootFacts {
   platforms?: ActivityPlatformFacts[];
   sub?: Partial<ActivityBoot["sub"]>;
   callTarget?: { channelId: string; threadTs: string } | null;
+  // The person's saved Automations and ROI ranges (automations-view.js automationPreferences).
+  prefs?: AutomationPreferences;
 }
 
 export function activityBoot(facts: ActivityBootFacts): ActivityBoot {
@@ -169,7 +172,8 @@ export function activityBoot(facts: ActivityBootFacts): ActivityBoot {
     },
     sub: { connections: facts.sub?.connections === true, connectionsNew: facts.sub?.connectionsNew === true, emailPage: facts.sub?.emailPage === true && facts.features.emailAccounts },
     ...(facts.features.voiceCalls ? { voice: { worklet: CALL_WORKLET_RELEASE_PATH, sampleRates: { ...VOICE_RATES }, callTarget: facts.callTarget ?? null } } : {}),
-    // The Automations board's and ROI view's day ranges, as the legacy board starts them.
-    prefs: { automationDays: 7, roiDays: 30 },
+    // The Automations board's and ROI page's day ranges, from the person's record; the legacy
+    // board's starting ranges without one.
+    prefs: facts.prefs ? { automationDays: facts.prefs.automationDays, roiDays: facts.prefs.roiDays } : { automationDays: 7, roiDays: 30 },
   };
 }

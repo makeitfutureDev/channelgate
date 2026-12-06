@@ -1,5 +1,44 @@
 # ChannelGate — Test Plan
 
+## The Automations board's and ROI page's day ranges live on the person's record (0.7.3, 2026-12-06)
+
+Automated:
+
+```sh
+node scripts/run-tests.mjs test/automation-preferences.test.ts test/activity-shell.test.ts test/ui-headers.test.ts test/automation-health-board.test.js test/automation-roi.test.js test/schedule-health-admin.test.js
+npm run check:types
+npm run check:static
+```
+
+- [x] `automation-preferences`: the contract's sets equal the server's; a value outside 1/7/30 or
+  7/30/90 (another number, a string, null, an array), an unknown field (an owner id among them)
+  and an empty body are refused; a stored out-of-set value reads as the default; a missing record
+  is never re-created. With the shared harness's three signed-in owners (Slack with a linked Teams
+  account, Teams only, Google Chat only): boot `prefs` starts at 7 and 30; the Activity route
+  refuses a missing or wrong `X-CG-CSRF` and another `Origin` (403), no session cookie (401) and
+  a revoked account (403), storing nothing; a save answers the saved values with `X-CG-API: 3`,
+  one range at a time keeps the other, boot and the shell's `cg-boot` carry them, and each owner
+  changes only their own record (not the linked account's). The admin routes answer 409
+  `preference_unlinked` without a session and for an account with no linked user, refuse values
+  outside the sets (400), and save on the linked user's record.
+- [ ] Live, engine-independent (no engine runs: a dashboard preference read and write) — **not
+  yet executed**. The testing gateway after a full update to this commit; one approved Slack
+  person, one Teams-only and one Google-Chat-only person; one administrator account linked to a
+  chat user and one that is not.
+  1. Open each person's Activity dashboard and read `/activity/<session>/api/boot` in the
+     browser's developer tools. Pass: `prefs` is `{"automationDays":7,"roiDays":30}` and the
+     response header `X-CG-API` is `3`.
+  2. From the developer tools console, `fetch` `api/automations/preferences` with method POST,
+     `Content-Type: application/json`, the page's `X-CG-CSRF` and `{"days":30,"roiDays":90}`;
+     then open the dashboard in another browser. Pass: the answer and the new browser's boot both
+     carry 30 and 90; the other two people's boot still reads 7 and 30.
+  3. Repeat without the `X-CG-CSRF` header, and with `{"days":14}`. Pass: 403 and 400, nothing
+     changes.
+  4. Signed in to the admin dashboard as the linked administrator, `PUT
+     /api/automation-board/preferences` with `X-CG-Request: 1` and `{"days":1}`, then `GET` it.
+     Pass: `{"automationDays":1,…}`, and that chat user's Activity boot reads the same. As the
+     unlinked administrator. Pass: 409 with `code: "preference_unlinked"`.
+
 ## The Activity dashboard learns each chat system's facts and opens conversations through the server (0.7.3, 2026-12-06)
 
 Automated:

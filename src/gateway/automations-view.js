@@ -2,10 +2,10 @@
 // automations (schedules, reminders, thread loops) of one of them in plain words, their run
 // history, and deletion. Access is the dashboard's own rule (accessContext().allows), re-checked
 // on every request; a schedule row is always looked up INSIDE the checked channel.
-import { listChannels, getChannelEntry, getChannelMeta, getUsers } from "../config/store.js";
+import { listChannels, getChannelEntry, getChannelMeta, getUsers, setUser } from "../config/store.js";
 import { listForChannel, deleteSchedule, updateSchedule } from "../config/schedules.js";
 import { latestScheduleRuns, listScheduleRuns, scheduleRunSummary, visibleScheduleRun, scheduleRunsSince, getScheduleRun, setScheduleRunsAcknowledged, liveApiRunCount, roiRunTotals, runTotalsSince } from "./schedule-runs.js";
-import { roiOf, roiTotals, roiAssignments, getDefaultRoiRate, setRoiAssignment, roiMinutes, roiRate } from "./roi.js";
+import { roiOf, roiTotals, roiAssignments, getDefaultRoiRate, setRoiAssignment, roiMinutes, roiRate, ROI_WINDOWS } from "./roi.js";
 import { automationHealth, currentProblem, fixSteps, openProblem, runProblem, runThread } from "./automation-health.js";
 import { logEvent } from "../util/logger.js";
 import { buildSchedulePatch } from "../config/schedule-patch.js";
@@ -464,3 +464,38 @@ export async function consoleChannel(channelId) {
 
 // The admin console's access: every conversation, every row, sudo included.
 export const ADMIN_CONSOLE_ACCESS = Object.freeze({ user: Object.freeze({ isAdmin: true }), allows: async () => true });
+
+// ── A person's day ranges ─────────────────────────────────────────────────────────────────────
+// The board's and the ROI page's selected ranges live on the person's own user record
+// (`automationBoardDays`, `automationRoiDays`), never in the browser. A stored value outside its
+// set reads as the default, so a record never hands a page a range the server would not serve.
+export const BOARD_DEFAULT_DAYS = 7;
+export const ROI_DEFAULT_DAYS = 30;
+export function automationPreferences(user) {
+  const days = user?.automationBoardDays, roiDays = user?.automationRoiDays;
+  return { automationDays: BOARD_WINDOWS.includes(days) ? days : BOARD_DEFAULT_DAYS, roiDays: ROI_WINDOWS.includes(roiDays) ? roiDays : ROI_DEFAULT_DAYS };
+}
+const PREFERENCE_FIELDS = Object.freeze({ days: ["automationBoardDays", BOARD_WINDOWS], roiDays: ["automationRoiDays", ROI_WINDOWS] });
+const badPreferences = () => Object.assign(new Error("Choose 1, 7 or 30 days for the board and 7, 30 or 90 days for ROI."), { status: 400, userFacing: true });
+// The record fields a request body sets: one or both ranges as numbers of their set, nothing else.
+// Never an owner, and never a field merged from the body.
+export function automationPreferencesPatch(body) {
+  if (!body || typeof body !== "object" || Array.isArray(body)) throw badPreferences();
+  const keys = Object.keys(body);
+  if (!keys.length || keys.some((key) => !Object.hasOwn(PREFERENCE_FIELDS, key))) throw badPreferences();
+  const patch = {};
+  for (const key of keys) {
+    const [field, allowed] = PREFERENCE_FIELDS[key];
+    if (typeof body[key] !== "number" || !allowed.includes(body[key])) throw badPreferences();
+    patch[field] = body[key];
+  }
+  return patch;
+}
+// Saves the ranges on `userId`'s existing record and returns what it now holds. A record that is
+// gone is never re-created for a display choice: that is a 404.
+export async function saveAutomationPreferences(userId, body) {
+  const patch = automationPreferencesPatch(body);
+  const user = userId ? await setUser(userId, (current) => (current ? patch : null)) : null;
+  if (!user) throw Object.assign(new Error("Unknown user"), { status: 404 });
+  return automationPreferences(user);
+}

@@ -93,6 +93,14 @@
   `voiceClipAutoStart`, `nativePersonalSettings`, `completionMark`). Teams and Google Chat
   conversation names on the dashboard take the chat system's own label. Needs the full update;
   today's pages ignore the new fields.
+- Added: the dashboard page API is version 3 (`X-CG-API: 3`). The Automations board's day range
+  (1, 7 or 30 days, default 7) and the ROI page's (7, 30 or 90, default 30) are kept on the
+  person's user record (`automationBoardDays`, `automationRoiDays`) instead of the browser: boot
+  `prefs` carries them, `POST /activity/<session>/api/automations/preferences` saves the session
+  owner's own (with the CSRF header), and the admin dashboard reads and saves them on the
+  administrator account's linked chat user with `GET`/`PUT /api/automation-board/preferences`
+  (409 `preference_unlinked` without one). Any other value or field is a 400. Needs the full
+  update; today's board still keeps its ranges in the browser until its rebuilt page ships.
 
 - Contributors: the dashboard kit (`ui/kit`) ships in the release: allowlisted `h()`/`svg()` with
   no markup path, an in-place `patch` with a keyed fast path, a per-page store, `definePage` /

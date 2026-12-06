@@ -1,5 +1,26 @@
 # ChannelGate — Features
 
+## The Automations board's and ROI page's day ranges live on the person's record (0.7.3, 2026-12-06)
+
+The dashboard's page API is version 3. Which day range a person last chose on the Automations
+board (1, 7 or 30 days; 7 until they choose) and on the ROI page (7, 30 or 90 days; 30 until they
+choose) is kept on their own user record as `automationBoardDays` and `automationRoiDays`, so it
+follows them to any browser and nothing is written to the browser's storage. The server validates
+both against the same sets the board and ROI routes serve (`BOARD_WINDOWS`, `ROI_WINDOWS`); a
+stored value outside its set reads as the default. On the Activity dashboard
+`GET /activity/<session>/api/boot` (and the shell's `cg-boot`) carries them as
+`prefs: { automationDays, roiDays }`, and `POST /activity/<session>/api/automations/preferences`
+with `{ days?, roiDays? }` saves them: it needs the session's `X-CG-CSRF` header and same-origin
+request, re-checks the session before writing, writes only the session owner's record and only
+those two fields, and answers the saved values; a value outside its set, any other field or an
+empty body is a 400. On the admin dashboard `GET` and `PUT /api/automation-board/preferences`
+read and save them on the chat user the signed-in administrator account is linked to (the same
+record the Activity dashboard writes); an account with no linked user gets 409
+`{ code: "preference_unlinked" }`, and the page keeps the choice for the tab's life. The types
+are `ui/contracts/automations.ts`. This is the same on Slack, Microsoft Teams and Google Chat and
+does not depend on the engine. Today's server-rendered board still keeps its ranges in the
+browser; the rebuilt Automations and ROI pages read and save them through these routes.
+
 ## The Activity dashboard learns each chat system's facts and opens conversations through the server (0.7.3, 2026-12-06)
 
 The dashboard's page API is version 2. A difference between Slack, Microsoft Teams and Google Chat

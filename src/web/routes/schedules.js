@@ -1,13 +1,13 @@
 // Schedule admin routes: list every cron job, edit one, delete one. Split from admin.js;
 // mounted by createAdminRouter so every URL is unchanged.
 import { Router } from "express";
-import { getChannelsIndex, getUsers } from "../../config/store.js";
+import { getChannelsIndex, getUser, getUsers } from "../../config/store.js";
 import { getSchedules, updateSchedule, deleteSchedule } from "../../config/schedules.js";
 import { cronValid } from "../../util/cron.js";
 import { costHistoryStart } from "../../ee/cost-history.js";
 import { listScheduleRuns, getScheduleRun, scheduleRunSummary, visibleScheduleRun } from "../../gateway/schedule-runs.js";
 import { buildSchedulePatch } from "../../config/schedule-patch.js";
-import { automationBoard, automationRuns, updateAutomation, runAutomationNow, acknowledgeAutomation, deleteAutomation, consoleChannel, setAutomationRoi, ADMIN_CONSOLE_ACCESS } from "../../gateway/automations-view.js";
+import { automationBoard, automationRuns, updateAutomation, runAutomationNow, acknowledgeAutomation, deleteAutomation, consoleChannel, setAutomationRoi, ADMIN_CONSOLE_ACCESS, automationPreferences, saveAutomationPreferences } from "../../gateway/automations-view.js";
 import { roiOverview, setSkillRoi, setDefaultRate } from "../../gateway/roi-view.js";
 import { adminSession } from "../auth.js";
 
@@ -81,6 +81,30 @@ export function createSchedulesRouter({ slack } = {}) {
       next(e);
     }
   };
+  // The administrator's own board and ROI day ranges, kept on the chat user their account is
+  // linked to (the same record the Activity dashboard writes). An account with no linked user, or
+  // a linked user that no longer exists, has nowhere to keep them: 409 `preference_unlinked`, and
+  // the page keeps the choice in memory.
+  const unlinked = (res) => res.status(409).json({ code: "preference_unlinked", error: "Link this administrator account to your chat user to keep the board's day ranges." });
+  router.get("/automation-board/preferences", async (req, res, next) => {
+    try {
+      const userId = consoleUser(req);
+      const user = userId ? await getUser(userId) : null;
+      if (!user) return unlinked(res);
+      res.json(automationPreferences(user));
+    } catch (e) { next(e); }
+  });
+  router.put("/automation-board/preferences", async (req, res, next) => {
+    try {
+      const userId = consoleUser(req);
+      if (!userId || !(await getUser(userId))) return unlinked(res);
+      res.json(await saveAutomationPreferences(userId, req.body));
+    } catch (e) {
+      if (e.userFacing) return res.status(e.status || 400).json({ error: e.message });
+      if (e.status === 404) return unlinked(res);
+      next(e);
+    }
+  });
   // ROI: the same page and inputs as the Activity dashboard, over every conversation.
   router.get("/automation-board/roi", async (req, res, next) => {
     try { res.json(await roiOverview(ADMIN_CONSOLE_ACCESS, consoleUser(req), { days: Number(req.query.days) || 30, adminConsole: true })); }

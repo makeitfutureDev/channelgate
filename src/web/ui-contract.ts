@@ -6,7 +6,10 @@
 // after a full restart and offers a reload.
 //   2 — feed rows and pinned conversations carry their chat system's facts and a conversation
 //       link (ui/contracts/feed.ts); GET /activity/<id>/open-channel/<channel>; boot `platforms`.
-export const UI_API_VERSION = 2;
+//   3 — the Automations board's and ROI page's day ranges live on the person's user record
+//       (ui/contracts/automations.ts): boot `prefs` carries them; POST
+//       /activity/<id>/api/automations/preferences; GET and PUT /api/automation-board/preferences.
+export const UI_API_VERSION = 3;
 
 // First path segments under /activity/<id>/ that belong to the server's own routes. A release page
 // may not be named after one or claim a path below one.
