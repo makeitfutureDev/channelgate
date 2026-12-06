@@ -416,6 +416,59 @@ format). Slack's Block Kit card is unchanged in this step and moves onto the mod
 - Unchanged: who may decide (`canResolveApproval`), the scopes, the durable re-post after a
   restart, the browser-link paths (`requiresLinks`, `decidedElsewhere`, Pub/Sub) and Slack's card.
 
+## Slack's Settings page sets the VPN, the folders and the agent profile through the settings layer (0.7.3, 2026-12-06)
+
+Slack's Settings → Agent page (`src/slack/app.js`, `src/slack/channel-settings.js`) shows and
+changes a conversation's VPN, work folder, additional folders, Google Drive folder and
+agent-directory profile as settings of the settings layer (owner decision 3; Slack is the
+reference where chat systems differ). No harness starts for any of these changes; the next turn of
+Claude Code or Codex runs in the folders saved.
+
+- **Configuration from the layer's views.** The work folder, additional folders and Drive folder
+  (group `workspace`) and, in a shared conversation, *Agent description*, *Agent examples* and
+  *Hidden from the agent directory* (group `directory`) are asked in the page's ONE read
+  (`settingsModalViews`, the same `describeSettings` call as the mode, access and approved
+  harnesses, through the door the page writes through). Each is an input under a *Workspace* or
+  *Agent directory profile* heading only where its view is editable for the person, else one line
+  with the value and the layer's reason ("*Work folder* · Default · 🔒 Only organization admins can
+  change that."). The work folder's and the Drive folder's status lines are the inputs' hints.
+  Additional folders (one `rw /path` or `ro /path` per line), the description and the examples
+  (one per line) are multiline inputs; *Hidden* is a checkbox. A direct message has no profile. A
+  linked conversation works in its source's folders and shows none of these, like its mode. An
+  input's block id is `cg_config_<field>_<digest of the value it showed>`, so a value changed
+  elsewhere is drawn afresh rather than overwritten by what Slack kept typed. A stored value longer
+  than a Slack input accepts (3000 characters, e.g. many deep additional folders) is drawn as the
+  read-only line with "Too long to edit here: use `/folders` in the conversation." (the setting's
+  typed command), because a longer prefilled input would make Slack refuse the whole modal.
+- **Saving.** An editable input gives the modal its *Save* button. *Save* submits only the inputs
+  whose value differs from what they showed (an unchanged stored work folder the layer would no
+  longer accept is never checked again), all in ONE `changeSettings` through the page's door
+  (`slack-settings`), so they are written together or not at all. Slack needs the answer within
+  three seconds, so the Save runs under a 2.5-second budget that can never save late: the
+  conversation's members are listed once first, the clicker's roles and the conversation's record
+  are read again right before the write, and a Save still short of that point when the budget runs
+  out is refused there, with "That took too long; nothing was saved. Try again." under the first
+  changed field. A refusal is Slack's `response_action: "errors"` under
+  the field it is about, in the layer's words ("That path doesn't exist or is outside the allowed
+  root …"); a save closes the modal; with nothing changed *Save* just closes it. An organization
+  admin's own save is the decision: no approval card (the card is the agent's tool door's).
+- **VPN.** The row is the layer's view of `vpn.enabled`, read on its own after the modal opened
+  (`settingsVpnView`; the status helper is slow, and a conversation without a prepared service is
+  answered from its record with no helper run): *VPN* — On or Off, the service's status words and
+  missing secrets as the view's detail, *Turn on* / *Turn off* only when the view accepts the
+  other value from the person, else the layer's reason ("Turn on Network for this channel before
+  enabling VPN.", "Only someone who manages this conversation can change that."), and *Refresh*,
+  which reads the view again. A click changes it through `changeSettings` on the page's door, whose
+  external writer hands it to the VPN control with an `authorize` judged again before and inside
+  the control's lock; a refusal is the error view in the layer's words. Its `channel_vpn_*` audit
+  events name the source `slack-settings` (was `slack_settings`). The buttons' action ids, their
+  HMAC binding to the view's channel, slug and owner, the view-hash guard and the hydrate after
+  `views.open` are unchanged. `channelSettingsEditOptions` no longer carries `canManageVpn`.
+- Unchanged: every existing block and action id, the direct-message ids, the Bolt registrations,
+  the access roster and membership lock, the 100-option caps and the other pages. The worst case
+  (an admin, a pinned thread with license rows, the VPN switch, all six inputs) is 32 blocks.
+  → TEST-PLAN: Slack's Settings page sets the VPN, the folders and the agent profile.
+
 ## The Teams and Google Chat settings card sets the VPN, the folders and the agent profile through the settings layer (0.7.3, 2026-12-06)
 
 The General card Microsoft Teams and Google Chat share (`src/platforms/msteams/settings-general.js`:

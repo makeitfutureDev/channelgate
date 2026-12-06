@@ -533,6 +533,17 @@
   The harness and license picker asks the layer for its choices under the lock as the card shows
   it, saved or not, and withdraws what the layer does not list; a lock edit asks again. An older
   gateway's answer keeps the editor's own rules. The save request is unchanged.
+- Added (Slack): Settings → Agent shows and changes a conversation's work folder, additional
+  folders (one `rw /path` or `ro /path` per line), Google Drive folder and, in a shared
+  conversation, its agent-directory description, examples and *Hidden* switch through the settings
+  layer: an input only where the person may change it, else a line with the value and the layer's
+  reason. The modal's *Save* writes the changed ones together or not at all; a refusal appears
+  under its field; a Save that cannot finish within Slack's answer window is refused before it
+  writes ("That took too long; nothing was saved."), and a value too long for a Slack input is
+  shown read-only with its typed command. Changed: the VPN row's switch now goes through the settings layer and is
+  offered only when the layer accepts the change, else its reason ("Turn on Network for this
+  channel before enabling VPN."); the row shows On or Off with the service's status words. Its
+  `channel_vpn_*` audit events now name the source `slack-settings` (was `slack_settings`).
 - Changed: the Teams and Google Chat settings card shows and changes a conversation's work
   folder, additional folders (one `rw /path` or `ro /path` per line), Google Drive folder and, in a
   shared conversation, its agent-directory description, examples and *Hidden* switch through the

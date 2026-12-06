@@ -10,6 +10,9 @@ import { channelMode, modeLabel } from "../gateway/modes.js";
 import { POSTURE_AUTO, POSTURE_LEAN, POSTURE_MODE, POSTURE_NETWORK, POSTURE_SKILL_SWAP } from "../gateway/settings/posture.ts";
 import { ACCESS_MANAGE_POLICY, ACCESS_NAMED_USERS, ACCESS_WHO } from "../gateway/settings/access.ts";
 import { ALL_HARNESSES, POLICY_APPROVED_HARNESSES } from "../gateway/settings/policy.ts";
+import { WORKSPACE_DRIVE_FOLDER, WORKSPACE_EXTRA_FOLDERS, WORKSPACE_WORK_DIR } from "../gateway/settings/workspace.ts";
+import { DIRECTORY_DESCRIPTION, DIRECTORY_EXAMPLES, DIRECTORY_HIDDEN } from "../gateway/settings/directory.ts";
+import { VPN_ENABLED } from "../gateway/settings/vpn.ts";
 import { MIN_MASKABLE_LENGTH } from "../config/channel-env.js";
 import { getEmailAccountsEnabled } from "../config/settings.js";
 import { nextCronRun } from "../util/cron.js";
@@ -343,33 +346,138 @@ function vpnButton(state, enabled) {
 }
 
 // The VPN is one more thing this channel's network either does or does not do, so it rides
-// directly under the network switch instead of owning a section further down the page. One state
-// word and its controls — the paragraphs explaining what a VPN is are documentation, not settings.
-// A message is kept only for the two states whose label cannot say why on its own (a failure and
-// an unavailable service), and that is exactly the diagnosis a refused toggle reports.
-const VPN_STATE_LABELS = Object.freeze({
-  unconfigured: "Not configured", unavailable: "Unavailable", off: "Off",
-  starting: "Starting", on: "On", stopping: "Stopping", failed: "Failed",
-});
-
-function vpnRows(snapshot, state, { canManageVpn }) {
-  const vpn = snapshot.vpn;
+// directly under the network switch instead of owning a section further down the page. It is the
+// settings layer's view of `vpn.enabled` (src/gateway/settings/vpn.ts), read after the modal opened
+// because its status helper is slow (src/slack/app.js settingsVpnView): on or off, the status
+// words and missing secrets the view carries, and the switch only when the layer accepts turning
+// it the other way from this person now — else why not, in the layer's words (Network off, missing
+// secrets, a change already under way, who may switch it). `snapshot.vpn` absent: still being read.
+function vpnRows(snapshot, state) {
+  const view = snapshot.vpn?.key === VPN_ENABLED ? snapshot.vpn : null;
   const buttons = [vpnButton(state)];
-  // Stopping remains possible while a tunnel is starting or failed. A running control operation
-  // must settle before another one can be accepted by the service.
-  if (canManageVpn && vpn?.configured && !vpn.busy && vpn.state !== "unavailable") {
-    if (vpn.enabled || vpn.running || ["on", "starting"].includes(vpn.state)) buttons.unshift(vpnButton(state, false));
-    else if (vpn.state !== "stopping" && vpn.allowNetwork && !vpn.missingSecrets?.length) buttons.unshift(vpnButton(state, true));
-  }
-  const explained = vpn?.message && ["failed", "unavailable"].includes(vpn.state);
+  const offered = Boolean(view) && offersOther(view);
+  if (offered) buttons.unshift(vpnButton(state, view.value !== true));
+  // A reason the status words already say (an unreadable service) is not said twice.
+  const reason = view && !offered && view.reason && !String(view.detail || "").includes(view.reason) ? view.reason : "";
   return [
-    { type: "section", text: mrkdwn(`*VPN* — ${vpn ? (VPN_STATE_LABELS[vpn.state] || "Unknown") : "Checking status…"}`) },
-    ...(explained ? [{ type: "context", elements: [mrkdwn(escapeMrkdwn(vpn.message))] }] : []),
-    ...(vpn?.missingSecrets?.length
-      ? [{ type: "context", elements: [mrkdwn(`Missing channel secrets: ${vpn.missingSecrets.map(inlineCode).join(", ")}`)] }]
-      : []),
+    { type: "section", text: mrkdwn(`*VPN* — ${view ? (view.value === true ? "On" : "Off") : "Checking status…"}`) },
+    ...(view?.detail ? [context(escapeMrkdwn(view.detail))] : []),
+    ...(reason ? [context(`🔒 ${escapeMrkdwn(reason)}`)] : []),
     { type: "actions", elements: buttons },
   ];
+}
+
+// ── The conversation's configuration ─────────────────────────────────────────────────────────
+// Its work folder, additional folders and Google Drive folder, and in a shared conversation its
+// agent-directory profile: the settings layer's views of groups workspace and directory
+// (src/gateway/settings/workspace.ts, directory.ts), asked in the page's one read
+// (src/slack/app.js settingsModalViews). Each is an input where its view is editable — saved with
+// the modal's Save, all in one change of the settings layer — else one line with its value and
+// the view's reason. A direct message has no directory profile, so the layer lists none there.
+//
+// An input's block id carries a digest of the value it showed: Slack keeps what was typed into a
+// block across a repaint, so a value changed elsewhere gets a new block (showing the new value)
+// instead of the old typing being saved over it. Save submits only what differs from what an
+// input showed, so a stored value no longer accepted (a work folder from before a root was
+// narrowed) is never checked again by an unrelated save.
+export const CONFIG_BLOCK_PREFIX = "cg_config_";
+const CONFIG_GROUPS = Object.freeze([
+  ["Workspace", [
+    { field: "workDir", key: WORKSPACE_WORK_DIR, command: "/workdir" },
+    { field: "extraFolders", key: WORKSPACE_EXTRA_FOLDERS, hint: "One rw /path or ro /path per line.", command: "/folders" },
+    { field: "driveFolder", key: WORKSPACE_DRIVE_FOLDER, command: "/drive" },
+  ]],
+  ["Agent directory profile", [
+    { field: "agentDescription", key: DIRECTORY_DESCRIPTION, multiline: true, command: "/agent-description" },
+    { field: "agentExamples", key: DIRECTORY_EXAMPLES, hint: "One example per line.", command: "/agent-examples" },
+    { field: "agentHidden", key: DIRECTORY_HIDDEN },
+  ]],
+]);
+const CONFIG_SPECS = Object.freeze(Object.fromEntries(CONFIG_GROUPS.flatMap(([, specs]) => specs.map((spec) => [spec.field, spec]))));
+const CONFIG_HIDDEN_VALUE = "hidden";
+// Slack's longest plain_text_input. An input prefilled with more than this is refused by Slack
+// (invalid_blocks), which would fail the whole modal, so a longer stored value is drawn read-only.
+export const CONFIG_INPUT_MAX_LENGTH = 3000;
+const configBlockId = (field, shown) => `${CONFIG_BLOCK_PREFIX}${field}_${createHmac("sha256", "cg-settings-config").update(String(shown)).digest("hex").slice(0, 8)}`;
+// A value as a read-only line shows it: a switch as On/Off, a list as its entries.
+function configText(spec, view) {
+  if (view.kind === "toggle") return view.value === true ? "On" : "Off";
+  const entries = String(view.value ?? "").split("\n").map((entry) => entry.trim()).filter(Boolean);
+  if (!entries.length) return spec.field === "workDir" ? "Default" : "Not set";
+  return spec.field === "agentDescription" ? escapeMrkdwn(entries.join(" ")) : entries.map(inlineCode).join(", ");
+}
+
+function configRows(opts) {
+  const rows = [];
+  for (const [heading, specs] of CONFIG_GROUPS) {
+    const group = [];
+    for (const spec of specs) {
+      const view = viewOf(opts, spec.key);
+      if (!view) continue;
+      const toggle = view.kind === "toggle";
+      const shown = String(view.value ?? "");
+      const tooLong = !toggle && view.editable && shown.length > CONFIG_INPUT_MAX_LENGTH;
+      if (tooLong || !(toggle ? offersOther(view) : view.editable)) {
+        const reason = tooLong ? `Too long to edit here: use ${spec.command} in the conversation.` : view.reason;
+        // The reason is never cut off: a long value is shortened to leave room for it.
+        const locked = lockedText(reason);
+        const head = `*${escapeMrkdwn(view.label)}* · ${configText(spec, view)}`;
+        group.push({ type: "context", elements: [
+          mrkdwn(`${head.length + locked.length > 2000 ? `${head.slice(0, 1999 - locked.length)}…` : head}${locked}`),
+          ...(view.detail ? [mrkdwn(escapeMrkdwn(view.detail).slice(0, 2000))] : []),
+        ] });
+        continue;
+      }
+      if (toggle) {
+        const choice = option("Hidden from search_agents", CONFIG_HIDDEN_VALUE);
+        group.push({
+          type: "input", block_id: configBlockId(spec.field, view.value === true), optional: true, label: plain(view.label),
+          element: { type: "checkboxes", action_id: SETTINGS_FIELD_ACTION_ID, options: [choice], ...(view.value === true ? { initial_options: [choice] } : {}) },
+        });
+        continue;
+      }
+      const hint = [spec.hint, view.detail].filter(Boolean).join(" ");
+      group.push({
+        type: "input", block_id: configBlockId(spec.field, shown), optional: true, label: plain(view.label),
+        element: {
+          type: "plain_text_input", action_id: SETTINGS_FIELD_ACTION_ID, max_length: CONFIG_INPUT_MAX_LENGTH,
+          ...(view.multiline || spec.multiline ? { multiline: true } : {}),
+          ...(shown ? { initial_value: shown } : {}),
+        },
+        ...(hint ? { hint: plain(hint.slice(0, 2000)) } : {}),
+      });
+    }
+    if (group.length) rows.push(context(`*${heading}*`), ...group);
+  }
+  return rows.length ? [{ type: "divider" }, ...rows] : [];
+}
+
+/**
+ * The configuration changes a submitted Settings page carries: each input whose value differs
+ * from what it showed (its element's initial value, as Slack hands the view back), as a change of
+ * the settings layer with the block it came from, so a refusal lands under its field. A list is
+ * submitted whole, as its lines.
+ */
+export function readConfigSubmission(view = {}) {
+  const values = view?.state?.values || {};
+  const changes = [];
+  for (const block of Array.isArray(view?.blocks) ? view.blocks : []) {
+    const blockId = String(block?.block_id || "");
+    if (block?.type !== "input" || !blockId.startsWith(CONFIG_BLOCK_PREFIX)) continue;
+    const spec = CONFIG_SPECS[blockId.slice(CONFIG_BLOCK_PREFIX.length).split("_")[0]];
+    const entry = values[blockId]?.[SETTINGS_FIELD_ACTION_ID];
+    if (!spec || !entry) continue;
+    if (block.element?.type === "checkboxes") {
+      const was = (block.element.initial_options || []).some((choice) => choice?.value === CONFIG_HIDDEN_VALUE);
+      const now = (entry.selected_options || []).some((choice) => choice?.value === CONFIG_HIDDEN_VALUE);
+      if (now !== was) changes.push({ key: spec.key, value: now, blockId });
+      continue;
+    }
+    const lines = (text) => String(text ?? "").replace(/\r\n?/g, "\n");
+    const now = lines(entry.value);
+    if (now !== lines(block.element?.initial_value)) changes.push({ key: spec.key, value: now, blockId });
+  }
+  return changes;
 }
 
 
@@ -779,8 +887,8 @@ const MODE_FLAGS_BLOCK_ID = "cg_mode_flags";
 
 // The settings layer's views the page was built with (src/gateway/settings/service.ts
 // describeSettings, asked by src/slack/app.js through the door the page writes through): which of
-// the conversation's posture, access and approved-harness settings this person may change here,
-// and to what. The page draws its controls from that answer and decides none itself; without it
+// the conversation's posture, access, approved-harness and configuration settings this person may
+// change here, and to what. The page draws its controls from that answer and decides none itself; without it
 // (the views could not be read) everything is shown read-only.
 const viewOf = (opts, key) => (Array.isArray(opts.settings) && opts.settings.find((view) => view?.key === key)) || null;
 // A choice's options this person may pick, and the stored value they could not pick again
@@ -915,7 +1023,9 @@ function agentPage(snapshot, state, opts) {
     ...(snapshot.workspaceLink ? [context("Mode, Auto, Lean and network follow the source conversation.")] : modeRows(snapshot, state, opts)),
     // No service provisioned: one line, no controls. A provisioned one (or one still being read —
     // `vpn` absent until the hydration pass fills it in) gets its state and controls.
-    ...(snapshot.workspaceLink ? [] : vpn && vpn.configured === false ? [context("VPN · Not configured")] : vpnRows(snapshot, state, { canManageVpn: opts.canManageVpn })),
+    ...(snapshot.workspaceLink ? [] : vpn && vpn.configured === false ? [context("VPN · Not configured")] : vpnRows(snapshot, state)),
+    // A linked conversation works in its source's folders, like its mode and network.
+    ...(snapshot.workspaceLink ? [] : configRows(opts)),
   ];
 }
 
@@ -1312,8 +1422,8 @@ const MAX_VIEW_BLOCKS = 100;
 
 export function buildChannelSettingsView(snapshot = {}, state = {}, {
   tab = state.tab,
-  // The settings layer's views of the conversation's posture, access and approved harnesses for
-  // this person on this page (see viewOf above).
+  // The settings layer's views of the conversation's posture, access, approved harnesses and
+  // configuration for this person on this page (see viewOf above).
   settings = null,
   canEditSecrets = false,
   // The organization scope reaches every conversation, so it is admin-only even for someone who
@@ -1322,13 +1432,12 @@ export function buildChannelSettingsView(snapshot = {}, state = {}, {
   canManageCloudMcp = false,
   canManageCustomMcp = false,
   canManageConnections = false,
-  canManageVpn = false,
   notice = "",
 } = {}) {
   const pages = settingsPages({ isDM: snapshot.isDM });
   const wanted = normalizeTab(tab);
   const active = pages.includes(wanted) ? wanted : pages[0];
-  const opts = { settings, canEditSecrets, canEditOrgSecrets, canManageCloudMcp, canManageCustomMcp, canManageConnections, canManageVpn };
+  const opts = { settings, canEditSecrets, canEditOrgSecrets, canManageCloudMcp, canManageCustomMcp, canManageConnections };
   const content = snapshot.workspaceLink && ["access", "mcp", "skills"].includes(active)
     ? [context("These shared settings are managed in the source conversation. Your personal settings remain under You.")]
     : {

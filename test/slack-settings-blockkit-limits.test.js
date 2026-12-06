@@ -27,6 +27,8 @@ function validateElement(e, where, problems) {
     if (e.placeholder && !(len(e.placeholder) > 0 && len(e.placeholder) <= 150)) bad(`placeholder length ${len(e.placeholder)}`);
     if (e.max_length !== undefined && !(e.max_length >= 1 && e.max_length <= 3000)) bad(`max_length ${e.max_length}`);
     if (e.initial_value !== undefined && !(typeof e.initial_value === "string" && e.initial_value.length > 0)) bad(`initial_value ${JSON.stringify(e.initial_value)}`);
+    // Slack refuses the whole view when a prefilled value is longer than the input accepts.
+    if (typeof e.initial_value === "string" && e.initial_value.length > (e.max_length ?? 3000)) bad(`initial_value length ${e.initial_value.length} over max_length ${e.max_length ?? 3000}`);
   }
   if (["static_select", "multi_static_select", "overflow", "checkboxes", "radio_buttons"].includes(e.type)) {
     const opts = e.options || (e.option_groups || []).flatMap((g) => g.options) || [];
@@ -98,7 +100,7 @@ const base = {
   my: {}, vpn: { configured: false, state: "unconfigured" }, mySkillPicker: {}, skillPicker: {},
 };
 // Everything editable: every page flag, and settings-layer views that offer every value.
-const everything = { canEditRuntime: true, settings: settingViews({}, { harnesses: harnessOptions }), canEditSecrets: true, canEditOrgSecrets: true, canManageCloudMcp: true, canManageCustomMcp: true, canManageVpn: true };
+const everything = { canEditRuntime: true, settings: settingViews({}, { harnesses: harnessOptions }), canEditSecrets: true, canEditOrgSecrets: true, canManageCloudMcp: true, canManageCustomMcp: true };
 const nothing = {};
 
 test("every Settings page respects Slack's Block Kit limits for admins and members, channels and DMs", () => {
@@ -127,4 +129,53 @@ test("an empty or retired approved-harness policy renders the picker unselected 
   const all = buildChannelSettingsView({ ...base, runtime: { ...base.runtime, approvedEngines: null } }, { tab: "agent", c: "C1", u: "U1" }, everything);
   const select = all.blocks.map((b) => b.accessory).find((e) => e?.type === "multi_static_select");
   assert.equal(select.initial_options.length, 1);
+});
+
+// The worst case of the Agent page: an organization admin, opened from a pinned thread with
+// several licenses on each row, in a channel with a prepared VPN service whose switch is offered,
+// and every configuration setting (work folder, additional folders, Drive folder, agent profile)
+// an input with its value and status line.
+test("an admin's Agent page with the VPN row and every configuration input stays within Slack's limits", () => {
+  const licenses = { options: [{ value: "any", label: "Any license" }, { value: "claude-lic-1", label: "Team" }, { value: "claude-lic-2", label: "Backup" }], selected: "claude-lic-1", others: [{ value: "claude-lic-2", label: "Backup" }], also: ["claude-lic-2"] };
+  const row = (engine) => ({ values: { engine, model: "sonnet", effort: "high" }, license: licenses, selection: "Team", pinned: true, sessionEngineLabel: "Codex", inherited: {},
+    options: { engines: harnessOptions, models: Array.from({ length: 120 }, (_, i) => ({ label: `model-${i}`, value: `model-${i}` })), efforts: [{ label: "High", value: "high" }] } });
+  const text = (key, value, extra = {}) => ({ key, scope: "channel", group: key.split(".")[0], label: key, description: "", kind: "text", value, effective: value, inheritedFrom: null,
+    options: null, accepts: null, dependsOn: [], editable: true, reason: "", said: "", detail: "d".repeat(300), ...extra });
+  const config = [
+    text("workspace.workDir", "/srv/projects/app"),
+    text("workspace.extraFolders", Array.from({ length: 8 }, (_, i) => `ro /srv/projects/shared-${i}`).join("\n"), { multiline: true }),
+    text("workspace.driveFolder", "https://drive.google.com/drive/folders/abc"),
+    text("directory.description", "x".repeat(600)),
+    text("directory.examples", Array.from({ length: 6 }, (_, i) => `${i}`.repeat(160)).join("\n"), { multiline: true }),
+    { ...text("directory.hidden", false), kind: "toggle", accepts: [true, false] },
+  ];
+  const vpn = { key: "vpn.enabled", scope: "channel", group: "vpn", label: "VPN", description: "", kind: "toggle", value: false, effective: false, inheritedFrom: null,
+    options: null, accepts: [true, false], dependsOn: [], editable: true, reason: "", said: "", detail: "VPN is off. Missing channel Secrets: VPN_PASSWORD." };
+  const snapshot = { ...base, vpn, runtime: { ...base.runtime, channelLogin: true, channelLoginStatus: "Signed in", scopes: { channel: row("claude-lic-1"), thread: row("claude-lic-1") } } };
+  const view = buildChannelSettingsView(snapshot, { tab: "agent", channelId: "C1", ownerId: "U1", slug: "chan", threadTs: "1.1" },
+    { ...everything, settings: [...everything.settings, ...config], tab: "agent", notice: "✅ Saved." });
+  assert.deepEqual(blockKitProblems(view, "admin/vpn/agent"), []);
+  assert.ok(view.blocks.length < 100, `${view.blocks.length} blocks`);
+  assert.equal(view.blocks.filter((block) => block.type === "input").length, 6, "every configuration input is drawn, none cut by the block limit");
+  assert.equal(view.submit?.text, "Save");
+  assert.ok(view.blocks.some((block) => (block.elements || []).some((element) => element.action_id === "cg_channel_settings_vpn_toggle")), "the VPN switch is offered");
+});
+
+// A stored value longer than an input accepts (16 additional folders with deep paths) would make
+// Slack refuse the whole modal if prefilled: the row is drawn read-only, its reason naming the
+// typed command that edits it, and the rest of the page keeps its inputs.
+test("a configuration value longer than an input accepts is drawn read-only, and the page stays valid", () => {
+  const long = Array.from({ length: 16 }, (_, i) => `rw /srv/${"deep-project-tree/".repeat(11)}folder-${i}`).join("\n");
+  assert.ok(long.length > 3000, `${long.length} characters`);
+  const text = (key, value, extra = {}) => ({ key, scope: "channel", group: key.split(".")[0], label: key, description: "", kind: "text", value, effective: value, inheritedFrom: null,
+    options: null, accepts: null, dependsOn: [], editable: true, reason: "", said: "", detail: "", ...extra });
+  const config = [text("workspace.workDir", "/srv/projects/app"), text("workspace.extraFolders", long, { multiline: true, label: "Additional folders" })];
+  const view = buildChannelSettingsView(base, { tab: "agent", channelId: "C1", ownerId: "U1", slug: "chan" }, { ...everything, settings: [...everything.settings, ...config], tab: "agent" });
+  assert.deepEqual(blockKitProblems(view, "admin/long-folders/agent"), []);
+  const inputs = view.blocks.filter((block) => block.type === "input").map((block) => block.block_id.split("_")[2]);
+  assert.deepEqual(inputs, ["workDir"], "the work folder stays an input; the over-long folders are not one");
+  const line = view.blocks.flatMap((block) => block.elements || []).find((element) => String(element.text || "").startsWith("*Additional folders* · "));
+  assert.ok(line, "the folders are shown as a read-only line");
+  assert.match(line.text, /🔒 Too long to edit here: use \/folders in the conversation\.$/);
+  assert.ok(line.text.length <= 2000);
 });
