@@ -239,7 +239,7 @@ Revoke or remove a credential: one tool with a `type` (`api_token`, `skill_token
 
 ## change_credential
 
-Change a stored credential without changing its value: one tool with a `type` (today only `secret`) and exactly one change per call, `mode` or `allow_host`. It replaces `set_secret_mode` and `allow_secret_host`. The older names no longer work: a call by one runs nothing and is answered with the tool, type and fields to use now, and an approval card saved under one before the upgrade is refused when clicked (ask again).
+Change a stored credential without changing its value: one tool with a `type` (today only `secret`) and exactly one change per call, `mode` or `allow_host`. It replaces `set_secret_mode` and `allow_secret_host`. The older names no longer work: a call by one runs nothing and is answered with the tool, type and fields to use now, and an approval card saved under one before the upgrade is carried over to the new call by the update.
 
 ### `secret` (was `set_secret_mode` and `allow_secret_host`)
 

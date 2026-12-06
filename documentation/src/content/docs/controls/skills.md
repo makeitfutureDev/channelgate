@@ -73,7 +73,7 @@ Report recorded skill use in this conversation.
 
 ## skill_grants
 
-Show and change which skills are active: one tool with an `action` (`show`, `add`, `remove`) and, for `add` and `remove`, a `scope` (`channel`, `personal` or `organization`). It replaces `show_channel_skills`, `add_channel_skills`, `remove_channel_skills`, `add_my_skills`, `remove_my_skills`, `add_org_skills` and `remove_org_skills`. The older names no longer work: a call by one runs nothing and is answered with the tool, action and fields to use now, and an approval card saved under one before the upgrade is refused when clicked (ask again). The `organization` scope is listed only to organization admins, and adding an organization grant posts the admin approval card.
+Show and change which skills are active: one tool with an `action` (`show`, `add`, `remove`) and, for `add` and `remove`, a `scope` (`channel`, `personal` or `organization`). It replaces `show_channel_skills`, `add_channel_skills`, `remove_channel_skills`, `add_my_skills`, `remove_my_skills`, `add_org_skills` and `remove_org_skills`. The older names no longer work: a call by one runs nothing and is answered with the tool, action and fields to use now, and an approval card saved under one before the upgrade is carried over to the new call by the update. The `organization` scope is listed only to organization admins, and adding an organization grant posts the admin approval card.
 
 ### `show` (was `show_channel_skills`)
 
@@ -173,7 +173,7 @@ Stop organization-wide grants.
 
 ## skill_templates
 
-Skill templates: one tool with an `action`. `list`, `preview` and `apply` are open to anyone admitted to the conversation; `update` is offered to organization admins only, and adding skills to a template posts the admin approval card. It replaces `list_skill_templates`, `preview_skill_template`, `set_channel_skill_template` and `update_skill_template`. The older names no longer work: a call by one runs nothing and is answered with the tool, action and fields to use now, and an approval card saved under one before the upgrade is refused when clicked (ask again).
+Skill templates: one tool with an `action`. `list`, `preview` and `apply` are open to anyone admitted to the conversation; `update` is offered to organization admins only, and adding skills to a template posts the admin approval card. It replaces `list_skill_templates`, `preview_skill_template`, `set_channel_skill_template` and `update_skill_template`. The older names no longer work: a call by one runs nothing and is answered with the tool, action and fields to use now, and an approval card saved under one before the upgrade is carried over to the new call by the update.
 
 ### `list` (was `list_skill_templates`)
 
@@ -386,7 +386,7 @@ Approve or reject a proposal.
 
 ## skill_sources
 
-Configure where catalog skills come from: one tool with an `action` (`list`, `add`, `set`, `remove`, `sync`, `exclude`), offered to organization admins only. Adding a source posts the admin approval card; the peer `token` given with `add` is held in memory for that card and never saved with it, so after a gateway restart the click reports that the token was not kept and the call must be made again. It replaces `list_skill_sources`, `add_skill_source`, `set_skill_source`, `remove_skill_source`, `sync_skill_sources` and `set_skill_excluded`. The older names no longer work: a call by one runs nothing and is answered with the tool, action and fields to use now, and an approval card saved under one before the upgrade is refused when clicked (ask again).
+Configure where catalog skills come from: one tool with an `action` (`list`, `add`, `set`, `remove`, `sync`, `exclude`), offered to organization admins only. Adding a source posts the admin approval card; the peer `token` given with `add` is held in memory for that card and never saved with it, so after a gateway restart the click reports that the token was not kept and the call must be made again. It replaces `list_skill_sources`, `add_skill_source`, `set_skill_source`, `remove_skill_source`, `sync_skill_sources` and `set_skill_excluded`. The older names no longer work: a call by one runs nothing and is answered with the tool, action and fields to use now, and an approval card saved under one before the upgrade is carried over to the new call by the update.
 
 ### `list` (was `list_skill_sources`)
 

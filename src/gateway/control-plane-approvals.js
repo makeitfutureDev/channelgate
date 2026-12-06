@@ -14,8 +14,15 @@ import { getChannelEntry, getChannelMeta, isAdminPrincipal, isApproved } from ".
 import { isChannelWorker } from "./egress-hosts.js";
 import { canManage, isAuthorized } from "./modes.js";
 import { retiredTool } from "../mcp/tool-names.ts";
+import { RETIRED_TOOL_CARD_PREFIX } from "../db/retired-tool-cards-migration.ts";
 
 export const CONTROL_PLANE_ACTION = "control_plane";
+// A pending card saved under a tool name retired in 0.7.3 was translated to the call that name
+// stands for now, or closed (failed, its error starting with this prefix) when the gateway was
+// updated (src/db/retired-tool-cards-migration.ts). A click on a closed one is answered with
+// RETIRED_TOOL_CARD_NOTICE (user-approval-requests.ts replacedCardNotice) and applies nothing.
+export { RETIRED_TOOL_CARD_PREFIX };
+export const RETIRED_TOOL_CARD_NOTICE = "This request was made with a tool name retired in 0.7.3 and decides nothing any more. Ask the agent again.";
 // Who may click Approve: a gateway admin, a channel manager, the requester themself (a personal
 // secret's owner), an authorized worker, or anyone authorized to work in the channel ("").
 export const CONTROL_PLANE_TIERS = Object.freeze(["admin", "manage", "owner", "worker", ""]);
@@ -124,7 +131,8 @@ export async function executeControlPlaneApproval(record) {
       throw new Error("Invalid saved control-plane approval.");
     }
     // A card saved under a tool name retired since (cards never expire) is never applied under
-    // the old name, nor translated: the record fails and nothing runs (src/mcp/tool-names.ts).
+    // the old name: the update's migration translated or closed every pending one, and any other
+    // fails here and nothing runs (src/mcp/tool-names.ts).
     const retired = retiredTool(action.tool);
     if (retired) {
       throw new Error(`This request was saved under \`${action.tool}\`, which became \`${retired.tool}\` in ${retired.retiredIn}, and is no longer applied under the old name. Ask again; nothing was changed.`);

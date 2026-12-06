@@ -12,6 +12,7 @@
 // answer its new twin carries, so it decides exactly as it always did.
 import { logEvent } from "../util/logger.js";
 import { replacedCardNotice } from "../gateway/user-approval-requests.ts";
+import { RETIRED_TOOL_CARD_NOTICE } from "../gateway/control-plane-approvals.js";
 import {
   APPROVAL_NOT_AUTHORIZED, DURABLE_APPROVALS_UNAVAILABLE, MODEL_REQUESTED_REFUSAL,
   approvalClickMatchesCard, approvalIsModelRequested, approvalScopesFor, canResolveApproval, lookupApproval, setApprovalCardRenderer,
@@ -92,11 +93,13 @@ async function whisper(client, { channel, userId, messageTs }, text) {
 
 const TIER_WORDS = { worker: "an authorized channel member with write access", admin: "a gateway *admin*", owner: "the requester (or an admin)" };
 
-// What a click or a comment on a request no longer pending is told: retired for a newer card, or
-// handled (a durable row), or expired or handled (a request held in memory, a restart included).
+// What a click or a comment on a request no longer pending is told: retired for a newer card,
+// closed by the update for a retired tool name, or handled (a durable row), or expired or handled
+// (a request held in memory, a restart included).
+const goneTitle = (replaced) => (replaced === RETIRED_TOOL_CARD_NOTICE ? "Closed by the update" : "Replaced by a newer card");
 function goneNotice(record, durable) {
   const replaced = replacedCardNotice(record);
-  return replaced ? uiNotice("↪️ Replaced by a newer card", replaced)
+  return replaced ? uiNotice(`↪️ ${goneTitle(replaced)}`, replaced)
     : uiNotice("Approval handled", durable ? "✅ This durable approval was already handled and cannot be used twice." : "⏱ This approval expired or was already handled.");
 }
 
@@ -108,7 +111,7 @@ async function beforeApprovalClick({ client, envelope, ref, data, openDialog }) 
     const replaced = replacedCardNotice(record);
     const notice = goneNotice(record, durable);
     try {
-      await client.chat.update({ channel, ts, text: replaced ? "Replaced by a newer card" : "Approval handled", blocks: blocksOf(notice) });
+      await client.chat.update({ channel, ts, text: replaced ? goneTitle(replaced) : "Approval handled", blocks: blocksOf(notice) });
     } catch {
       /* message gone */
     }

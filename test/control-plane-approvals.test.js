@@ -12,6 +12,7 @@ ensureTestEnv();
 
 const cp = await import("../src/gateway/control-plane-approvals.js");
 const { approvalActionKey } = await import("../src/gateway/approval-requests.js");
+const { translateRetiredCard } = await import("../src/db/retired-tool-cards-migration.ts");
 const secretHost = await import("../src/gateway/secret-host-approvals.js");
 const scoped = await import("../src/config/scoped-env.js");
 const { patchChannelEnv } = await import("../src/config/channel-env.js");
@@ -86,9 +87,26 @@ test("a card saved under add_skill_source before the upgrade is refused at the c
     const kept = await cp.executeControlPlaneApproval({ id: "appr-old-2", status: "executing", channelId: CHANNEL, slug: SLUG, authorId: ADMIN, decidedBy: ADMIN, action: stored });
     assert.deepEqual(kept, { ok: false, error: refusal }, "a kept token does not apply the old name either");
     assert.equal(calls.length, 0, "nothing was invoked");
+    // The update's migration (src/db/retired-tool-cards-migration.ts) translates such a pending row
+    // to skill_sources action `add`, still naming the token it never kept: the click then says to
+    // ask again instead of adding a source without it.
+    const translation = translateRetiredCard("add_skill_source", stored.args);
+    assert.deepEqual(translation, { tool: "skill_sources", args: { kind: "gateway", url: "https://peer.example", mode: "review", action: "add" } });
+    const migrated = { ...stored, tool: translation.tool, args: translation.args };
+    const notKept = await cp.executeControlPlaneApproval({ id: "appr-old-3", status: "executing", channelId: CHANNEL, slug: SLUG, authorId: ADMIN, decidedBy: ADMIN, action: migrated });
+    assert.match(notKept.error, /`token` given with this request was not kept across a gateway restart\. Call skill_sources \(action `add`\) again/);
+    assert.equal(calls.length, 0, "nothing was invoked");
   } finally {
     cp.__resetControlPlaneApprovals();
   }
+});
+
+test("a card the update closed for a retired tool name is marked with the exported prefix and answers its own notice", async () => {
+  const { RETIRED_TOOL_CARD_PREFIX } = await import("../src/db/retired-tool-cards-migration.ts");
+  const { replacedCardNotice } = await import("../src/gateway/user-approval-requests.ts");
+  assert.equal(cp.RETIRED_TOOL_CARD_PREFIX, RETIRED_TOOL_CARD_PREFIX);
+  assert.equal(replacedCardNotice({ status: "failed", error: `${cp.RETIRED_TOOL_CARD_PREFIX} saved under \`set_channel_bash\`` }), cp.RETIRED_TOOL_CARD_NOTICE);
+  assert.equal(cp.RETIRED_TOOL_CARD_NOTICE, "This request was made with a tool name retired in 0.7.3 and decides nothing any more. Ask the agent again.");
 });
 
 test("the executor fails closed without an invoker, and a refusal from the handler is a failure, not a consumed success", async () => {
