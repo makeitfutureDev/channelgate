@@ -1,6 +1,6 @@
 // Slack's conversation access: the work folder of one Slack conversation for one person right
 // now. The file explorer, the secrets manager and the channel menu call it on every open and click
-// (src/slack/app.js fileExplorerContext); the core reaches it as the Slack adapter's
+// (src/slack/handlers/file-explorer.ts fileExplorerContext); the core reaches it as the Slack adapter's
 // `workspaceAccess` service (src/platforms/contract.js ADAPTER_SERVICES) — the browser file links
 // (src/web/app.js) and question forms (src/gateway/question-access.js) — exactly as it reaches the
 // Teams and Google Chat ones. Same resolution, same authorization gate, same "are you still a
