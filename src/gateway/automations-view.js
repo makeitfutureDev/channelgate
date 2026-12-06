@@ -17,14 +17,22 @@ import { activityChannelName } from "../slack/home-threads.js";
 import { apiSourcesForChannel, apiSourceVisible, isApiSource, API_MAX_INFLIGHT } from "./api-run-history.js";
 import { conversationViewers } from "./dashboard-viewers.ts";
 import { getPlatformThread, platformThreadUrl } from "./platform-threads.js";
-import { parseConversationId } from "../platforms/ids.js";
-import { hasConversationSurface } from "../platforms/conversation-surface.ts";
+import { parseConversationId, platformOfConversation } from "../platforms/ids.js";
+import { conversationSurface, hasConversationSurface } from "../platforms/conversation-surface.ts";
 
-// The chat system's own stored link to a run's thread, where the gateway keeps one (the threads
-// it indexes itself, platform-threads.js). "" otherwise: the page then shows no link for that
-// run, and never builds one in another chat system's shape.
-const storedThreadLink = (channelId, thread) => (thread ? platformThreadUrl(getPlatformThread(channelId, String(thread))) : "");
-const withThreadLink = (channelId, run) => { const url = storedThreadLink(channelId, run?.thread); return url ? { ...run, url } : run; };
+// A run's thread link: the chat system's own stored link where the gateway keeps one (the threads
+// it indexes itself, platform-threads.js), else the link the chat system's conversation surface
+// derives from the ids alone (threadLink). "" otherwise: the page then shows no link for that run,
+// and never builds one in another chat system's shape.
+function runThreadLink(channelId, thread, workspaceId = "") {
+  if (!thread) return "";
+  const stored = platformThreadUrl(getPlatformThread(channelId, String(thread)));
+  if (stored) return stored;
+  const platform = platformOfConversation(channelId);
+  if (!hasConversationSurface(platform)) return "";
+  try { return conversationSurface(platform).threadLink?.(parseConversationId(channelId).id, String(thread), { workspaceId }) || ""; } catch { return ""; }
+}
+const withThreadLink = (channelId, run, workspaceId = "") => { const url = runThreadLink(channelId, run?.thread, workspaceId); return url ? { ...run, url } : run; };
 
 // The synthetic conversation of channel-less API runs (api-runs.js API_CHANNEL_ID). Admin-only.
 const API_CHANNEL_ID = "cg-api";
@@ -425,7 +433,7 @@ export async function automationBoard(access, userId, { days = 7, now = new Date
     const conv = { channelId: entry.channelId, name, personal: dm };
     const ctx = { access: viewer.access, userId: viewer.userId, users, now, sinceMs, historyStart, entry: isApi ? { ...entry, channelId: API_CHANNEL_ID } : entry, botName, liveApiRuns, roiSinceMs, monthSinceMs, defaultRate, apiRoi };
     const items = [...sources.map((src) => boardItem(apiFacts(src, ctx), conv, ctx)), ...shown.map((s) => boardItem(scheduleFacts(s, ctx), conv, ctx))]
-      .map((item) => (item.lastRun ? { ...item, lastRun: withThreadLink(entry.channelId, item.lastRun) } : item));
+      .map((item) => (item.lastRun ? { ...item, lastRun: withThreadLink(entry.channelId, item.lastRun, teamId) } : item));
     automations.push(...items);
     conversations.push({ ...conv, count: items.length, attention: items.filter((a) => a.attention).length });
   }

@@ -4,6 +4,36 @@
   "activity": {
     "pages": [
       {
+        "view": "automations",
+        "label": "Automations",
+        "order": 30,
+        "paths": [
+          "automations"
+        ],
+        "requires": [],
+        "entry": "activity/pages/automations.js",
+        "styles": [
+          "kit/kit.css",
+          "views/automation-board.css",
+          "activity/chrome.css"
+        ]
+      },
+      {
+        "view": "roi",
+        "label": "ROI",
+        "order": 40,
+        "paths": [
+          "roi"
+        ],
+        "requires": [],
+        "entry": "activity/pages/roi.js",
+        "styles": [
+          "kit/kit.css",
+          "views/automation-board.css",
+          "activity/chrome.css"
+        ]
+      },
+      {
         "view": "subscriptions",
         "label": "Subscriptions",
         "order": 50,
@@ -81,6 +111,8 @@
     "activity/feed/table.css": "86bd6c91cc628bc05c8ec56dfebc05aaa072d9fe2617075efbea3ecd8658c2ae",
     "activity/feed/table.js": "209d9ad174931182a01437debb0a4d7da4c6824564ea79dbb7bca3b3207b2199",
     "activity/layout.css": "380a6970e86483bf48dbb355fc2c3ceccca03213891c3a355cd5204ed8b6b28d",
+    "activity/pages/automations.js": "4be9d446a3549a81bb6c2845fb798d4d9eb4ac0cabe0ff10d165e479e8f0006f",
+    "activity/pages/roi.js": "7dff98e8e84c81c090e787045f823437cb6fa91acb752fdf3ea6a566c0fbd7d8",
     "activity/pages/settings.js": "5f8f99e68877021754c6a8ccc4e6a408dbfb4a321abe2018cbb3fb0f2570c46c",
     "activity/pages/skills.css": "c1a0f43342184b881fe2eb04108798be59c4989bbc34941765f3e5faf41da6cc",
     "activity/pages/skills.js": "c343f95a4cbb9c074fd528447a44f7dc15ba7cef98361c144cba50e4ab0f63e6",
@@ -99,7 +131,7 @@
     "activity/settings/variables.js": "75dffbca155cd5baf3e7a26250218391c934ecd81bb92eb05f6d55d27019f78b",
     "activity/settings/voice.js": "8268a4762697285ddab7e7a90dccbfbe387cff689ea986e8506f8ea7be162157",
     "activity/theme.css": "29702b488e16a3b2bdd0ea3e61b7e259f6d3928c9f7f1fa044e410611fc22381",
-    "contracts/automations.js": "1c522a25dbf03f6637da086ffa949692a854517c90b77d27657c7330b1c831be",
+    "contracts/automations.js": "1a13feb4d52850731eccf077d5ea4244496bb9508be2caa8a0b80c6c39d39d6c",
     "contracts/boot.js": "f35f2ad8da44190f14abd6162bb5655f4c2ba2e27dc18c6c5677bc460f9faa5a",
     "contracts/connections.js": "37ff959f195bbdb7e02be6a4b6b6a7157b556d6cf44d30e18da8971a28a46d55",
     "contracts/feed.js": "453bf44c2c38ca3fb401781d6dc5f63f6e3f4ab4ce8abc2edd25a8caeba69aaa",
@@ -121,6 +153,8 @@
     "kit/release.js": "10dcf26fae7fb2a038401dfbdd69fc995cbacee16723c17e9d6a53e958fb9ec5",
     "kit/store.js": "9f1dc17e25873e9d8f303baa4a5744be3365b5e7878c003756aebad26484bb4f",
     "kit/styles.js": "1490e7b38d748e5fc5bd54daf5281c28fe3c2a7e7ec8aded3c5a0141f73af1f7",
+    "views/automation-board.css": "88fd434104f06996cf92a4549ee6e3934fa8e22d8d5c142318793a1f4e7701e6",
+    "views/automation-board.js": "3e5eeaf3fcc3599993781084cbe6084c6b29975979736a213439e06edbe5c1ce",
     "views/subscriptions.css": "06d7ab05265760def5b18b50ba13d80a66e263644e1616acf2e778364d4b580b",
     "views/subscriptions.js": "4e4e6a1bd3aa109714aaf64cdc14b0ab4ce6b2bb0a7ce55f41a70dc58833040e",
     "views/thread-settings.css": "7f861877d4486d7bc4550f64177f45fc02c1650453f4431196654cf6b2c962ec",
