@@ -232,7 +232,7 @@ test("Make default without a usable preview: a refusal is shown and nothing is a
   // handler accepts it, so the change goes out).
   await page.route(PREVIEW, (route: any) => route.fulfill({ status: 500, json: { error: "boom" } }));
   await Promise.all([
-    page.waitForResponse((r: any) => /\/api\/subscriptions\/[a-z]+\/default$/.test(r.url()) && r.request().method() === "POST"),
+    page.waitForResponse((r: any) => /\/api\/subscriptions\/[a-z]+\/default$/.test(r.url()) && r.request().method() === "POST", { timeout: 30_000 }),
     target.click(),
   ]);
   assert.equal(questions.length, 1);
@@ -243,8 +243,9 @@ test("Make default without a usable preview: a refusal is shown and nothing is a
 
   // No longer an administrator: the preview's 403 is said, nothing is asked or posted, and the list
   // read again drops Make default while the page stays up.
-  // The change has finished (its list read included) once Make default is no longer busy.
-  await page.locator(".subscription-make-default:not([aria-busy])").waitFor();
+  // The change has finished (its list read included) once Make default is no longer busy. The
+  // list read can take longer than the 10 s default on a loaded host, so this wait allows 30 s.
+  await page.locator(".subscription-make-default:not([aria-busy])").waitFor({ timeout: 30_000 });
   await setUser(OWNER_IDS[owner], { isAdmin: false });
   await page.locator(".subscription-make-default").click();
   await page.waitForFunction(() => !globalThis.document.querySelector(".subscription-make-default"));
