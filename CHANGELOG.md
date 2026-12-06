@@ -2,6 +2,9 @@
 
 ## 0.7.1 — in development
 
+- Video analysis: transcript timestamps follow the spoken words, correcting speech reported
+  tens of seconds early after long silent gaps.
+
 - Slack: short answer text written immediately before a tool call is sent before its tool row,
   even when both callbacks arrive together or Slack requests are backlogged.
 
