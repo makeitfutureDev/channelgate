@@ -5629,6 +5629,78 @@ them.
 6. Open Settings, search "chat connection" and choose the result. Pass: System health opens at
    the gateway status.
 
+### Admin Overview on the dashboard release
+
+The usage rollups, the KPIs, the charts and the running-turn list are engine-independent: they read
+the usage ledger and the run registry and run no engine turn. Deciding an approval from the
+Overview resumes or refuses a waiting engine turn, so the live approval steps run with Claude and
+with Codex. A conversation, a person or an approval of Slack, Microsoft Teams or Google Chat is the
+same row.
+
+Automated: `CG_BROWSER_MODULE=<playwright index.mjs> npm run test:browser --
+test/admin-overview-browser.test.ts test/admin-shell-routing-browser.test.ts
+test/admin-ui-bridge-browser.test.ts test/admin-legacy-token-browser.test.js
+test/admin-kit-subscriptions-browser.test.ts test/admin-system-health-and-log-browser.test.ts`,
+then `node scripts/run-tests.mjs test/ui-admin-overview.test.ts test/dashboard-chart-layout.test.js
+test/dashboard-harness-filter.test.js test/usage-model-breakdown.test.js
+test/admin-navigation.test.js test/ui-build.test.ts test/ui-boundary-static.test.ts`,
+`npm run check:types`, `npm run check:static` and `node scripts/check-ui-only.mjs <base>`. Pass:
+every file and command passes, and the last prints `ui-only: yes` against the commit before the
+page's release commit. Covered, in Chromium on the real admin web app with the working tree's
+release, under the narrowed admin `script-src`, over a real usage ledger of runs on two harnesses
+and three models in a Slack, a Teams and a Google Chat conversation and a direct message: the
+Overview is the home view, "Overview" → `/overview` in the nav, mounted from the release; the
+harness, source and range selectors with their legacy options, each change sent to
+`/api/dashboard` (`range=last7&harness=codex&source=external`); the eight KPIs with their labels,
+values and drill-ins (Runs by click and Tokens by Enter open `/activity`; back on the Overview it
+reads again); the card order; every column segment coloured from the validated palette and the
+legend's colours the same set; the cost tooltip on hover (positioned by `--ov-x`, flipped on the
+last bucket), on focus and closed by Escape; a bar's readout on focus with its accessible name;
+the three chat systems' conversations as the same row shape and the direct message as
+"Ana Member (DM)"; the people by name; the skill's use. Running turns recorded in the run registry
+reach the tile and the open dialog over the admin stream (opened with `?ui=<64 hex>`) without a
+reload, its clock ticks, a turn's prompt never reaches the page, and the harness filter narrows
+them. Pending approvals from three chat systems (a listing fixture): the rows, a markup summary as
+text, the scope choice kept through a live re-render and sent (`{ decision: "approve", scope:
+"thread" }`), a refusal from the real server shown in the dialog with the row usable again, and a
+busy thread's Queue (`{ choice: "queue" }`). Refresh reads the rollups, the turns and the
+approvals again. A dashboard that cannot be read says so, and an approvals list that cannot be
+read leaves no card. Every request the page makes carries `X-CG-Request: 1`; the run key is in
+neither the page nor an answer it reads; no inline style but CSS custom properties; zero CSP
+violations and no page error. The Node tests hold the chart geometry, the bar readouts, the card
+order, the harness scope, the palette and its colour map, the Other fold, the KPIs and the readers
+to the legacy page's.
+
+Live, on the testing gateway (not yet executed). The QA registry cases for these steps (the
+Overview on the testing gateway, the approvals decided from it with Claude and with Codex on each
+chat system, the dashboard-only update on port 4749 with the same `instanceId`) are still to be
+added: this change was built where writing to the registry is not allowed, so the feature is not
+complete until a maintainer adds them.
+
+1. Precondition: the testing gateway already serves the commit "let the legacy Overview source
+   checks follow the release page" (it changes tests outside the release, so it ships first, on
+   the full path with a restart); `node scripts/check-ui-only.mjs <served commit>` then prints
+   `ui-only: yes` for the page's commit. Ship it with the real updater (`scripts/update.sh` on
+   the testing gateway, port 4749). Pass: the dashboard-only path is taken and `/api/health`
+   shows the same `instanceId` before and after.
+2. As an organization administrator open the admin dashboard. Pass: the Overview shows the KPIs,
+   the charts and the lists; the browser console shows no Content-Security-Policy message.
+3. Choose Codex, then Claude in the harness selector, then "Last 7 days". Pass: the costs and
+   charts change with each; hovering a chart shows that bucket's models; clicking Runs opens
+   Activity, and returning shows the Overview again.
+4. In a private test conversation on Slack, ask the Claude engine for a long task ("count slowly to
+   sixty, one number per line, then say done"), and while it runs open the Overview. Pass: Active
+   sessions shows 1 without a reload; its dialog lists the conversation with a ticking clock; when
+   the turn ends the tile returns to 0. Repeat with Codex on Microsoft Teams.
+5. In a private Worker channel on Slack without Auto, ask Claude "create a file named
+   overview-check.txt containing ok". Leave the approval card unanswered and open the Overview.
+   Pass: Pending approvals lists the request with its scope choice; choose "This thread" and
+   Approve; the turn continues and the card in the conversation shows the decision by the admin
+   UI. Repeat with Codex on Google Chat, choosing Deny. Pass: the turn reports the refusal.
+6. While a turn runs in a private test conversation, send a second message in the same thread and
+   leave the Steer / Queue / Cancel card unanswered. Pass: the Overview lists it as a busy thread;
+   Queue queues the message in the thread.
+
 ### Updates run the real-browser suite when the host can
 
 Engine-independent: the update's checks run no engine turn and read no engine output; what they

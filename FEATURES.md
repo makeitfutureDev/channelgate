@@ -3844,6 +3844,59 @@ same row, and the status names each by the server's label. Engine-independent: t
 usage ledger, the event log and the host's telemetry; no engine turn runs. → TEST-PLAN: Admin
 System health and Activity on the dashboard release.
 
+## Admin Overview is a page of the dashboard release (0.7.3, 2026-12-06)
+
+The admin dashboard's Overview (`/` and `/overview`, the home view) is an admin page of the
+versioned dashboard release, built on the kit: `ui/admin-pages/dashboard.ts` with the pure
+`dashboard/model.ts` (readers, formatters, KPIs, chart geometry, the model palette and its colour
+map), `dashboard/charts.ts` (stacked time charts, bars split by model, the legend) and
+`dashboard/approvals.ts` (the Pending approvals card), declared by `dashboard.page.json` (admin
+only) with the answers typed in `ui/contracts/dashboard.ts`. The shell lists it in the nav from
+the served release and mounts it there, handing it two things it owns: a KPI's drill-in switches
+the admin view, and a direct message's row is named after its person from the admin directory.
+`public/index.html` keeps only the view's empty section (it is the default view) and no longer
+carries the Active sessions dialog; `public/app.js` no longer renders the Overview or opens its
+own active-runs stream.
+
+The page reads `GET /api/dashboard` (with the harness, source and range), `GET /api/active-runs`,
+`GET /api/approvals` and the engine manifests of `GET /api/settings`. Its writes are the existing
+decisions: `POST /api/approvals/<id>` (`{ decision, scope }`) and
+`POST /api/approvals/thread-choice/<id>` (`{ choice }`). Every request goes through the admin
+surface's API client, so it carries `X-CG-Request: 1` and the tab's release (`X-CG-UI-Client`).
+
+It works as before: the harness (All, Claude, Codex), source and range selectors and Refresh; the
+eight KPIs (Token Est Cost, Claude Cost, Codex Cost, Outside the gateway, Runs, Active users,
+Active sessions, Tokens), the cost, run and token ones opening Activity by click or by Enter and
+Space; the model legend; the cost, run and token charts stacked by model (seven hues from the
+validated palette, the rest folded into Other) with a tooltip that follows the pointer and the
+arrow keys and closes on Escape; where usage came from; the Models card; the conversations with
+three bars each split by model and a readout on hover and focus; runs per user; the top skills.
+The Active sessions tile counts the turns running now under the chosen harness, and its dialog
+lists them with clocks that tick. Pending approvals list every permission request and busy-thread
+choice waiting on a human, with the scope choice when there is one, decided here exactly as the
+card in the conversation decides it; a refused decision opens "Couldn't resolve that approval"
+with the server's reason. An Overview that cannot list approvals or running turns still shows
+everything else. It reads again each time the view is opened.
+
+Differences:
+
+- The running turns are a live resource over the admin stream the tab already holds
+  (`/api/active-runs/stream?ui=<revision>`, the stream that carries the `release` event): a turn
+  that starts or ends updates the tile and the open dialog without a reload. The shell no longer
+  opens a second stream for them.
+- Bar lengths, model colours and tooltip positions are CSS custom properties
+  (`public/ui/admin-pages/dashboard.css`), never inline styles; a tooltip's values are `strong`
+  rather than `b`.
+- A scope chosen on an approval survives the live re-renders around it (a running turn starting
+  or ending redraws the page).
+- Leaving the view closes the Active sessions and refused-decision dialogs.
+
+The same on Slack, Microsoft Teams and Google Chat: a conversation, a person and a pending approval
+of any of them render the same row. The usage, the running turns and the KPIs are
+engine-independent (they read the ledger and the run registry); deciding an approval resumes or
+refuses the waiting turn of whichever engine asked, Claude or Codex, through the same handler as
+the chat card. → TEST-PLAN: Admin Overview on the dashboard release.
+
 ## Running Slack threads
 
 Slack shows the agent’s ▶️ reaction on the thread root while it processes a turn. It removes its reaction when the last active turn finishes, fails or stops. The marker also follows visible API turns and agent-mail hops in real Slack threads. A lost connection or daemon restart queues unfinished reaction cleanup for retry.

@@ -1,0 +1,7 @@
+{
+  "view": "dashboard",
+  "label": "Overview",
+  "order": 10,
+  "paths": ["overview"],
+  "requires": ["admin"]
+}

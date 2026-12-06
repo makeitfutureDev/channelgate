@@ -1,0 +1,19 @@
+/* Admin → Overview (ui/admin-pages/dashboard.ts). The page's look is the admin stylesheet's kpi-*,
+   chart-*, spark-*, bar-*, legend and #dash-approvals rules; these replace what the legacy view
+   wrote as inline styles: a bar's length and colour, a legend swatch, the tooltip's position and
+   the notes' spacing are CSS custom properties or classes, and the two dialogs are native. */
+.ov-w { width: var(--ov-w); }
+.ov-c, .dot.ov-c { background: var(--ov-c); }
+.bar-stack > .ov-seg { display: block; height: 100%; min-width: 1px; box-shadow: 1px 0 0 var(--panel); }
+.bar-stack > .ov-seg:last-child { box-shadow: none; }
+.spark-hover > .spark-cursor, .spark-hover > .spark-tip { left: var(--ov-x, 0%); }
+.spark-tip-row > .ov-val { margin-left: auto; font-variant-numeric: tabular-nums; }
+.hint.ov-empty { margin: 6px 0 0; }
+.hint.ov-more { margin: 8px 0 0; }
+.hint.ov-note { margin: 10px 0 0; }
+/* The approval rows sit in their own list; the last one keeps its rule above the note, as before. */
+.ov-approval-rows > .active-item:last-child { border-bottom: 1px solid var(--line-soft); }
+dialog.ov-dialog { color: var(--ink); }
+dialog.ov-dialog:not([open]) { display: none; }
+dialog.ov-dialog::backdrop { background: rgba(0, 0, 0, .55); }
+.ov-dialog-body { margin: 0; }

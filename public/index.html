@@ -43,38 +43,8 @@
 
       <main class="content">
         <section id="view-subscriptions" class="view full"></section>
-        <!-- Dashboard: usage KPIs + charts for a selectable date range (default landing view) -->
-        <section id="view-dashboard" class="view full active">
-          <div class="view-head dash-head">
-            <div>
-              <h2>Overview</h2>
-              <p class="hint">Usage on this gateway — every interactive, scheduled and background run, plus engine sessions driven outside chat.</p>
-            </div>
-            <div class="dash-tools">
-              <select id="dash-harness" class="dash-range" title="Harness" aria-label="Harness">
-                <option value="all" selected>All harnesses</option>
-                <option value="claude">Claude</option>
-                <option value="codex">Codex</option>
-              </select>
-              <select id="dash-source" class="dash-range" title="Where the usage came from" aria-label="Usage source">
-                <option value="all" selected>Gateway + outside</option>
-                <option value="gateway">Chat gateway only</option>
-                <option value="external">Outside the gateway</option>
-              </select>
-              <select id="dash-range" class="dash-range" title="Date range">
-                <option value="today">Today</option>
-                <option value="last7">Last 7 days</option>
-                <option value="last30" selected>Last 30 days</option>
-                <option value="month">This month</option>
-                <option value="lastmonth">Last month</option>
-                <option value="year">This year</option>
-                <option value="lastyear">Last year</option>
-              </select>
-              <button id="dash-refresh" class="ghost icon-btn" type="button" aria-label="Refresh" title="Refresh"><svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg></button>
-            </div>
-          </div>
-          <div id="dash-body">Loading…</div>
-        </section>
+        <!-- Overview: a page of the dashboard release (ui/admin-pages/dashboard.ts), the default view -->
+        <section id="view-dashboard" class="view full active"></section>
 
         <!-- Conversations: one list (templates + channels + DMs) on the left, the selected
              conversation's settings on the right. Segmented filter narrows the list. -->
@@ -1381,17 +1351,6 @@
           <button id="fs-cancel" class="ghost">Cancel</button>
           <button id="fs-select">Use this folder</button>
         </div>
-      </div>
-    </div>
-
-    <!-- Active sessions — the turns being processed right now (Overview "Active sessions" KPI). -->
-    <div id="active-modal" class="modal" hidden>
-      <div class="modal-card session-card">
-        <div class="session-head">
-          <h3>Active sessions</h3>
-          <button id="active-close" class="ghost icon-btn" type="button" aria-label="Close" title="Close">✕</button>
-        </div>
-        <div id="active-body" class="sess-detail"></div>
       </div>
     </div>
 

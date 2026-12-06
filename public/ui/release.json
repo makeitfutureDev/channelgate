@@ -123,6 +123,22 @@
   "admin": {
     "pages": [
       {
+        "view": "dashboard",
+        "label": "Overview",
+        "order": 10,
+        "paths": [
+          "overview"
+        ],
+        "requires": [
+          "admin"
+        ],
+        "entry": "admin-pages/dashboard.js",
+        "styles": [
+          "kit/kit.css",
+          "admin-pages/dashboard.css"
+        ]
+      },
+      {
         "view": "subscriptions",
         "label": "Subscriptions",
         "order": 50,
@@ -219,6 +235,11 @@
     "activity/theme.css": "29702b488e16a3b2bdd0ea3e61b7e259f6d3928c9f7f1fa044e410611fc22381",
     "admin-pages/audit.css": "398db277d6d19592d980efadb550bffadfb827cf26d8903108f1af950495705e",
     "admin-pages/audit.js": "07fa69dafecd137ca3ee547faa8224d9e31c4ed4d8b1e3423e32dd98df2e1937",
+    "admin-pages/dashboard.css": "e2b0f6e90779e1eef395c4f3fa3667a08924ab8acae1bed91c1beb2f1ce30686",
+    "admin-pages/dashboard.js": "72538d512f320afed4ee54109eb5b8023285aca251632e54ffe85681b4ce46e6",
+    "admin-pages/dashboard/approvals.js": "e45f3f83e71ef092f9347acdf2fb021678afb72fb4de1b70ea83d43c66874cfb",
+    "admin-pages/dashboard/charts.js": "afcdb792b9147b844c60d0e362ec57bfbceecc99e7b64c6cbfcca994ca7266ac",
+    "admin-pages/dashboard/model.js": "b842a313c578b72c65681bc114ae0df57530024abc271a1ee6a9365aa6b7d689",
     "admin-pages/subscriptions.css": "71da40c20a42e7219cd7f39fcda56cf66b536b1e0c1d062178aceaed1a505e3f",
     "admin-pages/subscriptions.js": "fa606f2371dcf3ba63d27236c2f665ee7c983a4880328ea7cb0f8d7493b77db0",
     "admin-pages/system-health.css": "58697fbd79a3703bde08a8718f1260b30b4e5aea22ed1f1c306501d309f78509",
@@ -230,6 +251,7 @@
     "contracts/boot.js": "f35f2ad8da44190f14abd6162bb5655f4c2ba2e27dc18c6c5677bc460f9faa5a",
     "contracts/calls.js": "35aaf93ff77e12656d07a9adcbcd529e1ff103426fab06c4ec5f773e2eff6560",
     "contracts/connections.js": "37ff959f195bbdb7e02be6a4b6b6a7157b556d6cf44d30e18da8971a28a46d55",
+    "contracts/dashboard.js": "36fb2b7a911a5bd752dcd9b49676dd1b1fc5f2c6d1c655f16060b8677c3185f2",
     "contracts/feed.js": "453bf44c2c38ca3fb401781d6dc5f63f6e3f4ab4ce8abc2edd25a8caeba69aaa",
     "contracts/settings.js": "d17bd1f766393ad8ff307016874d4b76f846117aa479f5f0e4bac576d42c263b",
     "contracts/skills.js": "1650a84d3dfda15a6883b1987d7ceaa4399eab6ea5c4e9e88f27d4bd915c1d10",
