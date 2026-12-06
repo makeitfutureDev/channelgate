@@ -145,6 +145,14 @@
   carries `channelHref` (Ctrl/⌘-click asks for `?browser=1` only when `canOpenInBrowser`), and are
   plain text otherwise. A dashboard-only release.
 
+- Contributors: the Activity feed's actions ship in the release as parts of the feed table
+  (`ui/activity/feed/` pins, comments, completion, dialogs, paging; no page mounts them yet): Pin
+  and Unpin a thread or a conversation, the private comment, Done/Reopen, Later/Resume,
+  Hide/Show, a card's Close all, Mark All Done, Load more and Load older threads, over the existing
+  routes. Mark All Done says what completion leaves from the person's `completionMark` facts (no ✅
+  claim without a chat system that declares a reaction mark). A conversation link no longer
+  repeats a chat system's name its conversation name already ends with. A dashboard-only release.
+
 - Added: the voice-call panel and its AudioWorklet are modules of the dashboard release
   (`ui/activity/call-overlay.ts`, `ui/activity/call-worklet.ts`), loaded from `/ui/<revision>/`
   under the release page's policy, with words that fit every chat system ("Everything said is

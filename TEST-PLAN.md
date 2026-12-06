@@ -5013,6 +5013,66 @@ Live, on the testing gateway (not yet executed):
    web client, or is plain text when it has no link. Pass: as described, and the console shows no
    Content-Security-Policy message.
 
+### Activity feed actions in the dashboard release
+
+Engine-independent: the actions change the person's own feed records through the Activity API
+and run no engine turn; which engine answered a thread changes neither what they offer nor what
+they store, and they are the same for a Slack, Microsoft Teams or Google Chat person's session.
+
+Automated: `CG_BROWSER_MODULE=<playwright index.mjs> npm run test:browser --
+test/activity-feed-actions-ui-browser.test.ts test/activity-feed-table-ui-browser.test.ts`, then
+`npm run check:types`, `npm run check:static` and `node scripts/check-ui-only.mjs <base>`. Pass:
+every command passes and the last prints `ui-only: yes (…)`. Covered, in Chromium under the release
+shell's exact policy, with the table and every action part mounted on an in-memory harness page of
+the release, over the real routes and stores (the Slack person's threads from the real Slack
+index), for a Slack person with a linked Teams account, a Teams-only and a Google-Chat-only person
+each signed in through the real link exchange, each with three threads in one conversation, two
+in a second, and another person's thread beside them: Pin then Unpin a thread (200 each, the
+thread leads the Pinned section, the pin is stored then removed); Pin channel beside a thread's
+conversation (its threads join the Pinned section; its compact card shows "2 visible" only under
+Group by Status) and Unpin; a comment typed with extra spaces and Enter is posted and stored
+collapsed, search finds it, Escape puts it back over a new draft; Hide then Show from Hidden; Later
+then Resume from Later; Done (stored done) then Reopen from Completed; Close all on the second
+conversation's card asks the server's count (2), its dialog says "Close 2 threads in <name>?" and
+confirming closes exactly those two ("Closed 2 threads in <name>. 0 skipped. 0 failed."); Mark All
+Done's dialog says "Slack threads get ✅ on their main messages; Microsoft Teams completion is
+saved in Activity." for the Slack person, "Microsoft Teams completion is saved in Activity." for
+the Teams-only person and "Google Chat completion is saved in Activity." for the Google Chat
+person (no ✅ in either of the last two dialogs), and confirming marks every open thread done and
+says the server's counts. With 101 more threads each, Load more posts `{ group: "open" }`, the
+list grows to the server's count and the button goes; Load older threads finds the Slack person's
+older thread the gateway took part in (`scanned: 1`) and shows it, and for the Teams-only and
+Google-Chat-only people scans nothing; each then reads "History loaded" (disabled). Another
+person's thread never appears in any filter. Zero policy violations and no page error throughout.
+Failures, for the Teams-only person with the routes held or answered by the test: a held Hide
+leaves its row gone over a snapshot that still lists it, and refused (500) the row comes back with
+"That change couldn’t be saved. Please try again."; a Done answered 409 comes back with "This
+conversation is still running. Mark it done after it stops."; a comment typed while its save is
+held, and again after that save failed ("That comment couldn’t be saved. Edit it to try again."),
+survives a snapshot that changed the comment elsewhere, and Enter then saves the typed text; a
+history answer with `unavailable: true` says "Some older threads couldn’t be loaded. Please try
+again later." and keeps Load older threads available. `node --test test/ui-feed-copy.test.ts`:
+the ✅ sentence only for a `reaction` mark (another mark value reads "completion is saved in
+Activity"), and a conversation link names its chat system once (only the server's exact
+` · <label>` suffix is not repeated; "Help with Microsoft Teams" still reads "… in Microsoft Teams").
+
+Live, on the testing gateway (not yet executed):
+
+1. Ship the commit that adds the modules with the real updater (`scripts/update.sh` on the
+   testing gateway, port 4749). Pass: the dashboard-only path is taken, `/api/health` shows the
+   same `instanceId` before and after, `uiView.revision` changes, and the Activity page still
+   shows its server-rendered feed (no page mounts the modules yet).
+2. After the feed's page entry ships, on Slack, Microsoft Teams and Google Chat, pin and unpin a
+   thread and a conversation, comment, hide and show, delay and resume, mark done and reopen,
+   Close all a conversation, Mark All Done, Load more and Load older threads. Pass: each change is
+   kept after a reload; a Slack thread marked done gets ✅ on its main message, a Teams or Google
+   Chat thread's completion shows only in Activity; the Mark All Done dialog names only the
+   person's own chat systems; the console shows no Content-Security-Policy message.
+
+QA registry (owed, not yet done): the automated case and live cases 1 and 2 exist only here
+(engine-independent, once per chat system for case 2). Whoever lands the wave adds them to the QA
+registry.
+
 ### The voice-call panel on the dashboard release
 
 Automated, engine-independent (the panel only renders what the call manager sends and runs no
