@@ -326,6 +326,7 @@ export function openTurn(ctx: RunContext, request: TurnShellRequest): ShellTurn 
   const state: AttemptLoopState = {
     model: ctx.model, runWarning: ctx.runWarning, forkSourceSessionId: ctx.forkSourceSessionId,
     own: { sessionId: ctx.sessionId, fresh: ctx.isNew, forkFellBack: false, capacityNote: "" },
+    skillSwap: { pending: null, swapped: false, note: "" },
     engineStarted: false, nativeCompacted: false, loopWakeup: null,
     ownMcp: { configFile: "", configJson: "", configFingerprint: "", gatewayCapability: "", pluginServers: [], managedServers: [] },
     releaseRunSlot: null, runtimeLease: null, runtimeBroughtUp: false, processNoticesGiven: new Set(),
