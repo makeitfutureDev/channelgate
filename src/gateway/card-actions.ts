@@ -45,6 +45,10 @@ export interface CardActionTransport {
   continueWithAnswers?: AcceptQuestionContinuation;
   // A session key's native thread on this chat system, or null.
   threadFor?: (sessionKey: string) => string | null;
+  // The chat system's own decoder of a submitted form, read against the form that was rendered:
+  // a chat system whose inputs need their field kinds to decode (Teams sends a multi-select as
+  // "0,1" and a written answer may hold commas) supplies it; without it `values` is the submission.
+  readSubmission?: (form: UiForm) => UiRawSubmission;
   // The question surface the form was posted through (platforms/question-forms.ts).
   questions?: QuestionSurface;
   queue?: CardQueuePort;
@@ -103,11 +107,16 @@ const refusal = (): CardActionResult => ({ final: false, denied: true, text: CAR
   reply: { text: CARD_ACTION_REFUSED_TEXT, privately: true } });
 const nonEmpty = (value: unknown): value is string => typeof value === "string" && value.length > 0 && value.length <= 512;
 
-// A copy of the card's data without anything that could pass for envelope identity.
+// Keys that would reach an object's prototype rather than name a field.
+const PROTOTYPE_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+
+// A copy of the card's data without anything that could pass for envelope identity. It has no
+// prototype, so a `__proto__` field of JSON-parsed data cannot bring a dropped key back as an
+// inherited one.
 function cardData(data: unknown): Record<string, unknown> {
-  const out: Record<string, unknown> = {};
+  const out: Record<string, unknown> = Object.create(null);
   if (!data || typeof data !== "object" || Array.isArray(data)) return out;
-  for (const [key, value] of Object.entries(data)) if (!ENVELOPE_KEYS.has(key)) out[key] = value;
+  for (const [key, value] of Object.entries(data)) if (!ENVELOPE_KEYS.has(key) && !PROTOTYPE_KEYS.has(key)) out[key] = value;
   return out;
 }
 
@@ -175,7 +184,12 @@ export function createCardActionRouter({ audit = logEvent }: { audit?: (event: s
 export type CardActionRouter = ReturnType<typeof createCardActionRouter>;
 
 // The gateway's one router. The neutral handlers register themselves on it
-// (./card-action-handlers.ts); a chat system routes every card click through `routeCardAction`.
+// (./card-action-handlers.ts); a chat system routes every card click through `routeCardAction`,
+// which loads them first, so importing this module alone never yields a router with nothing on it.
+// (`cardActions.route` skips that load: it is for code that already imported the handlers.)
 export const cardActions: CardActionRouter = createCardActionRouter();
 export const defineCardAction = (definition: CardActionDefinition) => cardActions.define(definition);
-export const routeCardAction = (click: CardClick) => cardActions.route(click);
+export const routeCardAction = async (click: CardClick): Promise<CardActionResult> => {
+  await import("./card-action-handlers.ts");
+  return cardActions.route(click);
+};

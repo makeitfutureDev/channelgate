@@ -12,9 +12,11 @@
 //   bgjob.status                     backgroundAccessEntry + backgroundJobStatus              the job and its log
 //   reminder.ack                     backgroundAccessEntry + acknowledgeReminder              acks
 //
-// Each card keeps naming its record under the key posted cards already carry (`q`/`e`, `h`, `q`,
-// `id`, `id`, `a`), so buttons on cards posted before the router answer the same way. No chat
-// system routes through here yet: registering changes no behaviour.
+// Each card names its record under `r`, as the UiCard renderers of every chat system write it (for
+// the queue, `r` is `lane:eventId`); without `r`, the key cards posted before the card model already
+// carry (`q`/`e`, `h`, `q`, `id`, `id`, `a`) is read, so their buttons answer the same way. Either
+// way the action's pattern checks the value. No chat system routes through here yet: registering
+// changes no behaviour.
 import { getUser } from "../config/store.js";
 import { handlePlatformApproval } from "./approvals.ts";
 import { BACKGROUND_ACCESS_DENIED, BACKGROUND_STATUS_ACTION, backgroundAccessEntry, backgroundJobStatus, backgroundStatusLines } from "./background-status.js";
@@ -59,7 +61,7 @@ export function neutralCardActions({ approve = handlePlatformApproval, access = 
   const queue = (name: string): CardActionDefinition => ({
     name,
     refPattern: QUEUE_REF,
-    refOf: (data) => (typeof data.q === "string" && typeof data.e === "string" ? `${data.q}:${data.e}` : undefined),
+    refOf: (data) => data.r ?? (typeof data.q === "string" && typeof data.e === "string" ? `${data.q}:${data.e}` : undefined),
     async handle(click) {
       const port = click.transport.queue;
       if (!port) throw new Error("This connection has no queued-message intake.");
@@ -78,7 +80,7 @@ export function neutralCardActions({ approve = handlePlatformApproval, access = 
   const harness = (name: string): CardActionDefinition => ({
     name,
     refPattern: HARNESS_CHOICE_ID,
-    refOf: (data) => data.h,
+    refOf: (data) => data.r ?? data.h,
     async handle(click) {
       const rerun = click.transport.rerunTurn;
       const result = await answerHarnessSwitchChoice({ action: click.action, data: { h: click.ref }, conversationId: click.conversationId,
@@ -92,11 +94,13 @@ export function neutralCardActions({ approve = handlePlatformApproval, access = 
   const questions = (name: string): CardActionDefinition => ({
     name,
     refPattern: QUESTION_ID,
-    refOf: (data) => data.q,
+    refOf: (data) => data.r ?? data.q,
     async handle(click) {
       const surface = click.transport.questions;
       if (!surface) throw new Error("This connection has no question surface.");
-      const result = await answerQuestionForm({ action: click.action, data: { q: click.ref }, read: () => click.values,
+      // The chat system decodes its submission against the rendered form when it needs the form to.
+      const decode = click.transport.readSubmission;
+      const result = await answerQuestionForm({ action: click.action, data: { q: click.ref }, read: (form) => (decode ? decode(form) : click.values),
         conversationId: click.conversationId, actorId: click.actorId, messageId: click.messageId, surface, accept: click.transport.continueWithAnswers });
       // Not submitted yet: the form comes back with the reason (the requester's draft is saved).
       if (result.form) return privately(result.text, { form: { form: result.form, error: result.text } });
@@ -109,7 +113,7 @@ export function neutralCardActions({ approve = handlePlatformApproval, access = 
   const approval: CardActionDefinition = {
     name: "approval.respond",
     refPattern: APPROVAL_REF,
-    refOf: (data) => data.id,
+    refOf: (data) => data.r ?? data.id,
     async handle(click) {
       const result = await approve({ id: click.ref, decision: input(click, "decision") as string, scope: input(click, "scope") as string,
         comment: input(click, "comment") as string, conversationId: click.conversationId, messageId: click.messageId, actorId: click.actorId });
@@ -123,7 +127,7 @@ export function neutralCardActions({ approve = handlePlatformApproval, access = 
   const backgroundStatus: CardActionDefinition = {
     name: BACKGROUND_STATUS_ACTION,
     refPattern: JOB_REF,
-    refOf: (data) => data.id,
+    refOf: (data) => data.r ?? data.id,
     async handle(click) {
       // The job is read only for the conversation the envelope names, once the clicker is admitted to it.
       const entry = await access(click.conversationId, click.actorId) as { slug?: string } | null;
@@ -143,7 +147,7 @@ export function neutralCardActions({ approve = handlePlatformApproval, access = 
   const reminder: CardActionDefinition = {
     name: REMINDER_ACK_ACTION,
     refPattern: ACK_REF,
-    refOf: (data) => data.a,
+    refOf: (data) => data.r ?? data.a,
     async handle(click) {
       if (!await access(click.conversationId, click.actorId)) return privately(REMINDER_ACK_REASONS.denied, { denied: true });
       const result = await acknowledge({ conversationId: click.conversationId, messageId: click.messageId, ackId: click.ref,

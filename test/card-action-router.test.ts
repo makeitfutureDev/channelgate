@@ -6,12 +6,13 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { randomUUID } from "node:crypto";
+import { spawnSync } from "node:child_process";
 import { ensureTestEnv } from "./helpers.js";
 
 ensureTestEnv();
 const load = (name: string) => import(name);
 const { createCardActionRouter, cardActions, routeCardAction, CARD_ACTION_REFUSED_TEXT } = await load("../src/gateway/card-actions.ts");
-const { registerNeutralCardActions } = await load("../src/gateway/card-action-handlers.ts");
+const { registerNeutralCardActions, neutralCardActions } = await load("../src/gateway/card-action-handlers.ts");
 const { setUser, upsertChannelEntry, saveChannelMeta, defaultChannelMeta } = await load("../src/config/store.js");
 const { registerTransport, unregisterTransport } = await load("../src/platforms/live.js");
 const { teamsAdapter } = await load("../src/platforms/msteams.js");
@@ -20,7 +21,7 @@ const { createTeamsQueueControls } = await load("../src/platforms/msteams/queue-
 const { QUEUE_DONE_TEXT, STILL_QUEUED_TITLE } = await load("../src/platforms/queue-choice.js");
 const { createTeamsHarnessSwitchControls } = await load("../src/platforms/msteams/harness-switch-controls.ts");
 const { harnessSwitchChoices, HARNESS_CHOICE_GONE_TEXT } = await load("../src/platforms/harness-switch-choice.ts");
-const { createTeamsQuestionControls, questionNoticeCard } = await load("../src/platforms/msteams/question-controls.ts");
+const { createTeamsQuestionControls, questionNoticeCard, teamsQuestionSubmission } = await load("../src/platforms/msteams/question-controls.ts");
 const { QUESTION_CLOSED_TEXT, QUESTION_OWNER_TEXT } = await load("../src/platforms/question-forms.ts");
 const { createQuestion, getQuestion, bindQuestionMessage } = await load("../src/gateway/questions.js");
 const { requestApproval, handlePlatformApproval } = await load("../src/gateway/approvals.ts");
@@ -29,6 +30,11 @@ const { backgroundJobStatus, backgroundStatusLines, BACKGROUND_ACCESS_DENIED } =
 const { createTeamsReminderAckControls } = await load("../src/platforms/msteams/reminder-ack-controls.ts");
 const { REMINDER_ACK_REASONS } = await load("../src/gateway/reminder-acks.ts");
 const { addAck, getAck } = await load("../src/config/acks.js");
+const teamsUi = await load("../src/platforms/msteams/ui-render.ts");
+const { normalizeTeamsInteraction } = await load("../src/platforms/msteams/interactions.js");
+const chatUi = await load("../src/platforms/googlechat/ui-render.ts");
+const { googleChatActionData } = await load("../src/platforms/googlechat/controls.js");
+const slackUi = await load("../src/slack/ui-render.ts");
 
 const AUTHOR = "29:router-author", OTHER = "29:router-other", STRANGER = "29:router-stranger", ADMIN = "29:router-admin";
 await setUser(AUTHOR, { name: "Router Author", approved: true, platform: "msteams" });
@@ -111,9 +117,48 @@ test("identity is the envelope's alone: card data naming a conversation, a perso
   assert.equal(click.actorId, OTHER);
   assert.equal(click.messageId, "m-1");
   assert.equal(click.platform, "msteams");
-  assert.deepEqual(click.data, { r: "ok", keep: "yes" });
+  assert.deepEqual({ ...click.data }, { r: "ok", keep: "yes" });
   assert.equal(click.ref, "ok");
   assert.ok(Object.isFrozen(click) && Object.isFrozen(click.data));
+  // A `__proto__` field of JSON-parsed card data cannot bring the dropped identity back as an inherited property.
+  await router.route(clickOf({ action: "demo.see", conversationId: "teams:19:mine@thread.tacv2", actorId: OTHER,
+    data: JSON.parse('{"r":"ok","__proto__":{"actorId":"29:victim","conversationId":"teams:19:other@thread.tacv2"},"constructor":{"x":1}}') }));
+  const inherited = seen[1];
+  assert.equal(Object.getPrototypeOf(inherited.data), null);
+  assert.equal(inherited.data.actorId, undefined);
+  assert.equal(inherited.data.conversationId, undefined);
+  assert.equal(inherited.data.constructor, undefined);
+  assert.deepEqual(Object.keys(inherited.data), ["r"]);
+});
+
+test("routeCardAction loads the neutral handlers itself: importing the router module alone never routes to an empty registry", () => {
+  const script = `const { routeCardAction, cardActions } = await import(${JSON.stringify(new URL("../src/gateway/card-actions.ts", import.meta.url).href)});
+const before = cardActions.names().length;
+const result = await routeCardAction({ platform: "msteams", conversationId: "teams:19:x@thread.tacv2", actorId: "29:a", messageId: "", threadKey: "",
+  action: "bgjob.status", data: { r: "not a job id" }, values: {}, transport: {} });
+console.log(JSON.stringify({ before, after: cardActions.names().length, text: result.text }));`;
+  const run = spawnSync(process.execPath, ["--input-type=module", "-e", script], { encoding: "utf8", env: process.env });
+  assert.equal(run.status, 0, run.stderr);
+  const { before, after, text } = JSON.parse(run.stdout.trim().split("\n").at(-1) ?? "");
+  assert.deepEqual([before, after, text], [0, 9, CARD_ACTION_REFUSED_TEXT]);
+});
+
+test("every neutral handler reads its record under `r`, as the card renderers write it, and under the key older cards carry", () => {
+  const byName = new Map(neutralCardActions().map((definition: any) => [definition.name, definition]));
+  const legacy: Record<string, Record<string, unknown>> = {
+    "queue.steer": { q: "bot", e: "fp-1" }, "queue.cancel": { q: "bot", e: "fp-1" },
+    "harness.switch": { h: "bot:fp-1" }, "harness.retry": { h: "bot:fp-1" },
+    "questions.submit": { q: "bot:fp-1" }, "questions.cancel": { q: "bot:fp-1" },
+    "approval.respond": { id: "bot:fp-1" }, "bgjob.status": { id: "bot:fp-1" }, "reminder.ack": { a: "bot:fp-1" },
+  };
+  assert.deepEqual([...byName.keys()].sort(), Object.keys(legacy).sort());
+  for (const [name, data] of Object.entries(legacy)) {
+    const definition: any = byName.get(name);
+    assert.equal(definition.refOf({ r: "bot:fp-1" }), "bot:fp-1", name);
+    assert.equal(definition.refOf(data), "bot:fp-1", name);
+    // `r` is the card model's key: it wins over an older key on the same card.
+    assert.equal(definition.refOf({ ...data, r: "bot:fp-2" }), "bot:fp-2", name);
+  }
 });
 
 test("the gateway's router has the neutral handlers registered, and a second registration is refused", () => {
@@ -275,6 +320,42 @@ test("questions.submit and questions.cancel answer as the Teams question form do
   assert.equal(getQuestion(c.id).answers.notes.custom, "ship it");
 });
 
+test("a Teams multi-choice answer and a written answer with commas decode against the form, as the Teams question form does", async () => {
+  const nativeId = `19:qm${randomUUID().replace(/-/g, "")}@unq.gbl.spaces`, channelId = `teams:${nativeId}`;
+  const entry = await upsertChannelEntry(channelId, { name: `qm-${nativeId.slice(5, 13)}`, type: "im", isDM: true, platform: "msteams" });
+  await saveChannelMeta(entry.slug, { channelId, name: entry.name, type: "im", isDM: true, platform: "msteams", dmUserId: AUTHOR, template: "custom", engine: "claude" });
+  const continued: unknown[] = [];
+  const connector: any = { platform: "msteams", capabilities: teamsAdapter.capabilities, members: [{ id: AUTHOR }],
+    api: { listMembers: async () => connector.members }, threadFor: () => null, continueWithAnswers: (run: unknown) => { continued.push(run); return { accepted: true }; },
+    async updateCard() {}, async postCard() { return { messageId: "c1" }; } };
+  const surface = { platform: "msteams", connector, available: () => true, show: async () => ({ messageId: "c1" }), settle: async () => {} };
+  const teams = createTeamsQuestionControls({ connector, log: { warn() {} } });
+  const QUESTIONS = { title: "Rollout", questions: [
+    { id: "regions", prompt: "Which regions?", type: "multi", allowCustom: false, options: [{ label: "EU", value: "eu" }, { label: "US", value: "us" }, { label: "Asia", value: "ap" }] },
+    { id: "notes", prompt: "Anything else?", type: "text" },
+  ] };
+  const ask = () => bindQuestionMessage(createQuestion({ channelId, threadKey: channelId, authorId: AUTHOR, slug: entry.slug, isDM: true }, QUESTIONS).id, "c1", "");
+  // What Teams posts back: the multi-select as "0,1", the written answer as typed.
+  const inputs = { c0: "0,1", t1: "first, second, third" };
+  // One open form per thread: each path answers its own, one after the other.
+  const b = ask();
+  const viaTeams = await teams.onAction({ action: "questions.submit", data: { q: b.id, ...inputs }, conversationId: channelId, actorId: AUTHOR,
+    nativeConversationId: nativeId, responseMessageId: "c1" }, { respond });
+  const a = ask();
+  const data = { q: a.id, ...inputs };
+  const viaRouter = await routeCardAction(clickOf({ action: "questions.submit", conversationId: channelId, messageId: "c1", data, values: {},
+    transport: { questions: surface, continueWithAnswers: connector.continueWithAnswers, readSubmission: (form: any) => teamsQuestionSubmission(form, data) } }));
+  assert.deepEqual([viaRouter.text, viaRouter.final], ["✅ Answers submitted. Continuing with them…", true]);
+  assert.deepEqual(viaTeams, questionNoticeCard(viaRouter.replace));
+  for (const id of [a.id, b.id]) {
+    const record = getQuestion(id);
+    assert.equal(record.status, "submitted");
+    assert.deepEqual(record.answers.regions.values, ["eu", "us"]);
+    assert.equal(record.answers.notes.custom, "first, second, third");
+  }
+  assert.equal(continued.length, 2);
+});
+
 test("approval.respond decides as handlePlatformApproval does, on the envelope's conversation, message and clicker", async (t) => {
   const CHANNEL = `teams:${native()}`, SLUG = `router-approval-${randomUUID().slice(0, 8)}`;
   await saveChannelMeta(SLUG, { channelId: CHANNEL, platform: "msteams", access: "approved", autoMode: false, adminMode: false });
@@ -347,6 +428,45 @@ test("bgjob.status reports a job as the Teams status card does, only for the env
   assert.deepEqual([denied.text, denied.denied], [BACKGROUND_ACCESS_DENIED, true]);
   assert.deepEqual(lines(await viaTeams(JOB, STRANGER)), [BACKGROUND_ACCESS_DENIED]);
   assert.equal((await viaRouter("../../etc/passwd")).text, CARD_ACTION_REFUSED_TEXT);
+});
+
+test("bgjob.status's own Refresh card, rendered by the Slack, Teams and Google Chat renderers, routes back to the same job", async () => {
+  const nativeId = native(), conversationId = `teams:${nativeId}`;
+  const { slug } = (await ensureConversation({ conversationId, rawConversationId: nativeId, conversationName: "Refresh", kind: "channel", isDM: false,
+    platform: "msteams", userId: AUTHOR })).entry;
+  const JOB = "1a2b3c4d-aaaa-bbbb-cccc-111122223333";
+  const all = new Map([[JOB, { id: JOB, slug, kind: "agent", label: "refresh me", runtimeMs: 5_000, maxMs: 3_600_000, tail: "step 1", finished: false }]]);
+  const router = registerNeutralCardActions(createCardActionRouter({ audit: () => {} }), { jobs: { status: (id: string) => all.get(id) || null, listForChannel: () => [] } });
+  const route = (data: Record<string, unknown>) => router.route(clickOf({ action: "bgjob.status", conversationId, data }));
+  const first = await route({ id: JOB });
+  const card = first.reply.card;
+  assert.deepEqual(card.actions.map((item: any) => item.action), ["bgjob.status"]);
+
+  // Teams: the Adaptive Card's Action.Execute, through the Teams click normalizer and decoder.
+  const adaptive = teamsUi.renderUiCard(card).card;
+  const execute = adaptive.actions.find((item: any) => item.verb === "bgjob.status");
+  const teamsClick = normalizeTeamsInteraction({ type: "invoke", name: "adaptiveCard/action", id: "act-1", replyToId: "card-1",
+    from: { id: AUTHOR }, conversation: { id: nativeId }, serviceUrl: "https://smba.trafficmanager.net/emea/",
+    value: { action: { type: "Action.Execute", verb: execute.verb, data: execute.data } } });
+  assert.equal(teamsUi.decodeTeamsUiClick(teamsClick, card).ref, JOB);
+  // Google Chat: the button's parameters, through the Chat click reader and decoder.
+  const chatCard = chatUi.renderUiCard(card, { capabilities: { buttons: true } });
+  const button = chatCard.sections.flatMap((section: any) => section.widgets)
+    .flatMap((widget: any) => widget.buttonList?.buttons || []).find((item: any) => item.onClick?.action?.function === "bgjob.status");
+  const chatClick = googleChatActionData({ action: button.onClick.action });
+  assert.equal(chatUi.decodeChatUiClick({}, chatClick, card).ref, JOB);
+  // Slack: the button's value, through the Slack decoder (which hands the ref back on its own).
+  const blocks = slackUi.renderUiBlocks(card).blocks;
+  const slackButton = blocks.find((block: any) => block.type === "actions").elements[0];
+  const slackClick = slackUi.decodeSlackUiAction({ type: "block_actions", actions: [{ action_id: slackButton.action_id, value: slackButton.value }] }, card);
+  assert.equal(slackClick.ref, JOB);
+
+  for (const [system, data] of [["teams", teamsClick.data], ["googlechat", chatClick.data], ["slack", { ...slackClick.data, r: slackClick.ref }]] as const) {
+    const again = await route(data as Record<string, unknown>);
+    assert.equal(again.text, first.text, system);
+    assert.notEqual(again.text, CARD_ACTION_REFUSED_TEXT, system);
+    assert.equal(again.reply.card.ref, JOB, system);
+  }
 });
 
 test("reminder.ack acknowledges as the Teams reminder card does, and closes every notice of the reminder", async () => {
