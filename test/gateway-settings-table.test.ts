@@ -207,6 +207,68 @@ test("every literal key passed to saveSettings( anywhere in src/ is declared und
   assert.ok(found.get("src/config/engine-licenses.js")?.has("removedLicenses"));
 });
 
+// file → the keys it reads off the settings object: `getSettings().X` / `getSettings()?.X` /
+// `getSettings()["X"]`, a `const { X } = getSettings()`, and `<v>.X` / `<v>["X"]` within the block
+// of a `const <v> = getSettings()`. Only files that import getSettings from config/settings.js
+// (another module's injected `getSettings` reads its own record).
+function readKeys(): Map<string, Set<string>> {
+  const out = new Map<string, Set<string>>();
+  // The rest of the block that holds `from` (strings, templates and comments skipped).
+  const blockRest = (src: string, from: number): string => {
+    let depth = 0;
+    for (let i = from; i < src.length; i++) {
+      const c = src[i];
+      if (c === "/" && src[i + 1] === "/") { i = src.indexOf("\n", i); if (i < 0) break; continue; }
+      if (c === "/" && src[i + 1] === "*") { i = src.indexOf("*/", i + 2) + 1; continue; }
+      if (c === '"' || c === "'" || c === "`") { for (i++; i < src.length && src[i] !== c; i++) if (src[i] === "\\") i++; continue; }
+      if ("([{".includes(c)) depth++;
+      else if (")]}".includes(c)) { if (depth === 0) return src.slice(from, i); depth--; }
+    }
+    return src.slice(from);
+  };
+  for (const file of sourceFiles("src")) {
+    const src = read(file);
+    if (file !== "src/config/settings.js" && !/import\s*\{[^}]*\bgetSettings\b[^}]*\}\s*from\s*["'][^"']*config\/settings\.js["']/.test(src)) continue;
+    const keys = new Set<string>();
+    for (const m of src.matchAll(/\bgetSettings\(\)\s*(?:\?\.|\.)\s*([A-Za-z_$][\w$]*)/g)) keys.add(m[1]);
+    for (const m of src.matchAll(/\bgetSettings\(\)\s*(?:\?\.)?\[\s*["']([^"']+)["']\s*\]/g)) keys.add(m[1]);
+    for (const m of src.matchAll(/\b(?:const|let|var)\s+\{([^}]*)\}\s*=\s*getSettings\(\)/g)) {
+      for (const part of m[1].split(",")) { const key = /^\s*([A-Za-z_$][\w$]*)/.exec(part); if (key) keys.add(key[1]); }
+    }
+    for (const m of src.matchAll(/\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*getSettings\(\)(?!\s*(?:\?\.|\.|\[))/g)) {
+      const scope = blockRest(src, m.index + m[0].length);
+      for (const r of scope.matchAll(new RegExp(`(?<![\\w$.])${m[1]}\\s*(?:\\?\\.|\\.)\\s*([A-Za-z_$][\\w$]*)`, "g"))) keys.add(r[1]);
+      for (const r of scope.matchAll(new RegExp(`(?<![\\w$.])${m[1]}\\s*(?:\\?\\.)?\\[\\s*["']([^"']+)["']\\s*\\]`, "g"))) keys.add(r[1]);
+    }
+    if (keys.size) out.set(file, keys);
+  }
+  return out;
+}
+
+test("every key the code reads off getSettings() is declared, hand-edited ones included", () => {
+  const found = readKeys();
+  for (const [file, keys] of found) for (const key of keys) declared(key, `${file} reads`);
+  // The scan reaches the readers (a broken scan would pass vacuously), the hand-edited keys among them.
+  const all = new Set([...found.values()].flatMap((keys) => [...keys]));
+  assert.ok(all.size > 100, `the scan found the read keys (${all.size})`);
+  for (const key of ["bindHost", "fsRoot"]) {
+    assert.ok(found.get("src/web/security.js")?.has(key), `security.js reads ${key}`);
+    assert.equal(declared(key, "hand-edited").writer, "operator");
+  }
+  assert.equal(declared("bindHost", "bind").applies, "restart");
+});
+
+test("every key the installer writes before the first boot declares the installer", async () => {
+  const { INSTALLER_SETTINGS_KEYS } = await import("../src/config/harden.js");
+  const src = read("scripts/configure-whisper.mjs");
+  const saved = [...src.matchAll(/\bsave\(\s*\{/g)].flatMap((m) => objectKeys(balanced(src, m.index + m[0].length - 1)));
+  assert.ok(saved.length > 0, "the scan found the installer's save( keys");
+  for (const key of new Set([...INSTALLER_SETTINGS_KEYS, ...saved])) {
+    const field = declared(key, "installer");
+    assert.ok(field.writer === "installer" || field.alsoWrittenBy?.includes("installer"), `${key}: written by the installer`);
+  }
+});
+
 test("no retired settings field is declared", () => {
   const dead = /const DEAD_SETTINGS_FIELDS = Object\.freeze\(\[([^\]]+)\]/.exec(read("src/config/dead-fields.js"));
   assert.ok(dead, "src/config/dead-fields.js declares DEAD_SETTINGS_FIELDS");

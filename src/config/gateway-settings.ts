@@ -7,7 +7,8 @@
 // own normalisation: this table DESCRIBES, it validates nothing and nobody reads a value through
 // it. What it replaces so far is the hand-written environment map (`ENV_MAP` in ./settings.js,
 // derived from `env` below). test/gateway-settings-table.test.ts proves the table against the
-// code: every key the settings form or another writer stores is declared, the secrets match the
+// code: every key the settings form or another writer stores, and every key the code reads through
+// getSettings(), is declared, the secrets match the
 // reveal allowlist (src/web/secrets.js), the Enterprise features match saveSettings, and each key
 // family matches the live engine and provider tables.
 //
@@ -33,10 +34,13 @@ export type GatewaySecretKind = "revealable" | "write-only" | "hash";
  *   internal               — saveSettings itself, or a stamp no person edits;
  *   legacy                 — nobody any more: an older release wrote it, a getter may still read it;
  *   server-boot            — src/server.js and the boot-time helpers it calls in ./settings.js;
+ *   operator               — the operator, by editing settings.json by hand (no screen, no API);
+ *   installer              — the install scripts, before the first boot (./harden.js
+ *                            INSTALLER_SETTINGS_KEYS);
  *   the owning module      — the module that holds the key's rules.
  */
 export type GatewaySettingWriter =
-  | "form" | "internal" | "legacy" | "server-boot"
+  | "form" | "internal" | "legacy" | "server-boot" | "operator" | "installer"
   | "admin-auth" | "channel-codex-migration" | "default-license" | "ee-license" | "engine-licenses"
   | "scoped-env" | "skills" | "user-auto-approval";
 
@@ -178,7 +182,7 @@ export const GATEWAY_SETTINGS_FIELDS: readonly Readonly<Field>[] = Object.freeze
   { name: "approvalLinks", type: "string", default: "auto", writer: "form", authority: admin, applies: "live", section: "messaging" },
   { name: "aiTestingUsers", type: "list", writer: "form", authority: admin, applies: "live", section: "messaging" },
   { name: "showMessageCost", type: "boolean", default: true, writer: "form", authority: admin, applies: "next-turn", section: "messaging" },
-  { name: "whisperEnabled", type: "boolean", default: true, writer: "form", authority: admin, applies: "live", section: "messaging" },
+  { name: "whisperEnabled", type: "boolean", default: true, writer: "form", alsoWrittenBy: ["installer"], authority: admin, applies: "live", section: "messaging" },
   // The retired progress view: the getter is a constant now.
   { name: "progressView", type: "string", writer: "legacy", authority: admin, applies: "live", section: "internal" },
 
@@ -281,6 +285,9 @@ export const GATEWAY_SETTINGS_FIELDS: readonly Readonly<Field>[] = Object.freeze
   { name: "containerMemory", type: "string", default: "", writer: "form", authority: admin, applies: "container", section: "system" },
   { name: "containerCpus", type: "string", default: "", writer: "form", authority: admin, applies: "container", section: "system" },
   { name: "containerFullAccessHome", type: "boolean", default: false, writer: "form", authority: admin, applies: "container", section: "system" },
+  // The one root the admin API may browse and point a work folder at (web/security.js
+  // allowedFsRoot, read on each check); unset is the daemon user's home. Hand-edited only.
+  { name: "fsRoot", type: "string", envFallback: "CG_FS_ROOT", writer: "operator", authority: admin, applies: "live", section: "internal" },
   { name: "fsRoots", type: "list", writer: "form", authority: admin, applies: "live", section: "system" },
   { name: "privateMcpHosts", type: "list", writer: "form", authority: admin, applies: "live", section: "system" },
   { name: "containerEgressMode", type: "string", default: "proxy", writer: "form", authority: admin, applies: "container", section: "system" },
@@ -289,6 +296,11 @@ export const GATEWAY_SETTINGS_FIELDS: readonly Readonly<Field>[] = Object.freeze
   { name: "containerClaudeOauthToken", type: "string", secret: "revealable", writer: "form", authority: admin, applies: "next-turn", section: "system" },
   // restart: read only by the boot-time upgrade of a stored legacy process limit (raiseLegacyPidsLimitDefault).
   { name: "containerPidsLimitRev", type: "integer", writer: "server-boot", authority: admin, applies: "restart", section: "internal" },
+
+  // ── Admin web server ──
+  // The Host guard (web/security.js allowedHosts) reads it on each request. Hand-edited only.
+  // restart: the admin web server binds once, at boot (server.js getBindHost → app.listen).
+  { name: "bindHost", type: "string", default: "127.0.0.1", envFallback: "CG_BIND_HOST", writer: "operator", authority: admin, applies: "restart", section: "internal" },
 
   // ── Run API (Admin → API) ──
   { name: "apiKey", type: "string", envFallback: "CG_API_KEY", secret: "revealable", writer: "form", authority: admin, applies: "live", section: "page:api" },

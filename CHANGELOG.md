@@ -136,8 +136,9 @@
   writer, authority, Enterprise feature, when a change applies, admin section).
   `src/config/settings.js` derives its environment map from it; nothing else reads it yet, and no
   value, listing or save changes. `test/gateway-settings-table.test.ts` proves it against the
-  settings form, every `saveSettings(` caller, the reveal allowlist, saveSettings' Enterprise
-  checks and the live engine and provider keys.
+  settings form, every `saveSettings(` caller, every `getSettings()` reader (the hand-edited
+  `bindHost` and `fsRoot` included), the installer, the reveal allowlist, saveSettings'
+  Enterprise checks and the live engine and provider keys.
 - Contributors: the settings layer now says which values a person may choose through a door.
   Each choice and toggle view carries `accepts` (the values a change would be accepted for,
   without a card), its options mark the stored value `locked` when that person could not choose
