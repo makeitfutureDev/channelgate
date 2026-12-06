@@ -31,6 +31,8 @@ Anyone can see the difference with action `compare`: against `shipped` (the defa
 Is our operating manual customized, and is any customized page out of date? Show me what changed in the shipped page.
 ```
 
+The admin dashboard shows the same in **Settings → Chat operating manual**: one row per saved page with its state (Current, Older than shipped, Same as shipped, New page or Unknown), when it was saved and when the shipped page last changed, and the number of out-of-date pages beside the section's title. **Compare** opens the difference against the shipped page, with a second tab for what the shipped page changed since when that is known; **Keep mine** marks a page as reviewed and **Reset to shipped** deletes one saved page, each after a confirmation and recorded in the audit log. Resetting the whole guide at once stays a `gateway_guide` action.
+
 ## Restore the baseline
 
 `gateway_guide` action `reset` with a file removes that override. With no file it removes all guide customizations and restores the shipped baseline. Administrator changes follow the gateway's administration/approval policy.

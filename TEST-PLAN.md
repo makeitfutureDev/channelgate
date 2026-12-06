@@ -11,6 +11,51 @@
 > Nothing was executed or passed by the move. To revive an archived item, move it back here
 > with a QA registry case. A new section's heading carries its date or release.
 
+## Admin Settings → Chat operating manual (0.7.3, 2026-12-07)
+
+Automated:
+
+```sh
+node scripts/run-tests.mjs test/gateway-guide-routes.test.ts test/settings-single-page.test.js test/gateway-settings-table.test.ts test/guide-override-staleness.test.ts test/admin-adapter-routes.test.ts
+CG_BROWSER_MODULE=<playwright index.mjs> node scripts/run-browser-tests.ts test/admin-settings-guide-browser.test.ts test/admin-settings-general-browser.test.ts
+npm run build:ui -- --check && npm run check:static && npm run check:types && npm run test:security-coverage
+```
+
+- [x] `test/gateway-guide-routes.test.ts` (pages planted in a scratch runtime root): the list
+  states (stale, current with the platform page's label, new page) and the stale count, no page
+  text in it; compare against shipped and base, and the 409 for an added page; an invalid file
+  (traversal, a dot record, an unknown platform, none at all) is a 400 for every route and a page
+  nobody saved a 404, and nothing changes; keep makes a stale page current and keeps its bytes,
+  keep on an added page is a 409, reset deletes one page and answers the fresh list; one audit
+  row per POST with the file and the admin, no content; signed-out, unlinked and demoted
+  sessions get exactly the answer `/api/users` gives them.
+- [x] `test/admin-settings-guide-browser.test.ts` (real Chromium, the working tree's release):
+  the section between License & usage and Gateway & runtime, chips, dates, platform label and
+  the heading count; Compare and its second tab; Keep mine and Reset to shipped each cancelled
+  then confirmed; the list read again when the page is shown again; "Every page is the shipped
+  default." after the last reset; no PUT `/api/settings` and "All changes saved" throughout, and
+  the global Save then sends only the edited field; X-CG-Request on every request, no inline
+  style, no page error and no CSP violation.
+- [x] `test/admin-settings-general-browser.test.ts`: the category order includes `guide`.
+
+Live acceptance (not yet executed; end-of-programme live pass, testing gateway, the dedicated
+test admin account in a browser):
+
+- Setup: plant a stale override as in "Admin-saved manual pages that fall behind the shipped
+  manual are flagged" below (`mkdir -p`, `git show <old commit>:…/references/reminders.md`,
+  `touch -d <commit date>`), restart the testing gateway.
+- [ ] (a) Engine-independent (the dashboard calls no engine): Settings → Chat operating manual
+  shows `references/reminders.md` as "Older than shipped" with its saved and shipped-changed
+  dates and " · 1 older than shipped" in the heading; Compare shows the diff, and "What shipped
+  changed since" the shipped changes; Keep mine (confirmed) → the chip says Current; plant the
+  page again and reload; Reset to shipped (confirmed) → "Every page is the shipped default.".
+  Pass: screenshots of each step, and the Audit page's "Show all events" lists
+  `gateway_guide_kept` and `gateway_guide_reset` naming the file and the admin.
+- [ ] (b) Claude Code, in the admin's direct message with the testing bot after (a): "Is the
+  operating manual customized?" → a `gateway_guide` `get` call; the answer says no. Pass: the
+  answer.
+- [ ] (c) Codex: (b) with the conversation's harness set to Codex. Pass: as (b).
+
 ## Admin-saved manual pages that fall behind the shipped manual are flagged (0.7.3, 2026-12-07)
 
 Automated:

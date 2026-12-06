@@ -1,5 +1,39 @@
 # ChannelGate — Features
 
+## Admin Settings → Chat operating manual: stale saved pages, compare, keep and reset (0.7.3, 2026-12-07)
+
+The admin dashboard's door to the same functions the `gateway_guide` tool calls (no second
+implementation): Settings → Administration → **Chat operating manual**, between License & usage
+and Gateway & runtime (`ui/admin-pages/settings/guide.ts` over `src/web/routes/gateway-guide.ts`,
+contract `ui/contracts/gateway-guide.ts`). Gateway-wide: shared pages and every
+`platforms/<id>/` page (named with the chat system label the server sends), whatever chat
+systems and harnesses the gateway runs.
+
+- **The list:** a summary line ("Every page is the shipped default." / "N saved pages are older
+  than the shipped manual."), then one row per admin-saved page: its file, a state chip (Current,
+  Older than shipped, Same as shipped, New page, Unknown), when it was saved and when the shipped
+  page last changed (or the older shipped version it is identical to). The stale count also shows
+  in the section heading (" · N older than shipped"). Read on mount and each time the page is
+  shown again.
+- **Compare** (pages with a shipped counterpart): a dialog with the unified diff from the saved
+  page to today's shipped page, and a second tab "What shipped changed since" when the page's
+  shipped base is known; a long diff says only its first part is shown.
+- **Keep mine** (not on a current or added page) and **Reset to shipped** (on an added page:
+  Remove) ask first, naming the file; Reset says every conversation gets the shipped page with
+  its next message. One page per request: resetting the whole manual stays a tool action.
+- **Outside the settings form:** the section paints and reads no settings field, never marks the
+  page edited, and the global Save neither sends nor repaints it.
+- **API** (admin session and Origin guard of the admin router; a signed-out caller, a demoted
+  admin's session and an unlinked account get every admin route's own 401/403):
+  `GET /api/gateway-guide` → `{files, stale}`; `GET /api/gateway-guide/compare?file=&against=shipped|base`
+  → `{file, against, diff, identical, truncated}` (409 with the reason for an added page or an
+  unknown base); `POST /api/gateway-guide/keep {file}` and `POST /api/gateway-guide/reset {file}`
+  answer the fresh status. A file `validGuideFile` refuses is a 400 and a page nobody saved a
+  404, before anything changes. Each POST writes one audit row, `gateway_guide_kept` or
+  `gateway_guide_reset`, with the file, the admin (`admin:<account>`, and the linked user id) and
+  `source: "admin-ui"`, never the page's content.
+  → TEST-PLAN: Admin Settings → Chat operating manual.
+
 ## Admin-saved manual pages that fall behind the shipped manual are flagged (0.7.3, 2026-12-07)
 
 Owner decision 17: an admin's override of a page of the chat operating manual (`gateway_guide`

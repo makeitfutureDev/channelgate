@@ -24,6 +24,7 @@ import { createSystemHealthRouter } from "./system-health.js";
 import { createApiTokensRouter } from "./api-tokens.js";
 import { createSubscriptionsRouter } from "./subscriptions.js";
 import { createLicensesRouter } from "./licenses.js";
+import { createGatewayGuideRouter } from "./gateway-guide.ts";
 import { PLATFORM_IDS, platformFor } from "../../platforms/registry.js";
 
 export function createAdminRouter({
@@ -49,6 +50,8 @@ export function createAdminRouter({
   router.use(createSkillsRouter());
   router.use(createApiTokensRouter());
   router.use(createLicensesRouter());
+  // Settings → Chat operating manual: the admin-saved pages, compare, keep and reset.
+  router.use(createGatewayGuideRouter());
   // A chat system's own admin routes (the Teams doctor): the adapter's optional `adminRouter`
   // service (src/platforms/contract.js ADAPTER_SERVICES), behind this router's admin auth stack.
   for (const id of PLATFORM_IDS) {

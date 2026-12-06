@@ -1,7 +1,8 @@
 // The admin dashboard's Settings page (/settings) on the kit: the category navigation and search,
 // Chat connections, the general sections (Messages, Calls, Appearance, Schedules & reminders), Apps &
-// integrations, Agent defaults, Engine licenses, Access & security, Admin access, License & usage
-// and Gateway & runtime (public address, container runtime, bulk resets, the daemon restart), with
+// integrations, Agent defaults, Engine licenses, Access & security, Admin access, License & usage,
+// Chat operating manual (its own endpoint, outside the settings form: ./settings/guide.ts) and
+// Gateway & runtime (public address, container runtime, bulk resets, the daemon restart), with
 // the one global Save.
 //
 // The page reads GET /api/settings (and the user directory, for the testers picker) and saves with
@@ -37,6 +38,7 @@ import { changedSettingKeys, diffSettingsPayload } from "./settings/diff.ts";
 import { enginesSection } from "./settings/engines.ts";
 import { disarmClear, schemaIndex } from "./settings/fields.ts";
 import { appearanceSection, automationSection, callsSection, messagingSection } from "./settings/general.ts";
+import { guideSection } from "./settings/guide.ts";
 import { integrationsSection } from "./settings/integrations.ts";
 import { licenseSection } from "./settings/license.ts";
 import { createNavigation } from "./settings/navigation.ts";
@@ -46,7 +48,7 @@ export type { AdminSettingsHost } from "./settings/context.ts";
 
 // The category order.
 export const SECTION_ORDER = ["connection", "messaging", "calls", "integrations", "appearance", "agent", "engine-licenses",
-  "automation", "access", "admin-access", "license", "system"] as const;
+  "automation", "access", "admin-access", "license", "guide", "system"] as const;
 
 // Live parts of the settings answer: they move on their own and are nobody's edit. The shell adds
 // its chat-system parts (SettingsChatCopy.liveKeys).
@@ -195,6 +197,7 @@ export function mountAdmin(root: Element, surface: Surface, host: AdminSettingsH
     access: accessSection(ctx),
     "admin-access": adminAccess,
     license,
+    guide: guideSection(ctx),
     system,
   };
   for (const sec of SECTION_ORDER) body.append(own[sec].element);

@@ -265,6 +265,7 @@
         "entry": "admin-pages/settings.js",
         "styles": [
           "kit/kit.css",
+          "admin-pages/settings/guide.css",
           "admin-pages/settings.css"
         ]
       },
@@ -354,7 +355,7 @@
     "admin-pages/dashboard/charts.js": "8a9db90523208dd146c08ca685060aa5d7ae32898fedaf1ab67e32d6a947602b",
     "admin-pages/dashboard/model.js": "b842a313c578b72c65681bc114ae0df57530024abc271a1ee6a9365aa6b7d689",
     "admin-pages/settings.css": "e2310809cdbd4ff0f2743bc0f557250ac8e3eadc29ea3cbde77891180dd62c28",
-    "admin-pages/settings.js": "9e9b82df7a6d70c502d66b56493648004f06821d9f21ef7a5c84ec30a96d9149",
+    "admin-pages/settings.js": "36caf6379ec13892f2eb380f7d1420aa44e48392709c05b9825be6145579aa93",
     "admin-pages/settings/access.js": "4319e65257e1a586b93633cf5f5c1354e300157cc021e0600ea44d7f22bbeae7",
     "admin-pages/settings/agent.js": "bce0bd27837014450b84dee1a0b0a4dd82ceb24c9268afdaf25e1bf290de1da7",
     "admin-pages/settings/connections.js": "ab1fe79337261cf7736a31c7bf3564b30c1b76e7f491f5393591355b90c44625",
@@ -364,6 +365,8 @@
     "admin-pages/settings/engines.js": "8c8c57c324a2912d024d7049fe824d6b961132c4d49692e31db238e63b5d6148",
     "admin-pages/settings/fields.js": "b89901fe4fbabffb1e2138d2730e2f979040b165210cf34df6316999afc95e7a",
     "admin-pages/settings/general.js": "eaaf8ec4730a73a1d3d4e7b175bf72164448ff007afc8d8750cecafe78ef4a6f",
+    "admin-pages/settings/guide.css": "380f1a2d795893e537327e2bf26674882bedf4171b31496b380c4578f1e7ccaa",
+    "admin-pages/settings/guide.js": "880be7d13ca28b1688140d0b6b7d9b67f68e90379b218a75414c3283a10c4b30",
     "admin-pages/settings/integrations.js": "c680300377cdc320d17d917c0d0f85cafdf3c775a22f490126fcf8c597de494b",
     "admin-pages/settings/license.js": "13cea36fe7e7cca6d1b1355d794aaeb27c160edfd5d14d7a26cdc499129d9fbe",
     "admin-pages/settings/navigation.js": "1f0ed69d271c3f6fc79127c422c8c1a77274a023979823a4259e4b6f5607ce84",
@@ -400,6 +403,7 @@
     "contracts/connections.js": "37ff959f195bbdb7e02be6a4b6b6a7157b556d6cf44d30e18da8971a28a46d55",
     "contracts/dashboard.js": "36fb2b7a911a5bd752dcd9b49676dd1b1fc5f2c6d1c655f16060b8677c3185f2",
     "contracts/feed.js": "453bf44c2c38ca3fb401781d6dc5f63f6e3f4ab4ce8abc2edd25a8caeba69aaa",
+    "contracts/gateway-guide.js": "2487e2190e868b3060ce432aa61f34e61267ce04ec7d02ee9639d89cab82f26a",
     "contracts/settings.js": "d17bd1f766393ad8ff307016874d4b76f846117aa479f5f0e4bac576d42c263b",
     "contracts/skills.js": "1650a84d3dfda15a6883b1987d7ceaa4399eab6ea5c4e9e88f27d4bd915c1d10",
     "contracts/subscriptions.js": "f1b1d2a85268e6dd28c0cb9a72df1236d5a03776e98ab4f0a1513cee7dc11644",
