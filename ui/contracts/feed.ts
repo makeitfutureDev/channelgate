@@ -51,3 +51,44 @@ export interface FeedPinnedChannel {
   platformLabel: string;
   channelHref?: string;
 }
+
+/** A viewer's column layout (src/web/activity-order.js activityColumns). */
+export interface FeedColumnLayout {
+  order: string[];
+  /** Pixel widths by column id; a column without one takes the stylesheet's default track. */
+  widths: Record<string, number>;
+  hidden: string[];
+}
+
+/** Where a column layout applies: computers, or phones and tablets. */
+export type FeedColumnDevice = "desktop" | "touch";
+
+/** The feed (GET /api/threads, POST /api/threads/more, the stream's `threads` event). */
+export interface FeedSnapshot {
+  rows: FeedRow[];
+  /** The true number of rows per filter, beyond the window the snapshot carries. */
+  counts?: Record<string, number>;
+  /** Which feed groups ("open", "done", "hidden") have more rows than the window. */
+  more?: Record<string, boolean>;
+  pinnedChannels?: FeedPinnedChannel[];
+  unavailable?: boolean;
+  truncated?: boolean;
+  total?: number;
+  updatedAt?: number;
+  groupBy?: string;
+  groupByVersion?: number;
+  groupOrder?: string[];
+  groupOrderVersion?: number;
+  columns?: FeedColumnLayout;
+  columnsVersion?: number;
+  /** The touch layout, null until the viewer saves one. */
+  columnsTouch?: FeedColumnLayout | null;
+  columnsTouchVersion?: number;
+}
+
+/** POST /api/group-by. */
+export interface FeedGroupByAnswer { groupBy: string; groupByVersion: number }
+/** POST /api/group-order. */
+export interface FeedGroupOrderAnswer { groupOrder: string[]; groupOrderVersion: number }
+/** POST /api/columns. */
+export interface FeedColumnsAnswer { device: FeedColumnDevice; columns: FeedColumnLayout; columnsVersion: number }

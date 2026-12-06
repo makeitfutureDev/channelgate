@@ -45,6 +45,12 @@
   "files": {
     "activity/chrome.css": "2ab76dfdc18a49f4ba0daced05b5563478a0dc7290a1795f2c7b79691c89e63e",
     "activity/chrome.js": "326ea2c1bddc633df3573af77f0b22274bb8f40633a034aef42c7867fab7fc47",
+    "activity/feed/columns.js": "1629efeeea68175dbaf676fa7a603dde77e043eb0a83b5db044a086ff3670a9d",
+    "activity/feed/filters.js": "1006a429798f671765470c42f74a015c8efd45704e1703c7be761a823cb60e09",
+    "activity/feed/groups.js": "10cd93b5081ab2334c074a6c6118f16dbfcea22618cdc0f3508f27cc6682eca5",
+    "activity/feed/rows.js": "50c3fd812ae890b1054303091a66f032b91114d05524b9881389609022f53578",
+    "activity/feed/table.css": "86bd6c91cc628bc05c8ec56dfebc05aaa072d9fe2617075efbea3ecd8658c2ae",
+    "activity/feed/table.js": "9256b805dd0db6835519d50137407040f968a2bd1a26b19ab436d430085c532b",
     "activity/layout.css": "380a6970e86483bf48dbb355fc2c3ceccca03213891c3a355cd5204ed8b6b28d",
     "activity/pages/settings.js": "f246299cedc6574495b229eff1979e33aafa2ba638e26e99e158a6bc5b5cf7ec",
     "activity/pages/subscriptions.js": "d768d7c74f7eff33c4dfdc1eefedb77aafa29d3f0ee47f6ebf270fcd4f72aa01",
