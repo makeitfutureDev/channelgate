@@ -90,6 +90,17 @@
   today's gate decisions in `test/fixtures/gate-decisions-base.json` and
   `test/gateway-tool-listing-base.test.ts` the full tool listing. No tool's progress line shows an
   argument named like a credential, in any spelling (`api_key`, `apiKey`, `api-key`).
+- Contributors: the settings layer now says which values a person may choose through a door.
+  Each choice and toggle view carries `accepts` (the values a change would be accepted for,
+  without a card), its options mark the stored value `locked` when that person could not choose
+  it again and `card` for a value only an approval card accepts, and a value is left out when
+  the deployment withholds it whoever asks (`withheld` on a definition: turning skill model swap
+  on, and changing the approved harnesses, without Enterprise). A change to such a value is
+  refused with the new code `withheld` before the store's own gate, in the same words; the
+  settings API and the admin conversation editor answer it with 403. `settingOptions` applies the
+  same filter, and the harness and license lists follow an unsaved approved-harness list in the
+  draft (`policy.approvedHarnesses`). No screen reads the new fields yet
+  (`test/settings-acceptable-choices.test.ts` proves them against the change path).
 - Contributors: dashboard pages are built with `npm run build:ui` from TypeScript under `ui/` into
   `public/ui` with a generated `release.json`; `npm run check:types` fails on a stale build and
   `npm run check:static` validates the release and enforces the dashboard boundary

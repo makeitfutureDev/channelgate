@@ -116,9 +116,21 @@ test("a person reads and changes a thread on another chat system as the account 
   assert.deepEqual(keysOf(listed.body), [RUNTIME_HARNESS, RUNTIME_LICENSE, RUNTIME_MODEL, RUNTIME_EFFORT].map((key) => `thread:${key}`));
   const model = listed.body.settings.find((view: Loose) => view.key === RUNTIME_MODEL);
   assert.deepEqual([model.value, model.effective, model.inheritedFrom, model.editable], ["", "sonnet", "gateway", true]);
+  // Each view says which values this person may choose (`accepts`): every model of the list for
+  // a participant; a list of licenses is not judged value by value.
+  assert.ok(model.accepts.length > 1, JSON.stringify(model.accepts));
+  assert.deepEqual(model.accepts, model.options.map((option: Loose) => option.value));
+  assert.equal(listed.body.settings.find((view: Loose) => view.key === RUNTIME_LICENSE).accepts, null);
   // Without a scope the page is shown both: the thread's four and the conversation's default,
   // then the conversation's posture, access and approved harnesses (src/gateway/settings/).
-  assert.deepEqual(keysOf((await web.get(TEAMS_CHANNEL, THREAD)).body), [...keysOf(listed.body), ...keysOf(listed.body).map((key) => key.replace("thread:", "channel:")), ...CONVERSATION_ONLY]);
+  const everything = (await web.get(TEAMS_CHANNEL, THREAD)).body;
+  assert.deepEqual(keysOf(everything), [...keysOf(listed.body), ...keysOf(listed.body).map((key) => key.replace("thread:", "channel:")), ...CONVERSATION_ONLY]);
+  // A member of a shared conversation may choose no mode and no network: the stored mode is
+  // listed alone, locked, beside the reason.
+  const conversation = Object.fromEntries((everything.settings as Loose[]).filter((view) => view.scope === "channel").map((view) => [view.key, view]));
+  assert.deepEqual([conversation["posture.mode"].accepts, conversation["posture.mode"].options.map((option: Loose) => [option.value, option.locked]), conversation["posture.mode"].editable],
+    [[], [[conversation["posture.mode"].value, true]], false]);
+  assert.deepEqual([conversation["posture.network"].accepts, conversation["posture.network"].editable], [[], false]);
   const options = await web.get(TEAMS_CHANNEL, THREAD, "/options", { scope: "thread", key: RUNTIME_MODEL, draft: JSON.stringify({ [RUNTIME_HARNESS]: "codex" }) });
   assert.equal(options.status, 200);
   assert.ok(options.body.options.some((option: Loose) => option.value === "gpt-6-sol"), JSON.stringify(options.body));

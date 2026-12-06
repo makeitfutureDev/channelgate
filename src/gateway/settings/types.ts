@@ -109,7 +109,18 @@ export type DoorRule =
   | { excluded: string; anyIntermediary?: boolean };
 export type DoorEntry = DoorRule | ((at: { scope: SettingScope; from: SettingValue; to: SettingValue }) => DoorRule);
 
-export interface SettingOption { value: string; label: string; note?: string }
+export interface SettingOption {
+  value: string;
+  label: string;
+  note?: string;
+  /**
+   * The stored value, which this person could not choose again through this door: kept in the
+   * list so the form tells the truth, but not offered as a choice (./service.ts describeSettings).
+   */
+  locked?: true;
+  /** Accepted through this door only by an approval card (DoorRule `card`). */
+  card?: true;
+}
 
 export interface SettingView {
   key: string;
@@ -126,6 +137,13 @@ export interface SettingView {
   effective: SettingValue;
   inheritedFrom: "channel" | "template" | "gateway" | null;
   options: SettingOption[] | null;
+  /**
+   * The values this actor may commit through this door now, without a card: for a choice the
+   * option values (the stored one only when it could be chosen again), for a toggle a subset of
+   * [true, false]. Null for text, a secret, a list, and a choice whose options are not listed.
+   * A form draws its choices from this, never from rules of its own.
+   */
+  accepts: SettingValue[] | null;
   dependsOn: string[];
   editable: boolean;
   /** Why it is not editable, in words; "" when it is. */
@@ -173,7 +191,8 @@ export type RefusalDetail =
   | { kind: "worded"; text: string };
 
 export interface SettingRefusal {
-  code: "unknown" | "door" | "card" | "authority" | "not-applicable" | "invalid" | "stale" | "unavailable";
+  /** `withheld`: the deployment refuses the value whoever asks (SettingDefinition.withheld). */
+  code: "unknown" | "door" | "card" | "authority" | "not-applicable" | "invalid" | "stale" | "withheld" | "unavailable";
   key: string;
   needs?: AuthorityRule;
   text: string;
@@ -271,6 +290,15 @@ export interface SettingDefinition<V = SettingValue> {
   appliesTo?(target: SettingTarget, meta: ChannelSettings | null): string | null;
   read(ctx: ReadContext): Promise<{ value: V; effective: V; inheritedFrom: SettingView["inheritedFrom"] }>;
   options?(ctx: ReadContext, draft: Record<string, SettingValue>): Promise<SettingOption[]>;
+  /**
+   * A deployment fact that refuses a change whoever asks (an Enterprise entitlement, a provider
+   * that is not set up), in the words to show; null when the change may be made. Asked of a real
+   * change when one is prepared, after authority, and of every candidate value when a view says
+   * which values it accepts. A setting without a candidate list (text, a secret, a list) is also
+   * asked with `from` and `to` both the stored value, to learn whether any change is withheld: a
+   * definition of such a kind answers for its changes as a whole.
+   */
+  withheld?(ctx: ReadContext, change: { from: V; to: V }): string | null;
   /** A submitted value, as stored. Throws (./refusal.ts SettingProblem) on one it cannot read. */
   parse(raw: unknown, ctx: ReadContext): V;
   dependsOn?: readonly string[];

@@ -325,6 +325,16 @@ settings alone.
   says so ("… were removed from the named members …").
 - **The approved-harness lock is an organization admin's** (Enterprise), with the same refusals on
   every door, the one that keeps the license the conversation runs on included.
+- **The layer says which values each person may choose** (0.7.3, 2026-12-06,
+  `src/gateway/settings/service.ts`). A view of a choice or a switch lists only what a change by
+  that person through that door would be accepted for (`accepts`): Admin mode is not offered to
+  a direct message's owner who is no organization admin, and a mode an admin set stays listed
+  there, marked locked; the network switch and Lean accept nothing from anybody else. A value the
+  deployment withholds whoever asks is offered to nobody and refused before the store's gate, in
+  the same words: turning skill model swap on without Enterprise ("Skill-specific engine and model
+  switching requires an active Enterprise license."; one that is on can still be turned off), and
+  any change of the approved harnesses without Enterprise. Slack's Settings page, the Teams and
+  Google Chat card and the admin editor do not draw from it yet; they still decide what they show.
 - **One mode function.** Every door stores one coherent set of flags: Read-only clears Auto, Auto
   selects Worker, a direct message following a template becomes custom when its posture is
   changed. A run's tools write through it too, with the caller's real authority and the existing
