@@ -9,7 +9,7 @@
 // The records traded here (a runner's result, a runtime target, an adapter) are still untyped
 // JavaScript objects, typed loosely on purpose, like in run-stages/types.ts.
 import type { AttemptTurnFacts } from "../attempt-context.ts";
-import type { RunContext, RunTarget } from "../run-stages/types.ts";
+import type { RunContext, RunTarget, TurnStart } from "../run-stages/types.ts";
 import type { FailoverPlan } from "./failover.ts";
 
 /** What a harness runner returned for one attempt, with the orchestrator's own additions. */
@@ -65,6 +65,11 @@ export interface AttemptLoopState {
   runtimeBroughtUp: boolean;
   /** The kinds of container process notice this turn already gave. */
   processNoticesGiven: Set<string>;
+  /**
+   * The selected connections the harness of the latest attempt cannot open, told to the thread
+   * when the turn ends with an answer (./turn-shell.ts `closeTurn`); cleared when it fails.
+   */
+  pendingConnectionNotice: { unavailable: unknown; engine: string } | null;
 }
 
 /**
@@ -84,6 +89,8 @@ export interface AttemptSeams {
 export interface TurnIo {
   /** The caller's `onDelta` behind the secret redactor, or undefined when the caller gave none. */
   onDelta: ((text: string) => unknown) | undefined;
+  /** Drops what the redactor still holds back of an answer that was superseded. */
+  resetAnswerStream(): void;
   /** The gateway's own line at the head of the answer, for a surface that writes from the stream. */
   announceAnswerNote(text: string, options?: { replace?: boolean }): void;
   /** A provider's failure text, decoded and with every secret of the turn removed. */
@@ -130,4 +137,31 @@ export interface AttemptLoopTurn {
   failover: TurnFailover;
   /** The facts every result of this turn carries, whichever license answered. */
   baseResult: Record<string, unknown>;
+}
+
+/** What the caller handed `runMessage` that the turn's shell reads as it was handed (./turn-shell.ts). */
+export type TurnShellRequest = Pick<TurnStart,
+  "channelId" | "authorId" | "threadKey" | "attachments" | "signal" | "onDelta" | "onEvent" | "onForkSessionResolved" |
+  "getFallbackContext" | "progressReport" | "sudoScheduleId"> & { seams: AttemptSeams };
+
+/** What only the orchestrator and the turn's own teardown use (./turn-shell.ts). */
+export interface TurnShell {
+  request: TurnShellRequest;
+  /** Mints the turn's own MCP payload into `state.ownMcp`; returns the note on dropped connections. */
+  mintOwnMcp(): Promise<string>;
+  /** The thread's transcript and a session-was-lost note before the turn's text, or null. */
+  healedPrompt(): Promise<string | null>;
+  /** Every 0600 file this turn wrote under its artifact dir. */
+  mcpConfigFiles: string[];
+  /** What the answer stream's redactor still holds back. */
+  flushAnswerStream(): string;
+  /** Set by the orchestrator when it takes them; released by `closeTurn`. */
+  unregisterSkillSwap: (() => void) | null;
+  releaseEgressLive: (() => void) | null;
+}
+
+/** One turn as the orchestrator holds it: the attempts' view plus its shell. */
+export interface ShellTurn extends AttemptLoopTurn {
+  ctx: RunContext;
+  shell: TurnShell;
 }

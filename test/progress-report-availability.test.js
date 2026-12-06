@@ -2,7 +2,8 @@ import { readFile } from "node:fs/promises";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { ensureTestEnv } from "./helpers.js";
-// The run orchestrator in execution order: its pre-attempt stages, then runMessageImpl.
+// The run orchestrator in execution order: its pre-attempt stages, then runMessageImpl, then the
+// turn shell that builds what every attempt is handed (run-attempts/turn-shell.ts).
 import { orchestratorSource } from "./run-source.ts";
 
 ensureTestEnv();

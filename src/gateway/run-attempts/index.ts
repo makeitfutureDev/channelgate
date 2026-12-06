@@ -3,6 +3,7 @@
 // credential gate, the lease, the liveness mark, bringing the runtime up, the cooldown reroute,
 // minting the capability, the turn's own attempt and its recoveries); the steps themselves are
 // here:
+//   turn-shell.ts       what the turn sets up before its first attempt and sweeps after its last
 //   candidates.ts       who may answer instead of the turn's own license, and the pin facts
 //   failover.ts         the decision ladder, as pure functions
 //   attempt.ts          one attempt: the turn's own, or a takeover's
@@ -18,4 +19,5 @@ export { askAfterFailedWalk, capacityContinuationModel, decideFailureAction, dec
 export { assembleOwnResult, baseResultFacts, recordFailedTurn, settleOwnSession } from "./post-run.ts";
 export { bringRuntimeUp } from "./runtime-up.ts";
 export { walkFallbackQueue } from "./takeover.ts";
+export { closeTurn, failTurn, openTurn, runArtifactRoot } from "./turn-shell.ts";
 export { parkForRetry, resumeFromRetry, transientRetryNote, withTransientRetry } from "./transient-retry.ts";
