@@ -83,7 +83,7 @@ An email account is a mailbox's IMAP and SMTP settings entered once on one form 
 
 ## list_credentials
 
-List credentials: one tool with an optional `type` (`api_token`, `skill_token`, `ssh_key`, `public_link` or `secret`). Without a `type` it lists every type. It replaces `list_api_tokens`, `list_my_skill_tokens`, `list_my_ssh_keys`, `list_public_file_links` and `list_secrets`, whose names are still accepted in 0.7.3. A list never shows a token's, a key's, a link's or a secret's value.
+List credentials: one tool with an optional `type` (`api_token`, `skill_token`, `ssh_key`, `public_link` or `secret`). Without a `type` it lists every type. It replaces `list_api_tokens`, `list_my_skill_tokens`, `list_my_ssh_keys`, `list_public_file_links` and `list_secrets`. The older names no longer work: a call by one runs nothing and is answered with the tool, type and fields to use now. A list never shows a token's, a key's, a link's or a secret's value.
 
 ### `api_token` (was `list_api_tokens`)
 
@@ -119,7 +119,7 @@ List credentials: one tool with an optional `type` (`api_token`, `skill_token`, 
 
 ## add_credential
 
-Create or register a credential: one tool with a `type` (`api_token`, `skill_token`, `ssh_key`, `public_link` or `secret`). It replaces `create_api_token`, `create_my_skill_token`, `add_my_ssh_key`, `create_public_file_link` and `set_secret`, whose names are still accepted in 0.7.3. A field of another type is refused in words and nothing is created.
+Create or register a credential: one tool with a `type` (`api_token`, `skill_token`, `ssh_key`, `public_link` or `secret`). It replaces `create_api_token`, `create_my_skill_token`, `add_my_ssh_key`, `create_public_file_link` and `set_secret`. The older names no longer work: a call by one runs nothing and is answered with the tool, type and fields to use now. A field of another type is refused in words and nothing is created.
 
 ### `api_token` (was `create_api_token`)
 
@@ -192,7 +192,7 @@ Write a personal or organization environment secret.
 
 ## remove_credential
 
-Revoke or remove a credential: one tool with a `type` (`api_token`, `skill_token`, `ssh_key`, `public_link` or `secret`) and an `id` (a `name` for a secret). It replaces `revoke_api_token`, `revoke_my_skill_token`, `remove_my_ssh_key`, `revoke_public_file_link` and `remove_secret`, whose names are still accepted in 0.7.3.
+Revoke or remove a credential: one tool with a `type` (`api_token`, `skill_token`, `ssh_key`, `public_link` or `secret`) and an `id` (a `name` for a secret). It replaces `revoke_api_token`, `revoke_my_skill_token`, `remove_my_ssh_key`, `revoke_public_file_link` and `remove_secret`. The older names no longer work: a call by one runs nothing and is answered with the tool, type and fields to use now.
 
 ### `api_token` (was `revoke_api_token`)
 
@@ -239,7 +239,7 @@ Revoke or remove a credential: one tool with a `type` (`api_token`, `skill_token
 
 ## change_credential
 
-Change a stored credential without changing its value: one tool with a `type` (today only `secret`) and exactly one change per call, `mode` or `allow_host`. It replaces `set_secret_mode` and `allow_secret_host`, whose names are still accepted in 0.7.3.
+Change a stored credential without changing its value: one tool with a `type` (today only `secret`) and exactly one change per call, `mode` or `allow_host`. It replaces `set_secret_mode` and `allow_secret_host`. The older names no longer work: a call by one runs nothing and is answered with the tool, type and fields to use now, and an approval card saved under one before the upgrade is refused when clicked (ask again).
 
 ### `secret` (was `set_secret_mode` and `allow_secret_host`)
 

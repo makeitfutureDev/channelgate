@@ -244,6 +244,25 @@ test("every tool-like name the documents cite is a gateway tool, its argument, a
   assert.deepEqual(out, [], `fix the document, or add a reviewed entry with its kind and reason to ${ALLOWLIST_FILE}`);
 });
 
+test("no document, the public documentation site included, says an older tool name still works", () => {
+  // Since 0.7.3 an older name is refused with the call to use now, never accepted.
+  const site = "documentation/src/content/docs";
+  const pages = [
+    ...documents(),
+    ...(readdirSync(path.join(REPO, site), { recursive: true }) as string[])
+      .filter((name) => /\.mdx?$/.test(name)).map((name) => path.posix.join(site, name.split(path.sep).join("/"))),
+  ];
+  assert.ok(pages.some((page) => page.startsWith(site)), "the documentation site pages were read");
+  const claim = /\bstill\s+accepted\b|\bnames?\s+(?:are|is)\s+(?:still\s+)?accepted\s+in\s+0\.7\.3/i;
+  const out: string[] = [];
+  for (const page of pages) {
+    readFileSync(path.join(REPO, page), "utf8").split("\n").forEach((line, index) => {
+      if (claim.test(line)) out.push(`${page}:${index + 1}`);
+    });
+  }
+  assert.deepEqual(out, [], "an older tool name is refused since 0.7.3: say so instead");
+});
+
 test("every repository path the documents cite exists", () => {
   const out: string[] = [];
   for (const [doc, found] of cited) out.push(...findings(doc, { names: [], elided: [], paths: found.paths }));

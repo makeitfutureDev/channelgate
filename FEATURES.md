@@ -434,7 +434,6 @@ yet: every listed tool, schema, description, gate tier and approval card is what
   table that only says what to call instead. The manual's `references/renamed-tools.md` page is
   generated from it and shipped, with its row in the manual's capability map, only while it is
   non-empty, and so is the last sentence of the gateway server instructions.
-  only while it is non-empty too, so today's instructions are byte-identical.
 - **Secrets on saved cards**: `SECRET_ARGS` entries may be a function of the call's arguments, so a
   merged tool can declare a secret for one action only. `skill_sources` action `add`'s `token` is
   never saved with its card.

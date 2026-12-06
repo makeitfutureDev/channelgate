@@ -9,7 +9,7 @@ File input uses package-relative paths and text by default; declare `encoding: "
 
 ## skill_catalog
 
-Read the skill catalog: one tool with an `action`. Read-only for everyone admitted to the conversation; it replaces `list_skills`, `get_skill_info`, `get_skill_file` and `skill_usage_report`, whose names are still accepted in 0.7.3.
+Read the skill catalog: one tool with an `action`. Read-only for everyone admitted to the conversation; it replaces `list_skills`, `get_skill_info`, `get_skill_file` and `skill_usage_report`. The older names no longer work: a call by one runs nothing and is answered with the tool, action and fields to use now.
 
 ### `list` (was `list_skills`)
 
@@ -73,7 +73,7 @@ Report recorded skill use in this conversation.
 
 ## skill_grants
 
-Show and change which skills are active: one tool with an `action` (`show`, `add`, `remove`) and, for `add` and `remove`, a `scope` (`channel`, `personal` or `organization`). It replaces `show_channel_skills`, `add_channel_skills`, `remove_channel_skills`, `add_my_skills`, `remove_my_skills`, `add_org_skills` and `remove_org_skills`, whose names are still accepted in 0.7.3. The `organization` scope is listed only to organization admins, and adding an organization grant posts the admin approval card.
+Show and change which skills are active: one tool with an `action` (`show`, `add`, `remove`) and, for `add` and `remove`, a `scope` (`channel`, `personal` or `organization`). It replaces `show_channel_skills`, `add_channel_skills`, `remove_channel_skills`, `add_my_skills`, `remove_my_skills`, `add_org_skills` and `remove_org_skills`. The older names no longer work: a call by one runs nothing and is answered with the tool, action and fields to use now, and an approval card saved under one before the upgrade is refused when clicked (ask again). The `organization` scope is listed only to organization admins, and adding an organization grant posts the admin approval card.
 
 ### `show` (was `show_channel_skills`)
 
@@ -173,7 +173,7 @@ Stop organization-wide grants.
 
 ## skill_templates
 
-Skill templates: one tool with an `action`. `list`, `preview` and `apply` are open to anyone admitted to the conversation; `update` is offered to organization admins only, and adding skills to a template posts the admin approval card. It replaces `list_skill_templates`, `preview_skill_template`, `set_channel_skill_template` and `update_skill_template`, whose names are still accepted in 0.7.3.
+Skill templates: one tool with an `action`. `list`, `preview` and `apply` are open to anyone admitted to the conversation; `update` is offered to organization admins only, and adding skills to a template posts the admin approval card. It replaces `list_skill_templates`, `preview_skill_template`, `set_channel_skill_template` and `update_skill_template`. The older names no longer work: a call by one runs nothing and is answered with the tool, action and fields to use now, and an approval card saved under one before the upgrade is refused when clicked (ask again).
 
 ### `list` (was `list_skill_templates`)
 
@@ -233,7 +233,7 @@ Change the explicit skill selection in an existing template.
 
 ## skill
 
-Author and govern a skill package: one tool with an `action`. `create`, `update` and `delete` follow the ownership tier of the skill; `publish` is offered to the conversation's managers and organization admins; `set_scope` and `set_governance` to organization admins only. None posts an approval card. It replaces `create_skill`, `update_skill`, `delete_skill`, `publish_skill`, `set_skill_scope` and `set_skill_governance`, whose names are still accepted in 0.7.3. The optional `model`, `roi_minutes_saved` and `roi_hourly_rate` arguments of `create` and `update` are unchanged.
+Author and govern a skill package: one tool with an `action`. `create`, `update` and `delete` follow the ownership tier of the skill; `publish` is offered to the conversation's managers and organization admins; `set_scope` and `set_governance` to organization admins only. None posts an approval card. It replaces `create_skill`, `update_skill`, `delete_skill`, `publish_skill`, `set_skill_scope` and `set_skill_governance`. The older names no longer work: a call by one runs nothing and is answered with the tool, action and fields to use now. The optional `model`, `roi_minutes_saved` and `roi_hourly_rate` arguments of `create` and `update` are unchanged.
 
 ### `create` (was `create_skill`)
 
@@ -334,7 +334,7 @@ Set enabled, discoverable, and mandatory state.
 
 ## skill_proposals
 
-Review requests for skill changes: one tool with an `action` (`propose`, `list`, `decide`). It replaces `propose_skill_change`, `list_skill_proposals` and `decide_skill_proposal`, whose names are still accepted in 0.7.3.
+Review requests for skill changes: one tool with an `action` (`propose`, `list`, `decide`). It replaces `propose_skill_change`, `list_skill_proposals` and `decide_skill_proposal`. The older names no longer work: a call by one runs nothing and is answered with the tool, action and fields to use now.
 
 ### `propose` (was `propose_skill_change`)
 
@@ -386,7 +386,7 @@ Approve or reject a proposal.
 
 ## skill_sources
 
-Configure where catalog skills come from: one tool with an `action` (`list`, `add`, `set`, `remove`, `sync`, `exclude`), offered to organization admins only. Adding a source posts the admin approval card; the peer `token` given with `add` is held in memory for that card and never saved with it, so after a gateway restart the click reports that the token was not kept and the call must be made again. It replaces `list_skill_sources`, `add_skill_source`, `set_skill_source`, `remove_skill_source`, `sync_skill_sources` and `set_skill_excluded`, whose names are still accepted in 0.7.3.
+Configure where catalog skills come from: one tool with an `action` (`list`, `add`, `set`, `remove`, `sync`, `exclude`), offered to organization admins only. Adding a source posts the admin approval card; the peer `token` given with `add` is held in memory for that card and never saved with it, so after a gateway restart the click reports that the token was not kept and the call must be made again. It replaces `list_skill_sources`, `add_skill_source`, `set_skill_source`, `remove_skill_source`, `sync_skill_sources` and `set_skill_excluded`. The older names no longer work: a call by one runs nothing and is answered with the tool, action and fields to use now, and an approval card saved under one before the upgrade is refused when clicked (ask again).
 
 ### `list` (was `list_skill_sources`)
 
