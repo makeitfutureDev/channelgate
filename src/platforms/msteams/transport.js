@@ -23,7 +23,7 @@ import { createTeamsApi, DEFAULT_SERVICE_URL, validateServiceUrl, isConversation
 import { createTeamsConnector } from "./connector.js";
 import { createTeamsActivityDispatcher, createTeamsWebhook } from "./webhook.js";
 import { activityFingerprint, createJwksCache } from "./verify.js";
-import { teamsActivationFingerprint } from "./reactions.js";
+import { teamsActivationFingerprint } from "../../config/chat-config/teams-reactions.ts";
 import { sessionKeyForMessage } from "../reply-sessions.js";
 import { attachQueuedEventControls } from "../queued-events.js";
 import { fromJson, toJson } from "../../db/index.js";
@@ -41,7 +41,7 @@ import { sendWelcome, wantsWelcome } from "./onboarding.ts";
 import { CONTROL_COMMAND } from "../../gateway/command-names.ts";
 import { createMeetingTranscripts, createTeamsGraphNotificationRouter } from "./meeting-transcripts.ts";
 import { createGraphClient } from "./graph-request.ts";
-import { readMeetingTranscriptSettings } from "./meeting-transcript-settings.ts";
+import { readMeetingTranscriptSettings } from "../../config/chat-config/teams-meeting-transcripts.ts";
 import { teamsServiceUrl } from "./service-routing.js";
 import { makeInbound } from "../inbound.js";
 import { parseConversationId } from "../ids.js";

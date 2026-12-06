@@ -35,13 +35,13 @@ import { createGoogleJwks, verifyGoogleChatRequest, GOOGLE_OIDC_CERTS_URL, CHAT_
 import { createGoogleChatWebhook } from "./webhook.js";
 import { createGoogleChatSenderPin, googleChatSharedSenderNote } from "./sender-pin.ts";
 import { closeDialogResponse } from "./dialogs.ts";
-import { googleChatConnection, googleChatConnectionSummary } from "./connection.ts";
+import { googleChatConnection, googleChatConnectionSummary } from "../../config/chat-config/googlechat-connection.ts";
 
 export async function startGoogleChat({
   serviceAccountJson,
   // Optional over the HTTP endpoint connection (then only reaction and edit events use it).
   subscription = "",
-  // "pubsub" | "http" (connection.ts). Only says what the Chat app is configured to use; both
+  // "pubsub" | "http" (googlechat-connection.ts). Only says what the Chat app is configured to use; both
   // intakes stay open, because a verified event is real whichever path carried it.
   connection = "",
   botUserId = "",

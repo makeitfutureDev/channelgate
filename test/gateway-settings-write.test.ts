@@ -21,7 +21,7 @@ ensureTestEnv();
 
 const { GATEWAY_SECRET_SHAPES, GATEWAY_SETTINGS_FIELDS: FIELDS, gatewaySettingListing } = await import("../src/config/gateway-settings.ts");
 const { planPlainWrite, clearFlagOf, secretShapeChecks } = await import("../src/web/settings-write.ts");
-const { parseServiceAccount } = await import("../src/platforms/googlechat/auth.js");
+const { parseServiceAccount } = await import("../src/config/chat-config/googlechat-names.ts");
 const { QWEN_PROVIDERS } = await import("../src/engines/qwen.js");
 const SHAPES = secretShapeChecks(parseServiceAccount);
 

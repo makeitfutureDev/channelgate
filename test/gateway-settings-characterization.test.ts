@@ -216,7 +216,7 @@ async function parentTests(): Promise<void> {
   const { CHATGPT_VOICE_MODELS, VOICE_PROVIDERS } = await import("../src/gateway/voice/providers.ts");
   const { MAX_ALLOWANCE_MINUTES } = await import("../src/gateway/voice/voice-minutes.ts");
   const { MAX_MODEL_SHORTCUTS } = await import("../src/config/model-shortcuts.js");
-  const { DEFAULT_MEETING_PROMPT } = await import("../src/platforms/msteams/meeting-transcript-settings.ts");
+  const { DEFAULT_MEETING_PROMPT } = await import("../src/config/chat-config/teams-meeting-transcripts.ts");
 
   const slack = { snapshot: () => ({ status: "disconnected", connected: false }), connect: async () => ({ status: "disconnected", connected: false }) };
   const { base, close } = await listen((createSettingsRouter as (options: Json) => express.Router)({ slack }));

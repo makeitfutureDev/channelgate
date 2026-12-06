@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { normalizeGraphEvents } from '../src/platforms/msteams/graph-activity.js';
-import { teamsActivationFingerprint } from '../src/platforms/msteams/reactions.js';
+import { teamsActivationFingerprint } from '../src/config/chat-config/teams-reactions.ts';
 
 const start = '2026-10-09T10:00:00.000Z', added = '2026-10-09T10:02:20.912Z';
 const row = {

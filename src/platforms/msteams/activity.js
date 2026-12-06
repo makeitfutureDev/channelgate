@@ -1,4 +1,4 @@
-import { teamsReactionAction } from "./reactions.js";
+import { teamsReactionAction } from "../../config/chat-config/teams-reactions.ts";
 // Bot Framework activity → the gateway's neutral inbound record.
 import { activityConversationName } from "./conversation-name.js";
 import { makeInbound } from "../inbound.js";

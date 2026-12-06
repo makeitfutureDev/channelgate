@@ -14,7 +14,7 @@ import { createGoogleChatConnector } from "./googlechat/connector.js";
 import { startGoogleChat } from "./googlechat/transport.js";
 import { createGoogleChatControls } from "./googlechat/controls.js";
 import { createGoogleChatThreadForks } from "./googlechat/thread-forks.js";
-import { googleChatConnectionCapabilities } from "./googlechat/connection.ts";
+import { googleChatConnectionCapabilities } from "../config/chat-config/googlechat-connection.ts";
 import { createGoogleChatCodeSpaces, createCodeSpaceApi, CODE_SPACE_SCOPES } from "./googlechat/code-spaces.ts";
 import { createTeamsAuth } from "./msteams/auth.js";
 import { createTeamsApi } from "./msteams/api.js";

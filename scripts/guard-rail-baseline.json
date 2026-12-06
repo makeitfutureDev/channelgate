@@ -1,7 +1,6 @@
 {
   "platformLiterals": {
     "src/config/activity-identities.js": 2,
-    "src/config/settings.js": 8,
     "src/ee/composio-sessions.js": 2,
     "src/gateway/background.js": 1,
     "src/gateway/channel-membership.js": 1,
@@ -395,7 +394,6 @@
     "src/platforms/msteams/history.js",
     "src/platforms/msteams/interactions.js",
     "src/platforms/msteams/queue-controls.js",
-    "src/platforms/msteams/reactions.js",
     "src/platforms/msteams/recovery-controls.js",
     "src/platforms/msteams/reply-menu.js",
     "src/platforms/msteams/request.js",

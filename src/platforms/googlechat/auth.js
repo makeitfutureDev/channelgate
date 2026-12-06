@@ -9,6 +9,8 @@
 // media download all reach for it concurrently, and three parallel refreshes against Google's STS
 // is both wasteful and a rate-limit magnet.
 import { createSign } from "node:crypto";
+// The key's shape check is configuration (the admin settings route validates a save with it).
+import { parseServiceAccount } from "../../config/chat-config/googlechat-names.ts";
 
 const TOKEN_URL = "https://oauth2.googleapis.com/token";
 // The bot's own messaging operations (messages.create/patch/delete, spaces + membership reads,
@@ -30,33 +32,6 @@ export const CHAT_REACTION_EVENT_SCOPES = [
 const EXPIRY_MARGIN_MS = 60_000;
 
 const b64url = (buf) => Buffer.from(buf).toString("base64url");
-
-// Accepts the raw JSON of a service-account key file (string or already-parsed object) and returns
-// only the three fields we use. Throws with a message an admin can act on — a key pasted from the
-// wrong place (an OAuth client, an API key) is the single most common setup mistake, and "invalid
-// grant" three steps later is a terrible way to learn it.
-export function parseServiceAccount(raw) {
-  let json = raw;
-  if (typeof raw === "string") {
-    const text = raw.trim();
-    if (!text) throw new Error("Google service-account key is empty");
-    try {
-      json = JSON.parse(text);
-    } catch {
-      throw new Error("Google service-account key is not valid JSON");
-    }
-  }
-  if (!json || typeof json !== "object") throw new Error("Google service-account key must be a JSON object");
-  if (json.type && json.type !== "service_account") {
-    throw new Error(`Google credentials are of type "${json.type}" — a service_account key is required`);
-  }
-  const clientEmail = String(json.client_email || "").trim();
-  const privateKey = String(json.private_key || "").replace(/\\n/g, "\n").trim();
-  const projectId = String(json.project_id || "").trim();
-  if (!clientEmail) throw new Error("Google service-account key has no client_email");
-  if (!privateKey.includes("PRIVATE KEY")) throw new Error("Google service-account key has no usable private_key");
-  return { clientEmail, privateKey, projectId };
-}
 
 export function createGoogleAuth({ serviceAccount, scopes = CHAT_SCOPES, fetchImpl = fetch, now = Date.now } = {}) {
   const sa = parseServiceAccount(serviceAccount);

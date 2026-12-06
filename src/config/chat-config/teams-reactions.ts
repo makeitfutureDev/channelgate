@@ -1,11 +1,23 @@
 // Microsoft Teams reaction IDs, plus the Unicode/legacy aliases used by older activities.
 // These intents are explicit controls; the reacted message body never supplies a command.
-export const DEFAULT_TEAMS_ACTIVATION_REACTIONS = Object.freeze(['hearteyesrobot', 'alien', 'like', 'smilerobot']);
+//
+// Pure module (configuration shape): config/settings.js validates and fingerprints the admin's
+// Teams activation list with it, and the Teams transport maps reaction events with it. It must
+// not import the database, the store or anything under a chat system's folder.
 
-export function teamsReactionKey(value) {
+/** A Graph reaction resource, as far as these mappers read it. */
+export interface TeamsGraphReaction {
+  reactionType?: unknown;
+  displayName?: unknown;
+  reactionContentUrl?: unknown;
+}
+
+export const DEFAULT_TEAMS_ACTIVATION_REACTIONS: readonly string[] = Object.freeze(['hearteyesrobot', 'alien', 'like', 'smilerobot']);
+
+export function teamsReactionKey(value: unknown): string {
   // Accept the picker shortcut spelling as well as bare event IDs. Unpaired/doubled
   // colons stay unknown; normal message text never reaches this reaction mapper.
-  const name = String(value || '').replace(/\uFE0F/g, '').toLowerCase().trim()
+  const name = String(value || '').replace(/️/g, '').toLowerCase().trim()
     .replace(/^:([a-z0-9_]+(?:-tone[1-5])?):$/, '$1');
   // Like is Teams' standard activation reaction. Graph can return its Unicode form,
   // including a skin tone; native activities use the documented `like` ID.
@@ -28,11 +40,11 @@ export function teamsReactionKey(value) {
   return name;
 }
 
-export function teamsActivationFingerprint(reactions = DEFAULT_TEAMS_ACTIVATION_REACTIONS) {
+export function teamsActivationFingerprint(reactions: readonly unknown[] = DEFAULT_TEAMS_ACTIVATION_REACTIONS): string {
   return JSON.stringify([...new Set(reactions.map(teamsReactionKey))].sort());
 }
 
-export function teamsReactionAction(value, activationReactions = DEFAULT_TEAMS_ACTIVATION_REACTIONS) {
+export function teamsReactionAction(value: unknown, activationReactions: readonly unknown[] = DEFAULT_TEAMS_ACTIVATION_REACTIONS): string {
   const key = teamsReactionKey(value);
   if (key === 'control:stop' || key === 'control:ack') return key.slice(8);
   return key && activationReactions.some(item => teamsReactionKey(item) === key) ? 'engage' : '';
@@ -40,8 +52,8 @@ export function teamsReactionAction(value, activationReactions = DEFAULT_TEAMS_A
 
 // Each expansion needs its own persisted introduction cutoff. A cutoff from an earlier
 // deployment cannot prevent newly supported reactions replaying pre-upgrade history.
-export function teamsReactionCutoverField(value) {
-  const raw = String(value || '').replace(/\uFE0F/g, '').toLowerCase();
+export function teamsReactionCutoverField(value: unknown): string {
+  const raw = String(value || '').replace(/️/g, '').toLowerCase();
   const name = raw.trim().replace(/^:([a-z0-9_]+):$/, '$1');
   if (['👽', 'alien', '1f47d_extraterrestrialalien'].includes(name)) return 'alienReactionStartedAt';
   return teamsReactionAction(value) && (raw.includes(':') || raw !== raw.trim()
@@ -51,19 +63,19 @@ export function teamsReactionCutoverField(value) {
 
 // Graph can collapse a Teams picker variant onto its standard Unicode value. Never turn
 // ordinary Heart eyes into activation: require the provider's exact robot name and no custom art.
-export function teamsGraphReactionKey(reaction) {
-  const type = String(reaction?.reactionType || '').replace(/\uFE0F/g, '');
+export function teamsGraphReactionKey(reaction: TeamsGraphReaction | null | undefined): string {
+  const type = String(reaction?.reactionType || '').replace(/️/g, '');
   if (type === '😍' && reaction?.displayName === 'Heart eyes robot' && !reaction.reactionContentUrl) {
     return 'hearteyesrobot';
   }
   return teamsReactionKey(reaction?.reactionType);
 }
 
-export function teamsGraphReactionAction(reaction, activationReactions = DEFAULT_TEAMS_ACTIVATION_REACTIONS) {
+export function teamsGraphReactionAction(reaction: TeamsGraphReaction | null | undefined, activationReactions: readonly unknown[] = DEFAULT_TEAMS_ACTIVATION_REACTIONS): string {
   return teamsReactionAction(teamsGraphReactionKey(reaction), activationReactions);
 }
 
-export function teamsGraphReactionCutoverField(reaction) {
-  if (teamsReactionAction(reaction?.reactionType)) return teamsReactionCutoverField(reaction.reactionType);
+export function teamsGraphReactionCutoverField(reaction: TeamsGraphReaction | null | undefined): string {
+  if (teamsReactionAction(reaction?.reactionType)) return teamsReactionCutoverField(reaction?.reactionType);
   return teamsGraphReactionAction(reaction) === 'engage' ? 'graphRobotStartedAt' : '';
 }

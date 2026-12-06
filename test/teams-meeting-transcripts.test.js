@@ -11,7 +11,7 @@ const {
   createMeetingTranscripts, createTeamsGraphNotificationRouter, parseTranscriptResource, transcriptToText,
   capTranscript, buildTranscriptPrompt, grantedRoles, REQUIRED_GRAPH_ROLES, MEETING_TRANSCRIPT_ORIGIN,
 } = await import("../src/platforms/msteams/meeting-transcripts.ts");
-const { normalizeMeetingTranscriptSettings, readMeetingTranscriptSettings, DEFAULT_MEETING_PROMPT } = await import("../src/platforms/msteams/meeting-transcript-settings.ts");
+const { normalizeMeetingTranscriptSettings, readMeetingTranscriptSettings, DEFAULT_MEETING_PROMPT } = await import("../src/config/chat-config/teams-meeting-transcripts.ts");
 const { makeInbound } = await import("../src/platforms/inbound.js");
 const { createIngest } = await import("../src/platforms/ingest.js");
 const { requirePlatform } = await import("../src/platforms/registry.js");

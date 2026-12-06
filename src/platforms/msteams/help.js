@@ -1,5 +1,5 @@
 import { getEmailAccountsEnabled } from '../../config/settings.js';
-import { DEFAULT_TEAMS_ACTIVATION_REACTIONS } from './reactions.js';
+import { DEFAULT_TEAMS_ACTIVATION_REACTIONS } from '../../config/chat-config/teams-reactions.ts';
 
 // One source for the compact native card and the complete plain-text fallback.
 // Help is handled before an engine turn; expanding a topic is entirely client-side.

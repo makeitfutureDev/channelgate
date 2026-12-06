@@ -155,7 +155,7 @@ test('Graph robot Unicode variant requires exact provider metadata, fresh histor
 });
 
 test('configured Graph activation selection replaces defaults while controls remain fixed', async () => {
-  const { teamsActivationFingerprint } = await import('../src/platforms/msteams/reactions.js');
+  const { teamsActivationFingerprint } = await import('../src/config/chat-config/teams-reactions.ts');
   const selected = ['1f680_rocket'];
   const configuredRow = { ...row, activationReactionsFingerprint: teamsActivationFingerprint(selected), activationReactionsStartedAt: row.startedAt };
   for (const reactionType of ['🚀', '1f680_rocket', '🤖', 'alien', 'like', '🛑', '✅']) {
