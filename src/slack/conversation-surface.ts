@@ -3,10 +3,12 @@
 // already owns the behavior, so the gateway core (voice calls, the direct-message conversation
 // tools) never imports a Slack file itself.
 import { accessContext, activityThreadSnapshot } from "./home-threads.js";
-import { startProgress } from "./progress.js";
+import { setAssistantStatus, startProgress } from "./progress.js";
 import { deliverResult } from "../platforms/deliver.ts";
 import { getDirectory } from "./directory.js";
-import { mdToMrkdwn } from "./format.js";
+import { defangControlSeqs, mdToMrkdwn } from "./format.js";
+import { footerButtons } from "./footer.js";
+import { postChunkedReply } from "./util.js";
 import { forkPermalink } from "./fork-thread.js";
 import { completeThreadForCaller, recordVoiceThreadRequest } from "./thread-done-action.js";
 import { indexSlackVoiceThread, slackThreadsInChannel } from "../gateway/slack-threads.js";
@@ -16,7 +18,8 @@ import { transportManager } from "../platforms/live.js";
 import { slackAnswer, slackDeliveryIdentity } from "../gateway/turn-answer.ts";
 import { slackPersonRequestAuthor } from "./person-requests.ts";
 import { rememberSlackBot, slackBotIdInMessages } from "../gateway/slack-own-posts.ts";
-import type { ActivityAccess, ActivityPerson } from "../platforms/conversation-surface.ts";
+import type { ActivityAccess, ActivityPerson, SurfaceConnection } from "../platforms/conversation-surface.ts";
+import type { SavedAnswer } from "../gateway/turn-answer.ts";
 
 const MESSAGE_CHARS = 600;
 const clean = (value: unknown, max: number) => String(value ?? "").replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, " ").trim().slice(0, max);
@@ -149,6 +152,12 @@ function threadLink(channelId: string, threadKey: string, { workspaceId = "" }: 
   return `https://app.slack.com/client/${team}/${channel}/thread/${channel}-${ts}`;
 }
 
+// A saved answer after a restart: the reply a turn posts, chunked, with its footer and buttons.
+async function deliverSaved(client: unknown, saved: SavedAnswer, text: string) {
+  const buttons = footerButtons({}, { channel: saved.channelId, threadTs: saved.threadKey, authorId: saved.authorId });
+  await postChunkedReply(client, saved.channelId, saved.threadKey, mdToMrkdwn(text).trim() || "_(no output)_", saved.footer, buttons);
+}
+
 export const slackConversationSurface = {
   connection,
   access: accessContext,
@@ -156,12 +165,15 @@ export const slackConversationSurface = {
   snapshot: activityThreadSnapshot,
   channelThreads,
   readThread,
-  format: (markdown: string) => mdToMrkdwn(markdown),
+  // mrkdwn escapes every Slack control sequence in prose; the defang also covers what it leaves
+  // as code only where code-regions.ts is certain it is code.
+  format: (markdown: string) => defangControlSeqs(mdToMrkdwn(markdown)),
   parseId(id: string) {
     const match = /^([A-Z0-9_]{1,32}):(\d{1,13}\.\d{1,6})$/.exec(String(id || ""));
     return match ? { channelId: match[1], threadKey: match[2] } : null;
   },
   progress: startProgress,
+  assistantStatus: setAssistantStatus,
   deliver: deliverResult,
   directory: getDirectory,
   recordRequest: (client: unknown, { channelId, threadKey, messageId, userId, assertCurrent }: { channelId: string; threadKey: string; messageId: string; userId: string; assertCurrent?: () => void }) =>
@@ -173,6 +185,8 @@ export const slackConversationSurface = {
   link: (client: unknown, channelId: string, threadKey: string) => forkPermalink(client, channelId, threadKey) as Promise<string>,
   channelLink,
   threadLink,
+  deliveryIdentity: (live: SurfaceConnection | null) => slackDeliveryIdentity(live?.workspaceId, live?.botUserId),
+  deliverSaved,
   answer: ({ access, channelId, threadKey, authorId, slug, isDM, workspaceId, botUserId, preview, text, footer }: { access: "voice" | "delegated"; channelId: string; threadKey: string; authorId: string; slug: string; isDM: boolean; workspaceId?: string; botUserId?: string; preview?: boolean; text: string; footer?: string }) =>
     slackAnswer({ access, channelId, threadKey, sessionKey: threadKey, authorId, slug, isDM, identity: slackDeliveryIdentity(workspaceId, botUserId), preview, text, footer }),
 };

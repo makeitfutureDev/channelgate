@@ -1,8 +1,10 @@
 // HTTP run API in a Google Chat space (and any non-Slack surface). The run used to resolve ONLY
 // Slack's client, so a `gchat:spaces/…` conversation ran headless: no kickoff, no answer in the
 // space. It now resolves the conversation's own live connector, the same way schedules and
-// background jobs do: the kickoff opens a Chat thread and the answer posts into it. Driven through
-// the REAL driver with the stub engine and a fake container backend, and a fake Chat transport.
+// background jobs do: the kickoff opens a Chat thread, and the turn shows the progress any turn
+// there shows (its conversation surface's working message, edited into the answer at the end).
+// Driven through the REAL driver with the stub engine and a fake container backend, and fake Chat
+// and Teams transports carrying their real connectors' facts.
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { mkdir } from "node:fs/promises";
@@ -30,6 +32,7 @@ const { resolveRuntime } = await import("../src/runtimes/resolve.js");
 const { startApiRun, getApiJob, recoverApiRuns, apiRunTarget, apiKickoffText, apiThreadFacts, failureAlertText } = await import("../src/gateway/api-runs.js");
 const { registerTransport, unregisterTransport } = await import("../src/platforms/live.js");
 const { capabilitiesFor } = await import("../src/platforms/registry.js");
+const { TEAMS_TURN_FACTS } = await import("../src/platforms/msteams/connector.js");
 const { getDb, toJson } = await import("../src/db/index.js");
 const { createFakeRuntimeBackend, fakeTarget } = await import("./runtime-fake.js");
 
@@ -37,26 +40,56 @@ const SPACE = "gchat:spaces/AAQAapiRun01";
 
 function fakeChat() {
   const posts = [];
+  const edits = [];
   let n = 0;
   const connector = {
     platform: "googlechat",
     capabilities: capabilitiesFor("googlechat"),
+    // The real connector's facts (googlechat/connector.js): a working message, and a thread key
+    // only for a Chat thread's resource name.
+    progressStyle: "working",
+    workingText: "_⏳ Agent is working…_",
+    threadFor: (key) => (/^spaces\/[^/]+\/threads\/[^/]+$/.test(String(key || "")) ? String(key) : null),
     ready: () => true,
     async post({ conversationId, threadKey = "", text }) {
       n += 1;
       const space = String(conversationId).replace(/^gchat:/, "");
       const thread = threadKey || `${space}/threads/T${n}`;
-      posts.push({ conversationId, threadKey, text });
+      posts.push({ conversationId, threadKey, text, messageId: `${space}/messages/M${n}` });
       return { messageId: `${space}/messages/M${n}`, conversationId: space, threadKey: thread };
     },
+    async edit({ conversationId, messageId, text, mentions = [] }) { edits.push({ conversationId, messageId, text, mentions }); },
   };
   registerTransport("googlechat", { getConnector: () => connector, snapshot: () => ({ connected: true }) });
-  return { connector, posts };
+  return { connector, posts, edits };
 }
 
-async function chatSpace(id, name) {
+// A Teams transport with the real connector's turn facts: a channel thread is its root message's
+// numeric id, and a post without one starts a new thread.
+function fakeTeams() {
+  const posts = [];
+  const edits = [];
+  let n = 1_700_000_000_000;
+  const connector = {
+    platform: "msteams",
+    capabilities: capabilitiesFor("msteams"),
+    ...TEAMS_TURN_FACTS,
+    threadFor: (key) => (/^[0-9]+$/.test(String(key || "")) ? String(key) : null),
+    ready: () => true,
+    async post({ conversationId, threadKey = "", text, mentions = [] }) {
+      n += 1;
+      posts.push({ conversationId, threadKey, text, mentions, messageId: String(n) });
+      return { messageId: String(n), conversationId: String(conversationId).replace(/^teams:/, ""), threadKey };
+    },
+    async edit({ conversationId, messageId, text, mentions = [] }) { edits.push({ conversationId, messageId, text, mentions }); },
+  };
+  registerTransport("msteams", { getConnector: () => connector, snapshot: () => ({ connected: true }) });
+  return { connector, posts, edits };
+}
+
+async function chatSpace(id, name, platform = "googlechat") {
   const entry = await upsertChannelEntry(id, { name, type: "channel" });
-  const meta = { channelId: id, name, type: "channel", template: "custom", engine: "claude", allowedMcps: [], platform: "googlechat" };
+  const meta = { channelId: id, name, type: "channel", template: "custom", engine: "claude", allowedMcps: [], platform };
   await saveChannelMeta(entry.slug, meta);
   await mkdir(resolveRuntime(entry.slug, meta).cwd, { recursive: true });
   return entry;
@@ -72,11 +105,11 @@ async function settled(jobId, timeoutMs = 60_000) {
   }
 }
 
-test.afterEach(() => { setRuntimeResolver(null); unregisterTransport("googlechat"); });
+test.afterEach(() => { setRuntimeResolver(null); unregisterTransport("googlechat"); unregisterTransport("msteams"); });
 
 test("a run in a Google Chat space opens a thread there and posts its answer into it", async () => {
   saveSettings({ engine: "claude", memoryReviewEvery: 0, composioMode: "personal" });
-  const { posts } = fakeChat();
+  const { posts, edits } = fakeChat();
   const entry = await chatSpace(SPACE, "api-gchat-space");
   const backend = createFakeRuntimeBackend();
   setRuntimeResolver((slug, meta) => fakeTarget(backend, slug, meta));
@@ -105,7 +138,43 @@ test("a run in a Google Chat space opens a thread there and posts its answer int
   const replies = posts.slice(1);
   assert.ok(replies.length >= 1, "the answer is posted into the space");
   for (const reply of replies) assert.equal(reply.threadKey, started.threadKey, "every reply lands in the run's thread");
+  // The turn's progress: the working message Chat's own turns show, posted first in the thread...
+  const [placeholder] = replies;
+  assert.equal(placeholder.text, "_⏳ Agent is working…_");
+  assert.equal(replies.length, 1, "the answer replaces the working message instead of following it");
+  // ...and edited into the answer at the end.
+  const last = edits.at(-1);
+  assert.equal(last.messageId, placeholder.messageId);
+  assert.match(last.text, /Stub engine reply/);
   assert.equal(backend.calls.spawn.length, 1);
+});
+
+test("a run in a Teams channel shows the working message in its thread and replaces it with the answer", async () => {
+  saveSettings({ engine: "claude", memoryReviewEvery: 0, composioMode: "personal" });
+  const { posts, edits } = fakeTeams();
+  const channel = "teams:19:apirun01@thread.tacv2";
+  await chatSpace(channel, "api-teams-channel", "msteams");
+  const backend = createFakeRuntimeBackend();
+  setRuntimeResolver((slug, meta) => fakeTarget(backend, slug, meta));
+
+  const started = await startApiRun({ message: "summarize today's tickets", channel });
+  assert.equal(started.ok, true, started.error || "");
+  assert.equal(started.platform, "msteams");
+  assert.equal(started.chatThread, true);
+  const [kickoff, placeholder, ...rest] = posts;
+  assert.equal(kickoff.threadKey, "", "the kickoff starts a new thread");
+  assert.match(kickoff.text, /API run started/);
+  assert.equal(started.threadKey, kickoff.messageId, "the thread is the kickoff's root message");
+
+  const job = await settled(started.jobId);
+  assert.equal(job.status, "completed", job.error || "");
+  assert.equal(placeholder.threadKey, started.threadKey, "the working message is in the run's thread");
+  assert.equal(placeholder.text, "_Working on it…_");
+  assert.deepEqual(rest, [], "nothing else is posted: the answer replaces the working message");
+  assert.equal(edits.length, 1, "Teams shows liveness with its typing indicator, not heartbeat edits");
+  assert.equal(edits[0].messageId, placeholder.messageId);
+  assert.match(edits[0].text, /Stub engine reply/);
+  assert.deepEqual(edits[0].mentions, [], "the API principal's answer tags nobody");
 });
 
 test("with Google Chat disconnected the run stays headless instead of failing", async () => {
@@ -214,4 +283,20 @@ test("recovery re-delivers a saved Chat answer through Chat, not Slack", async (
   assert.equal(delivered[0].client, connector);
   assert.equal(delivered[0].args.threadKey, job.threadKey);
   assert.equal(getApiJob(job.id).deliveryPending, false);
+});
+
+test("the conversation surface's progress tags the author only where the caller allows it", async () => {
+  const { setUser } = await import("../src/config/store.js");
+  const { conversationSurface } = await import("../src/platforms/conversation-surface.ts");
+  const { edits } = fakeTeams();
+  const channel = "teams:19:apirun02@thread.tacv2";
+  await chatSpace(channel, "api-teams-mentions", "msteams");
+  await setUser("29:api-mentions", { name: "Mention Me", approved: true, replyMentions: true });
+  for (const replyMentions of [false, true]) {
+    const status = await conversationSurface("msteams").progress(null, null, channel, "1700000000555", {
+      isDM: false, authorId: "29:api-mentions", authorName: "Mention Me", replyMentions });
+    await status.finalize({ content: "done", durationMs: 1, usage: {} });
+    const tagged = (edits.at(-1).mentions || []).some((mention) => JSON.stringify(mention).includes("29:api-mentions"));
+    assert.equal(tagged, replyMentions, `replyMentions ${replyMentions}`);
+  }
 });

@@ -42,6 +42,12 @@
   `[local_smtp]`): check scripts kept in channel work folders. `--linked`/`--project-ref` still
   work with a warning until Supabase CLI 4.
 
+- Changed: an HTTP run API turn in a Microsoft Teams or Google Chat conversation shows its
+  progress like any turn there: a working message in the run's thread (with Google Chat's
+  heartbeat or Teams' typing indicator) that the answer replaces, instead of only the kickoff and
+  the answer. Slack's API runs, agent mail and recovered answers look exactly as before; for
+  contributors, they now reach the chat system through its conversation surface
+  (`deliveryIdentity()` and `deliverSaved()` are new surface methods).
 - Changed: older gateway tool names no longer work. The 74 tool names merged in 0.7.3 (for
   example `set_channel_network`, `list_skills`, `set_secret`, `slack_thread_replies`) are not
   translated any more: a call by one runs nothing and is answered with the tool, action and fields
