@@ -3494,6 +3494,32 @@ the server's own Skills page again.
 Both are the same on Slack, Microsoft Teams and Google Chat and do not depend on the engine.
 → TEST-PLAN: Activity Connections and Skills on the dashboard release.
 
+## Activity Calls is a page of the dashboard release (0.7.3, 2026-12-06)
+
+Activity → Calls (`/activity/<session>/calls`) is now a page of the versioned dashboard release
+(`ui/activity/pages/calls.ts` + `calls.page.json`, view `calls`, path `calls`, no gate), built on
+the kit and the shared Activity header, so its changes ship on the dashboard-only update path with
+no gateway restart. It ports the server's own Calls page through the same routes
+(`GET /activity/<session>/api/calls[?before=<cursor>]`, `/api/calls/<call>` and the thread
+redirect `/calls/<call>/thread/<index>`; answers in `ui/contracts/calls.ts`) and works as it did:
+the person's completed calls newest first, 30 at a time, with duration, estimated voice cost (or
+"Cost outside your plan’s history window") and thread count; "Load older calls" while there are
+more (a failed page keeps the list and says "Couldn’t load call history. Please try again.");
+Refresh starts over with closed cards. Opening a call reads its summary once (shown as text, never
+markup), why it ended and the threads it visited; a failed read offers "Retry summary". A visited
+thread is a link (a new tab, `noopener noreferrer`) only when the server says the person may open
+it now, and the link is the server's redirect, which decides again on the click and opens the
+thread on its own chat system — Slack, Microsoft Teams or Google Chat; any other thread is shown
+as "no longer accessible", never linked. Like the server's own page it holds no live stream; a
+401, or a read refused for the session, ends the page with "Your session has ended…" and a Sign
+in link, and no call stays on screen.
+
+The server's own page and its calls surface (`public/activity/call-history.*`,
+`src/web/calls-view-assets.ts`) stay until the legacy pages retire: a gateway whose served release
+lacks the page (a rollback) serves them again. This is the same on Slack, Microsoft Teams and
+Google Chat and does not depend on the engine. → TEST-PLAN: Activity Calls on the dashboard
+release.
+
 ## Activity feed table in the dashboard release (0.7.3, 2026-12-06)
 
 The Activity feed's table is rebuilt on the kit as release modules (`ui/activity/feed/`:

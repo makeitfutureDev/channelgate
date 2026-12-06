@@ -5035,6 +5035,60 @@ to be added, which this change could not do):
 6. With a Connections tab open, let the session expire, then choose Refresh. Pass: the page says
    "Your session has ended…" with a Sign in link and no connection stays visible.
 
+### Activity Calls on the dashboard release
+
+Engine-independent: the page lists the person's own call receipts and opens their threads through
+the Activity API, and runs no engine turn; a call's voice model is not one of the harnesses, and
+the page is the same for a Slack, Microsoft Teams or Google Chat person's own session.
+
+Automated: `npm run test:browser -- test/activity-calls-ui-browser.test.ts
+test/call-history-browser.test.js test/dashboard-live-turn.test.ts`, then
+`node scripts/run-tests.mjs test/activity.test.js test/activity-shell.test.ts test/ui-build.test.ts
+test/ui-assets.test.ts test/ui-route.test.ts test/calls-view-assets.test.ts
+test/dashboard-viewers.test.ts test/call-history.test.js`, `npm run check:types`,
+`npm run check:static` and `node scripts/check-ui-only.mjs <base>`. Pass: every file and command
+passes and the last prints `ui-only: yes`. Covered, in Chromium under the shell's exact policy,
+for a Slack person with a linked Teams account, a Teams-only and a Google-Chat-only person each
+signed in through the real link exchange, against the real call history routes: `/calls`
+answers the release shell whose `script-src` names `/ui/<revision>/`, every script comes from it,
+the title is "Calls · ChannelGate" and the header shows Calls current; with no calls the status
+says "No calls recorded yet…" and Load older calls is hidden; no served release file holds the
+session id, its CSRF token or its base path. With 31 calls, Refresh shows 30 cards ("1m 5s",
+"~$0.0123 voice", "1 thread"); opening one whose summary read answers 503 shows the error and
+"Retry summary", which then shows the summary with `<script>` as text and nothing executed, one
+accessible thread as a link to `/activity/<session>/calls/<call>/thread/0` (`target=_blank`,
+`noopener`) and a lost one as text with "no longer accessible"; reopening reads nothing again; a
+503 on Load older calls keeps the 30 cards and says "Couldn’t load call history…", the next try
+shows 31 and hides the button, an open call stays open; Refresh shows 30 closed cards; no
+sideways scroll at 390 px; when access is removed Refresh ends the page with "Your session has
+ended…", a Sign in link, no card and Refresh disabled. A Teams and a Google Chat person's call
+into a thread they wrote in on their own chat system shows that thread as a link, and the link
+answers 303 to `https://teams.microsoft.com/…` or `https://chat.google.com/…`. Zero policy
+violations and no page error for every owner. The server's own Calls page and its calls surface
+are tested against a release without the page (`test/call-history-browser.test.js`,
+`test/dashboard-live-turn.test.ts`), and the route test accepts either page.
+
+Live, on the testing gateway (not yet executed; the QA registry cases for these steps are still
+to be added, which this change could not do):
+
+1. Ship the full-path commit `test(dashboard): follow the release's Calls page…` with the real
+   updater first (a restart is expected); `node scripts/check-ui-only.mjs <served commit>` then
+   prints `ui-only: yes` for the page's commit. Ship it with `scripts/update.sh` on the testing
+   gateway (port 4749). Pass: the dashboard-only path is taken, `/api/health` shows the same
+   `instanceId` before and after, and `uiView.revision` changes.
+2. Make a short voice call from the Activity dashboard on Slack, on Microsoft Teams and on Google
+   Chat that moves into one of your threads, hang up, and choose Calls in the header. Pass: the
+   call is listed with its duration, cost and thread count; the browser's network panel shows the
+   page and its scripts coming from `/ui/<revision>/`; the console shows no
+   Content-Security-Policy message.
+3. Open the call. Pass: its summary and the thread it visited show; choosing the thread opens it
+   in a new tab on that chat system.
+4. Remove yourself from that thread's conversation (or have an admin revoke access), choose
+   Refresh and open the call again. Pass: the thread shows "no longer accessible" and is not a
+   link.
+5. With a Calls tab open, let the session expire, then choose Refresh. Pass: the page says "Your
+   session has ended…" with a Sign in link and no call stays visible.
+
 ### Activity feed table in the dashboard release
 
 Engine-independent: the table reads the feed and saves the person's display preferences through

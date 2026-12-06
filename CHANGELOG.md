@@ -144,6 +144,14 @@
   a section of Settings in the navigation. A dashboard-only release, after the full-path change
   that keeps a release Skills page out of the top navigation.
 
+- Changed: Activity → Calls is served from the dashboard release, built on the kit, so its next
+  changes ship on the dashboard-only path with no restart. It works as before (30 calls a page,
+  Load older calls, Refresh, a call's summary read once with Retry summary, a visited thread
+  linked only while the person may open it, otherwise "no longer accessible"); an ended session
+  now says to open the Dashboard again "from your chat with the agent" on every chat system. A
+  dashboard-only release, after a full-path test change that lets the route tests follow the
+  release's Calls page.
+
 - Contributors: the Activity feed's table ships in the release as modules (`ui/activity/feed/`
   table, rows, groups, columns, filters; no page mounts them yet): the filters and search, status
   and conversation groups with the saved group order, the Columns dialog with header drag, edge

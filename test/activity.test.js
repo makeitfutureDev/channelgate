@@ -1680,7 +1680,13 @@ test("Activity call history paginates privately and opens actual segment posts a
   const page = await f.request(mine.url + "/calls", { headers: mine.headers });
   assert.equal(page.status, 200);
   const html = await page.text();
-  assert.match(html, /Calls · ChannelGate/); assert.match(html, /aria-current="page">Calls/);
+  assert.match(html, /Calls · ChannelGate/);
+  // The legacy page, or the release's page once the checkout's release provides the view (its
+  // navigation is in the boot facts, Calls current).
+  if (/<script type="application\/json" id="cg-boot">/.test(html)) {
+    assert.match(page.headers.get("content-security-policy"), /script-src \S+\/ui\/[0-9a-f]{64}\/;/);
+    assert.match(html, /\{"view":"calls","label":"Calls","href":"[^"]+\/calls","current":true\}/);
+  } else assert.match(html, /aria-current="page">Calls/);
   assert.doesNotMatch(html, /id="connection"|id="activity-view"|id="call-agent"/);
   let response = await f.request(mine.url + "/api/calls", { headers: mine.headers });
   const first = await response.json();

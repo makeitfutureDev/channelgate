@@ -1,0 +1,7 @@
+{
+  "view": "calls",
+  "label": "Calls",
+  "order": 20,
+  "paths": ["calls"],
+  "requires": []
+}
