@@ -19,6 +19,9 @@ const COMPONENT_LABELS: readonly [string, string][] = [
   ["apps", "Apps (unsupported)"], ["lspServers", "LSP servers (unsupported)"],
 ];
 
+// The plugin manifests a package can declare, as their chips read; any other value is not shown.
+const ENGINE_LABELS: Readonly<Record<string, string>> = Object.freeze({ claude: "Claude", codex: "Codex" });
+
 export function pluginOf(item: PluginCarrier | null | undefined): PluginMeta | null {
   const plugin = item?.plugin || item?.meta?.plugin;
   return plugin?.kind === "plugin" ? plugin : null;
@@ -41,7 +44,7 @@ export function pluginSummary(item: PluginCarrier | null | undefined): Child {
     return [h("dt", null, label), h("dd", null, codes)];
   });
   const engines = Array.isArray(plugin.engines)
-    ? plugin.engines.filter(engine => engine === "claude" || engine === "codex").map(engine => (engine === "claude" ? "Claude" : "Codex"))
+    ? plugin.engines.filter((engine): engine is string => typeof engine === "string" && Object.hasOwn(ENGINE_LABELS, engine)).map(engine => ENGINE_LABELS[engine])
     : [];
   return h("div", { class: "skills-plugin-summary" },
     h("dl", null, h("dt", null, "Plugin manifests"), h("dd", null, engines.join(", ") || "Unknown"), components),

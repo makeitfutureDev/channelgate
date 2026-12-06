@@ -11,6 +11,51 @@
 > Nothing was executed or passed by the move. To revive an archived item, move it back here
 > with a QA registry case. A new section's heading carries its date or release.
 
+## The dashboards read engine facts, not harness names (0.7.3, 2026-12-06)
+
+Internal change, no behaviour change: the admin dashboard's browser code stops comparing harness
+names. Which saved models a license keeps is the manifest's `modelIdPattern` / `modelIdExclude`
+(`engineUiManifest()` in `src/engines/registry.js`: the Codex harness's pattern is a `HARNESSES`
+fact in `src/engines/license-state.js`, the provider harnesses' vocabulary comes from
+`src/engines/qwen.js`); "Sign in" on a shipped license's row reads the manifest's `gatewaySignIn`
+(the flow of the default license's own sign-in); "Add a license for this channel" opens on the
+license catalog's `channelLicenseHarness` (`GET /api/engine-licenses`); the plugin package chips are
+a label lookup. Engine-independent: the dashboard draws stored settings and manifests; no turn runs.
+
+Automated:
+
+```sh
+node scripts/run-tests.mjs test/ui-harness-facts.test.ts test/channel-licenses-ui.test.js test/plugin-summary.test.js test/model-options.test.js test/engine-licenses.test.js test/engine-capacity-facts.test.ts
+CG_BROWSER_MODULE=… node scripts/run-browser-tests.ts test/admin-licenses-browser.test.js test/channel-licenses-browser.test.js test/engine-licenses-web.test.js test/admin-conversation-runtime-browser.test.ts
+npm run check:static && npm run check:types
+```
+
+- [x] `test/ui-harness-facts.test.ts`: over every manifest `engineUiManifest()` returns (the
+  built-ins and their variants, the provider harnesses, Claude Extra, and ChatGPT, Claude, OpenAI
+  key, custom server and Bedrock licenses) plus `""` and an unknown id, and over 34 model ids
+  (`gpt-6.2-sol`, `o4`, `codex`, `opus`, `claude-opus-5`, `us.anthropic.claude-x`, a Bedrock ARN,
+  `qwen3.8-flash`, `qwen-image`, `""` and more), the page's own `modelMatchesEngine` (read from
+  `public/app.js`) answers as the old harness-name version did; "Sign in" shows on exactly the old
+  rows (only the default Codex license) and `gatewaySignIn` equals the flow its sign-in descriptor
+  runs; the add form's harness equals the old choice, from the function and from the route; the
+  plugin chips of the hand-written page and the release view read as before for lists with
+  unknown, non-string and prototype-named values.
+
+Live acceptance (not yet executed; run in the end-of-programme live pass, testing gateway, admin
+dashboard in a browser; attach a screenshot of each step):
+
+- [ ] (a) Engine-independent. Conversations → a test channel → Runtime: choose a Codex license
+  and the model `gpt-6.2-sol`, Save, reload. Then choose Claude and the model `opus` (type it into
+  the saved settings if the list does not offer it), Save, reload. Pass: each saved model is still
+  selected after the reload.
+- [ ] (b) Engine-independent. Settings → Licenses. Pass: "Sign in" appears on the default Codex
+  license's row and on no other shipped license's row (sign-in licenses an admin added keep their
+  own "Sign in").
+- [ ] (c) Engine-independent. Conversations → a test channel → Runtime → "Add a license for this
+  channel". Pass: the form opens with the harness Codex selected.
+- [ ] (d) Engine-independent. Skills → a plugin package that declares both the Claude and the
+  Codex format. Pass: its summary shows "Claude, Codex" as before.
+
 ## Session adoption, plugin engines and legacy model values read harness facts (0.7.3, 2026-12-06)
 
 Internal change, no behaviour change: `/resume` finds a session through a table of session readers

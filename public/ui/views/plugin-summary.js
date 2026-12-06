@@ -7,6 +7,8 @@ const COMPONENT_LABELS = [
     ["skills", "Skills"], ["commands", "Commands"], ["agents", "Agents"], ["hooks", "Hooks"], ["mcpServers", "MCP servers"],
     ["apps", "Apps (unsupported)"], ["lspServers", "LSP servers (unsupported)"],
 ];
+// The plugin manifests a package can declare, as their chips read; any other value is not shown.
+const ENGINE_LABELS = Object.freeze({ claude: "Claude", codex: "Codex" });
 export function pluginOf(item) {
     const plugin = item?.plugin || item?.meta?.plugin;
     return plugin?.kind === "plugin" ? plugin : null;
@@ -30,7 +32,7 @@ export function pluginSummary(item) {
         return [h("dt", null, label), h("dd", null, codes)];
     });
     const engines = Array.isArray(plugin.engines)
-        ? plugin.engines.filter(engine => engine === "claude" || engine === "codex").map(engine => (engine === "claude" ? "Claude" : "Codex"))
+        ? plugin.engines.filter((engine) => typeof engine === "string" && Object.hasOwn(ENGINE_LABELS, engine)).map(engine => ENGINE_LABELS[engine])
         : [];
     return h("div", { class: "skills-plugin-summary" }, h("dl", null, h("dt", null, "Plugin manifests"), h("dd", null, engines.join(", ") || "Unknown"), components), h("p", { class: "skills-note" }, "Engine compatibility is checked when the conversation runs. Skills work with Claude and Codex; native components depend on the selected engine. Unsupported components stop the run with a reason. Hooks require an authorized admin turn in a Full-access conversation."), h("p", { class: "skills-note" }, "The whole package shares one approval and grant, including its declared MCP tools. Hooks and server commands can execute code inside the conversation container. Required accounts and credentials must be configured separately; enabling a plugin does not connect them."));
 }

@@ -177,7 +177,7 @@ export function qwenProviderFingerprint({ apiKey = "", baseUrl = "", id = "qwen"
 // single-purpose models that answer but cannot hold an agent conversation: the `-mt-` machine
 // translation family returns a translation of the prompt, and the OCR models expect an image.
 // Offering any of them in `/model` would pin a channel to a model that cannot run a turn.
-const NON_TEXT_RE = /(?:^wan|image|video|audio|tts|realtime|t2v|i2v|speech|ocr|(?:^|-)mt-)/i;
+export const NON_TEXT_RE = /(?:^wan|image|video|audio|tts|realtime|t2v|i2v|speech|ocr|(?:^|-)mt-)/i;
 export const QWEN_MODEL_RE = /^(?:auto|qwen[0-9][a-z0-9._-]*|qwen-[a-z0-9._-]+|glm-[a-z0-9._-]+|deepseek-[a-z0-9._-]+|kimi-[a-z0-9._-]+|minimax-[a-z0-9._-]+)$/;
 
 export function isQwenTextModel(id) {
