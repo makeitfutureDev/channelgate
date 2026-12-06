@@ -9,13 +9,14 @@ import { changedSettingKeys, diffSettingsPayload } from "./settings/diff.js";
 import { enginesSection } from "./settings/engines.js";
 import { disarmClear, schemaIndex } from "./settings/fields.js";
 import { appearanceSection, automationSection, callsSection, messagingSection } from "./settings/general.js";
+import { guideSection } from "./settings/guide.js";
 import { integrationsSection } from "./settings/integrations.js";
 import { licenseSection } from "./settings/license.js";
 import { createNavigation } from "./settings/navigation.js";
 import { systemSection } from "./settings/system.js";
 // The category order.
 export const SECTION_ORDER = ["connection", "messaging", "calls", "integrations", "appearance", "agent", "engine-licenses",
-    "automation", "access", "admin-access", "license", "system"];
+    "automation", "access", "admin-access", "license", "guide", "system"];
 // Live parts of the settings answer: they move on their own and are nobody's edit. The shell adds
 // its chat-system parts (SettingsChatCopy.liveKeys).
 export const NON_VALUE_KEYS = ["ok", "stale", "code", "error", "platforms", "engines", "settingsVersion", "restartNeeded", "workspaceSync", "defaultLicense"];
@@ -132,6 +133,7 @@ export function mountAdmin(root, surface, host = {}) {
         access: accessSection(ctx),
         "admin-access": adminAccess,
         license,
+        guide: guideSection(ctx),
         system,
     };
     for (const sec of SECTION_ORDER)

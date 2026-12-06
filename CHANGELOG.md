@@ -176,6 +176,14 @@
   waits for an admin's card; the rest stays automatic, and the license key is never echoed. The
   older names are refused (see above), and so is a guide update card saved under the old name
   before the upgrade: ask again. Update custom skills or guide overrides that name them.
+- Added: Admin → Settings → Chat operating manual lists every admin-saved page of the chat
+  operating manual with its state (Current, Older than shipped, Same as shipped, New page,
+  Unknown) and dates, and the stale count in its heading; Compare shows the difference against
+  the shipped page (and what shipped changed since, when known), Keep mine marks a page reviewed,
+  and Reset to shipped deletes one page, each asked first and audited (`gateway_guide_kept`,
+  `gateway_guide_reset`; file and admin, never content). Admin API: `GET /api/gateway-guide`,
+  `GET /api/gateway-guide/compare`, `POST /api/gateway-guide/keep` and `…/reset`. The section is
+  not part of the settings form: the global Save is unchanged.
 - Added: admins are warned when a saved page of the chat operating manual hides a newer shipped
   one. Each admin-saved page records the shipped page it was based on (pages saved earlier are
   matched once against the gateway's git history, else by file dates); `gateway_guide` `get`

@@ -46,7 +46,7 @@ const PASSWORD = "disposable-settings-general-fixture";
 const TOKEN = "container-token-fixture-never-shown-4k2p";
 // The page's category order (ui/admin-pages/settings.ts SECTION_ORDER); the page renders every one,
 // and the inline-style check covers them all.
-const SECTION_ORDER = ["connection", "messaging", "calls", "integrations", "appearance", "agent", "engine-licenses", "automation", "access", "admin-access", "license", "system"];
+const SECTION_ORDER = ["connection", "messaging", "calls", "integrations", "appearance", "agent", "engine-licenses", "automation", "access", "admin-access", "license", "guide", "system"];
 const OWN = SECTION_ORDER;
 
 // The same three people, one on each chat system.
