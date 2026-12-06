@@ -15,13 +15,15 @@ type Connector = { platform: string; capabilities?: Record<string, unknown>; upd
 const ACKED_BY = "✅ Acknowledged by ";
 
 // The router's settled notice ("<body>\n\n✅ Acknowledged by <name> — reminder closed.") as the
-// three-line card every notice of the reminder now shows (reminderAckedCard).
+// three-line card every notice of the reminder now shows (reminderAckedCard). The acknowledger comes
+// from the outcome line, never from the notice: a long body clips the notice's text (and its closing
+// line) at the card model's limit, while reminderAckedCard bounds the body far below it anyway.
 export function teamsAckedCard(result: CardActionResult) {
   const notice = result.replace;
   if (!notice || !result.text.startsWith(ACKED_BY)) return null;
   const suffix = `\n\n${result.text} — reminder closed.`;
-  if (!notice.text.endsWith(suffix)) return null;
-  return reminderAckedCard({ heading: notice.title, body: notice.text.slice(0, -suffix.length), by: result.text.slice(ACKED_BY.length) });
+  const cut = notice.text.endsWith(suffix) ? notice.text.length - suffix.length : notice.text.lastIndexOf(`\n\n${result.text}`);
+  return reminderAckedCard({ heading: notice.title, body: cut >= 0 ? notice.text.slice(0, cut) : notice.text, by: result.text.slice(ACKED_BY.length) });
 }
 
 export function createTeamsReminderAckControls({ connector, route = routeCardAction }: { connector: Connector; route?: CardRoute }) {
