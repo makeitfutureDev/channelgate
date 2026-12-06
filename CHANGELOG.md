@@ -236,6 +236,14 @@
   `test/codex-args.test.js` compares the whole argv for a matrix of modes, Auto, network,
   fresh/resumed/forked/ephemeral, Lean, Composio, Make, custom and optional MCPs, on a container
   and on a sudo host, with `test/fixtures/codex-args-argv.json` recorded before the move.
+- Contributors: what a running Codex turn's stdout and stderr build up (the session id, answer
+  text, usage, tool count, failure evidence, live credential/resource stops and the subagent
+  rows) moved out of `runCodex` into `createCodexStreamHandler` in `src/engines/codex-stream.ts`,
+  and the closed turn's failure verdict into `codexCloseFailure`. The runner keeps the spawn, the
+  stall watchdog (stdout is progress, stderr only liveness), credentials and the result. No event
+  or outcome changes: the recorded streams of `test/codex-event-streams.test.js` and the
+  watchdog, credential, resource and failover tests run unchanged; `test/codex-stream.test.ts`
+  drives the handler directly.
 - Contributors: the platform contract declares the optional adapter services the core may call
   (`ADAPTER_SERVICES` in `src/platforms/contract.js`: `workspaceAccess`, `postQuestionForm`,
   `health`), reached through `platformService(platform, name)` in `src/platforms/registry.js`,
