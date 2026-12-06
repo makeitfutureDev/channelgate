@@ -19,6 +19,21 @@ export function toConversationId(conversationId) {
   return platform === "msteams" ? id : value;
 }
 
+// How a Teams turn shows it is working. A turn posts one working placeholder that the final answer
+// replaces; liveness is the native typing indicator (`typing` below), so the placeholder is never
+// edited with heartbeats (../conversation-progress.js). `typingIndicator` holds even for an
+// injected API client without the typing call: the placeholder then simply stays as posted. The
+// placeholder wording is the TURN's own (`turnWorkingText`, ../conversation-turn.ts): no
+// `workingText` is declared, so a delegated request (../thread-conversation-surface.ts) and an
+// agent-mail hop keep the shared "Working on it…" line here. Exported so a test's fake Teams
+// connector carries the same facts as the real one.
+export const TEAMS_TURN_FACTS = Object.freeze({
+  progressStyle: "working",
+  typingIndicator: true,
+  turnWorkingText: "_⏳ Agent is working…_",
+  turnWorkingVoiceText: "_⏳ Preparing voice transcription…_",
+});
+
 // The run-stats line and the reply menu share one small card under the answer text.
 function footerAttachments(footer, menu) {
   return footer || menu?.conversationId ? [adaptiveCardAttachment(replyMenuCard({ footer, menu }))] : [];
@@ -83,14 +98,7 @@ export function createTeamsConnector({ auth, capabilities, api = null, apiForSer
     capabilities,
     // Final answers carry the Files/Variables/Settings menu (reply-menu.js) under their stats line.
     replyMenu: true,
-    // A turn shows one working placeholder that the final answer replaces; liveness is the native
-    // typing indicator (`typing` below), so the placeholder is never edited with heartbeats
-    // (../conversation-progress.js). `typingIndicator` holds even for an injected API client
-    // without the typing call: the placeholder then simply stays as posted.
-    progressStyle: "working",
-    typingIndicator: true,
-    workingText: "_⏳ Agent is working…_",
-    workingVoiceText: "_⏳ Preparing voice transcription…_",
+    ...TEAMS_TURN_FACTS,
     ready: () => true,
     api: teams,
     conversationName: createTeamsConversationNameResolver({ auth, apiForServiceUrl }),

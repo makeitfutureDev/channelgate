@@ -7,7 +7,7 @@ const { makeInbound } = await import("../src/platforms/inbound.js");
 const { platformOr } = await import("../src/platforms/registry.js");
 const { setUser } = await import("../src/config/store.js");
 const { saveSettings } = await import("../src/config/settings.js");
-const { createTeamsConnector } = await import("../src/platforms/msteams/connector.js");
+const { createTeamsConnector, TEAMS_TURN_FACTS } = await import("../src/platforms/msteams/connector.js");
 const { footerText } = await import("../src/slack/footer.js");
 const flush = async () => { for (let i = 0; i < 12; i++) await Promise.resolve(); };
 
@@ -185,7 +185,7 @@ for (const engine of ["claude", "codex"]) {
 }
 
 // The progress facts the real Teams connector declares (msteams/connector.js).
-const TEAMS_PROGRESS = { progressStyle: "working", typingIndicator: true };
+const TEAMS_PROGRESS = TEAMS_TURN_FACTS;
 
 test("Teams progress never posts detailed status or orphan messages without a placeholder", async t => {
   t.mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
