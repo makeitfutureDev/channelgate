@@ -32,6 +32,7 @@ const { requestApproval, handlePlatformApproval } = await import("../src/gateway
 const { approvalPostureFor } = await import("../src/gateway/approval-posture.ts");
 const { authorModeMeta } = await load("../src/gateway/modes.js");
 const { registerTransport, unregisterTransport } = await load("../src/platforms/live.js");
+const { withTeamsUi } = await import("./fixtures/ui-connectors.ts");
 const { createTeamsControls } = await load("../src/platforms/msteams/controls.js");
 const { inspectTeamsFileLauncher } = await load("../src/platforms/msteams/file-launchers.js");
 const { agentPrincipal } = await load("../src/config/api-principal.js");
@@ -66,6 +67,7 @@ function liveTeams(extra: Record<string, unknown> = {}) {
   const connector: Record<string, unknown> = { platform: "msteams", botId: "28:uv-bot", ready: () => true, cards,
     async postCard(payload: Card) { cards.push(payload); return { messageId: `card-${cards.length}`, conversationId: payload.conversationId }; },
     async updateCard() {}, async post() { return { messageId: "notice" }; }, async edit() {}, async openDm() { return ""; }, ...extra };
+  withTeamsUi(connector);
   registerTransport("msteams", { getConnector: () => connector });
   return { connector, cards, close: () => unregisterTransport("msteams") };
 }
@@ -300,7 +302,7 @@ for (const engine of ENGINES) {
           assert.equal(asked.posted, 1, `${organizer}: one approval card`);
           const card = teams.cards.at(-1)!;
           // The organizer decides the card asked in their name.
-          const decided = await handlePlatformApproval({ id: card.card.actions[0].data.id, conversationId: channelId, messageId: `card-${teams.cards.length}`, actorId: organizer, decision: "deny" });
+          const decided = await handlePlatformApproval({ id: card.card.actions[0].data.r, conversationId: channelId, messageId: `card-${teams.cards.length}`, actorId: organizer, decision: "deny" });
           assert.equal(decided.ok, true);
           assert.equal(JSON.parse((await asked.pending).text).behavior, "deny");
         } finally { await run.close(); }
@@ -322,7 +324,7 @@ for (const engine of ENGINES) {
           const asked = await askPermission(run, teams.cards);
           assert.equal(asked.posted, cards, organizer);
           if (!cards) assert.equal(JSON.parse(asked.answer!.text).behavior, "allow");
-          else assert.equal((await handlePlatformApproval({ id: teams.cards.at(-1)!.card.actions[0].data.id, conversationId: channelId, messageId: `card-${teams.cards.length}`, actorId: organizer, decision: "deny" })).ok, true);
+          else assert.equal((await handlePlatformApproval({ id: teams.cards.at(-1)!.card.actions[0].data.r, conversationId: channelId, messageId: `card-${teams.cards.length}`, actorId: organizer, decision: "deny" })).ok, true);
           await asked.pending;
         } finally { await run.close(); }
       }

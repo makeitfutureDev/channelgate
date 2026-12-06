@@ -19,7 +19,7 @@ const { recoveryRetryAction, interruptedCard, RECOVERY_RETRY_ACTION } = await lo
 const { queuedMessageCard } = await load("../src/platforms/msteams/queue-controls.js");
 const { harnessSwitchCard } = await load("../src/platforms/harness-switch-choice.ts");
 const { questionFormCard } = await load("../src/platforms/msteams/question-controls.ts");
-const { approvalCard } = await load("../src/platforms/msteams/cards.js");
+const { approvalRequestCard } = await import("../src/gateway/approval-card.ts");
 const { backgroundStartedUi } = await load("../src/gateway/background-status.js");
 const { reminderAckUi } = await load("../src/gateway/reminder-acks.ts");
 const { renderUiCard } = await load("../src/platforms/msteams/ui-render.ts");
@@ -97,8 +97,10 @@ test("the cards posted today carry the data captured above (the harness switch i
   // carry `h`, captured above, and still decode).
   assert.deepEqual(actionsOf(renderUiCard(harnessSwitchCard(CHOICE, { failedEngine: "claude", otherEngine: "codex", kind: "usage_limit", transientRetries: 0, bothFailed: false, fallbackError: "", alsoFailed: [] })).card),
     [{ cgAction: "harness.switch", r: CHOICE }, { cgAction: "harness.retry", r: CHOICE }]);
-  assert.deepEqual(actionsOf(approvalCard({ id: APPROVAL, scopes: ["once"] })).map((data: any) => [data.cgAction, data.id, data.scope, data.decision]),
-    [["approval.respond", APPROVAL, "once", "approve"], ["approval.respond", APPROVAL, "once", "deny"], ["approval.respond", APPROVAL, "once", "deny"]]);
+  // The approval card is the shared one now: its request rides as `r` and each button carries its
+  // own answer (cards posted before carry `id` and a decision, captured above, and still decide).
+  assert.deepEqual(actionsOf(renderUiCard(approvalRequestCard({ id: APPROVAL, toolName: "Bash", approvalType: "permission" }, { scopes: ["once"] })).card),
+    [{ cgAction: "approval.respond", r: APPROVAL, scope: "once" }, { cgAction: "approval.respond", r: APPROVAL, decision: "deny" }]);
   assert.deepEqual(actionsOf(renderUiCard(backgroundStartedUi({ id: JOB, kind: "shell", label: "build" })).card), [CAPTURED[11].data]);
   assert.deepEqual(actionsOf(renderUiCard(reminderAckUi({ ackId: ACK, heading: "⏰ Reminder", body: "rotate" })).card), [CAPTURED[12].data]);
   assert.deepEqual(actionsOf(interruptedCard("A request was interrupted.", RETRY)), [{ cgAction: RECOVERY_RETRY_ACTION, r: RETRY }]);

@@ -249,12 +249,13 @@ test("a run the daemon signed as another CLI marks its own requests", async () =
 // The same rule on a chat system whose card the gateway renders through the shared delivery
 // (Teams, Google Chat): one scope, and the card's details say whose request it is.
 test("another chat system's card for a model request offers one scope and says the model asked", async () => {
-  const delivered: { title: string; target: string; scopes: string[] }[] = [];
+  const delivered: { id: string; title: string; target: string; scopes: string[]; modelRequested?: boolean }[] = [];
+  const { approvalRequestCard } = await import("../src/gateway/approval-card.ts");
   const client = {
     approvalDelivery: {
       requiresLinks: false,
       supportsPrivateLinks: false,
-      post: async (card: { title: string; target: string; scopes: string[] }) => { delivered.push(card); return { messageId: `m-${delivered.length}` }; },
+      post: async (card: { id: string; title: string; target: string; scopes: string[]; modelRequested?: boolean }) => { delivered.push(card); return { messageId: `m-${delivered.length}` }; },
       update: async () => ({}),
       privately: async () => null,
     },
@@ -264,6 +265,7 @@ test("another chat system's card for a model request offers one scope and says t
   await tick();
   assert.deepEqual(delivered[0]!.scopes, ["once", "thread", "forever"]);
   assert.doesNotMatch(delivered[0]!.target, /by the model/);
+  assert.notEqual(delivered[0]!.modelRequested, true);
   const first = listPendingApprovals().find((row) => !row.modelRequested)!;
   assert.equal((await applyApprovalDecision({ id: first.id, entry: lookupApproval(first.id).entry, decision: "deny", actorId: ADMIN })).ok, true);
   await ordinary;
@@ -271,7 +273,10 @@ test("another chat system's card for a model request offers one scope and says t
   const direct = ask("7.2", "Bash", { modelRequested: true });
   await tick();
   assert.deepEqual(delivered[1]!.scopes, ["once"]);
-  assert.ok(delivered[1]!.target.startsWith(MODEL_REQUESTED_NOTE), delivered[1]!.target);
+  // The delivery is told the model asked; the shared card (gateway/approval-card.ts) says so.
+  assert.equal(delivered[1]!.modelRequested, true);
+  const card = approvalRequestCard({ ...delivered[1]!, toolName: delivered[1]!.title, approvalType: "permission" }, { scopes: delivered[1]!.scopes });
+  assert.ok(JSON.stringify(card.body).includes(MODEL_REQUESTED_NOTE), JSON.stringify(card.body));
   const second = listPendingApprovals().find((row) => row.modelRequested)!;
   const refused = await applyApprovalDecision({ id: second.id, entry: lookupApproval(second.id).entry, decision: "approve", scope: "forever", actorId: ADMIN });
   assert.deepEqual([refused.ok, refused.code, refused.error], [false, 400, MODEL_REQUESTED_REFUSAL]);

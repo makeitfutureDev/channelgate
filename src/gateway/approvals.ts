@@ -8,12 +8,12 @@
 // What lives here is platform-neutral: the pending state, the decision with its scopes (once /
 // thread / forever), who may decide, the durable kinds and their executor, the expiry and the
 // re-post after a restart. A chat system is reached only through its approval delivery
-// (src/platforms/approval-delivery.js) or, for the Block Kit surface, through the card renderer
-// that surface registers below (src/slack/approvals.js: the card wording, the Slack API calls and
-// the Bolt handlers stay there).
+// (src/platforms/approval-delivery.js, which draws the card defined once in ./approval-card.ts) or,
+// for the Block Kit surface, through the card renderer that surface registers below
+// (src/slack/approvals.js: the card wording, the Slack API calls and the Bolt handlers stay there).
 import { randomUUID } from "node:crypto";
 
-import { getChannelMeta, patchChannelMeta, isAdmin, isApproved } from "../config/store.js";
+import { getChannelMeta, getUser, patchChannelMeta, isAdmin, isApproved } from "../config/store.js";
 import { isAdminAuthorNow } from "./principal.ts";
 import { effectiveMeta } from "./run.js";
 import { postureAutoApproves, postureAllowsRememberedApproval } from "./approval-posture.ts";
@@ -45,6 +45,10 @@ import { CHANNEL_ACCESS_ACTION } from "./channel-access-approvals.js";
 import { REPLACED_CARD_NOTICE, USER_APPROVAL_ACTION, replacedCardNotice } from "./user-approval-requests.ts";
 import { isChannelWorker } from "./egress-hosts.js";
 import { SECRET_HOST_ACTION } from "./secret-host-approvals.js";
+import { APPROVAL_COMMENT_MAX, MODEL_REQUESTED_NOTE, approvalOutcomeNotice, type ApprovalCardOutcome } from "./approval-card.ts";
+
+export { MODEL_REQUESTED_NOTE };
+export type { ApprovalCardOutcome };
 
 // What the daemon's `approval` handler answers the waiting tool call with.
 export interface ApprovalAnswer {
@@ -131,14 +135,8 @@ export interface ApprovalDecisionResult {
   jobLabel?: string;
 }
 
-// What a decided card says, as facts; the Block Kit surface turns them into its own blocks.
-export type ApprovalCardOutcome =
-  | { kind: "comment"; toolName?: string; who: string; comment: string }
-  | { kind: "denied"; toolName?: string; reason: string }
-  | { kind: "consumed"; toolName?: string; who: string; reason: string; completed?: unknown; message?: string; label?: string; jobId?: string }
-  | { kind: "failed"; toolName?: string; who: string; error?: unknown }
-  | { kind: "replaced"; toolName?: string; notice: string }
-  | { kind: "resolved"; toolName?: string; reason: string; approve: boolean; scope: string };
+// What a decided card says, as facts (ApprovalCardOutcome, ./approval-card.ts): the Block Kit
+// surface turns them into its own blocks, every other surface draws approvalOutcomeNotice.
 
 export interface ApprovalCardOptions {
   approvalType?: string;
@@ -239,9 +237,8 @@ export function approvalIsModelRequested(entry: ApprovalEntry | null | undefined
   return entry.modelRequested === true || permissionRequestedDirectly({ slug: entry.slug, threadKey: entry.threadKey, toolName: entry.toolName });
 }
 export const MODEL_REQUESTED_REFUSAL = "This request came from the model itself, not from a tool it tried to run, so it can be approved once or denied — it is never remembered.";
-// What every surface's card says about such a request (the Slack blocks, and the details line of
-// a Teams or Google Chat card), so it is not mistaken for a tool the harness stopped.
-export const MODEL_REQUESTED_NOTE = "Asked for by the model itself — no tool is waiting on it. Approving answers this one request and is never remembered.";
+// What every surface's card says about such a request is MODEL_REQUESTED_NOTE (./approval-card.ts,
+// re-exported above), so it is not mistaken for a tool the harness stopped.
 // THE two writers of a remembered grant. Each refuses a model-requested entry itself, so no
 // caller — a button, a link, the admin API, another chat system's card — can store one.
 function rememberForThread(entry: ApprovalEntry): boolean {
@@ -399,7 +396,7 @@ export async function replaceApprovalCard(record: ApprovalEntry | null | undefin
   try {
     const delivery = approvalDeliveryFor(channelId);
     if (delivery) {
-      await delivery.update({ messageId: cardTs, title: "Replaced by a newer card", text: `${toolName}: ${REPLACED_CARD_NOTICE}` });
+      await delivery.update({ messageId: cardTs, ui: approvalOutcomeNotice({ kind: "replaced", toolName, notice: REPLACED_CARD_NOTICE }), text: `${toolName}: ${REPLACED_CARD_NOTICE}` });
       return true;
     }
     if (adapter.capabilities.richCards !== "block-kit" || !cardRenderer) return false;
@@ -494,7 +491,7 @@ export async function requestApproval(
           const ts = await postApprovalCard(client, {
             channelId: existing.channelId,
             threadTs: cardThread(existing.action?.threadKey || threadKey),
-            approval: { id: existing.id, title: existing.toolName, target: existing.target, authorId: existing.authorId, approvalType: existing.approvalType, scopes: approvalScopesFor({ approvalType: existing.approvalType, durable: true }), approveText: existing.approveText || "", denyText: existing.denyText || "", decidedElsewhere: decidedElsewhereNote(existing.action) },
+            approval: { id: existing.id, title: existing.toolName, target: existing.target, authorId: existing.authorId, approvalType: existing.approvalType, scopes: approvalScopesFor({ approvalType: existing.approvalType, durable: true }), approveText: existing.approveText || "", denyText: existing.denyText || "", requiredTier: existing.requiredTier || "", durable: true, decidedElsewhere: decidedElsewhereNote(existing.action) },
             text: `Approval requested: ${existing.toolName}`,
             blocks: requestBlocks(existing.id, existing.toolName, existing.target, existing.authorId, {
               approvalType: existing.approvalType,
@@ -547,7 +544,7 @@ export async function requestApproval(
       const ts = await postApprovalCard(client, {
         channelId,
         threadTs: cardThread(threadKey),
-        approval: { id, title: toolName, target, authorId, approvalType, scopes: approvalScopesFor({ approvalType, durable }), approveText, denyText, decidedElsewhere: decidedElsewhereNote(durableAction) },
+        approval: { id, title: toolName, target, authorId, approvalType, scopes: approvalScopesFor({ approvalType, durable }), approveText, denyText, requiredTier, durable: true, decidedElsewhere: decidedElsewhereNote(durableAction) },
         text: `Approval requested: ${toolName}`,
         blocks: requestBlocks(id, toolName, target, authorId, { approvalType, approveText, denyText, durable: true, requiredTier }),
         context: { approvalId: id, toolName, slug },
@@ -590,7 +587,7 @@ export async function requestApproval(
     msgTs = await postApprovalCard(client, {
       channelId,
       threadTs: cardThread(threadKey),
-        approval: { id, title: toolName, target: direct ? [MODEL_REQUESTED_NOTE, target].filter(Boolean).join("\n") : target, authorId, approvalType, scopes: approvalScopesFor({ approvalType, durable, modelRequested: direct }) },
+      approval: { id, title: toolName, target, authorId, approvalType, scopes: approvalScopesFor({ approvalType, durable, modelRequested: direct }), approveText, denyText, requiredTier, modelRequested: direct },
       text: approvalType === "agent" ? `Approval requested: ${toolName}` : `🔒 Permission needed: ${toolName}`,
       blocks: requestBlocks(id, toolName, target, authorId, { approvalType, approveText, denyText, requiredTier, modelRequested: direct }),
       context: { approvalId: id, toolName, slug },
@@ -752,30 +749,31 @@ export async function applyApprovalDecision({
   const who = actorLabel || (actorId ? `<@${actorId}>` : "the admin UI");
   const cardTs = entry.msgTs || messageTs;
   const reason = comment ? `Changes requested by ${who}` : approve ? `Approved by ${who}` : `Denied by ${who}`;
-  const updateCard = async (text: string, blocks: unknown) => {
+  // The decided card: the outcome's facts, drawn by the Block Kit renderer or as the shared notice.
+  const updateCard = async (text: string, outcome: ApprovalCardOutcome) => {
     const delivery = approvalDeliveryFor(entry.channelId);
     if (delivery && cardTs) {
-      await delivery.update({ messageId: cardTs, title: text, text: `${entry.toolName}: ${text}. ${reason}${comment ? `: ${comment}` : ""}` }).catch(() => {});
+      await delivery.update({ messageId: cardTs, ui: approvalOutcomeNotice(outcome), text: `${entry.toolName}: ${text}. ${reason}${comment ? `: ${comment}` : ""}` }).catch(() => {});
       return;
     }
     if (!cardRenderer || !entry.channelId || !cardTs) return;
     try {
-      const updating = cardRenderer.update(client, { channelId: entry.channelId, cardTs, text, blocks });
+      const updating = cardRenderer.update(client, { channelId: entry.channelId, cardTs, text, blocks: decisionBlocks(outcome) });
       if (!updating) return;
       await updating;
     } catch {
       /* message gone */
     }
   };
-  const commentBlocks = () => decisionBlocks({ kind: "comment", toolName: entry.toolName, who, comment });
+  const commentOutcome = (): ApprovalCardOutcome => ({ kind: "comment", toolName: entry.toolName, who, comment });
 
   if (durable) {
     if (!approve) {
       const denied = transitionApprovalRequest(id, "pending", "denied", { decidedBy: actorId, reason, ...(comment ? { comment } : {}) });
       if (!denied) return { ok: false, code: 409, error: "this approval was already handled" };
       rememberResolved(id, { decision: "deny", scope: "" });
-      if (comment) await updateCard("Resolved", commentBlocks());
-      else await updateCard("Denied", decisionBlocks({ kind: "denied", toolName: entry.toolName, reason }));
+      if (comment) await updateCard("Resolved", commentOutcome());
+      else await updateCard("Denied", { kind: "denied", toolName: entry.toolName, reason });
       return { ok: true, decision: "deny", scope: "", outcome: reason };
     }
     if (typeof durableApprovalExecutor !== "function") {
@@ -796,13 +794,13 @@ export async function applyApprovalDecision({
         ...(result.completed ? { result: result.message || "Action completed." } : {}),
       });
       rememberResolved(id, { decision: "approve", scope: "once" });
-      const blocks = decisionBlocks({ kind: "consumed", toolName: entry.toolName, who, reason, completed: result.completed, message: result.message, label: result.label, jobId: result.id });
-      await updateCard(result.completed ? "Approved and applied" : "Approved and started", blocks);
+      await updateCard(result.completed ? "Approved and applied" : "Approved and started",
+        { kind: "consumed", toolName: entry.toolName, who, reason, completed: result.completed, message: result.message, label: result.label, jobId: result.id });
       return { ok: true, decision: "approve", scope: "once", outcome: reason, jobId: result.id || "", jobLabel: result.label || claimed.action?.label || "" };
     }
     transitionApprovalRequest(id, "executing", "failed", { error: String(result?.error || "the job could not be started").slice(0, 500) });
     rememberResolved(id, { decision: "approve", scope: "once" });
-    await updateCard("Approved action could not start", decisionBlocks({ kind: "failed", toolName: entry.toolName, who, error: result?.error }));
+    await updateCard("Approved action could not start", { kind: "failed", toolName: entry.toolName, who, error: result?.error });
     return { ok: false, code: 502, decision: "approve", started: false, error: String(result?.error || "the approved job could not start") };
   }
 
@@ -827,9 +825,9 @@ export async function applyApprovalDecision({
   );
   rememberResolved(id, { decision: approve ? "approve" : "deny", scope: approve ? scope : "" });
   if (comment) {
-    await updateCard("Resolved", commentBlocks());
+    await updateCard("Resolved", commentOutcome());
   } else {
-    await updateCard("Resolved", decisionBlocks({ kind: "resolved", toolName: entry.toolName, reason, approve, scope }));
+    await updateCard("Resolved", { kind: "resolved", toolName: entry.toolName, reason, approve, scope });
   }
   return { ok: true, decision: approve ? "approve" : "deny", scope: approve ? scope : "", outcome: reason };
 }
@@ -880,9 +878,25 @@ export function approvalClickMatchesCard(entry: ApprovalEntry | null | undefined
   return String(messageTs || "") === String(entry.msgTs);
 }
 
+// What a card click answers. A card drawn from ./approval-card.ts names an Approve button by its
+// scope alone (`{ scope }`), Deny by `{ decision: "deny" }` and Comment by `{ decision: "comment" }`
+// with the comment box. A card posted before it carries `{ decision, scope }` (the Teams scope
+// dropdown's value) and an optional comment, and answers exactly as it always did. Nothing here
+// grants anything: the scope is still checked against the request and the clicker below.
+function platformAnswer(decision: unknown, scope: unknown, comment: unknown): { decision: string; scope: string } | null {
+  const given = typeof decision === "string" && decision ? decision : typeof scope === "string" && scope ? "approve" : "";
+  if (given === "comment") return typeof comment === "string" && comment.trim() ? { decision: "deny", scope: "" } : null;
+  if (given !== "approve" && given !== "deny") return null;
+  return { decision: given, scope: typeof scope === "string" && scope ? scope : "once" };
+}
+
 // Only verified platform invoke handlers may supply these transport-derived identity fields.
-export async function handlePlatformApproval({ id, conversationId, messageId, actorId, decision, scope = "once", comment = "" }: { id?: string; conversationId?: string; messageId?: string; actorId?: string; decision?: string; scope?: string; comment?: string } = {}): Promise<ApprovalDecisionResult> {
-  if (!["approve", "deny"].includes(decision as string) || typeof comment !== "string" || comment.length > 4000) return { ok: false, code: 400, error: "Invalid approval decision" };
+export async function handlePlatformApproval({ id, conversationId, messageId, actorId, decision: clicked, scope: clickedScope, comment = "" }: { id?: string; conversationId?: string; messageId?: string; actorId?: string; decision?: string; scope?: string; comment?: string } = {}): Promise<ApprovalDecisionResult> {
+  if (typeof comment !== "string" || comment.length > APPROVAL_COMMENT_MAX) return { ok: false, code: 400, error: "Invalid approval decision" };
+  if (clicked === "comment" && !comment.trim()) return { ok: false, code: 400, error: "Write your comment in the box first, then choose Comment." };
+  const answer = platformAnswer(clicked, clickedScope, comment);
+  if (!answer) return { ok: false, code: 400, error: "Invalid approval decision" };
+  const { decision, scope } = answer;
   const { entry, record, durable, resolved } = lookupApproval(id);
   if (!entry) return { ok: false, code: resolved ? 409 : 404, error: replacedCardNotice(record) || "Approval expired or already handled" };
   if (!actorId || !messageId || entry.channelId !== conversationId || entry.msgTs !== messageId) return { ok: false, code: 403, error: "Approval does not belong to this message" };
@@ -897,5 +911,8 @@ export async function handlePlatformApproval({ id, conversationId, messageId, ac
   if (!meta || (!adminDecidesUser && !isAuthorized(meta, actorId, Boolean(meta.isDM), { isAdminUser: admin, isApprovedUser: approved }))) return { ok: false, code: 403, error: "You are not authorized for this conversation" };
   const authority = await canResolveApproval(entry, actorId);
   if (!authority.allowed || (decision === "approve" && !comment && (!authority.meetsTier || (scope === "forever" && !authority.canApproveForever)))) return { ok: false, code: 403, error: "You cannot approve this action at the requested scope" };
-  return applyApprovalDecision({ id, entry, durable, decision, scope, comment, actorId, actorLabel: actorId });
+  // The settled card names the clicker by their ChannelGate name (a raw Teams or Google Chat id means
+  // nothing to the thread); the audit trail keeps the id (decidedBy).
+  const actorLabel = String((await getUser(actorId).catch(() => null) as { name?: unknown } | null)?.name || "").trim() || actorId;
+  return applyApprovalDecision({ id, entry, durable, decision, scope, comment, actorId, actorLabel });
 }

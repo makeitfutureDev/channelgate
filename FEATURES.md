@@ -1,5 +1,44 @@
 # ChannelGate — Features
 
+## The approval card is defined once; Teams and Google Chat show the requester, who may approve and one button per scope (0.7.3, 2026-12-06)
+
+The Microsoft Teams and Google Chat approval card was its own Adaptive Card (`msteams/cards.js
+approvalCard`, converted for Google Chat by `adaptiveSettingsToChat`) with a scope dropdown, no
+requester and no word on who may approve. It is now one card in the neutral model
+(`src/gateway/approval-card.ts`), drawn by each chat system's own renderer through the
+connector's `renderUi` / `updateUi` (`src/platforms/approval-delivery.js` builds no chat system's
+format). Slack's Block Kit card is unchanged in this step and moves onto the model next.
+
+- `approvalRequestCard(request, { scopes })`: the title, the fenced preview of the exact request,
+  the requester as a person (a Teams mention, the Google Chat person's name; "An HTTP API run" or
+  "The agent from #…" for those principals), the durable note, the tier notice in the Slack card's
+  sentences ("Only a gateway admin can approve this; anyone eligible may Deny or Comment.", and the
+  worker, manager and requester variants) and, for the model's own request, its note.
+- **The Teams scope dropdown is replaced by per-scope buttons**, as on Slack: a permission card
+  offers **Approve once**, **Approve for this thread**, **Approve forever** (each only where
+  `approvalScopesFor` offers it: forever stays a channel manager's decision, and the model's own
+  request offers Approve once only) and **Deny**. Google Chat shows the same buttons. A plan or
+  action sign-off keeps its own button words (`approveText` / `denyText`, for example "Create 2
+  forks" / "Cancel"), plus **Comment**.
+- Permission cards no longer carry the comment box and the "request changes" button on Teams and
+  Google Chat (Slack's permission card has none). A sign-off card's comment box rides the card
+  (a routed click does not open a dialog on these chat systems yet); a comment refuses the request
+  and passes the feedback on, and Approve and Deny ignore anything typed in it, which the box's
+  label says ("only the Comment button sends it; Approve and Deny ignore this box").
+- Every button is `approval.respond` with the request as `r` and its own answer (`scope`, or
+  `decision: "deny" | "comment"`); `handlePlatformApproval` re-reads the request and re-checks the
+  clicker for that exact scope. Cards posted before this release (`id`, `decision`, a scope input)
+  keep deciding as they did. `UiActionButton` gains `data` (at most four short scalar values) for
+  this, carried by the Teams, Google Chat and Slack renderers.
+- The decided card is `approvalOutcomeNotice(outcome)`, the Slack card's outcome in plain words
+  ("✅ Approved by … — won't ask again for Bash in this thread.", "Changes requested by …", a
+  started job with **Check status**), naming the decider by their ChannelGate name (a raw Teams or
+  Google Chat id only when the person has none; the audit trail keeps the id). The decision paints
+  it on Teams and Google Chat alike: the router no longer repaints a Google Chat approval card with
+  "Approval recorded" after it.
+- Unchanged: who may decide (`canResolveApproval`), the scopes, the durable re-post after a
+  restart, the browser-link paths (`requiresLinks`, `decidedElsewhere`, Pub/Sub) and Slack's card.
+
 ## A conversation's folders and agent-directory profile are settings (0.7.3, 2026-12-06)
 
 A conversation's work folder, its additional folders, its Google Drive folder and how its agent is

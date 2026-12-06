@@ -1,7 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createSign, generateKeyPairSync } from "node:crypto";
-import { approvalCard, messageCard, adaptiveCardAttachment } from "../src/platforms/msteams/cards.js";
+import { messageCard, adaptiveCardAttachment } from "../src/platforms/msteams/cards.js";
+import { renderUiCard } from "../src/platforms/msteams/ui-render.ts";
+import { approvalRequestCard } from "../src/gateway/approval-card.ts";
 import { normalizeTeamsInteraction, createTeamsInteractionHandler } from "../src/platforms/msteams/interactions.js";
 import { createTeamsWebhook } from "../src/platforms/msteams/webhook.js";
 import { createTeamsApi, DEFAULT_SERVICE_URL } from "../src/platforms/msteams/api.js";
@@ -24,19 +26,23 @@ const activity = (data = {}) => ({ type: "invoke", name: "adaptiveCard/action", 
 function response() { return { code: null, body: null, status(value) { this.code = value; return this; }, json(value) { this.body = value; return this; } }; }
 
 test("the native approval card provides Execute with Submit fallback and a bounded preview", () => {
-  const approval = approvalCard({ id: "one", details: "x".repeat(10_000), scopes: ["once", "thread", "forever"] });
-  assert.match(approval.body[1].text, /Preview truncated/);
+  // The approval card is defined once (gateway/approval-card.ts) and drawn by the Teams renderer:
+  // one button per scope instead of the former scope dropdown.
+  const approval = renderUiCard(approvalRequestCard({ id: "one", toolName: "Bash", target: "x".repeat(10_000), approvalType: "permission" },
+    { scopes: ["once", "thread", "forever"] })).card;
+  assert.ok(approval.body.some(item => /Preview truncated/.test(item.text || "")));
   assert.equal(approval.actions[0].verb, "approval.respond");
   assert.equal(approval.actions[0].fallback.type, "Action.Submit");
-  assert.equal(approval.actions[0].fallback.data.decision, "approve");
-  assert.equal(approval.actions[1].associatedInputs, "none");
-  assert.equal(approval.body[2].choices[2].value, "forever");
+  assert.equal(approval.actions[0].fallback.data.scope, "once");
+  assert.equal(approval.actions[2].data.scope, "forever");
+  assert.equal(approval.actions[3].associatedInputs, "none");
+  assert.ok(!approval.body.some(item => item.type === "Input.ChoiceSet"), "no scope dropdown");
   assert.equal(adaptiveCardAttachment(messageCard({ text: "ok" })).contentType, "application/vnd.microsoft.card.adaptive");
   assert.throws(() => adaptiveCardAttachment({ type: "AdaptiveCard", body: [{ text: "x".repeat(25_000) }] }), /size/);
 });
 
 test("an approval card with an unsupported scope is refused", () => {
-  assert.throws(() => approvalCard({ id: "one", scopes: ["administrator"] }), /scopes/);
+  assert.throws(() => approvalRequestCard({ id: "one", toolName: "Bash" }, { scopes: ["administrator"] }), /scopes/);
 });
 
 test("interaction authority comes exclusively from signed envelope, form scopes are validated", async () => {

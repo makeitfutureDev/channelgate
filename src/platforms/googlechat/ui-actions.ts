@@ -8,9 +8,9 @@
 //   from the verified event, never from the card's parameters (the router drops any such key).
 // - `final` with a new state: the clicked card is repainted for everyone with updateCard on the
 //   event's message — the outcome line as the message text with the card removed (queue, harness),
-//   or the settled notice — unless the decision repaints its own cards (reminders), the record's own
-//   message is the shared card (question forms), or the feature already settled it (the queue card
-//   this process posted). A repaint that fails is logged and its line goes to the clicker privately.
+//   or the settled notice — unless the decision repaints its own cards (approvals, reminders), the
+//   record's own message is the shared card (question forms), or the feature already settled it (the
+//   queue card this process posted). A repaint that fails is logged and its line goes to the clicker privately.
 // - A private answer is a private message to the clicker (their user resource name, else the
 //   sender name, else the id), or a private card where the feature answers with one.
 // - A form not yet submittable is drawn again on the clicked card, and its reason goes privately.
@@ -55,7 +55,7 @@ export interface ChatCardLook {
   lineWhenSettled?: boolean;
   // The decision itself repaints every posted card of its record: the clicked card is not repainted again.
   repaintsItself?: boolean;
-  // A failed repaint is the click's failure, reported by controls.js as every failed control is (approvals).
+  // A failed repaint is the click's failure, reported by controls.js as every failed control is.
   strictRepaint?: boolean;
   // When a repaint fails, a failed private line is the click's failure too, reported by controls.js (the queue).
   strictReply?: boolean;

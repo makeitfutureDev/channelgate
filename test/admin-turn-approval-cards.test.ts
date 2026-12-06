@@ -17,6 +17,7 @@ const { registerTransport, unregisterTransport } = await load("../src/platforms/
 const { requestApproval, lookupApproval, handlePlatformApproval } = await import("../src/gateway/approvals.ts");
 const { approvalPostureFor } = await import("../src/gateway/approval-posture.ts");
 const { createGoogleChatControls } = await load("../src/platforms/googlechat/controls.js");
+const { withChatUi, withTeamsUi } = await import("./fixtures/ui-connectors.ts");
 const { normalizeCardEvent, parseChatEvent } = await load("../src/platforms/googlechat/events.js");
 
 type Payload = Record<string, any>;
@@ -35,11 +36,11 @@ await setUser(TEAMS_MEMBER, { approved: true, platform: "msteams" });
 await setUser(TEAMS_OTHER, { approved: true, platform: "msteams" });
 await saveChannelMeta(TEAMS_SLUG, { channelId: TEAMS, platform: "msteams", access: "approved", adminMode: true, autoMode: false, allowBash: true });
 const teamsCards: Payload[] = [], teamsUpdates: Payload[] = [];
-const teams = { platform: "msteams", ready: () => true,
+const teams = withTeamsUi({ platform: "msteams", ready: () => true,
   postCard: async (payload: Payload) => { teamsCards.push(payload); return { messageId: `t${teamsCards.length}`, conversationId: TEAMS }; },
   updateCard: async (payload: Payload) => { teamsUpdates.push(payload); },
   openDm: async () => "", post: async () => { throw new Error("no fallback post expected"); },
-};
+});
 
 // ── Google Chat ─────────────────────────────────────────────────────────────────────────────────
 const CHAT = "gchat:spaces/ATCCARDS", CHAT_SLUG = "admin-turn-cards-chat", CHAT_THREAD = "spaces/ATCCARDS/threads/t1";
@@ -49,12 +50,12 @@ await setUser(CHAT_MEMBER, { approved: true, platform: "googlechat" });
 await saveChannelMeta(CHAT_SLUG, { channelId: CHAT, platform: "googlechat", access: "approved", adminMode: true, autoMode: false, allowBash: true });
 const chatCards: Payload[] = [], chatRepaints: Payload[] = [];
 const CHAT_MESSAGE = "spaces/ATCCARDS/messages/card";
-const google = { platform: "googlechat", ready: () => true,
+const google = withChatUi({ platform: "googlechat", ready: () => true,
   postCard: async (payload: Payload) => { chatCards.push(payload); return { messageId: CHAT_MESSAGE, conversationId: CHAT }; },
   updateCard: async (payload: Payload) => { chatRepaints.push(payload); },
   post: async () => assert.fail("a native approval never posts a fallback"),
   openDm: async () => assert.fail("a native approval never opens another conversation"),
-};
+}, { buttons: true, modals: true });
 
 registerTransport("msteams", { getConnector: () => teams });
 registerTransport("googlechat", { getConnector: () => google });
@@ -84,7 +85,7 @@ test("a demoted admin's next prompt gets a card again: the rank is read when the
   const pending = ask(TEAMS, TEAMS_SLUG, TEAMS_ADMIN, "group:demoted", ADMIN_TIER);
   await tick();
   assert.equal(teamsCards.length, before + 1, "a card is posted");
-  const id = teamsCards.at(-1)!.card.actions[0].data.id;
+  const id = teamsCards.at(-1)!.card.actions[0].data.r;
   assert.equal((await handlePlatformApproval({ id, conversationId: TEAMS, messageId: `t${teamsCards.length}`, actorId: TEAMS_ADMIN, decision: "deny" })).ok, true);
   assert.equal((await pending).allow, false);
 });
@@ -95,8 +96,10 @@ test("Teams: a member in the same Admin-mode conversation gets a card, and it de
   await tick();
   assert.equal(teamsCards.length, before + 1, "the member's prompt posts a card");
   assert.equal(teamsCards.at(-1)!.conversationId, TEAMS);
-  const id = teamsCards.at(-1)!.card.actions[0].data.id;
-  const click = { id, conversationId: TEAMS, messageId: `t${teamsCards.length}`, actorId: TEAMS_MEMBER, decision: "approve" };
+  const id = teamsCards.at(-1)!.card.actions[0].data.r;
+  // The "Approve once" button's own data: its scope, no decision word (gateway/approval-card.ts).
+  assert.deepEqual(teamsCards.at(-1)!.card.actions[0].data, { cgAction: "approval.respond", r: id, scope: "once" });
+  const click = { id, conversationId: TEAMS, messageId: `t${teamsCards.length}`, actorId: TEAMS_MEMBER, scope: "once" };
   // Someone who may not decide it, and a forged message, change nothing.
   for (const invalid of [{ actorId: "29:atc-stranger" }, { messageId: "forged" }, { conversationId: "teams:19:other@thread.tacv2" }]) {
     assert.equal((await handlePlatformApproval({ ...click, ...invalid })).ok, false, JSON.stringify(invalid));
@@ -116,7 +119,7 @@ test("Teams: the member's run cannot borrow the admin rule by claiming the admin
   const pending = ask(TEAMS, TEAMS_SLUG, TEAMS_MEMBER, "group:member-claims", ADMIN_TIER);
   await tick();
   assert.equal(teamsCards.length, before + 1, "still a card");
-  const id = teamsCards.at(-1)!.card.actions[0].data.id;
+  const id = teamsCards.at(-1)!.card.actions[0].data.r;
   assert.equal((await handlePlatformApproval({ id, conversationId: TEAMS, messageId: `t${teamsCards.length}`, actorId: TEAMS_MEMBER, decision: "deny" })).ok, true);
   assert.equal((await pending).allow, false);
 });
@@ -128,8 +131,8 @@ test("Google Chat: a member in the same Admin-mode conversation gets a card, and
   assert.equal(chatCards.length, before + 1, "the member's prompt posts a card");
   const button = (label: string) => chatCards.at(-1)!.card.sections.flatMap((section: Payload) => section.widgets)
     .flatMap((widget: Payload) => widget.buttonList?.buttons || []).find((item: Payload) => item.text === label);
-  const parameters = Object.fromEntries(button("Approve").onClick.action.parameters.map(({ key, value }: Payload) => [key, value]));
-  const id = JSON.parse(parameters.id);
+  const parameters = Object.fromEntries(button("Approve once").onClick.action.parameters.map(({ key, value }: Payload) => [key, value]));
+  const id = JSON.parse(parameters.r);
   const click = (user: Payload) => controls.onCard(normalizeCardEvent(parseChatEvent({ chat: { user, buttonClickedPayload: {
     space: { name: "spaces/ATCCARDS", spaceType: "SPACE", displayName: "Admin turn cards" },
     message: { name: CHAT_MESSAGE, thread: { name: CHAT_THREAD }, sender: { type: "BOT", name: "users/bot" } },

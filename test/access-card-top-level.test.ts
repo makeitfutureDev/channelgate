@@ -18,6 +18,7 @@ const { registerTransport, unregisterTransport } = await import("../src/platform
 const { createIngest } = await import("../src/platforms/ingest.js") as unknown as { createIngest: (options: any) => (message: any) => Promise<any> };
 const { googleChatAdapter } = await import("../src/platforms/googlechat.js") as unknown as { googleChatAdapter: { capabilities: Record<string, unknown> } };
 const { postsWithoutThread } = await import("../src/platforms/conversation-threads.ts");
+const { withChatUi, withTeamsUi } = await import("./fixtures/ui-connectors.ts");
 
 setUserApprovalRequester((request: any) => requestApproval(null, request));
 setChannelAccessApprovalRequester((request: any) => requestApproval(null, request));
@@ -41,13 +42,13 @@ const SURFACES: Surface[] = [
 for (const surface of SURFACES) {
   test(`${surface.label}: the user card is posted at the top level, an admin's click approves, and the person's next message runs`, async (t) => {
     const cards: any[] = [], replies: any[] = [], runs: any[] = [];
-    const connector: any = {
+    const connector: any = (surface.platform === "msteams" ? withTeamsUi : withChatUi)({
       platform: surface.platform, ready: () => true, ...surface.connector,
       post: async (payload: any) => { replies.push(payload); return { conversationId: payload.conversationId, messageId: `reply-${replies.length}`, threadKey: payload.threadKey }; },
       edit: async () => {},
       postCard: async (payload: any) => { cards.push(payload); return { conversationId: payload.conversationId, messageId: `flat-card-${cards.length}` }; },
       updateCard: async () => {}, openDm: async () => "",
-    };
+    });
     registerTransport(surface.platform, { getConnector: () => connector });
     t.after(() => unregisterTransport(surface.platform));
     const ADMIN = surface.person("admin"), NEW = surface.person("new"), MEMBER = surface.person("member");
@@ -77,7 +78,9 @@ for (const surface of SURFACES) {
     assert.equal(cards.length, 1);
     assert.match(replies.at(-1).text, /the request is still waiting/);
 
-    const decide = (actorId: string, decision: string) => handlePlatformApproval({ id: record.id, conversationId, messageId: "flat-card-1", actorId, decision });
+    // The card's own button data: Approve names its scope (gateway/approval-card.ts).
+    const decide = (actorId: string, decision: string) => handlePlatformApproval({ id: record.id, conversationId, messageId: "flat-card-1", actorId,
+      ...(decision === "approve" ? { scope: "once" } : { decision }) });
     assert.equal((await decide(MEMBER, "approve")).code, 403, "still only an organization admin");
     assert.equal((await decide(NEW, "approve")).code, 403);
     const approved = await decide(ADMIN, "approve");
@@ -96,7 +99,7 @@ for (const surface of SURFACES) {
     assert.match(JSON.stringify(cards[1]), /to use the agent in this channel\?/);
     const channelCard = findPendingApproval(approvalActionKey(channelAccessAction({ channelId: conversationId, slug: entry.slug, requesterId: MEMBER })));
     assert.equal(channelCard.msgTs, "flat-card-2");
-    const allowed = await handlePlatformApproval({ id: channelCard.id, conversationId, messageId: "flat-card-2", actorId: ADMIN, decision: "approve" });
+    const allowed = await handlePlatformApproval({ id: channelCard.id, conversationId, messageId: "flat-card-2", actorId: ADMIN, scope: "once" });
     assert.equal(allowed.ok, true, allowed.error);
     assert.deepEqual((await store.getChannelMeta(entry.slug)).allowedUsers, [MEMBER]);
 

@@ -5,23 +5,24 @@ ensureTestEnv();
 const { setUser, saveChannelMeta } = await import("../src/config/store.js");
 const { registerTransport, unregisterTransport } = await import("../src/platforms/live.js");
 const { requestApproval, lookupApproval, handlePlatformApproval, setDurableApprovalExecutor } = await import("../src/gateway/approvals.ts");
+const { withChatUi, withTeamsUi } = await import("./fixtures/ui-connectors.ts");
 const CHANNEL = "teams:19:approval@thread.v2", SLUG = "teams-approval-test", AUTHOR = "29:author", ADMIN = "29:admin";
 await setUser(AUTHOR, { approved: true });
 await setUser(ADMIN, { approved: true, isAdmin: true });
 await saveChannelMeta(SLUG, { channelId: CHANNEL, platform: "msteams", access: "approved", autoMode: false, adminMode: false });
 const cards = [], updates = [];
-const connector = { platform: "msteams", ready: () => true,
+const connector = withTeamsUi({ platform: "msteams", ready: () => true,
   postCard: async payload => { cards.push(payload); return { messageId: String(cards.length), conversationId: CHANNEL }; },
   updateCard: async payload => updates.push(payload),
   openDm: async () => "", post: async () => { throw new Error("No public bearer links"); },
-};
+});
 registerTransport("msteams", { getConnector: () => connector });
 after(() => unregisterTransport("msteams"));
 async function begin(extra = {}) {
   const pending = requestApproval(null, { channelId: CHANNEL, slug: SLUG, authorId: AUTHOR, threadKey: "group:1", toolName: "Review plan", toolInput: { details: "Exact action preview" }, approvalType: "agent", ...extra });
   await new Promise(resolve => setImmediate(resolve));
   const latest = cards.at(-1);
-  return { pending, id: latest.card.actions[0].data.id, conversationId: CHANNEL, messageId: String(cards.length), actorId: AUTHOR, decision: "approve" };
+  return { pending, id: latest.card.actions[0].data.r, conversationId: CHANNEL, messageId: String(cards.length), actorId: AUTHOR, decision: "approve" };
 }
 test("native Teams card resolves only its exact conversation/message and authorized actor", async () => {
   const request = await begin();
@@ -147,12 +148,12 @@ test('Google Chat native approval cards dispatch actual add-on parameters withou
   saveSettings({ publicUrl: 'https://gateway.example.test', approvalLinks: 'always' });
   const posted = [], repaints = [];
   const messageId = 'spaces/approval-source/messages/card';
-  const google = { platform: 'googlechat', ready: () => true,
+  const google = withChatUi({ platform: 'googlechat', ready: () => true,
     postCard: async payload => { posted.push(payload); return { messageId, conversationId: channelId }; },
     updateCard: async payload => repaints.push(payload),
     post: async () => assert.fail('Native approval never creates a public fallback link'),
     openDm: async () => assert.fail('Native approval never opens another conversation'),
-  };
+  });
   registerTransport('googlechat', { getConnector: () => google });
   const controls = createGoogleChatControls({ connector: google, log: { warn() {} } });
   const before = getDb().prepare('SELECT count(*) AS count FROM approval_link_tokens').get().count;
@@ -162,7 +163,7 @@ test('Google Chat native approval cards dispatch actual add-on parameters withou
     const widgets = posted[0].card.sections.flatMap(section => section.widgets);
     const approve = widgets.flatMap(widget => widget.buttonList?.buttons || []).find(button => button.text === 'Approve');
     const parameters = Object.fromEntries(approve.onClick.action.parameters.map(({ key, value }) => [key, value]));
-    const id = JSON.parse(parameters.id);
+    const id = JSON.parse(parameters.r);
     assert.ok(lookupApproval(id).entry);
     const makeEvent = user => normalizeCardEvent(parseChatEvent({ chat: { user, buttonClickedPayload: {
       space: { name: 'spaces/approval-source', spaceType: 'SPACE', displayName: 'Approval test' },
@@ -186,11 +187,11 @@ test('Google Chat approval refusals tell only the clicker why; Deny ignores the 
   await saveChannelMeta(slug, { channelId, platform: 'googlechat', access: 'approved', autoMode: false });
   const posted = [], repaints = [];
   const messageId = 'spaces/approval-refusal/messages/card';
-  const google = { platform: 'googlechat', ready: () => true,
+  const google = withChatUi({ platform: 'googlechat', ready: () => true,
     postCard: async payload => { posted.push(payload); return { messageId, conversationId: channelId }; },
     updateCard: async payload => repaints.push(payload),
     post: async () => assert.fail('Native approval never posts a public fallback'),
-  };
+  });
   registerTransport('googlechat', { getConnector: () => google });
   const controls = createGoogleChatControls({ connector: google, log: { warn() {} } });
   try {

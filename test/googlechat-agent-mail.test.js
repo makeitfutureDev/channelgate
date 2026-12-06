@@ -20,6 +20,7 @@ const { AgentMail, AgentMailError, getAgentMessage, liveMembership, parseAskDire
 const { searchAgentDirectory } = await import("../src/gateway/agent-directory.js");
 const { setUser, upsertChannelEntry, saveChannelMeta, defaultChannelMeta } = await import("../src/config/store.js");
 const { getDb } = await import("../src/db/index.js");
+const { withChatUi } = await import("./fixtures/ui-connectors.ts");
 
 const ANA = "ana@example.com";
 const ANA_RESOURCE = "users/111";
@@ -374,12 +375,13 @@ for (const engine of ["claude", "codex"]) {
     await setUser(ANA, { approved: true, name: "Ana Pop", googleChatUserName: ANA_RESOURCE });
     const cards = [];
     const sends = [];
-    registerTransport("googlechat", { snapshot: () => ({ connected: true }), getConnector: () => ({
+    const connector = withChatUi({
       platform: "googlechat", ready: () => true, capabilities: googleChatAdapter.capabilities,
       postCard: async (payload) => { cards.push(payload); return { messageId: `${channelId.slice(6)}/messages/card`, conversationId: channelId }; },
       updateCard: async () => {},
       post: async () => assert.fail("the confirmation is a native card, never a public text fallback"),
-    }) });
+    });
+    registerTransport("googlechat", { snapshot: () => ({ connected: true }), getConnector: () => connector });
     const threadKey = `${channelId.slice(6)}/threads/ask`;
     const ctx = ctxFromClaims({ channelId, slug: entry.slug, authorId: ANA, threadKey, engine, origin: "googlechat_foreground", principalTrusted: true, toolset: "full" }, {
       daemon: createDirectDaemonIpc({

@@ -18,6 +18,7 @@ const { requestApproval, handlePlatformApproval, listPendingApprovals } = await 
 const { handleApprovalClick, setApprovalClient } = await import("../src/slack/approvals.js") as unknown as Record<string, (...args: any[]) => any>;
 const { googleChatAdapter } = await import("../src/platforms/googlechat.js") as unknown as { googleChatAdapter: { capabilities: Record<string, unknown> } };
 const { withComposioApproval } = await import("../src/mcp/composio-approval.js");
+const { withChatUi, withTeamsUi } = await import("./fixtures/ui-connectors.ts");
 
 type Posted = { where: string; thread: string; body: string; messageId: string };
 const posted: Posted[] = [];
@@ -36,8 +37,9 @@ const slackClient = {
   },
 };
 setApprovalClient(slackClient);
-// Teams and Google Chat: a connected transport whose connector records the native card.
-const connector = (platform: string, more: Record<string, unknown> = {}) => ({
+// Teams and Google Chat: a connected transport whose connector records the native card its own
+// renderer draws (the card model's renderUi).
+const connector = (platform: string, more: Record<string, unknown> = {}) => (platform === "msteams" ? withTeamsUi : withChatUi)({
   platform, ready: () => true, ...more,
   postCard: async (payload: any) => {
     const messageId = `card-${posted.length + 1}`;
@@ -45,7 +47,7 @@ const connector = (platform: string, more: Record<string, unknown> = {}) => ({
     return { conversationId: payload.conversationId, messageId };
   },
   updateCard: async () => {}, edit: async () => {}, openDm: async () => "", post: async () => { throw new Error("a card, never a text post"); },
-});
+} as Record<string, any>);
 registerTransport("msteams", { getConnector: () => connector("msteams") });
 registerTransport("googlechat", { getConnector: () => connector("googlechat", { capabilities: { ...googleChatAdapter.capabilities, buttons: true } }) });
 after(() => { unregisterTransport("msteams"); unregisterTransport("googlechat"); setApprovalClient(null); });
@@ -105,7 +107,9 @@ async function click(conversation: Conversation, row: { id: string; messageTs: s
       action: { action_id: decision === "approve" ? "cg_approve" : "cg_deny", value: row.id }, client: slackClient });
     return;
   }
-  const result = await handlePlatformApproval({ id: row.id, conversationId: conversation.channelId, messageId: row.messageTs, actorId, decision });
+  // The card's own button data: Approve names its scope, Deny its decision (gateway/approval-card.ts).
+  const answer = decision === "approve" ? { scope: "once" } : { decision };
+  const result = await handlePlatformApproval({ id: row.id, conversationId: conversation.channelId, messageId: row.messageTs, actorId, ...answer });
   if (!result.ok) refusedClicks.push(String(result.error));
 }
 
