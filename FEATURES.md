@@ -908,8 +908,9 @@ settings alone.
   deployment withholds whoever asks is offered to nobody and refused before the store's gate, in
   the same words: turning skill model swap on without Enterprise ("Skill-specific engine and model
   switching requires an active Enterprise license."; one that is on can still be turned off), and
-  any change of the approved harnesses without Enterprise. The admin editor does not draw from it
-  yet; it still decides what it shows.
+  any change of the approved harnesses without Enterprise. The admin conversation editor draws
+  these two controls from it too (see "The admin conversation editor offers what the settings
+  layer accepts").
 - **Slack's Settings page offers what the layer accepts** (0.7.3, 2026-12-06,
   `src/slack/app.js` `settingsModalViews`). Building the page asks the layer once, through the
   door its controls write through, for the person who opened it. The Agent page's mode dropdown

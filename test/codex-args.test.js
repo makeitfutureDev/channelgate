@@ -1047,7 +1047,12 @@ test("the codex exec argv is unchanged for every recorded input", () => {
     writeFileSync(argvGoldenFile, `{\n${Object.entries(recorded).map(([name, value]) => `  ${JSON.stringify(name)}: ${JSON.stringify(value)}`).join(",\n")}\n}\n`);
     return;
   }
-  const golden = JSON.parse(readFileSync(argvGoldenFile, "utf8"));
+  let golden = JSON.parse(readFileSync(argvGoldenFile, "utf8"));
+  // The fake container's helper node is the literal /usr/local/bin/node. On a host whose own Node
+  // lives there too (an official Node image), the host swap cannot tell the two apart, so the
+  // golden's container literal is read as the placeholder as well.
+  const CONTAINER_NODE = "/usr/local/bin/node";
+  if (process.execPath === CONTAINER_NODE) golden = JSON.parse(JSON.stringify(golden).split(CONTAINER_NODE).join("<node>"));
   assert.deepEqual(Object.keys(recorded), Object.keys(golden), "the matrix's cases changed");
   for (const name of Object.keys(golden)) assert.deepEqual(recorded[name], golden[name], `argv changed for: ${name}`);
 });

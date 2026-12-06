@@ -1616,11 +1616,13 @@ npm run check:static
   3. The administrator turns ChatGPT voice off again; the person reloads. Expected: Voice engine
      shows "ChatGPT (GPT-Live) — … (current, no longer offered)" selected. Change Style and save.
      Pass: saved, and ChatGPT is still selected after reloading.
-  4. In the person's own direct message with the agent, type `/my voice-provider chatgpt` (on
-     Slack after a mention). Pass: the answer says "That voice provider is not set up on this
+  4. First switch Voice engine to Gemini and save (a value equal to the stored one is no change
+     and is never refused, so step 3 must not leave ChatGPT stored). Then, in the person's own
+     direct message with the agent, type `/my voice-provider chatgpt` (on Slack after a mention). Pass: the answer says "That voice provider is not set up on this
      gateway." and the stored choice is unchanged.
 - [ ] Live, Claude AND Codex (the agent's `change_setting` door is reached through a turn) — **not
-  yet executed**, same gateway setup (ChatGPT voice off), in the person's own Slack direct message
+  yet executed**, same gateway setup (ChatGPT voice off, the person's stored voice engine Gemini or
+  the gateway default — not ChatGPT), in the person's own Slack direct message
   once with the conversation on Claude Code and once on Codex: "Please switch my voice calls to the
   ChatGPT voice." Expected: the agent calls `change_setting` (`personal.voice.provider`), the tool
   answers the `withheld` refusal and the reply says that voice provider is not set up on this
