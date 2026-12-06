@@ -32,6 +32,8 @@ test("cg-ui/ resolves to the served release, and a ui-only release moves only th
   const server = await new Promise<Server>((resolve) => { const s = app.listen(0, "127.0.0.1", () => resolve(s)); });
   t.after(() => new Promise((resolve) => { server.closeAllConnections(); server.close(resolve); }));
   const base = `http://localhost:${(server.address() as AddressInfo).port}`;
+  // The shell's script-src names its origin when the Host is the configured public address's.
+  saveSettings({ publicUrl: base });
   const health = async () => (await (await fetch(`${base}/api/health`, { headers: { cookie } })).json()) as { adminView: { revision: string }; uiView: { revision: string } };
   // The shell's import map, its CSP and its release block, as served.
   const shell = async () => {
