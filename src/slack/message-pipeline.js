@@ -43,7 +43,7 @@ import { getThreadEngine, getThreadLicensePool, resolveThreadEngine, setThreadCl
 // the settings layer by this intake's doors (runtime-door.ts); the harness-switch card's pin is
 // the one every chat system makes (platforms/harness-switch-choice.ts).
 import { slackRuntimeDoor, storeSlackRuntime } from "./runtime-door.ts";
-import { pinHarnessChoice } from "../platforms/harness-switch-choice.ts";
+import { harnessSwitchCard, offerHarnessSwitch, pinHarnessChoice } from "../platforms/harness-switch-choice.ts";
 import { abortPooled, pooledBusy, interruptPooled } from "../engines/session-pool.js";
 import { logEvent } from "../util/logger.js";
 import { channelAccessOf } from "../config/channel-settings.ts";
@@ -101,7 +101,7 @@ import { renameAgentSession } from "./agent-sessions.js";
 import { codeChannelReplyTarget, isCodeChannelMeta, syncCodeChannelMeta } from "../gateway/code-channels.js";
 import { refreshCodeChannelDiff } from "./code-channels.js";
 import { busyThreadChoices, steerActiveRun, postQueuedMessageControls, retireQueuedMessageControls, retireCancelledMessageControls, BUSY_THREAD_CHOICE_KIND } from "./busy-thread-choice.js";
-import { engineSwitchChoices, engineSwitchChoiceBlocks, engineSwitchChoiceText } from "./engine-switch-choice.js";
+import { renderUiBlocks } from "./ui-render.ts";
 import { cancelSecretHostContinuations } from "../gateway/secret-host-approvals.js";
 
 import { hasCompletedSlackMessage } from "./message-receipts.js";
@@ -556,9 +556,9 @@ async function ensureUserKnown(client, userId) {
   // reacted message as if the bot had been mentioned). `bypassMention` skips the channel mention
   // gate — the reaction itself is the mention.
 // `engineChoice` / `engineChoiceSwitch` / `engineChoiceId` / `onEngineChoiceAccepted`: a click on the
-// harness-switch card (src/slack/engine-switch-choice.js) re-entering with the original event —
-// run it on `engineChoice`, pin the thread there when `engineChoiceSwitch`, and hand the pending
-// row over exactly like a busy-thread choice.
+// harness-switch card re-entering with the original event (Slack's replay hook,
+// src/slack/engine-switch-choice.js) — run it on `engineChoice`, pin the thread there when
+// `engineChoiceSwitch`, and hand the pending row over exactly like a busy-thread choice.
 export async function processMessageEvent(event, client, options = {}) {
   const { botUserId = "", bypassMention = false, dedupeTrigger = false } = options;
   // Capture original-message provenance before canonical hydration. Reaction and edit
@@ -1702,24 +1702,14 @@ const slackMessages = {
         console.error(`[slack] run failed in ${entry.slug}:`, err.message);
         recordSlackThreadOutcome(event.channel, replyTs || threadKey, { error: true });
       },
-      // Settings → engineFallbackMode = "ask", or both harnesses failed: the choice card instead
-      // of the bare error line. The click re-runs the message.
-      async askHarnessSwitch(ask) {
-        const record = { event, options: { botUserId, teamId, bypassMention, activeViewContext }, ask };
-        const choiceId = engineSwitchChoices.create(record);
-        try {
-          await client.chat.postMessage({
-            channel: event.channel,
-            ...threadOpts,
-            text: engineSwitchChoiceText(ask),
-            blocks: engineSwitchChoiceBlocks(choiceId, ask),
-          });
-        } catch (error) {
-          engineSwitchChoices.discard(choiceId);
-          throw error;
-        }
-        return true;
-      },
+      // Settings → engineFallbackMode = "ask", or both harnesses failed: the shared choice card
+      // (platforms/harness-switch-choice.ts) instead of the bare error line. Its record keeps the
+      // original event as the replay a click hands back to this pipeline.
+      askHarnessSwitch: (ask) => offerHarnessSwitch({
+        platform: "slack", message: { conversationId: event.channel, userId: event.user }, sessionKey: event.thread_ts || event.ts, ask,
+        replay: { event, options: { botUserId, teamId, bypassMention, activeViewContext } },
+        notice: ({ choiceId }) => client.chat.postMessage({ channel: event.channel, ...threadOpts, ...renderUiBlocks(harnessSwitchCard(choiceId, ask)) }),
+      }),
       // Process-death errors (stall watchdog, crashed warm session) leave the thread's session
       // intact — work already streamed is on disk and the next message resumes it. Say so.
       // A failure ends the turn like an answer does, so it carries the same reply menu.

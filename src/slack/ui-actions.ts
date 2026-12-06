@@ -68,8 +68,9 @@ export interface SlackClickEnvelope {
 
 export interface SlackUiActionOptions {
   route?: (click: CardClick) => Promise<CardActionResult>;
-  // The connector hooks a feature's handler needs on Slack (none of the routed actions needs one yet).
-  transport?: (action: string, envelope: SlackClickEnvelope) => CardActionTransport | Promise<CardActionTransport>;
+  // The connector hooks a feature's handler needs on Slack, with the client the click came in on
+  // (the harness choice's replay of the waiting message, ./engine-switch-choice.js).
+  transport?: (action: string, envelope: SlackClickEnvelope, client: SlackUiClient) => CardActionTransport | Promise<CardActionTransport>;
   dialogs?: SlackDialogSessions;
   now?: () => number;
   log?: (message: string) => void;
@@ -202,13 +203,13 @@ export async function applySlackCardResult(client: SlackUiClient, envelope: Slac
   if (result.reply || !result.final) return answerPrivately(client, envelope, privateMessage(result), { respond, denied: result.denied === true, log });
 }
 
-async function routeClick(action: string, envelope: SlackClickEnvelope, data: Record<string, unknown>, values: Record<string, unknown>,
+async function routeClick(client: SlackUiClient, action: string, envelope: SlackClickEnvelope, data: Record<string, unknown>, values: Record<string, unknown>,
   { route = routeCardAction, transport }: SlackUiActionOptions): Promise<CardActionResult> {
   return route({
     platform: PLATFORM, conversationId: envelope.channel, actorId: envelope.userId, messageId: envelope.messageTs,
     // A Slack session is keyed by its thread: the thread the card sits in, or the card itself at top level.
     threadKey: envelope.threadTs || envelope.messageTs,
-    action, data, values, transport: (await transport?.(action, envelope)) || {},
+    action, data, values, transport: (await transport?.(action, envelope, client)) || {},
   });
 }
 
@@ -228,7 +229,7 @@ export async function handleSlackUiAction({ ack, body, client, respond }: { ack:
   // The record the button names; without one, the action's own pattern refuses the click.
   const data: Record<string, unknown> = { ...decoded.data, ...(decoded.ref ? { r: decoded.ref } : {}) };
   try {
-    const result = await routeClick(decoded.action, envelope, data, decoded.values, options);
+    const result = await routeClick(client, decoded.action, envelope, data, decoded.values, options);
     return await applySlackCardResult(client, envelope, result, { respond, triggerId: text((body as any)?.trigger_id),
       dialogs: options.dialogs, log });
   } catch (error) {
@@ -245,7 +246,7 @@ export async function handleLegacyBgjobStatus({ ack, body, action, client, respo
   if (!envelope) return;
   const log = options.log || console.warn;
   try {
-    const result = await routeClick(BACKGROUND_STATUS_ACTION, envelope, { id: text((action as any)?.value) }, {}, options);
+    const result = await routeClick(client, BACKGROUND_STATUS_ACTION, envelope, { id: text((action as any)?.value) }, {}, options);
     return await applySlackCardResult(client, envelope, result, { respond, dialogs: options.dialogs, log });
   } catch (error) {
     log(`[slack] card click failed: ${(error as Error)?.message || error}`);
@@ -287,7 +288,7 @@ async function decideDialog(client: SlackUiClient, session: any, decoded: any, v
   show: (view: Record<string, unknown>) => Promise<unknown>, options: SlackUiActionOptions, dialogs: SlackDialogSessions,
   log: (message: string) => void) {
   const data: Record<string, unknown> = { ...decoded.data, ...(decoded.ref ? { r: decoded.ref } : {}) };
-  const result = await routeClick(decoded.action, session.envelope, data, decoded.values, options);
+  const result = await routeClick(client, decoded.action, session.envelope, data, decoded.values, options);
   if (result.form) {
     try { return await show(renderUiDialog(result.form.form, { action: decoded.action, error: result.form.error }) as unknown as Record<string, unknown>); }
     catch { return show(noticeView(title, result.form.error)); }

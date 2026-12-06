@@ -16,7 +16,7 @@ const { neutralCardActions, registerNeutralCardActions } = await load("../src/ga
 const { createGoogleChatControls } = await load("../src/platforms/googlechat/controls.js");
 const { applyCardResult } = await load("../src/platforms/googlechat/ui-actions.ts");
 const { queuedMessageChatCard } = await load("../src/platforms/googlechat/queue-controls.js");
-const { harnessSwitchChatCard } = await load("../src/platforms/googlechat/harness-switch-controls.ts");
+const { harnessSwitchCard } = await load("../src/platforms/harness-switch-choice.ts");
 const { questionFormChatCard } = await load("../src/platforms/googlechat/question-controls.ts");
 const { adaptiveSettingsToChat, chatAction, chatButtons, chatCard, chatText } = await load("../src/platforms/googlechat/cards.js");
 const { renderUiCard } = await load("../src/platforms/googlechat/ui-render.ts");
@@ -124,20 +124,22 @@ test("every current Chat card's parameters still name its router action and reco
   assert.equal(typeof seen[0].transport.questions?.settle, "function");
 });
 
-test("the cards posted today still carry exactly the parameters captured above", () => {
+test("the cards posted today carry the parameters captured above (the harness switch its shared ref)", () => {
   const actions = (card: any) => card.sections.flatMap((section: any) => section.widgets).flatMap((widget: any) => widget.buttonList?.buttons || [])
     .filter((button: any) => button.onClick?.action).map((button: any) => button.onClick.action.parameters);
   const approvals = actions(adaptiveSettingsToChat(approvalCard({ id: APPROVAL, scopes: ["once"] })));
   assert.deepEqual(approvals, [CAPTURED[0].parameters, CAPTURED[1].parameters, p({ id: APPROVAL, scope: "once", decision: "deny" }, { cgAction: "approval.respond", stateId: "undefined" })]);
   assert.deepEqual(actions(adaptiveSettingsToChat(approvalCard({ id: APPROVAL, scopes: ["once", "thread"] })))[0], CAPTURED[2].parameters);
   assert.deepEqual(actions(queuedMessageChatCard({ queuedEvent: { kind: "chat", eventId: EVENT } })), [CAPTURED[3].parameters, CAPTURED[4].parameters]);
-  assert.deepEqual(actions(harnessSwitchChatCard({ choiceId: CHOICE, text: "Switch?", buttons: [{ action: "harness.switch", label: "Switch" }, { action: "harness.retry", label: "Try again" }] })),
-    [CAPTURED[5].parameters, CAPTURED[6].parameters]);
   const form = uiForm({ ref: QUESTION, title: "Pick", text: "Pick one", fields: [uiChoiceField({ id: "c0", label: "Which?", options: [{ label: "A", value: "0" }, { label: "B", value: "1" }] })],
     actions: [{ id: "submit", label: "Submit answers", primary: true, submitsInputs: true }, { id: "cancel", label: "Cancel", submitsInputs: false }] });
   assert.deepEqual(actions(questionFormChatCard(form)), [CAPTURED[7].parameters, CAPTURED[8].parameters]);
   const rendered = (card: unknown) => renderUiCard(card, { capabilities: { buttons: true } });
   assert.deepEqual(actions(rendered(backgroundStartedUi({ id: JOB, kind: "shell", label: "build" }))), [CAPTURED[11].parameters]);
+  // The harness-switch card is the shared one now: its record rides as `r` (cards posted before
+  // carry `h`, captured above, and still decode).
+  assert.deepEqual(actions(rendered(harnessSwitchCard(CHOICE, { failedEngine: "claude", otherEngine: "codex", kind: "usage_limit", transientRetries: 0, bothFailed: false, fallbackError: "", alsoFailed: [] }))),
+    [p({ r: CHOICE }, { cgAction: "harness.switch", stateId: "" }), p({ r: CHOICE }, { cgAction: "harness.retry", stateId: "" })]);
   assert.deepEqual(actions(backgroundJobsChatCard([{ id: JOB, what: "Background job", label: "build", runtimeMs: 1000 }])), [CAPTURED[9].parameters]);
   assert.deepEqual(actions(rendered(reminderAckUi({ ackId: ACK, heading: "⏰ Reminder", body: "rotate" }))), [CAPTURED[12].parameters]);
 });

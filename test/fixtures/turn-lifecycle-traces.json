@@ -355,8 +355,9 @@
         "thread": "100.1",
         "text": "⚠️ Claude hit its usage limit. Nothing ran for your message. Switch this thread to Codex, or try Claude again?",
         "blocks": [
+          "header",
           "section:⚠️ Claude hit its usage limit. Nothing ran for your message. Switch this thread to Codex, or try Claude again?",
-          "actions:cg_engine_switch,cg_engine_retry"
+          "actions:cgui:harness.switch:0,cgui:harness.retry:1"
         ]
       },
       {

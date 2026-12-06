@@ -17,7 +17,7 @@ const { createTeamsControls } = await load("../src/platforms/msteams/controls.js
 const { applyCardResult } = await load("../src/platforms/msteams/ui-actions.ts");
 const { recoveryRetryAction, interruptedCard, RECOVERY_RETRY_ACTION } = await load("../src/platforms/msteams/recovery-controls.js");
 const { queuedMessageCard } = await load("../src/platforms/msteams/queue-controls.js");
-const { harnessSwitchCard } = await load("../src/platforms/msteams/harness-switch-controls.ts");
+const { harnessSwitchCard } = await load("../src/platforms/harness-switch-choice.ts");
 const { questionFormCard } = await load("../src/platforms/msteams/question-controls.ts");
 const { approvalCard } = await load("../src/platforms/msteams/cards.js");
 const { backgroundStartedUi } = await load("../src/gateway/background-status.js");
@@ -89,12 +89,14 @@ test("every current Teams card's data still names its router action and record, 
   assert.deepEqual([seen[0].data.decision, seen[0].data.scope], ["approve", "thread"]);
 });
 
-test("the cards posted today still carry exactly the data captured above", () => {
+test("the cards posted today carry the data captured above (the harness switch its shared ref)", () => {
   const actionsOf = (card: any) => card.actions.map((action: any) => action.data);
   assert.deepEqual(actionsOf(queuedMessageCard({ position: 1, queuedEvent: { kind: "bot", eventId: EVENT } })),
     [{ cgAction: "queue.steer", q: "bot", e: EVENT }, { cgAction: "queue.cancel", q: "bot", e: EVENT }]);
-  assert.deepEqual(actionsOf(harnessSwitchCard({ choiceId: CHOICE, text: "Switch?", buttons: [{ action: "harness.switch", label: "Switch" }, { action: "harness.retry", label: "Try again" }] })),
-    [{ cgAction: "harness.switch", h: CHOICE }, { cgAction: "harness.retry", h: CHOICE }]);
+  // The harness-switch card is the shared one now: its record rides as `r` (cards posted before
+  // carry `h`, captured above, and still decode).
+  assert.deepEqual(actionsOf(renderUiCard(harnessSwitchCard(CHOICE, { failedEngine: "claude", otherEngine: "codex", kind: "usage_limit", transientRetries: 0, bothFailed: false, fallbackError: "", alsoFailed: [] })).card),
+    [{ cgAction: "harness.switch", r: CHOICE }, { cgAction: "harness.retry", r: CHOICE }]);
   assert.deepEqual(actionsOf(approvalCard({ id: APPROVAL, scopes: ["once"] })).map((data: any) => [data.cgAction, data.id, data.scope, data.decision]),
     [["approval.respond", APPROVAL, "once", "approve"], ["approval.respond", APPROVAL, "once", "deny"], ["approval.respond", APPROVAL, "once", "deny"]]);
   assert.deepEqual(actionsOf(renderUiCard(backgroundStartedUi({ id: JOB, kind: "shell", label: "build" })).card), [CAPTURED[11].data]);

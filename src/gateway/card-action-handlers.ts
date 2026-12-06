@@ -84,7 +84,7 @@ export function neutralCardActions({ approve = handlePlatformApproval, access = 
     async handle(click) {
       const rerun = click.transport.rerunTurn;
       const result = await answerHarnessSwitchChoice({ action: click.action, data: { h: click.ref }, conversationId: click.conversationId,
-        actorId: click.actorId, platform: click.platform, accept: rerun && ((run) => rerun(run)) });
+        actorId: click.actorId, platform: click.platform, accept: rerun && ((run) => rerun(run)), isMember: click.transport.isMember ?? null });
       if (result.final) return settled("Harness choice", result.text);
       return privately(result.text, result.denied ? { denied: true } : {});
     },

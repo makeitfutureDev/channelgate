@@ -1,17 +1,19 @@
-// "Ask before switching harness" (Settings → engineFallbackMode = "ask") for the surfaces other
-// than Slack: when a turn dies on a replay-safe provider failure that automatic failover WOULD have
-// covered, the run throws it back with `details.askFallback` (src/gateway/run.js) and the thread
-// gets a card with two buttons instead of a silent switch. Nothing runs until someone clicks:
-// "Switch" re-runs the message on the other harness and makes the thread continue there (the same
-// per-thread pin the `claude` / `codex` directive sets), "Try again" re-runs it where it failed.
+// "Ask before switching harness" (Settings → engineFallbackMode = "ask") on every chat system: when
+// a turn dies on a replay-safe provider failure that automatic failover WOULD have covered, the run
+// throws it back with `details.askFallback` (src/gateway/run.js) and the thread gets a card with two
+// buttons instead of a silent switch. Nothing runs until someone clicks: "Switch" re-runs the
+// message on the other harness and makes the thread continue there (the same per-thread pin the
+// `claude` / `codex` directive sets), "Try again" re-runs it where it failed.
 //
-// This module is the platform-neutral half both Teams and Google Chat share: what the card says,
-// the durable record of the waiting message, who may answer, and what an answer does. A surface
-// only renders the card and the answer (msteams/ and googlechat/ harness-switch-controls.ts).
-// Slack's own card (src/slack/engine-switch-choice.js) asks the same question with the same words.
+// This module is the one decision Slack, Teams and Google Chat share: the card (a neutral UiCard,
+// harnessSwitchCard), the durable record of the waiting message, who may answer, and what an answer
+// does. Each chat system draws the card with its own renderer and routes the clicks through the
+// card action router (harness.switch / harness.retry); the only thing it supplies is the replay of
+// the waiting message (`rerunTurn`): Teams and Google Chat accept it into their durable inbox,
+// Slack re-enters its message pipeline with the original event (src/slack/engine-switch-choice.js).
 //
 // The card carries no authority. Its data names one durable record (`active_runs`, flagged
-// `awaitingChoice` like Slack's cards and filtered by kind, so neither sees the other's rows);
+// `awaitingChoice` like the busy-thread cards and filtered by kind, so neither sees the other's rows);
 // every click re-reads it and checks that it is still waiting, that it belongs to the clicked
 // conversation (taken from the surface's verified envelope, never the card data), and that the
 // clicker sent the message (or is a current admin admitted to the conversation). The record is
@@ -39,12 +41,14 @@ import { engineLabel } from "../engines/registry.js";
 import { plainFailureText } from "../util/process-outcome.js";
 import { logEvent } from "../util/logger.js";
 import { currentInboundRequestId, inboundRequestOpen } from "../gateway/turn-answer.ts";
+import { uiActionButton, uiCard, type UiCard } from "./ui-intent.ts";
 
 export const HARNESS_SWITCH_ACTION = "harness.switch";
 export const HARNESS_RETRY_ACTION = "harness.retry";
 export const isHarnessSwitchAction = (action: unknown) => action === HARNESS_SWITCH_ACTION || action === HARNESS_RETRY_ACTION;
 export const HARNESS_SWITCH_CHOICE_KIND = "harness_switch";
 export const HARNESS_CHOICE_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+export const HARNESS_SWITCH_CARD_TITLE = "⚠️ Nothing ran for your message";
 export const HARNESS_CHOICE_GONE_TEXT = "This choice has already been used, stopped, or expired. Send the message again if it still needs attention.";
 
 // What failed and what could answer instead: the facts of `error.details` a card needs.
@@ -78,9 +82,14 @@ export interface HarnessSwitchRecord {
 // What a turn is re-run with after a click (ingest.js `harnessChoice`).
 export interface HarnessChoice { engine: string; switch: boolean }
 // An accepted click, handed to the transport that owns the replay. It answers like a durable
-// inbox's `accept`: `{ accepted: true }`, or `{ duplicate: true }` when this choice already ran.
+// inbox's `accept`: `{ accepted: true }`, or `{ duplicate: true }` when this choice already ran; a
+// throw (or a rejected promise) means nothing was accepted. Slack's replay answers once its message
+// pipeline has turned the waiting record into the turn's own durable row.
 export interface HarnessRerun { choiceId: string; replay: unknown; choice: HarnessChoice }
-export type AcceptHarnessRerun = (run: HarnessRerun) => { accepted?: boolean; duplicate?: boolean } | null | undefined;
+type HarnessRerunOutcome = { accepted?: boolean; duplicate?: boolean } | null | undefined;
+export type AcceptHarnessRerun = (run: HarnessRerun) => HarnessRerunOutcome | Promise<HarnessRerunOutcome>;
+// Whether a person is a live member of the conversation, where the chat system can say (Slack).
+export type ConversationMember = (conversationId: string, userId: string) => Promise<boolean>;
 
 // The run's failure when it is one the orchestrator left to the person, else null.
 export function harnessSwitchAsk(error: unknown): HarnessSwitchAsk | null {
@@ -128,6 +137,13 @@ export function harnessSwitchButtons(ask: HarnessSwitchAsk): { action: string; l
   return ask.bothFailed
     ? [{ action: HARNESS_RETRY_ACTION, label: `Try ${failed} again` }, { action: HARNESS_SWITCH_ACTION, label: `Try ${other} again` }]
     : [{ action: HARNESS_SWITCH_ACTION, label: `Switch to ${other}` }, { action: HARNESS_RETRY_ACTION, label: `Try ${failed} again` }];
+}
+
+// The card every chat system draws: the sentence, and the two moves with the first one primary. Its
+// actions name the waiting record only (`ref`); never an identity, a session or a harness.
+export function harnessSwitchCard(choiceId: string, ask: HarnessSwitchAsk): UiCard {
+  return uiCard({ ref: choiceId, title: HARNESS_SWITCH_CARD_TITLE, text: harnessSwitchText(ask),
+    actions: harnessSwitchButtons(ask).map((item, index) => uiActionButton({ ...item, ...(index === 0 ? { style: "primary" as const } : {}) })) });
 }
 
 // The durable, expiring, single-shot store of waiting messages. `replay` is what a click hands
@@ -203,14 +219,20 @@ export async function offerHarnessSwitch({ platform, message, sessionKey, ask, r
   return true;
 }
 
-// Who may answer: the sender, or a current organization admin the conversation admits.
-async function authority(conversationId: string, actorId: string, record: HarnessSwitchRecord) {
+// Who may answer: the sender, or a current organization admin the conversation admits. Where the
+// chat system can tell live membership (`isMember`, Slack), the admin must also be a member, and
+// their rank is read again after that lookup.
+async function authority(conversationId: string, actorId: string, record: HarnessSwitchRecord, isMember?: ConversationMember | null) {
   if (record.channelId !== conversationId) return { ok: false as const, reason: "conversation" };
   if (actorId && actorId === record.authorId) return { ok: true as const, admin: false };
   if (!actorId || !await isAdmin(actorId)) return { ok: false as const, reason: "owner" };
   const entry = await getChannelEntry(conversationId);
   const meta = entry ? await getChannelMeta(entry.slug) : null;
-  if (!meta || !isAuthorized(meta, actorId, Boolean(entry.isDM), { isAdminUser: true })) return { ok: false as const, reason: "access" };
+  if (!meta) return { ok: false as const, reason: "access" };
+  if (typeof isMember === "function" && (!await isMember(conversationId, actorId).catch(() => false) || !await isAdmin(actorId))) {
+    return { ok: false as const, reason: "access" };
+  }
+  if (!isAuthorized(meta, actorId, Boolean(entry.isDM), { isAdminUser: true })) return { ok: false as const, reason: "access" };
   return { ok: true as const, admin: true };
 }
 
@@ -226,17 +248,18 @@ export interface HarnessChoiceAnswer {
 }
 // One click → what to say and, when it may answer, the waiting message accepted to run again. The
 // original author stays the turn's author: an admin's click only resolves the waiting decision.
-// `accept` is the transport's durable intake (`connector.rerunTurn`). It runs in the same step that
-// consumes the record, intake first: a process that dies between the two leaves a queued turn and
-// a stale card (whose click finds the intake's own id used), never a consumed card with no turn.
-export async function answerHarnessSwitchChoice({ action, data, conversationId, actorId, platform, accept, choices = harnessSwitchChoices }: {
+// `accept` is the transport's durable intake (`connector.rerunTurn`). It runs before the record is
+// consumed, intake first: a process that dies between the two leaves a queued turn and a stale card
+// (whose click finds the intake's own id used), never a consumed card with no turn. Slack's intake
+// replaces the waiting record with the turn's own row in one step, so there is no gap to die in.
+export async function answerHarnessSwitchChoice({ action, data, conversationId, actorId, platform, accept, isMember = null, choices = harnessSwitchChoices }: {
   action: string; data: { h?: unknown } | null | undefined; conversationId: string; actorId: string; platform: string;
-  accept: AcceptHarnessRerun | null | undefined; choices?: HarnessSwitchChoices;
+  accept: AcceptHarnessRerun | null | undefined; isMember?: ConversationMember | null; choices?: HarnessSwitchChoices;
 }): Promise<HarnessChoiceAnswer> {
   if (!isHarnessSwitchAction(action)) throw new Error("Invalid harness choice.");
   const record = choices.get(data?.h);
   if (!record || record.platform !== platform) return { text: HARNESS_CHOICE_GONE_TEXT, final: true };
-  const allowed = await authority(conversationId, actorId, record);
+  const allowed = await authority(conversationId, actorId, record, isMember);
   if (!allowed.ok) {
     return { text: allowed.reason === "owner" ? "This choice belongs to the person who sent that message."
       : allowed.reason === "access" ? "Only a current organization admin with access to this conversation can answer another person's choice."
@@ -258,7 +281,7 @@ export async function answerHarnessSwitchChoice({ action, data, conversationId, 
   let outcome;
   try {
     if (typeof accept !== "function") throw new Error("this connection cannot run a message again");
-    outcome = accept({ choiceId: record.id, replay: record.replay, choice });
+    outcome = await accept({ choiceId: record.id, replay: record.replay, choice });
   } catch (error) {
     // Nothing was accepted (a full or stopped intake): the card keeps its buttons.
     await logEvent("run_choice_switch_refused", { channel: record.channelId, author: actorId, platform, choiceId: record.id,

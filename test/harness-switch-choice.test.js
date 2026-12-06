@@ -1,6 +1,6 @@
-// "Ask before switching harness" on Teams and Google Chat: the shared decision
+// "Ask before switching harness" on Teams and Google Chat: the shared decision and card
 // (src/platforms/harness-switch-choice.ts), the turn that asks instead of failing over, and the two
-// surfaces' cards. The engine is a fake that fails the way run.js hands a switch back
+// surfaces' renderings of the card (Slack's is driven in engine-switch-choice.test.js). The engine is a fake that fails the way run.js hands a switch back
 // (`details.askFallback`); every chat write is a recording fake, and `fakeTransport` stands in for
 // a transport's durable intake (the real ones are driven in harness-switch-transport.test.js).
 import test from "node:test";
@@ -18,10 +18,9 @@ const { googleChatAdapter } = await import("../src/platforms/googlechat.js");
 const { createTeamsHarnessSwitchControls } = await import("../src/platforms/msteams/harness-switch-controls.ts");
 const { createGoogleChatHarnessSwitchControls } = await import("../src/platforms/googlechat/harness-switch-controls.ts");
 const {
-  HARNESS_SWITCH_ACTION, HARNESS_RETRY_ACTION, HARNESS_CHOICE_GONE_TEXT, HARNESS_RERUN_REFUSED_TEXT, harnessSwitchChoices, createHarnessSwitchChoices,
-  harnessSwitchAsk, harnessSwitchText, harnessSwitchButtons, answerHarnessSwitchChoice,
+  HARNESS_SWITCH_ACTION, HARNESS_RETRY_ACTION, HARNESS_CHOICE_GONE_TEXT, HARNESS_RERUN_REFUSED_TEXT, HARNESS_SWITCH_CARD_TITLE, harnessSwitchChoices, createHarnessSwitchChoices,
+  harnessSwitchAsk, harnessSwitchText, harnessSwitchButtons, harnessSwitchCard, answerHarnessSwitchChoice,
 } = await import("../src/platforms/harness-switch-choice.ts");
-const { engineSwitchChoiceText } = await import("../src/slack/engine-switch-choice.js");
 
 const log = { error() {}, warn() {}, info() {}, log() {} };
 await setUser("hs-ana", { name: "Ana", approved: true });
@@ -92,21 +91,29 @@ function teams({ mode = "ask" } = {}) {
     threadKey: "1700000000001", messageId: randomUUID(), userId: "hs-ana", userName: "Ana", text: "summarise the plan", mentionsBot: true, ...over });
   const click = (button, actorId = "hs-ana", conversationId = `teams:${conversation}`) => {
     let answer = null;
-    return harnessSwitch.onAction({ action: button.verb, data: { h: button.data.h }, actorId, conversationId,
+    return harnessSwitch.onAction({ action: button.verb, data: { r: button.data.r }, actorId, conversationId,
       nativeConversationId: conversation, responseMessageId: "c1" }, { respond: card => { answer = card; return card; } }).then(() => answer);
   };
   return { conversation, connector, posted, cards, updated, edited, removed, engine, ingest, message, click, harnessSwitch };
 }
 const textOf = card => card.body.map(block => block.text).join("\n");
 
-test("the card says what Slack's card says, and offers the same two moves", () => {
+test("one card for every chat system: the sentence, the two moves, the waiting record as its only data", () => {
   const ask = harnessSwitchAsk(limitError());
   assert.deepEqual(ask, { failedEngine: "claude", otherEngine: "codex", kind: "usage_limit", transientRetries: 0, bothFailed: false, fallbackError: "", alsoFailed: [] });
-  assert.equal(harnessSwitchText(ask), engineSwitchChoiceText(ask));
+  assert.equal(harnessSwitchText(ask), "⚠️ Claude hit its usage limit. Nothing ran for your message. Switch this thread to Codex, or try Claude again?");
   assert.deepEqual(harnessSwitchButtons(ask).map(item => item.action), [HARNESS_SWITCH_ACTION, HARNESS_RETRY_ACTION]);
+  const id = randomUUID();
+  const card = harnessSwitchCard(id, ask);
+  assert.deepEqual([card.ref, card.title, card.text, card.body], [id, HARNESS_SWITCH_CARD_TITLE, harnessSwitchText(ask), []]);
+  assert.deepEqual(card.actions.map(item => [item.kind, item.action, item.label, item.style, item.submitsInputs]),
+    [["action", HARNESS_SWITCH_ACTION, "Switch to Codex", "primary", false], ["action", HARNESS_RETRY_ACTION, "Try Claude again", undefined, false]]);
   const both = { ...ask, kind: "", transientRetries: 3, bothFailed: true, fallbackError: "upstream 529", alsoFailed: ["codex"] };
-  assert.equal(harnessSwitchText(both), engineSwitchChoiceText(both));
+  assert.equal(harnessSwitchText(both), "⚠️ Claude hit a temporary provider error — retried 3× before giving up, and Codex could not answer either (upstream 529). Nothing ran for your message. Try again on either harness?");
   assert.deepEqual(harnessSwitchButtons(both).map(item => item.action), [HARNESS_RETRY_ACTION, HARNESS_SWITCH_ACTION]);
+  assert.deepEqual(harnessSwitchCard(id, both).actions.map(item => item.label), ["Try Claude again", "Try Codex again"]);
+  const others = { ...ask, alsoFailed: ["claude", "codex"] };
+  assert.match(harnessSwitchText(others), /Claude hit its usage limit\. Nothing ran/, "the license that failed first and the other harness are not listed twice");
   assert.equal(harnessSwitchAsk(new Error("plain failure")), null);
   assert.equal(harnessSwitchAsk(Object.assign(new Error("pinned"), { details: { engine: "claude", runtimePinned: true } })), null);
 });
@@ -121,7 +128,8 @@ test("with the setting on ask, a Teams turn posts the choice and runs nothing mo
   assert.match(h.cards[0].text, /Claude hit its usage limit\. Nothing ran for your message\. Switch this thread to Codex, or try Claude again\?/);
   assert.equal(h.cards[0].threadKey, "1700000000001", "the card lands in the thread the person wrote in");
   assert.deepEqual(h.cards[0].card.actions.map(action => action.title), ["Switch to Codex", "Try Claude again"]);
-  assert.deepEqual(Object.keys(h.cards[0].card.actions[0].data).sort(), ["cgAction", "h"], "the card names the waiting record only");
+  assert.equal(h.cards[0].card.body[0].text, HARNESS_SWITCH_CARD_TITLE, "the shared card, drawn by Teams' renderer");
+  assert.deepEqual(Object.keys(h.cards[0].card.actions[0].data).sort(), ["cgAction", "r"], "the card names the waiting record only");
   assert.equal(h.removed.length, 1, "the working line does not sit beside the card");
   assert.ok(!h.edited.some(payload => /usage limit/.test(payload.text || "")), "no bare error line");
   await new Promise(resolve => setTimeout(resolve, 30));
@@ -188,6 +196,26 @@ test("only the sender, or an admin the conversation admits, may answer", async (
   assert.match(textOf(await h.click(h.cards[0].card.actions[1], "hs-root")), /Trying Claude again/);
   await until(() => h.engine.seen.length === 2, "the admin-resolved re-run");
   assert.equal(h.engine.seen[1].authorId, "hs-ana", "an admin's click never becomes the turn's author");
+});
+
+test("where the chat system can tell membership, an admin must be a member to answer another person's choice", async () => {
+  const h = teams();
+  await h.ingest(h.message());
+  const id = h.cards[0].card.actions[0].data.r;
+  const conversationId = `teams:${h.conversation}`;
+  const answer = (isMember, accept = () => assert.fail("nothing may run")) => answerHarnessSwitchChoice({ action: HARNESS_SWITCH_ACTION, data: { h: id },
+    conversationId, actorId: "hs-root", platform: "msteams", isMember, accept });
+  const asked = [];
+  const outsider = await answer(async (conversation, user) => { asked.push([conversation, user]); return false; });
+  assert.deepEqual(outsider, { text: "Only a current organization admin with access to this conversation can answer another person's choice.", final: false, denied: true });
+  assert.deepEqual(asked, [[conversationId, "hs-root"]]);
+  assert.equal((await answer(async () => { throw new Error("lookup failed"); })).denied, true, "a failed lookup admits no one");
+  // The sender is never asked about membership.
+  let senderAsked = false;
+  const own = await answerHarnessSwitchChoice({ action: HARNESS_RETRY_ACTION, data: { h: id }, conversationId, actorId: "hs-ana", platform: "msteams",
+    isMember: async () => { senderAsked = true; return false; }, accept: () => ({ accepted: true }) });
+  assert.equal(senderAsked, false);
+  assert.match(own.text, /Trying Claude again/);
 });
 
 test("a forged or foreign choice id answers that the choice is gone", async () => {
@@ -277,7 +305,7 @@ function googleChat({ buttons }) {
   const click = (button, userId = "ana@hs.example") => {
     const values = Object.fromEntries(button.onClick.action.parameters.map(({ key, value }) => [key, value]));
     return harnessSwitch.onAction({ conversationId: `gchat:${space}`, rawConversationId: space, userId, messageId: `${space}/messages/c1`, threadKey: thread },
-      { action: values.cgAction, data: { h: JSON.parse(values.h) } });
+      { action: values.cgAction, data: { r: JSON.parse(values.r) } });
   };
   return { space, thread, connector, posted, cards, updated, edited, engine, ingest, message, click, buttonsOf };
 }
@@ -287,6 +315,7 @@ test("Google Chat over the HTTP endpoint asks with a Cards v2 card, and Switch r
   assert.deepEqual(await h.ingest(h.message()), { skipped: "harness-switch-ask" });
   assert.equal(h.engine.seen[0].fallbackPolicy, "ask");
   assert.deepEqual(h.buttonsOf(h.cards[0].card).map(button => button.text), ["Switch to Codex", "Try Claude again"]);
+  assert.equal(h.cards[0].card.header.title, HARNESS_SWITCH_CARD_TITLE, "the shared card, drawn by Chat's renderer");
   await h.click(h.buttonsOf(h.cards[0].card)[0], "bob@hs.example");
   assert.equal(h.updated.length, 0);
   assert.match(h.posted.at(-1).text, /belongs to the person who sent that message/);
@@ -346,7 +375,7 @@ test("/stop drops the session's waiting card, and Activity stops waiting on an e
   await h.ingest(h.message());
   const status = () => getPlatformThread(`teams:${h.conversation}`, "1700000000001")?.status;
   assert.equal(status(), "waiting");
-  const id = h.cards[0].card.actions[0].data.h;
+  const id = h.cards[0].card.actions[0].data.r;
   const row = JSON.parse(getDb().prepare("SELECT data FROM active_runs WHERE id = ?").get(id).data);
   getDb().prepare("UPDATE active_runs SET data = ? WHERE id = ?").run(JSON.stringify({ ...row, expiresAt: Date.now() - 1 }), id);
   assert.notEqual(status(), "waiting", "an expired card no longer holds the thread, swept or not");
