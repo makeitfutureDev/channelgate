@@ -148,7 +148,10 @@ writes it, who may change it, the Enterprise feature saveSettings checks, from w
   summaries, option lists, per-engine defaults) stay hand-written in `settingsForApi`; the Slack
   reconnect stays governed by `connectSlack` and complete tokens; the reveal allowlist
   (`src/web/secrets.js`) stays hand-written with a parity test, so declaring a key never makes a
-  value revealable.
+  value revealable. The admin-only `GET /api/settings/schema` describes, from the same table, each
+  key the Settings form writes (type, section, how it applies, who may change it, secret kind,
+  listing paths and the save's own limits: `min`, `above`, `max`, `cap`, `integer`, choices,
+  length) and never a value, default or environment name.
   → TEST-PLAN: Gateway-wide settings are declared once.
 
 ## Notice cards are defined once; Slack reminders gain an Acknowledge button (0.7.3, 2026-12-06)

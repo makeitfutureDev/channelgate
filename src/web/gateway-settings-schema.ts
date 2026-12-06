@@ -68,7 +68,8 @@ function writeOf(name: string, field: Readonly<GatewaySettingField>): GatewaySet
   if (!write) return { kind: "custom" };
   switch (write.kind) {
     case "integer": return { kind: "integer", min: write.min, max: write.max };
-    case "number": return { kind: "number", ...(write.min === undefined ? {} : { min: write.min }), ...(write.max === undefined ? {} : { max: write.max }) };
+    case "number": return { kind: "number", ...(write.min === undefined ? {} : { min: write.min }), ...(write.above === undefined ? {} : { above: write.above }),
+      ...(write.max === undefined ? {} : { max: write.max }), ...(write.cap === undefined ? {} : { cap: write.cap }), ...(write.floor ? { integer: true } : {}) };
     case "choice": return { kind: "choice", values: [...write.values] };
     case "string": return { kind: "string", ...(write.maxLength === undefined ? {} : { maxLength: write.maxLength }) };
     case "list": return { kind: "list", ...(write.max === undefined ? {} : { max: write.max }) };

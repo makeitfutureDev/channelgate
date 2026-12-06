@@ -69,13 +69,12 @@ export type RuntimeSelectionTurn = {
 /**
  * `refused`: the message was answered or dropped here and does not run. Otherwise the turn goes on
  * with `text`; `engineSwitched` makes it replay the earlier thread to a harness that did not mint
- * the thread's session, and `cleanChanged` says this message turned /clean on or off.
+ * the thread's session.
  */
 export type RuntimeSelection = { refused: true } | {
   refused: false;
   text: string;
   engineSwitched: boolean;
-  cleanChanged: boolean;
   threadClean: boolean;
   shortcutRuntimeOverrides: ShortcutRuntimeOverrides | null;
 };
@@ -215,7 +214,6 @@ export async function selectRuntime(turn: RuntimeSelectionTurn): Promise<Runtime
   // thread replay: just Claude Code's own baseline + the message. Sticky for the thread (the
   // session is built on the bare context, so resumed turns must stay bare); "/clean off"
   // reverts — the NEXT message then starts a re-provisioned turn in the same thread.
-  let cleanChanged = false;
   if (!syntheticFork) {
     const cm = /^\/clean\b[\s:,.;–—-]*([\s\S]*)$/i.exec(prompt.trim());
     if (cm) {
@@ -241,7 +239,6 @@ export async function selectRuntime(turn: RuntimeSelectionTurn): Promise<Runtime
       }
       await rotateAcrossCleanBoundary(true);
       await setThreadClean(entry.slug, threadKey, true);
-      cleanChanged = true;
       prompt = rest;
       if (!prompt && files.length === 0) {
         await post("🧼 This thread is now *clean* — a fresh session with no MCP servers, skills, or gateway context; just the base model + your message. Send the message (or `/clean off` to revert).");
@@ -263,5 +260,5 @@ export async function selectRuntime(turn: RuntimeSelectionTurn): Promise<Runtime
     engineSwitched = Boolean(threadEng && mintedEngine && mintedEngine !== threadEng);
   }
 
-  return { refused: false, text: prompt, engineSwitched, cleanChanged, threadClean, shortcutRuntimeOverrides };
+  return { refused: false, text: prompt, engineSwitched, threadClean, shortcutRuntimeOverrides };
 }

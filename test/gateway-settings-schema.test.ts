@@ -60,7 +60,7 @@ const ALLOWED: Record<string, readonly string[]> = {
   top: ["fields"],
   field: ["name", "type", "section", "applies", "authority", "entitlement", "secret", "listing", "write"],
   listing: ["path", "has", "last4"],
-  write: ["kind", "min", "max", "values", "maxLength", "clear"],
+  write: ["kind", "min", "above", "max", "cap", "integer", "values", "maxLength", "clear"],
 };
 
 function scan(value: unknown, where: string, allowed: readonly string[]): void {
@@ -103,7 +103,7 @@ test("the schema carries no secret, default or environment name, and nothing out
       if (field.secret) assert.equal("path" in field.listing, false, `${where}: a secret is listed by presence only`);
     }
     scan(field.write, `${where}.write`, ALLOWED.write);
-    for (const member of ["min", "max", "maxLength"]) if (member in field.write) assert.equal(typeof field.write[member], "number");
+    for (const member of ["min", "above", "max", "cap", "maxLength"]) if (member in field.write) assert.equal(typeof field.write[member], "number");
     if ("values" in field.write) assert.ok(field.write.values.every((value: unknown) => typeof value === "string"));
     if ("clear" in field.write) assert.match(field.write.clear, /^clear[A-Z]\w*$/);
   }
@@ -133,7 +133,9 @@ test("every key the settings form writes is described exactly once, in table ord
     listing: { has: "hasAdminPassword" }, write: { kind: "custom" },
   });
   assert.deepEqual(byName.get("maxConcurrentRuns")?.write, { kind: "integer", min: 1, max: 500 });
-  assert.deepEqual(byName.get("containerIdleMinutes")?.write, { kind: "number", min: 1, max: 1440 });
+  assert.deepEqual(byName.get("containerIdleMinutes")?.write, { kind: "number", min: 1, max: 1440, integer: true });
+  // An exclusive lower bound is described too, so the page never offers 0 for a key that refuses it.
+  assert.deepEqual(byName.get("contextWindow")?.write, { kind: "number", above: 0 });
   assert.deepEqual(byName.get("voiceCallVoice")?.write, { kind: "choice", values: ["Kore", "Puck", "Charon", "Fenrir", "Aoede", "Leda", "Orus", "Zephyr"] });
   assert.deepEqual(byName.get("apnsBundleId")?.write, { kind: "string", maxLength: 200 });
   assert.deepEqual(byName.get("voiceCallsEnabled")?.listing, { path: "voiceCalls.enabled" });
