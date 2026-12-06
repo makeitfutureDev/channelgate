@@ -153,6 +153,5 @@ export function register(server: Parameters<typeof actionTool>[0], ctx: Context)
         handler: (args) => archive(args as { summary?: string }),
       },
     },
-    replaces: ["open_code_channel", "update_code_channel", "archive_code_channel"],
   });
 }

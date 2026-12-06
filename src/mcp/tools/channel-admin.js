@@ -26,7 +26,8 @@ import { describeDriveSyncStatus } from "../../gateway/drive-status.ts";
 import { allowedFsRoots, allowedRootFor, listSubfolderNames, resolveWithinRoots } from "../../web/security.js";
 import { formatUpdateResult, startUpdate } from "../../gateway/updater.js";
 import { updateGatewayGuide, resetGatewayGuide, readGatewayGuide, compareGatewayGuide, keepGatewayGuide } from "../../gateway/guide.js";
-import { FLAGGED_STATES, overrideFlag, day } from "../../gateway/guide-overrides.ts";
+import { FLAGGED_STATES, isBroken, needsLook, overrideFlag, day } from "../../gateway/guide-overrides.ts";
+import { retiredMentionsWarning } from "../tool-names.ts";
 import { slackThreadFor } from "../../platforms/thread-keys.ts";
 import { listCustomMcps } from "../../gateway/custom-mcps.js";
 import { audience } from "../tool-audience.ts";
@@ -164,7 +165,6 @@ export function register(server, ctx) {
         },
       },
     },
-    replaces: ["list_available_mcps", "list_channel_mcps", "add_channel_mcps", "remove_channel_mcps"],
   });
 
   // The conversation's VPN, work folder and additional folders are settings since 0.7.3: read
@@ -359,25 +359,37 @@ export function register(server, ctx) {
   // handler is its own function below, so a later action is one more entry.
   // An admin-saved page records the shipped page it was based on (src/gateway/guide-overrides.ts):
   // `get` flags a page the shipped manual has moved past, `compare` shows the difference and `keep`
-  // marks the saved page as reviewed. The flags are the same for everyone; who may act on them
-  // differs (`keep` and `reset` are an admin's).
+  // marks the saved page as reviewed. A saved page that still names a retired tool is flagged as
+  // broken (an agent following it is refused), and saving one says so; nothing is ever blocked or
+  // rewritten. The flags are the same for everyone; who may act on them differs (`keep`, `update`
+  // and `reset` are an admin's).
   const staleHint = async () => ((await requireAdmin())
     ? "See the difference with gateway_guide action `compare`, then `reset` the page to the shipped one or `keep` the saved page as reviewed."
     : "See the difference with gateway_guide action `compare`; an admin can keep the saved page or reset it to the shipped one.");
+  const brokenHint = async () => ((await requireAdmin())
+    ? "Replace each older name with the call references/renamed-tools.md names (gateway_guide action `update`), or `reset` the page to the shipped one."
+    : "An admin can update the page with the new names or reset it to the shipped one.");
   const statusLine = (status) => `${status.platformLabel ? `${status.platformLabel} page; ` : ""}${overrideFlag(status)}`;
+  const pageFlag = async (status) => {
+    if (!status || !needsLook(status)) return "";
+    const hints = [...(FLAGGED_STATES.has(status.state) ? [await staleHint()] : []), ...(isBroken(status) ? [await brokenHint()] : [])];
+    return `⚠️ Admin-saved page: ${statusLine(status)}. ${hints.join(" ")}\n`;
+  };
 
   async function guideGet({ file }) {
     try {
       const r = await readGatewayGuide({ file: file || "" });
       if (r.content !== undefined) {
-        const flag = r.status && FLAGGED_STATES.has(r.status.state) ? `⚠️ Admin-saved page: ${statusLine(r.status)}. ${await staleHint()}\n` : "";
+        const flag = await pageFlag(r.status);
         return text(`📄 ${r.file}${r.overridden ? " (customized override)" : " (built-in default)"}:\n${flag}\n${r.content}`);
       }
       const byFile = new Map((r.status || []).map((entry) => [entry.file, entry]));
       const lines = r.files.map((f) => `• ${f.file}${f.overridden ? `  — customized${byFile.has(f.file) ? ` (${statusLine(byFile.get(f.file))})` : ""}` : ""}`);
       const head = r.overridden ? "This guide has admin customizations (override active)." : "This guide is the built-in default (no customizations).";
       const stale = (r.status || []).filter((entry) => entry.state === "stale").length;
-      const warning = stale ? `\n⚠️ ${stale} admin-saved page${stale === 1 ? " is" : "s are"} older than the shipped page. ${await staleHint()}` : "";
+      const broken = (r.status || []).filter(isBroken).length;
+      const warning = (stale ? `\n⚠️ ${stale} admin-saved page${stale === 1 ? " is" : "s are"} older than the shipped page. ${await staleHint()}` : "")
+        + (broken ? `\n⚠️ ${broken} admin-saved page${broken === 1 ? " is" : "s are"} BROKEN: ${broken === 1 ? "it names" : "they name"} gateway tools that are refused now. ${await brokenHint()}` : "");
       return text(`${head}${warning}\n${lines.join("\n")}\n\nRead one with gateway_guide action \`get\` file:"references/<name>.md".`);
     } catch (e) {
       return text(`Couldn't read the gateway guide: ${e.message}`);
@@ -393,9 +405,10 @@ export function register(server, ctx) {
         : r.wasStale && r.status?.state === "unknown"
           ? ` ⚠️ The page this save replaced was older than the shipped page, and it is not known which shipped version it was based on: see the difference with gateway_guide action \`compare\`, or \`keep\` it once reviewed.`
           : "";
+      const broken = retiredMentionsWarning(r.status?.retiredNames || [], "This saved page");
       return text(
         `✅ Updated the gateway-usage guide file \`${r.file}\`. It applies in every channel on the next message. ` +
-          `Restore the built-in default with gateway_guide action \`reset\` (file:"${r.file}" for just this file, or no file for the whole guide).${still}`
+          `Restore the built-in default with gateway_guide action \`reset\` (file:"${r.file}" for just this file, or no file for the whole guide).${still}${broken ? `\n${broken}` : ""}`
       );
     } catch (e) {
       return text(`Couldn't update the guide: ${e.message}`);
@@ -501,7 +514,6 @@ export function register(server, ctx) {
         handler: guideKeep,
       },
     },
-    replaces: ["get_gateway_guide", "update_gateway_guide", "reset_gateway_guide"],
   });
 }
 

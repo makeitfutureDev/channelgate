@@ -83,21 +83,21 @@ An email account is a mailbox's IMAP and SMTP settings entered once on one form 
 
 ## list_credentials
 
-List credentials: one tool with an optional `type` (`api_token`, `skill_token`, `ssh_key`, `public_link` or `secret`). Without a `type` it lists every type. It replaces `list_api_tokens`, `list_my_skill_tokens`, `list_my_ssh_keys`, `list_public_file_links` and `list_secrets`. The older names no longer work: a call by one runs nothing and is answered with the tool, type and fields to use now. A list never shows a token's, a key's, a link's or a secret's value.
+List credentials: one tool with an optional `type` (`api_token`, `skill_token`, `ssh_key`, `public_link` or `secret`). Without a `type` it lists every type. Older tool names no longer work: a call by one runs nothing and is answered with the tool, type and fields to use now. A list never shows a token's, a key's, a link's or a secret's value.
 
-### `api_token` (was `list_api_tokens`)
+### `api_token`
 
 **Scope and result:** Lists this requester's HTTP run API tokens in the current conversation. A channel manager or administrator can list all tokens here. Returns IDs, labels, status, and last four characters, never token values. Requires a trusted human requester.
 
-### `skill_token` (was `list_my_skill_tokens`)
+### `skill_token`
 
 **Scope and result:** Lists the approved requester's personal skill catalog token IDs, names, prefixes, creation/last-use dates, and revoked status. Never returns token values.
 
-### `ssh_key` (was `list_my_ssh_keys`)
+### `ssh_key`
 
 **Scope and result:** Lists the requesting user's registered SSH key IDs, fingerprints, types, labels, added time, and last-use time. It never lists another person's keys. No user selector is accepted.
 
-### `public_link` (was `list_public_file_links`)
+### `public_link`
 
 **Arguments:** none besides `type`.
 
@@ -105,7 +105,7 @@ List credentials: one tool with an optional `type` (`api_token`, `skill_token`, 
 
 **Limits:** The actual token URLs are not recoverable from the listing. Other conversations’ links are not returned. Use the returned ID with `remove_credential`.
 
-### `secret` (was `list_secrets`)
+### `secret`
 
 | Argument | Required | Meaning and default |
 | --- | --- | --- |
@@ -119,9 +119,9 @@ List credentials: one tool with an optional `type` (`api_token`, `skill_token`, 
 
 ## add_credential
 
-Create or register a credential: one tool with a `type` (`api_token`, `skill_token`, `ssh_key`, `public_link` or `secret`). It replaces `create_api_token`, `create_my_skill_token`, `add_my_ssh_key`, `create_public_file_link` and `set_secret`. The older names no longer work: a call by one runs nothing and is answered with the tool, type and fields to use now. A field of another type is refused in words and nothing is created.
+Create or register a credential: one tool with a `type` (`api_token`, `skill_token`, `ssh_key`, `public_link` or `secret`). Older tool names no longer work: a call by one runs nothing and is answered with the tool, type and fields to use now. A field of another type is refused in words and nothing is created.
 
-### `api_token` (was `create_api_token`)
+### `api_token`
 
 **Required:** `name` (string label).
 
@@ -129,7 +129,7 @@ Create or register a credential: one tool with a `type` (`api_token`, `skill_tok
 
 **Restrictions:** Works only in a turn the person started by writing in this conversation. A schedule, a loop, a background agent, a follow-up the gateway started, a run started through the HTTP run API, a voice or relayed request and an SSH session are refused with the reason, and nothing is created; listing and revoking still work there. Every creation is announced in the thread: who created the token, its name and id, never its value. The token stops working when revoked or when its owner loses access. Store the returned value securely.
 
-### `skill_token` (was `create_my_skill_token`)
+### `skill_token`
 
 **Required:** `name` (string label, such as `work laptop`).
 
@@ -137,7 +137,7 @@ Create or register a credential: one tool with a `type` (`api_token`, `skill_tok
 
 **Restrictions:** Requires an approved person, and works only in a turn they started by writing in the conversation, with the same refusals and thread announcement as `api_token`. At most five active tokens per person. Copy the value securely; it cannot be shown again.
 
-### `ssh_key` (was `add_my_ssh_key`)
+### `ssh_key`
 
 **Required:** `public_key` (the single public-key line). **Optional:** `label` (string).
 
@@ -153,7 +153,7 @@ Create or register a credential: one tool with a `type` (`api_token`, `skill_tok
 
 **Limits:** Only public keys; never private key material. Accepted families include ED25519, supported ECDSA and security-key forms, and RSA of at least 2,048 bits. DSA, malformed blobs, and multiline input are refused. The example demonstrates argument shape; replace it with your actual `.pub` line.
 
-### `public_link` (was `create_public_file_link`)
+### `public_link`
 
 **Required:** `path` (workspace-relative string), `purpose` (`upload` or `share`). **Optional:** `minutes` (positive integer): a `share` link defaults to 1,440 (24 hours), an `upload` link to 5.
 
@@ -170,7 +170,7 @@ Create or register a credential: one tool with a `type` (`api_token`, `skill_tok
 
 **Limits:** `share` lasts at most 2,880 minutes (48 hours), with no configured fetch-count cap. `upload` lasts at most 15 minutes and permits 5 fetches; send it to the authorized ingest API, not the chat. Hidden files, the managed `.claude` tree and credential-shaped names are refused. The file is re-confined on each fetch. Turning the global switch off, revocation, or expiry stops future downloads. Public bytes already fetched cannot be recalled.
 
-### `secret` (was `set_secret`)
+### `secret`
 
 Write a personal or organization environment secret.
 
@@ -192,9 +192,9 @@ Write a personal or organization environment secret.
 
 ## remove_credential
 
-Revoke or remove a credential: one tool with a `type` (`api_token`, `skill_token`, `ssh_key`, `public_link` or `secret`) and an `id` (a `name` for a secret). It replaces `revoke_api_token`, `revoke_my_skill_token`, `remove_my_ssh_key`, `revoke_public_file_link` and `remove_secret`. The older names no longer work: a call by one runs nothing and is answered with the tool, type and fields to use now.
+Revoke or remove a credential: one tool with a `type` (`api_token`, `skill_token`, `ssh_key`, `public_link` or `secret`) and an `id` (a `name` for a secret). Older tool names no longer work: a call by one runs nothing and is answered with the tool, type and fields to use now.
 
-### `api_token` (was `revoke_api_token`)
+### `api_token`
 
 **Required:** `id` (integer token ID from `list_credentials`).
 
@@ -202,13 +202,13 @@ Revoke or remove a credential: one tool with a `type` (`api_token`, `skill_token
 
 **Restrictions:** Requires a trusted human requester who owns the token, manages this channel, or is an administrator. Cannot revoke a token belonging to another conversation.
 
-### `skill_token` (was `revoke_my_skill_token`)
+### `skill_token`
 
 **Required:** `id` (integer from `list_credentials`).
 
 **Scope and result:** Revokes one of the approved requester's own personal skill catalog tokens. Revocation takes effect on the token's next request. Cannot revoke another person's token.
 
-### `ssh_key` (was `remove_my_ssh_key`)
+### `ssh_key`
 
 **Required:** `id` (your key fingerprint such as `SHA256:…`, or registered key ID).
 
@@ -216,7 +216,7 @@ Revoke or remove a credential: one tool with a `type` (`api_token`, `skill_token
 
 **Limits:** New connections using that key are refused at once across every conversation grant; open sessions using it are closed on the next refresh.
 
-### `public_link` (was `revoke_public_file_link`)
+### `public_link`
 
 **Required:** `id` (string, from the live-link listing).
 
@@ -224,7 +224,7 @@ Revoke or remove a credential: one tool with a `type` (`api_token`, `skill_token
 
 **Limits:** An ID learned from another conversation cannot be revoked here. Revocation does not recall completed downloads.
 
-### `secret` (was `remove_secret`)
+### `secret`
 
 | Argument | Required | Meaning and default |
 | --- | --- | --- |
@@ -239,9 +239,9 @@ Revoke or remove a credential: one tool with a `type` (`api_token`, `skill_token
 
 ## change_credential
 
-Change a stored credential without changing its value: one tool with a `type` (today only `secret`) and exactly one change per call, `mode` or `allow_host`. It replaces `set_secret_mode` and `allow_secret_host`. The older names no longer work: a call by one runs nothing and is answered with the tool, type and fields to use now, and an approval card saved under one before the upgrade is carried over to the new call by the update.
+Change a stored credential without changing its value: one tool with a `type` (today only `secret`) and exactly one change per call, `mode` or `allow_host`. Older tool names no longer work: a call by one runs nothing and is answered with the tool, type and fields to use now, and an approval card saved under one before the upgrade is carried over to the new call by the update.
 
-### `secret` (was `set_secret_mode` and `allow_secret_host`)
+### `secret`
 
 | Argument | Required | Meaning and default |
 | --- | --- | --- |

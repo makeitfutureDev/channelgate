@@ -32,9 +32,9 @@ Cloud MCP selection controls below. Never paste a token into chat or a project M
 
 ## channel_connections
 
-Discover and manage the optional MCP servers allowed in this conversation: one tool with an `action` (`available`, `list`, `add`, `remove`). Everyone may use `available` and `list`; `add` and `remove` are offered to the conversation's managers and administrators only. It replaces `list_available_mcps`, `list_channel_mcps`, `add_channel_mcps` and `remove_channel_mcps`. The older names no longer work: a call by one runs nothing and is answered with the tool, action and fields to use now.
+Discover and manage the optional MCP servers allowed in this conversation: one tool with an `action` (`available`, `list`, `add`, `remove`). Everyone may use `available` and `list`; `add` and `remove` are offered to the conversation's managers and administrators only. Older tool names no longer work: a call by one runs nothing and is answered with the tool, action and fields to use now.
 
-### `available` (was `list_available_mcps`)
+### `available`
 
 Discover the current engine’s host-configured MCP inventory.
 
@@ -50,7 +50,7 @@ Discover the current engine’s host-configured MCP inventory.
 
 **Restrictions:** Codex discovery uses the channel authentication scope when codexAuthSource is channel. Does not activate servers or prove account ownership.
 
-### `list` (was `list_channel_mcps`)
+### `list`
 
 Show optional MCP selections for the active engine.
 
@@ -66,7 +66,7 @@ Show optional MCP selections for the active engine.
 
 **Restrictions:** Engine-specific selection; built-in gateway and credential-backed connections are separate from this list.
 
-### `add` (was `add_channel_mcps`)
+### `add`
 
 Allow configured named servers in this conversation.
 
@@ -84,7 +84,7 @@ Allow configured named servers in this conversation.
 
 **Restrictions:** Matches names case-insensitively. Only discovered servers with a supported persistable definition are saved. Conversation must exist; applies on next message. Does not grant arbitrary writes on the server.
 
-### `remove` (was `remove_channel_mcps`)
+### `remove`
 
 Remove the active engine’s optional selections.
 

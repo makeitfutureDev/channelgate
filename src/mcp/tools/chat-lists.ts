@@ -171,6 +171,5 @@ export function registerChatList(server: ServerLike, ctx: ChatListContext, { ada
         },
       },
     },
-    replaces: ["slack_list_create", "slack_list_add_item", "slack_list_update_item", "slack_list_items", "slack_list_info"],
   });
 }

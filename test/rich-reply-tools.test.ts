@@ -111,7 +111,7 @@ test("the descriptions name the chat system, say what a Slack-only aside depends
   assert.match(description("compose_reply"), /^Attach native Probe blocks to YOUR FINAL ANSWER/);
   assert.match(description("compose_reply"), /breaks a Probe limit; fix and retry\./);
   assert.doesNotMatch(description("upload_snippet"), /List/);
-  for (const [old, now] of Object.entries(OLD)) assert.match(description(now), new RegExp(`Replaces: ${old}$`));
+  for (const [old, now] of Object.entries(OLD)) assert.ok(!description(now).includes(old) && !/Replaces:/.test(description(now)), `${now} names no older tool`);
   // Without snippets the table names no snippet tool.
   const noSnippets = registered(ctxFor(), { adapter: fakeAdapter({ ...all, snippets: false }), connector: recordingConnector([]) });
   assert.doesNotMatch(noSnippets.get("post_table")!.definition.description, /upload_snippet/);

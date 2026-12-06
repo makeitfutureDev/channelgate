@@ -61,7 +61,6 @@ import type { DoorContext, SettingActor, SettingOutcome, SettingRefusal, Setting
 import { VPN_ENABLED, type VpnStatus } from "../../gateway/settings/vpn.ts";
 import { WORKSPACE_DRIVE_FOLDER, WORKSPACE_EXTRA_FOLDERS, WORKSPACE_WORK_DIR } from "../../gateway/settings/workspace.ts";
 import { audience } from "../tool-audience.ts";
-import { replacesLine } from "../tool-names.ts";
 
 const PERSONAL_PREFIX = "personal.";
 
@@ -339,11 +338,6 @@ function refusalText(refusal: SettingRefusal): string {
   return `${refusal.text}${licenses}`;
 }
 
-// The older tools these two replace (retired names in ../tool-names.ts).
-const LIST_REPLACES = ["get_channel_approved_harnesses", "get_channel_workdir", "list_channel_folders", "get_channel_drive_folder", "get_channel_vpn_status"];
-const CHANGE_REPLACES = ["set_channel_admin_mode", "set_channel_bash", "set_channel_network", "set_channel_auto_mode", "set_channel_skill_swap", "set_channel_approved_harnesses",
-  "set_channel_workdir", "clear_channel_workdir", "add_channel_folder", "remove_channel_folder", "set_channel_drive_folder", "clear_channel_drive_folder", "set_channel_vpn",
-  "set_channel_agent_profile", "set_my_reply_mentions", "set_my_voice_auto_start", "set_my_composio_token", "clear_my_composio_token"];
 const NOT_SET_UP = "Channel isn't set up yet — send a normal message first.";
 
 // The toolset of a session over SSH (SSH_TOOLSET in ../gateway-server.js, which imports this file).
@@ -362,8 +356,7 @@ function registerSshListing(server: McpServer, ctx: SettingsToolContext): void {
   server.registerTool("list_settings", audience("everyone", {
     description: "Show which harnesses and licenses THIS conversation may run on — its approved harnesses (for an organization admin also every entry that can be approved) — "
       + "then its work folder, the additional host folders mounted beside it, its Google Drive sync folder and its VPN status (never secrets or profiles). "
-      + "In an SSH session settings are only read: they are changed from a chat turn in the conversation (`change_setting`) or its Settings. Changes nothing.\n"
-      + replacesLine(LIST_REPLACES),
+      + "In an SSH session settings are only read: they are changed from a chat turn in the conversation (`change_setting`) or its Settings. Changes nothing.",
     inputSchema: {},
   }), async () => {
     const meta = ctx.loadMeta ? await ctx.loadMeta() : null;
@@ -412,8 +405,7 @@ export function register(server: McpServer, ctx: SettingsToolContext, service: S
       + "where a VPN service is prepared for it its VPN with its status and missing secret names, never secrets or profiles (`vpn.enabled`), and its agent directory profile (`directory.description`, `directory.examples`, `directory.hidden`); "
       + "then the requester's OWN settings (reminders, summaries, reply mentions, voice auto-start and preferences, and only in their own direct message whether their personal Composio key is set) — "
       + "each with its key, its current value, where an inherited value comes from, the choices `change_setting` accepts, and why one cannot be changed by this requester. "
-      + "Use it when someone asks which model, harness or effort this thread uses, which mode, network, folders, Drive folder or VPN this conversation has, and before `change_setting` to read the exact choices. Changes nothing.\n"
-      + replacesLine(LIST_REPLACES),
+      + "Use it when someone asks which model, harness or effort this thread uses, which mode, network, folders, Drive folder or VPN this conversation has, and before `change_setting` to read the exact choices. Changes nothing.",
     inputSchema: {},
   }), async () => {
     if (!ctx.origin) return ctx.text(NO_ORIGIN);
@@ -498,8 +490,7 @@ export function register(server: McpServer, ctx: SettingsToolContext, service: S
       + "`personal.composioToken`: their own personal Composio key (x-consumer-api-key, their `composio-user` identity) so their messages can use their Composio tools. "
       + "IMPORTANT: it is accepted only in their own direct message with you, never in a shared conversation; tell them to DELETE the message containing the key right after — it stays readable in the chat history until they do. "
       + "An empty value removes their key (anywhere). The key is never shown back. "
-      + "Works only in a turn a person started. Say in your reply what was changed.\n"
-      + replacesLine(CHANGE_REPLACES),
+      + "Works only in a turn a person started. Say in your reply what was changed.",
     inputSchema: {
       key: z.string().min(1).max(80).describe("The setting's key, exactly as `list_settings` prints it (for example runtime.model, posture.network or personal.replyMentions)."),
       value: z.string().max(2000).describe("The new value: one of the choices `list_settings` prints, on or off for a switch, or `default` to remove this thread's own choice."),

@@ -48,7 +48,7 @@ test("the description keeps every statement of the four tools it replaces", asyn
     assert.match(description, /^- `list`: List the MCP servers currently allowed in this channel\.$/m);
     assert.match(description, /^- `add`: ADMINS \/ CHANNEL MANAGERS\. Allow one or more MCP servers in this channel \(by their names from action `available`\), for every harness that can open them\. Takes effect on the next message\.$/m);
     assert.match(description, /^- `remove`: ADMINS \/ CHANNEL MANAGERS\. Stop allowing one or more MCP servers in this channel, for every harness\. Takes effect on the next message\.$/m);
-    assert.match(description, /Replaces: list_available_mcps, list_channel_mcps, add_channel_mcps, remove_channel_mcps$/);
+    assert.doesNotMatch(description, /Replaces:/, "the description names no older tool");
   });
 });
 

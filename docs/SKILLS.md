@@ -93,11 +93,11 @@ profile (`show`) and adds or removes grants (`add` / `remove` with `slugs` and a
 `channel` for this conversation, any member; `personal` for the requester's own runs, never an
 HTTP API run; `organization` for every conversation, admins only and offered to admins only).
 `skill_catalog` searches the catalog (`list`), shows one skill's metadata (`info`) or a file
-(`file`) without granting it, and reports usage (`usage`). The eleven tools they replace
-(`show_channel_skills`, `add_channel_skills`, `add_org_skills`, `list_skills`, `get_skill_file`, …)
-no longer work under their old names: a call by one runs nothing and is answered with the tool,
-`action` and `scope` to use now, and an approval card saved under an old name before the
-upgrade is carried over to the new call by the update.
+(`file`) without granting it, and reports usage (`usage`). The eleven older skill tool names no
+longer work (the manual's renamed-tools page,
+`src/gateway/gateway-usage/references/renamed-tools.md`, lists them): a call by one runs nothing
+and is answered with the tool, `action` and `scope` to use now, and an approval card saved under
+an old name before the upgrade is carried over to the new call by the update.
 
 Unavailable grants and dependencies are omitted from the run's instructions rather than blocking
 the whole turn. The reply warns which skills could not load; available skills still work in both
@@ -269,8 +269,7 @@ it can never reach the organization tier.
 
 Chat authoring is one tool, `skill`, with an `action` (`create`, `update`, `delete`, `publish`,
 `set_scope`, `set_governance`); requests are `skill_proposals` (`propose`, `list`, `decide`). The
-former names (`create_skill`, `propose_skill_change`, …) no longer work: a call by one is answered
-with the tool and `action` to use now.
+former names no longer work: a call by one is answered with the tool and `action` to use now.
 
 - `skill` `create` — files (a `SKILL.md` with name + description, plus references/scripts) → a
   channel skill by default (personal in a DM, `scope: "organization"` for the shared library as

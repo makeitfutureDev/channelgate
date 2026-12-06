@@ -28,6 +28,6 @@ The template may include descriptive category metadata, but its active selection
 
 ## Override locally or stop following
 
-Remove a template-provided skill with `remove_channel_skills` to deactivate it in this conversation alone. Adding it again reactivates it. Assign `template: "none"` to stop following the template while retaining explicit additions and channel-section skills. Future edits to the old template then stop affecting this conversation.
+Remove a template-provided skill with `skill_grants` (action `remove`, scope `channel`) to deactivate it in this conversation alone. Adding it again reactivates it. Assign `template: "none"` to stop following the template while retaining explicit additions and channel-section skills. Future edits to the old template then stop affecting this conversation.
 
 Related: [grants](/docs/features/skill-grants), [governance](/docs/features/skill-governance), and [template controls](/docs/controls/skills#skill_templates).

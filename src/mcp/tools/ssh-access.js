@@ -237,6 +237,5 @@ export function register(server, ctx) {
         handler: revokeAccess,
       },
     },
-    replaces: ["show_channel_ssh", "grant_channel_ssh", "revoke_channel_ssh"],
   });
 }

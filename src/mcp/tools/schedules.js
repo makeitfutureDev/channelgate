@@ -319,7 +319,6 @@ export function register(server, ctx) {
         handler: remove,
       },
     },
-    replaces: ["create_schedule", "list_schedules", "get_schedule_runs", "update_schedule", "delete_schedule"],
   });
 }
 

@@ -11,13 +11,13 @@ The catalog records skill use so a team can distinguish a useful grant from inst
 Show skill usage for this channel over the last 30 days. Identify granted skills with no recorded use and explain any inferred records.
 ```
 
-`skill_usage_report` defaults to 30 days and accepts 1–365 days. It returns one total per skill, the exact time window, recorded user/conversation attribution, inferred-read provenance, and shared grants never used in that range. Missing historical identities remain unknown rather than being guessed.
+`skill_catalog` (action `usage`) defaults to 30 days and accepts 1–365 days. It returns one total per skill, the exact time window, recorded user/conversation attribution, inferred-read provenance, and shared grants never used in that range. Missing historical identities remain unknown rather than being guessed.
 
 ## Explore the administrator view
 
 **Admin → Skills → Usage** supports skill and conversation views and filters for the available record dimensions. The catalog's main table shows **Usage 30d**, while a skill detail shows its longer recorded history. Use attribution and timestamps to understand what produced a count.
 
-A package description is always present when granted; detailed files are read when the agent applies it. `show_channel_skills` estimates always-on context across the effective profile and flags overlapping triggers or missing dependencies.
+A package description is always present when granted; detailed files are read when the agent applies it. `skill_grants` (action `show`) estimates always-on context across the effective profile and flags overlapping triggers or missing dependencies.
 
 ## Tune the profile
 

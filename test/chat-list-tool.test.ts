@@ -104,7 +104,7 @@ test("the description names the chat system, the conversation boundary and the f
   assert.match(description, /Only a List that belongs to this conversation is reached: one created here, or one shared with it; any other List is refused\./);
   assert.match(description, /The current conversation receives write access automatically/);
   for (const action of ACTIONS) assert.match(description, new RegExp(`^- \`${action}\`: `, "m"));
-  assert.match(description, /Replaces: slack_list_create, slack_list_add_item, slack_list_update_item, slack_list_items, slack_list_info$/);
+  assert.doesNotMatch(description, /Replaces:/, "the description names no older tool");
 });
 
 test("each action hands the provider the signed conversation; another action's field is refused before the provider", async () => {

@@ -6,9 +6,8 @@ Authenticate `POST /api/runs` with `X-API-Key: <token>` or `Authorization: Beare
 The credential to use is a **channel token**. Anyone who may talk to the agent in a conversation
 creates one there in any of three ways: in Slack channel **Settings → API tokens → + New token**,
 on the Activity dashboard under **Settings → API tokens** (pick the conversation), or by asking the
-agent (`add_credential`, `list_credentials` and `remove_credential` with type `api_token`; the
-older names `create_api_token`, `list_api_tokens` and `revoke_api_token` no longer work and are
-answered with the call to use now).
+agent (`add_credential`, `list_credentials` and `remove_credential` with type `api_token`; an
+older tool name is refused with the call to use now).
 All three list your own
 tokens — or every token of the conversation when you manage it or are an admin — and revoke them;
 admins also see and revoke every token on the Admin UI → API page. A channel token:

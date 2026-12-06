@@ -13,7 +13,6 @@ import { platformOfConversation } from "../../platforms/ids.js";
 import { platformFor } from "../../platforms/registry.js";
 import { effectiveCapabilities } from "../../platforms/contract.js";
 import { audience } from "../tool-audience.ts";
-import { replacesLine } from "../tool-names.ts";
 import { conversationConnector } from "./conversation-history.js";
 import { registerChatList } from "./chat-lists.ts";
 
@@ -99,8 +98,7 @@ export function registerRichReplies(
         "`share_file` instead — don't re-type it into `content`. `title` names the file; `filename` overrides the name/extension (default derived " +
         "from the title, `.csv`); `comment` is an optional message posted with it. It's uploaded to " +
         "the current channel/thread by the bot — no Bash or network needed. For a large export, " +
-        "prefer TSV (tab-separated) so values containing commas stay clean. " +
-        replacesLine(["slack_upload_snippet"]),
+        "prefer TSV (tab-separated) so values containing commas stay clean.",
       inputSchema: {
         content: z.string(),
         title: z.string().optional(),
@@ -149,8 +147,7 @@ export function registerRichReplies(
         (instead ? ` Use ${instead}.` : "") +
         " `summary` is optional notification/accessibility fallback text." +
         (has("composedReplies", "composeReply") && ctx.progressReport ? " To put the table INSIDE your final answer instead of a separate message, use `compose_reply`." : "") +
-        " After this succeeds, reply with only a short takeaway — don't paste the table again. " +
-        replacesLine(["slack_post_table"]),
+        " After this succeeds, reply with only a short takeaway — don't paste the table again.",
       inputSchema: {
         ...tableFieldsSchema,
         summary: z.string().max(3000).optional(),
@@ -193,8 +190,7 @@ export function registerRichReplies(
         `${label} renders the chart as a native data visualization posted by the app with the permission ` +
         "it already has to post messages — no new scope, image renderer or public URL. After this " +
         "succeeds, reply with only a short takeaway — don't redraw or " +
-        "paste the chart data unless the user asked for it. " +
-        replacesLine(["slack_post_chart"]),
+        "paste the chart data unless the user asked for it.",
       inputSchema: {
         ...chartFieldsSchema,
         summary: z.string().max(3000).optional(),
@@ -246,8 +242,7 @@ export function registerRichReplies(
         "render under your streamed answer text and above the run footer, in this order. Call it " +
         "once with every section (a later call replaces the earlier snapshot), then write the short " +
         "answer text as usual — don't repeat the chart/table data in prose. The call is refused with " +
-        `the reason when a section breaks a ${label} limit; fix and retry. ` +
-        replacesLine(["slack_compose_reply"]),
+        `the reason when a section breaks a ${label} limit; fix and retry.`,
       inputSchema: { sections: composeReplyInputSchema.shape.sections },
     }),
     async ({ sections }: { sections: { type: string }[] }) => {

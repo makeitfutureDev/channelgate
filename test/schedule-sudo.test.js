@@ -70,7 +70,7 @@ test("schedules is one tool on every chat system; notify_user names that system'
       assert.deepEqual(tool.inputSchema.properties.action.enum, ["create", "list", "runs", "update", "delete"]);
       assert.ok(tool.description.includes(`\`notify:'user'\` (pass the person's ${place.label} member id in \`notify_user\`)`), `${place.platform}: ${tool.description}`);
       assert.doesNotMatch(tool.description, /Slack user id/);
-      assert.match(tool.description, /^Replaces: create_schedule, list_schedules, get_schedule_runs, update_schedule, delete_schedule$/m);
+      assert.doesNotMatch(tool.description, /Replaces:/, "the description names no older tool");
     });
   }
   const call = tools();

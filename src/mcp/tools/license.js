@@ -104,6 +104,5 @@ export function register(server, ctx) {
         handler: licenseClear,
       },
     },
-    replaces: ["get_license_status", "set_license_key", "clear_license_key"],
   });
 }

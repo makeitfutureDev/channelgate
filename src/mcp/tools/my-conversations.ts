@@ -143,6 +143,5 @@ export function register(server: ServerLike, ctx: Context): void {
         },
       },
     },
-    replaces: ["list_my_conversations", "read_my_conversation", "send_to_my_conversation", "mark_my_conversation_done"],
   });
 }

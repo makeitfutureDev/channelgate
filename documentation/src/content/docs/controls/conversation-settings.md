@@ -61,7 +61,7 @@ Example arguments:
 {"key":"workspace.extraFolders","value":"add /srv/shared ro"}
 ```
 
-**Renamed in 0.7.3:** `set_channel_admin_mode`, `set_channel_bash`, `set_channel_network`, `set_channel_auto_mode`, `set_channel_skill_swap`, `set_channel_approved_harnesses`, `set_my_reply_mentions`, `set_my_voice_auto_start`, `set_my_composio_token` and `clear_my_composio_token` became keys of `change_setting`, and `get_channel_approved_harnesses` became `list_settings`. So did the work folder, additional folder, Drive folder, VPN and agent profile tools: `set_channel_workdir`, `clear_channel_workdir`, `add_channel_folder`, `remove_channel_folder`, `set_channel_drive_folder`, `clear_channel_drive_folder`, `set_channel_vpn` and `set_channel_agent_profile` became keys of `change_setting`, and `get_channel_workdir`, `list_channel_folders`, `get_channel_drive_folder` and `get_channel_vpn_status` became `list_settings`. These conversation settings now change only from a turn a person started: a schedule, background work or a loop is refused. The older names no longer work: a call by one changes nothing and is answered with the key and value to use now, and an approval card saved under one before the upgrade is carried over to the new call by the update, except a card to leave Admin mode or to turn the shell on, which is closed (ask again).
+**Renamed in 0.7.3:** the older tools that read or changed a conversation's mode, shell, network, Auto, skill model swap, approved harnesses, work folder, additional folders, Drive folder, VPN and agent profile, and a person's reply mentions, voice auto-start and Composio key, became keys of `change_setting` (and `list_settings` for reading). These conversation settings now change only from a turn a person started: a schedule, background work or a loop is refused. Older tool names no longer work: a call by one changes nothing and is answered with the key and value to use now, and an approval card saved under one before the upgrade is carried over to the new call by the update, except a card to leave Admin mode or to turn the shell on, which is closed (ask again).
 
 ## list_folders
 
@@ -113,9 +113,9 @@ Example arguments:
 
 ## gateway_guide
 
-Read and customize the gateway operating guide (the `gateway-usage` skill: the chat operating manual every conversation receives, resolved for its chat system): one tool with an `action` (`get`, `compare`, `update`, `reset`, `keep`). Everyone may use `get` and `compare`; `update`, `reset` and `keep` are offered to administrators only. Each administrator-saved page records the shipped page it was based on, and `get` flags a saved page that is older than today's shipped page. It replaces `get_gateway_guide`, `update_gateway_guide` and `reset_gateway_guide`. The older names no longer work: a call by one runs nothing and is answered with the tool, action and fields to use now.
+Read and customize the gateway operating guide (the `gateway-usage` skill: the chat operating manual every conversation receives, resolved for its chat system): one tool with an `action` (`get`, `compare`, `update`, `reset`, `keep`). Everyone may use `get` and `compare`; `update`, `reset` and `keep` are offered to administrators only. Each administrator-saved page records the shipped page it was based on, and `get` flags a saved page that is older than today's shipped page. Older tool names no longer work: a call by one runs nothing and is answered with the tool, action and fields to use now.
 
-### `get` (was `get_gateway_guide`)
+### `get`
 
 **Optional:** `file` (path inside the guide). **Required:** none besides the action. **Default:** list guide files. **Authority:** authorized participant.
 
@@ -139,7 +139,7 @@ Example arguments:
 {"action":"compare","file":"references/reminders.md","against":"base"}
 ```
 
-### `update` (was `update_gateway_guide`)
+### `update`
 
 **Required:** `content` (full Markdown string). **Optional:** `file` (guide-relative path). **Default file:** `SKILL.md`. **Authority:** admin, with control approval.
 
@@ -151,7 +151,7 @@ Example arguments:
 {"action":"update","file":"references/reporting.md","content":"# Reporting\n\nLink each actionable item to its source."}
 ```
 
-### `reset` (was `reset_gateway_guide`)
+### `reset`
 
 **Optional:** `file` (guide-relative path). **Required:** none besides the action. **Default:** reset all customizations. **Authority:** admin; applies without an approval card.
 

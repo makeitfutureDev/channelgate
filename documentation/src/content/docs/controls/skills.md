@@ -9,9 +9,9 @@ File input uses package-relative paths and text by default; declare `encoding: "
 
 ## skill_catalog
 
-Read the skill catalog: one tool with an `action`. Read-only for everyone admitted to the conversation; it replaces `list_skills`, `get_skill_info`, `get_skill_file` and `skill_usage_report`. The older names no longer work: a call by one runs nothing and is answered with the tool, action and fields to use now.
+Read the skill catalog: one tool with an `action`. Read-only for everyone admitted to the conversation. Older tool names no longer work: a call by one runs nothing and is answered with the tool, action and fields to use now.
 
-### `list` (was `list_skills`)
+### `list`
 
 Search skills by slug, name, description, tags, category, or source.
 
@@ -28,7 +28,7 @@ Search skills by slug, name, description, tags, category, or source.
 
 **Restrictions:** Ordinary members see discoverable or already-active skills; administrators see all. Administrators can inspect all catalog entries; ordinary members can see only their own personal packages. Unknown source returns a diagnostic.
 
-### `info` (was `get_skill_info`)
+### `info`
 
 Inspect package metadata without loading the body.
 
@@ -42,7 +42,7 @@ Inspect package metadata without loading the body.
 
 **Restrictions:** The package must be visible to the author. No approved revision means no active file bundle.
 
-### `file` (was `get_skill_file`)
+### `file`
 
 Read one file from the effective package revision without granting it.
 
@@ -57,7 +57,7 @@ Read one file from the effective package revision without granting it.
 
 **Restrictions:** Uses the effective revision, including a pin. Text is clipped at 12,000 characters; binary bytes are not returned by this chat tool.
 
-### `usage` (was `skill_usage_report`)
+### `usage`
 
 Report recorded skill use in this conversation.
 
@@ -73,9 +73,9 @@ Report recorded skill use in this conversation.
 
 ## skill_grants
 
-Show and change which skills are active: one tool with an `action` (`show`, `add`, `remove`) and, for `add` and `remove`, a `scope` (`channel`, `personal` or `organization`). It replaces `show_channel_skills`, `add_channel_skills`, `remove_channel_skills`, `add_my_skills`, `remove_my_skills`, `add_org_skills` and `remove_org_skills`. The older names no longer work: a call by one runs nothing and is answered with the tool, action and fields to use now, and an approval card saved under one before the upgrade is carried over to the new call by the update. The `organization` scope is listed only to organization admins, and adding an organization grant posts the admin approval card.
+Show and change which skills are active: one tool with an `action` (`show`, `add`, `remove`) and, for `add` and `remove`, a `scope` (`channel`, `personal` or `organization`). Older tool names no longer work: a call by one runs nothing and is answered with the tool, action and fields to use now, and an approval card saved under one before the upgrade is carried over to the new call by the update. The `organization` scope is listed only to organization admins, and adding an organization grant posts the admin approval card.
 
-### `show` (was `show_channel_skills`)
+### `show`
 
 Inspect the effective skill profile for this request.
 
@@ -87,7 +87,7 @@ Inspect the effective skill profile for this request.
 
 **Restrictions:** Includes the current author’s personal grants. Estimated context is a soft warning, not a permission limit.
 
-### `add, scope channel` (was `add_channel_skills`)
+### `add, scope channel`
 
 Activate or reactivate catalog packages in this conversation.
 
@@ -101,7 +101,7 @@ Activate or reactivate catalog packages in this conversation.
 
 **Restrictions:** Personal packages cannot be conversation grants. Missing, deleted or invisible packages are ignored. Approved eligible packages load on the next message.
 
-### `remove, scope channel` (was `remove_channel_skills`)
+### `remove, scope channel`
 
 Deactivate selected packages here while preserving the catalog.
 
@@ -115,7 +115,7 @@ Deactivate selected packages here while preserving the catalog.
 
 **Restrictions:** Template/channel-section packages are deactivated only here. Organization grants and required dependencies cannot be detached this way. Effective next message.
 
-### `add, scope personal` (was `add_my_skills`)
+### `add, scope personal`
 
 Grant packages to the author across their conversations.
 
@@ -129,7 +129,7 @@ Grant packages to the author across their conversations.
 
 **Restrictions:** Approved users or administrators only. Personal skills must be visible to this author. Effective on their next message.
 
-### `remove, scope personal` (was `remove_my_skills`)
+### `remove, scope personal`
 
 Remove the author’s own grants.
 
@@ -143,7 +143,7 @@ Remove the author’s own grants.
 
 **Restrictions:** Does not change organization or conversation grants. A verified person is required.
 
-### `add, scope organization` (was `add_org_skills`)
+### `add, scope organization`
 
 Grant packages organization-wide.
 
@@ -157,7 +157,7 @@ Grant packages organization-wide.
 
 **Restrictions:** Deleted, unknown and personal packages are not grantable. All conversations receive eligible grants on their next message.
 
-### `remove, scope organization` (was `remove_org_skills`)
+### `remove, scope organization`
 
 Stop organization-wide grants.
 
@@ -173,9 +173,9 @@ Stop organization-wide grants.
 
 ## skill_templates
 
-Skill templates: one tool with an `action`. `list`, `preview` and `apply` are open to anyone admitted to the conversation; `update` is offered to organization admins only, and adding skills to a template posts the admin approval card. It replaces `list_skill_templates`, `preview_skill_template`, `set_channel_skill_template` and `update_skill_template`. The older names no longer work: a call by one runs nothing and is answered with the tool, action and fields to use now, and an approval card saved under one before the upgrade is carried over to the new call by the update.
+Skill templates: one tool with an `action`. `list`, `preview` and `apply` are open to anyone admitted to the conversation; `update` is offered to organization admins only, and adding skills to a template posts the admin approval card. Older tool names no longer work: a call by one runs nothing and is answered with the tool, action and fields to use now, and an approval card saved under one before the upgrade is carried over to the new call by the update.
 
-### `list` (was `list_skill_templates`)
+### `list`
 
 List centrally maintained template definitions.
 
@@ -187,7 +187,7 @@ List centrally maintained template definitions.
 
 **Restrictions:** Returns currently resolved contents; existence of a template does not activate it.
 
-### `preview` (was `preview_skill_template`)
+### `preview`
 
 Calculate a template’s effect without writing.
 
@@ -201,7 +201,7 @@ Calculate a template’s effect without writing.
 
 **Restrictions:** Keeps the conversation’s own additions. Unknown template returns a diagnostic. No settings change.
 
-### `apply` (was `set_channel_skill_template`)
+### `apply`
 
 Make this conversation follow a template live.
 
@@ -215,7 +215,7 @@ Make this conversation follow a template live.
 
 **Restrictions:** Conversation must exist. Own additions remain; inherited organization/personal grants are independent. Effective next message.
 
-### `update` (was `update_skill_template`)
+### `update`
 
 Change the explicit skill selection in an existing template.
 
@@ -233,9 +233,9 @@ Change the explicit skill selection in an existing template.
 
 ## skill
 
-Author and govern a skill package: one tool with an `action`. `create`, `update` and `delete` follow the ownership tier of the skill; `publish` is offered to the conversation's managers and organization admins; `set_scope` and `set_governance` to organization admins only. None posts an approval card. It replaces `create_skill`, `update_skill`, `delete_skill`, `publish_skill`, `set_skill_scope` and `set_skill_governance`. The older names no longer work: a call by one runs nothing and is answered with the tool, action and fields to use now. The optional `model`, `roi_minutes_saved` and `roi_hourly_rate` arguments of `create` and `update` are unchanged.
+Author and govern a skill package: one tool with an `action`. `create`, `update` and `delete` follow the ownership tier of the skill; `publish` is offered to the conversation's managers and organization admins; `set_scope` and `set_governance` to organization admins only. None posts an approval card. Older tool names no longer work: a call by one runs nothing and is answered with the tool, action and fields to use now. The optional `model`, `roi_minutes_saved` and `roi_hourly_rate` arguments of `create` and `update` are unchanged.
 
-### `create` (was `create_skill`)
+### `create`
 
 Create a versioned skill package.
 
@@ -254,7 +254,7 @@ Create a versioned skill package.
 
 **Restrictions:** Requires `SKILL.md` with name and description. Read the skill-authoring workflow first. Organization scope must reflect an explicit user request; active on the next message.
 
-### `update` (was `update_skill`)
+### `update`
 
 Create a new revision using partial file updates.
 
@@ -271,7 +271,7 @@ Create a new revision using partial file updates.
 
 **Restrictions:** Unspecified files stay. Non-writable source packages require a companion skill. File removals cannot ride the automatic organization-change proposal; describe them to the reviewer.
 
-### `delete` (was `delete_skill`)
+### `delete`
 
 Tombstone a package from the catalog or request shared deletion.
 
@@ -285,7 +285,7 @@ Tombstone a package from the catalog or request shared deletion.
 
 **Restrictions:** Shared catalog deletion is admin-moderated and restorable. For a member’s local “delete,” prefer `skill_grants` `remove` with scope `channel`. External-source editability still applies.
 
-### `publish` (was `publish_skill`)
+### `publish`
 
 Push the current eligible revision to the configured Git destination.
 
@@ -299,7 +299,7 @@ Push the current eligible revision to the configured Git destination.
 
 **Restrictions:** Uses the configured destination only. Publishing must be enabled and ownership/credential checks must pass; save and publication outcomes are separate.
 
-### `set_scope` (was `set_skill_scope`)
+### `set_scope`
 
 Move a package between the library and a channel section.
 
@@ -315,7 +315,7 @@ Move a package between the library and a channel section.
 
 **Restrictions:** Channel scope needs an existing non-DM conversation. Only locally authored packages or packages owned by the configured publishing repository can move; personal packages must first become shared. A move can relocate repository files. A channel leaving a package in the library retains an explicit grant.
 
-### `set_governance` (was `set_skill_governance`)
+### `set_governance`
 
 Set enabled, discoverable, and mandatory state.
 
@@ -334,9 +334,9 @@ Set enabled, discoverable, and mandatory state.
 
 ## skill_proposals
 
-Review requests for skill changes: one tool with an `action` (`propose`, `list`, `decide`). It replaces `propose_skill_change`, `list_skill_proposals` and `decide_skill_proposal`. The older names no longer work: a call by one runs nothing and is answered with the tool, action and fields to use now.
+Review requests for skill changes: one tool with an `action` (`propose`, `list`, `decide`). Older tool names no longer work: a call by one runs nothing and is answered with the tool, action and fields to use now.
 
-### `propose` (was `propose_skill_change`)
+### `propose`
 
 Submit a change that needs administrator review.
 
@@ -354,7 +354,7 @@ Submit a change that needs administrator review.
 
 **Restrictions:** Template kind needs a valid template. Feedback is note-only. Promotion requests wider scope or organization-wide assignment rather than bypassing governance.
 
-### `list` (was `list_skill_proposals`)
+### `list`
 
 Inspect review proposals.
 
@@ -368,7 +368,7 @@ Inspect review proposals.
 
 **Restrictions:** Lists proposals, not the separate staged source-revision approval queue. Text is bounded.
 
-### `decide` (was `decide_skill_proposal`)
+### `decide`
 
 Approve or reject a proposal.
 
@@ -386,9 +386,9 @@ Approve or reject a proposal.
 
 ## skill_sources
 
-Configure where catalog skills come from: one tool with an `action` (`list`, `add`, `set`, `remove`, `sync`, `exclude`), offered to organization admins only. Adding a source posts the admin approval card; the peer `token` given with `add` is held in memory for that card and never saved with it, so after a gateway restart the click reports that the token was not kept and the call must be made again. It replaces `list_skill_sources`, `add_skill_source`, `set_skill_source`, `remove_skill_source`, `sync_skill_sources` and `set_skill_excluded`. The older names no longer work: a call by one runs nothing and is answered with the tool, action and fields to use now, and an approval card saved under one before the upgrade is carried over to the new call by the update.
+Configure where catalog skills come from: one tool with an `action` (`list`, `add`, `set`, `remove`, `sync`, `exclude`), offered to organization admins only. Adding a source posts the admin approval card; the peer `token` given with `add` is held in memory for that card and never saved with it, so after a gateway restart the click reports that the token was not kept and the call must be made again. Older tool names no longer work: a call by one runs nothing and is answered with the tool, action and fields to use now, and an approval card saved under one before the upgrade is carried over to the new call by the update.
 
-### `list` (was `list_skill_sources`)
+### `list`
 
 Inspect source configuration and synchronization state.
 
@@ -400,7 +400,7 @@ Inspect source configuration and synchronization state.
 
 **Restrictions:** Source secrets are not echoed. Use IDs for targeted changes.
 
-### `add` (was `add_skill_source`)
+### `add`
 
 Register and immediately synchronize an external source.
 
@@ -420,7 +420,7 @@ Register and immediately synchronize an external source.
 
 **Restrictions:** Review stages eligible revisions rather than activating them. Git private-source credentials can be configured in the admin source form; token here is documented for peer access.
 
-### `set` (was `set_skill_source`)
+### `set`
 
 Update source policy without replacing its secret.
 
@@ -438,7 +438,7 @@ Update source policy without replacing its secret.
 
 **Restrictions:** Does not itself expose credentials or guarantee a sync. Pinning affects future source imports.
 
-### `remove` (was `remove_skill_source`)
+### `remove`
 
 Remove a configured source and tombstone its packages.
 
@@ -452,7 +452,7 @@ Remove a configured source and tombstone its packages.
 
 **Restrictions:** Tombstoned packages stop loading; history is restorable. This is wider than revoking one conversation grant.
 
-### `sync` (was `sync_skill_sources`)
+### `sync`
 
 Synchronize configured sources now.
 
@@ -466,7 +466,7 @@ Synchronize configured sources now.
 
 **Restrictions:** Review mode still stages changes. Empty configuration returns a diagnostic; disabled/pinned policies remain in force.
 
-### `exclude` (was `set_skill_excluded`)
+### `exclude`
 
 Persistently exclude or restore a source/bundled package.
 

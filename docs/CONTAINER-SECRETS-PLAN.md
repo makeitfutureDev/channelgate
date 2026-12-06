@@ -94,7 +94,7 @@ Rules: a secret's swap rules are `{hosts[], headers[], format}` with formats `be
 re-encodes), `query` and `body` (opt-in, narrowly scoped). Rules come from `cli-catalog.js`
 (extended with hosts + headers per provider: GitHub, Vercel, Supabase, Make, Anthropic, OpenAI,
 Composio) or from the admin when defining a secret ("used on hosts"). A secret with no rule is
-injected raw as today and is **flagged unprotected** in `list_secrets`, the settings UI and the
+injected raw as today and is **flagged unprotected** in `list_credentials` (type `secret`), the settings UI and the
 per-attempt credential inventory; the gateway switch `egressSecretsStrict` (default off at launch,
 default on one release later) refuses raw injection instead.
 
@@ -208,7 +208,7 @@ Then:
   real token never lands in the container. Spike required: Codex's refresh path and
   `codex login --with-access-token` behavior at the pinned version. Until then the shared mount is
   documented as the remaining cross-channel credential exposure.
-- Flip `egressSecretsStrict` default on; `list_secrets` reports the remaining raw (unruled)
+- Flip `egressSecretsStrict` default on; `list_credentials` (type `secret`) reports the remaining raw (unruled)
   secrets as a finding rather than a state.
 - Retire `remote-secret-bridge.js`'s outdated "sandbox-denied gateway root" comment and any
   code path that could reintroduce a raw-secret file under the artifact dir (a static check in

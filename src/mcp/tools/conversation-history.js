@@ -12,7 +12,6 @@ import { liveConnector } from "../../platforms/live.js";
 import { platformOr } from "../../platforms/registry.js";
 import { saveInboundAttachments } from "../../platforms/attachments.js";
 import { audience } from "../tool-audience.ts";
-import { replacesLine } from "../tool-names.ts";
 import { formatBytes as formatSize } from "../../util/bounded-bytes.js";
 
 // The connector a conversation's history and file tools use: the live one, or the chat system's
@@ -76,8 +75,7 @@ export function register(server, ctx) {
         "then the earliest replies. Returns " +
         "messages oldest→newest with author, time, safe file metadata (never a private download URL) and, for the whole " +
         "conversation, each message's thread. Scoped to this conversation only: it can't read other conversations (use " +
-        `the ${label} toolkit in Composio for a search across conversations); private messages are never included. ` +
-        replacesLine(["slack_channel_history", "slack_thread_replies"]),
+        `the ${label} toolkit in Composio for a search across conversations); private messages are never included.`,
       inputSchema: {
         thread: z.string().optional().describe('"current", a thread id from an earlier result, or omit for the whole conversation.'),
         limit: z.number().optional(),
@@ -120,8 +118,7 @@ export function register(server, ctx) {
         "otherwise the `message` id, the `thread` id when the message is a reply, and the `file` name when the message " +
         "has several. Scoped to this conversation: a file not posted here is refused, and so is one the app cannot reach " +
         "(a Google Drive share in Google Chat, a Teams file outside the SharePoint drives the administrator allowed), with " +
-        "the reason. A file already in this thread's uploads/ folder is reused without downloading again. Files up to the attachment cap (500 MB); you get a local path, never a private URL or a token. " +
-        replacesLine(["slack_download_file"]),
+        "the reason. A file already in this thread's uploads/ folder is reused without downloading again. Files up to the attachment cap (500 MB); you get a local path, never a private URL or a token.",
       inputSchema: {
         file: z.string().optional().describe("The file id shown in conversation_history (or a pasted file link), or the file's name when the message has several."),
         message: z.string().optional().describe("The message id shown under the file in conversation_history, when one is shown."),

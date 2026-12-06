@@ -247,7 +247,7 @@ invite the bot. See `references/messages.md`.
 | Create, list or revoke the requester's own HTTP run API token, skill catalog token or SSH key | `references/administration.md` | `gateway` → `add_credential`, `list_credentials`, `remove_credential` with `type` `api_token`, `skill_token` or `ssh_key` — a token is minted only in a turn the person started by writing here, shown once, never listed |
 | Check disk space, stale containers or old runtime images | `references/administration.md` | Host `/sudo` thread: `npm run runtime:storage` (reports, changes nothing). **Never run or suggest `podman system prune`, `podman system reset`, `podman volume prune`, `podman image prune -a` or `docker system prune`** — they can delete channel HOME volumes (engine sessions, CLI logins) or the runtime image. Report and ask; remove only via `-- --apply` when an admin says so |
 | Turn a channel's VPN on/off, read its private database, or set one up for another channel | `references/channel-vpn.md` | `gateway` → `list_settings`, `change_setting` (`vpn.enabled`, managers and admins), `query_channel_database`; provisioning is a host-operator runbook |
-| A skill, a rule or a note names a gateway tool that is not in your list | `references/renamed-tools.md` | the `gateway` tool whose description says it `Replaces:` that name, with the matching `action` |
+| A skill, a rule or a note names a gateway tool that is not in your list | `references/renamed-tools.md` | the `gateway` tool that page names for it, with the matching `action` |
 
 ## Tool identities: the bot, YOUR account, and the requester's account
 
