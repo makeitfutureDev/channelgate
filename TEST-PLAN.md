@@ -4956,9 +4956,73 @@ to be added, which this change could not do):
 5. With a Settings tab open, remove the person's dashboard access (or let the session expire),
    then try any change. Pass: the page says "Your session has ended…" with a Sign in link and no
    settings stay visible.
-6. On the testing gateway serving this release, open Settings → Connections. Pass: the
-   placeholder shows; record that this release must not reach `beta` or `main` before the
-   Activity Connections page does.
+6. On the testing gateway serving this release, open Settings → Connections. Pass: the section
+   lists the person's connections (→ Activity Connections and Skills on the dashboard release).
+
+### Activity Connections and Skills on the dashboard release
+
+Engine-independent: both read and change the person's own connections and skill grants through
+the Activity API and run no engine turn; what they show does not depend on which engine answers a
+conversation, and the pages are the same for a Slack, Microsoft Teams or Google Chat person's own
+session.
+
+Automated: `npm run test:browser -- test/activity-connections-ui-browser.test.ts
+test/activity-skills-ui-browser.test.ts test/activity-settings-ui-browser.test.ts
+test/activity-subscriptions-ui-browser.test.ts test/activity-shell-browser.test.ts`, then
+`node scripts/run-tests.mjs test/activity-shell.test.ts test/ui-build.test.ts
+test/ui-assets.test.ts test/ui-boundary-static.test.ts test/ui-headers.test.ts
+test/ui-route.test.ts test/ui-kit-format.test.ts test/activity-skills.test.js
+test/activity-connections-page.test.js`, `npm run check:types`, `npm run check:static` and
+`node scripts/check-ui-only.mjs <base>`. Pass: every file and command passes and the last prints
+`ui-only: yes`. Covered, in Chromium under the shell's exact policy, for a Slack person with a
+linked Teams account, a Teams-only and a Google-Chat-only person each signed in through the real
+link exchange, against the real connection routes with a fixture provider:
+`settings/connections/new` answers the release with `img-src 'self' data:
+https://logos.composio.dev https://assets.composio.dev`, opens Connections with 24 catalog cards
+and no request for the next page until Next; a logo loads from the CDN (`loading=lazy`,
+`referrerpolicy=no-referrer`) and a failed one shows initials; Back from an application keeps the
+page without asking again; search asks from the first page; Connected lists the person's own;
+`settings/connections?status=success` (the authorization return) opens the section; an account
+whose text is markup shows as text; a shared account has no Delete; Delete needs Confirm, a 503
+refusal shows beside it and a retry deletes, both with the session's `X-CG-CSRF`; Connect new
+refuses an empty alias, then shows "Continue to Gmail" linking to `https://connect.composio.dev/…`
+with `target=_blank` and `rel="noopener noreferrer"`, and the return path the provider received
+is `/activity/<session>/settings/connections`; with a personal token there is no catalog and the
+token card's hint names Slack Settings only for the Slack person; a 401 ends the page with
+"Your session has ended…" and no card stays; no sideways scroll at 390 and 1440 px in both themes.
+Skills is served from the same release with a page declaration added in memory (the checkout's
+release does not claim it): its entry loads from `/ui/<revision>/`; the Settings sections show
+Skills current and the header shows Settings current; "Only me" is first; the person's
+conversation lists its count and the requests waiting for approval; search and the On filter
+narrow the list; ticking a skill under "Only me" shows "1 to add", Save posts `{selected}` with
+`X-CG-CSRF`, the server stores it, the picker's count follows and it is still ticked after a
+reload; in the conversation the organization skill is on and locked, the waiting requests show
+who decides each (an organization admin, and for the Slack conversation also its own members by
+request number) with the note `<b>Tighten</b> the wording` as text; a dismissed question keeps
+unsaved ticks; a 401 on the list ends the page and no row stays; zero policy violations and no
+page error for every owner. (A skill can be scoped only to a conversation id of letters, digits,
+`_` and `-`, which a Teams or Google Chat id is not, so the members-decide request is covered for
+the Slack conversation only.)
+
+Live, on the testing gateway (not yet executed; the QA registry cases for these steps are still
+to be added, which this change could not do):
+
+1. Ship the commits with the real updater (`scripts/update.sh` on the testing gateway, port
+   4749). Pass: the dashboard-only path is taken, `/api/health` shows the same `instanceId`
+   before and after, and `uiView.revision` changes.
+2. With the gateway in Composio SDK mode, open the Activity dashboard from a private link on
+   Slack, on Microsoft Teams and on Google Chat, then Settings → Connections → Add connection.
+   Pass: the catalog shows with application logos; the browser console shows no
+   Content-Security-Policy message; Next shows the next page.
+3. Open Gmail, Connect new, enter an alias and choose Create connection link, then Continue to
+   Gmail and approve access. Pass: Composio opens in a new tab; after approving, the dashboard
+   opens Settings → Connections and the new account is listed under Gmail.
+4. Delete that account with Delete connection → Confirm deletion. Pass: it disappears from the
+   list.
+5. Open `/activity/<session>/skills`. Pass: the server's own Skills page answers (no page of the
+   release claims it yet) and still works as before.
+6. With a Connections tab open, let the session expire, then choose Refresh. Pass: the page says
+   "Your session has ended…" with a Sign in link and no connection stays visible.
 
 ### Activity feed table in the dashboard release
 
