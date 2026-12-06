@@ -850,9 +850,20 @@ Config that stays as **files** (read wholesale / bootstrap, hand-editable):
     in `src/` outside the three chat folders and the descriptor files
     `src/platforms/{slack,msteams,googlechat,adapters,registry,contract,ids}`. Declare the
     difference as a capability and read it through `platformSupports()` / `capabilitiesFor()`.
-  - **Harness names** (`harnessLiterals`, 59 at adoption): the same comparisons with `"claude"`,
-    `"codex"` or `"qwen"` outside `src/engines/`, an adapter's `cli` or `modelFamily` compared
-    with one included. Put the difference on the adapter's manifest and read the fact.
+  - **Harness names** (`harnessLiterals`, 59 at adoption, zero since 0.7.3 and
+    **zero-tolerance**): the same comparisons with `"claude"`, `"codex"` or `"qwen"`, an
+    adapter's `cli` or `modelFamily` compared with one included, anywhere in `src/` outside
+    `src/engines/` and `src/db/migrations.js`, and in the dashboard sources: `ui/` and the
+    hand-written files under `public/` (the generated copies — all of `public/ui/` and the
+    `public/<name>.js` that `npm run build:admin` writes from `ui/admin/` — are skipped; their
+    sources are scanned). Nothing is recorded: every site fails, the baseline file holds no
+    entry for it, a hand-added record is refused, and `--prune` writes none. The migrations
+    are exempt by name (`HARNESS_EXEMPT_FILES`) because they are append-only and one rewrites
+    stored historical engine ids. Put the difference on the adapter's manifest and read the
+    fact. A table keyed by harness id outside `src/engines/` (`SESSION_LOCATORS`,
+    `MCP_LISTERS`, `HARNESS_USAGE_SOURCES`, `SUBSCRIPTION_PROVIDERS`) must be complete over
+    the registry's harness ids, with a test that says so, so a new harness cannot fall
+    through it silently.
   - **SQL placement** (`sqlPrepare`, 75 at adoption, none recorded now): a `.prepare(` call in
     `src/slack/`, `src/platforms/msteams/`, `src/platforms/googlechat/`, `src/web/` or
     `src/mcp/`. A chat system and a front door reach data through a store module (the row
