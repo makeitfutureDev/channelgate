@@ -315,28 +315,4 @@ test("a catalog capability rejected by transport admission cannot become a new C
   }), null);
 });
 
-// The listers are a table keyed by harness id; the expressions below are the literal comparisons
-// they replaced, so the routing, the cache keys and the entitlement check are unchanged.
-test("MCP discovery lists through one table entry per harness, keyed as before", async () => {
-  const { HARNESS_IDS } = await import("../src/engines/license-state.js");
-  const { ENGINE_IDS } = await import("../src/engines/registry.js");
-  assert.deepEqual(Object.keys(discovery.MCP_LISTERS).sort(), [...HARNESS_IDS].sort(), "one lister per harness");
-  assert.ok(Object.isFrozen(discovery.MCP_LISTERS));
-  const oldKey = (engine, channelId) => (engine === "codex" && channelId ? `codex:${channelId}` : engine);
-  const oldIsCodex = (engine) => engine === "codex";
-  const engines = [...ENGINE_IDS, "", undefined, "unknown-engine", "constructor", "__proto__", "toString"];
-  for (const engine of engines) {
-    const lister = discovery.listerFor(engine);
-    assert.equal(lister, oldIsCodex(engine) ? discovery.MCP_LISTERS.codex : discovery.MCP_LISTERS.claude, String(engine));
-    assert.equal(Boolean(lister.channelEntitlement), oldIsCodex(engine), `${String(engine)} entitlement check`);
-    for (const channelId of ["", "C123"]) assert.equal(discovery.engineMcpCacheKey(engine, channelId), oldKey(engine, channelId), `${String(engine)} ${channelId}`);
-  }
-  assert.equal(discovery.engineMcpCacheKey("codex"), "codex");
-  assert.equal(discovery.MCP_LISTERS.codex.channelEntitlement, "channelCodexLogin");
-});
-
-test("an engine with no lister of its own lists as Claude does (a candidate for failing closed later)", () => {
-  for (const engine of ["qwen", "codex-eu", "codex-channel", "claude-extra", "unknown-engine"]) {
-    assert.equal(discovery.listerFor(engine), discovery.MCP_LISTERS.claude, engine);
-  }
-});
+// The lister table, its harness routing and the fail-closed answer: test/mcp-discovery-lister.test.ts.

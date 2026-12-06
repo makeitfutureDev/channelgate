@@ -8,7 +8,7 @@ import { resolveClaudeMcpConfig } from "../engines/claude-mcp.js";
 // interface that sees both. Its `codex_apps` tools are grouped by the prefix before the first dot
 // so the Admin UI can offer Boost.space, GitHub, Sites, etc. as separate checkboxes.
 import { spawn } from "node:child_process";
-import { mcpSelectionShape, requireAdapter } from "../engines/registry.js";
+import { harnessOf, mcpSelectionShape, requireAdapter } from "../engines/registry.js";
 import { processFailureMessage } from "../util/process-outcome.js";
 import { codexNoTelemetryArgs } from "../engines/codex-telemetry.js";
 import { channelCodexHome, codexAuthProcessEnv } from "./channel-codex-paths.js";
@@ -466,23 +466,34 @@ export function codexMcpPolicyFor(catalog = [], allowed = []) {
 
 // How each harness lists its optional MCP capabilities, keyed by harness id. `perChannel`: a
 // channel's own sign-in has its own inventory, cached under `<engine>:<channelId>`;
-// `channelEntitlement`: the Enterprise feature such a per-channel listing needs. An engine id
-// with no entry (a variant, a license, Qwen) lists as Claude does, as it always has — a candidate
-// for failing closed later.
+// `channelEntitlement`: the Enterprise feature such a per-channel listing needs. An engine id lists
+// through its harness (registry harnessOf: a variant, a license or Qwen lists as the CLI that runs
+// it); an id with no harness, or a harness with no entry, has no listing at all — never another
+// harness's command.
 export const MCP_LISTERS = Object.freeze({
   claude: Object.freeze({ list: async () => catalogFromClaudeList(await run("claude", ["mcp", "list"])), perChannel: false }),
   codex: Object.freeze({ list: ({ channelId = "" } = {}) => listCodexRuntimeMcps({ failClosed: false, channelId }), perChannel: true, channelEntitlement: "channelCodexLogin" }),
 });
-export const listerFor = (engine) => (Object.hasOwn(MCP_LISTERS, engine) ? MCP_LISTERS[engine] : MCP_LISTERS.claude);
+export const NO_MCP_LISTING = "this engine has no MCP listing";
+// The lister of an engine's harness, or null when it has none.
+export function listerFor(engine) {
+  const harness = typeof engine === "string" && engine ? harnessOf(engine) : "";
+  return harness && Object.hasOwn(MCP_LISTERS, harness) ? MCP_LISTERS[harness] : null;
+}
+function requireLister(engine) {
+  const lister = listerFor(engine);
+  if (lister) return lister;
+  throw Object.assign(new Error(`${String(engine || "This engine")}: ${NO_MCP_LISTING}.`), { code: "mcp_listing_unavailable" });
+}
 // The cache key of one engine's listing: per channel only for a harness whose channel sign-in has
 // its own inventory.
 export function engineMcpCacheKey(engine, channelId = "") {
-  return listerFor(engine).perChannel && channelId ? `${engine}:${channelId}` : engine;
+  return listerFor(engine)?.perChannel && channelId ? `${engine}:${channelId}` : engine;
 }
 
 // Re-run the engine's `mcp list` and update the cache. Dedupes concurrent refreshes.
 function refresh(engine, channelId = "") {
-  const lister = listerFor(engine);
+  const lister = requireLister(engine);
   const key = engineMcpCacheKey(engine, channelId);
   if (refreshing.has(key)) return refreshing.get(key);
   const version = cacheVersions.get(key) || 0;
@@ -504,7 +515,8 @@ function refresh(engine, channelId = "") {
 // immediately and refresh in the background when stale (stale-while-revalidate). Only the very
 // first call (cold cache) waits — and the admin UI loads this off the page's critical path.
 export async function listEngineMcps(engine = "claude", { channelId = "" } = {}) {
-  const lister = listerFor(engine);
+  // An engine with no listing fails closed with the reason, before any cache or entitlement read.
+  const lister = requireLister(engine);
   if (lister.channelEntitlement && channelId) {
     const { requireEnterpriseFeature } = await import("../ee/feature-entitlements.js");
     requireEnterpriseFeature(lister.channelEntitlement);

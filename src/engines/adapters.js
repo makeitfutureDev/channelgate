@@ -358,7 +358,7 @@ const codex = validateEngineAdapter({
   // and sign-in licenses inherit this by spreading; provider licenses turn it off.
   capacityContinuation: true,
   // A selected connection is stored as an entry of the app-server inventory (mcp-discovery.js),
-  // not as a pattern. Its variants and sign-in licenses inherit this; provider licenses do not.
+  // not as a pattern. Its variants and every license it backs (sign-in and provider) inherit this.
   mcpSelection: "inventory",
   supports: { nativeFork: true, warmPool: false, interruptSteer: false, permissionPrompt: false, compact: false, realCost: false, usageLimitFallback: true, userSkillOverlay: true, networkModes: FULL_NETWORK_MODES },
   modelBelongs: (m) => /^(?:gpt-|o[0-9]|codex)/.test(m),

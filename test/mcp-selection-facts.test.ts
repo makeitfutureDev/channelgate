@@ -1,10 +1,14 @@
 // A stored connection selection takes the shape its engine's MCP inventory gives it: a Claude-style
 // pattern ({name, match, namespace}) or a Codex-style inventory entry ({id, name, kind, serverName,
-// toolPrefix?}). persistedSelectionForEngine (src/gateway/mcp-discovery.js) chooses the shape; it
-// is compared here with the literal model-family expression it used before, over every registered
-// engine (the built-ins and their variants, plus one license of each kind below): the truth table
-// is unchanged, and an unknown engine still throws. The choice now reads the adapter's
-// `mcpSelection` fact through registry.mcpSelectionShape.
+// toolPrefix?}). persistedSelectionForEngine (src/gateway/mcp-discovery.js) chooses the shape from
+// the adapter's `mcpSelection` fact (registry.mcpSelectionShape). It is compared here with the
+// literal model-family expression it used before, over every registered engine (the built-ins and
+// their variants, plus one license of each kind below): the truth table is that expression's with
+// ONE change — a Codex PROVIDER license (codex-api/-aws/-gcp/-azure) now takes the Codex shape like
+// every other Codex license (it took Claude's pattern before). Nothing stored changes with it: the
+// conversation's one list keeps both descriptors per connection, no store asks a provider license
+// for its shape, and such a license opens no catalog connection at run time
+// (isolatedSignInOpensNoConnections). An unknown engine still throws.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { ensureTestEnv } from "./helpers.js";
@@ -29,8 +33,11 @@ const licenses = {
 getSettings();
 const engines: string[] = [...registry.ENGINE_IDS];
 
-// The expression as mcp-discovery.js wrote it before this change: true = the inventory shape.
+// The expression as mcp-discovery.js wrote it before the facts: true = the inventory shape.
 const oldInventory = (engine: string) => (registry.requireAdapter(engine).modelFamily || engine) === "codex";
+// The one row that flips: a Codex provider license.
+const codexProvider = (engine: string) => Boolean(registry.adapterFor(engine)?.license) && registry.harnessOf(engine) === registry.harnessOf("codex") && !oldInventory(engine);
+const inventoryNow = (engine: string) => oldInventory(engine) || codexProvider(engine);
 
 // One entry carrying every field of both shapes, so the shape chosen is visible in the result.
 const both = { name: "Fixture", match: "fixture", namespace: "mcp__fixture", id: "server:fixture", kind: "server", serverName: "fixture" };
@@ -45,18 +52,19 @@ test("the table covers each harness, a qwen engine and one license of every kind
   assert.match(licenses.codexApi, /^codex-api-/);
 });
 
-test("persistedSelectionForEngine keeps the shape the old model-family comparison chose", () => {
+test("persistedSelectionForEngine keeps the old model-family table except for Codex provider licenses", () => {
+  assert.deepEqual(engines.filter(codexProvider), [licenses.codexApi], "the only flipped row is the Codex provider license");
   for (const engine of engines) {
-    const expected = oldInventory(engine) ? INVENTORY : PATTERN;
+    const expected = inventoryNow(engine) ? INVENTORY : PATTERN;
     assert.deepEqual(persistedSelectionForEngine(engine, both), expected, engine);
-    if (oldInventory(engine)) assert.deepEqual(persistedSelectionForEngine(engine, group), group, `${engine} keeps a tool group`);
+    if (inventoryNow(engine)) assert.deepEqual(persistedSelectionForEngine(engine, group), group, `${engine} keeps a tool group`);
     else assert.equal(persistedSelectionForEngine(engine, group), null, `${engine} has no pattern for a tool group`);
   }
 });
 
-test("the shape per engine kind: Codex sign-ins keep the inventory, a Codex provider license and the rest the pattern", () => {
-  for (const engine of ["codex", "codex-eu", "codex-channel", licenses.codexLogin]) assert.deepEqual(persistedSelectionForEngine(engine, both), INVENTORY, engine);
-  for (const engine of ["claude", licenses.claudeLogin, licenses.claudeApi, licenses.codexApi]) assert.deepEqual(persistedSelectionForEngine(engine, both), PATTERN, engine);
+test("the shape per engine kind: every Codex license (sign-in or provider) the inventory, the rest the pattern", () => {
+  for (const engine of ["codex", "codex-eu", "codex-channel", licenses.codexLogin, licenses.codexApi]) assert.deepEqual(persistedSelectionForEngine(engine, both), INVENTORY, engine);
+  for (const engine of ["claude", licenses.claudeLogin, licenses.claudeApi]) assert.deepEqual(persistedSelectionForEngine(engine, both), PATTERN, engine);
 });
 
 test("an unknown engine still throws, and an unselectable entry is never stored", () => {
@@ -67,10 +75,10 @@ test("an unknown engine still throws, and an unselectable entry is never stored"
   }
 });
 
-test("mcpSelectionShape answers as the old model-family comparison did, for every engine", () => {
-  for (const engine of engines) assert.equal(registry.mcpSelectionShape(engine), oldInventory(engine) ? "inventory" : "pattern", engine);
+test("mcpSelectionShape answers by harness for every Codex license, as the old comparison did for the rest", () => {
+  for (const engine of engines) assert.equal(registry.mcpSelectionShape(engine), inventoryNow(engine) ? "inventory" : "pattern", engine);
   assert.equal(registry.adapterFor("codex").mcpSelection, "inventory", "declared on the built-in Codex sign-in");
-  assert.equal(registry.adapterFor(licenses.codexApi).mcpSelection, "pattern", "declared, not inherited, on a Codex provider license");
+  assert.equal(registry.adapterFor(licenses.codexApi).mcpSelection, "inventory", "inherited by a Codex provider license");
   assert.equal(registry.adapterFor("claude").mcpSelection, undefined, "Claude keeps the default");
   assert.throws(() => registry.mcpSelectionShape("unknown-engine"), /Unknown or unavailable engine/);
   assert.throws(() => registry.mcpSelectionShape(""), /Unknown or unavailable engine/);
@@ -80,7 +88,7 @@ test("the fact reaches the plain manifests the admin page reads", () => {
   type Manifest = { id: string; mcpSelection?: string };
   const byId = new Map<string, Manifest>((registry.engineUiManifest() as Manifest[]).map((manifest) => [manifest.id, manifest]));
   assert.equal(byId.get("codex")?.mcpSelection, "inventory");
-  assert.equal(byId.get(licenses.codexApi)?.mcpSelection, "pattern");
+  assert.equal(byId.get(licenses.codexApi)?.mcpSelection, "inventory");
   assert.equal(byId.get("claude")?.mcpSelection, undefined);
 });
 
@@ -111,4 +119,23 @@ test("an mcpSelection fact that is not one of the two shapes does not load", () 
   for (const good of MCP_SELECTION_SHAPES) assert.doesNotThrow(() => validateEngineAdapter({ ...codex, id: "selection-probe", mcpSelection: good }));
   const { mcpSelection: _shape, ...undeclared } = codex;
   assert.doesNotThrow(() => validateEngineAdapter({ ...undeclared, id: "selection-probe" }));
+});
+
+// Why the flip needs no stored conversion: the shape is read only when a selection is MADE (from a
+// harness catalog, or a channel-scoped license's own), never per license from what is stored, and a
+// Codex provider license opens no catalog connection whatever the stored entries look like. A
+// pattern-only, an inventory-only and a two-descriptor entry are each reported unavailable by name.
+test("a Codex provider license opens none of the stored connections, whichever descriptors they carry", async () => {
+  const adapter = registry.requireAdapter(licenses.codexApi) as { discoverMcps: () => Promise<unknown[]>; resolveOptionalMcpConfig: (list: unknown[]) => Promise<{ servers: object; rejected: unknown[]; unavailable: Array<{ key: string; name: string; reason: string }> }> };
+  const { ISOLATED_SIGN_IN_REASON } = await import("../src/engines/codex-eu.js");
+  const pinned = { name: "Docs", match: { serverName: "docs" }, namespace: "mcp__docs" };
+  const runtime = { id: "server:files", name: "files", kind: "server", serverName: "files" };
+  const twoParts = { ...pinned, name: "Tracker", namespace: "mcp__tracker", match: { serverName: "tracker" }, id: "server:tracker", kind: "server", serverName: "tracker" };
+  assert.deepEqual(await adapter.discoverMcps(), [], "nothing to select from on this license");
+  const result = await adapter.resolveOptionalMcpConfig([pinned, runtime, twoParts, group]);
+  assert.deepEqual(result.servers, {});
+  assert.deepEqual(result.rejected, []);
+  assert.deepEqual(result.unavailable.map((entry) => [entry.key, entry.reason]), [
+    ["server:Docs", ISOLATED_SIGN_IN_REASON], ["server:files", ISOLATED_SIGN_IN_REASON], ["server:tracker", ISOLATED_SIGN_IN_REASON], ["app:app:github", ISOLATED_SIGN_IN_REASON],
+  ]);
 });
