@@ -20,7 +20,7 @@ const { SSH_SELF_GRANT_NEEDS_MANAGER, SSH_SELF_GRANT_TIER, sshSelfGrantCard, ssh
 await store.ensureRoot();
 type Role = "admin" | "manager" | "member" | "guest";
 const textOf = (result: any): string => (result.content || []).map((part: any) => part.text || "").join("\n");
-const AWAITING = /`grant_channel_ssh` is awaiting approval \(request [^)]+\)\. The exact change is saved with no deadline/;
+const AWAITING = /`channel_ssh` with action `grant` is awaiting approval \(request [^)]+\)\. The exact change is saved with no deadline/;
 
 // One conversation managed by a named list, with an admin, a listed manager, an approved member
 // who is not listed and a named guest.
@@ -103,9 +103,9 @@ test("what a saved call records about its requester: only where the card is stri
   };
   const secret = (args: Record<string, unknown>) => ({ type: "secret", name: "X", ...args });
   // Anyone admitted asks, a manager clicks: the requester is held to "still allowed here".
-  assert.deepEqual(recorded("grant_channel_ssh"), { requesterTier: "" });
+  assert.deepEqual(recorded("channel_ssh", { action: "grant" }), { requesterTier: "" });
   // A worker asks, an admin clicks: unchanged.
-  assert.deepEqual(recorded("allow_channel_private_host", { host: "10.0.0.5", port: 22, address: "10.0.0.5" }), { requesterTier: "worker" });
+  assert.deepEqual(recorded("channel_hosts", { action: "allow_private", host: "10.0.0.5", port: 22, address: "10.0.0.5" }), { requesterTier: "worker" });
   assert.deepEqual(recorded("call_user", { reason: "x" }), { requesterTier: "worker" });
   assert.deepEqual(recorded("change_credential", secret({ mode: "readable", scope: "conversation" })), { requesterTier: "manage" });
   // Cards the requester or anyone working here clicks never asked a rank of the requester.
@@ -115,7 +115,7 @@ test("what a saved call records about its requester: only where the card is stri
   }
   // A gate with no card tier of its own, and one whose asker already holds the card's tier.
   assert.deepEqual(recorded("set_channel_admin_mode", { enabled: true }), {});
-  assert.deepEqual(recorded("grant_channel_ssh", { user: "U_SOMEONE_ELSE" }), {});
+  assert.deepEqual(recorded("channel_ssh", { action: "grant", user: "U_SOMEONE_ELSE" }), {});
   assert.deepEqual(recorded("change_credential", secret({ allow_host: "h.example", scope: "organization" })), {});
 });
 
@@ -135,9 +135,9 @@ for (const [label, prefix, platform, origin, person] of SURFACES) {
       for (const role of ["admin", "manager"] as Role[]) {
         const t = await turn(c, c.people[role], engine, approvals);
         try {
-          assert.match(await t.call("grant_channel_ssh"), /may now SSH into this channel's container/, `${role}: immediate`);
+          assert.match(await t.call("channel_ssh", { action: "grant" }), /may now SSH into this channel's container/, `${role}: immediate`);
           assert.ok((await c.sshUsers()).includes(c.people[role]));
-          assert.match(await t.call("revoke_channel_ssh"), /revoked here/);
+          assert.match(await t.call("channel_ssh", { action: "revoke" }), /revoked here/);
         } finally { await t.close(); }
       }
       assert.equal(approvals.length, 0, "no card for an admin or a manager");
@@ -147,7 +147,7 @@ for (const [label, prefix, platform, origin, person] of SURFACES) {
       {
         const t = await turn(c, c.people.guest, engine, approvals);
         try {
-          assert.match(await t.call("grant_channel_ssh"), /You are not allowed in this channel\. No approval card was posted and nothing was changed/);
+          assert.match(await t.call("channel_ssh", { action: "grant" }), /You are not allowed in this channel\. No approval card was posted and nothing was changed/);
         } finally { await t.close(); }
         assert.equal(approvals.length, 0, "no card for someone the conversation does not admit");
       }
@@ -157,24 +157,24 @@ for (const [label, prefix, platform, origin, person] of SURFACES) {
         approvals.length = 0;
         const t = await turn(c, c.people[role], engine, approvals);
         try {
-          const answer = await t.call("grant_channel_ssh");
+          const answer = await t.call("channel_ssh", { action: "grant" });
           assert.match(answer, AWAITING, `${role}: awaiting approval`);
           assert.match(answer, /when one of this channel's managers \(or an admin\) clicks Approve/);
           assert.match(answer, /Nothing has changed yet/);
           assert.ok(!(await c.sshUsers()).includes(c.people[role]), `${role}: nothing granted before the click`);
           // Naming themself explicitly is the same request.
-          assert.match(await t.call("grant_channel_ssh", { user: c.people[role] }), AWAITING);
+          assert.match(await t.call("channel_ssh", { action: "grant", user: c.people[role] }), AWAITING);
           // Their own status says who decides, never that no approval is needed.
-          const shown = await t.call("show_channel_ssh");
+          const shown = await t.call("channel_ssh", { action: "show" });
           assert.match(shown, /You are not granted here/);
           assert.match(shown, /one of this channel's managers \(or an admin\) approves it on a card/);
           assert.doesNotMatch(shown, /no manager or admin approval/i);
           // Someone else's access is never theirs to give.
-          assert.match(await t.call("grant_channel_ssh", { user: c.people.admin }), /Only this channel's managers \(or an admin\) can run `grant_channel_ssh`/);
+          assert.match(await t.call("channel_ssh", { action: "grant", user: c.people.admin }), /Only this channel's managers \(or an admin\) can run `channel_ssh` with action `grant`/);
         } finally { await t.close(); }
         assert.equal(approvals.length, 2, `${role}: one card per request, none for the refused one`);
         const body = approvals[0];
-        assert.equal(body.toolName, "grant_channel_ssh");
+        assert.equal(body.toolName, "channel_ssh");
         assert.equal(body.approvalType, "agent", "never the auto-approvable permission kind");
         assert.equal(body.requiredTier, "manage");
         assert.equal(body.channelId, c.channelId);
@@ -183,7 +183,7 @@ for (const [label, prefix, platform, origin, person] of SURFACES) {
         assert.match(body.toolInput.details, new RegExp(`^Give ${name} SSH access to THIS channel's container\\?`));
         assert.deepEqual({ kind: body.durableAction.kind, tool: body.durableAction.tool, args: body.durableAction.args, tier: body.durableAction.tier, requesterTier: body.durableAction.requesterTier,
           channelId: body.durableAction.channelId, slug: body.durableAction.slug, authorId: body.durableAction.authorId },
-        { kind: "control_plane", tool: "grant_channel_ssh", args: {}, tier: "manage", requesterTier: "", channelId: c.channelId, slug: c.slug, authorId: c.people[role] });
+        { kind: "control_plane", tool: "channel_ssh", args: { action: "grant" }, tier: "manage", requesterTier: "", channelId: c.channelId, slug: c.slug, authorId: c.people[role] });
 
         // Their own click and a fellow non-manager's are refused; nothing is granted.
         for (const clicker of [c.people[role], role === "member" ? c.people.guest : c.people.member]) {
@@ -204,12 +204,12 @@ for (const [label, prefix, platform, origin, person] of SURFACES) {
       approvals.length = 0;
       const member = await turn(c, c.people.member, engine, approvals);
       try {
-        assert.match(await member.call("grant_channel_ssh"), /already has SSH access here/);
+        assert.match(await member.call("channel_ssh", { action: "grant" }), /already has SSH access here/);
         assert.equal(approvals.length, 0);
         // Removing their own access is immediate; getting it back is a new request.
-        assert.match(await member.call("revoke_channel_ssh"), /revoked here/);
+        assert.match(await member.call("channel_ssh", { action: "revoke" }), /revoked here/);
         assert.equal(approvals.length, 0);
-        assert.match(await member.call("grant_channel_ssh"), AWAITING);
+        assert.match(await member.call("channel_ssh", { action: "grant" }), AWAITING);
         assert.ok(!(await c.sshUsers()).includes(c.people.member));
       } finally { await member.close(); }
       assert.equal(approvals.length, 1);
@@ -224,7 +224,7 @@ for (const [label, prefix, platform, origin, person] of SURFACES) {
       approvals.length = 0;
       const out = await turn(c, c.people.member, engine, approvals);
       try {
-        const refused = await out.call("grant_channel_ssh");
+        const refused = await out.call("channel_ssh", { action: "grant" });
         assert.match(refused, /You are not allowed in this channel\. No approval card was posted and nothing was changed/);
       } finally { await out.close(); }
       assert.equal(approvals.length, 0);
@@ -236,7 +236,7 @@ for (const [label, prefix, platform, origin, person] of SURFACES) {
       // A schedule or background agent carries its author; the gate does not care who is watching.
       for (const unattended of ["schedule", "background_agent"]) {
         const t = await turn(c, c.people.member, engine, approvals, { origin: unattended });
-        try { assert.match(await t.call("grant_channel_ssh"), AWAITING, unattended); } finally { await t.close(); }
+        try { assert.match(await t.call("channel_ssh", { action: "grant" }), AWAITING, unattended); } finally { await t.close(); }
       }
       assert.equal(approvals.length, 2);
       assert.deepEqual(await c.sshUsers(), []);
@@ -244,7 +244,7 @@ for (const [label, prefix, platform, origin, person] of SURFACES) {
       await store.patchChannelMeta(c.slug, { managers: [c.people.manager, c.people.member] });
       approvals.length = 0;
       const t = await turn(c, c.people.member, engine, approvals);
-      try { assert.match(await t.call("grant_channel_ssh"), /may now SSH/); } finally { await t.close(); }
+      try { assert.match(await t.call("channel_ssh", { action: "grant" }), /may now SSH/); } finally { await t.close(); }
       assert.equal(approvals.length, 0);
       assert.deepEqual(await c.sshUsers(), [c.people.member]);
     });
@@ -265,17 +265,17 @@ for (const [label, prefix, platform, origin, person] of SURFACES) {
       for (const engine of ["claude", "codex"]) {
         const t = await turn(c, named, engine, approvals);
         try {
-          const answer = await t.call("grant_channel_ssh");
+          const answer = await t.call("channel_ssh", { action: "grant" });
           assert.match(answer, AWAITING, engine);
           assert.match(answer, /Nothing has changed yet/);
-          assert.match(await t.call("show_channel_ssh"), /You are not granted here/);
+          assert.match(await t.call("channel_ssh", { action: "show" }), /You are not granted here/);
           // Someone else's access is not theirs to give.
-          assert.match(await t.call("grant_channel_ssh", { user: c.people.admin }), /Only this channel's managers \(or an admin\) can run `grant_channel_ssh`/);
+          assert.match(await t.call("channel_ssh", { action: "grant", user: c.people.admin }), /Only this channel's managers \(or an admin\) can run `channel_ssh` with action `grant`/);
         } finally { await t.close(); }
       }
       assert.equal(approvals.length, 2, "one card per request");
       for (const body of approvals) {
-        assert.deepEqual([body.toolName, body.approvalType, body.requiredTier, body.authorId, body.durableAction.requesterTier], ["grant_channel_ssh", "agent", "manage", named, ""]);
+        assert.deepEqual([body.toolName, body.approvalType, body.requiredTier, body.authorId, body.durableAction.requesterTier], ["channel_ssh", "agent", "manage", named, ""]);
         assert.match(body.toolInput.details, /^Give Nia Named SSH access to THIS channel's container\?/);
       }
       assert.deepEqual(await c.sshUsers(), [], "nothing is granted before a click");
@@ -285,7 +285,7 @@ for (const [label, prefix, platform, origin, person] of SURFACES) {
       assert.equal(own.ok, false);
       assert.match(own.error, /Only one of this channel's managers \(or an admin\) can approve this/);
       const outsider = await turn(c, c.people.member, "claude", approvals);
-      try { assert.match(await outsider.call("grant_channel_ssh"), /You are not allowed in this channel\. No approval card was posted and nothing was changed/); } finally { await outsider.close(); }
+      try { assert.match(await outsider.call("channel_ssh", { action: "grant" }), /You are not allowed in this channel\. No approval card was posted and nothing was changed/); } finally { await outsider.close(); }
       assert.equal(approvals.length, 2);
       assert.deepEqual(await c.sshUsers(), []);
 
@@ -315,7 +315,7 @@ test("a direct message's owner needs nobody; the tool itself refuses a non-manag
   const dm = { channelId: "D_SSH_OWN", slug: entry.slug as string, origin: "slack_foreground", thread: "1700000000.000800" } as Conversation;
   const approvals: any[] = [];
   const t = await turn(dm, owner, "claude", approvals);
-  try { assert.match(await t.call("grant_channel_ssh"), /may now SSH/); } finally { await t.close(); }
+  try { assert.match(await t.call("channel_ssh", { action: "grant" }), /may now SSH/); } finally { await t.close(); }
   assert.equal(approvals.length, 0);
   assert.deepEqual((await store.getChannelMeta(entry.slug)).sshUsers, [owner]);
 
@@ -323,7 +323,23 @@ test("a direct message's owner needs nobody; the tool itself refuses a non-manag
   // who clicked changes nothing, even though it never passes the gate again.
   const c = await conversation("C_", "slack", "slack_foreground");
   const raw = ctxFromClaims({ channelId: c.channelId, slug: c.slug, authorId: c.people.member, threadKey: c.thread, principalTrusted: true, origin: "approval", toolset: "full" }, { daemon: createDirectDaemonIpc({}) });
-  const replay = await createGatewayMcpServer(raw).invokeApproved("grant_channel_ssh", {});
+  const replay = await createGatewayMcpServer(raw).invokeApproved("channel_ssh", { action: "grant" });
   assert.match(replay.text, /needs the approval of one of this channel's managers \(or an admin\)\. Nothing was changed/);
   assert.deepEqual(await c.sshUsers(), []);
+});
+
+test("a card saved under grant_channel_ssh before the upgrade is refused at the click; its call translates to channel_ssh without reading the conversation", async () => {
+  const { retiredCall, retiredTool } = await import("../src/mcp/tool-names.ts");
+  const c = await conversation("C_", "slack", "slack_foreground");
+  const action = cp.buildControlPlaneAction({ channelId: c.channelId, slug: c.slug, createdBy: c.people.member, threadKey: c.thread }, { tool: "grant_channel_ssh", args: {}, tier: "manage", requesterTier: "" });
+  const refused = await click({ durableAction: action }, c.people.manager);
+  assert.equal(refused.ok, false);
+  assert.match(refused.error, /saved under `grant_channel_ssh`, which became `channel_ssh`/);
+  assert.deepEqual(await c.sshUsers(), []);
+  assert.equal(retiredTool("grant_channel_ssh")?.savedCard, undefined, "no close mark: the saved call translates");
+  const translated = retiredCall("grant_channel_ssh", action.args);
+  assert.deepEqual(translated, { tool: "channel_ssh", args: { action: "grant" } });
+  const applied = await click({ durableAction: { ...action, ...translated } }, c.people.manager);
+  assert.equal(applied.ok, true, applied.error);
+  assert.deepEqual(await c.sshUsers(), [c.people.member]);
 });

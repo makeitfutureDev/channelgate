@@ -136,7 +136,7 @@ test("an inspected tunnel refuses a non-TLS client with the reason and sends not
     const out = await runHelper(["sql.example.com", "1433"], { port: proxy.port, input: Buffer.from([0x12, 0x01, 0x00, 0x2f]), keepOpenMs: 2000 });
     assert.equal(out.code, 1);
     assert.equal(out.stdout, "");
-    assert.match(out.stderr, /^cg-egress-connect: sql\.example\.com:1433 is not a declared raw destination for this channel; the gateway's egress proxy carries only HTTPS \(TLS\) to it, and this client is not speaking TLS, so nothing was sent\. Ask for the exact host and port with allow_channel_ssh_host\(\{host: "sql\.example\.com", port: 1433\}\)/);
+    assert.match(out.stderr, /^cg-egress-connect: sql\.example\.com:1433 is not a declared raw destination for this channel; the gateway's egress proxy carries only HTTPS \(TLS\) to it, and this client is not speaking TLS, so nothing was sent\. Ask for the exact host and port with channel_hosts\(\{action: "allow_ssh", host: "sql\.example\.com", port: 1433\}\)/);
     assert.equal(out.stderr.split("\n").filter(Boolean).length, 1, "one line");
     assert.equal(proxy.received || 0, 0, "the refused bytes never left the container");
   } finally {
@@ -175,7 +175,7 @@ test("a client that waits for the server on an inspected tunnel gets one hint, a
     stdout.resume();
     const code = await connectThroughProxy({ host: "db.example.com", port: 3306, proxyPort: proxy.port, stdin, stdout, stderr, inspectHintMs: 20 });
     assert.equal(code, 0, "the hint does not end the tunnel; the server closing it does");
-    assert.match(err, /^cg-egress-connect: db\.example\.com:3306 is not a declared raw destination for this channel; .*no TLS handshake has arrived yet .*allow_channel_ssh_host\(\{host: "db\.example\.com", port: 3306\}\)/);
+    assert.match(err, /^cg-egress-connect: db\.example\.com:3306 is not a declared raw destination for this channel; .*no TLS handshake has arrived yet .*channel_hosts\(\{action: "allow_ssh", host: "db\.example\.com", port: 3306\}\)/);
     assert.equal(err.split("\n").filter(Boolean).length, 1);
   } finally {
     await proxy.close();

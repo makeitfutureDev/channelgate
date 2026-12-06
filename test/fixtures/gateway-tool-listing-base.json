@@ -996,38 +996,20 @@
     "taskSupport": "forbidden"
    }
   },
-  "allow_channel_ssh_host": {
-   "name": "allow_channel_ssh_host",
-   "description": "Request human approval to add one exact public SSH hostname or IPv4/IPv6 address to THIS channel's egressRawHosts. Any authorized channel member with write access may approve; no admin or /sudo is needed. The durable card survives restarts and is never auto-approved. Pass port for the actual SSH TCP port (1–65535), including 22: the approval opens ONLY that exact host:port. Omitting port preserves legacy ports 22, 5432 and 6543, while Network must remain on and private addresses remain blocked. After approval retry SSH with -o ProxyCommand='/opt/channelgate/bin/cg-egress-connect %h %p' and the existing key. Does not grant keys, enable Network, or enable rawNetwork.",
+  "channel_hosts": {
+   "name": "channel_hosts",
+   "description": "The raw network destinations THIS channel may reach through the egress proxy: one exact public SSH host, or one exact private or loopback host:port. Each request is checked and made exact before its card is posted; a destination that is already allowed needs no card. The durable approval card survives restarts and is never auto-approved. Network must be on. None of these grants an SSH key or secret access, enables Network, or enables rawNetwork.\nActions:\n- `allow_ssh`: request human approval to add one exact PUBLIC SSH hostname or IPv4/IPv6 address (`host`) to THIS channel's egressRawHosts. Any authorized channel member with write access may approve; no admin or /sudo is needed. Pass `port` for the actual SSH TCP port (1–65535), including 22: the approval opens ONLY that exact host:port. Omitting `port` preserves legacy ports 22, 5432 and 6543, while Network must remain on and private addresses remain blocked. After approval retry SSH with -o ProxyCommand='/opt/channelgate/bin/cg-egress-connect %h %p' and the existing key\n- `allow_private`: request ORGANIZATION-ADMIN approval to let THIS channel reach one exact PRIVATE or LOOPBACK destination `host`:`port` — e.g. a LAN SSH/SFTP server, an FTP server, a NAS, an internal API, or a local MCP server on the gateway host. The gateway resolves the host now and PINS that single address; the card shows it and only an admin can approve it. Traffic is a raw tunnel (SSH, FTP control, databases, http/https) to the pinned address and stops working if DNS later points elsewhere. Services on the gateway host's own loopback (localhost/127.0.0.1) are reached from the container as host.channelgate.internal:<port>, never 127.0.0.1. Cloud metadata, link-local addresses and the gateway's own admin port can never be approved. Passive FTP needs each data port approved too; prefer SFTP. For PUBLIC SSH hosts use action `allow_ssh` instead\n- `revoke_private`: remove an approved private destination from THIS channel (`host`, or `host` + `port`). Takes effect on the next connection\nReplaces: allow_channel_ssh_host, allow_channel_private_host, revoke_channel_private_host",
    "inputSchema": {
     "type": "object",
     "properties": {
-     "host": {
+     "action": {
       "type": "string",
-      "minLength": 1,
-      "maxLength": 253
+      "enum": [
+       "allow_ssh",
+       "allow_private",
+       "revoke_private"
+      ]
      },
-     "port": {
-      "type": "integer",
-      "minimum": 1,
-      "maximum": 65535
-     }
-    },
-    "required": [
-     "host"
-    ],
-    "$schema": "http://json-schema.org/draft-07/schema#"
-   },
-   "execution": {
-    "taskSupport": "forbidden"
-   }
-  },
-  "allow_channel_private_host": {
-   "name": "allow_channel_private_host",
-   "description": "Request ORGANIZATION-ADMIN approval to let THIS channel reach one exact PRIVATE or LOOPBACK destination host:port through the egress proxy — e.g. a LAN SSH/SFTP server, an FTP server, a NAS, an internal API, or a local MCP server on the gateway host. The gateway resolves the host now and PINS that single address; the card shows it and only an admin can approve it. Traffic is a raw tunnel (SSH, FTP control, databases, http/https) to the pinned address and stops working if DNS later points elsewhere. Services on the gateway host's own loopback (localhost/127.0.0.1) are reached from the container as host.channelgate.internal:<port>, never 127.0.0.1. Cloud metadata, link-local addresses and the gateway's own admin port can never be approved. Network must be on. Passive FTP needs each data port approved too; prefer SFTP. For PUBLIC SSH hosts use allow_channel_ssh_host instead.",
-   "inputSchema": {
-    "type": "object",
-    "properties": {
      "host": {
       "type": "string",
       "minLength": 1,
@@ -1045,34 +1027,7 @@
      }
     },
     "required": [
-     "host",
-     "port"
-    ],
-    "$schema": "http://json-schema.org/draft-07/schema#"
-   },
-   "execution": {
-    "taskSupport": "forbidden"
-   }
-  },
-  "revoke_channel_private_host": {
-   "name": "revoke_channel_private_host",
-   "description": "Remove an approved private destination from THIS channel (host, or host + port). Takes effect on the next connection.",
-   "inputSchema": {
-    "type": "object",
-    "properties": {
-     "host": {
-      "type": "string",
-      "minLength": 1,
-      "maxLength": 253
-     },
-     "port": {
-      "type": "integer",
-      "minimum": 1,
-      "maximum": 65535
-     }
-    },
-    "required": [
-     "host"
+     "action"
     ],
     "$schema": "http://json-schema.org/draft-07/schema#"
    },
@@ -1211,7 +1166,7 @@
   },
   "add_credential": {
    "name": "add_credential",
-   "description": "Create or register a credential, chosen by `type`: one of YOUR OWN tokens or SSH keys, a public link to one of this channel's files, or an environment secret.\nTypes:\n- `api_token`: Create a personal HTTP run API token for THIS conversation (`name`: a short label). Runs started with it act as YOU (your current role, your authorization here, your personal connections), are bound to this conversation, and stop working when you revoke the token or lose access. The value is shown ONCE.\n- `skill_token`: Create YOUR personal access token for the skill catalog's MCP endpoint (`name`: a label; laptop Claude Code, Codex, any MCP client). It reaches exactly what you reach: organization skills, the skills of channels that admit you, and your own personal skills; it can read, propose and edit within those rules, never export the library. Shown once; up to 5 active per person.\n- `ssh_key`: Register YOUR OWN SSH public key with the gateway (`public_key`, optional `label`), then ask for your own SSH access with grant_channel_ssh. Registering a key needs no approval and opens nothing by itself. An admin, a channel manager and the owner of a direct message get their own access at once; anyone else's request is saved and one of this channel's managers (or an admin) approves it on a card. Keys are per PERSON (one laptop key registered once), never per channel; the channel is chosen when connecting. Pass the single line of the .pub file exactly as pasted. Never accept a private key. Paste the single line of your PUBLIC key file (`~/.ssh/id_ed25519.pub`): it starts with ssh-ed25519, ecdsa-sha2-nistp256/384/521 or ssh-rsa.\n- `public_link`: Mint a TEMPORARY public download URL for one file in this channel's working folder (`path`, `purpose`, optional `minutes`) — anyone holding the link can fetch it, with no login. Use it only when the destination cannot take the file any other way: for Composio destinations use stage_file_for_composio instead, which publishes nothing. purpose \"upload\": for an API that ingests by URL (e.g. GOOGLEDRIVE_UPLOAD_FROM_URL). Lives 5 minutes by default, 15 at most, and may be fetched 5 times. Hand it to the API and do NOT post it in the conversation. purpose \"share\": for a person who asked for a link. Do NOT ask how long it should stay live first: if they named a duration, pass it as \"minutes\" exactly as given; otherwise omit \"minutes\" and the link lives 1440 minutes (24 hours). The ceiling is 2880 minutes (48 hours). After minting, tell them how long it lasts and that anyone with the URL can open it, and — when they did not name a duration — offer to make one with a different duration. A share link also needs a human Approve click. Requires an admin to have enabled public file links and set the gateway's Public URL.\n- `secret`: Set an environment secret (`name`, `value`). `scope`: `personal` (default) = YOUR OWN, injected into every run you author in any conversation and never into anyone else's; `organization` (ADMINS) = shared by EVERY conversation's runs — for a credential the whole deployment uses, not one team's account. A conversation's own secret of the same name still wins there. Write-only: nothing can read the value back. IMPORTANT: send it in a DM with the bot, never in a shared channel, and DELETE the message containing it immediately after. A conversation's own secrets are set in its Secrets modal or the admin UI, not here. Optional `hosts` (with `headers`, `format`) declares where the gateway's egress proxy may use it: a container then holds only a placeholder, swapped for the real value on those hosts alone. Well-known names (GitHub, Vercel, Supabase, Make, Composio tokens) are protected without it. Never declare a multi-tenant suffix such as *.vercel.app or *.github.io — it covers other customers' sites. Optional `mode`: auto (default) / hidden / readable — how containers receive it; hidden without `hosts` stays readable if the name or value shows it is used outside HTTPS (SMTP, database, signing key). Left out on an update, the stored choice is kept.\nA token (`api_token`, `skill_token`) is created only in a turn the person started by writing here (never from a schedule, a background agent, a loop or an API run), and the gateway announces every new token in the thread.\nReplaces: create_api_token, create_my_skill_token, add_my_ssh_key, create_public_file_link, set_secret",
+   "description": "Create or register a credential, chosen by `type`: one of YOUR OWN tokens or SSH keys, a public link to one of this channel's files, or an environment secret.\nTypes:\n- `api_token`: Create a personal HTTP run API token for THIS conversation (`name`: a short label). Runs started with it act as YOU (your current role, your authorization here, your personal connections), are bound to this conversation, and stop working when you revoke the token or lose access. The value is shown ONCE.\n- `skill_token`: Create YOUR personal access token for the skill catalog's MCP endpoint (`name`: a label; laptop Claude Code, Codex, any MCP client). It reaches exactly what you reach: organization skills, the skills of channels that admit you, and your own personal skills; it can read, propose and edit within those rules, never export the library. Shown once; up to 5 active per person.\n- `ssh_key`: Register YOUR OWN SSH public key with the gateway (`public_key`, optional `label`), then ask for your own SSH access with channel_ssh (action `grant`). Registering a key needs no approval and opens nothing by itself. An admin, a channel manager and the owner of a direct message get their own access at once; anyone else's request is saved and one of this channel's managers (or an admin) approves it on a card. Keys are per PERSON (one laptop key registered once), never per channel; the channel is chosen when connecting. Pass the single line of the .pub file exactly as pasted. Never accept a private key. Paste the single line of your PUBLIC key file (`~/.ssh/id_ed25519.pub`): it starts with ssh-ed25519, ecdsa-sha2-nistp256/384/521 or ssh-rsa.\n- `public_link`: Mint a TEMPORARY public download URL for one file in this channel's working folder (`path`, `purpose`, optional `minutes`) — anyone holding the link can fetch it, with no login. Use it only when the destination cannot take the file any other way: for Composio destinations use stage_file_for_composio instead, which publishes nothing. purpose \"upload\": for an API that ingests by URL (e.g. GOOGLEDRIVE_UPLOAD_FROM_URL). Lives 5 minutes by default, 15 at most, and may be fetched 5 times. Hand it to the API and do NOT post it in the conversation. purpose \"share\": for a person who asked for a link. Do NOT ask how long it should stay live first: if they named a duration, pass it as \"minutes\" exactly as given; otherwise omit \"minutes\" and the link lives 1440 minutes (24 hours). The ceiling is 2880 minutes (48 hours). After minting, tell them how long it lasts and that anyone with the URL can open it, and — when they did not name a duration — offer to make one with a different duration. A share link also needs a human Approve click. Requires an admin to have enabled public file links and set the gateway's Public URL.\n- `secret`: Set an environment secret (`name`, `value`). `scope`: `personal` (default) = YOUR OWN, injected into every run you author in any conversation and never into anyone else's; `organization` (ADMINS) = shared by EVERY conversation's runs — for a credential the whole deployment uses, not one team's account. A conversation's own secret of the same name still wins there. Write-only: nothing can read the value back. IMPORTANT: send it in a DM with the bot, never in a shared channel, and DELETE the message containing it immediately after. A conversation's own secrets are set in its Secrets modal or the admin UI, not here. Optional `hosts` (with `headers`, `format`) declares where the gateway's egress proxy may use it: a container then holds only a placeholder, swapped for the real value on those hosts alone. Well-known names (GitHub, Vercel, Supabase, Make, Composio tokens) are protected without it. Never declare a multi-tenant suffix such as *.vercel.app or *.github.io — it covers other customers' sites. Optional `mode`: auto (default) / hidden / readable — how containers receive it; hidden without `hosts` stays readable if the name or value shows it is used outside HTTPS (SMTP, database, signing key). Left out on an update, the stored choice is kept.\nA token (`api_token`, `skill_token`) is created only in a turn the person started by writing here (never from a schedule, a background agent, a loop or an API run), and the gateway announces every new token in the thread.\nReplaces: create_api_token, create_my_skill_token, add_my_ssh_key, create_public_file_link, set_secret",
    "inputSchema": {
     "type": "object",
     "properties": {
@@ -3080,44 +3035,27 @@
     "taskSupport": "forbidden"
    }
   },
-  "grant_channel_ssh": {
-   "name": "grant_channel_ssh",
-   "description": "Enable YOUR OWN SSH access into THIS channel's container: omit user or pass your own id/mention. An admin, a channel manager and the owner of a direct message get their own access at once; anyone else's request is saved and one of this channel's managers (or an admin) approves it on a card — the tool then answers that the request is awaiting approval, nothing has changed yet, and the gateway applies it on the click (a manager can also simply grant it to that person). This gives a full shell as the channel (its files, its CLI logins, Claude and Codex), the same credential/runtime scope as your own ordinary chat turns (admin or project, based on your current role), with channel-shared Claude/Codex conversation files. You must already be allowed in this channel; connecting requires your own registered key (add_credential with type ssh_key). Granting another person access requires a channel manager/admin, for whom it is immediate. Pass that person's user id or @mention.",
+  "channel_ssh": {
+   "name": "channel_ssh",
+   "description": "SSH access into THIS channel's container. It gives a full shell as the channel (its files, its CLI logins, Claude and Codex), the same credential/runtime scope as your own ordinary chat turns (admin or project, based on your current role), with channel-shared Claude/Codex conversation files. You must already be allowed in this channel; connecting requires your own registered key (add_credential with type ssh_key). One key per person; the channel rides in the ProxyCommand, so one person can connect to several channels at once.\nActions:\n- `show`: whether the gateway host is set up, who is granted, whether the requester can connect, live sessions, and the ssh config block to paste. Use for “how do I SSH into this”, “who has SSH here”, “give me the connection info”\n- `grant`: enable YOUR OWN SSH access: omit `user` or pass your own id/mention. An admin, a channel manager and the owner of a direct message get their own access at once; anyone else's request is saved and one of this channel's managers (or an admin) approves it on a card — the tool then answers that the request is awaiting approval, nothing has changed yet, and the gateway applies it on the click (a manager can also simply grant it to that person). Granting another person access requires a channel manager/admin, for whom it is immediate. Pass that person's user id or @mention as `user`\n- `revoke`: remove YOUR OWN SSH access immediately (omit `user` or pass your own id/mention); getting it back follows action `grant`'s rule again. Revoking another person's access requires a channel manager/admin, for whom it is immediate. New connections are refused at once; open sessions are closed on the next refresh\nReplaces: show_channel_ssh, grant_channel_ssh, revoke_channel_ssh",
    "inputSchema": {
     "type": "object",
     "properties": {
+     "action": {
+      "type": "string",
+      "enum": [
+       "show",
+       "grant",
+       "revoke"
+      ]
+     },
      "user": {
       "type": "string"
      }
     },
-    "$schema": "http://json-schema.org/draft-07/schema#"
-   },
-   "execution": {
-    "taskSupport": "forbidden"
-   }
-  },
-  "revoke_channel_ssh": {
-   "name": "revoke_channel_ssh",
-   "description": "Remove YOUR OWN SSH access immediately (omit user or pass your own id/mention); getting it back follows grant_channel_ssh's rule again. Revoking another person's access requires a channel manager/admin, for whom it is immediate. New connections are refused at once; open sessions are closed on the next refresh.",
-   "inputSchema": {
-    "type": "object",
-    "properties": {
-     "user": {
-      "type": "string"
-     }
-    },
-    "$schema": "http://json-schema.org/draft-07/schema#"
-   },
-   "execution": {
-    "taskSupport": "forbidden"
-   }
-  },
-  "show_channel_ssh": {
-   "name": "show_channel_ssh",
-   "description": "Show SSH access for THIS channel's container: whether the gateway host is set up, who is granted, whether the requester can connect, live sessions, and the ssh config block to paste (one key per person; the channel rides in the ProxyCommand, so one person can connect to several channels at once). Use for “how do I SSH into this”, “who has SSH here”, “give me the connection info”.",
-   "inputSchema": {
-    "type": "object",
-    "properties": {},
+    "required": [
+     "action"
+    ],
     "$schema": "http://json-schema.org/draft-07/schema#"
    },
    "execution": {
@@ -3948,9 +3886,7 @@
    "reset_gateway_guide",
    "list_settings",
    "change_setting",
-   "allow_channel_ssh_host",
-   "allow_channel_private_host",
-   "revoke_channel_private_host",
+   "channel_hosts",
    "query_channel_database",
    "list_credentials",
    "add_credential",
@@ -3987,9 +3923,7 @@
    "send_to_my_conversation",
    "mark_my_conversation_done",
    "ask_questions",
-   "grant_channel_ssh",
-   "revoke_channel_ssh",
-   "show_channel_ssh",
+   "channel_ssh",
    "stage_file_for_composio",
    "open_code_channel",
    "update_code_channel",
@@ -4025,9 +3959,7 @@
    "get_gateway_guide",
    "list_settings",
    "change_setting",
-   "allow_channel_ssh_host",
-   "allow_channel_private_host",
-   "revoke_channel_private_host",
+   "channel_hosts",
    "query_channel_database",
    "list_credentials",
    "add_credential",
@@ -4061,9 +3993,7 @@
    "send_to_my_conversation",
    "mark_my_conversation_done",
    "ask_questions",
-   "grant_channel_ssh",
-   "revoke_channel_ssh",
-   "show_channel_ssh",
+   "channel_ssh",
    "stage_file_for_composio",
    "open_code_channel",
    "update_code_channel",
@@ -4096,9 +4026,7 @@
    "get_gateway_guide",
    "list_settings",
    "change_setting",
-   "allow_channel_ssh_host",
-   "allow_channel_private_host",
-   "revoke_channel_private_host",
+   "channel_hosts",
    "query_channel_database",
    "list_credentials",
    "add_credential",
@@ -4131,9 +4059,7 @@
    "send_to_my_conversation",
    "mark_my_conversation_done",
    "ask_questions",
-   "grant_channel_ssh",
-   "revoke_channel_ssh",
-   "show_channel_ssh",
+   "channel_ssh",
    "stage_file_for_composio",
    "open_code_channel",
    "update_code_channel",
@@ -4166,9 +4092,7 @@
    "get_gateway_guide",
    "list_settings",
    "change_setting",
-   "allow_channel_ssh_host",
-   "allow_channel_private_host",
-   "revoke_channel_private_host",
+   "channel_hosts",
    "query_channel_database",
    "list_credentials",
    "add_credential",
@@ -4201,9 +4125,7 @@
    "send_to_my_conversation",
    "mark_my_conversation_done",
    "ask_questions",
-   "grant_channel_ssh",
-   "revoke_channel_ssh",
-   "show_channel_ssh",
+   "channel_ssh",
    "stage_file_for_composio",
    "open_code_channel",
    "update_code_channel",
@@ -4243,9 +4165,7 @@
    "update_gateway_guide",
    "reset_gateway_guide",
    "list_settings~2",
-   "allow_channel_ssh_host",
-   "allow_channel_private_host",
-   "revoke_channel_private_host",
+   "channel_hosts",
    "query_channel_database",
    "list_credentials",
    "add_credential",
@@ -4277,9 +4197,7 @@
    "set_channel_agent_profile",
    "send_agent_message",
    "continue_agent_conversation",
-   "grant_channel_ssh",
-   "revoke_channel_ssh",
-   "show_channel_ssh",
+   "channel_ssh",
    "stage_file_for_composio",
    "open_code_channel",
    "update_code_channel",
@@ -4304,9 +4222,7 @@
    "read_channel_memory",
    "get_gateway_guide",
    "list_settings~2",
-   "allow_channel_ssh_host",
-   "allow_channel_private_host",
-   "revoke_channel_private_host",
+   "channel_hosts",
    "query_channel_database",
    "list_credentials",
    "add_credential",
@@ -4334,9 +4250,7 @@
    "search_agents",
    "send_agent_message",
    "continue_agent_conversation",
-   "grant_channel_ssh",
-   "revoke_channel_ssh",
-   "show_channel_ssh",
+   "channel_ssh",
    "stage_file_for_composio",
    "open_code_channel",
    "update_code_channel",
@@ -4382,9 +4296,7 @@
    "reset_gateway_guide",
    "list_settings",
    "change_setting",
-   "allow_channel_ssh_host",
-   "allow_channel_private_host",
-   "revoke_channel_private_host",
+   "channel_hosts",
    "query_channel_database",
    "list_credentials",
    "add_credential",
@@ -4420,9 +4332,7 @@
    "read_my_conversation",
    "send_to_my_conversation",
    "mark_my_conversation_done",
-   "grant_channel_ssh",
-   "revoke_channel_ssh",
-   "show_channel_ssh",
+   "channel_ssh",
    "stage_file_for_composio",
    "open_code_channel",
    "update_code_channel",
@@ -4507,9 +4417,7 @@
    "reset_gateway_guide",
    "list_settings",
    "change_setting",
-   "allow_channel_ssh_host",
-   "allow_channel_private_host",
-   "revoke_channel_private_host",
+   "channel_hosts",
    "query_channel_database",
    "list_credentials",
    "add_credential",
@@ -4534,9 +4442,7 @@
    "read_my_conversation",
    "send_to_my_conversation",
    "mark_my_conversation_done",
-   "grant_channel_ssh",
-   "revoke_channel_ssh",
-   "show_channel_ssh",
+   "channel_ssh",
    "stage_file_for_composio~2",
    "open_code_channel~2",
    "update_code_channel~2",
@@ -4572,9 +4478,7 @@
    "get_gateway_guide",
    "list_settings",
    "change_setting",
-   "allow_channel_ssh_host",
-   "allow_channel_private_host",
-   "revoke_channel_private_host",
+   "channel_hosts",
    "query_channel_database",
    "list_credentials",
    "add_credential",
@@ -4596,9 +4500,7 @@
    "read_my_conversation",
    "send_to_my_conversation",
    "mark_my_conversation_done",
-   "grant_channel_ssh",
-   "revoke_channel_ssh",
-   "show_channel_ssh",
+   "channel_ssh",
    "stage_file_for_composio~2",
    "open_code_channel~2",
    "update_code_channel~2",
@@ -4631,9 +4533,7 @@
    "get_gateway_guide",
    "list_settings",
    "change_setting",
-   "allow_channel_ssh_host",
-   "allow_channel_private_host",
-   "revoke_channel_private_host",
+   "channel_hosts",
    "query_channel_database",
    "list_credentials",
    "add_credential",
@@ -4654,9 +4554,7 @@
    "read_my_conversation",
    "send_to_my_conversation",
    "mark_my_conversation_done",
-   "grant_channel_ssh",
-   "revoke_channel_ssh",
-   "show_channel_ssh",
+   "channel_ssh",
    "stage_file_for_composio~2",
    "open_code_channel~2",
    "update_code_channel~2",
@@ -4689,9 +4587,7 @@
    "get_gateway_guide",
    "list_settings",
    "change_setting",
-   "allow_channel_ssh_host",
-   "allow_channel_private_host",
-   "revoke_channel_private_host",
+   "channel_hosts",
    "query_channel_database",
    "list_credentials",
    "add_credential",
@@ -4712,9 +4608,7 @@
    "read_my_conversation",
    "send_to_my_conversation",
    "mark_my_conversation_done",
-   "grant_channel_ssh",
-   "revoke_channel_ssh",
-   "show_channel_ssh",
+   "channel_ssh",
    "stage_file_for_composio~2",
    "open_code_channel~2",
    "update_code_channel~2",
@@ -4754,9 +4648,7 @@
    "update_gateway_guide",
    "reset_gateway_guide",
    "list_settings~2",
-   "allow_channel_ssh_host",
-   "allow_channel_private_host",
-   "revoke_channel_private_host",
+   "channel_hosts",
    "query_channel_database",
    "list_credentials",
    "add_credential",
@@ -4777,9 +4669,7 @@
    "set_channel_agent_profile",
    "send_agent_message",
    "continue_agent_conversation",
-   "grant_channel_ssh",
-   "revoke_channel_ssh",
-   "show_channel_ssh",
+   "channel_ssh",
    "stage_file_for_composio~2",
    "open_code_channel~2",
    "update_code_channel~2",
@@ -4804,9 +4694,7 @@
    "read_channel_memory",
    "get_gateway_guide",
    "list_settings~2",
-   "allow_channel_ssh_host",
-   "allow_channel_private_host",
-   "revoke_channel_private_host",
+   "channel_hosts",
    "query_channel_database",
    "list_credentials",
    "add_credential",
@@ -4823,9 +4711,7 @@
    "search_agents",
    "send_agent_message",
    "continue_agent_conversation",
-   "grant_channel_ssh",
-   "revoke_channel_ssh",
-   "show_channel_ssh",
+   "channel_ssh",
    "stage_file_for_composio~2",
    "open_code_channel~2",
    "update_code_channel~2",
@@ -4871,9 +4757,7 @@
    "reset_gateway_guide",
    "list_settings",
    "change_setting",
-   "allow_channel_ssh_host",
-   "allow_channel_private_host",
-   "revoke_channel_private_host",
+   "channel_hosts",
    "query_channel_database",
    "list_credentials",
    "add_credential",
@@ -4898,9 +4782,7 @@
    "read_my_conversation",
    "send_to_my_conversation",
    "mark_my_conversation_done",
-   "grant_channel_ssh",
-   "revoke_channel_ssh",
-   "show_channel_ssh",
+   "channel_ssh",
    "stage_file_for_composio~2",
    "open_code_channel~2",
    "update_code_channel~2",
@@ -4963,9 +4845,7 @@
    "reset_gateway_guide",
    "list_settings",
    "change_setting",
-   "allow_channel_ssh_host",
-   "allow_channel_private_host",
-   "revoke_channel_private_host",
+   "channel_hosts",
    "query_channel_database",
    "list_credentials",
    "add_credential",
@@ -4991,9 +4871,7 @@
    "send_to_my_conversation",
    "mark_my_conversation_done",
    "ask_questions",
-   "grant_channel_ssh",
-   "revoke_channel_ssh",
-   "show_channel_ssh",
+   "channel_ssh",
    "stage_file_for_composio~3",
    "propose_thread_forks"
   ],
@@ -5026,9 +4904,7 @@
    "get_gateway_guide",
    "list_settings",
    "change_setting",
-   "allow_channel_ssh_host",
-   "allow_channel_private_host",
-   "revoke_channel_private_host",
+   "channel_hosts",
    "query_channel_database",
    "list_credentials",
    "add_credential",
@@ -5051,9 +4927,7 @@
    "send_to_my_conversation",
    "mark_my_conversation_done",
    "ask_questions",
-   "grant_channel_ssh",
-   "revoke_channel_ssh",
-   "show_channel_ssh",
+   "channel_ssh",
    "stage_file_for_composio~3",
    "propose_thread_forks"
   ],
@@ -5083,9 +4957,7 @@
    "get_gateway_guide",
    "list_settings",
    "change_setting",
-   "allow_channel_ssh_host",
-   "allow_channel_private_host",
-   "revoke_channel_private_host",
+   "channel_hosts",
    "query_channel_database",
    "list_credentials",
    "add_credential",
@@ -5107,9 +4979,7 @@
    "send_to_my_conversation",
    "mark_my_conversation_done",
    "ask_questions",
-   "grant_channel_ssh",
-   "revoke_channel_ssh",
-   "show_channel_ssh",
+   "channel_ssh",
    "stage_file_for_composio~3",
    "propose_thread_forks"
   ],
@@ -5139,9 +5009,7 @@
    "get_gateway_guide",
    "list_settings",
    "change_setting",
-   "allow_channel_ssh_host",
-   "allow_channel_private_host",
-   "revoke_channel_private_host",
+   "channel_hosts",
    "query_channel_database",
    "list_credentials",
    "add_credential",
@@ -5163,9 +5031,7 @@
    "send_to_my_conversation",
    "mark_my_conversation_done",
    "ask_questions",
-   "grant_channel_ssh",
-   "revoke_channel_ssh",
-   "show_channel_ssh",
+   "channel_ssh",
    "stage_file_for_composio~3",
    "propose_thread_forks"
   ],
@@ -5202,9 +5068,7 @@
    "update_gateway_guide",
    "reset_gateway_guide",
    "list_settings~2",
-   "allow_channel_ssh_host",
-   "allow_channel_private_host",
-   "revoke_channel_private_host",
+   "channel_hosts",
    "query_channel_database",
    "list_credentials",
    "add_credential",
@@ -5225,9 +5089,7 @@
    "set_channel_agent_profile",
    "send_agent_message",
    "continue_agent_conversation",
-   "grant_channel_ssh",
-   "revoke_channel_ssh",
-   "show_channel_ssh",
+   "channel_ssh",
    "stage_file_for_composio~3"
   ],
   "msteams / ssh session, member": [
@@ -5249,9 +5111,7 @@
    "read_channel_memory",
    "get_gateway_guide",
    "list_settings~2",
-   "allow_channel_ssh_host",
-   "allow_channel_private_host",
-   "revoke_channel_private_host",
+   "channel_hosts",
    "query_channel_database",
    "list_credentials",
    "add_credential",
@@ -5268,9 +5128,7 @@
    "search_agents",
    "send_agent_message",
    "continue_agent_conversation",
-   "grant_channel_ssh",
-   "revoke_channel_ssh",
-   "show_channel_ssh",
+   "channel_ssh",
    "stage_file_for_composio~3"
   ],
   "msteams / run API principal": [
@@ -5313,9 +5171,7 @@
    "reset_gateway_guide",
    "list_settings",
    "change_setting",
-   "allow_channel_ssh_host",
-   "allow_channel_private_host",
-   "revoke_channel_private_host",
+   "channel_hosts",
    "query_channel_database",
    "list_credentials",
    "add_credential",
@@ -5340,9 +5196,7 @@
    "read_my_conversation",
    "send_to_my_conversation",
    "mark_my_conversation_done",
-   "grant_channel_ssh",
-   "revoke_channel_ssh",
-   "show_channel_ssh",
+   "channel_ssh",
    "stage_file_for_composio~3"
   ],
   "msteams / unvouched run naming a member": [

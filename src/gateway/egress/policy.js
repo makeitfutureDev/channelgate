@@ -131,7 +131,7 @@ export async function checkDestination({ hostname, port, mode, allowHosts = null
     return checkPinned(host, portNumber, pinned, lookup, lookupTimeoutMs);
   }
   if (host === LOOPBACK_ALIAS) {
-    return refuse("not-approved", `${host}:${portNumber} is not an approved private destination for this channel; ask an admin with allow_channel_private_host.`);
+    return refuse("not-approved", `${host}:${portNumber} is not an approved private destination for this channel; ask an admin with channel_hosts (action allow_private).`);
   }
 
   let addresses;
@@ -148,7 +148,7 @@ export async function checkDestination({ hostname, port, mode, allowHosts = null
     if (kind === "" || (kind === "loopback" && loopbackOk)) continue;
     const label = kind === "invalid" ? "an invalid address" : `a ${kind} address`;
     const hint = kind === "private" || kind === "loopback" || kind.startsWith("carrier-grade")
-      ? ` An admin can approve this exact host and port with allow_channel_private_host${kind === "loopback" ? ` (reach it as ${LOOPBACK_ALIAS}:<port>)` : ""}.`
+      ? ` An admin can approve this exact host and port with channel_hosts (action allow_private)${kind === "loopback" ? ` (reach it as ${LOOPBACK_ALIAS}:<port>)` : ""}.`
       : "";
     return refuse("blocked-address", `${host} resolves to ${label}, which channels may not reach.${hint}`);
   }

@@ -88,7 +88,7 @@ export async function preparePrivateHost(ctx, value, { port, address: expected, 
     address = distinct[0];
   }
   address = address.toLowerCase();
-  if (classifyAddress(address) === "") throw new Error(`${host} resolves to a public address; use allow_channel_ssh_host for public destinations.`);
+  if (classifyAddress(address) === "") throw new Error(`${host} resolves to a public address; use channel_hosts with action allow_ssh for public destinations.`);
   const problem = privateAddressProblem(address, port);
   if (problem) throw new Error(`${host} (${address}) ${problem}.`);
   if (expected !== undefined && String(expected).toLowerCase() !== address) {

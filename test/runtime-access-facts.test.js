@@ -114,7 +114,7 @@ test("an enforced network note describes OFF refusals, ON private approvals and 
     assert.match(note, /Raw sockets \(ssh, database protocols\) go through the same proxy/);
     assert.match(note, /only while the switch is on/);
     assert.match(note, /github\.com:22/);
-    assert.match(note, /allow_channel_ssh_host/);
+    assert.match(note, /channel_hosts with action allow_ssh/);
     assert.match(note, /Allow network OFF, only engine endpoints and this conversation's selected remote MCP connectors are admitted\. The proxy refuses other destinations with HTTP 403 `network-off`/);
     assert.match(note, /Allow network ON, public destinations are admitted\. Private and loopback destinations are blocked by default/);
     assert.match(note, /organization admin can approve an exact host and port pinned to a private or loopback address for this channel/);

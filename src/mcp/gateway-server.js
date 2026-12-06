@@ -526,39 +526,46 @@ export function buildControlPlane(ctx) {
     ["remove_channel_mcps", { authz: "manage", details: AUTOMATIC }],
 
     // ── Egress destinations and SSH access (./tools/egress-hosts.js, ./tools/ssh-access.js) ──
-    // Validated before any card, and the canonical destination is what the saved call applies.
-    ["allow_channel_ssh_host", { authz: "worker",
-      prepare: { failure: "Couldn't request SSH egress", run: async (args) => {
-        const prepared = await prepareEgressHost(ctx, args?.host, { port: args?.port });
-        return { args: { host: prepared.host, ...(prepared.port === undefined ? {} : { port: prepared.port }) }, skipCard: prepared.alreadyAllowed };
-      } },
-      details: ({ host, port }) => `Allow raw TCP connections to ${host} for THIS channel on ${port === undefined ? "ports 22 (SSH), 5432 and 6543 (PostgreSQL)" : `TCP port ${port} only`}? This persists for future channel runs. Network must remain on; private addresses stay blocked. No SSH key or secret access is granted.` }],
-    ["allow_channel_private_host", { authz: "worker", tier: "admin",
-      prepare: { failure: "Couldn't request private egress", run: async (args) => {
-        const prepared = await preparePrivateHost(ctx, args?.host, { port: args?.port, address: args?.address });
-        return { args: { host: prepared.host, port: prepared.port, address: prepared.address }, skipCard: prepared.alreadyAllowed };
-      } },
-      details: ({ host, port, address }) => `Allow THIS channel to reach the PRIVATE destination ${host}:${port}, pinned to ${address}? Only an organization admin can approve. Traffic is tunnelled through the egress proxy to that exact address and port only (no other port, no other host on that network) and persists for future channel runs until revoked. No SSH key or secret access is granted.` }],
-    ["revoke_channel_private_host", { authz: "worker", details: AUTOMATIC }],
-    // Personal keys are self-service. A person's OWN SSH grant is automatic for an admin, the
-    // channel's managers and a direct message's owner; anyone else's is saved and one of the
-    // channel's managers clicks it (security review 2026-12-05, recommendation 7: an interactive
-    // shell in the container is never one unapproved sentence away for a member). A grant
-    // for ANOTHER person is a manager's own call and automatic for them; removing access only
-    // reduces.
-    ["grant_channel_ssh", { authz: args => ownSsh(args) ? "any" : "manage", tier: SSH_SELF_GRANT_TIER,
-      // Only a request that would post a card is refused here; every other refusal is the tool's own.
-      precheck: async (args) => {
-        if (!ownSsh(args)) return "";
-        const own = await ownSshState();
-        return own.automatic ? "" : sshSelfGrantProblem(own.meta, createdBy, own.roles);
-      },
-      details: async (args) => {
-        if (!ownSsh(args)) return null;
-        const own = await ownSshState();
-        return own.automatic ? null : sshSelfGrantCard(own.name);
-      } }],
-    ["revoke_channel_ssh", { authz: args => ownSsh(args) ? "any" : "manage", details: AUTOMATIC }],
+    // channel_hosts: validated before any card, and the canonical destination is what the saved
+    // call applies. A public SSH host is a write-access member's card; a private or loopback
+    // destination an organization admin's. Removing one only narrows.
+    ["channel_hosts", gateByAction({
+      allow_ssh: { authz: "worker",
+        prepare: { failure: "Couldn't request SSH egress", run: async (args) => {
+          const prepared = await prepareEgressHost(ctx, args?.host, { port: args?.port });
+          return { args: { host: prepared.host, ...(prepared.port === undefined ? {} : { port: prepared.port }) }, skipCard: prepared.alreadyAllowed };
+        } },
+        details: ({ host, port }) => `Allow raw TCP connections to ${host} for THIS channel on ${port === undefined ? "ports 22 (SSH), 5432 and 6543 (PostgreSQL)" : `TCP port ${port} only`}? This persists for future channel runs. Network must remain on; private addresses stay blocked. No SSH key or secret access is granted.` },
+      allow_private: { authz: "worker", tier: "admin",
+        prepare: { failure: "Couldn't request private egress", run: async (args) => {
+          const prepared = await preparePrivateHost(ctx, args?.host, { port: args?.port, address: args?.address });
+          return { args: { host: prepared.host, port: prepared.port, address: prepared.address }, skipCard: prepared.alreadyAllowed };
+        } },
+        details: ({ host, port, address }) => `Allow THIS channel to reach the PRIVATE destination ${host}:${port}, pinned to ${address}? Only an organization admin can approve. Traffic is tunnelled through the egress proxy to that exact address and port only (no other port, no other host on that network) and persists for future channel runs until revoked. No SSH key or secret access is granted.` },
+      revoke_private: { authz: "worker", details: AUTOMATIC },
+    })],
+    // channel_ssh: personal keys are self-service (add_credential). A person's OWN SSH grant is
+    // automatic for an admin, the channel's managers and a direct message's owner; anyone else's
+    // is saved and one of the channel's managers clicks it (security review 2026-12-05,
+    // recommendation 7: an interactive shell in the container is never one unapproved sentence
+    // away for a member). A grant for ANOTHER person is a manager's own call and automatic for
+    // them; removing access only reduces; showing it changes nothing.
+    ["channel_ssh", gateByAction({
+      show: { authz: "any", details: AUTOMATIC },
+      grant: { authz: args => ownSsh(args) ? "any" : "manage", tier: SSH_SELF_GRANT_TIER,
+        // Only a request that would post a card is refused here; every other refusal is the tool's own.
+        precheck: async (args) => {
+          if (!ownSsh(args)) return "";
+          const own = await ownSshState();
+          return own.automatic ? "" : sshSelfGrantProblem(own.meta, createdBy, own.roles);
+        },
+        details: async (args) => {
+          if (!ownSsh(args)) return null;
+          const own = await ownSshState();
+          return own.automatic ? null : sshSelfGrantCard(own.name);
+        } },
+      revoke: { authz: args => ownSsh(args) ? "any" : "manage", details: AUTOMATIC },
+    })],
 
     // ── Agent directory and agent mail (./tools/agent-directory.js, ./tools/agent-mail.js) ────
     ["set_channel_agent_profile", { authz: "manage", details: AUTOMATIC }],

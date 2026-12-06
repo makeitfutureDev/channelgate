@@ -157,7 +157,7 @@ test("a card stricter than who may ask: the requester is held to their own tier,
   const before = await getChannelMeta(SLUG);
   try {
     await saveChannelMeta(SLUG, { ...before, manageAccess: "admins", access: "approved" });
-    const action = cp.buildControlPlaneAction({ ...ctx, createdBy: MEMBER }, { tool: "grant_channel_ssh", args: {}, tier: "manage", requesterTier: "" });
+    const action = cp.buildControlPlaneAction({ ...ctx, createdBy: MEMBER }, { tool: "channel_ssh", args: { action: "grant" }, tier: "manage", requesterTier: "" });
     assert.equal(action.requesterTier, "");
     assert.equal(action.tier, "manage");
     const record = { id: "s1", status: "executing", channelId: CHANNEL, slug: SLUG, authorId: MEMBER, action };
@@ -169,7 +169,7 @@ test("a card stricter than who may ask: the requester is held to their own tier,
     // A manager's click applies it AS the non-manager requester.
     const applied = await cp.executeControlPlaneApproval({ ...record, decidedBy: ADMIN });
     assert.equal(applied.ok, true, applied.error);
-    assert.deepEqual(calls.map((c) => [c.tool, c.authorId, c.approvedBy]), [["grant_channel_ssh", MEMBER, ADMIN]]);
+    assert.deepEqual(calls.map((c) => [c.tool, c.authorId, c.approvedBy]), [["channel_ssh", MEMBER, ADMIN]]);
     // Without the recorded requester tier the same row would demand a manager of the requester.
     const { requesterTier: _dropped, ...strict } = action;
     assert.match((await cp.executeControlPlaneApproval({ ...record, action: strict, decidedBy: ADMIN })).error, /requester no longer manages this channel/);

@@ -1,5 +1,44 @@
 # ChannelGate — Features
 
+## A channel's raw network destinations and its SSH access are two tools with actions (0.7.3, 2026-12-06)
+
+Six gateway tools become two tools with an `action` (`src/mcp/tool-actions.ts`), on every chat
+system (Slack, Microsoft Teams, Google Chat) and for both harnesses. Each action's handler is the
+older tool's own; the descriptions keep every boundary, approval and credential statement of the
+tools they replace, and who may do what, the cards, their tiers and the answers are unchanged.
+
+- **`channel_hosts`** (`src/mcp/tools/egress-hosts.js`): `allow_ssh` (`host`, optional `port`;
+  was `allow_channel_ssh_host`) asks a durable card any authorized member with write access
+  approves; `allow_private` (`host`, `port`, `address` filled in by the gateway; was
+  `allow_channel_private_host`) pins the resolved address and asks an organization admin's
+  durable card; `revoke_private` (`host`, optional `port`; was `revoke_channel_private_host`) is
+  automatic. Calling needs write access in the channel for every action.
+- **`channel_ssh`** (`src/mcp/tools/ssh-access.js`): `show` (was `show_channel_ssh`), `grant` and
+  `revoke` (optional `user`; were `grant_channel_ssh` and `revoke_channel_ssh`). One's own grant
+  is automatic for an admin, a channel manager and a direct message's owner and a manager's
+  durable card for anyone else (`src/gateway/ssh-self-grant.ts`); a grant or removal for another
+  person is a manager's and automatic; removing one's own access is immediate.
+- **The gate** decides per action (`gateByAction` in `src/mcp/gateway-server.js`): the host and
+  port (and a private destination's pinned address) are checked and made exact before any card
+  (`prepareEgressHost` / `preparePrivateHost`, `src/gateway/egress-hosts.js`), the exact values are
+  what the card shows and the saved call applies (`{action, host, port, address}`), and a
+  destination already allowed posts no card. `show` has an open entry (no card). Another action's
+  field, or a missing one, is refused in words before any card. The frozen gate decisions of the
+  six older tools are unchanged through the calls they stand for.
+- **Older names**: the six are `RETIRED_TOOLS` entries (`src/mcp/tool-names.ts`, same fields,
+  the action alone routes): a call by one is refused with the new call, and a card saved under
+  one before the upgrade is refused at the click (ask again). The three card-posting names
+  (`allow_channel_ssh_host`, `allow_channel_private_host`, `grant_channel_ssh`) translate
+  statically, for a later migration of saved cards.
+- **Texts**: the egress proxy's refusal of an unapproved private destination
+  (`src/gateway/egress/policy.js`, text only), `cg-egress-connect`'s "not a declared raw
+  destination" line, the private-host preparation error, the run's network note, the SSH key
+  answer, the manual (`SKILL.md`, `references/administration.md`), the bundled `channelgate` skill's
+  `vpn-ssh-access.md`, `docs/SSH-ACCESS.md`, `docs/OPERATIONS.md` and the documentation site's SSH
+  control page name the new tools. `GATEWAY_TOOL_NAMES` names `channel_ssh` and `channel_hosts`
+  with a basis per action (93 names).
+  → TEST-PLAN: A channel's raw network destinations and its SSH access are two tools with actions.
+
 ## A custom work folder's first instruction file names its own chat system (0.7.3, 2026-12-06)
 
 When a conversation's work folder is a custom (real-project) folder with neither `CLAUDE.md` nor

@@ -77,7 +77,8 @@ export function gatewayRef() {
 // anyway). Each was read and decided on 2026-12-05; all 23 are named, so removing the bare rule
 // changed no existing tool's behavior. The three HTTP run API token tools and the three public file
 // link tools among them were merged into the credential tools in 0.7.3 and are named, on the same
-// bases, under GATEWAY_TOOL_NAMES.
+// bases, under GATEWAY_TOOL_NAMES; the three egress destination tools became `channel_hosts`
+// (GATEWAY_ACTION_TOOL_BASES).
 export const GATEWAY_TOOLS_REVIEWED_ALLOWED = Object.freeze({
   // Workspace browsing (src/mcp/tools/workspace-read.js): no write exists in the module; every
   // path is realpath-confined to the channel's work folder and its declared additional folders.
@@ -102,10 +103,6 @@ export const GATEWAY_TOOLS_REVIEWED_ALLOWED = Object.freeze({
   get_license_status: { basis: "read-only", why: "Tier, limits and usage counts; never the key." },
   set_license_key: { basis: "gateway-gated", why: "Admins only, at the gate and again in the handler." },
   clear_license_key: { basis: "gateway-gated", why: "Admins only, at the gate and again in the handler." },
-  // Egress destinations of the channel (src/mcp/tools/egress-hosts.js).
-  allow_channel_ssh_host: { basis: "gateway-gated", why: "Write-access members only; a durable card decides." },
-  allow_channel_private_host: { basis: "gateway-gated", why: "Write-access members only; an organization admin's durable card decides." },
-  revoke_channel_private_host: { basis: "gateway-gated", why: "Write-access members only; removes a destination." },
   // Ringing the requester's phone (src/mcp/tools/incoming-calls.ts).
   call_user: { basis: "gateway-gated", why: "The requester's own card decides; no recipient can be supplied." },
 });
@@ -167,6 +164,20 @@ export const GATEWAY_ACTION_TOOL_BASES = Object.freeze({
     remove: { basis: "gateway-gated", why: "Admins only, at the gate and again in the handler." },
     sync: { basis: "gateway-gated", why: "Admins only, at the gate and again in the handler." },
     exclude: { basis: "gateway-gated", why: "Admins only, at the gate and again in the handler." },
+  }),
+  // This channel's raw network destinations (src/mcp/tools/egress-hosts.js), merged in 0.7.3 from
+  // allow_channel_ssh_host, allow_channel_private_host and revoke_channel_private_host.
+  channel_hosts: Object.freeze({
+    allow_ssh: { basis: "gateway-gated", why: "Write-access members only; a durable card decides." },
+    allow_private: { basis: "gateway-gated", why: "Write-access members only; an organization admin's durable card decides." },
+    revoke_private: { basis: "gateway-gated", why: "Write-access members only; removes a destination." },
+  }),
+  // SSH access to this channel's container (src/mcp/tools/ssh-access.js), merged in 0.7.3 from
+  // show_channel_ssh, grant_channel_ssh and revoke_channel_ssh.
+  channel_ssh: Object.freeze({
+    show: { basis: "read-only", why: "This channel's SSH state and the connection block; changes nothing." },
+    grant: { basis: "gateway-gated", why: "One's own access: automatic for an admin, a manager or a direct message's owner, else a manager's durable card; another person's: managers only." },
+    revoke: { basis: "gateway-gated", why: "One's own access, or a manager's for another person; only takes access away." },
   }),
 });
 
@@ -241,10 +252,10 @@ export const GATEWAY_TOOL_NAMES = [
   "email_move",
   "email_set_flag",
   "email_send",
-  // ── Channel SSH access (src/mcp/tools/ssh-access.js).
-  "grant_channel_ssh",
-  "revoke_channel_ssh",
-  "show_channel_ssh",
+  // ── Channel SSH access and raw network destinations (src/mcp/tools/ssh-access.js, egress-hosts.js).
+  // Each has actions: its basis per action is GATEWAY_ACTION_TOOL_BASES.
+  "channel_ssh",
+  "channel_hosts",
   // ── Skills: the catalog, grants, templates, authoring, proposals and sources (src/mcp/tools/skills.js).
   // Each has actions: its basis per action is GATEWAY_ACTION_TOOL_BASES.
   "skill_catalog",

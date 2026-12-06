@@ -139,6 +139,16 @@ export const RETIRED_TOOLS: RetiredToolTable = Object.freeze({
   set_secret_mode: r("change_credential", { route: type("secret"), drop: ["allow_host"] }),
   allow_secret_host: r("change_credential", { route: type("secret"), rename: { host: "allow_host" }, drop: ["mode"] }),
 
+  // ── This channel's raw network destinations and its SSH access (src/mcp/tools/egress-hosts.js,
+  //    ssh-access.js), merged in 0.7.3. Same fields; the action alone routes. A card saved under
+  //    one of the three card-posting names translates with its arguments unchanged.
+  allow_channel_ssh_host: r("channel_hosts", { route: action("allow_ssh") }),
+  allow_channel_private_host: r("channel_hosts", { route: action("allow_private") }),
+  revoke_channel_private_host: r("channel_hosts", { route: action("revoke_private") }),
+  show_channel_ssh: r("channel_ssh", { route: action("show") }),
+  grant_channel_ssh: r("channel_ssh", { route: action("grant") }),
+  revoke_channel_ssh: r("channel_ssh", { route: action("revoke") }),
+
   // ── Slack's bot-token history, earlier-file and file-share tools became the neutral tools every
   //    chat system offers (src/mcp/tools/conversation-history.js, teams-native.js), in 0.7.3.
   slack_channel_history: r("conversation_history"),

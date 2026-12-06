@@ -93,7 +93,7 @@ gateway's web URL: a hostname behind an HTTP proxy such as Cloudflare never carr
 connection block would simply hang. The installer probes the address and compares the answering
 host key with this machine's own; a different key aborts, no answer is a warning (NAT hairpin
 often refuses a self-connection). The recorded values live in `endpoint.json` and go straight
-into every `show_channel_ssh` block, so fix them by rerunning the installer.
+into every `channel_ssh` (action `show`) block, so fix them by rerunning the installer.
 
 The installer is idempotent and creates:
 
@@ -115,7 +115,7 @@ The daemon needs no restart: it checks the directory every minute, closes any se
 previous daemon left open, exports the registered keys and binds the socket. Its boot log says
 `[ssh] attach socket …`. Until then every key registration (`add_credential` with type
 `ssh_key`) answers that the host is not set up
-yet, and `show_channel_ssh` names the installer.
+yet, and `channel_ssh` (action `show`) names the installer.
 
 ## Developer flow
 
@@ -125,7 +125,7 @@ yet, and `show_channel_ssh` names the installer.
    `list_credentials` and `remove_credential` with the same type list and remove your keys). Keys
    are per person, up to five, and a key can belong to one account only.
 2. **Ask for your own access**: say "enable SSH access for me" in that channel
-   (`grant_channel_ssh` with no `user` argument, or your own id/mention). Anyone already allowed
+   (`channel_ssh` with action `grant` and no `user` argument, or your own id/mention). Anyone already allowed
    there may ask. What happens next depends on who you are there
    (since 2026-12-05):
    - an **admin**, one of the channel's **managers** (Settings → Access → who may manage: an
@@ -146,7 +146,7 @@ yet, and `show_channel_ssh` names the installer.
    when a card was approved, and never admit someone the channel's access policy would refuse.
    Managers grant or revoke access for other people; that is automatic for a manager (since
    2026-10-07) and refused for anyone else.
-   To remove your own access, say "remove my SSH access" (`revoke_channel_ssh`, no `user`);
+   To remove your own access, say "remove my SSH access" (`channel_ssh` with action `revoke`, no `user`);
    that is always immediate.
 3. **Connect**: "show SSH access" in the channel prints the block to paste into `~/.ssh/config`:
 
@@ -326,7 +326,7 @@ egress proxy (image spec 1.6.0). An SSH session is inside that container, so the
   container, which has no route: `ssh -L 5432:db.example.com:5432 acme-app` fails. Forwards to
   container-local ports (`ssh -L 3000:localhost:3000 acme-app`) and every `-R` forward are
   unchanged. Reach an external database through the channel's VPN/database helper, or ask an admin
-  to approve its exact host and SSH port using `allow_channel_ssh_host` and connect from inside
+  to approve its exact host and SSH port using `channel_hosts` (action `allow_ssh`) and connect from inside
   using `cg-egress-connect` as the SSH ProxyCommand (and `-p` for a custom port).
 - **Outbound SSH goes through a helper.** `git clone git@github.com:org/repo.git` works in a
   session as is: `GIT_SSH_COMMAND` runs `ssh -o ProxyCommand='/opt/channelgate/bin/cg-egress-connect
@@ -364,7 +364,7 @@ none of this applies: values are real, and the network is the container's own.
 Every refusal is one line in the developer's terminal naming the remedy, and an
 `ssh_attach_refused` event. Every accepted session is an `ssh_session_start` / `ssh_session_end`
 pair in `events` and a row in `ssh_sessions` (who, which channel, from where, how long, why it
-ended); `show_channel_ssh` lists the live ones.
+ended); `channel_ssh` (action `show`) lists the live ones.
 
 ## Security model, plainly
 
@@ -469,7 +469,7 @@ ended); `show_channel_ssh` lists the live ones.
   helper sees the proxy's `X-ChannelGate-Tunnel: inspect` answer and refuses a non-TLS client (SSH,
   SQL Server, PostgreSQL) before a byte leaves the container. A client that waits for the server to
   speak first (MySQL, SMTP) gets the same line as a hint after five seconds. Ask for the exact host
-  and port with `allow_channel_ssh_host({host, port})`.
+  and port with `channel_hosts` (action `allow_ssh`, `{host, port}`).
 - *Connection drops on daemon restart* — expected; reconnect.
 - *History differs from another person's Slack session* — ordinary Claude/Codex channel histories
   share the same transcript mounts across roles. Compare the channel/install identity and check

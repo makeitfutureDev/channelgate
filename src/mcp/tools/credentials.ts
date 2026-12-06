@@ -98,7 +98,7 @@ const ADD_LINES: Record<CredentialType, string> = {
   skill_token: "Create YOUR personal access token for the skill catalog's MCP endpoint (`name`: a label; laptop Claude Code, Codex, any MCP client). "
     + "It reaches exactly what you reach: organization skills, the skills of channels that admit you, and your own personal skills; "
     + "it can read, propose and edit within those rules, never export the library. Shown once; up to 5 active per person.",
-  ssh_key: `Register YOUR OWN SSH public key with the gateway (\`public_key\`, optional \`label\`), then ask for your own SSH access with grant_channel_ssh. `
+  ssh_key: `Register YOUR OWN SSH public key with the gateway (\`public_key\`, optional \`label\`), then ask for your own SSH access with channel_ssh (action \`grant\`). `
     + `Registering a key needs no approval and opens nothing by itself. ${OWN_ACCESS_RULE}. ${KEY_DOC} `
     + `Pass the single line of the .pub file exactly as pasted. Never accept a private key. ${SSH_PUBLIC_KEY_HELP}`,
   public_link: PUBLIC_LINK_LINES.add,
