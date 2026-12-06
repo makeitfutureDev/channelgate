@@ -64,7 +64,7 @@ dispatch and report that actual choice.
 
 The semantic stage should still name an outcome the user recognizes, such as “Validate every
 subscription row”; do not turn `Read`, `Bash`, internal API calls, or subagent tool calls into plan
-stages. Slack renders the stages inside the answer's same expandable toolbox as automatic tool and
+stages. The gateway renders the stages inside the answer's same expandable toolbox as automatic tool and
 subagent history; it does not post a separate Plan message. The shimmering assistant status remains temporary and
 shows only what is happening right now.
 
@@ -81,7 +81,7 @@ Ask long-running subagents to return or message checkpoint counts when their int
 Show exact evidence coverage such as `343/1,750 rows`, `batches 008–009 active`, `37/100 files`, and
 `1 disagreement awaiting reconciliation`; do not use a vague “still working” when a count exists.
 Continuous tracking does not mean one update per item: batch updates should be frequent enough to
-show movement without flooding Slack. The gateway heartbeat and native subagent rows provide
+show movement without flooding {{PLATFORM}}. The gateway heartbeat and native subagent rows provide
 liveness between meaningful semantic snapshots.
 
 Preserve stable step IDs and order throughout the run; change statuses and concise context,
@@ -196,4 +196,4 @@ After reconciliation and read-back finish, send the terminal snapshot before the
 }
 ```
 
-Keep normal Slack replies concise; the live plan carries the stage-by-stage detail.
+Keep normal {{PLATFORM}} replies concise; the live plan carries the stage-by-stage detail.

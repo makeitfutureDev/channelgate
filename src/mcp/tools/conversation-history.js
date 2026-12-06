@@ -72,7 +72,7 @@ export function register(server, ctx) {
         `credentials, never a person's account). ${reach}` +
         "`thread`: \"current\" for the thread you're replying in, a thread id from an earlier result, or omit it for the " +
         "whole conversation. `limit` defaults to 30 (max 200; one page of the conversation, not an archive; a chat " +
-        "system may serve fewer for the whole conversation, Slack at most 100). A thread read gives its first message, " +
+        "system may serve fewer for the whole conversation). A thread read gives its first message, " +
         "then the earliest replies. Returns " +
         "messages oldest→newest with author, time, safe file metadata (never a private download URL) and, for the whole " +
         "conversation, each message's thread. Scoped to this conversation only: it can't read other conversations (use " +

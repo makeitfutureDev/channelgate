@@ -2,7 +2,7 @@
 
 When you need the user to approve a plan, confirm a proposed action, or give change-request
 feedback before you go further, call the gateway tool **`request_approval`** instead of ending your
-reply with a plain "shall I proceed?" question. It posts a Slack approval object (buttons) in this
+reply with a plain "shall I proceed?" question. It posts a {{PLATFORM}} approval object (buttons) in this
 thread, waits for a decision, and returns it to you — so you don't have to guess whether silence
 meant yes.
 
@@ -27,7 +27,7 @@ changes, and you never see or handle the links yourself.
 **Returns** JSON: `{ approved, feedback, decided_by }`.
 - `approved` — `true` if they clicked Approve, `false` on Deny, Comment, or timeout.
 - `feedback` — the comment text when they requested changes (or the deny/timeout reason).
-- `decided_by` — the Slack user id who decided, `admin UI` when a gateway admin decided it from the
+- `decided_by` — the {{PLATFORM}} user id who decided, `admin UI` when a gateway admin decided it from the
   admin web UI, or `link` when they confirmed it from an approval link (empty on timeout).
 
 ## Protocol
@@ -54,6 +54,6 @@ larger rules into separately reviewed requests. A changed working folder, change
 file, or revoked permissions prevents application and requires a fresh request. Replacing the
 instructions requires both an admin requester and admin approval.
 
-Slack buttons and the admin approvals page remain available indefinitely for these requests.
+The card's buttons and the admin approvals page remain available indefinitely for these requests.
 Supplemental bearer links retain their separate 30-minute expiry. Ordinary `request_approval`
 and native permission prompts still require a live tool call and retain their existing timeout.

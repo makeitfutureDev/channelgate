@@ -17,7 +17,28 @@ import { replacesLine } from "../tool-names.ts";
 import { conversationConnector } from "./conversation-history.js";
 import { registerChatList } from "./chat-lists.ts";
 
-export function register(server, ctx) {
+type ToolResult = { content: { type: string; text?: string }[]; isError?: boolean; [key: string]: unknown };
+interface ServerLike {
+  // The SDK validates the arguments against the tool's input schema before the handler runs.
+  registerTool: (name: string, definition: object, handler: (args: any, extra?: unknown) => Promise<ToolResult>) => unknown;
+}
+interface RichRepliesConnector {
+  ready?: () => boolean;
+  uploadSnippet?: (args: { conversationId: string; threadKey?: string; content: string; title: string; filename: string; comment: string }) => Promise<{ permalink?: string }>;
+  postTable?: (args: Record<string, unknown>) => Promise<unknown>;
+  postChart?: (args: Record<string, unknown>) => Promise<unknown>;
+  composeReply?: (sections: unknown) => Promise<{ blocks: number }>;
+  [method: string]: unknown;
+}
+interface AdapterLike { label: string; [fact: string]: unknown }
+export interface ChatRepliesContext {
+  channelId: string;
+  threadKey?: string;
+  progressReport?: boolean;
+  text: (value: string) => ToolResult;
+}
+
+export function register(server: ServerLike, ctx: ChatRepliesContext): void {
   registerChatList(server, ctx);
   registerRichReplies(server, ctx);
 }
@@ -33,19 +54,23 @@ export function register(server, ctx) {
 // the launching thread when there is one, or the conversation's top level.
 //
 // `adapter` and `connector` are for tests (a chat system with the capability that ships none).
-export function registerRichReplies(server, ctx, { adapter = null, connector = null } = {}) {
+export function registerRichReplies(
+  server: ServerLike,
+  ctx: ChatRepliesContext,
+  { adapter = null, connector = null }: { adapter?: AdapterLike | null; connector?: RichRepliesConnector | null } = {},
+): void {
   const { channelId, text, threadKey } = ctx;
   const platform = platformOfConversation(channelId);
-  const surface = adapter || platformFor(platform);
+  const surface = (adapter || platformFor(platform)) as AdapterLike | null;
   if (!surface) return;
-  const reach = () => connector || conversationConnector(platform);
+  const reach = (): RichRepliesConnector | null => connector || conversationConnector(platform);
   const offered = reach();
   if (!offered) return;
-  const caps = effectiveCapabilities(surface);
+  const caps = effectiveCapabilities(surface) as Record<string, unknown>;
   const label = surface.label;
-  const has = (capability, method) => caps[capability] === true && typeof offered[method] === "function";
+  const has = (capability: string, method: string) => caps[capability] === true && typeof offered[method] === "function";
   // The connector a call uses, re-read at the call: a transport may have gone away since listing.
-  const live = (method) => {
+  const live = (method: string): RichRepliesConnector | null => {
     const now = reach();
     return typeof now?.[method] === "function" && now.ready?.() !== false ? now : null;
   };
@@ -56,6 +81,7 @@ export function registerRichReplies(server, ctx, { adapter = null, connector = n
   const lighterThanList = caps.lists
     ? `, and lighter than a 100-row ${label} List (use a List only for a tracker people edit; use THIS for a read-only table/export)`
     : "";
+  const message = (e: unknown) => String((e as { message?: unknown } | null)?.message || e);
 
   // A file snippet: a big or wide table as CSV/TSV, which the chat system renders as a scrollable
   // spreadsheet grid — the right shape for a large/wide table that a message code block would cram
@@ -82,11 +108,11 @@ export function registerRichReplies(server, ctx, { adapter = null, connector = n
         comment: z.string().optional(),
       },
     }),
-    async ({ content, title, filename, comment }) => {
+    async ({ content, title, filename, comment }: { content: string; title?: string; filename?: string; comment?: string }) => {
       if (!channelId) return text("No channel context — can't upload a snippet here.");
       if (!String(content || "").trim()) return text("Nothing to upload — pass the table/text as `content`.");
       const connection = live("uploadSnippet");
-      if (!connection) return text(notConnected);
+      if (!connection?.uploadSnippet) return text(notConnected);
       try {
         const { permalink } = await connection.uploadSnippet({
           conversationId: channelId,
@@ -98,7 +124,7 @@ export function registerRichReplies(server, ctx, { adapter = null, connector = n
         });
         return text(`✅ Posted the snippet to this thread${permalink ? ` (${permalink})` : ""}. It's a ${label} file — don't also paste the table into a message.`);
       } catch (e) {
-        return text(`Couldn't upload the snippet: ${e.message}`);
+        return text(`Couldn't upload the snippet: ${message(e)}`);
       }
     }
   );
@@ -130,10 +156,10 @@ export function registerRichReplies(server, ctx, { adapter = null, connector = n
         summary: z.string().max(3000).optional(),
       },
     }),
-    async ({ caption, headers, rows, page_size, row_header_column, summary }) => {
+    async ({ caption, headers, rows, page_size, row_header_column, summary }: Record<string, unknown>) => {
       if (!channelId) return text("No channel context — can't post a table here.");
       const connection = live("postTable");
-      if (!connection) return text(notConnected);
+      if (!connection?.postTable) return text(notConnected);
       try {
         await connection.postTable({
           conversationId: channelId,
@@ -147,7 +173,7 @@ export function registerRichReplies(server, ctx, { adapter = null, connector = n
         });
         return text(`✅ Posted the native ${label} table to this thread. Don't also paste the table into the reply.`);
       } catch (e) {
-        return text(`Couldn't post the table: ${e.message}`);
+        return text(`Couldn't post the table: ${message(e)}`);
       }
     }
   );
@@ -174,10 +200,10 @@ export function registerRichReplies(server, ctx, { adapter = null, connector = n
         summary: z.string().max(3000).optional(),
       },
     }),
-    async ({ chart_type, title, series, segments, x_label, y_label, summary }) => {
+    async ({ chart_type, title, series, segments, x_label, y_label, summary }: Record<string, unknown>) => {
       if (!channelId) return text("No channel context — can't post a chart here.");
       const connection = live("postChart");
-      if (!connection) return text(notConnected);
+      if (!connection?.postChart) return text(notConnected);
       try {
         await connection.postChart({
           conversationId: channelId,
@@ -192,7 +218,7 @@ export function registerRichReplies(server, ctx, { adapter = null, connector = n
         });
         return text(`✅ Posted the native ${chart_type} chart to this thread. Don't also redraw or paste the chart data in the reply.`);
       } catch (e) {
-        return text(`Couldn't post the chart: ${e.message}`);
+        return text(`Couldn't post the chart: ${message(e)}`);
       }
     }
   );
@@ -224,7 +250,7 @@ export function registerRichReplies(server, ctx, { adapter = null, connector = n
         replacesLine(["slack_compose_reply"]),
       inputSchema: { sections: composeReplyInputSchema.shape.sections },
     }),
-    async ({ sections }) => {
+    async ({ sections }: { sections: { type: string }[] }) => {
       if (!channelId) return text("No channel context — can't compose a reply here.");
       const connection = reach();
       if (typeof connection?.composeReply !== "function") return text(notConnected);
@@ -236,9 +262,10 @@ export function registerRichReplies(server, ctx, { adapter = null, connector = n
           "don't paste the same chart/table data again.",
         );
       } catch (e) {
-        const reason = e?.issues?.length
-          ? e.issues.map((issue) => `${issue.path?.join(".") || "sections"}: ${issue.message}`).join("; ")
-          : String(e?.message || e);
+        const issues = (e as { issues?: { path?: unknown[]; message: string }[] } | null)?.issues;
+        const reason = issues?.length
+          ? issues.map((issue) => `${issue.path?.join(".") || "sections"}: ${issue.message}`).join("; ")
+          : message(e);
         return text(`Couldn't compose the reply: ${reason}`);
       }
     }

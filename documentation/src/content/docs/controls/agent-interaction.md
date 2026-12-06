@@ -109,7 +109,7 @@ These gateway MCP tools use the signed current-run conversation and author conte
 }
 ```
 
-**Scope and result:** Publishes the foreground Slack Plan snapshot. Returns “Foreground Slack Plan accepted.” The daemon renders the normalized event; the tool is advertised only when this run has the progress-report capability.
+**Scope and result:** Publishes the foreground progress plan snapshot. Returns “Foreground progress plan accepted.” The daemon renders the normalized event in the conversation’s chat system; the tool is advertised only when this run has the progress-report capability.
 
 **Limits:** Step IDs must be unique; at most one step may be in progress. Send the full authoritative snapshot each time and preserve stable IDs/order. Use for substantial semantic stages, not every tool call. Unattended or reduced-tool runs do not universally have this capability.
 

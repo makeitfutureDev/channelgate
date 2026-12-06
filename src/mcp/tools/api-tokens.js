@@ -1,8 +1,8 @@
 // Channel-level user API tokens, from inside the conversation (src/gateway/api-tokens.js).
 //
 // A token belongs to THIS conversation and to the person who asked for it; a run it starts acts as
-// that person with their live rank. So creating one needs a verified human author (a Slack-
-// authenticated turn — never the API principal or a daemon-owned run) who is authorized here.
+// that person with their live rank. So creating one needs a verified human author (a turn the chat
+// system authenticated — never the API principal or a daemon-owned run) who is authorized here.
 // Listing shows the caller their own tokens; a channel manager or an admin sees every token of
 // the conversation. Revoking follows the same rule. The value is returned exactly once, inside
 // this tool result, and is never logged, stored or echoed again — not even its tail.
@@ -28,7 +28,7 @@ export function apiTokenHandlers(ctx) {
   const { channelId, slug, createdBy, text, principalTrusted, requireManage, requireChannelAccess } = ctx;
 
   const personOnly = async () => {
-    if (!principalTrusted || !createdBy) return "Only a person working in this conversation (a Slack-authenticated author) can own an API token — not an API run or a scheduled one.";
+    if (!principalTrusted || !createdBy) return "Only a person working in this conversation (an author the chat system verified) can own an API token — not an API run or a scheduled one.";
     if (!channelId || !slug) return "No conversation context — tokens belong to one registered conversation.";
     if (!(await requireChannelAccess())) return "You are not authorized in this conversation.";
     return "";

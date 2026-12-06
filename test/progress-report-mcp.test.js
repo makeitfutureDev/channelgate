@@ -79,7 +79,7 @@ test("live gateway MCP advertises and validates the progress report contract", a
       },
     });
     assert.notEqual(valid.isError, true);
-    assert.deepEqual(valid.content, [{ type: "text", text: "Foreground Slack Plan accepted." }]);
+    assert.deepEqual(valid.content, [{ type: "text", text: "Foreground progress plan accepted." }]);
 
     await assertValidationError(client, {
       title: "   ",

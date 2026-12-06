@@ -30,9 +30,13 @@ import { slackThreadFor } from "../../platforms/thread-keys.ts";
 import { listCustomMcps } from "../../gateway/custom-mcps.js";
 import { audience } from "../tool-audience.ts";
 import { actionTool } from "../tool-actions.ts";
+import { platformOfConversation } from "../../platforms/ids.js";
+import { platformOr } from "../../platforms/registry.js";
 
 export function register(server, ctx) {
   const { channelId, slug, createdBy, threadKey, activeEngine, text, daemon, requireAdmin, requireManage, loadMeta } = ctx;
+  // The chat system this conversation runs on, named in the words a tool shows.
+  const chatLabel = platformOr(platformOfConversation(channelId)).label;
 
   // Patch this channel's meta AND write the policy-audit row for whatever actually changed. The
   // replaced record is captured inside the store's write transaction, so the diff is against what
@@ -283,7 +287,7 @@ export function register(server, ctx) {
         "ENTERPRISE ADMIN ONLY. Update the gateway to the latest version: git pull, install deps, migrate working " +
         "folders, and restart the service. The bot goes offline for a few seconds while it restarts. " +
         "Runs detached so it survives the restart; progress is logged to ~/.channelgate/logs/update.log. " +
-        "Auto/Admin channels start immediately; Read/Worker channels require a Slack approval click.",
+        `Auto/Admin channels start immediately; Read/Worker channels require a ${chatLabel} approval click.`,
       inputSchema: {},
     }),
     async () => {
@@ -306,7 +310,7 @@ export function register(server, ctx) {
           return text(formatUpdateResult(started.transaction));
         }
         return text(
-          `🚀 Update transaction ${started.transaction.id} started. Preflight, snapshot, dependency audit/tests, restart, Slack + isolated Claude health checks, and automatic rollback are enabled. The final result will be posted in this thread. Details: ~/.channelgate/logs/update.log.`,
+          `🚀 Update transaction ${started.transaction.id} started. Preflight, snapshot, dependency audit/tests, restart, chat connection + isolated engine health checks, and automatic rollback are enabled. The final result will be posted in this thread. Details: ~/.channelgate/logs/update.log.`,
         );
       } catch (e) {
         return text(`Couldn't start the update: ${e.message}`);
@@ -322,7 +326,7 @@ export function register(server, ctx) {
         "checks foreground turns, background jobs, API runs, and update transactions, then rechecks " +
         "every 30 seconds for up to five minutes. It restarts only after work is idle; if work remains, " +
         "the restart is cancelled and reported in this thread. Admin mode starts without another click; " +
-        "Auto/Read/Worker modes require a Slack approval.",
+        `Auto/Read/Worker modes require a ${chatLabel} approval.`,
       inputSchema: {},
     }),
     async () => {
@@ -333,7 +337,7 @@ export function register(server, ctx) {
           channelId,
           threadKey,
           requestedBy: createdBy,
-          reason: "Slack admin restart",
+          reason: `${chatLabel} admin restart`,
         }, { timeoutMs: 15_000 });
         if (!result.ok) return text(result.message || `Couldn't queue the safe restart: ${result.error || "unknown error"}`);
         return text(
@@ -395,7 +399,7 @@ export function register(server, ctx) {
 
   actionTool(server, ctx, {
     name: "gateway_guide",
-    header: "The gateway-usage guide: the chat operating manual injected into every channel, resolved for each conversation's chat system (Slack, Microsoft Teams, Google Chat). Its built-in default ships with the gateway; an admin's override of a file applies in every channel on the next message.",
+    header: "The gateway-usage guide: the chat operating manual injected into every channel, resolved for each conversation's chat system. Its built-in default ships with the gateway; an admin's override of a file applies in every channel on the next message.",
     actions: {
       get: {
         audience: "everyone",

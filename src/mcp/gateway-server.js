@@ -40,7 +40,7 @@ import { POSTURE_MODE, parseMode } from "../gateway/settings/posture.ts";
 import { DIRECTORY_DESCRIPTION, DIRECTORY_EXAMPLES, DIRECTORY_HIDDEN } from "../gateway/settings/directory.ts";
 import { WORKSPACE_EXTRA_FOLDERS, extraFoldersRequestWidens } from "../gateway/settings/workspace.ts";
 import { checkCredentialArgs, register as registerCredentials } from "./tools/credentials.ts";
-import { register as registerSlackNative } from "./tools/slack-native.js";
+import { register as registerChatReplies } from "./tools/chat-replies.ts";
 import { register as registerTeamsNative } from "./tools/teams-native.js";
 import { register as registerConversationHistory } from "./tools/conversation-history.js";
 import { register as registerLicense } from "./tools/license.js";
@@ -81,7 +81,7 @@ import { logEvent } from "../util/logger.js";
 export const text = (t) => ({ content: [{ type: "text", text: t }] });
 
 // ── Daemon IPC ────────────────────────────────────────────────────────────────────────────────
-// Four daemon-side effects a tool can ask for: start background work, ask a human in Slack, queue
+// Four daemon-side effects a tool can ask for: start background work, ask a human in the conversation, queue
 // a safe restart, start/inspect a channel's Google Drive sync pass (the pass must run in the daemon
 // so it shares the per-channel in-flight guard and outlives the turn). `kind` is also the /internal/<kind> route name, so the two transports stay in
 // lockstep. A tool never learns which one it is using.
@@ -154,10 +154,10 @@ const ENGINE_CLAIMS = ["claude", "codex"];
 // a session has no thread; the developer answers Claude's own prompts in their terminal. The
 // background memory review (gateway/memory-review.js) exists only to save what a finished
 // conversation taught, so it gets the save tool and nothing else — no schedules, no admin
-// switches, no Slack writes.
+// switches, no chat writes.
 export const SSH_TOOLSET = "ssh";
 // A message another channel's agent sent here (gateway/agent-mail.js), answered as that agent's
-// own principal: the channel's knowledge (its files, memory, this channel's own Slack
+// own principal: the channel's knowledge (its files, memory, this channel's own chat
 // tools, approval cards) and nothing that reaches beyond the thread — no background work, no
 // schedules, no admin switches, no directory, no further agent messages. Depth one, structurally.
 export const AGENT_MESSAGE_TOOLSET = "agent-message";
@@ -191,7 +191,7 @@ export function ctxFromClaims(claims = {}, { engine = "", toolset = "", progress
   const claimedAuthor = claims.authorId || "";
   const threadKey = claims.threadKey || "";
   const origin = claims.origin || "";
-  // A verified human (a Slack-authenticated author) versus the HTTP run API's admin key. Every tool
+  // A verified human (an author the chat system authenticated) versus the HTTP run API's admin key. Every tool
   // in an API run acts as the fixed API principal (config/api-principal.js): an admin of this
   // channel with no personal scope. Only a run whose OWN author is that principal gets its
   // standing: an API run names it, and so do the runs API work later spawns (a schedule, a
@@ -335,7 +335,7 @@ export function ctxFromClaims(claims = {}, { engine = "", toolset = "", progress
 // the MCP allowlist, standing instructions, connector tokens, schedules, updater/guide operations —
 // must never run on the model's authority alone: during a legitimately authorized turn, injected
 // content can spend the caller's authority. Every tool listed here additionally requires a human
-// click in Slack, via the "agent" approval type, which is NEVER auto-approved. Read-only tools and
+// click in the conversation, via the "agent" approval type, which is NEVER auto-approved. Read-only tools and
 // writes that land visibly in the current thread (charts, tables, snippets, lists) stay un-gated.
 // Channel memory is also deliberately un-gated in every workdir: it is a routine, bounded write to
 // MEMORY.md / memory/<topic>.md with its own signed-principal, path, action, and budget checks.
@@ -881,14 +881,14 @@ export function gatewayServerInstructions(ctx) {
   // The two toolsets that register admin and manager tools.
   if (full || ctx.toolset === SSH_TOOLSET) parts.push(LISTED_FOR_REQUESTER);
   if (full) {
-    parts.push("Also: Slack/Teams posting, schedules, background work, approvals, memory, settings, skills.");
+    parts.push("Also: chat posting, schedules, background work, approvals, memory, settings, skills.");
     // Claude Code defers these tools: before a ToolSearch it sees only their NAMES, so the routing
     // rule in their descriptions arrives too late and "ask the <channel> channel …" reads as agent
     // mail by name alone. The server instructions are in its system prompt every turn. The rule
     // names both places: the instructions are built synchronously, before any (async) conversation
     // metadata read, so one text serves a DM and a channel thread alike.
     parts.push(DM_ASK_ROUTING);
-  } else if (ctx.toolset === SSH_TOOLSET) parts.push("Also: Slack/Teams posting, schedules, memory, settings, skills.");
+  } else if (ctx.toolset === SSH_TOOLSET) parts.push("Also: chat posting, schedules, memory, settings, skills.");
   else parts.push("Reduced tool set: channel memory and conversation tools.");
   // Last, where the namespace line's truncation is harmless: a skill or guide naming an older
   // tool must call the tool whose description lists it. Said only once a name was retired.
@@ -1036,7 +1036,7 @@ export function createGatewayMcpServer(ctx) {
     return true;
   }
 
-  // Ask the daemon to post Slack Approve/Deny buttons and block for the click. Fail closed: no
+  // Ask the daemon to post Approve/Deny buttons in the conversation and block for the click. Fail closed: no
   // reachable daemon, no secret, or an error means NOT approved.
   async function requireToolApproval(toolName, details, requiredTier = "", durableAction = null, labels = null) {
     if (!ctx.daemon.available("approval")) return { allow: false, reason: "approvals are unavailable right now" };
@@ -1208,7 +1208,7 @@ export function createGatewayMcpServer(ctx) {
     registerEgressHosts(server, ctx);
     registerChannelDatabase(server, ctx);
     registerCredentials(server, ctx);
-    registerSlackNative(server, ctx);
+    registerChatReplies(server, ctx);
     registerTeamsNative(server, ctx);
     registerConversationHistory(server, ctx);
     registerLicense(server, ctx);
@@ -1227,7 +1227,7 @@ export function createGatewayMcpServer(ctx) {
     if (offerWorkspaceRead) registerWorkspaceRead(server, ctx);
     registerMemoryReadTools(server, ctx);
     registerMemoryTool(server, ctx);
-    registerSlackNative(server, ctx);
+    registerChatReplies(server, ctx);
     registerTeamsNative(server, ctx);
     registerConversationHistory(server, ctx);
     registerPermissionPrompt(server, ctx);

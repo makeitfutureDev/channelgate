@@ -29,7 +29,7 @@ export function validateConnector(connector) {
   // teams-native.js): `readHistory`, `historyFile` and `shareFile`. A chat system that cannot
   // leaves them out, and the tools are then not offered there.
   // Optional rich replies, behind post_table, post_chart, upload_snippet and compose_reply
-  // (src/mcp/tools/slack-native.js): `postTable`, `postChart`, `uploadSnippet` and `composeReply`,
+  // (src/mcp/tools/chat-replies.ts): `postTable`, `postChart`, `uploadSnippet` and `composeReply`,
   // each offered only where the adapter also declares its capability (nativeTables, nativeCharts,
   // snippets, composedReplies).
   for (const method of ["readHistory", "historyFile", "shareFile", "postTable", "postChart", "uploadSnippet", "composeReply"]) {

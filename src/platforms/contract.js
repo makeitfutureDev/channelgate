@@ -90,7 +90,7 @@ export const CAPABILITY_SPEC = Object.freeze({
   scheduledQuestionForms: { default: false },
 
   // ── Native artifacts (these gate MCP tool registration) ───────────────────
-  // post_table, post_chart and upload_snippet (src/mcp/tools/slack-native.js) are offered where
+  // post_table, post_chart and upload_snippet (src/mcp/tools/chat-replies.ts) are offered where
   // the capability holds AND the connector has the method (postTable, postChart, uploadSnippet).
   nativeTables: { default: false },
   nativeCharts: { default: false },

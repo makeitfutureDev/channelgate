@@ -633,7 +633,7 @@ admin rights or change the permissions required by separate gateway control tool
 - It restarts only after the gateway becomes idle. If work is still active after the wait, it
   cancels the restart, reports what remains in this thread, and requires a fresh request later.
 - Admin mode starts an admin author's safe restart without a second approval. Auto/Read/Worker
-  modes require an admin's Slack approval first.
+  modes require an admin's {{PLATFORM}} approval first.
 
 ## Disk space, stale containers and old images (admin)
 Container storage grows on its own and nothing in the gateway reclaims it. Every

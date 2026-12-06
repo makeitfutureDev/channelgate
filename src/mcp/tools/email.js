@@ -4,8 +4,8 @@
 // password, and the personal list is resolved for the VERIFIED author only — the HTTP run API's
 // named author is attribution, not identity, so its runs see channel accounts alone.
 //
-// Accounts are connected on a settings surface (admin dashboard, Slack Settings → MCP / You,
-// Teams and Google Chat settings), never through a tool: a password typed into chat would sit in
+// Accounts are connected on a settings surface (admin dashboard, the chat system's Settings → MCPs,
+// personal settings), never through a tool: a password typed into chat would sit in
 // the conversation's history. The tools here only USE what was connected there.
 import path from "node:path";
 import { z } from "zod";
@@ -21,6 +21,8 @@ import * as mailClient from "../../gateway/email-client.js";
 import { formatBytes } from "../../util/bounded-bytes.js";
 import { logEvent } from "../../util/logger.js";
 import { audience } from "../tool-audience.ts";
+import { platformOfConversation } from "../../platforms/ids.js";
+import { platformOr } from "../../platforms/registry.js";
 
 const MAX_ATTACHMENTS = 10;
 const ATTACHMENT_TOTAL_MAX_BYTES = 25 * 1024 * 1024;
@@ -46,6 +48,7 @@ function renderMessages(result) {
 
 export function register(server, ctx) {
   const { createdBy, text, principalTrusted, loadMeta, slug } = ctx;
+  const chatLabel = platformOr(platformOfConversation(ctx.channelId)).label;
   const client = ctx.emailClient || mailClient;
   // An admin switch (Settings → Email accounts): off means no email tool at all.
   if (!getEmailAccountsEnabled()) return;
@@ -70,8 +73,8 @@ export function register(server, ctx) {
       description:
         "List the email accounts this turn may use: the conversation's own (channel scope, shared by everyone here) and the " +
         "requester's personal ones (visible only in runs they author). Shows name, address, scope and whether sending is " +
-        "enabled — never a password. Accounts are connected on a settings surface (admin dashboard, Slack Settings → MCP page " +
-        "for the conversation's or the You page for your own; Teams/Google Chat Settings → MCPs), not through a tool: say so " +
+        "enabled — never a password. Accounts are connected on a settings surface (the admin dashboard, or " +
+        `${chatLabel} Settings → MCPs for the conversation's and your personal settings for your own), not through a tool: say so ` +
         "when someone asks to connect one. A personal account used in a shared conversation posts its results into that " +
         "shared thread — mention that before reading personal mail in a channel.",
       inputSchema: {},
