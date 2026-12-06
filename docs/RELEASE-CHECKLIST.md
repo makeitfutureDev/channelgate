@@ -146,6 +146,9 @@
       [separate guest reboot](https://github.com/makeitfutureDev/channelgate/actions/runs/34164530261).
       Rollback uses controlled engine smoke and test commands; authenticated canary remains below.
 - [ ] Canary passed health, Slack, engine, approval, confinement, update, and rollback checks.
+- [ ] A read-only browser pass over every dashboard page of the candidate's canary, as an admin and as
+      a person: `npm run browser:pass -- --base <url> --storage <storageState.json> --out <dir> --as admin|person`
+      (`scripts/browser-pass.ts`; keep the session file outside the evidence folder).
 - [x] Project requests use GitHub; direct security/privacy/legal/support requests use
       `contact@makeitfuture.com`. Contracted support requires an active Makeitfuture or approved
       partner agreement (owner decision, 2026-09-07; `SUPPORT.md`).

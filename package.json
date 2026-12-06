@@ -28,6 +28,7 @@
     "runtime:storage": "node scripts/runtime-storage.mjs",
     "admin:recover": "node scripts/admin-recover.mjs",
     "test:browser": "node --disable-warning=ExperimentalWarning scripts/run-browser-tests.ts",
+    "browser:pass": "node --disable-warning=ExperimentalWarning scripts/browser-pass.ts",
     "test:live-container": "CG_LIVE_CONTAINER=1 node --test test/container-durability.live.test.js test/session-carry.live.test.js test/ssh-installer-access.test.js test/vscode-shared-server.live.test.js",
     "check:static": "node scripts/static-check.mjs",
     "check:dco": "node scripts/check-dco.mjs",
