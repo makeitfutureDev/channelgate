@@ -115,7 +115,7 @@ function warnWorkDirOnce(slug, workDir, message) {
 }
 import { allowMatchesFor, gatewayToolRefs, namespacesFor } from "./mcp-catalog.js";
 import { applyGatewayGuide } from "./guide.js";
-import { DEFAULT_PLATFORM, platformOr } from "../platforms/registry.js";
+import { DEFAULT_PLATFORM, PLATFORM_IDS, platformOr } from "../platforms/registry.js";
 import { channelMode, networkState } from "./modes.js";
 import { NETWORK_ADVISORY_NOTE, networkEnforcedFor } from "../engines/network-policy.js";
 import { getAgentsFile, getAgentsInstructions, getComposioMode, getOrgAccessGrants } from "../config/settings.js";
@@ -382,7 +382,15 @@ function stubLine(meta) {
 
 // Both generated stubs: the old one every chat system got ("this Slack channel") and the current
 // one (stubLine). Either, alone under its heading, is gateway boilerplate rather than channel content.
-const GENERATED_STUB = /^# .+\n+You are a helpful assistant operating in this (?:Slack channel|.+ (?:conversation|direct message))\.$/;
+// Only what stubLine can write matches: the adapters' own labels, never free text a person wrote.
+let generatedStub = null;
+function isGeneratedStub(text) {
+  if (!generatedStub) {
+    const labels = PLATFORM_IDS.map((id) => platformOr(id).label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+    generatedStub = new RegExp(`^# .+\\n+You are a helpful assistant operating in this (?:Slack channel|(?:${labels.join("|")}) (?:conversation|direct message))\\.$`);
+  }
+  return generatedStub.test(text);
+}
 
 // Reduce a legacy generated CLAUDE.md to just the channel-owned remainder. Old files were fully
 // regenerated every turn as (meta.instructions || global || stub) + Slack guide + memory block, so
@@ -395,7 +403,7 @@ function legacyChannelContent(content, meta) {
   const t = rest.trim();
   if (!t) return "";
   if (t === getAgentsInstructions().trim()) return ""; // was the baked-in global default
-  if (GENERATED_STUB.test(t)) return ""; // the old or the current stub
+  if (isGeneratedStub(t)) return ""; // the old or the current stub
   return t;
 }
 

@@ -84,3 +84,20 @@ test("the default folder keeps channel content that only resembles a stub", asyn
   await ensureChannelFolder(slug, { name: "Legacy", platform, allowedMcps: [] });
   assert.equal(splitGatewayBlock(read(path.join(folder, "CLAUDE.md"))).rest.trim(), own);
 });
+
+for (const [label, line] of [
+  ["a one-line rule that starts like the stub", "You are a helpful assistant operating in this channel; always close the conversation."],
+  ["a one-line rule naming its own kind of conversation", "You are a helpful assistant operating in this customer support conversation."],
+  ["a one-line rule naming an unknown chat system", "You are a helpful assistant operating in this Discord direct message."],
+]) {
+  test(`the default folder keeps ${label} under its heading`, async () => {
+    const slug = `stub-own-${label.replace(/\W+/g, "-")}`;
+    const platform = "slack";
+    const folder = workspaceFolder(slug, platform);
+    mkdirSync(folder, { recursive: true });
+    const own = `# Support\n\n${line}`;
+    writeFileSync(path.join(folder, "CLAUDE.md"), `${own}\n`);
+    await ensureChannelFolder(slug, { name: "Support", platform, allowedMcps: [] });
+    assert.equal(splitGatewayBlock(read(path.join(folder, "CLAUDE.md"))).rest.trim(), own);
+  });
+}
