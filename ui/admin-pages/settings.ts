@@ -17,6 +17,7 @@
 // persists every section. Nothing here names a chat system: the shell supplies that wording.
 import type { Surface } from "../kit/page.ts";
 import { h, svg } from "../kit/dom.ts";
+import { markClean, markDirty as holdForReload } from "../kit/release.ts";
 import { accessSection, adminAccessSection } from "./settings/access.ts";
 import type { AdminSettingsHost, DialogOptions, Form, Settings, SettingsContext, SettingsSection } from "./settings/context.ts";
 import { changedSettingKeys, diffSettingsPayload } from "./settings/diff.ts";
@@ -83,10 +84,11 @@ export function mountAdmin(root: Element, surface: Surface, host: AdminSettingsH
   const dirtyMsg = h("span", { class: "msg clean", attrs: { id: "settings-dirty-msg" } }, "All changes saved");
   const savedMsg = h("span", { class: "saved", attrs: { id: "settings-saved" } });
   const save = h("button", { attrs: { id: "save-settings" } }, "Save changes");
+  const page = h("div", { class: "setpage" },
+    toolbar,
+    h("div", { class: "setlayout" }, nav, h("div", { class: "setcontent" }, panel, empty, body)));
   view.replaceChildren(
-    h("div", { class: "setpage" },
-      toolbar,
-      h("div", { class: "setlayout" }, nav, h("div", { class: "setcontent" }, panel, empty, body))),
+    page,
     h("div", { class: "savebar settings-savebar" }, dirtyMsg, h("span", { class: "spacer" }), savedMsg, save));
 
   // ── State: the paint the next Save is compared against. ─────────────────────────────────────
@@ -94,9 +96,12 @@ export function mountAdmin(root: Element, surface: Surface, host: AdminSettingsH
   let baseline: Form = {};
   let snapshot: Settings = {};
   let version = "";
+  // An edited page is not idle: a revoked release shows the blocking banner instead of reloading
+  // the edits away, and reloads once they are saved or repainted.
   function markDirty() {
     if (isDirty) return;
     isDirty = true;
+    holdForReload(page);
     dirtyMsg.textContent = "Unsaved changes";
     dirtyMsg.classList.remove("clean");
   }
@@ -105,6 +110,7 @@ export function mountAdmin(root: Element, surface: Surface, host: AdminSettingsH
     isDirty = false;
     dirtyMsg.textContent = "All changes saved";
     dirtyMsg.classList.add("clean");
+    markClean(page);
   }
 
   const noDialog = async () => false;
@@ -258,9 +264,10 @@ export function mountAdmin(root: Element, surface: Surface, host: AdminSettingsH
       await host.saved?.();
       await system.loadHealth();
     } catch (error) {
-      const refusal = error as { status?: number; body?: unknown; message?: string };
-      // 409: somebody wrote settings between this page's paint and its Save, so nothing was saved.
-      if (refusal?.status === 409 && refusal.body && typeof refusal.body === "object") {
+      const refusal = error as { status?: number; code?: string; body?: unknown; message?: string };
+      // Somebody wrote settings between this page's paint and its Save, so nothing was saved; the
+      // refusal carries the current settings. Any other refusal (another 409 included) is a message.
+      if (refusal?.status === 409 && refusal.code === "settings_version_conflict" && refusal.body && typeof refusal.body === "object") {
         const current = refusal.body as Settings;
         const moved = changedSettingKeys(snapshot, current, [...NON_VALUE_KEYS, ...(host.chat?.liveKeys ?? [])]);
         paint(current, null);

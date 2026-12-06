@@ -15,7 +15,8 @@
 //   - the reminder reset applies to people on all three chat systems alike, after the shell's
 //     confirmation; the daemon restart sends nothing when its confirmation is cancelled;
 //   - every request the page makes carries X-CG-Request (the admin marker) and the tab's revision,
-//     reads and writes alike; no secret value is in the page or in a listing it reads; no inline
+//     reads and writes alike; an edited page holds a revoked release's reload behind the blocking
+//     banner, and a refusal that is not the version check is only a message; no secret value is in the page or in a listing it reads; no inline
 //     style attribute in the page's own sections; no page error and zero CSP violations.
 // Needs a browser: CG_BROWSER_MODULE=<playwright index.mjs>.
 import assert from "node:assert/strict";
@@ -256,4 +257,32 @@ test("Settings actions: the token reveal re-checks the sign-in, reminders reset 
   assert.equal(f.kit.some((request) => request.path.startsWith("/api/daemon/restart")), false);
 
   await clean(f, [TOKEN], ["/api/settings", "/api/users"]);
+});
+
+test("an edited Settings page is held against a revoked release: the banner shows, the edit stays, and the refusal is a message", { skip: !process.env.CG_BROWSER_MODULE, timeout: 180_000 }, async (t) => {
+  testLicenseEnv();
+  saveSettings({ scheduleMaxPerChannel: 20 });
+  const f = await adminApp(t);
+  const { page } = f;
+  await page.goto(`${f.base}/settings`);
+  await page.waitForFunction(() => (globalThis.document.getElementById("set-sched-max") as HTMLInputElement | null)?.value === "20");
+  await page.evaluate(() => { (globalThis as any).__sameTab = true; });
+  await openSetting(page, "#set-sched-max");
+  await page.locator("#set-sched-max").fill("31");
+  assert.equal(await page.locator("#settings-dirty-msg").textContent(), "Unsaved changes");
+
+  // The release this tab runs is revoked: the Save is refused with ui_reload_required.
+  await page.route("**/api/settings", (route: any) => (route.request().method() === "PUT"
+    ? route.fulfill({ status: 409, contentType: "application/json", body: JSON.stringify({ error: "Reload the page.", code: "ui_reload_required" }) })
+    : route.continue()));
+  await page.locator("#save-settings").click();
+  await page.locator("#cg-reload-banner").waitFor();
+  await page.locator("#settings-saved", { hasText: "✗ Reload the page." }).waitFor();
+  assert.equal(await page.evaluate(() => (globalThis as any).__sameTab), true, "the edited tab is not reloaded");
+  assert.equal(await page.locator("#set-sched-max").inputValue(), "31", "the edit is kept");
+  assert.equal(await page.locator("#settings-dirty-msg").textContent(), "Unsaved changes", "the page is not repainted from the refusal");
+  assert.equal((getSettings() as Record<string, unknown>).scheduleMaxPerChannel, 20, "nothing was written");
+  await page.unroute("**/api/settings");
+
+  await clean(f, [], ["/api/settings"]);
 });
