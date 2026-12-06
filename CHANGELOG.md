@@ -97,6 +97,10 @@
   gets Steer and Cancel as private single-use links. Steer keeps each chat system's order: on
   Slack it moves the message ahead of other people's queued messages, on Teams and Google Chat
   it waits behind them.
+- Changed: **Make default** on the admin Settings → Licenses card asks with the number of
+  existing threads that move, in the same words as the Subscriptions page ("1 existing thread
+  that follows the default starts a fresh session on it with its next message, …"). A license
+  the gateway would refuse says why and nothing changes; a second click while it asks is ignored.
 - Added: on Google Chat connected over Pub/Sub, where Google delivers no button clicks,
   `ask_questions` now works: the thread gets a short notice and the requester gets two private
   links by direct message, one opening the form in a browser and one cancelling it. The

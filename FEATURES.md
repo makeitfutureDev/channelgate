@@ -3632,8 +3632,12 @@ who is an organization admin right now (re-checked before and after the count),
 threadsMoving, conversationsFollowing}`, plus `refusal` (and no move counted) for a license that
 cannot be the default. It writes and logs nothing. The count is the move's own: the threads Make
 default or the Settings save mark are read by the same function (`threadsToFollow`) inside their
-write transaction. The admin Settings Save, the admin Subscriptions page and an admin's Activity
-Subscriptions page ask with it before a default changes (0.7.3).
+write transaction. The admin Settings Save, the admin Subscriptions page, an admin's Activity
+Subscriptions page and Make default on the admin Settings → Licenses card ask with it before a
+default changes (0.7.3). Settings → Licenses asks in the Subscriptions page's words (loaded from
+the dashboard release, `makeDefaultQuestion`): a refusal, or a 403, is shown and nothing is
+posted; a gateway without the preview (404) is asked about without a count; one question at a
+time.
 
 **Hard-coded** (`licenseDefaultFacts`): each card and row says *Hard-coded in N channels · M
 pinned threads* (or *Not hard-coded to any channel or thread*). A channel counts when its own
