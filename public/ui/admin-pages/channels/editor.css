@@ -1,0 +1,35 @@
+/* Admin → Conversations, the open conversation's editors (ui/admin-pages/channels/*-editor.ts).
+   Classes for what the legacy editors in public/app.js and the #channel-card template wrote as
+   inline style attributes; everything else is public/styles.css, unchanged. */
+
+/* A capability pill: the capability colour over the same colour at low alpha (the legacy
+   capPillStyle). */
+.pill.cap-pill[data-cap="read"]{color:var(--cap-read);border-color:rgba(145,201,206,.5);background:rgba(145,201,206,.12)}
+.pill.cap-pill[data-cap="worker"]{color:var(--cap-worker);border-color:rgba(78,163,169,.5);background:rgba(78,163,169,.12)}
+.pill.cap-pill[data-cap="full"]{color:var(--cap-full);border-color:rgba(229,96,77,.5);background:rgba(229,96,77,.12)}
+
+/* A switch row's title (the kit writes <strong>, the template wrote <b>). */
+.togglerow .t strong{display:block;font-size:12.5px;font-weight:500;color:var(--ink)}
+
+/* A filtered checklist hides its labels; the checklist's label rule would otherwise show them. */
+.checks label[hidden]{display:none}
+
+/* Access. */
+.conv-detail .ch-profile-help{display:block;margin:0 0 16px}
+.conv-detail .ch-vpn-controls{margin-top:12px}
+.conv-detail .ch-section,.cfg-editor .cfg-section{margin-top:20px}
+.conv-detail .ch-approved{font-size:12px;color:var(--muted);margin:12px 0 0}
+.conv-detail .ch-clear-approved{color:var(--accent-2)}
+
+/* A linked folder setup: its mode cards and shared panes follow the source conversation. */
+.cap-card.cap-locked{pointer-events:none}
+fieldset.linked-lock{border:0;padding:0;margin:0;min-width:0}
+
+/* Runtime. */
+.conv-detail .ch-toggles{margin-top:8px}
+
+/* Instructions and Memory. */
+.conv-detail .editor-hint{margin:12px 14px 8px}
+.conv-detail .ch-ins-global-wrap{margin:0 14px 12px}
+.conv-detail .ch-ins-global-head{margin:0 0 4px}
+.conv-detail .ch-ins-global{opacity:.55;white-space:pre-wrap;max-height:180px;overflow:auto;font-family:var(--mono);font-size:11px;border:1px dashed var(--line);border-radius:6px;padding:8px 10px;margin:0}

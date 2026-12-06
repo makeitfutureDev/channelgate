@@ -3,7 +3,7 @@
 // script-src:
 //
 //   - the list opens from /conversations and from a conversation's own address, mounted by the
-//     kit beside the shell's editor, with every request it makes carrying X-CG-Request and the
+//     kit with its editor pane, with every request it makes carrying X-CG-Request and the
 //     tab's revision: the two lists, the settings and the 30-day costs (read once);
 //   - channels and direct messages on three chat systems, sorted by name, each row with its
 //     capability dot and sub-line, its address (the shell's own rule, public/admin-routes.js) and
@@ -13,8 +13,9 @@
 //     folders marked on both rows, the Templates segment with its own addresses and no search or
 //     source filter, row links that are real links (a modified click opens a tab);
 //   - search, the Source filter (offered by the shell) and the All / Channels / DMs segments;
-//   - a row opens the shell's editor through its selection, which keeps the address and guards
-//     unsaved edits (Cancel keeps the open row, Discard moves); a saved channel re-reads both lists
+//   - a row opens its editor (test/admin-conversation-detail-browser.test.ts) through the shell's
+//     selection, which keeps the address and guards unsaved edits (Cancel keeps the open row,
+//     Discard moves); a saved channel re-reads both lists
 //     and a saved direct message's template repaints its row in place; Back reopens the previous;
 //   - no secret value in the page or in an answer it reads, no inline style in the list, no page
 //     error and zero CSP violations.
@@ -121,6 +122,8 @@ async function adminApp(t: any) {
   return { base, cookie, get, page, context, errors, violations, kit, all };
 }
 
+const LIST_READS = ["/api/channels", "/api/dms", "/api/settings", "/api/dashboard?range=last30"];
+const isListRead = (request: { method: string; path: string }) => request.method === "GET" && LIST_READS.includes(request.path);
 const rowOf = (page: any, key: string) => page.locator(`#channel-list a.conv-item[data-conv="${key}"]`);
 const listRows = (page: any) => page.locator("#channel-list > *").evaluateAll((nodes: any[]) => nodes.map((node) => node.matches("a.conv-item")
   ? { row: node.querySelector(".conv-nm strong").textContent, sub: node.querySelector(".conv-nm small:not(.conv-conflict-text)")?.textContent ?? "",
@@ -284,7 +287,8 @@ test("Conversations list is a release page: three chat systems' channels and dir
   assert.equal(savedResponse.status(), 200, await savedResponse.text());
   await page.waitForFunction(() => globalThis.document.querySelector("#channel-detail .detail-savebar .msg")?.textContent === "Saved");
   await page.waitForFunction((count: number) => (globalThis as any).document.querySelectorAll("#channel-list a.conv-item").length === count, 12);
-  const reread = () => f.kit.slice(before).map((request) => request.path);
+  // The list's own reads (the open editor reads and writes its conversation's addresses too).
+  const reread = () => f.kit.slice(before).filter(isListRead).map((request) => request.path);
   for (let i = 0; i < 50 && !(reread().includes("/api/channels") && reread().includes("/api/dms")); i++) await page.waitForTimeout(100);
   assert.deepEqual(reread().sort(), ["/api/channels", "/api/dms"], "only the two lists, no settings and no second cost read");
 
@@ -324,10 +328,7 @@ test("Conversations list is a release page: three chat systems' channels and dir
   // per load; the editors' writes carry the marker too.
   assert.ok(f.kit.length > 0, "the page made its own requests");
   for (const request of f.kit) assert.equal(request.request, "1", `${request.method} ${request.path} carries X-CG-Request`);
-  // The list reads these; the Settings release page the shell also mounts reads its own three.
-  const kitPaths = new Set(f.kit.map((request) => request.path));
-  for (const path of ["/api/channels", "/api/dashboard?range=last30", "/api/dms", "/api/settings"]) assert.ok(kitPaths.has(path), `the list reads ${path}`);
-  assert.deepEqual([...kitPaths].filter((path) => !["/api/channels", "/api/dashboard?range=last30", "/api/dms", "/api/settings", "/api/health", "/api/license", "/api/users"].includes(path)), [], "no other read");
+  assert.deepEqual([...new Set(f.kit.filter(isListRead).map((request) => request.path))].sort(), ["/api/channels", "/api/dashboard?range=last30", "/api/dms", "/api/settings"]);
   assert.equal(f.kit.filter((request) => request.path === "/api/dashboard?range=last30").length, 2, "once per page load");
   for (const request of f.all.filter((entry) => entry.method !== "GET")) assert.equal(request.request, "1", `${request.method} ${request.path} carries X-CG-Request`);
 
@@ -388,7 +389,7 @@ test("Conversations list: a first mount that fails once is retried into a workin
   assert.deepEqual(f.errors, []);
 });
 
-test("Conversations list: a failed mount keeps the shell's editor pane, and the next visit mounts the list beside it", { skip: !process.env.CG_BROWSER_MODULE, timeout: 120_000 }, async (t) => {
+test("Conversations list: a failed mount says so, and the next visit mounts the list and its editor pane", { skip: !process.env.CG_BROWSER_MODULE, timeout: 120_000 }, async (t) => {
   await fixtures();
   const f = await adminApp(t);
   const { page } = f;
@@ -397,7 +398,7 @@ test("Conversations list: a failed mount keeps the shell's editor pane, and the 
   await page.route(/\/ui\/[^/]+\/release\.json$/, (route: any) => (failing ? route.fulfill({ status: 503, body: "" }) : route.continue()));
   await page.goto(`${f.base}/users`);
   await page.waitForSelector('#view-channels > [data-page-unavailable]', { state: "attached" });
-  assert.deepEqual(await page.locator("#view-channels > *").evaluateAll((nodes: any[]) => nodes.map((node) => node.id || node.className)), ["hint", "channel-detail"]);
+  assert.deepEqual(await page.locator("#view-channels > *").evaluateAll((nodes: any[]) => nodes.map((node) => node.id || node.className)), ["hint"]);
   failing = false;
   await page.click('.nav-item[data-view="channels"]');
   await page.waitForSelector("#view-channels.active #channel-list a.conv-item");

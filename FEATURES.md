@@ -4098,6 +4098,84 @@ the same row, and the Source filter offers each. Engine-independent: the list on
 conversation records and usage; no engine turn runs. → TEST-PLAN: Admin Conversations list on the
 dashboard release.
 
+## Admin conversation editors are part of the dashboard release (0.7.3, 2026-12-06)
+
+The editor on the right of the admin dashboard's Conversations view, for a channel, a direct
+message or a conversation template, is part of the Conversations page of the versioned dashboard
+release. It is built on the kit, beside the list (see the previous section). Where the pieces live:
+
+- `ui/admin-pages/channels/detail.ts`: the pane (`#channel-detail`) with its empty state.
+- `channel-editor.ts`: a channel's card, with its tabs Access, MCP Connections, Cloud MCP,
+  Environment tokens, Skills, Runtime, Instructions and Memory.
+- `dm-editor.ts`: a direct message's editor.
+- `template-editor.ts`: a template's editor.
+- `config-editor.ts`: the shared mode / network / connections / skills / runtime editor that a
+  custom direct message and a template use.
+- `channel-panes.ts`: VPN, Google Drive sync, additional folders, Memory and Instructions.
+- `editor.ts`: the shared parts (the Save bar, checklists, the Cloud MCP checklist and the
+  capability cards).
+- `detail-model.ts`: the pure rules, ports of `public/admin-state.js` and
+  `public/admin-conversation-templates.js`, held to them by a test.
+- `public/ui/admin-pages/channels/editor.css`: the stylesheet.
+
+What changed in the shell:
+
+- `public/index.html` keeps only the empty `#view-channels` section; the `#channel-card`
+  template is gone.
+- `public/app.js` no longer draws an editor. It hands the page what only the admin shell has,
+  through the page's host:
+  - the Slack wording of the Named members, network, environment and instructions help;
+  - the confirm dialog, people's names, the skill catalog and templates;
+  - the reveal of a channel's shared Composio token and Make toolbox key, behind the password or
+    passkey re-check;
+  - the folder picker;
+  - the license picker, lock and per-channel licenses manager;
+  - the model and effort controls of `admin-ui-conversation-runtime`, through the import map;
+  - the way to Settings → Agents instructions and to the organization's grants;
+  - the settings-version notices.
+- The legacy helper modules stay in place for the other admin views.
+
+The editors work as before, with the same requests, bodies, words and class names:
+
+- a channel's Save sends the full record and reconciles the answer;
+- a direct message's Save sends its template, limit and mode by name;
+- a template's Save sends only what changed against the settings version it painted from, and
+  retries once on an unrelated conflict;
+- a linked working-folder setup locks its shared panes and mode cards;
+- Memory and Instructions are read when their tab opens and are saved by their own button.
+
+Per-channel secrets stay write-only:
+
+- the environment variables, custom MCP servers and email accounts save immediately through the
+  release's own write-only views and list names and last four characters only;
+- the channel's shared Composio token and Make toolbox key show their last four characters and
+  reveal one at a time, only through the shell's password or passkey re-check
+  (`POST /api/secrets/reveal`).
+
+Every read and write goes through the admin surface's API client, so it carries
+`X-CG-Request: 1` and the tab's release.
+
+Differences:
+
+- No inline `style` attribute anywhere in the editors. The capability pill, a locked mode card and
+  the switch titles (`strong`, not `b`) are drawn by classes in the page's stylesheet, with the
+  same look.
+- An editor's unsaved edits are the page's unsaved state for the kit's reload contract. A revoked
+  dashboard version shows its blocking banner instead of reloading over them.
+- The skill picker repaints in place and keeps focus on the moved skill. Its buttons carry
+  `data-action` (`picker-add` / `picker-remove`).
+- When the page itself cannot be loaded, the section shows only the notice; there is no empty
+  editor pane beside it. The next visit mounts the list and its editor.
+
+The same on Slack, Microsoft Teams and Google Chat: a channel and a direct message of each render
+the same editor. Only the Named members help differs: it names the conversation's own chat system,
+whose roster it reads.
+
+Engine-independent for the page itself: the editors read and write conversation records, and no
+engine turn runs. What a saved mode, network switch, secret or instruction then does in a Claude
+or a Codex turn is the existing behavior. → TEST-PLAN: Admin conversation editors on the dashboard
+release.
+
 ## Admin Settings is a page of the dashboard release, part 1 (0.7.3, 2026-12-06)
 
 The admin dashboard's Settings page (`/settings`, its categories at `/settings#set-<category>`) is

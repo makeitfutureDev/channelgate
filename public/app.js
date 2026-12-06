@@ -11,14 +11,8 @@ import {
   MCP_LIST_IDS,
   conversationChannelName,
   conversationSource,
-  channelGuestAcceptedIds,
-  channelGuestItems,
-  channelGuestSavePatch,
-  loadChannelGuestRoster,
-  channelGuestLoadingText,
-  reconcileChannelMeta,
 } from "./admin-state.js";
-import { conversationTemplates, saveConversationTemplate, templateConfig } from "./admin-conversation-templates.js";
+import { conversationTemplates } from "./admin-conversation-templates.js";
 import { movedSettingsPath } from "./admin-settings-navigation.js";
 import { api } from "./admin-api.js";
 import { setSubscriptionsActive } from "./admin-subscriptions.js";
@@ -26,12 +20,7 @@ import { mountSubscriptionActions, SUBSCRIPTION_SIGNIN_CSS } from "./admin-ui-su
 import { mountTeamsDoctor } from "./admin-teams-doctor.js";
 import { attachReveal, confirmDialog, escapeHtml, infoDialog, openDialog, revealSecret, tokenValue } from "./admin-view.js";
 import { freshAdminAuth, mountAdminAccess } from "./admin-access.js";
-import { mountSkillAssignmentPicker } from "./skill-assignment-picker.js";
 import { mountUserPicker } from "./admin-user-picker.js";
-import { mountSecretEditor, secretEditorMarkup } from "./admin-secrets.js";
-import { customMcpEditorMarkup, mountCustomMcpEditor } from "./admin-custom-mcps.js";
-import { emailAccountEditorMarkup, mountEmailAccountEditor } from "./admin-email-accounts.js";
-import { mountComposioInventory } from "./admin-composio.js";
 import { syncComposioPolicyUi, paintComposioPolicy, readComposioPolicy } from "./admin-composio-policy.js";
 import { automationRunMarkup, automationSummaryMarkup, automationStatusLabel, automationStatusTone } from "./admin-schedules.js";
 import { engineChoices, engineDisplayName, mountLicenseLock, mountLicensePicker, mountLicensesManager, policyAdmits } from "./admin-licenses.js";
@@ -68,7 +57,6 @@ function advanceSettingsVersion(from, to) {
 // Unified Conversations selection key: "ch:<channelId>" (channel) or "dm:<channelId>" (DM). One
 // key drives both list highlight and detail. Conversation templates use "tpl:<id>".
 let selectedConv = null;
-let detailDirty = false; // whether the open conversation detail has unsaved edits (drives the savebar)
 // Controls that save through their OWN request are never part of a card's "Unsaved changes" state.
 // Environment secrets and VPN control have independent writes and must never round-trip through
 // the card's Save or tell the admin the card has edits waiting.
@@ -258,12 +246,25 @@ function usersHost() {
     },
   };
 }
-// Conversations (ui/admin-pages/channels.ts): the list and its filters are the release's, the open
-// conversation's editor (#channel-detail beside it) is still the shell's. The editors share the
-// lists the page reads (and edit a row in place, then ask it to paint again), a row opens through
-// the shell's selection (which guards unsaved edits and keeps the address), and the shell names
-// each row's chat system for the Source filter.
+// Conversations (ui/admin-pages/channels.ts): the list, its filters and the open conversation's
+// editors are the release's. The page tells the shell which lists it read (the folder picker and
+// the people pages use them), a row opens through the shell's selection (which asks before leaving
+// unsaved edits and keeps the address), and the shell hands the editors what only it has: the
+// engine license controls (shared with Settings → Engine licenses), the model and effort lists of
+// the engine manifest, the folder picker, the re-checked reveal of a stored token, the Settings
+// navigation, the people directory and the chat-system wording of a few notes.
 const CONVERSATION_SOURCES = [{ value: "googlechat", label: "Google Chat" }, { value: "slack", label: "Slack" }, { value: "msteams", label: "Teams" }];
+const CONVERSATION_EDITOR_COPY = {
+  networkNote: "tells the engine whether this channel is meant to use the network; the container itself stays on the bridge network until the egress proxy ships — editable by admins and channel managers in Slack Access settings",
+  manageHelp: {
+    admins: "Only gateway admins can edit the Slack Access page. Other authorized users can edit the ordinary Settings tabs. (Default.)",
+    custom: "Only named channel managers and organization admins can edit Slack Access settings. Edit the named manager list in the channel’s Slack Access settings.",
+    members: "Any approved channel member can edit Slack Access settings: Read-only/Worker/Admin mode, Auto, Lean, network, access policy and named users/managers. Permission bypass still requires an admin author. Work-dir stays admin-only.",
+  },
+  environmentNote: "Write-only: a stored value is never shown again, here or in Slack. To replace one, set it again.",
+  instructionsHint: "persistent, never overwritten by the gateway; you can also ask the agent in Slack to add a rule.",
+  instructionsPlaceholder: "This channel's own standing instructions. They persist across sessions and are never overwritten by the gateway — the managed block above is added on top automatically. You can also ask the agent in Slack to add a rule here.",
+};
 function conversationsHost() {
   return {
     loaded({ channels, dms, settings }) {
@@ -280,6 +281,71 @@ function conversationsHost() {
     sources: CONVERSATION_SOURCES,
     sourceOf: conversationSource,
     channelName: conversationChannelName,
+    copy: CONVERSATION_EDITOR_COPY,
+    confirm: confirmDialog,
+    userName: (id) => USERS[id]?.name || "",
+    composioMode: () => GLOBAL_COMPOSIO_MODE,
+    skillCatalog: () => ({ skills: SKILLS, personal: PERSONAL_SKILLS }),
+    skillTemplates: () => SKILL_TEMPLATES,
+    revealChannelSecret: (field, slug) => revealSecret("channel", field, slug)(),
+    pickFolder: (input) => openFolderPicker(input),
+    licensePicker: ({ harnessSelect, engine, pool, allowPool, channelIds, codexAuthSource = "", policy, defaultAllowed, onChange }) => mountLicensePicker({
+      harnessSelect,
+      env: () => licenseEnv({ codexAuthSource, policy: policy ? policy() : null, channelIds }),
+      engine,
+      pool,
+      includeDefault: true,
+      ...(allowPool ? { allowPool: true } : {}),
+      ...(defaultAllowed ? { defaultAllowed } : {}),
+      onChange,
+    }),
+    // A license limited to another conversation can never run here, so it is not something to approve.
+    licenseLock: (root, { channelIds, policy }) => mountLicenseLock(root, { manifests: ENGINE_MANIFESTS.filter((m) => !m.limitedToChannel || channelIds.includes(m.limitedToChannel)), policy }),
+    policyAdmits: (policy, engine) => policyAdmits(policy, ENGINE_MANIFESTS.find((m) => m.id === effectiveEngine(engine))),
+    licensesManager(root, { channelId, label, changed }) {
+      const manager = mountLicensesManager({
+        root,
+        api,
+        confirm: confirmDialog,
+        copyText: copyTerminalCommand,
+        mountCodexLogin: mountCodexLoginBox,
+        state: () => ({ manifests: ENGINE_MANIFESTS, enabled: ENGINE_ENABLED }),
+        reload: async () => {
+          if (!settingsDirty()) await loadSettings();
+          await manager.load();
+          changed();
+        },
+        versionMoved: ({ from, to } = {}) => advanceSettingsVersion(from, to),
+        scope: { channelId, label },
+      });
+      return manager;
+    },
+    // Model and effort follow the license the picker shows; a conversation's editor also reads its
+    // choices from the settings layer (a template has no conversation to ask about).
+    runtimeControls({ channelId, engine: engineSelect, modelSelect, effortSelect, effortLabel, model, effort }) {
+      const choices = channelId ? followRuntimeChoices({ channelId, engineSelect, modelSelect, effortSelect, effortLabel }) : null;
+      syncModelOptions({ engineSelect, modelSelect, value: model, blankLabel: "gateway default (Settings)" });
+      syncEffortOptions({ engineSelect, modelSelect, effortSelect, label: effortLabel, value: effort });
+      return {
+        engineChanged() {
+          syncModelOptions({ engineSelect, modelSelect, blankLabel: "gateway default (Settings)" });
+          syncEffortOptions({ engineSelect, modelSelect, effortSelect, label: effortLabel });
+          void choices?.reload();
+        },
+        modelChanged() {
+          syncEffortOptions({ engineSelect, modelSelect, effortSelect, label: effortLabel });
+          void choices?.reloadEfforts();
+        },
+      };
+    },
+    openSettings(section) {
+      setView("settings");
+      if (section === "agents-instructions") settingsNavigation.reveal(document.getElementById("set-agents-instructions"));
+      else settingsNavigation.choose(section);
+    },
+    openOrganizationGrants,
+    settingsVersionMoved: (from, to) => advanceSettingsVersion(from, to),
+    templatesChanged(dmTemplates) { DM_TEMPLATES = dmTemplates; },
   };
 }
 // Settings (ui/admin-pages/settings.ts): the page owns its frame, navigation and search, the
@@ -390,8 +456,7 @@ function mountReleasePage(page) {
   releaseMounts.set(page.view, mounted);
   mounted.catch(() => {
     releaseMounts.delete(page.view);
-    // The shell's editor pane beside the Conversations list stays, so a later mount opens rows in it.
-    section?.replaceChildren(pageUnavailable(), ...section.querySelectorAll(":scope > #channel-detail"));
+    section?.replaceChildren(pageUnavailable());
   });
   return mounted;
 }
@@ -640,78 +705,6 @@ function checkedValues(container) {
   return [...container.querySelectorAll("input:checked")].map((i) => i.value);
 }
 
-function explicitCheckedValues(container) {
-  return [...container.querySelectorAll('input:checked:not([data-inherited="1"])')].map((i) => i.value);
-}
-
-// Channel "mode" — a friendly name over the flags (kept in sync with src/gateway/modes.js).
-const MODE_LABEL = { read: "Read-only", worker: "Worker", admin: "Admin" };
-function channelMode(m = {}) {
-  if (m.adminMode) return "admin";
-  if (m.allowBash || m.autoMode) return "worker";
-  return "read";
-}
-function modeLabelOf(m = {}) {
-  const base = [MODE_LABEL[channelMode(m)], m.autoMode ? "Auto" : "", m.cleanMode ? "Lean" : ""].filter(Boolean).join(" · ");
-  const network = m.adminMode
-    ? " · unrestricted network"
-    : m.allowNetwork
-      ? " · approved-domain network"
-      : "";
-  return base + network;
-}
-
-// What each mode stores (src/gateway/modes.js), for the editor's live preview only: a save sends
-// the mode by name (`profile`) and the server's settings layer writes the flags. Auto and Lean
-// are separate options.
-const MODE_PREVIEW_FLAGS = {
-  read: { adminMode: false, allowBash: false },
-  worker: { adminMode: false, allowBash: true },
-  admin: { adminMode: true, allowBash: true },
-};
-const PROFILE_HELP = {
-  read: "Reads files. Edits and commands need approval. Selecting Read-only turns Auto off.",
-  worker: "Runs commands and edits files in this channel’s folder only. Auto approves tool requests automatically; Lean removes optional skills and connectors.",
-  admin: "Admins get all tools without approval prompts. Other members get Worker with the selected Auto and Lean options. Confined to the channel folder unless “Admin channels can access the host home” is enabled in Settings → Container runtime. That setting adds the home mount only to trusted admin runs in Admin channels; other members retain their project mounts. It does not grant host root access.",
-};
-// Per-option descriptions for the two access dropdowns (shown live under each, like the profile help).
-const ACCESS_HELP = {
-  approved: "Anyone on the org's approved list who is a member of this channel can talk to the bot here. (Default.)",
-  admins: "Only gateway admins can talk to the bot in this channel, plus the approved users ticked under Named members below.",
-  none: "Locked — nobody can use the bot here, admins included, until you tick them under Named members below. Only admins and approved users can be named. Switching from Approved members clears the approved users from that list, so save the switch first and then tick who stays.",
-};
-const MANAGE_HELP = {
-  admins: "Only gateway admins can edit the Slack Access page. Other authorized users can edit the ordinary Settings tabs. (Default.)",
-  custom: "Only named channel managers and organization admins can edit Slack Access settings. Edit the named manager list in the channel’s Slack Access settings.",
-  members: "Any approved channel member can edit Slack Access settings: Read-only/Worker/Admin mode, Auto, Lean, network, access policy and named users/managers. Permission bypass still requires an admin author. Work-dir stays admin-only.",
-};
-function channelProfileOf(m = {}) {
-  if (m.adminMode) return "admin";
-  if (m.allowBash || m.autoMode) return "worker";
-  return "read";
-}
-
-// Capability → color/label, used identically in the list capdot, the header pill, and the picker
-// cards. capKeyOf collapses a meta (preset OR custom flags) to one of read/worker/auto/full/lean.
-const PROFILE_LABEL = { read: "Read-only", worker: "Worker", admin: "Admin" };
-const CAP_RGB = { read: "145,201,206", worker: "78,163,169", auto: "232,176,75", full: "229,96,77", lean: "122,146,148" };
-function capKeyOf(m = {}) {
-  return channelProfileOf(m) === "admin" ? "full" : channelProfileOf(m);
-}
-// Inline style for a capability .pill: solid cap color text over the same color at low alpha.
-function capPillStyle(m) {
-  const rgb = CAP_RGB[capKeyOf(m)];
-  return `color:var(--cap-${capKeyOf(m)});border-color:rgba(${rgb},.5);background:rgba(${rgb},.12)`;
-}
-// Friendly capability label for a meta (e.g. "Autonomous · network").
-function capLabelOf(m = {}) {
-  const p = channelProfileOf(m);
-  const base = [PROFILE_LABEL[p], m.autoMode ? "Auto" : "", m.cleanMode ? "Lean" : ""].filter(Boolean).join(" · ");
-  if (m.adminMode) return base + " · unrestricted network";
-  if (!m.allowNetwork) return base;
-  return base + " · approved-domain network";
-}
-
 // ── View switching + URL history ────────────────────────────────────────────────
 function loadView(name, { refreshIdentity = true } = {}) {
   const releasePage = releasePageFor(name, RELEASE_PAGES);
@@ -766,7 +759,7 @@ function setView(name, { history = "push", load = true } = {}) {
 // and api.ts).
 
 // ── Conversations (master–detail): templates + channels + DMs in one list ─────────
-// The list is the release page's (conversationsHost above); these keep the names the editors call.
+// The list and the open conversation's editor are the release page's (conversationsHost above).
 let conversationsList = null; // the mounted page, once its module loaded
 async function loadConversations() {
   const page = releasePageFor("channels", RELEASE_PAGES);
@@ -774,9 +767,6 @@ async function loadConversations() {
   const first = !releaseMounts.has(page.view);
   conversationsList = await mountReleasePage(page);
   await (first ? conversationsList.loaded : conversationsList.refresh());
-}
-async function refreshConversationRows() {
-  return conversationsList ? conversationsList.refreshRows() : false;
 }
 function renderConvList() {
   conversationsList?.render(DM_TEMPLATES);
@@ -802,11 +792,13 @@ function conversationExists(key) {
   return false;
 }
 
-// Central selection router: highlight the row + render the right detail. Guards unsaved edits.
+// Central selection router: highlight the row + paint its editor (both the release page's). Guards
+// unsaved edits.
+const conversationDirty = () => Boolean(conversationsList?.dirty());
 async function selectConv(key, { history = "push", canonicalize = false } = {}) {
   const requestedKey = key;
   if (key && !conversationExists(key)) key = null;
-  if (detailDirty && key !== selectedConv) {
+  if (conversationDirty() && key !== selectedConv) {
     const ok = await confirmDialog({
       title: "Discard unsaved changes?",
       body: "This conversation has unsaved edits. Switching away will lose them.",
@@ -819,17 +811,9 @@ async function selectConv(key, { history = "push", canonicalize = false } = {}) 
       return false;
     }
   }
-  if (selectedConv !== key || !detailDirty) {
+  if (selectedConv !== key || !conversationDirty()) {
     selectedConv = key;
-    detailDirty = false;
     conversationsList?.selected(key);
-    if (key) openDetail(key);
-    else {
-      // The editor pane is gone only when the list's page could not be loaded (that section then says so).
-      const detail = document.getElementById("channel-detail");
-      if (detail) detail.innerHTML =
-        `<p class="empty-detail">Select a conversation on the left to edit its settings.<br /><span class="hint">New channels appear once the bot has seen a message in them, and start <strong>fail-closed</strong>. DMs appear after the person messages the bot.</span></p>`;
-    }
   }
 
   const path = conversationPathForKey(key);
@@ -837,17 +821,6 @@ async function selectConv(key, { history = "push", canonicalize = false } = {}) 
   if (history === "replace" || (canonicalize && window.location.pathname !== path)) window.history.replaceState(state, "", path);
   else if (history === "push" && window.location.pathname !== path) window.history.pushState(state, "", path);
   return !requestedKey || Boolean(key);
-}
-
-function openDetail(key) {
-  if (!key) return;
-  if (key.startsWith("tpl:")) return renderConversationTemplate(key.slice(4));
-  if (key.startsWith("ch:")) {
-    const ch = CHANNELS.find((c) => c.channelId === key.slice(3));
-    if (ch) renderChannelDetail(ch);
-  } else if (key.startsWith("dm:")) {
-    renderDmDetail(key.slice(3));
-  }
 }
 
 // ── Shared checklist helpers (MCP list, filter box, "N of M enabled" count) ───────
@@ -1075,91 +1048,6 @@ function wireChecksTools(box, filterInput, countEl) {
   return refresh;
 }
 
-// Mount only for the selected conversation. Listing channels never probes their services.
-function mountChannelVpnControls(card, channelId) {
-  const toggle = card.querySelector(".ch-vpn-enabled");
-  const status = card.querySelector(".ch-vpn-state");
-  const errorBox = card.querySelector(".ch-vpn-error");
-  const refresh = card.querySelector(".ch-vpn-refresh");
-  const endpoint = `/api/channels/${encodeURIComponent(channelId)}/vpn`;
-  let snapshot = null;
-  let pending = false;
-  let timer;
-  const paint = () => {
-    const canStop = !!(snapshot?.enabled || snapshot?.running);
-    toggle.checked = canStop;
-    const cannotStart = !snapshot?.allowNetwork || !!snapshot?.missingSecrets?.length;
-    toggle.disabled = pending || !snapshot?.configured || !!snapshot?.busy
-      || snapshot.state === "unavailable" || (!canStop && cannotStart);
-    refresh.disabled = pending;
-    if (snapshot) {
-      const labels = { unconfigured: "Not configured", unavailable: "Unavailable", off: "Off", starting: "Starting", on: "Connected", stopping: "Stopping", failed: "Failed" };
-      // The state word, plus the server's message only where the word cannot say why on its own (a
-      // failure, an unavailable service) — for the other states it restates the label, and for an
-      // unconfigured VPN it repeated the hint below almost word for word.
-      const explained = ["failed", "unavailable"].includes(snapshot.state) ? snapshot.message : "";
-      const parts = [labels[snapshot.state] || "Unknown", explained];
-      if (!snapshot.configured) parts.push("An administrator must import the VPN profile and prepare the channel’s VPN service first.");
-      if (snapshot.missingSecrets?.length) parts.push(`Add in Environment: ${snapshot.missingSecrets.join(", ")}.`);
-      if (snapshot.configured && !snapshot.allowNetwork) parts.push("Enable Network and save the channel before starting VPN.");
-      status.textContent = parts.filter(Boolean).join(" · ");
-    }
-  };
-  const scheduleRefresh = () => {
-    clearTimeout(timer);
-    if (card.isConnected && ["starting", "stopping"].includes(snapshot?.state)) {
-      timer = setTimeout(() => { if (card.isConnected) void request(); }, 2000);
-    }
-  };
-  const request = async (enabled) => {
-    if (pending || !card.isConnected) return;
-    pending = true;
-    clearTimeout(timer);
-    errorBox.hidden = true;
-    paint();
-    try {
-      snapshot = await api(endpoint, typeof enabled === "boolean"
-        ? { method: "PUT", body: JSON.stringify({ enabled }) } : undefined);
-    } catch (error) {
-      errorBox.textContent = `VPN request failed: ${error.message}`;
-      errorBox.hidden = false;
-      if (typeof enabled === "boolean") {
-        // A lost response may follow an accepted write. Reconcile before offering another toggle.
-        try { snapshot = await api(endpoint); } catch { snapshot = null; }
-      } else {
-        snapshot = null;
-      }
-      if (!snapshot) {
-        status.textContent = "VPN status unavailable. Refresh to retry.";
-      }
-    } finally {
-      pending = false;
-      paint();
-      scheduleRefresh();
-    }
-  };
-  toggle.addEventListener("change", () => { void request(toggle.checked); });
-  refresh.addEventListener("click", () => { void request(); });
-  void request();
-  return request;
-}
-
-// Drive "Sync now": poll a channel's sync-status until its pass finishes (or the card closes).
-function describeDriveSyncResult(last) {
-  if (!last) return "";
-  const when = new Date(last.at).toLocaleTimeString();
-  return last.ok ? `✓ Synced at ${when}${last.firstRun ? " (first full resync)" : ""}.` : `✗ Sync failed at ${when}: ${last.summary || "unknown error"}`;
-}
-async function pollDriveSync(channelId, resultEl, stillOpen) {
-  const started = Date.now();
-  while (stillOpen()) {
-    const s = await api(`/api/channels/${encodeURIComponent(channelId)}/sync-status`);
-    if (!s.running) { resultEl.textContent = describeDriveSyncResult(s.last) || "Sync finished."; return; }
-    resultEl.textContent = `⏳ Syncing… ${Math.round((Date.now() - started) / 1000)}s`;
-    await new Promise((r) => setTimeout(r, 3000));
-  }
-}
-
 // Both the shared gateway and a channel login use the same private Codex sign-in controls.
 // The server returns only a method and the temporary device code; never render raw CLI output.
 function mountCodexLoginBox(box, url, { onComplete = () => {} } = {}) {
@@ -1244,1067 +1132,6 @@ function mountCodexLoginBox(box, url, { onComplete = () => {} } = {}) {
     catch (error) { statusEl.textContent = error.message; }
   });
   paintMethod();
-}
-
-function renderChannelDetail(ch) {
-  const detail = document.getElementById("channel-detail");
-  detailDirty = false;
-  const meta = ch.meta || { allowedUsers: [], allowedMcps: [], skills: [], adminMode: false };
-  const node = document.getElementById("channel-card").content.cloneNode(true);
-  const card = node.querySelector(".conv-detail");
-  card.querySelector(".ch-name").textContent = conversationChannelName(ch);
-  card.querySelector(".ch-type").textContent = ch.type + (ch.isDM ? " · DM" : "") + (meta.archived ? " · Archived — re-invite the bot to resume configuration updates" : "");
-  card.querySelector(".ch-slug").textContent = ch.slug;
-
-  // Header capability pill — colored by the live mode; kept in sync as flags change.
-  const modePill = card.querySelector(".ch-mode");
-  const paintModePill = (m) => { modePill.textContent = meta.archived ? "Archived" : capLabelOf(m); modePill.setAttribute("style", capPillStyle(m)); };
-  paintModePill(meta);
-
-  // ── Dirty tracking / savebar ──────────────────────────────────────────────────
-  // Any change/input on Access/Tools/Runtime controls marks the detail dirty and reveals the
-  // savebar. The two file editors (Instructions/Memory) and the savebar's own buttons are exempt.
-  const savebar = card.querySelector(".detail-savebar");
-  const savebarMsg = savebar.querySelector(".msg");
-  const markDirty = () => {
-    if (detailDirty) return;
-    detailDirty = true;
-    savebar.hidden = false;
-    savebarMsg.textContent = "Unsaved changes";
-    savebarMsg.classList.remove("clean");
-  };
-  const onEdit = (e) => {
-    // Exempt: the two file editors, the savebar buttons, the tools filter boxes (filtering the
-    // checklists is a view action, not a config change), and the self-saving controls above.
-    if (e.target.closest(`[data-pane="instructions"], [data-pane="memory"], .detail-savebar, .checks-filter, .skill-assignment-filters, ${SELF_SAVING_CONTROLS}`)) return;
-    markDirty();
-  };
-  card.addEventListener("input", onEdit);
-  card.addEventListener("change", onEdit);
-
-  // Named members checklist — live membership for this conversation only. Never fall back to the
-  // org-wide USERS directory: a failed roster read must preserve saved grants, not expose unrelated
-  // people or accidentally clear the list on an unrelated channel save.
-  const usersBox = card.querySelector(".ch-users");
-  usersBox.dataset.kind = "u";
-  usersBox.dataset.ready = "";
-  usersBox.dataset.changed = "";
-  usersBox.addEventListener("change", () => { usersBox.dataset.changed = "1"; });
-  usersBox.classList.add("empty");
-  const platformName = ch.platformLabel || "";
-  usersBox.textContent = channelGuestLoadingText(platformName);
-  card.querySelector(".ch-users-help").textContent = `Only current human members of this ${platformName ? `${platformName} ` : ""}conversation are shown. A ticked admin or approved user can use the bot here whatever the setting above; someone who is not an approved user cannot be named. A person named before that rule stays listed, admitted nowhere, until you untick them: leave them ticked only if this conversation should admit them once an admin approves them as a user.`;
-  const usersNotes = card.querySelector(".ch-users-notes");
-  let rosterMembers = [];
-  loadChannelGuestRoster(api, ch.channelId, meta.allowedUsers || [])
-    .then(({ items, members, notes }) => {
-      if (!usersBox.isConnected) return;
-      rosterMembers = members;
-      checkboxList(usersBox, items, meta.allowedUsers || [], "value", "label");
-      // A partial roster (Google Group memberships, a page cap) says so instead of silently omitting people.
-      usersNotes.textContent = notes.join(" ");
-      usersNotes.hidden = !notes.length;
-      usersBox.dataset.ready = "1";
-    })
-    .catch((error) => {
-      if (!usersBox.isConnected) return;
-      usersBox.classList.add("empty");
-      usersBox.textContent = `Member list unavailable — the saved named members are preserved. ${error.message}`;
-      usersBox.dataset.ready = "";
-    });
-
-  // Tools: MCP + Skills checklists, each with a filter box + "N of M enabled" count.
-  const mcpsBox = card.querySelector(".ch-mcps");
-  const mcpsCount = card.querySelector(".ch-mcps-count");
-  const skillsBox = card.querySelector(".ch-skills");
-  let skillsPicker = null;
-  const templateSelect = card.querySelector(".ch-skill-template");
-  templateSelect.disabled = true;
-  skillsBox.textContent = "Loading skill assignments…";
-  initializeMcpBox(mcpsBox, {
-    connections: meta.allowedMcps || [],
-    "codex-channel": meta.allowedChannelCodexMcps || [],
-  });
-  wireChecksTools(mcpsBox, card.querySelector(".ch-mcps-filter"), mcpsCount);
-  mcpsBox.addEventListener("change", () => captureMcpSelection(mcpsBox));
-  // Read current assignments when opening the conversation, including edits made in Skills
-  // during this SPA session. Failed metadata reads must never clear saved grants on Save.
-  Promise.all([api("/api/skills/catalog?deleted=1"), api("/api/skills/overview")]).then(([catalog, overview]) => {
-    if (!skillsBox.isConnected) return;
-    SKILL_TEMPLATES = overview.templates || [];
-    fillSkillTemplateSelect(templateSelect, meta.skillTemplate || "", card.querySelector(".ch-skill-template-state"));
-    const inherited = () => {
-      const template = SKILL_TEMPLATES.find((t) => t.slug === templateSelect.value);
-      const section = catalog.skills.filter((s) => s.channelScope === (meta.workspaceLink?.channelId || ch.channelId) && !s.deleted && s.visibility !== "personal").map((s) => s.slug);
-      return [
-        { id: "organization", label: "Organization skills", slugs: overview.orgSkills || [], note: "Managed organization-wide." },
-        { id: "template", label: "Template skills", slugs: template?.resolved || [], note: template ? `Included by ${template.name}. Edit the template in Skills → Templates.` : "Choose a template above to include its skills." },
-        ...(section.length ? [{ id: "section", label: "Conversation skills", slugs: section, note: "Included from this conversation’s repository section." }] : []),
-      ];
-    };
-    skillsPicker = mountSkillAssignmentPicker(skillsBox, { skills: catalog.skills, sources: catalog.sources, selected: meta.skills || [], inherited: inherited(), onChange: markDirty });
-    templateSelect.disabled = !!meta.workspaceLink;
-    if (meta.workspaceLink) for (const input of skillsBox.querySelectorAll("input,button,select")) input.disabled = true;
-    templateSelect.addEventListener("change", () => skillsPicker.update({ inherited: inherited() }));
-  }).catch((error) => {
-    if (!skillsBox.isConnected) return;
-    skillsBox.textContent = `Skill assignments unavailable. Saved skills and template will be preserved. Reopen this conversation to retry. ${error.message}`;
-  });
-
-  // The base picker owns admin/shell flags; Auto and Lean are independent controls.
-  const flagEls = {
-    adminMode: card.querySelector(".ch-admin"),
-    allowBash: card.querySelector(".ch-bash"),
-    autoMode: card.querySelector(".ch-auto"),
-    cleanMode: card.querySelector(".ch-clean"),
-  };
-  flagEls.adminMode.checked = !!meta.adminMode;
-  flagEls.allowBash.checked = !!meta.allowBash;
-  flagEls.autoMode.checked = !!meta.autoMode;
-  flagEls.cleanMode.checked = !!meta.cleanMode;
-  const networkBox = card.querySelector(".ch-network");
-  networkBox.checked = !!meta.allowNetwork;
-  showBudgetStatus(card.querySelector(".ch-budget-status"), ch.channelId);
-
-  // Capability radio cards drive the hidden <select class="ch-profile"> (what the save reads).
-  // Picking a base preserves the independent Auto/Lean controls.
-  const profSel = card.querySelector(".ch-profile");
-  const profHelp = card.querySelector(".ch-profile-help");
-  const capCards = [...card.querySelectorAll(".cap-card")];
-  const liveMeta = () => ({ adminMode: flagEls.adminMode.checked, allowBash: flagEls.allowBash.checked, autoMode: flagEls.autoMode.checked, cleanMode: flagEls.cleanMode.checked, allowNetwork: networkBox.checked });
-  const applyProfileUI = (p) => {
-    profSel.value = p;
-    profHelp.textContent = PROFILE_HELP[p] || "";
-    for (const c of capCards) c.classList.toggle("sel", c.dataset.cap === p);
-    for (const c of capCards) {
-      const mark = c.querySelector(".box-mark");
-      if (mark) mark.textContent = c.dataset.cap === p ? "☑" : "□";
-    }
-    if (MODE_PREVIEW_FLAGS[p]) {
-      const f = MODE_PREVIEW_FLAGS[p];
-      flagEls.adminMode.checked = f.adminMode;
-      flagEls.allowBash.checked = f.allowBash;
-      if (p === "read") flagEls.autoMode.checked = false;
-    }
-    paintModePill(liveMeta());
-  };
-  applyProfileUI(channelProfileOf(meta));
-  for (const c of capCards) c.addEventListener("click", () => { applyProfileUI(c.dataset.cap); markDirty(); });
-  // Option changes repaint the summary and keep Read-only/Auto coherent.
-  for (const el of Object.values(flagEls)) el.addEventListener("change", () => {
-    if (flagEls.autoMode.checked && profSel.value === "read") applyProfileUI("worker");
-    paintModePill(liveMeta());
-  });
-  networkBox.addEventListener("change", () => paintModePill(liveMeta()));
-
-  // Access: who can USE + who can MANAGE, each with a live description of the selected option.
-  const accessSel = card.querySelector(".ch-access");
-  const accessHelp = card.querySelector(".ch-access-help");
-  // A record stored with the retired "everyone" mode reads as "approved".
-  accessSel.value = ["admins", "none"].includes(meta.access) ? meta.access : "approved";
-  const applyAccessUI = () => { accessHelp.textContent = ACCESS_HELP[accessSel.value] || ""; };
-  applyAccessUI();
-  accessSel.addEventListener("change", applyAccessUI);
-
-  const manageSel = card.querySelector(".ch-manage");
-  const manageHelp = card.querySelector(".ch-manage-help");
-  const managementPolicy = (value) => ["admins", "members", "custom"].includes(value) ? value : "admins";
-  manageSel.value = managementPolicy(meta.manageAccess);
-  let savedManageAccess = manageSel.value;
-  const applyManageUI = () => { manageHelp.textContent = MANAGE_HELP[manageSel.value] || ""; };
-  applyManageUI();
-  manageSel.addEventListener("change", applyManageUI);
-
-  card.querySelector(".ch-memory").checked = meta.memory !== false; // default on (global default is on)
-  card.querySelector(".ch-skillswap").checked = !!meta.skillRuntimeSwap;
-  const workdirInput = card.querySelector(".ch-workdir");
-  workdirInput.value = meta.workDir || "";
-  if (meta.workspaceLink) {
-    const notice = document.createElement("p");
-    notice.className = "hint";
-    notice.textContent = `Linked folder setup: ${meta.workspaceLink.name}. Skills, templates, memory, instructions, mode, network and Drive sync follow this source. Edit shared settings there; choose a separate folder to unlink. Harness and model remain independent.`;
-    const source = document.createElement("button");
-    source.type = "button";
-    source.textContent = "Open source conversation";
-    source.addEventListener("click", () => {
-      const id = meta.workspaceLink.channelId;
-      selectConv((DMS.some((d) => d.channelId === id) ? "dm:" : "ch:") + id);
-    });
-    for (const cap of capCards) { cap.style.pointerEvents = "none"; cap.setAttribute("aria-disabled", "true"); }
-    for (const pane of card.querySelectorAll('.subpane[data-pane="access"], .subpane[data-pane="connections"], .subpane[data-pane="mcps"], .subpane[data-pane="environment"], .subpane[data-pane="skills"]')) {
-      const locked = document.createElement("fieldset");
-      locked.disabled = true;
-      locked.style.cssText = "border:0;padding:0;margin:0;min-width:0";
-      while (pane.firstChild) locked.appendChild(pane.firstChild);
-      pane.appendChild(locked);
-    }
-    notice.appendChild(source);
-    card.querySelector(".dhead").after(notice);
-    for (const selector of [".ch-memory", ".ch-syncdrive", ".ch-synctest", ".ch-profile", ".ch-network", ".ch-admin", ".ch-bash", ".ch-auto", ".ch-clean", ".ch-skillswap"]) {
-      const input = card.querySelector(selector);
-      if (input) { input.disabled = true; input.title = "Edit this shared setting in the source conversation"; }
-    }
-  }
-  card.querySelector(".ch-browse").addEventListener("click", () => openFolderPicker(workdirInput));
-  card.querySelector(".ch-workdir-reset").addEventListener("click", () => {
-    if (!workdirInput.value) return;
-    workdirInput.value = "";
-    // Follow the same pending-edit flow as Browse: Save applies it; Discard restores the path.
-    workdirInput.dispatchEvent(new Event("input", { bubbles: true }));
-    workdirInput.focus();
-  });
-  // Additional folders: one row per entry (path, mode, Browse, Remove). Rows are read back on Save
-  // (collectExtraFolders); an empty path row is dropped there rather than refused here.
-  const extraList = card.querySelector(".ch-extrafolders");
-  const addExtraFolderRow = (entry = { path: "", mode: "rw" }) => {
-    const row = document.createElement("div");
-    row.className = "row ch-extrafolder";
-    const input = document.createElement("input");
-    input.type = "text";
-    input.className = "ch-extrafolder-path";
-    input.placeholder = "/absolute/path/to/folder";
-    input.value = entry.path || "";
-    const mode = document.createElement("select");
-    mode.className = "ch-extrafolder-mode";
-    for (const [value, label] of [["rw", "read-write"], ["ro", "read-only"]]) {
-      const option = document.createElement("option");
-      option.value = value;
-      option.textContent = label;
-      mode.appendChild(option);
-    }
-    mode.value = entry.mode === "ro" ? "ro" : "rw";
-    const browse = document.createElement("button");
-    browse.type = "button";
-    browse.className = "ghost";
-    browse.textContent = "Browse…";
-    browse.addEventListener("click", () => openFolderPicker(input));
-    const remove = document.createElement("button");
-    remove.type = "button";
-    remove.className = "ghost";
-    remove.textContent = "Remove";
-    remove.addEventListener("click", () => { row.remove(); markDirty(); });
-    row.append(input, mode, browse, remove);
-    extraList.appendChild(row);
-    return input;
-  };
-  for (const entry of Array.isArray(meta.extraFolders) ? meta.extraFolders : []) addExtraFolderRow(entry);
-  card.querySelector(".ch-extrafolder-add").addEventListener("click", () => { addExtraFolderRow().focus(); markDirty(); });
-  const collectExtraFolders = () => Array.from(card.querySelectorAll(".ch-extrafolder"))
-    .map((row) => ({ path: row.querySelector(".ch-extrafolder-path").value.trim(), mode: row.querySelector(".ch-extrafolder-mode").value }))
-    .filter((entry) => entry.path);
-  card.querySelector(".ch-syncdrive").value = meta.syncDriveFolder || "";
-  card.querySelector(".ch-synctest").addEventListener("click", async () => {
-    const result = card.querySelector(".ch-synctest-result");
-    const link = card.querySelector(".ch-syncdrive").value.trim();
-    if (!link) { result.textContent = "Enter a Drive folder link first."; return; }
-    result.textContent = "Testing…";
-    try {
-      const r = await api(`/api/channels/${encodeURIComponent(ch.channelId)}/sync-test`, { method: "POST", body: JSON.stringify({ syncDriveFolder: link }) });
-      result.textContent = r.ok ? "✓ Connected — service account can see the folder." : `✗ ${r.output || "connection failed"}`;
-    } catch (e) {
-      result.textContent = "✗ " + e.message;
-    }
-  });
-  const startDriveSyncPass = async (resync) => {
-    const result = card.querySelector(".ch-synctest-result");
-    const saved = (meta.syncDriveFolder || "").trim();
-    if (!saved) { result.textContent = "Save a Drive folder link first."; return; }
-    if (card.querySelector(".ch-syncdrive").value.trim() !== saved) { result.textContent = "Save the changed Drive link first — Sync now uses the saved one."; return; }
-    if (resync && !confirm("Resync merges the channel folder and the Drive folder from scratch. Use it only when the sync has stopped because its state is damaged.\n\nFiles deleted on only one side since the last good sync can come back. Continue?")) return;
-    const button = card.querySelector(resync ? ".ch-syncresync" : ".ch-syncnow");
-    button.disabled = true;
-    result.textContent = resync ? "Starting resync…" : "Starting sync…";
-    try {
-      const r = await api(`/api/channels/${encodeURIComponent(ch.channelId)}/sync-now`, { method: "POST", body: JSON.stringify(resync ? { resync: true } : {}) });
-      if (!r.ok) { result.textContent = `✗ ${r.error || "sync not started"}`; return; }
-      if (r.busy) result.textContent = "A sync pass is already running — waiting for it…";
-      await pollDriveSync(ch.channelId, result, () => card.isConnected);
-    } catch (e) {
-      result.textContent = "✗ " + e.message;
-    } finally {
-      button.disabled = false;
-    }
-  };
-  card.querySelector(".ch-syncnow").addEventListener("click", () => startDriveSyncPass(false));
-  card.querySelector(".ch-syncresync").addEventListener("click", () => startDriveSyncPass(true));
-
-  const approvedBox = card.querySelector(".ch-approved");
-  const approved = meta.approvedTools || [];
-  if (approved.length) {
-    approvedBox.innerHTML = `Approved forever: ${approved.map(escapeHtml).join(", ")} — <a href="#" class="ch-clear-approved" style="color:var(--accent-2)">clear</a>`;
-    approvedBox.querySelector(".ch-clear-approved").addEventListener("click", async (e) => {
-      e.preventDefault();
-      try {
-        await api(`/api/channels/${encodeURIComponent(ch.channelId)}/meta`, { method: "PUT", body: JSON.stringify({ approvedTools: [] }) });
-        ch.meta = { ...(ch.meta || {}), approvedTools: [] };
-        renderChannelDetail(ch);
-      } catch (err) {
-        /* ignore */
-      }
-    });
-  } else {
-    approvedBox.textContent = "";
-  }
-  // The legacy channel Codex account is retired (a channel's own account is a license limited to
-  // it, below); a channel the boot migration could not move still reads its stored switch.
-  const legacyAuthSource = meta.codexAuthSource === "channel" ? "channel" : "gateway";
-  const spendingLimitInput = card.querySelector(".ch-monthly-spending-limit");
-  spendingLimitInput.value = meta.monthlySpendingLimitUSD ?? "";
-  const modelSelect = card.querySelector(".ch-model");
-  const effortSelect = card.querySelector(".ch-effort");
-  const effortLabel = card.querySelector(".ch-effort-label");
-  // The lock: whole harnesses (`harness:<id>`) and single licenses this channel may run on.
-  const harnessPolicy = card.querySelector(".ch-harness-policy");
-  const harnessRestrict = card.querySelector(".ch-harness-restrict");
-  const harnessOptions = card.querySelector(".ch-harness-options");
-  const harnessHelp = card.querySelector(".ch-harness-help");
-  let harnessPolicyDirty = false;
-  harnessRestrict.checked = Array.isArray(meta.approvedEngines);
-  // A license limited to another conversation can never run here, so it is not something to approve.
-  const hereIds = [ch.channelId, meta.codeChannel?.originChannelId].filter(Boolean);
-  const harnessLock = mountLicenseLock(harnessOptions, { manifests: ENGINE_MANIFESTS.filter((m) => !m.limitedToChannel || hereIds.includes(m.limitedToChannel)), policy: meta.approvedEngines });
-  const approvedHarnesses = () => harnessRestrict.checked ? harnessLock.values() : null;
-  const approvalAdmits = (id) => policyAdmits(approvedHarnesses(), ENGINE_MANIFESTS.find((m) => m.id === id));
-  // The channel default: harness → license → "if it fails, also use" (meta `engine` + `licensePool`).
-  // It offers what this channel may run on right now — the lock and the Codex sign-in as they
-  // stand on the card, saved or not. `engineSelect.value` is the engine id, "" = the gateway default.
-  const engineSelect = mountLicensePicker({
-    harnessSelect: card.querySelector(".ch-engine"),
-    env: () => licenseEnv({ codexAuthSource: legacyAuthSource, policy: approvedHarnesses(), channelIds: [ch.channelId, meta.codeChannel?.originChannelId] }),
-    engine: meta.engine || "",
-    pool: meta.licensePool || "",
-    includeDefault: true,
-    defaultAllowed: () => approvalAdmits(effectiveEngine("")),
-    onChange: () => syncChannelRuntime(),
-  });
-  let shownEngine = engineSelect.value;
-  const runtimeChoices = followRuntimeChoices({ channelId: ch.channelId, engineSelect, modelSelect, effortSelect, effortLabel });
-  // Model and effort belong to the engine the picker resolved to; so does the MCP catalog.
-  const syncChannelRuntime = () => {
-    shownEngine = engineSelect.value;
-    syncModelOptions({ engineSelect, modelSelect, blankLabel: "gateway default (Settings)" });
-    syncEffortOptions({ engineSelect, modelSelect, effortSelect, label: effortLabel });
-    void runtimeChoices.reload();
-    renderMcpBoxForEngine(mcpsBox, engineSelect.value, mcpsCount, legacyAuthSource === "channel" ? ch.channelId : "");
-  };
-  const paintHarnessPolicy = () => {
-    harnessOptions.hidden = !harnessRestrict.checked;
-    engineSelect.repaint();
-    if (engineSelect.value !== shownEngine) syncChannelRuntime();
-  };
-  harnessPolicy.addEventListener("change", () => { harnessPolicyDirty = true; paintHarnessPolicy(); });
-  paintHarnessPolicy();
-  void api("/api/license").then((license) => {
-    if (!harnessPolicy.isConnected) return;
-    for (const [selector, key] of [[".ch-skillswap", "skillModelRouting"], [".ch-skill-template", "skillTemplates"], [".ch-syncdrive", "driveSync"]]) {
-      const control = card.querySelector(selector);
-      if (control) {
-        const entitled = license.features?.[key] === true;
-        control.title = entitled ? "" : "Requires Enterprise; existing configuration can be cleared";
-        if (control.type === "checkbox") control.disabled = !entitled && !control.checked;
-        else if (control.tagName === "SELECT") for (const option of control.options) option.disabled = !entitled && Boolean(option.value);
-        else control.readOnly = !entitled && !control.value;
-      }
-    }
-    const addChannelLicense = card.querySelector(".ch-licenses .lic-add");
-    if (license.features?.channelCodexLogin !== true) {
-      card.querySelector(".ch-licenses-enterprise").hidden = false;
-      if (addChannelLicense) addChannelLicense.disabled = true;
-    }
-    harnessPolicy.disabled = license.features?.channelHarnessPolicy !== true;
-    harnessHelp.textContent = harnessPolicy.disabled
-      ? "Enterprise is required to change approvals. Any saved restriction remains enforced."
-      : "Lock this channel to whole harnesses or to single licenses, then choose an approved channel default. A whole harness includes licenses added to it later. Thread pins and automatic fallback must also stay inside the approved set. Uncheck to allow everything.";
-  }).catch(() => { harnessHelp.textContent = "Could not verify Enterprise access. Reopen this channel to retry; saved approvals are preserved."; });
-
-
-  // "Licenses for this channel": the Settings → Licenses manager, drawn for this conversation only.
-  // Its add/edit form is the same one, locked to this channel; a change reloads the engine
-  // manifest so the harness picker above offers the new license at once.
-  const channelLicenses = mountLicensesManager({
-    root: card.querySelector(".ch-licenses"),
-    api,
-    confirm: confirmDialog,
-    copyText: copyTerminalCommand,
-    mountCodexLogin: mountCodexLoginBox,
-    state: () => ({ manifests: ENGINE_MANIFESTS, enabled: ENGINE_ENABLED }),
-    reload: async () => {
-      if (!settingsDirty()) await loadSettings();
-      await channelLicenses.load();
-      if (card.isConnected) { engineSelect.repaint(); syncChannelRuntime(); }
-    },
-    versionMoved: ({ from, to } = {}) => advanceSettingsVersion(from, to),
-    scope: { channelId: ch.channelId, label: conversationChannelName(ch) || ch.name || ch.slug || ch.channelId },
-  });
-  void channelLicenses.load();
-  card.querySelector(".ch-org-grants").addEventListener("click", (event) => {
-    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-    event.preventDefault();
-    openOrganizationGrants();
-  });
-  card.querySelector(".ch-licenses-all")?.addEventListener("click", (e) => {
-    e.preventDefault();
-    setView("settings");
-    settingsNavigation.choose("engine-licenses");
-  });
-  syncModelOptions({ engineSelect, modelSelect, value: meta.model || "", blankLabel: "gateway default (Settings)" });
-  syncEffortOptions({ engineSelect, modelSelect, effortSelect, label: effortLabel, value: meta.effort || "" });
-  syncChannelRuntime();
-  modelSelect.addEventListener("change", () => {
-    syncEffortOptions({ engineSelect, modelSelect, effortSelect, label: effortLabel });
-    void runtimeChoices.reloadEfforts();
-  });
-  card.querySelector(".ch-composio-state").textContent = GLOBAL_COMPOSIO_MODE === "sdk"
-    ? (meta.hasComposioToken ? "saved · inactive in SDK mode" : "inactive in SDK mode")
-    : (meta.hasComposioToken ? "" : "no token (no shared composio-agent here)");
-  attachReveal(card.querySelector(".ch-composio"), { has: meta.hasComposioToken, last4: meta.composioTokenLast4, fetch: revealSecret("channel", "composioToken", ch.slug) });
-  card.querySelector(".ch-composio-label").value = meta.composioTokenLabel || "";
-  // Per-channel environment secrets. These are the ONE part of the channel card that saves
-  // immediately rather than on the card's Save button: the card round-trips its fields, and a
-  // write-only value must never be a field that round-trips. The list is names + last4 only —
-  // there is no reveal endpoint for these, by design (see config/channel-env.js).
-  card.querySelector(".ch-env-editor").appendChild(secretEditorMarkup());
-  mountSecretEditor({
-    root: card,
-    vars: Array.isArray(meta.envVars) ? meta.envVars : [],
-    userName: (id) => USERS[id]?.name || "",
-    endpoint: (name) => `/api/channels/${encodeURIComponent(ch.channelId)}/env/${encodeURIComponent(name)}`,
-    namePlaceholder: "SUPABASE_ACCESS_TOKEN",
-    emptyText: "No variables — runs here use whatever login the gateway host has, plus any organization secret.",
-    removeBody: "Runs in this channel stop receiving it. The value can't be recovered — you would have to issue a new one.",
-    savedText: (name) => `Saved ${name}. It reaches the next run in this channel.`,
-  });
-
-  // Custom MCP servers (gateway/custom-mcps.js): saved immediately like the env secrets above,
-  // never round-tripped by the card's Save button, token write-only.
-  const customMcpCard = card.querySelector(".custom-mcp-card");
-  customMcpCard.querySelector(".ch-custom-mcps").appendChild(customMcpEditorMarkup());
-  mountCustomMcpEditor({
-    root: customMcpCard,
-    servers: Array.isArray(meta.customMcps) ? meta.customMcps : [],
-    userName: (id) => USERS[id]?.name || "",
-    endpoint: (name) => `/api/channels/${encodeURIComponent(ch.channelId)}/custom-mcps/${encodeURIComponent(name)}`,
-    emptyText: "No custom MCP servers — runs here get the built-in connections and any Cloud MCP selected below.",
-    removeBody: "Runs in this conversation stop receiving this server, including any run in progress. The token can't be recovered.",
-  });
-
-  // Email accounts (gateway/email-accounts.js): same immediate, write-only contract.
-  const emailAccountCard = card.querySelector(".email-account-card");
-  emailAccountCard.querySelector(".ch-email-accounts").appendChild(emailAccountEditorMarkup());
-  mountEmailAccountEditor({
-    root: emailAccountCard,
-    accounts: Array.isArray(meta.emailAccounts) ? meta.emailAccounts : [],
-    userName: (id) => USERS[id]?.name || "",
-    endpoint: (name) => `/api/channels/${encodeURIComponent(ch.channelId)}/email-accounts/${encodeURIComponent(name)}`,
-    emptyText: "No email accounts — connect one and every run here can read and send with it.",
-    removeBody: "Runs in this conversation can no longer read or send with this account. The passwords can't be recovered.",
-  });
-
-  const makeToolboxUrlInput = card.querySelector(".ch-make-toolbox-url");
-  const makeToolboxKeyInput = card.querySelector(".ch-make-toolbox-key");
-  const makeToolboxState = card.querySelector(".ch-make-toolbox-state");
-  let clearMakeToolbox = false;
-  makeToolboxUrlInput.value = meta.makeToolboxUrl || "";
-  attachReveal(makeToolboxKeyInput, { has: meta.hasMakeToolboxKey, last4: meta.makeToolboxKeyLast4, fetch: revealSecret("channel", "makeToolboxKey", ch.slug) });
-  makeToolboxState.textContent = meta.hasMakeToolboxKey ? "saved" : "not configured";
-  makeToolboxUrlInput.addEventListener("input", () => { clearMakeToolbox = false; });
-  makeToolboxKeyInput.addEventListener("input", () => { clearMakeToolbox = false; });
-  card.querySelector(".ch-make-toolbox-clear").addEventListener("click", () => {
-    clearMakeToolbox = true;
-    makeToolboxUrlInput.value = "";
-    attachReveal(makeToolboxKeyInput, "");
-    makeToolboxState.textContent = "will clear on save";
-    markDirty();
-  });
-  card.querySelector(".ch-make-toolbox-test").addEventListener("click", async () => {
-    const button = card.querySelector(".ch-make-toolbox-test");
-    const reveal = makeToolboxKeyInput._reveal;
-    const key = reveal?.dirty ? makeToolboxKeyInput.value.trim() : String(reveal?.full || "");
-    button.disabled = true;
-    makeToolboxState.textContent = "testing…";
-    try {
-      const result = await api(`/api/channels/${encodeURIComponent(ch.channelId)}/make-toolbox-test`, {
-        method: "POST",
-        body: JSON.stringify({
-          makeToolboxUrl: makeToolboxUrlInput.value,
-          ...(key ? { makeToolboxKey: key } : {}),
-        }),
-      });
-      const names = Array.isArray(result.tools) ? result.tools.slice(0, 3).join(", ") : "";
-      makeToolboxState.textContent = `connected · ${result.count} tool${result.count === 1 ? "" : "s"}${names ? ` · ${names}` : ""}`;
-    } catch (error) {
-      makeToolboxState.textContent = `test failed · ${error.message}`;
-    } finally {
-      button.disabled = false;
-    }
-  });
-
-  // ── Save (full meta PUT — identical body/fields to before) ────────────────────
-  savebar.querySelector(".save-channel").addEventListener("click", async () => {
-    const composioTok = tokenValue(card.querySelector(".ch-composio"));
-    const composioLabel = card.querySelector(".ch-composio-label").value;
-    const makeToolboxKey = tokenValue(makeToolboxKeyInput);
-    try {
-      const approvals = approvedHarnesses();
-      if (harnessPolicyDirty && approvals !== null && !approvals.length) throw new Error("Select at least one approved harness or license.");
-      if (approvals !== null && !approvalAdmits(legacyAuthSource === "channel" ? "codex" : effectiveEngine(engineSelect.value))) {
-        throw new Error("Choose a channel default from its approved harnesses and licenses.");
-      }
-      const result = await api(`/api/channels/${encodeURIComponent(ch.channelId)}/meta`, {
-        method: "PUT",
-        body: JSON.stringify(Object.fromEntries(Object.entries({
-          ...(harnessPolicyDirty ? { approvedEngines: approvals } : {}),
-          ...channelGuestSavePatch(usersBox.dataset.ready === "1", explicitCheckedValues(usersBox), usersBox.dataset.changed === "1"),
-          allowedMcps: selectedMcpEntries(mcpsBox, "connections"),
-          allowedChannelCodexMcps: selectedMcpEntries(mcpsBox, "codex-channel")
-            .map((s) => ({ id: s.id, name: s.name, kind: s.kind, serverName: s.serverName, ...(s.toolPrefix ? { toolPrefix: s.toolPrefix } : {}) })),
-          ...(skillsPicker ? {
-            skills: skillsPicker.getSelected(),
-            // A deleted template may still be referenced by the saved conversation. Preserve
-            // that reference on unrelated saves; the API rejects reassigning a missing template.
-            ...(!templateSelect.value || SKILL_TEMPLATES.some((t) => t.slug === templateSelect.value)
-              ? { skillTemplate: templateSelect.value } : {}),
-          } : {}),
-          // The mode by name; the server writes its flags (src/web/admin-posture-door.ts).
-          profile: card.querySelector(".ch-profile").value,
-          access: card.querySelector(".ch-access").value,
-          ...(manageSel.value !== savedManageAccess ? { manageAccess: manageSel.value } : {}),
-          allowNetwork: card.querySelector(".ch-network").checked,
-          autoMode: card.querySelector(".ch-auto").checked,
-          cleanMode: card.querySelector(".ch-clean").checked,
-          skillRuntimeSwap: card.querySelector(".ch-skillswap").checked,
-          memory: card.querySelector(".ch-memory").checked,
-          engine: engineSelect.value,
-          // Beside the license it belongs to; "" when the choice is a single license or inherited.
-          licensePool: engineSelect.pool ?? "",
-          ...(spendingLimitInput.value !== String(ch.meta?.monthlySpendingLimitUSD ?? "")
-            ? { monthlySpendingLimitUSD: spendingLimitInput.value.trim() ? Number(spendingLimitInput.value) : null } : {}),
-          workDir: card.querySelector(".ch-workdir").value,
-          extraFolders: collectExtraFolders(),
-          syncDriveFolder: card.querySelector(".ch-syncdrive").value,
-          model: card.querySelector(".ch-model").value,
-          effort: card.querySelector(".ch-effort").value,
-          ...(composioTok ? { composioToken: composioTok } : {}),
-          // Owner labels always round-trip (empty clears them) — notes, not secrets.
-          composioTokenLabel: composioLabel,
-          makeToolboxUrl: makeToolboxUrlInput.value,
-          ...(makeToolboxKey ? { makeToolboxKey } : {}),
-          ...(clearMakeToolbox ? { clearMakeToolbox: true } : {}),
-        }).filter(([key]) => !meta.workspaceLink?.fields?.includes(key === "licensePool" ? "engine" : key)))),
-      });
-      // The server response is the validated, committed record. Reconcile the cached channel from
-      // that whole record so a later SPA re-render cannot resurrect stale MCP/skill selections.
-      ch.meta = reconcileChannelMeta(ch.meta, result.meta);
-      savedManageAccess = managementPolicy(ch.meta.manageAccess);
-      manageSel.value = savedManageAccess;
-      applyManageUI();
-      showBudgetStatus(card.querySelector(".ch-budget-status"), ch.channelId);
-      harnessPolicyDirty = false;
-      if (composioTok) void loadComposioConnections(true);
-      initializeMcpBox(mcpsBox, { connections: ch.meta.allowedMcps || [], "codex-channel": ch.meta.allowedChannelCodexMcps || [] });
-      if (!mcpsBox.dataset.mcpLoading) paintAllMcpBoxes(mcpsBox);
-      updateChecksCount(mcpsBox, mcpsCount);
-      void refreshVpn();
-      skillsPicker?.update({ selected: ch.meta.skills || [] });
-      const acceptedGuests = channelGuestAcceptedIds(
-        usersBox.dataset.ready === "1",
-        ch.meta.allowedUsers,
-      );
-      // Repaint from what the server accepted: a person who is not an approved user and was just
-      // removed from the list is locked again (channelGuestItems).
-      if (acceptedGuests) checkboxList(usersBox, channelGuestItems(rosterMembers, acceptedGuests), acceptedGuests, "value", "label");
-      usersBox.dataset.changed = "";
-      makeToolboxUrlInput.value = ch.meta.makeToolboxUrl || "";
-      attachReveal(makeToolboxKeyInput, { has: ch.meta.hasMakeToolboxKey, last4: ch.meta.makeToolboxKeyLast4, fetch: revealSecret("channel", "makeToolboxKey", ch.slug) });
-      makeToolboxState.textContent = ch.meta.hasMakeToolboxKey ? "saved" : "not configured";
-      clearMakeToolbox = false;
-      paintModePill(ch.meta);
-      // A work-folder save can add or remove warnings on several rows at once. Refresh both
-      // conversation collections from the authoritative server rather than repainting stale flags.
-      if (!(await refreshConversationRows())) renderConvList();
-      detailDirty = false;
-      if (meta.workspaceLink?.slug !== ch.meta.workspaceLink?.slug) {
-        renderChannelDetail(ch);
-        return;
-      }
-      // Tightening the access can take people off the named members: the server says how many,
-      // in the sentence the chat doors show, and the bar stays long enough to read it.
-      const namedNote = result.namedMembers?.note || "";
-      savebarMsg.textContent = namedNote ? `Saved. ${namedNote}` : "Saved";
-      savebarMsg.classList.add("clean");
-      setTimeout(() => { if (!detailDirty) savebar.hidden = true; }, namedNote ? 12000 : 1500);
-    } catch (err) {
-      savebarMsg.textContent = "Couldn't save: " + err.message;
-      savebarMsg.classList.remove("clean");
-    }
-  });
-
-  // Discard: re-render the detail from the cached ch object (clears dirty + hides the savebar).
-  savebar.querySelector(".discard").addEventListener("click", () => renderChannelDetail(ch));
-
-  // Memory tab — uncapped Markdown storage with bounded, on-demand recall. MEMORY.md and topic
-  // files are indexed into derived SQLite FTS when the agent searches them; no body is injected.
-  const memText = card.querySelector(".ch-memory-text");
-  const memHint = card.querySelector(".ch-memory-hint");
-  const memSaved = card.querySelector(".ch-memory-saved");
-  let memLoaded = false;
-  const memMeter = (facts, used) => ` <strong>${facts || 0}</strong> durable facts · ${used || 0} index characters · uncapped storage.`;
-  const memTopics = (topics) =>
-    topics && topics.length ? ` Topic files: ${topics.map((t) => `<code>memory/${escapeHtml(t)}</code>`).join(" ")}.` : "";
-  const loadMemory = async () => {
-    if (memLoaded) return;
-    memLoaded = true;
-    try {
-      const r = await api(`/api/channels/${encodeURIComponent(ch.channelId)}/memory`);
-      memText.value = r.content || "";
-      const extras = memMeter(r.facts || 0, r.used || 0) + memTopics(r.topics);
-      memHint.innerHTML = r.enabled
-        ? `Markdown is the portable source of truth. Fresh sessions receive only a compact catalog; the agent uses <code>search_channel_memory</code> and <code>read_channel_memory</code> to load relevant passages through a derived SQLite FTS5 index.${extras} <code>${escapeHtml(r.path)}</code>`
-        : `Folder memory is <strong>off</strong> for this channel (turn it on in Runtime to have the agent use it). You can still edit the file here.${extras} <code>${escapeHtml(r.path)}</code>`;
-    } catch (e) {
-      memLoaded = false; // let a later tab click retry
-      memHint.textContent = "Couldn't load memory: " + e.message;
-    }
-  };
-  card.querySelector(".ch-memory-save").addEventListener("click", async () => {
-    memSaved.textContent = "saving…";
-    try {
-      const r = await api(`/api/channels/${encodeURIComponent(ch.channelId)}/memory`, {
-        method: "PUT",
-        body: JSON.stringify({ content: memText.value }),
-      });
-      memSaved.textContent = "✓ saved";
-      setTimeout(() => (memSaved.textContent = ""), 4000);
-      memLoaded = false; // refresh meter/topics on next open
-      loadMemory();
-    } catch (e) {
-      memSaved.textContent = "✗ " + e.message;
-    }
-  });
-
-  // Instructions tab — edits the channel-owned section of the REAL CLAUDE.md. The gateway's
-  // managed block (global instructions + Slack guide) is shown above it read-only; everything in
-  // the textarea persists across sessions and is never overwritten by the gateway. A content hash
-  // guards against clobbering a concurrent edit (e.g. the agent adding a rule from Slack).
-  const insText = card.querySelector(".ch-instructions-text");
-  const insHint = card.querySelector(".ch-instructions-hint");
-  const insSaved = card.querySelector(".ch-instructions-saved");
-  const insGlobalWrap = card.querySelector(".ch-ins-global-wrap");
-  const insGlobal = card.querySelector(".ch-ins-global");
-  let insLoaded = false;
-  let insHash = "";
-  const loadInstructions = async () => {
-    if (insLoaded) return;
-    insLoaded = true;
-    try {
-      const r = await api(`/api/channels/${encodeURIComponent(ch.channelId)}/instructions`);
-      insHash = r.hash || "";
-      insText.value = r.channel || "";
-      insGlobal.textContent = r.global || "";
-      insGlobalWrap.style.display = r.customFolder || !r.global ? "none" : "";
-      if (r.customFolder) {
-        insHint.innerHTML = `Custom working folder — you're editing the <strong>project's own</strong> <code>CLAUDE.md</code> directly (no gateway-managed block here). <code>${escapeHtml(r.path)}</code>`;
-      } else {
-        insHint.innerHTML = `This channel's own standing instructions — persistent, never overwritten by the gateway; you can also ask the agent in Slack to add a rule. <code>${escapeHtml(r.path)}</code>`;
-      }
-    } catch (e) {
-      insLoaded = false; // let a later tab click retry
-      insHint.textContent = "Couldn't load instructions: " + e.message;
-    }
-  };
-  card.querySelector(".ch-ins-global-link").addEventListener("click", (ev) => {
-    ev.preventDefault();
-    setView("settings");
-    settingsNavigation.reveal(document.getElementById("set-agents-instructions"));
-  });
-  card.querySelector(".ch-instructions-save").addEventListener("click", async () => {
-    insSaved.textContent = "saving…";
-    try {
-      const r = await api(`/api/channels/${encodeURIComponent(ch.channelId)}/instructions`, {
-        method: "PUT",
-        body: JSON.stringify({ channel: insText.value, hash: insHash }),
-      });
-      insHash = r.hash || "";
-      insSaved.textContent = "✓ saved";
-      setTimeout(() => (insSaved.textContent = ""), 2500);
-    } catch (e) {
-      insSaved.textContent = "✗ " + e.message;
-      // Conflict (409): refresh the hash + managed block so a second Save (after review) applies —
-      // the textarea keeps the admin's text.
-      try {
-        const r = await api(`/api/channels/${encodeURIComponent(ch.channelId)}/instructions`);
-        insHash = r.hash || "";
-        insGlobal.textContent = r.global || "";
-      } catch {
-        /* leave as-is */
-      }
-    }
-  });
-
-  // Page tabs are view toggles; all Access/MCP Connections/Cloud MCP/Environment/Skills/Runtime controls stay in the DOM so the one savebar
-  // persists them. Instructions & Memory lazy-load on first open and keep their own Save.
-  const loadComposioConnections = mountComposioInventory(card.querySelector(".ch-composio-inventory"), `/api/channels/${encodeURIComponent(ch.channelId)}/composio-connections`, { autoLoad: false });
-  const subtabs = card.querySelectorAll(".subtab");
-  const subpanes = card.querySelectorAll(".subpane");
-  for (const tab of subtabs) {
-    tab.addEventListener("click", () => {
-      for (const t of subtabs) t.classList.toggle("active", t === tab);
-      for (const p of subpanes) p.classList.toggle("active", p.dataset.pane === tab.dataset.pane);
-      if (tab.dataset.pane === "memory") loadMemory();
-      if (tab.dataset.pane === "instructions") loadInstructions();
-      if (tab.dataset.pane === "connections") void loadComposioConnections();
-    });
-  }
-
-  detail.innerHTML = "";
-  if (meta.archived) {
-    for (const control of card.querySelectorAll("input, select, textarea, button:not(.subtab)")) control.disabled = true;
-  }
-  detail.appendChild(node);
-  const refreshVpn = mountChannelVpnControls(card, ch.channelId);
-}
-
-// Conversation templates and custom DMs share mode, tools and runtime controls.
-// A custom DM can also store a license pool.
-function buildConfigEditor(cfg = {}, { storesPool = false, channelId = "" } = {}) {
-  const el = document.createElement("div");
-  el.className = "cfg-editor";
-  el.innerHTML = `
-<div class="mode-layout">
-    <div><p class="fldlab">Mode</p><div class="cap-cards cfg-capcards">
-      <button type="button" class="cap-card" data-cap="read"><h5>Read-only</h5><p>Reads files. Changes need approval.</p></button>
-      <button type="button" class="cap-card" data-cap="worker"><h5>Worker</h5><p>Runs commands and edits files in this channel’s folder only.</p></button>
-      <button type="button" class="cap-card danger" data-cap="admin"><h5>Admin</h5><p>Admins can use all tools. Other members use Worker.</p></button>
-    </div></div>
-    <div class="mode-options"><p class="fldlab">Special modes</p>
-      <label class="togglerow"><input type="checkbox" class="cfg-auto" /><span class="switch"></span><span class="t"><b>Auto</b><small>Approve tool requests automatically. Enables Worker in Read-only mode.</small></span></label>
-      <label class="togglerow"><input type="checkbox" class="cfg-clean" /><span class="switch"></span><span class="t"><b>Lean</b><small>Bare model without skills or connectors. In Admin mode, applies to non-admins.</small></span></label>
-    </div>
-  </div>
-  <select class="cfg-profile" hidden aria-hidden="true"><option value="read">Read-only</option><option value="worker">Worker</option><option value="admin">Admin</option></select>
-  <input type="checkbox" class="cfg-admin" hidden /><input type="checkbox" class="cfg-bash" hidden />
-    <label class="togglerow cfg-network-wrap">
-      <input type="checkbox" class="cfg-network" />
-      <span class="switch"></span>
-      <span class="t"><b>Network egress</b><small>Allow outbound network requests.</small></span>
-    </label>
-
-    <p class="fldlab" style="margin-top:20px">Tools</p>
-    <div class="grid grid-2">
-      <div class="col tools-col">
-        <div class="checks-head"><h4>MCP servers</h4><span class="checks-count cfg-mcps-count"></span></div>
-        <input type="search" class="checks-filter cfg-mcps-filter" placeholder="Filter servers…" autocomplete="off" />
-        <div class="cfg-mcps checks"></div>
-      </div>
-      <div class="col tools-col">
-        <label class="field"><span>Skill template <em class="state">· follows updates from Skills</em></span>
-          <select class="cfg-skill-template"><option value="">none</option></select>
-          <em class="state cfg-skill-template-state"></em></label>
-        <div class="checks-head"><h4>Additional skills</h4><span class="checks-count cfg-skills-count"></span></div>
-        <input type="search" class="checks-filter cfg-skills-filter" placeholder="Filter skills…" autocomplete="off" />
-        <div class="cfg-skills checks"></div>
-      </div>
-    </div>
-
-    <p class="fldlab" style="margin-top:20px">Runtime</p>
-    <div class="grid grid-2">
-      <label class="field"><span>Harness</span>
-        <select class="cfg-engine"><option value="">Default (global setting)</option></select></label>
-      <label class="field"><span>Model</span>
-        <select class="cfg-model"></select></label>
-      <label class="field"><span class="cfg-effort-label">Effort</span>
-        <select class="cfg-effort"><option value="">default</option><option value="low">low</option><option value="medium">medium</option><option value="high">high</option><option value="xhigh">xhigh</option></select></label>
-    </div>`;
-  const mcpsBox = el.querySelector(".cfg-mcps");
-  const mcpsCount = el.querySelector(".cfg-mcps-count");
-  const skillsBox = el.querySelector(".cfg-skills");
-  skillsBox.dataset.kind = "s";
-  initializeMcpBox(mcpsBox, { connections: cfg.allowedMcps || [] });
-  const skillOptions = accessGrantSkillOptions(SKILLS, cfg.skills || [], { personal: PERSONAL_SKILLS });
-  checkboxList(skillsBox, skillOptions, accessGrantSkillSelection(skillOptions, cfg.skills || []));
-  wireChecksTools(mcpsBox, el.querySelector(".cfg-mcps-filter"), mcpsCount);
-  mcpsBox.addEventListener("change", () => captureMcpSelection(mcpsBox));
-  wireChecksTools(skillsBox, el.querySelector(".cfg-skills-filter"), el.querySelector(".cfg-skills-count"));
-  fillSkillTemplateSelect(el.querySelector(".cfg-skill-template"), cfg.skillTemplate || "", el.querySelector(".cfg-skill-template-state"));
-  const modelSelect = el.querySelector(".cfg-model");
-  const effortSelect = el.querySelector(".cfg-effort");
-  const effortLabel = el.querySelector(".cfg-effort-label");
-  // Harness → license (→ "if it fails, also use" where a pool is stored). `engineSelect.value` is
-  // the engine id, "" = the gateway default.
-  const engineSelect = mountLicensePicker({
-    harnessSelect: el.querySelector(".cfg-engine"),
-    env: () => licenseEnv({ channelIds: [channelId] }),
-    engine: cfg.engine || "",
-    pool: storesPool ? cfg.licensePool || "" : "",
-    includeDefault: true,
-    allowPool: storesPool,
-    onChange: () => {
-      syncModelOptions({ engineSelect, modelSelect, blankLabel: "gateway default (Settings)" });
-      syncEffortOptions({ engineSelect, modelSelect, effortSelect, label: effortLabel });
-      void runtimeChoices?.reload();
-      renderMcpBoxForEngine(mcpsBox, engineSelect.value, mcpsCount);
-    },
-  });
-  // A conversation's editor reads its choices from the settings layer; a template has no
-  // conversation to ask about and keeps the page's lists.
-  const runtimeChoices = channelId ? followRuntimeChoices({ channelId, engineSelect, modelSelect, effortSelect, effortLabel }) : null;
-  renderMcpBoxForEngine(mcpsBox, engineSelect.value, mcpsCount);
-  syncModelOptions({ engineSelect, modelSelect, value: cfg.model || "", blankLabel: "gateway default (Settings)" });
-  syncEffortOptions({ engineSelect, modelSelect, effortSelect, label: effortLabel, value: cfg.effort || "" });
-  void runtimeChoices?.reload();
-  modelSelect.addEventListener("change", () => {
-    syncEffortOptions({ engineSelect, modelSelect, effortSelect, label: effortLabel });
-    void runtimeChoices?.reloadEfforts();
-  });
-
-  // Capability cards → hidden flag checkboxes (identical mapping + copy to the channel Access tab).
-  const flags = {
-    adminMode: el.querySelector(".cfg-admin"),
-    allowBash: el.querySelector(".cfg-bash"),
-    autoMode: el.querySelector(".cfg-auto"),
-    cleanMode: el.querySelector(".cfg-clean"),
-  };
-  flags.adminMode.checked = !!cfg.adminMode;
-  flags.allowBash.checked = !!cfg.allowBash;
-  flags.autoMode.checked = !!cfg.autoMode;
-  flags.cleanMode.checked = !!cfg.cleanMode;
-  const networkBox = el.querySelector(".cfg-network");
-  networkBox.checked = !!cfg.allowNetwork;
-  const profSel = el.querySelector(".cfg-profile");
-  const capCards = [...el.querySelectorAll(".cap-card")];
-  const applyProfileUI = (p) => {
-    profSel.value = p;
-    for (const c of capCards) c.classList.toggle("sel", c.dataset.cap === p);
-    for (const c of capCards) {
-      const mark = c.querySelector(".box-mark");
-      if (mark) mark.textContent = c.dataset.cap === p ? "☑" : "□";
-    }
-    if (MODE_PREVIEW_FLAGS[p]) {
-      const f = MODE_PREVIEW_FLAGS[p];
-      flags.adminMode.checked = f.adminMode;
-      flags.allowBash.checked = f.allowBash;
-      if (p === "read") flags.autoMode.checked = false;
-    }
-  };
-  applyProfileUI(channelProfileOf(cfg));
-  for (const c of capCards)
-    c.addEventListener("click", () => {
-      applyProfileUI(c.dataset.cap);
-      // A card click flips the hidden checkboxes programmatically (no native change event) — dispatch
-      // one so the host's dirty tracking (settings global save / DM detail savebar) notices.
-      el.dispatchEvent(new Event("change", { bubbles: true }));
-    });
-
-  flags.autoMode.addEventListener("change", () => {
-    if (flags.autoMode.checked && profSel.value === "read") applyProfileUI("worker");
-  });
-
-  const getValues = () => ({
-    skills: checkedValues(skillsBox),
-    skillTemplate: el.querySelector(".cfg-skill-template").value,
-    allowedMcps: selectedMcpEntries(mcpsBox, "connections"),
-    engine: engineSelect.value,
-    ...(storesPool ? { licensePool: engineSelect.pool } : {}),
-    model: el.querySelector(".cfg-model").value,
-    effort: el.querySelector(".cfg-effort").value,
-    adminMode: flags.adminMode.checked,
-    allowBash: flags.allowBash.checked,
-    allowNetwork: networkBox.checked,
-    autoMode: flags.autoMode.checked,
-    cleanMode: flags.cleanMode.checked,
-  });
-  return { el, getValues };
-}
-
-// Budgets are conversation-local and administered here, outside shared workspace/template policy.
-function readBudgetInput(input) {
-  if (!input.checkValidity()) throw new Error("Enter a positive monthly USD budget, or leave it blank for unlimited.");
-  return input.value === "" ? null : Number(input.value);
-}
-function showBudgetStatus(element, channelId) {
-  api(`/api/channels/${encodeURIComponent(channelId)}/budget`).then((budget) => {
-    element.textContent = `${budget.month} UTC: $${budget.spentUSD.toFixed(2)} recorded${budget.limitUSD === null ? " · Unlimited" : ` of $${budget.limitUSD.toFixed(2)}${!budget.allowed ? " · New agent runs paused" : ""}`}${budget.unpricedRuns ? ` · ${budget.unpricedRuns} unpriced run(s)${budget.limitUSD === null ? "" : "; repair pricing to resume"}` : ""}`;
-  }).catch(() => { element.textContent = "Budget usage unavailable. Reopen this conversation to retry."; });
-}
-
-// ── Shared savebar (DM + template details) ────────────────────────────────────────
-function buildSavebar() {
-  const bar = document.createElement("div");
-  bar.className = "savebar detail-savebar";
-  bar.hidden = true;
-  bar.innerHTML = `<span class="msg">Unsaved changes</span><span class="spacer"></span><button type="button" class="ghost discard">Discard</button><button type="button" class="save-changes">Save changes</button>`;
-  return bar;
-}
-// Dirty-track a detail card + wire its savebar. save() does the PUT; discard() re-renders.
-function wireSavebar(card, bar, save, discard) {
-  const msg = bar.querySelector(".msg");
-  let revision = 0;
-  const mark = () => {
-    revision++;
-    if (detailDirty) return;
-    detailDirty = true;
-    bar.hidden = false;
-    msg.textContent = "Unsaved changes";
-    msg.classList.remove("clean");
-  };
-  const onEdit = (e) => { if (!e.target.closest(`.detail-savebar, .checks-filter, ${SELF_SAVING_CONTROLS}`)) mark(); };
-  card.addEventListener("input", onEdit);
-  card.addEventListener("change", onEdit);
-  const saveButton = bar.querySelector(".save-changes");
-  const discardButton = bar.querySelector(".discard");
-  saveButton.addEventListener("click", async () => {
-    const submitted = revision;
-    saveButton.disabled = discardButton.disabled = true;
-    try {
-      await save();
-      if (!card.isConnected || submitted !== revision) return;
-      detailDirty = false;
-      msg.textContent = "Saved";
-      msg.classList.add("clean");
-      setTimeout(() => { if (!detailDirty) bar.hidden = true; }, 1500);
-    } catch (e) {
-      msg.textContent = "Couldn't save: " + e.message;
-      msg.classList.remove("clean");
-    } finally {
-      saveButton.disabled = discardButton.disabled = false;
-    }
-  });
-  discardButton.addEventListener("click", discard);
-  return mark;
-}
-
-// One independent editor per template. Loading or saving a template never repaints Settings.
-async function renderConversationTemplate(id) {
-  const { title, description } = conversationTemplates.find((item) => item.id === id);
-  const card = document.createElement("div");
-  card.className = "card detail-card conversation-template";
-  card.innerHTML = `<header class="dhead"><h2>${title}</h2></header><p class="hint">${description}</p><p class="template-loading" role="status">Loading…</p>`;
-  document.getElementById("channel-detail").replaceChildren(card);
-  detailDirty = false;
-  const status = card.querySelector(".template-loading");
-  try {
-    const [settings, catalog] = await Promise.all([api("/api/settings"), api("/api/skills/templates")]);
-    if (!card.isConnected) return;
-    SKILL_TEMPLATES = catalog.templates || [];
-    let version = settings.settingsVersion;
-    let stored = templateConfig(settings, id);
-    const editor = buildConfigEditor(stored);
-    let baseline = editor.getValues();
-    const bar = buildSavebar();
-    status.replaceWith(editor.el, bar);
-    wireSavebar(card, bar, async () => {
-      const values = editor.getValues();
-      const result = await saveConversationTemplate({ api, id, stored, version, baseline, values });
-      advanceSettingsVersion(result.previousVersion, result.settings.settingsVersion);
-      version = result.settings.settingsVersion;
-      stored = templateConfig(result.settings, id);
-      baseline = values;
-      DM_TEMPLATES = result.settings.dmTemplates || DM_TEMPLATES;
-      renderConvList();
-    }, () => renderConversationTemplate(id));
-  } catch (error) {
-    status.textContent = `Couldn’t load this template. ${error.message}`;
-    const retry = document.createElement("button");
-    retry.type = "button";
-    retry.className = "ghost";
-    retry.textContent = "Retry";
-    retry.onclick = () => renderConversationTemplate(id);
-    card.append(retry);
-  }
-}
-
-// ── DM detail (1:1 with a person) ─────────────────────────────────────────────────
-// The editor's values with the two mode flags replaced by the mode they pick.
-function modeByName({ adminMode, allowBash, ...values }) {
-  return { ...values, profile: channelProfileOf({ adminMode, allowBash, autoMode: values.autoMode }) };
-}
-
-function renderDmDetail(id) {
-  const detail = document.getElementById("channel-detail");
-  detailDirty = false;
-  const dm = DMS.find((d) => d.channelId === id);
-  if (!dm) return;
-  const card = document.createElement("div");
-  card.className = "card detail-card conv-detail";
-  const capMetaOf = (tpl) => (tpl === "custom" ? dm.meta || {} : DM_TEMPLATES[tpl] || {});
-
-  const head = document.createElement("div");
-  head.className = "dhead";
-  head.innerHTML = `<h2>${escapeHtml(dm.userName || dm.slug)}</h2><span class="pill dm-cap"></span><span class="pill">DM</span><span class="stats"><code class="mono">${escapeHtml(dm.dmUserId || dm.slug)}</code></span>`;
-  card.appendChild(head);
-  const capPill = head.querySelector(".dm-cap");
-  const paintCap = (tpl) => { const m = capMetaOf(tpl); capPill.textContent = capLabelOf(m); capPill.setAttribute("style", capPillStyle(m)); };
-
-  const tplField = document.createElement("label");
-  tplField.className = "field";
-  tplField.innerHTML = `<span>DM template</span>
-    <select class="dm-template"><option value="user">User template</option><option value="admin">Admin template</option><option value="custom">Custom</option></select>`;
-  card.appendChild(tplField);
-  const tplSel = tplField.querySelector(".dm-template");
-  tplSel.value = dm.meta?.workspaceLink ? "custom" : dm.template;
-  const editTemplate = document.createElement("a");
-  editTemplate.className = "hint";
-  editTemplate.addEventListener("click", (event) => {
-    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-    event.preventDefault();
-    selectConv("tpl:" + tplSel.value);
-  });
-  card.appendChild(editTemplate);
-  if (dm.meta?.workspaceLink) {
-    tplSel.disabled = true;
-    const linked = document.createElement("p");
-    linked.className = "hint";
-    linked.textContent = `Shared setup linked to ${dm.meta.workspaceLink.name}. Edit shared settings in that source conversation; harness, model and effort remain independent.`;
-    head.after(linked);
-  }
-
-  const budgetField = document.createElement("label");
-  budgetField.className = "field";
-  budgetField.innerHTML = `<span>Monthly budget (USD) · Enterprise</span><input type="number" class="dm-budget" min="0.01" step="any" placeholder="Unlimited" /><em class="state">Blank = unlimited. Resets monthly at 00:00 UTC. Active runs may exceed the limit; unpriced usage pauses new runs until pricing is repaired. External service charges are excluded.</em><em class="state dm-budget-status" role="status"></em>`;
-  budgetField.querySelector("input").value = dm.meta?.monthlySpendingLimitUSD ?? "";
-  card.appendChild(budgetField);
-  showBudgetStatus(budgetField.querySelector(".dm-budget-status"), dm.channelId);
-  const customBox = document.createElement("div");
-  customBox.className = "dm-custom";
-  card.appendChild(customBox);
-  let ed = null;
-  const renderCustom = () => {
-    editTemplate.hidden = tplSel.value === "custom";
-    editTemplate.textContent = tplSel.value === "admin" ? "Edit admin DM template" : "Edit user DM template";
-    editTemplate.href = pathForConversation("template", tplSel.value);
-    customBox.innerHTML = "";
-    ed = null;
-    if (tplSel.value === "custom") {
-      ed = buildConfigEditor(dm.meta || {}, { storesPool: true, channelId: dm.channelId });
-      customBox.appendChild(ed.el);
-      if (dm.meta?.workspaceLink) for (const input of ed.el.querySelectorAll("input,select,button")) {
-        if (!input.matches(".cfg-engine,.lic-select,.lic-also input,.cfg-model,.cfg-effort")) input.disabled = true;
-      }
-    }
-  };
-  renderCustom();
-  paintCap(tplSel.value);
-  tplSel.addEventListener("change", () => { renderCustom(); paintCap(tplSel.value); });
-
-  const bar = buildSavebar();
-  card.appendChild(bar);
-  wireSavebar(
-    card, bar,
-    async () => {
-      const tpl = tplSel.value;
-      // A direct message's own mode goes by name, as a channel's does; the server writes its flags.
-      const values = tpl === "custom" && ed ? modeByName(ed.getValues()) : {};
-      const body = { template: tpl, monthlySpendingLimitUSD: readBudgetInput(budgetField.querySelector("input")), ...Object.fromEntries(Object.entries(values).filter(([key]) => !dm.meta?.workspaceLink?.fields?.includes(key === "licensePool" ? "engine" : key))) };
-      await api(`/api/dms/${encodeURIComponent(dm.channelId)}`, { method: "PUT", body: JSON.stringify(body) });
-      showBudgetStatus(budgetField.querySelector(".dm-budget-status"), dm.channelId);
-      dm.template = tpl;
-      dm.meta = { ...dm.meta, monthlySpendingLimitUSD: body.monthlySpendingLimitUSD };
-      renderConvList();
-    },
-    () => renderDmDetail(id),
-  );
-  detail.innerHTML = "";
-  detail.appendChild(card);
 }
 
 // ── Automations ────────────────────────────────────────────────────────────────
@@ -3434,7 +2261,7 @@ for (const b of document.querySelectorAll(".nav-item")) {
     if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
     e.preventDefault();
     if (b.dataset.view === "channels") {
-      const resumeTemplate = selectedConv?.startsWith("tpl:") && detailDirty && !document.getElementById("view-channels").classList.contains("active");
+      const resumeTemplate = selectedConv?.startsWith("tpl:") && conversationDirty() && !document.getElementById("view-channels").classList.contains("active");
       if (!(await selectConv(resumeTemplate ? selectedConv : null))) return;
       setView("channels", { history: "none" });
     } else setView(b.dataset.view);
@@ -3547,31 +2374,8 @@ init().catch(showFatalError);
 
 // ── Skill templates ──────────────────────────────────────────────────────────────
 // A conversation follows one template (live) and adds its own skills on top; the templates are
-// edited under Skills → Templates. `SKILL_TEMPLATES` is loaded with the skill catalog.
-function fillSkillTemplateSelect(select, value, stateEl) {
-  if (!select) return;
-  select.innerHTML = `<option value="">none</option>${SKILL_TEMPLATES.map((t) => `<option value="${escapeHtml(t.slug)}">${escapeHtml(t.name)} (${(t.resolved || []).length})</option>`).join("")}`;
-  if (value && !SKILL_TEMPLATES.some((t) => t.slug === value)) {
-    const missing = document.createElement("option");
-    missing.value = value;
-    missing.textContent = `${value} (unavailable)`;
-    select.add(missing);
-  }
-  select.value = value;
-  const paint = () => {
-    const t = SKILL_TEMPLATES.find((x) => x.slug === select.value);
-    if (stateEl) stateEl.textContent = t ? `${(t.resolved || []).length} skills included` : "";
-  };
-  paint();
-  select.onchange = paint;
-}
-
-
-// Skills owns template editing. A refreshed catalog updates any mounted template picker without
-// firing change events or disturbing a draft in another view.
+// edited under Skills → Templates. A refreshed list reaches the Conversations editors' pickers
+// (ui/admin-pages/channels.ts listens for the same event) without firing change events.
 document.addEventListener("skill-templates-loaded", ({ detail }) => {
   SKILL_TEMPLATES = detail;
-  for (const select of document.querySelectorAll(".cfg-skill-template, .ch-skill-template:not(:disabled)")) {
-    fillSkillTemplateSelect(select, select.value, select.closest(".field")?.querySelector(".cfg-skill-template-state, .ch-skill-template-state"));
-  }
 });

@@ -76,5 +76,9 @@ export function tokenField(options) {
         }
     });
     paint();
-    return { element, input, value: () => (control.dirty && input.value.trim() ? input.value.trim() : "") };
+    return {
+        element, input,
+        value: () => (control.dirty && input.value.trim() ? input.value.trim() : ""),
+        revealed: () => (control.dirty ? "" : control.full),
+    };
 }
