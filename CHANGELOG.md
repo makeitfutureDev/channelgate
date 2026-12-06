@@ -403,6 +403,13 @@
   the move reads the same threads (`threadsToFollow`) inside its own transaction, so the count
   and the move agree. The Settings save and every Make default ask with it (see the Changed line
   above).
+- Contributors: the Activity Subscriptions browser test that left Make default busy under load
+  was the test's own route handling, not the page: removing a Playwright route (`page.unroute`)
+  while the page's next request is paused by the interception can leave that request unsent in
+  the full Chromium, so the change's list read never reached the server. The test now keeps its
+  routes for its whole run and switches their answers, its 30 s waits are back to the defaults,
+  and a new browser test holds the change's list read to prove Make default stays busy exactly
+  until that read answers or fails.
 - Contributors: the Codex event and failure mapping (what a `codex exec --json` line becomes, and
   how a provider error, a stderr line or a process log is classified) moved out of
   `src/engines/codex.js` into `src/engines/codex-events.ts`, with types for the stream shapes it
