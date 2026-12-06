@@ -50,7 +50,7 @@ export const SECTION_ORDER = ["connection", "messaging", "calls", "integrations"
 
 // Live parts of the settings answer: they move on their own and are nobody's edit. The shell adds
 // its chat-system parts (SettingsChatCopy.liveKeys).
-export const NON_VALUE_KEYS = ["ok", "stale", "code", "error", "platforms", "engines", "settingsVersion", "restartNeeded"] as const;
+export const NON_VALUE_KEYS = ["ok", "stale", "code", "error", "platforms", "engines", "settingsVersion", "restartNeeded", "workspaceSync", "defaultLicense"] as const;
 
 // The Save bar's line after a save that changed settings that count only after a restart: their
 // labels on this page (a key another page edits is named as it is), or "" when there are none.

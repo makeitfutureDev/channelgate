@@ -362,5 +362,5 @@ test("the Save bar names what waits for a restart, by label where the page has o
   assert.equal(restartWaitText({ restartNeeded: [] }, titles), "");
   assert.equal(restartWaitText({ ok: true }, titles), "", "an older daemon's answer");
   assert.equal(restartWaitText({ restartNeeded: "x" }, titles), "");
-  assert.ok((NON_VALUE_KEYS as readonly string[]).includes("restartNeeded"), "a refused save does not count it as a setting that moved");
+  for (const key of ["restartNeeded", "workspaceSync", "defaultLicense"]) assert.ok((NON_VALUE_KEYS as readonly string[]).includes(key), `a refused save does not count ${key} as a setting that moved`);
 });

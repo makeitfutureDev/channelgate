@@ -31,7 +31,9 @@ npm run check:static && npm run check:types
 
 Live acceptance (not yet executed; engine-dependent only in which file the harness reads: Claude
 Code reads `CLAUDE.md`, Codex reads `AGENTS.md`, the same file). Setup: a Microsoft Teams or Google
-Chat test channel with no per-channel instructions, on a gateway with no global instructions;
+Chat test channel with no per-channel instructions, on a gateway with no global instructions and
+with "Write shared Claude and Codex instructions in each channel folder" on (otherwise no file is
+written);
 create an empty folder inside the allowed root and set it as the channel's work folder (Settings →
 Work folder, or `/workdir <path>`). Prompt, once on Claude Code and once on Codex (a fresh folder
 each time): "Show me the instruction file in your work folder, word for word." Expected: the file
@@ -2656,8 +2658,8 @@ least one earlier thread; a second signed-in license of one harness for case 6.
    Pass: saved; Audit shows `engine_default_changed` with the old and the new default and one
    thread moving; the thread's next message runs on the new default; a pinned thread and a
    conversation with its own license stay where they were. Save the form again unchanged: no
-   further event. Not asked before the save: the form shows no confirmation (owner decision
-   owed, see FEATURES).
+   further event. Asked before the save (0.7.3): "Change the default license?" with the same
+   thread count as the logged event; Cancel saves nothing.
 9. Regression: **Reset runtime** for all conversations, a conversation template's editor and
    the Settings form's per-harness default model and effort behave as before.
 10. Recorded limit, expected to PASS as a limit until the runtime-rules slice closes it: with a
@@ -4806,8 +4808,8 @@ Automated:
 - [x] `test/activity-subscriptions-default-preview.test.ts` (0.7.3): on Activity a member owner
   gets 403 and no count, an admin owner the same answer as the function, a missing session 401,
   a demoted admin 403 at once; nothing moves or is logged.
-  Engine-independent: the preview reads stored sessions and settings and runs no turn; no page
-  shows it yet, so there is no live step until a confirmation dialog uses it.
+  Engine-independent: the preview reads stored sessions and settings and runs no turn. Its live
+  steps are the confirmation dialogs that use it (registry DEFAULT-LICENSE-PREVIEW-01..04).
 - [x] Chromium (`CG_BROWSER_MODULE=… CG_BROWSER_EXECUTABLE=…`):
   `test/admin-subscriptions-browser.test.js` (badge, "Hard-coded in 2 channels · 3 pinned
   threads" expanding to the channels with Teams marked, confirm text, Make default, the result

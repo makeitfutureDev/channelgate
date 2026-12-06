@@ -222,11 +222,11 @@ writes it, who may change it, the Enterprise feature saveSettings checks, from w
 - **Restart notice:** every settings answer carries `restartNeeded`, the settings this save
   changed that count only after the daemon restarts (`applies: "restart"`, in table order; today
   the skills sync interval is the one such key the form writes). A `GET` and a refused stale save
-  (409) carry it empty, so the three answers keep one shape. The admin page does not show it yet,
-  and it does not yet ignore the key either: until `restartNeeded` joins `NON_VALUE_KEYS` in
-  `ui/admin-pages/settings.ts` (handed to the admin-page settings slice, together with
-  `workspaceSync` and `defaultLicense`, which already have the same gap), a stale-save message
-  after a save that needed a restart also names `restartNeeded` under "Changed elsewhere".
+  (409) carry it empty, so the three answers keep one shape. The admin page shows it (a "Takes
+  effect after a restart" note beside such a setting, and "Waiting for a restart: …" in the Save
+  bar after such a save; see Admin Settings part 3), and `restartNeeded`, `workspaceSync` and
+  `defaultLicense` are in `NON_VALUE_KEYS` (`ui/admin-pages/settings.ts`), so a stale-save
+  message never names them under "Changed elsewhere".
 - What stays custom, and why: keys whose rule needs runtime state, another module's validator or a
   security decision (`write: { kind: "custom" }`: the default license and pool, the conversation
   templates, the gateway address under passkeys, the admin password, the run API and license keys)
@@ -1531,9 +1531,9 @@ and starts no harness.
   the default again in between, theirs stands, nothing moves and nothing is logged. The answer
   carries `defaultLicense` (`previous`, `threadsMoving`, and `notMoved` with the reason when the
   threads did not move); a move that cannot be made never fails the stored save or skips the
-  rest of it. **Owner decision owed:** the form asks no confirmation and shows no hint, although
-  a plain Save now restarts every unpinned thread that follows the default on the other license;
-  **Make default** asks first and says exactly that.
+  rest of it. Since 0.7.3 the form asks first, as **Make default** does: a Save that changes the
+  default license previews the move and asks "Change the default license?" with the number of
+  threads that move, and the Save bar then reports how many moved.
 - **The editor offers what the layer accepts (0.7.3).** The Access and Runtime controls of a
   channel's editor read the layer's posture and policy views through the same door: the mode
   cards are the mode view's options (one listed but not accepted is greyed with the reason), the
@@ -3177,7 +3177,8 @@ who is an organization admin right now (re-checked before and after the count),
 threadsMoving, conversationsFollowing}`, plus `refusal` (and no move counted) for a license that
 cannot be the default. It writes and logs nothing. The count is the move's own: the threads Make
 default or the Settings save mark are read by the same function (`threadsToFollow`) inside their
-write transaction. No page shows it yet.
+write transaction. The admin Settings Save, the admin Subscriptions page and an admin's Activity
+Subscriptions page ask with it before a default changes (0.7.3).
 
 **Hard-coded** (`licenseDefaultFacts`): each card and row says *Hard-coded in N channels · M
 pinned threads* (or *Not hard-coded to any channel or thread*). A channel counts when its own
