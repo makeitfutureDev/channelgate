@@ -798,8 +798,11 @@ settings alone.
   model shown (before, every effort any model of the harness takes); a changed model is loaded
   with *Load models* like a changed harness, and the card's steps say so. A stored model or effort
   the list no longer holds stays shown as *Current: …*. When a provider's model list is not in
-  within the card's budget the row offers the list the gateway already holds, as before. The Teams
-  model card and the Google Chat `/model` dialog still read their own lists.
+  within the card's budget the row offers the list the gateway already holds, as before. A list
+  the layer cannot give at all (its roster check fails) leaves the rows drawn with the stored
+  values and nothing more to choose, as the other settings are then shown read-only; a save is
+  still judged by the layer. The Teams model card and the Google Chat `/model` dialog still read
+  their own lists.
 - **One mode function.** Every door stores one coherent set of flags: Read-only clears Auto, Auto
   selects Worker, a direct message following a template becomes custom when its posture is
   changed. A run's tools write through it too, with the caller's real authority and the existing

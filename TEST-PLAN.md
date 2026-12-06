@@ -1336,6 +1336,8 @@ npm run check:types
 npm run check:static
 ```
 
+- [x] `chat-runtime-choices`: a card whose settings read fails (the roster check throws) is still
+  drawn, on Teams and Google Chat, with the stored harness shown and the model row present.
 - [x] `chat-runtime-choices`, for a Teams context (batch card) and a Google Chat context (Agent
   page) built by each chat system's own factory, opened from a session: an approved-harness lock
   (`harness:codex`) leaves the conversation's and the session's Harness rows exactly the layer's
