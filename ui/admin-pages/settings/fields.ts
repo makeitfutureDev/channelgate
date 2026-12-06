@@ -4,8 +4,11 @@
 // A write-only field shows a mask of its stored value (its last four characters) and sends nothing
 // unless the admin typed a new value; the eye button fetches the stored value once through the
 // shell's re-check and keeps it only in the field's value property, never in an attribute.
+//
+// A declared field (declaredField) is a control drawn, painted and read from a settings key's
+// declaration (context.ts SettingDescriptor) instead of by hand.
 import { type Child, h, svg } from "../../kit/dom.ts";
-import type { Form, RichText, Settings, SettingsContext } from "./context.ts";
+import type { Form, RichText, SettingDescriptor, SettingListing, Settings, SettingsContext, SettingWrite } from "./context.ts";
 
 export function tokenState(has: unknown, last4: unknown = ""): string {
   return has ? (last4 ? `set · ••••${last4}` : "set") : "not set";
@@ -216,4 +219,274 @@ export function writePath(form: Form, path: string, value: unknown) {
     at = at[key] = next && typeof next === "object" ? next as Record<string, unknown> : {};
   }
   at[keys[keys.length - 1]] = value;
+}
+
+// ── Declared fields ──────────────────────────────────────────────────────────────────────────
+// One control per settings key, drawn, painted and read from the key's declaration: a boolean is a
+// check box, a choice a select, an integer or number a number input with the declared range, a
+// string a text input, a list the chip editor and a secret the write-only secretField (its stored
+// state from the declared listing paths, the reveal by name through the shell's re-check, the
+// clear button for the declared clear flag). A section passes the labels and help text (page copy:
+// the settings table holds no UI words) and its own declaration of the key; the schema's
+// declaration, once the page read it, replaces that one at each paint. A key the schema declares as
+// `applies: "restart"` shows RESTART_NOTE beside its label (a `.state` part, so the settings search
+// leaves it out of the field's name).
+
+export const RESTART_NOTE = "Takes effect after a restart";
+
+// A section's own declaration of a key (the schema's replaces it when the page could read one).
+export const setting = (name: string, write: SettingWrite, listing: SettingListing = { path: name }, secret?: SettingDescriptor["secret"]): SettingDescriptor =>
+  secret ? { name, write, listing, secret } : { name, write, listing };
+
+type ControlKind = "toggle" | "choice" | "number" | "string" | "list" | "secret";
+function controlKind(write: SettingWrite | undefined): ControlKind | null {
+  switch (write?.kind) {
+    case "boolean": return "toggle";
+    case "choice": return "choice";
+    case "integer": case "number": return "number";
+    case "string": return "string";
+    case "list": return "list";
+    case "secret": return "secret";
+    default: return null;
+  }
+}
+
+const finite = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value);
+
+// The declarations of a GET /api/settings/schema answer by key. Anything that is not a declaration
+// is left out (an older or partial answer), and only the facts a control reads are kept.
+export function schemaIndex(answer: unknown): ReadonlyMap<string, SettingDescriptor> {
+  const index = new Map<string, SettingDescriptor>();
+  const fields = answer && typeof answer === "object" ? (answer as { fields?: unknown }).fields : null;
+  for (const raw of Array.isArray(fields) ? fields : []) {
+    if (!raw || typeof raw !== "object") continue;
+    const field = raw as Record<string, any>;
+    const listing = field.listing === "omitted" ? "omitted"
+      : field.listing && typeof field.listing.path === "string" ? { path: field.listing.path as string }
+        : field.listing && typeof field.listing.has === "string"
+          ? (typeof field.listing.last4 === "string" ? { has: field.listing.has as string, last4: field.listing.last4 as string } : { has: field.listing.has as string })
+          : null;
+    const write = field.write;
+    if (typeof field.name !== "string" || !listing || !write || typeof write !== "object" || typeof write.kind !== "string") continue;
+    const clean: SettingWrite = { kind: write.kind };
+    for (const key of ["min", "above", "max", "maxLength"] as const) if (finite(write[key])) clean[key] = write[key];
+    if (write.integer === true) clean.integer = true;
+    if (typeof write.clear === "string" && write.clear) clean.clear = write.clear;
+    if (Array.isArray(write.values)) clean.values = write.values.filter((value: unknown) => typeof value === "string");
+    const descriptor: SettingDescriptor = { name: field.name, listing, write: clean };
+    if (["live", "next-turn", "reconnect", "container", "restart"].includes(field.applies)) descriptor.applies = field.applies;
+    if (["revealable", "write-only", "hash"].includes(field.secret)) descriptor.secret = field.secret;
+    index.set(field.name, descriptor);
+  }
+  return index;
+}
+
+// The declaration a control follows: the schema's when it declares the same kind of control (its
+// listing in the shape that control reads), otherwise the section's own. Either way the control's
+// kind is the one it was drawn as.
+function merged(own: SettingDescriptor, declared: SettingDescriptor | null): SettingDescriptor {
+  if (!declared || declared.name !== own.name) return own;
+  const kind = controlKind(own.write);
+  const write = controlKind(declared.write) === kind ? declared.write : own.write;
+  const listing = declared.listing !== "omitted" && (kind === "secret" ? "has" in declared.listing : "path" in declared.listing) ? declared.listing : own.listing;
+  const out: SettingDescriptor = { name: own.name, listing, write };
+  const applies = declared.applies ?? own.applies;
+  if (applies) out.applies = applies;
+  const secret = kind === "secret" ? declared.secret ?? own.secret : own.secret;
+  if (secret) out.secret = secret;
+  return out;
+}
+
+// The plain text of a label (for the Save bar's list of what waits for a restart).
+function textOf(child: Child): string {
+  if (child === null || child === undefined || typeof child === "boolean") return "";
+  if (typeof child === "string" || typeof child === "number") return String(child);
+  if (Array.isArray(child)) return (child as readonly Child[]).map(textOf).join("");
+  return (child as Node).textContent ?? "";
+}
+
+export interface DeclaredFieldOptions {
+  // The control's id (kept from the hand-written markup: search, navigation and tests find it).
+  id: string;
+  label: Child;
+  // Help under the control.
+  hint?: Child;
+  // How a boolean is drawn: a toggle row (default), a check row, or a feature card's switch
+  // (header.feature-head with `title`, the label being the switch's accessible name).
+  look?: "toggle" | "check" | "switch";
+  title?: Child;
+  placeholder?: string;
+  maxlength?: number;
+  autocomplete?: string;
+  // A choice's options with their labels (page copy); without them, the declared values.
+  options?: readonly { value: string; label: string }[];
+  // Painted when the answer holds no value. A text or choice control left blank sends it.
+  fallback?: string | number | boolean;
+  // A secret's state line (the em beside its label) and clear button ids.
+  stateId?: string;
+  clearId?: string;
+  // A secret's reveal and dialogs, and the edits a chip editor or clear button marks.
+  ctx?: Partial<Pick<SettingsContext, "info" | "markDirty" | "reveal">>;
+}
+
+export interface DeclaredField {
+  readonly name: string;
+  // The label as plain text.
+  readonly title: string;
+  readonly element: HTMLElement;
+  // Follow the schema's declaration of the key (null: the section's own).
+  declare(declared: SettingDescriptor | null): void;
+  paint(settings: Settings): void;
+  // The PUT /api/settings field(s) the control sends; nothing when it has nothing to send.
+  read(): Form;
+}
+
+export function declaredField(own: SettingDescriptor, options: DeclaredFieldOptions): DeclaredField {
+  const kind = controlKind(own.write);
+  if (!kind) throw new Error(`Settings key ${own.name} has no control for its kind`);
+  const { id, label, hint, ctx = {} } = options;
+  const markDirty = () => ctx.markDirty?.();
+  const help = hint === undefined ? null : h("em", { class: "state" }, hint);
+  let current = own;
+  let element: HTMLElement;
+  // Where the restart note goes: the label's own text.
+  let caption: HTMLElement;
+  let input: HTMLInputElement | null = null;
+  let select: HTMLSelectElement | null = null;
+  let secret: SecretField | null = null;
+  let state: HTMLElement | null = null;
+  let clear: HTMLButtonElement | null = null;
+  let chips: { render(): void } | null = null;
+
+  if (kind === "toggle") {
+    const look = options.look ?? "toggle";
+    input = h("input", { attrs: { type: "checkbox", id }, aria: look === "switch" ? { label: textOf(label) } : undefined });
+    if (look === "switch") {
+      caption = h("h4", null, options.title);
+      element = h("header", { class: "feature-head" }, caption, h("label", { class: "feature-switch" }, input, h("span", { class: "setcard-state" })));
+    } else {
+      element = caption = h("label", { class: look }, input, " ", label);
+    }
+  } else if (kind === "choice") {
+    select = h("select", { attrs: { id } });
+    caption = h("span", null, label);
+    element = h("label", { class: "field" }, caption, select, help);
+    if (options.options) fillOptions(select, options.options, "");
+  } else if (kind === "secret") {
+    state = h("em", { class: "state", attrs: { id: options.stateId ?? `${id}-state` } });
+    caption = h("span", null, label, " ", state);
+    input = h("input", { attrs: { id, type: "password", placeholder: options.placeholder ?? "leave blank to keep current", autocomplete: options.autocomplete ?? "new-password", maxlength: options.maxlength } });
+    clear = own.write.clear ? h("button", { class: "clear-tok", attrs: { type: "button", id: options.clearId ?? `clear-${id.replace(/^set-/, "")}` } }, "clear") : null;
+    element = h("label", { class: "field" }, caption, input, clear ? h("div", { class: "tok-foot" }, clear) : null, help);
+    secret = secretField(input, { info: ctx.info ?? (async () => false) });
+    if (clear) clearToggle(clear, markDirty);
+  } else if (kind === "list") {
+    input = h("input", { attrs: { id, type: "hidden" } });
+    const box = h("div", { class: "chips", dataset: { chipFor: id } },
+      h("input", { class: "chip-input", attrs: { type: "text", placeholder: options.placeholder ?? "" }, aria: { label: textOf(label) } }));
+    caption = h("span", null, label);
+    element = h("div", { class: "field" }, caption, box, input, help);
+    chips = chipEditor(box, input, markDirty);
+  } else {
+    input = h("input", { attrs: kind === "number" ? { id, type: "number", placeholder: options.placeholder } : { id, placeholder: options.placeholder, autocomplete: options.autocomplete } });
+    caption = h("span", null, label);
+    element = h("label", { class: "field" }, caption, input, help);
+  }
+
+  let note: HTMLElement | null = null;
+  const attr = (name: string, value: number | string | undefined) => {
+    if (value === undefined) input!.removeAttribute(name);
+    else input!.setAttribute(name, String(value));
+  };
+  function declare(declared: SettingDescriptor | null) {
+    current = merged(own, declared);
+    const write = current.write;
+    if (kind === "number") {
+      attr("min", finite(write.min) ? write.min : undefined);
+      attr("max", finite(write.max) ? write.max : undefined);
+      attr("step", write.kind === "integer" || write.integer ? "1" : undefined);
+    } else if (kind === "string") {
+      attr("maxlength", finite(write.maxLength) ? write.maxLength : options.maxlength);
+    } else if (kind === "choice" && !options.options) {
+      fillOptions(select!, (write.values ?? []).map(value => ({ value, label: value })), select!.value);
+    } else if (clear) {
+      clear.hidden = !write.clear;
+    }
+    if (current.applies === "restart" && !note) caption.append(note = h("small", { class: "state restart-note" }, RESTART_NOTE));
+    else if (current.applies !== "restart" && note) { note.remove(); note = null; }
+  }
+  declare(null);
+
+  const stored = (settings: Settings) => readPath(settings, current.listing !== "omitted" && "path" in current.listing ? current.listing.path : own.name);
+  const text = (value: unknown) => (typeof value === "string" && value ? value : options.fallback === undefined ? "" : String(options.fallback));
+  // A number as the save reads it: whole when the key is, and inside the declared range.
+  function number(raw: string): number | undefined {
+    if (!raw.trim()) return undefined;
+    let value = Number(raw);
+    if (!Number.isFinite(value)) return undefined;
+    const write = current.write;
+    if (write.kind === "integer" || write.integer) value = Math.round(value);
+    if (finite(write.min)) value = Math.max(write.min, value);
+    if (finite(write.max)) value = Math.min(write.max, value);
+    return value;
+  }
+
+  return {
+    name: own.name,
+    title: textOf(kind === "toggle" && options.look === "switch" ? options.title : label).trim(),
+    element,
+    declare,
+    paint(settings) {
+      const value = stored(settings);
+      if (kind === "toggle") input!.checked = typeof value === "boolean" ? value : options.fallback === true;
+      else if (kind === "choice") select!.value = text(value);
+      else if (kind === "number") input!.value = finite(value) ? String(value) : options.fallback === undefined ? "" : String(options.fallback);
+      else if (kind === "string") input!.value = text(value);
+      else if (kind === "list") { input!.value = (Array.isArray(value) ? value : []).join(", "); chips!.render(); }
+      else {
+        const listing = current.listing !== "omitted" && "has" in current.listing ? current.listing : null;
+        const has = Boolean(listing && readPath(settings, listing.has));
+        const last4 = listing?.last4 ? String(readPath(settings, listing.last4) ?? "") : "";
+        state!.textContent = tokenState(has, last4);
+        secret!.set({ has, last4, fetch: current.secret === "revealable" ? ctx.reveal?.(own.name) ?? null : null });
+        if (clear) disarmClear(clear);
+      }
+    },
+    read() {
+      const name = own.name;
+      if (kind === "toggle") return { [name]: input!.checked };
+      if (kind === "choice") {
+        const value = select!.value || text("");
+        return value ? { [name]: value } : {};
+      }
+      if (kind === "number") {
+        const value = number(input!.value);
+        return value === undefined ? {} : { [name]: value };
+      }
+      if (kind === "string") {
+        const value = input!.value.trim() || text("");
+        return value ? { [name]: value } : {};
+      }
+      if (kind === "list") return { [name]: input!.value.split(",").map(part => part.trim()).filter(Boolean) };
+      const typed = secret!.value();
+      const flag = current.write.clear;
+      return { ...(typed ? { [name]: typed } : {}), ...(clear && flag && isArmed(clear) ? { [flag]: true } : {}) };
+    },
+  };
+}
+
+// The declared fields of a section: each follows the schema's declaration at every paint.
+export function declaredGroup(ctx: Pick<SettingsContext, "declared">, fields: readonly DeclaredField[]) {
+  return {
+    fields,
+    paint(settings: Settings) {
+      for (const field of fields) {
+        field.declare(ctx.declared(field.name));
+        field.paint(settings);
+      }
+    },
+    read(): Form {
+      return Object.assign({}, ...fields.map(field => field.read()));
+    },
+  };
 }

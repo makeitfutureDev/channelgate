@@ -7,7 +7,7 @@ import { agentSection } from "./settings/agent.js";
 import { connectionsSection } from "./settings/connections.js";
 import { changedSettingKeys, diffSettingsPayload } from "./settings/diff.js";
 import { enginesSection } from "./settings/engines.js";
-import { disarmClear } from "./settings/fields.js";
+import { disarmClear, schemaIndex } from "./settings/fields.js";
 import { appearanceSection, automationSection, callsSection, messagingSection } from "./settings/general.js";
 import { integrationsSection } from "./settings/integrations.js";
 import { licenseSection } from "./settings/license.js";
@@ -18,7 +18,14 @@ export const SECTION_ORDER = ["connection", "messaging", "calls", "integrations"
     "automation", "access", "admin-access", "license", "system"];
 // Live parts of the settings answer: they move on their own and are nobody's edit. The shell adds
 // its chat-system parts (SettingsChatCopy.liveKeys).
-export const NON_VALUE_KEYS = ["ok", "stale", "code", "error", "platforms", "engines", "settingsVersion"];
+export const NON_VALUE_KEYS = ["ok", "stale", "code", "error", "platforms", "engines", "settingsVersion", "restartNeeded"];
+// The Save bar's line after a save that changed settings that count only after a restart: their
+// labels on this page (a key another page edits is named as it is), or "" when there are none.
+export function restartWaitText(answer, titles) {
+    const names = answer && typeof answer === "object" ? answer.restartNeeded : null;
+    const list = (Array.isArray(names) ? names : []).filter((name) => typeof name === "string" && name !== "");
+    return list.length ? `Waiting for a restart: ${list.map(name => titles.get(name) || name).join(", ")}.` : "";
+}
 // The question before a save that changes the default license, with the preview's count of the
 // threads that follow the default (null: the gateway did not count them).
 export function defaultLicenseQuestion(name, count) {
@@ -63,8 +70,11 @@ export function mountAdmin(root, surface, host = {}) {
     const dirtyMsg = h("span", { class: "msg clean", attrs: { id: "settings-dirty-msg" } }, "All changes saved");
     const savedMsg = h("span", { class: "saved", attrs: { id: "settings-saved" } });
     const save = h("button", { attrs: { id: "save-settings" } }, "Save changes");
+    const restartText = h("span", { attrs: { id: "settings-restart-text" } });
+    const restartLink = h("button", { class: "linkish", attrs: { type: "button", id: "settings-restart-link" } }, "System › Restart daemon");
+    const restartWait = h("span", { class: "restart-wait", attrs: { id: "settings-restart-needed", role: "status", hidden: true } }, restartText, " ", restartLink);
     const page = h("div", { class: "setpage" }, toolbar, h("div", { class: "setlayout" }, nav, h("div", { class: "setcontent" }, panel, empty, body)));
-    view.replaceChildren(page, h("div", { class: "savebar settings-savebar" }, dirtyMsg, h("span", { class: "spacer" }), savedMsg, save));
+    view.replaceChildren(page, h("div", { class: "savebar settings-savebar" }, dirtyMsg, h("span", { class: "spacer" }), restartWait, savedMsg, save));
     // ── State: the paint the next Save is compared against. ─────────────────────────────────────
     let isDirty = false;
     let baseline = {};
@@ -89,6 +99,8 @@ export function mountAdmin(root, surface, host = {}) {
     }
     const noDialog = async () => false;
     let sections = [];
+    // The schema's declarations, by key (empty until read, and when it could not be).
+    let schema = new Map();
     const ctx = {
         api,
         host,
@@ -97,6 +109,7 @@ export function mountAdmin(root, surface, host = {}) {
         confirm: (options) => (host.confirm ?? noDialog)(options),
         info: (options) => (host.info ?? noDialog)(options),
         reveal: field => host.reveal?.(field) ?? null,
+        declared: name => schema.get(name) ?? null,
         licensed(l) {
             for (const section of sections)
                 section.licensed?.(l);
@@ -204,10 +217,15 @@ export function mountAdmin(root, surface, host = {}) {
         // touched here is never re-asserted over another writer's newer value.
         baseline = readForm();
     }
+    // The schema is read once per mount; a daemon without the route (or a failed read) leaves the
+    // sections' own declarations in place.
+    let schemaRead = null;
     async function load() {
+        schemaRead ??= api.get("/api/settings/schema").then(answer => { schema = schemaIndex(answer); }, () => { });
         const [settings, users] = await Promise.all([
             api.get("/api/settings"),
             api.get("/api/users").catch(() => null),
+            schemaRead,
         ]);
         paint(settings, users);
         await Promise.all([license.load(), adminAccess.load(), system.loadHealth()]);
@@ -245,11 +263,21 @@ export function mountAdmin(root, surface, host = {}) {
         });
         return confirmed ? true : "Not saved";
     }
+    // The Save bar's restart line: shown after a save that changed a setting counting only after a
+    // restart, until the next save.
+    function showRestartWait(answer) {
+        const titles = new Map(sections.flatMap(section => section.declared ?? []).map(field => [field.name, field.title]));
+        const text = restartWaitText(answer, titles);
+        restartText.textContent = text;
+        restartWait.hidden = !text;
+    }
+    restartLink.addEventListener("click", () => navigation.reveal(body.querySelector("#restart-daemon")));
     // A question already open (or its preview under way): a second click on Save waits for it.
     let asking = false;
     save.addEventListener("click", async () => {
         if (asking)
             return;
+        showRestartWait(null);
         savedMsg.textContent = "saving…";
         let form;
         try {
@@ -300,6 +328,7 @@ export function mountAdmin(root, surface, host = {}) {
             savedMsg.textContent = (options.savedText?.(result) ?? "✓ saved") + defaultLicenseMoved(result?.defaultLicense);
             // Paint from the representation the committed write returned.
             paint(result, null);
+            showRestartWait(result);
             await host.saved?.();
             await system.loadHealth();
         }

@@ -13,6 +13,10 @@
 //     shell's re-check (its identity read, then POST /api/secrets/reveal);
 //   - the reminder reset applies to people on all three chat systems alike, after the shell's
 //     confirmation; the daemon restart sends nothing when its confirmation is cancelled;
+//   - the declared fields follow GET /api/settings/schema: a setting that counts only after a
+//     restart says so beside its label, a range comes from the schema, and a save whose answer
+//     lists restartNeeded names those settings on the Save bar with a link to Restart daemon;
+//     against a daemon without the schema route the page still paints and saves;
 //   - every request the page makes carries X-CG-Request (the admin marker) and the tab's revision,
 //     reads and writes alike; an edited page holds a revoked release's reload behind the blocking
 //     banner, and a refusal that is not the version check is only a message; no secret value is in the page or in a listing it reads; no inline
@@ -282,4 +286,115 @@ test("an edited Settings page is held against a revoked release: the banner show
   await page.unroute("**/api/settings");
 
   await clean(f, [], ["/api/settings"]);
+});
+
+const GEMINI = "gemini-fixture-key-never-shown-8w4n";
+
+test("declared fields follow the schema: the restart note, the declared range, and the Save bar names what waits for a restart", { skip: !process.env.CG_BROWSER_MODULE, timeout: 180_000 }, async (t) => {
+  testLicenseEnv();
+  saveSettings({ scheduleMaxPerChannel: 20, scheduleMinIntervalMinutes: 60, geminiApiKey: GEMINI });
+  t.after(() => saveSettings({ geminiApiKey: "" }));
+  const f = await adminApp(t);
+  const { page } = f;
+  // This daemon declares no restart setting the page draws: the schema answer marks one, with a
+  // narrower range, as a later daemon could.
+  await page.route("**/api/settings/schema", async (route: any) => {
+    const response = await route.fetch();
+    const schema = await response.json();
+    for (const field of schema.fields) {
+      if (field.name === "scheduleMaxPerChannel") Object.assign(field, { applies: "restart", write: { ...field.write, max: 500 } });
+    }
+    await route.fulfill({ response, json: schema });
+  });
+  let restartAnswer = true;
+  await page.route("**/api/settings", async (route: any) => {
+    if (route.request().method() !== "PUT" || !restartAnswer) return route.continue();
+    const response = await route.fetch();
+    const answer = await response.json();
+    await route.fulfill({ response, json: { ...answer, restartNeeded: ["scheduleMaxPerChannel", "skillsSyncIntervalMinutes"] } });
+  });
+  await page.goto(`${f.base}/settings`);
+  await page.waitForFunction(() => (globalThis.document.getElementById("set-sched-max") as HTMLInputElement | null)?.value === "20");
+  assert.ok(f.kit.some((request) => request.method === "GET" && request.path === "/api/settings/schema"), "the page read the schema");
+
+  // The note sits beside that setting's label, and nowhere else.
+  await page.locator("label:has(#set-sched-max) > span > .restart-note", { hasText: "Takes effect after a restart" }).waitFor({ state: "attached" });
+  assert.equal(await page.locator("#settings-body .restart-note").count(), 1);
+  // The search names the field by its label alone.
+  await page.locator("#settings-search").fill("Max enabled schedules");
+  const hit = page.locator("#settings-results button").filter({ hasText: /Max enabled schedules per channel/ }).first();
+  assert.doesNotMatch(await hit.textContent() ?? "", /Takes effect/);
+  await page.locator("#settings-search").press("Escape");
+  assert.equal(await page.locator("#set-sched-max").getAttribute("max"), "500");
+  assert.equal(await page.locator("#set-sched-max").getAttribute("min"), "1");
+  // The secret's state from the schema's listing paths: its last four only, never an attribute.
+  assert.equal(await page.locator("#gemini-api-key-state").textContent(), "set · ••••8w4n");
+  assert.equal(await page.locator("#set-gemini-api-key").inputValue(), `${"•".repeat(8)}8w4n`);
+  assert.equal(await page.locator("#set-gemini-api-key").getAttribute("value"), null);
+  assert.equal(await page.locator("#settings-restart-needed").isHidden(), true);
+
+  // A value past the declared range is saved at its end; the answer names what waits for a restart.
+  await openSetting(page, "#set-sched-max");
+  await page.locator("#set-sched-max").fill("900");
+  const saved = page.waitForResponse((r: any) => r.url().endsWith("/api/settings") && r.request().method() === "PUT");
+  await page.locator("#save-settings").click();
+  assert.equal((await saved).status(), 200);
+  await page.locator("#settings-saved", { hasText: "✓ saved" }).waitFor();
+  assert.deepEqual(putBody(f), { connectSlack: false, scheduleMaxPerChannel: 500, settingsVersion: putBody(f).settingsVersion });
+  assert.equal((getSettings() as Record<string, unknown>).scheduleMaxPerChannel, 500);
+  await page.locator("#settings-restart-needed").waitFor();
+  assert.equal(await page.locator("#settings-restart-text").textContent(), "Waiting for a restart: Max enabled schedules per channel, skillsSyncIntervalMinutes.");
+  // The link opens System › Restart daemon.
+  await page.locator("#settings-restart-link").click();
+  assert.equal(await page.locator("#settings-category").inputValue(), "system");
+  assert.equal(await page.locator("#restart-daemon").evaluate((el: HTMLElement) => el === el.ownerDocument.activeElement), true);
+  assert.equal(await page.locator("#set-system details.danger").evaluate((el: HTMLDetailsElement) => el.open), true);
+
+  // The next save's answer names nothing: the line goes.
+  restartAnswer = false;
+  await openSetting(page, "#set-sched-min");
+  await page.locator("#set-sched-min").fill("61");
+  await page.locator("#save-settings").click();
+  await page.locator("#settings-saved", { hasText: "✓ saved" }).waitFor();
+  assert.deepEqual(Object.keys(putBody(f)).sort(), ["connectSlack", "scheduleMinIntervalMinutes", "settingsVersion"]);
+  assert.equal(await page.locator("#settings-restart-needed").isHidden(), true);
+
+  await clean(f, [GEMINI], ["/api/settings", "/api/settings/schema"]);
+});
+
+test("without the schema route the page paints and saves from its own declarations", { skip: !process.env.CG_BROWSER_MODULE, timeout: 180_000 }, async (t) => {
+  testLicenseEnv();
+  saveSettings({ showMessageCost: true, scheduleMaxPerChannel: 20, scheduleMinIntervalMinutes: 60, noResponseReminderHours: 24, approvalLinks: "always", apnsBundleId: "", geminiApiKey: GEMINI });
+  t.after(() => saveSettings({ geminiApiKey: "" }));
+  const f = await adminApp(t);
+  const { page } = f;
+  // A daemon older than the schema route.
+  await page.route("**/api/settings/schema", (route: any) => route.fulfill({ status: 404, contentType: "application/json", body: JSON.stringify({ error: "Not found" }) }));
+  await page.goto(`${f.base}/settings`);
+  await page.waitForFunction(() => (globalThis.document.getElementById("set-sched-max") as HTMLInputElement | null)?.value === "20");
+  assert.equal(await page.locator("#settings-body .restart-note").count(), 0);
+  assert.equal(await page.locator("#set-show-message-cost").isChecked(), true);
+  assert.equal(await page.locator("#set-approval-links").inputValue(), "always");
+  assert.equal(await page.locator("#set-nudge-hours").inputValue(), "24");
+  assert.equal(await page.locator("#set-sched-min").getAttribute("min"), "1");
+  assert.equal(await page.locator("#set-apns-bundle-id").inputValue(), "com.makeitfuture.channelgate");
+  assert.equal(await page.locator("#gemini-api-key-state").textContent(), "set · ••••8w4n");
+  assert.equal(await page.locator("#settings-dirty-msg").textContent(), "All changes saved");
+
+  await openSetting(page, "#set-sched-min");
+  await page.locator("#set-sched-min").fill("75");
+  await openSetting(page, "#set-show-message-cost");
+  await page.locator("#set-show-message-cost").uncheck();
+  const saved = page.waitForResponse((r: any) => r.url().endsWith("/api/settings") && r.request().method() === "PUT");
+  await page.locator("#save-settings").click();
+  assert.equal((await saved).status(), 200);
+  await page.locator("#settings-saved", { hasText: "✓ saved" }).waitFor();
+  assert.deepEqual(Object.keys(putBody(f)).sort(), ["connectSlack", "scheduleMinIntervalMinutes", "settingsVersion", "showMessageCost"]);
+  const stored = getSettings() as Record<string, unknown>;
+  assert.equal(stored.scheduleMinIntervalMinutes, 75);
+  assert.equal(stored.showMessageCost, false);
+  assert.equal(stored.geminiApiKey, GEMINI, "an untouched key is not sent");
+  assert.equal(await page.locator("#settings-restart-needed").isHidden(), true);
+
+  await clean(f, [GEMINI], ["/api/settings"]);
 });
