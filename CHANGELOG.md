@@ -128,6 +128,15 @@
   An ended session now says to open the Dashboard again "from your chat with the agent" on every
   chat system. A dashboard-only release.
 
+- Contributors: the Activity feed's table ships in the release as modules (`ui/activity/feed/`
+  table, rows, groups, columns, filters; no page mounts them yet): the filters and search, status
+  and conversation groups with the saved group order, the Columns dialog with header drag, edge
+  resize and the separate touch layout, all saved through the existing routes. A row names its chat
+  system only through the server's facts (`platformLabel`, `openLabel`, `openTitle`); a
+  conversation's cell and card heading link to the session's `/open-channel` redirect when the row
+  carries `channelHref` (Ctrl/⌘-click asks for `?browser=1` only when `canOpenInBrowser`), and are
+  plain text otherwise. A dashboard-only release.
+
 - Added: updates check a candidate in a real browser when the host can. After `npm test`, both
   the dashboard-only and the full path run `npm run test:browser` when a Playwright module and a
   Chromium are found; a failing browser run rolls the candidate back. Without them the update

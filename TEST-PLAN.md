@@ -4896,6 +4896,59 @@ still to be added, which this change could not do):
    "A new version of this dashboard is available" and keeps working; a new tab shows the change;
    `instanceId` is unchanged.
 
+### Activity feed table in the dashboard release
+
+Engine-independent: the table reads the feed and saves the person's display preferences through
+the Activity API and runs no engine turn; which engine answered a conversation does not change a
+row's filters, groups, columns or links, and the table is the same for a Slack, Microsoft Teams or
+Google Chat person's own session.
+
+Automated: `npm run test:browser -- test/activity-feed-table-ui-browser.test.ts
+test/activity-subscriptions-ui-browser.test.ts test/activity-shell-browser.test.ts
+test/ui-kit-browser.test.ts`, then `node scripts/run-tests.mjs test/ui-build.test.ts
+test/ui-assets.test.ts test/ui-boundary-static.test.ts test/ui-route.test.ts
+test/activity-row-facts.test.ts`, `npm run check:types`, `npm run check:static` and
+`node scripts/check-ui-only.mjs <base>`. Pass: every command passes and the last prints
+`ui-only: yes (…)`. Covered, in Chromium under the release shell's exact policy, with the modules
+mounted on an in-memory harness page of the release, for a Slack person with a linked Teams
+account, a Teams-only and a Google-Chat-only person each signed in through the real link exchange,
+with Slack rows of every status, Teams rows in a channel whose team is known and in one whose team
+is not, and Google Chat rows: each filter (Active, Error, Later, Completed, All open, Hidden) shows
+exactly the rows the server's statuses put there with the same count, and the narrow screen's menu
+does the same; a search by title and by conversation name narrows the list and a search for
+nothing shows "No matching conversations"; Group by Status answers 200 and is stored, the status
+groups follow the default order, the group order dialog moves Error down twice (the focus follows
+it), saves (200, stored) and the groups follow; both come back after a reload; Completed can group
+by None without saving it. The Columns dialog moves Status left and hides Comment (200, stored for
+`desktop`), an edge drag narrows Conversation by 120 px, a header drag puts Last first, ←/→ with
+Shift widen the focused edge by 80 px after the keys stop, every header stays over its column and
+the layout comes back after a reload; on a touch screen headers do not drag, the dialog says the
+layout is for phones and tablets and its save is stored as the touch layout while the computer's
+stays. The Slack row's cell and card heading link to `/activity/<session>/open-channel/<id>` in
+place, and Ctrl/⌘-click opens that redirect and the thread's own with `?browser=1` (the server
+answers 303 to the web client); a Teams conversation with a known team and a Google Chat space
+link to their own redirect in a new tab with no browser alternative; a Teams conversation without
+a link shows its name as text and its card has no heading link. No element says "Slack" except the
+open link's declared words and a conversation link naming its chat system, and the Teams-only and
+Google-Chat-only people see the word nowhere. A pinned row leads in the Pinned section as a card
+of its conversation (heading linked), stays there under another status's filter, leaves it in
+Completed and has no heading by status. An ended session empties the table, disables search and
+the dialogs' buttons and shows the neutral session-ended words. Zero policy violations and no page
+error throughout.
+
+Live, on the testing gateway (not yet executed):
+
+1. Ship the commit that adds the modules with the real updater (`scripts/update.sh` on the
+   testing gateway, port 4749). Pass: the dashboard-only path is taken, `/api/health` shows the
+   same `instanceId` before and after, `uiView.revision` changes, and the Activity page still
+   shows its server-rendered feed (no page mounts the modules yet).
+2. After the feed's page entry ships, repeat this section's automated checks by hand on Slack,
+   Microsoft Teams and Google Chat: filters, search, Group by and the group order, the Columns
+   dialog, a header drag and an edge resize, each kept after a reload; a Slack conversation name
+   opens Slack and with Ctrl/⌘ its web client; a Teams or Google Chat conversation name opens its
+   web client, or is plain text when it has no link. Pass: as described, and the console shows no
+   Content-Security-Policy message.
+
 ### Updates run the real-browser suite when the host can
 
 Engine-independent: the update's checks run no engine turn and read no engine output; what they

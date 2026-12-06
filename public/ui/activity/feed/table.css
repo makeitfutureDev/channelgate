@@ -1,0 +1,9 @@
+/* The Activity feed's table (ui/activity/feed/table.ts). Rows, groups, conversation cards, the
+   filter bar and the dialogs share the Activity layout (activity/layout.css) with the server-
+   rendered page; this holds only what the release's table adds. */
+/* The default tracks, for a table painted before its layout is known. */
+:root{--default-activity-columns:minmax(0,1.6fr) minmax(var(--col-comment-min),1fr) var(--col-channel) 124px 44px var(--col-actions)}
+/* A conversation its chat system gives no link to is plain text. */
+.channel-name{cursor:default}
+/* A filter tab's status dot (the server-rendered page draws it with an <i>). */
+.filters button .filter-dot{width:6px;height:6px;border-radius:50%;background:var(--c)}

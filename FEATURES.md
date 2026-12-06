@@ -3416,6 +3416,32 @@ gateway whose served release lacks the page (a rollback) serves the server's own
 page again. This is the same on Slack, Microsoft Teams and Google Chat and does not depend on the
 engine. → TEST-PLAN: Activity Subscriptions on the dashboard release.
 
+## Activity feed table in the dashboard release (0.7.3, 2026-12-06)
+
+The Activity feed's table is rebuilt on the kit as release modules (`ui/activity/feed/`:
+`table.ts` with `mountFeedTable(root, { api, feed, slots?, actions?, adjustRow?, onEnded? })`,
+`rows.ts`, `groups.ts`, `columns.ts`, `filters.ts`). No page mounts them yet: the Activity page
+keeps its server-rendered feed until the feed's page entry ships, so nothing visible changes. The
+modules carry the read half of today's feed: the status filters (tabs, and a menu on a narrow
+screen) with their counts, search over the title, the conversation and the comment, Group by
+(conversation cards, or status groups in the person's saved group order; Completed can also show
+none, kept in the page), the group order dialog, the Pinned section, the Columns dialog (move,
+hide, reset) with header drag, edge resize (pointer, double-click, ←/→ with Shift, Home) and a
+separate layout for phones and tablets, all saved to the person's account through the existing
+routes and versioned so an older snapshot never undoes a save. The constants come from the boot
+facts (`boot.feed`).
+
+A row names its chat system only through the facts the server declares for it: the open link's
+words (`openLabel`), its tooltip (`openTitle`) and the conversation link's label ("Open #name in
+<platformLabel>"). The conversation's cell and its card heading link to this session's
+`/open-channel/<conversation>` redirect when the row carries `channelHref`, and are plain text
+when it does not; where the chat system also has an app (`canOpenInBrowser`), links open in place
+and Ctrl/⌘-click opens the same redirect with `?browser=1` in a new tab, otherwise they open in a
+new tab with no browser alternative. This replaces the page's own Slack team id, `slack://` links
+and chat-system names and keeps Slack's app links (the redirect returns them). The same on Slack,
+Microsoft Teams and Google Chat, and engine-independent. → TEST-PLAN: Activity feed table in the
+dashboard release.
+
 ## Running Slack threads
 
 Slack shows the agent’s ▶️ reaction on the thread root while it processes a turn. It removes its reaction when the last active turn finishes, fails or stops. The marker also follows visible API turns and agent-mail hops in real Slack threads. A lost connection or daemon restart queues unfinished reaction cleanup for retry.
