@@ -419,16 +419,17 @@ test("channel settings are automatic for whoever holds their authority — admin
     assert.equal(approvalRequests.length, 0, "an admin's channel settings post no card");
     // This fixture row predates the members default (no manageAccess stored → admins only).
     await withGateway({ author: "U_CTRL_MEMBER" }, async (client) => {
-      assert.match(resultText(await client.callTool({ name: "change_setting", arguments: { key: "posture.mode", value: "worker" } })), /Only admins can run `change_setting` for `posture.mode`/);
-      assert.match(resultText(await client.callTool({ name: "change_setting", arguments: { key: "posture.network", value: "on" } })), /Only admins/);
+      // The gate refuses them; the words are the settings layer's own (src/gateway/settings/authority.ts).
+      assert.match(resultText(await client.callTool({ name: "change_setting", arguments: { key: "posture.mode", value: "worker" } })), /Only organization admins change a shared conversation's mode, Auto and Lean\./);
+      assert.match(resultText(await client.callTool({ name: "change_setting", arguments: { key: "posture.network", value: "on" } })), /Only organization admins can change that\./);
     });
     assert.equal((await getChannelMeta(SLUG))?.allowBash, false);
     await saveChannelMeta(SLUG, { ...(await getChannelMeta(SLUG)), manageAccess: "members" });
     // A channel manager no longer changes the mode or Auto (src/gateway/settings/posture.ts), and
     // the two tools are an organization admin's: the gate refuses them before anything else.
     await withGateway({ author: "U_CTRL_MEMBER" }, async (client) => {
-      assert.match(resultText(await client.callTool({ name: "change_setting", arguments: { key: "posture.mode", value: "worker" } })), /Only admins can run `change_setting` for `posture.mode`/);
-      assert.match(resultText(await client.callTool({ name: "change_setting", arguments: { key: "posture.auto", value: "on" } })), /Only admins can run `change_setting` for `posture.auto`/);
+      assert.match(resultText(await client.callTool({ name: "change_setting", arguments: { key: "posture.mode", value: "worker" } })), /Only organization admins change a shared conversation's mode, Auto and Lean\./);
+      assert.match(resultText(await client.callTool({ name: "change_setting", arguments: { key: "posture.auto", value: "on" } })), /Only organization admins change a shared conversation's mode, Auto and Lean\./);
     });
     assert.equal((await getChannelMeta(SLUG))?.allowBash, false);
     assert.equal(Boolean((await getChannelMeta(SLUG))?.autoMode), false);
@@ -667,7 +668,7 @@ test("an unauthorized caller gets the handler refusal, not an approval card", as
   approvalRequests.length = 0;
   await withGateway({ author: "U_CTRL_MEMBER" }, async (client) => {
     const result = await client.callTool({ name: "change_setting", arguments: { key: "posture.mode", value: "admin" } });
-    assert.match(resultText(result), /Only admins/i);
+    assert.match(resultText(result), /Only organization admins/i);
   });
   assert.equal(approvalRequests.length, 0, "no approval spam for callers who could never pass authz");
 });

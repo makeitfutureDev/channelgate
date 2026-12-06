@@ -180,7 +180,7 @@ organization admin's, on every door (Settings, the typed `/mode`, `/auto`, `/lea
 `/network`, the tools below); a channel manager no longer changes them. The owner of a direct
 message changes their own mode and Auto, except that only an organization admin switches any
 conversation into Admin mode; Lean and the network switch are an organization admin's everywhere. Through the agent (`change_setting`)
-the mode, Auto and the network switch are an organization admin's in every conversation, a direct message included. Skill model swap stays with the owner or a channel manager. A run nobody started (a
+the mode, Auto and the network switch are an organization admin's in every conversation, a direct message included. Skill model swap stays with a channel manager and, in a direct message, with its owner when it admits them as its manager (in an older direct message, an organization admin's), as the VPN. A run nobody started (a
 schedule, a background agent, a loop tick, a memory review) never changes any of them, and a
 voice call refuses in words. A refusal ("Nothing was changed: …") is the answer: relay it, do not
 retry another way.

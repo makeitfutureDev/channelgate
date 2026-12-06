@@ -184,6 +184,19 @@
   `gateway_guide_reset`; file and admin, never content). Admin API: `GET /api/gateway-guide`,
   `GET /api/gateway-guide/compare`, `POST /api/gateway-guide/keep` and `…/reset`. The section is
   not part of the settings form: the global Save is unchanged.
+  Both show in the Audit page's default view, as "Chat operating manual page kept" and "Chat
+  operating manual page reset".
+- Changed: when the agent's `change_setting` refuses a conversation's setting, it says what every
+  other door says (the conversation's Settings, the typed commands, the Activity dialog), for
+  example "Only an organization admin can change that in this older direct message." or "Only
+  organization admins change a shared conversation's mode, Auto and Lean.", instead of "Only admins
+  can run `change_setting` for …" or "Only this channel's managers (or an admin) can …". Who may
+  ask is unchanged; `list_settings` gives the same reasons.
+- Changed: skill model swap in a direct message follows the VPN's rule. Its owner changes it when
+  the direct message's stored manager rule admits them ("members", as every direct message created
+  today stores, or a named list holding them); in an older one, or one storing "admins", only an
+  organization admin does, on every door. An organization admin may now change it in anybody's
+  direct message. A channel's managers keep it.
 - Added: admins are warned when a saved page of the chat operating manual hides a newer shipped
   one. Each admin-saved page records the shipped page it was based on (pages saved earlier are
   matched once against the gateway's git history, else by file dates); `gateway_guide` `get`

@@ -87,7 +87,8 @@ test("who may change each: the posture is an admin's (a DM's owner keeps its mod
     assert.equal(rule(key, false, true), "admin", key);
     assert.equal(rule(key, true, false), "admin", key);
   }
-  assert.equal(rule("posture.skillSwap", false, true), "owner-or-manager");
+  // Skill model swap follows the VPN's rule: in an older direct message an organization admin's.
+  assert.equal(rule("posture.skillSwap", false, true), "owner-or-manager-strict");
   for (const definition of ACCESS_SETTINGS) assert.equal(definition.authority("channel", { from: "", to: "" }), "manager", definition.key);
   assert.equal(rule("policy.approvedHarnesses", "all", ["harness:claude"]), "admin");
   for (const definition of [...POSTURE_SETTINGS, ...ACCESS_SETTINGS, ...POLICY_SETTINGS]) assert.equal(definition.readable?.("channel"), "participant", definition.key);

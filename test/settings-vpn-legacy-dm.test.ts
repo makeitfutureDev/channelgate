@@ -198,6 +198,42 @@ async function parentTests(): Promise<void> {
       rows.map(([why, , text]) => `${why} -> ${text}`));
   });
 
+  // Skill model swap (posture.skillSwap) follows the same rule since 0.7.3 (owner question
+  // r4_skillswap): it was owner-or-manager, under which an older direct message's owner could turn
+  // it on through every door but the agent's tool, whose gate asked canManage.
+  test("skill model swap follows the VPN's rule: the same matrix, on every door", async () => {
+    const { changeSettings } = await import("../src/gateway/settings/service.ts");
+    const { POSTURE_SKILL_SWAP } = await import("../src/gateway/settings/posture.ts");
+    // Turned off from on: the Enterprise entitlement only withholds turning it on.
+    const swapAt = await conversations(fx, async (slug, fields) => patch(slug, { ...fields, skillRuntimeSwap: true }));
+    const swap = async (where: { channelId: string; slug: string }, door: DoorContext): Promise<string> => {
+      const result = await changeSettings({ scope: "channel", target: where, changes: [{ key: POSTURE_SKILL_SWAP, value: false }] }, door);
+      if (result.ok) await patch(where.slug, { skillRuntimeSwap: true });
+      return outcome(result);
+    };
+    const rows: [string, { channelId: string; slug: string }, DoorContext, string][] = [
+      ["a channel's manager", swapAt.channel, menu(PEOPLE.manager), "ok"],
+      ["a channel's member", swapAt.channel, menu(PEOPLE.member), MANAGER_TEXT],
+      ["a direct message's owner", swapAt.dm, menu(PEOPLE.owner), "ok"],
+      ["an organization admin in somebody's direct message", swapAt.dm, menu(PEOPLE.admin), "ok"],
+      // Was "ok": the owner of an older direct message is no longer told yes here and no by the agent.
+      ["an older direct message's non-admin owner", swapAt.legacyDm, menu(PEOPLE.owner), OLDER_TEXT],
+      ["an organization admin in somebody's older direct message", swapAt.legacyDm, menu(PEOPLE.admin), "ok"],
+      ["a person in an older direct message without a stored owner", swapAt.ownerlessLegacyDm, menu(PEOPLE.owner), OLDER_TEXT],
+      ["the owner of a direct message storing \"admins\"", swapAt.adminsDm, menu(PEOPLE.owner), ADMIN_TEXT],
+      ["the owner of a direct message naming other managers", swapAt.customDm, menu(PEOPLE.owner), ADMIN_TEXT],
+      ["the owner of a direct message naming its owner", swapAt.customOwnerDm, menu(PEOPLE.owner), "ok"],
+    ];
+    const seen: string[] = [];
+    for (const [who, where, door] of rows) seen.push(`${who} -> ${await swap(where, door)}`);
+    assert.deepEqual(seen, rows.map(([who, , , expected]) => `${who} -> ${expected}`));
+    // The older direct message's owner: the same words on every door, the agent's tool included.
+    const tool = doorOf("tool", person(PEOPLE.owner, { origin: "slack_foreground" }));
+    for (const [name, door] of [["command", doorOf("command", person(PEOPLE.owner))], ["menu", menu(PEOPLE.owner)], ["activity", doorOf("activity", person(PEOPLE.owner))], ["tool", tool]] as [string, DoorContext][]) {
+      assert.equal(await swap(swapAt.legacyDm, door), OLDER_TEXT, name);
+    }
+  });
+
   test("the typed /vpn in an older direct message", () => {
     const out = runChild("commands");
     assert.deepEqual(out, {

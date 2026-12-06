@@ -293,11 +293,12 @@ test("a hidden tool answers in words; only a name nothing registers gets the pro
     const license = await client.callTool({ name: "gateway_license", arguments: { action: "set", key: "cg_live_example" } });
     assert.equal(bodyText(license), "🚫 Only admins can run `gateway_license` with action `set`. Nothing was changed.");
     // A shared conversation's mode and Auto are an organization admin's (src/gateway/settings/posture.ts):
-    // `change_setting` is offered to everyone, and its gate refuses those keys to a member in words.
+    // `change_setting` is offered to everyone, and its gate refuses those keys to a member in the
+    // settings layer's own words, as every other door says them.
     const auto = await client.callTool({ name: "change_setting", arguments: { key: "posture.auto", value: "on" } });
-    assert.equal(bodyText(auto), "🚫 Only admins can run `change_setting` for `posture.auto`. Nothing was changed.");
+    assert.equal(bodyText(auto), "🚫 Only organization admins change a shared conversation's mode, Auto and Lean. Nothing was changed.");
     const swap = await client.callTool({ name: "change_setting", arguments: { key: "posture.skillSwap", value: "on" } });
-    assert.equal(bodyText(swap), "🚫 Only this channel's managers (or an admin) can run `change_setting` for `posture.skillSwap`. Nothing was changed.");
+    assert.equal(bodyText(swap), "🚫 Only someone who manages this conversation can change that. Nothing was changed.");
     // The older name is refused with the call to use now, whoever asks; the new call then meets the gate.
     const older = await client.callTool({ name: "set_channel_auto_mode", arguments: { enabled: true } });
     assert.equal(older.isError, true);

@@ -311,7 +311,8 @@ test('channel login retains both engine selectors and permits harness changes', 
 });
 
 test('manager authority is rechecked against latest metadata and fresh roles at mutation', async () => {
-  const ctx = context({ manageAccess: 'custom', managers: ['29:owner'] });
+  // Stored: the settings layer judges the conversation's stored record (a channel, managed by its owner).
+  const ctx = await recorded(context({ manageAccess: 'custom', managers: ['29:owner'] }));
   ctx.patch = async updater => updater({ ...ctx.meta, managers: [] }, ctx);
   await assert.rejects(handleGeneral('settings.access', { field: 'skillRuntimeSwap', access_skillRuntimeSwap: 'on' }, ctx, ui), /current channel managers/);
   const demoted = context({ manageAccess: 'admins' }, { userIsAdmin: true });
@@ -367,8 +368,12 @@ test('mode flags preserve independent values and cannot forge privileged DM cont
   // Skill model swap is an independent switch: channels and DMs, never part of the mode preset.
   await handleGeneral('settings.access', { field: 'skillRuntimeSwap', access_skillRuntimeSwap: 'on' }, ctx, ui);
   assert.equal(ctx.meta.skillRuntimeSwap, true); assert.equal(ctx.meta.cleanMode, true);
-  await handleGeneral('settings.access', { field: 'skillRuntimeSwap', access_skillRuntimeSwap: 'on' }, dm, ui);
-  assert.equal(dm.meta.skillRuntimeSwap, true);
+  // In a direct message skill model swap follows the VPN's rule (owner-or-manager-strict): an older
+  // one, stored without a manager rule, is an organization admin's; one naming its rule is its owner's.
+  await assert.rejects(handleGeneral('settings.access', { field: 'skillRuntimeSwap', access_skillRuntimeSwap: 'on' }, dm, ui), /Only an organization admin can change that in this older direct message\./);
+  const ownDm = await recorded(context({ isDM: true, template: 'custom', dmUserId: '29:owner', manageAccess: 'members' }));
+  await handleGeneral('settings.access', { field: 'skillRuntimeSwap', access_skillRuntimeSwap: 'on' }, ownDm, ui);
+  assert.equal(ownDm.meta.skillRuntimeSwap, true);
   await assert.rejects(handleGeneral('settings.access', { field: 'skillRuntimeSwap', access_skillRuntimeSwap: 'yes' }, ctx, ui), /Invalid access option/);
   // A channel manager who is no organization admin changes none of them, and sees them read-only.
   const managed = await recorded(context({ manageAccess: 'members' }));
