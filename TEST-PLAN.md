@@ -11668,7 +11668,7 @@ Cases EE-POLICY-01 and EE-POLICY-02: for both Claude and Codex, on a disposable 
 - Browser acceptance passed: `CG_BROWSER_MODULE=/usr/local/lib/node_modules/playwright/index.mjs
   node --test test/user-auto-approval-browser.test.js` against a disposable admin app (since 0.7.3
   these assertions are in `test/admin-users-browser.test.ts`: run `npm run test:browser --
-  test/admin-users-browser.test.ts` instead; the old file is gone). Open
+  test/admin-users-browser.test.ts` instead; the old file only reports a skip). Open
   Users → Auto-approval, add `example.com`, enable and save, reload and confirm persistence.
   Preview known users, verify no approval changed, apply and verify eligible users become Approved
   without Admin. Revoke one in the drawer, repeat preview and confirm exclusion. Invalid wildcard
@@ -21656,7 +21656,7 @@ none` for its cases and live gates. Kept as history.
       and 30 long names in the available catalog. Run with `CG_BROWSER_MODULE=/path/to/playwright/index.mjs
       node --test test/user-skills-browser.test.js` (since 0.7.3 these assertions are in
       `test/admin-users-browser.test.ts`: run `npm run test:browser -- test/admin-users-browser.test.ts`
-      instead; the old file is gone). Expect counts 0/2; filter for beta, check it,
+      instead; the old file only reports a skip). Expect counts 0/2; filter for beta, check it,
       Save and reload: count 3, all three grants persisted, drawer stays editable. At 1600px the
       editor is at least 600px wide; at 1100/390px it stacks above the table without horizontal
       editor overflow, with reachable Save/Close. No browser exceptions. No engine is spawned;

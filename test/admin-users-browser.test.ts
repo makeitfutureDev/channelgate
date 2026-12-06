@@ -3,8 +3,9 @@
 // email-account-editor.ts, composio-inventory.ts, dashboard-access.ts, user-picker.ts and
 // token-field.ts), mounted by the admin shell (public/app.js usersHost) in a real Chromium on the
 // real admin web app with the working tree's release, under the narrowed admin script-src. The
-// legacy view's browser assertions are carried over (the former test/user-skills-browser.test.js,
-// user-auto-approval-browser.test.js and the Users half of ai-testing-picker-browser.test.js):
+// legacy view's browser assertions are carried over (test/user-skills-browser.test.js,
+// user-auto-approval-browser.test.js, which now only report a skip, and the Users half of
+// ai-testing-picker-browser.test.js):
 //
 //   - the page is in the nav and opens from its address; every request it makes, reads and writes,
 //     the /api/auth/* reads of dashboard access included, carries X-CG-Request;
