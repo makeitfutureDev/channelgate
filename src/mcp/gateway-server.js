@@ -335,12 +335,12 @@ export function ctxFromClaims(claims = {}, { engine = "", toolset = "", progress
 // writes that land visibly in the current thread (charts, tables, snippets, lists) stay un-gated.
 // Channel memory is also deliberately un-gated in every workdir: it is a routine, bounded write to
 // MEMORY.md / memory/<topic>.md with its own signed-principal, path, action, and budget checks.
-// Ordinary schedules (`create_schedule` / `update_schedule` / `delete_schedule`) are un-gated — operator decision
+// Ordinary schedules (`schedules` create / update / delete) are un-gated — operator decision
 // 2026-08-19: "remind me" / "check every hour" is the most ordinary request a Slack channel gets,
 // and stalling every one of them on a click made the feature unusable. A schedule cannot escalate
 // (it fires with origin "schedule" — A2 — in THIS channel, as its creator, no more often than the
-// configured minimum interval), its visibility is configurable and its runs have durable health logs, and list_schedules /
-// delete_schedule make it inspectable and reversible. Accepted residual risk: injected content can
+// configured minimum interval), its visibility is configurable and its runs have durable health logs, and its `list` and
+// `delete` actions make it inspectable and reversible. Accepted residual risk: injected content can
 // create or drop an ordinary schedule inside an already-authorized turn. Explicit sudo tasks are
 // different: creating them, enabling sudo, or editing a task that remains sudo needs an admin's
 // durable approval because it authorizes future host execution with permission bypass.
@@ -503,10 +503,17 @@ export function buildControlPlane(ctx) {
   const instructionDetails = ({ mode, text: t }) => mode === "replace" ? null : `Append to this channel's standing instructions:\n${t}`;
   return new Map([
     // ── Schedules (./tools/schedules.js) ──────────────────────────────────────────────────────
-    ["create_schedule", { authz: ({ sudo }) => sudo === true ? "admin" : "any", details: ({ sudo, description, prompt }) => sudo === true
-      ? `Create a SUDO schedule that runs directly on the gateway HOST with permission bypass: ${summarize(description || prompt)}.\nTask instructions:\n${String(prompt || "")}` : null }],
-    ["update_schedule", { authz: (args) => sudoEdit(args) || args.sudo !== undefined ? "admin" : "any", tier: "admin", details: (args) => sudoEdit(args)
-      ? `Update SUDO schedule ${summarize(args.id)}; future runs execute directly on the gateway HOST with permission bypass.\nTask instructions:\n${String(args.prompt ?? args.expected_prompt ?? "Read the complete task before approving.")}` : null }],
+    // An ordinary task is automatic (see above); creating a sudo task, enabling sudo, or editing a
+    // task that stays sudo is an organization admin's card. Reading and deleting change no privilege.
+    ["schedules", gateByAction({
+      create: { authz: ({ sudo }) => sudo === true ? "admin" : "any", details: ({ sudo, description, prompt }) => sudo === true
+        ? `Create a SUDO schedule that runs directly on the gateway HOST with permission bypass: ${summarize(description || prompt)}.\nTask instructions:\n${String(prompt || "")}` : null },
+      update: { authz: (args) => sudoEdit(args) || args.sudo !== undefined ? "admin" : "any", tier: "admin", details: (args) => sudoEdit(args)
+        ? `Update SUDO schedule ${summarize(args.id)}; future runs execute directly on the gateway HOST with permission bypass.\nTask instructions:\n${String(args.prompt ?? args.expected_prompt ?? "Read the complete task before approving.")}` : null },
+      list: { authz: "any", details: AUTOMATIC },
+      runs: { authz: "any", details: AUTOMATIC },
+      delete: { authz: "any", details: AUTOMATIC },
+    })],
 
     // ── Channel configuration: VPN, folders, Drive, MCP connections (./tools/channel-admin.js) ─
     ["set_channel_vpn", { authz: "manage", details: AUTOMATIC }],
@@ -732,17 +739,21 @@ export function buildControlPlane(ctx) {
         return { action, details: describeThreadForks(action.forks) };
       } },
       labels: (durableAction) => ({ approve: `Create ${durableAction.forks.length} forks`, deny: "Cancel" }) }],
-    // A "space" surface (Google Chat) refuses before the card when it cannot open one at all.
-    ["open_code_channel", { authz: "any", tier: "owner", precheck: () => codeSpaceOpenProblem({ channelId, codeSpaces: codeSpacesOverride }), details: ({ task, name, mode }) => {
-      const files = mode === "in_place" ? "this channel's own files"
-        : mode === "worktree" ? "a new task branch in a git worktree inside this channel's folder"
-          : "a task branch in a git worktree when the folder is a repository, else this channel's own files";
-      if (codeChannelKindOf(channelId) === "space") {
-        return `Open a ${platformOr(platformOfConversation(channelId)).label} code space${name ? ` "${summarize(name)}"` : ""} for: ${summarize(task)}\nFiles: ${files}. A new space is created and you are added to it; the agent starts working there once approved.`;
-      }
-      return `Open a Slack code channel${name ? ` "${summarize(name)}"` : ""} for: ${summarize(task)}\nFiles: ${files}. Members of this channel may join it; the agent starts working there once approved.`;
-    } }],
-    ["archive_code_channel", { authz: "any", tier: "", details: ({ summary }) => `Archive this code channel${summary ? " after posting the wrap-up" : ""}. History and artifact tabs stay readable and searchable; the task branch stays on disk.` }],
+    // code_channel (./tools/code-channels.js on Slack, ./tools/code-spaces.ts on a "space" surface).
+    // A "space" surface (Google Chat) refuses `open` before the card when it cannot open one at all.
+    ["code_channel", gateByAction({
+      open: { authz: "any", tier: "owner", precheck: () => codeSpaceOpenProblem({ channelId, codeSpaces: codeSpacesOverride }), details: ({ task, name, mode }) => {
+        const files = mode === "in_place" ? "this channel's own files"
+          : mode === "worktree" ? "a new task branch in a git worktree inside this channel's folder"
+            : "a task branch in a git worktree when the folder is a repository, else this channel's own files";
+        if (codeChannelKindOf(channelId) === "space") {
+          return `Open a ${platformOr(platformOfConversation(channelId)).label} code space${name ? ` "${summarize(name)}"` : ""} for: ${summarize(task)}\nFiles: ${files}. A new space is created and you are added to it; the agent starts working there once approved.`;
+        }
+        return `Open a Slack code channel${name ? ` "${summarize(name)}"` : ""} for: ${summarize(task)}\nFiles: ${files}. Members of this channel may join it; the agent starts working there once approved.`;
+      } },
+      update: { authz: "any", details: AUTOMATIC },
+      archive: { authz: "any", tier: "", details: ({ summary }) => `Archive this code channel${summary ? " after posting the wrap-up" : ""}. History and artifact tabs stay readable and searchable; the task branch stays on disk.` },
+    })],
 
     // ── Calls (./tools/incoming-calls.ts) ─────────────────────────────────────────────────────
     // `precheck` answers why the call cannot be placed at all (not configured, no iPhone, one

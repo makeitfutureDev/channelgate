@@ -64,7 +64,7 @@ test("nextCronRun resolves the next fire in the daemon's local time", () => {
 
 test("create_schedule states the zone for a recurring cron, with the next fire time", async () => {
   const call = await registerTools();
-  const reply = await call("create_schedule", { cron: "15 9 * * 1-5", prompt: "Post the QA digest", notify: "none" });
+  const reply = await call("schedules", { action: "create", cron: "15 9 * * 1-5", prompt: "Post the QA digest", notify: "none" });
   assert.match(reply, /next run \d{4}-\d{2}-\d{2} \d{2}:\d{2} Europe\/Bucharest \(.*UTC\)/, reply);
   assert.match(reply, /Times are the gateway's local zone, Europe\/Bucharest/, reply);
   assert.match(reply, /09:15 Europe\/Bucharest/, reply);
@@ -74,7 +74,7 @@ test("create_schedule states the zone for a recurring cron, with the next fire t
 
 test("a one-time schedule reply is stamped with the zone too", async () => {
   const call = await registerTools();
-  const reply = await call("create_schedule", { in_minutes: 120, kind: "reminder", prompt: "Call the client", notify: "none" });
+  const reply = await call("schedules", { action: "create", in_minutes: 120, kind: "reminder", prompt: "Call the client", notify: "none" });
   assert.match(reply, /for \d{4}-\d{2}-\d{2} \d{2}:\d{2} Europe\/Bucharest \(.*UTC\)/, reply);
   assert.doesNotMatch(reply, /\bAM\b|\bPM\b/, "a locale-formatted stamp is what got mislabelled — keep it ISO-ish");
   const id = reply.match(/id (\S+?)\)/)[1];
@@ -83,9 +83,9 @@ test("a one-time schedule reply is stamped with the zone too", async () => {
 
 test("list_schedules repeats the zone so a listing cannot be relabelled either", async () => {
   const call = await registerTools();
-  const created = await call("create_schedule", { cron: "0 9 * * *", prompt: "Daily digest", notify: "none" });
+  const created = await call("schedules", { action: "create", cron: "0 9 * * *", prompt: "Daily digest", notify: "none" });
   const id = created.match(/id (\S+?)\)/)[1];
-  const listed = await call("list_schedules", {});
+  const listed = await call("schedules", { action: "list" });
   assert.match(listed, /Europe\/Bucharest/, listed);
   deleteSchedule(id, "C_TZ");
 });
@@ -104,14 +104,14 @@ test("zoneHint is silent on a UTC daemon (the sentence would say nothing)", () =
 
 test("create_schedule accepts Sunday 7 with a local next fire and listing preserves the cron", async () => {
   const call = registerTools();
-  const reply = await call("create_schedule", { cron: "0 9 * * 7", prompt: "Sunday QA reminder", notify: "none" });
+  const reply = await call("schedules", { action: "create", cron: "0 9 * * 7", prompt: "Sunday QA reminder", notify: "none" });
   assert.doesNotMatch(reply, /Invalid cron/);
   const id = reply.match(/id (\S+?)\)/)?.[1];
   assert.ok(id, reply);
   try {
     assert.equal(getSchedules().find((row) => row.id === id).cron, "0 9 * * 7");
     assert.match(reply, /next run .*09:00 Europe\/Bucharest/);
-    const listed = await call("list_schedules", {});
+    const listed = await call("schedules", { action: "list" });
     assert.match(listed, /0 9 \* \* 7/);
     assert.match(listed, /Europe\/Bucharest/);
   } finally {
@@ -122,24 +122,24 @@ test("create_schedule accepts Sunday 7 with a local next fire and listing preser
 test("Sunday creation and both listings agree on a derived next run without changing stored state", async (t) => {
   t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-11-06T16:00:00Z") });
   const call = registerTools();
-  const reply = await call("create_schedule", { cron: "0 9 * * 7", prompt: "Sunday listing fixture", notify: "none" });
+  const reply = await call("schedules", { action: "create", cron: "0 9 * * 7", prompt: "Sunday listing fixture", notify: "none" });
   const id = reply.match(/id (\S+?)\)/)[1];
   try {
     const stored = getSchedules().find(row => row.id === id);
-    const detail = JSON.parse(await call("list_schedules", { id }));
-    const listed = await call("list_schedules");
+    const detail = JSON.parse(await call("schedules", { action: "list", id }));
+    const listed = await call("schedules", { action: "list" });
     assert.equal(detail.cron, "0 9 * * 7");
     assert.equal(detail.nextRun, "2026-11-08T07:00:00.000Z");
     assert.equal(detail.nextRunLocal, "2026-11-08 09:00 Europe/Bucharest (07:00 UTC)");
     assert.ok(reply.includes(detail.nextRunLocal));
     assert.ok(listed.includes(detail.nextRunLocal));
     assert.deepEqual(getSchedules().find(row => row.id === id), stored, "listing does not persist its derived preview");
-    assert.equal(await registerTools({ channelId: "C_OTHER_TZ" })("list_schedules", { id }), "No schedule in this channel.");
-    assert.equal(await registerTools({ channelId: "C_OTHER_TZ" })("list_schedules"), "No schedules in this channel.");
+    assert.equal(await registerTools({ channelId: "C_OTHER_TZ" })("schedules", { action: "list", id }), "No schedule in this channel.");
+    assert.equal(await registerTools({ channelId: "C_OTHER_TZ" })("schedules", { action: "list" }), "No schedules in this channel.");
     t.mock.timers.setTime(new Date("2026-11-08T07:00:01Z").getTime());
-    const later = JSON.parse(await call("list_schedules", { id }));
+    const later = JSON.parse(await call("schedules", { action: "list", id }));
     assert.equal(later.nextRun, "2026-11-15T07:00:00.000Z");
-    assert.ok((await call("list_schedules")).includes(later.nextRunLocal));
+    assert.ok((await call("schedules", { action: "list" })).includes(later.nextRunLocal));
     assert.deepEqual(getSchedules().find(row => row.id === id), stored);
   } finally { deleteSchedule(id, "C_TZ"); }
 });
@@ -161,10 +161,10 @@ test("listing previews respect disabled, one-time, interval and impossible sched
     const expected = [null, "2026-11-06T17:00:00.000Z", "2026-11-08T16:00:00.000Z", null, null, "2026-11-06T15:00:00.000Z"];
     for (const [i, row] of rows.entries()) {
       const before = getSchedules().find(s => s.id === row.id);
-      const detail = JSON.parse(await call("list_schedules", { id: row.id }));
+      const detail = JSON.parse(await call("schedules", { action: "list", id: row.id }));
       assert.equal(detail.nextRun, expected[i]);
       assert.equal(detail.nextRunLocal, expected[i] ? zonedStamp(new Date(expected[i])) : null);
-      const line = (await call("list_schedules")).split("\n").find(s => s.includes(row.id));
+      const line = (await call("schedules", { action: "list" })).split("\n").find(s => s.includes(row.id));
       assert.ok(line.includes(expected[i] ? detail.nextRunLocal : "next run unavailable"));
       assert.deepEqual(getSchedules().find(s => s.id === row.id), before);
     }

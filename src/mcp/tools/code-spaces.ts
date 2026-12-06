@@ -1,13 +1,12 @@
 // Code channels on surfaces whose capability is `codeChannels: "space"` (Google Chat): the same
-// three gateway tools as Slack's native code channels (tools/code-channels.js), over an ordinary
-// conversation the app creates for the task. The implementation lives on the surface's LIVE
+// gateway tool, `code_channel`, and the same three actions as Slack's native code channels
+// (tools/code-channels.js), over an ordinary conversation the app creates for the task. The implementation lives on the surface's LIVE
 // connector (`connector.codeChannels`, wired by its transport), so nothing here names a platform.
 //
-// `open_code_channel` is a durable approval card the requester confirms (gateway-server.js); its
+// `open` is a durable approval card the requester confirms (gateway-server.js); its
 // precheck refuses BEFORE a card when the surface cannot open one (operator prerequisite off, the
 // transport down), so nobody approves a request that would fail anyway.
 import { z } from "zod";
-import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { platformOfConversation } from "../../platforms/ids.js";
 import { capabilitiesFor, platformOr } from "../../platforms/registry.js";
 import { liveConnector } from "../../platforms/live.js";
@@ -15,7 +14,7 @@ import { effectiveWorkDir } from "../../gateway/folders.js";
 import { getChannelEntry } from "../../config/store.js";
 import { isCodeChannelMeta, normalizeCodeChannelMode, sanitizeTask } from "../../gateway/code-channels.js";
 import type { GoogleChatCodeSpaces } from "../../platforms/googlechat/code-spaces.ts";
-import { audience } from "../tool-audience.ts";
+import { actionTool } from "../tool-actions.ts";
 
 type Json = Record<string, any>;
 type TextResult = { content: { type: "text"; text: string }[] };
@@ -37,7 +36,7 @@ function surfaceOf(ctx: Pick<Context, "channelId" | "codeSpaces">): GoogleChatCo
 }
 
 /**
- * Why `open_code_channel` cannot be requested here ("" when it can, or when this is not a
+ * Why `code_channel` `open` cannot be requested here ("" when it can, or when this is not a
  * "space" surface — Slack's native code channels answer for themselves).
  */
 export function codeSpaceOpenProblem(ctx: Pick<Context, "channelId" | "codeSpaces">): string {
@@ -47,27 +46,14 @@ export function codeSpaceOpenProblem(ctx: Pick<Context, "channelId" | "codeSpace
   return surface.problem();
 }
 
-export function register(server: McpServer, ctx: Context): void {
+export function register(server: Parameters<typeof actionTool>[0], ctx: Context): void {
   const { channelId, slug, createdBy, threadKey, text, loadMeta } = ctx;
   if (!isSpaceKind(channelId)) return;
   const adapter = platformOr(platformOfConversation(channelId));
   const label = adapter.label;
   const refuse = (message: string) => ({ ...text(message), isError: true });
 
-  server.registerTool("open_code_channel", audience("everyone", {
-    description:
-      `Open a ${label} CODE SPACE for the task in this thread — a new ${label} space the app creates, where this agent works on ` +
-      "ONE task as one session, the requester is added, and teammates can be added. Call it ONLY when the requester explicitly " +
-      "asks for a code channel or code space (\"open a code channel for this\"): a human must click Approve on the card before " +
-      "anything is created. The new space inherits this space's folder, access, secrets and skills; the work happens on a new " +
-      "branch in a git worktree inside the folder when it is a repository. Not available from a DM, a group chat or inside " +
-      `another code space, and only when the gateway admin enabled ${label} code spaces. \`mode\`: ${MODE_HELP}`,
-    inputSchema: {
-      task: z.string().min(3).max(2000).describe("The task the code space is for, in one or two sentences (becomes its purpose and the first turn's brief)."),
-      name: z.string().max(100).optional().describe("Space name. Omit to name it after the task."),
-      mode: z.enum(["auto", "worktree", "in_place"]).optional(),
-    },
-  }), async ({ task, name = "", mode = "auto" }) => {
+  const openSpace = async ({ task, name = "", mode = "auto" }: { task: string; name?: string; mode?: string }) => {
     const meta = await loadMeta();
     if (!meta) return text("No channel configuration found for this conversation.");
     if (meta.isDM) return text(`🚫 Code spaces can only be opened from a ${label} space, not from a DM.`);
@@ -100,19 +86,9 @@ export function register(server: McpServer, ctx: Context): void {
     } catch (error) {
       return text(`Couldn't open the code space: ${error instanceof Error ? error.message : String(error)}`);
     }
-  });
+  };
 
-  server.registerTool("update_code_channel", audience("everyone", {
-    description:
-      `Inside a ${label} code space: rename the space (\`title\`), post the pull request (\`pr_url\`), or post a summary of the ` +
-      `task branch's changes (\`refresh_diff:true\`). ${label} has no artifact tabs or context bar; share files with share_file. ` +
-      "Each field is independent; omit what should not change. Only works in a code space.",
-    inputSchema: {
-      title: z.string().max(100).optional(),
-      pr_url: z.string().max(2048).optional().describe("The https pull-request URL, once you opened one."),
-      refresh_diff: z.boolean().optional().describe("Post the task branch's changed files (+/− lines) compared with its base."),
-    },
-  }), async ({ title, pr_url, refresh_diff }) => {
+  const update = async ({ title, pr_url, refresh_diff }: { title?: string; pr_url?: string; refresh_diff?: boolean }) => {
     const meta = await loadMeta();
     if (!isCodeChannelMeta(meta)) return text(`🚫 This tool only works inside a ${label} code space.`);
     if (meta?.codeChannel.archivedAt) return text("🚫 This code space is archived.");
@@ -121,15 +97,9 @@ export function register(server: McpServer, ctx: Context): void {
     if (!surface) return refuse(`${label} is not connected.`);
     const lines = await surface.update(slug, meta as Json, { title, pr_url, refresh_diff });
     return text(lines.join("\n"));
-  });
+  };
 
-  server.registerTool("archive_code_channel", audience("everyone", {
-    description:
-      `Archive this ${label} code space when its task is done and the requester agreed. Posts \`summary\` as the wrap-up here and ` +
-      "in the origin thread, marks the space archived and stops the gateway working in it; the space, its history and the task " +
-      "branch stay. A human clicks Approve on the card first. Only works in a code space.",
-    inputSchema: { summary: z.string().max(3500).optional().describe("The wrap-up (what was done, where the branch/PR is).") },
-  }), async ({ summary = "" }) => {
+  const archive = async ({ summary = "" }: { summary?: string }) => {
     const meta = await loadMeta();
     if (!isCodeChannelMeta(meta)) return text(`🚫 This tool only works inside a ${label} code space.`);
     if (meta?.codeChannel.archivedAt) return text("This code space is already archived.");
@@ -141,5 +111,48 @@ export function register(server: McpServer, ctx: Context): void {
     } catch (error) {
       return text(`Couldn't archive the code space: ${error instanceof Error ? error.message : String(error)}`);
     }
+  };
+
+  actionTool(server, ctx, {
+    name: "code_channel",
+    header: `${label} CODE SPACES: a new ${label} space the app creates for ONE task, where this agent works on it as one session, `
+      + "the requester is added, and teammates can be added.",
+    actions: {
+      open: {
+        audience: "everyone",
+        fields: {
+          task: z.string().min(3).max(2000).describe("The task the code space is for, in one or two sentences (becomes its purpose and the first turn's brief)."),
+          name: z.string().max(100).optional().describe("Space name. Omit to name it after the task."),
+          mode: z.enum(["auto", "worktree", "in_place"]).optional(),
+        },
+        line: `open a ${label} CODE SPACE for the task in this thread. Call it ONLY when the requester explicitly ` +
+          "asks for a code channel or code space (\"open a code channel for this\"): a human must click Approve on the card before " +
+          "anything is created. The new space inherits this space's folder, access, secrets and skills; the work happens on a new " +
+          "branch in a git worktree inside the folder when it is a repository. Not available from a DM, a group chat or inside " +
+          `another code space, and only when the gateway admin enabled ${label} code spaces. \`mode\`: ${MODE_HELP}`,
+        handler: (args) => openSpace(args as { task: string; name?: string; mode?: string }),
+      },
+      update: {
+        audience: "everyone",
+        fields: {
+          title: z.string().max(100).optional(),
+          pr_url: z.string().max(2048).optional().describe("The https pull-request URL, once you opened one."),
+          refresh_diff: z.boolean().optional().describe("Post the task branch's changed files (+/− lines) compared with its base."),
+        },
+        line: `inside a ${label} code space: rename the space (\`title\`), post the pull request (\`pr_url\`), or post a summary of the ` +
+          `task branch's changes (\`refresh_diff:true\`). ${label} has no artifact tabs or context bar; share files with share_file. ` +
+          "Each field is independent; omit what should not change. Only works in a code space",
+        handler: (args) => update(args as { title?: string; pr_url?: string; refresh_diff?: boolean }),
+      },
+      archive: {
+        audience: "everyone",
+        fields: { summary: z.string().max(3500).optional().describe("The wrap-up (what was done, where the branch/PR is).") },
+        line: `archive this ${label} code space when its task is done and the requester agreed. Posts \`summary\` as the wrap-up here and ` +
+          "in the origin thread, marks the space archived and stops the gateway working in it; the space, its history and the task " +
+          "branch stay. A human clicks Approve on the card first. Only works in a code space",
+        handler: (args) => archive(args as { summary?: string }),
+      },
+    },
+    replaces: ["open_code_channel", "update_code_channel", "archive_code_channel"],
   });
 }

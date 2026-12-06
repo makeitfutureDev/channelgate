@@ -48,6 +48,16 @@
   do what, the cards and their tiers are unchanged. The egress proxy's refusal of an unapproved
   private destination and `cg-egress-connect`'s hint now name the new tool. Update custom skills
   or guide overrides that name the old tools.
+- Changed: schedules and code channels are two tools with an `action`: `schedules` (`create`,
+  `list`, `runs`, `update`, `delete`) replaces `create_schedule`, `list_schedules`,
+  `get_schedule_runs`, `update_schedule` and `delete_schedule`, on every chat system;
+  `code_channel` (`open`, `update`, `archive`) replaces `open_code_channel`,
+  `update_code_channel` and `archive_code_channel` on Slack and on Google Chat (code spaces).
+  The older names are refused (see above), and so is an approval card saved under one before the
+  upgrade (a sudo schedule, a code channel to open or archive): ask again. Who may do what, the
+  cards and their tiers are unchanged. A schedule's `notify_user` now asks for the person's member
+  id on the conversation's own chat system, not a Slack user id. Update custom skills or guide
+  overrides that name the old tools.
 - Changed: the agent reads its work folder and additional folders with its own file tools
   (Claude Code's Read/Glob/Grep, Codex's read commands in its read-only sandbox), in Read-only
   mode too, and is no longer offered the gateway's `workspace_list`, `workspace_read` and

@@ -233,7 +233,7 @@ async function notifyNotice(client, setting, conversationId, { slack, markdown }
 const plainAckHint = (emoji) => (ackByCheckmark({ ackEmoji: emoji }) ? "✅" : `:${emoji}:`);
 
 // The text of a reminder post, without the label the renderer is about to add. People (and agents
-// writing a `create_schedule` prompt) naturally phrase a reminder as "Reminder: review the QA
+// writing a `schedules` `create` prompt) naturally phrase a reminder as "Reminder: review the QA
 // results", and the "⏰ *Reminder:*" prefix then stuttered — "⏰ *Reminder:* Reminder: review the
 // QA results" (QA ART-001). Exactly ONE leading label is removed, so a deliberate
 // "Reminder: Reminder: …" still shows one and text that merely mentions the word keeps it.
@@ -289,7 +289,7 @@ export async function taskDeliveryThread(client, sched, title, now = new Date(),
 //  1. It is SYNTHETIC — never a Slack thread_ts, so it can never collide with a human thread's
 //     session (platforms/thread-keys.ts resolves it to "there is no thread; post top-level").
 //  2. It is unique per FIRE, because a scheduled run is contractually a fresh, context-less
-//     session every time (gateway-usage/references/reminders.md, and the `create_schedule` tool
+//     session every time (gateway-usage/references/reminders.md, and the `schedules` tool's `create`
 //     description say so in as many words).
 //
 // It used to be built from the run's delivery thread, which only LOOKED per-fire: `standard`

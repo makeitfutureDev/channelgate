@@ -181,7 +181,8 @@ test("Claude settings pre-approve the gateway's tools by name and never the bare
 
   assert.equal(allow.includes("mcp__gateway"), false, "the bare server rule");
   assert.ok(settings.allowedMcpServers.some((match) => match.serverName === "gateway"), "the server stays reachable");
-  assert.ok(allow.includes("mcp__gateway__create_schedule"));
+  assert.ok(allow.includes("mcp__gateway__schedules"));
+  assert.ok(!allow.includes("mcp__gateway__create_schedule"), "a retired name is not pre-approved");
   assert.ok(allow.includes("mcp__gateway__run_in_background"));
   assert.ok(allow.includes("mcp__gateway__report_progress"));
   assert.ok(allow.includes("mcp__gateway__permission_prompt"));
@@ -224,7 +225,7 @@ test("the allow list is exactly the mode's tools, the whole-server rules and the
   const shell = ["Bash", "Write", "Edit", "MultiEdit"];
   const read = ["Read", "Glob", "Grep"];
   const named = GATEWAY_TOOL_NAMES.map((name) => `mcp__gateway__${name}`);
-  assert.equal(named.length, 93);
+  assert.equal(named.length, 87);
   for (const [mode, flags] of Object.entries(MODE_FLAGS)) {
     for (const autoMode of [false, true]) for (const cleanMode of [false, true]) {
       const label = `${mode} auto=${autoMode} lean=${cleanMode}`;
@@ -368,7 +369,7 @@ test("the gateway tools reviewed on 2026-12-05 are named with a recorded basis, 
     "workspace_list", "workspace_read", "workspace_search",
   ]);
   assert.deepEqual(GATEWAY_TOOLS_NOT_INDIVIDUALLY_ALLOWED, []);
-  assert.equal(GATEWAY_TOOL_NAMES.length, 93);
+  assert.equal(GATEWAY_TOOL_NAMES.length, 87);
   const settings = await buildSettings({ _slug: "claude-reviewed-tools", allowedMcps: [] });
   const plane = buildControlPlane({ loadMeta: async () => ({}) });
   const basisOf = Object.fromEntries(Object.entries(GATEWAY_TOOLS_REVIEWED_ALLOWED).map(([name, entry]) => [name, entry.basis]));
@@ -398,7 +399,7 @@ test("every named tool with actions records a basis for each of its actions, and
       });
     }
   }
-  assert.deepEqual(Object.keys(GATEWAY_ACTION_TOOL_BASES).sort(), ["channel_hosts", "channel_ssh", "skill", "skill_catalog", "skill_grants", "skill_proposals", "skill_sources", "skill_templates"]);
+  assert.deepEqual(Object.keys(GATEWAY_ACTION_TOOL_BASES).sort(), ["channel_hosts", "channel_ssh", "code_channel", "schedules", "skill", "skill_catalog", "skill_grants", "skill_proposals", "skill_sources", "skill_templates"]);
   const plane = buildControlPlane({ loadMeta: async () => ({}) });
   for (const [name, actions] of registered) {
     assert.ok(Object.hasOwn(GATEWAY_ACTION_TOOL_BASES, name), `${name}: a named tool with actions records a basis per action in GATEWAY_ACTION_TOOL_BASES`);

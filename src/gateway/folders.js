@@ -285,12 +285,12 @@ const HARD_RULES = `**Hard rules (not optional)** — they apply wherever the na
   for a toolkit already known connected, or when the user explicitly asked to connect one.
 - **Only the gateway can report back after this turn.** Harness background shell/subagents,
   \`nohup\`/\`setsid\`, and sleep loops die with this turn: never promise "I'll report back" from them.
-  Use \`run_in_background\` (shell; auto/admin), \`run_agent_in_background\` or \`create_schedule\`;
+  Use \`run_in_background\` (shell; auto/admin), \`run_agent_in_background\` or \`schedules\`;
   If absent, say so. When asked to start a background agent, call the gateway's \`run_agent_in_background\`.
   For a nested background agent, instruct the outer agent to call that same gateway tool.
   Agent/Task: in-turn.
   Unasked, "check every <1h, K times" is a loop (\`ScheduleWakeup\`; else say so, only offer
-  \`create_schedule\`): never one-time schedule chains, in-turn polls, \`Monitor\`.
+  \`schedules\` \`create\`): never one-time schedule chains, in-turn polls, \`Monitor\`.
 - **Never run or recommend \`podman system prune\`/\`reset\`, \`podman image prune -a\`, \`podman volume prune\`
   or \`docker system prune\`**: they can delete channel homes or the runtime image. Cleanup:
   \`npm run runtime:storage\` (\`-- --apply\` only if an admin asks).`;

@@ -234,8 +234,9 @@ test("the documents read are the manual, the bundled skills and the operator doc
   // and secret tools into those three plus change_credential, and Slack's history, earlier-file and
   // share tools into the neutral ones every chat system offers: 97 remain. The three workspace_*
   // read tools are listed only to a harness without file tools of its own: 94. The three egress
-  // destination tools and the three SSH access tools became channel_hosts and channel_ssh: 90.
-  assert.ok(known.tools.size >= 88, `the listing found the tools (${known.tools.size})`);
+  // destination tools and the three SSH access tools became channel_hosts and channel_ssh: 90. The
+  // five schedule tools and the three code channel tools became schedules and code_channel: 84.
+  assert.ok(known.tools.size >= 82, `the listing found the tools (${known.tools.size})`);
   const names = [...cited.values()].reduce((sum, found) => sum + found.names.length, 0);
   assert.ok(names >= 500, `the scan read the citations (${names})`);
 });

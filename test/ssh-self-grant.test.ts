@@ -109,7 +109,7 @@ test("what a saved call records about its requester: only where the card is stri
   assert.deepEqual(recorded("call_user", { reason: "x" }), { requesterTier: "worker" });
   assert.deepEqual(recorded("change_credential", secret({ mode: "readable", scope: "conversation" })), { requesterTier: "manage" });
   // Cards the requester or anyone working here clicks never asked a rank of the requester.
-  for (const [name, args] of [["send_agent_message", { to: "#x", message: "y" }], ["open_code_channel", { task: "t" }], ["archive_code_channel", {}],
+  for (const [name, args] of [["send_agent_message", { to: "#x", message: "y" }], ["code_channel", { action: "open", task: "t" }], ["code_channel", { action: "archive" }],
     ["change_credential", secret({ allow_host: "h.example" })], ["change_credential", secret({ allow_host: "h.example", scope: "conversation" })], ["change_credential", secret({ mode: "readable" })]] as [string, Record<string, unknown>][]) {
     assert.deepEqual(recorded(name, args), {}, `${name} ${JSON.stringify(args)}`);
   }

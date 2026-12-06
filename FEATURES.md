@@ -1,5 +1,46 @@
 # ChannelGate — Features
 
+## Schedules and code channels are two tools with actions (0.7.3, 2026-12-06)
+
+Eight gateway tools become two tools with an `action` (`src/mcp/tool-actions.ts`), for both
+harnesses. Each action's handler is the older tool's own; the descriptions keep every boundary,
+approval and credential statement of the tools they replace, and who may do what, the cards,
+their tiers and the answers are unchanged.
+
+- **`schedules`** (`src/mcp/tools/schedules.js`), on Slack, Microsoft Teams and Google Chat:
+  `create` (was `create_schedule`), `list` (was `list_schedules`; `id` shows one task in full),
+  `runs` (was `get_schedule_runs`), `update` (was `update_schedule`) and `delete` (was
+  `delete_schedule`). An ordinary task stays automatic; creating a sudo task, enabling sudo or
+  editing a task that stays sudo is an organization admin's durable card, exactly as before.
+  `notify_user` now asks for "the person's <chat system> member id" (the adapter's label: Slack,
+  Microsoft Teams or Google Chat), not "a Slack user id", in the description and in the refusal of
+  an API run's `notify:"user"` without it.
+- **`code_channel`**, registered where the conversation's chat system declares the
+  `codeChannels` capability, with the same name and actions on each: Slack's native code
+  channels (`src/mcp/tools/code-channels.js`) and Google Chat's code spaces
+  (`src/mcp/tools/code-spaces.ts`); Microsoft Teams declares none and is not offered the tool.
+  `open` (was `open_code_channel`) is a card the requester confirms (tier `owner`), refused before
+  any card where a code space cannot be opened (`codeSpaceOpenProblem`), with the per-surface card
+  text; `update` (was `update_code_channel`) is automatic and works only inside a code channel or
+  space; `archive` (was `archive_code_channel`) is a card anyone working there approves. Each
+  surface keeps its own fields (Slack: `private`, `context_items`, `view`; Google Chat: `pr_url`).
+- **The gate** decides per action (`gateByAction` in `src/mcp/gateway-server.js`); `list`, `runs`,
+  `delete` and `update` (code channel) have open entries. The frozen gate decisions of the older
+  tools (the sudo rows included) are unchanged through the calls they stand for.
+- **Older names**: the eight are `RETIRED_TOOLS` entries (`src/mcp/tool-names.ts`, same fields,
+  the action alone routes): a call by one is refused with the new call, and a card saved under
+  one before the upgrade (a sudo schedule, a code channel to open or archive) is refused at the
+  click (ask again). Each translates statically. Each new tool's description ends with its
+  `Replaces:` line.
+- **Texts**: the always-loaded managed block (`src/gateway/folders.js`), the code-channel preamble
+  (`src/gateway/code-channels.js`), the manual (`SKILL.md`, `references/reminders.md`, `loops.md`,
+  `background-jobs.md`, `memory-and-rules.md`, `messages.md`, both `code-channels.md` pages), the
+  admin UI's tool labels, `docs/OPERATIONS.md`, `docs/PLATFORMS.md`, both parity pages and the
+  documentation site's automation and Slack control pages name the new tools. Loop pacing is
+  unchanged. `GATEWAY_TOOL_NAMES` names `schedules` and `code_channel` with a basis per action
+  (87 names).
+  → TEST-PLAN: Schedules and code channels are two tools with actions.
+
 ## JSON and manifests arrive as copyable code blocks (0.7.3, 2026-12-06)
 
 Rule 1 of the shipped `gateway-usage` manual ("Keep it short and write standard Markdown") now

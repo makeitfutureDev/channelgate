@@ -167,7 +167,7 @@ test("a capability naming an admin the gateway did not vouch for gets neither th
   ipcCalls.length = 0;
   await withGateway({ capability: apiCapability("U_MCP_API_SPOOF") }, async (client) => {
     const names = (await client.listTools()).tools.map((tool) => tool.name);
-    for (const name of ["list_folders", "set_channel_admin_mode", "set_channel_network", "set_my_composio_token", "skill_grants", "create_schedule", "run_agent_in_background"]) {
+    for (const name of ["list_folders", "set_channel_admin_mode", "set_channel_network", "set_my_composio_token", "skill_grants", "schedules", "run_agent_in_background"]) {
       assert.ok(!names.includes(name), `${name} is not offered`);
       const result = await client.callTool({ name, arguments: {} }).catch((error) => ({ isError: true, content: [{ type: "text", text: String(error?.message || error) }] }));
       assert.equal(result.isError, true, name);
@@ -214,7 +214,7 @@ test("an API run ranks as the admin API principal and has no personal scope", as
 test("an API run's gateway tools work like a member's (no blanket refusal)", async () => {
   await withGateway({ capability: apiCapability() }, async (client) => {
     const tools = await client.listTools();
-    for (const name of ["search_channel_memory", "read_channel_memory", "update_channel_memory", "permission_prompt", "create_schedule", "run_agent_in_background", "skill_catalog"]) {
+    for (const name of ["search_channel_memory", "read_channel_memory", "update_channel_memory", "permission_prompt", "schedules", "run_agent_in_background", "skill_catalog"]) {
       assert.ok(tools.tools.some((tool) => tool.name === name), `${name} is exposed to an API run`);
     }
     const memory = await client.callTool({ name: "search_channel_memory", arguments: { query: "anything" } });

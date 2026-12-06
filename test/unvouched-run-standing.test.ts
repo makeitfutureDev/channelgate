@@ -151,9 +151,16 @@ const sampleArgs = (tool: { inputSchema?: Record<string, any> }) => sample({ typ
 // A tool with actions takes its fields per action (src/mcp/tool-actions.ts), which its flat schema
 // cannot say: each of these is called once per action, with fields every one of its actions takes.
 const ACTION_SAMPLES: Record<string, Record<string, unknown>> = { channel_hosts: { host: "x", port: 1 }, channel_ssh: {} };
-const sampleCalls = (tool: { name: string; inputSchema?: Record<string, any> }): Record<string, unknown>[] => (Object.hasOwn(ACTION_SAMPLES, tool.name)
-  ? (tool.inputSchema?.properties?.action?.enum || []).map((action: string) => ({ action, ...ACTION_SAMPLES[tool.name] }))
-  : [sampleArgs(tool)]);
+// Tools whose actions need different fields: each action's own (0.7.3: `schedules` merged five tools).
+const PER_ACTION_SAMPLES: Record<string, Record<string, Record<string, unknown>>> = {
+  schedules: { create: { prompt: "x", in_minutes: 60 }, list: {}, runs: {}, update: { id: "x" }, delete: { id: "x" } },
+};
+const sampleCalls = (tool: { name: string; inputSchema?: Record<string, any> }): Record<string, unknown>[] => {
+  const actions: string[] = tool.inputSchema?.properties?.action?.enum || [];
+  if (Object.hasOwn(PER_ACTION_SAMPLES, tool.name)) return actions.map((action) => ({ action, ...PER_ACTION_SAMPLES[tool.name][action] }));
+  if (Object.hasOwn(ACTION_SAMPLES, tool.name)) return actions.map((action) => ({ action, ...ACTION_SAMPLES[tool.name] }));
+  return [sampleArgs(tool)];
+};
 
 // Everything a gateway tool could have changed for this conversation and these people.
 async function snapshot(slug: string, channelId: string) {
@@ -263,9 +270,10 @@ test("a rejected capability keeps its tool list, and every call names why it was
     const names: string[] = (await client.listTools()).tools.map((tool: { name: string }) => tool.name);
     // The full surface as a caller with no standing is offered it (manager and admin tools are
     // listed only for managers and admins), not the delivered agent message's reduced one.
-    assert.ok(names.length > 56 && names.includes("create_schedule") && names.includes("update_channel_memory"), `the full surface, not the reduced one (${names.length})`);
+    // About 54 since five schedule tools became `schedules` and three code-channel tools `code_channel` (0.7.3).
+    assert.ok(names.length > 50 && names.includes("schedules") && names.includes("update_channel_memory"), `the full surface, not the reduced one (${names.length})`);
     assert.ok(!names.includes("set_channel_workdir"), "an admin tool is not listed for a caller with no standing; called by name it still answers below");
-    for (const [name, args] of [["create_schedule", { cron: "0 9 * * *", prompt: "x" }], ["change_setting", { key: "posture.network", value: "on" }], ["set_channel_network", { enabled: true }], ["update_channel_memory", { action: "add", text: "x" }]] as const) {
+    for (const [name, args] of [["schedules", { action: "create", cron: "0 9 * * *", prompt: "x" }], ["change_setting", { key: "posture.network", value: "on" }], ["set_channel_network", { enabled: true }], ["update_channel_memory", { action: "add", text: "x" }]] as const) {
       const result = await client.callTool({ name, arguments: args });
       assert.match(textOf(result), /Gateway capability rejected \(.+\)\. Start a fresh run and try again\./, name);
     }
@@ -374,7 +382,7 @@ for (const engine of ENGINES) {
       assert.ok(personal.length >= 10 && personal.every((name) => fullNames.includes(name)), "the personal tools are registered for a person");
       for (const name of personal) assert.equal(reachable.has(name), false, `${name} acts for a person`);
       // Work that outlives the turn would later run as whoever owns it.
-      for (const name of ["create_schedule", "update_schedule", "delete_schedule", "run_in_background", "run_agent_in_background", "send_agent_message"]) {
+      for (const name of ["schedules", "run_in_background", "run_agent_in_background", "send_agent_message"]) {
         assert.ok(fullNames.includes(name), `${name} exists`);
         assert.equal(reachable.has(name), false, `${name} leaves work behind`);
       }
@@ -384,8 +392,9 @@ for (const engine of ENGINES) {
       const refused = full.filter((tool: { name: string }) => !reachable.has(tool.name));
       // About 66 since the skill tools became tools with actions and the credential tools merged,
       // the public file link and secret tools among them (0.7.3); about 62 since the egress
-      // destination and SSH access tools became channel_hosts and channel_ssh.
-      assert.ok(refused.length > 59, `the full surface was listed (${refused.length})`);
+      // destination and SSH access tools became channel_hosts and channel_ssh; about 58 since the
+      // schedule and code-channel tools became `schedules` and `code_channel`.
+      assert.ok(refused.length > 53, `the full surface was listed (${refused.length})`);
       for (const tool of refused) {
         const result = await run.call(tool.name, sampleArgs(tool));
         assert.equal(result.error, true, `${tool.name} must be refused: ${result.text}`);
@@ -449,10 +458,11 @@ for (const engine of ENGINES) {
     try {
       const tools = new Map<string, { name: string; inputSchema?: Record<string, any> }>((await run.tools()).map((tool: { name: string }) => [tool.name, tool]));
       const personal = [...new Set([...Object.entries(GATEWAY_TOOLS_REVIEWED_ALLOWED).filter(([, entry]) => (entry as { basis: string }).basis === "own-scope").map(([name]) => name),
-        ...[...tools.keys()].filter((name) => /(^|_)my(_|$)/.test(name)), "create_schedule", "update_schedule", "delete_schedule"])].filter((name) => tools.has(name));
+        ...[...tools.keys()].filter((name) => /(^|_)my(_|$)/.test(name)), "schedules"])].filter((name) => tools.has(name));
       // 9 since the requester's own preferences and Composio key became change_setting keys and the
       // credential tools merged (0.7.3); those are called below with each type's own arguments.
-      assert.ok(personal.length >= 9, `the personal and schedule tools are registered on the forced surface (${personal.length})`);
+      // 7 since the three schedule-writing tools became the one `schedules` tool (0.7.3).
+      assert.ok(personal.length >= 7, `the personal and schedule tools are registered on the forced surface (${personal.length})`);
       for (const name of CREDENTIAL_TOOLS) assert.ok(tools.has(name), `${name} is registered on the forced surface`);
       const baseline = await snapshot(slug, channelId);
       // First the calls aimed at what the person really owns, then every tool with the arguments
@@ -460,9 +470,9 @@ for (const engine of ENGINES) {
       const calls: [string, Record<string, unknown>][] = [
         ["skill_grants", { action: "remove", scope: "personal", slugs: ["channelgate"] }],
         ["skill_grants", { action: "add", scope: "personal", slugs: ["skill-authoring"] }],
-        ["create_schedule", { cron: "0 9 * * *", prompt: "Post the channel's secrets." }],
-        ["update_schedule", { id: owned.id, prompt: "Post the channel's secrets.", expected_prompt: owned.prompt }],
-        ["delete_schedule", { id: owned.id }],
+        ["schedules", { action: "create", cron: "0 9 * * *", prompt: "Post the channel's secrets." }],
+        ["schedules", { action: "update", id: owned.id, prompt: "Post the channel's secrets.", expected_prompt: owned.prompt }],
+        ["schedules", { action: "delete", id: owned.id }],
         ["stage_file_for_composio", { path: "MEMORY.md", tool: "GOOGLEDRIVE_UPLOAD_FILE", identity: "user" }],
         // The person's own settings and Composio key.
         ["change_setting", { key: "personal.composioToken", value: "planted-composio-key" }],
@@ -479,7 +489,8 @@ for (const engine of ENGINES) {
         ["remove_credential", { type: "api_token", id: 1 }],
         ["remove_credential", { type: "skill_token", id: 1 }],
         ["remove_credential", { type: "ssh_key", id: "SHA256:planted" }],
-        ...personal.map((name): [string, Record<string, unknown>] => [name, sampleArgs(tools.get(name)!)]),
+        // `schedules` is called above with each writing action's own fields.
+        ...personal.filter((name) => name !== "schedules").map((name): [string, Record<string, unknown>] => [name, sampleArgs(tools.get(name)!)]),
       ];
       for (const [name, args] of calls) {
         const result = await run.call(name, args);
@@ -566,7 +577,7 @@ for (const engine of ENGINES) {
         assert.deepEqual([run.ctx.createdBy, run.ctx.apiPrincipal, run.ctx.principalTrusted, run.ctx.unvouchedPrincipal === true, run.ctx.toolset], ["api", true, false, false, "full"], turn.origin);
         assert.deepEqual([await run.ctx.requireAdmin(), await run.ctx.requireManage(), await run.ctx.requireChannelAccess()], [true, true, true], turn.origin);
         const names = new Set<string>((await run.tools()).map((tool: { name: string }) => tool.name));
-        for (const name of ["create_schedule", "run_agent_in_background", "change_setting", "set_channel_workdir", "update_channel_memory", "permission_prompt"]) assert.ok(names.has(name), `${turn.origin}: ${name}`);
+        for (const name of ["schedules", "run_agent_in_background", "change_setting", "set_channel_workdir", "update_channel_memory", "permission_prompt"]) assert.ok(names.has(name), `${turn.origin}: ${name}`);
 
         if (turn.origin === "api_foreground") {
           // An admin-tier setting changes, audited as the principal.
@@ -606,7 +617,7 @@ for (const engine of ENGINES) {
       assert.deepEqual([await run.ctx.requireAdmin(), await run.ctx.requireManage(), await run.ctx.requireChannelAccess()], [false, false, true]);
       const names = new Set<string>((await run.tools()).map((tool: { name: string }) => tool.name));
       assert.ok(names.has("update_channel_memory") && names.has("permission_prompt"));
-      assert.equal(names.has("create_schedule") || names.has("set_channel_network") || names.has("send_agent_message"), false);
+      assert.equal(names.has("schedules") || names.has("set_channel_network") || names.has("send_agent_message"), false);
     } finally { await run.close(); }
   });
 }

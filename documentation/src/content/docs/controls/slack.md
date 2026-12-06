@@ -178,7 +178,11 @@ These tools use the gateway’s Slack bot token and trusted current conversation
 
 **Limits:** Available only when the run has a live Slack progress writer. The tool validates Slack section limits and refuses invalid content with a reason. It does not post a separate message.
 
-## open_code_channel
+## code_channel
+
+Open, update and archive a code channel: one tool with an `action` (`open`, `update`, `archive`). It replaces `open_code_channel`, `update_code_channel` and `archive_code_channel`. The older names no longer work: a call by one runs nothing and is answered with the tool, action and fields to use now, and an approval card saved under one before the upgrade is refused when clicked (ask again). On Google Chat the same tool and actions open and manage a code space (a new space per task, after the operator enables code spaces); Teams does not offer it.
+
+### `open` (was `open_code_channel`)
 
 **Required:** `task` (3–2,000 characters). **Optional:** `name` (up to 80 characters), `mode` (`auto`, `worktree`, `in_place`; default `auto`), `private` (boolean; defaults to origin channel visibility).
 
@@ -186,7 +190,7 @@ These tools use the gateway’s Slack bot token and trusted current conversation
 
 **Limits:** Starts from a live message in a regular channel, never a DM, another code channel, scheduled run or background run. The Code tab shows the task diff; teammates can join the dedicated channel.
 
-## update_code_channel
+### `update` (was `update_code_channel`)
 
 **Optional:** `title` (up to 200 characters), `context_items` (up to five objects with `key` up to 64, `label` up to 128, optional `icon` and `url`), `view`, `refresh_diff` (boolean). Supply at least one change.
 
@@ -194,7 +198,7 @@ These tools use the gateway’s Slack bot token and trusted current conversation
 
 **Limits:** Only an active code channel. Context items merge with defaults, with up to five items total. HTML renders sandboxed. Diff refresh normally happens after each turn; `refresh_diff:true` forces a refresh.
 
-## archive_code_channel
+### `archive` (was `archive_code_channel`)
 
 **Optional:** `summary` (up to 3,900 characters).
 

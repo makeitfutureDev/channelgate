@@ -20,7 +20,7 @@ test("schedule HTTP and MCP costs obey history windows while operational history
   }
   const handlers = new Map();
   register({ registerTool: (name, config, fn) => handlers.set(name, fn) }, { channelId: "CHISTORY", text: value => value });
-  const mcp = async args => JSON.parse(await handlers.get("get_schedule_runs")(args));
+  const mcp = async args => JSON.parse(await handlers.get("schedules")({ action: "runs", ...args }));
   const app = express(); app.use(createSchedulesRouter());
   const server = await new Promise(resolve => { const s = app.listen(0, "127.0.0.1", () => resolve(s)); });
   t.after(() => new Promise(resolve => server.close(resolve)));

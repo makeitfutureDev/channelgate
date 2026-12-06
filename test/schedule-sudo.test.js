@@ -46,32 +46,55 @@ test.before(async () => {
 
 test("MCP sudo creation is explicit, admin-owned and restricted to agent tasks", async () => {
   const call = tools();
-  assert.match(await call("create_schedule", { in_minutes: 60, prompt: "Ordinary task" }), /scheduled/);
+  assert.match(await call("schedules", { action: "create", in_minutes: 60, prompt: "Ordinary task" }), /scheduled/);
   assert.equal(listForChannel(CHANNEL).at(-1).sudo, false);
   const count = listForChannel(CHANNEL).length;
-  assert.match(await tools(MEMBER)("create_schedule", { in_minutes: 60, prompt: "No host", sudo: true }), /Only organization admins/);
-  assert.match(await call("create_schedule", { in_minutes: 60, prompt: "Reminder", kind: "reminder", sudo: true }), /ordinary agent task/);
+  assert.match(await tools(MEMBER)("schedules", { action: "create", in_minutes: 60, prompt: "No host", sudo: true }), /Only organization admins/);
+  assert.match(await call("schedules", { action: "create", in_minutes: 60, prompt: "Reminder", kind: "reminder", sudo: true }), /ordinary agent task/);
   assert.equal(listForChannel(CHANNEL).length, count);
-  assert.match(await call("create_schedule", { in_minutes: 60, prompt: "Explicit host task", sudo: true }), /sudo on the gateway host/);
+  assert.match(await call("schedules", { action: "create", in_minutes: 60, prompt: "Explicit host task", sudo: true }), /sudo on the gateway host/);
   const schedule = listForChannel(CHANNEL).at(-1);
   assert.equal(schedule.sudo, true);
-  assert.equal(JSON.parse(await call("list_schedules", { id: schedule.id })).sudo, true);
-  assert.match(await call("list_schedules", {}), /sudo · gateway host/);
+  assert.equal(JSON.parse(await call("schedules", { action: "list", id: schedule.id })).sudo, true);
+  assert.match(await call("schedules", { action: "list" }), /sudo · gateway host/);
+});
+
+test("schedules is one tool on every chat system; notify_user names that system's member id; delete is an action, sudo or not", async () => {
+  const { LISTING_ADMIN, seedToolListing, withGatewayClient } = await import("./fixtures/gateway-tool-listing.ts");
+  for (const place of await seedToolListing()) {
+    await withGatewayClient({ ...place.channel, authorId: LISTING_ADMIN }, async (client) => {
+      const listed = (await client.listTools()).tools;
+      const tool = listed.find((t) => t.name === "schedules");
+      assert.ok(tool, `${place.platform}: schedules is listed`);
+      for (const name of ["create_schedule", "list_schedules", "get_schedule_runs", "update_schedule", "delete_schedule"]) assert.ok(!listed.some((t) => t.name === name), `${place.platform}: ${name} is retired`);
+      assert.deepEqual(tool.inputSchema.properties.action.enum, ["create", "list", "runs", "update", "delete"]);
+      assert.ok(tool.description.includes(`\`notify:'user'\` (pass the person's ${place.label} member id in \`notify_user\`)`), `${place.platform}: ${tool.description}`);
+      assert.doesNotMatch(tool.description, /Slack user id/);
+      assert.match(tool.description, /^Replaces: create_schedule, list_schedules, get_schedule_runs, update_schedule, delete_schedule$/m);
+    });
+  }
+  const call = tools();
+  for (const sudo of [true, false]) {
+    const s = fixture({ sudo });
+    assert.match(await call("schedules", { action: "delete", id: s.id }), /Deleted schedule/);
+    assert.equal(stored(s), undefined);
+  }
+  assert.match(await call("schedules", { action: "delete", id: "no-such-schedule" }), /No schedule no-such-schedule/);
 });
 
 test("sudo edits require a current admin, exact prompt and an admin owner", async () => {
   const s = fixture();
-  assert.match(await tools(MEMBER)("update_schedule", { id: s.id, sudo: true, expected_prompt: s.prompt }), /Only organization admins/);
-  assert.match(await tools()("update_schedule", { id: s.id, sudo: true }), /expected_prompt/);
-  assert.match(await tools()("update_schedule", { id: s.id, sudo: true, expected_prompt: "stale" }), /changed or was deleted/);
+  assert.match(await tools(MEMBER)("schedules", { action: "update", id: s.id, sudo: true, expected_prompt: s.prompt }), /Only organization admins/);
+  assert.match(await tools()("schedules", { action: "update", id: s.id, sudo: true }), /expected_prompt/);
+  assert.match(await tools()("schedules", { action: "update", id: s.id, sudo: true, expected_prompt: "stale" }), /changed or was deleted/);
   assert.equal(stored(s).sudo, false);
-  assert.match(await tools()("update_schedule", { id: s.id, sudo: true, expected_prompt: s.prompt }), /^Updated/);
+  assert.match(await tools()("schedules", { action: "update", id: s.id, sudo: true, expected_prompt: s.prompt }), /^Updated/);
   assert.equal(stored(s).sudo, true);
-  assert.match(await tools(MEMBER)("update_schedule", { id: s.id, execution_visibility: "silent" }), /Only organization admins/);
+  assert.match(await tools(MEMBER)("schedules", { action: "update", id: s.id, execution_visibility: "silent" }), /Only organization admins/);
   assert.equal(stored(s).executionVisibility, "visible");
   const memberOwned = fixture({ createdBy: MEMBER });
-  assert.match(await tools()("update_schedule", { id: memberOwned.id, sudo: true, expected_prompt: memberOwned.prompt }), /creator must currently/);
-  assert.match(await tools()("update_schedule", { id: s.id, sudo: false }), /^Updated/);
+  assert.match(await tools()("schedules", { action: "update", id: memberOwned.id, sudo: true, expected_prompt: memberOwned.prompt }), /creator must currently/);
+  assert.match(await tools()("schedules", { action: "update", id: s.id, sudo: false }), /^Updated/);
   assert.equal(stored(s).sudo, false);
 });
 
@@ -89,7 +112,7 @@ test("sudo authority rechecks schedule scope, owner, status, origin and current 
   }
   await setUser(ADMIN, { isAdmin: false });
   assert.equal(await authorizedSudoSchedule(args), false);
-  assert.match(await tools()("update_schedule", { id: s.id, prompt: "Changed", expected_prompt: s.prompt }), /Only organization admins/);
+  assert.match(await tools()("schedules", { action: "update", id: s.id, prompt: "Changed", expected_prompt: s.prompt }), /Only organization admins/);
   await setUser(ADMIN, { isAdmin: true });
   deleteSchedule(s.id);
   assert.equal(await authorizedSudoSchedule(args), false);

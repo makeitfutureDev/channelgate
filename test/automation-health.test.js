@@ -396,7 +396,7 @@ test("a fixed-thread schedule rejects impossible Slack targets instead of silent
     channelId: "C_HEALTH", slug: "health", createdBy: "U_HEALTH", threadKey: "1791000010.123456",
     text: (value) => ({ content: [{ type: "text", text: value }] }),
   });
-  const result = await tools.get("create_schedule")({ in_minutes: 1, prompt: "Check inbox", delivery: "thread", delivery_thread: "not-a-real-thread" });
+  const result = await tools.get("schedules")({ action: "create", in_minutes: 1, prompt: "Check inbox", delivery: "thread", delivery_thread: "not-a-real-thread" });
   assert.doesNotMatch(result.content[0].text, /✅/);
   assert.equal(schedules.listForChannel("C_HEALTH").length, 0);
 });
@@ -407,7 +407,7 @@ test("MCP creation can bind silent result-only automation to its current real th
     channelId: "C_HEALTH", slug: "health", createdBy: "U_HEALTH", threadKey: "1791000010.123456",
     text: (value) => ({ content: [{ type: "text", text: value }] }),
   });
-  const result = await tools.get("create_schedule")({ in_minutes: 1, prompt: "Check inbox", delivery: "thread",
+  const result = await tools.get("schedules")({ action: "create", in_minutes: 1, prompt: "Check inbox", delivery: "thread",
     execution_visibility: "silent", result_policy: "on-result", failure_notify: false });
   assert.match(result.content[0].text, /✅/);
   const [saved] = schedules.listForChannel("C_HEALTH");

@@ -68,13 +68,13 @@ function tools(channelId = "C_PL04") {
 test("create_schedule and update_schedule save the name, not the raw token", async () => {
   liveSlack();
   const call = tools();
-  const reply = await call("create_schedule", { prompt: 'Post exactly this message into this thread: "<@U0CONTACT> the PL-04 check is done". Nothing else.',
+  const reply = await call("schedules", { action: "create", prompt: 'Post exactly this message into this thread: "<@U0CONTACT> the PL-04 check is done". Nothing else.',
     description: "PL-04 <@U0CONTACT>", in_minutes: 2, kind: "task", delivery: "thread" });
   const id = /id ([0-9a-f]+)/.exec(reply)[1];
   const saved = schedules.listForChannel("C_PL04").find((s) => s.id === id);
   assert.equal(saved.prompt, 'Post exactly this message into this thread: "@contact the PL-04 check is done". Nothing else.');
   assert.equal(saved.description, "PL-04 @contact");
-  await call("update_schedule", { id, expected_prompt: saved.prompt, prompt: "Tell <@U0OTHER> it is done." });
+  await call("schedules", { action: "update", id, expected_prompt: saved.prompt, prompt: "Tell <@U0OTHER> it is done." });
   assert.equal(schedules.listForChannel("C_PL04").find((s) => s.id === id).prompt, "Tell @other member it is done.");
 });
 

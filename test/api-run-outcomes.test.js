@@ -307,7 +307,7 @@ test("get_schedule_runs keeps API rows behind the token-creator rule", async () 
   const tool = (ctx) => {
     const handlers = new Map();
     register({ registerTool: (name, _config, fn) => handlers.set(name, fn) }, { channelId, text: (value) => value, ...ctx });
-    return async (args) => JSON.parse(await handlers.get("get_schedule_runs")(args));
+    return async (args) => JSON.parse(await handlers.get("schedules")({ action: "runs", ...args }));
   };
   const tokenSource = apiSourcesForChannel(channelId, { isAdmin: true }).find((s) => s.id !== ORG_KEY_SOURCE).id;
   const member = tool({ createdBy: "U_OTHER", requireAdmin: async () => false });

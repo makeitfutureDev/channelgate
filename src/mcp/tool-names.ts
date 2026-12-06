@@ -149,6 +149,19 @@ export const RETIRED_TOOLS: RetiredToolTable = Object.freeze({
   grant_channel_ssh: r("channel_ssh", { route: action("grant") }),
   revoke_channel_ssh: r("channel_ssh", { route: action("revoke") }),
 
+  // ── This channel's schedules (src/mcp/tools/schedules.js) and its code channel or code space
+  //    (code-channels.js, code-spaces.ts), merged in 0.7.3. Same fields; the action alone routes. A
+  //    card saved under one of the four card-posting names (a sudo create or update, an open, an
+  //    archive) translates with its arguments unchanged.
+  create_schedule: r("schedules", { route: action("create") }),
+  list_schedules: r("schedules", { route: action("list") }),
+  get_schedule_runs: r("schedules", { route: action("runs") }),
+  update_schedule: r("schedules", { route: action("update") }),
+  delete_schedule: r("schedules", { route: action("delete") }),
+  open_code_channel: r("code_channel", { route: action("open") }),
+  update_code_channel: r("code_channel", { route: action("update") }),
+  archive_code_channel: r("code_channel", { route: action("archive") }),
+
   // ── Slack's bot-token history, earlier-file and file-share tools became the neutral tools every
   //    chat system offers (src/mcp/tools/conversation-history.js, teams-native.js), in 0.7.3.
   slack_channel_history: r("conversation_history"),
