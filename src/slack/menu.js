@@ -1,7 +1,7 @@
 // A standalone controls card: no run, usage footer, or session creation. It is the same fixed reply
 // menu every answer ends with (footer.js), so `/menu` and a reply never disagree about its buttons.
 import { menuButtons } from "./footer.js";
-import { resolveResumeSession } from "./resume-session.js";
+import { resolveResumeSession } from "../gateway/resume-session.ts";
 
 // Cards posted before the menu dropped its Resume button still carry this action id; the handler
 // stays registered so those older buttons keep working.

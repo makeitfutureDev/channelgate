@@ -17,7 +17,7 @@ import { isTeamsCardInteraction, teamsCardErrorResponse } from "./interactions.j
 import { verifyTeamsRequest, activityFingerprint, activityFromConfiguredTenant, createJwksCache } from "./verify.js";
 import { normalizeActivity } from "./activity.js";
 import { validateServiceUrl } from "./api.js";
-import { createDedupe } from "../googlechat/pubsub.js";
+import { createDedupe } from "../dedupe.ts";
 
 // Rebuild lazy attachment callbacks at dispatch, never serialize normalized messages/functions.
 // Durable intake lets handler failures propagate so ambiguous work gets an interruption notice.

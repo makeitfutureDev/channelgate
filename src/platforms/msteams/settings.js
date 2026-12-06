@@ -16,7 +16,7 @@ import { getScheduleMaxPerChannel } from '../../config/settings.js';
 import { logEvent } from '../../util/logger.js';
 import { nextCronRun } from '../../util/cron.js';
 import { zonedStamp, daemonTimeZone } from '../../util/timezone.js';
-import { resolveResumeSession } from '../../slack/resume-session.js';
+import { resolveResumeSession } from '../../gateway/resume-session.ts';
 import { effectiveMeta } from '../../gateway/run.js';
 import { describeSelectionText } from '../../gateway/license-pool.js';
 import { renderGeneral, handleGeneral, captureGeneralDraft, generalPending } from './settings-general.js';

@@ -17,7 +17,7 @@ const { setUser, upsertChannelEntry, getChannelMeta } = await import("../src/con
 const { setThreadClean } = await import("../src/gateway/thread-engine.js");
 const { saveSession } = await import("../src/gateway/sessions.js");
 const { effectiveWorkDir } = await import("../src/gateway/folders.js");
-const { resolveResumeSession } = await import("../src/slack/resume-session.js");
+const { resolveResumeSession } = await import("../src/gateway/resume-session.ts");
 const { processMessageEvent } = await import("../src/slack/message-pipeline.js");
 
 function slack() {

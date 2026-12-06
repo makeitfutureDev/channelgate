@@ -5,7 +5,7 @@ import { ensureTestEnv } from "./helpers.js";
 ensureTestEnv();
 const { recordActiveRun, takeStaleRuns, clearActiveRun, listActiveRuns } = await import("../src/gateway/active-runs.js");
 const { createRunRecovery, membershipAdmitsRecovery } = await import("../src/slack/run-recovery.ts");
-const { hasCompletedSlackMessage } = await import("../src/slack/message-receipts.js");
+const { hasCompletedMessage } = await import("../src/gateway/message-receipts.ts");
 const { runQueue } = await import("../src/slack/message-lifecycle.js");
 const { createSlackManager } = await import("../src/slack/manager.js");
 const deferred = () => { let resolve; const promise = new Promise((r) => { resolve = r; }); return { promise, resolve }; };
@@ -102,12 +102,12 @@ test("reconnect resumes once without another boot, including concurrent connecti
   await s.recovery.start(); assert.equal(calls, 0);
   const first = s.connect(); const second = s.connect(); await tick();
   assert.equal(calls, 1);
-  assert.equal(hasCompletedSlackMessage(r.channelId, r.slackMessageTs), false);
+  assert.equal(hasCompletedMessage(r.channelId, r.slackMessageTs), false);
   release.resolve(); await Promise.all([first, second]); await tick();
   await s.connect();
   assert.equal(calls, 1);
   assert.equal(s.delivered.length, 1);
-  assert.equal(hasCompletedSlackMessage(r.channelId, r.slackMessageTs), true);
+  assert.equal(hasCompletedMessage(r.channelId, r.slackMessageTs), true);
   s.recovery.unsubscribe();
 });
 

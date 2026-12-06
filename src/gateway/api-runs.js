@@ -44,7 +44,7 @@ import { ATTACHMENT_MAX_BYTES, oversizeMessage, readBoundedBytes } from "../util
 import { ensureRealDir, writeNoFollow, writeStreamNoFollow } from "./safe-fs.js";
 import { assertPublicHttpUrl, resolvePublicHttpUrl } from "../web/security.js";
 import { resolveRuntime } from "../runtimes/resolve.js";
-import { buildResumeCommand as buildThreadResumeCommand } from "../slack/footer.js";
+import { buildResumeCommand as buildThreadResumeCommand } from "./resume-command.ts";
 import { runQueue } from "./thread-turn-owner.ts";
 import { isMemorySaveTool } from "./channel-memory.js";
 import { maybeQueueMemoryReview } from "./memory-review.js";

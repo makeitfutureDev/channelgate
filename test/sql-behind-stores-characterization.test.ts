@@ -145,30 +145,30 @@ test("a Teams message action in a group chat continues the session the selected 
 });
 
 test("a completed Slack message leaves a receipt that is refreshed, expires after seven days and is capped", async () => {
-  const { hasCompletedSlackMessage, recordCompletedSlackMessage } = await import("../src/slack/message-receipts.js");
+  const { hasCompletedMessage, recordCompletedMessage } = await import("../src/gateway/message-receipts.ts");
   const NS = "slack-terminal-message", week = 7 * 24 * 60 * 60 * 1000;
-  assert.equal(hasCompletedSlackMessage("", "1.1"), false);
-  assert.equal(hasCompletedSlackMessage("C1", ""), false);
-  assert.equal(hasCompletedSlackMessage("C1", "1.1"), false);
-  recordCompletedSlackMessage(db, "", "1.1");
-  recordCompletedSlackMessage(db, "C1", "");
+  assert.equal(hasCompletedMessage("", "1.1"), false);
+  assert.equal(hasCompletedMessage("C1", ""), false);
+  assert.equal(hasCompletedMessage("C1", "1.1"), false);
+  recordCompletedMessage(db, "", "1.1");
+  recordCompletedMessage(db, "C1", "");
   assert.equal((one("SELECT count(*) AS n FROM inbound_events WHERE namespace = ?", NS) as { n: number }).n, 0);
   const before = Date.now();
-  recordCompletedSlackMessage(db, "C1", "1.1");
+  recordCompletedMessage(db, "C1", "1.1");
   const row = one("SELECT * FROM inbound_events WHERE namespace = ? AND event_id = ?", NS, "C1:1.1") as Record<string, unknown>;
   assert.deepEqual({ ...row, created_ms: 0 }, { namespace: NS, event_id: "C1:1.1", conversation_id: "C1", status: "done", created_ms: 0, owner: "", data: "{}" });
   assert.ok(Number(row.created_ms) >= before && Number(row.created_ms) <= Date.now());
-  assert.equal(hasCompletedSlackMessage("C1", "1.1"), true);
+  assert.equal(hasCompletedMessage("C1", "1.1"), true);
   // An expired receipt no longer counts, is refreshed by a new completion, and is removed by the next one otherwise.
   db.prepare("UPDATE inbound_events SET created_ms = ? WHERE namespace = ? AND event_id = ?").run(Date.now() - week - 1000, NS, "C1:1.1");
-  assert.equal(hasCompletedSlackMessage("C1", "1.1"), false);
-  recordCompletedSlackMessage(db, "C1", "1.1");
-  assert.equal(hasCompletedSlackMessage("C1", "1.1"), true, "the same message refreshes its receipt");
+  assert.equal(hasCompletedMessage("C1", "1.1"), false);
+  recordCompletedMessage(db, "C1", "1.1");
+  assert.equal(hasCompletedMessage("C1", "1.1"), true, "the same message refreshes its receipt");
   db.prepare("UPDATE inbound_events SET created_ms = ? WHERE namespace = ? AND event_id = ?").run(Date.now() - week - 1000, NS, "C1:1.1");
   // Rows the trim must leave alone: another namespace, and a row of this one that is not closed.
   db.prepare("INSERT INTO inbound_events(namespace, event_id, conversation_id, status, created_ms, data) VALUES (?, ?, ?, ?, ?, '{}')").run("other", "old", "C1", "done", 1);
   db.prepare("INSERT INTO inbound_events(namespace, event_id, conversation_id, status, created_ms, data) VALUES (?, ?, ?, ?, ?, '{}')").run(NS, "open", "C1", "queued", 1);
-  recordCompletedSlackMessage(db, "C2", "2.2");
+  recordCompletedMessage(db, "C2", "2.2");
   assert.deepEqual(all("SELECT namespace, event_id FROM inbound_events WHERE namespace IN (?, 'other') ORDER BY event_id", NS),
     [{ namespace: NS, event_id: "C2:2.2" }, { namespace: "other", event_id: "old" }, { namespace: NS, event_id: "open" }]);
   // The cap keeps the newest 10,000 closed receipts.
@@ -177,7 +177,7 @@ test("a completed Slack message leaves a receipt that is refreshed, expires afte
   const base = Date.now() - 60_000;
   for (let i = 0; i < 10_001; i++) insert.run(NS, `bulk:${i}`, "C9", base + i);
   db.exec("COMMIT");
-  recordCompletedSlackMessage(db, "C3", "3.3");
+  recordCompletedMessage(db, "C3", "3.3");
   assert.equal((one("SELECT count(*) AS n FROM inbound_events WHERE namespace = ? AND status = 'done'", NS) as { n: number }).n, 10_000);
   for (const gone of ["bulk:0", "bulk:1", "bulk:2"]) assert.equal(one("SELECT 1 FROM inbound_events WHERE namespace = ? AND event_id = ?", NS, gone), undefined, gone);
   for (const kept of ["bulk:3", "bulk:10000", "C2:2.2", "C3:3.3", "open"]) assert.ok(one("SELECT 1 FROM inbound_events WHERE namespace = ? AND event_id = ?", NS, kept), kept);

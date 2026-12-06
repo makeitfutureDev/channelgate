@@ -3,7 +3,6 @@
 // Extracted from slack/app.js (the 2026-08 restructure notes (internal repo) Phase 2.4) so
 // unattended delivery (slack/deliver.js) and the Bolt wiring share one implementation without
 // importing the whole app module.
-import { adapterFor, engineDisplayName, resumeCommandFor, requireAdapter } from "../engines/registry.js";
 import { footerText } from "../gateway/reply-stats.js";
 import { referencedWorkspaceFiles } from "../gateway/reply-files.js";
 export { referencedWorkspaceFiles } from "../gateway/reply-files.js";
@@ -17,37 +16,9 @@ import { slackThreadSudoOn, sudoOffButton } from "./sudo-button.js";
 import { voiceCallsAvailable } from "../config/settings.js";
 import { MENU_LABELS, menuFileLabel, replyMenuKinds } from "../gateway/reply-menu.ts";
 
-// The terminal command that reopens a thread's session locally. It `cd`s into the channel's
-// working folder first, because Claude/Codex locate a session by the directory you run them in
-// (running it elsewhere gives "No conversation found"). Returns "" without a session/cwd.
-// `target` (a RuntimeTarget) is optional and only matters for a runtime whose sessions cannot be
-// reopened from a bare shell: resumeCommandFor wraps the engine's own command in the backend's form
-// (an exec into the channel's container), and the `cd` that a host resume needs is then already
-// carried by that command. A host target — or none — returns the engine command verbatim, so this
-// stays today's `cd "<folder>" && <cmd>` line, byte for byte.
-export function buildResumeCommand(cwd, sessionId, engine, target = null) {
-  if (!sessionId || !cwd) return "";
-  // A license deleted since this session ran has no command to offer; a footer never throws for it.
-  if (!adapterFor(engine)) return "";
-  if (requireAdapter(engine).channelScoped && !target?.meta?.channelId) return "";
-  const base = requireAdapter(engine).resumeCommand(sessionId, { target });
-  const wrapped = target ? resumeCommandFor(engine, sessionId, { target }) : base;
-  if (wrapped && wrapped !== base) return wrapped;
-  return `cd ${JSON.stringify(cwd)} && ${base}`;
-}
-
-// What `/resume` with no argument answers. A license whose credential stays with the gateway has no
-// terminal form: its command only prints why, and names no session. The thread's id is then given
-// by itself, because `/resume <id>` in another thread of the channel is the one way left to carry
-// that conversation somewhere else.
-export function resumeCommandReply(cmd, sessionId, engine) {
-  if (!cmd) return "No session in this thread yet — send a message first. To continue an existing session here, use `/resume <command or session id>`.";
-  if (!String(cmd).includes(String(sessionId))) {
-    return `🔒 This thread's session runs on ${engineDisplayName(engine)}, whose credential stays with the gateway, so it cannot be opened in a terminal. ` +
-      `Its id is \`${sessionId}\` — to continue it in another thread of this channel, send \`/clear\` here and \`/resume ${sessionId}\` there.`;
-  }
-  return `💻 Open this thread's session in a terminal on the gateway machine:\n\`\`\`${cmd}\`\`\`\n_Paste that line back as \`/resume <command>\` in this channel to continue the session from a thread._`;
-}
+// The resume command and the bare `/resume` answer are the core's (src/gateway/resume-command.ts);
+// re-exported for this folder's callers.
+export { buildResumeCommand, resumeCommandReply } from "../gateway/resume-command.ts";
 
 // The reply MENU — 📂 Files · 🔑 Variables · ⚙️ Settings · 📊 Dashboard — rides the end of EVERY answer the AI
 // posts into Slack: a streamed or classic reply, an error, a stop, a scheduled/background/API/

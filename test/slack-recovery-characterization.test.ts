@@ -33,7 +33,7 @@ const { getDb } = await import("../src/db/index.js");
 const { recordActiveRun, takeStaleRuns } = await import("../src/gateway/active-runs.js") as unknown as {
   recordActiveRun: (id: string, rec: Row) => void; takeStaleRuns: () => Row[] };
 const { recoverRuns } = await import("../src/slack/run-recovery.ts") as unknown as { recoverRuns: (stale: Row[], options: Row) => Promise<void> };
-const { hasCompletedSlackMessage } = await import("../src/slack/message-receipts.js");
+const { hasCompletedMessage } = await import("../src/gateway/message-receipts.ts");
 const { readSessionContext } = await import("../src/gateway/session-context.ts");
 const run = await import("../src/gateway/run.js");
 const { setThreadSudo } = await import("../src/gateway/thread-engine.js");
@@ -189,7 +189,7 @@ async function scene(name: string, text: string, user: Row = {}) {
     usage: getDb().prepare("SELECT engine, task_kind, author_id FROM usage WHERE channel_id = ? AND id > ? ORDER BY id").all(channel, usageSince),
     // The durable row: gone at every end the person saw, kept only where nothing visible happened.
     rows: (getDb().prepare("SELECT count(*) AS n FROM active_runs WHERE id = ?").get(id) as Row).n,
-    completedMessage: Boolean((hasCompletedSlackMessage as (channel: string, ts: string) => unknown)(channel, "100.2")),
+    completedMessage: Boolean((hasCompletedMessage as (channel: string, ts: string) => unknown)(channel, "100.2")),
     answers: (getDb().prepare("SELECT state, attempts FROM turn_answers WHERE id = ?").all(id) as Row[]).map(row => `${row.state}:${row.attempts}`),
     stopped: (getDb().prepare("SELECT data FROM stopped_turns WHERE slug = ?").all(slug) as Row[]).map(row => plain(JSON.parse(row.data).text)),
     context: Boolean(readSessionContext(channel, thread)),

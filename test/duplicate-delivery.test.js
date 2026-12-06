@@ -193,7 +193,7 @@ test("a completed native Slack message survives a fresh receiver without blockin
 test("terminal receipts and recovery rows change atomically and stay bounded to the Slack namespace", async () => {
   const { getDb } = await import("../src/db/index.js");
   const { finishActiveRun, recordActiveRun } = await import("../src/gateway/active-runs.js");
-  const { hasCompletedSlackMessage } = await import("../src/slack/message-receipts.js");
+  const { hasCompletedMessage } = await import("../src/gateway/message-receipts.ts");
   const db = getDb();
   const ts = "4000.201";
   const id = "receipt-rollback";
@@ -202,7 +202,7 @@ test("terminal receipts and recovery rows change atomically and stay bounded to 
     WHEN NEW.namespace = 'slack-terminal-message' BEGIN SELECT RAISE(ABORT, 'fixture'); END`);
   try {
     assert.equal(finishActiveRun(id), false);
-    assert.equal(hasCompletedSlackMessage(CHANNEL, ts), false);
+    assert.equal(hasCompletedMessage(CHANNEL, ts), false);
     assert.ok(listActiveRuns().some((row) => row.id === id));
   } finally {
     db.exec("DROP TRIGGER reject_receipt");
@@ -215,14 +215,14 @@ test("terminal receipts and recovery rows change atomically and stay bounded to 
     INSERT INTO inbound_events(namespace, event_id, conversation_id, status, created_ms, data)
     SELECT 'slack-terminal-message', 'capacity-' || i, 'another', 'done', ?, '{}' FROM series`).run(now - 1000);
   assert.equal(finishActiveRun(id), true);
-  assert.equal(hasCompletedSlackMessage(CHANNEL, ts), true);
+  assert.equal(hasCompletedMessage(CHANNEL, ts), true);
   assert.equal(listActiveRuns().some((row) => row.id === id), false);
   assert.equal(db.prepare("SELECT COUNT(*) AS n FROM inbound_events WHERE namespace = 'slack-terminal-message'").get().n, 10000);
   assert.equal(db.prepare("SELECT COUNT(*) AS n FROM inbound_events WHERE event_id = 'expired'").get().n, 0);
   assert.equal(db.prepare("SELECT COUNT(*) AS n FROM inbound_events WHERE namespace = 'other-fixture'").get().n, 1);
   db.prepare("UPDATE inbound_events SET created_ms = 1 WHERE namespace = 'slack-terminal-message' AND event_id = ?").run(CHANNEL + ":" + ts);
-  assert.equal(hasCompletedSlackMessage(CHANNEL, ts), false);
+  assert.equal(hasCompletedMessage(CHANNEL, ts), false);
   recordActiveRun(id, { channelId: CHANNEL, slackMessageTs: ts });
   finishActiveRun(id);
-  assert.equal(hasCompletedSlackMessage(CHANNEL, ts), true, "a new completion renews an expired receipt");
+  assert.equal(hasCompletedMessage(CHANNEL, ts), true, "a new completion renews an expired receipt");
 });

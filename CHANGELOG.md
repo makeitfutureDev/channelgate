@@ -384,6 +384,15 @@
   Seven fewer recorded layer crossings and eight fewer chat-system comparisons; no accepted or
   refused list, message, default or Teams activation fingerprint changes
   (`test/mention-reactions-equivalence.test.ts` compares the previous code on every chat system).
+- Contributors: platform-neutral helpers moved out of the chat folders to the core: the inbound
+  duplicate window (`src/platforms/dedupe.ts`), the replay-sentinel defang
+  (`src/platforms/format/sentinels.ts`), completed-message receipts
+  (`src/gateway/message-receipts.ts`, `hasCompletedMessage`/`recordCompletedMessage`, same stored
+  namespace), the resume command and `/resume` reply (`src/gateway/resume-command.ts`,
+  `src/gateway/resume-session.ts`) and Activity's conversation names
+  (`src/gateway/activity-names.ts`; Slack's `D…` legacy direct-message ids are the Slack adapter's
+  `legacyDirectConversationId` fact). Nine fewer recorded layer crossings; no output, stored key
+  or text changes (`test/core-moves.test.ts`).
 - Contributors: Slack's attachment stage (downloads, voice clips, the attachment notes and the
   provenance line) and its thread-context replay moved out of `src/slack/message-pipeline.js` into
   `src/slack/turn/attachments.ts` and `src/slack/turn/thread-context.ts`; the pipeline delegates
