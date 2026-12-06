@@ -33,7 +33,7 @@ import { noticeWithMention, plainSlackControls, slackNotifyMarkup } from "../pla
 // — crashes, stalls, requests we built wrong, denials, unclassified errors — are worth a thread.
 const PROVIDER_STATE_KINDS = new Set(["usage_limit", "authentication", "billing", "model_rejected", "availability", "connection"]);
 // Belt and braces for the same class arriving unclassified: the orchestrator's own limit throw
-// (run.js) and any runner that only reports the limit in prose still must not open a thread.
+// (run-attempts/after-answer.ts usageLimitAnswerError) and any runner that only reports the limit in prose still must not open a thread.
 const PROVIDER_LIMIT_TEXT = /\busage limit\b|\bspend limit\b|hit (?:your|its) (?:session|usage|weekly|account|spend|monthly|credit)\s+limit|purchase more credits|out of credits/i;
 
 // Is this failure something a reader of THIS repository could fix? Exported for the tests and for

@@ -22,7 +22,7 @@ import { enterpriseFeatureEnabled, requireEnterpriseFeature } from "../ee/featur
 //
 //   - the channel switch `skillRuntimeSwap` off, no preference, or a USER pin → nothing changes;
 //   - same engine, different model → INLINE: the turn ends and the SAME session is resumed with
-//     the preferred model (see run.js); the model sticks on the thread as a skill preference
+//     the preferred model (see run-attempts/skill-swap.ts resumeAfterSkillSwap); the model sticks on the thread as a skill preference
 //     (thread override kind "skill_model") below the user's pin and above the channel default;
 //   - a second skill with another model in the same turn → the model is advised to use a subagent;
 //   - a different engine → the model is told to delegate through run_agent_in_background with the
@@ -199,7 +199,7 @@ export function skillSwapReply(decision, { engineLabel = (id) => id, currentMode
 }
 
 // ── Live-turn registry ───────────────────────────────────────────────────────────────────────
-// run.js registers one handler per running turn under `${slug}::${threadKey}` — the very key the
+// run-attempts/skill-swap.ts (registerTurnSkillSwap) registers one handler per running turn under `${slug}::${threadKey}` — the very key the
 // run capability carries, so a background agent (`…::agent-<id>`) and a schedule tick each find
 // their OWN turn and never another's. In-memory on purpose: a swap request for a turn this daemon
 // is not running (a restart in between) must answer "nothing to swap", not act on a stale row.

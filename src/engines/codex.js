@@ -602,7 +602,7 @@ export async function runCodex({
         costUSD: null, // Codex doesn't report a dollar cost
         durationMs: Date.now() - startedAt,
         // Codex has no terminal subtype to report, so only the step count travels — enough for an
-        // answerless turn's notice (run.js) to say how much work ran before the silence.
+        // answerless turn's notice (run-attempts/after-answer.ts) to say how much work ran before the silence.
         toolUseCount,
         raw,
       };
