@@ -22,6 +22,12 @@
   any edit, run, acknowledgement or deletion on either board. The page refreshes it every minute
   while visible. An open board pushes its fresh count to the badge, so acknowledging an error
   clears the badge at once. The badge is hidden at zero and shows "99+" above 99.
+- **The run strip is labelled.** The two-row strip of recent runs (on each automation card and
+  in an automation's detail) names its rows: **Run** (the run itself: succeeded, nothing to do,
+  finished without a judgement, blocked or unreported, failed, running, skipped) and
+  **Delivery** (*Sent* on the card: posted, not posted by rule, pending, posting failed, nothing
+  posted). The detail's strip adds a legend of the colours it shows. Hovering a square still gives
+  that run's time, outcome and delivery.
 - **Two kinds of failure, labelled apart** on the Settings tab. *Which results post → Only when the
   answer reports a problem* filters the answer of a run that finished, when the agent reported
   failed or blocked. **When a run fails** covers a run that could not finish (it errored, timed

@@ -2,6 +2,10 @@
 
 ## 0.7.1 — in development
 
+- Automations: the strip of recent runs now labels its two rows: *Run* is how the run went, and
+  *Delivery* (*Sent* on the cards) is whether its result was posted. An automation's detail also
+  shows a legend of the colours in its strip.
+
 - Automations: every Slack post an automation makes now starts with a **⏰ Automation** button: a
   task's result, its failure notice and a reminder. A click privately sends a 10-minute link that
   opens that automation's **Settings** tab in the Activity dashboard. It is checked like Dashboard:

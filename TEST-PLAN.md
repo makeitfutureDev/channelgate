@@ -41,6 +41,8 @@ Public URL configured.
 7. Settings tab of T. Pass: *Which results post* offers "Only when the answer reports a problem"
    with a hint that a run that could not finish is handled under **When a run fails**, and that
    section explains the difference.
+8. Automations board with T's mixed runs. Pass: every card's strip labels its rows *Run* and
+   *Sent*; T's detail labels them *Run* and *Delivery* with a legend of only the colours present.
 
 ## Automation delivery, failure notices and owner (0.7.1, 2026-12-07)
 

@@ -320,4 +320,8 @@ test("the shared component ships as one module for the admin console and inline 
   assert.match(body, /"slack:\/\/channel\?team=" \+ team \+ "&id=" \+ channelId/);
   assert.match(body, /"&message=" \+ ts \+ "&thread_ts=" \+ ts/);
   assert.match(body, /span\.innerHTML = "<svg viewBox='0 0 16 16'>" \+ \(ICONS\[name\] \|\| ""\) \+ "<\/svg>"/);
+  // The run strip names its two rows, and the large strip explains its colours.
+  assert.match(body, /line\("Run", top\), line\(big \? "Delivery" : "Sent", bottom\)/);
+  assert.match(body, /noop: "Nothing to do"[^}]*fail: "Failed"/);
+  assert.match(body, /quiet: "Not posted \(by rule\)"/);
 });
