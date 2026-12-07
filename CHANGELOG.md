@@ -565,6 +565,19 @@
   outside-usage scan reads only harnesses with a usage source, so nothing a person sees changes.
   The harness-name guard rail now also covers `agy`, and the test suite puts an `agy` that refuses
   to run in front of `PATH`.
+- Contributors: the Antigravity runner exists (`src/engines/agy.ts` with `agy-args.ts`,
+  `agy-stream.ts`, `agy-env.ts`) but no adapter calls it yet. The prompt rides stdin as one
+  stream-json `user` event (a prompt over 180,000 bytes is handed over as a file the model is told
+  to read); `--sandbox`, `--mode` and `--dangerously-skip-permissions` are never passed; the
+  environment strips every Gemini/Google identity redirector a channel or the daemon could carry,
+  then applies the license identity and the egress group last. A stop is SIGINT, then SIGTERM and
+  SIGKILL, and the run's process group is swept after the exit; an interactive sign-in prompt on
+  stderr ends the turn at once as a replay-safe credential failure. A runner may now declare how
+  its session survives a process death (`deathRecovery` in the failure details, read by
+  `src/engines/process-death.ts`), the usage ledger reads the `google` token shape (thinking
+  tokens counted as output, no cost), and `isSessionNotFound` / `isUsageLimited` know Antigravity's
+  missing-conversation and Google's quota wording. Recorded stream shapes:
+  `test/fixtures/agy-event-streams.json`; the fake CLI: `test/fixtures/agy`.
 - Contributors: the Activity Subscriptions browser test that left Make default busy under load
   was the test's own route handling, not the page: removing a Playwright route (`page.unroute`)
   while the page's next request is paused by the interception can leave that request unsent in

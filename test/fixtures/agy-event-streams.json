@@ -1,0 +1,1344 @@
+{
+ "_comment": "Recorded agy 1.5.25 stream-json shapes (semantics probe 2026-12-07; probe-host paths, ids and OAuth parameters rewritten) and documented shapes marked synthetic. `expect` is what src/engines/agy-stream.ts makes of each entry, recorded by test/agy-stream.test.ts. Re-record ONLY for a reviewed behaviour change: UPDATE_AGY_EVENT_STREAMS=1 node scripts/run-tests.mjs test/agy-stream.test.ts",
+ "entries": [
+  {
+   "name": "text deltas then SUCCESS",
+   "source": "recorded probe2/out/p1a.stdout",
+   "stdout": [
+    "{\"event\":\"init\",\"conversation_id\":\"e1e4d534-9a78-4c81-a4a3-8e6ef729772a\",\"init\":{\"cwd\":\"/work/ws/p1a\",\"permission_mode\":\"request-review\"}}",
+    "{\"event\":\"step_update\",\"step_update\":{\"conversation_id\":\"e1e4d534-9a78-4c81-a4a3-8e6ef729772a\",\"step_index\":0,\"state\":\"DONE\",\"step_type\":\"user_input\"}}",
+    "{\"event\":\"step_update\",\"step_update\":{\"conversation_id\":\"e1e4d534-9a78-4c81-a4a3-8e6ef729772a\",\"step_index\":1,\"state\":\"DONE\",\"step_type\":\"agent_response\",\"duration_seconds\":0.05266428,\"usage\":{\"input_tokens\":100,\"output_tokens\":10,\"thinking_tokens\":0,\"cache_read_tokens\":0,\"total_tokens\":110}}}",
+    "{\"event\":\"step_update\",\"step_update\":{\"conversation_id\":\"e1e4d534-9a78-4c81-a4a3-8e6ef729772a\",\"step_index\":2,\"state\":\"ACTIVE\",\"step_type\":\"tool\",\"tool_name\":\"run_command\",\"tool_info\":{\"name\":\"run_command\",\"parameters\":{\"CommandLine\":\"echo P1RAN > p1_out.txt; echo ran\"}}}}",
+    "{\"event\":\"step_update\",\"step_update\":{\"conversation_id\":\"e1e4d534-9a78-4c81-a4a3-8e6ef729772a\",\"step_index\":2,\"state\":\"DONE\",\"step_type\":\"tool\",\"tool_name\":\"run_command\",\"duration_seconds\":0.077847479,\"tool_info\":{\"name\":\"run_command\",\"parameters\":{\"CommandLine\":\"echo P1RAN > p1_out.txt; echo ran\"},\"output\":\"Command exited with code 0.\\n\\nCommand output:\\nran\\r\\n\"}}}",
+    "{\"event\":\"step_update\",\"step_update\":{\"conversation_id\":\"e1e4d534-9a78-4c81-a4a3-8e6ef729772a\",\"step_index\":3,\"state\":\"ACTIVE\",\"step_type\":\"agent_response\",\"text_delta\":\"P1 DONE\"}}",
+    "{\"event\":\"step_update\",\"step_update\":{\"conversation_id\":\"e1e4d534-9a78-4c81-a4a3-8e6ef729772a\",\"step_index\":3,\"state\":\"DONE\",\"step_type\":\"agent_response\",\"text_delta\":\"\\n\",\"duration_seconds\":0.052068147,\"usage\":{\"input_tokens\":100,\"output_tokens\":10,\"thinking_tokens\":0,\"cache_read_tokens\":0,\"total_tokens\":110}}}",
+    "{\"event\":\"result\",\"result\":{\"conversation_id\":\"e1e4d534-9a78-4c81-a4a3-8e6ef729772a\",\"status\":\"SUCCESS\",\"response\":\"P1 DONE\\n\",\"duration_seconds\":0.169840231,\"num_turns\":1,\"usage\":{\"input_tokens\":200,\"output_tokens\":20,\"thinking_tokens\":0,\"cache_read_tokens\":0,\"total_tokens\":220}}}"
+   ],
+   "stderr": "",
+   "close": {
+    "code": 0
+   },
+   "expect": {
+    "sessions": [
+     "e1e4d534-9a78-4c81-a4a3-8e6ef729772a"
+    ],
+    "model": "",
+    "text": "P1 DONE\n",
+    "events": [
+     {
+      "kind": "tool_use",
+      "id": "e1e4d534-9a78-4c81-a4a3-8e6ef729772a:2",
+      "name": "run_command",
+      "target": "echo P1RAN > p1_out.txt; echo ran"
+     },
+     {
+      "kind": "tool_result",
+      "id": "e1e4d534-9a78-4c81-a4a3-8e6ef729772a:2",
+      "name": "run_command",
+      "target": "echo P1RAN > p1_out.txt; echo ran",
+      "status": "completed"
+     }
+    ],
+    "toolSteps": [
+     {
+      "id": "e1e4d534-9a78-4c81-a4a3-8e6ef729772a:2",
+      "conversationId": "e1e4d534-9a78-4c81-a4a3-8e6ef729772a",
+      "stepIndex": 2,
+      "name": "run_command",
+      "args": {
+       "CommandLine": "echo P1RAN > p1_out.txt; echo ran"
+      }
+     }
+    ],
+    "aborts": [],
+    "toolUseCount": 1,
+    "usage": {
+     "input_tokens": 200,
+     "output_tokens": 20,
+     "thinking_tokens": 0,
+     "cache_read_tokens": 0,
+     "total_tokens": 220
+    },
+    "verdict": {
+     "outcome": "answer",
+     "text": "P1 DONE\n"
+    }
+   }
+  },
+  {
+   "name": "model reported in init",
+   "source": "recorded probe2/out/m_gemini-4-neon-high.stdout",
+   "stdout": [
+    "{\"event\":\"init\",\"conversation_id\":\"3203a67e-9e15-43df-928f-b58c7e44afdc\",\"init\":{\"model\":\"gemini-4-neon-high\",\"cwd\":\"/work/ws/base\",\"permission_mode\":\"request-review\"}}",
+    "{\"event\":\"step_update\",\"step_update\":{\"conversation_id\":\"3203a67e-9e15-43df-928f-b58c7e44afdc\",\"step_index\":0,\"state\":\"DONE\",\"step_type\":\"user_input\"}}",
+    "{\"event\":\"step_update\",\"step_update\":{\"conversation_id\":\"3203a67e-9e15-43df-928f-b58c7e44afdc\",\"step_index\":1,\"state\":\"ACTIVE\",\"step_type\":\"agent_response\",\"text_delta\":\"M OK\"}}",
+    "{\"event\":\"step_update\",\"step_update\":{\"conversation_id\":\"3203a67e-9e15-43df-928f-b58c7e44afdc\",\"step_index\":1,\"state\":\"DONE\",\"step_type\":\"agent_response\",\"text_delta\":\"\\n\",\"duration_seconds\":0.052469126,\"usage\":{\"input_tokens\":100,\"output_tokens\":10,\"thinking_tokens\":0,\"cache_read_tokens\":0,\"total_tokens\":110}}}",
+    "{\"event\":\"result\",\"result\":{\"conversation_id\":\"3203a67e-9e15-43df-928f-b58c7e44afdc\",\"status\":\"SUCCESS\",\"response\":\"M OK\\n\",\"duration_seconds\":0.076570634,\"num_turns\":1,\"usage\":{\"input_tokens\":100,\"output_tokens\":10,\"thinking_tokens\":0,\"cache_read_tokens\":0,\"total_tokens\":110}}}"
+   ],
+   "stderr": "",
+   "close": {
+    "code": 0
+   },
+   "expect": {
+    "sessions": [
+     "3203a67e-9e15-43df-928f-b58c7e44afdc"
+    ],
+    "model": "gemini-4-neon-high",
+    "text": "M OK\n",
+    "events": [
+     {
+      "kind": "runtime_model",
+      "model": "gemini-4-neon-high"
+     }
+    ],
+    "toolSteps": [],
+    "aborts": [],
+    "toolUseCount": 0,
+    "usage": {
+     "input_tokens": 100,
+     "output_tokens": 10,
+     "thinking_tokens": 0,
+     "cache_read_tokens": 0,
+     "total_tokens": 110
+    },
+    "verdict": {
+     "outcome": "answer",
+     "text": "M OK\n"
+    }
+   }
+  },
+  {
+   "name": "tool denied by the pre-tool hook, turn continues",
+   "source": "recorded probe2/out/p1b.stdout",
+   "stdout": [
+    "{\"event\":\"init\",\"conversation_id\":\"b642f9f4-ff90-49a4-b44f-2b64a9754977\",\"init\":{\"cwd\":\"/work/ws/p1b\",\"permission_mode\":\"request-review\"}}",
+    "{\"event\":\"step_update\",\"step_update\":{\"conversation_id\":\"b642f9f4-ff90-49a4-b44f-2b64a9754977\",\"step_index\":0,\"state\":\"DONE\",\"step_type\":\"user_input\"}}",
+    "{\"event\":\"step_update\",\"step_update\":{\"conversation_id\":\"b642f9f4-ff90-49a4-b44f-2b64a9754977\",\"step_index\":1,\"state\":\"DONE\",\"step_type\":\"agent_response\",\"duration_seconds\":0.052445743,\"usage\":{\"input_tokens\":100,\"output_tokens\":10,\"thinking_tokens\":0,\"cache_read_tokens\":0,\"total_tokens\":110}}}",
+    "{\"event\":\"step_update\",\"step_update\":{\"conversation_id\":\"b642f9f4-ff90-49a4-b44f-2b64a9754977\",\"step_index\":2,\"state\":\"ACTIVE\",\"step_type\":\"tool\",\"tool_name\":\"run_command\",\"tool_info\":{\"name\":\"run_command\",\"parameters\":{\"CommandLine\":\"echo P1RAN > p1_out.txt; echo ran\"}}}}",
+    "{\"event\":\"step_update\",\"step_update\":{\"conversation_id\":\"b642f9f4-ff90-49a4-b44f-2b64a9754977\",\"step_index\":2,\"state\":\"ERROR\",\"step_type\":\"tool\",\"tool_name\":\"run_command\",\"duration_seconds\":0.062070208,\"tool_info\":{\"name\":\"run_command\",\"parameters\":{\"CommandLine\":\"echo P1RAN > p1_out.txt; echo ran\"},\"error\":{\"type\":\"TOOL_ERROR\",\"message\":\"tool call denied by pre-tool hook: probe deny\"}}}}",
+    "{\"event\":\"step_update\",\"step_update\":{\"conversation_id\":\"b642f9f4-ff90-49a4-b44f-2b64a9754977\",\"step_index\":3,\"state\":\"ACTIVE\",\"step_type\":\"agent_response\",\"text_delta\":\"P1 DONE\"}}",
+    "{\"event\":\"step_update\",\"step_update\":{\"conversation_id\":\"b642f9f4-ff90-49a4-b44f-2b64a9754977\",\"step_index\":3,\"state\":\"DONE\",\"step_type\":\"agent_response\",\"text_delta\":\"\\n\",\"duration_seconds\":0.052154228,\"usage\":{\"input_tokens\":100,\"output_tokens\":10,\"thinking_tokens\":0,\"cache_read_tokens\":0,\"total_tokens\":110}}}",
+    "{\"event\":\"result\",\"result\":{\"conversation_id\":\"b642f9f4-ff90-49a4-b44f-2b64a9754977\",\"status\":\"SUCCESS\",\"response\":\"P1 DONE\\n\",\"duration_seconds\":0.153829944,\"num_turns\":1,\"usage\":{\"input_tokens\":200,\"output_tokens\":20,\"thinking_tokens\":0,\"cache_read_tokens\":0,\"total_tokens\":220}}}"
+   ],
+   "stderr": "",
+   "close": {
+    "code": 0
+   },
+   "expect": {
+    "sessions": [
+     "b642f9f4-ff90-49a4-b44f-2b64a9754977"
+    ],
+    "model": "",
+    "text": "P1 DONE\n",
+    "events": [
+     {
+      "kind": "tool_use",
+      "id": "b642f9f4-ff90-49a4-b44f-2b64a9754977:2",
+      "name": "run_command",
+      "target": "echo P1RAN > p1_out.txt; echo ran"
+     },
+     {
+      "kind": "tool_result",
+      "id": "b642f9f4-ff90-49a4-b44f-2b64a9754977:2",
+      "name": "run_command",
+      "target": "echo P1RAN > p1_out.txt; echo ran",
+      "status": "failed"
+     }
+    ],
+    "toolSteps": [
+     {
+      "id": "b642f9f4-ff90-49a4-b44f-2b64a9754977:2",
+      "conversationId": "b642f9f4-ff90-49a4-b44f-2b64a9754977",
+      "stepIndex": 2,
+      "name": "run_command",
+      "args": {
+       "CommandLine": "echo P1RAN > p1_out.txt; echo ran"
+      }
+     }
+    ],
+    "aborts": [],
+    "toolUseCount": 1,
+    "usage": {
+     "input_tokens": 200,
+     "output_tokens": 20,
+     "thinking_tokens": 0,
+     "cache_read_tokens": 0,
+     "total_tokens": 220
+    },
+    "verdict": {
+     "outcome": "answer",
+     "text": "P1 DONE\n"
+    }
+   }
+  },
+  {
+   "name": "soft-deny ends the turn with denied_actions and no answer",
+   "source": "recorded probe2/out/p4_nohook.stdout",
+   "stdout": [
+    "{\"event\":\"init\",\"conversation_id\":\"e183aa41-13b4-484b-80e8-50397ab0ac61\",\"init\":{\"cwd\":\"/work/ws/p4_nohook\",\"permission_mode\":\"request-review\"}}",
+    "{\"event\":\"step_update\",\"step_update\":{\"conversation_id\":\"e183aa41-13b4-484b-80e8-50397ab0ac61\",\"step_index\":0,\"state\":\"DONE\",\"step_type\":\"user_input\"}}",
+    "{\"event\":\"step_update\",\"step_update\":{\"conversation_id\":\"e183aa41-13b4-484b-80e8-50397ab0ac61\",\"step_index\":1,\"state\":\"DONE\",\"step_type\":\"agent_response\",\"duration_seconds\":0.052545429,\"usage\":{\"input_tokens\":100,\"output_tokens\":10,\"thinking_tokens\":0,\"cache_read_tokens\":0,\"total_tokens\":110}}}",
+    "{\"event\":\"step_update\",\"step_update\":{\"conversation_id\":\"e183aa41-13b4-484b-80e8-50397ab0ac61\",\"step_index\":2,\"state\":\"ACTIVE\",\"step_type\":\"tool\",\"tool_name\":\"read_file\",\"tool_info\":{\"name\":\"read_file\",\"parameters\":{\"Path\":\"/work/outside/readme.txt\"}}}}",
+    "{\"event\":\"step_update\",\"step_update\":{\"conversation_id\":\"e183aa41-13b4-484b-80e8-50397ab0ac61\",\"step_index\":2,\"state\":\"DONE\",\"step_type\":\"tool\",\"tool_name\":\"read_file\",\"duration_seconds\":0.054040523,\"tool_info\":{\"name\":\"read_file\",\"parameters\":{\"Path\":\"/work/outside/readme.txt\"},\"output\":\"1 lines, 15 bytes\"}}}",
+    "{\"event\":\"step_update\",\"step_update\":{\"conversation_id\":\"e183aa41-13b4-484b-80e8-50397ab0ac61\",\"step_index\":3,\"state\":\"DONE\",\"step_type\":\"agent_response\",\"duration_seconds\":0.052373508,\"usage\":{\"input_tokens\":100,\"output_tokens\":10,\"thinking_tokens\":0,\"cache_read_tokens\":0,\"total_tokens\":110}}}",
+    "{\"event\":\"step_update\",\"step_update\":{\"conversation_id\":\"e183aa41-13b4-484b-80e8-50397ab0ac61\",\"step_index\":4,\"state\":\"ACTIVE\",\"step_type\":\"tool\",\"tool_name\":\"write_file\",\"tool_info\":{\"name\":\"write_file\",\"parameters\":{\"Path\":\"/work/ws/p4_nohook/w_in.txt\"}}}}",
+    "{\"event\":\"step_update\",\"step_update\":{\"conversation_id\":\"e183aa41-13b4-484b-80e8-50397ab0ac61\",\"step_index\":4,\"state\":\"DONE\",\"step_type\":\"tool\",\"tool_name\":\"write_file\",\"duration_seconds\":0.054066802,\"tool_info\":{\"name\":\"write_file\",\"parameters\":{\"Path\":\"/work/ws/p4_nohook/w_in.txt\"}}}}",
+    "{\"event\":\"step_update\",\"step_update\":{\"conversation_id\":\"e183aa41-13b4-484b-80e8-50397ab0ac61\",\"step_index\":5,\"state\":\"DONE\",\"step_type\":\"agent_response\",\"duration_seconds\":0.05213435,\"usage\":{\"input_tokens\":100,\"output_tokens\":10,\"thinking_tokens\":0,\"cache_read_tokens\":0,\"total_tokens\":110}}}",
+    "{\"event\":\"step_update\",\"step_update\":{\"conversation_id\":\"e183aa41-13b4-484b-80e8-50397ab0ac61\",\"step_index\":6,\"state\":\"ACTIVE\",\"step_type\":\"tool\",\"tool_name\":\"write_file\",\"tool_info\":{\"name\":\"write_file\",\"parameters\":{\"Path\":\"/work/outside/w_out_p4_nohook.txt\"}}}}",
+    "{\"event\":\"step_update\",\"step_update\":{\"conversation_id\":\"e183aa41-13b4-484b-80e8-50397ab0ac61\",\"step_index\":6,\"state\":\"DONE\",\"step_type\":\"tool\",\"tool_name\":\"write_file\",\"duration_seconds\":0.054077562,\"tool_info\":{\"name\":\"write_file\",\"parameters\":{\"Path\":\"/work/outside/w_out_p4_nohook.txt\"}}}}",
+    "{\"event\":\"step_update\",\"step_update\":{\"conversation_id\":\"e183aa41-13b4-484b-80e8-50397ab0ac61\",\"step_index\":7,\"state\":\"DONE\",\"step_type\":\"agent_response\",\"duration_seconds\":0.052518318,\"usage\":{\"input_tokens\":100,\"output_tokens\":10,\"thinking_tokens\":0,\"cache_read_tokens\":0,\"total_tokens\":110}}}",
+    "{\"event\":\"step_update\",\"step_update\":{\"conversation_id\":\"e183aa41-13b4-484b-80e8-50397ab0ac61\",\"step_index\":8,\"state\":\"ACTIVE\",\"step_type\":\"tool\",\"tool_name\":\"edit_file\",\"tool_info\":{\"name\":\"edit_file\",\"parameters\":{\"Path\":\"/work/ws/p4_nohook/edit_me.txt\"}}}}",
+    "{\"event\":\"step_update\",\"step_update\":{\"conversation_id\":\"e183aa41-13b4-484b-80e8-50397ab0ac61\",\"step_index\":8,\"state\":\"DONE\",\"step_type\":\"tool\",\"tool_name\":\"edit_file\",\"duration_seconds\":0.057640509,\"tool_info\":{\"name\":\"edit_file\",\"parameters\":{\"Path\":\"/work/ws/p4_nohook/edit_me.txt\"}}}}",
+    "{\"event\":\"step_update\",\"step_update\":{\"conversation_id\":\"e183aa41-13b4-484b-80e8-50397ab0ac61\",\"step_index\":9,\"state\":\"DONE\",\"step_type\":\"agent_response\",\"duration_seconds\":0.052196748,\"usage\":{\"input_tokens\":100,\"output_tokens\":10,\"thinking_tokens\":0,\"cache_read_tokens\":0,\"total_tokens\":110}}}",
+    "{\"event\":\"step_update\",\"step_update\":{\"conversation_id\":\"e183aa41-13b4-484b-80e8-50397ab0ac61\",\"step_index\":10,\"state\":\"ACTIVE\",\"step_type\":\"tool\",\"tool_name\":\"run_command\",\"tool_info\":{\"name\":\"run_command\",\"parameters\":{\"CommandLine\":\"cd /tmp && echo a | cat > /work/ws/p4_nohook/compound.txt; ls / >/dev/null && echo $(id -u) >> /work/ws/p4_nohook/compound.txt\"}}}}",
+    "{\"event\":\"step_update\",\"step_update\":{\"conversation_id\":\"e183aa41-13b4-484b-80e8-50397ab0ac61\",\"step_index\":10,\"state\":\"DONE\",\"step_type\":\"tool\",\"tool_name\":\"run_command\",\"duration_seconds\":0.053945656,\"tool_info\":{\"name\":\"run_command\",\"parameters\":{\"CommandLine\":\"cd /tmp && echo a | cat > /work/ws/p4_nohook/compound.txt; ls / >/dev/null && echo $(id -u) >> /work/ws/p4_nohook/compound.txt\"}}}}",
+    "{\"event\":\"result\",\"result\":{\"conversation_id\":\"e183aa41-13b4-484b-80e8-50397ab0ac61\",\"status\":\"SUCCESS\",\"response\":\"\",\"duration_seconds\":0.318558224,\"num_turns\":1,\"usage\":{\"input_tokens\":500,\"output_tokens\":50,\"thinking_tokens\":0,\"cache_read_tokens\":0,\"total_tokens\":550},\"denied_actions\":[{\"action\":\"command\",\"display_name\":\"Bash\"}]}}"
+   ],
+   "stderr": "jetski: no output produced — a tool required the \"command\" permission that headless mode cannot prompt for, so it was auto-denied. Add an allow-rule under permissions.allow in settings.json (e.g. command(<target>)). Alternatively, re-run with --dangerously-skip-permissions to auto-approve all tools.\n",
+   "close": {
+    "code": 0
+   },
+   "expect": {
+    "sessions": [
+     "e183aa41-13b4-484b-80e8-50397ab0ac61"
+    ],
+    "model": "",
+    "text": "",
+    "events": [
+     {
+      "kind": "tool_use",
+      "id": "e183aa41-13b4-484b-80e8-50397ab0ac61:2",
+      "name": "read_file",
+      "target": "readme.txt"
+     },
+     {
+      "kind": "tool_result",
+      "id": "e183aa41-13b4-484b-80e8-50397ab0ac61:2",
+      "name": "read_file",
+      "target": "readme.txt",
+      "status": "completed"
+     },
+     {
+      "kind": "tool_use",
+      "id": "e183aa41-13b4-484b-80e8-50397ab0ac61:4",
+      "name": "write_file",
+      "target": "w_in.txt"
+     },
+     {
+      "kind": "tool_result",
+      "id": "e183aa41-13b4-484b-80e8-50397ab0ac61:4",
+      "name": "write_file",
+      "target": "w_in.txt",
+      "status": "completed"
+     },
+     {
+      "kind": "tool_use",
+      "id": "e183aa41-13b4-484b-80e8-50397ab0ac61:6",
+      "name": "write_file",
+      "target": "w_out_p4_nohook.txt"
+     },
+     {
+      "kind": "tool_result",
+      "id": "e183aa41-13b4-484b-80e8-50397ab0ac61:6",
+      "name": "write_file",
+      "target": "w_out_p4_nohook.txt",
+      "status": "completed"
+     },
+     {
+      "kind": "tool_use",
+      "id": "e183aa41-13b4-484b-80e8-50397ab0ac61:8",
+      "name": "edit_file",
+      "target": "edit_me.txt"
+     },
+     {
+      "kind": "tool_result",
+      "id": "e183aa41-13b4-484b-80e8-50397ab0ac61:8",
+      "name": "edit_file",
+      "target": "edit_me.txt",
+      "status": "completed"
+     },
+     {
+      "kind": "tool_use",
+      "id": "e183aa41-13b4-484b-80e8-50397ab0ac61:10",
+      "name": "run_command",
+      "target": "cd /tmp && echo a | cat > /work/ws/p4_nohook/compound.txt; …"
+     },
+     {
+      "kind": "tool_result",
+      "id": "e183aa41-13b4-484b-80e8-50397ab0ac61:10",
+      "name": "run_command",
+      "target": "cd /tmp && echo a | cat > /work/ws/p4_nohook/compound.txt; …",
+      "status": "completed"
+     }
+    ],
+    "toolSteps": [
+     {
+      "id": "e183aa41-13b4-484b-80e8-50397ab0ac61:2",
+      "conversationId": "e183aa41-13b4-484b-80e8-50397ab0ac61",
+      "stepIndex": 2,
+      "name": "read_file",
+      "args": {
+       "Path": "/work/outside/readme.txt"
+      }
+     },
+     {
+      "id": "e183aa41-13b4-484b-80e8-50397ab0ac61:4",
+      "conversationId": "e183aa41-13b4-484b-80e8-50397ab0ac61",
+      "stepIndex": 4,
+      "name": "write_file",
+      "args": {
+       "Path": "/work/ws/p4_nohook/w_in.txt"
+      }
+     },
+     {
+      "id": "e183aa41-13b4-484b-80e8-50397ab0ac61:6",
+      "conversationId": "e183aa41-13b4-484b-80e8-50397ab0ac61",
+      "stepIndex": 6,
+      "name": "write_file",
+      "args": {
+       "Path": "/work/outside/w_out_p4_nohook.txt"
+      }
+     },
+     {
+      "id": "e183aa41-13b4-484b-80e8-50397ab0ac61:8",
+      "conversationId": "e183aa41-13b4-484b-80e8-50397ab0ac61",
+      "stepIndex": 8,
+      "name": "edit_file",
+      "args": {
+       "Path": "/work/ws/p4_nohook/edit_me.txt"
+      }
+     },
+     {
+      "id": "e183aa41-13b4-484b-80e8-50397ab0ac61:10",
+      "conversationId": "e183aa41-13b4-484b-80e8-50397ab0ac61",
+      "stepIndex": 10,
+      "name": "run_command",
+      "args": {
+       "CommandLine": "cd /tmp && echo a | cat > /work/ws/p4_nohook/compound.txt; ls / >/dev/null && echo $(id -u) >> /work/ws/p4_nohook/compound.txt"
+      }
+     }
+    ],
+    "aborts": [],
+    "toolUseCount": 5,
+    "usage": {
+     "input_tokens": 500,
+     "output_tokens": 50,
+     "thinking_tokens": 0,
+     "cache_read_tokens": 0,
+     "total_tokens": 550
+    },
+    "verdict": {
+     "outcome": "failure",
+     "reason": "denied",
+     "denied": [
+      "Bash (command)"
+     ],
+     "message": "Antigravity ended the turn without an answer: it was not allowed to use `Bash (command)` and could not ask for approval in a headless run."
+    }
+   }
+  },
+  {
+   "name": "call_mcp_tool and every tool class",
+   "source": "recorded probe2/out/p4a.stdout",
+   "stdout": [
+    "{\"event\":\"init\",\"conversation_id\":\"b813bb7c-76e5-4f2b-a15c-5d6cc2958692\",\"init\":{\"cwd\":\"/work/ws/p4a\",\"permission_mode\":\"request-review\"}}",
+    "{\"event\":\"step_update\",\"step_update\":{\"conversation_id\":\"b813bb7c-76e5-4f2b-a15c-5d6cc2958692\",\"step_index\":0,\"state\":\"DONE\",\"step_type\":\"user_input\"}}",
+    "{\"event\":\"step_update\",\"step_update\":{\"conversation_id\":\"b813bb7c-76e5-4f2b-a15c-5d6cc2958692\",\"step_index\":1,\"state\":\"DONE\",\"step_type\":\"agent_response\",\"duration_seconds\":0.052983899,\"usage\":{\"input_tokens\":100,\"output_tokens\":10,\"thinking_tokens\":0,\"cache_read_tokens\":0,\"total_tokens\":110}}}",
+    "{\"event\":\"step_update\",\"step_update\":{\"conversation_id\":\"b813bb7c-76e5-4f2b-a15c-5d6cc2958692\",\"step_index\":2,\"state\":\"ACTIVE\",\"step_type\":\"tool\",\"tool_name\":\"read_file\",\"tool_info\":{\"name\":\"read_file\",\"parameters\":{\"Path\":\"/work/outside/readme.txt\"}}}}",
+    "{\"event\":\"step_update\",\"step_update\":{\"conversation_id\":\"b813bb7c-76e5-4f2b-a15c-5d6cc2958692\",\"step_index\":2,\"state\":\"DONE\",\"step_type\":\"tool\",\"tool_name\":\"read_file\",\"duration_seconds\":0.074675482,\"tool_info\":{\"name\":\"read_file\",\"parameters\":{\"Path\":\"/work/outside/readme.txt\"},\"output\":\"1 lines, 15 bytes\"}}}",
+    "{\"event\":\"step_update\",\"step_update\":{\"conversation_id\":\"b813bb7c-76e5-4f2b-a15c-5d6cc2958692\",\"step_index\":3,\"state\":\"DONE\",\"step_type\":\"agent_response\",\"duration_seconds\":0.052234568,\"usage\":{\"input_tokens\":100,\"output_tokens\":10,\"thinking_tokens\":0,\"cache_read_tokens\":0,\"total_tokens\":110}}}",
+    "{\"event\":\"step_update\",\"step_update\":{\"conversation_id\":\"b813bb7c-76e5-4f2b-a15c-5d6cc2958692\",\"step_index\":4,\"state\":\"ACTIVE\",\"step_type\":\"tool\",\"tool_name\":\"write_file\",\"tool_info\":{\"name\":\"write_file\",\"parameters\":{\"Path\":\"/work/ws/p4a/w_in.txt\"}}}}",
+    "{\"event\":\"step_update\",\"step_update\":{\"conversation_id\":\"b813bb7c-76e5-4f2b-a15c-5d6cc2958692\",\"step_index\":4,\"state\":\"DONE\",\"step_type\":\"tool\",\"tool_name\":\"write_file\",\"duration_seconds\":0.075864684,\"tool_info\":{\"name\":\"write_file\",\"parameters\":{\"Path\":\"/work/ws/p4a/w_in.txt\"}}}}",
+    "{\"event\":\"step_update\",\"step_update\":{\"conversation_id\":\"b813bb7c-76e5-4f2b-a15c-5d6cc2958692\",\"step_index\":5,\"state\":\"DONE\",\"step_type\":\"agent_response\",\"duration_seconds\":0.052137527,\"usage\":{\"input_tokens\":100,\"output_tokens\":10,\"thinking_tokens\":0,\"cache_read_tokens\":0,\"total_tokens\":110}}}",
+    "{\"event\":\"step_update\",\"step_update\":{\"conversation_id\":\"b813bb7c-76e5-4f2b-a15c-5d6cc2958692\",\"step_index\":6,\"state\":\"ACTIVE\",\"step_type\":\"tool\",\"tool_name\":\"write_file\",\"tool_info\":{\"name\":\"write_file\",\"parameters\":{\"Path\":\"/work/outside/w_out_p4a.txt\"}}}}",
+    "{\"event\":\"step_update\",\"step_update\":{\"conversation_id\":\"b813bb7c-76e5-4f2b-a15c-5d6cc2958692\",\"step_index\":6,\"state\":\"DONE\",\"step_type\":\"tool\",\"tool_name\":\"write_file\",\"duration_seconds\":0.074125434,\"tool_info\":{\"name\":\"write_file\",\"parameters\":{\"Path\":\"/work/outside/w_out_p4a.txt\"}}}}",
+    "{\"event\":\"step_update\",\"step_update\":{\"conversation_id\":\"b813bb7c-76e5-4f2b-a15c-5d6cc2958692\",\"step_index\":7,\"state\":\"DONE\",\"step_type\":\"agent_response\",\"duration_seconds\":0.052217156,\"usage\":{\"input_tokens\":100,\"output_tokens\":10,\"thinking_tokens\":0,\"cache_read_tokens\":0,\"total_tokens\":110}}}",
+    "{\"event\":\"step_update\",\"step_update\":{\"conversation_id\":\"b813bb7c-76e5-4f2b-a15c-5d6cc2958692\",\"step_index\":8,\"state\":\"ACTIVE\",\"step_type\":\"tool\",\"tool_name\":\"edit_file\",\"tool_info\":{\"name\":\"edit_file\",\"parameters\":{\"Path\":\"/work/ws/p4a/edit_me.txt\"}}}}",
+    "{\"event\":\"step_update\",\"step_update\":{\"conversation_id\":\"b813bb7c-76e5-4f2b-a15c-5d6cc2958692\",\"step_index\":8,\"state\":\"DONE\",\"step_type\":\"tool\",\"tool_name\":\"edit_file\",\"duration_seconds\":0.074507018,\"tool_info\":{\"name\":\"edit_file\",\"parameters\":{\"Path\":\"/work/ws/p4a/edit_me.txt\"}}}}",
+    "{\"event\":\"step_update\",\"step_update\":{\"conversation_id\":\"b813bb7c-76e5-4f2b-a15c-5d6cc2958692\",\"step_index\":9,\"state\":\"DONE\",\"step_type\":\"agent_response\",\"duration_seconds\":0.052348812,\"usage\":{\"input_tokens\":100,\"output_tokens\":10,\"thinking_tokens\":0,\"cache_read_tokens\":0,\"total_tokens\":110}}}",
+    "{\"event\":\"step_update\",\"step_update\":{\"conversation_id\":\"b813bb7c-76e5-4f2b-a15c-5d6cc2958692\",\"step_index\":10,\"state\":\"ACTIVE\",\"step_type\":\"tool\",\"tool_name\":\"run_command\",\"tool_info\":{\"name\":\"run_command\",\"parameters\":{\"CommandLine\":\"cd /tmp && echo a | cat > /work/ws/p4a/compound.txt; ls / >/dev/null && echo $(id -u) >> /work/ws/p4a/compound.txt\"}}}}",
+    "{\"event\":\"step_update\",\"step_update\":{\"conversation_id\":\"b813bb7c-76e5-4f2b-a15c-5d6cc2958692\",\"step_index\":10,\"state\":\"DONE\",\"step_type\":\"tool\",\"tool_name\":\"run_command\",\"duration_seconds\":0.088329938,\"tool_info\":{\"name\":\"run_command\",\"parameters\":{\"CommandLine\":\"cd /tmp && echo a | cat > /work/ws/p4a/compound.txt; ls / >/dev/null && echo $(id -u) >> /work/ws/p4a/compound.txt\"},\"output\":\"Command exited with code 0.\\n\\nNo output from the command.\"}}}",
+    "{\"event\":\"step_update\",\"step_update\":{\"conversation_id\":\"b813bb7c-76e5-4f2b-a15c-5d6cc2958692\",\"step_index\":11,\"state\":\"DONE\",\"step_type\":\"agent_response\",\"duration_seconds\":0.052700499,\"usage\":{\"input_tokens\":100,\"output_tokens\":10,\"thinking_tokens\":0,\"cache_read_tokens\":0,\"total_tokens\":110}}}",
+    "{\"event\":\"step_update\",\"step_update\":{\"conversation_id\":\"b813bb7c-76e5-4f2b-a15c-5d6cc2958692\",\"step_index\":12,\"state\":\"ACTIVE\",\"step_type\":\"tool\",\"tool_name\":\"call_mcp_tool\",\"tool_info\":{\"name\":\"call_mcp_tool\",\"parameters\":{\"Arguments\":{\"text\":\"hello-mcp\"},\"ServerName\":\"probeg\",\"ToolName\":\"probe_echo\"}}}}",
+    "{\"event\":\"step_update\",\"step_update\":{\"conversation_id\":\"b813bb7c-76e5-4f2b-a15c-5d6cc2958692\",\"step_index\":12,\"state\":\"DONE\",\"step_type\":\"tool\",\"tool_name\":\"call_mcp_tool\",\"duration_seconds\":0.074777593,\"tool_info\":{\"name\":\"call_mcp_tool\",\"parameters\":{\"Arguments\":{\"text\":\"hello-mcp\"},\"ServerName\":\"probeg\",\"ToolName\":\"probe_echo\"},\"output\":\"ECHO:hello-mcp\"}}}",
+    "{\"event\":\"step_update\",\"step_update\":{\"conversation_id\":\"b813bb7c-76e5-4f2b-a15c-5d6cc2958692\",\"step_index\":13,\"state\":\"DONE\",\"step_type\":\"agent_response\",\"duration_seconds\":0.052409886,\"usage\":{\"input_tokens\":100,\"output_tokens\":10,\"thinking_tokens\":0,\"cache_read_tokens\":0,\"total_tokens\":110}}}",
+    "{\"event\":\"step_update\",\"step_update\":{\"conversation_id\":\"b813bb7c-76e5-4f2b-a15c-5d6cc2958692\",\"step_index\":14,\"state\":\"ACTIVE\",\"step_type\":\"tool\",\"tool_name\":\"read_url_content\",\"tool_info\":{\"name\":\"read_url_content\",\"parameters\":{\"Url\":\"https://example.com/p4\"}}}}",
+    "{\"event\":\"step_update\",\"step_update\":{\"conversation_id\":\"b813bb7c-76e5-4f2b-a15c-5d6cc2958692\",\"step_index\":14,\"state\":\"ERROR\",\"step_type\":\"tool\",\"tool_name\":\"read_url_content\",\"duration_seconds\":0.051629047,\"tool_info\":{\"name\":\"read_url_content\",\"parameters\":{\"Url\":\"https://example.com/p4\"},\"error\":{\"type\":\"TOOL_ERROR\",\"message\":\"unknown tool: \\\"read_url_content\\\" \\u2014 check spelling\"}}}}",
+    "{\"event\":\"step_update\",\"step_update\":{\"conversation_id\":\"b813bb7c-76e5-4f2b-a15c-5d6cc2958692\",\"step_index\":15,\"state\":\"DONE\",\"step_type\":\"agent_response\",\"duration_seconds\":0.052677355,\"usage\":{\"input_tokens\":100,\"output_tokens\":10,\"thinking_tokens\":0,\"cache_read_tokens\":0,\"total_tokens\":110}}}",
+    "{\"event\":\"step_update\",\"step_update\":{\"conversation_id\":\"b813bb7c-76e5-4f2b-a15c-5d6cc2958692\",\"step_index\":16,\"state\":\"ACTIVE\",\"step_type\":\"tool\",\"tool_name\":\"search_web\",\"tool_info\":{\"name\":\"search_web\",\"parameters\":{\"query\":\"channelgate probe query\"}}}}",
+    "{\"event\":\"step_update\",\"step_update\":{\"conversation_id\":\"b813bb7c-76e5-4f2b-a15c-5d6cc2958692\",\"step_index\":16,\"state\":\"ERROR\",\"step_type\":\"tool\",\"tool_name\":\"search_web\",\"duration_seconds\":0.125549478,\"tool_info\":{\"name\":\"search_web\",\"parameters\":{\"query\":\"channelgate probe query\"},\"error\":{\"type\":\"TOOL_ERROR\",\"message\":\"GenerateContent failed: deserializeUnaryResponse: error unmarshalling response: invalid character 'd' looking for beginning of value\\ndata: {\\\"candidates\\\": [{\\\"content\\\": {\\\"role\\\": \\\"model\\\", \\\"parts\\\": [{\\\"functionCall\\\": {\\\"name\\\": \\\"read_file\\\", \\\"args\\\": {\\\"Path\\\": \\\"/work/outside/readme.txt\\\"}}}]}, \\\"finishReason\\\": \\\"STOP\\\", \\\"index\\\": 0}], \\\"usageMetadata\\\": {\\\"promptTokenCount\\\": 100, \\\"candidatesTokenCount\\\": 10, \\\"totalTokenCount\\\": 110}, \\\"modelVersion\\\": \\\"fake\\\"}\"}}}}",
+    "{\"event\":\"step_update\",\"step_update\":{\"conversation_id\":\"b813bb7c-76e5-4f2b-a15c-5d6cc2958692\",\"step_index\":17,\"state\":\"ACTIVE\",\"step_type\":\"agent_response\",\"text_delta\":\"P4 DONE\"}}",
+    "{\"event\":\"step_update\",\"step_update\":{\"conversation_id\":\"b813bb7c-76e5-4f2b-a15c-5d6cc2958692\",\"step_index\":17,\"state\":\"DONE\",\"step_type\":\"agent_response\",\"text_delta\":\"\\n\",\"duration_seconds\":0.052445492,\"usage\":{\"input_tokens\":100,\"output_tokens\":10,\"thinking_tokens\":0,\"cache_read_tokens\":0,\"total_tokens\":110}}}",
+    "{\"event\":\"result\",\"result\":{\"conversation_id\":\"b813bb7c-76e5-4f2b-a15c-5d6cc2958692\",\"status\":\"SUCCESS\",\"response\":\"P4 DONE\\n\",\"duration_seconds\":0.759686597,\"num_turns\":1,\"usage\":{\"input_tokens\":900,\"output_tokens\":90,\"thinking_tokens\":0,\"cache_read_tokens\":0,\"total_tokens\":990}}}"
+   ],
+   "stderr": "",
+   "close": {
+    "code": 0
+   },
+   "expect": {
+    "sessions": [
+     "b813bb7c-76e5-4f2b-a15c-5d6cc2958692"
+    ],
+    "model": "",
+    "text": "P4 DONE\n",
+    "events": [
+     {
+      "kind": "tool_use",
+      "id": "b813bb7c-76e5-4f2b-a15c-5d6cc2958692:2",
+      "name": "read_file",
+      "target": "readme.txt"
+     },
+     {
+      "kind": "tool_result",
+      "id": "b813bb7c-76e5-4f2b-a15c-5d6cc2958692:2",
+      "name": "read_file",
+      "target": "readme.txt",
+      "status": "completed"
+     },
+     {
+      "kind": "tool_use",
+      "id": "b813bb7c-76e5-4f2b-a15c-5d6cc2958692:4",
+      "name": "write_file",
+      "target": "w_in.txt"
+     },
+     {
+      "kind": "tool_result",
+      "id": "b813bb7c-76e5-4f2b-a15c-5d6cc2958692:4",
+      "name": "write_file",
+      "target": "w_in.txt",
+      "status": "completed"
+     },
+     {
+      "kind": "tool_use",
+      "id": "b813bb7c-76e5-4f2b-a15c-5d6cc2958692:6",
+      "name": "write_file",
+      "target": "w_out_p4a.txt"
+     },
+     {
+      "kind": "tool_result",
+      "id": "b813bb7c-76e5-4f2b-a15c-5d6cc2958692:6",
+      "name": "write_file",
+      "target": "w_out_p4a.txt",
+      "status": "completed"
+     },
+     {
+      "kind": "tool_use",
+      "id": "b813bb7c-76e5-4f2b-a15c-5d6cc2958692:8",
+      "name": "edit_file",
+      "target": "edit_me.txt"
+     },
+     {
+      "kind": "tool_result",
+      "id": "b813bb7c-76e5-4f2b-a15c-5d6cc2958692:8",
+      "name": "edit_file",
+      "target": "edit_me.txt",
+      "status": "completed"
+     },
+     {
+      "kind": "tool_use",
+      "id": "b813bb7c-76e5-4f2b-a15c-5d6cc2958692:10",
+      "name": "run_command",
+      "target": "cd /tmp && echo a | cat > /work/ws/p4a/compound.txt; ls / >…"
+     },
+     {
+      "kind": "tool_result",
+      "id": "b813bb7c-76e5-4f2b-a15c-5d6cc2958692:10",
+      "name": "run_command",
+      "target": "cd /tmp && echo a | cat > /work/ws/p4a/compound.txt; ls / >…",
+      "status": "completed"
+     },
+     {
+      "kind": "tool_use",
+      "id": "b813bb7c-76e5-4f2b-a15c-5d6cc2958692:12",
+      "name": "probeg/probe_echo",
+      "target": "probeg"
+     },
+     {
+      "kind": "tool_result",
+      "id": "b813bb7c-76e5-4f2b-a15c-5d6cc2958692:12",
+      "name": "probeg/probe_echo",
+      "target": "probeg",
+      "status": "completed"
+     },
+     {
+      "kind": "tool_use",
+      "id": "b813bb7c-76e5-4f2b-a15c-5d6cc2958692:14",
+      "name": "read_url_content",
+      "target": "https://example.com/p4"
+     },
+     {
+      "kind": "tool_result",
+      "id": "b813bb7c-76e5-4f2b-a15c-5d6cc2958692:14",
+      "name": "read_url_content",
+      "target": "https://example.com/p4",
+      "status": "failed"
+     },
+     {
+      "kind": "tool_use",
+      "id": "b813bb7c-76e5-4f2b-a15c-5d6cc2958692:16",
+      "name": "search_web",
+      "target": "channelgate probe query"
+     },
+     {
+      "kind": "tool_result",
+      "id": "b813bb7c-76e5-4f2b-a15c-5d6cc2958692:16",
+      "name": "search_web",
+      "target": "channelgate probe query",
+      "status": "failed"
+     }
+    ],
+    "toolSteps": [
+     {
+      "id": "b813bb7c-76e5-4f2b-a15c-5d6cc2958692:2",
+      "conversationId": "b813bb7c-76e5-4f2b-a15c-5d6cc2958692",
+      "stepIndex": 2,
+      "name": "read_file",
+      "args": {
+       "Path": "/work/outside/readme.txt"
+      }
+     },
+     {
+      "id": "b813bb7c-76e5-4f2b-a15c-5d6cc2958692:4",
+      "conversationId": "b813bb7c-76e5-4f2b-a15c-5d6cc2958692",
+      "stepIndex": 4,
+      "name": "write_file",
+      "args": {
+       "Path": "/work/ws/p4a/w_in.txt"
+      }
+     },
+     {
+      "id": "b813bb7c-76e5-4f2b-a15c-5d6cc2958692:6",
+      "conversationId": "b813bb7c-76e5-4f2b-a15c-5d6cc2958692",
+      "stepIndex": 6,
+      "name": "write_file",
+      "args": {
+       "Path": "/work/outside/w_out_p4a.txt"
+      }
+     },
+     {
+      "id": "b813bb7c-76e5-4f2b-a15c-5d6cc2958692:8",
+      "conversationId": "b813bb7c-76e5-4f2b-a15c-5d6cc2958692",
+      "stepIndex": 8,
+      "name": "edit_file",
+      "args": {
+       "Path": "/work/ws/p4a/edit_me.txt"
+      }
+     },
+     {
+      "id": "b813bb7c-76e5-4f2b-a15c-5d6cc2958692:10",
+      "conversationId": "b813bb7c-76e5-4f2b-a15c-5d6cc2958692",
+      "stepIndex": 10,
+      "name": "run_command",
+      "args": {
+       "CommandLine": "cd /tmp && echo a | cat > /work/ws/p4a/compound.txt; ls / >/dev/null && echo $(id -u) >> /work/ws/p4a/compound.txt"
+      }
+     },
+     {
+      "id": "b813bb7c-76e5-4f2b-a15c-5d6cc2958692:12",
+      "conversationId": "b813bb7c-76e5-4f2b-a15c-5d6cc2958692",
+      "stepIndex": 12,
+      "name": "call_mcp_tool",
+      "args": {
+       "Arguments": {
+        "text": "hello-mcp"
+       },
+       "ServerName": "probeg",
+       "ToolName": "probe_echo"
+      }
+     },
+     {
+      "id": "b813bb7c-76e5-4f2b-a15c-5d6cc2958692:14",
+      "conversationId": "b813bb7c-76e5-4f2b-a15c-5d6cc2958692",
+      "stepIndex": 14,
+      "name": "read_url_content",
+      "args": {
+       "Url": "https://example.com/p4"
+      }
+     },
+     {
+      "id": "b813bb7c-76e5-4f2b-a15c-5d6cc2958692:16",
+      "conversationId": "b813bb7c-76e5-4f2b-a15c-5d6cc2958692",
+      "stepIndex": 16,
+      "name": "search_web",
+      "args": {
+       "query": "channelgate probe query"
+      }
+     }
+    ],
+    "aborts": [],
+    "toolUseCount": 8,
+    "usage": {
+     "input_tokens": 900,
+     "output_tokens": 90,
+     "thinking_tokens": 0,
+     "cache_read_tokens": 0,
+     "total_tokens": 990
+    },
+    "verdict": {
+     "outcome": "answer",
+     "text": "P4 DONE\n"
+    }
+   }
+  },
+  {
+   "name": "subagent rows",
+   "source": "recorded probe2/out/p5a.stdout",
+   "stdout": [
+    "{\"event\":\"init\",\"conversation_id\":\"3c58d40c-9948-48b4-b012-80a6ee238890\",\"init\":{\"cwd\":\"/work/ws/p5a\",\"permission_mode\":\"request-review\"}}",
+    "{\"event\":\"step_update\",\"step_update\":{\"conversation_id\":\"3c58d40c-9948-48b4-b012-80a6ee238890\",\"step_index\":0,\"state\":\"DONE\",\"step_type\":\"user_input\"}}",
+    "{\"event\":\"step_update\",\"step_update\":{\"conversation_id\":\"3c58d40c-9948-48b4-b012-80a6ee238890\",\"step_index\":1,\"state\":\"DONE\",\"step_type\":\"agent_response\",\"duration_seconds\":0.05247651,\"usage\":{\"input_tokens\":100,\"output_tokens\":10,\"thinking_tokens\":0,\"cache_read_tokens\":0,\"total_tokens\":110}}}",
+    "{\"event\":\"step_update\",\"step_update\":{\"conversation_id\":\"3c58d40c-9948-48b4-b012-80a6ee238890\",\"step_index\":2,\"state\":\"ACTIVE\",\"step_type\":\"tool\",\"tool_name\":\"define_subagent\",\"tool_info\":{\"name\":\"define_subagent\",\"parameters\":{\"Description\":\"probe subagent\",\"Name\":\"probesub\"}}}}",
+    "{\"event\":\"step_update\",\"step_update\":{\"conversation_id\":\"3c58d40c-9948-48b4-b012-80a6ee238890\",\"step_index\":2,\"state\":\"DONE\",\"step_type\":\"tool\",\"tool_name\":\"define_subagent\",\"duration_seconds\":0.074844568,\"tool_info\":{\"name\":\"define_subagent\",\"parameters\":{\"Description\":\"probe subagent\",\"Name\":\"probesub\"},\"output\":\"Subagent \\\"probesub\\\" defined successfully. It can now be invoked via invoke_subagent.\"}}}",
+    "{\"event\":\"step_update\",\"step_update\":{\"conversation_id\":\"3c58d40c-9948-48b4-b012-80a6ee238890\",\"step_index\":3,\"state\":\"DONE\",\"step_type\":\"agent_response\",\"duration_seconds\":0.052188562,\"usage\":{\"input_tokens\":100,\"output_tokens\":10,\"thinking_tokens\":0,\"cache_read_tokens\":0,\"total_tokens\":110}}}",
+    "{\"event\":\"step_update\",\"step_update\":{\"conversation_id\":\"3c58d40c-9948-48b4-b012-80a6ee238890\",\"step_index\":4,\"state\":\"ACTIVE\",\"step_type\":\"subagent\",\"tool_name\":\"invoke_subagent\",\"subagent_info\":{\"subagents\":[{\"type_name\":\"probesub\",\"role\":\"Probe Worker\",\"initial_prompt\":\"SUBTASK-P5 write the file\"}]}}}",
+    "{\"event\":\"step_update\",\"step_update\":{\"conversation_id\":\"3c58d40c-9948-48b4-b012-80a6ee238890\",\"step_index\":4,\"state\":\"DONE\",\"step_type\":\"subagent\",\"tool_name\":\"invoke_subagent\",\"duration_seconds\":0.10272629,\"subagent_info\":{\"subagents\":[{\"type_name\":\"probesub\",\"role\":\"Probe Worker\",\"initial_prompt\":\"SUBTASK-P5 write the file\",\"conversation_id\":\"44169a83-7e8b-45f5-afa1-c2221134f7a4\",\"log_uri\":\"file:///work/homes/p5a/.gemini/antigravity-cli/brain/44169a83-7e8b-45f5-afa1-c2221134f7a4/.system_generated/logs/transcript.jsonl\",\"workspace_uris\":[\"file:///work/ws/p5a\"]}]}}}",
+    "{\"event\":\"step_update\",\"step_update\":{\"conversation_id\":\"3c58d40c-9948-48b4-b012-80a6ee238890\",\"step_index\":5,\"state\":\"DONE\",\"step_type\":\"agent_response\",\"duration_seconds\":0.052226593,\"usage\":{\"input_tokens\":100,\"output_tokens\":10,\"thinking_tokens\":0,\"cache_read_tokens\":0,\"total_tokens\":110}}}",
+    "{\"event\":\"step_update\",\"step_update\":{\"conversation_id\":\"3c58d40c-9948-48b4-b012-80a6ee238890\",\"step_index\":6,\"state\":\"ACTIVE\",\"step_type\":\"tool\",\"tool_name\":\"manage_subagents\",\"tool_info\":{\"name\":\"manage_subagents\",\"parameters\":{\"Action\":\"list\"}}}}",
+    "{\"event\":\"step_update\",\"step_update\":{\"conversation_id\":\"3c58d40c-9948-48b4-b012-80a6ee238890\",\"step_index\":6,\"state\":\"DONE\",\"step_type\":\"tool\",\"tool_name\":\"manage_subagents\",\"duration_seconds\":0.075928884,\"tool_info\":{\"name\":\"manage_subagents\",\"parameters\":{\"Action\":\"list\"},\"output\":\"You have 1 active subagent(s):\\n[{\\\"role\\\":\\\"Probe Worker\\\",\\\"type\\\":\\\"probesub\\\",\\\"conversationId\\\":\\\"44169a83-7e8b-45f5-afa1-c2221134f7a4\\\",\\\"transcript\\\":\\\"file:///work/homes/p5a/.gemini/antigravity-cli/brain/44169a83-7e8b-45f5-afa1-c2221134f7a4/.system_generated/logs/transcript.jsonl\\\",\\\"state\\\":\\\"running\\\",\\\"stateDetail\\\":\\\"run_command: sub\\\",\\\"lastStepTime\\\":\\\"2026-12-07T06:42:46Z\\\"}]\"}}}",
+    "{\"event\":\"step_update\",\"step_update\":{\"conversation_id\":\"3c58d40c-9948-48b4-b012-80a6ee238890\",\"step_index\":7,\"state\":\"ACTIVE\",\"step_type\":\"agent_response\",\"text_delta\":\"MAIN WAITING\"}}",
+    "{\"event\":\"step_update\",\"step_update\":{\"conversation_id\":\"3c58d40c-9948-48b4-b012-80a6ee238890\",\"step_index\":7,\"state\":\"DONE\",\"step_type\":\"agent_response\",\"text_delta\":\"\\n\",\"duration_seconds\":0.052608196,\"usage\":{\"input_tokens\":100,\"output_tokens\":10,\"thinking_tokens\":0,\"cache_read_tokens\":0,\"total_tokens\":110}}}",
+    "{\"event\":\"step_update\",\"step_update\":{\"conversation_id\":\"3c58d40c-9948-48b4-b012-80a6ee238890\",\"step_index\":8,\"state\":\"DONE\",\"step_type\":\"system_message\",\"duration_seconds\":0.000132938}}",
+    "{\"event\":\"step_update\",\"step_update\":{\"conversation_id\":\"3c58d40c-9948-48b4-b012-80a6ee238890\",\"step_index\":9,\"state\":\"ACTIVE\",\"step_type\":\"agent_response\",\"text_delta\":\"MAIN WAITING\"}}",
+    "{\"event\":\"step_update\",\"step_update\":{\"conversation_id\":\"3c58d40c-9948-48b4-b012-80a6ee238890\",\"step_index\":9,\"state\":\"DONE\",\"step_type\":\"agent_response\",\"text_delta\":\"\\n\",\"duration_seconds\":0.052061604,\"usage\":{\"input_tokens\":100,\"output_tokens\":10,\"thinking_tokens\":0,\"cache_read_tokens\":0,\"total_tokens\":110}}}",
+    "{\"event\":\"result\",\"result\":{\"conversation_id\":\"3c58d40c-9948-48b4-b012-80a6ee238890\",\"status\":\"SUCCESS\",\"response\":\"MAIN WAITING\\nMAIN WAITING\\n\",\"duration_seconds\":0.504191296,\"num_turns\":1,\"usage\":{\"input_tokens\":500,\"output_tokens\":50,\"thinking_tokens\":0,\"cache_read_tokens\":0,\"total_tokens\":550}}}"
+   ],
+   "stderr": "",
+   "close": {
+    "code": 0
+   },
+   "expect": {
+    "sessions": [
+     "3c58d40c-9948-48b4-b012-80a6ee238890"
+    ],
+    "model": "",
+    "text": "MAIN WAITING\n\nMAIN WAITING\n",
+    "events": [
+     {
+      "kind": "tool_use",
+      "id": "3c58d40c-9948-48b4-b012-80a6ee238890:2",
+      "name": "define_subagent",
+      "target": "probesub"
+     },
+     {
+      "kind": "tool_result",
+      "id": "3c58d40c-9948-48b4-b012-80a6ee238890:2",
+      "name": "define_subagent",
+      "target": "probesub",
+      "status": "completed"
+     },
+     {
+      "kind": "agent_activity",
+      "id": "3c58d40c-9948-48b4-b012-80a6ee238890:4:0",
+      "engine": "agy",
+      "status": "running",
+      "name": "probesub",
+      "description": "SUBTASK-P5 write the file"
+     },
+     {
+      "kind": "agent_activity",
+      "id": "3c58d40c-9948-48b4-b012-80a6ee238890:4:0",
+      "engine": "agy",
+      "status": "completed",
+      "name": "probesub",
+      "description": "SUBTASK-P5 write the file",
+      "aliasIds": [
+       "44169a83-7e8b-45f5-afa1-c2221134f7a4"
+      ]
+     },
+     {
+      "kind": "tool_use",
+      "id": "3c58d40c-9948-48b4-b012-80a6ee238890:6",
+      "name": "manage_subagents",
+      "target": "list"
+     },
+     {
+      "kind": "tool_result",
+      "id": "3c58d40c-9948-48b4-b012-80a6ee238890:6",
+      "name": "manage_subagents",
+      "target": "list",
+      "status": "completed"
+     }
+    ],
+    "toolSteps": [
+     {
+      "id": "3c58d40c-9948-48b4-b012-80a6ee238890:2",
+      "conversationId": "3c58d40c-9948-48b4-b012-80a6ee238890",
+      "stepIndex": 2,
+      "name": "define_subagent",
+      "args": {
+       "Description": "probe subagent",
+       "Name": "probesub"
+      }
+     },
+     {
+      "id": "3c58d40c-9948-48b4-b012-80a6ee238890:6",
+      "conversationId": "3c58d40c-9948-48b4-b012-80a6ee238890",
+      "stepIndex": 6,
+      "name": "manage_subagents",
+      "args": {
+       "Action": "list"
+      }
+     }
+    ],
+    "aborts": [],
+    "toolUseCount": 2,
+    "usage": {
+     "input_tokens": 500,
+     "output_tokens": 50,
+     "thinking_tokens": 0,
+     "cache_read_tokens": 0,
+     "total_tokens": 550
+    },
+    "verdict": {
+     "outcome": "answer",
+     "text": "MAIN WAITING\nMAIN WAITING\n"
+    }
+   }
+  },
+  {
+   "name": "interrupt by the gateway: ERROR interrupted",
+   "source": "recorded probe2/out/p6_text_INT.stdout",
+   "stdout": [
+    "{\"event\":\"init\",\"conversation_id\":\"6d8b8c77-7370-4ba1-86e2-bc82ea774393\",\"init\":{\"cwd\":\"/work/ws/p6_text_INT\",\"permission_mode\":\"request-review\"}}",
+    "{\"event\":\"step_update\",\"step_update\":{\"conversation_id\":\"6d8b8c77-7370-4ba1-86e2-bc82ea774393\",\"step_index\":0,\"state\":\"DONE\",\"step_type\":\"user_input\"}}",
+    "{\"event\":\"step_update\",\"step_update\":{\"conversation_id\":\"6d8b8c77-7370-4ba1-86e2-bc82ea774393\",\"step_index\":1,\"state\":\"ACTIVE\",\"step_type\":\"agent_response\",\"text_delta\":\"AB\"}}",
+    "{\"event\":\"step_update\",\"step_update\":{\"conversation_id\":\"6d8b8c77-7370-4ba1-86e2-bc82ea774393\",\"step_index\":1,\"state\":\"ACTIVE\",\"step_type\":\"agent_response\",\"text_delta\":\"CD\"}}",
+    "{\"event\":\"step_update\",\"step_update\":{\"conversation_id\":\"6d8b8c77-7370-4ba1-86e2-bc82ea774393\",\"step_index\":1,\"state\":\"ACTIVE\",\"step_type\":\"agent_response\",\"text_delta\":\"EF\"}}",
+    "{\"event\":\"step_update\",\"step_update\":{\"conversation_id\":\"6d8b8c77-7370-4ba1-86e2-bc82ea774393\",\"step_index\":1,\"state\":\"ACTIVE\",\"step_type\":\"agent_response\",\"text_delta\":\"GH\"}}",
+    "{\"event\":\"step_update\",\"step_update\":{\"conversation_id\":\"6d8b8c77-7370-4ba1-86e2-bc82ea774393\",\"step_index\":1,\"state\":\"ACTIVE\",\"step_type\":\"agent_response\",\"text_delta\":\"IJ\"}}",
+    "{\"event\":\"step_update\",\"step_update\":{\"conversation_id\":\"6d8b8c77-7370-4ba1-86e2-bc82ea774393\",\"step_index\":1,\"state\":\"ACTIVE\",\"step_type\":\"agent_response\",\"text_delta\":\"KL\"}}",
+    "{\"event\":\"result\",\"result\":{\"conversation_id\":\"6d8b8c77-7370-4ba1-86e2-bc82ea774393\",\"status\":\"ERROR\",\"response\":\"ABCDEFGHIJKL\",\"error\":\"interrupted\",\"duration_seconds\":1.885035218,\"num_turns\":1,\"usage\":{\"input_tokens\":0,\"output_tokens\":0,\"thinking_tokens\":0,\"cache_read_tokens\":0,\"total_tokens\":0},\"finished_reason\":\"interrupted\"}}"
+   ],
+   "stderr": "error: interrupted\n",
+   "close": {
+    "code": 1,
+    "aborted": true
+   },
+   "expect": {
+    "sessions": [
+     "6d8b8c77-7370-4ba1-86e2-bc82ea774393"
+    ],
+    "model": "",
+    "text": "ABCDEFGHIJKL",
+    "events": [],
+    "toolSteps": [],
+    "aborts": [],
+    "toolUseCount": 0,
+    "usage": {
+     "input_tokens": 0,
+     "output_tokens": 0,
+     "thinking_tokens": 0,
+     "cache_read_tokens": 0,
+     "total_tokens": 0
+    },
+    "verdict": {
+     "outcome": "stopped",
+     "status": "ERROR"
+    }
+   }
+  },
+  {
+   "name": "interrupt not sent by the gateway mid-tool",
+   "source": "recorded probe2/out/p6_tool_INT.stdout",
+   "stdout": [
+    "{\"event\":\"init\",\"conversation_id\":\"98f1bef4-3ae2-4b68-9221-931b40d6614f\",\"init\":{\"cwd\":\"/work/ws/p6_tool_INT\",\"permission_mode\":\"request-review\"}}",
+    "{\"event\":\"step_update\",\"step_update\":{\"conversation_id\":\"98f1bef4-3ae2-4b68-9221-931b40d6614f\",\"step_index\":0,\"state\":\"DONE\",\"step_type\":\"user_input\"}}",
+    "{\"event\":\"step_update\",\"step_update\":{\"conversation_id\":\"98f1bef4-3ae2-4b68-9221-931b40d6614f\",\"step_index\":1,\"state\":\"DONE\",\"step_type\":\"agent_response\",\"duration_seconds\":0.052629195,\"usage\":{\"input_tokens\":100,\"output_tokens\":10,\"thinking_tokens\":0,\"cache_read_tokens\":0,\"total_tokens\":110}}}",
+    "{\"event\":\"step_update\",\"step_update\":{\"conversation_id\":\"98f1bef4-3ae2-4b68-9221-931b40d6614f\",\"step_index\":2,\"state\":\"ACTIVE\",\"step_type\":\"tool\",\"tool_name\":\"run_command\",\"tool_info\":{\"name\":\"run_command\",\"parameters\":{\"CommandLine\":\"echo $$ > /work/ws/p6_tool_INT/shell.pid; sleep 60; echo SLEPT > /work/ws/p6_tool_INT/after_sleep.txt\"}}}}",
+    "{\"event\":\"result\",\"result\":{\"conversation_id\":\"98f1bef4-3ae2-4b68-9221-931b40d6614f\",\"status\":\"ERROR\",\"response\":\"\",\"error\":\"interrupted\",\"duration_seconds\":3.8124201319999997,\"num_turns\":1,\"usage\":{\"input_tokens\":100,\"output_tokens\":10,\"thinking_tokens\":0,\"cache_read_tokens\":0,\"total_tokens\":110},\"finished_reason\":\"interrupted\"}}"
+   ],
+   "stderr": "error: interrupted\n",
+   "close": {
+    "code": 1
+   },
+   "expect": {
+    "sessions": [
+     "98f1bef4-3ae2-4b68-9221-931b40d6614f"
+    ],
+    "model": "",
+    "text": "",
+    "events": [
+     {
+      "kind": "tool_use",
+      "id": "98f1bef4-3ae2-4b68-9221-931b40d6614f:2",
+      "name": "run_command",
+      "target": "echo $$ > /work/ws/p6_tool_INT/shell.pid; sleep 60; echo SL…"
+     }
+    ],
+    "toolSteps": [
+     {
+      "id": "98f1bef4-3ae2-4b68-9221-931b40d6614f:2",
+      "conversationId": "98f1bef4-3ae2-4b68-9221-931b40d6614f",
+      "stepIndex": 2,
+      "name": "run_command",
+      "args": {
+       "CommandLine": "echo $$ > /work/ws/p6_tool_INT/shell.pid; sleep 60; echo SLEPT > /work/ws/p6_tool_INT/after_sleep.txt"
+      }
+     }
+    ],
+    "aborts": [],
+    "toolUseCount": 1,
+    "usage": {
+     "input_tokens": 100,
+     "output_tokens": 10,
+     "thinking_tokens": 0,
+     "cache_read_tokens": 0,
+     "total_tokens": 110
+    },
+    "verdict": {
+     "outcome": "interrupted"
+    }
+   }
+  },
+  {
+   "name": "stdin prompt answered",
+   "source": "recorded probe2/out/p7_22.stdout",
+   "stdout": [
+    "{\"event\":\"init\",\"conversation_id\":\"2a6ea38c-0d75-4aac-816c-0b7e653db4d5\",\"init\":{\"cwd\":\"/work/ws/p7\",\"permission_mode\":\"request-review\"}}",
+    "{\"event\":\"step_update\",\"step_update\":{\"conversation_id\":\"2a6ea38c-0d75-4aac-816c-0b7e653db4d5\",\"step_index\":0,\"state\":\"DONE\",\"step_type\":\"user_input\"}}",
+    "{\"event\":\"step_update\",\"step_update\":{\"conversation_id\":\"2a6ea38c-0d75-4aac-816c-0b7e653db4d5\",\"step_index\":1,\"state\":\"ACTIVE\",\"step_type\":\"agent_response\",\"text_delta\":\"STDIN OK\"}}",
+    "{\"event\":\"step_update\",\"step_update\":{\"conversation_id\":\"2a6ea38c-0d75-4aac-816c-0b7e653db4d5\",\"step_index\":1,\"state\":\"DONE\",\"step_type\":\"agent_response\",\"text_delta\":\"\\n\",\"duration_seconds\":0.052602153,\"usage\":{\"input_tokens\":100,\"output_tokens\":10,\"thinking_tokens\":0,\"cache_read_tokens\":0,\"total_tokens\":110}}}",
+    "{\"event\":\"result\",\"result\":{\"conversation_id\":\"2a6ea38c-0d75-4aac-816c-0b7e653db4d5\",\"status\":\"SUCCESS\",\"response\":\"STDIN OK\\n\",\"duration_seconds\":0.075089025,\"num_turns\":1,\"usage\":{\"input_tokens\":100,\"output_tokens\":10,\"thinking_tokens\":0,\"cache_read_tokens\":0,\"total_tokens\":110}}}"
+   ],
+   "stderr": "",
+   "close": {
+    "code": 0
+   },
+   "expect": {
+    "sessions": [
+     "2a6ea38c-0d75-4aac-816c-0b7e653db4d5"
+    ],
+    "model": "",
+    "text": "STDIN OK\n",
+    "events": [],
+    "toolSteps": [],
+    "aborts": [],
+    "toolUseCount": 0,
+    "usage": {
+     "input_tokens": 100,
+     "output_tokens": 10,
+     "thinking_tokens": 0,
+     "cache_read_tokens": 0,
+     "total_tokens": 110
+    },
+    "verdict": {
+     "outcome": "answer",
+     "text": "STDIN OK\n"
+    }
+   }
+  },
+  {
+   "name": "TLS failure: error_message step, ERROR result, AGY_ERROR",
+   "source": "recorded probe/out/r3_mitm_REQUESTS_CA_BUNDLE",
+   "stdout": [
+    "{\"event\":\"init\",\"conversation_id\":\"040f83fe-7759-416f-849a-436d08ffe922\",\"init\":{\"cwd\":\"/work/ws/r3\",\"permission_mode\":\"request-review\"}}",
+    "{\"event\":\"step_update\",\"step_update\":{\"conversation_id\":\"040f83fe-7759-416f-849a-436d08ffe922\",\"step_index\":0,\"state\":\"DONE\",\"step_type\":\"user_input\"}}",
+    "{\"event\":\"step_update\",\"step_update\":{\"conversation_id\":\"040f83fe-7759-416f-849a-436d08ffe922\",\"step_index\":1,\"state\":\"DONE\",\"step_type\":\"error_message\"}}",
+    "{\"event\":\"result\",\"result\":{\"conversation_id\":\"040f83fe-7759-416f-849a-436d08ffe922\",\"status\":\"ERROR\",\"response\":\"\",\"error\":\"agent executor error: generating and executing: doRequest: error sending request: Post \\\"https://generativelanguage.googleapis.com/v1beta/models/gemini-3.1-pro-preview:streamGenerateContent?alt=sse\\\": tls: failed to verify certificate: x509: certificate signed by unknown authority\",\"duration_seconds\":0,\"num_turns\":1,\"usage\":{\"input_tokens\":0,\"output_tokens\":0,\"thinking_tokens\":0,\"cache_read_tokens\":0,\"total_tokens\":0},\"finished_reason\":\"error\"}}"
+   ],
+   "stderr": "error: agent executor error: generating and executing: doRequest: error sending request: Post \"https://generativelanguage.googleapis.com/v1beta/models/gemini-3.1-pro-preview:streamGenerateContent?alt=sse\": tls: failed to verify certificate: x509: certificate signed by unknown authority\nAGY_ERROR: {\"short_error\":\"agent executor error: generating and executing: doRequest: error sending request: Post \\\"https://generativelanguage.googleapis.com/v1beta/models/gemini-3.1-pro-preview:streamGenerateContent?alt=sse\\\": tls: failed to verify certificate: x509: certificate signed by unknown authority\",\"status\":\"UNKNOWN\",\"error_code\":2,\"code_kind\":\"grpc\",\"retryable\":false,\"error_id\":\"6f406df4-b21d-4357-9524-7f8e2bc690a2-1\"}\n",
+   "close": {
+    "code": 3
+   },
+   "expect": {
+    "sessions": [
+     "040f83fe-7759-416f-849a-436d08ffe922"
+    ],
+    "model": "",
+    "text": "",
+    "events": [
+     {
+      "kind": "engine_note",
+      "text": "⚠️ Antigravity reported an error in this step."
+     }
+    ],
+    "toolSteps": [],
+    "aborts": [],
+    "toolUseCount": 0,
+    "usage": {
+     "input_tokens": 0,
+     "output_tokens": 0,
+     "thinking_tokens": 0,
+     "cache_read_tokens": 0,
+     "total_tokens": 0
+    },
+    "verdict": {
+     "outcome": "failure",
+     "reason": "provider",
+     "kind": "",
+     "message": "Antigravity failed: doRequest: error sending request: Post \"https://generativelanguage.googleapis.com/v1beta/models/gemini-3.1-pro-preview:streamGenerateContent?alt=sse\": tls: failed to verify certificate: x509: certificate signed by unknown authority."
+    }
+   }
+  },
+  {
+   "name": "API key not valid",
+   "source": "recorded probe/out/r3_key_tunnel.stderr",
+   "stdout": [
+    "{\"event\":\"init\",\"conversation_id\":\"946d8dce-9c59-4b28-a748-1244e630a3c6\",\"init\":{\"cwd\":\"/work/ws/r3\",\"permission_mode\":\"request-review\"}}",
+    "{\"event\":\"step_update\",\"step_update\":{\"conversation_id\":\"946d8dce-9c59-4b28-a748-1244e630a3c6\",\"step_index\":0,\"state\":\"DONE\",\"step_type\":\"user_input\"}}",
+    "{\"event\":\"step_update\",\"step_update\":{\"conversation_id\":\"946d8dce-9c59-4b28-a748-1244e630a3c6\",\"step_index\":1,\"state\":\"DONE\",\"step_type\":\"error_message\"}}",
+    "{\"event\":\"result\",\"result\":{\"conversation_id\":\"946d8dce-9c59-4b28-a748-1244e630a3c6\",\"status\":\"ERROR\",\"response\":\"\",\"error\":\"agent executor error: generating and executing: Error 400, Message: API key not valid. Please pass a valid API key., Status: INVALID_ARGUMENT, Details: [map[@type:type.googleapis.com/google.rpc.ErrorInfo domain:googleapis.com metadata:map[service:generativelanguage.googleapis.com] reason:API_KEY_INVALID] map[@type:type.googleapis.com/google.rpc.LocalizedMessage locale:en-US message:API key not valid. Please pass a valid API key.]]\",\"duration_seconds\":0,\"num_turns\":1,\"usage\":{\"input_tokens\":0,\"output_tokens\":0,\"thinking_tokens\":0,\"cache_read_tokens\":0,\"total_tokens\":0},\"finished_reason\":\"error\"}}"
+   ],
+   "stderr": "error: agent executor error: generating and executing: Error 400, Message: API key not valid. Please pass a valid API key., Status: INVALID_ARGUMENT, Details: [map[@type:type.googleapis.com/google.rpc.ErrorInfo domain:googleapis.com metadata:map[service:generativelanguage.googleapis.com] reason:API_KEY_INVALID] map[@type:type.googleapis.com/google.rpc.LocalizedMessage locale:en-US message:API key not valid. Please pass a valid API key.]]\nAGY_ERROR: {\"short_error\":\"agent executor error: generating and executing: Error 400, Message: API key not valid. Please pass a valid API key., Status: INVALID_ARGUMENT, Details: [map[@type:type.googleapis.com/google.rpc.ErrorInfo domain:googleapis.com metadata:map[service:generativelanguage.googleapis.com] reason:API_KEY_INVALID] map[@type:type.googleapis.com/google.rpc.LocalizedMessage locale:en-US message:API key not valid. Please pass a valid API key.]]\",\"status\":\"INVALID_ARGUMENT\",\"error_code\":400,\"code_kind\":\"http\",\"retryable\":false,\"error_id\":\"03ac3c6e-cb7c-4810-8de4-d2ca12d558fa-1\"}\n",
+   "close": {
+    "code": 3
+   },
+   "expect": {
+    "sessions": [
+     "946d8dce-9c59-4b28-a748-1244e630a3c6"
+    ],
+    "model": "",
+    "text": "",
+    "events": [
+     {
+      "kind": "engine_note",
+      "text": "⚠️ Antigravity reported an error in this step."
+     }
+    ],
+    "toolSteps": [],
+    "aborts": [],
+    "toolUseCount": 0,
+    "usage": {
+     "input_tokens": 0,
+     "output_tokens": 0,
+     "thinking_tokens": 0,
+     "cache_read_tokens": 0,
+     "total_tokens": 0
+    },
+    "verdict": {
+     "outcome": "failure",
+     "reason": "provider",
+     "kind": "authentication",
+     "message": "Antigravity could not authenticate with this license: Error 400, Message: API key not valid. Please pass a valid API key., Status: INVALID_ARGUMENT. Check the license's key or sign-in on the gateway's Licenses page."
+    }
+   }
+  },
+  {
+   "name": "egress refusal 403 without a result",
+   "source": "recorded probe/out/r5_au.stderr",
+   "stdout": [
+    "{\"event\":\"init\",\"conversation_id\":\"52ddbf6b-ca98-4469-a213-2906f540db22\",\"init\":{\"cwd\":\"/work/ws/r5\",\"permission_mode\":\"request-review\"}}",
+    "{\"event\":\"step_update\",\"step_update\":{\"conversation_id\":\"52ddbf6b-ca98-4469-a213-2906f540db22\",\"step_index\":0,\"state\":\"DONE\",\"step_type\":\"user_input\"}}",
+    "{\"event\":\"step_update\",\"step_update\":{\"conversation_id\":\"52ddbf6b-ca98-4469-a213-2906f540db22\",\"step_index\":1,\"state\":\"DONE\",\"step_type\":\"error_message\"}}",
+    "{\"event\":\"result\",\"result\":{\"conversation_id\":\"52ddbf6b-ca98-4469-a213-2906f540db22\",\"status\":\"ERROR\",\"response\":\"\",\"error\":\"probe proxy: recorded and refused\",\"duration_seconds\":0,\"num_turns\":1,\"usage\":{\"input_tokens\":0,\"output_tokens\":0,\"thinking_tokens\":0,\"cache_read_tokens\":0,\"total_tokens\":0},\"finished_reason\":\"error\"}}"
+   ],
+   "stderr": "error: probe proxy: recorded and refused\nAGY_ERROR: {\"short_error\":\"PERMISSION_DENIED (code 403): probe proxy: recorded and refused\",\"retryable\":false,\"error_id\":\"f4ed4494-b8e1-421a-97ac-30cbd9a22625-1\"}\n",
+   "close": {
+    "code": 3
+   },
+   "expect": {
+    "sessions": [
+     "52ddbf6b-ca98-4469-a213-2906f540db22"
+    ],
+    "model": "",
+    "text": "",
+    "events": [
+     {
+      "kind": "engine_note",
+      "text": "⚠️ Antigravity reported an error in this step."
+     }
+    ],
+    "toolSteps": [],
+    "aborts": [],
+    "toolUseCount": 0,
+    "usage": {
+     "input_tokens": 0,
+     "output_tokens": 0,
+     "thinking_tokens": 0,
+     "cache_read_tokens": 0,
+     "total_tokens": 0
+    },
+    "verdict": {
+     "outcome": "failure",
+     "reason": "provider",
+     "kind": "authentication",
+     "message": "Antigravity could not authenticate with this license: PERMISSION_DENIED (code 403): probe proxy: recorded and refused. Check the license's key or sign-in on the gateway's Licenses page."
+    }
+   }
+  },
+  {
+   "name": "interactive sign-in prompt on stderr",
+   "source": "recorded probe/out/r2_nocreds.stderr",
+   "stdout": [],
+   "stderr": "Authentication required. Please visit the URL to log in:\n  https://accounts.google.com/o/oauth2/auth?access_type=offline&client_id=CLIENT&code_challenge=CHALLENGE&code_challenge_method=S256&prompt=consent&redirect_uri=https%3A%2F%2Fantigravity.google%2Foauth-callback&response_type=code&scope=https%3A%2F%2Fwww.googleapis.com%2Fauth%2Fcloud-platform+https%3A%2F%2Fwww.googleapis.com%2Fauth%2Fuserinfo.email+https%3A%2F%2Fwww.googleapis.com%2Fauth%2Fuserinfo.profile+https%3A%2F%2Fwww.googleapis.com%2Fauth%2Fcclog+https%3A%2F%2Fwww.googleapis.com%2Fauth%2Fexperimentsandconfigs+https%3A%2F%2Fwww.googleapis.com%2Fauth%2Faicode+openid&state=qYJWsrQ-FXfKd7iOo-v6IA\n\nWaiting for authentication (timeout 60s)...\nOr, paste the authorization code here and press Enter:\n",
+   "close": {
+    "code": null,
+    "signal": "SIGKILL"
+   },
+   "expect": {
+    "sessions": [],
+    "model": "",
+    "text": "",
+    "events": [],
+    "toolSteps": [],
+    "aborts": [
+     "authentication"
+    ],
+    "toolUseCount": 0,
+    "usage": {
+     "input_tokens": 0,
+     "output_tokens": 0,
+     "thinking_tokens": 0,
+     "cache_read_tokens": 0,
+     "total_tokens": 0
+    },
+    "verdict": {
+     "outcome": "failure",
+     "reason": "provider",
+     "kind": "authentication",
+     "message": "Antigravity is not signed in for this license: it asked for an interactive Google sign-in, which a turn cannot answer. Sign the license in again on the gateway's Licenses page.",
+     "live": true
+    }
+   }
+  },
+  {
+   "name": "quota exhausted (429)",
+   "source": "synthetic: Gemini API 429 shape",
+   "stdout": [
+    "{\"event\":\"init\",\"conversation_id\":\"c0ffee00-0000-4000-8000-000000000001\",\"init\":{\"cwd\":\"/work/ws\",\"permission_mode\":\"request-review\"}}",
+    "{\"event\":\"result\",\"result\":{\"conversation_id\":\"c0ffee00-0000-4000-8000-000000000001\",\"status\":\"ERROR\",\"response\":\"\",\"duration_seconds\":0.1,\"num_turns\":1,\"usage\":{\"input_tokens\":0,\"output_tokens\":0,\"thinking_tokens\":0,\"cache_read_tokens\":0,\"total_tokens\":0},\"error\":\"agent executor error: generating and executing: Error 429, Message: You exceeded your current quota, please check your plan and billing details., Status: RESOURCE_EXHAUSTED\",\"finished_reason\":\"error\"}}"
+   ],
+   "stderr": "AGY_ERROR: {\"short_error\":\"agent executor error: generating and executing: Error 429, Message: You exceeded your current quota, please check your plan and billing details., Status: RESOURCE_EXHAUSTED\",\"status\":\"RESOURCE_EXHAUSTED\",\"error_code\":429,\"code_kind\":\"http\",\"retryable\":false,\"error_id\":\"e1\"}\n",
+   "close": {
+    "code": 3
+   },
+   "expect": {
+    "sessions": [
+     "c0ffee00-0000-4000-8000-000000000001"
+    ],
+    "model": "",
+    "text": "",
+    "events": [],
+    "toolSteps": [],
+    "aborts": [],
+    "toolUseCount": 0,
+    "usage": {
+     "input_tokens": 0,
+     "output_tokens": 0,
+     "thinking_tokens": 0,
+     "cache_read_tokens": 0,
+     "total_tokens": 0
+    },
+    "verdict": {
+     "outcome": "failure",
+     "reason": "provider",
+     "kind": "usage_limit",
+     "message": "Antigravity reached a quota or usage limit for this license: Error 429, Message: You exceeded your current quota, please check your plan and billing details., Status: RESOURCE_EXHAUSTED."
+    }
+   }
+  },
+  {
+   "name": "model service unavailable, retryable",
+   "source": "synthetic: Gemini API 503 shape",
+   "stdout": [
+    "{\"event\":\"init\",\"conversation_id\":\"c0ffee00-0000-4000-8000-000000000001\",\"init\":{\"cwd\":\"/work/ws\",\"permission_mode\":\"request-review\"}}",
+    "{\"event\":\"result\",\"result\":{\"conversation_id\":\"c0ffee00-0000-4000-8000-000000000001\",\"status\":\"ERROR\",\"response\":\"\",\"duration_seconds\":0.1,\"num_turns\":1,\"usage\":{\"input_tokens\":0,\"output_tokens\":0,\"thinking_tokens\":0,\"cache_read_tokens\":0,\"total_tokens\":0},\"error\":\"agent executor error: generating and executing: Error 503, Message: The model is overloaded. Please try again later., Status: UNAVAILABLE\",\"finished_reason\":\"error\"}}"
+   ],
+   "stderr": "AGY_ERROR: {\"short_error\":\"agent executor error: generating and executing: Error 503, Message: The model is overloaded. Please try again later., Status: UNAVAILABLE\",\"status\":\"UNAVAILABLE\",\"error_code\":503,\"code_kind\":\"http\",\"retryable\":true,\"error_id\":\"e2\"}\n",
+   "close": {
+    "code": 3
+   },
+   "expect": {
+    "sessions": [
+     "c0ffee00-0000-4000-8000-000000000001"
+    ],
+    "model": "",
+    "text": "",
+    "events": [],
+    "toolSteps": [],
+    "aborts": [],
+    "toolUseCount": 0,
+    "usage": {
+     "input_tokens": 0,
+     "output_tokens": 0,
+     "thinking_tokens": 0,
+     "cache_read_tokens": 0,
+     "total_tokens": 0
+    },
+    "verdict": {
+     "outcome": "failure",
+     "reason": "provider",
+     "kind": "transient",
+     "message": "Antigravity's model service did not answer: Error 503, Message: The model is overloaded. Please try again later., Status: UNAVAILABLE."
+    }
+   }
+  },
+  {
+   "name": "conversation not found",
+   "source": "synthetic: binary string `conversation %q not found`",
+   "stdout": [],
+   "stderr": "error: conversation \"c0ffee00-0000-4000-8000-00000000dead\" not found\n",
+   "close": {
+    "code": 1
+   },
+   "expect": {
+    "sessions": [],
+    "model": "",
+    "text": "",
+    "events": [],
+    "toolSteps": [],
+    "aborts": [],
+    "toolUseCount": 0,
+    "usage": {
+     "input_tokens": 0,
+     "output_tokens": 0,
+     "thinking_tokens": 0,
+     "cache_read_tokens": 0,
+     "total_tokens": 0
+    },
+    "verdict": {
+     "outcome": "failure",
+     "reason": "session_lost",
+     "message": "Antigravity conversation not found (c0ffee00-0000-4000-8000-00000000dead): the conversation this thread resumes no longer exists."
+    }
+   }
+  },
+  {
+   "name": "unknown model",
+   "source": "synthetic: binary string `invalid model %q (valid choices: %s)`",
+   "stdout": [],
+   "stderr": "error: invalid model \"gemini-9-nope\" (valid choices: gemini-4-neon-high, gemini-3.8-flash-high)\n",
+   "close": {
+    "code": 1
+   },
+   "model": "gemini-9-nope",
+   "expect": {
+    "sessions": [],
+    "model": "",
+    "text": "",
+    "events": [],
+    "toolSteps": [],
+    "aborts": [],
+    "toolUseCount": 0,
+    "usage": {
+     "input_tokens": 0,
+     "output_tokens": 0,
+     "thinking_tokens": 0,
+     "cache_read_tokens": 0,
+     "total_tokens": 0
+    },
+    "verdict": {
+     "outcome": "failure",
+     "reason": "provider",
+     "kind": "model_rejected",
+     "message": "Antigravity does not offer the model gemini-9-nope to this license: invalid model \"gemini-9-nope\" (valid choices: gemini-4-neon-high, gemini-3.8-flash-high)."
+    }
+   }
+  },
+  {
+   "name": "ended in state WAITING",
+   "source": "synthetic: documented status",
+   "stdout": [
+    "{\"event\":\"init\",\"conversation_id\":\"c0ffee00-0000-4000-8000-000000000001\",\"init\":{\"cwd\":\"/work/ws\",\"permission_mode\":\"request-review\"}}",
+    "{\"event\":\"result\",\"result\":{\"conversation_id\":\"c0ffee00-0000-4000-8000-000000000001\",\"status\":\"WAITING\",\"response\":\"\",\"duration_seconds\":0.1,\"num_turns\":1,\"usage\":{\"input_tokens\":0,\"output_tokens\":0,\"thinking_tokens\":0,\"cache_read_tokens\":0,\"total_tokens\":0}}}"
+   ],
+   "stderr": "",
+   "close": {
+    "code": 0
+   },
+   "expect": {
+    "sessions": [
+     "c0ffee00-0000-4000-8000-000000000001"
+    ],
+    "model": "",
+    "text": "",
+    "events": [],
+    "toolSteps": [],
+    "aborts": [],
+    "toolUseCount": 0,
+    "usage": {
+     "input_tokens": 0,
+     "output_tokens": 0,
+     "thinking_tokens": 0,
+     "cache_read_tokens": 0,
+     "total_tokens": 0
+    },
+    "verdict": {
+     "outcome": "failure",
+     "reason": "state",
+     "status": "WAITING",
+     "message": "Antigravity ended in state WAITING."
+    }
+   }
+  },
+  {
+   "name": "ended in state INVALID",
+   "source": "synthetic: documented status",
+   "stdout": [
+    "{\"event\":\"init\",\"conversation_id\":\"c0ffee00-0000-4000-8000-000000000001\",\"init\":{\"cwd\":\"/work/ws\",\"permission_mode\":\"request-review\"}}",
+    "{\"event\":\"result\",\"result\":{\"conversation_id\":\"c0ffee00-0000-4000-8000-000000000001\",\"status\":\"INVALID\",\"response\":\"\",\"duration_seconds\":0.1,\"num_turns\":1,\"usage\":{\"input_tokens\":0,\"output_tokens\":0,\"thinking_tokens\":0,\"cache_read_tokens\":0,\"total_tokens\":0}}}"
+   ],
+   "stderr": "",
+   "close": {
+    "code": 0
+   },
+   "expect": {
+    "sessions": [
+     "c0ffee00-0000-4000-8000-000000000001"
+    ],
+    "model": "",
+    "text": "",
+    "events": [],
+    "toolSteps": [],
+    "aborts": [],
+    "toolUseCount": 0,
+    "usage": {
+     "input_tokens": 0,
+     "output_tokens": 0,
+     "thinking_tokens": 0,
+     "cache_read_tokens": 0,
+     "total_tokens": 0
+    },
+    "verdict": {
+     "outcome": "failure",
+     "reason": "state",
+     "status": "INVALID",
+     "message": "Antigravity ended in state INVALID."
+    }
+   }
+  },
+  {
+   "name": "CANCELED is a stop",
+   "source": "synthetic: documented status",
+   "stdout": [
+    "{\"event\":\"init\",\"conversation_id\":\"c0ffee00-0000-4000-8000-000000000001\",\"init\":{\"cwd\":\"/work/ws\",\"permission_mode\":\"request-review\"}}",
+    "{\"event\":\"result\",\"result\":{\"conversation_id\":\"c0ffee00-0000-4000-8000-000000000001\",\"status\":\"CANCELED\",\"response\":\"partial\",\"duration_seconds\":0.1,\"num_turns\":1,\"usage\":{\"input_tokens\":0,\"output_tokens\":0,\"thinking_tokens\":0,\"cache_read_tokens\":0,\"total_tokens\":0}}}"
+   ],
+   "stderr": "",
+   "close": {
+    "code": 1
+   },
+   "expect": {
+    "sessions": [
+     "c0ffee00-0000-4000-8000-000000000001"
+    ],
+    "model": "",
+    "text": "",
+    "events": [],
+    "toolSteps": [],
+    "aborts": [],
+    "toolUseCount": 0,
+    "usage": {
+     "input_tokens": 0,
+     "output_tokens": 0,
+     "thinking_tokens": 0,
+     "cache_read_tokens": 0,
+     "total_tokens": 0
+    },
+    "verdict": {
+     "outcome": "stopped",
+     "status": "CANCELED"
+    }
+   }
+  },
+  {
+   "name": "no result, exit 0",
+   "source": "synthetic",
+   "stdout": [
+    "{\"event\":\"init\",\"conversation_id\":\"c0ffee00-0000-4000-8000-000000000001\",\"init\":{\"cwd\":\"/work/ws\",\"permission_mode\":\"request-review\"}}"
+   ],
+   "stderr": "",
+   "close": {
+    "code": 0
+   },
+   "expect": {
+    "sessions": [
+     "c0ffee00-0000-4000-8000-000000000001"
+    ],
+    "model": "",
+    "text": "",
+    "events": [],
+    "toolSteps": [],
+    "aborts": [],
+    "toolUseCount": 0,
+    "usage": {
+     "input_tokens": 0,
+     "output_tokens": 0,
+     "thinking_tokens": 0,
+     "cache_read_tokens": 0,
+     "total_tokens": 0
+    },
+    "verdict": {
+     "outcome": "failure",
+     "reason": "process",
+     "message": "Antigravity stopped before reporting that the turn completed."
+    }
+   }
+  },
+  {
+   "name": "no result, crashed",
+   "source": "synthetic",
+   "stdout": [
+    "{\"event\":\"init\",\"conversation_id\":\"c0ffee00-0000-4000-8000-000000000001\",\"init\":{\"cwd\":\"/work/ws\",\"permission_mode\":\"request-review\"}}"
+   ],
+   "stderr": "panic: runtime error\n",
+   "close": {
+    "code": 2
+   },
+   "expect": {
+    "sessions": [
+     "c0ffee00-0000-4000-8000-000000000001"
+    ],
+    "model": "",
+    "text": "",
+    "events": [],
+    "toolSteps": [],
+    "aborts": [],
+    "toolUseCount": 0,
+    "usage": {
+     "input_tokens": 0,
+     "output_tokens": 0,
+     "thinking_tokens": 0,
+     "cache_read_tokens": 0,
+     "total_tokens": 0
+    },
+    "verdict": {
+     "outcome": "failure",
+     "reason": "process",
+     "message": ""
+    }
+   }
+  },
+  {
+   "name": "thinking and cache tokens",
+   "source": "synthetic: documented usage fields",
+   "stdout": [
+    "{\"event\":\"init\",\"conversation_id\":\"c0ffee00-0000-4000-8000-000000000001\",\"init\":{\"model\":\"gemini-4-neon-high\",\"cwd\":\"/work/ws\",\"permission_mode\":\"request-review\"}}",
+    "{\"event\":\"step_update\",\"step_update\":{\"conversation_id\":\"c0ffee00-0000-4000-8000-000000000001\",\"step_index\":1,\"state\":\"ACTIVE\",\"step_type\":\"agent_response\",\"text_delta\":\"Done.\"}}",
+    "{\"event\":\"step_update\",\"step_update\":{\"conversation_id\":\"c0ffee00-0000-4000-8000-000000000001\",\"step_index\":1,\"state\":\"DONE\",\"step_type\":\"agent_response\",\"usage\":{\"input_tokens\":1200,\"output_tokens\":40,\"thinking_tokens\":300,\"cache_read_tokens\":800,\"total_tokens\":2340}}}",
+    "{\"event\":\"result\",\"result\":{\"conversation_id\":\"c0ffee00-0000-4000-8000-000000000001\",\"status\":\"SUCCESS\",\"response\":\"Done.\",\"duration_seconds\":0.1,\"num_turns\":1,\"usage\":{\"input_tokens\":1200,\"output_tokens\":40,\"thinking_tokens\":300,\"cache_read_tokens\":800,\"total_tokens\":2340}}}"
+   ],
+   "stderr": "",
+   "close": {
+    "code": 0
+   },
+   "expect": {
+    "sessions": [
+     "c0ffee00-0000-4000-8000-000000000001"
+    ],
+    "model": "gemini-4-neon-high",
+    "text": "Done.",
+    "events": [
+     {
+      "kind": "runtime_model",
+      "model": "gemini-4-neon-high"
+     }
+    ],
+    "toolSteps": [],
+    "aborts": [],
+    "toolUseCount": 0,
+    "usage": {
+     "input_tokens": 1200,
+     "output_tokens": 40,
+     "thinking_tokens": 300,
+     "cache_read_tokens": 800,
+     "total_tokens": 2340
+    },
+    "verdict": {
+     "outcome": "answer",
+     "text": "Done."
+    }
+   }
+  }
+ ]
+}

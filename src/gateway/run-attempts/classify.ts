@@ -95,10 +95,11 @@ export function pinnedNoFailoverNote(engine: string, other = ""): string {
 // while a billing/credit exhaustion says "You've hit your monthly SPEND limit · raise it at
 // claude.ai/settings/usage" (seen live), and Codex says "…purchase more credits". Match all of
 // them — the 0-in/0-out token guard below is the real safety against a false positive (a genuine
-// answer always does work).
+// answer always does work). Google's quota and plan wording (Antigravity, the Gemini API: "You
+// exceeded your current quota", RESOURCE_EXHAUSTED, "exhausted your capacity") is matched the same way.
 export function isUsageLimited(result: ResultLike): boolean {
   const t = `${result?.content || ""}`;
-  if (!/(hit|reached)[^.\n]{0,40}(session|usage|weekly|account|spend|monthly|credit)\s+limit|usage limit reached|claude ai usage limit|spend limit|claude\.ai\/settings\/usage|codex\/settings\/usage|purchase more credits|out of (credit|credits)|insufficient (funds|credit|credits|balance)/i.test(t)) return false;
+  if (!/(hit|reached)[^.\n]{0,40}(session|usage|weekly|account|spend|monthly|credit)\s+limit|usage limit reached|claude ai usage limit|spend limit|claude\.ai\/settings\/usage|codex\/settings\/usage|purchase more credits|out of (credit|credits)|insufficient (funds|credit|credits|balance)|exceeded your current quota|quota (?:exceeded|exhausted)|resource[_ ]exhausted|exhausted your (?:capacity|quota)/i.test(t)) return false;
   const u = result?.usage || {};
   const inT = (u.input_tokens ?? u.prompt_tokens ?? 0) + (u.cache_read_input_tokens || 0) + (u.cache_creation_input_tokens || 0);
   const outT = u.output_tokens ?? u.completion_tokens ?? 0;
@@ -231,12 +232,13 @@ export function isSessionNotFound(err: Failure): boolean {
   // Last two alternatives: Claude rejects a resume id it didn't mint — a MISSING uuid prints "No
   // conversation found…", but a MALFORMED one (e.g. a Codex thread_id fed to `claude -r` after a
   // harness switch) prints "--resume requires a valid session ID …/… is not a UUID". Treat both as
-  // "unresumable" so the caller starts a fresh session instead of surfacing the error.
+  // "unresumable" so the caller starts a fresh session instead of surfacing the error. Antigravity
+// prints `conversation "<id>" not found` for a `--conversation` it does not hold.
   // The last alternative: Codex resumes a forked (paginated) thread by walking its rollout lineage
   // and refuses when a source rollout is absent or shorter than the fork's cutoff — a history that
   // only exists on the other runtime backend. The carry brings sources along (session-carry.js);
   // when it could not, the thread is unresumable here and heals like any other missing session.
-  return /no conversation found|conversation not found|session not found|no such (session|thread|conversation)|(session|thread)[^\n]*\bnot found|could not (find|resume)[^\n]*(session|thread|conversation)|unknown (session|thread)|no rollout found|rollout not found|failed to resolve rollout path[^\n]*file does not exist|--resume requires a valid session|is not a uuid|thread\/resume failed:\s*list_turns is not supported yet|thread\/resume failed:[^\n]*(invalid paginated history lineage|source rollout|lineage)/.test(hay);
+  return /no conversation found|conversation not found|conversation "[^"\n]*" not found|session not found|no such (session|thread|conversation)|(session|thread)[^\n]*\bnot found|could not (find|resume)[^\n]*(session|thread|conversation)|unknown (session|thread)|no rollout found|rollout not found|failed to resolve rollout path[^\n]*file does not exist|--resume requires a valid session|is not a uuid|thread\/resume failed:\s*list_turns is not supported yet|thread\/resume failed:[^\n]*(invalid paginated history lineage|source rollout|lineage)/.test(hay);
 }
 
 // The engine refused to FORK the source session before running anything. Codex reports this for a
