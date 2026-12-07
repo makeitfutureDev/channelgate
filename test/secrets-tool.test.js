@@ -122,6 +122,38 @@ test("add_credential / remove_credential (type secret): the scope argument picks
   assert.equal(gateAuthz({ authz: "manage" }, { scope: "organization" }), "manage", "a string tier is unchanged");
 });
 
+test("add_credential (type secret) refuses a Composio key as a personal secret in a shared conversation; the person's own direct message keeps it", async () => {
+  const before = (await scoped.listUserEnv(DEV)).map((v) => v.name);
+  const { readEvents } = await import("../src/util/logger.js");
+  const events = () => readEvents({ limit: 1000 }).filter((e) => e.event === "user_env_set").length;
+  const eventsBefore = events();
+  for (const name of ["COMPOSIO_API_KEY", "my_composio_key"]) {
+    const refused = await reply(toolsFor(DEV), "add_credential", { type: "secret", name, value: "ak_shared-canary-000000001234" });
+    assert.match(refused, /^A Composio key is saved only where nobody else sees it, and this conversation is shared: nothing was saved\./, name);
+    assert.match(refused, /direct message with me .*`change_setting`, `personal\.composioToken`.*Activity page → Settings → Connections/s);
+    assert.match(refused, /DELETE the Slack message/, "the typed key is still in the conversation: the reply says to delete it");
+    assert.ok(!refused.includes("shared-canary") && !refused.includes("1234"), "never the value or a tail");
+  }
+  assert.deepEqual((await scoped.listUserEnv(DEV)).map((v) => v.name), before, "nothing was saved");
+  assert.equal(events(), eventsBefore, "and no event was written");
+
+  // Any other personal secret is still saved from a shared conversation, as before.
+  assert.match(await reply(toolsFor(DEV), "add_credential", { type: "secret", name: "OTHER_SHARED_TOKEN", value: "other-value-1234567890" }), /^✅ Saved your personal secret `OTHER_SHARED_TOKEN`/);
+  await scoped.patchUserEnv(DEV, { remove: "OTHER_SHARED_TOKEN" });
+
+  // In the person's OWN direct message the name is theirs to use; somebody else's is shared to them.
+  const DM = "secrets-dm";
+  await store.saveChannelMeta(DM, { ...store.defaultChannelMeta({ channelId: "D_SEC", name: "dm", type: "im", isDM: true }), dmUserId: DEV });
+  const inDm = (authorId) => {
+    const tools = new Map();
+    register({ registerTool: (name, def, handler) => tools.set(name, { def, handler }) }, ctxFromClaims({ channelId: "D_SEC", slug: DM, authorId, threadKey: "1700000000.000400", principalTrusted: true, engine: "claude" }));
+    return tools;
+  };
+  assert.match(await reply(inDm(ADMIN), "add_credential", { type: "secret", name: "COMPOSIO_API_KEY", value: "ak_other-person-0000000001234" }), /^A Composio key is saved only where nobody else sees it/, "a direct message that is not the author's own");
+  assert.match(await reply(inDm(DEV), "add_credential", { type: "secret", name: "COMPOSIO_API_KEY", value: "ak_dm-canary-00000000001234" }), /^✅ Saved your personal secret `COMPOSIO_API_KEY`/);
+  await scoped.patchUserEnv(DEV, { remove: "COMPOSIO_API_KEY" });
+});
+
 test("list_credentials (type secret) reports the remaining raw (unruled) secrets as a FINDING, worded for the strict setting in force", async () => {
   const { saveSettings } = await import("../src/config/settings.js");
   const { unruledFinding } = await import("../src/mcp/tools/tokens.js");

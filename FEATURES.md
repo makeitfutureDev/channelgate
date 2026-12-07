@@ -2876,6 +2876,13 @@ settings layer's personal writer) are unchanged.
   token — it stays readable in the chat history (and search) until you do." (the older tools
   said "Slack message"). The key is never said back, not even a masked tail; `list_settings`
   shows it as set or not set, in the owner's direct message only.
+  The same rule holds on the other tool that could store it: `add_credential` (type `secret`,
+  personal scope) refuses a name that contains "COMPOSIO" in every conversation that is not the
+  requester's own direct message ("A Composio key is saved only where nobody else sees it, and this
+  conversation is shared: nothing was saved. …"), with the same reminder to delete the message, no
+  saved value and no `user_env_set` event. Other personal secrets are still saved from a shared
+  conversation with the reminder, and in their own direct message a person may keep a secret of
+  that name.
 - **Not a verified person**: the run API principal, another conversation's agent and an
   unvouched run are refused by the layer, worded "🚫 No verified user context — your own settings
   and personal keys can only be changed from your own chat message. Nothing was changed." and

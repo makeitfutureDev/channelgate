@@ -268,6 +268,11 @@ opens (it applies only migrations newer than the stored version).
   someone outside the conversation is the public share link (`add_credential`, type `public_link`,
   24 hours unless a duration is named, one Approve click). An installation that overrides
   `references/sharing-files.md` of the `gateway-usage` skill keeps its own text.
+- Fixed: a Composio key typed in a shared conversation could still be stored, as a personal secret
+  under a name such as `COMPOSIO_API_KEY`, when the agent used `add_credential` instead of the
+  personal Composio key setting. `add_credential` now refuses a personal secret whose name contains
+  "COMPOSIO" outside the person's own direct message, saves nothing, writes no event, and says where
+  the key belongs and to delete the message.
 - Fixed: `/model <harness>` for a harness the conversation's Approved harnesses list leaves out
   answered "<Harness> has no license this conversation can use." It now gives the sentence every
   other door gives: the harness is not approved here, what is approved, and who can change it.
