@@ -36,7 +36,7 @@ import { markClean, markDirty } from "../kit/release.ts";
 import { reportAutomationAttention } from "./automation-attention.ts";
 import {
   FAILURE_DESTINATION_CHOICES, FAILURE_NOTE, FAILURE_THREAD_PLACEHOLDER, FAILURE_WEBHOOK_HINT, REMINDER_FAILURE_HINT, RESULT_POLICY_HINT, SIMPLE_FAILURE_LABEL, START_CHOICES,
-  failureDestinationOf, failurePayload, failurePingChoices, failureWebhookPlaceholder, notificationFacts, notifyChoices, personChoices,
+  failureDestinationOf, failurePayload, failurePingChoices, failureWebhookPlaceholder, notificationFacts, notifyChoices, ownerField, personChoices,
 } from "./automation-failure.ts";
 
 export interface AutomationBoardEndpoints {
@@ -1143,6 +1143,10 @@ export function mountAutomationBoard(root: Element, options: AutomationBoardOpti
       failPing.disabled = ro || failDest.value === "none";
     };
     for (const control of [failDest, failPing]) control.addEventListener("change", syncFailure);
+    // The owner: a people dropdown an organization admin changes, read-only for everyone else.
+    const ownership = ownerField(a, people, state.board?.viewer, ro);
+    const owner = el("select", { disabled: !ownership.editable });
+    for (const c of ownership.choices) owner.append(el("option", { value: c.value, selected: c.selected, disabled: c.disabled === true }, c.label));
     const sudo = el("input", { type: "checkbox", checked: a.sudo, disabled: ro });
     const err = el("p", { class: "ab-form-error", role: "alert", hidden: true });
     const save = el("button", { type: "submit", class: "ab-btn ab-primary", disabled: ro }, "Save changes");
@@ -1151,6 +1155,7 @@ export function mountAutomationBoard(root: Element, options: AutomationBoardOpti
       if (ro) return;
       const body: Record<string, unknown> = { description: name.value.trim(), prompt: prompt.value, notify: notify.value };
       if (notify.value === "user") body.notifyUserId = notifyUser.value;
+      if (ownership.editable && owner.value && owner.value !== a.createdBy) body.owner = owner.value;
       if (!task && failureSwitch.checked !== a.failureNotify) body.failureNotify = failureSwitch.checked;
       if (task) Object.assign(body, { successCriteria: criteria.value, delivery: delivery.value, resultPolicy: policy.value, executionVisibility: start.value });
       if (task && delivery.value === "thread") body.deliveryThread = thread.value.trim();
@@ -1173,8 +1178,8 @@ export function mountAutomationBoard(root: Element, options: AutomationBoardOpti
     form.append(...[
       ro ? el("p", { class: "ab-note", text: "Read only. Only " + (a.createdByName || "the person who created it") + " or an admin can change this automation, because it runs with their accounts." }) : null,
       // On or paused is the header's switch alone, as on the legacy board: the form has no second one.
-      field("Name", name),
-      field(a.kind === "Reminder" ? "Reminder text" : "Instructions", prompt, a.kind === "Reminder" ? "" : "What the agent does on every run. It runs as " + (a.createdByName || "the creator") + ", with their accounts."),
+      el("div", { class: "ab-form-grid" }, field("Name", name), field("Owner", owner, ownership.hint)),
+      field(a.kind === "Reminder" ? "Reminder text" : "Instructions", prompt, a.kind === "Reminder" ? "" : "What the agent does on every run. It runs as " + (a.createdByName || "the owner") + ", with their accounts."),
       task ? field("Success criteria", criteria, "How the agent decides a run succeeded. Leave empty to let it judge.") : null,
       el("h4", { class: "ab-form-head", text: "When" }),
       a.timing.loop ? el("p", { class: "ab-muted", text: "A thread loop paces itself in its thread." }) : a.timing.once ? field("Runs once at", runAt) : a.timing.intervalDays ? el("p", { class: "ab-muted", text: a.recurrence + ". Ask the agent to change the interval." }) : timingWrap,

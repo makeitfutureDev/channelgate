@@ -43,7 +43,7 @@ const roiOf = (configured = false) => ({ minutes: configured ? 15 : 0, rate: con
 const totals = { items: 2, configured: 1, counted: 4, hoursSaved: 1, valueUsd: 60, costUsd: 0.4, unconfiguredCostUsd: 0.1, costKnown: true, netUsd: 59.6, multiple: 149 };
 function item(id: string, extra: Record<string, unknown>) {
   return {
-    id, channelId: "C_BOARD", conversation: "#reports", personal: false, kind: "Task", trigger: "scheduled", title: id === "broken" ? "Inbox digest" : "Weekly report",
+    id, channelId: "C_BOARD", platform: "slack", conversation: "#reports", personal: false, kind: "Task", trigger: "scheduled", title: id === "broken" ? "Inbox digest" : "Weekly report",
     instructions: "Summarize the inbox", successCriteria: "", recurrence: "Every day at 09:00",
     timing: { cron: "0 9 * * *", once: false, runAt: null, intervalDays: 0, loop: false }, nextRun: iso(3_600_000), enabled: true,
     delivery: "standard", deliveryWords: "New thread", posting: "", resultPolicy: "always", executionVisibility: "visible",
@@ -75,6 +75,7 @@ function board(days: number, adminConsole = false) {
     counts: { broken: 1, degraded: 0, healthy: 1, paused: 0 }, attention: 1,
     conversations: [{ channelId: "C_BOARD", name: "#reports", count: 2, attention: 1 }],
     automations: [broken, healthy],
+    people: { slack: [{ id: "U_SOMEONE", name: "Fixture person", isAdmin: false }, { id: "U_OTHER", name: "Other person", isAdmin: true }] },
   };
 }
 const runs = { runs: [
@@ -358,6 +359,18 @@ test("the admin dashboard mounts the same view from the release: the range on th
     return { form: width("#ab-root form.ab-form"), tabs: width("#ab-root .ab-tabs") };
   });
   assert.equal(widths.form, widths.tabs, "the form is as wide as the card it belongs to");
+  // The owner is a people dropdown beside the name; an admin's change is sent as `owner` (QA AUT-OWNER-01).
+  const ownerSelect = control("Owner");
+  assert.equal(await ownerSelect.isEnabled(), true, "an organization admin changes the owner");
+  assert.equal(await ownerSelect.inputValue(), "U_SOMEONE");
+  assert.deepEqual(await ownerSelect.locator("option").allTextContents(), ["Choose the owner", "Fixture person (owner)", "Other person"]);
+  const nameBox = (await form.locator("label.ab-field", { has: page.locator('span:text-is("Name")') }).boundingBox())!;
+  const ownerBox = (await form.locator("label.ab-field", { has: page.locator('span:text-is("Owner")') }).boundingBox())!;
+  assert.ok(nameBox.y === ownerBox.y && nameBox.x < ownerBox.x, "Name and Owner on one row");
+  await ownerSelect.selectOption("U_OTHER");
+  await Promise.all([page.waitForResponse((r: any) => /\/update$/.test(new URL(r.url()).pathname)), form.getByRole("button", { name: "Save changes" }).click()]);
+  assert.equal(seen.at(-1)!.action, "update");
+  assert.equal((seen.at(-1)!.body as { owner?: string }).owner, "U_OTHER");
 
   // ROI: the default rate through the real admin route.
   await page.goto(`${base}/roi`);

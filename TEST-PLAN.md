@@ -8453,6 +8453,7 @@ test/vscode-container.test.js`.
   and no separate Notifications heading for a task, offers the start as a dropdown (visible /
   silent) and is as wide as the card it belongs to
   (`test/automation-board-ui-browser.test.ts`). Live, engine-independent: AUT-NOTIFY-SETTINGS-01.
+- [x] 0.7.3 (QA qa073, AUT-OWNER-01) The release Automations board's settings form has the Owner dropdown beside Name: an organization admin picks a person by name and the save sends `owner`; a host-access automation offers admins only; a member, a read-only form and a thread loop show it disabled with the reason under it. `test/ui-automation-board-failure.test.ts` (ownerField), `test/automation-board-ui-browser.test.ts` (the field in Chromium, the saved body).
 - [x] 0.7.3 (QA qa073, MY-SETTINGS-03): `add_credential` (type `secret`) with a name containing
   "COMPOSIO" in a shared conversation, or in somebody else's direct message, saves nothing, writes
   no `user_env_set` event, never repeats the value and says to delete the message; another personal

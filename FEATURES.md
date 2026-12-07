@@ -1062,7 +1062,7 @@ console, the `schedules` tool (`create` / `update`)) and for the scheduler that 
   0.7.3 keep working (nothing records who set them); the boards show each one's host for review.
   The three-failures-in-a-row DM to the owner is unchanged (off when failures post
   nowhere).
-- **Owner**: an organization admin can change who owns an automation (page dropdown, admin PUT
+- **Owner**: an organization admin can change who owns an automation (the Owner dropdown beside the name on the Automations page, legacy and release board alike; admin PUT
   `owner`, the `schedules` tool (`create` / `update`) `owner`). The automation then runs as that
   person, with their accounts. The new owner must be an approved user (or admin) of the same chat
   system who may use the conversation; in a direct message only its owner; a host-access (sudo)
