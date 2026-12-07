@@ -14,7 +14,7 @@
 // real error plus the manual switch hint instead. A CHANNEL or gateway default is not a pin:
 // those are defaults, and failover is the whole point of having them.
 import { getEngineFallback } from "../../config/settings.js";
-import { fallbackTargets, harnessOf, modelBelongsToEngine, sameHarness } from "../../engines/registry.js";
+import { fallbackTargets, harnessOf, harnessOutsideFailover, modelBelongsToEngine, sameHarness } from "../../engines/registry.js";
 import { licensePoolCandidates, selectableLicenses } from "../license-pool.js";
 import type { Untyped } from "../run-stages/types.ts";
 import { planFailover } from "./failover.ts";
@@ -36,5 +36,8 @@ export function resolveTurnFailover(ctx: TurnFacts): TurnFailover {
       return usable.includes(id) ? [id, ...usable] : usable;
     }))].filter((id) => !sameHarness(id, engine))
     : [];
-  return { modelPinnedByUser, runtimePinned, pickedModel, poolEngines, crossEngines, ...planFailover({ poolEngines, crossEngines, fallbackPolicy }) };
+  // A harness with no failover edge at all is never moved away from automatically: its failure
+  // ends with its own error and the manual-switch hint, default or not (./failover.ts).
+  const outsideFallback = !nativeCompact && harnessOutsideFailover(engine);
+  return { modelPinnedByUser, runtimePinned, pickedModel, poolEngines, crossEngines, ...planFailover({ poolEngines, crossEngines, fallbackPolicy, outsideFallback }) };
 }

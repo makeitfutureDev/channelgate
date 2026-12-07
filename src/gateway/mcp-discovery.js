@@ -470,9 +470,13 @@ export function codexMcpPolicyFor(catalog = [], allowed = []) {
 // through its harness (registry harnessOf: a variant, a license or Qwen lists as the CLI that runs
 // it); an id with no harness, or a harness with no entry, has no listing at all — never another
 // harness's command.
+const CLAUDE_LISTER = Object.freeze({ list: async () => catalogFromClaudeList(await run("claude", ["mcp", "list"])), perChannel: false });
 export const MCP_LISTERS = Object.freeze({
-  claude: Object.freeze({ list: async () => catalogFromClaudeList(await run("claude", ["mcp", "list"])), perChannel: false }),
+  claude: CLAUDE_LISTER,
   codex: Object.freeze({ list: ({ channelId = "" } = {}) => listCodexRuntimeMcps({ failClosed: false, channelId }), perChannel: true, channelEntitlement: "channelCodexLogin" }),
+  // Antigravity's connections are the ones Claude Code defines (engines/agy-mcp.ts resolves them
+  // from the same credential-free source), so its harness lists through Claude's lister.
+  agy: CLAUDE_LISTER,
 });
 export const NO_MCP_LISTING = "this engine has no MCP listing";
 // The lister of an engine's harness, or null when it has none.

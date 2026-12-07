@@ -14,6 +14,7 @@ export function readEngineManifests(value) {
         id: item.id,
         label: text(item.label), harness: text(item.harness), cli: text(item.cli), harnessLabel: text(item.harnessLabel),
         licenseLabel: text(item.licenseLabel), builtin: typeof item.builtin === "boolean" ? item.builtin : undefined, customName: text(item.customName),
+        licenseOnly: item.licenseOnly === true ? true : undefined,
     }));
 }
 const harnessOf = (manifest) => String(manifest?.harness || manifest?.cli || manifest?.id || "");
@@ -30,7 +31,8 @@ export function engineDisplayName(manifests, id) {
     if (!manifest)
         return String(id || "");
     const harness = harnessOf(manifest);
-    if (list.filter(item => harnessOf(item) === harness).length < 2)
+    // A template is not one of the harness's licenses: its single added license reads as the harness.
+    if (list.filter(item => harnessOf(item) === harness && item.licenseOnly !== true).length < 2)
         return harnessLabelOf(list, harness);
     return manifest.builtin === false || manifest.customName ? `${harnessLabelOf(list, harness)} · ${licenseLabelOf(manifest)}` : String(manifest.label || id);
 }

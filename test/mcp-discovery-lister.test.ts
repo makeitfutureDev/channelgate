@@ -31,8 +31,9 @@ const listerFor = discovery.listerFor as (engine: unknown) => Lister | null;
 const UNKNOWN = ["", undefined, null, 42, "unknown-engine", "constructor", "__proto__", "toString", "hasOwnProperty"];
 
 test("one frozen lister per runnable harness", () => {
-  // Antigravity is declared before it can run: it has no lister yet, and an engine of it fails closed.
-  assert.deepEqual(Object.keys(listers).sort(), [...HARNESS_IDS].filter((id) => id !== "agy").sort());
+  // Every declared harness has one; Antigravity's connections are Claude Code's, so it shares Claude's.
+  assert.deepEqual(Object.keys(listers).sort(), [...HARNESS_IDS].sort());
+  assert.equal(listers.agy, listers.claude);
   assert.ok(Object.isFrozen(discovery.MCP_LISTERS));
   assert.equal(listers.codex.channelEntitlement, "channelCodexLogin");
   assert.equal(listers.claude.channelEntitlement, undefined);

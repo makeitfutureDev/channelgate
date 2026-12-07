@@ -75,5 +75,14 @@ test("engine names come from the manifests the settings answer carries, as the l
   assert.equal(names.engineDisplayName(manifests, "claude"), "Claude Code");
   assert.equal(names.engineDisplayName(manifests, "codex-lic-1a2b3c4d"), "Codex · Work account");
   assert.equal(names.engineDisplayName(null, "claude"), "claude");
+  // A license-only template is no license: the one license added beside it reads as the harness.
+  const withTemplate = names.readEngineManifests({ engines: [
+    { id: "agy", label: "Antigravity", harness: "agy", harnessLabel: "Antigravity", licenseOnly: true },
+    { id: "agy-api-1a2b3c4d", label: "Gemini key", harness: "agy", harnessLabel: "Antigravity", builtin: false, licenseLabel: "Gemini key" },
+  ] });
+  for (const id of ["agy", "agy-api-1a2b3c4d"]) {
+    assert.equal(names.engineDisplayName(withTemplate, id), licenses.engineDisplayName(withTemplate, id), id);
+    assert.equal(names.engineDisplayName(withTemplate, id), "Antigravity", id);
+  }
   assert.throws(() => names.readEngineManifests(null), /not an object/);
 });

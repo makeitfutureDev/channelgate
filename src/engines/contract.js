@@ -107,6 +107,20 @@ export function validateEngineAdapter(adapter) {
   if (adapter.mcpSelection !== undefined && !MCP_SELECTION_SHAPES.includes(adapter.mcpSelection)) {
     throw new TypeError(`EngineAdapter ${adapter.id || "?"} declares a malformed mcpSelection fact`);
   }
+  // OPTIONAL: `licenseOnly` says this built-in is a TEMPLATE: the harness's id stays registered (so
+  // a directive, a run-API harness and an approved-harness entry can name it), but it never runs
+  // itself — only an administrator-added license of its harness does (registry isLicenseTemplate).
+  // A license built by spreading it inherits the flag; the registry reads it only on an adapter
+  // that is not a license. Declared → a boolean; a malformed one must not load, or the template
+  // would be offered and spawned like an ordinary harness.
+  if (adapter.licenseOnly !== undefined && typeof adapter.licenseOnly !== "boolean") {
+    throw new TypeError(`EngineAdapter ${adapter.id || "?"} declares a malformed licenseOnly fact`);
+  }
+  // OPTIONAL: `supports.hostRuntime` false says the harness cannot run on the daemon's own host (a
+  // `/sudo` thread); omitted reads as true, which is what every harness before it could do.
+  if (adapter.supports?.hostRuntime !== undefined && typeof adapter.supports.hostRuntime !== "boolean") {
+    throw new TypeError(`EngineAdapter ${adapter.id || "?"} declares a malformed hostRuntime fact`);
+  }
   // OPTIONAL: `ownCredential` names what this license stores for ITSELF — settings keys, or a
   // sign-in directory on the gateway host — so removing a shipped license (config/engine-licenses.js)
   // deletes its credential without a per-engine branch. Declared → a kind plus at least one of the

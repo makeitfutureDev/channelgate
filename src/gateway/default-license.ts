@@ -14,7 +14,7 @@
 import { getDb } from "../db/index.js";
 import { getEngine, getEnginePool, getSettingsVersion, isEngineEnabled, saveSettings } from "../config/settings.js";
 import { listChannels } from "../config/store.js";
-import { ENGINE_IDS, adapterFor, engineLabel, harnessOf, isEngineId, isGatewayWideLicense, isRemovedLicense } from "../engines/registry.js";
+import { ENGINE_IDS, adapterFor, engineLabel, gatewayDefaultHarnessRefusal, harnessOf, isEngineId, isGatewayWideLicense, isRemovedLicense } from "../engines/registry.js";
 import { readLicensePool } from "../engines/license-state.js";
 import { normalizeLicensePool } from "./license-pool.js";
 import { assertEngineSelectable } from "../engines/selection.js";
@@ -56,6 +56,10 @@ const display = (row: ChannelRow) => ({
 // Why a license cannot be the gateway default, or "".
 export function defaultRefusal(engine: string): string {
   if (!isEngine(engine) || isRemovedLicense(engine)) return "That license no longer exists.";
+  // A license-only template ("Antigravity runs through an added license") or a license of a Beta
+  // harness: never everyone's default, whatever its switch says.
+  const harness = gatewayDefaultHarnessRefusal(engine);
+  if (harness) return harness;
   if (!isGatewayWideLicense(engine)) {
     return adapterFor(engine)?.channelScoped
       ? `${engineLabel(engine)} uses each channel's own account, so it cannot be the gateway default.`

@@ -9,7 +9,7 @@ import { writeSecretFile } from "./harden.js";
 import { getDb } from "../db/index.js";
 import { stripDeadSettings } from "./dead-fields.js";
 import { withOneConnectionList } from "./connection-list.ts";
-import { ENGINE_IDS, adapterOr, harnessOf, isGatewayWideLicense, isRemovedLicense, modelsForEngine, syncLicenseAdapters, utilityTurnOf } from "../engines/registry.js";
+import { ENGINE_IDS, adapterOr, gatewayDefaultHarnessRefusal, harnessOf, isGatewayWideLicense, isLicenseTemplate, isRemovedLicense, modelsForEngine, syncLicenseAdapters, utilityTurnOf } from "../engines/registry.js";
 import { builtinLicenseName, licenseChannelOf, licenseRecords, setBuiltinLicenseState } from "../engines/license-state.js";
 // Value-only import (the default endpoint constant). qwen.js reads settings LAZILY, so this
 // direction carries no cycle.
@@ -516,16 +516,18 @@ export const ENGINES = ENGINE_IDS;
 // default, so inheriting "missing key means enabled" would put a harness in every picker whose
 // every turn fails, and would make `git pull` change which provider a deployment can reach.
 // A shipped license an administrator REMOVED (engine-licenses.js) is off whatever the map says,
-// and no fallback below can switch it back on.
+// and no fallback below can switch it back on. So is a license-only TEMPLATE (registry
+// isLicenseTemplate, Antigravity's own id): it has no credential, and only a license an
+// administrator added of its harness runs — it is never "something the gateway can run".
 const engineIsOptIn = (id) => Boolean(adapterOr(id).optIn);
 export function isEngineEnabled(engine) {
   const id = String(engine || "");
   if (!ENGINES.includes(id)) return false;
-  if (isRemovedLicense(id)) return false;
+  if (isRemovedLicense(id) || isLicenseTemplate(id)) return false;
   const map = getSettings().engineEnabled;
   if (!map || typeof map !== "object") return !engineIsOptIn(id);
   const on = (e) => {
-    if (isRemovedLicense(e)) return false;
+    if (isRemovedLicense(e) || isLicenseTemplate(e)) return false;
     if (engineIsOptIn(e)) return map[e] === true;
     const inherited = adapterOr(e).enabledWith;
     return map[e] === undefined && inherited ? map[inherited] !== false : map[e] !== false;
@@ -548,11 +550,12 @@ export function getEngineEnabledMap() {
 
 export function getEngine() {
   const v = getSettings().engine;
-  // A license limited to one conversation is never the gateway default, whatever is stored.
-  const configured = ENGINES.includes(v) && isGatewayWideLicense(v) ? v : "claude";
+  // A license limited to one conversation is never the gateway default, whatever is stored; nor is
+  // a license-only template or a license of a Beta harness (registry gatewayDefaultHarnessRefusal).
+  const configured = ENGINES.includes(v) && isGatewayWideLicense(v) && !gatewayDefaultHarnessRefusal(v) ? v : "claude";
   // A disabled harness must not stay the gateway default just because it's the stored value —
   // resolve to the first enabled one instead of spawning a CLI the admin turned off.
-  return isEngineEnabled(configured) ? configured : getEnabledEngines().find(isGatewayWideLicense) || configured;
+  return isEngineEnabled(configured) ? configured : getEnabledEngines().find((id) => isGatewayWideLicense(id) && !gatewayDefaultHarnessRefusal(id)) || configured;
 }
 
 // The licenses the gateway default may move to when the default license fails: "" (none), "any",
@@ -1089,6 +1092,7 @@ export function getClaudeModelRates() {
 export const DEFAULT_ASSUMED_MODELS = Object.freeze({
   claude: "claude-opus-5",
   codex: "gpt-5.6-sol",
+  agy: "gemini-3.1-pro-low",
 });
 
 export function getAssumedModels() {

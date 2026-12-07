@@ -4,14 +4,16 @@
 // on has one (or on what that account lists today), so the command is replaced with one that
 // fails: discovery then leaves the shipped lists in place, which is what the tests assert on.
 // (ensureTestEnv() in ../helpers.js now keeps Codex discovery out of EVERY test process; this
-// stricter variant, which fails every invocation of the three CLIs, stays for the files that
-// were written against it.)
+// stricter variant, which fails every invocation of these CLIs, stays for the files that
+// were written against it.) Antigravity needs no stub: its catalog is static
+// (src/engines/agy-models.ts) and its discovery never starts a process; `agy` is failed here too so
+// a regression that shells out shows as an empty list, not as whatever this machine has installed.
 import { chmodSync, mkdtempSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
 const bin = mkdtempSync(path.join(os.tmpdir(), "cg-shipped-models-"));
-for (const command of ["codex", "claude", "qwen"]) {
+for (const command of ["codex", "claude", "qwen", "agy"]) {
   writeFileSync(path.join(bin, command), "#!/bin/sh\nexit 1\n");
   chmodSync(path.join(bin, command), 0o755);
 }

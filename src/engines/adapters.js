@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import path from "node:path";
 import { resolveClaudeMcpConfig } from "./claude-mcp.js";
 import { runClaude, buildClaudeEnv, buildPersistentArgs, canUseClaudeWarmPool } from "./claude.js";
@@ -11,13 +12,16 @@ import { runtimeTargetOr } from "./runtime-target.js";
 import { readCodexAuthState } from "./codex-auth.js";
 import { codexEngineHome } from "../config/paths.js";
 import { hostClaudeStateDir, hostCodexStateDir } from "./host-state.js";
-import { discoverCodexModels } from "./model-discovery.js";
+import { discoverAgyModels, discoverCodexModels } from "./model-discovery.js";
 import { requirePluginRuntime } from "../gateway/plugin-runtime.js";
 import { makeChannelCodexAdapter } from "./codex-channel.js";
 import { makeCodexEuAdapter } from "./codex-eu.js";
 import { makeBedrockAdapter } from "./bedrock.js";
 import { buildLicenseAdapters } from "./license-adapters.js";
 import { claudeUtilityTurn, codexUtilityTurn } from "./utility-turn.ts";
+import { runAgy } from "./agy.ts";
+import { AGY_EFFORTS, agyModelFamilies, agyModelSlug, agySlugsOf } from "./agy-models.ts";
+import { resolveAgyMcpConfig } from "./agy-mcp.ts";
 
 // Which Claude login the gateway is using (src/gateway/claude-login.js). Imported LAZILY: that
 // module reads a setting, src/config/settings.js imports the engine registry, and the registry
@@ -438,7 +442,109 @@ const codex = validateEngineAdapter({
   },
 });
 
-export const BUILTIN_ENGINE_ADAPTERS = Object.freeze([claude, codex, makeChannelCodexAdapter(codex), makeCodexEuAdapter(codex), makeBedrockAdapter(claude), ...QWEN_PROVIDERS.map(makeQwenAdapter)]);
+// The Antigravity CLI version the image pins (containers/versions.json binaries.agy.version), read
+// from the file the image build reads, never from a process. "" when it cannot be read.
+function pinnedAgyVersion() {
+  try {
+    const versions = JSON.parse(readFileSync(new URL("../../containers/versions.json", import.meta.url), "utf8"));
+    return String(versions?.binaries?.agy?.version || "");
+  } catch {
+    return "";
+  }
+}
+
+// What the image's `cg.agy.version` label says about the pin, from labels a caller already read
+// (a health check never inspects the image itself): true or false when they were handed in, null
+// when nothing said.
+function agyImageFacts(options = {}) {
+  const pinned = pinnedAgyVersion();
+  const labels = options?.imageLabels && typeof options.imageLabels === "object" ? options.imageLabels : null;
+  const built = labels ? String(labels["cg.agy.version"] || "") : "";
+  const matches = labels ? Boolean(pinned) && built === pinned : null;
+  const detail = matches === null
+    ? "the built image was not inspected by this check; `npm run build:image` brings it to the pin"
+    : matches ? `the built image carries Antigravity ${built}`
+      : `the built image carries Antigravity ${built || "(none)"}, not the pinned ${pinned || "(unknown)"}; run \`npm run build:image\``;
+  return { pinned, label: "cg.agy.version", built, matches, detail };
+}
+
+// Antigravity (Google's `agy` CLI, a Beta harness), registered as a LICENSE-ONLY TEMPLATE
+// (contract.js `licenseOnly`): its id stays a registered harness so a directive, the run API and an
+// approved-harness entry can name it, but this adapter holds no credential and never runs — every
+// Antigravity turn runs on a license an administrator added (license-state.js agy kinds), which
+// spreads these facts. Until one exists it is offered nowhere (registry isOfferedHarness), enabled
+// nowhere (settings isEngineEnabled) and refused as the gateway default.
+//   • Runs only in the channel container (`hostRuntime: false`): the CLI ships in the image only.
+//   • Its MCP servers reach it through a private per-run HOME (`home-file`, gateway/agy-run-home.ts).
+//   • Its models carry the effort in the slug (agy-models.ts): the pickers list families and
+//     efforts, the runner passes the joined slug.
+//   • No warm pool, steer, native fork, /compact or permission_prompt; tokens only, never a cost.
+//   • No cross-harness failover edge (registry FALLBACK_GRAPH): a failed default ends the turn
+//     with Antigravity's own error and the manual-switch hint (run-attempts/failover.ts).
+const AGY_FAMILIES = agyModelFamilies();
+const agy = validateEngineAdapter({
+  pluginCapabilities: { sourceManifest: "codex", manifest: "", components: ["skills", "mcpServers"] },
+  resolveOptionalMcpConfig: resolveAgyMcpConfig,
+  id: "agy", label: "Antigravity", cli: "agy", defaultModelKey: "defaultAgyModel", defaultEffortKey: "defaultAgyEffort",
+  // The conversation's one list of selected catalog connections, stored as Claude stores it.
+  mcpMetaKey: "allowedMcps", mcpSelection: "pattern",
+  instructionFile: "AGENTS.md", skillsDir: ".agents/skills", mcpTransport: "home-file", contextWindow: 1_000_000,
+  // The CLI lists, reads and searches with tools of its own in every mode.
+  nativeFileRead: true,
+  efforts: [...AGY_EFFORTS],
+  models: AGY_FAMILIES,
+  mintsOwnSessionId: true,
+  optIn: true,
+  licenseOnly: true,
+  // The runner's own "the provider did not answer" kind (agy-stream.ts classifyAgyFailure).
+  transientKinds: Object.freeze(["transient"]),
+  supports: { nativeFork: false, warmPool: false, interruptSteer: false, permissionPrompt: false, compact: false, realCost: false, usageLimitFallback: false, userSkillOverlay: true, settingsFile: false, hostRuntime: false, networkModes: FULL_NETWORK_MODES },
+  modelBelongs: (m) => /^gemini-/.test(m),
+  resumeCommand: (id) => `agy --conversation ${id}`,
+  // The network fact only: the tool posture is not compiled into a flag (the CLI has no bypass).
+  compileConfinement: (request) => baseCompile("agy", request, FULL_NETWORK_MODES),
+  async run(ctx) {
+    const r = ctx.runtime || {};
+    const target = runtimeTargetOr(ctx.target, ctx.cwd);
+    // Lazy for the reason claudeLogin() is: the registry imports this file.
+    const { licenseTemplateRefusal, hostRuntimeRefusal } = await import("./registry.js");
+    const refused = (message) => Object.assign(new Error(message), {
+      details: { engine: this.id, runtime: target?.backend || "", replaySafe: true, toolUseCount: 0 },
+    });
+    // The template has no credential: it fails before anything is spawned, naming the remedy.
+    if (!this.license) throw Object.assign(refused(licenseTemplateRefusal(this.id)), { code: "engine_license_only" });
+    // The run-stage refuses a host turn first (run-stages/runtime.ts); this is the runner's own
+    // guard, for a caller that reached the adapter another way.
+    if (this.supports.hostRuntime === false && target?.backend === "host") throw refused(hostRuntimeRefusal(this.id));
+    const helper = target?.runtime?.helperCommand?.(target, "agy-launcher");
+    if (!helper || !r.runHome) throw refused("Antigravity was not started: this run has no private home to start it in.");
+    return runAgy({
+      cwd: ctx.cwd, prompt: ctx.prompt, engine: this.id,
+      sessionId: ctx.session?.id, isNewSession: ctx.session?.fresh,
+      model: agyModelSlug(r.model || "", r.effort || "", agySlugsOf(this.models)),
+      settings: r.agySettings || null,
+      launcher: [helper.command, ...(helper.args || []), r.runHome, "--"],
+      extraEnv: r.channelEnv, identityEnv: r.agyIdentityEnv || null, browserNamespace: r.browserNamespace,
+      target, artifactDir: ctx.artifactDir ?? target.artifactDir ?? null,
+      timeoutMs: r.timeoutMs, maxSilenceMs: r.maxSilenceMs, signal: r.signal,
+      onDelta: r.onDelta, onEvent: r.onEvent, onSessionResolved: r.onSessionResolved, onToolStep: r.onToolStep || null,
+    });
+  },
+  interrupt: () => false,
+  discoverMcps: () => listEngineMcps("claude"),
+  // The pinned CLI's catalog, from agy-models.ts: never a process.
+  discoverModels: () => discoverAgyModels(),
+  // Never starts a process: the CLI exists only inside the image. It reports the version the image
+  // pins and, when the caller read the built image's labels, whether `cg.agy.version` matches.
+  async health(options = {}) {
+    const image = agyImageFacts(options);
+    return image.pinned
+      ? { ready: true, version: `${image.pinned} (image pin)`, image }
+      : { ready: false, error: "the Antigravity pin in containers/versions.json could not be read", image };
+  },
+});
+
+export const BUILTIN_ENGINE_ADAPTERS = Object.freeze([claude, codex, makeChannelCodexAdapter(codex), makeCodexEuAdapter(codex), makeBedrockAdapter(claude), ...QWEN_PROVIDERS.map(makeQwenAdapter), agy]);
 
 // The adapters of the licenses an administrator added (license-adapters.js), built from the same
 // two base harnesses as every built-in above. Unvalidated: the registry validates the set.

@@ -80,7 +80,7 @@ import { invalidModelOrEffort, cleanConversationTemplate, cleanDmTemplate, clean
 // afterwards (the effects the changed keys declare, the settings that need a restart).
 import { changedSettingKeys, planPlainWrite, restartNeededOf, runSettingsEffects, secretShapeChecks, settingsEffectsOf } from "../settings-write.ts";
 import { gatewaySettingsSchema } from "../gateway-settings-schema.ts";
-import { engineLabel, engineUiManifest, isGatewayWideLicense, isRemovedLicense, refreshEngineModels } from "../../engines/registry.js";
+import { engineLabel, engineUiManifest, gatewayDefaultHarnessRefusal, isGatewayWideLicense, isLicenseTemplate, isRemovedLicense, refreshEngineModels } from "../../engines/registry.js";
 // The Anthropic-compatible provider table — one settings card, one credential pair, per entry.
 import { QWEN_PROVIDERS } from "../../engines/qwen.js";
 import { gatewayCodexLoginStatus, startGatewayCodexLogin, cancelGatewayCodexLogin } from "../../gateway/channel-codex-login.js";
@@ -342,16 +342,20 @@ export function createSettingsRouter({
       // failing open at read time.
       if (body.engineEnabled && typeof body.engineEnabled === "object" && !Array.isArray(body.engineEnabled)) {
         // A license an administrator removed stays off: only Restore (routes/licenses.js) brings it
-        // back, never a switch in a stale or hand-written save.
+        // back, never a switch in a stale or hand-written save. A license-only template (registry
+        // isLicenseTemplate) is never on: only a license an administrator added of it runs.
         const next = Object.fromEntries(ENGINES.map((id) => [
           id,
-          isRemovedLicense(id) ? false : typeof body.engineEnabled[id] === "boolean" ? body.engineEnabled[id] : isEngineEnabled(id),
+          isRemovedLicense(id) || isLicenseTemplate(id) ? false : typeof body.engineEnabled[id] === "boolean" ? body.engineEnabled[id] : isEngineEnabled(id),
         ]));
         // Something every conversation can run on: a license limited to one conversation is not that.
         if (!ENGINES.some((id) => isGatewayWideLicense(id) && next[id])) return res.status(400).json({ error: "at least one engine must stay enabled" });
         patch.engineEnabled = next;
       }
       if (typeof body.engine === "string" && ENGINES.includes(body.engine)) {
+        // A license-only template, or a license of a Beta harness, is never everyone's default.
+        const harnessRefusal = gatewayDefaultHarnessRefusal(body.engine);
+        if (harnessRefusal) return res.status(400).json({ error: harnessRefusal });
         // The default engine and the enable switches are saved in the SAME request, so validate the
         // engine against the state being written, not the state on disk.
         const enabledAfter = patch.engineEnabled ? patch.engineEnabled[body.engine] : isEngineEnabled(body.engine);

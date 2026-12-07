@@ -351,6 +351,7 @@ async function parentTests(): Promise<void> {
     defaultBedrockModel: "sonnet",
     defaultQwenModel: "qwen3.8-flash",
     defaultQwenEuModel: "qwen3.7-max",
+    defaultAgyModel: "",
     "licenseDefaultModel:claude-api-0000c0de": "golden-large",
     defaultClaudeEffort: "high",
     defaultCodexEffort: "max",
@@ -358,6 +359,7 @@ async function parentTests(): Promise<void> {
     defaultBedrockEffort: "low",
     defaultQwenEffort: "xhigh",
     defaultQwenEuEffort: "medium",
+    defaultAgyEffort: "",
     "licenseDefaultEffort:claude-api-0000c0de": "low",
     qwenProviders: [
       {
@@ -473,6 +475,7 @@ async function parentTests(): Promise<void> {
       "claude-bedrock": false,
       qwen: false,
       "qwen-eu": false,
+      agy: false,
       "claude-api-0000c0de": true
     },
     enginePool: "",
@@ -774,7 +777,7 @@ async function parentTests(): Promise<void> {
     clearFlag("clearSkillsWebhookSecret", "skillsWebhookSecret"),
     { key: "accessGrants", accept: [{ body: { accessGrants: { skills: [], allowedMcps: [] } }, stored: { accessGrants: { skills: [], allowedMcps: [] } } }], ignore: [{ accessGrants: [] }, { accessGrants: "all" }] },
     // ── Engines ──
-    { key: "engineEnabled", accept: [{ body: { engineEnabled: { "codex-eu": true, unknown: true } }, stored: { engineEnabled: { ...ENABLED, "codex-eu": true } } }],
+    { key: "engineEnabled", accept: [{ body: { engineEnabled: { "codex-eu": true, unknown: true } }, stored: { engineEnabled: { ...ENABLED, "codex-eu": true, agy: false } } }],
       refuse: [bad400({ engineEnabled: { claude: false, codex: false, "codex-channel": false, [SEED_LICENSE_ID]: false } }, "at least one engine must stay enabled")], ignore: [{ engineEnabled: [] }] },
     { key: "engine", accept: [{ before: { enginePool: "any" }, body: { engine: "claude" }, stored: { engine: "claude", enginePool: "" } }],
       refuse: [bad400({ engine: "qwen" }, 'engine "qwen" is disabled — enable it or pick another default')], ignore: [{ engine: "nope" }, { engine: 5 }] },
@@ -899,6 +902,7 @@ async function parentTests(): Promise<void> {
     defaultBedrockModel: ["opus", "gpt-6.2-sol", "Claude Extra"],
     defaultQwenModel: ["qwen3.8-max", "opus", "Qwen (Claude Code)"],
     defaultQwenEuModel: ["qwen3.8-max", "opus", "Qwen EU (Claude Code)"],
+    defaultAgyModel: ["gemini-3.1-pro-low", "opus", "Antigravity"],
     [`licenseDefaultModel:${SEED_LICENSE_ID}`]: ["", "gpt-6.2-sol", "Golden server"],
   };
   const modelKeys = [...new Set((ENGINE_IDS as string[]).map((id) => requireAdapter(id).defaultModelKey as string))];

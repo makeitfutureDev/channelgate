@@ -6,7 +6,7 @@
 // harness is looked at; a switched-off harness is substituted before the channel's approved list
 // is asked, so an explicit unapproved request is refused and never quietly substituted.
 import { getEngine, getEnginePool, isEngineEnabled, getEnabledEngines, ENGINES } from "../../config/settings.js";
-import { engineSupports, requireAdapter, engineLabel, sameHarness, harnessOf, modelBelongsToEngine } from "../../engines/registry.js";
+import { engineSupports, requireAdapter, engineLabel, sameHarness, harnessOf, isLicenseTemplate, licenseTemplateRefusal, modelBelongsToEngine } from "../../engines/registry.js";
 import { harnessLabel, isLicenseShapedId } from "../../engines/license-state.js";
 import { getThreadEngine, getThreadLicensePool, getThreadModel } from "../thread-engine.js";
 import { getSession, getSessionEngine, getSessionRuntime } from "../sessions.js";
@@ -179,7 +179,9 @@ export async function substituteDisabledHarness(ctx: AfterCompact): Promise<Subs
     if (!sameHarnessSubstitute && enginePinnedByUser) {
       return refuse({
         slug: entry.slug, cwd: "", model: "", engine,
-        content: `${engineLabel(engine)} is disabled in gateway Settings and no other ${harnessLabel(harnessOf(engine))} license can run here. Enable it or select another harness for this thread.`,
+        // A license-only template (Antigravity's own id) is never switched on: name the remedy.
+        content: isLicenseTemplate(engine) ? licenseTemplateRefusal(engine)
+          : `${engineLabel(engine)} is disabled in gateway Settings and no other ${harnessLabel(harnessOf(engine))} license can run here. Enable it or select another harness for this thread.`,
         sessionId: null, isNew: false, usage: {}, costUSD: 0, durationMs: 0, engineRefused: true,
       });
     }

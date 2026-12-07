@@ -70,7 +70,9 @@ test("the facts hold today's values", () => {
 
 test("the token shape is the CLI that ran: exactly the old codex test, deleted licenses keeping the Claude shape", () => {
   const usage = { input_tokens: 1_200, prompt_tokens: 9, cache_read_input_tokens: 30_000, cache_creation_input_tokens: 800, output_tokens: 450, cached_input_tokens: 400, cache_write_input_tokens: 70 };
-  for (const engine of ENGINES) {
+  // A license-only template (Antigravity's own id) postdates the old test: its CLI's own token shape
+  // (cache_read_tokens, no cache writes) is pinned in test/agy-adapter.test.ts.
+  for (const engine of ENGINES.filter((id: string) => !registry.isLicenseTemplate(id))) {
     const adapter: Loose | null = registry.adapterFor(engine);
     const old = engine === "codex" || adapter?.modelFamily === "codex" || adapter?.cli === "codex";
     assert.equal(old, adapter?.cli === "codex", `equivalence for ${engine || "(empty)"}`);

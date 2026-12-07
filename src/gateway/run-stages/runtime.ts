@@ -8,10 +8,13 @@ import { runtimeSupports } from "../../runtimes/contract.js";
 import { codexHarnessFor } from "../channel-codex-paths.js";
 import { ensureChannelFolder } from "../folders.js";
 import { requireProductLicenseAdmission } from "./product-license.ts";
+import { hostRuntimeRefusal, runsOnHost } from "../../engines/registry.js";
+import { refuse } from "./pipeline.ts";
+import type { Refusal } from "./pipeline.ts";
 import type { DisplacedSkill } from "../skills/displaced.ts";
 import type { AfterProductLicense, AfterRuntime, FolderFacts, RuntimeFacts, Untyped } from "./types.ts";
 
-export async function resolveRuntimeTarget(ctx: AfterProductLicense): Promise<RuntimeFacts> {
+export async function resolveRuntimeTarget(ctx: AfterProductLicense): Promise<RuntimeFacts | Refusal> {
   // Nothing is provisioned, minted or spawned for a turn the product license did not admit.
   requireProductLicenseAdmission(ctx);
   const { channelId, overrides, entry, meta, channelMeta, runGrants, channelAdminMode, trustedAdminAuthor, engine, enginePinnedByUser, requestedEngine, storedEngine, seams } = ctx;
@@ -36,6 +39,15 @@ export async function resolveRuntimeTarget(ctx: AfterProductLicense): Promise<Ru
     ...(overrides ? { adminMode: Boolean(meta.adminMode || channelAdminMode) } : {}),
   }, { isAdminAuthor: trustedAdminAuthor });
   const isolatedRuntime = runtimeSupports(target, "isolated");
+  // A harness that ships only in the channel image (adapter `supports.hostRuntime: false`:
+  // Antigravity) cannot run in a `/sudo` thread, whose turns run on the daemon's own host. Refused
+  // before anything is provisioned or spawned, naming the harnesses that do run there.
+  if (!isolatedRuntime && !runsOnHost(runtimeEngine)) {
+    return refuse({
+      slug: entry.slug, cwd: "", model: "", engine: runtimeEngine, content: hostRuntimeRefusal(runtimeEngine),
+      engineRefused: true, sessionId: null, isNew: false, usage: {}, costUSD: 0, durationMs: 0,
+    });
+  }
   // The engine's own credential inside an isolated runtime, resolved once per turn and memoized.
   // The resolver itself still lives in the orchestrator (see `claudeCredentialResolver` there).
   const { claudeRelayOnce, claudeCredentialFor } = seams.claudeCredentialResolver({ target, isolatedRuntime, channelId });

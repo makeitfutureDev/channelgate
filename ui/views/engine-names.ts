@@ -13,6 +13,8 @@ export interface EngineManifest {
   licenseLabel?: string;
   builtin?: boolean;
   customName?: string;
+  /** A license-only template (Antigravity's own id): no credential, never counted as a license. */
+  licenseOnly?: boolean;
 }
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
@@ -26,6 +28,7 @@ export function readEngineManifests(value: unknown): EngineManifest[] {
     id: item.id as string,
     label: text(item.label), harness: text(item.harness), cli: text(item.cli), harnessLabel: text(item.harnessLabel),
     licenseLabel: text(item.licenseLabel), builtin: typeof item.builtin === "boolean" ? item.builtin : undefined, customName: text(item.customName),
+    licenseOnly: item.licenseOnly === true ? true : undefined,
   }));
 }
 
@@ -44,6 +47,7 @@ export function engineDisplayName(manifests: readonly EngineManifest[] | null | 
   const manifest = list.find(item => item.id === id);
   if (!manifest) return String(id || "");
   const harness = harnessOf(manifest);
-  if (list.filter(item => harnessOf(item) === harness).length < 2) return harnessLabelOf(list, harness);
+  // A template is not one of the harness's licenses: its single added license reads as the harness.
+  if (list.filter(item => harnessOf(item) === harness && item.licenseOnly !== true).length < 2) return harnessLabelOf(list, harness);
   return manifest.builtin === false || manifest.customName ? `${harnessLabelOf(list, harness)} · ${licenseLabelOf(manifest)}` : String(manifest.label || id);
 }

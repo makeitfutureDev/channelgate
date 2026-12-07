@@ -1,5 +1,6 @@
 import { execFile } from "node:child_process";
 import { codexNoTelemetryArgs } from "./codex-telemetry.js";
+import { agyModelFamilies } from "./agy-models.ts";
 
 const MODEL_ID_RE = /^[a-z0-9][a-z0-9._-]{0,127}$/i;
 const EFFORT_RE = /^[a-z][a-z0-9_-]{0,31}$/i;
@@ -53,4 +54,11 @@ export function discoverCodexModels({
       resolve(models);
     });
   });
+}
+
+// Antigravity's selectable models are the pinned CLI's own list (agy-models.ts), read from the
+// source rather than from `agy models`: the CLI exists only inside the image, and listing models
+// must never start a process.
+export function discoverAgyModels() {
+  return Promise.resolve(agyModelFamilies());
 }

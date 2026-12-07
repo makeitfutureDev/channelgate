@@ -117,6 +117,20 @@ test("a second license shows the License control, and the picks map to engine + 
   await licenses.deleteLicense(seat.id);
 });
 
+test("a license-only template is listed nowhere a license is picked, locked or counted until a license of it exists", () => {
+  const manifests = engineUiManifest();
+  assert.ok(manifests.some((m) => m.id === "agy" && m.licenseOnly === true), "the template rides the manifest");
+  assert.ok(!ui.harnessList(manifests).some((h) => h.id === "agy"));
+  assert.ok(!ui.lockOptionGroups(manifests).some((g) => g.harness === "agy"));
+  assert.deepEqual(ui.usableLicenses({ manifests, enabled: { agy: true } }, "agy"), [], "switched on or not, the template is no license");
+  // An added license brings the harness in, and it alone is its license.
+  const license = { ...manifests.find((m) => m.id === "agy"), id: "agy-api-0123abcd", licenseOnly: false, builtin: false, label: "Gemini key", licenseLabel: "Gemini key" };
+  const withLicense = [...manifests, license];
+  assert.deepEqual(ui.harnessList(withLicense).find((h) => h.id === "agy"), { id: "agy", label: "Antigravity" });
+  assert.deepEqual(ui.lockOptionGroups(withLicense).find((g) => g.harness === "agy").licenses.map((l) => l.id), ["agy-api-0123abcd"]);
+  assert.equal(ui.engineDisplayName(withLicense, "agy-api-0123abcd"), "Antigravity");
+});
+
 test("the lock offers each harness as a whole and each license, and stores a harness-wide entry once", async () => {
   const work = licenses.createLicense({ kind: "codex-login", label: "Lock ChatGPT", type: "business" });
   const manifests = engineUiManifest();

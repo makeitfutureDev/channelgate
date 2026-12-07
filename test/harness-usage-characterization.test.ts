@@ -84,7 +84,8 @@ const eachEngine = <T>(fn: (engine: string, role: string) => T): Record<string, 
   Object.fromEntries(ROLES.map((role) => [role, fn(ENGINES[role], role)]));
 
 test("the table is every registered engine, one license of each kind and four ids no adapter answers to", () => {
-  assert.deepEqual([...registry.ENGINE_IDS].sort(), ROLES.map((role) => ENGINES[role]).filter((id) => registry.adapterFor(id)).sort());
+  // A license-only template (Antigravity's own id) never runs a turn, so it has no row here.
+  assert.deepEqual([...registry.ENGINE_IDS].filter((id: string) => !registry.isLicenseTemplate(id)).sort(), ROLES.map((role) => ENGINES[role]).filter((id) => registry.adapterFor(id)).sort());
   for (const role of ["goneCodexLogin", "goneClaudeLogin", "empty", "unknown-engine"]) assert.equal(registry.adapterFor(ENGINES[role]), null, role);
   assert.match(licenses.goneCodexLogin, /^codex-lic-/);
   assert.match(licenses.goneClaudeLogin, /^claude-lic-/);

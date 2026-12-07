@@ -36,9 +36,9 @@ import {
   defaultChannelMeta,
 } from "../config/store.js";
 import { assertChannelEngineApproved } from "./channel-engines.js";
-import { normalizeLicensePool } from "./license-pool.js";
+import { harnessSelection, normalizeLicensePool } from "./license-pool.js";
 import { assertEngineSelectable } from "../engines/selection.js";
-import { unservedModelReason } from "../engines/registry.js";
+import { isLicenseTemplate, licenseTemplateRefusal, unservedModelReason } from "../engines/registry.js";
 import { runMessage, effectiveMeta, applyRunOverrides } from "./run.js";
 import { ATTACHMENT_MAX_BYTES, oversizeMessage, readBoundedBytes } from "../util/bounded-bytes.js";
 import { ensureRealDir, writeNoFollow, writeStreamNoFollow } from "./safe-fs.js";
@@ -781,6 +781,18 @@ async function startClaimedRun({ author, channel, file, fileUrl, fileName, webho
   const meta = effectiveMeta((await getChannelMeta(slug)) ?? defaultChannelMeta({ channelId: entry.channelId, name: entry.name, type: entry.type, isDM: entry.isDM }));
   const refused = await userPrincipalRefusal(principal, entry, meta);
   if (refused) return refused;
+  // A license-only harness (registry isLicenseTemplate: Antigravity) names no credential of its
+  // own. `harness: "agy"` resolves the way the `agy` directive does — this conversation's usable
+  // license of it, with its implied pool unless `licenses` named one — or is refused with the remedy.
+  if (engineOv && isLicenseTemplate(engineOv)) {
+    const picked = harnessSelection(engineOv, meta, { noLicenseStep: true });
+    if (!picked.engine) return { ok: false, code: 400, error: licenseTemplateRefusal(engineOv) };
+    try {
+      overrides.licensePool = (overrides.licensePool ? normalizeLicensePool(overrides.licensePool, picked.engine) : picked.licensePool) || undefined;
+    } catch (error) { return { ok: false, code: 400, error: error.message }; }
+    engineOv = picked.engine;
+    overrides.engine = picked.engine;
+  }
   // Reject an explicit disallowed override before preparing files or posting a kickoff. Reused
   // conversations resolve their session owner later, under the ordinary run admission guard.
   try {

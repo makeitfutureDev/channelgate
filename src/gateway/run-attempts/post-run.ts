@@ -13,6 +13,7 @@ import type { Untyped } from "../run-stages/types.ts";
 import { discardFallbackSessions, saveSession, sessionGeneration } from "../sessions.js";
 import { recordUsage } from "../usage.js";
 import type { AttemptLoopState, AttemptLoopTurn, AttemptResult, TurnFacts } from "./types.ts";
+import { pinnedFailureDetails } from "./failover.ts";
 
 /** The facts every result of the turn carries. Built once, before the first attempt. */
 export function baseResultFacts(ctx: TurnFacts, state: AttemptLoopState): Record<string, unknown> {
@@ -134,8 +135,8 @@ export async function recordFailedTurn(turn: AttemptLoopTurn, error: any): Promi
   const { engine, outputSecrets, origin, channelId, entry, authorId } = ctx;
   // Credential gates and license-pool failures can bypass the primary provider catch. Preserve
   // diagnostic pin facts for their terminal error too, without authorizing any new replay.
-  if (failover.runtimePinned && (error?.details?.runtimeCredential || error?.details?.providerError === true)) {
-    error.details = { ...error.details, runtimePinned: true, pinnedEngine: engine, pinnedModel: state.model || "" };
+  if ((failover.runtimePinned || failover.outsideFallback) && (error?.details?.runtimeCredential || error?.details?.providerError === true)) {
+    error.details = { ...error.details, ...pinnedFailureDetails({ runtimePinned: failover.runtimePinned, engine, model: state.model }) };
   }
   // A retry/fallback can hit a newly exhausted cap after a primary attempt. Preserve that
   // fact when the outer admission wrapper turns the exception into a deliverable notice.

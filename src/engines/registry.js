@@ -46,11 +46,51 @@ export function harnessOf(engine) {
   return isHarnessId(cli) ? cli : harnessOfLicenseId(String(engine || ""));
 }
 export const sameHarness = (a, b) => Boolean(harnessOf(a)) && harnessOf(a) === harnessOf(b);
+// A harness's own id registered as a TEMPLATE (contract.js `licenseOnly`): it never runs, and is
+// never enabled, pooled or the gateway default; only an administrator-added license of its harness
+// runs. A license spread from the template inherits the flag and is not a template (`license`).
+export const isLicenseTemplate = (engine) => {
+  const adapter = adapterFor(engine);
+  return Boolean(adapter) && adapter.licenseOnly === true && !adapter.license;
+};
+// The sentence a template is refused with, wherever it would be selected, run or made default.
+export function licenseTemplateRefusal(engine) {
+  const label = harnessLabel(harnessOf(engine)) || engineLabel(engine);
+  return `${label} runs through an added license. An organization admin adds one on the gateway's Licenses page, then picks ${label} again.`;
+}
+// A harness id that is registered at all — the template included — so a stored approved-harness
+// entry naming it stays well-formed while its last license is gone (channel-engines.js).
+export const isRegisteredHarness = (id) => isHarnessId(id) && isEngineId(id);
 // The harnesses a person may choose, approve or be told to switch to: those whose own id is a
 // registered engine. A harness declared before this build can run it (license-state.js) is
-// offered nowhere until then.
-export const isOfferedHarness = (id) => isHarnessId(id) && isEngineId(id);
+// offered nowhere until then, and a license-only harness only once a license of it exists.
+export const isOfferedHarness = (id) => isRegisteredHarness(id)
+  && (!isLicenseTemplate(id) || licensesOfHarness(id).some((license) => license !== id && !isRemovedLicense(license)));
 export const offeredHarnessIds = () => HARNESS_IDS.filter(isOfferedHarness);
+// Whether the harness of `engine` can run on the daemon's own host (a `/sudo` thread). A harness
+// that declares no answer could always do so.
+export const runsOnHost = (engine) => adapterFor(engine)?.supports?.hostRuntime !== false;
+// The sentence a host turn of such a harness is refused with, naming the harnesses that do run there.
+export function hostRuntimeRefusal(engine) {
+  const others = offeredHarnessIds().filter((id) => id !== harnessOf(engine) && runsOnHost(id)).map((id) => engineLabel(id));
+  const use = others.length ? ` Use ${others.length > 1 ? `${others.slice(0, -1).join(", ")} or ${others.at(-1)}` : others[0]} here.` : "";
+  return `${harnessLabel(harnessOf(engine)) || engineLabel(engine)} runs only in the channel container; this /sudo thread runs on the host.${use}`;
+}
+// The harness has no cross-harness failover edge (FALLBACK_GRAPH below), so a failure of it is never
+// answered by another harness automatically, whether the thread pinned it or a default chose it.
+// Read off the harness, not the license: a shipped license outside the graph (a provider endpoint)
+// still belongs to a harness that has one.
+export const harnessOutsideFailover = (engine) => Boolean(harnessOf(engine)) && fallbackTargets(harnessOf(engine)).length === 0;
+// Why `engine` cannot be the gateway default for a reason of its HARNESS, or "": a template runs
+// through an added license, and a Beta harness is chosen per conversation, never for everyone.
+export function gatewayDefaultHarnessRefusal(engine) {
+  if (isLicenseTemplate(engine)) return licenseTemplateRefusal(engine);
+  const harness = harnessOf(engine);
+  if (HARNESSES.find((entry) => entry.id === harness)?.beta === true) {
+    return `${harnessLabel(harness)} is in Beta, so it cannot be the gateway default. Pick it for a conversation or a thread instead.`;
+  }
+  return "";
+}
 // A model value an older picker posted for this engine's harness (license-state.js
 // `legacyPickerModels`): still a valid click on a button or dropdown already sitting in a chat.
 export function isLegacyPickerModel(engine, value) {
@@ -111,8 +151,9 @@ export const isGatewayWideLicense = (engine) => {
   const adapter = adapterFor(engine);
   return Boolean(adapter) && !adapter.channelScoped && !licenseChannelOf(adapter.id);
 };
-// The licenses a surface may LIST: everything registered that has not been removed.
-export const listedEngineIds = () => ENGINE_IDS.filter((id) => !isRemovedLicense(id));
+// The licenses a surface may LIST: everything registered that has not been removed, and is not a
+// license-only template (a harness id that names no credential of its own).
+export const listedEngineIds = () => ENGINE_IDS.filter((id) => !isRemovedLicense(id) && !isLicenseTemplate(id));
 // The provider-failure kinds this engine's runner reports as "the provider did not answer" — the
 // only kinds the orchestrator replays in place (src/gateway/run.js withTransientRetry). An engine
 // that declares none is simply never retried that way.
@@ -414,6 +455,8 @@ function modelIdFacts(manifest) {
   return { modelIdPattern: HARNESSES.find((entry) => entry.id === harness)?.modelIdPattern || null, modelIdExclude: null };
 }
 
+const addLicenseLabel = (label) => `Add ${/^[aeiou]/i.test(label) ? "an" : "a"} ${label} license`;
+
 // What the admin UI draws every engine control from. A removed built-in license is not in it, so
 // no picker, lock list or settings card can offer it.
 export function engineUiManifest() {
@@ -441,6 +484,12 @@ export function engineUiManifest() {
     ...modelIdFacts(manifest),
     // A harness's default license: the flow its own sign-in runs (license-state.js `gatewaySignIn`).
     gatewaySignIn: isDefaultLicense(manifest.id) ? HARNESSES.find((entry) => entry.id === harnessOf(manifest.id))?.gatewaySignIn || "" : "",
+    // A license-only template (isLicenseTemplate): never a usable engine, listed so the admin lists
+    // can offer `addLicenseLabel` instead. A license spread from it reads false here.
+    licenseOnly: isLicenseTemplate(manifest.id),
+    addLicenseLabel: isLicenseTemplate(manifest.id) ? addLicenseLabel(harnessLabel(harnessOf(manifest.id))) : "",
+    // The harness is in Beta (license-state.js): it is never the gateway default.
+    harnessBeta: HARNESSES.find((entry) => entry.id === harnessOf(manifest.id))?.beta === true,
   }));
 }
 

@@ -560,6 +560,20 @@
   discovery picks the lister by the engine's harness, and an id with no harness now has no listing
   ("<id>: this engine has no MCP listing.") instead of running `claude mcp list`; every shipped
   engine already asks by its harness id, so no listing changes.
+- Antigravity is registered as a license-only harness (`agy`, Beta): it never runs on its own id.
+  Picking it (the `agy` directive, a run API `harness: "agy"`, a thread pin or the Settings
+  default) with no Antigravity license answers "Antigravity runs through an added license. An
+  organization admin adds one on the gateway's Licenses page, then picks Antigravity again." It
+  appears in no picker or license list until a license of it exists (none can be added yet), is
+  never the gateway default, refuses `/sudo` threads ("runs only in the channel container"), and a
+  failure of it is never answered by another harness: the reply carries its own error and the
+  manual-switch hint. Settings gain `defaultAgyModel` / `defaultAgyEffort`. Contributors: the
+  adapter (`src/engines/adapters.js`, `agy-models.ts`, `agy-mcp.ts`) declares the new contract
+  facts `licenseOnly` and `supports.hostRuntime`; model discovery and health never start a process;
+  `harnessOutsideFailover` marks a failure for the hint without a takeover; a refusal that carries
+  `details.endsTurn` (the Antigravity work-folder check) ends the turn without retry, failover or
+  diagnosis; the gateway MCP's engine claims are `HARNESS_IDS`; MCP discovery lists Antigravity
+  through Claude's lister (its connections are Claude Code's).
 - Contributors: Google's Antigravity CLI is declared as a third harness, as facts only
   (`agy` in `HARNESSES` of `src/engines/license-state.js`, Beta, outside the failover graph) with
   three license kinds (`agy-login`, `agy-api`, `agy-gcp`) that are `available: false`: no license

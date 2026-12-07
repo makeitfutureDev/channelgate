@@ -33,14 +33,20 @@ const harness = harnessOf as (engine: string) => string;
  */
 export function runtimeSwitchHint(error: unknown, { session = "session", engines }: HintOptions = {}): string {
   const details: Record<string, any> = (error as { details?: Record<string, any> } | null)?.details || {};
-  if (details.providerError !== true && !(details.runtimeCredential === true && details.runtimePinned)) return "";
-  if (!details.runtimePinned && details.providerKind !== "usage_limit" && details.providerKind !== "authentication") return "";
+  // `outsideFallback`: the harness has no automatic failover at all (run-attempts/failover.ts), so
+  // its failure is answered like a pinned one even when a default chose it.
+  const held = Boolean(details.runtimePinned || details.outsideFallback);
+  if (details.providerError !== true && !(details.runtimeCredential === true && held)) return "";
+  if (!held && details.providerKind !== "usage_limit" && details.providerKind !== "authentication") return "";
   const other = engines ? engines.filter((id) => id !== details.engine) : (offeredHarnessIds() as string[]).filter((id) => id !== harness(details.engine));
   if (!other.length) return "";
   const names = other.map((id) => `\`${id}\``).join(" or ");
   if (details.runtimePinned) {
     const pin = details.pinnedModel ? `${label(details.engine)} · \`${details.pinnedModel}\`` : label(details.engine);
     return `This ${session} is pinned to ${pin}, so it was not switched automatically — say ${names} to move it, or /model to repin it.`;
+  }
+  if (details.outsideFallback) {
+    return `${label(harness(details.engine) || details.engine)} is never switched to another harness automatically — say ${names} in this ${session} to move it, or /model to pick another.`;
   }
   return `${label(details.engine)} is unavailable right now — say ${names} in this ${session} to run it on the other harness.`;
 }

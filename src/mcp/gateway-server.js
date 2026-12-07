@@ -30,6 +30,7 @@ import { gatewayRoot } from "../config/paths.js";
 import { verifyGatewayCapability } from "../gateway/mcp-capability.js";
 import { permissionPromptIsModelOnly } from "../gateway/direct-permission-requests.ts";
 import { adapterFor, harnessOf } from "../engines/registry.js";
+import { HARNESS_IDS } from "../engines/license-state.js";
 import { register as registerSchedules } from "./tools/schedules.js";
 import { register as registerBackground, registerPermissionPrompt } from "./tools/background.js";
 import { register as registerChannelAdmin, registerMemoryTool, registerMemoryReadTools } from "./tools/channel-admin.js";
@@ -145,7 +146,9 @@ export function createDirectDaemonIpc(handlers = {}) {
 // A4: CG_* identity strings are not authority. The daemon signs the complete run identity and the
 // MCP server derives every principal field from that grant. Validation is repeated at the tool-call
 // chokepoint so an expired/tampered capability cannot retain a live session.
-const ENGINE_CLAIMS = ["claude", "codex"];
+// The harness ids a signed `engine` claim may name as the run's active engine: every harness the
+// gateway declares (license-state.js), so a new harness needs no edit here.
+const ENGINE_CLAIMS = HARNESS_IDS;
 
 // Only the exact "full" value (or no value at all) exposes the whole control plane; anything else
 // is a reduced set, so a typo can never widen a helper. "ssh" is an interactive SSH session's

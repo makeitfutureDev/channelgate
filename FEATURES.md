@@ -1,5 +1,52 @@
 # ChannelGate — Features
 
+## Antigravity is registered as a license-only harness (0.7.3, 2026-12-07)
+
+Google's Antigravity CLI (`agy`) now has an engine adapter (`agy` in `src/engines/adapters.js`),
+registered as a LICENSE-ONLY TEMPLATE (adapter fact `licenseOnly`, validated in
+`src/engines/contract.js`; `isLicenseTemplate` in `src/engines/registry.js`). Its id is a
+registered harness, so the `agy` directive, the run API's `harness: "agy"` and an approved-harness
+entry `harness:agy` can name it, but it holds no credential and never runs: every Antigravity turn
+runs on a license an administrator adds of one of the Antigravity kinds, which spreads the
+template's facts. The Antigravity license kinds themselves stay unavailable in this release, so no
+Antigravity turn is reachable yet; what changes is what a person is told.
+
+- Manifest: label "Antigravity", instruction file `AGENTS.md`, skills in `.agents/skills`, MCP
+  over a private per-run HOME (`home-file`), a 1,000,000-token context, Claude's pattern-shaped
+  connection selection (`allowedMcps`; SSE-only connections are listed unavailable with
+  "Antigravity speaks stdio and streamable HTTP only", `src/engines/agy-mcp.ts`), resume with
+  `agy --conversation <id>`, network on and off. No warm pool, steer, native fork, `/compact`,
+  `permission_prompt`, settings file or real cost; personal skill overlays yes.
+- Models: a static catalog of the pinned CLI (`src/engines/agy-models.ts`, CLI 1.5.25). The model
+  pickers list families (`gemini-4-neon`, `gemini-3.1-pro`, …), the effort pickers the suffixes a
+  family has (`low`, `medium`, `high`, `xhigh`), and the runner joins them into the CLI's slug
+  (`gemini-4-neon-high`); a full slug passes through. Settings keys `defaultAgyModel` /
+  `defaultAgyEffort`; the assumed default model is `gemini-3.1-pro-low`. Model discovery and the
+  health check never start a process: health reports the image's pinned version ("1.5.25 (image
+  pin)") and, when the caller read the built image's labels, whether `cg.agy.version` matches.
+- Never enabled, pooled or the gateway default, whatever `engineEnabled.agy` says. Selecting it
+  (the directive, a run API harness, a thread pin, the Settings default) with no usable license
+  answers "Antigravity runs through an added license. An organization admin adds one on the
+  gateway's Licenses page, then picks Antigravity again." The harness appears in no picker,
+  approved-harness option or admin license list until a license of it exists; a license of it is
+  never the gateway default either: "Antigravity is in Beta, so it cannot be the gateway default.
+  Pick it for a conversation or a thread instead."
+- Container only (`supports.hostRuntime: false`): a `/sudo` thread on it is refused before
+  anything starts with "Antigravity runs only in the channel container; this /sudo thread runs on
+  the host. Use Claude or Codex here."
+- Outside the claude ↔ codex failover graph: a failure of an Antigravity license that no other
+  license of its pool takes over ends with Antigravity's own error and "Antigravity is never
+  switched to another harness automatically — say `claude` or `codex` in this thread to move it,
+  or /model to pick another.", whether a person pinned it or a default chose it (read from the
+  harness's empty failover edge, so shipped provider licenses keep their behaviour).
+- The work-folder configuration check (`agy_workspace_config`) ends the turn with its remedy and
+  the admin card: no retry, no failover, and no diagnosis thread.
+
+The same on Slack, Microsoft Teams and Google Chat; Claude and Codex turns are unchanged. The one
+limit is a harness capability, not a chat-system one: Antigravity runs only in the channel
+container because its CLI ships only in the channel image. → TEST-PLAN: Antigravity is
+registered as a license-only harness.
+
 ## Channel skills work in Microsoft Teams and Google Chat conversations; a voice call names its chat system (0.7.3, 2026-12-07)
 
 A Teams or Google Chat conversation id is namespaced (`teams:19:…@thread.tacv2`,
