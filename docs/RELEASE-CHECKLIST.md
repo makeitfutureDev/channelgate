@@ -1,3 +1,8 @@
+> **0.7.3 candidate preparation (2026-12-07, `release/0.7.3`):** see
+> [the candidate record](releases/0.7.3.md) and *0.7.3 candidate* at the end of this checklist.
+> 0.7.1 and 0.7.2 were never released. Nothing live has run on the candidate yet; every gate
+> below is open. No release tag, version bump or publication is authorized by preparation alone.
+
 > **0.7.0 candidate preparation (2026-11-06 as 0.6.5, renamed 2026-11-21):** see
 > [the candidate record](releases/0.7.0.md).
 > Stable promotion is pending exact-candidate automated and live acceptance evidence and
@@ -158,3 +163,52 @@
       Historical review of the 0.6.0-rc.2 installer, lifecycle, scanner and release evidence found no
       critical/high issue; this does not close the separate legal, provider-account or live gates.
 - [ ] Previous release and runtime snapshot retained for the rollback window.
+
+## 0.7.3 candidate
+
+Prepared 2026-12-07 on `release/0.7.3` (record: [releases/0.7.3.md](releases/0.7.3.md)). Every
+gate below is OPEN: no live check has run on the candidate, and the project owner runs the testing
+campaign at the end. A skipped, blocked or unexecuted gate is not a pass; a deferral needs an
+organization admin's explicit decision on the exact candidate.
+
+- [ ] Freeze the exact candidate SHA; `package.json` and the lockfile stay 0.7.0 until promotion,
+      then move to 0.7.3 together with the `v0.7.3` tag on main.
+- [ ] Node 24.22.3 or newer on every target host (Xavier first) BEFORE the candidate reaches it;
+      the first update is run by the older runner, which does not check the floor.
+- [ ] Full automated gate on the exact SHA (`npm run test:coverage`, `npm run check:static`,
+      `npm run check:types`, `npm run secret-scan`, `npm run test:security-coverage`,
+      `npm audit --omit=dev --audit-level=high`, `npm run check:dco -- origin/main..HEAD`) and CI
+      (test, browser, hygiene, documentation).
+- [ ] Lifecycle VM: install, update from 0.7.0 (old runner, schema 65 → 71 at provisioning),
+      restart, rollback to 0.7.0 (database left at 71; Teams/Google Chat Activity sessions signed
+      out), reboot persistence (`linux-lifecycle.yml`, `linux-reboot.yml`).
+- [ ] Testing-gateway update: update the testing gateway from its current version to the
+      candidate through Settings → Update; record the check level (`checkLevel`,
+      `checkLevelReason`), the transports and dashboards held after the restart, the
+      `[boot] ready in …` line, migration 71's translated and closed cards and the
+      `guest-list-cleanup` audit rows.
+- [ ] Browser pass over every dashboard page of the candidate's canary, as an admin and as a
+      person: `npm run browser:pass -- --base <url> --storage <storageState.json> --out <dir> --as admin|person`.
+- [ ] Image canary: `npm run build:image -- --no-cache` on spec 1.7.0, the update's image check
+      (Node, Claude Code 2.1.337, Codex 0.174.0, `agy --version` 1.5.25 from the update after the
+      first), and the nightly canaries (pinned and latest Claude Code, Codex and Antigravity) green
+      on the candidate's pins.
+- [ ] Cards acceptance on Slack, Microsoft Teams and Google Chat (HTTP and Pub/Sub): approval,
+      harness switch, queued message (Added to queue, Steer, Cancel), question forms, background
+      job and reminder cards, private decision links, and a saved card carried over by
+      migration 71.
+- [ ] Dual-engine (Claude and Codex) live acceptance of the QA registry's 0.7.3 families,
+      inventoried with current-candidate results (none recorded yet): AGY-01 … AGY-38
+      (Antigravity), AUT-* (automations), SCHED-THREAD-* (a scheduled run's posts in its thread),
+      UPDATE-QUICK-* (quick update checks), BOOT-* (faster start), and the families named in
+      TEST-PLAN.md's 0.7.1–0.7.3 sections, among them ONE-USER, ONE-RULE, NARROW, SCOPE-CMD,
+      ADMIN-POSTURE, ADMIN-LOCK, ADMIN-RUNTIME, AGENT-SETTINGS, SETTINGS-CONV-KEYS,
+      RUNTIME-AUDIT, CARD-RUNTIME, SLACK-RUNTIME, HSC, CLR-GCHAT, GCHAT-*, TEAMS-*, HOME-*,
+      SLACK-HOME, VOICE-SETTINGS, VOICE-AUTOSTART, ACT-THREAD-SETTINGS, ACT-XPLAT-LISTS,
+      DASH-ROSTER, DEFAULT-LICENSE-PREVIEW, GUIDE-PAGES, SKILL-TOOLS-MERGED, SKILL-AUTHOR-TOOLS,
+      CREDENTIAL-LINKS-SECRETS, API-STREAM-RECIPIENT, PENDING, TURN-PARITY and CTR.
+- [ ] Upgrade notes walked on the target deployment: Teams/Google Chat admin accounts and Pub/Sub
+      publish rights reviewed, channel guests reviewed, host Codex at 0.174.0, the Slack manifest
+      re-imported, `node scripts/retired-tool-names.mjs` run and saved texts updated.
+- [ ] Previous release and runtime snapshot retained for the rollback window.
+- [ ] An organization admin approves the exact tested candidate after reviewing this evidence.

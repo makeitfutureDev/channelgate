@@ -1,53 +1,147 @@
 # Changelog — ChannelGate
 
-## 0.7.1 — in development
+## 0.7.3 — in development
+
+0.7.1 and 0.7.2 were never released: this section covers everything integrated since 0.7.0. The
+candidate record is [docs/releases/0.7.3.md](docs/releases/0.7.3.md). `package.json` stays at
+0.7.0 until the exact candidate is approved for promotion.
 
 **Upgrade notes for operators**
 
-- The database schema moves to version 71 during the update's *provisioning* step, before the
-  restart: `scripts/update-provision.sh` runs `scripts/migrate-workspace.mjs`, which opens the
-  live database with the new code while the old daemon still serves.
-- After a rollback to 0.7.0, Microsoft Teams and Google Chat people who were signed in to the
-  Activity dashboard are signed out and their call history is hidden until 0.7.3 is back:
-  migration 70 rebinds their dashboard sessions, passkeys and call records to their own chat
-  system, which 0.7.0 does not read. A duplicate passkey it could not move is deleted. The copy
-  of the database taken before the update is `update-backups/<transaction id>/gateway.db` under
-  the runtime root.
-- Node 24.22.3 or newer is now required on the host (a security release rated High): the daemon
-  refuses to start on an older Node, the installer stops at its first step, and the updater
-  refuses, before installing anything, a new version whose Node floor the updater's own Node or the
-  service's Node does not meet. The 0.7.0 updater does not make this check: upgrade Node and point
-  the service at it BEFORE updating a 0.7.0 gateway, or the update restarts into the refusal and
-  rolls back.
-- Microsoft Teams and Google Chat admins now get the permission bypass in Admin-mode
-  conversations, as on Slack. The sender a Teams or Google Chat message names is taken as
-  delivered: restrict publish rights on the Google Chat Pub/Sub topic to Google's own service
-  accounts (no person or other workload needs them), keep the Teams endpoint's TLS termination
-  under your control, and review which accounts hold the admin role on the Users page.
-- Rebuild the channel image once with `npm run build:image -- --no-cache` to pick up the
-  refreshed base image (Node inside the container); a newer base alone never triggers a rebuild.
-- `npm run restore:drill` now also fails unless the restored database's schema version equals the
-  installed release's latest migration: after updating, take a fresh `npm run backup` before the
-  drill. docs/OPERATIONS.md lists what a backup contains, leaves out and regenerates.
-- The channel image's CLIs change (an update rebuilds the image; containers are recreated on
-  their next run): Claude Code 2.1.337, Codex 0.174.0, Vercel CLI 68.6.0, Supabase CLI 3.5.0,
-  Playwright 1.65.2, agent-browser 0.45.0, OpenCV 5.1 and `perplexity-web-mcp-cli` 0.17.1. The
-  image keeps Claude Code and Codex equal to the host's: upgrade the host's Codex to 0.174.0
-  (`npm install -g @openai/codex@0.174.0`, or your usual install method) so `/sudo` threads and the
-  daemon's own Codex login refresh run the image's version; the host's Claude Code is expected at
-  2.1.337 already. `docs/PERPLEXITY-RESEARCH.md` now installs the login client at 0.17.1.
-  Supabase CLI 3 targets a project's LOCAL stack unless `--remote` is given, refuses a change to a
-  hosted project from an agent or a script unless it carries `--yes`, ignores `link --password`,
-  and cannot load a `supabase/config.toml` that still has an `[inbucket]` section (rename it to
-  `[local_smtp]`): check scripts kept in channel work folders. `--linked`/`--project-ref` still
-  work with a warning until Supabase CLI 4.
-- The channel image (spec 1.7.0) now carries Google's Antigravity CLI 1.5.25 for the Antigravity
-  (Beta) harness: a pinned release binary at `/opt/channelgate/bin/agy`, root-owned, its
-  self-updater off. The build downloads it from `storage.googleapis.com` and fails if its sha512
-  differs from the one recorded in `containers/versions.json`; the image grows by about 320 MB.
-  The update rebuilds the image and recreates each container on its next run, and the updater's
-  image check now also requires `agy --version` to print the pinned version. A nightly canary
-  (`scripts/agy-cli-canary.ts`) probes the pinned and the latest release offline.
+In the order an operator meets them: before updating, during the update, after it, and what a
+rollback to 0.7.0 leaves behind.
+
+*Before updating*
+
+1. **Node 24.22.3.** ChannelGate refuses to start below Node 24.22.3 (a security release rated
+   High); the installer stops at its first step, and the 0.7.3 updater refuses, before installing
+   anything, a version whose Node floor its own Node or the service's Node does not meet. Upgrade
+   Node, and point the service at it, BEFORE updating: an updater older than 0.7.3 does not check
+   this, so the update would restart into the refusal and roll back.
+2. **Microsoft Teams and Google Chat admins get the permission bypass** in Admin-mode
+   conversations, as on Slack. The sender a Teams or Google Chat message names is taken as
+   delivered (the known limit): restrict publish rights on the Google Chat Pub/Sub topic to
+   Google's own service accounts (no person or other workload needs them), keep the Teams
+   endpoint's TLS termination under your control, and review which accounts hold the admin role
+   on the Users page.
+3. **One kind of user: channel guests are removed.** Only organization admins and approved users
+   talk to the agent. A person named on a channel's guest list who is not an approved user is
+   admitted nowhere (nobody is approved or removed by the upgrade); when they write in a channel,
+   the admins get an "Approve <name> as a ChannelGate user?" card. A channel or default stored as
+   "Everyone in this channel" behaves as *Approved members*. At the first boot, ids of people who
+   are no ChannelGate user are removed once from conversations' named members and managers
+   (audited, source `guest-list-cleanup`), and a schedule, reminder or loop created by a former
+   guest pauses at its next fire. `docs/OPERATIONS.md` → *Who may use the agent* has the queries
+   that list who is affected: approve the people who should keep working first.
+4. **Retired gateway tool names.** 0.7.3 merged 111 gateway tools into tools with an `action`,
+   `type` or `key`. There are no aliases: a call by an older name runs nothing and is answered
+   with the tool and action to use now. Pending approval cards saved under an older name are
+   translated by the update (migration 71) or closed with a notice when they cannot be translated
+   exactly (a card to leave Admin mode or to turn the shell on, or one whose call already waits on
+   another card); "approve forever" entries for older names are dropped, never translated. Custom
+   skills, schedules and guide overrides that name an older tool must be updated (the list of
+   names is under "older gateway tool names no longer work" below; `node
+   scripts/retired-tool-names.mjs` lists the affected texts once 0.7.3 is installed).
+5. **Host engine CLIs.** The image keeps Claude Code and Codex equal to the host's: upgrade the
+   host's Codex to 0.174.0 (`npm install -g @openai/codex@0.174.0`, or your usual install method)
+   so `/sudo` threads and the daemon's own Codex login refresh run the image's version; the host's
+   Claude Code is expected at 2.1.337.
+6. **Scripts that use the Supabase or Vercel CLI.** The channel image takes Vercel CLI 68,
+   Supabase CLI 3 and OpenCV 5.1 (no image major was kept back; TypeScript, a development tool, is
+   held at 5.9.3, see docs/COMPATIBILITY.md). Supabase CLI 3 targets a project's LOCAL stack unless
+   `--remote` is given, refuses a change to a hosted project from an agent or a script unless it
+   carries `--yes`, ignores `link --password`, and cannot load a `supabase/config.toml` that still
+   has an `[inbucket]` section (rename it to `[local_smtp]`); `--linked`/`--project-ref` still work
+   with a warning until Supabase CLI 4. Vercel CLI 66 and later run only the native binary on Linux;
+   its commands, flags and `VERCEL_*` variables are unchanged. Check scripts kept in channel work
+   folders.
+7. **Product license platform URL.** It must be `https://` (plain `http://` only to `localhost`,
+   `127.0.0.1` or `[::1]`), with no user name, password, query or fragment. Change an `http://`
+   staging address before updating; one that arrives through `CHANNELGATE_PLATFORM_URL` is refused
+   at use and no usage report is sent.
+
+*During the update*
+
+8. **The first update to 0.7.3 is run by the installed (older) update runner.** It runs the full
+   test suites (quick checks apply from the next update), does not check the Node floor (step 1),
+   and its image check does not yet run `agy --version`: that smoke applies from the update after
+   this one.
+9. **Database schema 65 → 71** (migrations 66 to 71), applied during the update's *provisioning*
+   step, before the restart: `scripts/update-provision.sh` runs `scripts/migrate-workspace.mjs`,
+   which opens the live database with the new code while the old daemon still serves. A card or
+   grant the old daemon saves between provisioning and the restart is migrated at the first boot;
+   a carried-over card clicked on the old daemon in that window fails, so ask again after the
+   restart. The copy of the database taken before the update is
+   `update-backups/<transaction id>/gateway.db` under the runtime root.
+10. **The channel image is rebuilt (spec 1.7.0) and is REQUIRED for Antigravity.** It now carries
+    Google's Antigravity CLI 1.5.25 at `/opt/channelgate/bin/agy` (root-owned, self-updater off),
+    downloaded from `storage.googleapis.com` and refused if its sha512 differs from the one in
+    `containers/versions.json`; the image grows by about 320 MB. The CLIs move to Claude Code
+    2.1.337, Codex 0.174.0, Vercel CLI 68.6.0, Supabase CLI 3.5.0, Playwright 1.65.2,
+    agent-browser 0.45.0, OpenCV 5.1, `mcp-remote` 0.17.4 and `perplexity-web-mcp-cli` 0.17.1
+    (`docs/PERPLEXITY-RESEARCH.md` installs the login client at 0.17.1). Each container is
+    recreated on its next run; one still running from the old image keeps the old fixed 5-second
+    boot sweep wait until then.
+11. **The first boot** translates or closes saved cards (step 4), cleans the named-member lists
+    (step 3), logs one `[guide]` line per admin-saved manual page that is older than the shipped
+    page or names a retired tool, and prints `[boot] ready in Xs (…)`.
+
+*After updating*
+
+12. **Rebuild the image once without the cache:** `npm run build:image -- --no-cache`, to pick up
+    the refreshed base image (Node inside the container); a newer base alone never triggers a
+    rebuild.
+13. **Slack apps:** re-import `slack-app-manifest.json`, or add `/license` and `/effort` under
+    Slash Commands (`INSTALL.md`, section 4). Until then only the typed form after a mention works;
+    the gateway cannot detect an app that lacks them. Teams and Google Chat need nothing.
+14. **Saved texts:** run `node scripts/retired-tool-names.mjs` (`--json` for machines) and update
+    every manual page and catalog skill it names. Admin → Settings → Chat operating manual lists
+    the admin-saved manual pages that are older than the shipped page or name a retired tool
+    (Compare, Keep mine, Reset to shipped); an override of `SKILL.md` or
+    `references/administration.md` should be merged with the shipped page or reset.
+15. **Antigravity (Beta):** add a "Google sign-in (personal)" license under Settings → Licenses,
+    then, as the gateway's service user in its checkout, run `npm run agy-login -- <license id>`.
+16. **Backups:** take a fresh `npm run backup` before `npm run restore:drill`: the drill now fails
+    unless the restored database's schema version equals the installed release's latest migration.
+    docs/OPERATIONS.md lists what a backup contains, leaves out and regenerates.
+17. **Voice notes on a system-service install:** if Settings → Voice notes says Whisper, its model
+    or `ffmpeg` is missing, run `sudo bash scripts/install-systemd.sh --with-whisper`.
+18. **Update checks:** a later update whose exact commit passed CI runs `npm run check:static` and
+    a boot smoke instead of the full suites; force the full suites with
+    `npm run update -- --full-checks` or `"updateChecks": "full"` in `settings.json`. To have
+    updates check the dashboards in a real browser, give the host the pinned Playwright and its
+    Chromium (docs/OPERATIONS.md).
+19. **What people will notice:** the dashboards are served from commits, so an uncommitted edit of
+    the checkout shows only after a dashboard-only update or a restart; adding or removing an
+    Activity passkey needs the **Manage passkeys** page and a sign-in less than 10 minutes old; a
+    shared conversation's mode, Auto, Lean and network switch are an organization admin's, and
+    Lean is an organization admin's in a direct message too; the work folder, additional folders,
+    Drive folder, VPN and agent profile are conversation settings (`/workdir`, `/folders`,
+    `/drive`, `/vpn`, `/agent-description`, `/agent-examples`, `/agent-hidden`, Settings on every
+    chat system, the admin dashboard and Activity) that the agent changes only in a turn a person
+    started and an SSH session only reads. `allowedCodexMcps` in an admin API save is deprecated
+    (read as part of `allowedMcps`).
+
+*Rolling back to 0.7.0*
+
+A rollback restores the code, not runtime data: the database stays at schema 71, which 0.7.0
+opens (it applies only migrations newer than the stored version).
+
+- Migrations 66 to 69 add tables 0.7.0 does not read (Slack running reactions, thread turn owners
+  and saved answers, conversation hubs) and a write counter on `channel_meta`: no effect.
+- Migration 70: Microsoft Teams and Google Chat people who were signed in to the Activity
+  dashboard are signed out and their call history is hidden until 0.7.3 is back, because their
+  dashboard sessions, passkeys and call records now name their own chat system, which 0.7.0 does
+  not read. A duplicate passkey the migration could not move was deleted.
+- Migration 71: a carried-over approval card holds the new tool's call, which 0.7.0 cannot run (a
+  click fails: ask again); closed cards stay closed and dropped "approve forever" entries stay
+  dropped (grant them again).
+- Not a migration, also kept: the named-member cleanup of step 3, and the one list of catalog
+  connections a conversation is stored with once 0.7.3 writes it (0.7.0 reads a separate Codex
+  list, so such a conversation's Codex turns have no catalog connections on 0.7.0 until they are
+  selected again).
+- The update's transport and dashboard checks hold a rollback onto 0.7.0 to Slack only.
+
 - **Antigravity (Beta), a third harness.** Google's Antigravity CLI runs turns beside Claude Code
   and Codex, in the channel container only, on a license an organization admin adds. This release
   has one kind, the personal Google sign-in: add a "Google sign-in (personal)" license under
@@ -311,8 +405,8 @@
   `clear`) replaces `get_license_status`, `set_license_key` and `clear_license_key`. Reading is
   everyone's; changing either is an admin's, offered only to admins. Updating a guide file still
   waits for an admin's card; the rest stays automatic, and the license key is never echoed. The
-  older names are refused (see above), and so is a guide update card saved under the old name
-  before the upgrade: ask again. Update custom skills or guide overrides that name them.
+  older names are refused (see above); a guide update card saved under the old name before the
+  upgrade is carried over (see above). Update custom skills or guide overrides that name them.
 - Added: Admin → Settings → Chat operating manual lists every admin-saved page of the chat
   operating manual with its state (Current, Older than shipped, Same as shipped, New page,
   Unknown) and dates, and the stale count in its heading; Compare shows the difference against
@@ -356,8 +450,6 @@
   mail's description now route a direct message's "ask #sales …" to `my_conversations` with action
   `send`. The older names are refused (see above). Update custom skills or guide overrides that
   name them.
-  older names are refused (see above); a guide update card saved under the old name before the
-  upgrade is carried over (see above). Update custom skills or guide overrides that name them.
 - Changed: Slack's five List tools are one tool, `chat_list`, with an `action` (`create`,
   `add_item`, `update_item`, `items`, `info`) and the same fields, replacing `slack_list_create`,
   `slack_list_add_item`, `slack_list_update_item`, `slack_list_items` and `slack_list_info`. It
