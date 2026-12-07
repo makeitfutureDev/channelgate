@@ -241,8 +241,9 @@ Create a versioned skill package.
 
 | Argument | Required | Meaning and default |
 | --- | --- | --- |
-| `slug` | No | Folder name; default slugified frontmatter name. |
-| `files` | Yes | Nonempty file array. Each file is `{path, content, encoding?}`: path and content required; encoding is `utf8` or `base64` (omitted means text). Paths are inside the package. |
+| `slug` | No | Folder name; default slugified frontmatter name (with `from_displaced`, the moved folder’s name). |
+| `files` | One of `files` / `from_displaced` | Nonempty file array. Each file is `{path, content, encoding?}`: path and content required; encoding is `utf8` or `base64` (omitted means text). Paths are inside the package. |
+| `from_displaced` | One of `files` / `from_displaced` | Name of a skill folder that was written straight into this conversation’s skill folder and moved aside; the gateway reads the moved copy. |
 | `note` | No | Revision note; default empty. |
 | `grant_here` | No | Default true; controls a directly created organization package’s local grant. |
 | `personal` | No | Default false. Makes an author-private skill; cannot combine with channel scope. |
@@ -253,6 +254,8 @@ Create a versioned skill package.
 **Result:** Slug, revision/file count, scope/grant state, publication result and optional proposal ID.
 
 **Restrictions:** Requires `SKILL.md` with name and description. Read the skill-authoring workflow first. Organization scope must reflect an explicit user request; active on the next message.
+
+**Moved-aside skills:** skills are never written to disk. A folder written straight into the conversation’s `.claude/skills` is moved aside by the next turn, which says so and names it to the agent; `from_displaced` saves it from that moved copy, which the gateway reads itself without following any link. Symbolic links in it are skipped and named, as is a nested folder that is a skill of its own, the copy stays for a retry, an unknown name is refused with the names moved out of this conversation’s folder, and another conversation’s copies are out of reach.
 
 ### `update`
 

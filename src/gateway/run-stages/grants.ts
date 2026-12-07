@@ -8,10 +8,11 @@ import { createRunGrantArtifacts } from "../run-grant-artifacts.js";
 import { skippedSkillGrantsWarning } from "../access-grants.js";
 import { memorySnapshotPrefix } from "../channel-memory.js";
 import { linkedWorkspaceGuidePreamble } from "../guide.js";
+import { displacedSkillPreamble, displacedSkillWarning } from "../skills/displaced.ts";
 import type { AfterGrants, AfterPosture, GrantsFacts, PreambleFacts, Untyped } from "./types.ts";
 
 export async function prepareGrantArtifacts(ctx: AfterPosture): Promise<GrantsFacts> {
-  const { authorId, entry, meta, channelMeta, runGrants, engine, target, cwd, clean, userSkills, customMcps, dangerouslySkip, homeGuarded, sharedRunSettingsFile, licenseWarning } = ctx;
+  const { authorId, entry, meta, channelMeta, runGrants, engine, target, cwd, clean, userSkills, customMcps, dangerouslySkip, homeGuarded, sharedRunSettingsFile, licenseWarning, displacedSkills } = ctx;
   // Every Claude run gets a private settings copy because its explicit skill plugin lives under
   // the otherwise read-denied runtime root and needs one narrow read allowance.
   //
@@ -57,8 +58,9 @@ export async function prepareGrantArtifacts(ctx: AfterPosture): Promise<GrantsFa
   const skippedGrantWarning = clean ? "" : skippedSkillGrantsWarning(runGrants.skippedSkills);
   if (runGrants.skippedSkills.length) console.warn(`[gateway] skipped personal skill grants for ${authorId || "(no author)"}: ${runGrants.skippedSkills.map((entry: { name: string; tier: string }) => `${entry.name} (${entry.tier})`).join(", ")}`);
   // The orchestrator appends what bringing the runtime up had to do about a full container
-  // (process-limit.js).
-  const runWarning = licenseWarning + skippedGrantWarning + skillWarning;
+  // (process-limit.js). A skill written straight into the workspace and moved aside before this
+  // turn is said once, here (skills/displaced.ts).
+  const runWarning = licenseWarning + skippedGrantWarning + skillWarning + displacedSkillWarning(displacedSkills);
   const grantFingerprint = JSON.stringify({
     allowedMcps: clean ? [] : runGrants.effective.allowedMcps,
     userSkills,
@@ -67,12 +69,15 @@ export async function prepareGrantArtifacts(ctx: AfterPosture): Promise<GrantsFa
 }
 
 export async function resolvePreambles(ctx: AfterGrants): Promise<PreambleFacts> {
-  const { meta, target, cwd } = ctx;
+  const { meta, target, cwd, displacedSkills } = ctx;
   // Recall at session start (Hermes' frozen-snapshot pattern): a FRESH session — first turn of a
   // thread, a heal, a cross-engine fallback — gets the channel's memory index in front of its
   // first message; a resumed session already carries it in its history. Empty when memory is off
   // for this run (clean mode included) or the channel has saved nothing yet.
   const memoryPrefix = await memorySnapshotPrefix(cwd, meta);
   const linkedGuidePrefix = await linkedWorkspaceGuidePreamble(meta, target);
-  return { memoryPrefix, linkedGuidePrefix };
+  // Unlike the memory catalog, this note rides every attempt of THIS turn, resumed sessions and
+  // takeovers included: the agent must know a moved skill can be saved from the moved copy.
+  const displacedSkillPrefix = displacedSkillPreamble(displacedSkills);
+  return { memoryPrefix, linkedGuidePrefix, displacedSkillPrefix };
 }

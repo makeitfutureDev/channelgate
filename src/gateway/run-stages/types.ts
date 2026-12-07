@@ -14,6 +14,7 @@ import type { Origin } from "../origins.ts";
 import type { ResolvedRuntime, RunOverrides, TurnEvent } from "../turn-request.ts";
 import type { ProductLicenseAdmission } from "./product-license.ts";
 import type { Stage } from "./pipeline.ts";
+import type { DisplacedSkill } from "../skills/displaced.ts";
 
 /**
  * A function of an unchecked JavaScript module, called through this type where the signature
@@ -204,6 +205,8 @@ export interface FolderFacts {
   cwd: string;
   settingsFile: string;
   adminSettingsFile: string;
+  /** Skills written straight into the workspace and moved aside, not announced before this turn. */
+  displacedSkills: DisplacedSkill[];
 }
 export type AfterFolder = Then<AfterRuntime, FolderFacts>;
 
@@ -319,6 +322,8 @@ export type AfterGrants = Then<AfterPosture, GrantsFacts>;
 export interface PreambleFacts {
   memoryPrefix: string;
   linkedGuidePrefix: string;
+  /** The note on skills moved out of the workspace, on every attempt of this turn; "" otherwise. */
+  displacedSkillPrefix: string;
 }
 
 /** Everything the turn resolved before its first attempt. */

@@ -1,5 +1,48 @@
 # ChannelGate — Features
 
+## A skill written straight into the workspace is announced when it is moved aside, and can be saved from the moved copy (0.7.3, 2026-12-07)
+
+Skills live in the catalog, never on disk: every turn's workspace reconciliation moves anything
+the catalog did not put into a conversation's `.claude/skills` folder (Codex's `.agents/skills`
+links there) to the daemon's `skill-backups/<hash>/` folder, out of the workspace. That used to
+happen silently, so a skill an agent wrote to disk (a generic skill creator's default) simply
+vanished on the next message. It is now said, once, and recoverable, the same on Slack, Microsoft
+Teams and Google Chat and for Claude Code and Codex (`src/gateway/skills/displaced.ts`).
+
+- **Which entries:** an archived entry counts when it was a real directory whose `SKILL.md` is a
+  regular file with `name` and `description` frontmatter (checked on the moved copy, never through
+  a symbolic link) under a catalog slug name; `gateway-usage` and `channel-memory` never count.
+  Everything else is still archived silently. What is archived, where and under which name is
+  unchanged.
+- **Said once:** whichever caller reconciled the workspace (the message intake, a settings save,
+  the skills sync pass) keeps the moved skills pending in `.displaced-pending.json` beside the
+  archives (at most 20); the next turn's own provisioning takes and clears them, from the durable
+  work folder and a clean-mode turn's own workspace alike.
+- **That turn:** the reply starts with "`<name>` was saved straight into this conversation's skill
+  folder, so it was never a real skill and has been moved aside. Ask me to save it as a skill and I
+  will add it to the catalog." (through the turn's existing warning lines), and every attempt of
+  the turn, a retry or a takeover included, leads with a gateway note naming
+  `.claude/skills/<name>` and the `from_displaced` call. The next turn carries neither.
+- **`skill` create `from_displaced`:** the name of a moved skill instead of `files` (exactly one
+  of the two, refused in words otherwise). The daemon reads the newest moved copy of that name from
+  THIS conversation's backup folders (its durable work folder, a linked workspace's owner
+  respected, and its clean-mode workspace) without trusting any path in it: a folder moved by
+  rename keeps its inode, so a process that was working inside it can still change it, and the
+  daemon therefore opens every folder relative to its parent's descriptor and every file with
+  O_NOFOLLOW, reading from the opened handle (an entry swapped for a link after the listing is
+  refused, never followed). Gateway marker files are left out, a symbolic link is skipped and named
+  in the answer, a nested folder that is a skill of its own is left out and named, a file over the
+  catalog's size cap is refused in words, and the bytes and executable bits are kept. The files then take the ordinary create path (scope, personal and organization rules,
+  promotion requests, the ROI question); the slug defaults to the moved folder's name. The moved
+  copy stays, so a refused create can be retried. An unknown name is refused with up to 10 moved
+  skill names of this conversation, newest first. Conversations sharing one work folder (a linked
+  workspace, a code channel and its origin) share its moved copies; any other conversation's are
+  out of reach. The gate decides `create` exactly as before.
+- **Not covered:** skill folders written into the container HOME volume (`~/.claude/skills`,
+  `~/.codex/skills`, `~/.agents/skills`) are not part of the workspace reconciliation and are
+  neither moved nor announced.
+  → TEST-PLAN: A skill written straight into the workspace is announced when it is moved aside.
+
 ## Admin Settings → Chat operating manual: stale saved pages, compare, keep and reset (0.7.3, 2026-12-07)
 
 The admin dashboard's door to the same functions the `gateway_guide` tool calls (no second

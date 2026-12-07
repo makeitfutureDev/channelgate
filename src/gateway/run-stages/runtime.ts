@@ -8,6 +8,7 @@ import { runtimeSupports } from "../../runtimes/contract.js";
 import { codexHarnessFor } from "../channel-codex-paths.js";
 import { ensureChannelFolder } from "../folders.js";
 import { requireProductLicenseAdmission } from "./product-license.ts";
+import type { DisplacedSkill } from "../skills/displaced.ts";
 import type { AfterProductLicense, AfterRuntime, FolderFacts, RuntimeFacts, Untyped } from "./types.ts";
 
 export async function resolveRuntimeTarget(ctx: AfterProductLicense): Promise<RuntimeFacts> {
@@ -65,6 +66,8 @@ export async function resolveRuntimeTarget(ctx: AfterProductLicense): Promise<Ru
 
 export async function provisionChannelFolder(ctx: AfterRuntime): Promise<FolderFacts> {
   const { entry, provisionMeta, meta, target } = ctx;
-  const { cwd, settingsFile, adminSettingsFile } = await (ensureChannelFolder as Untyped)(entry.slug, provisionMeta, { runMeta: meta, target });
-  return { cwd, settingsFile, adminSettingsFile };
+  // This turn says which skills were moved out of the workspace since the last turn said so
+  // (skills/displaced.ts): taking them here clears them, so only this turn announces them.
+  const { cwd, settingsFile, adminSettingsFile, displaced } = await (ensureChannelFolder as Untyped)(entry.slug, provisionMeta, { runMeta: meta, target, takeDisplaced: true });
+  return { cwd, settingsFile, adminSettingsFile, displacedSkills: (displaced || []) as DisplacedSkill[] };
 }
