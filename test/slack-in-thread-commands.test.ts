@@ -39,6 +39,7 @@ const { processMessageEvent, runQueue } = await import("../src/slack/message-pip
 const { listActiveRuns } = await import("../src/gateway/active-runs.js");
 const { shutdownPool } = await import("../src/engines/session-pool.js");
 const { saveSession } = await import("../src/gateway/sessions.js");
+const { setThreadClean } = await import("../src/gateway/thread-engine.js");
 const { COMMANDS } = await import("../src/gateway/commands.ts");
 const { slackHelpText } = await import("../src/slack/help.js");
 
@@ -57,7 +58,8 @@ type Lane = "thread" | "ephemeral" | "card" | "engine" | "none";
 type Outcome = { lane: Lane; text: string; prompt: string; queued: number; durable: number };
 
 let seq = 0;
-async function send(text: string, { user = ANA, engine = "claude", topLevel = false, session = false } = {}): Promise<Outcome> {
+type Setup = (at: { slug: string; threadKey: string }) => Promise<unknown>;
+async function send(text: string, { user = ANA, engine = "claude", topLevel = false, session = false, setup = null as Setup | null } = {}): Promise<Outcome> {
   const channelId = `C_ITC_${++seq}`;
   const info = { name: `itc-room-${seq}`, type: "channel", isDM: false };
   const entry = await upsertChannelEntry(channelId, info);
@@ -83,6 +85,7 @@ async function send(text: string, { user = ANA, engine = "claude", topLevel = fa
   };
   const ts = `${8000 + seq}.000100`;
   if (session) await saveSession(entry.slug, ts, `itc-session-${seq}`, engine, undefined, JSON.stringify({ backend: "container", scope: "project", history: "channel-v1" }));
+  await setup?.({ slug: entry.slug, threadKey: ts });
   const before = prompts.length;
   await processMessageEvent({ type: "message", channel: channelId, channel_type: "channel", user, text: `<@${BOT}> ${text}`, ts,
     ...(topLevel ? {} : { thread_ts: ts }) }, client, { botUserId: BOT, teamId: "T_ITC" });
@@ -101,7 +104,7 @@ async function send(text: string, { user = ANA, engine = "claude", topLevel = fa
 }
 
 // [typed text, options, lane, the reply text (exact string) or a pattern, for "engine" the prompt pattern]
-type Row = [string, { user?: string; engine?: string; topLevel?: boolean; session?: boolean }, Lane, string | RegExp];
+type Row = [string, { user?: string; engine?: string; topLevel?: boolean; session?: boolean; setup?: Setup }, Lane, string | RegExp];
 // The text the engine receives ends with the typed request, after the gateway's own preamble.
 const asked = (text: string) => new RegExp(`\\n\\n${text.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&")}$`);
 const NOTHING_RUNNING = "Nothing is running in this thread right now.";
@@ -142,11 +145,15 @@ const TABLE: Row[] = [
   ["/fork", {}, "thread", "Use `/fork [:model-shortcut] <new message>` inside a thread with a Claude or Codex session."],
   ["/fork try another way", {}, "thread", "This thread needs a completed Claude or Codex turn before it can be forked."],
   ["/menu", {}, "card", "Channel menu: Files, Variables, Settings, Dashboard"],
+  ["/menu with words after it", {}, "card", "Channel menu: Files, Variables, Settings, Dashboard"],
   ["/delete", {}, "thread", "Only admins can use `/delete`."],
   ["/delete", { user: ADMIN }, "none", ""],
   ["/delete", { user: ADMIN, topLevel: true }, "thread", "`/delete` works inside a thread — run it as a reply in the thread you want wiped."],
   ["/files", {}, "thread", "The /files command has been removed. Use the 📂 button on a reply or the Browse channel files message shortcut."],
   ["/resume", {}, "thread", "No session in this thread yet — send a message first. To continue an existing session here, use `/resume <command or session id>`."],
+  ["/resume not a session", {}, "thread", "I couldn't find a session id in that. Paste the command from Settings → Resume Session, or just the id:\n```/resume cd \"/path/to/folder\" && claude --resume <session-id>```"],
+  ["/resume abcdef12-aaaa-4bbb-8ccc-123456789abc", { setup: ({ slug, threadKey }) => setThreadClean(slug, threadKey, true) }, "thread",
+    "This thread is running `/clean`, so it can only continue a session built the same way. Send `/clean off` first if you want to adopt an existing session here."],
   ["/pending", {}, "thread", PENDING_EMPTY],
   ["/followups", {}, "thread", PENDING_EMPTY],
   ["/engine", {}, "thread", "`/engine` was removed — `/model` now does it all: scope (channel or just this thread) → harness (Claude/Codex) → model → effort."],
