@@ -6295,7 +6295,9 @@ the legacy automation board (`src/web/automation-board.js`) are frozen in
 `scripts/ui-legacy-baseline.json` (0.7.3, 2026-12-07): each entry records the file's sha256, the
 release page or view that replaced it and why. Changing a frozen file fails `npm run check:static`
 with a message naming that replacement; a deliberate change records the new sha256 and states the
-reason in the pull request.
+reason in the pull request. A change to a release page is not mirrored into its frozen legacy
+module (the release board's *When a run fails* section, for one, is no longer compared with the
+legacy board's).
 
 The Activity dashboard mounts the release's pages. A path below `/activity/<session>/` that a
 release page claims gets the Activity shell when the person is admitted to that page: its

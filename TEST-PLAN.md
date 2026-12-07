@@ -1045,10 +1045,11 @@ node scripts/run-tests.mjs test/ui-automation-board-failure.test.ts test/automat
 CG_BROWSER_MODULE=<playwright index.mjs> node scripts/run-browser-tests.ts test/automation-board-browser.test.ts test/automation-board-ui-browser.test.ts
 ```
 
-- [x] `test/ui-automation-board-failure.test.ts`: the release section's destinations, pings,
-  labels, note, hint and webhook placeholder equal the legacy board's; the save body (thread,
+- [x] `test/ui-automation-board-failure.test.ts`: the release section's destinations (the
+  server's, in its order), pings, labels and webhook placeholder (the legacy board is frozen since
+  0.7.3 and no longer compared); the save body (thread,
   typed webhook and person only when they apply; an empty webhook field keeps the saved one) is
-  decided by `buildNotifyPatch` with the legacy board's errors; Key facts words, host only; no
+  decided by `buildNotifyPatch` with the server's errors; Key facts words, host only; no
   `failureNotify` checkbox, note or hint left for a task (a reminder or thread loop keeps its switch); the module the legacy admin shell imports carries
   the badge (hidden at zero, the count, "99+") and `public/app.js` takes it without a release.
 - [x] `test/automation-board-browser.test.ts` (Chromium): the admin release board's Settings tab

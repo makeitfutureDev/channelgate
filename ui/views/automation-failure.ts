@@ -1,9 +1,9 @@
 // The "When a run fails" section of an automation's Settings tab on the release board
 // (./automation-board.ts), its "Who gets pinged" choices, and the words its Key facts use for
 // notifications: where a failed run's notice goes, who it pings, and the existing thread or webhook
-// it needs; for a reminder or a thread loop, the one failure switch they have. The same choices and
-// wording as the legacy board (src/web/automation-board.js, which the legacy pages keep using);
-// test/ui-automation-board-failure.test.ts compares the two so the boards do not drift. The rules
+// it needs; for a reminder or a thread loop, the one failure switch they have. The legacy board
+// (src/web/automation-board.js, the fallback when no release can be served) is frozen in
+// scripts/ui-legacy-baseline.json: a change here is not mirrored into it. The rules
 // themselves are the server's (src/gateway/automation-notify.ts buildNotifyPatch): this module
 // only shapes what the form sends. The webhook URL never reaches the page: an item carries its
 // host, and the form sends a URL only when the person typed a new one. Pure, no DOM.

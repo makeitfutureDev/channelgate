@@ -766,9 +766,10 @@ post/edit the reply in the thread (degraded to the surface's capabilities) → u
   release page into its section and hands the pages that need the shell's own state their host
   through `RELEASE_PAGE_HOSTS`. The older `public/admin-*.js` modules and `ui/admin/` (built by
   `npm run build:admin`) take no new files; once a page's release version shipped, its legacy
-  module is frozen in `scripts/ui-legacy-baseline.json` — the older Activity page
+  module is frozen in `scripts/ui-legacy-baseline.json`. The older Activity page
   (`src/web/activity-page.js` and the modules it draws, the fallback when no release can be
-  served) and the legacy automation board are, so new dashboard behaviour is built in `ui/` only.
+  served) and the legacy automation board are frozen there, so new dashboard behaviour is built
+  in `ui/` only.
   `scripts/static-ui-boundary.mjs` (part
   of `npm run check:static`) holds the boundary: relative imports only, no HTML injection, no
   browser storage, no chat system's name in a release source.

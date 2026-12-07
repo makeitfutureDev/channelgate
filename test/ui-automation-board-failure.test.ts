@@ -1,9 +1,11 @@
 // The release board's "When a run fails" section (ui/views/automation-failure.ts, drawn by
-// ui/views/automation-board.ts) against the legacy board (src/web/automation-board.js): the same
-// choices and words, a save body the server's own validator (src/gateway/automation-notify.ts
-// buildNotifyPatch) decides exactly as it decides the legacy board's, the webhook URL never shown
-// (only its host), and the stop-gap checkbox, note and hint gone. The section runs in Chromium in
-// test/automation-board-browser.test.ts.
+// ui/views/automation-board.ts): the server's destinations in the server's order, the pings and
+// words, a save body the server's own validator (src/gateway/automation-notify.ts
+// buildNotifyPatch) decides, the webhook URL never shown (only its host), and the stop-gap
+// checkbox, note and hint gone. The legacy board (src/web/automation-board.js) is frozen in
+// scripts/ui-legacy-baseline.json and is no longer compared with the release section: a change
+// to the section is built in ui/ only and not mirrored into the frozen board. The section runs in
+// Chromium in test/automation-board-browser.test.ts.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
@@ -14,26 +16,19 @@ import {
 import { buildNotifyPatch, FAILURE_DESTINATIONS } from "../src/gateway/automation-notify.ts";
 import type { AutomationItem } from "../ui/contracts/automations.ts";
 
-const legacy = readFileSync(new URL("../src/web/automation-board.js", import.meta.url), "utf8");
 const release = readFileSync(new URL("../ui/views/automation-board.ts", import.meta.url), "utf8");
 const quoted = (text: string) => JSON.stringify(text);
 
-test("the release section offers the legacy board's destinations, pings and words", () => {
+test("the release section offers the server's destinations, the pings and the words", () => {
   assert.deepEqual(FAILURE_DESTINATION_CHOICES.map(([value]) => value), [...FAILURE_DESTINATIONS], "every server destination, in the server's order");
-  const legacyList = "[" + FAILURE_DESTINATION_CHOICES.map(([v, label]) => "[" + quoted(v) + ", " + quoted(label) + "]").join(", ") + "]";
-  assert.ok(legacy.includes(legacyList), "the legacy board lists the same destinations and labels");
   const pings = failurePingChoices("Ana");
   assert.deepEqual(pings.map(([v]) => v), ["channel", "owner", "user", "none"]);
   assert.equal(pings[1][1], "The owner (Ana)");
   assert.equal(failurePingChoices("")[1][1], "The owner");
-  assert.ok(legacy.includes(`[["channel", "The whole conversation (@channel)"], ["owner", "The owner" + (a.createdByName ? " (" + a.createdByName + ")" : "")], ["user", "A person…"], ["none", "Nobody"]]`));
-  for (const text of [FAILURE_NOTE, FAILURE_WEBHOOK_HINT, RESULT_POLICY_HINT, "Post the failure", "Ping about the failure", "Person to ping about failures", "When a run fails", "Which results post", "Webhook URL", "Failure thread"]) {
-    assert.ok(legacy.includes(quoted(text)), `legacy: ${text}`);
-  }
+  for (const text of [FAILURE_NOTE, FAILURE_WEBHOOK_HINT, RESULT_POLICY_HINT]) assert.ok(text.trim().length > 0, "a note or hint is written");
   for (const text of ["Post the failure", "Ping about the failure", "Person to ping about failures", "When a run fails", "Which results post", "Webhook URL", "Failure thread"]) {
     assert.ok(release.includes(quoted(text)), `release: ${text}`);
   }
-  assert.ok(legacy.includes(`"Saved: " + a.failureWebhookHost + " (enter a new URL to replace it)" : "https://example.com/hooks/automation-failed"`));
   assert.equal(failureWebhookPlaceholder("hooks.example.com"), "Saved: hooks.example.com (enter a new URL to replace it)");
   assert.equal(failureWebhookPlaceholder(""), "https://example.com/hooks/automation-failed");
 });
@@ -60,7 +55,7 @@ test("the save body: destination and ping always, the thread, a typed webhook an
   assert.deepEqual(failurePayload({ ...base, destination: "none", ping: "owner" }), { failureDelivery: "none", failurePing: "owner" });
 });
 
-test("the server's validator decides the release body as it decides the legacy board's", async () => {
+test("the server's validator decides the release body", async () => {
   const deps = { checkUrl: async (url: string) => { if (/internal/.test(url)) throw new Error("resolves to a private address"); }, validThread: (key: string) => /^\d+\.\d+$/.test(key) };
   const task = { kind: "task", channelId: "C1", createdBy: "U1" };
   const body = (form: Partial<Parameters<typeof failurePayload>[0]>) => failurePayload({ destination: "run-thread", ping: "none", pingUserId: "", thread: "", webhook: "", ...form });
@@ -82,7 +77,7 @@ const item = (extra: Partial<AutomationItem>) => ({
   failurePing: "none", failurePingUserId: "", ...extra,
 }) as AutomationItem;
 
-test("Key facts name where failures go and who is pinged, in the legacy board's words, with the webhook's host only", () => {
+test("Key facts name where failures go and who is pinged, with the webhook's host only", () => {
   const people = [{ id: "U2", name: "Bo", isAdmin: false }];
   assert.equal(notificationFacts(item({}), people), "Pings the conversation; failures posted in the run’s thread");
   assert.equal(notificationFacts(item({ notify: "user", notifyUserId: "U2", failureDelivery: "webhook", failureWebhookHost: "hooks.example.com", failurePing: "owner" }), people),
