@@ -81,3 +81,14 @@ test("the foreground origin of each chat system", () => {
   assert.equal(threadForkOrigin(""), "");
   assert.equal(threadForkOrigin(undefined), "");
 });
+
+test("the origins a person's own message started (only these may send into their other conversations)", async () => {
+  const origins = await import("../src/gateway/origins.ts");
+  assert.deepEqual(sorted(origins.PERSON_MESSAGE_ORIGINS), ["googlechat_foreground", "msteams_foreground", "recovery", "slack_foreground"]);
+  assert.ok(Object.isFrozen(origins.PERSON_MESSAGE_ORIGINS));
+  assert.equal(origins.isPersonMessageOrigin("schedule"), false);
+  assert.equal(origins.isPersonMessageOrigin("toString"), false);
+  assert.equal(origins.isPersonMessageOrigin(undefined), false);
+  assert.equal(origins.originFacts("schedule")?.startedBy, "a schedule");
+  assert.equal(origins.originFacts("background_agent")?.startedBy, "a background agent");
+});

@@ -12,13 +12,13 @@ const { EXEMPT_ORIGINS } = await import("../src/ee/limits.js");
 const { MEETING_TRANSCRIPT_ORIGIN } = await import("../src/platforms/msteams/meeting-transcripts.ts");
 
 test("every row declares every fact, and the table cannot be edited at run time", () => {
-  const facts = ["principalKind", "interactive", "escalatable", "foregroundOf", "automated", "delegated", "runTaskKind"];
+  const facts = ["principalKind", "interactive", "escalatable", "foregroundOf", "automated", "delegated", "runTaskKind", "personMessage", "startedBy"];
   for (const origin of origins.RUN_ORIGINS) {
     assert.deepEqual(Object.keys(origins.ORIGIN_TABLE[origin]).sort(), [...facts].sort(), origin);
     assert.ok(Object.isFrozen(origins.ORIGIN_TABLE[origin]), origin);
   }
   assert.ok(Object.isFrozen(origins.ORIGIN_TABLE));
-  for (const list of [origins.RUN_ORIGINS, origins.INTERACTIVE_ORIGINS, origins.ESCALATABLE_ORIGINS, origins.AUTOMATED_ORIGINS, origins.DELEGATED_ORIGINS, origins.FOREGROUND_ORIGINS]) {
+  for (const list of [origins.RUN_ORIGINS, origins.INTERACTIVE_ORIGINS, origins.ESCALATABLE_ORIGINS, origins.AUTOMATED_ORIGINS, origins.DELEGATED_ORIGINS, origins.FOREGROUND_ORIGINS, origins.PERSON_MESSAGE_ORIGINS]) {
     assert.ok(Object.isFrozen(list));
   }
 });
@@ -32,6 +32,7 @@ test("the readers answer from the table and fail closed on anything that is not 
     assert.equal(origins.isEscalatableOrigin(bad), false);
     assert.equal(origins.isAutomatedOrigin(bad), false);
     assert.equal(origins.isDelegatedOrigin(bad), false);
+    assert.equal(origins.isPersonMessageOrigin(bad), false);
   }
   for (const origin of origins.RUN_ORIGINS) {
     assert.equal(origins.isInteractiveOrigin(origin), origins.INTERACTIVE_ORIGINS.includes(origin as never), origin);

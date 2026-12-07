@@ -149,7 +149,8 @@ const areas = [
       "test/control-plane-cards-auto-mode.test.ts", "test/skill-source-tools-refusal.test.ts", "test/mcp-socket-tool-listing.test.ts",
       "test/tool-actions.test.ts", "test/retired-tool-names.test.ts", "test/settings-tool.test.ts", "test/permission-prompt-masking.test.ts",
       "test/credential-links-secrets.test.ts", "test/secrets-tool.test.js", "test/engine-native-file-read.test.ts", "test/channel-connections-tool.test.ts", "test/gateway-guide-tool.test.ts", "test/guide-override-staleness.test.ts",
-      "test/retired-tool-cards-migration.test.ts", "test/agy-approval-hook.test.ts", "test/automation-webhook-approval.test.ts"],
+      "test/retired-tool-cards-migration.test.ts", "test/agy-approval-hook.test.ts", "test/automation-webhook-approval.test.ts",
+      "test/my-conversations-send-origin.test.ts"],
   },
   // The egress proxy's decisions: the destination policy, the placeholder swap rules and grants,
   // liveness, the response scrubber, the gateway's own address, a secret's approved hosts.
