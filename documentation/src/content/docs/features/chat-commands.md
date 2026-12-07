@@ -9,7 +9,7 @@ Chat controls let you manage an agent conversation without describing every chan
 
 | Control | Use |
 | --- | --- |
-| `/menu` | Show the reply menu for this thread: Files, Variables, Settings and, on Teams and Google Chat, Dashboard and Call. |
+| `/menu` | Show the reply menu for this thread: Files, Variables, Settings and, on Teams and Google Chat, Dashboard and, while voice calls are on, Call. |
 | `/model` | Choose the supported harness, license, model, and effort using the scope picker, or type `/model [channel] [harness] [model\|default]`. |
 | `/license`, `/effort` | Show or change the license or reasoning effort of this thread, or with `channel` of the conversation. |
 | `/harnesses` | Show which harnesses and licenses the conversation may run on; an administrator changes the list. |
@@ -44,7 +44,7 @@ Clearing a session does not delete shared files, memory, or standing instruction
 
 `/sudo` explicitly selects direct-host execution for an administrator-only thread. To update the gateway, an administrator asks the agent (it has the `update_gateway` tool) or uses the admin console; there is no typed `/update`. Their availability does not grant an ordinary user administrator authority.
 
-The old `/engine` control has been replaced by `/model`. `/license` shows and changes the [engine licenses](/docs/features/engine-licenses) of the current session: `/license any`, `/license` followed by one or more license names separated by commas, or `/license default` to follow the conversation again. `/sudo` and `/delete` are Slack-only; other differences between chat systems are listed in the [platform reference](/docs/platforms).
+The old `/engine` control has been replaced by `/model`. `/license` shows and changes the [engine licenses](/docs/features/engine-licenses) of the current session: `/license any`, `/license` followed by one or more license names separated by commas, or `/license default` to follow the conversation again. `/sudo` is Slack-only; `/delete` (organization admins) removes a whole Slack thread, but on Microsoft Teams and Google Chat only the agent's own messages of the session, and then resets the session; other differences between chat systems are listed in the [platform reference](/docs/platforms).
 
 ## Related guides
 

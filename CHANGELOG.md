@@ -138,7 +138,7 @@ rollback to 0.7.0 leaves behind.
 
 *Rolling back to 0.7.0*
 
-A rollback restores the code, not runtime data: the database stays at schema 71, which 0.7.0
+A rollback restores the code, not runtime data: the database stays at schema 72, which 0.7.0
 opens (it applies only migrations newer than the stored version).
 
 - Migrations 66 to 69 add tables 0.7.0 does not read (Slack running reactions, thread turn owners
@@ -150,6 +150,8 @@ opens (it applies only migrations newer than the stored version).
 - Migration 71: a carried-over approval card holds the new tool's call, which 0.7.0 cannot run (a
   click fails: ask again); closed cards stay closed and dropped "approve forever" entries stay
   dropped (grant them again).
+- Migration 72 adds `platform_own_messages` (the Microsoft Teams and Google Chat messages the
+  gateway posted, which `/delete` may remove), which 0.7.0 does not read: no effect.
 - Not a migration, also kept: the named-member cleanup of step 3, and the one list of catalog
   connections a conversation is stored with once 0.7.3 writes it (0.7.0 reads a separate Codex
   list, so such a conversation's Codex turns have no catalog connections on 0.7.0 until they are
@@ -169,6 +171,23 @@ opens (it applies only migrations newer than the stored version).
 - Removed: the typed `/update` on Slack. The text is an ordinary request now; an admin updates the
   gateway by asking the agent (`update_gateway`), from the admin console or with
   `npm run update`. The updater and its result notice are unchanged.
+- Added: `/delete` on Microsoft Teams and Google Chat, for organization admins, from one
+  declaration in the command registry. There it removes only the messages the gateway itself
+  posted in that session (Teams and Google Chat let an app remove nothing else), says how many it
+  removed and how many it could not, that other people's messages stay, and that the session was
+  reset; Teams and Google Chat may leave a "deleted" marker for each removed message. Messages the
+  gateway posted before this version are not known to it and stay. Slack's `/delete` is
+  unchanged (the bot's messages and, with the admin user token, everyone's; silent on success).
+  It is refused for anyone who is not an organization admin, outside a thread (in a Google Chat
+  space without threads, quote one of the session's messages), and while the session works.
+  FEATURES.md "`/delete` on every chat system; the typed `/followups` is gone".
+- Removed: the typed `/followups` and the plain words `followups`, `follow-ups`, `my followups`
+  and `my follow-ups` on Slack: they are ordinary requests now. Use `/pending` (or the plain word
+  `pending` on Slack) for the same list of threads waiting on you; the follow-up digest, nudges
+  and ✅ dismissal are unchanged.
+- Fixed: on Microsoft Teams and Google Chat the `/menu` sentence names exactly the buttons the
+  menu carries (Call only while voice calls are available), and `/resume <id>` checks once more,
+  right before it writes, that no request has started in the session meanwhile.
 - Admin alerts reach admins on every chat system. The hourly sign-in watch (the gateway's Claude
   login and the added sign-in licenses), the Google Drive sync alert and the Slack app's
   missing-scope alert went only to admins on the default chat system, so an admin on Microsoft Teams or Google Chat never saw one. They now go to
