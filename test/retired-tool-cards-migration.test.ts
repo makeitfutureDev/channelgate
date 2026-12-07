@@ -261,9 +261,11 @@ test("migration 71 runs once from the release before, advances user_version, and
   savedRow(db, { id: "x", tool: "add_org_skills", args: { slugs: ["pdf"] }, threadKey: "3.1" });
   savedRow(db, { id: "y", tool: "set_channel_admin_mode", args: { enabled: false }, threadKey: "3.1" });
   db.prepare("INSERT INTO channel_meta(slug, data) VALUES(?, ?)").run(SLUG, JSON.stringify({ approvedTools: ["mcp__gateway__add_org_skills", "Bash"] }));
-  assert.equal(Math.max(...migrations.map((item: any) => item.version)), 71, "71 is the newest migration (renumber at landing if another took it)");
+  // Migration 71 is followed since by 72 (`platform_own_messages`); a run applies both.
+  const newest = Math.max(...migrations.map((item: any) => item.version));
+  assert.ok(newest >= 71);
   runMigrations(db);
-  assert.equal((db.prepare("PRAGMA user_version").get() as any).user_version, 71);
+  assert.equal((db.prepare("PRAGMA user_version").get() as any).user_version, newest);
   assert.equal(rowOf(db, "x").status, "pending");
   assert.equal(JSON.parse(rowOf(db, "x").data).action.tool, "skill_grants");
   assert.equal(rowOf(db, "y").status, "failed");

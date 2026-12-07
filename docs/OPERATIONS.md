@@ -219,8 +219,13 @@ Chat alike: `/context`, `/clear`, `/compact`, `/tasks`, `/loop`, `/model`, `/lic
 `/my`, `/dashboard` (`/home`), `/call` and `/automation` (bare in an automation post's thread, or
 `/automation <id>`; anything else after it answers the usage). `/stop` and `/status` are typed commands on Teams and
 Google Chat; Slack has its native `/stop` (or a 🛑 reaction, or `stop` in the thread) and
-`/status-cg`. With no value a settings command shows the setting. Slack keeps its own `/fork`,
-`/menu`, `/delete`, `/resume`, `/update`, `/sudo`, `/next` and `/clean`. A workflow or custom
+`/status-cg`. With no value a settings command shows the setting. `/resume [command or session id]`,
+`/menu`, `/clean [off|message]` and the admin-only `/delete` are typed commands on every chat
+system (`/clean` is read after a harness directive, like the request it carries; on Microsoft Teams
+and Google Chat `/delete` removes only the gateway's own messages of the session and resets it).
+Slack keeps its own `/fork`, `/sudo` and `/next`. There is no typed `/update` or `/followups`: an
+admin asks the agent (`update_gateway`) or uses the admin console, and `/pending` lists the threads
+waiting on you. A workflow or custom
 skill that sends a message starting with one of these words as a command runs the command instead
 of reaching the agent.
 
@@ -374,7 +379,9 @@ A login *session* expires every few weeks and only a new interactive `claude` lo
 The daemon prints the source and the date at boot (`[gateway] claude login: operator (…), session
 expires …`), warns three days ahead, and shows the same line in `/status` and `/api/health`. Because
 a daemon that has been up for weeks would otherwise never say it again, an hourly watch re-checks
-the login while it runs: the gateway DMs every admin daily from three days before the login expires,
+the login while it runs: the gateway DMs every admin — on their own chat system (Slack, Microsoft
+Teams or Google Chat), once per person when an administrator linked their accounts — daily from
+three days before the login expires,
 and daily while it is missing (once per UTC day per message class, remembered in the database so a
 restart cannot turn it into a spam loop). The DM names the login, its expiry in UTC and in the
 gateway's local timezone, and the remedy — never any token material. When it lapses, run `claude` as
@@ -714,7 +721,7 @@ changed anything under `containers/`, changed a file the build copies in from `s
 engine-spawned helpers and their imports, the MCP socket bridge, the egress forwarder and
 `cg-egress-connect` — listed in `src/runtimes/container/image-bundle.js`), bumped
 `imageSpecVersion`, or no image is built at all — so a
-`/update` checks the image against the checkout's expected version and source digests
+an update checks the image against the checkout's expected version and source digests
 (`cg.image.digest` for `containers/`, `cg.image.bundle` for the staged `src/` files). Build or
 executable-check failures leave an explicit image warning while the host daemon can still restart.
 New container runs fail closed when the image is missing; an image that is merely stale keeps

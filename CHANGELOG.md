@@ -129,7 +129,8 @@ rollback to 0.7.0 leaves behind.
     `/drive`, `/vpn`, `/agent-description`, `/agent-examples`, `/agent-hidden`, Settings on every
     chat system, the admin dashboard and Activity) that the agent changes only in a turn a person
     started and an SSH session only reads. `allowedCodexMcps` in an admin API save is deprecated
-    (read as part of `allowedMcps`).
+    (read as part of `allowedMcps`). Slack's typed `/update` is gone: admins ask the agent to
+    update the gateway or use the admin console.
 20. **Automation failure webhooks:** review every automation that sends its failures to a webhook
     (Activity → Automations or the admin console show the webhook's host on each automation's
     failure setting) and remove any destination nobody chose. Before 0.7.3 the agent could save
@@ -137,7 +138,7 @@ rollback to 0.7.0 leaves behind.
 
 *Rolling back to 0.7.0*
 
-A rollback restores the code, not runtime data: the database stays at schema 71, which 0.7.0
+A rollback restores the code, not runtime data: the database stays at schema 72, which 0.7.0
 opens (it applies only migrations newer than the stored version).
 
 - Migrations 66 to 69 add tables 0.7.0 does not read (Slack running reactions, thread turn owners
@@ -149,12 +150,54 @@ opens (it applies only migrations newer than the stored version).
 - Migration 71: a carried-over approval card holds the new tool's call, which 0.7.0 cannot run (a
   click fails: ask again); closed cards stay closed and dropped "approve forever" entries stay
   dropped (grant them again).
+- Migration 72 adds `platform_own_messages` (the Microsoft Teams and Google Chat messages the
+  gateway posted, which `/delete` may remove), which 0.7.0 does not read: no effect.
 - Not a migration, also kept: the named-member cleanup of step 3, and the one list of catalog
   connections a conversation is stored with once 0.7.3 writes it (0.7.0 reads a separate Codex
   list, so such a conversation's Codex turns have no catalog connections on 0.7.0 until they are
   selected again).
 - A rollback onto 0.7.0 is verified as 0.7.0 verifies it: Slack and the health endpoint only.
   Check Microsoft Teams, Google Chat and the dashboards by hand afterwards.
+
+- Added: `/resume [command or session id]`, `/menu` and `/clean [off|message]` work on Microsoft
+  Teams and Google Chat as on Slack, from one declaration each in the command registry. `/resume`
+  prints this session's terminal command or adopts a local Claude Code or Codex session started in
+  the conversation's folder (refused while the session works, in a `/clean` session, or for a
+  harness the conversation does not approve); `/clean` runs the session bare (no connections,
+  skills, gateway context or thread replay) and `/clean off` restores it; `/menu` posts the reply
+  menu for the person who asked. Slack's answers are unchanged; its help now lists `/clean`.
+  FEATURES.md "`/resume`, `/menu` and `/clean` on every chat system; the typed `/update` is gone".
+
+- Removed: the typed `/update` on Slack. The text is an ordinary request now; an admin updates the
+  gateway by asking the agent (`update_gateway`), from the admin console or with
+  `npm run update`. The updater and its result notice are unchanged.
+- Added: `/delete` on Microsoft Teams and Google Chat, for organization admins, from one
+  declaration in the command registry. There it removes only the messages the gateway itself
+  posted in that session (Teams and Google Chat let an app remove nothing else), says how many it
+  removed and how many it could not, that other people's messages stay, and that the session was
+  reset; Teams and Google Chat may leave a "deleted" marker for each removed message. Messages the
+  gateway posted before this version are not known to it and stay. Slack's `/delete` is
+  unchanged (the bot's messages and, with the admin user token, everyone's; silent on success).
+  It is refused for anyone who is not an organization admin, outside a thread (in a Google Chat
+  space without threads or a Teams group chat, quote one of the session's messages), and while
+  the session works. A removal of 10 or more messages says so before it starts.
+  FEATURES.md "`/delete` on every chat system; the typed `/followups` is gone".
+- Removed: the typed `/followups` and the plain words `followups`, `follow-ups`, `my followups`
+  and `my follow-ups` on Slack: they are ordinary requests now. Use `/pending` (or the plain word
+  `pending` on Slack) for the same list of threads waiting on you; the follow-up digest, nudges
+  and ✅ dismissal are unchanged.
+- Fixed: on Microsoft Teams and Google Chat the `/menu` sentence names exactly the buttons the
+  menu carries (Call only while voice calls are available), and `/resume <id>` checks once more,
+  right before it writes, that no request has started in the session meanwhile.
+- Admin alerts reach admins on every chat system. The hourly sign-in watch (the gateway's Claude
+  login and the added sign-in licenses), the Google Drive sync alert and the Slack app's
+  missing-scope alert went only to admins on the default chat system, so an admin on Microsoft Teams or Google Chat never saw one. They now go to
+  every organization admin by direct message on their own chat system, once per person when an
+  administrator linked their accounts (main account first, then the next connected one), through
+  one core helper (`src/gateway/admin-alerts.ts`). A chat system that is not connected or cannot
+  open the direct message is skipped and logged; an alert is never posted into a shared
+  conversation. Wording and throttling are unchanged, and Slack admins see no change. FEATURES.md
+  "Admin alerts reach each admin on their own chat system".
 
 - Security: only a person's own message sends requests into their other conversations. The
   agent's `my_conversations` action `send` posts a request in the person's name with no card, so

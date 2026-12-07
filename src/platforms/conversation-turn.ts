@@ -37,7 +37,7 @@ type Message = ReturnType<typeof makeInbound>;
 type Posted = { messageId: string; threadKey?: string; conversationId?: string };
 type Answer = { content?: string; engine?: string; cwd?: string; engineError?: unknown; isError?: boolean; error?: unknown; loopWakeup?: unknown; costUSD?: unknown; durationMs?: unknown };
 type VoicePrompt = Awaited<ReturnType<typeof prepareVoiceAttachments>>;
-type Prepared = { voicePrompt: VoicePrompt; skipped: string[]; stoppedContext: string; threadContext: string; filesNote: string; files: number; savedMemory: () => boolean; noteEvent: (event: TurnEvent) => void };
+type Prepared = { voicePrompt: VoicePrompt; skipped: string[]; stoppedContext: string; threadContext: string; threadClean: boolean; filesNote: string; files: number; savedMemory: () => boolean; noteEvent: (event: TurnEvent) => void };
 type Outcome = { result: Answer } | { skipped: string } | { error: unknown };
 // `stoppable`: tell the queue what a stop of this turn saves for the session's next message.
 type Lane = { signal: AbortSignal; progress: ReturnType<typeof createConversationProgress>; placeholder: Posted | null; stoppable: (work: StoppableWork) => void };
@@ -254,7 +254,10 @@ export function conversationTurn({
       // (connectors that declare hydrationScope; bounded, best effort, never an error). Read here,
       // after the session queue and behind the placeholder, like Slack's first-turn replay.
       // A replayed fork's opening turn starts from its source thread instead (channel-forks.ts).
-      const threadContext = typeof fork?.replayContext === "string" ? fork.replayContext
+      // A `/clean` session replays nothing: it is the base model and the message (as on Slack).
+      const threadClean = Boolean(await getThreadClean(entry.slug, sessionKey));
+      const threadContext = threadClean ? ""
+        : typeof fork?.replayContext === "string" ? fork.replayContext
         : scheduledQuestion ? ""
         : await hydrateFreshThread({ connector, message, slug: entry.slug, sessionKey, log });
       signal.throwIfAborted();
@@ -275,12 +278,12 @@ export function conversationTurn({
       // this turn's until the turn ends (withQueue), so the one re-run after a restart carries
       // it again, as Slack's replay does from its saved prompt.
       const stoppedContext = automation ? "" : stoppedTurnContext(entry.slug, sessionKey, adapter.id, currentInboundRequestId());
-      return { voicePrompt, skipped: saved.skipped, stoppedContext, threadContext, filesNote, files: saved.paths.length, savedMemory: () => memorySaves > 0, noteEvent };
+      return { voicePrompt, skipped: saved.skipped, stoppedContext, threadContext, threadClean, filesNote, files: saved.paths.length, savedMemory: () => memorySaves > 0, noteEvent };
     },
 
     // `resumed`: the shared lifecycle's one automatic resume after a recoverable process death
     // (gateway/turn-resume.ts): the same request again, continuing the work or resent.
-    run({ voicePrompt, stoppedContext, threadContext, filesNote, noteEvent }, { signal, progress }, _before, resumed) {
+    run({ voicePrompt, stoppedContext, threadContext, threadClean, filesNote, noteEvent }, { signal, progress }, _before, resumed) {
       signal.throwIfAborted();
       return run(resumedTurnRequest({
         channelId: message.conversationId,
@@ -290,7 +293,7 @@ export function conversationTurn({
         text: stoppedContext + threadContext + questionContext + voicePrompt.text + filesNote,
         // A session healed, switched or failed over mid-turn replays the thread the same way,
         // unless this turn already carries it.
-        getFallbackContext: threadContext ? null : threadContextFetcher({ connector, message, log }),
+        getFallbackContext: threadContext || threadClean ? null : threadContextFetcher({ connector, message, log }),
         // Session roots for flat chats must never become native reply addresses.
         threadKey: sessionKey,
         ...(fork?.sourceSessionId ? {

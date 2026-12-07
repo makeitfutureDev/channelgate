@@ -52,6 +52,8 @@ export const googleChatAdapter = validatePlatformAdapter({
     deleteMessage: true,
     // Chat shows "Message deleted by its author" where a deleted message was.
     deleteTombstone: true,
+    // `/delete` removes only the bot's own messages of the session (src/platforms/own-messages-delete.ts).
+    threadDelete: "own",
     reactions: true,
     // Reactions arrive through Google Workspace Events subscriptions (optional reaction topic).
     // Only the transport produces reaction triggers, and only for the configured emojis.
@@ -203,6 +205,11 @@ export const googleChatAdapter = validatePlatformAdapter({
     const connector = liveConnector("googlechat");
     if (typeof connector?.askQuestions !== "function") throw new Error("Google Chat is not connected right now.");
     return connector.askQuestions(context, input);
+  },
+  // `/delete`: the bot's own messages of one session (`threadDelete: "own"`).
+  async deleteThreadMessages(request) {
+    const { deleteOwnSessionMessages } = await import("./own-messages-delete.ts");
+    return deleteOwnSessionMessages(request);
   },
   async workspaceAccess(grant, options) {
     const { googleChatWorkspaceContext } = await import('./googlechat/workspace-access.js');

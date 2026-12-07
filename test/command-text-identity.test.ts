@@ -62,7 +62,8 @@ test("the shared ingest answers every migrated command exactly as before the reg
 // `/automation` (the typed twin of an automation post's ⏰ Automation button).
 const OLD_HELP_LINE = "Commands: /help, /home, /pending, /dashboard, /call, /automation, /my, /status, /tasks, /context, /compact, /loop [stop], /stop (or /cancel), /clear, /model [channel] [harness] [model|default], /license [channel] [any|name[, name…]|default], /effort [channel] [level|default], /harnesses [all|entry[, entry…]] (what this conversation may run on; admins change it). In a group chat, quote the message or bot reply to control its session and include the bot mention. A new unquoted group message starts a new session.";
 // The settings definitions' commands the registry serves since (src/gateway/settings/setting-commands.ts).
-const HELP_LINE = OLD_HELP_LINE.replace("admins change it).", "admins change it), /mode [read|worker|admin], /auto [on|off], /lean channel [on|off], /network [on|off], "
+// And `/resume`, `/menu`, `/delete` and `/clean`, Slack's own until 0.7.3.
+const HELP_LINE = OLD_HELP_LINE.replace("admins change it).", "admins change it), /resume [command or session id], /menu, /delete (admins: remove my messages in this session and reset it), /clean [off] [message], /mode [read|worker|admin], /auto [on|off], /lean channel [on|off], /network [on|off], "
   + "/workdir [path|none], /folders [add <path> [ro|rw]|remove <path>|none], /drive [link|off], /agent-description <text>, /agent-examples <one; two; three>, /agent-hidden [on|off], /vpn [on|off].");
 
 test("the shared /help line is generated from the registry and reads as it did", () => {
@@ -109,6 +110,8 @@ const NEW_SLACK_LINES = [
   // The typed runtime commands Slack gained with the grammar every chat system shares.
   "• `/license [channel] [any|name[, name…]|default]` — where a harness has several licenses: show them, or choose the one this thread (with `channel`: the conversation) runs on and the ones to move to when it fails",
   "• `/effort [channel] [level|default]` — show or change the reasoning effort of this thread, or with `channel` of the conversation",
+  // `/clean`, the registry's on every chat system since 0.7.3 (gateway/session-commands.ts).
+  "• `/clean <message>` — run this thread bare: no MCP servers, skills or gateway context, just the base model and your message; `/clean off` reverts",
   // The settings definitions' typed commands (src/gateway/settings/setting-commands.ts).
   "• `/auto [on|off]` — Auto: Approve the agent's tool requests automatically. Turning it on in Read-only selects Worker. An organization admin changes a channel's; a direct message's owner their own",
   "• `/lean channel [on|off]` — Lean: Run the bare model, without skills or connectors. Only an organization admin changes it",
@@ -126,6 +129,7 @@ const NEW_SLACK_LINES = [
   "• `/my` — your own settings, shown only to you: reminders, summaries, reply mentions, voice clips and your voice preferences; `/my reminders off` changes one. Type it after a mention, `@agent /my`, in the direct message too: it is not one of the app's Slack slash commands, so Slack refuses it bare",
 ];
 // What the same change reworded in the guide, as [now, before].
+const REMOVED_SLACK_LINE = "• `/update` — update the gateway to the latest version and restart (admin)";
 const REWORDED_SLACK_TEXT = [
   // /mode is the settings definition's command now, and a channel's mode an organization admin's.
   ["• `/mode [read|worker|admin]` — Mode: What the agent may do here: Read-only (reads, asks before anything else), Worker (commands and file edits in the conversation's container) or Admin (every tool without asking, for organization admins; Worker for everyone else). An organization admin changes a channel's; a direct message's owner their own",
@@ -139,6 +143,9 @@ const REWORDED_SLACK_TEXT = [
     "• `/compact` — compact this thread's history on engines that support it (Claude Code, including Qwen; Codex → use `/clear`)"],
   // The sentence naming the registered commands is built from Slack's one list of them
   // (src/slack/slash-commands.ts; test/slack-slash-commands.test.ts holds it to the manifest).
+  // `/followups` and the words `my followups` were removed in 0.7.3 (`/pending` stays).
+  ["• `/pending` — threads where I'm waiting on your decision (the bare word `pending` works too)",
+    "• `/pending` — threads where I'm waiting on your decision (alias `/followups`; bare `pending` / `my followups` work too)"],
   [slackSlashCommandsGuide(),
     "The registered `/menu`, `/secrets`, `/model`, `/status`, and `/stop` Slack commands run at conversation top level without a mention."],
 ];
@@ -170,6 +177,12 @@ test("the Slack guide is the one it was, plus the commands Slack gained and the 
     assert.equal(before.split(now).length, 2, now);
     before = before.replace(now, was);
   }
+  // The typed `/update` was removed in 0.7.3: an admin asks the agent (the `update_gateway` tool)
+  // or uses the admin console. It was the last line of the list.
+  assert.ok(!HELP_TEXT.includes("`/update`"));
+  const stopLine = lines.find((line) => line.startsWith("• `/stop` — stop every active run"))!;
+  assert.equal(before.split(stopLine).length, 2);
+  before = before.replace(stopLine, `${stopLine}\n${REMOVED_SLACK_LINE}`);
   // sha256 of HELP_TEXT as src/slack/help.js spelled it out by hand before its command list was generated.
   assert.equal(createHash("sha256").update(before).digest("hex"), "2d3a26bec27385a117825972682ed6f8e3a3f0786e5ccc2d87805f1e68484c49");
   assert.equal(slackCommandReplyText({ kind: "help", commands: COMMANDS.help("slack-pipeline") }), HELP_TEXT);

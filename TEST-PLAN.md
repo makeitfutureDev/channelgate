@@ -11,6 +11,191 @@
 > Nothing was executed or passed by the move. To revive an archived item, move it back here
 > with a QA registry case. A new section's heading carries its date or release.
 
+## Admin alerts reach each admin on their own chat system (0.7.3, 2026-12-07)
+
+Change (FEATURES.md, same heading). Automated:
+
+```sh
+node scripts/run-tests.mjs test/admin-alerts.test.ts test/admin-alerts-slack-characterization.test.ts test/claude-login-alert.test.js test/license-login-watch.test.js test/agy-login.test.ts test/drivesync-manual.test.js test/person-identities.test.ts test/slack-scope-alert.test.ts
+npm run check:static && npm run check:types
+```
+
+- [x] `test/admin-alerts-slack-characterization.test.ts` (written and passing BEFORE the change,
+  then unchanged in what it asserts): a Slack admin gets the sign-in alert as exactly one
+  `conversations.open({ users })` and one `chat.postMessage({ channel, text })` with the alert's
+  text, nothing else.
+- [x] `test/admin-alerts.test.ts`, three fake connections (Slack, Teams, Google Chat): an admin on
+  each gets exactly one message on their own system; a linked person (Slack main account, Teams
+  linked account, both admins) gets one, on the main account; non-admins none; Slack disconnected
+  → its admin is skipped and reported (`not-connected`, logged) and the linked person is reached
+  on Teams; a connection reporting not ready counts as not connected; an unopenable direct message
+  (`no-direct-message`) and a failing post (`failed`) for two admins do not stop the others, and
+  no post ever goes outside a direct message; the sign-in watch's daily mark holds across chat
+  systems for one person (told on Teams, not again on Slack the same day); the license half of the
+  watch reaches admins on all three systems.
+- [x] `test/drivesync-manual.test.js`: the wedged-sync notice goes through the helper (its seam
+  replaces the former `__setDriveSyncNotifier`): one direct message to the one admin, none to the
+  approved member, at most once a day per channel.
+- [x] `test/slack-scope-alert.test.ts`: the Slack missing-scope alert, with Slack still connecting
+  (no live Slack connection registered), reaches the Slack admin through the held client exactly as
+  before (`conversations.open`, then `chat.postMessage` with the Slack-formatted text) and the Teams
+  admin on Teams with the link written out; `test/admin-alerts.test.ts` also covers a held
+  connection (`via`) and a text chosen per recipient chat system.
+- [x] `test/claude-login-alert.test.js`, `test/license-login-watch.test.js`, `test/agy-login.test.ts`:
+  unchanged and passing through the helper.
+
+Live (not yet executed). Engine-independent: the gateway writes these alerts, no harness runs. Run
+on the scratch testing gateway, never on a production one. Fixtures: one admin account on each
+chat system (Slack, the Teams test tenant, the Google Chat test space's member, who has messaged
+the app once so their `users/NNN` is recorded); for the linked case, a Slack admin whose Teams
+account (also an admin) is linked on the Users page.
+
+- [ ] Slack — sign-in watch: Settings → Licenses → add a Codex (ChatGPT sign-in) license named
+  `QA alert probe` and switch it on; do NOT sign it in (production logins stay untouched). Wait
+  for the hourly watch after the one-hour grace (up to two hours). Pass: the Slack admin gets one
+  direct message "⚠️ ChannelGate — a sign-in license needs a new sign-in" naming `QA alert probe`
+  and its sign-in command, as before this change; nothing is posted in any channel. Delete the
+  license afterwards.
+- [ ] Microsoft Teams — same trigger, observed by the Teams admin: the same message arrives in
+  their personal chat with the app; the service log shows no `could not DM admin` line for them.
+  Pass: one message, in the personal chat only.
+- [ ] Google Chat — same trigger, observed by the Google Chat admin: the message arrives in their
+  direct message with the app. Pass: one message, in the direct message only.
+- [ ] Linked person: with the linked Slack + Teams admin, the same trigger delivers ONE message,
+  on Slack. Repeat with a second probe license while Slack is disconnected (Settings → Slack →
+  Disconnect on the testing gateway): ONE message, on Teams, and the log reads
+  `[license-login] could not DM admin <slack id> — its chat system (slack) is not connected`.
+- [ ] Drive sync alert, one chat system per run: on a scratch channel of the testing gateway whose
+  Drive folder synced once, delete the two `*.path1.lst` / `*.path2.lst` listing files in that
+  channel's bisync state directory under the runtime root's `drivesync/` (keep `.resync-complete`),
+  then press *Sync now*. Pass: every admin gets one "⚠️ Google Drive sync for *<channel>* has
+  stopped" direct message on their own chat system; a second *Sync now* the same day sends none;
+  *Resync* recovers the channel.
+- [ ] Slack missing-scope alert (testing gateway only): in the testing gateway's Slack app, remove
+  one optional bot scope the manifest lists (for example `reactions:read`) and reinstall, then
+  reconnect Slack in Settings. Pass: the Slack admin gets one direct message "This Slack app is
+  missing 1 OAuth scope" naming it, as before; the Teams and Google Chat admins each get the same
+  message in their direct message with the app, the link written out as
+  `https://api.slack.com/apps`; a second reconnect with the same scope missing sends nothing.
+  Restore the scope and reinstall afterwards.
+
+## `/resume`, `/menu` and `/clean` on every chat system; the typed `/update` is gone (0.7.3, 2026-12-07)
+
+Feature (FEATURES.md, same heading). Automated:
+
+```sh
+node scripts/run-tests.mjs test/typed-commands-xplat.test.ts test/slack-in-thread-commands.test.ts test/slack-runtime-selection.test.ts test/command-registry.test.ts test/command-text-identity.test.ts test/shared-commands.test.ts test/help-text.test.js test/slack-resume.test.js test/slack-resume-clean.test.js test/update-entrypoints.test.js
+npm run check:static && npm run check:types
+```
+
+- [x] `test/slack-in-thread-commands.test.ts` (recorded before the move): Slack's `/menu` with text
+  after it still posts the menu card; `/resume` with text that holds no session id, and in a
+  `/clean` thread, answer exactly as before; a typed `/update` is now a request for the engine.
+- [x] `test/slack-runtime-selection.test.ts`: Slack's `/clean`, `/clean <message>`, `/clean off`
+  and `/clean` with files answer and rotate exactly as before, after a directive.
+- [x] `test/typed-commands-xplat.test.ts`: the three declarations and their routing; `/resume`
+  bare, unreadable, working and clean decide the same on both intakes; on Teams and Google Chat
+  `/resume <id>` adopts a Claude Code and a Codex session, the next turn resumes it, the pin is
+  audited from `chat-resume`, and an unapproved harness is refused with the session untouched
+  (`test/fixtures/chat-resume-handler.mjs`); `/clean` rotates only across the boundary, runs the
+  rest bare with no thread history read, is read after a `codex` directive, and `/clean off`
+  restores the normal turn; `/menu` posts the reply menu bound to the asker; `/update` is no
+  command anywhere, `update_gateway` stays.
+
+Live (not yet executed). Fixtures: the Slack, Microsoft Teams and Google Chat development test
+conversations of the QA registry; a member (approved, not admin) and an organization admin.
+
+- [ ] Claude Code and Codex each, on Slack, Teams and Google Chat: in a thread with one answered
+  request, send `@agent /resume`. Pass: the reply is a `cd "<folder>" && claude --resume <id>`
+  (or `codex resume <id>`) command for that session's harness. Run it in the server terminal,
+  say "remember the word teal", exit, then paste the same command back in the thread as
+  `@agent /resume <command>` and ask "what word did I ask you to remember?". Pass: "🔁 This
+  thread now continues <harness> session `<id>` …", then an answer naming teal, on the harness that minted the session.
+- [ ] Engine-independent (decided before any engine runs): while a long request runs in a thread,
+  send `@agent /resume <any id>`. Pass: Slack "This thread is mid-run — `stop` it first, then
+  `/resume`."; Teams and Google Chat "This session is working — stop it first with `/stop`, then
+  `/resume`."
+- [ ] Claude Code and Codex each, on Teams and Google Chat: `@agent /clean what tools do you have?`.
+  Pass: the answer lists no gateway, Composio or skill tools and does not quote earlier thread
+  messages. Then `@agent /clean off` (Pass: "✅ Clean mode is **off** for this session …") and
+  `@agent what tools do you have?` (Pass: the gateway tools are back, in a fresh session).
+  On Slack the same three messages answer as before (regression).
+- [ ] Engine-independent, Teams and Google Chat (HTTP endpoint and Pub/Sub): `@agent /menu`.
+  Pass: "Menu for this session: Files, Variables, Settings, Dashboard." (", Call" added exactly
+  when voice calls are available and the menu shows a Call button) with the reply menu
+  (buttons, or the typed commands over Pub/Sub); Files opens this conversation's files for the
+  asker only; another member's click on Files is refused. Slack: the menu card, unchanged.
+- [ ] Claude Code and Codex each, organization admin on Slack: `@agent /update`. Pass: no update
+  starts from the word itself; the agent treats it as a request (and, asked "update the gateway",
+  uses `update_gateway`, whose final result is posted as before).
+
+## `/delete` on every chat system; the typed `/followups` is gone (0.7.3, 2026-12-07)
+
+Feature (FEATURES.md, same heading). Automated:
+
+```sh
+node scripts/run-tests.mjs test/delete-command.test.ts test/thread-delete.test.js test/typed-commands-xplat.test.ts test/slack-in-thread-commands.test.ts test/slack-runtime-doors.test.ts test/help-text.test.js test/googlechat-help.test.js test/migrations.test.js
+npm run check:static && npm run check:types
+```
+
+- [x] `test/delete-command.test.ts`, Slack (recorded before the move into the registry, unchanged
+  after): a member and a top-level message are refused in words; a thread with work in it is
+  refused; success posts nothing; without the admin user token only the bot's messages go and the
+  session stays while the root does; with it everyone's go, the root last, and the session is
+  reset; a bot-owned root resets it; `/delete <other channel> <ts>` reads and deletes only the
+  triggering thread; an unreadable thread reports Slack's own error.
+- [x] `test/delete-command.test.ts`, Microsoft Teams and Google Chat each, through the real
+  intake: an admin's `/delete` removes exactly the gateway's recorded messages of the session
+  (nothing a person wrote), the answer states the count and both limits and the reset, the
+  session is reset and the records forgotten; a member is refused and nothing is removed; a
+  working session is refused; a top-level unquoted message is refused and text naming another
+  conversation removes nothing there; one message the chat system refuses is counted while the
+  rest go, and one already gone (404) is not a failure; a removal of 10 or more messages is
+  announced before the first one goes; in a direct message the conversation's one session is
+  removed; in a group chat or a space without threads a quoted bot reply removes only its own
+  session's messages and leaves another session's, while an unquoted `/delete` or one quoting an
+  unrecorded message is refused. Messages are recorded only on Teams and Google Chat, never on
+  Slack. The capability and service are declared on all three chat systems.
+- [x] `test/typed-commands-xplat.test.ts`: `/followups`, `/follow-ups`, `followups`,
+  `follow-ups`, `my followups` and `my follow-ups` are no command on any intake (Teams and Google
+  Chat send `/followups` to the agent) while `/pending` and the word `pending` still are; the
+  `/menu` sentence names exactly the menu's buttons (Call only with voice calls); a member's
+  `/resume <id>` on Teams and Google Chat resolves the member's runtime, searches only the
+  conversation's container and is refused in words for a session only the daemon's history holds,
+  while an admin finds it; `/resume <id>` holds the session's lane until the pin and the session
+  are both written (a request arriving mid-write finds it held), and a working or already held
+  lane refuses with no pin left behind (`test/fixtures/chat-resume-member.mjs`).
+- [x] `test/slack-in-thread-commands.test.ts`: `/followups`, `my followups` and `follow-ups` are
+  requests for the engine on Slack; `test/help-text.test.js`: the Teams guide lists `/delete` and
+  the help card stays under 24,000 bytes with email accounts off and on.
+
+Live (not yet executed). Fixtures: the Slack, Microsoft Teams and Google Chat development test
+conversations of the QA registry, in a NEW thread made for this case only (the only thread safe to
+wipe: never run `/delete` in a thread holding other evidence); a member (approved, not admin)
+and an organization admin. On Google Chat use both a threaded space and a space without threads.
+
+- [ ] Claude Code and Codex each, Teams and Google Chat: in the new thread the admin asks "say the
+  word amber", gets the answer, then a member replies "and the word slate?" and gets an answer.
+  The member sends `@agent /delete`. Pass: "Only organization admins can use `/delete`." and nothing disappears. The admin
+  sends `@agent /delete`. Pass: both of the agent's answers disappear (Teams shows "This message
+  has been deleted." in their place), the people's three messages stay, and the reply reads
+  "🗑️ Removed 2 messages of mine from this session. <Teams|Google Chat> does not let me remove
+  other people's messages, so theirs stay; a removed message may leave a "deleted" marker. The
+  session was reset: my next answer here starts fresh." Then "what word did I ask for first?".
+  Pass: the agent does not know (a fresh session).
+- [ ] Engine-independent (decided before any engine runs), Teams and Google Chat: while a long
+  request runs in the thread, the admin sends `@agent /delete`. Pass: "This session is working —
+  stop it first with `/stop`, then `/delete`." and nothing is removed. A top-level `@agent /delete`
+  (not a reply, nothing quoted). Pass: "`/delete` needs the session it is about …". In a Google
+  Chat space without threads, the admin quotes one of the agent's answers with `@agent /delete`.
+  Pass: that session's answers go, other sessions' answers stay.
+- [ ] Claude Code and Codex each, Slack (regression): in the new thread, `@agent /delete` by a
+  member is refused ("Only admins can use `/delete`."); by the admin, the agent's messages go and
+  nothing is posted (with the admin user token set, everyone's go).
+- [ ] Claude Code and Codex each, Slack: `@agent /followups` and `my followups` in a DM. Pass: the
+  agent answers them as ordinary requests; `pending` and `@agent /pending` still post the list of
+  threads waiting on you. Teams and Google Chat: `@agent /pending` still answers privately.
+
 ## Google Chat: direct messages reach a person by the id the gateway knows them by (0.7.3, 2026-12-07)
 
 Fix (FEATURES.md, same heading). Automated:

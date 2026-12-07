@@ -13,7 +13,9 @@ import {
 test("message controls normalize case, spacing, and trailing punctuation", () => {
   assert.equal(isStopCommand("  Please   STOP! "), true);
   assert.equal(isStopCommand("stop reviewing"), false);
-  assert.equal(isPendingCommand("My Follow-Ups?"), true);
+  assert.equal(isPendingCommand("  Pending? "), true);
+  // `my follow-ups` and the other extra names were removed in 0.7.3: ordinary text.
+  assert.equal(isPendingCommand("My Follow-Ups?"), false);
   assert.equal(isPendingCommand("pending review my PR"), false);
   assert.deepEqual(parseSlashCommand(" /MODEL high "), { cmd: "model", arg: "high" });
   assert.deepEqual(parseSlashCommand(" /SUDO off "), { cmd: "sudo", arg: "off" });

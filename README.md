@@ -269,7 +269,7 @@ catalog, including edge cases and links to regression coverage.
   idle-container reaping and configuration-aware recreation support ongoing operation.
 - **Backups and maintenance:** backup/restore commands, restore drills, retention controls and
   runtime maintenance tools cover local state. See the [operations runbook](./docs/OPERATIONS.md).
-- **Verified updates:** the admin UI, Slack `/update` and `npm run update` use the same locked
+- **Verified updates:** the admin UI, the agent's `update_gateway` tool and `npm run update` use the same locked
   update transaction with preflight checks, tests, restart verification and rollback on failure.
   Dashboards are served from verified commits, and a dashboard-only release ships without a
   restart.

@@ -11,12 +11,13 @@
 // available to more people: that is a product decision, not a refactor.
 //
 // Declared here: /help, /status, /tasks, /context, /compact, /loop [status|stop], /stop (and
-// /cancel), /clear, /model, /license, /effort and /harnesses, and the settings definitions' own
-// /mode, /auto, /lean, /network, /workdir, /folders, /drive, /agent-description, /agent-examples,
-// /agent-hidden and /vpn (settings/setting-commands.ts). The handlers with more than a few
-// lines live beside this file (runtime-commands.ts, session-work-commands.ts). Still executed per
-// intake path: Slack's /fork, /menu, /delete, /resume, /update, /sudo, /next, /clean and
-// its retired /engine and /files pointers (src/slack/message-pipeline.js); the personal
+// /cancel), /clear, /model, /license, /effort, /harnesses, /resume, /menu, /delete and /clean (read
+// from the request, after its directives: a message-stage command), and the settings
+// definitions' own /mode, /auto, /lean, /network, /workdir, /folders, /drive, /agent-description,
+// /agent-examples, /agent-hidden and /vpn (settings/setting-commands.ts). The handlers with more
+// than a few lines live beside this file (runtime-commands.ts, session-work-commands.ts,
+// session-commands.ts, delete-command.ts). Still executed per intake path: Slack's /fork, /sudo,
+// /next and its retired /engine and /files pointers (src/slack/message-pipeline.js); the personal
 // commands (gateway/chat-home.ts); and each chat system's own settings, files and jobs commands.
 // Slack's native slash commands /model, /license and /effort reach the same declarations
 // (src/slack/runtime-slash.ts): a native command may arrive outside any session.
@@ -28,6 +29,8 @@ import { sessionSelection } from "./session-selection.ts";
 import type { SessionFollowed } from "./settings/types.ts";
 import { conversationConnectionsLine } from "./connection-availability.ts";
 import { runCompactCommand, runLoopCommand, runTasksCommand, type LoopRow } from "./session-work-commands.ts";
+import { cleanArgument, runCleanCommand, runResumeCommand } from "./session-commands.ts";
+import { runDeleteCommand, type DeletionTarget } from "./delete-command.ts";
 import { harnessListText, harnessesSupporting } from "./settings/runtime.ts";
 import { settingCommands } from "./settings/setting-commands.ts";
 
@@ -82,7 +85,26 @@ export type CommandReply =
   | { kind: "effort-default"; effort: string; available: readonly string[] }
   | { kind: "effort-default-saved"; effort: string; keeps: readonly SessionKeeps[]; session?: SessionFollowed; working?: true }
   /** A value typed outside any session without the word `channel`: nothing was changed. */
-  | { kind: "runtime-needs-session"; command: RuntimeCommand };
+  | { kind: "runtime-needs-session"; command: RuntimeCommand }
+  // `/resume <command or id>` refused before any lookup: the session is working, or runs `/clean`.
+  | { kind: "resume-working" }
+  | { kind: "resume-clean-session" }
+  // `/clean`: the session now runs bare, waiting for its message; `/clean off`: it runs as the
+  // conversation does again from its next message.
+  | { kind: "clean-on" }
+  | { kind: "clean-off" }
+  // `/menu`: this session's reply menu, drawn by each chat system under its answer.
+  | { kind: "menu" }
+  // `/delete` refused: the message is in no thread or session it can name, or the session has work.
+  | { kind: "delete-outside-thread" }
+  | { kind: "delete-working" }
+  /** The chat system could not read or reach the thread: nothing was decided. */
+  | { kind: "delete-failed"; error: string }
+  /** A deletion of `count` messages that will take noticeable time has begun. */
+  | { kind: "delete-started"; count: number }
+  // `othersKept`: the chat system lets the bot remove only its own messages, so people's stay.
+  // `left`: messages it could not remove. `sessionReset`: the session starts fresh.
+  | { kind: "deleted"; deleted: number; left: number; othersKept: boolean; sessionReset: boolean; chatSystem: string };
 /**
  * What a session still runs on where the conversation's new default does not reach it: its own
  * pin (`pin`), or the license its live session started on (`session`).
@@ -154,6 +176,10 @@ export type CommandContext = {
   nativeRuntimePicker?: boolean;
   /** The license step a native picker already ran for the harness its /model names; typed text has none. */
   picked?: PickedLicense | null;
+  /** The message carries files: a message-stage command with nothing after it still has a request. */
+  withAttachments?: boolean;
+  /** What `/delete` reaches for this message (delete-command.ts); absent: no thread can be told. */
+  deletion?: DeletionTarget | null;
 };
 
 export type Command<Args = unknown> = {
@@ -173,6 +199,14 @@ export type Command<Args = unknown> = {
   accepts?: Partial<Record<CommandIntake, (arg: string) => boolean>>;
   /** How /help lists the command on each intake, in that surface's own form. */
   help?: Partial<Record<CommandIntake, string>>;
+  /**
+   * A MESSAGE-stage command: read as the first word of a request, after the message's own
+   * directives (a harness directive, `ask #channel`), never by name at the command stage and never
+   * a control. `match` reads it from the message text and returns what follows it (null: the text
+   * does not start with it). Its handler returns "pass" when the rest of the message is a request
+   * to run; the intake then runs that rest (`readMessage`, `dispatchMessage`).
+   */
+  message?: { match(text: string): string | null };
   /** Pure: what follows the name, as the handler wants it. */
   parse(arg: string): Args;
   /** "pass": the text is not answered here after all and carries on as an ordinary message. */
@@ -196,6 +230,7 @@ export function createCommandRegistry(commands: readonly Command[]) {
     for (const name of [command.name, ...(command.aliases || [])]) {
       if (!/^[a-z][a-z0-9-]*$/.test(name)) throw new Error(`Invalid command name: ${name}`);
       if (byName.has(name)) throw new Error(`Command /${name} is declared twice.`);
+      if (command.message && command.control) throw new Error(`Command /${name} cannot be both a control and read from a message.`);
       if (command.control && !CONTROL_COMMAND_NAMES.includes(name)) {
         throw new Error(`Control command /${name} is missing from CONTROL_COMMANDS (src/gateway/command-names.ts), so no transport would route it past a busy queue.`);
       }
@@ -204,7 +239,12 @@ export function createCommandRegistry(commands: readonly Command[]) {
   }
   const servedOn = (name: string, intake: CommandIntake): Command | null => {
     const command = byName.get(String(name || "").toLowerCase());
-    return command && command.intakes.includes(intake) ? command : null;
+    return command && !command.message && command.intakes.includes(intake) ? command : null;
+  };
+  const admitted = async (command: Command, context: CommandContext, emit: CommandEmit): Promise<boolean> => {
+    if (command.may !== "admin" || context.isAdmin) return true;
+    await emit({ kind: "not-allowed", command: command.name, needs: "admin" });
+    return false;
   };
   // The tail a transport routes as this control, from the one list (command-names.ts), then the
   // command's own rule for the intake.
@@ -241,10 +281,26 @@ export function createCommandRegistry(commands: readonly Command[]) {
     async dispatch(invocation: CommandInvocation, context: CommandContext, emit: CommandEmit): Promise<boolean> {
       const command = accepted(invocation, context.intake);
       if (!command) return false;
-      if (command.may === "admin" && !context.isAdmin) {
-        await emit({ kind: "not-allowed", command: command.name, needs: "admin" });
-        return true;
+      if (!(await admitted(command, context, emit))) return true;
+      return (await command.run(context, command.parse(invocation.arg), emit)) !== "pass";
+    },
+    /** The message-stage command `text` starts with on `intake`, and what follows it; null for none. */
+    readMessage(text: unknown, intake: CommandIntake): CommandInvocation | null {
+      for (const command of commands) {
+        if (!command.message || !command.intakes.includes(intake)) continue;
+        const arg = command.message.match(String(text ?? ""));
+        if (arg !== null) return { name: command.name, arg };
       }
+      return null;
+    },
+    /**
+     * Run a message-stage command. False when it is not answered here: the intake carries on with
+     * the invocation's `arg` as the message's text.
+     */
+    async dispatchMessage(invocation: CommandInvocation, context: CommandContext, emit: CommandEmit): Promise<boolean> {
+      const command = byName.get(String(invocation.name || "").toLowerCase());
+      if (!command?.message || !command.intakes.includes(context.intake)) return false;
+      if (!(await admitted(command, context, emit))) return true;
       return (await command.run(context, command.parse(invocation.arg), emit)) !== "pass";
     },
   };
@@ -483,16 +539,82 @@ const harnesses = defineCommand({
   },
 });
 
+// `/resume` reads and changes which engine session this session continues (session-commands.ts).
+// Any participant may: the author's own access level decides which session stores are searched.
+const resume = defineCommand({
+  name: "resume",
+  summary: "Print the terminal command that reopens this session, or continue an existing local session here.",
+  control: true,
+  may: "participant",
+  intakes: BOTH,
+  help: {
+    "slack-pipeline": "• `/resume` — terminal command to open this thread's session locally; `/resume <command or session id>` continues an existing session from this channel's folder in this thread",
+    "platform-ingest": "/resume [command or session id]",
+  },
+  parse: rest,
+  run: (ctx, arg, emit) => runResumeCommand(ctx, ctx.lane ?? null, arg, emit),
+});
+
+// `/menu`: the reply menu (gateway/reply-menu.ts) on its own, for this session and the person who
+// asked. What follows the name is ignored, as Slack always did.
+const menu = defineCommand({
+  name: "menu",
+  summary: "Show this session's reply menu: Files, Variables, Settings, Dashboard and Call.",
+  control: true,
+  may: "participant",
+  intakes: BOTH,
+  help: {
+    "slack-pipeline": "• `/menu` — show only the Files, Variables, and Settings buttons; use `@agent /menu` inside a channel thread",
+    "platform-ingest": "/menu",
+  },
+  parse: noArguments,
+  run: async (_ctx, _args, emit) => { await emit({ kind: "menu" }); },
+});
+
+// `/delete` (delete-command.ts): organization admins only, irreversible. What follows the name is
+// ignored — the thread is the triggering message's, never one the text names.
+const deleteThread = defineCommand({
+  name: "delete",
+  summary: "Delete this thread's messages and, where only mine can go, reset its session (admins; irreversible).",
+  control: true,
+  may: "admin",
+  intakes: BOTH,
+  help: {
+    "slack-pipeline": "• `/delete` — delete this thread's messages (admin; irreversible—everyone's if an admin user token is set in Settings, otherwise mine only)",
+    "platform-ingest": "/delete (admins: remove my messages in this session and reset it)",
+  },
+  parse: noArguments,
+  run: (ctx, _args, emit) => runDeleteCommand(ctx, ctx.lane ?? null, emit),
+});
+
+// `/clean [off|message]`: read from the request itself, after the message's own directives, so
+// `@agent codex /clean …` and `/clean` with files attached work as they always did on Slack.
+const clean = defineCommand({
+  name: "clean",
+  summary: "Run this session bare: no connections, skills or gateway context; `/clean off` reverts.",
+  control: false,
+  may: "participant",
+  intakes: BOTH,
+  message: { match: cleanArgument },
+  help: {
+    "slack-pipeline": "• `/clean <message>` — run this thread bare: no MCP servers, skills or gateway context, just the base model and your message; `/clean off` reverts",
+    "platform-ingest": "/clean [off] [message]",
+  },
+  parse: rest,
+  run: (ctx, arg, emit) => runCleanCommand(ctx, arg, emit),
+});
+
 // Declaration order is the order /help lists them in.
 // The settings definitions' typed commands (/mode, /auto, /lean, /network, /workdir, /folders,
 // /drive, the three /agent-… commands and /vpn) follow, generated once.
-export const COMMANDS = createCommandRegistry([help, status, tasks, context, compact, loop, stop, clear, model, license, effort, harnesses, ...settingCommands()]);
+export const COMMANDS = createCommandRegistry([help, status, tasks, context, compact, loop, stop, clear, model, license, effort, harnesses, resume, menu, deleteThread, clean, ...settingCommands()]);
 
 // Slack recognizes a typed command by its name from SLACK_PIPELINE_COMMAND_NAMES
 // (command-names.ts), without loading this file. The two must say the same, or a command served
 // on Slack would reach the model as a prompt (as a typed `/license` once did).
 {
-  const declared = COMMANDS.commands.filter((command) => command.intakes.includes("slack-pipeline")).flatMap((command) => [command.name, ...(command.aliases || [])]);
+  // A message-stage command is read from the request, not by its name: Slack's reader leaves it as text.
+  const declared = COMMANDS.commands.filter((command) => command.intakes.includes("slack-pipeline") && !command.message).flatMap((command) => [command.name, ...(command.aliases || [])]);
   const missing = declared.filter((name) => !SLACK_PIPELINE_COMMAND_NAMES.includes(name));
   const extra = SLACK_PIPELINE_COMMAND_NAMES.filter((name) => !declared.includes(name));
   if (missing.length || extra.length) {

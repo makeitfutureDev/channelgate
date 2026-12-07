@@ -34,7 +34,7 @@ const FORMS = { buttons: true, richCards: "cards-v2", questionForms: true };
 
 test("the service table is closed, frozen and names real capability keys", () => {
   assert.ok(Object.isFrozen(ADAPTER_SERVICES));
-  assert.deepEqual(Object.keys(ADAPTER_SERVICES).sort(), ["adminRouter", "codeChannels", "health", "postQuestionForm", "workspaceAccess"]);
+  assert.deepEqual(Object.keys(ADAPTER_SERVICES).sort(), ["adminRouter", "codeChannels", "deleteThreadMessages", "health", "postQuestionForm", "workspaceAccess"]);
   for (const [name, entry] of Object.entries(ADAPTER_SERVICES) as [string, { capability: string | null; value?: string; purpose: string }][]) {
     assert.ok(Object.isFrozen(entry), name);
     assert.ok(entry.capability === null || Object.hasOwn(CAPABILITY_SPEC, entry.capability), name);

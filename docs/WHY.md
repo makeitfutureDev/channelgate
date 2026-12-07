@@ -222,7 +222,7 @@ channel.
   context (`MEMORY.md`, working files, instructions) that persists across threads — a client
   channel gets *better over time* without any individual having to maintain a prompt library.
 - **Low operational surface.** One Node.js process, SQLite storage with auto-applied migrations,
-  a built-in admin web UI, and self-update from Slack (`/update`). Upgrading a machine is
+  a built-in admin web UI, and self-update by asking the agent (`update_gateway`). Upgrading a machine is
   `git pull` + restart.
 - **Team-legible AI.** Live to-do checklists, streamed progress, and per-reply cost footers make
   the agent's behavior — and its price — visible to the whole team, which builds calibrated trust
@@ -375,11 +375,12 @@ terse catalog of what exists lives in `FEATURES.md`; this is the argument for it
 - **Reason:** autonomous background work is invisible by nature; a status surface is the minimum
   viable operability for non-admin users.
 
-#### In-thread commands (`/help`, `/clear`, `/context`, `/model`, `/effort`, `/compact`, `/mode`, `/update`)
+#### In-thread commands (`/help`, `/clear`, `/context`, `/model`, `/effort`, `/compact`, `/mode`, `/resume`, `/menu`, `/clean`)
 - **What:** plain typed messages that control the session (reset, inspect token usage, switch
-  model or effort, compact context, change mode, self-update the gateway).
+  model or effort, compact context, change mode, adopt a local session, run bare), on every chat
+  system. Updating the gateway is a request to the agent (`update_gateway`, admins only).
 - **Value:** power controls exist where the work happens — no admin-UI round-trip for everyday
-  session management; `/update` makes ops a Slack message.
+  session management; an admin's "update the gateway" makes ops a chat message.
 - **Reason:** Slack forbids slash commands in threads, so the gateway parses these as normal
   messages; users needed session control in place, and admins needed a zero-SSH upgrade path.
 
@@ -697,7 +698,7 @@ terse catalog of what exists lives in `FEATURES.md`; this is the argument for it
   reachable networks; optional keeps single-user setups frictionless.
 
 #### Daemon controls + self-update
-- **What:** restart (with health polling), Slack disconnect/reconnect, and `/update` /
+- **What:** restart (with health polling), Slack disconnect/reconnect, and
   `update_gateway` (git pull → install → restart, detached). The old "Stop daemon" button was
   deliberately removed.
 - **Value:** the gateway operates itself from Slack or the UI — upgrades are a message, not an

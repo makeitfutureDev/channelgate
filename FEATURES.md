@@ -1,5 +1,152 @@
 # ChannelGate — Features
 
+## Admin alerts reach each admin on their own chat system (0.7.3, 2026-12-07)
+
+The gateway's unattended alerts for "the admins" went only through the default chat system's
+client: an admin who works on Microsoft Teams or Google Chat never saw one, and a gateway without
+Slack connected told nobody. They now go through one core helper, `alertAdmins`
+(`src/gateway/admin-alerts.ts`, no chat system imported):
+
+- **Who:** every account the gateway's own user records mark as an organization admin.
+- **Where:** each admin account on the chat system it belongs to (its record or its id's shape,
+  `accountPlatform`), through that system's live connection (`src/platforms/live.js`) and
+  `postDirectMessage` (`src/platforms/notify.js`). Google Chat people are addressed by the id the
+  gateway knows them by; the connector opens the direct message.
+- **Once per person:** a person whose accounts an administrator linked (Users page) is told once.
+  Their admin accounts are tried in link order — the main account (the one the links are stored
+  on) first, then the linked accounts as listed — and the first whose chat system is connected and
+  opens a direct message gets it. A linked account that is not itself an admin gets no admin alert
+  (a link transfers no role).
+- **Never into a shared conversation:** a chat system that is not connected (or reports itself not
+  ready), or that cannot open the direct message, is skipped with a log line
+  (`[<alert>] could not DM admin <id> — …`) and reported in the result (`skipped`, `unreached`);
+  one admin's failure never stops the others.
+- **Alerts routed through it:** the hourly sign-in watch — the gateway's own Claude login
+  expiring or missing, and the added sign-in licenses (`src/gateway/login-watch.js`) — and the
+  Google Drive sync alert for a channel whose sync stopped (`src/gateway/drivesync.js`) and the
+  Slack app's missing-scope alert at Slack's connect (`src/slack/app.js` `notifyAdminsScopes`).
+  The scope alert keeps its Slack formatting for a Slack admin and is sent through the connecting
+  Slack client (Slack's live connection is registered only once the connect finishes: the helper's
+  `via`); an admin on Teams or Google Chat gets it with the link written out, so a missing
+  `im:write` (no Slack direct message can be opened) still reaches them. Its throttle is unchanged
+  (once per change in the missing set). The others' wording and throttling are unchanged: the Claude login is told once per UTC day per message
+  class, a license once per problem, a wedged channel at most once a day; "told" means at least
+  one person received it, otherwise the alert stays due for the next tick. Slack admins receive
+  exactly the same direct message as before.
+- **Not admin alerts, unchanged:** schedule, reminder and API-run notices go to their creator;
+  the follow-up digest to each approved user; self-diagnosis, restart and approval cards to the
+  thread they concern; the admin sign-in and identity codes to the one administrator signing in
+  (`src/web/app.js`); the passkey notice to its owner. `src/ee/` sends no direct message.
+- Engine-independent (the gateway writes these alerts). Tests `test/admin-alerts.test.ts`,
+  `test/admin-alerts-slack-characterization.test.ts`.
+  → TEST-PLAN: Admin alerts reach each admin on their own chat system.
+
+## `/resume`, `/menu` and `/clean` on every chat system; the typed `/update` is gone (0.7.3, 2026-12-07)
+
+Three typed commands that were Slack's own are declared once in the command registry
+(`src/gateway/commands.ts`, handlers in `src/gateway/session-commands.ts`) and served on Slack's
+message pipeline and on the intake Microsoft Teams and Google Chat share
+(`src/platforms/ingest.js` → `conversation-controls.js`). Slack's answers, order and wording are
+unchanged; each chat system words the same decisions (`src/slack/command-replies.ts`,
+`src/platforms/command-replies.ts`).
+
+- **`/resume [command or session id]`** (a session control: answered at once, past a busy queue;
+  in a flat chat it follows a quoted message). Bare, it prints the terminal command that reopens
+  this session (the resolution Settings → Resume and Slack's `/menu` Resume show). With an id or a
+  pasted command it adopts a local Claude Code or Codex session whose working folder is this
+  conversation's (`session-adopt.js`), searching the stores the author's access level allows; it is
+  refused while the session is working and in a `/clean` session; the session is pinned to the
+  license that holds it through the settings layer (one `thread_setting_changed` row, source
+  `slack-resume` on Slack and `chat-resume` elsewhere, then `session_adopted`), so a harness the
+  conversation does not approve is refused and the session is left as it was.
+- **`/clean [off|message]`** (a MESSAGE-stage command: read from the request after the message's
+  own directives — a `claude` / `codex` directive, `ask #channel` — never by its name at the
+  command stage, and never a control, so on Teams and Google Chat it waits for the session like a
+  request). `/clean` rotates the session into a bare one (no MCP servers, skills, provenance or
+  thread replay; the run reads the flag in `run-stages/settings.ts`); anything after it, or the
+  attached files, is the request run in that bare session; `/clean off` rotates back, and the
+  next message runs as the conversation normally does. Crossing the boundary either way drops the
+  session, its stopped-request context and any warm process. On Teams and Google Chat a clean
+  session is never handed the thread's earlier messages (`conversation-turn.ts`), as on Slack.
+- **`/menu`** (a session control; text after the name ignored, as on Slack). Slack posts its menu
+  card; Teams and Google Chat post "Menu for this session: Files, Variables, Settings, Dashboard."
+  with the reply menu under it, bound to the person who asked (Dashboard and Call mint their
+  private sign-in links only when clicked, so the post holds none). Over Google Chat's Pub/Sub
+  connection, where no click arrives, the menu lists the typed commands, as every answer's does.
+- **The typed `/update` is removed** (Slack's own until now): `/update` is an ordinary request on
+  every chat system. An admin updates the gateway by asking the agent (the admin-only
+  `update_gateway` tool), from the admin console, or with `npm run update`; the updater, its
+  locked transaction and the notice that posts an update's final result are unchanged.
+- **Limits.** In a Google Chat space without threads a new unquoted message starts a new session,
+  so `/clean off` (like every session command) reaches an earlier session only when it quotes one
+  of its messages. `/sudo`, `/next` and `/fork :shortcut` on Teams stay as
+  `docs/TEAMS-PARITY.md` and `docs/GOOGLE-CHAT-PARITY.md` record (`/delete` joined the registry
+  and `/followups` was removed since: see "`/delete` on every chat system").
+- Help: Slack's guide lists `/clean`; the Teams and Google Chat guides list `/resume`, `/menu` and
+  `/clean`; the shared one-line `/help` names all three. Tests
+  `test/typed-commands-xplat.test.ts`, `test/slack-in-thread-commands.test.ts`,
+  `test/slack-runtime-selection.test.ts`, `test/command-registry.test.ts`.
+  → TEST-PLAN: `/resume`, `/menu` and `/clean` on every chat system; the typed `/update` is gone.
+
+## `/delete` on every chat system; the typed `/followups` is gone (0.7.3, 2026-12-07)
+
+- **`/delete` is one registry command** (`src/gateway/delete-command.ts`, declared in
+  `src/gateway/commands.ts`, served on Slack's pipeline and the Teams / Google Chat intake), for
+  **organization admins only** on every chat system (decided from the gateway's own user
+  records; a channel manager or approved user is refused in words). One decision: a message that
+  names no session is refused; a session with work running or waiting is refused until it is
+  stopped (on Teams and Google Chat the lane's clear is held for the deletion, so a request that
+  arrives meanwhile is asked to send it again once it ends; Slack's lane holds no clear, and a
+  message sent there during the deletion is queued as before);
+  the conversation and session are taken only from the triggering message, never from the
+  command's text. The deletion itself is the chat system's: the `threadDelete` capability
+  (`none` / `own` / `everyone`) and the `deleteThreadMessages` adapter service
+  (`src/platforms/contract.js`).
+- **Slack** (`everyone`, unchanged; `src/slack/thread-delete.ts`): the bot's messages and, with
+  the optional admin user token (Settings → Slack credentials), everyone's where workspace
+  preferences allow it; replies first, root last; success posts nothing; the session is reset
+  only when the thread's root is gone.
+- **Microsoft Teams and Google Chat — the owner-approved limit** (`own`;
+  `src/platforms/own-messages-delete.ts`): an app can remove only its OWN messages there, so
+  `/delete` removes only the messages the gateway itself posted in that session, and other
+  people's messages always stay. The source of those message ids is the gateway's own record,
+  `platform_own_messages` (migration 72, `src/gateway/own-messages-store.ts`): every message the
+  Teams / Google Chat intake posts in a session (answers, working and command replies, errors),
+  question cards, a request's answer delivered from another conversation and no-response nudges
+  (recorded only on the chat systems whose `threadDelete` is `own`: Slack's `/delete` reads the
+  thread itself, so nothing is recorded there). The rows are ids only and are kept until `/delete`
+  removes their messages, like the reply-session rows beside them.
+  It cannot see people's messages, messages the gateway posted before 0.7.3, or notices posted
+  outside those paths (approval cards, automation posts), which stay. The answer always states the
+  limit: how many messages were removed, how many could not be (one failure never stops the rest;
+  a message already gone counts as neither), that the chat system does not let the app remove
+  other people's messages, that a removed message may leave a "deleted" marker (Teams shows "This
+  message has been deleted."), and that the session was reset — always, on these two, because
+  what people wrote stays and the agent starts fresh. Which session a message names: a direct
+  message's one session, a reply inside a thread, or, in a chat without threads (a Teams group
+  chat, a Google Chat space without threads), the session of the bot message it quotes; a
+  top-level unquoted message, or one quoting a message the gateway never recorded, is refused in
+  words. A removal of 10 or more messages first says "🗑️ Removing N messages of mine from this
+  session; this takes a moment." (Google Chat paces writes to one per second per space).
+- **`/followups` is removed** with the plain words `followups`, `follow-ups`, `my followups` and
+  `my follow-ups` (Slack's extra names for `/pending`): they reach the agent as ordinary text.
+  `/pending` stays on every chat system and the plain word `pending` on Slack; the follow-up
+  digest, nudges and dismissal are unchanged.
+- **`/menu`** on Teams and Google Chat: the sentence above the menu names exactly its buttons —
+  Files, Variables, Settings, Dashboard, and Call only while voice calls are available — built
+  from the same menu (`replyMenuSentence`, `src/gateway/reply-menu.ts`). **`/resume <id>`** holds
+  the session's lane from its first check until the harness pin and the session are both
+  written, so a request cannot start between them (it is asked to send the message again) and a
+  refusal leaves no pin behind; a member's
+  `/resume <id>` searches only the conversation's container (the project lane), never the
+  daemon's own history.
+- Help: the Teams and Google Chat guides list `/delete` (the Teams help card joins commands
+  listed together into one monospace run to stay under the 24 KB card limit, also with email
+  accounts on); Slack's guide reads its line from the registry. Tests
+  `test/delete-command.test.ts`, `test/typed-commands-xplat.test.ts`,
+  `test/slack-in-thread-commands.test.ts`, `test/help-text.test.js`.
+  → TEST-PLAN: `/delete` on every chat system; `/followups` removed.
+
 ## Google Chat: direct messages reach a person by the id the gateway knows them by (0.7.3, 2026-12-07)
 
 Google Chat people are keyed in the gateway by their e-mail (the transport records their Chat
@@ -4700,8 +4847,9 @@ review or `/loop` arming, as before.
   no typed `/license` and answered a typed `/effort` with the same pointer; both are served
   since the typed runtime grammar above.) Slack's `/status` and `/stop` are its registered slash
   commands (a channel-wide report and sweep); in a thread, `stop` and 🛑 stop the thread.
-- **Outside the registry:** Slack's `/fork`, `/menu`, `/delete`, `/resume`, `/update`, `/sudo`,
-  `/next`, `/clean`, `/followups` and the retired `/files` and `/engine` pointers
+- **Outside the registry:** Slack's `/fork`, `/sudo`, `/next` and the
+  retired `/files` and `/engine` pointers (`/resume`, `/menu`, `/clean` and `/delete` joined the
+  registry in 0.7.3, on every chat system; the typed `/update` and `/followups` were removed)
   (`src/slack/turn/in-thread-commands.ts`, `src/slack/message-pipeline.js`); the personal commands
   `/home`, `/pending`, `/dashboard`, `/call` (`src/gateway/chat-home.ts`, every chat system); and
   each chat system's own `/settings`, `/files`, `/secrets`, `/sendfile`, `/jobs` and `/fork`.
@@ -14211,7 +14359,8 @@ A categorized catalog of what's shipped. Cross-linked to `TEST-PLAN.md` checks.
   Codex thread is not a missing "Codex session") and saying where the gateway looked — the
   thread is pinned to the harness that minted the id, the warm pool entry for the replaced session
   is evicted, and the adoption is audit-logged as `session_adopted`),
-  `/pending` (alias `/followups`; the bare words `pending` / `my followups` work too, exact-match
+  `/pending` (the bare word `pending` works too, exact-match; the alias `/followups` and the words
+  `my followups` / `follow-ups` were removed in 0.7.3
   like `stop` — the caller's own live list of threads the AI is waiting on them for, formatted like
   the twice-daily digest; friendly "nothing pending" when empty),
   `/model` (the runtime wizard — one message that walks scope: *This channel* or *Just this thread*
@@ -14236,12 +14385,14 @@ A categorized catalog of what's shipped. Cross-linked to `TEST-PLAN.md` checks.
   the old `/engine` is retired and answers with a pointer; `/effort`, retired with it, is a typed
   command again since the typed runtime grammar at the top of this file), `/compact` (Claude-only),
   `/mode` (see below),
-  `/delete` (org-admin only: wipe THIS thread — replies first, parent last — hard-scoped to the
+  `/delete` (org-admin only; one registry command on every chat system since 0.7.3, see
+  "`/delete` on every chat system" for Teams and Google Chat: wipe THIS thread — replies first, parent last — hard-scoped to the
   triggering channel+thread; the bot token deletes the bot's own messages, and when an optional
   Admin User Token (xoxp) is set in Settings → Slack credentials, everyone else's are deleted via a
   per-call token override too — workspace prefs permitting; anything Slack refuses is tallied in the audit log; completed deletion posts no summary
   (neither ephemeral nor regular), including partial deletion; refuses non-admin authors, mid-run threads, and top-level use; a deleted bot-owned root
-  also drops the session like `/clear`), and `/update` (admin-only — git pull + install + restart, detached).
+  also drops the session like `/clear`). (The typed `/update` was removed in 0.7.3: an admin asks the
+  agent, which has the `update_gateway` tool, or uses the admin console's update controls.)
   → TEST-PLAN: In-thread commands.
 - Stop an in-flight run four ways: Slack's **native Stop button** on the thread (the agent session's
   `processing` state, see *Slack Agent Sessions and the native Stop button*); a plain-text **stop
@@ -14455,8 +14606,8 @@ A categorized catalog of what's shipped. Cross-linked to `TEST-PLAN.md` checks.
   reopens only dismissals still owned by it, so a newer direct source-thread dismissal survives.
   Any fresh source activity re-opens that thread. Silent when you have nothing pending. Scope-limited
   to channels the bot is a member of and already manages; it never sees private DMs/threads it isn't
-  part of. Settings: enable, hours, timezone, done-emoji. The same report is available ON DEMAND: type `pending` or
-  `my followups` (or `/pending`, alias `/followups`) in any thread or DM and the bot replies with
+  part of. Settings: enable, hours, timezone, done-emoji. The same report is available ON DEMAND: type `pending`
+  (or `/pending`; `/followups` and `my followups` were removed in 0.7.3) in any thread or DM and the bot replies with
   the caller's own live list — same digest formatting + permalinks (a shared formatter, not a
   copy), with a friendly "nothing pending" note when the list is empty. The bare words are
   exact-match only (like `stop`), so "pending review my PR" is still a normal prompt.
@@ -17128,7 +17279,7 @@ are retired, bullet by bullet; everything else stands.
   dependencies needed by static checks. The UI keeps polling after 15 minutes, shows reconnect
   waits, requests login when restart clears the admin session, and retains the latest terminal result after refresh, and marks dead runners interrupted without
   inventing a successful update or rollback. → TEST-PLAN: Managed update recovery and eligibility.
-- **Transactional self-update**: Slack `/update`, the `update_gateway` gateway tool, the Admin UI,
+- **Transactional self-update**: the `update_gateway` gateway tool, the Admin UI,
   and `npm run update` all reserve one stale-safe global transaction. A second caller gets the
   active transaction instead of starting an overlapping updater. Before touching Git, the runner
   checks the attached/clean/fast-forward checkout and upstream access, Node/npm, parseable
@@ -17240,7 +17391,7 @@ are retired, bullet by bullet; everything else stands.
   key exists + rclone is installed. A per-channel **Test** button verifies the service account can
   see the folder before the first sync (`rclone lsf`). Fresh service deployments provision the
   host-side binary; foreground installs use `~/.local/bin`. The update flow (`scripts/update.sh`,
-  shared by the CLI / `/update` / admin button) repairs a missing binary when Drive sync is enabled,
+  shared by the CLI / `update_gateway` / admin button) repairs a missing binary when Drive sync is enabled,
   even when the checkout is already current. Downloads are checksum-verified, Linux-only,
   best-effort, and never abort the install/update. Failed availability probes are retried so a live
   install takes effect without restarting the daemon. The per-channel folder link can also be

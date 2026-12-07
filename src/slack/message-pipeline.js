@@ -64,6 +64,7 @@ import { retireCancelledMessageControls, BUSY_THREAD_CHOICE_KIND } from "./busy-
 
 import { pendingForkThreads, pendingForkSources } from "./fork-state.js";
 import { holdForMembership } from "./membership-hold.ts";
+import { deleteThreadMessages } from "./thread-delete.ts";
 
 // The thread's run queue, the abort a `stop` and `/clear` share, and the thread's lane as the
 // command registry reaches it live in ./turn/queue.ts; re-exported for the callers that read them
@@ -161,48 +162,9 @@ export { downloadSlackFiles, shouldAnnounceDownload, attachmentFileName };
 export { classifyCarriedRootFiles, filterCarriedRootFiles };
 export { fetchThreadContext, forkFallbackContextGetter, resolveUserName };
 
-// The /delete command's engine: remove every message in ONE thread. Hard-scoped —
-// channelId/threadTs come from the triggering event, never from command text, so it cannot touch
-// any other conversation. The bot token can only delete the bot's OWN messages (a hard Slack API
-// rule); when an admin USER token (`userToken`, xoxp — Settings → Slack credentials) is configured,
-// non-bot messages are attempted with THAT token instead — a workspace admin's chat.delete can
-// remove other people's messages where workspace preferences allow it. Without a userToken, non-bot
-// posts are tallied as `left` without attempting the doomed API call; with one, Slack's refusals
-// (cant_delete_message, compliance locks) are tallied the same way. Replies are deleted before the
-// parent so the thread stays rooted while it empties; a `message_not_found` (raced a manual delete)
-// counts as already gone, not as a failure.
-export async function deleteThreadMessages(client, { channelId, threadTs, botUserId, userToken = "" }) {
-  const msgs = [];
-  let cursor;
-  do {
-    const r = await client.conversations.replies({ channel: channelId, ts: threadTs, limit: 200, cursor });
-    for (const m of r.messages ?? []) if (m.ts) msgs.push(m);
-    cursor = r.response_metadata?.next_cursor || "";
-  } while (cursor);
-
-  const parent = msgs.find((m) => m.ts === threadTs);
-  const ordered = [...msgs.filter((m) => m.ts !== threadTs), ...(parent ? [parent] : [])];
-  let deleted = 0;
-  let left = 0;
-  let parentDeleted = false;
-  for (const m of ordered) {
-    const ours = m.user === botUserId || m.bot_id;
-    if (!ours && !userToken) {
-      left++;
-      continue;
-    }
-    try {
-      // Per-call token override: bot token (implicit) for the bot's posts, admin user token for
-      // everyone else's — the WebClient sends `token` in the body over the client's default.
-      await client.chat.delete({ channel: channelId, ts: m.ts, ...(ours ? {} : { token: userToken }) });
-      deleted++;
-      if (m.ts === threadTs) parentDeleted = true;
-    } catch (err) {
-      if (err?.data?.error !== "message_not_found") left++;
-    }
-  }
-  return { deleted, left, total: ordered.length, parentDeleted, usedUserToken: Boolean(userToken) };
-}
+// The /delete command's Slack engine lives in ./thread-delete.ts (the decision is the registry's,
+// src/gateway/delete-command.ts); re-exported for the callers and tests that read it from here.
+export { deleteThreadMessages };
 
 // Only these four are conversation kinds Slack itself reported. Anything else on an event —
 // absent (a synthetic slash-command/reaction event), or a membership-event letter ("C"/"G") — is
@@ -573,7 +535,7 @@ const slackMessages = {
     const command = await handleInThreadCommand({
       client, event, options, entry, meta, threadKey, replyTs, threadOpts, isDM, runKey, files, authorIsAdmin,
       syntheticFork: Boolean(syntheticFork), sudo: Boolean(sudo), prompt,
-      pipeline: { processMessageEvent, stopRunsInChannel, deleteThreadMessages, threadLane },
+      pipeline: { processMessageEvent, stopRunsInChannel, threadLane },
     });
     if (command.outcome === "handled") return;
     prompt = command.prompt;
@@ -583,7 +545,7 @@ const slackMessages = {
     // and /clean (src/slack/turn/runtime-selection.ts).
     const selection = await selectRuntime({
       client, event, options, entry, meta, threadKey, threadOpts, runKey, files,
-      syntheticFork: Boolean(syntheticFork), compactPassthrough, prompt,
+      syntheticFork: Boolean(syntheticFork), compactPassthrough, prompt, authorIsAdmin,
     });
     if (selection.refused) return;
     prompt = selection.text;

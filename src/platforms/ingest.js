@@ -1,4 +1,5 @@
 import { applyEngineDirective, parseEngineDirective } from "../gateway/engine-directive.ts";
+import { replyMenuSentence } from "../gateway/reply-menu.ts";
 import { assertEngineSelectable } from "../engines/selection.js";
 import { channelEngineRefusal } from "../gateway/channel-engines.js";
 import { describeSelectionText } from "../gateway/license-pool.js";
@@ -24,7 +25,8 @@ import { logEvent } from "../util/logger.js";
 import { logUnauthorizedMessage } from "../gateway/turn-hooks.ts";
 import { platformOr, platformSupports } from "./registry.js";
 import { deliverConversationAnswer as deliver } from "./answer-delivery.js";
-import { sessionKeyForMessage, rememberReplySession } from "./reply-sessions.js";
+import { sessionKeyForMessage, rememberReplySession, recordedReplySession } from "./reply-sessions.js";
+import { rememberOwnMessage } from "./own-messages-delete.ts";
 import { acknowledgeReaction, reopenReaction } from "./reaction-controls.js";
 import { admitsOwnPostReply, adoptOwnPostSession } from "./own-posts.ts";
 import { admitsVoiceAutoStart } from "./voice-auto-start.ts";
@@ -34,6 +36,7 @@ import { noteUserActivity } from "../gateway/nudges.js";
 import { CODE_CHANNEL_SESSION_KEY, isCodeChannelMeta, syncCodeChannelMeta } from "../gateway/code-channels.js";
 import { dispatchMessageText } from "../gateway/chat-feature.ts";
 import { privateReplyFor } from "./private-reply.ts";
+import { COMMANDS } from "../gateway/commands.ts";
 import { PERSONAL_COMMAND } from "../gateway/personal-commands.ts";
 import { prepareVoiceAttachments } from "./voice.js";
 import { createConversationControls } from "./conversation-controls.js";
@@ -271,6 +274,11 @@ export function createIngest({ connector, log = console, run = runMessage, onCom
         catch (error) { log.warn?.(`[${adapter.id}] own-post session not adopted: ${error?.message || error}`); }
       }
       const rememberReply = (sent) => {
+        // Every message posted here is the gateway's own in this session: what `/delete` may remove.
+        if (sent?.messageId) {
+          try { rememberOwnMessage(message.conversationId, sent.messageId, sessionKey); }
+          catch (error) { log.warn?.(`[${adapter.id}] own message not recorded: ${error?.message || error}`); }
+        }
         if (message.kind !== "dm" && sent?.messageId) {
           rememberReplySession(message.conversationId, sent.messageId, sessionKey);
           // This agent spoke in the thread (what voice auto-start asks).
@@ -359,7 +367,19 @@ export function createIngest({ connector, log = console, run = runMessage, onCom
       if (typed && onCommand && await onCommand({ message, sessionKey, entry, meta, authorIsAdmin, reply, replyCard, controls, ...pendingControls })) return { command: true };
       // The registry's typed commands (gateway/commands.ts), /tasks, /loop [status|stop] and the
       // /compact refusal on engines that cannot compact among them.
-      if (typed && await controls.command({ message, sessionKey, slug: entry.slug, meta, authorIsAdmin, reply, ...pendingControls })) return { command: true };
+      // `/menu` posts this session's reply menu, bound to this requester, under the sentence that
+      // names exactly its buttons (both from the one menu below).
+      const replyWithMenu = connector.replyMenu ? async () => {
+        const menu = replyMenu();
+        return deliver(connector, message, null, replyMenuSentence(menu), rememberReply, "", menu);
+      } : null;
+      // `/delete` is about the session this message names: a direct message's one session, a reply
+      // inside a thread, or, where the chat has no threads, the session of the message it quotes.
+      // A top-level message that opened a session of its own names none (gateway/delete-command.ts).
+      const quotedSession = message.replyToId ? recordedReplySession(message.conversationId, message.replyToId)?.thread_key : "";
+      const deletion = { connection: connector,
+        inThread: message.kind === "dm" || message.threadReply === true || Boolean(quotedSession && quotedSession === sessionKey) };
+      if (typed && await controls.command({ message, sessionKey, slug: entry.slug, meta, authorIsAdmin, reply, replyWithMenu, deletion, ...pendingControls })) return { command: true };
       if (typed && message.trigger !== "reaction") {
         let directive;
         try {
@@ -396,6 +416,17 @@ export function createIngest({ connector, log = console, run = runMessage, onCom
           usage: 'Use `ask #space <your question or request>` (quote a name with spaces: `ask #"Sales Team" …`).',
         }, reply, { connector, actorName: message.userName, privately: privateReplyFor(connector, message, { log }),
           nativeThreadKey: message.threadKey || "", replyToId: message.replyToId || "" })) return { command: true };
+      }
+      // `/clean [off|message]` (gateway/session-commands.ts), read as on Slack: after the directives
+      // and `ask`, with files or without. What follows it is the request, in the now clean session.
+      if (typed) {
+        const clean = await controls.messageCommand({ message, sessionKey, slug: entry.slug, meta, authorIsAdmin, reply });
+        if (clean?.answered) return { command: true };
+        if (clean) {
+          let promptText = message.promptText ?? message.text;
+          for (const mention of message.mentions.filter(item => item.bot)) promptText = promptText.replaceAll(mention.token, "");
+          message = { ...message, text: clean.text, promptText: COMMANDS.readMessage(promptText, "platform-ingest")?.arg ?? clean.text };
+        }
       }
       // A typed reply from someone whose question form is still up in this session is their answer
       // (as on Slack): the form closes before the turn runs, its card says so, and the turn is

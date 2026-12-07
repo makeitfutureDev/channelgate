@@ -27,8 +27,13 @@ test("Teams /help includes practical workflows and its supported commands", () =
   ]) assert.ok(guide.includes(expected), `Teams guide missing: ${expected}`);
 
   // These are Slack-specific controls; Teams has session queues and its own native console.
+  // `/resume` and `/menu` are the registry's on every chat system since 0.7.3.
   assert.match(TEAMS_HELP_TEXT, /\/fork <request>/);
-  assert.doesNotMatch(guide, /\/(?:menu|sudo|delete|next|update|resume)\b/);
+  assert.match(TEAMS_HELP_TEXT, /`\/resume \[command or id\]`/);
+  assert.match(TEAMS_HELP_TEXT, /`\/menu`/);
+  // `/delete` too, since 0.7.3, in the version that removes only the bot's own messages.
+  assert.match(TEAMS_HELP_TEXT, /`\/delete` — Admins: remove my messages here \(others’ stay\) and reset this session\./);
+  assert.doesNotMatch(guide, /\/(?:sudo|next|update|followups)\b/);
   assert.doesNotMatch(guide, /Slack|Steer Conversation|Generate transcript|📂 button|:robot_face:|:octagonal_sign:|:white_check_mark:|🤖/);
   // The one-message guide carries every command and names every other topic.
   for (const command of ['/help', '/home', '/pending', '/settings', '/secrets', '/files', '/sendfile', '/status', '/fork', '/jobs', '/model', '/license', '/harnesses', '/effort', '/tasks', '/context', '/compact', '/loop', '/stop', '/cancel', '/clear']) {
@@ -204,4 +209,20 @@ test("Slack help follows current Settings navigation and independent harness cho
   assert.match(HELP_TEXT, /dedicated channel Codex login is a separate harness choice/);
   assert.match(HELP_TEXT, /other enabled engines remain selectable/);
   assert.doesNotMatch(HELP_TEXT, /tabs are General|Settings → MCPs|Settings → Automations|keeps the channel on Codex|admin UI → Channel Runtime/);
+});
+
+test('the Teams help card stays under the Adaptive Card limit, also with email accounts switched on', async () => {
+  const { saveSettings } = await import('../src/config/settings.js');
+  try {
+    for (const emailAccountsEnabled of [false, true]) {
+      saveSettings({ emailAccountsEnabled });
+      const card = createTeamsHelpCard();
+      assert.ok(Buffer.byteLength(JSON.stringify(card)) <= 24_000, `email accounts ${emailAccountsEnabled ? 'on' : 'off'}`);
+      assert.doesNotThrow(() => adaptiveCardAttachment(card));
+      assert.equal(JSON.stringify(card).includes('Email accounts'), emailAccountsEnabled);
+    }
+  } finally { saveSettings({ emailAccountsEnabled: false }); }
+  // Commands listed together are one monospace run, commas included: the same words.
+  const runs = createTeamsHelpCard().body.flatMap(item => item.items || [item]).flatMap(item => item.inlines || []);
+  assert.ok(runs.some(run => run.fontType === 'Monospace' && run.text === '/home, /pending'));
 });

@@ -89,6 +89,18 @@ export function replyMenuKinds(menu: Pick<ReplyMenu, "dashboard" | "call" | "aut
   return [...automation, ...FIXED_MENU_KINDS, ...(["dashboard", "call"] as const).filter((kind) => menu?.[kind] === true)];
 }
 
+// A button's name in a sentence: its label without the emoji.
+const MENU_NAMES: Readonly<Record<string, string>> = Object.freeze(Object.fromEntries(Object.entries(MENU_LABELS).map(([kind, label]) => [kind, label.replace(/^\S+\s+/, "")])));
+
+/**
+ * The sentence `/menu` posts its menu under on a chat system that draws `replyMenu(...)`: the
+ * buttons of THIS menu, named from the same kinds the menu is drawn from (Call only while the
+ * gateway offers voice calls).
+ */
+export function replyMenuSentence(menu: Pick<ReplyMenu, "dashboard" | "call" | "automationId" | "automationOnly"> | null | undefined): string {
+  return `Menu for this session: ${replyMenuKinds(menu).map((kind) => MENU_NAMES[kind] || kind).join(", ")}.`;
+}
+
 /** The file buttons a reply carries: the first few files the answer named. */
 export const menuFiles = (menu: ReplyMenu | null | undefined): ReplyMenuFile[] => (menu?.files || []).slice(0, MAX_MENU_FILE_BUTTONS);
 

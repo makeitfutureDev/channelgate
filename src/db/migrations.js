@@ -1657,4 +1657,21 @@ export const migrations = [
       retiredToolCardsMigration(db);
     },
   },
+  {
+    version: 72,
+    up(db) {
+      // The messages the gateway posted itself in a Microsoft Teams or Google Chat session (the
+      // turn's working message and answer, command replies, question cards), by the session they
+      // belong to: what `/delete` may remove where the chat system lets an app remove only its own
+      // messages (src/gateway/own-messages-store.ts). Ids only, never text.
+      db.exec(`
+        CREATE TABLE platform_own_messages (
+          conversation_id TEXT NOT NULL, message_id TEXT NOT NULL, session_key TEXT NOT NULL,
+          posted_ms INTEGER NOT NULL,
+          PRIMARY KEY(conversation_id, message_id)
+        );
+        CREATE INDEX idx_platform_own_messages_session ON platform_own_messages(conversation_id, session_key, posted_ms);
+      `);
+    },
+  },
 ];
