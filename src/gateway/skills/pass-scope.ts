@@ -20,13 +20,17 @@ export function runInPass<T>(fn: () => T): T {
 }
 
 // The answer for `key` in the current pass, computed on first use; outside a pass, computed every
-// time (what callers did before). A computation that throws is not kept: the next asker retries.
+// time (what callers did before). A computation that fails is not kept: one that throws stores
+// nothing, and a promise that rejects is dropped again, so the next asker retries.
 export function passMemo<T>(key: string, compute: () => T): T {
   const memo = scope.getStore();
   if (!memo) return compute();
   if (memo.has(key)) return memo.get(key) as T;
   const value = compute();
   memo.set(key, value);
+  if (value && typeof (value as any).then === "function") {
+    (value as any).then(undefined, () => { if (memo.get(key) === value) memo.delete(key); });
+  }
   return value;
 }
 

@@ -202,3 +202,19 @@ test("the boot's skills line says how many workspaces the forced pass provisione
   const ready = lines.find((line) => line.startsWith("[skills] catalog ready:"));
   assert.match(ready || "", new RegExp(`, ${summary.workspaces.synced.length} workspaces in \\d+\\.\\ds`));
 });
+
+test("a pass does not keep a failed answer: a throw and a rejected promise are both asked again", async () => {
+  const { runInPass, passMemo } = await import("../src/gateway/skills/pass-scope.ts");
+  await runInPass(async () => {
+    let calls = 0;
+    assert.throws(() => passMemo("sync", () => { calls += 1; throw new Error("down"); }));
+    assert.equal(passMemo("sync", () => { calls += 1; return 7; }), 7);
+    assert.equal(passMemo("sync", () => { calls += 1; return 8; }), 7, "a kept answer is reused");
+    assert.equal(calls, 2);
+    let asked = 0;
+    await assert.rejects(passMemo("async", async () => { asked += 1; throw new Error("down"); }));
+    assert.equal(await passMemo("async", async () => { asked += 1; return "ok"; }), "ok");
+    assert.equal(await passMemo("async", async () => { asked += 1; return "again"; }), "ok");
+    assert.equal(asked, 2);
+  });
+});
