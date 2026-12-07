@@ -68,6 +68,12 @@
   *Delivery* (*Sent* on the cards) is whether its result was posted. An automation's detail also
   shows a legend of the colours in its strip.
 
+- Automations: the rebuilt Automations page (Activity, and the admin console with a dashboard
+  release) now lets you choose where a failed run is announced, as the older page did: in the
+  run's thread, as a new message, in an existing thread, in the owner's direct message, to a
+  webhook or nowhere, and whom to ping. A saved webhook shows only its host. The admin console
+  without a dashboard release now shows the red Automations badge too.
+
 - Automations: every post an automation makes on Slack, Microsoft Teams and Google Chat now starts
   with a **⏰ Automation** button: a task's result, its failure notice and a reminder. A click
   privately sends a 10-minute link that opens that automation's **Settings** tab in the Activity

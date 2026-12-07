@@ -243,7 +243,7 @@ message, a reminder R without Acknowledge and a reminder R2 with Acknowledge.
   settings". Pub/Sub: see the section "⏰ Automation on Acknowledge reminders and the typed
   `/automation`".
 - [ ] Live, badge (not executed): make T fail twice. Pass: Activity's top menu and the admin
-  sidebar (UI release on) show a red number on Automations within a minute; open the board,
+  sidebar (with or without a UI release) show a red number on Automations within a minute; open the board,
   acknowledge the errors. Pass: the badge drops at once and disappears at zero.
 - [x] `test/automation-health-board.test.js`: the legacy and the release board label the strip's
   rows *Run* and *Delivery* (*Sent* on cards) and build the legend from the colours present only.
@@ -251,9 +251,42 @@ message, a reminder R without Acknowledge and a reminder R2 with Acknowledge.
   failed, one not posted by rule), in Activity and in the admin console. Pass: every card's strip
   labels its rows *Run* and *Sent*; T's detail labels them *Run* and *Delivery* with a legend of
   only the colours present.
-- [ ] Live, wording (not executed): open T → Settings. Pass: *Post* offers "Only when the answer
-  reports a problem" with its hint, and the note under the failure setting explains a run that
-  could not finish.
+- [ ] Live, wording (not executed): open T → Settings. Pass: *Which results post* offers "Only
+  when the answer reports a problem" with its hint, and the note under **When a run fails**
+  explains a run that could not finish (both boards).
+
+### The release board's failure section and the legacy admin badge (0.7.3, 2026-12-07)
+
+Engine-independent: the Settings tab and the sidebar badge are dashboard pages over the stored
+automation and the board's count; no engine produces or reads them (an engine only runs the task
+that fails), so the live steps run once, on any channel.
+
+```sh
+node scripts/run-tests.mjs test/ui-automation-board-failure.test.ts test/automation-attention.test.js test/automation-health-board.test.js test/automation-notify.test.js
+CG_BROWSER_MODULE=<playwright index.mjs> node scripts/run-browser-tests.ts test/automation-board-browser.test.ts test/automation-board-ui-browser.test.ts
+```
+
+- [x] `test/ui-automation-board-failure.test.ts`: the release section's destinations, pings,
+  labels, note, hint and webhook placeholder equal the legacy board's; the save body (thread,
+  typed webhook and person only when they apply; an empty webhook field keeps the saved one) is
+  decided by `buildNotifyPatch` with the legacy board's errors; Key facts words, host only; no
+  `failureNotify` checkbox, note or hint left; the module the legacy admin shell imports carries
+  the badge (hidden at zero, the count, "99+") and `public/app.js` takes it without a release.
+- [x] `test/automation-board-browser.test.ts` (Chromium): the admin release board's Settings tab
+  shows the saved webhook's host only, shows the thread/webhook/person fields only when they
+  apply, saves a ping to a chosen person, an existing thread and a new webhook through `update`
+  with the admin marker, and disables the ping for "Don't post"; the admin console without a
+  release shows the badge "99+" for 140, hides it at 0, shows 4, and hides it when the opened
+  legacy board reports 0.
+- [ ] Live, release board (not executed): Activity → Automations (UI release on) → T → Settings.
+  Choose *Post the failure* → *To a webhook*, enter a public URL, *Ping about the failure* → *A
+  person…* → M, Save. Pass: reopening shows "Saved: <host> (enter a new URL to replace it)" and
+  never the URL; Key facts read "failures posted to a webhook (<host>), pinging M"; the legacy
+  board (admin console without a release, or `/automation-board.js`) shows the same values. Make
+  T fail. Pass: the webhook receives the JSON POST.
+- [ ] Live, legacy admin badge (not executed): serve the admin console from an anchor without a
+  dashboard release, make T fail twice. Pass: the sidebar's Automations shows a red number within a
+  minute; acknowledging on the board hides it at once.
 
 ## Antigravity personal Google sign-in from the server terminal (0.7.3, 2026-12-07)
 

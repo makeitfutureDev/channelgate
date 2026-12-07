@@ -31,6 +31,7 @@ import { ApiError } from "../kit/api.js";
 import { h, svg } from "../kit/dom.js";
 import { markClean, markDirty } from "../kit/release.js";
 import { reportAutomationAttention } from "./automation-attention.js";
+import { FAILURE_DESTINATION_CHOICES, FAILURE_NOTE, FAILURE_WEBHOOK_HINT, RESULT_POLICY_HINT, failureDestinationOf, failurePayload, failurePingChoices, failureWebhookPlaceholder, notificationFacts, } from "./automation-failure.js";
 export const REFRESH_MS = 60_000;
 function el(tag, attrs, ...kids) {
     const plain = {}, aria = {};
@@ -1007,8 +1008,7 @@ export function mountAutomationBoard(root, options) {
         return el("section", { class: "ab-panel ab-issue ab-issue-" + tone }, el("div", { class: "ab-issue-top" }, el("p", { class: "ab-eyebrow ab-t-" + tone }, icon(problem.outcome === "delivery" ? "inbox" : "x"), problem.label), pill("Open", tone)), el("h3", { text: problem.key === "webhook_failed" ? "The result didn’t reach the caller’s webhook" : problem.outcome === "delivery" ? "The answer didn’t reach " + a.conversation : problem.label }), el("p", { class: "ab-issue-when" }, problem.since ? "Since " + stamp(problem.since) : "", a.streak > 1 ? " · " + plural(a.streak, "run") + " in a row" : "", a.lastRun?.id ? el("code", { text: a.lastRun.id.slice(0, 8) }) : null), el("p", { class: "ab-issue-msg", text: problem.message }), a.fix?.length ? el("p", { class: "ab-side-label", text: "How to fix" }) : null, steps, a.canAcknowledge ? el("div", { class: "ab-ack" }, el("div", {}, el("h4", { text: "Already handled?" }), el("p", { text: "Acknowledge the error to put the automation back to healthy. Nothing runs, and the run stays in the history. A new failure opens it again." })), el("div", { class: "ab-row" }, a.lastRun?.id && (a.openErrors ?? 0) > 1 ? el("button", { type: "button", class: "ab-btn", disabled: ackBusy(a), onclick: () => acknowledge(a, { runId: a.lastRun.id }) }, "Acknowledge latest") : null, el("button", { type: "button", class: "ab-btn ab-primary", disabled: ackBusy(a), onclick: () => acknowledge(a) }, icon("check"), (a.openErrors ?? 0) > 1 ? "Acknowledge all " + a.openErrors + " errors" : "Acknowledge error"))) : null, !a.canEdit && a.kind !== "API" ? el("p", { class: "ab-note", text: "Only " + (a.createdByName || "the person who created it") + " or an admin can change or run this automation, because it runs with their accounts." }) : null);
     }
     function keyFacts(a) {
-        const notify = a.kind === "API" ? "The API caller receives the result"
-            : [a.notify === "channel" ? "Pings the conversation" : a.notify === "user" ? "Pings one person" : "No ping", a.failureNotify ? "posts a notice when a run fails" : "no failure notices"].join(", ");
+        const notify = notificationFacts(a, state.board?.people?.[a.platform || ""] ?? []);
         const avg = a.stats.runs ? a.stats.costUsd / a.stats.runs : null;
         return el("aside", { class: "ab-panel ab-facts" }, el("h3", { text: "Key facts" }), el("dl", {}, fact("Schedule", a.recurrence, a.timing.cron ? el("code", { text: a.timing.cron }) : null), a.nextRun ? fact("Next run", stamp(a.nextRun), el("small", { text: " " + rel(a.nextRun) })) : fact("Next run", a.kind === "API" ? "When the API is called" : a.enabled ? "None scheduled" : "Paused"), fact("Delivery", a.deliveryWords + " in " + a.conversation + (a.posting ? " · " + a.posting : "")), fact("Notifications", notify), fact("Created by", a.createdByName || (a.kind === "API" ? "API token" : "Unknown") + (a.mine ? " (you)" : "")), fact("Engine", a.engine ? [a.engine.engine, a.engine.model].filter(Boolean).join(" · ") : "Not recorded yet"), fact("Average cost", avg === null ? "—" : money(avg) + " / run"), a.instructions ? fact("Instructions", el("span", { class: "ab-clip", text: a.instructions.slice(0, 280) + (a.instructions.length > 280 ? "…" : "") })) : null));
     }
@@ -1170,7 +1170,35 @@ export function mountAutomationBoard(root, options) {
         const notifyUserWrap = field("Person", notifyUser);
         const syncNotify = () => { notifyUserWrap.hidden = notify.value !== "user"; };
         notify.addEventListener("change", syncNotify);
-        const failureNotify = el("input", { type: "checkbox", checked: a.failureNotify, disabled: ro });
+        // ── when a run fails (tasks only; the legacy board's section, ./automation-failure.ts) ──
+        const people = state.board?.people?.[a.platform || ""] ?? [];
+        const failDest = el("select", { disabled: ro });
+        const destination = failureDestinationOf(a);
+        for (const [v, label] of FAILURE_DESTINATION_CHOICES)
+            failDest.append(el("option", { value: v, selected: destination === v }, label));
+        const failThread = el("input", { type: "text", value: a.failureThread || "", disabled: ro, placeholder: "Thread id in this conversation", class: "ab-mono" });
+        const failThreadWrap = field("Failure thread", failThread);
+        // The saved webhook is never shown: only its host, as the placeholder. An empty field keeps it.
+        const failWebhook = el("input", { type: "url", value: "", disabled: ro, maxlength: "2000", class: "ab-mono", placeholder: failureWebhookPlaceholder(a.failureWebhookHost || "") });
+        const failWebhookWrap = field("Webhook URL", failWebhook, FAILURE_WEBHOOK_HINT);
+        const failPing = el("select", { disabled: ro });
+        for (const [v, label] of failurePingChoices(a.createdByName))
+            failPing.append(el("option", { value: v, selected: (a.failurePing || "none") === v }, label));
+        const failPingUser = el("select", { disabled: ro });
+        failPingUser.append(el("option", { value: "", selected: !a.failurePingUserId, disabled: true }, "Choose a person"));
+        if (a.failurePingUserId && !people.some(p => p.id === a.failurePingUserId))
+            failPingUser.append(el("option", { value: a.failurePingUserId, selected: true }, "Unknown person (" + a.failurePingUserId + ")"));
+        for (const p of people)
+            failPingUser.append(el("option", { value: p.id, selected: p.id === a.failurePingUserId }, p.name + (p.id === a.createdBy ? " (owner)" : "")));
+        const failPingUserWrap = field("Person to ping about failures", failPingUser);
+        const syncFailure = () => {
+            failThreadWrap.hidden = failDest.value !== "thread";
+            failWebhookWrap.hidden = failDest.value !== "webhook";
+            failPingUserWrap.hidden = failPing.value !== "user";
+            failPing.disabled = ro || failDest.value === "none";
+        };
+        for (const control of [failDest, failPing])
+            control.addEventListener("change", syncFailure);
         const sudo = el("input", { type: "checkbox", checked: a.sudo, disabled: ro });
         const err = el("p", { class: "ab-form-error", role: "alert", hidden: true });
         const save = el("button", { type: "submit", class: "ab-btn ab-primary", disabled: ro }, "Save changes");
@@ -1178,13 +1206,15 @@ export function mountAutomationBoard(root, options) {
             e.preventDefault();
             if (ro)
                 return;
-            const body = { description: name.value.trim(), enabled: enabled.checked, prompt: prompt.value, notify: notify.value, failureNotify: failureNotify.checked };
+            const body = { description: name.value.trim(), enabled: enabled.checked, prompt: prompt.value, notify: notify.value };
             if (notify.value === "user")
                 body.notifyUserId = notifyUser.value.trim();
             if (task)
                 Object.assign(body, { successCriteria: criteria.value, delivery: delivery.value, resultPolicy: policy.value, executionVisibility: silent.checked ? "silent" : "visible" });
             if (task && delivery.value === "thread")
                 body.deliveryThread = thread.value.trim();
+            if (task)
+                Object.assign(body, failurePayload({ destination: failDest.value, ping: failPing.value, pingUserId: failPingUser.value, thread: failThread.value, webhook: failWebhook.value }));
             if (!a.timing.loop) {
                 if (a.timing.once) {
                     if (runAt.value)
@@ -1216,6 +1246,7 @@ export function mountAutomationBoard(root, options) {
         syncTiming();
         syncDelivery();
         syncNotify();
+        syncFailure();
         form.append(...[
             ro ? el("p", { class: "ab-note", text: "Read only. Only " + (a.createdByName || "the person who created it") + " or an admin can change this automation, because it runs with their accounts." }) : null,
             el("div", { class: "ab-form-grid" }, field("Name", name), el("label", { class: "ab-field ab-inline" }, enabled, el("span", { text: "On (runs on its schedule)" }))),
@@ -1224,12 +1255,14 @@ export function mountAutomationBoard(root, options) {
             el("h4", { class: "ab-form-head", text: "When" }),
             a.timing.loop ? el("p", { class: "ab-muted", text: "A thread loop paces itself in its thread." }) : a.timing.once ? field("Runs once at", runAt) : a.timing.intervalDays ? el("p", { class: "ab-muted", text: a.recurrence + ". Ask the agent to change the interval." }) : timingWrap,
             task ? el("h4", { class: "ab-form-head", text: "Where the result goes" }) : null,
-            task ? el("div", { class: "ab-form-grid" }, field("Delivery", delivery), threadWrap, field("Post", policy, "Filters the agent's answer of a run that finished. A run that could not finish is a failure: see below.")) : null,
+            task ? el("div", { class: "ab-form-grid" }, field("Delivery", delivery), threadWrap, field("Which results post", policy, RESULT_POLICY_HINT)) : null,
             task ? el("label", { class: "ab-field ab-inline" }, silent, el("span", { text: "Silent start (no “working on it” message)" })) : null,
             el("h4", { class: "ab-form-head", text: "Notifications" }),
             el("div", { class: "ab-form-grid" }, field("When it posts", notify), notifyUserWrap),
-            el("label", { class: "ab-field ab-inline" }, failureNotify, el("span", { text: "Post a notice in the conversation when a run fails" })),
-            task ? el("p", { class: "ab-muted", text: "A run fails when it could not finish: it errored, timed out or was interrupted by a restart. A finished run whose answer reports a problem is a result and follows “Post”. Failures are always kept in the run history." }) : null,
+            task ? el("h4", { class: "ab-form-head", text: "When a run fails" }) : null,
+            task ? el("div", { class: "ab-form-grid" }, field("Post the failure", failDest), field("Ping about the failure", failPing), failPingUserWrap) : null,
+            task ? el("div", { class: "ab-form-grid" }, failThreadWrap, failWebhookWrap) : null,
+            task ? el("p", { class: "ab-muted", text: FAILURE_NOTE }) : null,
             options.adminConsole && task ? el("label", { class: "ab-field ab-inline" }, sudo, el("span", { text: "Host access (/sudo): runs on the gateway host instead of the container. Creator must be an admin." })) : null,
             err, el("div", { class: "ab-row ab-form-actions" }, save, el("button", { type: "button", class: "ab-btn", onclick: () => { settle(); state.tab = "overview"; paint(); } }, "Cancel"), a.canDelete ? el("button", { type: "button", class: "ab-btn ab-danger ab-push", onclick: () => remove(a) }, icon("trash"), "Delete automation") : null)
         ].filter(x => x !== null));

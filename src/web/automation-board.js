@@ -2,6 +2,7 @@
 // (served as an ES module at /automation-board.js) and the Activity dashboard (serialized inline).
 // Admins and members get the same page, filters and actions; only the server-side scope differs.
 // Everything the server sends is rendered as text — never as markup.
+import { automationAttentionBrowser } from "./automation-attention-badge.ts";
 
 // `config`: { boardApi, boardHeaders, adminConsole, teamId, base, csrf, rootId, page, roiHref,
 // boardHref }. Mounts into #ab-root (or `rootId`); `page: "roi"` renders the ROI page instead of
@@ -1322,7 +1323,10 @@ export const AUTOMATION_BOARD_CSS = `
 @media (max-width:520px){.ab-strip-row{grid-template-columns:repeat(30,minmax(2px,7px));gap:2px}.ab-hero{padding:16px}.ab-headline{font-size:20px}.ab-card-head{gap:10px;grid-template-columns:minmax(0,1fr) auto}.ab-card-head>.ab-kind{display:none}.ab-rate span{font-size:10px}.ab-card-actions{margin-left:0;width:100%}.ab-card-actions .ab-primary{flex:1;justify-content:center}.ab-toolbar .ab-select{flex:1}}
 `;
 
-// The admin console loads the same component as a module (src/web/app.js serves this text).
+// The admin console loads the same component as a module (src/web/app.js serves this text). Its
+// legacy page (a shell without a dashboard release) imports the board and the
+// sidebar's Automations badge from here; the release shell draws the badge with
+// ui/views/automation-attention.ts. Both follow the same rules (automation-attention-badge.ts).
 export function automationBoardModuleSource() {
-  return `export const automationBoardBrowser = ${automationBoardBrowser.toString()};\nexport const AUTOMATION_BOARD_CSS = ${JSON.stringify(AUTOMATION_BOARD_CSS)};\nexport const AUTOMATION_BOARD_HTML = ${JSON.stringify(AUTOMATION_BOARD_HTML)};\nexport const AUTOMATION_ROI_HTML = ${JSON.stringify(AUTOMATION_ROI_HTML)};\n`;
+  return `export const automationBoardBrowser = ${automationBoardBrowser.toString()};\nexport const automationAttentionBrowser = ${automationAttentionBrowser.toString()};\nexport const AUTOMATION_BOARD_CSS = ${JSON.stringify(AUTOMATION_BOARD_CSS)};\nexport const AUTOMATION_BOARD_HTML = ${JSON.stringify(AUTOMATION_BOARD_HTML)};\nexport const AUTOMATION_ROI_HTML = ${JSON.stringify(AUTOMATION_ROI_HTML)};\n`;
 }
