@@ -461,6 +461,25 @@ test("run_task posts the spoken request, runs a turn as the caller in the bound 
   await f.manager.end(call.id, "U_MINE", "test over");
 });
 
+test("a spoken task into an admin caller's /sudo thread is refused: nothing posted there, nothing queued or run", async () => {
+  const { setThreadSudo } = await import("../src/gateway/thread-engine.js");
+  const { DELEGATED_SUDO_REFUSAL } = await import("../src/gateway/delegated-sudo.ts");
+  const entry = await channel();
+  await setUser("U_MINE", { isAdmin: true });
+  const f = fixture();
+  const call = await f.manager.start({ ownerId: "U_MINE", channelId: "C_WORK", threadTs: "55.000001", client: f.client, teamId: "T_WORK" });
+  const session = FakeSession.instances[0];
+  session.live();
+  await setThreadSudo(entry.slug, "55.000001", true);
+  session.emit("tool_call", { id: "s1", name: "run_task", args: { request: "Restart the database on the server" } });
+  await until(() => session.responses.length, "the voice's answer");
+  assert.deepEqual(session.responses[0], { id: "s1", name: "run_task", response: { error: DELEGATED_SUDO_REFUSAL }, scheduling: "WHEN_IDLE" });
+  await tick(20);
+  assert.deepEqual([f.inThread("C_WORK", "55.000001").length, f.runs.length], [0, 0]);
+  assert.equal(getDb().prepare("SELECT COUNT(*) AS n FROM active_runs").get().n, 0);
+  await f.manager.end(call.id, "U_MINE", "test over");
+});
+
 test("where the chat system allows it, the spoken request is posted under the caller's own name and picture", async () => {
   await channel();
   const looked = [];

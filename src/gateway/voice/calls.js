@@ -1042,6 +1042,11 @@ export function createCallManager({
     if (!request) return respond({ error: "The request was empty." }, "SILENT");
     if (call.tasks.size >= MAX_TASKS_PER_CALL) return respond({ error: "This call has reached its task limit; end the call and start a new one for more." }, "WHEN_IDLE");
     const bound = call.bound;
+    // A `/sudo` thread takes no spoken request: the caller writes in that thread themselves.
+    if (bound.threadTs) {
+      try { await service.refuseSudo(bound.slug, bound.threadTs); }
+      catch (error) { return respond({ error: error?.message || String(error) }, "WHEN_IDLE"); }
+    }
     const thread = await openTaskThread(call, request, bound);
     const { hub, via } = thread;
     if (call.ending || call.bound !== bound) throw new Error("The call moved before the task could start.");

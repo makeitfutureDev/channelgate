@@ -11,6 +11,7 @@ import { threadConnectionMeta, threadGrantTier, threadSettingsForRun } from "../
 import { getThreadClean, getThreadSudo } from "../thread-engine.js";
 import { authorizedSudoSchedule } from "../schedule-sudo.js";
 import { authorModeMeta, sudoModeMeta } from "../modes.js";
+import { isDelegatedOrigin } from "../origins.ts";
 import { applyRunOverrides } from "./overrides.ts";
 import type { AfterPrincipal, AfterSettings, Meta, SettingsFacts, SudoFacts, Untyped } from "./types.ts";
 
@@ -72,11 +73,13 @@ export async function recheckSudoAuthority(ctx: AfterSettings): Promise<SudoFact
   let { meta } = ctx;
   // `/sudo` is sticky to one thread but authority is deliberately NOT sticky: an organization
   // admin must still be an admin on every turn. Background agents may inherit the launching
-  // thread's flag through sudoSourceThreadKey, but the same author check applies.
+  // thread's flag through sudoSourceThreadKey, but the same author check applies. A request asked
+  // through an intermediary (a delegated origin) never gets the host: refuseUnauthorizedSudo ends
+  // that turn with a refusal (../delegated-sudo.ts).
   const sudoKey = sudoSourceThreadKey || threadKey;
   const sudoThread = Boolean(sudoKey && await getThreadSudo(entry.slug, sudoKey));
   const sudoSchedule = Boolean(sudoScheduleId && await (authorizedSudoSchedule as Untyped)({ id: sudoScheduleId, channelId, authorId, origin, untrustedPrincipal }));
   const sudoQuestion = scheduledQuestion?.sourceSudo === true;
-  if ((sudoThread || sudoSchedule || sudoQuestion) && trustedAdminAuthor) meta = sudoModeMeta(meta);
+  if ((sudoThread || sudoSchedule || sudoQuestion) && trustedAdminAuthor && !isDelegatedOrigin(origin)) meta = sudoModeMeta(meta);
   return { sudoKey, sudoThread, sudoSchedule, sudoQuestion, meta };
 }

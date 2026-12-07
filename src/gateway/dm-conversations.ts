@@ -134,6 +134,8 @@ export function createDmConversations(overrides: Partial<Deps> = {}) {
       inScope(scope, channelId);
       if (channelId === home.channelId && threadKey === home.threadKey) throw refuse(400, "That conversation is this one. Answer here instead.");
       const admitted = await service.admit(person, channelId, threadKey, "You are not authorized to send a request into that conversation.", { channelWide: true });
+      // A `/sudo` thread takes no request from here: refused before the hub or the thread sees anything.
+      await service.refuseSudo(admitted.entry.slug, threadKey);
       return { person, home, scope, shown, channelId, threadKey, admitted };
     }
     const entry = await service.resolveChannel(byChannel, person).catch((error: any) => { throw refuse(404, error?.message || "That channel was not found."); });

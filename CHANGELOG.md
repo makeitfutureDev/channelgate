@@ -145,6 +145,18 @@ opens (it applies only migrations newer than the stored version).
 - A rollback onto 0.7.0 is verified as 0.7.0 verifies it: Slack and the health endpoint only.
   Check Microsoft Teams, Google Chat and the dashboards by hand afterwards.
 
+- Security: a request sent through an intermediary never runs in a `/sudo` thread. The agent in
+  a person's direct message (`my_conversations`, action `send`, including from a schedule or a
+  background agent there) and a voice call's task could queue a request into an admin's own
+  `/sudo` thread, which then ran on the server with no one typing it. Such a request is now
+  refused before anything is posted or queued ("That thread runs directly on the server (/sudo).
+  Requests sent from elsewhere are not run there: write in that thread yourself."), a request whose
+  thread became a `/sudo` thread before it was posted is refused unposted (also after a restart),
+  one already posted and waiting behind a running turn is refused when its turn comes, and the run core refuses every delegated turn in a `/sudo` thread before the runtime
+  is chosen — never moving it to the container instead. Reading and listing such a thread are
+  unchanged, and so is every typed, queued, scheduled or background `/sudo` path. FEATURES.md
+  "A delegated request never runs in a `/sudo` thread".
+
 - **Antigravity (Beta), a third harness.** Google's Antigravity CLI runs turns beside Claude Code
   and Codex, in the channel container only, on a license an organization admin adds. This release
   has one kind, the personal Google sign-in: add a "Google sign-in (personal)" license under

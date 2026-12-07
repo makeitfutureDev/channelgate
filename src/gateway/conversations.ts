@@ -18,7 +18,9 @@
 //
 // A request is posted visibly in the target thread under the person's name before anything runs,
 // and its turn is authored by the acting account — exactly what a message typed there would be,
-// in that channel's own container, mode, secrets and queue.
+// in that channel's own container, mode, secrets and queue. A `/sudo` thread takes no request at
+// all (./delegated-sudo.ts): sudo is for what an admin types in that thread, so `refuseSudo()`
+// answers before anything is posted or queued, and `run()` asks again before it posts.
 import { getProgressView } from "../config/settings.js";
 import { getChannelEntry, getChannelMeta, getUser, listChannels } from "../config/store.js";
 import { userReplyMentionsEnabled } from "../config/user-preferences.js";
@@ -27,6 +29,7 @@ import { conversationPlatforms, conversationSurface, hasConversationSurface, typ
 import { platformOfConversation } from "../platforms/ids.js";
 import { platformLabel } from "../platforms/registry.js";
 import { finishActiveRun } from "./active-runs.js";
+import { DELEGATED_SUDO_REFUSAL, isSudoThread } from "./delegated-sudo.ts";
 import { beginDelegatedExecution, reserveDelegatedTurn, type DelegatedRequest, type RequestWords } from "./delegated-turn.ts";
 import { personIdentities, type PersonIdentity } from "./person-identities.ts";
 import { footerText } from "./reply-stats.js";
@@ -107,6 +110,8 @@ type Deps = {
   access?: Surface["access"]; readThread?: Surface["readThread"]; snapshot?: Surface["snapshot"]; channelThreads?: Surface["channelThreads"];
   recordRequest?: Surface["recordRequest"]; markDone?: Surface["markDone"]; indexOpenedThread?: Surface["indexOpenedThread"];
   persona?: Surface["persona"]; link?: Surface["link"];
+  /** True for a `/sudo` thread, where no delegated request runs. */
+  isSudo: (slug: string, threadKey: string) => Promise<boolean>;
 };
 
 /** The call or chat a request was sent from, as the thread shows it: "↪ from [voice call](link)". */
@@ -162,7 +167,7 @@ function splitSystem(wanted: string): { name: string; platform: string } {
 export function createConversationService(overrides: Partial<Deps> = {}) {
   const deps: Deps = { runner: runMessage as Deps["runner"], queue: runQueue, record: recordUsage as Deps["record"], post: postNotice as Deps["post"],
     loadEntry: getChannelEntry, loadUser: getUser, channels: listChannels, loadMeta: getChannelMeta, now: Date.now,
-    identities: personIdentities, connection: (platform) => conversationSurface(platform).connection(),
+    identities: personIdentities, isSudo: isSudoThread, connection: (platform) => conversationSurface(platform).connection(),
     // An option passed as undefined means "the default", as it does for a function parameter.
     ...Object.fromEntries(Object.entries(overrides).filter(([, value]) => value !== undefined)) };
   const surfaceOf = (channelId: string) => conversationSurface(platformOfConversation(channelId));
@@ -334,6 +339,12 @@ export function createConversationService(overrides: Partial<Deps> = {}) {
     return { entry, channelName: channelLabel(entry, channelId), isDM: isDirect(entry), actor };
   }
 
+  /** Refuse (403) a request into a `/sudo` thread, before anything is posted or queued. Every
+   *  door that sends a request asks this; `run()` asks it again for the ones that waited. */
+  async function refuseSudo(slug: string, threadKey: string) {
+    if (threadKey && await deps.isSudo(slug, threadKey)) throw httpError(403, DELEGATED_SUDO_REFUSAL);
+  }
+
   /** A channel by name or id, for opening a new conversation at its top level. Given the person,
    *  only the chat systems they have an account on are searched. */
   async function resolveChannel(wanted: string, person?: Person) {
@@ -477,6 +488,14 @@ export function createConversationService(overrides: Partial<Deps> = {}) {
     const preserved = () => hooks.preserved?.() === true || isForceStopping();
     const gone = () => hooks.gone?.() === true;
     let status: any = null, result: any = null, failure = "";
+    // A thread that became a `/sudo` thread before this request reached its turn to post (after a
+    // reservation, or across a restart) refuses it here, before the request is posted. One that
+    // became a sudo thread later, while the posted request waits in the thread's queue, is refused
+    // after the wait below; the run core refuses it as well.
+    if (await deps.isSudo(request.slug, threadKey).catch(() => true)) {
+      hooks.onSettled?.();
+      return { result: null, failure: DELEGATED_SUDO_REFUSAL };
+    }
     try {
       const posted = request.posted ? { messageId: threadKey }
         : await deps.post(client, { conversationId: channelId, threadKey, ...(await requestMessage(person, channelId, words, request.shown, request.via || null)) });
@@ -485,6 +504,10 @@ export function createConversationService(overrides: Partial<Deps> = {}) {
       controller.signal.throwIfAborted();
       await acquired;
       if (preserved()) return { preserved: true };
+      // The request line is posted by now. A thread that became a `/sudo` thread while the request
+      // waited behind a running turn is refused here, before any card or run; the run core would
+      // refuse it too.
+      if (await deps.isSudo(request.slug, threadKey).catch(() => true)) throw new Error(DELEGATED_SUDO_REFUSAL);
       if (handle.aborted || gone()) throw Object.assign(new Error(`${words.intermediary} ended before the task started`), { name: "AbortError" });
       hooks.onRunning?.();
       try {
@@ -551,7 +574,7 @@ export function createConversationService(overrides: Partial<Deps> = {}) {
     return (deps.markDone || surfaceOf(channelId).markDone)(actor.client, { channelId, threadKey, userId: actor.userId, assertCurrent });
   }
 
-  return { format, say, parseId, list, listChannel, allowed, admit, resolveChannel, messages, read, openThread, openNote, link, reserve, release, run, markDone };
+  return { format, say, parseId, list, listChannel, allowed, admit, refuseSudo, resolveChannel, messages, read, openThread, openNote, link, reserve, release, run, markDone };
 }
 
 export type ConversationService = ReturnType<typeof createConversationService>;
