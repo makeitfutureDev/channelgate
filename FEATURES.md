@@ -1,5 +1,51 @@
 # ChannelGate — Features
 
+## `/resume`, `/menu` and `/clean` on every chat system; the typed `/update` is gone (0.7.3, 2026-12-07)
+
+Three typed commands that were Slack's own are declared once in the command registry
+(`src/gateway/commands.ts`, handlers in `src/gateway/session-commands.ts`) and served on Slack's
+message pipeline and on the intake Microsoft Teams and Google Chat share
+(`src/platforms/ingest.js` → `conversation-controls.js`). Slack's answers, order and wording are
+unchanged; each chat system words the same decisions (`src/slack/command-replies.ts`,
+`src/platforms/command-replies.ts`).
+
+- **`/resume [command or session id]`** (a session control: answered at once, past a busy queue;
+  in a flat chat it follows a quoted message). Bare, it prints the terminal command that reopens
+  this session (the resolution Settings → Resume and Slack's `/menu` Resume show). With an id or a
+  pasted command it adopts a local Claude Code or Codex session whose working folder is this
+  conversation's (`session-adopt.js`), searching the stores the author's access level allows; it is
+  refused while the session is working and in a `/clean` session; the session is pinned to the
+  license that holds it through the settings layer (one `thread_setting_changed` row, source
+  `slack-resume` on Slack and `chat-resume` elsewhere, then `session_adopted`), so a harness the
+  conversation does not approve is refused and the session is left as it was.
+- **`/clean [off|message]`** (a MESSAGE-stage command: read from the request after the message's
+  own directives — a `claude` / `codex` directive, `ask #channel` — never by its name at the
+  command stage, and never a control, so on Teams and Google Chat it waits for the session like a
+  request). `/clean` rotates the session into a bare one (no MCP servers, skills, provenance or
+  thread replay; the run reads the flag in `run-stages/settings.ts`); anything after it, or the
+  attached files, is the request run in that bare session; `/clean off` rotates back, and the
+  next message runs as the conversation normally does. Crossing the boundary either way drops the
+  session, its stopped-request context and any warm process. On Teams and Google Chat a clean
+  session is never handed the thread's earlier messages (`conversation-turn.ts`), as on Slack.
+- **`/menu`** (a session control; text after the name ignored, as on Slack). Slack posts its menu
+  card; Teams and Google Chat post "Menu for this session: Files, Variables, Settings, Dashboard."
+  with the reply menu under it, bound to the person who asked (Dashboard and Call mint their
+  private sign-in links only when clicked, so the post holds none). Over Google Chat's Pub/Sub
+  connection, where no click arrives, the menu lists the typed commands, as every answer's does.
+- **The typed `/update` is removed** (Slack's own until now): `/update` is an ordinary request on
+  every chat system. An admin updates the gateway by asking the agent (the admin-only
+  `update_gateway` tool), from the admin console, or with `npm run update`; the updater, its
+  locked transaction and the notice that posts an update's final result are unchanged.
+- **Limits.** In a Google Chat space without threads a new unquoted message starts a new session,
+  so `/clean off` (like every session command) reaches an earlier session only when it quotes one
+  of its messages. `/sudo`, `/delete`, `/next`, `/followups` and `/fork :shortcut` on Teams stay as
+  `docs/TEAMS-PARITY.md` and `docs/GOOGLE-CHAT-PARITY.md` record.
+- Help: Slack's guide lists `/clean`; the Teams and Google Chat guides list `/resume`, `/menu` and
+  `/clean`; the shared one-line `/help` names all three. Tests
+  `test/typed-commands-xplat.test.ts`, `test/slack-in-thread-commands.test.ts`,
+  `test/slack-runtime-selection.test.ts`, `test/command-registry.test.ts`.
+  → TEST-PLAN: `/resume`, `/menu` and `/clean` on every chat system; the typed `/update` is gone.
+
 ## Google Chat: direct messages reach a person by the id the gateway knows them by (0.7.3, 2026-12-07)
 
 Google Chat people are keyed in the gateway by their e-mail (the transport records their Chat

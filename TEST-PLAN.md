@@ -11,6 +11,55 @@
 > Nothing was executed or passed by the move. To revive an archived item, move it back here
 > with a QA registry case. A new section's heading carries its date or release.
 
+## `/resume`, `/menu` and `/clean` on every chat system; the typed `/update` is gone (0.7.3, 2026-12-07)
+
+Feature (FEATURES.md, same heading). Automated:
+
+```sh
+node scripts/run-tests.mjs test/typed-commands-xplat.test.ts test/slack-in-thread-commands.test.ts test/slack-runtime-selection.test.ts test/command-registry.test.ts test/command-text-identity.test.ts test/shared-commands.test.ts test/help-text.test.js test/slack-resume.test.js test/slack-resume-clean.test.js test/update-entrypoints.test.js
+npm run check:static && npm run check:types
+```
+
+- [x] `test/slack-in-thread-commands.test.ts` (recorded before the move): Slack's `/menu` with text
+  after it still posts the menu card; `/resume` with text that holds no session id, and in a
+  `/clean` thread, answer exactly as before; a typed `/update` is now a request for the engine.
+- [x] `test/slack-runtime-selection.test.ts`: Slack's `/clean`, `/clean <message>`, `/clean off`
+  and `/clean` with files answer and rotate exactly as before, after a directive.
+- [x] `test/typed-commands-xplat.test.ts`: the three declarations and their routing; `/resume`
+  bare, unreadable, working and clean decide the same on both intakes; on Teams and Google Chat
+  `/resume <id>` adopts a Claude Code and a Codex session, the next turn resumes it, the pin is
+  audited from `chat-resume`, and an unapproved harness is refused with the session untouched
+  (`test/fixtures/chat-resume-handler.mjs`); `/clean` rotates only across the boundary, runs the
+  rest bare with no thread history read, is read after a `codex` directive, and `/clean off`
+  restores the normal turn; `/menu` posts the reply menu bound to the asker; `/update` is no
+  command anywhere, `update_gateway` stays.
+
+Live (not yet executed). Fixtures: the Slack, Microsoft Teams and Google Chat development test
+conversations of the QA registry; a member (approved, not admin) and an organization admin.
+
+- [ ] Claude Code and Codex each, on Slack, Teams and Google Chat: in a thread with one answered
+  request, send `@agent /resume`. Pass: the reply is a `cd "<folder>" && claude --resume <id>`
+  (or `codex resume <id>`) command for that session's harness. Run it in the server terminal,
+  say "remember the word teal", exit, then paste the same command back in the thread as
+  `@agent /resume <command>` and ask "what word did I ask you to remember?". Pass: "🔁 This
+  thread now continues <harness> session `<id>` …", then an answer naming teal, on the harness that minted the session.
+- [ ] Engine-independent (decided before any engine runs): while a long request runs in a thread,
+  send `@agent /resume <any id>`. Pass: Slack "This thread is mid-run — `stop` it first, then
+  `/resume`."; Teams and Google Chat "This session is working — stop it first with `/stop`, then
+  `/resume`."
+- [ ] Claude Code and Codex each, on Teams and Google Chat: `@agent /clean what tools do you have?`.
+  Pass: the answer lists no gateway, Composio or skill tools and does not quote earlier thread
+  messages. Then `@agent /clean off` (Pass: "✅ Clean mode is **off** for this session …") and
+  `@agent what tools do you have?` (Pass: the gateway tools are back, in a fresh session).
+  On Slack the same three messages answer as before (regression).
+- [ ] Engine-independent, Teams and Google Chat (HTTP endpoint and Pub/Sub): `@agent /menu`.
+  Pass: "Menu for this session: Files, Variables, Settings, Dashboard." with the reply menu
+  (buttons, or the typed commands over Pub/Sub); Files opens this conversation's files for the
+  asker only; another member's click on Files is refused. Slack: the menu card, unchanged.
+- [ ] Claude Code and Codex each, organization admin on Slack: `@agent /update`. Pass: no update
+  starts from the word itself; the agent treats it as a request (and, asked "update the gateway",
+  uses `update_gateway`, whose final result is posted as before).
+
 ## Google Chat: direct messages reach a person by the id the gateway knows them by (0.7.3, 2026-12-07)
 
 Fix (FEATURES.md, same heading). Automated:
