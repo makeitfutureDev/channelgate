@@ -136,6 +136,8 @@ catalog, including edge cases and links to regression coverage.
   removes the container boundary for that thread, so use it only for trusted host operations.
 - **Read-only, Worker and Admin modes:** choose the base permission level. Auto review and Lean
   context are separate options; permission bypass requires both an admin author and Admin mode.
+  A shared conversation's mode, Auto, Lean and network switch are an organization admin's on every
+  chat system and screen; anyone who may talk there chooses its harness, license, model and effort.
   Each attempt tells the assistant whether its actual launch has admin permission bypass;
   the channel's Admin label and writable container tools do not establish that permission.
 - **Approval controls:** interactive approvals and automatic review apply according to mode;
@@ -243,13 +245,20 @@ catalog, including edge cases and links to regression coverage.
   personal or shared account; these are separate from the gateway's native bot tools.
 - **Channel history and thread retrieval:** read the current channel through scoped bot tools;
   broader search uses an explicitly selected connector account.
-- **In-chat settings:** authorized users can manage supported conversation settings from Slack;
-  each action rechecks access, and administrative capabilities retain their own checks.
+- **In-chat settings:** the conversation's Settings page or card and typed commands (`/model`,
+  `/mode`, `/workdir`, `/vpn` and more) on Slack, Microsoft Teams and Google Chat offer only what
+  the person may change; each action rechecks access, and administrative capabilities retain
+  their own checks.
 
 ### Administration, monitoring and operations
 
 - **Built-in web admin UI:** manage users, conversations, permissions, models, MCP connections,
-  secrets, skills, schedules, runtime settings and licenses. Supported connection settings apply live.
+  secrets, skills, schedules, runtime settings and licenses. Supported connection settings apply
+  live; a setting that needs a restart says so.
+- **Activity dashboard:** every approved user opens a private dashboard of their own conversations,
+  automations, calls and personal settings from Slack, Microsoft Teams or Google Chat (`/dashboard`
+  or a reply's **Dashboard** button), signs back in with a passkey, and is told in chat whenever a
+  passkey is added or removed.
 - **Usage and costs:** inspect runs by user, channel, engine and model, with tokens, Claude's
   reported cost and Codex estimates from configured rates. Estimates are not provider invoices.
 - **Audit and health:** inspect event history, activity, queue state, engine availability and
@@ -262,6 +271,8 @@ catalog, including edge cases and links to regression coverage.
   runtime maintenance tools cover local state. See the [operations runbook](./docs/OPERATIONS.md).
 - **Verified updates:** the admin UI, Slack `/update` and `npm run update` use the same locked
   update transaction with preflight checks, tests, restart verification and rollback on failure.
+  Dashboards are served from verified commits, and a dashboard-only release ships without a
+  restart.
 
 ## Use cases
 
@@ -329,7 +340,8 @@ background and scheduled engine run uses the same runtime boundary.
    swapped in by the egress proxy on the Anthropic API only. Secrets with an egress rule (built in
    for GitHub, Vercel, Supabase, Make and Composio tokens, or declared "used on hosts") are
    placeholders too; any other secret is injected raw and flagged unprotected. Codex's host sign-in
-   file is still shared with its containers while sessions stay per channel. Channel environment
+   is relayed the same way: a container gets an access-only stand-in, never the host's login file
+   (only the legacy open-network mode still mounts it). Channel environment
    secrets have no reveal endpoint, but an agent can use whatever it is given; masking and
    redaction are not a vault.
 4. **Authorization is checked before a run.** Channel use/manage policies are

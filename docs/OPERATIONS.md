@@ -15,9 +15,13 @@ Until an admin value is saved, `MAX_CONCURRENT_RUNS` (default 8) and
 
 ## Private user Activity dashboard
 
-With the gateway's **Public URL** set to its reachable HTTPS origin, approved users can open the
-dashboard from their own chat system: on Slack **Home → Activity → Open live dashboard**, and on
-Slack, Microsoft Teams and Google Chat the typed `/dashboard` (or `/home`), answered privately.
+With the gateway's **Public URL** set to its reachable HTTPS origin, approved users and admins
+open the dashboard from their own chat system, by the same rule on Slack, Microsoft Teams and
+Google Chat: the typed `/dashboard` (or `/home`), answered privately, and a reply's **Dashboard**
+button, which gives whoever clicks it a link for their OWN account when that account may talk in
+the conversation right now; on Slack also **Home → Activity → Open live dashboard**. With voice
+calls set up ([VOICE-CALLS.md](VOICE-CALLS.md)), the typed `/call` and a reply's **Call** button
+open a private browser call bound to that thread the same way, on every chat system.
 A session belongs to the one account that asked and needs that account's chat system connected;
 Slack does not have to be. This is served by the existing daemon and does not
 require administrator login, a new service or Slack OAuth setup. HTTP is accepted only on loopback
@@ -25,13 +29,40 @@ for local development. Forward `/activity/*` to the daemon; preserve Host and Or
 proxy buffering for `/activity/*/stream`, and allow long-lived SSE connections. The bare
 administrator `/activity` history page retains its existing authentication.
 
-The private Home link expires after ten minutes and exchanges once; the scoped browser session
-lasts one hour and ends on daemon restart or current access revocation. Reopen Slack Home to get a
-fresh launch link. Treat unused links as credentials and never publish them in a shared channel.
+The private link expires after ten minutes and exchanges once. The browser session it opens lasts
+12 hours; a passkey sign-in (or an admin's hand-off from the admin dashboard) lasts 30 days.
+Sessions are stored as a hash of the cookie, so they survive a gateway restart, and every request
+re-checks the person's approval, the passkey and the admin account, so revoking any of them ends a
+session at once. Ask for a fresh link with `/dashboard`. Treat unused links as credentials and
+never publish them in a shared channel.
 No thread history or admin credentials are exposed to the frontend. Private memberships are
 revalidated every snapshot and at least every 15 seconds while connected; transient Slack failures
 hide unverifiable rows. Done/Reopen shares Slack completion/reminder state. Working → Idle means
 the agent finished replying; explicit completion is still required to hide the thread.
+
+**Activity passkeys.** A person adds or removes an Activity passkey only on the **Manage
+passkeys** page itself (Activity Settings → General), which carries its own token that no other
+dashboard page or API answer holds. A session older than 10 minutes must first confirm one of the
+person's existing passkeys (the confirmation counts for 5 minutes); a person with none is told to
+open a new Dashboard link and try again within 10 minutes. Every passkey added or removed sends
+its owner a direct message on their own chat system (Slack, Microsoft Teams or Google Chat), so an
+enrolment the person did not make is visible to them.
+
+**Starting on voice clips.** A person who turns on *Start on voice clips in agent threads*
+(Activity Settings, `/my`, or `change_setting` key `personal.voiceAutoStart`) can reply with a
+voice clip in a thread where the agent answered last, and the agent starts without a mention,
+with Claude Code and Codex alike. Never on a top-level message, in a direct message, when the clip
+mentions someone, or after another agent spoke in the thread. What each chat system needs from the
+operator:
+
+- **Slack:** nothing beyond the bundled app manifest.
+- **Microsoft Teams:** the all-message setup (*Observe edits and robot reactions on all messages*
+  with the app's channel-message permission, `docs/PLATFORMS.md` → *Optional all-message edit and
+  reaction events*); it works in channel threads.
+- **Google Chat:** the Workspace Events subscriptions of setup step 8 in `docs/PLATFORMS.md`; it
+  works in space threads.
+
+The Activity setting says where it works for the person's chat system.
 
 ## Who may use the agent: one kind of user
 
@@ -156,6 +187,47 @@ users it admits whatever the setting.
   policy, and a conversation with nobody to remove is not written. So a person approved before the
   upgrade stays a named member; one approved after it must be named again on the conversation's
   Access page. The second query above therefore finds nobody once the upgraded gateway has started.
+
+## Who may change a conversation's settings
+
+One rule decides each setting, the same on every door: the conversation's Settings page or card
+on Slack, Microsoft Teams and Google Chat, the typed commands, the Activity thread Settings
+dialog, the agent's `change_setting`, and the admin dashboard's conversation editor. A screen
+offers only what the person may choose there; a setting they cannot change shows its value and
+the reason.
+
+- **Mode, Auto, Lean and Allow network** of a shared conversation are an organization admin's; a
+  channel manager no longer changes them. In a direct message its owner keeps its mode and Auto,
+  except that only an organization admin switches a conversation INTO Admin mode. **Lean** and
+  **Allow network** are an organization admin's everywhere, a person's own direct message
+  included; a direct message whose Lean is already on stays on until an admin turns it off.
+  Automation (a schedule, a background agent, a loop) changes none of them.
+- **Harness, license, model and effort** are anyone's who may talk in the conversation, for a
+  thread or for the conversation, within the harnesses an admin approved there (`/model`,
+  `/license`, `/effort`, the Settings runtime rows).
+- **Access** (who may use and manage) stays a manager's. The approved-harness lock (`/harnesses`,
+  Enterprise), the work folder, additional folders and the Drive folder are an organization
+  admin's. Skill model swap, the VPN and the agent directory profile are whoever manages the
+  conversation's (in a direct message, its owner's when its stored manager rule admits them).
+
+**Typed commands on every chat system.** `/help` lists them. On Slack, Microsoft Teams and Google
+Chat alike: `/context`, `/clear`, `/compact`, `/tasks`, `/loop`, `/model`, `/license`,
+`/effort`, `/harnesses`, `/mode`, `/auto`, `/lean channel`, `/network`, `/workdir`, `/folders`,
+`/drive`, `/vpn`, `/agent-description`, `/agent-examples`, `/agent-hidden`, and the personal
+`/my`, `/dashboard` (`/home`) and `/call`. `/stop` and `/status` are typed commands on Teams and
+Google Chat; Slack has its native `/stop` (or a 🛑 reaction, or `stop` in the thread) and
+`/status-cg`. With no value a settings command shows the setting. Slack keeps its own `/fork`,
+`/menu`, `/delete`, `/resume`, `/update`, `/sudo`, `/next` and `/clean`. A workflow or custom
+skill that sends a message starting with one of these words as a command runs the command instead
+of reaching the agent.
+
+**Admins on Microsoft Teams and Google Chat.** An organization admin's own turn in an Admin-mode
+conversation runs with the permission bypass on Teams and Google Chat as on Slack. The sender a
+Teams activity or a Google Chat event names is taken as delivered (`docs/PLATFORMS.md` → *What
+works where* explains why). So: restrict publish rights on the Google Chat Pub/Sub topic to
+Google's own service accounts (no person or other workload needs them), keep the Teams endpoint's
+TLS termination under your control, and review which accounts hold the admin role on the Users
+page.
 
 ## Dashboard users, passkeys and recovery
 
@@ -932,10 +1004,12 @@ installs anything and refuses the update, with the remedy, when its own Node or 
 service's `ExecStart` runs is older than that floor; when `ExecStart` is not a direct `node`
 binary it says it checked only its own Node. An updater OLDER than 0.7.3 does not make this check:
 to update a 0.7.0 gateway, upgrade its Node and point the service at it first, otherwise the update
-restarts into the refusal and rolls back. This baseline satisfies the Composio SDK and
-agent-browser requirements. The default container base is `node:24-bookworm-slim`, and its
-resolved Node version is verified during image acceptance. Retain the previous runtime for
-rollback and restart the daemon safely. Rebuilding the container alone does not upgrade the host
+restarts into the refusal and rolls back (the steps, and how to keep the previous Node for a
+rollback, are under *Updating a 0.7.0 gateway to 0.7.3* in
+[Upgrade and rollback canary](#upgrade-and-rollback-canary)). This baseline satisfies the
+Composio SDK and agent-browser requirements. The default container base is
+`node:24-bookworm-slim`, and its resolved Node version is verified during image acceptance.
+Rebuilding the container alone does not upgrade the host
 Node installation.
 
 **Installing tools in a channel.** An agent can install whatever it needs, and it stays installed —
@@ -1322,7 +1396,11 @@ the new content revision against the original gateway instance. A failed candida
 previous view. A failed retry keeps the original verified views available. Open tabs can still
 request the versioned assets of the last four commits the gateway served, across a restart too
 (the list is `dashboard-anchors.json` under the runtime root). The authenticated health response
-reports the UI revisions separately from the daemon's boot revision.
+(`/api/health`) reports the UI revisions separately from the daemon's boot revision (`revision`):
+`dashboard` is the commit the dashboards are served from (`session`, `anchor`, and `refused` with
+`error` when a pinned commit was refused), `adminView`, `activityLayout` and `callsView` each
+surface's revision, and `uiView` the dashboard release (`revision`, `api`, `epoch`, or `refused`
+with `error`).
 
 **Served dashboards come from commits, not from the working tree.** The admin dashboard (the
 top level of `public/`), the Activity layout and the Calls view are read from verified Git
@@ -1368,6 +1446,11 @@ What this changes for operators and developers:
 - Local edits to admin assets show only after a commit and a restart (or a dashboard-only
   update). In a channel whose work folder is this checkout, that is what keeps a channel's
   containers, which can write that folder, from changing the served dashboards.
+- A stable install changes only through the updater, which picks the path itself. A development
+  gateway whose work is merged straight into its served checkout (one serving `beta`, say) differs
+  only in that a merge serves nothing new: run `npm run update` after landing a dashboard change
+  to ship it without a restart (the diff from the served commit qualifies even though the checkout
+  is already current); any other change needs the full update or a restart.
 
 The first installation of this support, changes to server-consumed frontend files, login changes,
 and mixed backend releases use the full update. Its phases are: preflight → snapshot → checkout → install → audit → test →
@@ -1422,7 +1505,21 @@ build it launches by default is downloaded too.
 
 Before promotion: run static checks, the complete suite, `npm run backup`, `npm run restore:drill`,
 then `npm run release:artifacts`. Deploy one canary service, verify `/api/health`, Slack mention/DM,
-both enabled engines, approval gating, and backup restore. The transactional updater automatically
+both enabled engines, approval gating, and backup restore. Then crawl every dashboard page of the
+canary once as an admin and once as a person:
+
+```sh
+npm run browser:pass -- --base <canary URL> --storage <storageState.json> --out <dir> --as admin
+```
+
+It signs in with a Playwright `storageState` file you made for that session (keep it outside the
+output folder), reads the dashboard release the canary serves, and writes a screenshot of each
+page at desktop and phone widths in light and dark, with its console errors, failed requests, CSP
+violations and phone-width overflow, into `report.json` and an `index.html` contact sheet. It is
+read-only: every request other than `GET` is refused in the browser and listed, unless
+`--allow-writes=<flow>` names one of the flows `--help` lists. No cookie, token or session value
+reaches the output. Playwright and Chromium are found as for `npm run test:browser` (below). The
+transactional updater automatically
 returns Git/dependencies to the prior revision after a failed health check; runtime data snapshots
 are never restored automatically. Keep the previous release artifact and backup until the canary
 has run for 24 hours.
@@ -1437,6 +1534,38 @@ which slash commands an installed app lists, so nothing warns about a missing on
 boot check covers scopes only). Microsoft Teams and Google Chat take the typed commands and need
 no app change.
 
+**Updating a 0.7.0 gateway to 0.7.3.** In this order:
+
+1. **Node first.** 0.7.3 refuses to start below Node 24.22.3, and the 0.7.0 updater does not
+   check a new version's Node floor: updated on an older Node, the gateway restarts into the
+   refusal and the update rolls back. Install the new Node, make both the service's `ExecStart`
+   and the `node` on the service account's `PATH` (the one the updater runs) name it, restart once
+   on 0.7.0 (it runs on the new Node), then update. The system-service installer writes the
+   absolute path of the `node` it found into the unit's `ExecStart` and `PATH`. To keep the
+   previous Node for a rollback, install the new one in its own directory rather than over the
+   old binary, and point the unit at it with a drop-in (`sudo systemctl edit channelgate`:
+   `Environment=PATH=…` and an emptied `ExecStart=` followed by `ExecStart=<new node>
+   <checkout>/src/start.js`; `systemctl --user edit channelgate` for a user-scope unit); going
+   back is removing the drop-in. A rollback to 0.7.0 runs on the new Node as well, so the old one
+   is only for a new Node that itself misbehaves, and 0.7.3 does not start on it: roll the code
+   back first.
+2. **The update migrates the database before the restart.** Its provisioning step opens the live
+   database with the new code (`scripts/migrate-workspace.mjs`), so the schema is at migration 71
+   while 0.7.0 still serves; 0.7.0 runs on the newer schema (it applies only migrations it knows).
+   Migration 70 rebinds the Activity dashboard sessions, passkeys and call records of Microsoft
+   Teams and Google Chat people from the Slack workspace to their own chat system; Slack people's
+   rows are untouched. After a rollback to 0.7.0, which does not read the new binding, those
+   people are signed out of Activity and their call history is hidden until 0.7.3 is back, and a
+   duplicate passkey the migration could not move was deleted. Migration 71 changes approval cards
+   still waiting under a retired gateway tool name to the call that name stands for now, or closes
+   them, and drops "approve forever" entries for those names. The database as it was before the
+   update is kept at
+   `update-backups/<transaction id>/gateway.db` under the runtime root.
+3. **After the update:** take a fresh `npm run backup` before the next `npm run restore:drill`
+   (the drill wants the installed schema), rebuild the image once with
+   `npm run build:image -- --no-cache`, check the Slack app (above), the people and lists the
+   one-kind-of-user change affects (*Who may use the agent* above), and saved texts (below).
+
 **After an upgrade to 0.7.3, check saved texts for renamed gateway tools.** 0.7.3 merged most
 gateway tools into tools with an `action` (or a `type`, or a setting's `key`), and a call by an
 older name is refused: an agent following a skill or an admin-saved manual page that still names
@@ -1449,6 +1578,33 @@ opened read-only and nothing is rewritten. Fix a page with `gateway_guide` actio
 synced skill. The gateway says the same elsewhere: the boot log prints one `[guide]` line per
 such page, `gateway_guide` action `get` marks it BROKEN, and saving a page or a skill that names
 one answers with a warning line (the text is saved as given).
+
+**Admin-saved pages of the chat operating manual.** An admin may override any page of the
+`gateway-usage` manual (`gateway_guide` action `update`, behind an admin's card); the saved page
+lives under `<runtime root>/config/gateway-usage/` and wins over the shipped page in every
+conversation, including after every update: an update never resets or rewrites an override, so a
+saved page keeps hiding what later releases change in the shipped one. To make that visible, each
+saved page records the shipped page it was based on, in `config/gateway-usage/.base.json` with a
+copy of those shipped bytes under `config/gateway-usage/.base/` (a page saved before the record
+existed is matched once against the checkout's git history, else by file dates). Both are backed
+up with `config/` and are never handed to a conversation. A saved page that is older than the
+shipped page, identical to it, of unknown base, or that names a retired tool is reported:
+
+- at every start, one `[guide] <file>: …` warning line per such page in the daemon log;
+- in the admin dashboard, **Settings → Chat operating manual**: every saved page with its state
+  (Current, Older than shipped, Same as shipped, New page, Unknown) and dates, with **Compare**
+  (the difference against the shipped page, and what shipped changed since its base when known),
+  **Keep mine** (marks the page reviewed until the shipped page changes again) and **Reset to
+  shipped** (deletes the saved page), each asked first and shown in the Audit feed as "Chat
+  operating manual page kept" or "… reset" (the file and the admin, never content). This section
+  is not part of the Settings form's Save;
+- in chat, `gateway_guide` action `get` flags the page, `compare` (anyone) shows the same
+  difference, and `keep` and `reset` (admins) do what the dashboard buttons do.
+
+**Settings that need a restart.** Most gateway settings apply on save. One that counts only after
+the daemon restarts says so beside its label in the admin Settings form ("Takes effect after a
+restart"), and after a save that changed one the Save bar says "Waiting for a restart: …" with a
+link to System › Restart daemon; the save's `/api/settings` answer lists them as `restartNeeded`.
 
 The admin **Restart** button picks its exit code from the detected service manager (nonzero under
 the unit's `Restart=on-failure`, clean 0 for an unmanaged foreground run). Nothing in the test suite
