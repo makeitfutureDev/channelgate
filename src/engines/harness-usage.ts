@@ -32,6 +32,24 @@ const ranBy = (engine: unknown): HarnessFacts | null => harnessFacts(adapterFor(
 export const historyDirOf = (harness: unknown): string => harnessFacts(harness)?.historyDir || "";
 
 /**
+ * A Google-shaped report (Antigravity's `usage`): fresh input, cache reads, output and thinking
+ * tokens, each apart, and no cost — nothing here or in the ledger prices it (no rate is declared
+ * for the harness, and the Codex pricer is never asked). The input side is fresh input plus cache
+ * reads, with the reads also counted as cached. The ledger has no thinking column, so thinking
+ * tokens are folded into the output side, where the provider bills them.
+ */
+export function googleTokenFigures(usage: Usage = {}): TokenFigures {
+  const u = usage || {};
+  const n = (value: unknown): number => (Number.isFinite(Number(value)) && Number(value) > 0 ? Number(value) : 0);
+  return {
+    inTok: n(u.input_tokens) + n(u.cache_read_tokens),
+    outTok: n(u.output_tokens) + n(u.thinking_tokens),
+    cachedTok: n(u.cache_read_tokens),
+    cacheWriteTok: 0,
+  };
+}
+
+/**
  * A run's token counts in the ledger's one shape, read the way the CLI that ran reports them. An
  * OpenAI-shaped report counts cached input inside `input_tokens`; every other report (Anthropic's,
  * and an engine outside the two harnesses) reports fresh input, cache reads and cache writes apart,
@@ -39,7 +57,9 @@ export const historyDirOf = (harness: unknown): string => harnessFacts(harness)?
  */
 export function engineTokenFigures(engine: unknown, usage: Usage = {}): TokenFigures {
   const u = usage || {};
-  if (ranBy(engine)?.tokenShape === "openai") {
+  const shape = ranBy(engine)?.tokenShape;
+  if (shape === "google") return googleTokenFigures(u);
+  if (shape === "openai") {
     const counted = normalizeCodexTokenUsage(u);
     return {
       inTok: counted.input_tokens,

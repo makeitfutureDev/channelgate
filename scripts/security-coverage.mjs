@@ -84,6 +84,15 @@ const areas = [
   // instruction-update and host-folder-grant paths and brings the area back over its floor.
   //
   { name: "settings-generator", floor: [72, 57, 75], include: ["src/gateway/folders.js"], tests: ["test/folders-settings.test.js", "test/folders-generator-paths.test.js", "test/subagent-completion.test.js", "test/runtime-integration-folders.test.js"] },
+  // The Antigravity harness's two boundaries: the turn environment (which identity redirectors a
+  // channel or the daemon can never hand to `agy`, the license identity over the channel, the egress
+  // group last) and the stream reader (a sign-in prompt ends the turn, its link never kept; a soft
+  // deny is never an empty success). Set just under measured reality (99/73/97 on 2026-12-07).
+  {
+    name: "agy-runner", floor: [97, 70, 95],
+    include: ["src/engines/agy-env.ts", "src/engines/agy-stream.ts"],
+    tests: ["test/agy-env.test.ts", "test/agy-stream.test.ts", "test/agy-runner.test.ts"],
+  },
   // channel-env.js belongs here because its name rules
   // are what stop a "secret" from being LD_PRELOAD or ANTHROPIC_BASE_URL, so a bug in it is a
   // confinement bug. Floor set just under measured reality when it was added (2026-08-26).

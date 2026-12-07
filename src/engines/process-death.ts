@@ -14,11 +14,18 @@ type Failure = { message?: unknown; name?: unknown; details?: Record<string, unk
 export function runDeathRecovery(err: Failure): DeathRecovery | null {
   const m = String(err?.message || "");
   const details = err?.details || {};
-  if (details.explicitStop || details.incompleteTurn || err?.name === "AbortError") return null;
+  if (details.explicitStop || err?.name === "AbortError") return null;
   // A hard kill can happen after an external write but before its tool result is saved.
   // Do not infer OOM or replay that ambiguous work automatically.
   if (String(details.signal || "").toUpperCase() === "SIGKILL" || Number(details.exitCode) === 137) return null;
   if (details.providerError === true) return null;
+  // A runner that knows how its OWN session survives a process death says so on the failure
+  // (Antigravity: resume the conversation it announced, else run the same text fresh). Read as a
+  // declared fact, never by naming the harness; such a failure is also an incomplete turn, so its
+  // partial usage is banked.
+  const declared = String(details.deathRecovery || "");
+  if (details.processEnded === true && (declared === "continue" || declared === "retry")) return declared;
+  if (details.incompleteTurn) return null;
   // Every license of the Claude Code harness reports its OWN id here (a sign-in or custom-server
   // license is "claude-lic-…"/"claude-api-…"), and all of them resume the same way.
   const onClaudeCode = harnessOf(details.engine) === "claude";
