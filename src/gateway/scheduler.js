@@ -20,7 +20,7 @@ import { deliverResult, postNoticeWithAutomation, postNoticeWithMenu } from "../
 import { runQueue } from "./thread-turn-owner.ts";
 import { asConnector, postNotice, postDirectMessage, automationTarget } from "../platforms/notify.js";
 import { enterConversationLane } from "../platforms/session-controls.ts";
-import { platformOr, platformSupports } from "../platforms/registry.js";
+import { platformOr } from "../platforms/registry.js";
 import { platformOfConversation } from "../platforms/ids.js";
 import { nameConversationMentions } from "../platforms/automation-mentions.ts";
 import { ackByCheckmark, newAckId, reminderAckButtons, reminderAckHint, reminderAckUi } from "./reminder-acks.ts";
@@ -568,10 +568,12 @@ export async function runSchedule(sched, { runner: runMessage = defaultRunMessag
         admissionThreadKey: threadTs || `schedule-fire-${run.id}`,
         signal: loopHandle?.controller.signal ?? null,
         origin: "schedule",
-        // Where this run's question form would be shown: the delivery thread when it is a real
-        // thread of the chat system (its adapter says so), otherwise "" — the conversation itself.
-        ...(platformSupports(platformOfConversation(sched.channelId), "scheduledQuestionForms")
-          ? { questionThreadKey: threadTs && platformOr(platformOfConversation(sched.channelId)).questionFormThread?.(String(threadTs), sched.channelId) === true ? String(threadTs) : "" } : {}),
+        // The run's own thread in its conversation, signed into its capability on every chat
+        // system: the delivery thread when it is a real thread of the chat system (its adapter
+        // says so), otherwise "" — the conversation itself. A question form is shown there (where
+        // the chat system has scheduled forms), and the run's tables, charts, snippets and shared
+        // files are posted there (src/mcp/tools/chat-replies.ts postThreadKey).
+        questionThreadKey: threadTs && platformOr(platformOfConversation(sched.channelId)).questionFormThread?.(String(threadTs), sched.channelId) === true ? String(threadTs) : "",
         sudoScheduleId: sched.sudo === true ? sched.id : "",
       });
     } catch (err) {

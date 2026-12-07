@@ -1,5 +1,32 @@
 # ChannelGate — Features
 
+## A scheduled run's tables, charts, snippets and shared files land in its thread (0.7.3, 2026-12-07)
+
+A scheduled run's engine session key is synthetic and new on every fire (`sched-<id>-<ts>`), so the
+gateway tools that post into "the current thread" used to post at the conversation's top level.
+The run does have a thread: the "Running" announcement, the day's thread (daily-thread delivery)
+or the configured delivery thread its result goes to.
+
+- **Signed, on every chat system:** the scheduler signs that thread into the run's capability
+  (`questionThreadKey`, `src/gateway/scheduler.js`) on Slack, Microsoft Teams and Google Chat, not
+  only where scheduled question forms exist. It is checked at mint and at verify as a thread of
+  the run's OWN conversation by the chat system's adapter (`questionFormThread`: a Slack ts, a
+  Teams reply chain of that channel, a Google Chat thread of that space); "" means the
+  conversation itself (channel delivery, a silent run without a thread yet).
+- **Used by the posting tools:** `post_table`, `post_chart`, `upload_snippet` (where the chat
+  system offers them, today Slack) and `share_file` (Slack's upload, Teams' and Google Chat's file
+  controls) post into that thread (`postThreadKey` in `src/mcp/tools/chat-replies.ts`). Only a
+  schedule borrows it; a loop tick's own thread still wins; a key the adapter does not own is
+  ignored and the post goes top-level; no tool argument chooses the thread.
+- **Unchanged:** a person's thread turn and a background agent (`<thread>::agent-<id>`) post where
+  they did; a run delivered straight to the conversation still posts top-level. Not on this
+  release (as before): a background agent's `share_file` on Teams and Google Chat opens its file
+  controls at the conversation's top level.
+
+Engine-independent for the thread decision (the daemon signs and the tool reads it; the engine
+only calls the tool), but the live check runs a scheduled turn, so it is listed for Claude and
+Codex. → TEST-PLAN: A scheduled run's tables, charts, snippets and shared files land in its thread.
+
 ## Updates of a candidate whose CI passed skip the test suites and boot it instead (0.7.3, 2026-12-07)
 
 An update now has two check levels (`scripts/update-runner.mjs`). `full` is the verification set

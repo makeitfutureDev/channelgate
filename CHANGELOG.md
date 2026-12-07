@@ -49,6 +49,12 @@
   image check now also requires `agy --version` to print the pinned version. A nightly canary
   (`scripts/agy-cli-canary.ts`) probes the pinned and the latest release offline.
 
+- Fixed: what a scheduled task posts besides its answer now lands in the task's own thread (its
+  "Running" post, the day's thread or the configured thread), next to the answer: tables, charts
+  and file snippets on Slack, and shared files (file controls on Microsoft Teams and Google Chat)
+  on every chat system. They used to appear at the top level of the conversation. A task
+  delivered straight to the conversation still posts them there.
+
 - Automations: the strip of recent runs now labels its two rows: *Run* is how the run went, and
   *Delivery* (*Sent* on the cards) is whether its result was posted. An automation's detail also
   shows a legend of the colours in its strip.

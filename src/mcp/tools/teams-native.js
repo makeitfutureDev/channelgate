@@ -9,6 +9,7 @@ import { platformOr } from '../../platforms/registry.js';
 import { MAX_FILE_UPLOAD_BYTES } from "../../gateway/channel-files.ts";
 import { audience } from "../tool-audience.ts";
 import { conversationConnector } from "./conversation-history.js";
+import { postThreadKey } from "./chat-replies.ts";
 
 export function register(server, ctx) {
   const { channelId, slug, createdBy, text } = ctx;
@@ -45,12 +46,14 @@ export function register(server, ctx) {
       try {
         if (ctx.requireChannelAccess && !await ctx.requireChannelAccess()) return text("You are no longer allowed to use this workspace.");
         const connector = conversationConnector(platform);
+        // The run's thread (a scheduled run's signed delivery thread), never an argument.
+        const threadKey = postThreadKey(ctx, adapter);
         if (!connector?.shareFile || connector.ready?.() === false) return text(`${adapter.label} file delivery is unavailable; reconnect it and try again.`);
         if (controls) {
-          await connector.shareFile({ channelId, slug, authorId: createdBy, threadKey: ctx.threadKey, relative });
+          await connector.shareFile({ channelId, slug, authorId: createdBy, threadKey, relative });
           return text(`Posted Open file controls in this ${adapter.label} conversation. Use them to preview and download the complete file. No public link was created.`);
         }
-        const shared = await connector.shareFile({ channelId, slug, authorId: createdBy, threadKey: ctx.threadKey, relative, comment });
+        const shared = await connector.shareFile({ channelId, slug, authorId: createdBy, threadKey, relative, comment });
         return text(
           `✅ Shared \`${shared.name}\` ${shared.inThread ? "in this thread" : "in the conversation"}${shared.permalink ? ` (${shared.permalink})` : ""}. ` +
           `It's a ${adapter.label} file — don't also paste its content or re-send it through Composio.`,

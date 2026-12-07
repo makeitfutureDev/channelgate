@@ -107,7 +107,9 @@ function validComposioGrants(claims) {
 }
 
 // A schedule's native reply address is separate from its per-fire engine session. Both are
-// daemon-signed; a tool's input cannot select another thread or assert host execution. The address
+// daemon-signed; a tool's input cannot select another thread or assert host execution. The
+// scheduler signs it on every chat system: a scheduled question form is shown there, and the
+// run's tables, charts, snippets and shared files are posted there (chat-replies.ts). The address
 // is "" (the conversation itself) or a thread of the capability's OWN conversation, as that chat
 // system's adapter defines one (`questionFormThread`: a Slack ts, a Teams reply chain, a Google
 // Chat thread of that space) — never a synthetic session key.
