@@ -35,6 +35,7 @@ test("the registry declares each migrated command once, with where it is served"
     ["effort", [], true, "participant", both],
     ["harnesses", [], true, "participant", both],
     ["resume", [], true, "participant", both],
+    ["clean", [], false, "participant", both],
     // The settings definitions' own commands (src/gateway/settings/setting-commands.ts).
     ["mode", [], true, "participant", both],
     ["auto", [], true, "participant", both],
@@ -48,14 +49,15 @@ test("the registry declares each migrated command once, with where it is served"
     ["agent-hidden", [], true, "participant", both],
     ["vpn", [], true, "participant", both],
   ]);
-  assert.deepEqual(COMMANDS.served("platform-ingest"), ["help", "status", "tasks", "context", "compact", "loop", "stop", "clear", "model", "license", "effort", "harnesses", "resume", "mode", "auto", "lean", "network", "workdir", "folders", "drive", "agent-description", "agent-examples", "agent-hidden", "vpn"]);
-  assert.deepEqual(COMMANDS.served("slack-pipeline"), ["help", "tasks", "context", "compact", "loop", "clear", "model", "license", "effort", "harnesses", "resume", "mode", "auto", "lean", "network", "workdir", "folders", "drive", "agent-description", "agent-examples", "agent-hidden", "vpn"]);
+  assert.deepEqual(COMMANDS.served("platform-ingest"), ["help", "status", "tasks", "context", "compact", "loop", "stop", "clear", "model", "license", "effort", "harnesses", "resume", "clean", "mode", "auto", "lean", "network", "workdir", "folders", "drive", "agent-description", "agent-examples", "agent-hidden", "vpn"]);
+  assert.deepEqual(COMMANDS.served("slack-pipeline"), ["help", "tasks", "context", "compact", "loop", "clear", "model", "license", "effort", "harnesses", "resume", "clean", "mode", "auto", "lean", "network", "workdir", "folders", "drive", "agent-description", "agent-examples", "agent-hidden", "vpn"]);
   // Slack tells a typed command from a prompt by name before the core is loaded: the list it
-  // reads is the one the registry is checked against when it loads (command-names.ts).
-  assert.deepEqual([...SLACK_PIPELINE_COMMAND_NAMES], COMMANDS.served("slack-pipeline"));
+  // reads is the one the registry is checked against when it loads (command-names.ts). A
+  // message-stage command (`/clean`) is read from the request instead, never by its name.
+  assert.deepEqual([...SLACK_PIPELINE_COMMAND_NAMES], COMMANDS.served("slack-pipeline").filter((name) => !COMMANDS.get(name)?.message));
   for (const name of SLACK_PIPELINE_COMMAND_NAMES) assert.deepEqual(parseSlashCommand(`/${name}`), { cmd: name, arg: "" }, name);
   assert.equal(COMMANDS.get("CANCEL"), COMMANDS.get("stop"), "an alias is the same declaration");
-  for (const name of ["fork", "menu", "delete", "update", "sudo", "next", "clean", "engine", "files", "home", "pending", "dashboard", "call", "settings", "secrets", "sendfile", "jobs"]) {
+  for (const name of ["fork", "menu", "delete", "update", "sudo", "next", "engine", "files", "home", "pending", "dashboard", "call", "settings", "secrets", "sendfile", "jobs"]) {
     assert.equal(COMMANDS.get(name), null, `/${name} is still executed outside the registry`);
   }
   for (const command of COMMANDS.commands) {

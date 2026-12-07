@@ -206,6 +206,10 @@ export function sessionCommandReplyText(reply: CommandReply): string | null {
       return "This session is working — stop it first with `/stop`, then `/resume`.";
     case "resume-clean-session":
       return "This session is running `/clean`, so it can only continue a session built the same way. Send `/clean off` first if you want to adopt an existing session here.";
+    case "clean-on":
+      return "🧼 This session is now **clean** — a fresh session with no connections, skills or gateway context; just the base model and your message. Send the message (or `/clean off` to revert).";
+    case "clean-off":
+      return "✅ Clean mode is **off** for this session — the next message starts a fresh session with the conversation’s normal tools again.";
     // The typed grammar is the answer on these surfaces; a native picker is a chat system's own.
     case "model-picker":
       return null;

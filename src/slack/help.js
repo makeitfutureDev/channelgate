@@ -40,6 +40,7 @@ const COMMAND_LIST = [
   "• `/secrets` — open Variables for this channel, your personal scope, and (admins) the organization. Listings show names and masked values; add/replace follows your permissions. Channel values override personal values, then organization values. Hidden secrets work only on approved servers; a new server can require an admin approval. Passwords and connection strings stay usable by programs. Stored values are never shown in this console",
   { command: "context" },
   { command: "resume" },
+  { command: "clean" },
   "• `/pending` — threads where I'm waiting on your decision (alias `/followups`; bare `pending` / `my followups` work too)",
   "• `/home` — your overview, shown only to you: the conversations you can talk in, your open conversations, and a personal Activity sign-in link that expires in 10 minutes (in a channel thread use `@agent /home`; the App Home tab is unchanged)",
   "• `/my` — your own settings, shown only to you: reminders, summaries, reply mentions, voice clips and your voice preferences; `/my reminders off` changes one. Type it after a mention, `@agent /my`, in the direct message too: it is not one of the app's Slack slash commands, so Slack refuses it bare",

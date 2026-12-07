@@ -1,5 +1,6 @@
 // The commands that change which engine session a thread continues, declared in the command
-// registry (commands.ts) and the same on every chat system: `/resume [command or session id]`.
+// registry (commands.ts) and the same on every chat system: `/resume [command or session id]` and
+// `/clean [off|message]`.
 // They moved here from Slack's message pipeline (src/slack/turn/in-thread-commands.ts), so the
 // rules, the refusals and the result are one: who may adopt a session (any participant; the
 // author's own access level decides which stores are searched, through the runtime target), the
@@ -18,10 +19,10 @@ import { admittedByIntake, changeRuntime, resolvedChanges } from "./runtime-pick
 import { planSessionAdoption as planSessionAdoptionJs } from "./session-adopt.js";
 import { forgetSessionContext } from "./session-context.ts";
 import { sessionRuntimeStamp as sessionRuntimeStampJs } from "./session-runtime.js";
-import { getSession, saveSession } from "./sessions.js";
+import { clearSession, getSession, saveSession } from "./sessions.js";
 import type { DoorContext } from "./settings/types.ts";
 import { forgetStoppedTurn } from "./stopped-turn-context.ts";
-import { getThreadClean, getThreadEngine, getThreadLicensePool, resolveThreadEngine } from "./thread-engine.js";
+import { getThreadClean, getThreadEngine, getThreadLicensePool, resolveThreadEngine, setThreadClean } from "./thread-engine.js";
 
 type Meta = Record<string, unknown>;
 type AdoptionPlan = { ok: true; sessionId: string; engine: string; cwd: string; replacing: boolean; message: string } | { ok: false; message: string };
@@ -104,4 +105,48 @@ export async function runResumeCommand(context: CommandContext, lane: SessionLan
   forgetSessionContext(channelId, sessionKey);
   await logEvent("session_adopted", { channel: channelId, author: actor, slug, engine: plan.engine, session: plan.sessionId, replaced: plan.replacing });
   await emit({ kind: "said", text: plan.message });
+}
+
+/**
+ * `/clean` as the first word of a message, with what follows it, or null. Punctuation between the
+ * word and the message is the person's, not the request's (`/clean: summarize this`).
+ */
+export function cleanArgument(text: string): string | null {
+  const match = /^\/clean\b[\s:,.;–—-]*([\s\S]*)$/i.exec(String(text ?? "").trim());
+  return match ? match[1].trim() : null;
+}
+
+/**
+ * `/clean <message>` runs THIS session super clean: bare folder, an empty strict MCP config (no
+ * gateway, Composio or skills schemas), no skills, no provenance line, no thread replay: just the
+ * harness's own baseline and the message (run-stages/settings.ts reads the flag). It is sticky for
+ * the session, because the session is built on the bare context and its resumed turns must stay
+ * bare; `/clean off` reverts, and the NEXT message starts a re-provisioned turn in the same
+ * session. "pass": the rest of the message (or its files) is the request to run now.
+ */
+export async function runCleanCommand(context: CommandContext, arg: string, emit: CommandEmit): Promise<void | "pass"> {
+  const { slug, sessionKey, channelId } = context;
+  // Crossing the clean boundary in EITHER direction rotates the session. The old session was
+  // built on the other side's context (bare or fully provisioned): resuming it would bleed that
+  // context across the boundary a clean session exists to enforce. The clearSession tombstone
+  // also suppresses the thread's replay, and forgetting the stopped turn its stopped-request
+  // context, so the next message truly starts fresh; a warm process still bound to the old
+  // session id goes.
+  const rotateAcrossCleanBoundary = async (targetClean: boolean) => {
+    if (targetClean === Boolean(await getThreadClean(slug, sessionKey))) return;
+    await clearSession(slug, sessionKey);
+    forgetStoppedTurn(slug, sessionKey);
+    abortPooled(`${slug}::${sessionKey}`);
+    forgetSessionContext(channelId, sessionKey);
+  };
+  if (/^off$/i.test(arg)) {
+    await rotateAcrossCleanBoundary(false);
+    await setThreadClean(slug, sessionKey, false);
+    await emit({ kind: "clean-off" });
+    return;
+  }
+  await rotateAcrossCleanBoundary(true);
+  await setThreadClean(slug, sessionKey, true);
+  if (!arg && !context.withAttachments) { await emit({ kind: "clean-on" }); return; }
+  return "pass";
 }

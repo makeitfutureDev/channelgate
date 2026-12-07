@@ -118,6 +118,18 @@ export function createConversationControls() {
         lane: sessionLane({ message, sessionKey, slug, pendingForSession, cancelPendingForSession, settleQuestions }) },
       async (described) => { const text = sessionCommandReplyText(described); if (text) await reply(text); });
     },
+    // A message-stage command of the registry (`/clean [off|message]`), read from what a person
+    // typed after the message's own directives. Null: the text does not start with one, or it
+    // was answered (`answered`); otherwise `text` is the request this message runs.
+    async messageCommand({ message, sessionKey, slug, meta, authorIsAdmin, reply }) {
+      if (message.trigger === 'reaction') return null;
+      const invocation = COMMANDS.readMessage(message.text, 'platform-ingest');
+      if (!invocation) return null;
+      const answered = await COMMANDS.dispatchMessage(invocation, { intake: 'platform-ingest', channelId: message.conversationId, slug, sessionKey,
+        actor: message.userId, isAdmin: Boolean(authorIsAdmin), meta, withAttachments: message.attachments.length > 0 },
+      async (described) => { const text = sessionCommandReplyText(described); if (text) await reply(text); });
+      return { answered, text: invocation.arg };
+    },
     // `kind` labels the work ('turn' for a person's request, 'loop' for a scheduled loop tick).
     // `stoppable`: what a stop of this work saves for the session's next message (the fields of
     // gateway/stopped-turn-context.ts StoppableWork). `work` may refine it once it knows more.
