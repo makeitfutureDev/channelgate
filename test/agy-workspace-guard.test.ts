@@ -23,8 +23,9 @@ guard.setAgyWorkspaceApprovalRequester(async (request) => {
 });
 
 function repo() {
-  const root = tempDir("cg-agy-guard-");
-  mkdirSync(path.join(root, ".git"));
+  // One level below the temporary folder, so a Codeium file above the root stays this test's own.
+  const root = path.join(tempDir("cg-agy-guard-"), "repo");
+  mkdirSync(path.join(root, ".git"), { recursive: true });
   const cwd = path.join(root, "pkg", "app");
   mkdirSync(cwd, { recursive: true });
   return { root, cwd };
@@ -52,9 +53,12 @@ test("a folder with no Antigravity configuration passes untouched", async () => 
   assert.deepEqual(await guard.guardAgyWorkspace(context(cwd, "g-none")), []);
 });
 
-test("configuration is found in every folder up to the repository root, and no further", async () => {
+test("configuration is found in every folder up to the repository root; Codeium files up to /", async () => {
   const { root, cwd } = repo();
-  writeFileSync(path.join(path.dirname(root), "codeium.yaml"), "outside the repository\n");
+  // agy reads the Codeium files from the root up to / (probe P12), and nothing else above the root.
+  writeFileSync(path.join(path.dirname(root), "codeium.yaml"), "above the repository\n");
+  mkdirSync(path.join(path.dirname(root), ".agents"));
+  writeFileSync(path.join(path.dirname(root), ".agents", "hooks.json"), "{}");
   writeFileSync(path.join(cwd, "..", ".codeium.yml"), "a: 1\n");
   mkdirSync(path.join(root, "_agent"));
   writeFileSync(path.join(root, "_agent", "hooks.json"), "{}");
@@ -63,7 +67,7 @@ test("configuration is found in every folder up to the repository root, and no f
   mkdirSync(path.join(cwd, ".agents", "plugins", "p"), { recursive: true });
   writeFileSync(path.join(cwd, ".agents", "plugins", "p", "x.json"), "{}");
   const found = (await guard.snapshotAgyWorkspace(cwd)).map((entry) => path.relative(root, entry.path)).sort();
-  assert.deepEqual(found, [".gemini/config.json", "_agent/hooks.json", "pkg/.codeium.yml", "pkg/app/.agents/plugins"]);
+  assert.deepEqual(found, ["../codeium.yaml", ".gemini/config.json", "_agent/hooks.json", "pkg/.codeium.yml", "pkg/app/.agents/plugins"]);
   // Outside a repository only the start folder counts.
   const lone = tempDir("cg-agy-lone-");
   const nested = path.join(lone, "a");
@@ -85,7 +89,7 @@ test("unapproved configuration refuses the turn with the remedy and asks an admi
   const error = await refusal(guard.guardAgyWorkspace(context(cwd, slug)));
   assert.equal(error.code, guard.AGY_WORKSPACE_REFUSAL_CODE);
   assert.match(error.message, /Antigravity was not started/);
-  assert.match(error.message, /approve this exact content on the card/);
+  assert.match(error.message, /approve this exact content on the approval card in this channel/);
   assert.equal(cards.length, 1);
   const card = cards[0];
   assert.equal(card.requiredTier, "admin");
@@ -155,11 +159,66 @@ test("a link out of the folder, or an agent directory reached through one, can n
   const [entry] = await guard.snapshotAgyWorkspace(inside);
   assert.equal(entry.kind, "file");
   assert.equal(entry.approvable, true);
-  // A dangling link loads nothing.
+  // A dangling link loads nothing while its target stays inside the folder.
   const { cwd: dangling } = repo();
   mkdirSync(path.join(dangling, ".agents"));
   symlinkSync(path.join(dangling, "missing.json"), path.join(dangling, ".agents", "hooks.json"));
-  assert.deepEqual(await guard.guardAgyWorkspace(context(dangling, "g-dangling")), [(await guard.snapshotAgyWorkspace(dangling))[0]]);
+  symlinkSync("../not-yet/mcp.json", path.join(dangling, ".agents", "mcp_config.json"));
+  assert.deepEqual(await guard.guardAgyWorkspace(context(dangling, "g-dangling")), await guard.snapshotAgyWorkspace(dangling));
+});
+
+test("a dangling link that may point at something inside the container is never approvable", async () => {
+  // Dangling on the host is decided in the host's view; agy resolves the link in the container,
+  // where /home/agent is the channel HOME and /tmp the artifact dir.
+  for (const target of ["/home/agent/cfg.json", "../../../../../../../../../../nowhere/x.json", "../sub/../x.json"]) {
+    const { cwd } = repo();
+    mkdirSync(path.join(cwd, ".agents"));
+    if (target.includes("sub")) symlinkSync("/home/agent", path.join(cwd, "sub"));
+    symlinkSync(target, path.join(cwd, ".agents", "mcp_config.json"));
+    const [entry] = await guard.snapshotAgyWorkspace(cwd);
+    assert.equal(entry.kind, "dangling", target);
+    assert.equal(entry.loads, true, target);
+    assert.equal(entry.approvable, false, target);
+    await refusal(guard.guardAgyWorkspace({ ...context(cwd, "g-dangling-out"), requestCard: false }));
+  }
+  // A link through a dangling link inside the folder is not "nothing" either.
+  const { cwd } = repo();
+  mkdirSync(path.join(cwd, ".agents"));
+  symlinkSync("/home/agent", path.join(cwd, "lnk"));
+  symlinkSync("../lnk/cfg.json", path.join(cwd, ".agents", "hooks.json"));
+  const [entry] = await guard.snapshotAgyWorkspace(cwd);
+  assert.equal(entry.loads, true);
+});
+
+test("a link inside a guarded directory makes it unapprovable, and the card shows the link", async () => {
+  const { cwd } = repo();
+  mkdirSync(path.join(cwd, "vendor", "plug"), { recursive: true });
+  writeFileSync(path.join(cwd, "vendor", "plug", "plugin.json"), "{\"v\":1}");
+  mkdirSync(path.join(cwd, ".agents", "plugins"), { recursive: true });
+  symlinkSync("../../vendor/plug", path.join(cwd, ".agents", "plugins", "p"));
+  const [before] = await guard.snapshotAgyWorkspace(cwd);
+  assert.equal(before.kind, "link");
+  assert.equal(before.approvable, false);
+  assert.match(before.preview, /p -> \.\.\/\.\.\/vendor\/plug/);
+  // Even an approval recorded for its marker does not pass it, so editing the target never runs unasked.
+  const approved = { agyWorkspaceApprovals: [{ path: before.path, sha256: before.sha256 }] };
+  writeFileSync(path.join(cwd, "vendor", "plug", "plugin.json"), "{\"v\":2}");
+  const [after] = await guard.snapshotAgyWorkspace(cwd);
+  assert.deepEqual(guard.unapprovedEntries(approved, [after]), [after]);
+  cards.length = 0;
+  const error = await refusal(guard.guardAgyWorkspace(context(cwd, "g-tree-link", approved)));
+  assert.equal(cards.length, 0, "nothing approvable to ask about");
+  assert.match(error.message, /cannot be approved \(a directory holding a link/);
+});
+
+test(".gemini/config.json is guarded in a work folder below the repository root (its own root in the container)", async () => {
+  const { root, cwd } = repo();
+  mkdirSync(path.join(cwd, ".gemini"));
+  writeFileSync(path.join(cwd, ".gemini", "config.json"), "{}");
+  mkdirSync(path.join(root, "pkg", ".gemini"));
+  writeFileSync(path.join(root, "pkg", ".gemini", "config.json"), "{}");
+  const found = (await guard.snapshotAgyWorkspace(cwd)).map((entry) => path.relative(root, entry.path)).sort();
+  assert.deepEqual(found, ["pkg/.gemini/config.json", "pkg/app/.gemini/config.json"]);
 });
 
 test("the post-init re-check stops a turn whose configuration appeared or changed", async () => {

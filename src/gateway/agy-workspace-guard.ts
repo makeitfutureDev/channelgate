@@ -10,15 +10,23 @@
 // exact content for this channel. The refusal posts an admin-only durable card showing the file;
 // approving records { path, sha256 } in the channel's metadata, and a changed file asks again.
 //
-// The check runs again right after the stream's init event (recheckAgyWorkspace): a file that
+// The check can run again right after the stream's init event (recheckAfterInit): a file that
 // appeared or changed between the check and agy reading its configuration ends the turn the same
-// way. agy reads its configuration once, at start (probed on 1.5.25), so a file written during the
-// turn only matters to the next one — and that one is checked here.
+// way. The runner that calls it is the Antigravity adapter's (not wired yet: no Antigravity license
+// has an adapter). It narrows the window between the check and the spawn, it does not close it: an
+// mcp_config.json command agy read in that window has already started by the init event, so a
+// concurrent writer can still win it once. agy reads its configuration once, at start (probed on
+// 1.5.25), so a file written during the turn only matters to the next one — and that one is
+// checked here.
 //
 // The guard list is the probe's (agy 1.5.25, P12): in the start folder and each parent up to the
 // repository root (the start folder alone outside a repository), the four agent directories
 // (.agents, .agent, _agents, _agent) with their hooks.json, mcp_config.json, plugins/,
-// plugins.json and plugins.txt, the Codeium workspace files, and the root's .gemini/config.json.
+// plugins.json and plugins.txt, and .gemini/config.json; the Codeium workspace files there and in
+// every folder above the root up to /. agy reads .gemini/config.json only at the root it found,
+// and the guard runs on the HOST while agy runs in the container, where the work folder's parents
+// are empty mount points: a work folder below a repository's root is its own root in there. So
+// .gemini/config.json is checked in every folder the host walk covers, which holds both views.
 // Skills, rules and AGENTS.md/GEMINI.md are instructions the model reads, not programs, and are
 // not guarded. A run's private HOME carries the gateway's own hook and MCP config
 // (gateway/agy-run-home.ts), so the gateway itself writes none of these files.
@@ -34,7 +42,7 @@ export const AGY_WORKSPACE_REFUSAL_CODE = "agy_workspace_config";
 const AGENT_DIRS = [".agents", ".agent", "_agents", "_agent"];
 const AGENT_DIR_ENTRIES = ["hooks.json", "mcp_config.json", "plugins", "plugins.json", "plugins.txt"];
 const FOLDER_FILES = [".codeium.yaml", ".codeium.yml", "codeium.yaml", "codeium.yml"];
-const ROOT_FILES = [".gemini/config.json"];
+const FOLDER_CONFIG_FILES = [".gemini/config.json"];
 const VCS_MARKERS = [".git", ".hg", ".jj", ".citc", ".repo"];
 const MAX_FILE_BYTES = 1024 * 1024;
 const MAX_TREE_FILES = 500;
@@ -126,13 +134,16 @@ async function readRegular(file: string): Promise<Buffer | null> {
   }
 }
 
-// A directory's content as one digest: every name, every file's bytes, every link's target.
-// A directory is walked only while it really is inside the folder (a link swapped in is refused).
-async function treeDigest(dir: string, realRoot: string): Promise<{ sha256: string; listing: string[] } | null> {
+// A directory's content as one digest: every name and every file's bytes. A link anywhere inside
+// makes the tree unapprovable (`link` names it): its target is content the digest would not cover,
+// so the approved tree could change under it with no new card. A directory is walked only while it
+// really is inside the folder (a link swapped in is refused).
+async function treeDigest(dir: string, realRoot: string): Promise<{ sha256: string; listing: string[]; link?: string } | null> {
   const hash = createHash("sha256");
   const listing: string[] = [];
   let files = 0;
   let total = 0;
+  let link = "";
   const walk = async (current: string, relative: string): Promise<boolean> => {
     const real = await realpath(current).catch(() => null);
     if (!real || !within(realRoot, real)) return false;
@@ -142,8 +153,10 @@ async function treeDigest(dir: string, realRoot: string): Promise<{ sha256: stri
       const full = path.join(current, entry.name);
       if (++files > MAX_TREE_FILES) return false;
       listing.push(rel);
-      if (entry.isSymbolicLink()) hash.update(`l:${rel}\0${await readlink(full)}\0`);
-      else if (entry.isDirectory()) {
+      if (entry.isSymbolicLink()) {
+        link = `${rel} -> ${await readlink(full).catch(() => "?")}`;
+        return false;
+      } else if (entry.isDirectory()) {
         hash.update(`d:${rel}\0`);
         if (!(await walk(full, rel))) return false;
       } else if (entry.isFile()) {
@@ -156,7 +169,28 @@ async function treeDigest(dir: string, realRoot: string): Promise<{ sha256: stri
     }
     return true;
   };
-  return (await walk(dir, "")) ? { sha256: hash.digest("hex"), listing } : null;
+  if (await walk(dir, "")) return { sha256: hash.digest("hex"), listing };
+  return link ? { sha256: `tree-link:${sha256(link)}`, listing, link } : null;
+}
+
+// May a link that points at nothing on the HOST stay unasked? Only when its target cannot be
+// anything else inside the container either: it resolves inside the folder, through components
+// that are real directories here. An absolute target, or one that climbs out of the folder, names
+// a place the container may well fill (its HOME volume, /tmp backed by the artifact dir), and a
+// `..` after a name would be resolved through whatever that name is in there.
+async function danglingStaysEmpty(realParent: string, target: string, realRoot: string): Promise<boolean> {
+  const parts = target.split("/").filter((part) => part && part !== ".");
+  const firstName = parts.findIndex((part) => part !== "..");
+  if (firstName !== -1 && parts.slice(firstName).includes("..")) return false;
+  const lexical = path.resolve(realParent, target);
+  if (!within(realRoot, lexical)) return false;
+  // The deepest part of the target that exists here must be a real place inside the folder.
+  for (let probe = lexical; within(realRoot, probe); probe = path.dirname(probe)) {
+    if (!(await exists(probe))) continue;
+    const real = await realpath(probe).catch(() => null);
+    return Boolean(real) && within(realRoot, real as string);
+  }
+  return false;
 }
 
 // What agy would load from `file` (lstat, never through a link the folder does not contain).
@@ -174,7 +208,12 @@ async function inspect(file: string, root: string): Promise<GuardEntry | null> {
   if (info.isSymbolicLink()) {
     const target = await readlink(file).catch(() => "");
     const real = await realpath(file).catch(() => null);
-    if (!real) return { path: file, kind: "dangling", sha256: `dangling:${sha256(target)}`, loads: false, approvable: false, preview: `a link to ${target} that points at nothing` };
+    if (!real) {
+      // A change to it is still seen (the marker carries the target), and it loads nothing only
+      // while it stays nothing in the container's view too.
+      const empty = await danglingStaysEmpty(realParent, target, realRoot);
+      return { path: file, kind: "dangling", sha256: `dangling:${sha256(target)}`, loads: !empty, approvable: false, preview: empty ? `a link to ${target} that points at nothing` : `a link to ${target}, which points at nothing here but may point at something inside the container` };
+    }
     if (!within(realRoot, real)) return { path: file, kind: "link", sha256: `link:${sha256(target)}`, loads: true, approvable: false, preview: `a link to ${target}, outside the folder` };
     node = real;
     const resolved = await lstat(real).catch(() => null);
@@ -191,6 +230,7 @@ async function inspect(file: string, root: string): Promise<GuardEntry | null> {
   if (nodeInfo.isDirectory()) {
     const tree = await treeDigest(node, realRoot).catch(() => null);
     if (!tree) return { path: file, kind: "large", sha256: `tree:${nodeInfo.mtimeMs}`, loads: true, approvable: false, preview: "a directory too large to review" };
+    if (tree.link) return { path: file, kind: "link", sha256: tree.sha256, loads: true, approvable: false, preview: `a directory holding a link (${maskPreview(tree.link)}); links inside it cannot be approved` };
     return { path: file, kind: "dir", sha256: tree.sha256, loads: tree.listing.length > 0, approvable: true, preview: maskPreview(tree.listing.slice(0, 60).join("\n") || "(empty)") };
   }
   return { path: file, kind: "other", sha256: `other:${nodeInfo.mode}`, loads: true, approvable: false, preview: "not a regular file" };
@@ -199,15 +239,22 @@ async function inspect(file: string, root: string): Promise<GuardEntry | null> {
 /** Every guarded path that exists, in a stable order. */
 export async function snapshotAgyWorkspace(cwd: string): Promise<GuardEntry[]> {
   const { root, folders } = await agyConfigFolders(cwd);
-  const candidates: string[] = [];
+  // Each candidate with the folder a link in it must stay inside: the repository root for what
+  // lies within it, a folder above the root its own.
+  const candidates: Array<[string, string]> = [];
   for (const folder of folders) {
-    for (const dir of AGENT_DIRS) for (const name of AGENT_DIR_ENTRIES) candidates.push(path.join(folder, dir, name));
-    for (const name of FOLDER_FILES) candidates.push(path.join(folder, name));
+    for (const dir of AGENT_DIRS) for (const name of AGENT_DIR_ENTRIES) candidates.push([path.join(folder, dir, name), root]);
+    for (const name of FOLDER_CONFIG_FILES) candidates.push([path.join(folder, name), root]);
+    for (const name of FOLDER_FILES) candidates.push([path.join(folder, name), root]);
   }
-  for (const name of ROOT_FILES) candidates.push(path.join(root, name));
+  // The Codeium files are read from the root up to / as well.
+  for (let dir = root; path.dirname(dir) !== dir;) {
+    dir = path.dirname(dir);
+    for (const name of FOLDER_FILES) candidates.push([path.join(dir, name), dir]);
+  }
   const out: GuardEntry[] = [];
-  for (const candidate of candidates) {
-    const entry = await inspect(candidate, root);
+  for (const [candidate, boundary] of candidates) {
+    const entry = await inspect(candidate, boundary);
     if (entry) out.push(entry);
   }
   return out;
@@ -239,7 +286,7 @@ export function agyWorkspaceRefusal(entries: GuardEntry[], { changed = false, ca
   ];
   if (entries.some((entry) => entry.approvable)) {
     lines.push(cardPosted
-      ? "An organization admin can approve this exact content on the card in this thread (a changed file asks again); then send the message again."
+      ? "An organization admin can approve this exact content on the approval card in this channel (a changed file asks again); then send the message again."
       : "An organization admin can approve this exact content when it is asked for in a thread (a changed file asks again).");
   }
   for (const entry of unapprovable) lines.push(`\`${entry.path}\` cannot be approved (${entry.preview}): replace it with a regular file inside the folder, or remove it.`);
