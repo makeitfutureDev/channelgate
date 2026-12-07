@@ -11,6 +11,47 @@
 > Nothing was executed or passed by the move. To revive an archived item, move it back here
 > with a QA registry case. A new section's heading carries its date or release.
 
+## A scheduled run's tables, charts, snippets and shared files land in its thread (0.7.3, 2026-12-07)
+
+The thread is the daemon's signed decision; the engine only calls the tool, but the live cases run
+a scheduled turn, so each is listed for Claude and Codex.
+
+```sh
+node scripts/run-tests.mjs test/sched-run-thread.test.ts test/rich-reply-tools.test.ts test/slack-share-file.test.js test/scheduled-questions.test.js test/mcp-capability.test.js
+```
+
+- [x] `test/sched-run-thread.test.ts`, for Slack, Microsoft Teams and Google Chat thread keys: a
+  scheduled run with a delivery thread sends `post_table`, `post_chart`, `upload_snippet` and
+  `share_file` to that thread in its own conversation; the thread survives mint, verify and
+  `ctxFromClaims`; a key of another conversation or chat system is refused at mint; with no thread,
+  no claim or a foreign key the synthetic session key is kept (posted top-level); a person's turn
+  and a loop tick keep their own thread even with a signed one; a background agent posts in its
+  launching thread without the `::agent-<id>` suffix; a background agent launched by a scheduled
+  run posts in the run's signed admission thread (a channel-level fire's key, no claim or a
+  foreign one: top-level); the continuation of a scheduled run's question form (foreground or
+  recovery) posts in the form's thread; daily-thread delivery returns the day's thread and posts
+  there.
+- [ ] Live, Slack, Claude and Codex (not yet executed): in a private test channel whose harness is
+  Claude (then Codex), create a one-time task in a minute with the default thread delivery:
+  "Post a small table of the last three weekdays with their dates, a pie chart of 2/3/5, a CSV
+  snippet of the same table, then share `README.md` from the folder." Pass: under the
+  "⏰ Running" post, the thread holds the table, the chart, the CSV file, the README and the
+  answer; nothing new appears at the channel's top level. Repeat with delivery "channel": the
+  table, chart, snippet and file appear top-level, as before.
+- [ ] Live, Microsoft Teams, Claude and Codex (not yet executed): in a Teams test channel, a
+  one-time task asking to share `README.md`. Pass: the file controls card is a reply under the
+  "Running" post, beside the answer, not a new top-level post. A daily-thread task the next fire:
+  the card lands in that day's thread. In a person's thread: "Start a background agent that shares
+  `README.md`." Pass: the agent's file controls card is a reply in that thread.
+- [ ] Live, Google Chat (HTTP endpoint), Claude and Codex (not yet executed): in a threaded test
+  space, the same one-time task. Pass: the file controls card is in the "Running" post's thread
+  next to the answer. With delivery "channel" it is a new post in the space, as before.
+- [ ] Live, every chat system, Claude and Codex (not yet executed): a one-time task "Start a
+  background agent that posts a small table (Slack) or shares `README.md` (Teams, Google Chat)",
+  and a one-time task that first asks a question with a form, then, after the answer, shares
+  `README.md`. Pass: the agent's table or file and the continuation's file are in the task's
+  "Running" thread, nothing at the top level.
+
 ## Updates of a candidate whose CI passed run the quick checks (0.7.3, 2026-12-07)
 
 Engine-independent: the update's checks run no engine turn and read no engine output (the boot
