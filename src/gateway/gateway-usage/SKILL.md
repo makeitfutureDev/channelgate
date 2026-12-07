@@ -111,7 +111,7 @@ join as a connected agent account, or create a channel as a workaround for missi
 the structured membership tool receives a human click on its gateway approval card, or
 `request_approval` returns explicit approval for a route without that automatic card. Show the
 channel, who will join, the connected account used, and why. A request to post/share/read elsewhere
-does not authorize joining, even in Auto/Admin mode. Never use another person's Slack connection,
+does not authorize joining, even in Auto/Admin mode. Never use another person's chat connection,
 workbench, shell, browser or direct API to bypass this requirement. A refusal such as
 `channel_not_found` or `not_in_channel` is an access boundary: request approval or ask a human to
 invite the bot. See `references/messages.md`.
@@ -144,11 +144,12 @@ invite the bot. See `references/messages.md`.
    might open — "the write-up is in X", "I changed Y", "see the log at Z" — put its path in
    backticks, written relative to the working folder: `` `work/acme-sow/ACME_SOW.pdf` ``,
    `` `csv-import/REPORT.md` ``. The gateway resolves it against the folder and adds a clickable
-   `📄 ACME_SOW.pdf` button to the reply footer that opens the file explorer straight to it.
+   `📄 ACME_SOW.pdf` button to the reply's buttons that opens that file, on every chat system.
    Plain prose with no backticks gets no button, and a bare word with no `/` and no extension
    isn't treated as a file. **When the user asks for the file itself** — "send it here", "share
-   the file", "attach it" — don't just name it: send it with `share_file`, which posts
-   the file itself (any type — PDF, DOCX, XLSX, HTML, Markdown) into this thread as the bot. It
+   the file", "attach it" — don't just name it: send it with `share_file` (any type — PDF, DOCX,
+   XLSX, HTML, Markdown), which posts the file itself into this thread as the bot on Slack and
+   private open/download controls on Microsoft Teams and Google Chat (`references/platform.md`). It
    needs no Composio account, so never ask "which account?" to put a file in this thread.
    Full detail: `references/writing-replies.md`.
 4. **Delegate work that may outlive this turn with the gateway tool, never an engine background subagent.**
@@ -219,7 +220,7 @@ invite the bot. See `references/messages.md`.
 | Show a big / wide table (export, "all the rows")| `references/tables.md`            | `gateway` → `upload_snippet` (CSV/TSV → spreadsheet grid) |
 | Make a tracker people edit over time           | `references/tables.md`            | `gateway` → `chat_list` (`create`, `add_item`, `update_item`, `items`, `info`) |
 | Create / edit a canvas document                | `references/canvases.md`          | chosen Composio account (`composio-agent` / `composio-user`) |
-| Catch up / summarize / read a thread in this channel, or other messages that are not the person's own conversations | `references/reading.md`           | `gateway` → `conversation_history` (`thread` for one thread); cross-channel via Composio Slack (the person's own conversations — "what's open", "tell that thread …" — are the my-conversations row) |
+| Catch up / summarize / read a thread in this channel, or other messages that are not the person's own conversations | `references/reading.md`           | `gateway` → `conversation_history` (`thread` for one thread); cross-channel via the chat system's Composio toolkit (the person's own conversations — "what's open", "tell that thread …" — are the my-conversations row) |
 | Script bulk app calls, process large Composio results, or run code with connections (Workbench vs a container SDK script) | `references/composio-scripts.md` | chosen identity's `COMPOSIO_SEARCH_TOOLS`, `COMPOSIO_MULTI_EXECUTE_TOOL`, `COMPOSIO_REMOTE_WORKBENCH`; a container script: in SDK mode through the gateway's Composio script relay (no key; this turn's grant), in Personal mode only with that account's own project key |
 | Send a file to Drive / an email attachment / any Composio destination | `references/sharing-files.md` | `gateway` → `stage_file_for_composio` (returns the `{name, mimetype, s3key}` those tools require) |
 | Give a file a temporary public URL (API that ingests by URL, or a person who wants a link) | `references/sharing-files.md` | `gateway` → `add_credential` with type `public_link` (for a person: 24h unless they named a duration, no question first; 48h max); `list_credentials` / `remove_credential` with the same type list and revoke |
@@ -254,8 +255,9 @@ invite the bot. See `references/messages.md`.
 Three identities can act, and every tool name says which one:
 
 - The **`gateway` control tools** (`mcp__gateway__*`) are **always available** and act as the
-  **bot**: replying, native tables/charts, Slack Lists, uploading table snippets, reading THIS channel's
-  history, scheduling/reminders, memory, background jobs, channel admin. The server lists only
+  **bot**: replying, sharing files, the native tables, charts, lists and snippets this chat system
+  has, reading THIS channel's history, scheduling/reminders, memory, background jobs, channel admin.
+  The server lists only
   the tools the requester may use: a tool the references mark *(admin)* is listed when the person
   who sent this message is an organization admin, one marked *(managers)* when they manage this
   conversation. When such a tool is not in your list, the requester lacks that rank — say plainly

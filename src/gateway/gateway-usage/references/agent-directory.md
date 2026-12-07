@@ -28,7 +28,9 @@ read the reply. DMs and group DMs are never listed as agents. A private agent is
 in a public/shared source. Other cross-channel results conservatively require the whole current
 source roster to belong to the target. In a real one-to-one bot DM, the requester's membership
 is checked. Admin status does not bypass chat membership. Unsupported/offline connectors fail
-closed; currently Slack supplies the required metadata and membership interface.
+closed. Slack supplies the required metadata and membership interface. <!--platform:slack-->
+Microsoft Teams supplies no directory interface yet: Teams conversations are not listed, and a <!--platform:msteams-->
+lookup from here returns no agents (not proof that none exist). <!--platform:msteams-->
 
 Do not copy a directory into a shared skill, organization reference, memory topic or public
 artifact: the next reader may have a different audience. Re-query for each task. Recommending a
@@ -49,7 +51,8 @@ Managers/admins change the profile with `change_setting`, one field per call: `d
 line) or `directory.hidden` (`on` or `off`); `list_settings` shows the current profile. Only THIS
 channel changes, only from a turn a person started. The other fields stay unchanged; `none` clears the description or the examples.
 Announce the saved change. Hiding an agent removes it from discovery without removing the channel.
-The profile never widens access. Without a curated description, Slack purpose/topic supplies it.
+The profile never widens access.
+Without a curated description, Slack purpose/topic supplies it. <!--platform:slack-->
 
 ## How it stays current
 

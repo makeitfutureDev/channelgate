@@ -17,6 +17,7 @@ test("gateway guide routes engine-auth repair to the host operator without colle
   assert.match(skill, /Claude\/Codex authentication failures.*administration\.md/is);
   assert.match(administration, /computer or VPS running the gateway/is);
   assert.match(administration, /own subscription account or API key/is);
-  assert.match(administration, /cannot be repaired\s+remotely by the Slack agent/is);
-  assert.match(administration, /Do not ask.*paste.*API key.*OAuth token.*Slack/is);
+  // The chat system is named per conversation ({{PLATFORM}}): the rule holds on every chat system.
+  assert.match(administration, /cannot be repaired\s+remotely by the agent in \{\{PLATFORM\}\}/is);
+  assert.match(administration, /Do not ask.*paste.*API key.*OAuth token.*\{\{PLATFORM\}\}/is);
 });

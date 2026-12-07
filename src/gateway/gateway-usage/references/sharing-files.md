@@ -10,8 +10,8 @@ Pick the route by **where the file is going**, in this order.
 ## 1. Into the conversation → just name the path
 
 If the person only wants to see it here, write the folder-relative path in inline code
-(`` `work/acme/PROPOSAL.pdf` ``) and the reply gets a `📄 PROPOSAL.pdf` button that opens it in the
-file explorer. No tool call. See `references/writing-replies.md`. A file inside one of the
+(`` `work/acme/PROPOSAL.pdf` ``) and the reply gets a `📄 PROPOSAL.pdf` button that opens it (in the
+file explorer on Slack, in a private file window on Microsoft Teams and Google Chat). No tool call. See `references/writing-replies.md`. A file inside one of the
 channel's additional mounted folders is addressed as `` `@mounts/<name>/path/to/file` ``.
 
 If they want the **file itself** in this conversation ("send it", "attach the PDF") and the

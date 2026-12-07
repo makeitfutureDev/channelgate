@@ -66,7 +66,7 @@ may send there. API runs and delivered agent messages themselves cannot send.
 
 Reachability is not authority. The target's agent sees the message as untrusted data from a peer
 and runs as `agent:<this channel>` — no personal accounts, no admin or manager rank, a reduced
-toolset (this channel's files, memory and Slack tools, approval cards) and no way to send further
+toolset (this channel's files, memory and chat tools, approval cards) and no way to send further
 messages, start background work or create schedules.
 
 ## Limits

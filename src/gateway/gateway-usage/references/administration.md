@@ -1,8 +1,9 @@
 # Channel & gateway administration
 
 These gateway tools change how a channel or the whole gateway behaves. Most are **admin-only**;
-a few are open to **channel managers** (an admin, or — when the channel opts in — an approved
-member/listed manager). If you call one without permission, it returns a polite refusal. All
+a few are open to **channel managers** (an admin, or the people the channel's *Who can manage it*
+setting names: its approved members (the default for new channels), a listed set, or admins
+only (older channels without the setting)). If you call one without permission, it returns a polite refusal. All
 channel-setting changes take effect **on the next message**.
 
 ## Composio modes and personal tokens
@@ -18,8 +19,9 @@ chooses one global Composio mode in Settings. **This gateway currently runs Pers
   (and every DM) has no `composio-agent`. The channel's own token and its Make toolbox are set,
   replaced or removed in Settings only by the channel's managers or an admin; everyone else sees
   whether they are connected. A person's own token is always theirs to change.
-- **SDK:** one organization SDK key dynamically provisions stable identities for each Slack user
-  and channel, with a separate Composio session per Slack thread. Every user can manage the
+- **SDK:** one organization SDK key dynamically provisions stable identities for each chat user
+  and channel (Slack, Microsoft Teams and Google Chat alike), with a separate Composio session per
+  thread. Every user can manage the
   connections on their personal identity. Managing `composio-agent`'s connections follows this
   channel's managing rights; other authorized members can use its existing connections.
 
@@ -27,9 +29,13 @@ Switching modes never deletes existing personal or channel Composio tokens.
 In SDK mode a personal key is refused everywhere (`change_setting` with `personal.composioToken`
 included); the same key with an empty value still removes a saved Personal-mode credential, which
 stays inactive until Personal mode is selected again. Removing a personal key also removes its label and stops
-it at once in runs in progress. The SAFEST way for someone to set their personal Composio key is the bot's **App Home tab**
-(the app's Home in the sidebar) → **Connect my Composio key**: that opens a private modal, so the
-key never becomes a Slack message. Recommend that first; if they paste a token in chat instead,
+it at once in runs in progress. The SAFEST way for someone to set their personal Composio key is a
+private form, so the key never becomes a chat message: their Activity dashboard → Settings →
+**Connections**, on every chat system.
+On Slack, also the bot's **App Home tab** (the app's Home in the sidebar) → **Connect my Composio key**. <!--platform:slack-->
+On Microsoft Teams, also `/settings` → MCPs → **My connections**. <!--platform:msteams-->
+On Google Chat, also the private `/settings` window. <!--platform:googlechat-->
+Recommend that first; if they paste a token in chat instead,
 tell them to send it in a **DM** and delete the message after — chat history keeps it readable;
 `change_setting` with `personal.composioToken` saves it only in their own DM with you, nothing in
 a shared channel (removing it with an empty value works anywhere), and never says the key back.
@@ -38,8 +44,8 @@ Every answer to a pasted key tells them to delete that message. A person's other
 with `/my` on every chat system, answered privately, or with `list_settings` / `change_setting`
 (`personal.*`); a voice call changes none of them.
 
-Composio's Slack toolkit is how the bot does Slack actions beyond the gateway's own bot tools
-(send elsewhere, schedule, canvas, react, cross-channel search — see `references/messages.md`).
+Composio's {{PLATFORM}} toolkit is how the bot does {{PLATFORM}} actions beyond the gateway's own
+bot tools (send elsewhere, schedule, react, cross-channel search — see `references/messages.md`).
 
 Other personal integrations:
 
@@ -52,14 +58,14 @@ never injected in a **DM** — a one-to-one conversation only ever gets the requ
 If someone asks you to fix an expired or missing Claude/Codex OAuth login, tell them they must go
 to the **computer or VPS running the gateway** and authenticate the relevant CLI there with their
 own subscription account or API key. This is host-side engine authentication: it cannot be repaired
-remotely by the Slack agent, by changing a channel setting, or by reconnecting Composio.
+remotely by the agent in {{PLATFORM}}, by changing a channel setting, or by reconnecting Composio.
 
-Do not ask anyone to paste an engine API key, OAuth token, or subscription credential into Slack.
+Do not ask anyone to paste an engine API key, OAuth token, or subscription credential into {{PLATFORM}}.
 Give only the appropriate host-side direction (for example, use the engine CLI's login flow or set
 the service account's API-key configuration), and let the operator complete it directly on the
 gateway host. On a service-account/VPS deployment, follow that host's operations procedure for
 injecting the API key and restarting the service rather than attempting interactive OAuth from a
-Slack turn.
+chat turn.
 
 This section is for engine credentials only. For an ordinary provider CLI's browser/device flow,
 use `references/cli-device-login.md`: its waiting process must remain alive in the same assistant
@@ -102,8 +108,8 @@ instruction append → anyone working in the channel. Anyone eligible may Deny o
 says on it who can approve it. A gateway admin can decide any card from the admin web UI instead
 of clicking in chat; that counts as an admin's decision and is recorded as the *admin UI*. Never
 retry a refusal, and never re-call a tool whose card is pending — the same exact call reuses the
-pending card. Read-only tools (`list_*`, `get_*`) and in-thread posts
-(charts, tables, snippets) never prompt.
+pending card. Read-only tools and actions (`list_*`, `list_settings`, a `get`, `list` or `show`
+action) and in-thread posts (charts, tables, snippets) never prompt.
 
 After a prompting tool receives approval, its result includes a human-approval receipt alongside
 the operation outcome. The approval UI is handled outside your model transcript: a direct tool
@@ -118,10 +124,12 @@ gateway applies them; explicitly exempt tools do not receive a human-approval re
 - `channel_connections` actions `add` / `remove` (managers) — allow/stop MCP servers here (by
   `names`).
 - **Custom MCP servers** (a remote server by URL + Bearer token) are added by a person, never by
-  you. In Slack: a reply's ⚙️ Settings → **MCP** → *Custom MCP* (channel managers and admins;
-  every run here gets them as `custom-<name>`), or ⚙️ Settings → **You** (anyone, for their own
-  runs only, as `my-<name>`). Admins can also use the admin UI → the
-  conversation → Connections, or Users → the person. HTTPS and public addresses only; OAuth-only servers go
+  you. Anyone adds their own on their Activity dashboard → Settings → **MCP servers** (their own
+  runs only, as `my-<name>`).
+  On Slack, also a reply's ⚙️ Settings → **MCP** → *Custom MCP* (channel managers and admins; <!--platform:slack-->
+  every run here gets them as `custom-<name>`), or ⚙️ Settings → **You** (anyone, their own). <!--platform:slack-->
+  Admins also use the admin UI → the conversation → Connections (every run here gets them as
+  `custom-<name>`), or Users → the person. HTTPS and public addresses only; OAuth-only servers go
   through Composio instead. Never ask for the token in chat, and never write an MCP definition
   into a settings or `.mcp.json` file — the engine ignores them.
 - **Email accounts** (a mailbox's IMAP + SMTP settings) are connected the same way — by a person, <!--if:email-->
@@ -169,7 +177,8 @@ is open to everyone.
 
 ## Channel modes (permissions)
 The three base modes are **Read-only**, **Worker**, and **Admin**. **Auto** and **Lean** are separate
-options beside the mode picker in the web editor and under the Slack reply's Settings button.
+options beside the mode picker in the web editor and in the conversation's Settings on every chat
+system.
 Auto approves tool requests for every authorized author. Lean runs without optional skills and
 connectors; in Admin mode it applies to non-admins while admins keep full context. Switching
 Worker/Admin preserves these options. Choosing Read-only clears Auto; enabling Auto selects Worker.
@@ -570,8 +579,8 @@ values in commands, generated files, replies or logs. Verify only the requested 
 scope; never silently fall back to another account or credential. A supplied credential does not
 override the channel's tool permissions or *Allow network* policy.
 
-- Anyone authorized to use the agent here manages them in Settings → Secrets, with `/secrets`,
-  or the 🔑 reply button, in every channel mode. Admins can also use the
+- Anyone authorized to use the agent here manages them in Settings → Variables, with `/secrets`,
+  or the 🔑 Variables reply button, in every channel mode. Admins can also use the
   Admin UI → the channel's card.
 - **Settings and API listings never reveal values.** They show masked metadata (name, provider,
   available suffix and who/when); no reveal endpoint exists for channel environment secrets.
@@ -583,21 +592,38 @@ override the channel's tool permissions or *Allow network* policy.
 - The values are stripped out of your replies automatically, so do not try to echo one to confirm
   it: you will get `[REDACTED]` and you will have taught the user a bad habit.
 
-## Settings inside Slack
+## The conversation's Settings in chat
 
-The Slack **Settings** reply button is available to every authorized agent user. It allows editing engine/model/effort, channel skills and templates, MCP connection tokens
-and labels, and write-only secrets. Its **Engine & model** tab edits both scopes in place, with no
-nested form: the channel default, and — when Settings was opened from a reply inside a thread —
-that thread's own engine/model/effort pins (the same per-thread overrides `/model` → *just this
-thread* and a `claude`/`codex` directive write). Each dropdown saves on pick and applies to the
-next turn; an unset field shows what it inherits, and a pinned thread has a **Follow channel
-default** button. Cloud MCP is visible and editable only by current admins.
-A separate **Access** tab is visible only to admins and current channel managers. It edits who may
-use/manage the channel and the named members/managers. The mode, Admin/full access, Auto, Lean and
-network controls on the Agent page are an organization admin's; a manager sees them read-only.
-Changing Full access still leaves run-time bypass admin-author-only.
-Every interaction re-checks agent access and channel membership. This console does not grant
-admin rights or change the permissions required by separate gateway control tools.
+Every authorized agent user can open the conversation's Settings from a reply's ⚙️ **Settings**
+button, or by typing `/settings` on Microsoft Teams and Google Chat. Each control shows only the
+choices this person may make there; the mode, Admin/full access, Auto, Lean and network controls
+are an organization admin's (in their own direct message a person keeps the mode and Auto, except
+entering Admin mode, as **Channel modes** below says), and anyone else sees them read-only.
+Changing Full access
+still leaves run-time bypass admin-author-only. Every interaction re-checks agent access and
+channel membership. Settings does not grant admin rights or change the permissions required by
+separate gateway control tools.
+<!--platform:slack-->
+On Slack the pages are **Agent**, **Access**, **MCP**, **Variables**, **Skills**, **Schedules**,
+**API tokens**, **Diagnostics** and **You**. **Agent** edits the channel default's harness,
+license, model and effort and — when Settings was opened from a reply inside a thread — that
+thread's own pins (the same per-thread overrides `/model` → *just this thread* and a
+`claude`/`codex` directive write), then the approved harnesses, the mode and its options, the VPN,
+the work folder, additional folders, Drive folder and agent directory profile. Each runtime
+dropdown saves on pick and applies to the next turn; an unset field shows what it inherits, and a
+pinned thread has a **Use channel default** button. Cloud MCP (on **MCP**) is visible and
+editable only by current admins. **Access** is visible only to admins and current channel
+managers: it edits who may use/manage the channel and the named members/managers. A direct
+message has no Access page.
+<!--endplatform-->
+<!--platform:msteams-->
+On Microsoft Teams the settings window, its sections and its Apply/Discard rules are described in
+`references/platform.md` → **Conversation settings**.
+<!--endplatform-->
+<!--platform:googlechat-->
+On Google Chat the settings window (a dialog only the requester sees, or a private browser page
+over the Pub/Sub connection) is described in `references/platform.md`.
+<!--endplatform-->
 
 ## Updating the gateway itself (Enterprise admin)
 - Managed updates require an active Enterprise entitlement. Other editions show their commit count
@@ -632,8 +658,8 @@ admin rights or change the permissions required by separate gateway control tool
   online and rechecks every 30 seconds for up to five minutes.
 - It restarts only after the gateway becomes idle. If work is still active after the wait, it
   cancels the restart, reports what remains in this thread, and requires a fresh request later.
-- Admin mode starts an admin author's safe restart without a second approval. Auto/Read/Worker
-  modes require an admin's {{PLATFORM}} approval first.
+- No approval card is posted in any mode: an admin author's request starts the safe restart at
+  once, in Read-only, Worker, Auto and Admin mode alike. Anyone else is refused.
 
 ## Disk space, stale containers and old images (admin)
 Container storage grows on its own and nothing in the gateway reclaims it. Every
@@ -732,9 +758,10 @@ top and propagate to every channel on its next message.
   built-in default or a customized override. Pass `file` to read one file (e.g. `SKILL.md`,
   `references/reminders.md`).
 - `gateway_guide` action `update` (admin) — replace a guide file's content. `file` is the path
-  within the skill (default `SKILL.md`; references are `references/<name>.md`), `content` is the
-  new Markdown. An admin approves it on a card; it takes effect on the next message in every
-  channel.
+  within the skill (default `SKILL.md`; references are `references/<name>.md`, one chat system's
+  own page `platforms/<id>/<name>.md`), `content` is the new Markdown. An admin approves it on a
+  card; it takes effect on the next message in every channel. A saved page that names a retired
+  gateway tool is answered with a warning naming the tools to replace.
 - `gateway_guide` action `reset` (admin) — restore the built-in default. Pass `file` to reset just
   one file, or omit it to restore the entire guide.
 - **Stale pages.** Each admin-saved page records the shipped page it was based on. When the shipped
@@ -742,7 +769,9 @@ top and propagate to every channel on its next message.
   channel and hides that change, so `get` flags it: "N admin-saved pages are older than the
   shipped page", and per file the save date, when the shipped page changed and, when known, the
   older shipped version it is identical to. The gateway also logs one `[guide] <file>: …` line per
-  such page at startup. Nothing is reset automatically.
+  such page at startup. A saved page that names a gateway tool retired since is flagged **BROKEN**
+  whatever its age (an agent following it gets an error): replace the old names with the calls
+  `references/renamed-tools.md` gives, or reset the page. Nothing is reset automatically.
 - `gateway_guide` action `compare` (anyone) — `file` is the page; `against` is `shipped` (default:
   the saved page against today's shipped page) or `base` (what the shipped page changed since the
   version the saved page was based on; refused when that version is not known). Answers a unified
@@ -751,6 +780,11 @@ top and propagate to every channel on its next message.
   page: it stays as saved and is flagged again only when the shipped page changes. To take the
   shipped page instead, `reset` that file. When a member asks, show the flag and say an admin can
   keep or reset the page.
+- An admin can do the same in the admin dashboard: Settings → Administration → **Chat operating
+  manual** lists every admin-saved page with its state (Current, Older than shipped, Same as
+  shipped, New page, Unknown), when it was saved and when the shipped page last changed, and offers
+  **Compare**, **Keep mine** and **Reset to shipped** for a page (**Remove** for a page the shipped
+  manual does not have); keep and reset ask first.
 
 Keep this guide **general** — how to operate the gateway in chat. Organization-specific
 facts, people, and workflows belong in channel memory / instructions (`references/memory-and-rules.md`),

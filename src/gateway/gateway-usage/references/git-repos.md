@@ -1,7 +1,8 @@
 # Working in a git repository — one worktree per task
 
-Multiple Slack threads can run in this same folder **at the same time**. If two of them edit the
-same working tree, they overwrite each other's uncommitted changes — silently. The fix is git's
+Multiple {{PLATFORM}} threads (and schedules and background jobs) can run in this same folder **at
+the same time**. If two of them edit the same working tree, they overwrite each other's uncommitted
+changes — silently. The fix is git's
 built-in isolation: each editing task works in its **own worktree on its own branch**, and only
 merged results reach the shared branch. History, branches, and commits are shared instantly;
 working files are not.
