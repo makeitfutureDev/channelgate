@@ -11,6 +11,50 @@
 > Nothing was executed or passed by the move. To revive an archived item, move it back here
 > with a QA registry case. A new section's heading carries its date or release.
 
+## Channel skills and voice wording on every chat system: admin route, call panel, load-safe tests (0.7.3, 2026-12-07)
+
+Automated:
+
+```sh
+node scripts/run-tests.mjs test/xplat-channel-skill-scope.test.ts test/skills-channel-scope-xplat.test.ts test/skills-admin-api.test.js test/voice-calls.test.js test/call-overlay-voice-mute.test.js
+CG_BROWSER_MODULE=<playwright index.mjs> node scripts/run-tests.mjs test/ui-kit-browser.test.ts
+for i in $(seq 20); do node scripts/run-tests.mjs test/gateway-settings-characterization.test.ts || break; done
+npm run check:static && npm run check:types && npm run test:security-coverage
+```
+
+- [x] `test/xplat-channel-skill-scope.test.ts`: `POST /api/skills/catalog/:slug/scope` moves a
+  skill into the section of a Slack, a Teams and a Google Chat conversation and back, storing the
+  conversation id as given; traversal (`../`, `/..`, `./`), a separator in a bare id, whitespace,
+  a NUL, a doubled or unknown prefix and over-long ids answer 400 "is not a conversation id" and
+  leave the stored scope alone; a well-formed unknown conversation answers 404; each section's
+  folder is one `[A-Za-z0-9_.-]` component (a Slack one is the id itself) that reads back; no
+  voice tool description, standing rule or older call-panel text names a chat system, and the
+  briefing names only the bound conversation's own.
+- [x] `test/ui-kit-browser.test.ts`: the polling checks wait (deadline 15 s) for at least three
+  polls while visible and for a poll after the tab is shown again; the "no poll while hidden" and
+  "leaving stops polling" windows start once every request already sent has finished. 20
+  consecutive runs green, and 30 runs alongside 48 parallel characterization runs green (before:
+  1 of 8 parallel runs failed "polls while visible (2)"). The 1,000-row frame budget is unchanged.
+- [x] `test/gateway-settings-characterization.test.ts` (its idle-connection fix is the earlier
+  commit "keep the characterization server's idle connections open"): 20 consecutive runs green,
+  32 parallel runs green, 48 more alongside the browser runs green.
+
+Live acceptance (not yet executed; end-of-programme live pass, testing gateway). The channel
+skill created from a Teams and a Google Chat conversation on Claude Code and Codex, and the voice
+briefing, are cases (c), (d) and (e) of "Channel skills work in Microsoft Teams and Google Chat
+conversations" below. In addition:
+
+- [ ] (a) Engine-independent (an admin web route; no turn runs): on the testing gateway's admin
+  console, Skills → a local organization skill → move it into the section of the Microsoft Teams
+  QA channel, then of the Google Chat QA space. Expected: each move succeeds and the skill is
+  listed as that conversation's channel skill; moving it back to the library works. Pass: both
+  moves and the return observed. On pause until those transports are back on the testing gateway.
+- [ ] (b) Engine-independent (browser text, no engine): on a gateway with no dashboard release
+  installed, a Microsoft Teams or Google Chat person opens Activity, starts a call and hangs up.
+  Expected: the panel's footer reads "Everything said is logged into the conversation the call is
+  in." and the end line "Call ended. The transcript is in the conversation the call is in." with
+  no chat system named. Pass: both texts observed.
+
 ## Antigravity in SSH sessions (0.7.3, 2026-12-07)
 
 ```sh

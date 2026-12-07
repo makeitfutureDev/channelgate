@@ -1,5 +1,17 @@
 # ChannelGate — Features
 
+## The older Activity page's call panel names no chat system (0.7.3, 2026-12-07)
+
+A voice call works across the caller's conversations on every chat system, and its transcript is
+logged into the conversation the call is in. The call panel of the older Activity page
+(`src/web/call-overlay.js`, served when no dashboard release is installed) said "the Slack
+conversation" in its footer and when a call ended, on Microsoft Teams and Google Chat too. It now
+says "the conversation the call is in", word for word what the current dashboard
+(`ui/activity/call-overlay.ts`) says. The briefing the voice model reads names the bound
+conversation's own chat system (section "Channel skills work in Microsoft Teams and Google Chat
+conversations" below); the voice tools and standing rules name none
+(`test/xplat-channel-skill-scope.test.ts`).
+
 ## Antigravity in SSH sessions (0.7.3, 2026-12-07)
 
 An interactive SSH session into a channel container now prepares `agy` (Antigravity, Beta) the way
